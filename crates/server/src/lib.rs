@@ -183,6 +183,12 @@ fn route_get(raw_path: &str, app: &App) -> (u16, &'static str, Vec<u8>) {
             "path": found.map(|p| p.to_string_lossy().to_string()).unwrap_or_default()
         }));
     }
+    if path == "/api/media" {
+        // 回声工坊风格素材编辑器用：返回全部媒体对象（含类型与参数）
+        let doc = app.last.lock().ok().and_then(|g| g.clone()).unwrap_or_else(kproject::sample_doc);
+        let media = moworkshop_kernel::media::parse_media_def(&doc.media).unwrap_or_default();
+        return json_ok(json!({ "ok": true, "count": media.len(), "media": media }));
+    }
     if path == "/api/bootstrap" {
         let doc = app.last.lock().ok().and_then(|g| g.clone()).unwrap_or_else(kproject::sample_doc);
         let b = kernel_build(&doc);

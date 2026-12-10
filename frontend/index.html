@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="css/panels.css">
 <link rel="stylesheet" href="css/dialogs.css">
 <link rel="stylesheet" href="css/echo-ui.css">
+<link rel="stylesheet" href="css/echo-normal.css">
 </head>
 <body data-mode="normal">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -220,6 +221,9 @@
         </div>
       </div>
 
+      <!-- 专业模式快捷演出条：常用效果一键插入到当前台词后 -->
+      <div class="pro-quickbar" id="proQuick" aria-label="快捷演出"></div>
+
       <div class="script-dock" id="scriptDock">
         <div class="dock-resizer" id="dockResizer"></div>
         <div class="dock-head">
@@ -346,6 +350,8 @@
   </footer>
 </div>
 
+<div id="echoNormal" aria-label="回声工坊复刻工作台"></div>
+
 <div class="modal-root" id="modalRoot" aria-hidden="true">
   <div class="modal-scrim" data-close="1"></div>
   <div class="modal" id="modalBox" role="dialog" aria-modal="true" aria-labelledby="modalTitle"></div>
@@ -363,6 +369,7 @@
 <script src="js/panels.js"></script>
 <script src="js/dialogs.js"></script>
 <script src="js/main.js"></script>
+<script src="js/echo-normal.js"></script>
 <script src="js/echo-shell.js"></script>
 </body>
 </html>

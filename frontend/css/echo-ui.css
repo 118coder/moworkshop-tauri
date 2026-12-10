@@ -620,3 +620,28 @@ button, input, select, textarea { font: inherit; color: var(--e-text); }
 /* 专业模式多轨道 */
 .tl-lanes .lane { border-bottom-color: #eee; }
 .tl-lanes .lane:nth-child(even) { background: #fcfcfc; }
+
+/* ---------- 专业模式快捷演出条 ---------- */
+.pro-quickbar {
+  display: none;
+  align-items: center; gap: 4px; flex-wrap: wrap;
+  padding: 5px 8px; margin: 0 0 6px;
+  background: #fff; border: 1px solid var(--e-line); border-radius: 3px;
+  flex: 0 0 auto;
+}
+body[data-mode="pro"] .pro-quickbar { display: flex; }
+.pro-quickbar .qlabel {
+  font-size: 10px; color: #999; letter-spacing: .08em; margin-right: 2px;
+  text-transform: uppercase;
+}
+.pro-quickbar button {
+  height: 24px; padding: 0 9px; border-radius: 2px;
+  border: 1px solid #e0e0e0; background: #fafafa; color: #555;
+  font-size: 11px; display: inline-flex; align-items: center; gap: 4px;
+}
+.pro-quickbar button svg { width: 12px; height: 12px; color: var(--e-blue); }
+.pro-quickbar button:hover {
+  border-color: var(--e-blue); color: var(--e-blue-d); background: #f2fbff;
+}
+.pro-quickbar .divider { width: 1px; height: 16px; background: #e6e6e6; margin: 0 4px; }
+.pro-quickbar .qhint { margin-left: auto; font-size: 10px; color: #aaa; }

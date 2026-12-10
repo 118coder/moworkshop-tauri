@@ -99,6 +99,7 @@
     rgpjOpen: (path, episode) => request('/api/rgpj/open', { path, episode }, 60000),
     episodes: () => request('/api/episodes', undefined, 10000),
     ffmpeg: () => request('/api/ffmpeg', undefined, 10000),
+    media: () => request('/api/media', undefined, 15000),
     convertMP4: (webmB64) => request('/api/video-to-mp4', { webm: webmB64 }, 120000),
   });
 
