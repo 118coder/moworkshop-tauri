@@ -362,7 +362,30 @@
 .modal-close { border-radius: 50%; }
 .modal-close:hover { background: var(--ui-state-hover); color: var(--ui-text); }
 
-/* 减少动画偏好 */
+/* 橙色分类头上的「新增」小按钮：白色实心，配橙色文字更干净 */
+.en-sec-head .add {
+  height: 20px; padding: 0 9px; border-radius: 999px;
+  background: #fff; color: #d9691a; border: none;
+  font-size: 10px; font-weight: 600;
+  box-shadow: 0 1px 2px rgba(120, 60, 10, .18);
+}
+.en-sec-head .add:hover { background: #fff7ef; color: #b8560f; }
+
+/* 时间轴轨道名：加宽 + 省略号，避免专业模式被截断 */
+.tl-gutter { width: 104px; min-width: 104px; }
+.lane-label {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: 10.5px; color: var(--ui-text-2);
+}
+.lane-label svg { flex: 0 0 auto; }
+
+/* 导出主按钮：确保实心蓝、白字 */
+.topbar .btn.primary {
+  background: var(--ui-primary) !important;
+  color: #fff !important;
+  border-color: transparent !important;
+}
+.topbar .btn.primary:hover { background: var(--ui-primary-hover) !important; }
 @media (prefers-reduced-motion: reduce) {
   .btn, .icon-btn, .en-card, .pro-quickbar button, .en-actions button,
   .lib-tab, .dock-tab, .insp-tab, .en-cat, .en-ep {
