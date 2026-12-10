@@ -3,6 +3,13 @@ name: Build 摸工坊 (Tauri 2)
 # 手动触发：源码同步后到 Actions 页面点 Run workflow
 on:
   workflow_dispatch:
+  push:
+    branches: [tauri2]
+    paths:
+      - 'src-tauri/**'
+      - 'crates/**'
+      - 'frontend/**'
+      - '.github/workflows/build-tauri.yml'
 
 permissions:
   contents: write
