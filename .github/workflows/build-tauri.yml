@@ -40,9 +40,15 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          # 安装包（MSI + NSIS）
           Get-ChildItem -Path src-tauri/target/x86_64-pc-windows-msvc/release/bundle -Recurse -Include *.msi,*.exe | ForEach-Object {
             Copy-Item $_.FullName artifacts/
           }
+          # 免安装绿色版 exe（可直接双击，无需安装）
+          $rel = "src-tauri/target/x86_64-pc-windows-msvc/release/moworkshop-app.exe"
+          if (Test-Path $rel) { Copy-Item $rel "artifacts/MoWorkshop-portable.exe" }
+          # 绿色版需要同目录的 frontend（HTTP 服务从磁盘读前端）
+          Copy-Item -Recurse -Force "frontend" "artifacts/frontend"
           Get-ChildItem artifacts | Select-Object Name,Length
 
       - name: Upload artifacts
