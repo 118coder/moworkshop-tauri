@@ -189,6 +189,19 @@ fn route_get(raw_path: &str, app: &App) -> (u16, &'static str, Vec<u8>) {
         let media = moworkshop_kernel::media::parse_media_def(&doc.media).unwrap_or_default();
         return json_ok(json!({ "ok": true, "count": media.len(), "media": media }));
     }
+    if path == "/api/pack/download" {
+        // 下载已打包的工程 zip；name 为压缩包文件名（可带中文，已 URL 编码）
+        let name = query.split('&')
+            .find_map(|kv| kv.strip_prefix("name="))
+            .map(url_decode)
+            .unwrap_or_default();
+        if name.is_empty() || name.contains("..") || name.contains('/') || name.contains('\\') {
+            return json_err(400, "E_ARGS", "文件名不合法");
+        }
+        let f = app.projects.join(name);
+        if !f.is_file() { return json_err(404, "E_NOT_FOUND", "压缩包不存在，请先执行打包"); }
+        return serve_file(&f);
+    }
     if path == "/api/bootstrap" {
         let doc = app.last.lock().ok().and_then(|g| g.clone()).unwrap_or_else(kproject::sample_doc);
         let b = kernel_build(&doc);
@@ -364,6 +377,108 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
                 Err(e) => json_err(500, "E_FFMPEG", format!("无法执行 ffmpeg：{}", e)),
             }
         }
+        "/api/project/pack" => {
+            // 把当前工程 + 它引用到的全部素材打包成一个 zip（按媒体类型分目录）
+            use std::io::Write as IoWrite;
+            let doc: ProjectDoc = match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
+                Ok(d) => d,
+                Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
+            };
+            let b = kernel_build(&doc);
+            let name = safe_name(&doc.meta.name);
+            let pack_dir = app.projects.clone();
+            let _ = fs::create_dir_all(&pack_dir);
+            let zip_path = pack_dir.join(format!("{}-打包.zip", name));
+            let media = moworkshop_kernel::media::parse_media_def(&doc.media).unwrap_or_default();
+
+            let file = match fs::File::create(&zip_path) {
+                Ok(f) => f,
+                Err(e) => return json_err(500, "E_IO", format!("创建压缩包失败：{}", e)),
+            };
+            let mut zw = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+
+            let mut manifest: Vec<Value> = Vec::new();
+            let mut copied = 0usize;
+            let mut skipped: Vec<String> = Vec::new();
+            let mut used_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+            // 1) 工程本体
+            let _ = zw.start_file("project/project.json", opts);
+            let doc_json = serde_json::to_string_pretty(&doc).unwrap_or_default();
+            let _ = zw.write_all(doc_json.as_bytes());
+            let _ = zw.start_file("project/script.rgl", opts);
+            let _ = zw.write_all(doc.rgl.as_bytes());
+            let _ = zw.start_file("project/README.txt", opts);
+            let readme = format!(
+                "摸工坊工程打包\n工程名：{}\n剧本行数：{}\n素材数：{}\n\n目录说明：\n  project/  工程与剧本\n  media/<类型>/  按媒体类型归类的素材\n  media-index.json  素材名 → 包内路径\n",
+                doc.meta.name, doc.rgl.lines().count(), media.len()
+            );
+            let _ = zw.write_all(readme.as_bytes());
+
+            // 2) 素材：按类型分目录，重名自动加序号
+            for m in &media {
+                let Some(src) = m.s("filepath").or_else(|| m.s("image")) else { continue };
+                let p = std::path::Path::new(src);
+                if !p.is_file() { skipped.push(format!("{}（文件不存在）", src)); continue; }
+                let type_dir = match m.media_type.as_str() {
+                    "Background" => "背景",
+                    "Animation" => "立绘",
+                    "Bubble" => "气泡",
+                    "Text" | "RichText" | "StrokeText" => "字体",
+                    "Audio" => "音效",
+                    "BGM" => "音乐",
+                    "FreePos" => "位置",
+                    _ => "其他",
+                };
+                let fname = p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "unnamed".into());
+                let mut rel = format!("media/{}/{}", type_dir, fname);
+                let mut i = 2;
+                while used_names.contains(&rel) {
+                    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                    let ext = p.extension().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                    rel = if ext.is_empty() {
+                        format!("media/{}/{}_{}", type_dir, stem, i)
+                    } else {
+                        format!("media/{}/{}_{}.{}", type_dir, stem, i, ext)
+                    };
+                    i += 1;
+                }
+                used_names.insert(rel.clone());
+                let bytes = match fs::read(p) {
+                    Ok(v) => v,
+                    Err(e) => { skipped.push(format!("{}（读取失败：{}）", src, e)); continue; }
+                };
+                if zw.start_file(&rel, opts).is_ok() && zw.write_all(&bytes).is_ok() {
+                    copied += 1;
+                    manifest.push(json!({
+                        "name": m.name, "type": m.media_type, "packed": rel, "source": src, "bytes": bytes.len()
+                    }));
+                } else {
+                    skipped.push(format!("{}（写入压缩包失败）", src));
+                }
+            }
+
+            // 3) 索引
+            let _ = zw.start_file("media-index.json", opts);
+            let man = serde_json::to_string_pretty(&json!({
+                "project": doc.meta.name, "packed": copied, "skipped": skipped, "media": manifest
+            })).unwrap_or_default();
+            let _ = zw.write_all(man.as_bytes());
+            if let Err(e) = zw.finish() { return json_err(500, "E_ZIP", format!("收尾失败：{}", e)); }
+
+            let size = fs::metadata(&zip_path).map(|m| m.len()).unwrap_or(0);
+            json_ok(json!({
+                "ok": true,
+                "name": format!("{}-打包.zip", name),
+                "path": zip_path.to_string_lossy(),
+                "bytes": size,
+                "files": copied,
+                "skipped": skipped,
+                "downloadUrl": format!("/api/pack/download?name={}", urlencode(&format!("{}-打包.zip", name)))
+            }))
+        }
         "/api/import" => {
             let kind = req.get("kind").and_then(|v| v.as_str()).unwrap_or("echo");
             if kind == "log" {
@@ -511,6 +626,20 @@ fn safe_name(name: &str) -> String {
     let cleaned = cleaned.trim_matches('-').to_string();
     if cleaned.is_empty() { "未命名工程".into() } else { cleaned.chars().take(64).collect() }
 }
+
+/// URL 百分号编码（用于下载链接里的中文文件名）
+fn urlencode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.as_bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(*b as char),
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+/// URL 百分号解码由原有 `url_decode` 提供
 
 fn list_projects(dir: &Path) -> Vec<Value> {
     let mut out = vec![];

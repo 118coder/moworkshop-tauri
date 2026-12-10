@@ -376,6 +376,7 @@
         else if (shot === 'ai') MW.Dialogs.openAI();
         else if (shot === 'rgpj') MW.Dialogs.openRgpj();
         else if (shot === 'settings') MW.Dialogs.openSettings();
+        else if (shot === 'ai-settings') MW.Dialogs.openSettings('ai');
         else if (shot === 'project') MW.Dialogs.openProject();
         else if (shot === 'portrait') {
           const sp = MW.S.selection.line ? (MW.parseLine(MW.getLine(MW.S.selection.line)).speakers || [])[0] : null;

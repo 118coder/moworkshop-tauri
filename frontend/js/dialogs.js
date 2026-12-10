@@ -320,6 +320,7 @@
       { id: 'json', name: '摸工坊工程', desc: '完整工程 + 时间轴，便于归档', ext: '.mow.json', icon: 'save' },
       { id: 'manifest', name: '渲染清单', desc: '给 ffmpeg / 自研渲染器的 JSON', ext: '.manifest.json', icon: 'layers' },
       { id: 'csv', name: '台词表 CSV', desc: '给剪辑与配音用的对白表', ext: '.csv', icon: 'note' },
+      { id: 'pack', name: '工程打包（含素材）', desc: '工程 + 全部用到的素材，按类型归类成 zip', ext: '.zip', icon: 'folder' },
     ];
     open({
       title: '导出', eyebrow: 'Export', size: 'wide',
@@ -372,6 +373,24 @@
               await recordWebm(10, set, box, true);
             } else if (choice === 'record') {
               await recordWebm(10, set, box, false);
+            }
+            return;
+          }
+          if (fmt === 'pack') {
+            set(8, '收集素材', '正在把工程与素材归类打包…');
+            try {
+              const r = await MW.api.projectPack(MW.S.doc);
+              set(88, '打包完成', `${r.files} 个素材 · ${(r.bytes / 1024 / 1024).toFixed(1)} MB`);
+              if (r.downloadUrl) {
+                const a = document.createElement('a');
+                a.href = r.downloadUrl; a.download = r.name;
+                document.body.appendChild(a); a.click(); a.remove();
+              }
+              set(100, '完成', '已保存：' + r.path + (r.skipped && r.skipped.length ? `（${r.skipped.length} 个素材缺失已跳过）` : ''));
+              MW.toast(`工程已打包：${r.files} 个素材`, 'ok', 2600);
+            } catch (e) {
+              set(100, '打包失败', e.message);
+              MW.toast('打包失败：' + e.message, 'err');
             }
             return;
           }
@@ -542,13 +561,14 @@
   }
 
   /* ---------------- 设置 ---------------- */
-  function openSettings() {
+  function openSettings(focusPane) {
     open({
       title: '设置', eyebrow: 'Preferences', size: 'wide', noPad: true,
       body: `<div style="display:flex;min-height:420px">
         <div class="settings-nav">
           <button class="active" data-pane="general"><svg><use href="#i-settings"/></svg>通用</button>
           <button data-pane="play"><svg><use href="#i-play"/></svg>播放</button>
+          <button data-pane="ai"><svg><use href="#i-sparkle"/></svg>AI 接口</button>
           <button data-pane="engine"><svg><use href="#i-terminal"/></svg>内核</button>
           <button data-pane="about"><svg><use href="#i-help"/></svg>关于</button>
         </div>
@@ -563,6 +583,17 @@
             <div class="setting-line"><div class="sl"><div class="t">循环播放</div><div class="d">到片尾后从头再来</div></div><div class="sc"><div class="toggle ${MW.S.loop ? 'on' : ''}" data-set="loop"></div></div></div>
             <div class="setting-line"><div class="sl"><div class="t">字幕烧录</div><div class="d">默认把台词烧进画面底部</div></div><div class="sc"><div class="toggle ${MW.S.view.subtitles ? 'on' : ''}" data-set="subtitles"></div></div></div>
             <div class="setting-line"><div class="sl"><div class="t">时间轴吸附</div><div class="d">剪辑时对齐片头、片尾与其他片段</div></div><div class="sc"><div class="toggle ${MW.S.ui.snap ? 'on' : ''}" data-set="snap"></div></div></div>
+          </div>
+          <div class="settings-pane" data-pane="ai">
+            <div class="setting-line"><div class="sl"><div class="t">接口地址（Base URL）</div><div class="d">OpenAI 兼容端点，例如 https://api.openai.com/v1 或自建代理</div></div>
+              <div class="sc"><input class="input" id="aiBase" style="width:260px" placeholder="https://api.openai.com/v1" value="${esc((window.MWAIRemote && MWAIRemote.get().baseUrl) || 'https://api.openai.com/v1')}"></div></div>
+            <div class="setting-line"><div class="sl"><div class="t">模型</div><div class="d">例如 gpt-4o-mini / deepseek-chat / qwen-plus</div></div>
+              <div class="sc"><input class="input" id="aiModel" style="width:200px" value="${esc((window.MWAIRemote && MWAIRemote.get().model) || 'gpt-4o-mini')}"></div></div>
+            <div class="setting-line"><div class="sl"><div class="t">API Key</div><div class="d">只保存在本机浏览器存储，不会上传到摸工坊服务器</div></div>
+              <div class="sc"><input class="input" id="aiKey" type="password" style="width:260px" placeholder="sk-..." value="${esc((window.MWAIRemote && MWAIRemote.get().apiKey) || '')}"></div></div>
+            <div class="setting-line"><div class="sl"><div class="t">验证</div><div class="d">保存后可用「测试连接」确认接口可用</div></div>
+              <div class="sc" style="display:flex;gap:8px;align-items:center"><button class="btn small ghost" id="aiTest">测试连接</button><span class="form-note" id="aiTestOut"></span></div></div>
+            <div class="form-note" style="margin-top:10px">AI 只会返回「插入哪一行、插什么」，由你点「应用」才写入剧本；不满意可 Ctrl+Z 撤销。未配置或调用失败时自动使用离线规则。</div>
           </div>
           <div class="settings-pane" data-pane="engine">
             <div class="kv-table"><table>
@@ -613,6 +644,40 @@
           MW.S.ui.dirty = true;
           $('#projectName').textContent = MW.S.doc.meta.name;
         };
+        // AI 接口设置
+        const aiSave = () => {
+          if (!window.MWAIRemote) return;
+          const cfg = {
+            baseUrl: box.querySelector('#aiBase').value.trim(),
+            model: box.querySelector('#aiModel').value.trim(),
+            apiKey: box.querySelector('#aiKey').value.trim(),
+          };
+          MWAIRemote.save(cfg);
+          return cfg;
+        };
+        ['#aiBase', '#aiModel', '#aiKey'].forEach((sel) => {
+          const el = box.querySelector(sel);
+          if (el) el.onchange = aiSave;
+        });
+        const aiTest = box.querySelector('#aiTest');
+        if (aiTest) aiTest.onclick = async () => {
+          aiSave();
+          const out = box.querySelector('#aiTestOut');
+          if (!MWAIRemote.enabled()) { out.textContent = '请先填好地址、模型与 Key'; return; }
+          out.textContent = '测试中…';
+          try {
+            const reply = await MWAIRemote.test();
+            out.textContent = '连接成功：' + String(reply).slice(0, 40);
+            MW.toast('AI 接口可用', 'ok', 1600);
+          } catch (e) {
+            out.textContent = '失败：' + e.message.slice(0, 120);
+            MW.toast('AI 接口测试失败', 'err');
+          }
+        };
+        if (focusPane) {
+          const nav = box.querySelector(`.settings-nav button[data-pane="${focusPane}"]`);
+          if (nav) nav.click();
+        }
       },
     });
   }
@@ -754,8 +819,9 @@
     open({
       title: 'AI 助手', eyebrow: 'Assistant', size: 'wide', noPad: true,
       body: `<div class="ai-wrap">
-        <div class="ai-top"><div class="ai-orb"><svg><use href="#i-sparkle"/></svg></div><div><div class="who">摸工坊 · 编剧助理</div><div class="st">离线规则模式 · 通过 /api/assistant</div></div>
-          <span class="badge soft" style="margin-left:auto">可撤销</span></div>
+        <div class="ai-top"><div class="ai-orb"><svg><use href="#i-sparkle"/></svg></div><div><div class="who">摸工坊 · 编剧助理</div><div class="st">${window.MWAIRemote && MWAIRemote.enabled() ? '在线模型 · ' + esc(MWAIRemote.get().model) : '离线规则模式 · 通过 /api/assistant'}</div></div>
+          <button class="btn small ghost" data-ai-setup style="margin-left:auto">接口</button>
+          <span class="badge soft">可撤销</span></div>
         <div class="ai-chat" id="aiChat">${renderAIMessages()}</div>
         <div class="ai-sugg">${['这里加暴雨', '镜头推近', '把语速改慢', '检查有没有问题', '开一个新章节'].map((s) => `<button data-ask="${s}">${s}</button>`).join('')}</div>
         <div class="ai-input"><input class="input" id="aiInput" placeholder="用一句话说你想怎么改…" autocomplete="off"><button class="send" id="aiSend"><svg><use href="#i-send"/></svg></button></div>
@@ -773,7 +839,23 @@
           chat.insertAdjacentHTML('beforeend', `<div class="msg bot" id="aiTyping"><div class="avatar">AI</div><div class="bubble"><span class="typing"><i></i><i></i><i></i></span></div></div>`);
           scroll();
           try {
-            const r = await MW.api.assistant(text, MW.S.doc, MW.S.selection.line);
+            let r;
+            if (window.MWAIRemote && MWAIRemote.enabled()) {
+              try {
+                const rr = await MWAIRemote.chat(text, MW.S.doc, MW.S.selection.line);
+                const newRgl = MWAIRemote.applyEditsToRgl(MW.S.doc.rgl, rr.edits, MW.S.selection.line);
+                r = {
+                  reply: rr.reply,
+                  patch: (rr.edits && rr.edits.length) ? { rgl: newRgl } : null,
+                  actions: ['在线模型 ' + rr.model, (rr.edits && rr.edits.length) ? `插入 ${rr.edits.length} 处改动` : '无改动'],
+                };
+              } catch (eRemote) {
+                r = await MW.api.assistant(text, MW.S.doc, MW.S.selection.line);
+                r.actions = (r.actions || []).concat(['在线模型失败，已回退本地规则']);
+              }
+            } else {
+              r = await MW.api.assistant(text, MW.S.doc, MW.S.selection.line);
+            }
             aiHistory.push({ role: 'bot', text: r.reply, patch: r.patch, actions: r.actions });
             chat.innerHTML = renderAIMessages();
             scroll();
@@ -793,6 +875,8 @@
         box.querySelector('#aiSend').onclick = () => send();
         box.querySelector('#aiInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
         box.querySelectorAll('[data-ask]').forEach((b) => b.onclick = () => send(b.dataset.ask));
+        const setup = box.querySelector('[data-ai-setup]');
+        if (setup) setup.onclick = () => { close(); openSettings('ai'); };
         chat.querySelectorAll('[data-apply]').forEach((b) => b.onclick = async () => {
           const m = aiHistory[Number(b.dataset.apply)];
           if (m && m.patch) { close(); await applyRgl(m.patch.rgl, 'AI 修改'); MW.toast('已应用'); }

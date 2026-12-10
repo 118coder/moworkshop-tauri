@@ -18,6 +18,11 @@ src-tauri/target/
 # 运行期保存的工程
 projects/
 
+# 生成的截图与无头工具缓存
+shots/
+.ui-snap-profile/
+.ui-test-profile/
+
 # 项目内部数据（不入库）
 .workbuddy/
 

@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+摸工坊 · 无头截图工具（Windows / Edge headless）
+
+用途：改 UI 时批量导出「全界面 / 全弹窗 / 全按钮」截图，做视觉回归对比。
+依赖：本机 Microsoft Edge（Windows 自带）。
+
+用法：
+  python tools/ui_snapshot.py
+  python tools/ui_snapshot.py --base http://127.0.0.1:8799 --out E:\\moworkshop-build\\shots\\ui
+  python tools/ui_snapshot.py --only normal,pro,buttons
+  python tools/ui_snapshot.py --scale 1600x900
+"""
+import argparse
+import os
+import subprocess
+import sys
+import time
+
+EDGE_CANDIDATES = [
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+]
+
+# (文件名, URL 查询串, 说明)
+SHOTS = [
+    ("01-simple",        "?mode=simple&shot=simple",   "简易模式"),
+    ("02-normal",        "?shot=normal&pick=1",        "普通模式（复刻）"),
+    ("03-normal-empty",  "?shot=normal",               "普通模式（未选素材）"),
+    ("04-pro",           "?shot=pro&mode=pro",         "专业模式（全轨道）"),
+    ("05-export",        "?shot=export",               "导出弹窗"),
+    ("06-import",        "?shot=import",               "导入弹窗"),
+    ("07-settings",      "?shot=settings",             "设置·通用"),
+    ("08-settings-ai",   "?shot=ai-settings",          "设置·AI 接口"),
+    ("09-ai",            "?shot=ai",                   "AI 助手"),
+    ("10-mcp",           "?shot=mcp",                  "MCP 面板"),
+    ("11-problems",      "?shot=problems",             "问题清单"),
+    ("12-rgpj",          "?shot=rgpj",                 "回声工程面板"),
+    ("13-project",       "?shot=project",              "工程管理"),
+    ("14-buttons",       "?shot=buttons",              "控件目录（全按钮）"),
+]
+
+
+def find_edge():
+    for p in EDGE_CANDIDATES:
+        if os.path.isfile(p):
+            return p
+    raise SystemExit("找不到 Microsoft Edge，请确认已安装（Windows 10/11 自带）。")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--base", default="http://127.0.0.1:8799", help="本地服务地址")
+    ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "shots", "ui"))
+    ap.add_argument("--only", default="", help="只截指定项，逗号分隔，如 normal,pro")
+    ap.add_argument("--scale", default="1600x900", help="窗口尺寸，默认 1600x900（16:9）")
+    ap.add_argument("--profile-root", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".ui-snap-profile"))
+    args = ap.parse_args()
+
+    edge = find_edge()
+    out_dir = os.path.abspath(args.out)
+    os.makedirs(out_dir, exist_ok=True)
+    w, h = args.scale.lower().split("x")
+
+    wanted = [s.strip() for s in args.only.split(",") if s.strip()]
+    items = [s for s in SHOTS if not wanted or any(k in s[0] for k in wanted)]
+
+    print(f"Edge   : {edge}")
+    print(f"Base   : {args.base}")
+    print(f"Output : {out_dir}")
+    print(f"共 {len(items)} 张\n")
+
+    ok = 0
+    for name, query, desc in items:
+        png = os.path.join(out_dir, f"{name}.png")
+        profile = os.path.abspath(os.path.join(args.profile_root, name))
+        cmd = [
+            edge,
+            "--headless=new", "--disable-gpu", "--hide-scrollbars",
+            "--no-first-run", "--no-default-browser-check",
+            f"--window-size={w},{h}",
+            f"--user-data-dir={profile}",
+            f"--virtual-time-budget=8000",
+            f"--screenshot={png}",
+            f"{args.base}/{query}",
+        ]
+        t0 = time.time()
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        size = os.path.getsize(png) if os.path.isfile(png) else 0
+        status = "OK " if size > 5000 else "FAIL"
+        if size > 5000:
+            ok += 1
+        print(f"[{status}] {name:<16} {desc:<12} {size/1024:7.1f} KB  {time.time()-t0:4.1f}s")
+
+    print(f"\n完成 {ok}/{len(items)} 张，目录：{out_dir}")
+    return 0 if ok == len(items) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
