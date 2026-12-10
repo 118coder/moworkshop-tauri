@@ -174,8 +174,10 @@
     const meta = metaOf(m.type);
     const path = A(m, 'filepath') || A(m, 'image');
     const isImg = path && /\.(png|jpe?g|webp|gif|bmp)$/i.test(path);
+    // 背景类铺满更饱满；立绘/气泡/文本用完整显示避免裁切
+    const fit = m.type === 'Background' ? 'cover' : 'contain';
     const body = isImg
-      ? `<img loading="lazy" src="${esc(MW.assetURL(path))}" alt="" onerror="this.style.display='none'">`
+      ? `<img loading="lazy" src="${esc(MW.assetURL(path))}" alt="" style="object-fit:${fit}" onerror="this.style.display='none'">`
       : `<div class="ph">${icon(meta.icon)}</div>`;
     const selected = S.sel && S.sel.name === m.name ? 'sel' : '';
     return `<button class="en-card ${selected}" data-card="${i}">
@@ -244,7 +246,38 @@
     if (ll != null) rows.push(rowKV('单行字数', ll));
 
     return `<div class="en-group"><div class="en-group-head">基本信息</div>${rows[0]}${rows[1]}</div>
-      <div class="en-group"><div class="en-group-head">参数</div>${rows.slice(2).join('') || rowKV('说明', '该素材没有可编辑参数')}</div>`;
+      <div class="en-group"><div class="en-group-head">参数</div>${rows.slice(2).join('') || rowKV('说明', '该素材没有可编辑参数')}</div>
+      ${quickGroupHTML(m)}`;
+  }
+
+  /** 右侧「快捷操作」：显示将要写入的语法 + 当前插入行，方便核对 */
+  function quickGroupHTML(m) {
+    const cmd = syntaxFor(m);
+    const line = (MW.S.selection && MW.S.selection.line) || 1;
+    if (!cmd) {
+      return `<div class="en-group"><div class="en-group-head">快捷操作</div>
+        <div class="en-row"><label>提示</label><div class="val">该类型在专业模式里绑定更合适</div></div>
+        <div class="en-row"><label></label><button class="mini" data-act="pro" style="width:100%">去专业模式</button></div>
+      </div>`;
+    }
+    return `<div class="en-group"><div class="en-group-head">快捷操作</div>
+      <div class="en-row"><label>插入位置</label><div class="val">当前第 ${line} 行之后</div></div>
+      <div class="en-row"><label>将写入</label><div class="val" title="${esc(cmd)}">${esc(cmd)}</div>
+        <button class="mini" data-act="copySyntax">复制</button></div>
+      <div class="en-row"><label></label>
+        <button class="mini" data-act="apply" style="width:100%">插入到剧本</button></div>
+    </div>`;
+  }
+
+  /** 素材 → 回声工坊语法（与专业模式手写等价） */
+  function syntaxFor(m) {
+    if (!m) return '';
+    if (m.type === 'Background') return `<background>:${m.name}`;
+    if (m.type === 'Animation') return `<animation>:${m.name}`;
+    if (m.type === 'Bubble') return `<bubble>:${m.name}`;
+    if (m.type === 'BGM') return `<BGM>:${m.name}`;
+    if (m.type === 'Audio') return `{${m.name}}`;
+    return '';
   }
   function rowKV(k, v) {
     return `<div class="en-row"><label>${esc(k)}</label><div class="val">${esc(v)}</div></div>`;
@@ -323,6 +356,7 @@
       case 'search': render(); break;
       case 'apply': doApply(); break;
       case 'preview': previewSound(); break;
+      case 'copySyntax': copyText(syntaxFor(S.sel)); break;
       case 'copyName': copyText(S.sel && S.sel.name); break;
       case 'copyPath': {
         const p = S.sel && (A(S.sel, 'filepath') || A(S.sel, 'image'));
