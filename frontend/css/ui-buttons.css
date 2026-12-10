@@ -1,0 +1,372 @@
+/* ============================================================
+   摸工坊 · 按钮与控件系统（Material 3 + Apple HIG 混合）
+   ------------------------------------------------------------
+   设计依据：
+   - Google Material 3：四级按钮（Filled / Filled-tonal / Outlined / Text）、
+     8% 悬停态层、12% 按下态层、2px 焦点环、8px 圆角、40dp 触控/32px 桌面。
+   - Apple HIG：克制的描边、连续圆角、字重 600 强调主操作、无硬阴影。
+   本文件最后加载，统一覆盖前面的按钮样式。
+   ============================================================ */
+
+:root {
+  --ui-primary: #1a73e8;
+  --ui-primary-hover: #1765cc;
+  --ui-primary-press: #1257ae;
+  --ui-on-primary: #ffffff;
+  --ui-tonal-bg: #e8f0fe;
+  --ui-tonal-bg-hover: #d7e6fd;
+  --ui-tonal-text: #174ea6;
+  --ui-outline: #dadce0;
+  --ui-outline-strong: #bdc1c6;
+  --ui-text: #3c4043;
+  --ui-text-2: #5f6368;
+  --ui-text-3: #80868b;
+  --ui-surface: #ffffff;
+  --ui-surface-2: #f8f9fa;
+  --ui-state-hover: rgba(60, 64, 67, 0.08);
+  --ui-state-press: rgba(60, 64, 67, 0.12);
+  --ui-focus: rgba(26, 115, 232, 0.35);
+  --ui-radius: 8px;
+  --ui-radius-s: 6px;
+  --ui-h: 32px;
+  --ui-h-sm: 28px;
+  --ui-elev-1: 0 1px 2px rgba(60, 64, 67, 0.24), 0 1px 3px rgba(60, 64, 67, 0.12);
+  --ui-elev-2: 0 2px 6px rgba(60, 64, 67, 0.24), 0 1px 2px rgba(60, 64, 67, 0.16);
+  --ui-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* ---------- 基础文本按钮（Material Text button） ---------- */
+.btn {
+  height: var(--ui-h); padding: 0 14px; border-radius: var(--ui-radius);
+  border: 1px solid transparent; background: transparent;
+  color: var(--ui-primary); font-size: 12.5px; font-weight: 500;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  transition: background 140ms var(--ui-ease), box-shadow 140ms var(--ui-ease), border-color 140ms, color 140ms;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--ui-tonal-bg); color: var(--ui-tonal-text); }
+.btn:active { background: var(--ui-tonal-bg-hover); }
+.btn svg { width: 15px; height: 15px; }
+
+/* 描边按钮（Material Outlined） */
+.btn.ghost {
+  background: var(--ui-surface); color: var(--ui-text);
+  border-color: var(--ui-outline);
+}
+.btn.ghost:hover {
+  background: var(--ui-surface-2); color: var(--ui-text);
+  border-color: var(--ui-outline-strong);
+  box-shadow: var(--ui-elev-1);
+}
+.btn.ghost:active { background: #f1f3f4; }
+
+/* 实心按钮（Material Filled / Apple 主操作） */
+.btn.primary {
+  background: var(--ui-primary); color: var(--ui-on-primary);
+  border-color: transparent; font-weight: 600;
+  box-shadow: var(--ui-elev-1);
+}
+.btn.primary:hover {
+  background: var(--ui-primary-hover); color: #fff; box-shadow: var(--ui-elev-2);
+}
+.btn.primary:active { background: var(--ui-primary-press); box-shadow: none; }
+
+.btn.small { height: var(--ui-h-sm); padding: 0 11px; font-size: 11.5px; border-radius: var(--ui-radius-s); }
+.btn.small svg { width: 13px; height: 13px; }
+.btn.danger { color: #d93025; }
+.btn.danger:hover { background: #fce8e6; color: #b3261e; }
+
+/* ---------- 图标按钮（Material Icon button，方形连续圆角） ---------- */
+.icon-btn {
+  width: 32px; height: 32px; border-radius: var(--ui-radius);
+  display: inline-grid; place-items: center;
+  color: var(--ui-text-2); background: transparent;
+  transition: background 140ms var(--ui-ease), color 140ms var(--ui-ease), box-shadow 140ms;
+  position: relative;
+}
+.icon-btn:hover { background: var(--ui-state-hover); color: var(--ui-text); }
+.icon-btn:active { background: var(--ui-state-press); }
+.icon-btn.active {
+  background: var(--ui-tonal-bg); color: var(--ui-tonal-text);
+}
+.icon-btn.active:hover { background: var(--ui-tonal-bg-hover); }
+.icon-btn svg { width: 17px; height: 17px; }
+.icon-btn:disabled { opacity: .38; cursor: default; background: transparent; }
+
+/* 焦点环（键盘可见） */
+.btn:focus-visible, .icon-btn:focus-visible, .chip:focus-visible,
+.en-actions button:focus-visible, .pro-quickbar button:focus-visible,
+.lib-tab:focus-visible, .dock-tab:focus-visible, .insp-tab:focus-visible,
+.en-cat:focus-visible, .en-ep:focus-visible, .en-card:focus-visible {
+  outline: 2px solid var(--ui-focus); outline-offset: 2px;
+}
+
+/* ---------- 顶栏控件 ---------- */
+.topbar .icon-btn {
+  width: 30px; height: 30px; border-radius: var(--ui-radius);
+  color: var(--ui-text-2);
+}
+.topbar .icon-btn:hover { background: rgba(60,64,67,.09); color: var(--ui-text); }
+.topbar .icon-btn.active { background: var(--ui-tonal-bg); color: var(--ui-tonal-text); }
+
+.topbar .ai-btn {
+  height: 30px; padding: 0 14px; border-radius: var(--ui-radius);
+  background: var(--ui-primary); color: #fff; font-size: 12px; font-weight: 600;
+  border: none; box-shadow: var(--ui-elev-1); gap: 6px;
+  transition: background 140ms var(--ui-ease), box-shadow 140ms;
+}
+.topbar .ai-btn svg { color: #fff; }
+.topbar .ai-btn:hover { background: var(--ui-primary-hover); box-shadow: var(--ui-elev-2); }
+.topbar .ai-btn:active { background: var(--ui-primary-press); box-shadow: none; }
+
+.topbar .mcp-btn {
+  height: 30px; padding: 0 12px; border-radius: var(--ui-radius);
+  background: var(--ui-surface); color: var(--ui-text);
+  border: 1px solid var(--ui-outline); font-size: 11px; font-family: var(--font-mono);
+}
+.topbar .mcp-btn:hover { background: var(--ui-surface-2); border-color: var(--ui-outline-strong); box-shadow: var(--ui-elev-1); }
+
+.topbar .btn.primary {
+  height: 30px; padding: 0 16px; border-radius: var(--ui-radius);
+  background: var(--ui-primary); color: #fff; border: none;
+  font-size: 12px; font-weight: 600; box-shadow: var(--ui-elev-1);
+}
+.topbar .btn.primary:hover { background: var(--ui-primary-hover); box-shadow: var(--ui-elev-2); }
+.topbar .btn.primary:active { background: var(--ui-primary-press); box-shadow: none; }
+.topbar .btn.primary svg { color: #fff; }
+
+/* 分段控件（Material Segmented button） */
+.topbar .seg.mode-switch,
+.tl-head .seg,
+.seg#qualitySeg {
+  display: inline-flex; align-items: center; gap: 2px;
+  height: 30px; padding: 3px; border-radius: var(--ui-radius);
+  background: #f1f3f4; border: 1px solid transparent;
+}
+.topbar .seg.mode-switch button,
+.tl-head .seg button,
+.seg#qualitySeg button {
+  height: 24px; padding: 0 12px; border-radius: var(--ui-radius-s);
+  font-size: 11.5px; color: var(--ui-text-2); font-weight: 500;
+  background: transparent; border: none;
+  transition: background 140ms var(--ui-ease), color 140ms, box-shadow 140ms;
+}
+.topbar .seg.mode-switch button:hover,
+.tl-head .seg button:hover,
+.seg#qualitySeg button:hover { background: rgba(60,64,67,.08); color: var(--ui-text); }
+.topbar .seg.mode-switch button.active,
+.tl-head .seg button.active,
+.seg#qualitySeg button.active {
+  background: #fff; color: var(--ui-primary); font-weight: 600;
+  box-shadow: 0 1px 2px rgba(60,64,67,.20), 0 1px 1px rgba(60,64,67,.12);
+}
+
+/* 项目胶囊 */
+.topbar .project-chip {
+  height: 30px; padding: 0 12px; border-radius: var(--ui-radius);
+  background: var(--ui-surface); border: 1px solid var(--ui-outline);
+  color: var(--ui-text); gap: 7px; transition: background 140ms, border-color 140ms, box-shadow 140ms;
+}
+.topbar .project-chip:hover { background: var(--ui-surface-2); border-color: var(--ui-outline-strong); box-shadow: var(--ui-elev-1); }
+
+/* ---------- 左侧深灰图标栏（Material 深色状态层） ---------- */
+.echo-rail .rail-btn {
+  border-radius: 10px; color: #bdc1c6;
+  transition: background 140ms var(--ui-ease), color 140ms;
+}
+.echo-rail .rail-btn:hover { background: rgba(255,255,255,.10); color: #fff; }
+.echo-rail .rail-btn:active { background: rgba(255,255,255,.16); }
+.echo-rail .rail-btn.active {
+  background: rgba(26,115,232,.24); color: #e8f0fe;
+  box-shadow: none;
+}
+.echo-rail .rail-btn.active::after { display: none; }
+
+/* ---------- 标签页（Material Primary tabs / pill） ---------- */
+.library .lib-tab,
+.dock-tab,
+.insp-tab {
+  height: 28px; padding: 0 11px; border-radius: var(--ui-radius-s);
+  font-size: 11.5px; font-weight: 500; color: var(--ui-text-2);
+  background: transparent; border: 1px solid transparent;
+  transition: background 140ms, color 140ms;
+}
+.library .lib-tab:hover, .dock-tab:hover, .insp-tab:hover {
+  background: rgba(60,64,67,.07); color: var(--ui-text);
+}
+.library .lib-tab.active,
+.dock-tab.active,
+.insp-tab.active {
+  background: var(--ui-tonal-bg); color: var(--ui-tonal-text);
+  border-color: transparent; box-shadow: none; font-weight: 600;
+}
+.library .lib-tab.active svg, .dock-tab.active svg, .insp-tab.active svg { color: var(--ui-primary); }
+.insp-tab { border-radius: var(--ui-radius-s); border-bottom: none; }
+.insp-tab.active { border-bottom: none; }
+
+/* ---------- 普通模式：分类、卡片、底部动作条 ---------- */
+.en-cat {
+  border-radius: var(--ui-radius-s); padding: 7px 10px;
+  transition: background 140ms, color 140ms, box-shadow 140ms;
+}
+.en-cat:hover { background: var(--ui-surface-2); }
+.en-cat.active {
+  background: var(--ui-tonal-bg); color: var(--ui-tonal-text);
+  border-color: transparent; box-shadow: none; font-weight: 600;
+}
+.en-cat.active svg { color: var(--ui-primary); }
+.en-cat.active .cnt { color: var(--ui-tonal-text); }
+
+.en-ep { border-radius: var(--ui-radius-s); padding: 6px 10px; }
+.en-ep:hover { background: var(--ui-surface-2); }
+.en-ep.active {
+  background: var(--ui-tonal-bg); color: var(--ui-tonal-text);
+  box-shadow: none; font-weight: 600;
+}
+
+.en-proj .ptools button {
+  border-radius: var(--ui-radius-s); border: 1px solid var(--ui-outline);
+  background: var(--ui-surface); color: var(--ui-text-2);
+  transition: background 140ms, border-color 140ms, box-shadow 140ms, color 140ms;
+}
+.en-proj .ptools button:hover {
+  background: var(--ui-surface-2); color: var(--ui-primary);
+  border-color: var(--ui-outline-strong); box-shadow: var(--ui-elev-1);
+}
+
+.en-search input {
+  height: 30px; border-radius: var(--ui-radius);
+  border: 1px solid var(--ui-outline); background: var(--ui-surface);
+  color: var(--ui-text); font-size: 12px;
+  transition: border-color 140ms, box-shadow 140ms;
+}
+.en-search input:hover { border-color: var(--ui-outline-strong); }
+.en-search input:focus { border-color: var(--ui-primary); box-shadow: 0 0 0 2px var(--ui-focus); }
+
+.en-search button {
+  height: 30px; padding: 0 16px; border-radius: var(--ui-radius);
+  background: var(--ui-primary); color: #fff; border: none;
+  font-size: 12px; font-weight: 600; box-shadow: var(--ui-elev-1);
+}
+.en-search button:hover { background: var(--ui-primary-hover); box-shadow: var(--ui-elev-2); }
+.en-search button:active { background: var(--ui-primary-press); box-shadow: none; }
+
+/* 素材卡片：Material elevated card + 悬停抬升 */
+.en-card {
+  border-radius: var(--ui-radius); border: 1px solid #e8eaed;
+  box-shadow: 0 1px 2px rgba(60,64,67,.10);
+  transition: box-shadow 160ms var(--ui-ease), transform 160ms var(--ui-ease), border-color 160ms;
+}
+.en-card:hover { border-color: #d2d5d9; transform: translateY(-2px); box-shadow: var(--ui-elev-2); }
+.en-card.sel {
+  border-color: var(--ui-primary);
+  box-shadow: 0 0 0 2px rgba(26,115,232,.28), var(--ui-elev-2);
+}
+.en-card.sel::after {
+  background: var(--ui-primary);
+}
+.en-card .head { height: 28px; font-weight: 600; letter-spacing: .01em; }
+
+/* 底部动作条：改成浅色工具条 + Material 按钮 */
+.en-actions {
+  background: var(--ui-surface);
+  border-top: 1px solid var(--ui-outline);
+  box-shadow: 0 -1px 3px rgba(60,64,67,.06);
+  padding: 0 14px; gap: 8px;
+}
+.en-actions button {
+  height: 32px; padding: 0 16px; border-radius: var(--ui-radius);
+  color: var(--ui-primary); background: transparent;
+  font-size: 12px; font-weight: 500; border: 1px solid transparent;
+  transition: background 140ms var(--ui-ease), border-color 140ms, box-shadow 140ms;
+}
+.en-actions button:hover { background: var(--ui-tonal-bg); color: var(--ui-tonal-text); }
+.en-actions button.primary {
+  background: var(--ui-primary); color: #fff; border-color: transparent;
+  font-weight: 600; box-shadow: var(--ui-elev-1);
+}
+.en-actions button.primary:hover { background: var(--ui-primary-hover); box-shadow: var(--ui-elev-2); }
+.en-actions button.primary:active { background: var(--ui-primary-press); box-shadow: none; }
+.en-actions .status {
+  color: var(--ui-text-2); background: #f1f3f4;
+  padding: 4px 12px; border-radius: 999px; font-size: 10.5px;
+}
+
+/* 属性区小按钮（Material Filled-tonal） */
+.en-row .mini {
+  height: 28px; padding: 0 13px; border-radius: var(--ui-radius-s);
+  background: var(--ui-tonal-bg); color: var(--ui-tonal-text);
+  border: 1px solid transparent; font-weight: 600; font-size: 11px;
+  box-shadow: none;
+}
+.en-row .mini:hover { background: var(--ui-tonal-bg-hover); }
+.en-row .mini:active { background: #c6dafc; }
+.en-row .val { border-radius: var(--ui-radius-s); border-color: #e2e4e8; background: #fafbfc; }
+.en-swatch { border-radius: var(--ui-radius-s); }
+
+/* ---------- 专业模式快捷演出条 ---------- */
+.pro-quickbar {
+  border-radius: var(--ui-radius); border: 1px solid var(--ui-outline);
+  box-shadow: 0 1px 2px rgba(60,64,67,.08);
+  padding: 6px 10px;
+}
+.pro-quickbar button {
+  height: 28px; padding: 0 12px; border-radius: var(--ui-radius-s);
+  border: 1px solid var(--ui-outline); background: var(--ui-surface);
+  color: var(--ui-text); font-size: 11.5px; font-weight: 500;
+  transition: background 140ms, border-color 140ms, box-shadow 140ms, color 140ms;
+}
+.pro-quickbar button:hover {
+  background: var(--ui-tonal-bg); color: var(--ui-tonal-text);
+  border-color: transparent; box-shadow: var(--ui-elev-1);
+}
+.pro-quickbar button svg { color: var(--ui-primary); }
+
+/* ---------- 播放控制条 ---------- */
+.transport { border-color: var(--ui-outline); }
+.transport .play-btn {
+  width: 36px; height: 36px; border-radius: 50%;
+  background: var(--ui-primary); color: #fff; border: none;
+  box-shadow: var(--ui-elev-1);
+  transition: background 140ms, box-shadow 140ms, transform 140ms;
+}
+.transport .play-btn:hover { background: var(--ui-primary-hover); box-shadow: var(--ui-elev-2); transform: none; }
+.transport .play-btn:active { background: var(--ui-primary-press); transform: scale(.97); box-shadow: none; }
+.transport .play-btn svg { color: #fff; }
+.transport .icon-btn { border-radius: var(--ui-radius-s); }
+
+/* 速度胶囊 / 小标签（Material chip） */
+.speed-chip, .chip {
+  height: 28px; padding: 0 12px; border-radius: 999px;
+  background: var(--ui-surface); border: 1px solid var(--ui-outline);
+  color: var(--ui-text-2); font-size: 11px;
+  transition: background 140ms, border-color 140ms, color 140ms;
+}
+.speed-chip:hover, .chip:hover { background: var(--ui-surface-2); border-color: var(--ui-outline-strong); color: var(--ui-text); }
+
+/* ---------- 输入控件（Material outlined field） ---------- */
+.input, input[type=text], input[type=number], select, textarea {
+  border-radius: var(--ui-radius-s); border: 1px solid var(--ui-outline);
+  background: var(--ui-surface); color: var(--ui-text); font-size: 12px;
+  transition: border-color 140ms, box-shadow 140ms;
+}
+.input:hover, input[type=text]:hover, input[type=number]:hover, select:hover {
+  border-color: var(--ui-outline-strong);
+}
+.input:focus, input[type=text]:focus, input[type=number]:focus, select:focus, textarea:focus {
+  border-color: var(--ui-primary); box-shadow: 0 0 0 2px var(--ui-focus); outline: none;
+}
+
+/* ---------- 弹窗按钮 ---------- */
+.modal-foot .btn { min-width: 84px; }
+.modal-close { border-radius: 50%; }
+.modal-close:hover { background: var(--ui-state-hover); color: var(--ui-text); }
+
+/* 减少动画偏好 */
+@media (prefers-reduced-motion: reduce) {
+  .btn, .icon-btn, .en-card, .pro-quickbar button, .en-actions button,
+  .lib-tab, .dock-tab, .insp-tab, .en-cat, .en-ep {
+    transition: none !important;
+  }
+  .en-card:hover { transform: none; }
+}
