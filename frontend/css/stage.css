@@ -1,0 +1,89 @@
+/* ============ 舞台 ============ */
+.stage-frame {
+  flex: 1 1 auto; min-height: 0; position: relative;
+  display: flex; align-items: center; justify-content: center;
+}
+.stage-shell {
+  position: relative; flex: 0 0 auto;
+  border-radius: 9px; overflow: hidden;
+  background: #050506;
+  box-shadow:
+    0 0 0 1px rgba(237, 231, 218, 0.1),
+    0 2px 0 rgba(255, 255, 255, 0.04) inset,
+    0 24px 70px rgba(0, 0, 0, 0.62),
+    0 4px 16px rgba(0, 0, 0, 0.45);
+  transition: box-shadow 220ms var(--ease);
+}
+.stage-shell:hover { box-shadow: 0 0 0 1px rgba(237, 231, 218, 0.16), 0 24px 80px rgba(0, 0, 0, 0.68), 0 0 0 5px rgba(228, 180, 95, 0.03); }
+.stage-shell canvas { display: block; width: 100%; height: 100%; }
+.stage-grain {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0.22; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+}
+.stage-corner {
+  position: absolute; width: 14px; height: 14px; border-color: rgba(237, 231, 218, 0.22);
+  border-style: solid; border-width: 0; pointer-events: none;
+}
+.stage-corner.tl { left: 8px; top: 8px; border-left-width: 1px; border-top-width: 1px; }
+.stage-corner.tr { right: 8px; top: 8px; border-right-width: 1px; border-top-width: 1px; }
+.stage-corner.bl { left: 8px; bottom: 8px; border-left-width: 1px; border-bottom-width: 1px; }
+.stage-corner.br { right: 8px; bottom: 8px; border-right-width: 1px; border-bottom-width: 1px; }
+
+.stage-badge {
+  position: absolute; top: 12px; left: 12px; display: flex; align-items: center; gap: 6px;
+  height: 24px; padding: 0 8px; border-radius: 6px;
+  background: rgba(8, 9, 11, 0.62); border: 1px solid rgba(237, 231, 218, 0.12);
+  backdrop-filter: blur(8px); font-size: 10.5px; color: var(--text-2); z-index: 3;
+  font-family: var(--font-mono); letter-spacing: .03em;
+}
+.stage-badge .rec { width: 5px; height: 5px; border-radius: 50%; background: var(--gold); }
+.stage-badge .sep { color: var(--text-3); }
+.stage-badge b { color: var(--text); font-weight: 500; }
+.stage-hud {
+  position: absolute; right: 10px; top: 10px; display: flex; align-items: center; gap: 1px;
+  padding: 3px; border-radius: 7px; background: rgba(8, 9, 11, 0.56);
+  border: 1px solid rgba(237, 231, 218, 0.1); backdrop-filter: blur(10px); z-index: 4;
+  opacity: 0.62; transition: opacity 160ms var(--ease);
+}
+.stage-shell:hover .stage-hud { opacity: 1; }
+.stage-hud .icon-btn { width: 24px; height: 24px; border-radius: 5px; }
+.stage-hud .icon-btn svg { width: 13px; height: 13px; }
+.stage-hud .divider.vert { height: 12px; margin: 0 3px; }
+.stage-hud .zoom-val { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-3); min-width: 30px; text-align: center; }
+
+.stage-hint {
+  display: none;
+}
+.stage-hint .dot { width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+.stage-hint.fade { animation: hintFade 5s var(--ease) 3s forwards; }
+@keyframes hintFade { to { opacity: 0; } }
+
+.stage-loading {
+  position: absolute; inset: 0; display: grid; place-items: center; z-index: 8;
+  background: rgba(5, 5, 6, 0.55); backdrop-filter: blur(2px);
+}
+.stage-loading .spin {
+  width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid rgba(237, 231, 218, 0.15);
+  border-top-color: var(--gold); animation: spin 700ms linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 舞台空态 */
+.stage-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text-3); text-align: center; padding: 30px; }
+.stage-empty .mark { width: 52px; height: 52px; border-radius: 14px; border: 1px dashed var(--line-2); display: grid; place-items: center; }
+.stage-empty .mark svg { width: 22px; height: 22px; opacity: .6; }
+
+/* 预览缩放控件浮层 */
+.stage-float {
+  position: absolute; top: 12px; right: 12px; z-index: 5;
+  display: flex; gap: 4px; align-items: center;
+}
+.stage-float .chip { background: rgba(8, 9, 11, 0.55); backdrop-filter: blur(8px); border-color: rgba(237,231,218,.12); }
+
+/* 全屏模式 */
+body.focus-stage .stage-hint { display: none; }
+body.focus-stage .stage-badge { top: 18px; left: 18px; }
+body.focus-stage .stage-hud { bottom: 18px; right: 18px; }
+/* 舞台内 HUD 与顶部工具重复，默认收起，让画面干净 */
+.stage-hud { display: none; }
+.stage-area { background: radial-gradient(120% 90% at 50% 0%, rgba(255,255,255,.018), transparent 60%); }

@@ -1,0 +1,10 @@
+[package]
+name = "moworkshop-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+moworkshop-kernel = { path = "../kernel" }
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,983 @@
+/* 摸工坊 · 弹窗：导入 / 导出 / 问题 / 历史 / 设置 / AI / MCP / 工程 / 引导 */
+(function () {
+  'use strict';
+  const MW = window.MW;
+  const { $, $$, esc, clamp, fmtTime } = MW;
+  let modal = { root: null, box: null, resolve: null };
+  let aiHistory = [];
+  let mcpState = { tools: [], selected: null, response: '' };
+  let recording = false;
+
+  /* ---------------- 基础 ---------------- */
+  function init() {
+    modal.root = $('#modalRoot');
+    modal.box = $('#modalBox');
+    modal.root.addEventListener('click', (e) => {
+      if (e.target.closest('[data-close]')) close();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && modal.root.classList.contains('open')) close();
+    });
+    window.addEventListener('resize', () => { if (MW.Stage) MW.Stage.resize(); });
+  }
+
+  function open(opts) {
+    const { title, sub, eyebrow, size = '', body = '', footer = '', mount, onClose } = opts;
+    modal.box.className = 'modal ' + size;
+    modal.box.innerHTML = `
+      <div class="modal-head">
+        <div class="mh-body">${eyebrow ? `<div class="eyebrow">${esc(eyebrow)}</div>` : ''}
+          <div class="modal-title" id="modalTitle">${esc(title || '')}</div>
+          ${sub ? `<div class="modal-sub">${sub}</div>` : ''}
+        </div>
+        <button class="modal-close" data-close="1" aria-label="关闭"><svg><use href="#i-close"/></svg></button>
+      </div>
+      <div class="modal-body ${opts.noPad ? 'no-pad' : ''}">${body}</div>
+      ${footer ? `<div class="modal-foot">${footer}</div>` : ''}`;
+    modal.onClose = onClose || null;
+    modal.root.classList.add('open');
+    modal.root.setAttribute('aria-hidden', 'false');
+    if (mount) mount(modal.box);
+    const first = modal.box.querySelector('input, textarea, button.primary');
+    if (first) setTimeout(() => first.focus(), 60);
+    return modal.box;
+  }
+
+  function close() {
+    if (!modal.root.classList.contains('open')) return;
+    if (recording) return MW.toast('正在录制，完成后再关闭', 'warn');
+    modal.root.classList.remove('open');
+    modal.root.setAttribute('aria-hidden', 'true');
+    if (modal.onClose) { try { modal.onClose(); } catch (e) {} }
+    modal.onClose = null;
+  }
+  MW.closeModal = close;
+
+  function download(filename, content, mime = 'text/plain;charset=utf-8') {
+    const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  async function applyRgl(newRgl, label = '应用修改') {
+    if (!MW.S.doc || newRgl == null || newRgl === MW.S.doc.rgl) return false;
+    MW.mark(label);
+    const old = MW.S.doc.rgl;
+    MW.S.doc.rgl = newRgl;
+    MW.S.ui.dirty = true;
+    if (old.split('\n').length !== newRgl.split('\n').length) {
+      try {
+        const r = await MW.api.remap(old, newRgl, MW.S.doc.overrides);
+        if (r.overrides) MW.S.doc.overrides = r.overrides;
+      } catch (e) {}
+    }
+    await MW.compileNow();
+    return true;
+  }
+  MW.applyRgl = applyRgl;
+
+  /* ---------------- 打开回声工程 ---------------- */
+  function openRgpj() {
+    const cur = MW.S.source || {};
+    const def = cur.path || 'D:/跑团/无限开拓地带/工程/无限开拓地带 .rgpj';
+    const episodes = MW.S.episodes || [];
+    open({
+      title: '打开回声工坊工程', eyebrow: '兼容 · .rgpj', size: 'wide',
+      sub: '直接读取原工程的剧本、媒体定义、角色表与立绘路径；不改动原文件。',
+      body: `
+        <div class="field"><label>工程文件路径（.rgpj）</label>
+          <input class="input mono" id="rgpjPath" value="${esc(def)}" placeholder="D:/.../工程.rgpj" spellcheck="false"></div>
+        <div class="form-note">路径由本地服务读取；首次打开时会把工程目录加入只读素材白名单，用于舞台显示图片与播放语音。</div>
+        <div class="section-label">剧集<span class="line"></span></div>
+        <div class="pill-row" id="rgpjEps">${episodes.length ? episodes.map((e) => `<button class="pill ${cur.episode === e ? 'active' : ''}" data-ep="${esc(e)}">${esc(e)}</button>`).join('') : '<span class="dim">输入路径后点「读取剧集」</span>'}</div>
+        <div class="error-banner" id="rgpjErr" hidden style="position:static;transform:none;margin-top:12px;max-width:none"></div>
+        <div class="section-label">会发生什么<span class="line"></span></div>
+        <div class="kv-table"><table>
+          <tr><td>剧本</td><td>按集转换，保留注释、演出方法、音效与语音时间</td></tr>
+          <tr><td>媒体</td><td>保留原参数（位置、缩放、字体、颜色），背景与立绘仍用原文件</td></tr>
+          <tr><td>角色</td><td>角色表差分、显示名、语速等列全部保留</td></tr>
+          <tr><td>限制</td><td>先支持「读入 + 改稿 + 导出 rgl/srt」，不直接回写 .rgpj</td></tr>
+        </table></div>`,
+      footer: `<button class="btn small ghost" data-close="1">取消</button>
+        <div class="right"><button class="btn ghost" id="rgpjList">读取剧集</button>
+        <button class="btn primary" id="rgpjOpen">打开工程</button></div>`,
+      mount(box) {
+        const pathEl = box.querySelector('#rgpjPath');
+        const err = box.querySelector('#rgpjErr');
+        const list = async (ep) => {
+          err.hidden = true;
+          try {
+            const r = await MW.api.rgpjOpen(pathEl.value.trim(), ep || null);
+            MW.S.doc = r.doc;
+            MW.S.summary = r.summary;
+            MW.S.diags = r.diagnostics || { errors: [], warnings: [] };
+            MW.S.episodes = r.episodes || [];
+            MW.S.source = { kind: 'rgpj', path: r.sourcePath, episode: r.episode, episodes: r.episodes };
+            MW.S.selection.line = 0;
+            MW.S.time = 0;
+            MW.S.undo.length = 0; MW.S.redo.length = 0;
+            MW.Stage.prepare();
+            await MW.compileNow();
+            MW.emit('doc'); MW.emit('mode');
+            close();
+            MW.toast(`已打开「${r.doc.meta.name}」`);
+          } catch (e) {
+            err.hidden = false;
+            err.innerHTML = `<svg><use href="#i-warning"/></svg><span>${esc(e.message)}</span>`;
+          }
+        };
+        box.querySelector('#rgpjList').onclick = async () => {
+          err.hidden = true;
+          try {
+            const r = await MW.api.rgpjOpen(pathEl.value.trim(), null);
+            MW.S.episodes = r.episodes || [];
+            box.querySelector('#rgpjEps').innerHTML = MW.S.episodes.map((e) => `<button class="pill ${r.episode === e ? 'active' : ''}" data-ep="${esc(e)}">${esc(e)}</button>`).join('');
+            bindEps();
+            MW.toast(`找到 ${MW.S.episodes.length} 集`);
+          } catch (e) { err.hidden = false; err.innerHTML = `<svg><use href="#i-warning"/></svg><span>${esc(e.message)}</span>`; }
+        };
+        box.querySelector('#rgpjOpen').onclick = () => list(null);
+        function bindEps() {
+          box.querySelectorAll('#rgpjEps [data-ep]').forEach((b) => b.onclick = () => list(b.dataset.ep));
+        }
+        bindEps();
+      },
+    });
+  }
+
+  function openEpisodes() {
+    const eps = MW.S.episodes || [];
+    if (!eps.length) return openRgpj();
+    open({
+      title: '切换剧集', size: 'narrow', eyebrow: '回声工坊工程',
+      body: `<div class="project-list">${eps.map((e) => `<div class="project-row" data-ep="${esc(e)}">
+        <div class="pr-cover"></div><div><div class="pr-name">${esc(e)} ${MW.S.source && MW.S.source.episode === e ? '<span class="badge soft">当前</span>' : ''}</div>
+        <div class="pr-meta">同一工程 · 切换后重新编译</div></div><button class="btn small ghost pr-open">打开</button></div>`).join('')}</div>`,
+      mount(box) {
+        box.querySelectorAll('[data-ep]').forEach((row) => row.onclick = async () => {
+          try {
+            const r = await MW.api.rgpjOpen(MW.S.source.path, row.dataset.ep);
+            MW.S.doc = r.doc; MW.S.summary = r.summary; MW.S.diags = r.diagnostics || MW.S.diags;
+            MW.S.source.episode = r.episode; MW.S.episodes = r.episodes;
+            MW.S.selection.line = 0; MW.S.time = 0;
+            await MW.compileNow(); MW.emit('doc');
+            close(); MW.toast(`已切到 ${r.episode}`);
+          } catch (e) { MW.toast(e.message, 'err'); }
+        });
+      },
+    });
+  }
+
+  /* ---------------- 导入 ---------------- */
+  function openImport() {
+    open({
+      title: '导入素材与剧本', eyebrow: 'Import', size: 'wide',
+      sub: '回声工坊三件套、聊天日志，或直接打开 .rgpj 工程。',
+      body: `<div class="import-source">
+        <button class="choice-card active" data-src="echo"><div class="ci"><svg><use href="#i-import"/></svg></div><div class="cn">回声工坊三件套</div><div class="cd">剧本 .rgl + 媒体定义 + 角色表</div></button>
+        <button class="choice-card" data-src="log"><div class="ci"><svg><use href="#i-note"/></svg></div><div class="cn">聊天日志</div><div class="cd">QQ / 海豹骰 → 台词</div></button>
+        <button class="choice-card" data-src="rgpj"><div class="ci"><svg><use href="#i-folder"/></svg></div><div class="cn">.rgpj 工程</div><div class="cd">直接打开完整工程</div></button>
+      </div>
+      <div class="import-pane active" data-pane="echo">
+        <div class="form-grid">
+          <div class="field"><label>剧本 .rgl</label><textarea class="textarea mono" id="impRgl" placeholder="粘贴剧本，或拖文件进来" style="min-height:110px"></textarea></div>
+          <div class="field"><label>媒体定义 .txt</label><textarea class="textarea mono" id="impMedia" placeholder="粘贴媒体定义（可留空）" style="min-height:110px"></textarea></div>
+          <div class="field"><label>角色表 .tsv</label><textarea class="textarea mono" id="impChars" placeholder="粘贴角色表（可留空）" style="min-height:110px"></textarea></div>
+          <div class="field"><label>应用方式</label><div class="merge-opt"><button class="chip active" data-merge="replace">替换当前</button><button class="chip" data-merge="append">合并</button></div>
+            <div class="form-note">合并时媒体与角色按名字去重，剧本追加到末尾。</div></div>
+        </div>
+        <div class="dropzone" id="impDrop"><svg><use href="#i-upload"/></svg>把 .rgl / .txt / .tsv 拖到这里，自动分栏</div>
+        <div class="preview-box"><div class="ph"><span>解析预览</span><span id="impStat">等待输入</span></div><pre id="impPre">粘贴或拖入文件后，这里会显示行数、角色数与问题。</pre></div>
+        <div class="modal-foot" style="padding-left:0;padding-right:0;background:transparent"><button class="btn ghost" id="impCheck">先检查</button><div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="impApply">应用</button></div></div>
+      </div>
+      <div class="import-pane" data-pane="log">
+        <div class="field"><label>聊天记录</label><textarea class="textarea mono" id="logText" placeholder="把 QQ 导出、QQ 频道、复制文本或海豹骰日志粘进来" style="min-height:160px"></textarea></div>
+        <div class="field" style="margin-top:8px"><label>格式</label><select class="select" id="logFmt"><option value="auto">自动识别</option><option value="qqexport">QQ 导出</option><option value="qqchannel">QQ 频道</option><option value="qqcopy">QQ 复制</option><option value="sealdice">海豹骰</option><option value="plain">纯文本</option></select></div>
+        <div class="preview-box"><div class="ph"><span>转成台词</span><span id="logStat">等待输入</span></div><pre id="logPre">识别后显示发言人数与转换结果。</pre></div>
+        <div class="modal-foot" style="padding-left:0;padding-right:0;background:transparent"><button class="btn ghost" id="logCheck">识别</button><div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="logApply">应用</button></div></div>
+      </div>
+      <div class="import-pane" data-pane="rgpj" style="text-align:center;padding:26px 10px">
+        <div class="ci" style="width:42px;height:42px;margin:0 auto 10px;border-radius:11px;background:rgba(228,180,95,.1);color:var(--gold);display:grid;place-items:center"><svg style="width:20px;height:20px"><use href="#i-folder"/></svg></div>
+        <div style="font-size:12px;color:var(--text-2)">直接读取完整工程，保留媒体、角色、剧集</div>
+        <button class="btn primary" id="impOpenRgpj" style="margin-top:14px">打开 .rgpj 工程</button>
+      </div>`,
+      mount(box) {
+        let src = 'echo', merge = 'replace';
+        box.querySelectorAll('.import-source [data-src]').forEach((b) => b.onclick = () => {
+          src = b.dataset.src;
+          box.querySelectorAll('.import-source .choice-card').forEach((x) => x.classList.toggle('active', x === b));
+          box.querySelectorAll('.import-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === src));
+          if (src === 'rgpj') setTimeout(() => { close(); openRgpj(); }, 10);
+        });
+        box.querySelectorAll('[data-merge]').forEach((b) => b.onclick = () => {
+          merge = b.dataset.merge;
+          box.querySelectorAll('[data-merge]').forEach((x) => x.classList.toggle('active', x === b));
+        });
+        box.querySelector('#impOpenRgpj').onclick = () => { close(); openRgpj(); };
+        const fileTo = (f) => {
+          const r = new FileReader();
+          r.onload = () => {
+            const ext = f.name.split('.').pop().toLowerCase();
+            if (ext === 'rgl') box.querySelector('#impRgl').value = r.result;
+            else if (ext === 'tsv' || ext === 'csv') box.querySelector('#impChars').value = r.result;
+            else box.querySelector('#impMedia').value = r.result;
+            check();
+          };
+          r.readAsText(f, 'utf-8');
+        };
+        const drop = box.querySelector('#impDrop');
+        drop.onclick = () => {
+          const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true;
+          inp.accept = '.rgl,.txt,.tsv,.csv';
+          inp.onchange = () => [...inp.files].forEach(fileTo);
+          inp.click();
+        };
+        drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('drag'); };
+        drop.ondragleave = () => drop.classList.remove('drag');
+        drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('drag'); [...e.dataTransfer.files].forEach(fileTo); };
+
+        async function check() {
+          const rgl = box.querySelector('#impRgl').value, media = box.querySelector('#impMedia').value, chars = box.querySelector('#impChars').value;
+          if (!rgl.trim() && !media.trim() && !chars.trim()) return;
+          box.querySelector('#impStat').textContent = '检查中…';
+          try {
+            const r = await MW.api.importEcho({ rgl, media, chars });
+            box.querySelector('#impStat').textContent = `${r.scriptLines} 行 · ${r.charRows} 角色 · ${(r.errors || []).length} 错误`;
+            box.querySelector('#impPre').textContent = [
+              `媒体：${r.mediaCount} 个（${(r.mediaTypes || []).join('、') || '无'}）`,
+              `角色：${(r.charNames || []).join('、') || '无'}`,
+              `剧本：${r.scriptLines} 行`,
+              ...(r.errors || []).slice(0, 6).map((e) => `错误 第${e.line || '?'}行 ${e.message}`),
+              ...(r.warnings || []).slice(0, 6).map((e) => `提醒 第${e.line || '?'}行 ${e.message}`),
+            ].join('\n');
+          } catch (e) { box.querySelector('#impPre').textContent = e.message; }
+        }
+        box.querySelector('#impCheck').onclick = check;
+        box.querySelector('#impApply').onclick = async () => {
+          const rgl = box.querySelector('#impRgl').value;
+          if (!rgl.trim()) return MW.toast('至少要有剧本', 'warn');
+          const media = box.querySelector('#impMedia').value, chars = box.querySelector('#impChars').value;
+          MW.mark('导入剧本');
+          if (merge === 'replace') {
+            MW.S.doc.rgl = rgl;
+            if (media.trim()) MW.S.doc.media = media;
+            if (chars.trim()) MW.S.doc.chars = chars;
+          } else {
+            const old = MW.S.doc.rgl.trimEnd();
+            MW.S.doc.rgl = old + '\n' + rgl;
+            if (media.trim()) MW.S.doc.media = mergeText(MW.S.doc.media, media, /^([^\s=]+)\s*=/);
+            if (chars.trim()) MW.S.doc.chars = mergeText(MW.S.doc.chars, chars, null);
+          }
+          MW.S.ui.dirty = true;
+          close();
+          await MW.compileNow();
+          MW.emit('doc');
+          MW.toast('已导入');
+        };
+        box.querySelector('#logCheck').onclick = async () => {
+          const text = box.querySelector('#logText').value;
+          if (!text.trim()) return;
+          try {
+            const r = await MW.api.importLog(text, box.querySelector('#logFmt').value);
+            box.querySelector('#logStat').textContent = `${r.lines} 条 · ${r.speakers.length} 人`;
+            box.querySelector('#logPre').textContent = `说话人：${r.speakers.join('、')}\n\n${r.rgl.slice(0, 600)}${r.rgl.length > 600 ? '\n…' : ''}`;
+            box.dataset.logDoc = JSON.stringify(r);
+          } catch (e) { box.querySelector('#logPre').textContent = e.message; }
+        };
+        box.querySelector('#logApply').onclick = async () => {
+          if (!box.dataset.logDoc) return MW.toast('先点「识别」', 'warn');
+          const r = JSON.parse(box.dataset.logDoc);
+          MW.mark('导入聊天日志');
+          MW.S.doc.rgl = r.rgl;
+          if (r.chars) MW.S.doc.chars = r.chars;
+          MW.S.ui.dirty = true;
+          close();
+          await MW.compileNow();
+          MW.emit('doc');
+          MW.toast(`已导入 ${r.lines} 条发言`);
+        };
+      },
+    });
+  }
+
+  function mergeText(base, add, keyRe) {
+    if (!keyRe) return base.trimEnd() + '\n' + add;
+    const seen = new Set();
+    base.split('\n').forEach((l) => { const m = l.match(keyRe); if (m) seen.add(m[1]); });
+    const extra = add.split('\n').filter((l) => { const m = l.match(keyRe); return m && !seen.has(m[1]) && !l.trim().startsWith('#'); });
+    return base.trimEnd() + '\n' + extra.join('\n');
+  }
+
+  /* ---------------- 导出 ---------------- */
+  function openExport() {
+    const formats = [
+      { id: 'video', name: '视频', desc: '录 10 秒 WebM 或导出渲染清单（正式 MP4 由渲染器出片）', ext: 'webm / json', icon: 'film' },
+      { id: 'srt', name: '字幕 SRT', desc: '按句时间码，可再压进视频', ext: '.srt', icon: 'subtitles' },
+      { id: 'rgl', name: '回声工坊剧本', desc: '可直接粘回回声工坊', ext: '.rgl', icon: 'code' },
+      { id: 'json', name: '摸工坊工程', desc: '完整工程 + 时间轴，便于归档', ext: '.mow.json', icon: 'save' },
+      { id: 'manifest', name: '渲染清单', desc: '给 ffmpeg / 自研渲染器的 JSON', ext: '.manifest.json', icon: 'layers' },
+      { id: 'csv', name: '台词表 CSV', desc: '给剪辑与配音用的对白表', ext: '.csv', icon: 'note' },
+    ];
+    open({
+      title: '导出', eyebrow: 'Export', size: 'wide',
+      sub: '分辨率、帧率等参数跟随工程；演示版视频用浏览器录制 10 秒 WebM，正式版由 Rust 渲染器出片。',
+      body: `<div class="export-grid">${formats.map((f, i) => `<button class="export-card ${i === 0 ? 'active' : ''}" data-fmt="${f.id}">
+        <div class="en"><svg><use href="#i-${f.icon}"/></svg>${f.name}</div><div class="ed">${f.desc}</div><div class="eb">${f.ext}</div></button>`).join('')}</div>
+        <div id="expOptions" style="margin-top:12px">
+          <div class="form-grid">
+            <div class="field"><label>分辨率</label><select class="select"><option>1920 × 1080（原工程）</option><option>1280 × 720</option></select></div>
+            <div class="field"><label>帧率</label><select class="select"><option>${MW.S.tl ? MW.S.tl.fps : 30} fps（原工程）</option><option>60 fps</option></select></div>
+          </div>
+          <div class="toggle-row" style="margin-top:4px"><div><div class="t">兼容模式</div><div class="d">把摸工坊扩展命令写成注释，保证回声工坊能打开</div></div><div class="toggle" id="expCompat"></div></div>
+        </div>
+        <div class="export-note"><svg><use href="#i-help"/></svg><span id="expNote">视频：优先「导出渲染清单」；演示版也可以直接录前 10 秒 WebM 看效果。</span></div>
+        <div class="progress-wrap" id="expProgress" hidden>
+          <div class="progress-top"><span id="expStep">准备中</span><span class="pct" id="expPct">0%</span></div>
+          <div class="progress-bar"><i id="expBar"></i></div>
+          <div class="progress-log" id="expLog"></div>
+        </div>`,
+      footer: `<span class="tiny" id="expSummary">${MW.S.summary ? MW.S.summary.stats.dialogueCount + ' 句 · ' + MW.fmtTime(MW.S.summary.stats.totalFrames, MW.S.tl ? MW.S.tl.fps : 30) : ''}</span>
+        <div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="expRun"><svg><use href="#i-export"/></svg>开始导出</button></div>`,
+      mount(box) {
+        let fmt = 'video';
+        let compat = false;
+        box.querySelectorAll('[data-fmt]').forEach((b) => b.onclick = () => {
+          fmt = b.dataset.fmt;
+          box.querySelectorAll('[data-fmt]').forEach((x) => x.classList.toggle('active', x === b));
+          box.querySelector('#expNote').textContent = fmt === 'video'
+            ? '视频：优先「导出渲染清单」；演示版也可以直接录前 10 秒 WebM 看效果。'
+            : fmt === 'rgl' ? '回声工坊剧本：扩展命令在兼容模式下会转成注释，原文仍保留在本工程里。'
+              : '文本导出由 Rust 内核生成，和界面看到的时间轴完全同源。';
+        });
+        box.querySelector('#expCompat').onclick = () => { compat = !compat; box.querySelector('#expCompat').classList.toggle('on', compat); };
+        box.querySelector('#expRun').onclick = async () => {
+          const prog = box.querySelector('#expProgress');
+          prog.hidden = false;
+          const bar = box.querySelector('#expBar'), pct = box.querySelector('#expPct'), step = box.querySelector('#expStep'), log = box.querySelector('#expLog');
+          const set = (p, s, line) => { bar.style.width = p + '%'; pct.textContent = Math.round(p) + '%'; if (s) step.textContent = s; if (line) log.textContent += line + '\n'; };
+          if (fmt === 'video') {
+            const choice = await askVideoMode();
+            if (choice === 'manifest') {
+              set(20, '生成渲染清单');
+              try {
+                const r = await MW.api.exportDoc(MW.S.doc, 'manifest', compat);
+                set(100, '完成');
+                download(r.filename, r.content, r.mime);
+                MW.toast('渲染清单已下载');
+              } catch (e) { set(100, '失败'); log.textContent = e.message; }
+            } else if (choice === 'record') {
+              await recordWebm(10, set, box);
+            }
+            return;
+          }
+          set(12, '编译工程', '正在核对时间轴…');
+          try {
+            const r = await MW.api.exportDoc(MW.S.doc, fmt, compat);
+            set(70, '生成文件', `${r.filename} · ${(r.bytes / 1024).toFixed(1)} KB`);
+            download(r.filename, r.content, r.mime);
+            set(100, '完成');
+            MW.toast('导出完成');
+          } catch (e) { set(100, '失败'); log.textContent = e.message; MW.toast(e.message, 'err'); }
+        };
+      },
+    });
+
+    function askVideoMode() {
+      return new Promise((resolve) => {
+        const m = open({
+          title: '视频导出方式', size: 'narrow', eyebrow: 'Video',
+          body: `<div class="choice-grid" style="grid-template-columns:1fr 1fr">
+            <button class="choice-card" data-v="manifest"><div class="ci"><svg><use href="#i-layers"/></svg></div><div class="cn">渲染清单</div><div class="cd">JSON + ffmpeg 命令，正式版走 Rust 渲染，画质无损</div></button>
+            <button class="choice-card" data-v="record"><div class="ci"><svg><use href="#i-film"/></svg></div><div class="cn">录 10 秒看效果</div><div class="cd">浏览器 WebM，含画面与合成音，方便快速验收</div></button>
+          </div>`,
+          mount(b) {
+            b.querySelectorAll('[data-v]').forEach((x) => x.onclick = () => { close(); resolve(x.dataset.v); });
+          },
+        });
+      });
+    }
+  }
+
+  async function recordWebm(seconds, set, box) {
+    const canvas = $('#stageCanvas');
+    if (!canvas.captureStream || !window.MediaRecorder) return MW.toast('这个浏览器不支持录制', 'err');
+    const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
+    const stream = canvas.captureStream(30);
+    const chunks = [];
+    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8000000 });
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    const done = new Promise((res) => rec.onstop = res);
+    recording = true;
+    MW.S.time = 0; MW.S.playing = true; MW.emit('playing');
+    MW.Sound.setPlaying(true);
+    rec.start(200);
+    set(5, '录制画面…', '从 00:00 开始录 10 秒，含真实背景与立绘');
+    const t0 = performance.now();
+    await new Promise((res) => {
+      const tick = () => {
+        const p = Math.min(1, (performance.now() - t0) / (seconds * 1000));
+        set(5 + p * 88, '录制画面…');
+        if (p < 1) requestAnimationFrame(tick); else res();
+      };
+      requestAnimationFrame(tick);
+    });
+    MW.S.playing = false; MW.emit('playing');
+    MW.Sound.setPlaying(false);
+    rec.stop();
+    await done;
+    recording = false;
+    const blob = new Blob(chunks, { type: mime || 'video/webm' });
+    download(`moworkshop-preview-${seconds}s.webm`, blob);
+    set(100, '录制完成', `文件 ${(blob.size / 1024 / 1024).toFixed(1)} MB，已下载`);
+    MW.toast('10 秒预览已录制');
+  }
+
+  /* ---------------- 问题 ---------------- */
+  function openProblems() {
+    const d = MW.S.diags;
+    const items = [
+      ...(d.errors || []).map((e) => ({ ...e, sev: 'e' })),
+      ...(d.warnings || []).map((e) => ({ ...e, sev: 'w' })),
+    ].sort((a, b) => (a.line || 0) - (b.line || 0));
+    open({
+      title: '问题清单', eyebrow: 'Diagnostics', size: 'wide',
+      sub: items.length ? '错误会让导出失败；提醒只影响观感或资源完整性。' : '当前没有发现问题。',
+      body: `<div class="problem-summary">
+        <div class="box err"><div class="k">错误</div><div class="v">${d.errors.length}</div></div>
+        <div class="box warn"><div class="k">提醒</div><div class="v">${d.warnings.length}</div></div>
+        <div class="box"><div class="k">编译耗时</div><div class="v">${Math.round(MW.S.ui.compileMs)}<small>ms</small></div></div>
+      </div>
+      <div class="problem-list">${items.map((e, i) => `<div class="problem-item" data-line="${e.line || 0}">
+        <div class="pl">第 <b>${e.line || '?'}</b> 行</div>
+        <div class="pm"><span class="problem-sev ${e.sev}"></span>${esc(e.message)} <span class="code">${esc(e.code)}</span>
+          ${e.hint ? `<div class="ph">${esc(e.hint)}</div>` : ''}</div>
+        <div class="pa"><button class="btn small ghost" data-jump="${e.line || 0}">跳到</button>
+          ${e.sev === 'e' ? `<button class="btn small ghost danger" data-del="${e.line || 0}">删掉</button>` : ''}</div>
+      </div>`).join('') || '<div class="empty"><strong>干净</strong>没有错误，也没有资源缺失。</div>'}</div>`,
+      footer: `<span class="tiny">修完会自动重新编译</span><div class="right"><button class="btn ghost" id="probRecompile">重新编译</button><button class="btn primary" data-close="1">知道了</button></div>`,
+      mount(box) {
+        box.querySelectorAll('[data-jump]').forEach((b) => b.onclick = () => {
+          const line = Number(b.dataset.jump);
+          close(); MW.selectLine(line, { seek: true }); MW.Editor.scrollToLine(line);
+        });
+        box.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => { const line = Number(b.dataset.del); if (line) { MW.deleteLine(line); setTimeout(openProblems, 350); } });
+        box.querySelector('#probRecompile').onclick = () => { MW.compileNow(); close(); };
+      },
+    });
+  }
+
+  /* ---------------- 历史 ---------------- */
+  function openHistory() {
+    const list = [...MW.S.undo].reverse();
+    open({
+      title: '历史记录', eyebrow: 'History', size: 'narrow',
+      body: `<div class="history-list">
+        <div class="history-item current"><div class="hi"><svg><use href="#i-check"/></svg></div><span class="hn">当前状态</span><span class="ht">${new Date().toLocaleTimeString()}</span></div>
+        ${list.map((h, i) => `<div class="history-item" data-i="${MW.S.undo.length - 1 - i}"><div class="hi"><svg><use href="#i-clock"/></svg></div>
+          <span class="hn">${esc(h.label)}</span><span class="ht">${new Date(h.at).toLocaleTimeString()}</span></div>`).join('') || '<div class="empty">还没有编辑记录</div>'}
+      </div>`,
+      mount(box) {
+        box.querySelectorAll('[data-i]').forEach((row) => row.onclick = async () => {
+          const idx = Number(row.dataset.i);
+          const snap = MW.S.undo[idx];
+          if (!snap) return;
+          MW.S.undo.length = idx;
+          MW.S.doc = snap.doc;
+          MW.S.selection.line = snap.sel || 0;
+          MW.S.time = snap.time || 0;
+          MW.S.redo.length = 0;
+          close();
+          await MW.compileNow(); MW.emit('doc');
+          MW.toast('已回到：' + snap.label);
+        });
+      },
+    });
+  }
+
+  /* ---------------- 设置 ---------------- */
+  function openSettings() {
+    open({
+      title: '设置', eyebrow: 'Preferences', size: 'wide', noPad: true,
+      body: `<div style="display:flex;min-height:420px">
+        <div class="settings-nav">
+          <button class="active" data-pane="general"><svg><use href="#i-settings"/></svg>通用</button>
+          <button data-pane="play"><svg><use href="#i-play"/></svg>播放</button>
+          <button data-pane="engine"><svg><use href="#i-terminal"/></svg>内核</button>
+          <button data-pane="about"><svg><use href="#i-help"/></svg>关于</button>
+        </div>
+        <div class="settings-panes">
+          <div class="settings-pane active" data-pane="general">
+            <div class="setting-line"><div class="sl"><div class="t">自动保存</div><div class="d">改动后 1.6 秒写入 projects 目录</div></div><div class="sc"><div class="toggle ${localStorage.getItem('mw.autosave') !== 'off' ? 'on' : ''}" data-set="autosave"></div></div></div>
+            <div class="setting-line"><div class="sl"><div class="t">工程名</div><div class="d">同时用于导出文件名</div></div><div class="sc"><input class="input" id="setName" value="${esc(MW.S.doc.meta.name)}"></div></div>
+            <div class="setting-line"><div class="sl"><div class="t">界面语言</div><div class="d">当前只有简体中文</div></div><div class="sc"><select class="select"><option>简体中文</option></select></div></div>
+          </div>
+          <div class="settings-pane" data-pane="play">
+            <div class="setting-line"><div class="sl"><div class="t">默认音量</div><div class="d">BGM、语音与音效的总音量</div></div><div class="sc"><input type="range" id="setVol" min="0" max="1" step="0.05" value="${MW.S.volume}"></div></div>
+            <div class="setting-line"><div class="sl"><div class="t">循环播放</div><div class="d">到片尾后从头再来</div></div><div class="sc"><div class="toggle ${MW.S.loop ? 'on' : ''}" data-set="loop"></div></div></div>
+            <div class="setting-line"><div class="sl"><div class="t">字幕烧录</div><div class="d">默认把台词烧进画面底部</div></div><div class="sc"><div class="toggle ${MW.S.view.subtitles ? 'on' : ''}" data-set="subtitles"></div></div></div>
+            <div class="setting-line"><div class="sl"><div class="t">时间轴吸附</div><div class="d">剪辑时对齐片头、片尾与其他片段</div></div><div class="sc"><div class="toggle ${MW.S.ui.snap ? 'on' : ''}" data-set="snap"></div></div></div>
+          </div>
+          <div class="settings-pane" data-pane="engine">
+            <div class="kv-table"><table>
+              <tr><td>内核</td><td>Rust ${MW.S.server ? 'v' + MW.S.server.version : ''} · 本地 HTTP</td></tr>
+              <tr><td>接口</td><td class="mono">${location.origin || 'http://127.0.0.1:8787'} /api</td></tr>
+              <tr><td>工程目录</td><td class="mono">${esc((MW.S.server && MW.S.server.projectsDir) || 'E:/网页小工具/摸工坊/projects')}</td></tr>
+              <tr><td>当前来源</td><td>${MW.S.source ? '回声工坊 .rgpj · ' + esc(MW.S.source.episode) : '内置示例'}</td></tr>
+              <tr><td>编译器</td><td class="mono">moworkshop ${MW.S.server ? MW.S.server.version : '0.3'}</td></tr>
+            </table></div>
+            <div class="section-label">MCP 接入<span class="line"></span></div>
+            <div class="preview-box"><pre>{
+  "mcpServers": {
+    "moworkshop": {
+      "command": "moworkshop",
+      "args": ["mcp", "--url", "${location.origin || 'http://127.0.0.1:8787'}"]
+    }
+  }
+}</pre></div>
+            <div class="form-note">AI 助手通过同一套工具改剧本；所有改动都会走编译与撤销。</div>
+          </div>
+          <div class="settings-pane" data-pane="about">
+            <div class="welcome-hero" style="padding:6px 0 0"><div class="mark"><svg><use href="#i-logo"/></svg></div>
+              <h2 style="font-size:22px">摸工坊</h2><p>跑团 Replay 工作台 · 0.3.0<br>Rust 内核 · 三档模式 · 兼容回声工坊 .rgl / .rgpj</p></div>
+            <div class="form-note" style="text-align:center;margin-top:14px">剧本是唯一事实来源；界面只做覆盖层。<br>你的原工程永远不会被改写。</div>
+          </div>
+        </div>
+      </div>`,
+      footer: `<span class="tiny">改动即时生效</span><div class="right"><button class="btn primary" data-close="1">完成</button></div>`,
+      mount(box) {
+        box.querySelectorAll('.settings-nav button').forEach((b) => b.onclick = () => {
+          box.querySelectorAll('.settings-nav button').forEach((x) => x.classList.toggle('active', x === b));
+          box.querySelectorAll('.settings-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === b.dataset.pane));
+        });
+        box.querySelectorAll('[data-set]').forEach((t) => t.onclick = () => {
+          const k = t.dataset.set;
+          if (k === 'autosave') { const off = localStorage.getItem('mw.autosave') === 'off'; MW.pref('autosave', off ? 'on' : 'off'); t.classList.toggle('on', off); }
+          else if (k === 'loop') { MW.S.loop = !MW.S.loop; MW.pref('loop', MW.S.loop ? '1' : '0'); t.classList.toggle('on', MW.S.loop); }
+          else if (k === 'subtitles') { MW.S.view.subtitles = !MW.S.view.subtitles; t.classList.toggle('on', MW.S.view.subtitles); MW.emit('view'); }
+          else if (k === 'snap') { MW.S.ui.snap = !MW.S.ui.snap; MW.pref('snap', MW.S.ui.snap ? 'on' : 'off'); t.classList.toggle('on', MW.S.ui.snap); }
+        });
+        box.querySelector('#setVol').oninput = (e) => {
+          MW.S.volume = Number(e.target.value);
+          MW.Sound.setVolume(MW.S.volume);
+          MW.pref('volume', MW.S.volume);
+        };
+        box.querySelector('#setName').onchange = (e) => {
+          MW.S.doc.meta.name = e.target.value || '未命名工程';
+          MW.S.ui.dirty = true;
+          $('#projectName').textContent = MW.S.doc.meta.name;
+        };
+      },
+    });
+  }
+
+  /* ---------------- 角色立绘 ---------------- */
+  function openPortrait(name, subtype) {
+    name = name || (MW.S.selection.line ? (MW.parseLine(MW.getLine(MW.S.selection.line)).speakers || [])[0]?.name : '');
+    if (!name) return MW.toast('先选一个角色', 'warn');
+    const rows = ((MW.S.summary && MW.S.summary.characters) || []).filter((c) => c.name === name);
+    const cur = MW.S.doc.portraits[name] || {};
+    open({
+      title: `给「${name}」绑立绘`, eyebrow: 'Portrait', size: 'wide',
+      sub: '选一张图作为这个差分的立绘；真实工程默认已经按角色表绑好。',
+      body: `<div class="portrait-grid">${rows.map((r) => {
+        const key = (r.portraits || {})[r.subtype] || '';
+        const selected = cur[r.subtype] === key || (r.subtype === (subtype || 'default') && key);
+        return `<div class="portrait-cell ${selected ? 'selected' : ''}" data-sub="${esc(r.subtype)}" data-key="${esc(key)}">
+          ${key ? `<img src="${esc(MW.assetURL(key))}" alt="">` : '<div style="display:grid;place-items:center;height:100%;color:var(--text-3)">无图</div>'}
+          <div class="pn">${esc(r.subtype === 'default' ? '默认' : r.subtype)}</div></div>`;
+      }).join('') || '<div class="empty">这个角色没有差分</div>'}</div>`,
+      footer: `<span class="tiny">选中的图会写入当前工程的立绘映射，不动原工程文件</span><div class="right"><button class="btn ghost" data-close="1">取消</button></div>`,
+      mount(box) {
+        box.querySelectorAll('[data-sub]').forEach((cell) => cell.onclick = async () => {
+          const sub = cell.dataset.sub;
+          const key = cell.dataset.key;
+          if (key) {
+            MW.mark('绑立绘');
+            if (!MW.S.doc.portraits[name]) MW.S.doc.portraits[name] = {};
+            MW.S.doc.portraits[name][sub] = key;
+            MW.S.ui.dirty = true;
+            await MW.compileNow();
+            MW.toast(`「${name} · ${sub}」已绑图`);
+            box.querySelectorAll('[data-sub]').forEach((x) => x.classList.remove('selected'));
+            cell.classList.add('selected');
+          } else {
+            const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+            inp.onchange = () => {
+              const f = inp.files[0]; if (!f) return;
+              const url = URL.createObjectURL(f);
+              if (!MW.S.doc.portraits[name]) MW.S.doc.portraits[name] = {};
+              MW.S.doc.portraits[name][sub] = url;
+              MW.S.ui.dirty = true;
+              MW.compileNow();
+              MW.toast('已用本地图片（仅本次会话）');
+              cell.classList.add('selected');
+              cell.innerHTML = `<img src="${url}" alt=""><div class="pn">${esc(sub)}</div>`;
+            };
+            inp.click();
+          }
+        });
+      },
+    });
+  }
+
+  /* ---------------- 媒体 / 角色表 ---------------- */
+  function openMedia() {
+    open({
+      title: '媒体定义', eyebrow: 'MediaDef', size: 'wide',
+      sub: '回声工坊的 MediaDef 格式。改完点保存会重新编译。',
+      body: `<textarea class="textarea mono" id="mediaText" style="min-height:52vh;font-size:11px" spellcheck="false">${esc(MW.S.doc.media)}</textarea>`,
+      footer: `<span class="tiny">${(MW.S.summary && Object.keys(MW.S.summary.mediaAssets || {}).length) || 0} 个资源</span><div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="mediaSave">保存并编译</button></div>`,
+      mount(box) { box.querySelector('#mediaSave').onclick = async () => { MW.mark('改媒体定义'); MW.S.doc.media = box.querySelector('#mediaText').value; MW.S.ui.dirty = true; close(); await MW.compileNow(); MW.toast('媒体定义已更新'); }; },
+    });
+  }
+
+  function openChars() {
+    open({
+      title: '角色表', eyebrow: 'CharTable', size: 'wide',
+      sub: 'Tab 分隔。列可自定义；Animation / Bubble 填媒体名。',
+      body: `<textarea class="textarea mono" id="charsText" style="min-height:52vh;font-size:11px" spellcheck="false">${esc(MW.S.doc.chars)}</textarea>`,
+      footer: `<span class="tiny">SpeechRate 为 0 时使用全局语速</span><div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="charsSave">保存并编译</button></div>`,
+      mount(box) { box.querySelector('#charsSave').onclick = async () => { MW.mark('改角色表'); MW.S.doc.chars = box.querySelector('#charsText').value; MW.S.ui.dirty = true; close(); await MW.compileNow(); MW.toast('角色表已更新'); }; },
+    });
+  }
+
+  /* ---------------- 效果库 ---------------- */
+  function openFxPalette(line) {
+    line = line || MW.S.selection.line;
+    if (!line) return MW.toast('先选中一句台词', 'warn');
+    const ov = MW.getOv(line);
+    const fxs = ov.fx || [];
+    const items = [
+      ['cameraPush', '镜头推近', '缓慢压向人物，适合情绪收紧', 'camera'],
+      ['shake', '震屏', '一次性冲击，雷击/撞击', 'camera'],
+      ['rain', '雨', '密度可调，前景后景两层', 'weather'],
+      ['snow', '雪', '慢速飘落，带横向风', 'weather'],
+      ['fog', '雾', '远景发灰，空间变深', 'weather'],
+      ['dust', '浮尘', '灯下的细小颗粒', 'weather'],
+      ['vignette', '暗角', '把视线收到中心', 'wand'],
+      ['flash', '闪白', '切镜/雷击的瞬间', 'wand'],
+      ['glitch', '故障', '电子干扰，适合转场', 'wand'],
+      ['gradeCold', '冷调', '压低饱和，偏青蓝', 'wand'],
+      ['gradeWarm', '暖调', '偏琥珀，回忆感', 'wand'],
+      ['gradeNoir', '黑白', '高对比黑白', 'wand'],
+    ];
+    open({
+      title: '给这一句加演出', eyebrow: 'Performance', size: 'wide',
+      sub: `第 ${line} 行 · 效果会叠加到这一句上，随时可撤销`,
+      body: `<div class="export-grid" style="grid-template-columns:repeat(4,1fr)">${items.map(([id, n, d, ic]) => `<button class="choice-card" data-fx="${id}" style="padding:10px">
+        <div class="ci"><svg><use href="#i-${ic}"/></svg></div><div class="cn">${n}</div><div class="cd">${d}</div></button>`).join('')}</div>
+        <div class="section-label">本句已叠加<span class="line"></span></div>
+        <div class="fx-stack" id="fxList">${fxs.map((f, i) => `<div class="fx-item"><span class="fx-ico"><svg><use href="#i-wand"/></svg></span><span class="fx-name">${esc(f.kind)}</span><span class="fx-amt">${f.amount}</span><button class="icon-btn" data-del-fx="${i}"><svg><use href="#i-close"/></svg></button></div>`).join('') || '<div class="dim" style="font-size:10px">本句还没有叠加效果</div>'}</div>`,
+      footer: `<span class="tiny">效果写入覆盖层，不改剧本原文</span><div class="right"><button class="btn ghost" data-close="1">完成</button></div>`,
+      mount(box) {
+        const add = (kind, amount) => {
+          const list = [...(MW.getOv(line).fx || [])];
+          list.push({ kind, amount });
+          MW.setOv(line, { fx: list }, { label: '加效果' });
+          close(); openFxPalette(line);
+          MW.toast('已叠加');
+        };
+        box.querySelectorAll('[data-fx]').forEach((b) => b.onclick = () => {
+          const id = b.dataset.fx;
+          if (id === 'cameraPush') {
+            const cam = { ...(MW.getOv(line).camera || {}), push: 1.15 };
+            MW.setOv(line, { camera: cam }, { label: '镜头推近' }); close(); return MW.toast('镜头推近已应用');
+          }
+          if (id.startsWith('grade')) {
+            const g = { gradeCold: 'cold', gradeWarm: 'warm', gradeNoir: 'noir' }[id];
+            const cam = { ...(MW.getOv(line).camera || {}), grade: g };
+            MW.setOv(line, { camera: cam }, { label: '调色' }); close(); return MW.toast('调色已应用');
+          }
+          const amount = id === 'shake' ? 10 : id === 'flash' ? 0.65 : id === 'rain' ? 0.9 : 0.5;
+          add(id, amount);
+        });
+        box.querySelectorAll('[data-del-fx]').forEach((b) => b.onclick = () => {
+          const list = [...(MW.getOv(line).fx || [])];
+          list.splice(Number(b.dataset.delFx), 1);
+          MW.setOv(line, { fx: list }, { label: '删效果' });
+          close(); openFxPalette(line);
+        });
+      },
+    });
+  }
+
+  /* ---------------- AI ---------------- */
+  function openAI() {
+    if (!aiHistory.length) aiHistory = [{ role: 'bot', text: '我是摸工坊的助手。可以帮你加天气、推镜头、震屏、改语速、插旁白、开新章节或检查问题。\n\n所有改动会先给你看补丁，点「应用」才写入。' }];
+    open({
+      title: 'AI 助手', eyebrow: 'Assistant', size: 'wide', noPad: true,
+      body: `<div class="ai-wrap">
+        <div class="ai-top"><div class="ai-orb"><svg><use href="#i-sparkle"/></svg></div><div><div class="who">摸工坊 · 编剧助理</div><div class="st">离线规则模式 · 通过 /api/assistant</div></div>
+          <span class="badge soft" style="margin-left:auto">可撤销</span></div>
+        <div class="ai-chat" id="aiChat">${renderAIMessages()}</div>
+        <div class="ai-sugg">${['这里加暴雨', '镜头推近', '把语速改慢', '检查有没有问题', '开一个新章节'].map((s) => `<button data-ask="${s}">${s}</button>`).join('')}</div>
+        <div class="ai-input"><input class="input" id="aiInput" placeholder="用一句话说你想怎么改…" autocomplete="off"><button class="send" id="aiSend"><svg><use href="#i-send"/></svg></button></div>
+      </div>`,
+      mount(box) {
+        const chat = box.querySelector('#aiChat');
+        const scroll = () => { chat.scrollTop = chat.scrollHeight; };
+        scroll();
+        const send = async (text) => {
+          text = (text || box.querySelector('#aiInput').value).trim();
+          if (!text) return;
+          box.querySelector('#aiInput').value = '';
+          aiHistory.push({ role: 'user', text });
+          chat.innerHTML = renderAIMessages();
+          chat.insertAdjacentHTML('beforeend', `<div class="msg bot" id="aiTyping"><div class="avatar">AI</div><div class="bubble"><span class="typing"><i></i><i></i><i></i></span></div></div>`);
+          scroll();
+          try {
+            const r = await MW.api.assistant(text, MW.S.doc, MW.S.selection.line);
+            aiHistory.push({ role: 'bot', text: r.reply, patch: r.patch, actions: r.actions });
+            chat.innerHTML = renderAIMessages();
+            scroll();
+            chat.querySelectorAll('[data-apply]').forEach((b) => b.onclick = async () => {
+              const idx = Number(b.dataset.apply);
+              const m = aiHistory[idx];
+              if (!m || !m.patch) return;
+              close();
+              await applyRgl(m.patch.rgl, 'AI 修改');
+              MW.toast('AI 的修改已应用');
+            });
+          } catch (e) {
+            aiHistory.push({ role: 'bot', text: '失败了：' + e.message });
+            chat.innerHTML = renderAIMessages(); scroll();
+          }
+        };
+        box.querySelector('#aiSend').onclick = () => send();
+        box.querySelector('#aiInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
+        box.querySelectorAll('[data-ask]').forEach((b) => b.onclick = () => send(b.dataset.ask));
+        chat.querySelectorAll('[data-apply]').forEach((b) => b.onclick = async () => {
+          const m = aiHistory[Number(b.dataset.apply)];
+          if (m && m.patch) { close(); await applyRgl(m.patch.rgl, 'AI 修改'); MW.toast('已应用'); }
+        });
+      },
+    });
+  }
+  function renderAIMessages() {
+    return aiHistory.map((m, i) => m.role === 'user'
+      ? `<div class="msg user"><div class="avatar">你</div><div><div class="bubble">${esc(m.text)}</div></div></div>`
+      : `<div class="msg bot"><div class="avatar">AI</div><div><div class="bubble">${esc(m.text)}</div>
+          ${m.patch ? `<div class="patch-card"><div class="pc-head"><svg><use href="#i-code"/></svg>将写入 ${m.patch.rgl.split('\n').length} 行剧本</div>
+            <pre>${esc(m.patch.rgl.split('\n').slice(0, 8).join('\n'))}${m.patch.rgl.split('\n').length > 8 ? '\n…' : ''}</pre>
+            <div class="pc-actions"><button class="btn small ghost" data-apply="${i}">应用</button></div></div>` : ''}
+          ${m.actions && m.actions.length ? `<div class="meta">${m.actions.map((a) => esc(a)).join(' · ')}</div>` : ''}</div></div>`).join('');
+  }
+
+  /* ---------------- MCP ---------------- */
+  function openMCP() {
+    open({
+      title: 'MCP 工具台', eyebrow: 'Model Context Protocol', size: 'xwide', noPad: true,
+      body: `<div class="mcp-wrap">
+        <div class="mcp-top"><div class="mcp-url"><span class="proto">MCP</span><code>${location.origin || 'http://127.0.0.1:8787'}/api/mcp</code><button class="icon-btn" id="mcpCopy" title="复制配置"><svg><use href="#i-copy"/></svg></button></div>
+          <button class="btn small ghost" id="mcpInit">initialize</button><button class="btn small ghost" id="mcpList">tools/list</button></div>
+        <div class="mcp-body">
+          <div class="mcp-tools" id="mcpTools"><div class="empty">正在读取工具…</div></div>
+          <div class="mcp-console">
+            <div class="mcp-req"><textarea class="textarea mono" id="mcpReq" spellcheck="false">{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "tools/list"
+}</textarea>
+              <div class="row gap-6" style="margin-top:6px"><button class="btn small primary" id="mcpRun">发送请求</button><span class="tiny">同一个端点也供外部 AI 使用</span></div></div>
+            <pre class="mcp-res" id="mcpRes">// 响应会显示在这里</pre>
+          </div>
+        </div>
+        <div class="mcp-config"><span>stdio 桥</span><code>moworkshop mcp --url ${location.origin || 'http://127.0.0.1:8787'}</code></div>
+      </div>`,
+      mount(box) {
+        const toolsEl = box.querySelector('#mcpTools'), resEl = box.querySelector('#mcpRes'), reqEl = box.querySelector('#mcpReq');
+        const run = async (payload) => {
+          resEl.textContent = '请求中…';
+          try {
+            const r = await MW.api.mcp(payload);
+            resEl.textContent = JSON.stringify(r, null, 2);
+            return r;
+          } catch (e) { resEl.textContent = '错误：' + e.message; }
+        };
+        const loadTools = async () => {
+          const r = await run({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+          const tools = (r && r.result && r.result.tools) || [];
+          mcpState.tools = tools;
+          toolsEl.innerHTML = tools.map((t, i) => `<div class="mcp-tool ${i === 0 ? 'active' : ''}" data-tool="${esc(t.name)}">
+            <div class="tn"><span class="dot"></span>${esc(t.name)}</div><div class="td">${esc(t.description || '')}</div></div>`).join('') || '<div class="empty">没有工具</div>';
+          toolsEl.querySelectorAll('[data-tool]').forEach((el) => el.onclick = () => {
+            toolsEl.querySelectorAll('.mcp-tool').forEach((x) => x.classList.toggle('active', x === el));
+            const t = tools.find((x) => x.name === el.dataset.tool);
+            const props = (t && t.inputSchema && t.inputSchema.properties) || {};
+            const args = {};
+            Object.keys(props).forEach((k) => { args[k] = props[k].type === 'integer' ? 1 : props[k].type === 'boolean' ? false : props[k].type === 'number' ? 1 : ''; });
+            reqEl.value = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: t.name, arguments: args } }, null, 2);
+          });
+        };
+        loadTools();
+        box.querySelector('#mcpInit').onclick = () => { reqEl.value = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, null, 2); run(JSON.parse(reqEl.value)); };
+        box.querySelector('#mcpList').onclick = () => { reqEl.value = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, null, 2); loadTools(); };
+        box.querySelector('#mcpRun').onclick = () => {
+          try { run(JSON.parse(reqEl.value)); } catch (e) { resEl.textContent = 'JSON 不合法：' + e.message; }
+        };
+        box.querySelector('#mcpCopy').onclick = () => {
+          const cfg = JSON.stringify({ mcpServers: { moworkshop: { command: 'moworkshop', args: ['mcp', '--url', location.origin || 'http://127.0.0.1:8787'] } } }, null, 2);
+          navigator.clipboard.writeText(cfg).then(() => MW.toast('MCP 配置已复制')).catch(() => {});
+        };
+      },
+    });
+  }
+
+  /* ---------------- 工程管理 ---------------- */
+  async function openProject() {
+    let projects = [];
+    try { const r = await MW.api.projects(); projects = r.projects || []; } catch (e) {}
+    open({
+      title: '工程', eyebrow: 'Project', size: 'wide',
+      sub: '保存到本地 projects 目录；回声工坊工程以只读方式打开。',
+      body: `<div class="form-grid">
+        <div class="field"><label>工程名</label><input class="input" id="projName" value="${esc(MW.S.doc.meta.name)}"></div>
+        <div class="field"><label>操作</label><div class="row gap-6"><button class="btn small ghost" id="projSave">保存</button><button class="btn small ghost" id="projSaveAs">另存为</button><button class="btn small ghost" id="projNew">新建示例</button></div></div>
+      </div>
+      <div class="section-label">本地工程<span class="line"></span></div>
+      <div class="project-list">${projects.map((p) => `<div class="project-row" data-name="${esc(p.name)}">
+        <div class="pr-cover"></div><div><div class="pr-name">${esc(p.title)}</div><div class="pr-meta">${esc(p.name)} · ${p.updated ? new Date(p.updated * 1000).toLocaleDateString() : ''}</div></div>
+        <button class="btn small ghost pr-open">打开</button><button class="icon-btn" data-del="${esc(p.name)}"><svg><use href="#i-trash"/></svg></button></div>`).join('') || '<div class="empty">还没有保存过工程</div>'}</div>`,
+      footer: `<button class="btn small ghost" id="projOpenRgpj"><svg><use href="#i-folder"/></svg>打开 .rgpj</button><div class="right"><button class="btn ghost" data-close="1">关闭</button></div>`,
+      mount(box) {
+        box.querySelector('#projSave').onclick = async () => { MW.S.doc.meta.name = box.querySelector('#projName').value || MW.S.doc.meta.name; await MW.saveProject(); close(); };
+        box.querySelector('#projSaveAs').onclick = async () => {
+          const name = prompt('另存为工程名', MW.S.doc.meta.name + ' 副本'); if (!name) return;
+          const old = MW.S.doc.meta.name; MW.S.doc.meta.name = name;
+          await MW.saveProject(); MW.toast('已另存为 ' + name); MW.RenameSafe = true;
+        };
+        box.querySelector('#projNew').onclick = async () => {
+          if (!confirm('用内置示例覆盖当前未保存的修改？')) return;
+          MW.mark('新建示例');
+          const r = await fetch('/api/sample').then((x) => x.json());
+          MW.S.doc = r.doc; MW.S.selection.line = 0; MW.S.time = 0;
+          close(); await MW.compileNow(); MW.emit('doc'); MW.toast('已新建示例工程');
+        };
+        box.querySelectorAll('[data-name]').forEach((row) => row.onclick = async () => { close(); await MW.loadProject(row.dataset.name); });
+        box.querySelectorAll('[data-del]').forEach((btn) => btn.onclick = async (e) => {
+          e.stopPropagation();
+          try { await fetch('/api/project/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: btn.dataset.del }) }); close(); openProject(); MW.toast('已删除'); } catch (err) {}
+        });
+        box.querySelector('#projOpenRgpj').onclick = () => { close(); openRgpj(); };
+      },
+    });
+  }
+
+  /* ---------------- 右键菜单 / 命令面板 / 引导 ---------------- */
+  function showContext(x, y, items) {
+    const root = $('#ctxRoot');
+    root.innerHTML = `<div class="ctx-menu" style="left:${Math.min(x, window.innerWidth - 220)}px;top:${Math.min(y, window.innerHeight - items.length * 30 - 20)}px">
+      ${items.map((it, i) => it.sep ? '<div class="ctx-sep"></div>' : `<button class="ctx-item ${it.danger ? 'danger' : ''}" data-i="${i}"><svg><use href="#i-${it.icon || 'chevron-right'}"/></svg>${esc(it.label)}${it.kbd ? `<span class="k">${esc(it.kbd)}</span>` : ''}</button>`).join('')}
+    </div>`;
+    const closeCtx = () => { root.innerHTML = ''; document.removeEventListener('click', closeCtx); };
+    setTimeout(() => document.addEventListener('click', closeCtx), 10);
+    root.querySelectorAll('[data-i]').forEach((b) => b.onclick = (e) => {
+      e.stopPropagation(); closeCtx();
+      const it = items[Number(b.dataset.i)];
+      if (it && it.action) it.action();
+    });
+  }
+  MW.showContext = showContext;
+
+  function openCmdk() {
+    const actions = [
+      { n: '播放 / 暂停', g: '播放', i: 'play', run: () => MW.togglePlay() },
+      { n: '导出', g: '文件', i: 'export', run: openExport },
+      { n: '保存工程', g: '文件', i: 'save', run: () => MW.saveProject() },
+      { n: '打开回声工坊工程', g: '文件', i: 'folder', run: openRgpj },
+      { n: '导入剧本文本', g: '文件', i: 'import', run: openImport },
+      { n: '问题清单', g: '编辑', i: 'warning', run: openProblems },
+      { n: '历史记录', g: '编辑', i: 'clock', run: openHistory },
+      { n: '给选中句加效果', g: '演出', i: 'wand', run: () => openFxPalette(MW.S.selection.line) },
+      { n: '切换简易模式', g: '视图', i: 'user', run: () => MW.setMode('simple') },
+      { n: '切换普通模式', g: '视图', i: 'bubble', run: () => MW.setMode('normal') },
+      { n: '切换专业模式', g: '视图', i: 'layers', run: () => MW.setMode('pro') },
+      { n: '设置', g: '应用', i: 'settings', run: openSettings },
+      { n: '快捷键', g: '帮助', i: 'help', run: openShortcuts },
+    ];
+    const root = $('#cmdkRoot');
+    root.innerHTML = `<div class="cmdk"><div class="cmdk-box">
+      <div class="cmdk-input"><svg><use href="#i-search"/></svg><input placeholder="输入命令，或直接搜索动作…" id="cmdkInput"></div>
+      <div class="cmdk-list" id="cmdkList"></div>
+      <div class="cmdk-foot"><span><span class="kbd">↑↓</span> 选择</span><span><span class="kbd">Enter</span> 执行</span><span><span class="kbd">Esc</span> 关闭</span></div>
+    </div></div>`;
+    const input = root.querySelector('#cmdkInput'), list = root.querySelector('#cmdkList');
+    let sel = 0, filtered = actions;
+    const draw = () => {
+      list.innerHTML = filtered.map((a, i) => `<div class="cmdk-item ${i === sel ? 'active' : ''}" data-i="${i}"><svg><use href="#i-${a.i}"/></svg>${esc(a.n)}<span class="grp">${a.g}</span></div>`).join('') || '<div class="empty">没有匹配</div>';
+      list.querySelectorAll('[data-i]').forEach((el) => el.onclick = () => { execute(Number(el.dataset.i)); });
+    };
+    const execute = (i) => { const a = filtered[i]; cleanup(); if (a) a.run(); };
+    const cleanup = () => { root.innerHTML = ''; document.removeEventListener('keydown', key); };
+    const key = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); cleanup(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(filtered.length - 1, sel + 1); draw(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, sel - 1); draw(); }
+      else if (e.key === 'Enter') { e.preventDefault(); execute(sel); }
+    };
+    input.oninput = () => { const q = input.value.toLowerCase(); filtered = actions.filter((a) => (a.n + a.g).toLowerCase().includes(q)); sel = 0; draw(); };
+    document.addEventListener('keydown', key);
+    input.focus(); draw();
+  }
+
+  function openShortcuts() {
+    const list = (MW.S.catalog && MW.S.catalog.shortcuts) || [];
+    open({
+      title: '快捷键', eyebrow: 'Shortcuts', size: 'narrow',
+      body: `<div class="kv-table"><table>${list.map(([k, d]) => `<tr><td><span class="kbd">${esc(k)}</span></td><td>${esc(d)}</td></tr>`).join('')}
+        <tr><td><span class="kbd">Ctrl+S</span></td><td>保存工程</td></tr>
+        <tr><td><span class="kbd">Ctrl+E</span></td><td>导出</td></tr>
+        <tr><td><span class="kbd">1 / 2 / 3</span></td><td>简易 / 普通 / 专业</td></tr>
+        <tr><td><span class="kbd">?</span></td><td>打开这份列表</td></tr></table></div>`,
+    });
+  }
+
+  function openTour() {
+    const steps = [
+      { sel: '.brand', t: '欢迎来到摸工坊', b: '这里是跑团 Replay 工作台：剧本、舞台、时间轴在同一个窗口，改一句立刻看到画面。', pos: 'bottom' },
+      { sel: '#modeSwitch', t: '三档模式', b: '简易模式四步做完；普通模式写台词、看舞台；专业模式开放全轨道和细参数。按 1/2/3 切换。', pos: 'bottom' },
+      { sel: '#libTabs', t: '素材与风格', b: '角色、背景、BGM 都来自工程本身；风格包只改变气质，不改剧本。', pos: 'right' },
+      { sel: '#scriptList', t: '台词卡', b: '双击任意一句修改文字，点行选中后舞台/时间轴/检查器同步。问题行会直接标出来，并给一键修复。', pos: 'top' },
+      { sel: '#inspTabs', t: '检查器', b: '内容、演出、声音、更多。所有调整写在覆盖层里，原文保持干净，随时可重置。', pos: 'left' },
+      { sel: '#aiBtn', t: 'AI 与 MCP', b: '用一句话改戏；也能把同一套能力交给外部 AI（MCP 工具台可直接试跑）。', pos: 'bottom' },
+      { sel: '#exportBtn', t: '该出片了', b: '字幕、剧本、工程、渲染清单都能导出；演示版还能直接录一段 WebM 看效果。', pos: 'bottom' },
+    ];
+    let i = 0;
+    const root = $('#tourRoot');
+    const draw = () => {
+      const s = steps[i];
+      const el = document.querySelector(s.sel);
+      if (!el) { i++; if (i < steps.length) draw(); else cleanup(); return; }
+      const r = el.getBoundingClientRect();
+      const pad = 6;
+      root.innerHTML = `<div class="tour-scrim"><div class="tour-hole" style="left:${r.left - pad}px;top:${r.top - pad}px;width:${r.width + pad * 2}px;height:${r.height + pad * 2}px"></div>
+        <div class="tour-tip" style="left:${Math.max(16, Math.min(window.innerWidth - 296, r.left + r.width / 2 - 140))}px;top:${s.pos === 'bottom' ? Math.min(window.innerHeight - 200, r.bottom + 14) : Math.max(16, r.top - 190)}px">
+          <div class="step">${i + 1} / ${steps.length}</div><div class="tt">${s.t}</div><div class="tb">${s.b}</div>
+          <div class="tf"><div class="dots">${steps.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
+            <button class="btn small ghost" data-tour="skip">跳过</button>
+            <button class="btn small primary" data-tour="next">${i === steps.length - 1 ? '开始' : '下一步'}</button></div></div></div>`;
+      root.querySelector('[data-tour="skip"]').onclick = cleanup;
+      root.querySelector('[data-tour="next"]').onclick = () => { i++; if (i < steps.length) draw(); else cleanup(); };
+    };
+    const cleanup = () => { root.innerHTML = ''; MW.pref('tourDone', '1'); };
+    draw();
+  }
+
+  function openAbout() {
+    open({
+      title: '关于摸工坊', eyebrow: 'About', size: 'narrow',
+      body: `<div class="welcome-hero"><div class="mark"><svg><use href="#i-logo"/></svg></div><h2>摸工坊</h2>
+        <p>跑团 Replay 工作台 · 0.3.0<br>Rust 内核 + 独立前端 · 兼容回声工坊</p></div>
+        <div class="form-note" style="text-align:center;margin-top:12px">剧本是唯一事实来源；界面只做覆盖层。<br>你的原工程永远不会被改写。</div>`,
+    });
+  }
+
+  MW.Dialogs = {
+    init, open, close, openRgpj, openEpisodes, openImport, openExport, openProblems, openHistory,
+    openSettings, openPortrait, openMedia, openChars, openFxPalette, openAI, openMCP, openProject,
+    openCmdk, openShortcuts, openTour, openAbout, download,
+  };
+})();

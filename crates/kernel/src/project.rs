@@ -1,0 +1,200 @@
+//! 文档装配：把前端提交的字符串包成可编译的 Project；以及内置示例工程。
+use crate::error::Diagnostics;
+use crate::model::*;
+use std::collections::BTreeMap;
+
+pub fn parse_doc(doc: &ProjectDoc) -> (Project, Diagnostics) {
+    let mut diag = Diagnostics::default();
+    let (script, d1) = crate::syntax::parse_rgl_with_diags(&doc.rgl);
+    merge(&mut diag, d1);
+    let (media, d2) = crate::media::parse_media_def_with_diags(&doc.media);
+    merge(&mut diag, d2);
+    let characters = if doc.chars.trim().is_empty() {
+        CharacterTable::default()
+    } else {
+        match crate::media::parse_char_table_tsv(&doc.chars) {
+            Ok(t) => t,
+            Err(e) => { diag.error(e); CharacterTable::default() }
+        }
+    };
+    let mut config = doc.config.clone();
+    if config.width == 0 { config.width = 1920; }
+    if config.height == 0 { config.height = 1080; }
+    if config.frame_rate == 0 { config.frame_rate = 30; }
+    let mut meta = doc.meta.clone();
+    if meta.name.trim().is_empty() { meta.name = "未命名工程".into(); }
+    if meta.look.trim().is_empty() { meta.look = "ink".into(); }
+    let project = Project {
+        meta, config, media, characters, script,
+        source: ProjectSource::default(),
+        overrides: doc.overrides.clone(),
+        portraits: doc.portraits.clone(),
+    };
+    (project, diag)
+}
+
+pub fn compile_doc(doc: &ProjectDoc) -> (Project, Timeline, Diagnostics) {
+    let (project, mut diag) = parse_doc(doc);
+    let timeline = crate::timeline::compile(&project, &mut diag);
+    (project, timeline, diag)
+}
+
+fn merge(dst: &mut Diagnostics, src: Diagnostics) {
+    dst.errors.extend(src.errors);
+    dst.warnings.extend(src.warnings);
+}
+
+/// 增量编辑时迁移覆盖层：以旧/新剧本行做 LCS 对齐，尽量把调整留在原台词上。
+pub fn remap_overrides(old: &str, new: &str, overrides: &Overrides) -> Overrides {
+    let old_lines: Vec<&str> = old.lines().collect();
+    let new_lines: Vec<&str> = new.lines().collect();
+    let pairs = align_lines(&old_lines, &new_lines);
+    let mut out = Overrides { global: overrides.global.clone(), lines: BTreeMap::new() };
+    for (oi, ni) in pairs {
+        if let Some(v) = overrides.lines.get(&(oi + 1).to_string()) {
+            out.lines.insert((ni + 1).to_string(), v.clone());
+        }
+    }
+    out
+}
+
+fn align_lines(a: &[&str], b: &[&str]) -> Vec<(usize, usize)> {
+    // LCS（长度上限 4000，超出则退化为同位映射）
+    if a.len() * b.len() > 4_000_000 { return (0..a.len().min(b.len())).map(|i| (i, i)).collect(); }
+    let (n, m) = (a.len(), b.len());
+    let mut dp = vec![vec![0u16; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            dp[i][j] = if a[i].trim() == b[j].trim() { dp[i + 1][j + 1] + 1 }
+                else { dp[i + 1][j].max(dp[i][j + 1]) };
+        }
+    }
+    let (mut i, mut j) = (0, 0);
+    let mut out = vec![];
+    while i < n && j < m {
+        if a[i].trim() == b[j].trim() { out.push((i, j)); i += 1; j += 1; }
+        else if dp[i + 1][j] >= dp[i][j + 1] { i += 1; } else { j += 1; }
+    }
+    out
+}
+
+pub fn sample_doc() -> ProjectDoc {
+    let rgl = r#"#s 第一幕 · 雪夜来访
+<title>:第一幕 · 雪夜来访|100
+<background>:bg_street
+<BGM>:音乐_雪夜
+<weather>:snow=light
+[KP]:雪落在旧宅的屋檐上，像有人在外头轻轻叩门。{音效_门;10}
+[KP]:柳在宽站在街灯下，呼出的白气很快散掉。他没带伞。
+[柳在宽.default]:……门是虚掩的。
+[柳在宽.生气]:崔允，你最好解释一下。书房里为什么会有第二组脚印？
+[崔允.冷淡]:先进去。外面太冷，我不想在雪里跟你吵。
+<background><cross=24>:bg_hall
+<animation>:怀表
+[崔允.思考]:玄关的钟停在十一点四十七分。我上次来，它还走着。
+[柳在宽.default]:钟摆上有血。[b]很新。[/b]
+<dice>:(侦查,100,45,17)
+[KP]:骰子滚过地板，停在[b][fg:#E8B45A]17[/fg][/b]。成功。你注意到钟摆后面卡着一小片深色布料。
+[崔允.害怕]:那不是我的。
+<background><black_pass_up_major=28>:bg_study
+<BGM>:音乐_弦乐
+<prop>:手电筒@(1268,612)
+<fx>:dust=light,vignette=0.45
+[KP]:书房里没有开灯。只有书桌上一盏绿罩台灯，把两个人的影子拉得很长。
+[柳在宽.default]:<w2w=4>你听见了吗？
+<wait>:20
+[KP]:阁楼上传来一声很轻的响动，像有人把箱子合上。
+[崔允.冷淡]:……老管家说他今晚不在城里。
+[老管家]:少爷，门我没有锁。
+<camera>:push=1.18,shake=3
+<fx>:flash=0.55
+[KP]:雷声落下来的那一瞬，窗玻璃上映出第三个人影。
+<background><cross=20>:bg_window
+<weather>:rain=heavy
+<BGM>:stop
+[柳在宽.生气]:跑。{音效_雷;6}
+<wait>:30
+#s 第二幕 · 阁楼
+<background><cross=30>:bg_study
+<BGM>:音乐_弦乐
+<weather>:clear
+<fx>:vignette=0.35
+<prop>:旧照片
+[KP]:照片上是二十年前的旧宅，门口站着四个人。第四个被剪掉了。
+[崔允.思考]:剪口很整齐。不是临时起意。
+[柳在宽.释然]:……我知道是谁了。
+<dice>:(灵感,100,60,52)
+[KP]:灵感成功。你想起老管家那句话里的破绽：他说“门我没有锁”，可他今晚根本不该有钥匙。
+<camera>:reset
+<fx>:dust=0,vignette=0.6
+[柳在宽.default]:<l2l>所以，第三个人一直在这栋房子里。
+[KP]:[b]第一幕 · 完[/b]
+#e
+"#;
+    let media = r#"# 位置
+左位 = FreePos(120,760)
+右位 = FreePos(1050,760)
+
+# 背景
+bg_street = Background(filepath='bg:street',pos=(0,0),label='雪夜街道')
+bg_hall = Background(filepath='bg:hall',pos=(0,0),label='旧宅玄关')
+bg_study = Background(filepath='bg:study',pos=(0,0),label='旧宅书房')
+bg_window = Background(filepath='bg:window',pos=(0,0),label='雨夜窗')
+bg_void = Background(filepath='bg:void',pos=(0,0),label='虚空')
+
+# 立绘
+liu = Animation(filepath='char:liu',pos=(438,1080),height=1010,scale=1.0,anchor='bottom')
+cui = Animation(filepath='char:cui',pos=(1500,1080),height=1010,scale=1.0,anchor='bottom')
+
+# 气泡
+bubble_left = Bubble(pos=(96,690),size=(820,318),font_size=34,line_limit=18,shape='round',tail='left',fill='#F6F0E2',text_color='#211D18',name_plate='true')
+bubble_right = Bubble(pos=(1004,690),size=(820,318),font_size=34,line_limit=18,shape='round',tail='right',fill='#F6F0E2',text_color='#231F1A',name_plate='true')
+bubble_caption = Bubble(pos=(196,132),size=(1528,232),font_size=31,line_limit=36,shape='caption',tail='none',fill='rgba(8,10,14,0.58)',text_color='#EDE6D6',caption='true')
+
+# 音乐与音效
+音乐_雪夜 = BGM(filepath='bgm:snow',volume=0.5)
+音乐_弦乐 = BGM(filepath='bgm:tension',volume=0.55)
+音效_门 = Audio(filepath='sfx:door')
+音效_雷 = Audio(filepath='sfx:thunder')
+音效_翻页 = Audio(filepath='sfx:paper')
+
+# 道具
+手电筒 = Prop(filepath='prop:flashlight',pos=(1268,612),scale=1.0,alpha=95)
+旧照片 = Prop(filepath='prop:photo',pos=(760,558),scale=1.0,alpha=100)
+"#;
+    let chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\tHeader\tHitPoint\n\
+KP\tdefault\tNA\tbubble_caption\tNA\t240\t0\t旁白\tNA\n\
+柳在宽\tdefault\tliu\tbubble_left\tNA\t205\t0\t柳在宽\tNA\n\
+柳在宽\t生气\tliu\tbubble_left\tNA\t195\t0\t柳在宽\tNA\n\
+柳在宽\t释然\tliu\tbubble_left\tNA\t215\t0\t柳在宽\tNA\n\
+崔允\tdefault\tcui\tbubble_right\tNA\t230\t0\t崔允\tNA\n\
+崔允\t冷淡\tcui\tbubble_right\tNA\t225\t0\t崔允\tNA\n\
+崔允\t思考\tcui\tbubble_right\tNA\t210\t0\t崔允\tNA\n\
+崔允\t开心\tcui\tbubble_right\tNA\t240\t0\t崔允\tNA\n";
+    let mut portraits = BTreeMap::new();
+    portraits.insert("柳在宽".to_string(), BTreeMap::from([
+        ("default".to_string(), "liu-normal".to_string()),
+        ("生气".to_string(), "liu-angry".to_string()),
+        ("释然".to_string(), "liu-relieved".to_string()),
+    ]));
+    portraits.insert("崔允".to_string(), BTreeMap::from([
+        ("default".to_string(), "cui-normal".to_string()),
+        ("冷淡".to_string(), "cui-cold".to_string()),
+        ("思考".to_string(), "cui-think".to_string()),
+        ("开心".to_string(), "cui-happy".to_string()),
+    ]));
+    ProjectDoc {
+        meta: ProjectMeta {
+            name: "雪夜旧宅".into(),
+            describe: "一场雪夜里的旧宅探访。演示：台词卡、气泡、立绘、骰子、镜头与天气。".into(),
+            author: "摸工坊演示".into(),
+            cover: String::new(),
+            licence: "CC BY-NC-SA".into(),
+            look: "ink".into(),
+        },
+        config: Config::default(),
+        rgl: rgl.into(), media: media.into(), chars: chars.into(),
+        overrides: Overrides::default(),
+        portraits,
+    }
+}

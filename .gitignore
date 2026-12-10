@@ -1,0 +1,24 @@
+# 编译产物 / 缓存
+/target/
+/E:\moworkshop-build\
+src-tauri/target/
+**/target/
+*.exe
+*.msi
+*.pdb
+*.dll
+
+# WebView 缓存与用户数据
+.webview-profile/
+
+# 参考素材（体积大，不入库）
+回声工坊源码参考/
+回声工坊-界面UI参考/
+
+# 运行期保存的工程
+projects/
+
+# 系统
+.DS_Store
+Thumbs.db
+*.log

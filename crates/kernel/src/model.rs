@@ -1,0 +1,676 @@
+//! 摸工坊内核数据模型。
+//! 原则：剧本是唯一事实来源；一切可调参数都是「覆盖层」，不改原文。
+//! 编译产物 Timeline 同时喂给预览与导出，保证所见即所得。
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+pub const APP_NAME: &str = "摸工坊";
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub const SUPPORTED_MEDIA_TYPES: &[&str] = &[
+    "Pos", "FreePos", "PosGrid", "BezierCurve",
+    "Text", "StrokeText", "RichText", "HPLabel",
+    "Bubble", "Balloon", "DynamicBubble", "ChatWindow",
+    "Animation", "Sprite", "GroupedAnimation", "BuiltInAnimation",
+    "Background", "BGM", "Audio", "Prop",
+];
+
+pub const FORMULAS: &[&str] = &[
+    "linear", "quadratic", "quadraticR", "sigmoid", "right", "left", "sincurve",
+];
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Config {
+    pub width: u32,
+    pub height: u32,
+    pub frame_rate: u32,
+    pub zorder: Vec<String>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            width: 1920,
+            height: 1080,
+            frame_rate: 30,
+            zorder: vec![
+                "BG2".into(), "BG1".into(), "Bb".into(), "BbS".into(),
+                "Am3".into(), "Am2".into(), "Am1".into(), "AmS".into(),
+            ],
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProjectMeta {
+    pub name: String,
+    pub describe: String,
+    pub author: String,
+    pub cover: String,
+    pub licence: String,
+    /// 视觉风格包 id：ink / noir / dawn / neon / paper / mono
+    pub look: String,
+}
+
+impl Default for ProjectMeta {
+    fn default() -> Self {
+        Self {
+            name: "未命名工程".into(),
+            describe: String::new(),
+            author: String::new(),
+            cover: String::new(),
+            licence: "CC BY-NC-SA".into(),
+            look: "ink".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaObject {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub media_type: String,
+    /// 参数名 -> JSON 值。保留原语法的字面量类型。
+    pub args: BTreeMap<String, serde_json::Value>,
+}
+
+impl MediaObject {
+    pub fn s(&self, key: &str) -> Option<&str> {
+        self.args.get(key).and_then(|v| v.as_str())
+    }
+    pub fn i(&self, key: &str) -> Option<i64> {
+        self.args.get(key).and_then(|v| v.as_i64())
+    }
+    pub fn f(&self, key: &str) -> Option<f64> {
+        self.args.get(key).and_then(|v| v.as_f64())
+    }
+    pub fn pair(&self, key: &str) -> Option<(f64, f64)> {
+        let a = self.args.get(key)?.as_array()?;
+        Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?))
+    }
+    /// Position = pos 或 position，兼容两种写法
+    pub fn pos(&self) -> Option<(f64, f64)> {
+        self.pair("pos").or_else(|| self.pair("position"))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharRow {
+    pub name: String,
+    pub subtype: String,
+    pub fields: BTreeMap<String, String>,
+}
+
+impl CharRow {
+    pub fn get(&self, key: &str) -> Option<&str> { self.fields.get(key).map(|s| s.as_str()) }
+    pub fn key(&self) -> String { format!("{}.{}", self.name, self.subtype) }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterTable {
+    pub columns: Vec<String>,
+    pub rows: Vec<CharRow>,
+    pub custom: Vec<String>,
+    pub header: String,
+}
+
+impl Default for CharacterTable {
+    fn default() -> Self {
+        Self {
+            columns: ["Name", "Subtype", "Animation", "Bubble", "Voice", "SpeechRate", "PitchRate", "Header", "HitPoint"]
+                .into_iter().map(String::from).collect(),
+            rows: vec![],
+            custom: vec![],
+            header: "Name".into(),
+        }
+    }
+}
+
+impl CharacterTable {
+    pub fn get_char(&self, name: &str, subtype: Option<&str>) -> Option<&CharRow> {
+        let sub = subtype.unwrap_or("default");
+        self.rows.iter().find(|r| r.name == name && r.subtype == sub)
+            .or_else(|| self.rows.iter().find(|r| r.name == name && r.subtype == "default"))
+            .or_else(|| self.rows.iter().find(|r| r.name == name))
+    }
+    /// 该角色所有可用差分
+    pub fn variants(&self, name: &str) -> Vec<String> {
+        self.rows.iter().filter(|r| r.name == name).map(|r| r.subtype.clone()).collect()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MethodSpec {
+    pub method: String,
+    pub duration: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterRef {
+    pub name: String,
+    pub subtype: Option<String>,
+    pub alpha: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundRef {
+    pub name: String,
+    pub delay: Option<u64>,
+    pub asterisk: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiceItem {
+    pub label: String,
+    pub faces: u64,
+    pub difficulty: Option<u64>,
+    pub points: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PosExpr {
+    Name(String),
+    Grid(String, usize, usize),
+    Tuple(i64, i64),
+    /// 回声工坊的绝对坐标写法 [x,y]（可为负）
+    Bracket(i64, i64),
+    Binary(Box<PosExpr>, PosOp, Box<PosExpr>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum PosOp { Add, Sub }
+
+impl PosExpr {
+    pub fn eval<F>(&self, resolve: &F) -> Option<(i64, i64)>
+    where F: Fn(&str, Option<(usize, usize)>) -> Option<(i64, i64)> {
+        match self {
+            PosExpr::Tuple(x, y) => Some((*x, *y)),
+            PosExpr::Bracket(x, y) => Some((*x, *y)),
+            PosExpr::Name(n) => resolve(n, None),
+            PosExpr::Grid(n, r, c) => resolve(n, Some((*r, *c))),
+            PosExpr::Binary(a, op, b) => {
+                let (ax, ay) = a.eval(resolve)?;
+                let (bx, by) = b.eval(resolve)?;
+                match op {
+                    PosOp::Add => Some((ax + bx, ay + by)),
+                    PosOp::Sub => Some((ax - bx, ay - by)),
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingValue {
+    pub value_type: SettingValueType,
+    pub value: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SettingValueType { Method, Digit, Float, Function, Text }
+
+impl SettingValue {
+    pub fn method(m: MethodSpec) -> Self {
+        Self { value_type: SettingValueType::Method, value: serde_json::to_value(m).unwrap_or_default() }
+    }
+    pub fn text(t: impl Into<String>) -> Self {
+        Self { value_type: SettingValueType::Text, value: serde_json::Value::String(t.into()) }
+    }
+    pub fn as_text(&self) -> String {
+        match &self.value {
+            serde_json::Value::String(s) => s.clone(),
+            other => other.to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PlaceKind { Background, Animation, Bubble }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InlineBubble {
+    pub name: String,
+    pub header: String,
+    pub main: String,
+    pub text_effect: Option<MethodSpec>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SectionMark { Start, End, Ref, Plain }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum StatementKind {
+    Blank,
+    Comment { text: String, section: Option<SectionMark> },
+    Dialog {
+        characters: Vec<CharacterRef>,
+        inline_method: Option<MethodSpec>,
+        text: String,
+        text_effect: Option<MethodSpec>,
+        sounds: Vec<SoundRef>,
+    },
+    Place {
+        what: PlaceKind,
+        method: Option<MethodSpec>,
+        target: String,
+        bubble: Option<InlineBubble>,
+    },
+    Set { target: String, value: SettingValue },
+    Move { target: String, expr: PosExpr },
+    Table { target: String, value: String },
+    Music { target: String },
+    Clear { target: String },
+    HitPoint { character: String, max: i64, current: i64, delta: i64 },
+    Dice { items: Vec<DiceItem> },
+    Wait { frames: u64 },
+    /// 摸工坊扩展：<fx> / <camera> / <weather> / <prop> / <title>
+    Extension { name: String, body: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Statement {
+    pub line: usize,
+    pub raw: String,
+    pub kind: StatementKind,
+}
+
+impl Statement {
+    pub fn type_name(&self) -> &'static str {
+        match &self.kind {
+            StatementKind::Blank => "blank",
+            StatementKind::Comment { .. } => "comment",
+            StatementKind::Dialog { .. } => "dialog",
+            StatementKind::Place { .. } => "place",
+            StatementKind::Set { .. } => "set",
+            StatementKind::Move { .. } => "move",
+            StatementKind::Table { .. } => "table",
+            StatementKind::Music { .. } => "music",
+            StatementKind::Clear { .. } => "clear",
+            StatementKind::HitPoint { .. } => "hitpoint",
+            StatementKind::Dice { .. } => "dice",
+            StatementKind::Wait { .. } => "wait",
+            StatementKind::Extension { .. } => "extension",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSource {
+    pub rgl: Option<String>,
+    pub media: Option<String>,
+    pub chars: Option<String>,
+    pub template: Option<String>,
+    pub root: Option<String>,
+}
+
+// ---------------- 覆盖层（界面可调，不污染剧本） ----------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Overrides {
+    pub global: GlobalOverride,
+    /// 以“源文件行号”为键；界面增删行时会同步迁移。
+    pub lines: BTreeMap<String, LineOverride>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GlobalOverride {
+    pub master_volume: f64,
+    pub bgm_volume: f64,
+    pub speed_scale: f64,
+    pub auto_hold: u64,
+    pub subtitles: bool,
+    pub safe_area: bool,
+}
+
+impl Default for GlobalOverride {
+    fn default() -> Self {
+        Self { master_volume: 0.8, bgm_volume: 0.55, speed_scale: 1.0, auto_hold: 8, subtitles: false, safe_area: false }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LineOverride {
+    pub duration: Option<u64>,
+    pub method: Option<String>,
+    pub method_frames: Option<u64>,
+    pub bubble: Option<String>,
+    pub alpha: Option<u32>,
+    pub text_speed: Option<f64>,
+    pub note: Option<String>,
+    pub hidden: bool,
+    pub fx: Vec<FxSpec>,
+    pub camera: Option<CameraSpec>,
+    pub music: Option<String>,
+    pub volume: Option<f64>,
+    /// 专业模式：脱离轨道的水平偏移（帧），0 = 未脱离
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FxSpec {
+    pub kind: String,
+    #[serde(default = "one")]
+    pub amount: f64,
+    pub color: Option<String>,
+}
+
+fn one() -> f64 { 1.0 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CameraSpec {
+    pub push: f64,
+    pub shake: f64,
+    pub pan_x: f64,
+    pub pan_y: f64,
+    pub focus: f64,
+    pub grade: Option<String>,
+}
+
+/// 前端提交的完整文档（剧本 + 配套表 + 覆盖层）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProjectDoc {
+    pub meta: ProjectMeta,
+    pub config: Config,
+    pub rgl: String,
+    pub media: String,
+    pub chars: String,
+    pub overrides: Overrides,
+    /// 角色 -> 差分 -> 立绘资源键（如 liu-normal）
+    pub portraits: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub meta: ProjectMeta,
+    pub config: Config,
+    pub media: Vec<MediaObject>,
+    pub characters: CharacterTable,
+    pub script: Vec<Statement>,
+    pub source: ProjectSource,
+    pub overrides: Overrides,
+    pub portraits: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+// ---------------- 场景（编译后的画面状态） ----------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Scene {
+    pub background: Option<BackgroundState>,
+    pub sprites: Vec<SpriteState>,
+    pub bubbles: Vec<BubbleState>,
+    pub props: Vec<PropState>,
+    pub music: Option<String>,
+    pub sfx: Vec<String>,
+    pub camera: CameraState,
+    pub weather: WeatherState,
+    pub grade: String,
+    pub flash: f64,
+    /// 一次性震屏强度（像素），按段衰减
+    pub shake: f64,
+    pub glitch: f64,
+    pub dim: f64,
+    pub vignette: f64,
+    pub hp: BTreeMap<String, HpState>,
+    pub dice: Option<DiceState>,
+    pub title: Option<String>,
+    pub style: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BackgroundState {
+    pub name: String,
+    /// 资源键：bg:street / image:xxx / 空
+    pub key: String,
+    pub method: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SpriteState {
+    pub name: String,
+    pub slot: usize,
+    pub x: f64,
+    pub y: f64,
+    pub scale: f64,
+    /// natural = 原图像素 × scale，左上角定位（回声工坊语义）
+    /// height = 按 1000 高度归一化，底部中心定位（摸工坊内置素材语义）
+    pub fit: String,
+    pub alpha: f64,
+    pub primary: bool,
+    pub portrait: String,
+    pub expression: String,
+    pub anchor: String,
+    pub color: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BubbleState {
+    pub media: String,
+    /// 气泡底图绝对路径（回声工坊的整图对话窗）。空 = 用程序绘制。
+    pub image: String,
+    pub image_scale: f64,
+    pub text_x: f64,
+    pub text_y: f64,
+    pub header_x: f64,
+    pub header_y: f64,
+    pub line_distance: f64,
+    pub header_font_size: f64,
+    pub header_color: String,
+    pub header: String,
+    pub text: String,
+    pub spans: Vec<crate::richtext::TextSpan>,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub font_size: f64,
+    pub line_limit: usize,
+    pub shape: String,
+    pub tail: String,
+    pub align: String,
+    pub alpha: f64,
+    pub effect: String,
+    /// 逐字间隔（帧）
+    pub effect_frames: u64,
+    pub speed: f64,
+    pub color: String,
+    pub text_color: String,
+    pub name_plate: bool,
+    /// 是否为旁白字幕条
+    pub caption: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PropState {
+    pub name: String,
+    pub key: String,
+    pub x: f64,
+    pub y: f64,
+    pub scale: f64,
+    pub alpha: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CameraState {
+    pub push: f64,
+    pub shake: f64,
+    pub pan_x: f64,
+    pub pan_y: f64,
+    pub focus: f64,
+    pub grade: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WeatherState {
+    pub rain: f64,
+    pub snow: f64,
+    pub fog: f64,
+    pub dust: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HpState {
+    pub max: i64,
+    pub current: i64,
+    pub delta: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DiceState {
+    pub items: Vec<DiceRoll>,
+    pub rolled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DiceRoll {
+    pub label: String,
+    pub faces: u64,
+    pub target: Option<u64>,
+    pub points: u64,
+    pub roll: u64,
+    pub level: String,
+    pub success: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Transition {
+    pub method: String,
+    pub frames: u64,
+    pub formula: String,
+    pub alpha_mode: String,
+    pub motion: String,
+    pub direction: f64,
+    pub scale: f64,
+    pub cut: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DialogueInfo {
+    pub speakers: Vec<SpeakerInfo>,
+    pub text: String,
+    pub spans: Vec<crate::richtext::TextSpan>,
+    pub speed: f64,
+    pub sound: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SpeakerInfo {
+    pub name: String,
+    pub subtype: String,
+    pub alpha: u32,
+    pub color: String,
+    pub portrait: String,
+    pub bubble: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Segment {
+    pub index: usize,
+    pub line: usize,
+    pub start: u64,
+    pub end: u64,
+    pub frames: u64,
+    pub kind: String,
+    pub label: String,
+    pub raw: String,
+    pub chapter: Option<String>,
+    pub scene: Scene,
+    pub transition: Transition,
+    pub dialogue: Option<DialogueInfo>,
+    pub note: String,
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Chapter {
+    pub title: String,
+    pub start: u64,
+    pub end: u64,
+    pub line: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Stats {
+    pub lines: usize,
+    pub segments: usize,
+    pub dialogue_count: usize,
+    pub characters: usize,
+    pub total_frames: u64,
+    pub seconds: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Timeline {
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub total_frames: u64,
+    pub segments: Vec<Segment>,
+    pub chapters: Vec<Chapter>,
+    pub assets: Vec<String>,
+    pub stats: Stats,
+}
+
+impl Timeline {
+    pub fn segment_at(&self, frame: u64) -> Option<&Segment> {
+        let real: Vec<usize> = self.segments.iter().enumerate()
+            .filter(|(_, s)| s.frames > 0).map(|(i, _)| i).collect();
+        if real.is_empty() { return None; }
+        let frame = frame.min(self.total_frames.saturating_sub(1));
+        let mut lo = 0usize;
+        let mut hi = real.len();
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            let s = &self.segments[real[mid]];
+            if s.start > frame { hi = mid; } else { lo = mid + 1; }
+        }
+        if lo == 0 { return Some(&self.segments[real[0]]); }
+        let idx = real[(lo - 1).min(real.len() - 1)];
+        let seg = &self.segments[idx];
+        if frame <= seg.end { Some(seg) } else { None }
+    }
+    pub fn index_at(&self, frame: u64) -> Option<usize> {
+        self.segment_at(frame).map(|s| s.index)
+    }
+}

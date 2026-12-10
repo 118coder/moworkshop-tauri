@@ -1,0 +1,23 @@
+[workspace]
+# 独立 workspace：不继承根目录 workspace，避免本机 GNU 工具链编译 Tauri 依赖时踩 dlltool 的坑。
+# 云端 MSVC 工具链可正常编译。
+
+[package]
+name = "moworkshop-app"
+version = "0.4.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+moworkshop-server = { path = "../crates/server" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

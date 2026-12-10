@@ -1,0 +1,53 @@
+name: Build 摸工坊 (Tauri 2)
+
+# 手动触发：源码同步后到 Actions 页面点 Run workflow
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Rust (MSVC - full toolchain on cloud)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: 'src-tauri -> src-tauri/target'
+
+      - name: Install Tauri CLI (prebuilt npm)
+        run: npm install -g @tauri-apps/cli@latest
+
+      - name: Build Tauri app (release, MSI + NSIS)
+        run: npx tauri build --target x86_64-pc-windows-msvc
+        working-directory: src-tauri
+
+      - name: Collect artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          Get-ChildItem -Path src-tauri/target/x86_64-pc-windows-msvc/release/bundle -Recurse -Include *.msi,*.exe | ForEach-Object {
+            Copy-Item $_.FullName artifacts/
+          }
+          Get-ChildItem artifacts | Select-Object Name,Length
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoWorkshop-Windows
+          path: artifacts/*
+          if-no-files-found: warn
