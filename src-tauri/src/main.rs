@@ -107,6 +107,8 @@ fn main() {
 
             // 让主窗口加载本地服务（前端从 HTTP 走，API 相对路径即可）
             if let Some(win) = app.get_webview_window("main") {
+                // 运行时设回中文标题（打包配置用英文以避开 WiX code page 限制）
+                let _ = win.set_title("摸工坊 · MoWorkshop");
                 let url = tauri::Url::parse(&format!(
                     "http://127.0.0.1:{}/?desktop=1&tauri=1",
                     port

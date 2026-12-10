@@ -18,6 +18,9 @@ src-tauri/target/
 # 运行期保存的工程
 projects/
 
+# 项目内部数据（不入库）
+.workbuddy/
+
 # 系统
 .DS_Store
 Thumbs.db
