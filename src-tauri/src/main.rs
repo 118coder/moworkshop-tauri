@@ -8,6 +8,7 @@
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use tauri::Manager;
 
 const DEFAULT_RGJ: &str = "D:/跑团/无限开拓地带/工程/无限开拓地带 .rgpj";
 
