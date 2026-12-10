@@ -639,12 +639,38 @@ pub fn validate(tl: &Timeline) -> Result<(), EfError> {
     Ok(())
 }
 
+/// 解析相对位置名字：$X右/right → (base, +dx, 0)，左/left → (base, -dx, 0)，
+/// 上/up → (base, 0, -dy)，下/down → (base, 0, +dy)。无后缀则偏移为 0。
+fn parse_relative_name(name: &str) -> (&str, f64, f64) {
+    const STEP: f64 = 120.0; // 一个身位，回声工坊默认相对偏移
+    let suffixes: [(&str, f64, f64); 8] = [
+        ("右边", STEP, 0.0), ("左侧", -STEP, 0.0), ("左边", -STEP, 0.0),
+        ("右侧", STEP, 0.0), ("上方", 0.0, -STEP), ("下方", 0.0, STEP),
+        (".right", STEP, 0.0), (".left", -STEP, 0.0),
+    ];
+    for (suf, dx, dy) in suffixes {
+        if let Some(base) = name.strip_suffix(suf) {
+            if !base.is_empty() { return (base, dx, dy); }
+        }
+    }
+    (name, 0.0, 0.0)
+}
+
 /// 把位置表达式求成绝对像素坐标（回声工坊语义：[x,y] 是绝对坐标，名字取其媒体定义的位置）。
 fn resolve_pos(project: &Project, e: &PosExpr) -> Option<(f64, f64)> {
     match e {
         PosExpr::Tuple(x, y) => Some((*x as f64, *y as f64)),
         PosExpr::Bracket(x, y) => Some((*x as f64, *y as f64)),
-        PosExpr::Name(n) => project.media.iter().find(|m| &m.name == n).and_then(|m| m.pos()),
+        PosExpr::Name(n) => {
+            // 回声工坊的 $ 前缀表示"取该角色的当前位置"：先去掉 $ 再查媒体定义位置。
+            // 常见形式：$符识 / $符识.right / $符识右边；方位后缀按偏移处理。
+            let raw = n.trim_start_matches('$');
+            let (base, dx, dy) = parse_relative_name(raw);
+            project.media.iter()
+                .find(|m| m.name == base || m.name.trim_start_matches('$') == base)
+                .and_then(|m| m.pos())
+                .map(|(x, y)| (x + dx, y + dy))
+        },
         PosExpr::Grid(..) => None,
         PosExpr::Binary(a, op, b) => {
             let (ax, ay) = resolve_pos(project, a)?;

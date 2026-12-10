@@ -43,7 +43,7 @@
     mode: localStorage.getItem('mw.mode') || 'normal',
     selection: { line: 0 },
     time: 0, playing: false, speed: 1, loop: false,
-    sound: false, volume: 0.7,
+    sound: localStorage.getItem('mw.sound') !== '0', volume: Number(localStorage.getItem('mw.volume') || 0.7),
     view: { grid: false, safe: false, subtitles: false, full: false, quality: 'preview', zoom: 1 },
     ui: {
       libTab: 'cast', inspTab: 'content', dock: 'script',
@@ -98,6 +98,8 @@
     mcp: (payload) => request('/api/mcp', payload, 20000),
     rgpjOpen: (path, episode) => request('/api/rgpj/open', { path, episode }, 60000),
     episodes: () => request('/api/episodes', undefined, 10000),
+    ffmpeg: () => request('/api/ffmpeg', undefined, 10000),
+    convertMP4: (webmB64) => request('/api/video-to-mp4', { webm: webmB64 }, 120000),
   });
 
   /** 素材地址：绝对路径 / @/ 相对路径统一走本地只读通道；短键仍用演示素材 */

@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="css/timeline.css">
 <link rel="stylesheet" href="css/panels.css">
 <link rel="stylesheet" href="css/dialogs.css">
+<link rel="stylesheet" href="css/echo-ui.css">
 </head>
 <body data-mode="normal">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -87,6 +88,38 @@
 </svg>
 
 <div id="app">
+  <!-- 回声工坊风格：左侧深灰图标栏（点击委托到已有功能，不改原 JS） -->
+  <nav class="echo-rail" id="echoRail" aria-label="主导航">
+    <div class="rail-logo" data-hit="#projectChip" title="摸工坊 · 工程">
+      <svg><use href="#i-logo"/></svg>
+    </div>
+    <button class="rail-btn active" data-mode="normal" data-hit="#modeSwitch" title="普通模式 · 工作台">
+      <svg><use href="#i-layers"/></svg>
+    </button>
+    <button class="rail-btn" data-hit="#scriptDock" data-scroll="script" title="剧本编辑">
+      <svg><use href="#i-code"/></svg>
+    </button>
+    <button class="rail-btn" data-hit="#importBtn" title="导入素材">
+      <svg><use href="#i-import"/></svg>
+    </button>
+    <button class="rail-btn" data-hit="#library" data-tab="scene" title="素材库">
+      <svg><use href="#i-image"/></svg>
+    </button>
+    <button class="rail-btn" data-hit="#playBtn" title="播放预览">
+      <svg><use href="#i-play"/></svg>
+    </button>
+    <div class="rail-spacer"></div>
+    <button class="rail-btn small" data-hit="#problemsBtn" title="问题清单">
+      <svg><use href="#i-warning"/></svg>
+    </button>
+    <button class="rail-btn small" data-hit="#settingsBtn" title="设置">
+      <svg><use href="#i-settings"/></svg>
+    </button>
+    <button class="rail-btn small" data-hit="#aiBtn" title="AI 助手">
+      <svg><use href="#i-sparkle"/></svg>
+    </button>
+  </nav>
+
   <header class="topbar">
     <div class="brand" title="摸工坊 · 跑团 Replay 工作台">
       <div class="brand-mark"><svg><use href="#i-logo"/></svg></div>
@@ -330,5 +363,6 @@
 <script src="js/panels.js"></script>
 <script src="js/dialogs.js"></script>
 <script src="js/main.js"></script>
+<script src="js/echo-shell.js"></script>
 </body>
 </html>

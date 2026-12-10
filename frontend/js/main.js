@@ -11,6 +11,15 @@
 
   async function boot() {
     setupShell();
+    // 浏览器/WebView2 禁止无手势自动播放音频：首次任意点击/按键时解锁 AudioContext。
+    // 这样默认开声后，用户第一次交互即可听到 BGM / 语音 / 音效。
+    const unlockAudio = () => {
+      if (MW.Sound) { MW.Sound.unlock(); MW.Sound.setVolume(MW.S.volume); }
+      window.removeEventListener('pointerdown', unlockAudio, true);
+      window.removeEventListener('keydown', unlockAudio, true);
+    };
+    window.addEventListener('pointerdown', unlockAudio, true);
+    window.addEventListener('keydown', unlockAudio, true);
     MW.Stage.init();
     MW.Editor.init();
     MW.Timeline.init();
@@ -127,6 +136,7 @@
     });
     $('#soundBtn').onclick = () => {
       MW.S.sound = !MW.S.sound;
+      localStorage.setItem('mw.sound', MW.S.sound ? '1' : '0');
       if (MW.S.sound) { MW.Sound.unlock(); MW.Sound.setVolume(MW.S.volume); MW.Sound.restart(); }
       else MW.Sound.setPlaying(false);
       updateSound();

@@ -314,7 +314,7 @@
   /* ---------------- 导出 ---------------- */
   function openExport() {
     const formats = [
-      { id: 'video', name: '视频', desc: '录 10 秒 WebM 或导出渲染清单（正式 MP4 由渲染器出片）', ext: 'webm / json', icon: 'film' },
+      { id: 'video', name: '视频', desc: 'ffmpeg 出真正 MP4（H.264 + AAC，含声音），或 WebM / 渲染清单', ext: 'mp4 / webm', icon: 'film' },
       { id: 'srt', name: '字幕 SRT', desc: '按句时间码，可再压进视频', ext: '.srt', icon: 'subtitles' },
       { id: 'rgl', name: '回声工坊剧本', desc: '可直接粘回回声工坊', ext: '.rgl', icon: 'code' },
       { id: 'json', name: '摸工坊工程', desc: '完整工程 + 时间轴，便于归档', ext: '.mow.json', icon: 'save' },
@@ -323,7 +323,7 @@
     ];
     open({
       title: '导出', eyebrow: 'Export', size: 'wide',
-      sub: '分辨率、帧率等参数跟随工程；演示版视频用浏览器录制 10 秒 WebM，正式版由 Rust 渲染器出片。',
+      sub: '分辨率、帧率跟随工程；视频导出用浏览器录制 10 秒画面+声音，再由内置 ffmpeg 转成真正 MP4。完整长片请用渲染清单。',
       body: `<div class="export-grid">${formats.map((f, i) => `<button class="export-card ${i === 0 ? 'active' : ''}" data-fmt="${f.id}">
         <div class="en"><svg><use href="#i-${f.icon}"/></svg>${f.name}</div><div class="ed">${f.desc}</div><div class="eb">${f.ext}</div></button>`).join('')}</div>
         <div id="expOptions" style="margin-top:12px">
@@ -333,7 +333,7 @@
           </div>
           <div class="toggle-row" style="margin-top:4px"><div><div class="t">兼容模式</div><div class="d">把摸工坊扩展命令写成注释，保证回声工坊能打开</div></div><div class="toggle" id="expCompat"></div></div>
         </div>
-        <div class="export-note"><svg><use href="#i-help"/></svg><span id="expNote">视频：优先「导出渲染清单」；演示版也可以直接录前 10 秒 WebM 看效果。</span></div>
+        <div class="export-note"><svg><use href="#i-help"/></svg><span id="expNote">视频：选「导出 MP4」会用 ffmpeg 转成 H.264 + AAC 真 MP4（含声音）；长片请走渲染清单。</span></div>
         <div class="progress-wrap" id="expProgress" hidden>
           <div class="progress-top"><span id="expStep">准备中</span><span class="pct" id="expPct">0%</span></div>
           <div class="progress-bar"><i id="expBar"></i></div>
@@ -348,7 +348,7 @@
           fmt = b.dataset.fmt;
           box.querySelectorAll('[data-fmt]').forEach((x) => x.classList.toggle('active', x === b));
           box.querySelector('#expNote').textContent = fmt === 'video'
-            ? '视频：优先「导出渲染清单」；演示版也可以直接录前 10 秒 WebM 看效果。'
+            ? '视频：选「导出 MP4」会用 ffmpeg 转成 H.264 + AAC 真 MP4（含声音）；长片请走渲染清单。'
             : fmt === 'rgl' ? '回声工坊剧本：扩展命令在兼容模式下会转成注释，原文仍保留在本工程里。'
               : '文本导出由 Rust 内核生成，和界面看到的时间轴完全同源。';
         });
@@ -368,8 +368,10 @@
                 download(r.filename, r.content, r.mime);
                 MW.toast('渲染清单已下载');
               } catch (e) { set(100, '失败'); log.textContent = e.message; }
+            } else if (choice === 'mp4') {
+              await recordWebm(10, set, box, true);
             } else if (choice === 'record') {
-              await recordWebm(10, set, box);
+              await recordWebm(10, set, box, false);
             }
             return;
           }
@@ -389,9 +391,10 @@
       return new Promise((resolve) => {
         const m = open({
           title: '视频导出方式', size: 'narrow', eyebrow: 'Video',
-          body: `<div class="choice-grid" style="grid-template-columns:1fr 1fr">
-            <button class="choice-card" data-v="manifest"><div class="ci"><svg><use href="#i-layers"/></svg></div><div class="cn">渲染清单</div><div class="cd">JSON + ffmpeg 命令，正式版走 Rust 渲染，画质无损</div></button>
-            <button class="choice-card" data-v="record"><div class="ci"><svg><use href="#i-film"/></svg></div><div class="cn">录 10 秒看效果</div><div class="cd">浏览器 WebM，含画面与合成音，方便快速验收</div></button>
+          body: `<div class="choice-grid" style="grid-template-columns:1fr">
+            <button class="choice-card active" data-v="mp4"><div class="ci"><svg><use href="#i-film"/></svg></div><div class="cn">导出 MP4（推荐）</div><div class="cd">录 10 秒 → ffmpeg 转 H.264 + AAC，真正 MP4，含 BGM / 语音 / 音效</div></button>
+            <button class="choice-card" data-v="record"><div class="ci"><svg><use href="#i-film"/></svg></div><div class="cn">录 10 秒 WebM</div><div class="cd">浏览器原始录制，速度快，便于快速预览</div></button>
+            <button class="choice-card" data-v="manifest"><div class="ci"><svg><use href="#i-layers"/></svg></div><div class="cn">渲染清单</div><div class="cd">JSON + ffmpeg 命令，给外部渲染器用</div></button>
           </div>`,
           mount(b) {
             b.querySelectorAll('[data-v]').forEach((x) => x.onclick = () => { close(); resolve(x.dataset.v); });
@@ -401,20 +404,31 @@
     }
   }
 
-  async function recordWebm(seconds, set, box) {
+  async function recordWebm(seconds, set, box, toMp4 = false) {
     const canvas = $('#stageCanvas');
     if (!canvas.captureStream || !window.MediaRecorder) return MW.toast('这个浏览器不支持录制', 'err');
-    const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
+    const mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
+    // 画面轨 + 声音轨（BGM/语音/音效经 Web Audio 混合）
     const stream = canvas.captureStream(30);
+    try {
+      const audio = window.MW && MW.Sound && MW.Sound.audioStream && MW.Sound.audioStream();
+      if (audio) audio.getAudioTracks().forEach((t) => stream.addTrack(t));
+    } catch (e) { /* 音频不可用时仍录画面 */ }
     const chunks = [];
-    const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8000000 });
+    const rec = new MediaRecorder(stream, {
+      mimeType: mime,
+      videoBitsPerSecond: 8000000,
+      audioBitsPerSecond: 128000,
+    });
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     const done = new Promise((res) => rec.onstop = res);
     recording = true;
     MW.S.time = 0; MW.S.playing = true; MW.emit('playing');
+    MW.Sound.unlock();
     MW.Sound.setPlaying(true);
+    MW.Sound.restart();
     rec.start(200);
-    set(5, '录制画面…', '从 00:00 开始录 10 秒，含真实背景与立绘');
+    set(5, '录制画面…', '从 00:00 开始录 10 秒，含真实背景、立绘与声音');
     const t0 = performance.now();
     await new Promise((res) => {
       const tick = () => {
@@ -430,6 +444,36 @@
     await done;
     recording = false;
     const blob = new Blob(chunks, { type: mime || 'video/webm' });
+
+    if (toMp4) {
+      // 请求后端用 ffmpeg 转成真正 H.264 MP4（带音轨）
+      try {
+        set(94, '编码 MP4…', `录制完成 ${(blob.size / 1024 / 1024).toFixed(1)} MB，正在用 ffmpeg 转码`);
+        const buf = await blob.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = '';
+        const CHUNK = 0x8000;
+        for (let i = 0; i < bytes.length; i += CHUNK) {
+          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+        }
+        const b64 = btoa(bin);
+        const r = await MW.api.convertMP4(b64);
+        const bin2 = atob(r.mp4);
+        const out = new Uint8Array(bin2.length);
+        for (let i = 0; i < bin2.length; i++) out[i] = bin2.charCodeAt(i);
+        const mp4Blob = new Blob([out], { type: 'video/mp4' });
+        const name = `摸工坊-预览-${seconds}s.mp4`;
+        download(name, mp4Blob);
+        set(100, '完成', `MP4 已生成 · ${(out.length / 1024 / 1024).toFixed(1)} MB（H.264 + AAC）`);
+        MW.toast('MP4 已导出（含声音）');
+      } catch (e) {
+        set(100, '转码失败，已保留 WebM', e.message);
+        download(`moworkshop-preview-${seconds}s.webm`, blob);
+        MW.toast('MP4 转码失败，已下载 WebM：' + e.message, 'err');
+      }
+      return;
+    }
+
     download(`moworkshop-preview-${seconds}s.webm`, blob);
     set(100, '录制完成', `文件 ${(blob.size / 1024 / 1024).toFixed(1)} MB，已下载`);
     MW.toast('10 秒预览已录制');

@@ -1205,14 +1205,25 @@
     let bgmAudio = null;
     let voices = [];
     let lastSfxLine = -1;
+    // 录制用：把 master 同时接到一个 MediaStreamDestination，导出视频可带声音
+    let recordDest = null;
+    const elementSources = new WeakMap();
 
     function assetURLFor(name) {
       if (!name) return '';
-      if (MW.isFilePath(name) || /^[A-Za-z]:[\\/]/.test(name) || name.startsWith('@/')) return MW.assetURL(name);
-      if (/\.(mp3|wav|ogg|m4a|flac)$/i.test(name)) return MW.assetURL(name);
+      // 去掉回声工坊的语音/音效前缀，如 {@voice:xxx} / @voice/xxx / @audio/
+      let n = String(name).trim()
+        .replace(/^\{@?voice:/i, '').replace(/^\{@?audio:/i, '')
+        .replace(/\}$/, '')
+        .replace(/^@?(voice|audio|sfx|music)\//i, '');
+      if (MW.isFilePath(n) || /^[A-Za-z]:[\\/]/.test(n) || n.startsWith('@/')) return MW.assetURL(n);
+      if (/\.(mp3|wav|ogg|m4a|flac|aac)$/i.test(n)) return MW.assetURL(n);
       const map = (MW.S.summary && MW.S.summary.mediaAssets) || {};
-      const p = map[name];
-      return p ? MW.assetURL(p) : '';
+      if (map[name]) return MW.assetURL(map[name]);
+      if (map[n]) return MW.assetURL(map[n]);
+      // 模糊匹配：媒体键里包含该名字（回声工坊的 voice 名常带目录前缀）
+      const key = Object.keys(map).find((k) => k === n || k.endsWith('/' + n) || k.includes(n) || n.includes(k));
+      return key ? MW.assetURL(map[key]) : '';
     }
     function ensure() {
       if (ac) return ac;
@@ -1222,7 +1233,28 @@
       master = ac.createGain();
       master.gain.value = MW.S.volume * 0.55;
       master.connect(ac.destination);
+      try {
+        recordDest = ac.createMediaStreamDestination();
+        master.connect(recordDest);
+      } catch (e) { recordDest = null; }
       return ac;
+    }
+    /// 把 <audio> 元素接入 Web Audio 图，使其声音进入录制流（同一元素只接一次）
+    function routeElement(audio) {
+      if (!audio || !ac || !master) return;
+      try {
+        let src = elementSources.get(audio);
+        if (!src) {
+          src = ac.createMediaElementSource(audio);
+          elementSources.set(audio, src);
+          src.connect(master);
+        }
+      } catch (e) { /* 已连接或不支持时忽略 */ }
+    }
+    /// 返回可混入录制视频的音频流（含 BGM / 语音 / 音效）
+    function audioStream() {
+      ensure();
+      return recordDest ? recordDest.stream : null;
     }
     function unlock() { const a = ensure(); if (a && a.state === 'suspended') a.resume(); }
     function setVolume(v) {
@@ -1242,7 +1274,9 @@
         currentUrl = url;
         bgmAudio = new Audio(url);
         bgmAudio.loop = true;
+        bgmAudio.crossOrigin = 'anonymous';
         bgmAudio.volume = clamp(MW.S.volume * 0.9, 0, 1);
+        routeElement(bgmAudio);
         if (MW.S.playing && MW.S.sound) bgmAudio.play().catch(() => {});
         return;
       }
@@ -1291,7 +1325,9 @@
       if (url) {
         try {
           const a = new Audio(url);
+          a.crossOrigin = 'anonymous';
           a.volume = clamp(MW.S.volume, 0, 1);
+          routeElement(a);
           voices.push(a);
           a.onended = () => { voices = voices.filter((x) => x !== a); };
           a.play().catch(() => {});
@@ -1317,7 +1353,7 @@
       lastSfxLine = -1;
       if (bgmAudio && MW.S.playing && MW.S.sound) bgmAudio.play().catch(() => {});
     }
-    return { unlock, setVolume, startBgm, stopBgm, onSegment, ensure, setPlaying, restart, sfx };
+    return { unlock, setVolume, startBgm, stopBgm, onSegment, ensure, setPlaying, restart, sfx, audioStream };
   })();
   MW.StageSound = Sound;
 

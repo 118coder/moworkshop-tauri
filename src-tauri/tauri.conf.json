@@ -31,6 +31,6 @@
     "icon": ["icons/icon.ico"],
     "copyright": "摸工坊 contributors · GPL-3.0-or-later",
     "category": "Productivity",
-    "resources": ["../frontend", "../examples"]
+    "resources": ["../frontend"]
   }
 }

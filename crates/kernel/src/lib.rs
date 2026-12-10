@@ -9,6 +9,7 @@ pub mod media;
 pub mod model;
 pub mod motion;
 pub mod project;
+pub mod render;
 pub mod richtext;
 pub mod rgpj;
 pub mod syntax;

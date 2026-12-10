@@ -2,11 +2,12 @@
 //! 前端是独立静态站点，通过 JSON API 与内核通信（前后端分离，可直接换成 Tauri 壳）。
 use moworkshop_kernel::{
     model::*, project as kproject, summary as kernel_summary, build as kernel_build,
-    catalog as kernel_catalog, export as kexport, importer, rgpj, syntax,
+    catalog as kernel_catalog, export as kexport, importer, render as krender, rgpj, syntax,
 };
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::process::Command;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -174,6 +175,14 @@ fn route_get(raw_path: &str, app: &App) -> (u16, &'static str, Vec<u8>) {
         let secs = app.started.elapsed().as_secs();
         return json_ok(json!({ "ok": true, "app": APP_NAME, "version": APP_VERSION, "uptimeSec": secs }));
     }
+    if path == "/api/ffmpeg" {
+        let found = krender::find_ffmpeg();
+        return json_ok(json!({
+            "ok": true,
+            "available": found.is_some(),
+            "path": found.map(|p| p.to_string_lossy().to_string()).unwrap_or_default()
+        }));
+    }
     if path == "/api/bootstrap" {
         let doc = app.last.lock().ok().and_then(|g| g.clone()).unwrap_or_else(kproject::sample_doc);
         let b = kernel_build(&doc);
@@ -264,6 +273,90 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
             let bytes = content.as_bytes().len();
             json_ok(json!({ "ok": true, "filename": filename, "content": content, "mime": mime, "bytes": bytes,
                 "diagnostics": b.diagnostics, "stats": b.timeline.stats }))
+        }
+        "/api/frame-manifest" => {
+            // 返回逐帧渲染清单（前端 Canvas 按它出帧）
+            let doc: ProjectDoc = match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
+                Ok(d) => d, Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
+            };
+            let b = kernel_build(&doc);
+            json_ok(json!({ "ok": true, "manifest": krender::frame_manifest(&b.timeline) }))
+        }
+        "/api/encode" => {
+            // 把已渲染好的 PNG 序列用 ffmpeg 编码成 MP4（可混入音频）
+            let output = req.get("output").and_then(|v| v.as_str()).unwrap_or("");
+            let frame_dir = req.get("frameDir").and_then(|v| v.as_str()).unwrap_or("");
+            if output.is_empty() || frame_dir.is_empty() {
+                return json_err(400, "E_ARGS", "需要 output 与 frameDir 参数");
+            }
+            let doc: ProjectDoc = match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
+                Ok(d) => d, Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
+            };
+            let b = kernel_build(&doc);
+            let spec = krender::ExportSpec {
+                output: output.into(),
+                ffmpeg: req.get("ffmpeg").and_then(|v| v.as_str()).unwrap_or("").into(),
+                crf: req.get("crf").and_then(|v| v.as_u64()).unwrap_or(23) as u32,
+                preset: req.get("preset").and_then(|v| v.as_str()).unwrap_or("medium").into(),
+                transparent: req.get("transparent").and_then(|v| v.as_bool()).unwrap_or(false),
+                audio_path: req.get("audioPath").and_then(|v| v.as_str()).map(|s| s.to_string()),
+            };
+            match krender::encode(&spec, &b.timeline, std::path::Path::new(frame_dir)) {
+                Ok(_) => json_ok(json!({ "ok": true, "output": output, "elapsedMs": t0.elapsed().as_secs_f64() * 1000.0 })),
+                Err(e) => json_err(500, "E_ENCODE", e.to_string()),
+            }
+        }
+        "/api/video-to-mp4" => {
+            // 接收前端 MediaRecorder 录制的 WebM(base64)，用 ffmpeg 转成 H.264 MP4 返回。
+            // 前端无法直接写本地文件，故走 base64 通道；10 秒预览通常 < 10MB。
+            use base64::Engine;
+            let b64 = req.get("webm").and_then(|v| v.as_str()).unwrap_or("");
+            if b64.is_empty() { return json_err(400, "E_ARGS", "缺少 webm 数据"); }
+            let webm_bytes = match base64::engine::general_purpose::STANDARD.decode(b64) {
+                Ok(b) if !b.is_empty() => b,
+                _ => return json_err(400, "E_B64", "WebM 数据不是合法 base64"),
+            };
+            let Some(ffmpeg) = krender::find_ffmpeg() else {
+                return json_err(500, "E_FFMPEG", "找不到 ffmpeg，无法转换为 MP4");
+            };
+            let tmp = std::env::temp_dir();
+            let stem = format!("mw_export_{}_{}", std::process::id(), t0.elapsed().subsec_nanos());
+            let in_path = tmp.join(format!("{}.webm", stem));
+            let out_path = tmp.join(format!("{}.mp4", stem));
+            if std::fs::write(&in_path, &webm_bytes).is_err() {
+                return json_err(500, "E_IO", "写临时视频文件失败");
+            }
+            let output = Command::new(&ffmpeg)
+                .args(["-y", "-i"])
+                .arg(&in_path)
+                .args(["-c:v", "libx264", "-crf", "23", "-preset", "veryfast",
+                       "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+                       "-movflags", "+faststart"])
+                .arg(&out_path)
+                .output();
+            let _ = std::fs::remove_file(&in_path);
+            match output {
+                Ok(o) if o.status.success() => {
+                    match std::fs::read(&out_path) {
+                        Ok(mp4) => {
+                            let _ = std::fs::remove_file(&out_path);
+                            use base64::Engine;
+                            let encoded = base64::engine::general_purpose::STANDARD.encode(&mp4);
+                            json_ok(json!({
+                                "ok": true, "mp4": encoded, "mime": "video/mp4",
+                                "bytes": mp4.len(), "elapsedMs": t0.elapsed().as_secs_f64() * 1000.0
+                            }))
+                        }
+                        Err(e) => { let _ = std::fs::remove_file(&out_path); json_err(500, "E_IO", format!("读取 MP4 失败：{}", e)) }
+                    }
+                }
+                Ok(o) => {
+                    let _ = std::fs::remove_file(&out_path);
+                    let err = String::from_utf8_lossy(&o.stderr);
+                    json_err(500, "E_FFMPEG", format!("ffmpeg 转换失败：{}", err.chars().take(500).collect::<String>()))
+                }
+                Err(e) => json_err(500, "E_FFMPEG", format!("无法执行 ffmpeg：{}", e)),
+            }
         }
         "/api/import" => {
             let kind = req.get("kind").and_then(|v| v.as_str()).unwrap_or("echo");
@@ -393,6 +486,10 @@ fn serve_file(path: &Path) -> (u16, &'static str, Vec<u8>) {
                 "png" => "image/png", "jpg" | "jpeg" => "image/jpeg",
                 "webp" => "image/webp", "svg" => "image/svg+xml",
                 "woff2" => "font/woff2", "ico" => "image/x-icon",
+                // 音频：浏览器 <audio> 需要正确 MIME，否则 octet-stream 会静默失败
+                "wav" => "audio/wav", "mp3" => "audio/mpeg",
+                "ogg" => "audio/ogg", "m4a" => "audio/mp4",
+                "flac" => "audio/flac", "aac" => "audio/aac",
                 _ => "application/octet-stream",
             };
             (200, mime, bytes)
