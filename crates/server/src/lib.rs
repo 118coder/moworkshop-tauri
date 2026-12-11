@@ -2,7 +2,8 @@
 //! 前端是独立静态站点，通过 JSON API 与内核通信（前后端分离，可直接换成 Tauri 壳）。
 use moworkshop_kernel::{
     model::*, project as kproject, summary as kernel_summary, build as kernel_build,
-    catalog as kernel_catalog, export as kexport, importer, render as krender, rgpj, syntax,
+    catalog as kernel_catalog, export as kexport, importer, media as kmedia, render as krender, rgpj, syntax,
+    boardcast as kboardcast, echo_log as kecho,
 };
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -189,6 +190,29 @@ fn route_get(raw_path: &str, app: &App) -> (u16, &'static str, Vec<u8>) {
         let media = moworkshop_kernel::media::parse_media_def(&doc.media).unwrap_or_default();
         return json_ok(json!({ "ok": true, "count": media.len(), "media": media }));
     }
+    if path == "/api/media/check" {
+        // 官方 GUI_FileManager.check_project_media_exist 的服务端对应：
+        // 逐个媒体检查 filepath / fontfile 是否真实存在，返回脱机清单。
+        return json_ok(check_media_files(app));
+    }
+    if path == "/api/media/scan" {
+        // 官方 RelocateFile.search_file_by_browse 的服务端对应：
+        // 在用户选择的目录里递归按文件名匹配待重定位素材。
+        let dir = query.split('&').find_map(|p| p.strip_prefix("dir=")).map(url_decode).unwrap_or_default();
+        let names = query.split('&')
+            .find_map(|p| p.strip_prefix("names="))
+            .map(url_decode)
+            .map(|s| s.split('|').filter(|x| !x.is_empty()).map(|x| x.to_string()).collect::<Vec<_>>())
+            .unwrap_or_default();
+        return json_ok(scan_media_dir(app, &dir, &names));
+    }
+    if path == "/api/media/export" {
+        // Parity 验收用：把当前工程 media 文本「解析后再导出」，返回原版规则的规范文本。
+        let doc = app.last.lock().ok().and_then(|g| g.clone()).unwrap_or_else(kproject::sample_doc);
+        let (objs, _diag) = kmedia::parse_media_def_with_diags(&doc.media);
+        let text = kmedia::export_media_def(&objs);
+        return (200, "text/plain; charset=utf-8", text.into_bytes());
+    }
     if path == "/api/pack/download" {
         // 下载已打包的工程 zip；name 为压缩包文件名（可带中文，已 URL 编码）
         let name = query.split('&')
@@ -279,6 +303,27 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
             };
             let format = req.get("format").and_then(|v| v.as_str()).unwrap_or("rgl");
             let compat = req.get("compat").and_then(|v| v.as_bool()).unwrap_or(false);
+            // 三件套的「权威导出」：解析后再导出，保证导出=工程真实语义（与编译所见一致）。
+            if format == "media" {
+                let (objs, diag) = kmedia::parse_media_def_with_diags(&doc.media);
+                let text = kmedia::export_media_def(&objs);
+                return json_ok(json!({ "ok": true, "filename": format!("{}.媒体库.txt", safe_name(&doc.meta.name)),
+                    "content": text, "mime": "text/plain; charset=utf-8", "bytes": text.len(), "diagnostics": diag }));
+            }
+            if format == "chars" {
+                let text = match kmedia::parse_char_table_tsv(&doc.chars) {
+                    Ok(t) => kmedia::export_char_table_tsv(&t),
+                    Err(e) => return json_err(400, "E_CHARS", format!("角色表解析失败：{}", e)),
+                };
+                return json_ok(json!({ "ok": true, "filename": format!("{}.角色配置.tsv", safe_name(&doc.meta.name)),
+                    "content": text, "mime": "text/tab-separated-values; charset=utf-8", "bytes": text.len() }));
+            }
+            if format == "rgl-echo" {
+                let (stmts, diag) = syntax::parse_rgl_with_diags(&doc.rgl);
+                let text = kecho::export_rgl(&stmts);
+                return json_ok(json!({ "ok": true, "filename": format!("{}.rgl", safe_name(&doc.meta.name)),
+                    "content": text, "mime": "text/plain; charset=utf-8", "bytes": text.len(), "diagnostics": diag }));
+            }
             let b = kernel_build(&doc);
             let (filename, content, mime) = match format {
                 "rgl" => (format!("{}.rgl", safe_name(&b.project.meta.name)), kexport::export_rgl(&b.project, compat), "text/plain; charset=utf-8"),
@@ -548,6 +593,54 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
                 Err(e) => json_err(400, "E_RGPJ", e),
             }
         }
+        "/api/rename" => {
+            // 更名广播（原版 Boardcast.py）：Rust 内核是唯一实现，前端不再本地做字符串替换。
+            // kind = media / character / subtype / target；返回规范化后的三段文本与计数。
+            let mut doc: ProjectDoc = match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
+                Ok(d) => d, Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
+            };
+            let kind = req.get("kind").and_then(|v| v.as_str()).unwrap_or("media");
+            let old = req.get("old").and_then(|v| v.as_str()).unwrap_or("");
+            let new = req.get("new").and_then(|v| v.as_str()).unwrap_or("");
+            let media_type = req.get("mediaType").and_then(|v| v.as_str()).unwrap_or("");
+            let char_name = req.get("charName").and_then(|v| v.as_str()).unwrap_or("");
+            if old.is_empty() { return json_err(400, "E_ARGS", "缺少 old（旧名字）"); }
+            if new.is_empty() { return json_err(400, "E_ARGS", "缺少 new（新名字）"); }
+            let counts = match kind {
+                "media" => kboardcast::rename_media(&mut doc, media_type, old, new),
+                "character" => kboardcast::rename_character(&mut doc, old, new),
+                "subtype" => kboardcast::rename_subtype(&mut doc, char_name, old, new),
+                "target" => kboardcast::rename_target(&mut doc, old, new),
+                other => return json_err(400, "E_KIND", format!("不支持的更名类型：{}", other)),
+            };
+            json_ok(json!({
+                "ok": true,
+                "counts": counts.as_json(),
+                "total": counts.total(),
+                "media": doc.media,
+                "chars": doc.chars,
+                "rgl": doc.rgl,
+            }))
+        }
+        "/api/snippets" => {
+            // TAE 联想引擎（原版 GUI_Snippets.py）：before/after = 光标前/后的文本。
+            // 返回命中的上下文类型与对应菜单；菜单选择仍由前端按上下文渲染。
+            let before = req.get("before").and_then(|v| v.as_str()).unwrap_or("");
+            let after = req.get("after").and_then(|v| v.as_str()).unwrap_or("");
+            let kind = moworkshop_kernel::snippets::context_of(before, after);
+            let key = kind.menu_key();
+            let menu = match key {
+                "command" => moworkshop_kernel::snippets::command_menu(),
+                "set" => moworkshop_kernel::snippets::setting_menu(),
+                "rich" => moworkshop_kernel::snippets::rich_menu(),
+                "unrich" => moworkshop_kernel::snippets::unrich_menu(),
+                "dot" => moworkshop_kernel::snippets::dot_menu(),
+                "color" => moworkshop_kernel::snippets::color_menu(),
+                "" => vec![],
+                _ => moworkshop_kernel::snippets::value_menu_items(key),
+            };
+            json_ok(json!({ "ok": true, "context": key, "menu": menu }))
+        }
         "/api/project/save" => {
             let name = req.get("name").and_then(|v| v.as_str()).unwrap_or("");
             let doc: ProjectDoc = match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
@@ -576,8 +669,133 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
     }
 }
 
-fn serve_asset(app: &App, raw: &str) -> (u16, &'static str, Vec<u8>) {
-    let roots: Vec<PathBuf> = app.asset_roots.lock().ok().map(|g| g.clone()).unwrap_or_default();
+/// 官方 MediaObj.cmap 里的内置色名，不是磁盘文件，检查时视为可用。
+const BUILTIN_MEDIA: &[&str] = &["black", "white", "greenscreen", "notetext", "empty"];
+
+fn media_roots(app: &App) -> Vec<PathBuf> {
+    app.asset_roots.lock().ok().map(|g| g.clone()).unwrap_or_default()
+}
+
+/// 按官方规则解析媒体路径：绝对路径原样；`@/x`、`./x`、`x` 都相对工程根。
+fn resolve_media_path(raw: &str, roots: &[PathBuf]) -> PathBuf {
+    let p = Path::new(raw);
+    if p.is_absolute() { return p.to_path_buf(); }
+    let base = roots.first().cloned()
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("."));
+    if let Some(rest) = raw.strip_prefix("@/") { return base.join(rest); }
+    if let Some(rest) = raw.strip_prefix("./") { return base.join(rest); }
+    base.join(raw)
+}
+
+/// 返回工程里所有脱机媒体。只有打开过真实工程（存在根目录）才检查，
+/// 避免示例工程用相对路径时误报。
+fn check_media_files(app: &App) -> Value {
+    let roots = media_roots(app);
+    let doc = app.last.lock().ok().and_then(|g| g.clone()).unwrap_or_else(kproject::sample_doc);
+    let media = moworkshop_kernel::media::parse_media_def(&doc.media).unwrap_or_default();
+    if roots.is_empty() {
+        return json!({
+            "ok": true, "checked": 0, "missing": [],
+            "root": Value::Null, "skipped": "no-root"
+        });
+    }
+    let mut missing = Vec::new();
+    let mut checked = 0usize;
+    for m in &media {
+        let field = if m.args.contains_key("filepath") {
+            "filepath"
+        } else if m.args.contains_key("fontfile") {
+            "fontfile"
+        } else {
+            continue;
+        };
+        let raw = m.s(field).unwrap_or("").trim();
+        checked += 1;
+        if raw.is_empty() || raw.eq_ignore_ascii_case("none")
+            || raw.starts_with('$') || BUILTIN_MEDIA.contains(&raw) {
+            continue;
+        }
+        let resolved = resolve_media_path(raw, &roots);
+        if !resolved.is_file() {
+            let file = resolved.file_name().and_then(|s| s.to_str()).unwrap_or(raw).to_string();
+            missing.push(json!({
+                "name": m.name,
+                "path": raw.replace('\\', "/"),
+                "file": file,
+                "field": field,
+                "resolved": resolved.to_string_lossy().replace('\\', "/")
+            }));
+        }
+    }
+    json!({
+        "ok": true,
+        "checked": checked,
+        "missing": missing,
+        "root": roots.first().map(|p| p.to_string_lossy().replace('\\', "/"))
+    })
+}
+
+fn relativize_media(p: &Path, root: Option<&Path>) -> String {
+    if let Some(r) = root {
+        if let (Some(cp), Some(cr)) = (fs::canonicalize(p).ok(), fs::canonicalize(r).ok()) {
+            if let Ok(rel) = cp.strip_prefix(&cr) {
+                return format!("./{}", rel.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().replace('\\', "/")
+}
+
+/// 在指定目录里递归找与 names 同名的文件（Windows 下不区分大小写）。
+/// 返回 { 小写文件名: { path, file } }，并把该目录加入只读根，方便随后预览。
+fn scan_media_dir(app: &App, dir: &str, names: &[String]) -> Value {
+    let dir = dir.trim();
+    if dir.is_empty() {
+        return json!({ "ok": false, "error": { "code": "E_DIR", "message": "请先选择要搜索的目录" } });
+    }
+    let base = PathBuf::from(dir);
+    if !base.is_dir() {
+        return json!({ "ok": false, "error": { "code": "E_DIR", "message": format!("目录不存在：{}", dir) } });
+    }
+    let wanted: std::collections::HashSet<String> =
+        names.iter().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect();
+    if wanted.is_empty() {
+        return json!({ "ok": true, "matches": {}, "found": 0, "scanned": 0 });
+    }
+    let root = media_roots(app).into_iter().next();
+    let mut matches = serde_json::Map::new();
+    let mut visited = 0usize;
+    let mut stack = vec![base.clone()];
+    while let Some(d) = stack.pop() {
+        if visited > 60000 || matches.len() >= wanted.len() { break; }
+        let rd = match fs::read_dir(&d) { Ok(r) => r, Err(_) => continue };
+        for e in rd.flatten() {
+            visited += 1;
+            let p = e.path();
+            let ft = match e.file_type() { Ok(t) => t, Err(_) => continue };
+            if ft.is_dir() { stack.push(p); continue; }
+            if !ft.is_file() { continue; }
+            let fname = p.file_name().and_then(|s| s.to_str()).unwrap_or("").to_string();
+            let key = fname.to_lowercase();
+            if wanted.contains(&key) && !matches.contains_key(&key) {
+                matches.insert(key, json!({
+                    "path": relativize_media(&p, root.as_deref()),
+                    "file": fname
+                }));
+                if matches.len() >= wanted.len() { break; }
+            }
+        }
+    }
+    if let Ok(canon) = fs::canonicalize(&base) {
+        if let Ok(mut guard) = app.asset_roots.lock() {
+            if !guard.iter().any(|x| x == &canon) { guard.push(canon); }
+        }
+    }
+    json!({ "ok": true, "matches": matches, "found": matches.len(), "scanned": visited })
+}
+
+fn serve_asset(app: &App, raw: &str) -> (u16, &'static str, Vec<u8>) {    let roots: Vec<PathBuf> = app.asset_roots.lock().ok().map(|g| g.clone()).unwrap_or_default();
     if roots.is_empty() { return json_err(403, "E_NO_ROOT", "还没有打开过带素材的工程"); }
     let target = if let Some(rest) = raw.strip_prefix("@/") {
         roots[0].join(rest)

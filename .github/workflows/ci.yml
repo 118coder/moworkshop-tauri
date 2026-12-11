@@ -1,0 +1,55 @@
+name: CI (Rust 内核 + 前端语法)
+
+# 快速门禁：只做「能编译 + 内核单元测试 + 前端脚本语法」，不打包安装包。
+# 安装包（MSI/NSIS）由 build-tauri.yml 负责。
+on:
+  workflow_dispatch:
+  push:
+    branches: [tauri2]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: '.'
+
+      - name: Build workspace (debug)
+        run: cargo build --workspace
+
+      - name: Kernel tests (单元测试，不依赖本地工程样例)
+        run: cargo test -p moworkshop-kernel --lib
+
+      - name: Build server (release)
+        run: cargo build --release -p moworkshop-server
+
+  frontend-syntax:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: node --check 全部前端脚本
+        shell: pwsh
+        run: |
+          $bad = 0
+          Get-ChildItem frontend/js/*.js | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE -ne 0) { Write-Error "语法错误：$($_.Name)"; $bad = 1 }
+          }
+          if ($bad -ne 0) { exit 1 }
+          Write-Host "前端脚本语法全部通过"

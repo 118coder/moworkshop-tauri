@@ -1,4 +1,4 @@
-# 摸工坊 HTTP API（v0.3.0）
+# 摸工坊 HTTP API（v0.4.0）
 
 所有接口都在 `http://127.0.0.1:<port>/api` 下，除 `GET` 外均为 `POST application/json`，返回 JSON。
 统一成功结构：`{ "ok": true, ... }`；失败：`{ "ok": false, "code": "E_xxx", "message": "..." }`（HTTP 4xx）。
@@ -16,6 +16,9 @@
 | GET | `/api/asset?path=` | 读取素材字节（只读白名单校验；支持 `@/` 相对工程目录） |
 | GET | `/api/sample` | 内置“雪夜旧宅”演示工程 |
 | GET | `/api/mcp/tools` | MCP 工具清单（调试用，JSON 非 JSON-RPC） |
+| GET | `/api/media` | 当前工程的全部媒体对象（类型/参数），普通模式素材库使用 |
+| GET | `/api/ffmpeg` | ffmpeg 可用性探测：`{available, path, ...}` |
+| GET | `/api/pack/download?name=` | 下载已打包的工程 zip（服务端 URL 解码 + 路径校验） |
 
 ## 2. 编译与文档编辑
 
@@ -37,13 +40,23 @@
 ### POST /api/fix
 `{ doc, code, line, ... }` → 按诊断一键修复后的 `{ doc }`
 
+### 视频导出（ffmpeg）
+| 路径 | 请求 | 说明 |
+|---|---|---|
+| `POST /api/video-to-mp4` | `{ webm: base64, ... }` | 录制的 WebM（含画面+音轨）→ ffmpeg 转 H.264 + AAC MP4，返回 base64 |
+| `POST /api/encode` | 帧清单参数 | 批量帧 → 编码（框架已备，前端批量出帧未接） |
+| `GET /api/frame-manifest` | — | 生成逐帧渲染清单（完整长片渲染用） |
+
+> 当前前端导出为**固定 10 秒预览**录制后转 MP4；完整长片渲染仍需前端批量出帧落盘，见交接文档「下一步」。
+
 ## 3. 工程保存
 
 | 方法 | 路径 | 请求 | 说明 |
 |---|---|---|---|
 | POST | `/api/project/save` | `{ name, doc }` | 写入 `projects\<name>\`，返回 `{path,name}` |
 | POST | `/api/project/delete` | `{ name }` | 删除工程目录 |
-| POST | `/api/rgpj/open` | `{ path?, episode? }` | 打开/切换回声工程剧集；返回 `{doc, summary, source}` |
+| POST | `/api/project/pack` | `{ doc? }` | 工程 + 引用素材按类型归类打包成 zip；返回 `{path, files, bytes, skipped, downloadUrl}` |
+| POST | `/api/rgpj/open` | `{ path?, episode? }` | 打开/切换回声工程剧集；返回 `{doc, summary, source:{kind,path,episode,episodes}, sourcePath, episode, episodes}` |
 
 ## 4. AI 助手
 

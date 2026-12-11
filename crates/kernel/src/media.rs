@@ -32,20 +32,45 @@ fn split_top_level(s: &str, sep: char) -> Vec<String> {
     out
 }
 
-/// 把值字符串转成 JSON Value，保留类型语义
+/// 原版 `ScriptParser.type_keyword_position`：类型 → 位置参数对应的关键字。
+/// 位置参数（`FreePos(120,760)` 里不带 `key=` 的项）按该顺序映射成正式参数名。
+pub fn type_keyword_position(media_type: &str) -> &'static [&'static str] {
+    match media_type {
+        "Pos" => &["pos"],
+        "FreePos" => &["pos"],
+        "PosGrid" => &["pos", "end", "x_step", "y_step"],
+        "BezierCurve" => &["pos", "control_left", "control_right", "anchor", "frame_point", "speed_formula"],
+        "Text" => &["fontfile", "fontsize", "color", "line_limit", "label_color"],
+        "StrokeText" => &["fontfile", "fontsize", "color", "line_limit", "edge_color", "edge_width", "projection", "label_color"],
+        "RichText" => &["fontfile", "fontsize", "color", "line_limit", "scale", "sub_key", "sub_icon", "label_color"],
+        "HPLabel" => &["fontfile", "fontsize", "color", "marker", "fg_path", "bg_path", "align", "width", "repeat", "label_color"],
+        "Bubble" | "Balloon" => &["filepath", "scale", "Main_Text", "Header_Text", "pos", "mt_pos", "mt_rotate", "ht_pos", "ht_rotate", "ht_target", "align", "vertical_align", "head_align", "line_distance", "line_num_est", "label_color"],
+        "DynamicBubble" => &["filepath", "scale", "Main_Text", "Header_Text", "pos", "mt_pos", "mt_end", "ht_pos", "ht_target", "fill_mode", "fit_axis", "line_distance", "label_color"],
+        "ChatWindow" => &["filepath", "scale", "sub_key", "sub_Bubble", "sub_Anime", "sub_align", "pos", "sub_pos", "sub_end", "am_left", "am_right", "sub_distance", "label_color"],
+        "Background" => &["filepath", "scale", "pos", "label_color"],
+        "Animation" => &["filepath", "scale", "pos", "tick", "loop", "label_color"],
+        "Sprite" => &["filepath", "eyepath", "mouthpath", "scale", "pos", "tick", "blink_mean", "blink_std", "label_color"],
+        "Audio" => &["filepath", "volume", "label_color"],
+        "BGM" => &["filepath", "volume", "loop", "label_color"],
+        _ => &[],
+    }
+}
+
+/// 原版 `MediaDef.value_parser`：数字 / 引号字符串 / 列表 / 实例 / 裸名引用 / 常量。
 fn parse_value(s: &str) -> serde_json::Value {
     let s = s.trim();
     if s.is_empty() { return serde_json::Value::Null; }
+    // 常量（原版只认首字母大写的 True/False/None）
+    match s {
+        "True" => return serde_json::Value::Bool(true),
+        "False" => return serde_json::Value::Bool(false),
+        "None" => return serde_json::Value::Null,
+        _ => {}
+    }
     if (s.starts_with('\'') && s.ends_with('\'')) || (s.starts_with('"') && s.ends_with('"')) {
         return serde_json::Value::String(s[1..s.len() - 1].to_string());
     }
-    if s.starts_with('(') && s.ends_with(')') {
-        let inner = &s[1..s.len() - 1];
-        let arr: Vec<serde_json::Value> = split_top_level(inner, ',')
-            .iter().map(|x| parse_value(x)).collect();
-        return serde_json::Value::Array(arr);
-    }
-    if s.starts_with('[') && s.ends_with(']') {
+    if (s.starts_with('(') && s.ends_with(')')) || (s.starts_with('[') && s.ends_with(']')) {
         let inner = &s[1..s.len() - 1];
         let arr: Vec<serde_json::Value> = split_top_level(inner, ',')
             .iter().map(|x| parse_value(x)).collect();
@@ -58,28 +83,36 @@ fn parse_value(s: &str) -> serde_json::Value {
     if let Ok(f) = s.parse::<f64>() {
         if let Some(n) = serde_json::Number::from_f64(f) { return serde_json::Value::Number(n); }
     }
+    // 裸名 → 对象引用（原版 value_parser 第 7 条：`^\w*$` → `'$' + value`）
+    let is_ident = !s.is_empty()
+        && !s.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(true)
+        && s.chars().all(|c| c.is_alphanumeric() || c == '_');
+    if is_ident {
+        return serde_json::Value::String(format!("${}", s));
+    }
     serde_json::Value::String(s.to_string())
 }
 
+/// 原版 `MediaDef.value_export`：引用去 `$`、布尔大写、字符串加引号、纯数值用圆括号。
 fn value_to_string(v: &serde_json::Value) -> String {
     match v {
         serde_json::Value::Null => "None".into(),
-        serde_json::Value::Bool(b) => b.to_string(),
+        serde_json::Value::Bool(b) => if *b { "True".into() } else { "False".into() },
         serde_json::Value::Number(n) => n.to_string(),
         serde_json::Value::String(s) => {
             if s == "Text()" { s.clone() }
-            else if s.starts_with('$') || (s.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '@' || c == '/' || c == '.' || c == '-' || c == '\\' || c == ':') && !s.parse::<f64>().is_ok()) {
-                // 变量名或路径：按原版风格加单引号（路径）
-                if s.starts_with('.') || s.starts_with('@') || s.contains('/') || s.contains('\\') {
-                    format!("'{}'", s)
-                } else { s.clone() }
+            else if let Some(rest) = s.strip_prefix('$') {
+                // 引用：原版导出写裸名
+                rest.to_string()
             } else { format!("'{}'", s) }
         }
         serde_json::Value::Array(a) => {
             let items: Vec<_> = a.iter().map(value_to_string).collect();
             if a.iter().all(|x| x.is_number()) {
-                format!("({})", items.join(","))
-            } else { format!("[{}]", items.join(",")) }
+                format!("({})", items.join(","))   // 纯数值：元组
+            } else {
+                format!("[{}]", items.join(","))   // 含非数值：列表
+            }
         }
         serde_json::Value::Object(o) => {
             if o.get("type").and_then(|x| x.as_str()) == Some("Text") { "Text()".into() }
@@ -100,7 +133,16 @@ pub fn parse_media_def_with_diags(text: &str) -> (Vec<MediaObject>, Diagnostics)
     for (idx, line) in text.lines().enumerate() {
         let line_no = idx + 1;
         let t = line.trim();
-        if t.is_empty() || t.starts_with('#') { continue; }
+        if t.is_empty() { continue; }
+        // 注释行：原版 MediaDef.struct 保留 `type='comment'` 条目以维持行序
+        if t.starts_with('#') {
+            out.push(MediaObject {
+                name: t.to_string(),
+                media_type: "comment".to_string(),
+                args: serde_json::Map::new(),
+            });
+            continue;
+        }
         match re_def().captures(t) {
             Some(c) => {
                 let name = c.get(1).unwrap().as_str().to_string();
@@ -109,19 +151,30 @@ pub fn parse_media_def_with_diags(text: &str) -> (Vec<MediaObject>, Diagnostics)
                     diag.warn(EfError::new("W_MEDIA_TYPE", format!("未识别的媒体类型 {}", media_type)).at(line_no));
                 }
                 let body = c.get(3).unwrap().as_str();
-                let mut args = std::collections::BTreeMap::new();
+                let mut args = serde_json::Map::new();
+                let is_pos_type = media_type == "Pos" || media_type == "FreePos";
+                let mut pos_items: Vec<serde_json::Value> = vec![];
                 let mut positional = 0usize;
+                let keywords = type_keyword_position(&media_type);
                 for part in split_top_level(body, ',') {
                     if part.is_empty() { continue; }
                     if let Some(eq) = part.find('=') {
                         let key = part[..eq].trim().to_string();
                         let val = part[eq + 1..].trim();
                         args.insert(key, parse_value(val));
+                    } else if is_pos_type {
+                        // Pos/FreePos：原版走特殊分支，位置参数收进 pos 数组
+                        pos_items.push(parse_value(&part));
                     } else {
-                        // 回声工坊允许位置参数（如 FreePos(120,760)），按 $0/$1 保留，不当作错误
-                        args.insert(format!("${}", positional), parse_value(&part));
+                        // 其他类型：位置参数按 type_keyword_position 顺序映射成正式关键字
+                        let key = keywords.get(positional).map(|s| s.to_string())
+                            .unwrap_or_else(|| format!("${}", positional));
+                        args.insert(key, parse_value(&part));
                         positional += 1;
                     }
+                }
+                if is_pos_type && !pos_items.is_empty() {
+                    args.insert("pos".into(), serde_json::Value::Array(pos_items));
                 }
                 out.push(MediaObject { name, media_type, args });
             }
@@ -132,18 +185,36 @@ pub fn parse_media_def_with_diags(text: &str) -> (Vec<MediaObject>, Diagnostics)
 }
 
 pub fn export_media_def(media: &[MediaObject]) -> String {
-    // 保持原始顺序，确保「导出→再解析」得到完全相同的对象序列（往返一致性）
+    // 与原版 MediaDef.export 逐行对齐：空行→空行；注释→原样；其余→定义行。
+    // 原版不写 `# 类型` 分组注释，因此这里也不写（否则 round-trip 会多出注释条目）。
     let mut lines = vec![];
-    let mut last_type: Option<&str> = None;
     for m in media {
-        if last_type != Some(m.media_type.as_str()) {
-            lines.push(format!("# {}", m.media_type));
-            last_type = Some(m.media_type.as_str());
+        if m.media_type == "comment" {
+            lines.push(m.name.clone());
+            continue;
         }
-        let args = m.args.iter().map(|(k, v)| format!("{}={}", k, value_to_string(v))).collect::<Vec<_>>().join(",");
-        lines.push(format!("{} = {}({})", m.name, m.media_type, args));
+        if m.name.is_empty() && m.media_type == "blank" {
+            lines.push(String::new());
+            continue;
+        }
+        let body = if m.media_type == "Pos" || m.media_type == "FreePos" {
+            // 原版：Pos/FreePos 只输出位置参数，形如 FreePos(988,121)
+            match m.args.get("pos") {
+                Some(serde_json::Value::Array(a)) => a.iter().map(value_to_string).collect::<Vec<_>>().join(","),
+                Some(v) => value_to_string(v),
+                None => String::new(),
+            }
+        } else {
+            // 原版：跳过 type 键与位置参数占位键，其余按 key=value 输出
+            m.args.iter()
+                .filter(|(k, _)| k.as_str() != "type" && !k.starts_with('$'))
+                .map(|(k, v)| format!("{}={}", k, value_to_string(v)))
+                .collect::<Vec<_>>().join(",")
+        };
+        lines.push(format!("{} = {}({})", m.name, m.media_type, body));
     }
-    lines.join("\n") + "\n"
+    // 原版 MediaDef.export 是 '\n'.join(...)，**不带**结尾换行
+    lines.join("\n")
 }
 
 // ---------------- 角色表 ----------------
@@ -173,12 +244,33 @@ pub fn parse_char_table_tsv(text: &str) -> EfResult<CharacterTable> {
 }
 
 pub fn export_char_table_tsv(t: &CharacterTable) -> String {
-    let mut lines = vec![t.columns.join("\t")];
+    // 原版 `CharTable.export()`：先固定 table_col 顺序，再接自定义列（按表里出现顺序），
+    // 再经 pandas `to_csv(sep='\t', index=False)` 落盘 —— Windows 上是 CRLF。
+    const TABLE_COL: &[&str] = &["Name", "Subtype", "Animation", "Bubble", "Voice", "SpeechRate", "PitchRate"];
+    let mut cols: Vec<String> = TABLE_COL.iter().map(|s| s.to_string()).collect();
+    for c in &t.columns {
+        if !TABLE_COL.contains(&c.as_str()) && !cols.iter().any(|x| x == c) {
+            cols.push(c.clone());
+        }
+    }
+    // 缺列写 NA（原版 pandas fillna('NA')）
+    let cell = |r: &CharRow, c: &str| -> String {
+        match r.fields.get(c) {
+            Some(v) if !v.is_empty() => v.clone(),
+            _ => "NA".to_string(),
+        }
+    };
+    let mut lines = vec![cols.join("\t")];
     for r in &t.rows {
-        let cells: Vec<String> = t.columns.iter().map(|c| r.fields.get(c).cloned().unwrap_or_default()).collect();
+        let cells: Vec<String> = cols.iter().map(|c| match c.as_str() {
+            "Name" => r.name.clone(),
+            "Subtype" => r.subtype.clone(),
+            other => cell(r, other),
+        }).collect();
         lines.push(cells.join("\t"));
     }
-    lines.join("\n") + "\n"
+    let nl = if cfg!(windows) { "\r\n" } else { "\n" };
+    lines.join(nl) + nl
 }
 
 #[cfg(test)]

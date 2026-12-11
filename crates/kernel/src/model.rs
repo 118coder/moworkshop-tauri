@@ -7,12 +7,22 @@ use std::collections::BTreeMap;
 pub const APP_NAME: &str = "摸工坊";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// 媒体文件里**允许出现**的类型白名单，严格取自原版 `Regexs.RE_mediadef`（19 类）。
+///
+/// 注意这里有**两套不同的名单**，不要混淆：
+/// 1. `RE_mediadef`（本常量）—— 管「文件里能写什么」，是硬枚举；
+///    含 `BuiltInAnimation`（基类可实例化），**不含** `HitPoint`/`Dice`/`Prop`。
+/// 2. `Script.Media_type`（20 类）—— 管「运行时能实例化什么」，含 `HitPoint`/`Dice`，
+///    但它们是 `execute()` 里按 `<hitpoint>`/`<dice>` 指令**动态生成**的媒体对象，
+///    用户不能手写进媒体库。
+///
+/// 因此：凭空增加 `Prop` / `HitPoint` / `Dice` 到文件，原版解析一律 SyntaxsError。
 pub const SUPPORTED_MEDIA_TYPES: &[&str] = &[
     "Pos", "FreePos", "PosGrid", "BezierCurve",
     "Text", "StrokeText", "RichText", "HPLabel",
     "Bubble", "Balloon", "DynamicBubble", "ChatWindow",
     "Animation", "Sprite", "GroupedAnimation", "BuiltInAnimation",
-    "Background", "BGM", "Audio", "Prop",
+    "Background", "BGM", "Audio",
 ];
 
 pub const FORMULAS: &[&str] = &[
@@ -73,8 +83,9 @@ pub struct MediaObject {
     pub name: String,
     #[serde(rename = "type")]
     pub media_type: String,
-    /// 参数名 -> JSON 值。保留原语法的字面量类型。
-    pub args: BTreeMap<String, serde_json::Value>,
+    /// 参数名 -> JSON 值。保留原语法的字面量类型与**写入顺序**
+    /// （serde_json 已开 preserve_order，底层 IndexMap）。
+    pub args: serde_json::Map<String, serde_json::Value>,
 }
 
 impl MediaObject {
@@ -289,6 +300,11 @@ pub struct Statement {
     pub line: usize,
     pub raw: String,
     pub kind: StatementKind,
+    /// 回声工坊原版 `RplGenLog.parser()` 的 section dict（逐字段保真）。
+    /// 由解析器写入，用于与 Python 原版 parity 以及 `echo_log::export_rgl` 的逐字符还原；
+    /// 反序列化时忽略（剧本原文才是事实来源，重新解析即可得到）。
+    #[serde(default, skip_deserializing)]
+    pub echo: Option<crate::echo_log::RglSection>,
 }
 
 impl Statement {

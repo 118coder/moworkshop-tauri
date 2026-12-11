@@ -14,6 +14,9 @@
 <link rel="stylesheet" href="css/echo-ui.css">
 <link rel="stylesheet" href="css/echo-normal.css">
 <link rel="stylesheet" href="css/ui-buttons.css">
+<link rel="stylesheet" href="css/skin-normal.css">
+<link rel="stylesheet" href="css/avg-studio.css">
+<link rel="stylesheet" href="css/rgl-editor.css">
 </head>
 <body data-mode="normal">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -142,6 +145,7 @@
       <button data-mode="simple" title="简易模式 · 四步做完（1）">简易</button>
       <button data-mode="normal" class="active" title="普通模式 · 台词与舞台（2）">普通</button>
       <button data-mode="pro" title="专业模式 · 全轨道与精细参数（3）">专业</button>
+      <button data-mode="avg" title="AVG 模式 · 章节/Fragment/Block（4）">AVG</button>
     </div>
 
     <div class="top-spacer"></div>
@@ -170,7 +174,7 @@
     <aside class="library" id="library">
       <div class="panel-head">
         <div class="title"><svg><use href="#i-folder"/></svg><span id="libTitle">素材库</span></div>
-        <button class="icon-btn" id="importBtn" data-tip="导入"><svg><use href="#i-import"/></svg></button>
+        <button class="icon-btn" id="importBtn" data-tip="导入" aria-label="导入素材"><svg><use href="#i-import"/></svg></button>
       </div>
       <div class="lib-tabs" id="libTabs">
         <button class="lib-tab active" data-tab="cast"><svg><use href="#i-user"/></svg>角色</button>
@@ -192,12 +196,12 @@
             <span class="label" id="crumbLabel">柳在宽 · 崔允</span>
           </div>
           <div class="stage-tools">
-            <button class="icon-btn" id="gridBtn" data-tip="构图网格 G"><svg><use href="#i-grid"/></svg></button>
-            <button class="icon-btn" id="safeBtn" data-tip="安全区"><svg><use href="#i-safe"/></svg></button>
-            <button class="icon-btn" id="subtitleBtn" data-tip="字幕烧录"><svg><use href="#i-subtitles"/></svg></button>
+            <button class="icon-btn" id="gridBtn" data-tip="构图网格 G" aria-label="构图网格"><svg><use href="#i-grid"/></svg></button>
+            <button class="icon-btn" id="safeBtn" data-tip="安全区" aria-label="安全区"><svg><use href="#i-safe"/></svg></button>
+            <button class="icon-btn" id="subtitleBtn" data-tip="字幕烧录" aria-label="字幕烧录"><svg><use href="#i-subtitles"/></svg></button>
             <span class="divider vert"></span>
             <span class="chip" id="fitChip" title="适应窗口">96%</span>
-            <button class="icon-btn" id="fullscreenBtn" data-tip="专注预览 F"><svg><use href="#i-fullscreen"/></svg></button>
+            <button class="icon-btn" id="fullscreenBtn" data-tip="专注预览 F" aria-label="专注预览"><svg><use href="#i-fullscreen"/></svg></button>
           </div>
         </div>
         <div class="stage-frame" id="stageFrame">
@@ -235,8 +239,8 @@
           <div class="dock-tools">
             <button class="btn small ghost" id="addLineBtn"><svg><use href="#i-plus"/></svg>加台词</button>
             <button class="btn small ghost" id="addFxBtn"><svg><use href="#i-wand"/></svg>加效果</button>
-            <button class="icon-btn" id="findBtn" data-tip="查找 Ctrl+F"><svg><use href="#i-search"/></svg></button>
-            <button class="icon-btn" id="dockToggle" data-tip="收起剧本"><svg style="transform:rotate(180deg)"><use href="#i-chevron-down"/></svg></button>
+            <button class="icon-btn" id="findBtn" data-tip="查找 Ctrl+F" aria-label="查找台词"><svg><use href="#i-search"/></svg></button>
+            <button class="icon-btn" id="dockToggle" data-tip="收起剧本" aria-label="收起或展开剧本"><svg style="transform:rotate(180deg)"><use href="#i-chevron-down"/></svg></button>
           </div>
         </div>
         <div class="dock-body">
@@ -264,15 +268,15 @@
       <div class="transport" id="transport">
         <button class="play-btn" id="playBtn" aria-label="播放"><svg><use href="#i-play"/></svg></button>
         <div class="transport-btns">
-          <button class="icon-btn" id="prevBtn" data-tip="上一句 (↑)"><svg><use href="#i-prev"/></svg></button>
-          <button class="icon-btn" id="nextBtn" data-tip="下一句 (↓)"><svg><use href="#i-next"/></svg></button>
+          <button class="icon-btn" id="prevBtn" data-tip="上一句 (↑)" aria-label="上一句"><svg><use href="#i-prev"/></svg></button>
+          <button class="icon-btn" id="nextBtn" data-tip="下一句 (↓)" aria-label="下一句"><svg><use href="#i-next"/></svg></button>
         </div>
         <div class="time-display">
           <span class="cur" id="timeCur">00:00.00</span><span class="sep">/</span><span id="timeTotal">02:27.03</span>
           <span class="frame-tag" id="frameTag">帧 0</span>
         </div>
         <div class="transport-btns">
-          <button class="icon-btn" id="loopBtn" data-tip="循环播放"><svg><use href="#i-loop"/></svg></button>
+          <button class="icon-btn" id="loopBtn" data-tip="循环播放" aria-label="循环播放"><svg><use href="#i-loop"/></svg></button>
           <button class="chip speed-chip" id="speedChip">1.0×</button>
         </div>
         <div class="transport-right">
@@ -281,10 +285,10 @@
             <button data-q="full">全质量</button>
           </div>
           <div class="vol-wrap">
-            <button class="icon-btn" id="soundBtn" data-tip="声音（合成演示音）"><svg><use href="#i-mute"/></svg></button>
-            <input type="range" id="volSlider" min="0" max="100" value="70" class="vol">
+            <button class="icon-btn" id="soundBtn" data-tip="声音（合成演示音）" aria-label="声音开关"><svg><use href="#i-mute"/></svg></button>
+            <input type="range" id="volSlider" min="0" max="100" value="70" class="vol" aria-label="音量">
           </div>
-          <button class="icon-btn" id="shotBtn" data-tip="导出当前帧 PNG"><svg><use href="#i-download"/></svg></button>
+          <button class="icon-btn" id="shotBtn" data-tip="导出当前帧 PNG" aria-label="导出当前帧"><svg><use href="#i-download"/></svg></button>
         </div>
       </div>
 
@@ -296,12 +300,12 @@
             <button data-tl="pro">全轨道</button>
           </div>
           <div class="tl-tools">
-            <button class="icon-btn" id="snapBtn" data-tip="吸附"><svg><use href="#i-pin"/></svg></button>
-            <button class="icon-btn" id="rippleBtn" data-tip="波纹编辑"><svg><use href="#i-arrow-down"/></svg></button>
+            <button class="icon-btn" id="snapBtn" data-tip="吸附" aria-label="吸附"><svg><use href="#i-pin"/></svg></button>
+            <button class="icon-btn" id="rippleBtn" data-tip="波纹编辑" aria-label="波纹编辑"><svg><use href="#i-arrow-down"/></svg></button>
             <span class="divider vert"></span>
-            <button class="icon-btn" id="tlZoomOut" data-tip="缩小"><svg><use href="#i-zoom-out"/></svg></button>
+            <button class="icon-btn" id="tlZoomOut" data-tip="缩小" aria-label="时间轴缩小"><svg><use href="#i-zoom-out"/></svg></button>
             <div class="tl-zoom"><input type="range" id="tlZoom" min="0.2" max="220" step="0.2" value="64"><span class="v" id="tlZoomVal">64</span></div>
-            <button class="icon-btn" id="tlZoomIn" data-tip="放大"><svg><use href="#i-zoom-in"/></svg></button>
+            <button class="icon-btn" id="tlZoomIn" data-tip="放大" aria-label="时间轴放大"><svg><use href="#i-zoom-in"/></svg></button>
             <button class="btn small ghost" id="tlFit">适应</button>
           </div>
         </div>
@@ -327,7 +331,8 @@
       <div class="insp-head">
         <span class="insp-kind" id="inspKind">工程</span>
         <span class="insp-title" id="inspTitle">雪夜旧宅</span>
-        <button class="icon-btn" id="inspMore" data-tip="更多"><svg><use href="#i-more"/></svg></button>
+        <button class="icon-btn" id="inspFold" data-tip="折叠检查器 Alt+I" aria-label="折叠检查器" aria-pressed="false"><svg><use href="#i-chevron-right"/></svg></button>
+        <button class="icon-btn" id="inspMore" data-tip="更多" aria-label="更多操作"><svg><use href="#i-more"/></svg></button>
       </div>
       <div class="insp-tabs" id="inspTabs">
         <button class="insp-tab active" data-itab="content"><svg><use href="#i-text"/></svg>内容</button>
@@ -345,13 +350,21 @@
     <span class="st" id="stProject">51 行 · 22 句 · 02:27</span>
     <span class="st" id="stSel">未选中</span>
     <span class="spacer"></span>
-    <span class="st hint" id="stHint"><span class="kbd">Space</span> 播放 <span class="kbd">K</span> 命令 <span class="kbd">?</span> 快捷键</span>
+    <span class="st hint" id="stHint"><span class="kbd">Space</span> 播放 <span class="kbd">Ctrl K</span> 命令 <span class="kbd">?</span> 快捷键</span>
     <span class="st api"><span id="stApi">Rust 内核 0.3</span></span>
     <span class="st"><span id="stSave">已保存</span></span>
   </footer>
 </div>
 
 <div id="echoNormal" aria-label="回声工坊复刻工作台"></div>
+
+<div id="avgStudio" aria-label="AVG 剧本工作台">
+  <aside id="avgTree"></aside>
+  <section id="avgBlocks"></section>
+  <aside id="avgPreview"></aside>
+  <aside id="avgInspector"></aside>
+  <div id="avgTimeline"></div>
+</div>
 
 <div class="modal-root" id="modalRoot" aria-hidden="true">
   <div class="modal-scrim" data-close="1"></div>
@@ -370,9 +383,11 @@
 <script src="js/panels.js"></script>
 <script src="js/dialogs.js"></script>
 <script src="js/main.js"></script>
+<script src="js/rgl-editor.js"></script>
 <script src="js/echo-normal.js"></script>
 <script src="js/ai-remote.js"></script>
 <script src="js/ui-gallery.js"></script>
 <script src="js/echo-shell.js"></script>
+<script src="js/avg-studio.js"></script>
 </body>
 </html>

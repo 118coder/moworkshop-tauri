@@ -56,6 +56,47 @@
   function xToFrame(x) { return Math.round(x / pxPerFrame()); }
   function contentWidth() { return Math.max(scrollEl.clientWidth, frameToX(totalFrames()) + 160); }
 
+  /* ---------------- 吸附 ---------------- */
+  // 候选：播放头 + 每个片段的起止帧；阈值按 6px 折算成帧，所以缩放越小吸附范围越大
+  function snapFrames(f) {
+    if (!MW.S.ui.snap) return f;
+    const ppf = pxPerFrame();
+    if (!ppf) return f;
+    const thr = 6 / ppf;
+    const cands = [MW.S.time];
+    ((MW.S.tl && MW.S.tl.segments) || []).forEach((s) => {
+      if ((s.frames || 0) <= 0) return;
+      cands.push(s.start, s.end);
+    });
+    let best = null, bestD = Infinity;
+    cands.forEach((c) => {
+      const d = Math.abs(c - f);
+      if (d < thr && d < bestD) { bestD = d; best = c; }
+    });
+    if (best == null) { hideSnapLine(); return f; }
+    showSnapLine(best);
+    return Math.round(best);
+  }
+
+  function showSnapLine(frame) {
+    if (!contentEl) return;
+    let el = contentEl.querySelector('.snap-line');
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'snap-line';
+      // 位置/颜色/层级全部交给 timeline.css 的 .snap-line；这里只保定位方式，left 由下面按帧写
+      el.style.cssText = 'position:absolute';
+      contentEl.appendChild(el);
+    }
+    el.style.left = frameToX(frame) + 'px';
+  }
+
+  function hideSnapLine() {
+    if (!contentEl) return;
+    const el = contentEl.querySelector('.snap-line');
+    if (el) el.remove();
+  }
+
   function chooseStep() {
     const fps = MW.S.tl ? MW.S.tl.fps : 30;
     const candidates = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 180, 300, 600, 1200];
@@ -99,11 +140,17 @@
     const segs = tl.segments;
     const html = layerDefs.map((lane) => {
       const clips = clipsFor(lane.id, segs);
-      return `<div class="tl-lane" style="height:${lane.h}px" data-lane="${esc(lane.id)}">${clips}</div>`;
+      const fill = clips || '<div class="lane-empty">本集没有该类片段</div>';
+      return `<div class="tl-lane" style="height:${lane.h}px" data-lane="${esc(lane.id)}">${fill}</div>`;
     }).join('');
     lanesEl.innerHTML = html;
     markSelected();
     tick();
+    // 轨道名在 .tl-gutter、轨道条在 .tl-scroll，两个兄弟节点：纵向滚动必须同步，否则名与条错行
+    if (!scrollEl._syncBound) {
+      scrollEl._syncBound = true;
+      scrollEl.addEventListener('scroll', () => { if (gutterEl) gutterEl.scrollTop = scrollEl.scrollTop; }, { passive: true });
+    }
   }
 
   function fmtTick(s) {
@@ -119,7 +166,8 @@
     const colorVar = opts.color ? `--speaker-color:${opts.color};` : '';
     const label = opts.label || seg.label;
     const detach = MW.getOv(seg.line).offset ? '<span class="detach-mark"></span>' : '';
-    const thumb = opts.thumb && w > 64 && zoom > 80 && segs.length < 220;
+    // 缩略图太多会拖慢渲染；句数多的时候只画色块（原来这里引用了外层不存在的 segs，放大到 >80 会 ReferenceError）
+    const thumb = opts.thumb && w > 64 && zoom > 80 && (((MW.S.tl && MW.S.tl.segments) || []).length < 220);
     return `<div class="${cls}" data-line="${seg.line}" style="left:${x}px;width:${w}px;${colorVar}" title="${esc(label)} · ${esc(fmtTime(seg.start, MW.S.tl.fps))}">
       ${thumb ? `<canvas width="160" height="90"></canvas>` : ''}
       <span class="cl-label">${esc(label)}</span>${detach}
@@ -252,6 +300,7 @@
       const line = Number(clip.dataset.line);
       if (!line) return;
       e.preventDefault();
+      if (MW.S.playing) MW.pause();
       MW.selectLine(line, { seek: true });
       const trim = e.target.closest('.trim');
       const rect = clip.getBoundingClientRect();
@@ -275,7 +324,7 @@
         dragging.frames = frames;
       } else if (dragging.kind === 'clip' && MW.S.ui.timelineMode === 'pro') {
         dragging.clip.style.transform = `translateX(${dx}px)`;
-        const frames = Math.round(xToFrame(dx));
+        const frames = snapFrames(Math.round(xToFrame(dx)));
         showTip(dragging.clip, (frames >= 0 ? '+' : '') + frames + 'f · 脱离轨道');
         dragging.offsetNew = frames;
       }
@@ -284,6 +333,7 @@
       if (!dragging) return;
       const d = dragging; dragging = null;
       hideTip();
+      hideSnapLine();
       if (!d.moved) return;
       if (d.kind === 'trim') {
         const frames = d.frames || Math.round(xToFrame(d.clip.style.width));
@@ -295,7 +345,7 @@
         render();
       }
     });
-    lanesEl.addEventListener('pointercancel', () => { dragging = null; hideTip(); });
+    lanesEl.addEventListener('pointercancel', () => { dragging = null; hideTip(); hideSnapLine(); });
     lanesEl.addEventListener('contextmenu', (e) => {
       const clip = e.target.closest('.clip');
       if (!clip) return;
@@ -320,7 +370,12 @@
     MW.$('#tlZoomOut').onclick = () => setZoom(zoom / 1.25);
     MW.$('#tlFit').onclick = fit;
     scrollEl.addEventListener('wheel', (e) => {
-      if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(zoom * (e.deltaY > 0 ? .92 : 1.08)); }
+      // Ctrl / ⌘ + 滚轮 = 缩放；普通滚轮 = 横移（Shift 加速 3×）
+      if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(zoom * (e.deltaY > 0 ? .92 : 1.08)); return; }
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        scrollEl.scrollLeft += e.deltaY * (e.shiftKey ? 3 : 1);
+      }
     }, { passive: false });
     scrollEl.addEventListener('scroll', () => { if (dragging && dragging.kind === 'seek') {} });
     window.addEventListener('resize', () => { if (!MW.S.playing) render(); });
@@ -336,7 +391,11 @@
     t.style.left = r.left + 'px'; t.style.top = (r.top - 22) + 'px';
     window.__tlTip = t;
   }
-  function hideTip() { if (window.__tlTip) { window.__tlTip.remove(); window.__tlTip = null; } }
+  function hideTip() {
+    if (window.__tlTip) { window.__tlTip.remove(); window.__tlTip = null; }
+    // 拖拽中 showTip 会先调 hideTip，这时不能把吸附线一起收掉
+    if (!dragging) hideSnapLine();
+  }
   function fmtDurationFrames(f) { return (f / (MW.S.tl ? MW.S.tl.fps : 30)).toFixed(2) + 's / ' + Math.round(f) + 'f'; }
   function setZoom(z) {
     zoom = clamp(Number(z) || 1, 0.2, 220);
@@ -344,6 +403,8 @@
     MW.$('#tlZoom').value = zoom;
     MW.$('#tlZoomVal').textContent = zoom < 10 ? zoom.toFixed(1) : Math.round(zoom);
     render();
+    // 缩放后播放头多半已经跑出视野，把视野拉回来
+    scrollToTime(true);
   }
   function fit() {
     if (!scrollEl || !MW.S.tl || !MW.S.tl.totalFrames) return;

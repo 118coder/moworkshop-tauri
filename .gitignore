@@ -1,6 +1,5 @@
 # 编译产物 / 缓存
 /target/
-/E:\moworkshop-build\
 src-tauri/target/
 **/target/
 *.exe
@@ -8,12 +7,15 @@ src-tauri/target/
 *.pdb
 *.dll
 
+# 打包产物与运行期副本（体积大，不入库）
+/bin/
+
 # WebView 缓存与用户数据
 .webview-profile/
 
 # 参考素材（体积大，不入库）
 回声工坊源码参考/
-回声工坊-界面UI参考/
+references/
 
 # 运行期保存的工程
 projects/
@@ -30,3 +32,8 @@ shots/
 .DS_Store
 Thumbs.db
 *.log
+
+# 对拍中间产物（可重新生成）
+tools/parity/rust_media_export.txt
+tools/parity/new_media_lines.json
+tools/parity/parity_report.json

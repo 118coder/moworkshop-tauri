@@ -1,0 +1,68 @@
+# 摸工坊 · 复刻进度与现状（2026-12-11）
+
+> 本文件回答两个问题：**回声工坊复刻到什么程度了**、**仓库里什么东西在哪**。
+
+## 一、复刻完成度（普通模式，对照原版 Python 源码）
+
+清单共 52 项：**36 项一致（✅）｜8 项有已知差异（⚠）｜8 项未实现（❌）**。
+
+### 已一致（节选，全量见交接清单）
+
+- 剧本页：逐行编辑、行类型高亮、查找替换（正则/`$1`/`\n`）、撤销重做、错误行标红、
+  拆分（含中文标点）、星标增删与智能导入、非当前集只读
+- 媒体页：19 类可写类型全字段、新增/删除/副本、搜索（子串/正则）、排序、Alt+V 粘贴属性、
+  更名广播、PosGrid/Bezier/FreePos 预览、IPW 交互点
+- 角色页：差分列表、增删、Animation/Bubble 下拉、Voice 五引擎格式、自定义列、角色/差分更名广播
+- 工程壳：保存/自动保存/脏标记、项目设置、导入（三类文本/日志/rgpj）、导出（视频/字幕/RGL/JSON/CSV/打包）、三件套导出、未保存守卫
+
+### 已知差异（⚠）
+
+| 项 | 差异 |
+|---|---|
+| 输出按钮「合成」 | 仅提示后端未接入（TTS 未迁） |
+| Ctrl+R 刷新 | 从当前文本重载（原版从解析结构重导出，差异极小） |
+| 批量新增素材 | 浏览器拿不到绝对路径 → 改为「每行一个路径」 |
+| IPW 外框尺寸 | 拿不到媒体像素 → 200×112 近似 |
+| 新建空白工程向导 | 缺封面、保存目录选择、模板/智能分段 |
+| 素材重定位 | 接口与弹窗已实现，E2E 未跑 |
+| 首选项 38 项 | 只覆盖一部分，无统一配置文件/重置 |
+| 原生文件浏览/转码 | 浏览器限制（路径选择器 + 手动输入） |
+
+### 未实现（❌）
+
+角色页多选/批量/排序 · TTS 试听与合成 · 最近工程/空白主页/传送门/帮助 ·
+控制台（stdout/ANSI/终止）· `.rgpj` 回写 · 新增剧集 · 媒体原生文件浏览转码 · 批量多选素材
+
+> `.rgpj` 回写的硬前提：原版 `Config(dict_input=...)` 缺字段会抛
+> `ArgumentError[参数错误]`，必须先保留导入时的原始 `config` JSON（37 项）才能写出。
+
+## 二、数据层互通（这是 1:1 的底线，已达成）
+
+- 原版 Python **能直接解析**本仓库导出的媒体文本（无需预处理）
+- Rust ↔ Python 字段级零差异：媒体 93/93、剧本 300/300、角色表 57/57
+- 更名广播 7 种类型：计数与 media/chars/rgl 三段**逐字节一致**
+- 复现：`py -3 tools/parity/compare.py --base http://127.0.0.1:8787 --golden tools/parity/golden.json`（应为 7/7）
+
+## 三、仓库结构
+
+```
+crates/kernel      解析/编译/导出/更名/TAE/渲染（Rust 内核，唯一业务实现）
+crates/server      本地 HTTP API（纯标准库）
+crates/desktop     桌面启动器（进程内起服务 + Edge 应用窗口）
+frontend           原生 HTML/CSS/JS，四模式 UI
+tools/parity       与原版 Python 的对拍工具（golden.py / compare.py）
+tools/ui_test.py   无头自检（Edge headless，19 项）
+docs               文档
+references/        UI 参考（不入库）
+回声工坊源码参考/  原版 Python 源码（不入库，parity 工具按绝对路径读取）
+bin/               打包产物（不入库）
+```
+
+## 四、本地命令
+
+```bash
+# 编译缓存建议外置，别占 C 盘
+CARGO_TARGET_DIR=E:/mw-target cargo test -p moworkshop-kernel   # 62 项测试
+./bin/moworkshop-server.exe --port 8787 --frontend frontend --projects projects
+py -3 tools/ui_test.py --base http://127.0.0.1:8787
+```

@@ -210,10 +210,176 @@ body[data-mode="simple"] .timeline-wrap { display: none; }
 body[data-mode="simple"] .script-dock { height: 150px; }
 body[data-mode="simple"] .stage-area { padding-top: 18px; }
 body[data-mode="simple"] .topbar .mode-switch button { padding: 0 9px; }
-body[data-mode="pro"] .script-dock { height: 122px; }
-body[data-mode="pro"] .timeline-wrap { height: 292px; }
+/* ---------- 专业模式：五段纵向预算（CSS Grid 与 JS 真重排共用同一份规则） ----------
+   36 quickbar / minmax(300,1fr) stage / 40 transport / 144 dock / 188 timeline。
+   显式 grid-row 绑定 ID，JS 把 quickbar 移到 stage 之前后依然成立。 */
+body[data-mode="pro"] .center {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  --q-row:36px; --tp-row:40px; --dock-row:144px; --tl-row:188px;
+  grid-template-rows: var(--q-row) minmax(300px, 1fr) var(--tp-row) var(--dock-row) var(--tl-row);
+  min-height: 0;
+}
+/* 剧本坞收起为 34px 头时，grid 行同步收缩，不留空档 */
+body[data-mode="pro"] .center:has(.script-dock.collapsed) { --dock-row:34px; }
+body[data-mode="pro"] .center > #proQuick { grid-column: 1; grid-row: 1; }
+body[data-mode="pro"] .center > #stageArea { grid-column: 1; grid-row: 2; }
+body[data-mode="pro"] .center > #transport { grid-column: 1; grid-row: 3; }
+body[data-mode="pro"] .center > #scriptDock { grid-column: 1; grid-row: 4; }
+body[data-mode="pro"] .center > #timelineWrap { grid-column: 1; grid-row: 5; }
+body[data-mode="pro"] .script-dock { height: 144px; min-height: 0; max-height: none; }
+body[data-mode="pro"] .timeline-wrap { height: 188px; min-height: 0; }
+body[data-mode="pro"] .stage-area { min-height: 300px; }
+body[data-mode="pro"] .transport { height: 40px; min-height: 40px; }
+
+/* 剧本坞：30 头 + 4×28 行 + 2 = 144，4 行可见 */
+body[data-mode="pro"] .dock-head { height: 30px; min-height: 30px; }
+body[data-mode="pro"] #scriptCount { display: none; }
+body[data-mode="pro"] .script-list { padding: 0; }
+body[data-mode="pro"] .srow,
+body[data-mode="pro"] .srow.cmd { min-height: 28px; }
+body[data-mode="pro"] .dock-tools #filterToggle,
+body[data-mode="pro"] .dock-tools #findBtn { width: 24px; height: 24px; }
+
+/* 走带归位：紧贴舞台下沿的 40px 条 */
+body[data-mode="pro"] .transport .play-btn {
+  width: 40px; height: 40px; border-radius: 50%;
+  background: var(--accent); color: #fff; border-color: transparent;
+  box-shadow: var(--sh-1), inset 0 1px 0 rgba(255,255,255,.20);
+}
+body[data-mode="pro"] .transport .play-btn:hover { background: var(--accent-hover); box-shadow: var(--sh-2); }
+body[data-mode="pro"] .transport .play-btn:active {
+  background: var(--accent-press); box-shadow: none; transform: translateY(.5px);
+}
+body[data-mode="pro"] .time-display {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+body[data-mode="pro"] .time-display .cur { color: var(--t-1); font-size: 13px; }
+body[data-mode="pro"] .time-display #timeTotal { color: var(--t-3); font-size: 11px; }
+
+/* 检查器：88px 标签列 / 24px 吸顶分组头 / 40px 常驻操作 */
+body[data-mode="pro"] .insp-sec { margin-bottom: 12px; }
+body[data-mode="pro"] .insp-sec-head {
+  position: sticky; top: 0; z-index: 2;
+  height: 24px; margin-bottom: 8px;
+  background: var(--c-panel);
+  box-shadow: inset 0 -1px 0 var(--hair);
+}
+body[data-mode="pro"] .insp-sec-head .t {
+  font-size: 11px; color: var(--t-2); letter-spacing: 0;
+}
+body[data-mode="pro"] .insp-body .field:not(.field-row .field) {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+body[data-mode="pro"] .insp-body .field > label,
+body[data-mode="pro"] .insp-body .field > .lab {
+  font-size: 11px; color: var(--t-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+body[data-mode="pro"] .insp-body .field > .input,
+body[data-mode="pro"] .insp-body .field > .select,
+body[data-mode="pro"] .insp-body .kv-table td:last-child,
+body[data-mode="pro"] .insp-body .lab .v {
+  font-variant-numeric: tabular-nums;
+}
+body[data-mode="pro"] .insp-body .kv-table td:last-child,
+body[data-mode="pro"] .insp-body .input[type="number"] { text-align: right; }
+body[data-mode="pro"] .insp-foot { height: 40px; min-height: 40px; padding: 4px 12px; }
+body[data-mode="pro"] .insp-empty { padding: 24px 12px; text-align: center; font-size: 11px; color: var(--t-3); }
+body[data-mode="pro"] .insp-empty .glyph { display: none; }
+.inspector { container-type: inline-size; }
+@container (max-width: 312px) {
+  .insp-body .field-row, .insp-body .field-row-3 { grid-template-columns: minmax(0, 1fr) !important; }
+}
+@media (max-width: 1400px) {
+  .insp-body .field-row, .insp-body .field-row-3 { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+/* 检查器收起：32px 竖排「属性」+ 选中提示圆点（JS 写 data-insp-sel=1） */
+body[data-focus-insp="1"] .inspector {
+  width: 32px !important;
+  overflow: hidden;
+  position: relative;
+}
+body[data-focus-insp="1"] .workspace:not(.no-inspector) {
+  grid-template-columns: var(--lib-w) minmax(0, 1fr) 32px !important;
+}
+body[data-focus-insp="1"] .inspector > * { display: none !important; }
+body[data-focus-insp="1"] .inspector::before {
+  content: "属性";
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  writing-mode: vertical-rl;
+  font-size: 11px; color: var(--t-3); letter-spacing: .12em;
+}
+body[data-focus-insp="1"][data-insp-hint="1"] .inspector::after,
+body[data-focus-insp="1"][data-insp-sel="1"] .inspector::after,
+body[data-focus-insp="1"][data-insp-has-sel="1"] .inspector::after {
+  content: "";
+  position: absolute; top: 6px; left: 50%; transform: translateX(-50%);
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent);
+}
+
+/* 快捷演出条：单行不换行 + 右侧 11px 提示 */
+body[data-mode="pro"] .pro-quickbar { overflow-x: auto; flex-wrap: nowrap; }
+body[data-mode="pro"] .pro-quickbar .qhint {
+  flex: 0 0 auto; margin-left: auto;
+  font-size: 11px; color: var(--t-4);
+}
+
+/* ---------- 焦点模式样式位（镜像 class 供截图） ---------- */
+/* focus-script：隐藏两侧，时间轴只留 34px 头，舞台压 28%，剧本坞吃满 */
+body[data-focus="script"] .library,
+body[data-focus="script"] .inspector,
+body.focus-script .library,
+body.focus-script .inspector { display: none !important; }
+body[data-focus="script"] .workspace,
+body.focus-script .workspace { grid-template-columns: minmax(0, 1fr) !important; }
+body[data-focus="script"] .center,
+body.focus-script .center {
+  grid-template-rows: 36px minmax(180px, 28%) 40px minmax(420px, 1fr) 34px !important;
+}
+body[data-focus="script"] .center #stageArea,
+body.focus-script .center #stageArea,
+body[data-focus="script"] .center #timelineWrap,
+body.focus-script .center #timelineWrap { display: flex !important; }
+body[data-focus="script"] #timelineWrap,
+body.focus-script #timelineWrap { height: 34px !important; overflow: hidden; }
+body[data-focus="script"] #timelineWrap .tl-body,
+body.focus-script #timelineWrap .tl-body { display: none; }
+body[data-focus="script"].tl-peek .center,
+body.focus-script.tl-peek .center {
+  grid-template-rows: 36px minmax(180px, 28%) 40px minmax(0, 1fr) 188px !important;
+}
+body[data-focus="script"].tl-peek #timelineWrap,
+body.focus-script.tl-peek #timelineWrap { height: 188px !important; }
+body[data-focus="script"].tl-peek #timelineWrap .tl-body,
+body.focus-script.tl-peek #timelineWrap .tl-body { display: flex; }
+
+/* focus-timeline：舞台压 28%，剧本坞只留 34px 头，时间轴吃满 9 轨 */
+body[data-focus="timeline"] .library,
+body[data-focus="timeline"] .inspector,
+body.focus-timeline .library,
+body.focus-timeline .inspector { display: none !important; }
+body[data-focus="timeline"] .workspace,
+body.focus-timeline .workspace { grid-template-columns: minmax(0, 1fr) !important; }
+body[data-focus="timeline"] .center,
+body.focus-timeline .center {
+  grid-template-rows: 36px minmax(180px, 28%) 40px 34px minmax(420px, 1fr) !important;
+}
+body[data-focus="timeline"] #scriptDock,
+body.focus-timeline #scriptDock { height: 34px !important; overflow: hidden; }
+body[data-focus="timeline"] #scriptDock .dock-body,
+body.focus-timeline #scriptDock .dock-body { display: none; }
+body[data-focus="timeline"] #timelineWrap,
+body.focus-timeline #timelineWrap { height: auto; }
 
 /* 专注预览 */
+
 body.focus-stage .library, body.focus-stage .inspector, body.focus-stage .script-dock,
 body.focus-stage .timeline-wrap, body.focus-stage .statusbar { display: none; }
 body.focus-stage .workspace { grid-template-columns: 1fr; }

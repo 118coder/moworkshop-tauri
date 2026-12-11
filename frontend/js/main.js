@@ -9,6 +9,206 @@
   window.addEventListener('error', (e) => { errors.push(e.message || String(e.error)); });
   window.addEventListener('unhandledrejection', (e) => { errors.push(String(e.reason && e.reason.message || e.reason)); });
 
+  /* ---------------- 布局调度 / DOM 顺序 / 焦点（Phase2 共用基础设施） ---------------- */
+  const MODES = ['simple', 'normal', 'pro', 'avg'];
+  const CENTER_IDS = ['stageArea', 'proQuick', 'scriptDock', 'transport', 'timelineWrap'];
+  const CENTER_PRO = ['proQuick', 'stageArea', 'transport', 'scriptDock', 'timelineWrap'];
+  // pro 下 .script-toolbar 被 CSS 隐藏，会把绝对定位的搜索浮层一起吞掉；
+  // 这两个节点要临时 reparent 到 .dock-head > .dock-tools（#findBtn 本来就在那里，不动）
+  const DOCK_TOOL_IDS = ['scriptSearchWrap', 'filterToggle'];
+  const FOCUS_CLASS = { stage: 'focus-stage', script: 'focus-script', timeline: 'focus-timeline' };
+  let centerOrder = null;
+  let dockToolsSnapshot = null;
+  let layoutRAF = 0;
+  let lastProjectName = '';
+  let dockExpandedH = Number(localStorage.getItem('mw.dockH') || 144);
+  let dockCollapsed = false;
+
+  /** rAF 合并所有布局变更：resize → timeline → AVG 预览镜像，避免一次操作触发多次重排 */
+  function scheduleLayout() {
+    if (layoutRAF) return;
+    layoutRAF = requestAnimationFrame(() => {
+      layoutRAF = 0;
+      try { if (MW.Stage && MW.Stage.resize) MW.Stage.resize(); } catch (e) {}
+      try { if (MW.Timeline && MW.Timeline.render) MW.Timeline.render(); } catch (e) {}
+      try { if (MW.AVG && MW.AVG.layoutChanged) MW.AVG.layoutChanged(); } catch (e) {}
+    });
+  }
+  MW.scheduleLayout = scheduleLayout;
+
+  function focusEl(el) {
+    if (!el || typeof el.focus !== 'function') return;
+    try {
+      if (typeof el.tabIndex === 'number' && el.tabIndex < 0) el.tabIndex = -1;
+      el.focus({ preventScroll: true });
+    } catch (e) { try { el.focus(); } catch (_) {} }
+  }
+  MW.focusEl = focusEl;
+
+  /**
+   * 保护 Tab 焦点序：共 7 个节点做 reparent（不是只用 CSS grid-row 骗视觉）
+   *  1) .center 的 5 个直接子节点：pro 序 proQuick→stageArea→transport→scriptDock→timelineWrap
+   *  2) #scriptSearchWrap / #filterToggle：pro 下移入 .dock-head > .dock-tools，避免被隐藏的
+   *     .script-toolbar 吞掉搜索浮层；退出时按 nextSibling 精确还原
+   * id/class/监听器都不变（editor.js 按 id 绑定），只在 DOM 树上搬家。
+   */
+  function reorderCenter(mode) {
+    const center = $('.center');
+    if (!center) return;
+    const active = document.activeElement;
+    const els = CENTER_IDS.map((id) => document.getElementById(id)).filter(Boolean);
+    if (!centerOrder) centerOrder = els.slice();
+    const order = mode === 'pro' ? CENTER_PRO : CENTER_IDS;
+    order.forEach((id) => { const el = document.getElementById(id); if (el && el.parentElement === center) center.appendChild(el); });
+
+    if (mode === 'pro') {
+      if (!dockToolsSnapshot) {
+        dockToolsSnapshot = DOCK_TOOL_IDS.map((id) => {
+          const el = document.getElementById(id);
+          return el && el.parentElement ? { el, parent: el.parentElement, nextSibling: el.nextSibling } : null;
+        }).filter(Boolean);
+      }
+      const tools = $('.dock-head .dock-tools');
+      if (tools) dockToolsSnapshot.forEach(({ el }) => { if (el.parentElement !== tools) tools.appendChild(el); });
+    } else if (dockToolsSnapshot) {
+      // 逆序插回，两个节点原本同父时相对顺序才不会颠倒
+      dockToolsSnapshot.slice().reverse().forEach(({ el, parent, nextSibling }) => {
+        if (!parent || !document.contains(parent)) return;
+        if (nextSibling && nextSibling.parentElement === parent) parent.insertBefore(el, nextSibling);
+        else parent.appendChild(el);
+      });
+      dockToolsSnapshot = null;
+    }
+
+    if (active && active !== document.body && document.contains(active)) {
+      focusEl(active);
+      if (document.activeElement !== active) focusEl($('#stageShell'));
+    }
+  }
+
+  function applyFocus(kind) {
+    const body = document.body;
+    body.dataset.focus = kind || '';
+    if (kind !== 'script') body.classList.remove('tl-peek');
+    Object.keys(FOCUS_CLASS).forEach((k) => body.classList.toggle(FOCUS_CLASS[k], k === kind));
+    if (kind) {
+      const target = kind === 'stage' ? $('#stageShell') : kind === 'script' ? $('.dock-head') : $('.tl-head');
+      focusEl(target);
+    }
+    updateProToolbar();
+    scheduleLayout();
+  }
+  MW.applyFocus = applyFocus;
+  function clearFocus() { if (document.body.dataset.focus) { applyFocus(''); return true; } return false; }
+  MW.clearFocus = clearFocus;
+
+  function toggleFocusMode(kind, viaAlt) {
+    const cur = document.body.dataset.focus || '';
+    const next = kind && cur !== kind ? kind : '';
+    applyFocus(next);
+    const names = { stage: '舞台', script: '剧本', timeline: '时间轴' };
+    MW.toast(next
+      ? (viaAlt ? `已聚焦${names[next]}：同键再按或 Alt+0 退出` : '专注预览：按 F 或 Esc 退出')
+      : (viaAlt ? '已退出专注，回到常规布局' : '已退出专注预览'), 'ok', 1500);
+  }
+  MW.toggleFocusMode = toggleFocusMode;
+
+  function setInspFold(collapsed) {
+    const cur = document.body.dataset.focusInsp === '1';
+    if (!!collapsed === cur) return;
+    const insp = $('#inspector');
+    if (collapsed && insp) {
+      try { localStorage.setItem('mw.inspW', String(Math.round(insp.getBoundingClientRect().width))); } catch (e) {}
+    } else if (!collapsed && insp) {
+      const w = Number(localStorage.getItem('mw.inspW') || 0);
+      if (w >= 120 && w <= 640) insp.style.width = w + 'px';
+    }
+    document.body.dataset.focusInsp = collapsed ? '1' : '';
+    MW.S.ui.focusInsp = !!collapsed;
+    const btn = $('#inspFold');
+    if (btn) {
+      btn.setAttribute('aria-pressed', collapsed ? 'true' : 'false');
+      btn.dataset.tip = collapsed ? '展开检查器 Alt+I' : '折叠检查器 Alt+I';
+    }
+    try { localStorage.setItem('mw.inspCollapsed', collapsed ? '1' : '0'); } catch (e) {}
+    updateProToolbar();
+    MW.toast(collapsed ? '检查器已折叠 · Alt+I 展开' : '检查器已展开', 'ok', 1400);
+    scheduleLayout();
+  }
+  MW.setInspFold = setInspFold;
+
+  function setDockCollapsed(collapsed, viaKey) {
+    const dock = $('#scriptDock');
+    if (!dock) return;
+    dockCollapsed = !!collapsed;
+    dock.classList.toggle('collapsed', dockCollapsed);
+    const bodyEl = dock.querySelector('.dock-body');
+    if (bodyEl) bodyEl.style.display = dockCollapsed ? 'none' : '';
+    dock.style.height = (dockCollapsed ? 34 : dockExpandedH) + 'px';
+    MW.S.ui.dockH = dockCollapsed ? 34 : dockExpandedH;
+    if (dockCollapsed && document.body.dataset.focus === 'script') applyFocus('');
+    updateProToolbar();
+    if (viaKey) MW.toast(dockCollapsed ? '剧本坞已收起 · Alt+D 展开' : '剧本坞已展开', 'ok', 1400);
+    scheduleLayout();
+  }
+  MW.setDockCollapsed = setDockCollapsed;
+
+  /** pro 快捷演出条里补一组「可见等价物」：所有 Alt 组合都能点按钮完成（a11y 要求） */
+  function buildProToolbar() {
+    const bar = $('#proQuick');
+    if (!bar || bar.dataset.built === '1') return;
+    bar.dataset.built = '1';
+    const defs = [
+      ['stage', '聚焦舞台 Alt+1', 'fullscreen'],
+      ['script', '聚焦剧本 Alt+2', 'code'],
+      ['timeline', '聚焦时间轴 Alt+3', 'film'],
+      ['exit', '退出专注 Alt+0', 'close'],
+      ['insp', '折叠检查器 Alt+I', 'layers'],
+      ['dock', '收起剧本坞 Alt+D', 'chevron-down'],
+    ];
+    bar.innerHTML = defs.map(([k, tip, ico]) =>
+      `<button class="btn small ghost pro-tool" data-pro="${k}" data-tip="${esc(tip)}" title="${esc(tip)}"><svg><use href="#i-${ico}"/></svg>${esc(tip.split(' ')[0])}</button>`).join('');
+    bar.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pro]');
+      if (!b) return;
+      const k = b.dataset.pro;
+      if (k === 'exit') toggleFocusMode('', true);
+      else if (k === 'insp') setInspFold(document.body.dataset.focusInsp !== '1');
+      else if (k === 'dock') setDockCollapsed(!dockCollapsed, true);
+      else toggleFocusMode(k, true);
+    });
+    updateProToolbar();
+  }
+  function updateProToolbar() {
+    const bar = $('#proQuick');
+    if (!bar) return;
+    const f = document.body.dataset.focus || '';
+    bar.querySelectorAll('[data-pro]').forEach((b) => {
+      const k = b.dataset.pro;
+      b.classList.toggle('active', k === f || (k === 'insp' && document.body.dataset.focusInsp === '1') || (k === 'dock' && dockCollapsed));
+    });
+  }
+
+  /** Ctrl/⌘+滚轮锚点缩放：捕获阶段记下指针下的帧，冒泡阶段在 timeline 缩放后把该帧拉回指针处 */
+  function bindTimelineAnchor() {
+    const el = $('#tlScroll');
+    if (!el) return;
+    let anchorFrame = null;
+    el.addEventListener('wheel', (e) => {
+      if (!(e.ctrlKey || e.metaKey) || !MW.S.tl || !MW.Timeline) return;
+      const rect = el.getBoundingClientRect();
+      const ppf = MW.Timeline.zoom / (MW.S.tl.fps || 30);
+      anchorFrame = (e.clientX - rect.left + el.scrollLeft) / Math.max(0.0001, ppf);
+    }, { capture: true, passive: true });
+    el.addEventListener('wheel', (e) => {
+      if (!(e.ctrlKey || e.metaKey) || anchorFrame == null || !MW.S.tl || !MW.Timeline) return;
+      const frame = anchorFrame; anchorFrame = null;
+      const rect = el.getBoundingClientRect();
+      const ppf = MW.Timeline.zoom / (MW.S.tl.fps || 30);
+      el.scrollLeft = Math.max(0, frame * ppf - (e.clientX - rect.left));
+    }, { passive: true });
+  }
+
   async function boot() {
     setupShell();
     // 浏览器/WebView2 禁止无手势自动播放音频：首次任意点击/按键时解锁 AudioContext。
@@ -84,6 +284,17 @@
     }
     const v = MW.S.volume;
     const vol = $('#volSlider'); if (vol) { vol.value = Math.round(v * 100); paintRange(vol); }
+    // 恢复检查器折叠 / 剧本坞上次高度（不改时间轴 188px，由 CSS 固定）
+    const inspCollapsed = localStorage.getItem('mw.inspCollapsed') === '1';
+    document.body.dataset.focusInsp = inspCollapsed ? '1' : '';
+    MW.S.ui.focusInsp = inspCollapsed;
+    const inspFold = $('#inspFold');
+    if (inspFold) {
+      inspFold.setAttribute('aria-pressed', inspCollapsed ? 'true' : 'false');
+      inspFold.dataset.tip = inspCollapsed ? '展开检查器 Alt+I' : '折叠检查器 Alt+I';
+    }
+    dockExpandedH = Math.max(112, Math.min(260, Number(localStorage.getItem('mw.dockH') || 144)));
+    if (dockExpandedH !== 144) { const d = $('#scriptDock'); if (d) d.style.height = dockExpandedH + 'px'; }
     updateSound();
     updateChrome();
   }
@@ -161,31 +372,88 @@
       $('#snapBtn').classList.toggle('active', MW.S.ui.snap);
       MW.pref('snap', MW.S.ui.snap ? 'on' : 'off');
     };
-    $('#rippleBtn').onclick = () => { MW.S.ui.ripple = !MW.S.ui.ripple; $('#rippleBtn').classList.toggle('active', MW.S.ui.ripple); MW.toast(MW.S.ui.ripple ? '波纹编辑：改时长后片段自动后移' : '波纹编辑已关闭', 'ok', 1400); };
+    // 波纹编辑没有实现：如实降级成禁用态，而不是点了没反应的假按钮
+    const rippleBtn = $('#rippleBtn');
+    if (rippleBtn) {
+      rippleBtn.disabled = true;
+      rippleBtn.classList.remove('active');
+      rippleBtn.title = '波纹编辑 · 规划中';
+      rippleBtn.dataset.tip = '波纹编辑 · 规划中';
+    }
     $('#snapBtn').classList.toggle('active', MW.S.ui.snap);
 
-    // 剧本坞拖高
+    // 编译失败时点「编译失败」直接进问题清单（只绑一次）
+    const compileStateEl = $('#compileState');
+    if (compileStateEl) compileStateEl.addEventListener('click', () => {
+      if (MW.S.ui.compileError || (MW.S.diags.errors || []).length) {
+        try { MW.Dialogs.openProblems(); } catch (e) {}
+      }
+    });
+
+    // 剧本坞拖高：112–260px，松手写回 mw.dockH；focus-script 下禁用；时间轴高度由 CSS 固定不受影响
     const res = $('#dockResizer'), dock = $('#scriptDock');
     res.addEventListener('pointerdown', (e) => {
+      if (dockCollapsed || document.body.dataset.focus === 'script') return;
       e.preventDefault();
       const startY = e.clientY, startH = dock.getBoundingClientRect().height;
       res.setPointerCapture(e.pointerId);
       const move = (ev) => {
-        const h = clamp(startH + (startY - ev.clientY), 96, Math.min(window.innerHeight * .52, 520));
+        const h = clamp(startH + (startY - ev.clientY), 112, 260);
         dock.style.height = h + 'px';
         MW.S.ui.dockH = h;
-        MW.Stage.resize();
+        scheduleLayout();
       };
-      const up = () => { res.releasePointerCapture(e.pointerId); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); MW.Stage.resize(); };
+      const up = () => {
+        res.releasePointerCapture(e.pointerId);
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+        dockExpandedH = Math.round(dock.getBoundingClientRect().height);
+        try { localStorage.setItem('mw.dockH', String(dockExpandedH)); } catch (err) {}
+        scheduleLayout();
+      };
       window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
     });
+    $('#dockToggle').addEventListener('click', () => setDockCollapsed(!dockCollapsed));
+    const inspFoldBtn = $('#inspFold');
+    if (inspFoldBtn) inspFoldBtn.addEventListener('click', () => setInspFold(document.body.dataset.focusInsp !== '1'));
+
+    // focus-script 下时间轴收成 34px 头部；点击头部临时展开（tl-peek），再点收起。
+    // 只在剧本焦点态生效，其它状态点击 .tl-head 不拦截。
+    const tlHead = $('.tl-head');
+    if (tlHead) tlHead.addEventListener('click', () => {
+      if (document.body.dataset.focus !== 'script') return;
+      document.body.classList.toggle('tl-peek');
+      scheduleLayout();
+    });
+
+    buildProToolbar();
+    bindTimelineAnchor();
+
+    // 切工程 / 开模态自动清除焦点态
+    MW.on('doc', () => {
+      const name = (MW.S.doc && MW.S.doc.meta && MW.S.doc.meta.name) || '';
+      if (lastProjectName && name && name !== lastProjectName) clearFocus();
+      lastProjectName = name;
+      if (document.body.dataset.focusInsp === '1') document.body.dataset.inspHint = '1';
+    });
+    const origLoad = MW.loadProject;
+    MW.loadProject = async (...args) => { clearFocus(); return origLoad.apply(MW, args); };
+    const modalRoot = $('#modalRoot');
+    if (modalRoot && window.MutationObserver) {
+      new MutationObserver(() => { if (modalRoot.classList.contains('open')) clearFocus(); })
+        .observe(modalRoot, { attributes: true, attributeFilter: ['class', 'aria-hidden'] });
+    }
+    window.addEventListener('resize', () => { scheduleLayout(); });
 
     // 快捷键
     document.addEventListener('keydown', onKey);
     // 播放事件
     MW.on('playing', () => { updateTransport(); MW.Sound.setPlaying(MW.S.playing); });
     MW.on('compiled', () => { updateChrome(); MW.autosave(); });
-    MW.on('selection', () => { updateChrome(); });
+    MW.on('selection', () => {
+      updateChrome();
+      // 检查器收起态的提示圆点：有选中行时亮起（与 CSS data-insp-sel=1 样式位联动）
+      document.body.dataset.inspSel = MW.S.selection && MW.S.selection.line ? '1' : '';
+    });
     MW.on('history', () => updateChrome());
     MW.on('save-state', () => updateChrome());
     MW.on('meta', () => { $('#projectName').textContent = MW.S.doc.meta.name; document.title = MW.S.doc.meta.name + ' · 摸工坊'; });
@@ -196,31 +464,63 @@
     const tag = (e.target.tagName || '').toLowerCase();
     const typing = ['input', 'textarea', 'select'].includes(tag) || e.target.isContentEditable;
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); MW.Dialogs.openCmdk(); return; }
-    if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); MW.saveProject(); return; }
-    if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); MW.Dialogs.openExport(); return; }
-    if (mod && e.key.toLowerCase() === 'f') { e.preventDefault(); $('#scriptSearchWrap').hidden = false; $('#scriptSearch').focus(); return; }
-    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) MW.redo(); else MW.undo(); return; }
-    if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); MW.redo(); return; }
-    if (typing) return;
+    const k = String(e.key).toLowerCase();
+    // 输入态放行浏览器原生撤销/重做/查找：在 textarea 里按 Ctrl+Z 不该撤销整篇文档
+    if (typing && mod && ['z', 'y', 'f'].includes(k)) return;
+    // AVG 的 Ctrl+Enter 调试允许从输入框直接进入（其余组合在下面统一拦）
+    if (mod && k === 'enter' && MW.S.mode === 'avg' && MW.AVG && MW.AVG.handleKey(e)) return;
+    if (mod && k === 'k') { e.preventDefault(); MW.Dialogs.openCmdk(); return; }
+    if (mod && k === 's') { e.preventDefault(); MW.saveProject(); return; }
+    if (mod && k === 'e') {
+      // 普通模式媒体页的 Ctrl+E 是官方的“固定预览”，交给 echo-normal 处理
+      const mediaPage = MW.S.mode === 'normal' && window.MWEcho && MWEcho.state.active && MWEcho.state.active.indexOf('media-') === 0;
+      if (mediaPage) return;
+      e.preventDefault(); MW.Dialogs.openExport(); return;
+    }
+    // AVG 模式的 Ctrl+F / Ctrl+P 是它的顶部搜索（官方规范），交给 AVG，不落普通剧本搜索
+    if (mod && (k === 'f' || k === 'p') && MW.S.mode === 'avg' && MW.AVG && MW.AVG.handleKey(e)) return;
+    if (mod && k === 'f') { e.preventDefault(); $('#scriptSearchWrap').hidden = false; $('#scriptSearch').focus(); return; }
+    if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) MW.redo(); else MW.undo(); return; }
+    if (mod && k === 'y') { e.preventDefault(); MW.redo(); return; }
+    // 输入态：方向键 / Space / Tab / Delete / 数字 / Alt 全部还给浏览器，只有 Esc 先失焦一次
+    if (typing && mod && !['s', 'e', 'k', 'enter'].includes(k)) return;
+    if (typing) { if (e.key === 'Escape' && !mod) { e.target.blur(); } return; }
+
+    // AVG 模式优先处理自己的快捷键（返回 true 表示已消费）
+    if (MW.S.mode === 'avg' && MW.AVG && MW.AVG.handleKey(e)) return;
+
+    // 专业模式焦点：Alt+0/1/2/3 同键再按退出
+    if (e.altKey && ['0', '1', '2', '3'].includes(e.key) && MW.S.mode === 'pro') {
+      e.preventDefault();
+      const map = { '1': 'stage', '2': 'script', '3': 'timeline' };
+      toggleFocusMode(e.key === '0' ? '' : map[e.key], true);
+      return;
+    }
+    if (e.altKey && k === 'i' && MW.S.mode === 'pro') { e.preventDefault(); setInspFold(document.body.dataset.focusInsp !== '1'); return; }
+    if (e.altKey && k === 'd') { e.preventDefault(); setDockCollapsed(!dockCollapsed, true); return; }
+
+    const fps = MW.S.tl ? MW.S.tl.fps : 30;
     if (e.key === ' ') { e.preventDefault(); MW.togglePlay(); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); MW.pause(); MW.seekFrame(MW.S.time + (e.shiftKey ? -(MW.S.tl ? MW.S.tl.fps : 30) : -1)); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); MW.pause(); MW.seekFrame(MW.S.time + (e.shiftKey ? (MW.S.tl ? MW.S.tl.fps : 30) : 1)); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); MW.pause(); MW.seekFrame(MW.S.time - (e.altKey ? fps * 5 : e.shiftKey ? fps : 1)); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); MW.pause(); MW.seekFrame(MW.S.time + (e.altKey ? fps * 5 : e.shiftKey ? fps : 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); MW.gotoSeg(-1); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); MW.gotoSeg(1); }
     else if (e.key === 'Home') { e.preventDefault(); MW.seekFrame(0); }
     else if (e.key === 'End') { e.preventDefault(); MW.seekFrame(MW.S.tl ? MW.S.tl.totalFrames - 1 : 0); }
-    else if (e.key === 'f' || e.key === 'F') toggleFocus();
+    else if (e.key === 'f' || e.key === 'F') toggleFocusMode('stage', false);
     else if (e.key === 'g' || e.key === 'G') toggleView('grid');
     else if (e.key === '?') { e.preventDefault(); MW.Dialogs.openShortcuts(); }
     else if (e.key === '1') MW.setMode('simple');
     else if (e.key === '2') MW.setMode('normal');
     else if (e.key === '3') MW.setMode('pro');
+    else if (e.key === '4') MW.setMode('avg');
     else if (e.key === 'Delete' || e.key === 'Backspace') {
+      // 素材库 / 时间轴 / 舞台 / 弹窗里的 Delete 有自己的语义，别当成「删剧本行」
+      if (e.target && e.target.closest && e.target.closest('#libBody,#tlScroll,#stageShell,#modalRoot')) return;
       if (MW.S.selection.line) { e.preventDefault(); MW.deleteLine(MW.S.selection.line); }
     }
     else if (e.key === 'Escape') {
-      if (document.body.classList.contains('focus-stage')) toggleFocus();
+      if (document.body.classList.contains('focus-stage')) toggleFocusMode('stage', false);
     }
   }
 
@@ -266,6 +566,16 @@
     cs.classList.toggle('busy', !!S.ui.compileBusy);
     cs.classList.toggle('error', !!S.ui.compileError || errs > 0);
     cs.querySelector('.txt').textContent = S.ui.compileBusy ? '编译中…' : S.ui.compileError ? '编译失败' : `编译 ${Math.max(1, Math.round(S.ui.compileMs))}ms`;
+    // 编译失败时把原因挂到状态胶囊上，点了直接进问题清单
+    if (S.ui.compileError) {
+      cs.title = String(S.ui.compileError) + ' · 点击查看问题清单';
+      cs.classList.add('clickable');
+    } else {
+      cs.removeAttribute('title');
+      cs.classList.remove('clickable');
+    }
+    const chip = $('#projectChip');
+    if (chip) chip.classList.toggle('dirty', !!S.ui.dirty);
     $('#projectName').textContent = S.doc.meta.name;
     const fmt = $('#projectChip .fmt'); if (fmt) fmt.textContent = S.source ? '.rgpj' : '.rgl';
     const stProject = $('#stProject');
@@ -280,7 +590,8 @@
     $('#undoBtn').disabled = !S.undo.length;
     $('#redoBtn').disabled = !S.redo.length;
     const status = $('#stStatus');
-    if (status) status.textContent = S.ui.compileBusy ? '编译中' : errs ? `${errs} 个错误` : '就绪';
+    const avgStatus = S.mode === 'avg' ? (document.body.dataset.avgStatus || '') : '';
+    if (status) status.textContent = avgStatus || (S.ui.compileBusy ? '编译中' : errs ? `${errs} 个错误` : '就绪');
     updateTransport();
   }
 
@@ -309,14 +620,12 @@
     const map = { grid: ['#gridBtn', '[data-hud="grid"]'], safe: ['#safeBtn', '[data-hud="safe"]'], subtitles: ['#subtitleBtn'] };
     (map[k] || []).forEach((sel) => { const el = $(sel); if (el) el.classList.toggle('active', MW.S.view[k]); });
     MW.emit('view');
+    // 缩放/视图切换只走统一调度，不碰剧本滚动位置
+    scheduleLayout();
     if (k === 'subtitles') MW.toast(MW.S.view.subtitles ? '字幕已烧录到画面底部' : '字幕已关闭', 'ok', 1500);
   }
 
-  function toggleFocus() {
-    document.body.classList.toggle('focus-stage');
-    MW.Stage.resize();
-    MW.toast(document.body.classList.contains('focus-stage') ? '专注预览：按 F 或 Esc 退出' : '已退出专注预览', 'ok', 1500);
-  }
+  function toggleFocus() { toggleFocusMode('stage', false); }
 
   function paintRange(el) {
     const p = (el.value - el.min) / (el.max - el.min) * 100;
@@ -324,8 +633,35 @@
   }
 
   /* ---------------- 模式 ---------------- */
+  /** 专业模式需要一句真正有画面的台词，否则检查器退化成「工程」、时间轴没有选中片段 */
+  function autoSelectFirstSeg() {
+    if (MW.S.selection && MW.S.selection.line) return;
+    const segs = (MW.S.tl && MW.S.tl.segments) || [];
+    // 优先落在「有背景 + 有台词」的一句上；没有就退到第一句台词，再退到第一段有长度的片段
+    const pick =
+      segs.find((s) => (s.frames || 0) > 0 && s.kind === 'dialog' && s.scene && s.scene.background) ||
+      segs.find((s) => (s.frames || 0) > 0 && s.kind === 'dialog') ||
+      segs.find((s) => (s.frames || 0) > 0);
+    if (pick) { try { MW.selectLine(pick.line, { seek: true }); } catch (e) {} }
+  }
+
+  /** 地址栏只带 mode 参数时把当前模式写回，刷新/分享还能停在同一档 */
+  function syncModeURL(mode) {
+    try {
+      const q = new URLSearchParams(location.search);
+      const rest = [...q.keys()].filter((k) => k !== 'mode');
+      if (rest.length || !history.replaceState) return;
+      history.replaceState(null, '', '?mode=' + mode);
+    } catch (e) {}
+  }
+
   MW.setMode = (mode) => {
-    if (!['simple', 'normal', 'pro'].includes(mode)) return;
+    if (!MODES.includes(mode)) return;
+    const prev = MW.S.mode;
+    if (prev === 'avg' && mode !== 'avg' && MW.AVG) MW.AVG.exit();
+    // 切模式清除所有焦点态；暂停播放但保留 time 与选中行
+    clearFocus();
+    MW.pause();
     MW.S.mode = mode;
     localStorage.setItem('mw.mode', mode);
     document.body.dataset.mode = mode;
@@ -334,15 +670,28 @@
     ws.classList.toggle('no-inspector', mode === 'simple');
     ws.classList.toggle('no-library', false);
     if (mode === 'simple') { MW.S.ui.libTab = 'cast'; MW.S.ui.timelineMode = 'normal'; }
-    if (mode === 'pro') MW.S.ui.timelineMode = 'pro';
+    if (mode === 'pro' || mode === 'avg') MW.S.ui.timelineMode = 'pro';
     $$('#tlModeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.tl === MW.S.ui.timelineMode));
+    // 真重排 DOM（Tab 焦点序与视觉序一致）
+    reorderCenter(mode);
     MW.emit('mode');
-    MW.Stage.resize();
-    MW.Timeline.render();
+    if (mode === 'pro') autoSelectFirstSeg();
+    if (mode === 'avg' && MW.AVG) MW.AVG.enter();
+    scheduleLayout();
     MW.Panels.renderLibrary();
     MW.Panels.renderInspector();
-    MW.Timeline.setZoom(mode === 'pro' ? 74 : MW.Timeline.zoom);
-    MW.toast(mode === 'simple' ? '简易模式：四步，先出片再精致' : mode === 'pro' ? '专业模式：全轨道 + 细参数' : '普通模式：写台词、看舞台', 'ok', 1600);
+    // 只在用户没调过缩放时给专业模式一个默认值，切模式不再覆盖用户的选择
+    if (mode === 'pro' && !localStorage.getItem('mw.tlZoom')) MW.Timeline.setZoom(74);
+    // 切模式后回到选中的那一行，别丢上下文（AVG 自己管选中，不滚剧本）
+    if (mode !== 'avg' && MW.Editor && MW.S.selection && MW.S.selection.line) {
+      try { MW.Editor.scrollToLine(MW.S.selection.line); } catch (e) {}
+    }
+    syncModeURL(mode);
+    const restored = mode === 'avg' && MW.AVG && MW.AVG.restoredFragment;
+    MW.toast(mode === 'avg'
+      ? (restored ? 'AVG 模式：章节 → Fragment → Block · 已回到上次编辑的 Fragment' : 'AVG 模式：章节 → Fragment → Block')
+      : mode === 'simple' ? '简易模式：四步，先出片再精致'
+      : mode === 'pro' ? '专业模式：全轨道 + 细参数' : '普通模式：写台词、看舞台', 'ok', 1600);
   };
   MW.toggleView = toggleView;
 
@@ -350,14 +699,24 @@
   function applyURL() {
     const q = new URLSearchParams(location.search);
     const shot = q.get('shot');
-    const desiredMode = q.get('mode') || (['simple', 'normal', 'pro'].includes(shot) ? shot : null);
-    if (desiredMode) MW.S.mode = desiredMode;
-    if (['simple', 'normal', 'pro'].includes(MW.S.mode)) {
+    const desiredMode = q.get('mode') || (MODES.includes(shot) ? shot : null);
+    if (desiredMode && MODES.includes(desiredMode)) MW.S.mode = desiredMode;
+    if (MODES.includes(MW.S.mode)) {
       document.body.dataset.mode = MW.S.mode;
       $$('#modeSwitch button').forEach((b) => b.classList.toggle('active', b.dataset.mode === MW.S.mode));
       $('#workspace').classList.toggle('no-inspector', MW.S.mode === 'simple');
-      if (MW.S.mode === 'pro') { MW.S.ui.timelineMode = 'pro'; $$('#tlModeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.tl === 'pro')); }
+      if (MW.S.mode === 'pro' || MW.S.mode === 'avg') { MW.S.ui.timelineMode = 'pro'; $$('#tlModeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.tl === 'pro')); }
+      if (MW.S.mode === 'pro') reorderCenter('pro');
+      if (MW.S.mode === 'avg') reorderCenter('avg');
       MW.emit('mode'); MW.Timeline.render();
+      // ?shot=pro / ?mode=pro / ?shot=avg 走的是这条路径（不经过 setMode），这里也要补齐
+      if (MW.S.mode === 'pro') autoSelectFirstSeg();
+      if (MW.S.mode === 'avg' && MW.AVG) MW.AVG.enter();
+    }
+    if (MW.S.mode === 'avg' && MW.AVG) {
+      const layout = q.get('avglayout');
+      if (layout === 'basic' || layout === 'advanced') MW.AVG.setLayout(layout);
+      if (q.get('avgview') === 'debug') MW.AVG.setDebug(true);
     }
     if (q.get('line')) { const l = Number(q.get('line')); if (l) MW.selectLine(l, { seek: true }); }
     if (q.get('frame')) MW.seekFrame(Number(q.get('frame')));
@@ -367,6 +726,15 @@
     if (q.get('subtitles') === '1') toggleView('subtitles');
     if (q.get('focus') === '1') toggleFocus();
     if (q.get('dock')) MW.Editor.setMode(q.get('dock'));
+    // AVG 调试参数：?avgmenu=1 自动打开 Block 插入菜单（按官方 7 大分类）
+    if (q.get('avgmenu') === '1' && MW.AVG && MW.AVG.openInsertMenu) {
+      setTimeout(() => MW.AVG.openInsertMenu(300, 160), 700);
+    }
+    // AVG 演出视图：?avgtlview=free|cue|script（官方三视图）
+    if (q.get('avgtlview') && MW.AVG && MW.AVG.setTlView) {
+      const tv = q.get('avgtlview');
+      setTimeout(() => MW.AVG.setTlView(tv), 600);
+    }
     if (shot) {
       setTimeout(() => {
         if (shot === 'import') MW.Dialogs.openImport();
@@ -387,7 +755,7 @@
         MW.Stage.draw(MW.S.time);
       }, 500);
     }
-    setTimeout(() => { MW.Stage.resize(); MW.Timeline.render(); }, 200);
+    setTimeout(() => { scheduleLayout(); }, 200);
   }
 
   /* ---------------- 自检 ---------------- */
@@ -418,6 +786,23 @@
       toggleView('grid'); add('grid toggle', MW.S.view.grid === true); toggleView('grid');
       MW.setMode('normal');
     } catch (e) { add('interaction', false, e.message); }
+    // 服务端 Rust 接口：更名广播 + 三件套导出（前端只负责调用，实现在内核里）
+    try {
+      const list = await MW.api.media();
+      const one = (list.media || []).find((m) => m.type && m.type !== 'comment' && m.type !== 'blank');
+      const from = one ? one.name : '__selftest_a__';
+      const to = from + '__ST';
+      const r = await MW.api.rename(MW.S.doc, 'media', from, to, { mediaType: one ? one.type : '' });
+      add('api rename', !!(r && r.counts && typeof r.media === 'string' && r.media.indexOf(to) >= 0),
+        r ? `${from}→${to} counts=${JSON.stringify(r.counts)}` : 'no response');
+    } catch (e) { add('api rename', false, e.message); }
+    try {
+      const [m, ch] = await Promise.all([
+        MW.api.exportDoc(MW.S.doc, 'media'),
+        MW.api.exportDoc(MW.S.doc, 'chars'),
+      ]);
+      add('api export 三件套', !!(m.content && ch.content), `${m.bytes}B / ${ch.bytes}B`);
+    } catch (e) { add('api export 三件套', false, e.message); }
     add('no js errors', errors.length === 0, errors.slice(0, 2).join(' | '));
     const failed = out.filter((x) => !x.ok);
     const el = document.createElement('div');

@@ -7,6 +7,8 @@
   let aiHistory = [];
   let mcpState = { tools: [], selected: null, response: '' };
   let recording = false;
+  let activeRec = null;        // 录制器句柄，供「取消录制」调用
+  let recordCancelled = false;
 
   /* ---------------- 基础 ---------------- */
   function init() {
@@ -19,6 +21,12 @@
       if (e.key === 'Escape' && modal.root.classList.contains('open')) close();
     });
     window.addEventListener('resize', () => { if (MW.Stage) MW.Stage.resize(); });
+  }
+
+  /** 官方未保存守卫：打开/切换/新建/删工程前先确认丢弃改动 */
+  function confirmDiscard() {
+    if (!MW.S.ui || !MW.S.ui.dirty) return true;
+    return window.confirm('当前工程还有未保存的改动。\n继续操作会丢失这些改动；取消后可以先保存。\n\n确定继续？');
   }
 
   function open(opts) {
@@ -60,6 +68,16 @@
     a.download = filename;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  /** 任一次导出真的落盘成功后，简易模式第 4 步才算完成 */
+  function exportDone() {
+    try { if (MW.markSimpleDone) MW.markSimpleDone('export'); } catch (e) {}
+  }
+
+  /** 演出真的加到画面上后，简易模式第 3 步才算完成 */
+  function fxDone() {
+    try { if (MW.markSimpleDone) MW.markSimpleDone('fx'); } catch (e) {}
   }
 
   async function applyRgl(newRgl, label = '应用修改') {
@@ -108,6 +126,7 @@
         const pathEl = box.querySelector('#rgpjPath');
         const err = box.querySelector('#rgpjErr');
         const list = async (ep) => {
+          if (!confirmDiscard()) return;
           err.hidden = true;
           try {
             const r = await MW.api.rgpjOpen(pathEl.value.trim(), ep || null);
@@ -329,9 +348,12 @@
         <div class="en"><svg><use href="#i-${f.icon}"/></svg>${f.name}</div><div class="ed">${f.desc}</div><div class="eb">${f.ext}</div></button>`).join('')}</div>
         <div id="expOptions" style="margin-top:12px">
           <div class="form-grid">
-            <div class="field"><label>分辨率</label><select class="select"><option>1920 × 1080（原工程）</option><option>1280 × 720</option></select></div>
-            <div class="field"><label>帧率</label><select class="select"><option>${MW.S.tl ? MW.S.tl.fps : 30} fps（原工程）</option><option>60 fps</option></select></div>
+            <div class="field"><label>分辨率</label>
+              <div class="val mono">${(MW.S.doc.config && MW.S.doc.config.width) || 1920} × ${(MW.S.doc.config && MW.S.doc.config.height) || 1080}（跟随工程）</div></div>
+            <div class="field"><label>帧率</label>
+              <div class="val mono">${(MW.S.tl ? MW.S.tl.fps : (MW.S.doc.config && MW.S.doc.config.frameRate) || 30)} fps（跟随工程）</div></div>
           </div>
+          <div class="form-note">跟随工程设置，可在设置里改</div>
           <div class="toggle-row" style="margin-top:4px"><div><div class="t">兼容模式</div><div class="d">把摸工坊扩展命令写成注释，保证回声工坊能打开</div></div><div class="toggle" id="expCompat"></div></div>
         </div>
         <div class="export-note"><svg><use href="#i-help"/></svg><span id="expNote">视频：选「导出 MP4」会用 ffmpeg 转成 H.264 + AAC 真 MP4（含声音）；长片请走渲染清单。</span></div>
@@ -339,6 +361,7 @@
           <div class="progress-top"><span id="expStep">准备中</span><span class="pct" id="expPct">0%</span></div>
           <div class="progress-bar"><i id="expBar"></i></div>
           <div class="progress-log" id="expLog"></div>
+          <div style="margin-top:8px" id="expCancelWrap" hidden><button class="btn small ghost" id="expCancel">取消录制</button></div>
         </div>`,
       footer: `<span class="tiny" id="expSummary">${MW.S.summary ? MW.S.summary.stats.dialogueCount + ' 句 · ' + MW.fmtTime(MW.S.summary.stats.totalFrames, MW.S.tl ? MW.S.tl.fps : 30) : ''}</span>
         <div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="expRun"><svg><use href="#i-export"/></svg>开始导出</button></div>`,
@@ -354,71 +377,125 @@
               : '文本导出由 Rust 内核生成，和界面看到的时间轴完全同源。';
         });
         box.querySelector('#expCompat').onclick = () => { compat = !compat; box.querySelector('#expCompat').classList.toggle('on', compat); };
+        const cancelWrap = box.querySelector('#expCancelWrap');
+        const cancelBtn = box.querySelector('#expCancel');
+        if (cancelBtn) cancelBtn.onclick = () => {
+          recordCancelled = true;
+          recording = false;
+          try { if (activeRec && activeRec.state !== 'inactive') activeRec.stop(); } catch (e) {}
+        };
         box.querySelector('#expRun').onclick = async () => {
+          const btn = box.querySelector('#expRun');
+          if (!btn || btn.disabled) return;   // 防连点：一次导出只跑一遍
+          btn.disabled = true;
           const prog = box.querySelector('#expProgress');
           prog.hidden = false;
           const bar = box.querySelector('#expBar'), pct = box.querySelector('#expPct'), step = box.querySelector('#expStep'), log = box.querySelector('#expLog');
           const set = (p, s, line) => { bar.style.width = p + '%'; pct.textContent = Math.round(p) + '%'; if (s) step.textContent = s; if (line) log.textContent += line + '\n'; };
-          if (fmt === 'video') {
-            const choice = await askVideoMode();
-            if (choice === 'manifest') {
-              set(20, '生成渲染清单');
-              try {
-                const r = await MW.api.exportDoc(MW.S.doc, 'manifest', compat);
-                set(100, '完成');
-                download(r.filename, r.content, r.mime);
-                MW.toast('渲染清单已下载');
-              } catch (e) { set(100, '失败'); log.textContent = e.message; }
-            } else if (choice === 'mp4') {
-              await recordWebm(10, set, box, true);
-            } else if (choice === 'record') {
-              await recordWebm(10, set, box, false);
-            }
-            return;
-          }
-          if (fmt === 'pack') {
-            set(8, '收集素材', '正在把工程与素材归类打包…');
-            try {
-              const r = await MW.api.projectPack(MW.S.doc);
-              set(88, '打包完成', `${r.files} 个素材 · ${(r.bytes / 1024 / 1024).toFixed(1)} MB`);
-              if (r.downloadUrl) {
-                const a = document.createElement('a');
-                a.href = r.downloadUrl; a.download = r.name;
-                document.body.appendChild(a); a.click(); a.remove();
-              }
-              set(100, '完成', '已保存：' + r.path + (r.skipped && r.skipped.length ? `（${r.skipped.length} 个素材缺失已跳过）` : ''));
-              MW.toast(`工程已打包：${r.files} 个素材`, 'ok', 2600);
-            } catch (e) {
-              set(100, '打包失败', e.message);
-              MW.toast('打包失败：' + e.message, 'err');
-            }
-            return;
-          }
-          set(12, '编译工程', '正在核对时间轴…');
           try {
-            const r = await MW.api.exportDoc(MW.S.doc, fmt, compat);
-            set(70, '生成文件', `${r.filename} · ${(r.bytes / 1024).toFixed(1)} KB`);
-            download(r.filename, r.content, r.mime);
-            set(100, '完成');
-            MW.toast('导出完成');
-          } catch (e) { set(100, '失败'); log.textContent = e.message; MW.toast(e.message, 'err'); }
+            if (fmt === 'video') {
+              const choice = await askVideoMode();
+              if (!choice) { set(0, '已取消'); prog.hidden = true; return; }
+              if (cancelWrap) cancelWrap.hidden = false;
+              if (choice === 'manifest') {
+                set(20, '生成渲染清单');
+                try {
+                  const r = await MW.api.exportDoc(MW.S.doc, 'manifest', compat);
+                  set(100, '完成');
+                  download(r.filename, r.content, r.mime);
+                  exportDone();
+                  MW.toast('渲染清单已下载');
+                } catch (e) { set(100, '失败'); log.textContent = e.message; }
+              } else if (choice === 'mp4') {
+                await recordWebm(10, set, box, true);
+              } else if (choice === 'record') {
+                await recordWebm(10, set, box, false);
+              }
+              return;
+            }
+            if (fmt === 'pack') {
+              set(8, '收集素材', '正在把工程与素材归类打包…');
+              try {
+                const r = await MW.api.projectPack(MW.S.doc);
+                set(88, '打包完成', `${r.files} 个素材 · ${(r.bytes / 1024 / 1024).toFixed(1)} MB`);
+                if (r.downloadUrl) {
+                  const a = document.createElement('a');
+                  a.href = r.downloadUrl; a.download = r.name;
+                  document.body.appendChild(a); a.click(); a.remove();
+                }
+                set(100, '完成', '已保存：' + r.path + (r.skipped && r.skipped.length ? `（${r.skipped.length} 个素材缺失已跳过）` : ''));
+                exportDone();
+                MW.toast(`工程已打包：${r.files} 个素材`, 'ok', 2600);
+              } catch (e) {
+                set(100, '打包失败', e.message);
+                MW.toast('打包失败：' + e.message, 'err');
+              }
+              return;
+            }
+            set(12, '编译工程', '正在核对时间轴…');
+            try {
+              const r = await MW.api.exportDoc(MW.S.doc, fmt === 'rgl' && !compat ? 'rgl-echo' : fmt, compat);
+              set(70, '生成文件', `${r.filename} · ${(r.bytes / 1024).toFixed(1)} KB`);
+              download(r.filename, r.content, r.mime);
+              set(100, '完成');
+              exportDone();
+              MW.toast('导出完成');
+            } catch (e) { set(100, '失败'); log.textContent = e.message; MW.toast(e.message, 'err'); }
+          } finally {
+            if (cancelWrap) cancelWrap.hidden = true;
+            btn.disabled = false;
+          }
         };
       },
     });
 
+    // 视频导出方式：独立浮层提问，不覆盖导出弹窗本身（进度还要在原弹窗里显示）
+    // 关闭/Esc/点遮罩都 resolve(null)，调用方拿到 null 就中止，绝不悬挂
     function askVideoMode() {
       return new Promise((resolve) => {
-        const m = open({
-          title: '视频导出方式', size: 'narrow', eyebrow: 'Video',
-          body: `<div class="choice-grid" style="grid-template-columns:1fr">
-            <button class="choice-card active" data-v="mp4"><div class="ci"><svg><use href="#i-film"/></svg></div><div class="cn">导出 MP4（推荐）</div><div class="cd">录 10 秒 → ffmpeg 转 H.264 + AAC，真正 MP4，含 BGM / 语音 / 音效</div></button>
-            <button class="choice-card" data-v="record"><div class="ci"><svg><use href="#i-film"/></svg></div><div class="cn">录 10 秒 WebM</div><div class="cd">浏览器原始录制，速度快，便于快速预览</div></button>
-            <button class="choice-card" data-v="manifest"><div class="ci"><svg><use href="#i-layers"/></svg></div><div class="cn">渲染清单</div><div class="cd">JSON + ffmpeg 命令，给外部渲染器用</div></button>
-          </div>`,
-          mount(b) {
-            b.querySelectorAll('[data-v]').forEach((x) => x.onclick = () => { close(); resolve(x.dataset.v); });
-          },
+        const wrap = document.createElement('div');
+        wrap.className = 'modal-root open';
+        wrap.setAttribute('aria-hidden', 'false');
+        wrap.style.zIndex = '260';
+        wrap.innerHTML = `
+          <div class="modal-scrim" data-vclose="1"></div>
+          <div class="modal narrow" role="dialog" aria-modal="true" aria-label="视频导出方式">
+            <div class="modal-head">
+              <div class="mh-body"><div class="eyebrow">Video</div><div class="modal-title">视频导出方式</div></div>
+              <button class="modal-close" data-vclose="1" aria-label="取消"><svg><use href="#i-close"/></svg></button>
+            </div>
+            <div class="modal-body">
+              <div class="choice-grid" style="grid-template-columns:1fr">
+                <button class="choice-card active" data-v="mp4"><div class="ci"><svg><use href="#i-film"/></svg></div><div class="cn">导出 MP4（推荐）</div><div class="cd">录 10 秒 → ffmpeg 转 H.264 + AAC，真正 MP4，含 BGM / 语音 / 音效</div></button>
+                <button class="choice-card" data-v="record"><div class="ci"><svg><use href="#i-film"/></svg></div><div class="cn">录 10 秒 WebM</div><div class="cd">浏览器原始录制，速度快，便于快速预览</div></button>
+                <button class="choice-card" data-v="manifest"><div class="ci"><svg><use href="#i-layers"/></svg></div><div class="cn">渲染清单</div><div class="cd">JSON + ffmpeg 命令，给外部渲染器用</div></button>
+              </div>
+            </div>
+            <div class="modal-foot"><span class="tiny">选一种方式；取消不会动工程</span>
+              <div class="right"><button class="btn ghost" data-vclose="1">取消</button></div></div>
+          </div>`;
+        let settled = false;
+        const finish = (v) => {
+          if (settled) return;
+          settled = true;
+          document.removeEventListener('keydown', onEsc, true);
+          wrap.remove();
+          resolve(v);
+        };
+        const onEsc = (e) => {
+          if (e.key !== 'Escape') return;
+          e.preventDefault();
+          e.stopPropagation();
+          finish(null);
+        };
+        wrap.addEventListener('click', (e) => {
+          if (!(e.target instanceof Element)) return;
+          const pick = e.target.closest('[data-v]');
+          if (pick) { e.preventDefault(); finish(pick.dataset.v); return; }
+          if (e.target.closest('[data-vclose]')) finish(null);
         });
+        document.addEventListener('keydown', onEsc, true);
+        document.body.appendChild(wrap);
       });
     }
   }
@@ -442,6 +519,8 @@
     rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
     const done = new Promise((res) => rec.onstop = res);
     recording = true;
+    activeRec = rec;
+    recordCancelled = false;
     MW.S.time = 0; MW.S.playing = true; MW.emit('playing');
     MW.Sound.unlock();
     MW.Sound.setPlaying(true);
@@ -451,6 +530,7 @@
     const t0 = performance.now();
     await new Promise((res) => {
       const tick = () => {
+        if (recordCancelled) { res(); return; }
         const p = Math.min(1, (performance.now() - t0) / (seconds * 1000));
         set(5 + p * 88, '录制画面…');
         if (p < 1) requestAnimationFrame(tick); else res();
@@ -459,9 +539,16 @@
     });
     MW.S.playing = false; MW.emit('playing');
     MW.Sound.setPlaying(false);
-    rec.stop();
+    try { if (rec.state !== 'inactive') rec.stop(); } catch (e) {}
     await done;
     recording = false;
+    activeRec = null;
+    if (recordCancelled) {
+      recordCancelled = false;
+      set(0, '已取消录制');
+      MW.toast('已取消录制，工程未改动', 'warn');
+      return;
+    }
     const blob = new Blob(chunks, { type: mime || 'video/webm' });
 
     if (toMp4) {
@@ -483,17 +570,20 @@
         const mp4Blob = new Blob([out], { type: 'video/mp4' });
         const name = `摸工坊-预览-${seconds}s.mp4`;
         download(name, mp4Blob);
+        exportDone();
         set(100, '完成', `MP4 已生成 · ${(out.length / 1024 / 1024).toFixed(1)} MB（H.264 + AAC）`);
         MW.toast('MP4 已导出（含声音）');
       } catch (e) {
         set(100, '转码失败，已保留 WebM', e.message);
         download(`moworkshop-preview-${seconds}s.webm`, blob);
+        exportDone();
         MW.toast('MP4 转码失败，已下载 WebM：' + e.message, 'err');
       }
       return;
     }
 
     download(`moworkshop-preview-${seconds}s.webm`, blob);
+    exportDone();
     set(100, '录制完成', `文件 ${(blob.size / 1024 / 1024).toFixed(1)} MB，已下载`);
     MW.toast('10 秒预览已录制');
   }
@@ -786,6 +876,7 @@
           const list = [...(MW.getOv(line).fx || [])];
           list.push({ kind, amount });
           MW.setOv(line, { fx: list }, { label: '加效果' });
+          fxDone();
           close(); openFxPalette(line);
           MW.toast('已叠加');
         };
@@ -793,12 +884,12 @@
           const id = b.dataset.fx;
           if (id === 'cameraPush') {
             const cam = { ...(MW.getOv(line).camera || {}), push: 1.15 };
-            MW.setOv(line, { camera: cam }, { label: '镜头推近' }); close(); return MW.toast('镜头推近已应用');
+            MW.setOv(line, { camera: cam }, { label: '镜头推近' }); fxDone(); close(); return MW.toast('镜头推近已应用');
           }
           if (id.startsWith('grade')) {
             const g = { gradeCold: 'cold', gradeWarm: 'warm', gradeNoir: 'noir' }[id];
             const cam = { ...(MW.getOv(line).camera || {}), grade: g };
-            MW.setOv(line, { camera: cam }, { label: '调色' }); close(); return MW.toast('调色已应用');
+            MW.setOv(line, { camera: cam }, { label: '调色' }); fxDone(); close(); return MW.toast('调色已应用');
           }
           const amount = id === 'shake' ? 10 : id === 'flash' ? 0.65 : id === 'rain' ? 0.9 : 0.5;
           add(id, amount);
@@ -955,6 +1046,53 @@
   }
 
   /* ---------------- 工程管理 ---------------- */
+  /** 官方“新建空白项目”（GUI_NewProject）：名称/画布/帧率/图层，建空工程并立即保存 */
+  function openNewProject() {
+    const zorder = ['BG2', 'BG1', 'Am3', 'Am2', 'Am1', 'AmS', 'Bb', 'BbS'];
+    open({
+      title: '新建空白工程', eyebrow: 'New Project', size: '',
+      sub: '名称、画布、帧率、图层；不复制示例内容。',
+      body: `<div class="form-grid">
+        <div class="field"><label>工程名</label><input class="input" id="npName" value="未命名工程"></div>
+        <div class="field"><label>作者</label><input class="input" id="npAuthor" value=""></div>
+        <div class="field"><label>画布宽</label><input class="input" id="npW" type="number" value="1920"></div>
+        <div class="field"><label>画布高</label><input class="input" id="npH" type="number" value="1080"></div>
+        <div class="field"><label>帧率</label><input class="input" id="npFps" type="number" value="30"></div>
+        <div class="field"><label>图层顺序</label><input class="input mono" id="npZ" value="${zorder.join(',')}"></div>
+      </div>
+      <div class="form-note">画布宽高必须是正偶数，帧率 1–120；同名工程会被覆盖前先确认。</div>`,
+      footer: `<button class="btn small ghost" data-close="1">取消</button>
+        <div class="right"><button class="btn primary" id="npOk">创建并打开</button></div>`,
+      mount(box) {
+        box.querySelector('#npOk').onclick = async () => {
+          const name = box.querySelector('#npName').value.trim() || '未命名工程';
+          const w = Math.round(Number(box.querySelector('#npW').value));
+          const h = Math.round(Number(box.querySelector('#npH').value));
+          const fps = Math.round(Number(box.querySelector('#npFps').value));
+          if (!(w > 0 && w % 2 === 0 && h > 0 && h % 2 === 0)) return MW.toast('画布宽高必须是正偶数', 'warn');
+          if (!(fps >= 1 && fps <= 120)) return MW.toast('帧率范围 1-120', 'warn');
+          if (MW.S.ui.dirty && !confirmDiscard()) return;
+          const doc = {
+            meta: { name, author: box.querySelector('#npAuthor').value.trim(), cover: '', describe: '新建空白工程', licence: '', look: 'ink' },
+            config: { width: w, height: h, frameRate: fps, zorder: box.querySelector('#npZ').value.split(',').map((s) => s.trim()).filter(Boolean) },
+            media: '',
+            chars: 'Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate',
+            portraits: {},
+            rgl: '# ' + name,
+            overrides: { lines: {} },
+          };
+          MW.S.doc = doc; MW.S.selection.line = 0; MW.S.time = 0;
+          MW.S.ui.dirty = true;
+          close();
+          try { await MW.saveProject(true); } catch (e) {}
+          await MW.compileNow();
+          MW.emit('doc'); MW.emit('mode');
+          MW.toast('已创建「' + name + '」');
+        };
+      },
+    });
+  }
+
   async function openProject() {
     let projects = [];
     try { const r = await MW.api.projects(); projects = r.projects || []; } catch (e) {}
@@ -963,7 +1101,7 @@
       sub: '保存到本地 projects 目录；回声工坊工程以只读方式打开。',
       body: `<div class="form-grid">
         <div class="field"><label>工程名</label><input class="input" id="projName" value="${esc(MW.S.doc.meta.name)}"></div>
-        <div class="field"><label>操作</label><div class="row gap-6"><button class="btn small ghost" id="projSave">保存</button><button class="btn small ghost" id="projSaveAs">另存为</button><button class="btn small ghost" id="projNew">新建示例</button></div></div>
+        <div class="field"><label>操作</label><div class="row gap-6"><button class="btn small ghost" id="projSave">保存</button><button class="btn small ghost" id="projSaveAs">另存为</button><button class="btn small ghost" id="projNew">新建空白</button><button class="btn small ghost" id="projSample">新建示例</button></div></div>
       </div>
       <div class="section-label">本地工程<span class="line"></span></div>
       <div class="project-list">${projects.map((p) => `<div class="project-row" data-name="${esc(p.name)}">
@@ -977,14 +1115,18 @@
           const old = MW.S.doc.meta.name; MW.S.doc.meta.name = name;
           await MW.saveProject(); MW.toast('已另存为 ' + name); MW.RenameSafe = true;
         };
-        box.querySelector('#projNew').onclick = async () => {
-          if (!confirm('用内置示例覆盖当前未保存的修改？')) return;
+        box.querySelector('#projNew').onclick = () => { close(); openNewProject(); };
+        box.querySelector('#projSample').onclick = async () => {
+          if (!confirmDiscard()) return;
           MW.mark('新建示例');
           const r = await fetch('/api/sample').then((x) => x.json());
           MW.S.doc = r.doc; MW.S.selection.line = 0; MW.S.time = 0;
           close(); await MW.compileNow(); MW.emit('doc'); MW.toast('已新建示例工程');
         };
-        box.querySelectorAll('[data-name]').forEach((row) => row.onclick = async () => { close(); await MW.loadProject(row.dataset.name); });
+        box.querySelectorAll('[data-name]').forEach((row) => row.onclick = async () => {
+          if (!confirmDiscard()) return;
+          close(); await MW.loadProject(row.dataset.name);
+        });
         box.querySelectorAll('[data-del]').forEach((btn) => btn.onclick = async (e) => {
           e.stopPropagation();
           try { await fetch('/api/project/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: btn.dataset.del }) }); close(); openProject(); MW.toast('已删除'); } catch (err) {}
@@ -1056,8 +1198,12 @@
     open({
       title: '快捷键', eyebrow: 'Shortcuts', size: 'narrow',
       body: `<div class="kv-table"><table>${list.map(([k, d]) => `<tr><td><span class="kbd">${esc(k)}</span></td><td>${esc(d)}</td></tr>`).join('')}
+        <tr><td><span class="kbd">Ctrl+K</span></td><td>命令面板</td></tr>
         <tr><td><span class="kbd">Ctrl+S</span></td><td>保存工程</td></tr>
         <tr><td><span class="kbd">Ctrl+E</span></td><td>导出</td></tr>
+        <tr><td><span class="kbd">Ctrl+Z</span></td><td>撤销（在输入框里是浏览器原生撤销）</td></tr>
+        <tr><td><span class="kbd">Ctrl+Shift+Z</span></td><td>重做</td></tr>
+        <tr><td><span class="kbd">Alt+←→</span></td><td>前后 5 秒（Shift+←→ 前后 1 秒）</td></tr>
         <tr><td><span class="kbd">1 / 2 / 3</span></td><td>简易 / 普通 / 专业</td></tr>
         <tr><td><span class="kbd">?</span></td><td>打开这份列表</td></tr></table></div>`,
     });

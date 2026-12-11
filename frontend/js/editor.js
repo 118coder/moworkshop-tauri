@@ -77,6 +77,8 @@
     const list = $('#scriptList');
     if (!list || !MW.S.doc) return;
     if (editing && opts.soft !== false) { markSelected(); return; }
+    // 重绘会丢滚动位置（298 行剧本时改一句就跳回顶部），硬重绘前后手动还原
+    const keepScroll = opts.soft === true ? -1 : list.scrollTop;
     const rawLines = MW.S.doc.rgl.split('\n');
     const q = (MW.S.ui.search || '').trim().toLowerCase();
     const onlyIssues = MW.S.ui.filterIssues;
@@ -101,6 +103,7 @@
       c.textContent = st ? `${st.lines} 行 · ${st.dialogueCount} 句台词 · ${MW.fmtTime(st.totalFrames, MW.S.tl ? MW.S.tl.fps : 30)}` : `${rawLines.length} 行`;
     }
     markSelected();
+    if (keepScroll > 0) list.scrollTop = keepScroll;
     bindTextEditing();
   }
 
@@ -279,7 +282,10 @@
       if (!editing) return;
       const v = ta.value.replace(/\n/g, '^');
       editing = null;
-      if (save && v !== parts.text) MW.setLineText(line, v, { label: '改台词' });
+      if (save && v !== parts.text) {
+        MW.setLineText(line, v, { label: '改台词' });
+        if (MW.markSimpleDone) MW.markSimpleDone('line');
+      }
       render({ soft: false });
     };
     ta.addEventListener('keydown', (e) => {

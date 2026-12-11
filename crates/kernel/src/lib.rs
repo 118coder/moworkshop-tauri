@@ -1,8 +1,11 @@
 //! 摸工坊内核：剧本语法 → 场景编译 → 时间轴 → 导出。
 //! 前端（浏览器）与服务端（HTTP）共享同一份编译产物，避免预览与出片不一致。
+pub mod boardcast;
+pub mod echo_log;
 pub mod error;
 pub mod export;
 pub mod formulas;
+pub mod snippets;
 pub mod importer;
 pub mod layout;
 pub mod media;

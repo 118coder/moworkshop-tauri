@@ -38,7 +38,7 @@
   const S = (MW.S = {
     ready: false,
     doc: null, tl: null, summary: null, catalog: null, projects: [], server: null,
-    source: null, episodes: [],
+    source: null, episodes: [], avg: null,
     diags: { errors: [], warnings: [] },
     mode: localStorage.getItem('mw.mode') || 'normal',
     selection: { line: 0 },
@@ -47,7 +47,7 @@
     view: { grid: false, safe: false, subtitles: false, full: false, quality: 'preview', zoom: 1 },
     ui: {
       libTab: 'cast', inspTab: 'content', dock: 'script',
-      dockH: 196, tlH: 238, timelineMode: 'normal',
+      dockH: 196, tlH: 238, timelineMode: 'normal', focusInsp: false,
       snap: true, ripple: false, filterIssues: false, search: '',
       compileBusy: false, compileMs: 0, compileError: null,
       dirty: false, saving: false, lastSaved: 0, saveError: null,
@@ -91,6 +91,11 @@
     load: (name) => request('/api/project/load?name=' + encodeURIComponent(name), undefined, 15000),
     projects: () => request('/api/projects'),
     exportDoc: (doc, format, compat) => request('/api/export', { doc, format, compat: !!compat }, 30000),
+    rename: (doc, kind, old, newName, opts) => request('/api/rename', {
+      doc, kind, old, new: newName,
+      mediaType: (opts && opts.mediaType) || '', charName: (opts && opts.charName) || '',
+    }, 20000),
+    snippets: (before, after) => request('/api/snippets', { before, after }, 8000),
     importEcho: (payload) => request('/api/import', { kind: 'echo', ...payload }, 20000),
     importLog: (text, format) => request('/api/import', { kind: 'log', text, format: format || 'auto' }, 20000),
     remap: (oldRgl, newRgl, overrides) => request('/api/remap', { oldRgl, newRgl, overrides }, 15000),
@@ -100,6 +105,8 @@
     episodes: () => request('/api/episodes', undefined, 10000),
     ffmpeg: () => request('/api/ffmpeg', undefined, 10000),
     media: () => request('/api/media', undefined, 15000),
+    mediaCheck: () => request('/api/media/check', undefined, 15000),
+    mediaScan: (dir, names) => request('/api/media/scan?dir=' + encodeURIComponent(dir) + '&names=' + encodeURIComponent((names || []).join('|')), undefined, 30000),
     projectPack: (doc) => request('/api/project/pack', { doc }, 240000),
     convertMP4: (webmB64) => request('/api/video-to-mp4', { webm: webmB64 }, 120000),
   });

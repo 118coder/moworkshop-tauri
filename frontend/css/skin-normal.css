@@ -1,0 +1,478 @@
+/* ============================================================
+   skin-normal.css · 普通模式换肤（Echo UI → 一纸白 / 三层灰 / 单一蓝）
+   ------------------------------------------------------------
+   硬红线：只换皮肤，交互 1:1。
+   仅改 color / background / border / box-shadow / outline /
+   font-family / font-size / font-weight / svg 颜色 / 纯装饰伪元素。
+   不改 width/height/min-height/padding/margin/gap/position/display/
+   z-index/transform/opacity，不改 data-* 命中区与事件绑定。
+   几何收敛（banner 94→72、行高 24→28、gap 10→12 等）一律放弃。
+   ============================================================ */
+
+/* ---------- 0. 浮层底色 ---------- */
+body[data-mode="normal"] #echoNormal {
+  background: var(--c-canvas);
+  color: var(--t-1);
+  font-family: var(--font-ui);
+}
+
+/* ---------- 1. 项目横幅：去蓝渐变 / 去宋体 / 去阴影 / 去装饰圆环 ---------- */
+body[data-mode="normal"] #echoNormal .en-banner {
+  background: var(--c-panel);
+  border-bottom: 1px solid var(--hair);
+  box-shadow: none;
+}
+body[data-mode="normal"] #echoNormal .en-banner .bn-art { display: none; } /* 纯装饰 */
+body[data-mode="normal"] #echoNormal .en-banner .bn-name {
+  font-family: var(--font-ui);
+  font-size: var(--fs-4);
+  font-weight: 600;
+  color: var(--t-1);
+  text-shadow: none;
+}
+body[data-mode="normal"] #echoNormal .en-banner .bn-sub {
+  font-size: var(--fs-1);
+  color: var(--t-3);
+}
+body[data-mode="normal"] #echoNormal .en-banner::after {
+  content: "";
+  position: absolute; left: 14px; bottom: 4px;
+  width: 24px; height: 3px; border-radius: 2px;
+  background: var(--accent);
+} /* 纯装饰：左下 24×3 蓝色细条 */
+
+/* ---------- 2. 左栏工具条 / 分类头 ---------- */
+body[data-mode="normal"] #echoNormal .en-left {
+  background: var(--c-panel);
+  border-right-color: var(--hair);
+}
+body[data-mode="normal"] #echoNormal .en-left-tools {
+  background: var(--c-sunken);
+  border-bottom-color: var(--hair);
+}
+body[data-mode="normal"] #echoNormal .en-left-tools button { color: var(--t-3); }
+body[data-mode="normal"] #echoNormal .en-left-tools button:hover {
+  background: var(--accent-soft); color: var(--accent-d);
+}
+body[data-mode="normal"] #echoNormal .en-sec { border-bottom-color: var(--hair); }
+body[data-mode="normal"] #echoNormal .en-sec-head {
+  background: transparent;
+  color: var(--t-2);
+  font-size: var(--fs-1);
+  font-weight: 600;
+  box-shadow: inset 0 -1px 0 var(--hair); /* 去橙渐变 + 去内高光 */
+}
+body[data-mode="normal"] #echoNormal .en-sec-head i,
+body[data-mode="normal"] #echoNormal .en-sec-head i svg { color: var(--t-3); }
+body[data-mode="normal"] #echoNormal .en-sec-head .add {
+  background: var(--c-panel);
+  color: var(--accent-d);
+  border: 1px solid var(--hair-2);
+  font-size: var(--fs-1);
+  font-weight: 600;
+  box-shadow: none;
+}
+body[data-mode="normal"] #echoNormal .en-sec-head .add:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-d);
+}
+
+/* ---------- 3. 类型 / 角色 / 剧集列表 ---------- */
+body[data-mode="normal"] #echoNormal .en-type,
+body[data-mode="normal"] #echoNormal .en-char,
+body[data-mode="normal"] #echoNormal .en-file {
+  color: var(--t-2);
+  font-size: var(--fs-1);
+  border-left-color: transparent;
+}
+body[data-mode="normal"] #echoNormal .en-type svg,
+body[data-mode="normal"] #echoNormal .en-file svg { color: var(--t-3); }
+body[data-mode="normal"] #echoNormal .en-type:hover,
+body[data-mode="normal"] #echoNormal .en-char:hover,
+body[data-mode="normal"] #echoNormal .en-file:hover { background: #f7f8f9; }
+body[data-mode="normal"] #echoNormal .en-type.active,
+body[data-mode="normal"] #echoNormal .en-file.active,
+body[data-mode="normal"] #echoNormal .en-cgroup.active .en-char {
+  background: var(--accent-soft);
+  color: var(--accent-d);
+  font-weight: 600;
+  border-left-color: var(--accent);
+}
+body[data-mode="normal"] #echoNormal .en-type.active svg,
+body[data-mode="normal"] #echoNormal .en-file.active svg { color: var(--accent); }
+body[data-mode="normal"] #echoNormal .en-type .c,
+body[data-mode="normal"] #echoNormal .en-char .sub,
+body[data-mode="normal"] #echoNormal .en-file .cur,
+body[data-mode="normal"] #echoNormal .en-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-1);
+  color: var(--t-3);
+}
+body[data-mode="normal"] #echoNormal .en-type.active .c { color: var(--accent-d); }
+body[data-mode="normal"] #echoNormal .en-char .sub { background: var(--c-sunken); }
+body[data-mode="normal"] #echoNormal .en-file.empty,
+body[data-mode="normal"] #echoNormal .en-empty-mini { color: var(--t-4); }
+body[data-mode="normal"] #echoNormal .en-mini-search svg { color: var(--t-3); }
+body[data-mode="normal"] #echoNormal .en-mini-search input {
+  background: var(--c-panel);
+  border-color: var(--hair);
+  color: var(--t-1);
+  font-size: var(--fs-1);
+}
+body[data-mode="normal"] #echoNormal .en-mini-search input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(18,127,174,.55);
+}
+
+/* ---------- 4. 页签条 ---------- */
+body[data-mode="normal"] #echoNormal .en-tabbar {
+  background: var(--c-sunken);
+  border-bottom-color: var(--hair);
+}
+body[data-mode="normal"] #echoNormal .en-tab {
+  background: #f7f8f9;
+  color: var(--t-2);
+  border-color: var(--hair);
+  font-size: var(--fs-1);
+}
+body[data-mode="normal"] #echoNormal .en-tab.active {
+  background: var(--c-panel);
+  color: var(--t-1);
+  font-weight: 600;
+  border-color: var(--hair);
+  box-shadow: var(--sh-1);
+}
+body[data-mode="normal"] #echoNormal .en-tab .x { color: var(--t-3); }
+body[data-mode="normal"] #echoNormal .en-tab .x:hover {
+  background: var(--danger-soft); color: var(--danger);
+}
+body[data-mode="normal"] #echoNormal .en-tab-new { color: var(--t-3); }
+body[data-mode="normal"] #echoNormal .en-tab-new:hover {
+  background: var(--accent-soft); color: var(--accent-d);
+}
+
+/* ---------- 5. 工具条：搜索 Filled，其余 Outlined ---------- */
+body[data-mode="normal"] #echoNormal .en-toolbar {
+  background: var(--c-panel);
+  border-bottom-color: var(--hair);
+}
+body[data-mode="normal"] #echoNormal .en-check { color: var(--t-2); font-size: var(--fs-1); }
+body[data-mode="normal"] #echoNormal .en-check input { accent-color: var(--accent); }
+body[data-mode="normal"] #echoNormal .en-search input {
+  background: var(--c-panel);
+  border: 1px solid var(--hair);
+  color: var(--t-1);
+  font-size: var(--fs-1);
+  box-shadow: none;
+}
+body[data-mode="normal"] #echoNormal .en-search input:hover { border-color: var(--hair-2); }
+body[data-mode="normal"] #echoNormal .en-search input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(18,127,174,.55);
+}
+body[data-mode="normal"] #echoNormal .en-search button {
+  background: var(--accent);
+  color: var(--c-panel);
+  border: 1px solid var(--accent);
+  font-size: var(--fs-1);
+  font-weight: 600;
+  box-shadow: var(--sh-1), inset 0 1px 0 rgba(255,255,255,.20);
+}
+body[data-mode="normal"] #echoNormal .en-search button:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  box-shadow: var(--sh-2);
+}
+body[data-mode="normal"] #echoNormal .en-search button:active {
+  background: var(--accent-press);
+  border-color: var(--accent-press);
+  box-shadow: none;
+}
+body[data-mode="normal"] #echoNormal .en-swap,
+body[data-mode="normal"] #echoNormal .en-filter,
+body[data-mode="normal"] #echoNormal .en-pager button {
+  background: var(--c-panel);
+  border: 1px solid var(--hair-2);
+  color: var(--t-2);
+  font-size: var(--fs-1);
+  box-shadow: none;
+}
+body[data-mode="normal"] #echoNormal .en-swap:hover,
+body[data-mode="normal"] #echoNormal .en-filter:hover,
+body[data-mode="normal"] #echoNormal .en-pager button:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-d);
+}
+body[data-mode="normal"] #echoNormal .en-swap.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-d);
+  font-weight: 600;
+}
+body[data-mode="normal"] #echoNormal .en-crumb { color: var(--t-3); font-size: var(--fs-1); }
+body[data-mode="normal"] #echoNormal .en-crumb b { color: var(--t-1); }
+
+/* ---------- 6. 素材卡片：去粉头，卡头改浅灰 ---------- */
+body[data-mode="normal"] #echoNormal .en-center { background: var(--c-canvas); }
+body[data-mode="normal"] #echoNormal .en-card {
+  background: var(--c-panel);
+  border-color: var(--hair);
+  box-shadow: var(--sh-1);
+}
+body[data-mode="normal"] #echoNormal .en-card:hover {
+  border-color: var(--hair-2);
+  box-shadow: var(--sh-2); /* 保留既有 transform，不多动一像素 */
+}
+body[data-mode="normal"] #echoNormal .en-card.sel {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-line), var(--sh-2);
+}
+body[data-mode="normal"] #echoNormal .en-card .head {
+  background: #f7f8f9 !important; /* 覆盖 JS 内联的粉色/分类色 */
+  color: var(--t-2);
+  border-bottom: 1px solid var(--hair);
+  font-size: var(--fs-1);
+}
+body[data-mode="normal"] #echoNormal .en-card .body { background: var(--c-sunken); }
+body[data-mode="normal"] #echoNormal .en-card .body .ph { color: var(--t-4); }
+body[data-mode="normal"] #echoNormal .en-empty { color: var(--t-3); font-size: var(--fs-2); }
+
+/* ---------- 7. 右侧画布：去深灰 / 去棋盘格 / 去白字 ---------- */
+body[data-mode="normal"] #echoNormal .en-canvas {
+  background: var(--c-sunken);
+  border-bottom-color: var(--hair);
+}
+body[data-mode="normal"] #echoNormal .en-canvas.picking {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+body[data-mode="normal"] #echoNormal .cv-ruler-x i,
+body[data-mode="normal"] #echoNormal .cv-ruler-y i { color: var(--t-3); }
+body[data-mode="normal"] #echoNormal .cv-ruler-x i::after,
+body[data-mode="normal"] #echoNormal .cv-ruler-y i::after { background: var(--t-3); }
+body[data-mode="normal"] #echoNormal .cv-viewport {
+  background-color: var(--c-panel);
+  background-image: radial-gradient(circle, rgba(16,24,40,.04) 1px, transparent 1px);
+  background-size: 8px 8px;
+  box-shadow: 0 0 0 1px var(--hair-2);
+}
+body[data-mode="normal"] #echoNormal .cv-grid {
+  background-image:
+    linear-gradient(to right, rgba(18,127,174,.10) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(18,127,174,.10) 1px, transparent 1px);
+}
+body[data-mode="normal"] #echoNormal .cv-obj { outline-color: rgba(18,127,174,.55); }
+body[data-mode="normal"] #echoNormal .cv-obj.dragging { outline-color: var(--accent); }
+body[data-mode="normal"] #echoNormal .cv-obj .h {
+  background: var(--c-panel);
+  border-color: var(--accent);
+}
+body[data-mode="normal"] #echoNormal .cv-obj .ph {
+  color: var(--accent-d);
+  background: var(--accent-soft);
+}
+body[data-mode="normal"] #echoNormal .cv-empty,
+body[data-mode="normal"] #echoNormal .cv-hint,
+body[data-mode="normal"] #echoNormal .cv-zoom {
+  color: var(--t-3);
+  font-size: var(--fs-1);
+}
+
+/* ---------- 8. 属性区：去蓝下划线 / 去 ▼ / mono 数值 ---------- */
+body[data-mode="normal"] #echoNormal .en-right {
+  background: var(--c-panel);
+  border-left-color: var(--hair);
+}
+body[data-mode="normal"] #echoNormal .en-props { background: var(--c-panel); }
+body[data-mode="normal"] #echoNormal .en-group-head {
+  color: var(--t-2);
+  font-size: var(--fs-1);
+  font-weight: 600;
+  border-bottom-color: var(--hair);
+  box-shadow: none;
+}
+body[data-mode="normal"] #echoNormal .en-group-head::before {
+  content: "▾";
+  color: var(--t-3);
+}
+body[data-mode="normal"] #echoNormal .en-row label {
+  color: var(--t-3);
+  font-size: var(--fs-1);
+}
+body[data-mode="normal"] #echoNormal .en-row .val {
+  background: var(--c-panel);
+  border-color: var(--hair);
+  color: var(--t-1);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-1);
+}
+body[data-mode="normal"] #echoNormal .en-row .val.plain {
+  background: transparent;
+  border-color: transparent;
+  font-family: var(--font-ui);
+}
+body[data-mode="normal"] #echoNormal .en-row .mini {
+  background: var(--accent-soft);
+  color: var(--accent-d);
+  border: 1px solid transparent;
+  font-size: var(--fs-1);
+  font-weight: 600;
+  box-shadow: none;
+}
+body[data-mode="normal"] #echoNormal .en-row .mini:hover {
+  background: var(--accent-line);
+  color: var(--accent-d);
+}
+body[data-mode="normal"] #echoNormal .en-step button {
+  background: var(--c-panel);
+  border-color: var(--hair-2);
+  color: var(--t-3);
+}
+body[data-mode="normal"] #echoNormal .en-step button:hover {
+  background: var(--accent-soft);
+  color: var(--accent-d);
+}
+
+/* ---------- 9. 底部动作条：白底 + 单一 Filled 主按钮 ---------- */
+body[data-mode="normal"] #echoNormal .en-actions {
+  background: var(--c-panel);
+  border-top-color: var(--hair);
+  box-shadow: inset 0 1px 0 var(--hair);
+}
+body[data-mode="normal"] #echoNormal .en-actions button {
+  background: transparent;
+  color: var(--t-2);
+  border-color: transparent;
+  font-size: var(--fs-2);
+  box-shadow: none;
+}
+body[data-mode="normal"] #echoNormal .en-actions button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-d);
+}
+body[data-mode="normal"] #echoNormal .en-actions button.primary {
+  background: var(--accent);
+  color: var(--c-panel);
+  border-color: transparent;
+  font-weight: 600;
+  box-shadow: var(--sh-1), inset 0 1px 0 rgba(255,255,255,.20);
+}
+body[data-mode="normal"] #echoNormal .en-actions button.primary:hover {
+  background: var(--accent-hover);
+  box-shadow: var(--sh-2);
+}
+body[data-mode="normal"] #echoNormal .en-actions button.variant {
+  background: var(--c-panel);
+  color: var(--t-2);
+  border-color: var(--hair-2);
+}
+body[data-mode="normal"] #echoNormal .en-actions button.variant.on {
+  background: var(--accent-soft);
+  color: var(--accent-d);
+  border-color: var(--accent-line);
+}
+body[data-mode="normal"] #echoNormal .en-actions .status {
+  background: var(--c-sunken);
+  color: var(--t-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-1);
+}
+
+/* ---------- 10. 剧本视图：语法色收敛 ---------- */
+body[data-mode="normal"] #echoNormal .en-code-wrap { background: var(--c-panel); }
+body[data-mode="normal"] #echoNormal .en-code-scroll { color: var(--t-1); }
+body[data-mode="normal"] #echoNormal .en-code-rail {
+  background: var(--c-sunken);
+  border-left-color: var(--hair);
+}
+body[data-mode="normal"] #echoNormal .en-code-rail button { color: var(--t-3); }
+body[data-mode="normal"] #echoNormal .en-code-rail button:hover {
+  background: var(--accent-soft); color: var(--accent-d);
+}
+body[data-mode="normal"] #echoNormal .sl { border-left-color: transparent; }
+body[data-mode="normal"] #echoNormal .sl:hover { background: #f7f8f9; }
+body[data-mode="normal"] #echoNormal .sl.sel {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+}
+body[data-mode="normal"] #echoNormal .sl .no {
+  color: var(--t-4);
+  font-size: var(--fs-1);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+body[data-mode="normal"] #echoNormal .sl.sel .no { color: var(--accent-d); }
+body[data-mode="normal"] #echoNormal .sl .tx { color: var(--t-1); }
+body[data-mode="normal"] #echoNormal .sl.head { background: transparent; }
+body[data-mode="normal"] #echoNormal .sl.head .tx { color: var(--accent-d); font-weight: 600; }
+body[data-mode="normal"] #echoNormal .sl.say .who { color: var(--accent-d); }
+body[data-mode="normal"] #echoNormal .sl.cmd .tag { color: var(--ok); font-weight: 600; }
+body[data-mode="normal"] #echoNormal .sl .snd { color: var(--ok); }
+body[data-mode="normal"] #echoNormal .sl.plain .tx { color: var(--t-2); }
+body[data-mode="normal"] #echoNormal .en-pager {
+  background: var(--c-panel);
+  border-top-color: var(--hair);
+  color: var(--t-3);
+  font-size: var(--fs-1);
+}
+body[data-mode="normal"] #echoNormal .en-codebar {
+  background: var(--c-panel);
+  border-top-color: var(--hair);
+}
+body[data-mode="normal"] #echoNormal .en-codeline {
+  color: var(--t-3);
+  font-size: var(--fs-1);
+}
+body[data-mode="normal"] #echoNormal .en-readonly {
+  background: var(--warn-soft);
+  border-bottom-color: var(--warn);
+  color: var(--t-2);
+  font-size: var(--fs-1);
+}
+body[data-mode="normal"] #echoNormal .en-readonly button {
+  background: var(--c-panel);
+  border-color: var(--hair-2);
+  color: var(--t-2);
+}
+
+/* ---------- 11. 右键菜单 ---------- */
+body[data-mode="normal"] #echoNormal .en-menu {
+  background: var(--c-float);
+  border-color: var(--hair);
+  border-radius: var(--r-2);
+  box-shadow: var(--sh-2);
+}
+body[data-mode="normal"] #echoNormal .en-menu button {
+  color: var(--t-1);
+  font-size: var(--fs-1);
+}
+body[data-mode="normal"] #echoNormal .en-menu button svg,
+body[data-mode="normal"] #echoNormal .en-menu button:hover svg { color: var(--t-3); }
+body[data-mode="normal"] #echoNormal .en-menu button:hover {
+  background: var(--accent-soft);
+  color: var(--accent-d);
+}
+body[data-mode="normal"] #echoNormal .en-menu button:hover svg { color: var(--accent); }
+
+/* ---------- 12. 左图标栏：8% 白层 + 蓝字，去发光条 ---------- */
+body[data-mode="normal"] #echoRail .rail-logo { color: var(--c-panel); }
+body[data-mode="normal"] #echoRail .rail-btn { color: rgba(255,255,255,.72); }
+body[data-mode="normal"] #echoRail .rail-btn:hover {
+  background: rgba(255,255,255,.08);
+  color: var(--c-panel);
+}
+body[data-mode="normal"] #echoRail .rail-btn:active { background: rgba(255,255,255,.12); }
+body[data-mode="normal"] #echoRail .rail-btn.active {
+  background: rgba(255,255,255,.08);
+  color: var(--accent-line);
+  box-shadow: none;
+}
+body[data-mode="normal"] #echoRail .rail-btn.active::after { background: transparent; }
+body[data-mode="normal"] #echoRail :focus-visible {
+  outline: 2px solid rgba(18,127,174,.55);
+  outline-offset: 2px;
+}

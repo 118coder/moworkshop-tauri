@@ -6,6 +6,10 @@
   height: 34px; flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
   padding: 0 10px; border-bottom: 1px solid var(--line);
 }
+/* 专业模式与 dock-head 同规格：188 = 30 头 + 34 标尺 + 4×28 轨道 + 余量 */
+body[data-mode="pro"] .tl-head { height: 30px; min-height: 30px; }
+body[data-mode="pro"] .tl-title { font-size: 11px; color: var(--t-2); }
+body[data-mode="pro"] .tl-title svg { color: var(--accent); }
 .tl-title { display: flex; align-items: center; gap: 6px; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
 .tl-title svg { width: 12px; height: 12px; color: var(--gold); opacity: .85; }
 .tl-head .seg { padding: 2px; }
@@ -15,18 +19,21 @@
 .tl-zoom input { width: 62px; }
 .tl-zoom .v { font-family: var(--font-mono); font-size: 9px; color: var(--text-3); width: 26px; text-align: right; }
 
+/* 纵向滚动同步：滚动条只在 .tl-scroll 上出现，gutter 由 JS 写 scrollTop 跟随。
+   gutter 内容高度必须与 lanes 一致（34 标尺占位 + N×28 轨道行），所以不要 sticky / 不要内部滚动条。 */
 .tl-body {
-  flex: 1 1 auto; min-height: 0; display: flex; position: relative;
+  flex: 1 1 auto; min-height: 0; display: flex; position: relative; overflow: hidden;
 }
 .tl-gutter {
-  width: 92px; flex: 0 0 92px; border-right: 1px solid var(--line);
-  background: linear-gradient(90deg, rgba(255,255,255,.012), transparent);
+  width: 104px; flex: 0 0 104px; border-right: 1px solid var(--line);
+  background: #fafafa;
   display: flex; flex-direction: column; z-index: 3;
+  overflow: hidden; scrollbar-width: none;
 }
-.tl-gutter .ruler-spacer { height: 24px; flex: 0 0 24px; border-bottom: 1px solid var(--line); }
+.tl-gutter .ruler-spacer { height: var(--ruler-h, 34px); flex: 0 0 var(--ruler-h, 34px); border-bottom: 1px solid var(--line); }
 .lane-label {
   height: var(--lane-h, 28px); flex: 0 0 var(--lane-h, 28px); display: flex; align-items: center; gap: 6px;
-  padding: 0 8px; font-size: 10px; color: var(--text-3); border-bottom: 1px solid rgba(237,231,218,.04);
+  padding: 0 8px; font-size: 11px; color: var(--text-3); border-bottom: 1px solid var(--hair, #e3e5e8);
   white-space: nowrap; overflow: hidden;
 }
 .lane-label svg { width: 11px; height: 11px; opacity: .7; flex: 0 0 auto; }
@@ -38,76 +45,89 @@
 }
 .tl-content { position: relative; min-height: 100%; }
 .tl-ruler {
-  height: 24px; flex: 0 0 24px; position: sticky; top: 0; z-index: 5;
+  height: var(--ruler-h, 34px); flex: 0 0 var(--ruler-h, 34px); position: sticky; top: 0; z-index: 5;
   border-bottom: 1px solid var(--line);
-  background: linear-gradient(180deg, #14171b, #101215);
-  cursor: col-resize;
+  background: #fafbfc;
+  cursor: pointer;
 }
-.tl-ruler .tick { position: absolute; top: 0; height: 100%; border-left: 1px solid rgba(237,231,218,.1); }
-.tl-ruler .tick.major { border-left-color: rgba(237,231,218,.18); }
-.tl-ruler .tick span { position: absolute; left: 4px; top: 4px; font-family: var(--font-mono); font-size: 8.5px; color: var(--text-3); }
+.tl-ruler:active { cursor: ew-resize; }
+.tl-ruler .tick { position: absolute; top: 0; height: 100%; border-left: 1px solid rgba(16, 24, 40, .08); }
+.tl-ruler .tick.major { border-left-color: rgba(16, 24, 40, .16); }
+.tl-ruler .tick span { position: absolute; left: 4px; top: 18px; font-family: var(--font-mono); font-size: 8.5px; color: var(--text-3); }
 .tl-ruler .chapter-span {
-  position: absolute; top: 3px; height: 17px; border-radius: 4px; padding: 0 6px;
-  background: rgba(228,180,95,.08); border: 1px solid rgba(228,180,95,.16);
-  color: rgba(242, 210, 150, .85); font-size: 9px; line-height: 15px; overflow: hidden; white-space: nowrap;
+  position: absolute; top: 3px; height: 17px; border-radius: 3px; padding: 0 6px;
+  background: var(--accent-soft, #eaf3f8); border: 1px solid var(--accent-line, #bcdae8);
+  color: var(--accent-d, #0d6f99); font-size: 9px; line-height: 15px; overflow: hidden; white-space: nowrap;
   pointer-events: none;
 }
 .tl-lanes { position: relative; }
 .tl-lane {
   height: var(--lane-h, 28px); position: relative;
-  border-bottom: 1px solid rgba(237, 231, 218, 0.04);
-  background-image: linear-gradient(90deg, rgba(237,231,218,.024) 1px, transparent 1px);
+  border-bottom: 1px solid var(--hair, #e3e5e8);
+  background-image: linear-gradient(90deg, rgba(16, 24, 40, .045) 1px, transparent 1px);
   background-size: var(--grid-step, 60px) 100%;
 }
-.tl-lane:nth-child(even) { background-color: rgba(255, 255, 255, 0.008); }
-.tl-lane.chapter-lane { --lane-h: 26px; }
-.tl-lane.dialog-lane { --lane-h: 34px; }
-.tl-lane.audio-lane { --lane-h: 30px; }
+.tl-lane:nth-child(even) { background-color: #fbfbfc; }
+.tl-lane.chapter-lane, .tl-lane.dialog-lane, .tl-lane.audio-lane { --lane-h: 28px; }
 
 .clip {
-  position: absolute; top: 3px; bottom: 3px; border-radius: 5px;
+  position: absolute; top: 3px; bottom: 3px; border-radius: var(--r-1, 3px);
   display: flex; align-items: center; gap: 5px; padding: 0 6px;
-  font-size: 9.5px; color: var(--text-2); overflow: hidden; white-space: nowrap;
-  background: rgba(237, 231, 218, 0.055); border: 1px solid rgba(237, 231, 218, 0.09);
+  font-size: 11px; color: var(--t-2, #4a5058); overflow: hidden; white-space: nowrap;
+  background: #f7f8f9; border: 1px solid var(--hair, #e3e5e8);
   cursor: pointer; transition: background 100ms, border-color 120ms, box-shadow 120ms;
   will-change: transform;
 }
-.clip:hover { background: rgba(237, 231, 218, 0.1); border-color: rgba(237, 231, 218, 0.18); }
-.clip.selected { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 3px 12px rgba(228,180,95,.14); background: rgba(228,180,95,.14); color: var(--gold-2); z-index: 2; }
+.clip:hover,
+.clip.bg:hover, .clip.music:hover, .clip.sfx:hover, .clip.fx:hover, .clip.dice:hover {
+  background: #eef0f2;
+  border-top-color: var(--hair-2, #cfd3d8); border-right-color: var(--hair-2, #cfd3d8); border-bottom-color: var(--hair-2, #cfd3d8);
+}
 .clip .cl-label { overflow: hidden; text-overflow: ellipsis; }
 .clip .cl-tag { font-family: var(--font-mono); font-size: 8px; opacity: .6; }
-.clip.dialog { border-left: 2px solid var(--speaker-color, var(--moon)); }
-.clip.dialog.selected { border-left-color: var(--gold); }
-.clip.bg { background: linear-gradient(180deg, rgba(127,179,213,.16), rgba(127,179,213,.07)); border-color: rgba(127,179,213,.24); }
-.clip.music { background: linear-gradient(180deg, rgba(169,155,216,.14), rgba(169,155,216,.06)); border-color: rgba(169,155,216,.2); }
-.clip.sfx { background: rgba(130,180,154,.12); border-color: rgba(130,180,154,.22); }
-.clip.fx { background: linear-gradient(90deg, rgba(228,180,95,.16), rgba(226,112,107,.1)); border-color: rgba(228,180,95,.24); }
-.clip.title { background: rgba(237,231,218,.06); border-style: dashed; }
-.clip.dice { background: rgba(226,112,107,.14); border-color: rgba(226,112,107,.3); }
+.clip.bg, .clip.music, .clip.sfx, .clip.fx, .clip.dice { background: #f7f8f9; }
+.clip.bg { border-left: 3px solid #5b93b8; }
+.clip.music { border-left: 3px solid #8a7fc0; }
+.clip.sfx { border-left: 3px solid #2fa36b; }
+.clip.fx { border-left: 3px solid var(--accent, #127fae); }
+.clip.dice { border-left: 3px solid var(--danger, #c62828); }
+.clip.title { background: #fff; border-style: dashed; }
+.clip.dialog { border-left: 3px solid var(--speaker-color, var(--moon)); }
+.clip.selected {
+  border-color: var(--accent, #127fae); background: var(--accent-soft, #eaf3f8);
+  color: var(--accent-d, #0d6f99); box-shadow: none; z-index: 2;
+}
+.clip.dialog.selected { border-left-color: var(--accent, #127fae); }
 .clip .trim {
   position: absolute; right: 0; top: 0; bottom: 0; width: 6px; cursor: ew-resize;
-  background: linear-gradient(90deg, transparent, rgba(237,231,218,.12)); opacity: 0;
+  background: linear-gradient(90deg, transparent, rgba(16,24,40,.10)); opacity: 0;
 }
 .clip:hover .trim, .clip.selected .trim { opacity: 1; }
-.clip .trim::after { content: ""; position: absolute; right: 2px; top: 50%; width: 1px; height: 40%; background: rgba(237,231,218,.5); transform: translateY(-50%); }
+.clip .trim::after { content: ""; position: absolute; right: 2px; top: 50%; width: 1px; height: 40%; background: rgba(16,24,40,.35); transform: translateY(-50%); }
 .clip.thumbnail { padding: 0; overflow: hidden; }
 .clip.thumbnail canvas { width: 100%; height: 100%; display: block; }
 .clip.thumbnail .cl-label { position: absolute; left: 5px; bottom: 2px; font-size: 8.5px; color: rgba(255,255,255,.85); text-shadow: 0 1px 3px #000; padding: 0 3px; background: rgba(0,0,0,.35); border-radius: 3px; }
 .clip .detach-mark { width: 4px; height: 4px; border-radius: 50%; background: var(--gold); }
 
 .playhead {
-  position: absolute; top: 0; bottom: 0; width: 1px; background: var(--gold);
-  z-index: 8; pointer-events: none; box-shadow: 0 0 8px rgba(228,180,95,.35);
+  position: absolute; top: 0; bottom: 0; width: 1px; background: var(--danger);
+  z-index: 8; pointer-events: none;
 }
 .playhead::before {
   content: ""; position: absolute; top: 0; left: -5px; width: 11px; height: 9px;
-  background: var(--gold); clip-path: polygon(0 0, 100% 0, 50% 100%);
+  background: var(--danger); clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
-.snap-line { position: absolute; top: 24px; bottom: 0; width: 1px; background: rgba(127,179,213,.65); z-index: 7; pointer-events: none; }
+.snap-line { position: absolute; top: var(--ruler-h, 34px); bottom: 0; width: 1px; background: rgba(18,127,174,.5); z-index: 7; pointer-events: none; }
 
 .tl-empty {
-  position: absolute; inset: 24px 0 0; display: grid; place-items: center;
+  position: absolute; inset: var(--ruler-h, 34px) 0 0; display: grid; place-items: center;
   color: var(--text-3); font-size: 11px; pointer-events: none;
+}
+
+/* 空轨提示（正常/专业模式下没有内容的轨道）：10px 下用 t-3 才够对比度 */
+.tl-lane .lane-empty {
+  font-size: 10px; color: var(--t-3, #6b7280); padding: 0 8px;
+  line-height: var(--lane-h, 28px); white-space: nowrap; pointer-events: none;
 }
 
 /* 时间轴上的标记 */

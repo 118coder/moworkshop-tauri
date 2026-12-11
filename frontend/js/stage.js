@@ -1021,7 +1021,28 @@
     const tm = MW.$('#badgeTime'); if (tm) tm.textContent = fmtTime(t, MW.S.tl ? MW.S.tl.fps : 30);
     const fps = MW.$('#badgeFps'); if (fps) fps.textContent = MW.S.tl ? MW.S.tl.fps : 30;
     const crumb = MW.$('#crumbChapter'); if (crumb) crumb.textContent = (seg && seg.chapter) || fallback;
-    const lab = MW.$('#crumbLabel'); if (lab) lab.textContent = seg ? String(seg.label).replace('｜', ' · ') : '舞台就绪';
+    const lab = MW.$('#crumbLabel'); if (lab) lab.textContent = crumbLabel(seg);
+    // 黑场提示：只切舞台容器的 class，绝不画进 canvas（会被录进导出）
+    const area = MW.$('#stageArea');
+    if (area) {
+      const sc = seg && seg.scene;
+      const empty = !seg || !sc || (!sc.background && !(sc.sprites || []).length);
+      area.classList.toggle('no-scene', !!empty);
+    }
+  }
+
+  /** 面包屑：台词 → 背景 → 立绘 → 行号；绝不把 <set:设备> 这类技术字段显示给用户 */
+  function crumbLabel(seg) {
+    if (!seg) return '舞台就绪';
+    const raw = String(seg.label || '');
+    const technical = /tx_|method|设备/.test(raw) || !/[\u4e00-\u9fa5]/.test(raw);
+    const sc = seg.scene || {};
+    if (!technical && seg.dialogue && seg.dialogue.text) return raw.replace('｜', ' · ');
+    if (sc.background && sc.background.name) return '背景 · ' + sc.background.name;
+    const sp = (sc.sprites || [])[0];
+    if (sp && sp.name) return '立绘 · ' + sp.name;
+    if (seg.line) return `第 ${seg.line} 行`;
+    return '舞台就绪';
   }
 
   /* ---------------- 缩略图 ---------------- */

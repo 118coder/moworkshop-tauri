@@ -35,6 +35,8 @@
 
   /* ---------------- 库 ---------------- */
   function init() {
+    // 简易模式四步：起点全未完成，只有真实动作成功才置位
+    MW.S.ui.simpleDone = MW.S.ui.simpleDone || { cast: false, line: false, fx: false, export: false };
     $$('#libTabs .lib-tab').forEach((b) => b.addEventListener('click', () => {
       MW.S.ui.libTab = b.dataset.tab;
       MW.S.ui.simpleStep = null;
@@ -62,7 +64,65 @@
     }));
     MW.on('asset-loaded', MW.debounce(() => { renderLibrary(); }, 260));
     MW.on('insp-tab', () => { MW.S.ui.inspTab = MW.S.ui.inspTab || 'content'; renderInspector(); });
+
+    // 检查器右上角「更多」：原来只有 tooltip，没有事件
+    const more = $('#inspMore');
+    if (more) {
+      if (typeof MW.showContext === 'function') {
+        more.addEventListener('click', () => {
+          try { openInspMore(more); } catch (e) { MW.toast('菜单打开失败', 'err'); }
+        });
+      } else {
+        more.disabled = true;
+        more.title = '更多（规划中）';
+        more.dataset.tip = '更多（规划中）';
+      }
+    }
     renderLibrary(); renderInspector();
+  }
+
+  /** 简易模式四步完成度：只有真实动作成功后才置位，重绘不重置 */
+  function markDone(key) {
+    const d = (MW.S.ui.simpleDone = MW.S.ui.simpleDone || { cast: false, line: false, fx: false, export: false });
+    if (d[key]) return;
+    d[key] = true;
+    if (MW.S.mode === 'simple') { try { renderLibrary(); } catch (e) {} }
+  }
+  MW.markSimpleDone = markDone;
+
+  /** 检查器「更多」菜单 */
+  function openInspMore(anchor) {
+    const line = MW.S.selection.line;
+    const items = [];
+    if (line) {
+      items.push({ label: '复制本行 AI 描述', icon: 'sparkle', action: () => copyLineDesc(line) });
+      items.push({ label: '打开源码视图', icon: 'code', action: () => MW.Editor.setMode('code') });
+      items.push({ sep: true });
+      items.push({ label: '在时间轴里定位', icon: 'film', action: () => { MW.selectLine(line, { seek: true }); MW.Timeline.render(); } });
+      items.push({ label: '删除这一行', icon: 'trash', danger: true, action: () => MW.deleteLine(line) });
+    } else {
+      items.push({ label: '打开源码视图', icon: 'code', action: () => MW.Editor.setMode('code') });
+      items.push({ label: '打开工程', icon: 'folder', action: () => MW.Dialogs.openProject() });
+    }
+    items.push({ sep: true });
+    items.push({ label: '导出…', icon: 'export', action: () => MW.Dialogs.openExport() });
+    const r = anchor.getBoundingClientRect();
+    MW.showContext(r.left, r.bottom + 4, items);
+  }
+
+  function copyLineDesc(line) {
+    const raw = MW.getLine(line);
+    const p = MW.parseLine(raw);
+    const seg = MW.segmentOfLine(line);
+    const who = (p.speakers || []).map((s) => s.name + (s.subtype && s.subtype !== 'default' ? '.' + s.subtype : '')).join('、');
+    const when = seg ? `${seg.start}-${seg.end}f（${MW.fmtTime(seg.start, MW.S.tl ? MW.S.tl.fps : 30)}）` : '';
+    const text = [`第 ${line} 行`, p.type === 'dialog' ? `说话人：${who}` : `类型：${p.type}`, when, `原文：${raw}`].filter(Boolean).join('\n');
+    const done = () => MW.toast('本行描述已复制', 'ok', 1600);
+    const fail = () => MW.toast('复制失败，可手动选中原文', 'warn');
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fail);
+      else fail();
+    } catch (e) { fail(); }
   }
 
   function bgs() { return ((MW.S.summary && MW.S.summary.mediaByType && MW.S.summary.mediaByType.Background) || []); }
@@ -102,20 +162,58 @@
   }
 
   function stepsHTML() {
+    const d = MW.S.ui.simpleDone || { cast: false, line: false, fx: false, export: false };
+    const allDone = !!(d.cast && d.line && d.fx && d.export);
+    if (allDone) return doneCardHTML();
     const steps = [
-      { i: 0, n: '选人、选场景', d: '从左边把角色和背景放上舞台', done: MW.uniqueCharNames().length > 0 && bgs().length > 0, act: 'step-cast' },
-      { i: 1, n: '写第一句台词', d: '双击台词卡片就能改字', done: (MW.S.summary.stats.dialogueCount || 0) > 0, act: 'step-script' },
-      { i: 2, n: '加一点演出', d: '镜头、天气、暗角，一句话就够', done: false, act: 'step-fx' },
-      { i: 3, n: '预览并导出', d: '先看一遍，再出片', done: false, act: 'step-export' },
+      { i: 0, n: '选人、选场景', d: '从左边把角色和背景放上舞台', done: !!d.cast, act: 'step-cast' },
+      { i: 1, n: '写第一句台词', d: '双击台词卡片就能改字', done: !!d.line, act: 'step-script' },
+      { i: 2, n: '加一点演出', d: '镜头、天气、暗角，一句话就够', done: !!d.fx, act: 'step-fx' },
+      { i: 3, n: '预览并导出', d: '先看一遍，再出片', done: !!d.export, act: 'step-export' },
     ];
     const cur = MW.S.ui.simpleStep ?? 0;
-    return `<div class="steps">${steps.map((s) => `
+    return `<div class="steps">${steps.map((s) => {
+      const nextStep = steps[s.i + 1];
+      const canNext = !!s.done;
+      // 禁用时不能说「下一步：别人」，要说「先做：本步」，否则读起来像按钮坏了
+      const label = canNext ? `下一步：${nextStep ? nextStep.n : '导出'}` : `先做：${s.n}`;
+      const tip = canNext ? (nextStep ? `进入下一步：${nextStep.n}` : '') : `先完成这一步：${s.n}`;
+      return `
       <div class="step ${s.done ? 'done' : ''} ${cur === s.i ? 'active' : ''}" data-act="${s.act}">
         <div class="step-num">${s.done ? '✓' : s.i + 1}</div>
         <div class="step-body"><div class="n">${s.n}</div><div class="d">${s.d}</div></div>
         <svg class="step-check" style="width:12px;height:12px"><use href="#i-check"/></svg>
-      </div>`).join('')}</div>
+        ${nextStep ? `<button class="btn small primary" data-act="step-next" data-next="${nextStep.i}" ${canNext ? '' : 'disabled'} title="${tip}">${label}</button>` : ''}
+      </div>`;
+    }).join('')}</div>
       <div class="tip-card"><b>小提示</b>：剧本沿用回声工坊的写法，<span class="mono">[角色]</span> 开头就是一句台词，<span class="mono">#</span> 开头是注释。粘进来就能用。</div>`;
+  }
+
+  /** 四步都做完：换成一张完成卡，而不是继续挂着四个勾 */
+  function doneCardHTML() {
+    const st = (MW.S.summary && MW.S.summary.stats) || null;
+    const fps = MW.S.tl ? MW.S.tl.fps : 30;
+    const frames = st ? st.totalFrames : (MW.S.tl ? MW.S.tl.totalFrames : 0);
+    const lines = st ? st.lines : (MW.S.doc ? MW.S.doc.rgl.split('\n').length : 0);
+    const dialogs = st ? st.dialogueCount : 0;
+    return `<div class="steps-done">
+        <div class="sd-title">这一集可以出片了</div>
+        <div class="sd-meta">${lines} 行 · ${dialogs} 句 · ${MW.fmtTime(frames, fps)}</div>
+        <div class="sd-actions">
+          <button class="btn small primary" data-act="step-export">导出 MP4</button>
+          <button class="btn small ghost" data-act="step-pro">去专业模式精修</button>
+        </div>
+      </div>
+      <div class="tip-card"><b>还能更细</b>：专业模式里可以逐句调镜头、气泡、音效与轨道；素材和剧本始终是同一份。</div>`;
+  }
+
+  /** 四步各自的落点：点步骤卡片和点「下一步」走同一套逻辑 */
+  function runStep(n) {
+    MW.S.ui.simpleStep = n;
+    if (n === 0) { MW.S.ui.libTab = 'cast'; renderLibrary(); }
+    else if (n === 1) { MW.Editor.setMode('script'); MW.Editor.scrollToLine(MW.S.selection.line || 1); renderLibrary(); }
+    else if (n === 2) { MW.Dialogs.openFxPalette(MW.S.selection.line); renderLibrary(); }
+    else if (n === 3) { MW.Dialogs.openExport(); renderLibrary(); }
   }
 
   function castHTML() {
@@ -243,10 +341,15 @@
       return;
     }
     const act = el.dataset.act;
-    if (act === 'step-cast') { MW.S.ui.simpleStep = 0; MW.S.ui.libTab = 'cast'; renderLibrary(); }
-    else if (act === 'step-script') { MW.S.ui.simpleStep = 1; MW.Editor.setMode('script'); MW.Editor.scrollToLine(MW.S.selection.line || 1); }
-    else if (act === 'step-fx') { MW.S.ui.simpleStep = 2; MW.Dialogs.openFxPalette(MW.S.selection.line); }
-    else if (act === 'step-export') { MW.S.ui.simpleStep = 3; MW.Dialogs.openExport(); }
+    if (act === 'step-cast') runStep(0);
+    else if (act === 'step-script') runStep(1);
+    else if (act === 'step-fx') runStep(2);
+    else if (act === 'step-export') runStep(3);
+    else if (act === 'step-next') {
+      if (el.disabled) return;
+      runStep(Number(el.dataset.next) || 0);
+    }
+    else if (act === 'step-pro') MW.setMode('pro');
     else if (act === 'speaker') applySpeaker(el.dataset.char);
     else if (act === 'variant') applyVariant(el.dataset.char, el.dataset.sub);
     else if (act === 'bg') applyBackground(el.dataset.name);
@@ -257,8 +360,8 @@
     else if (act === 'bubble') { const line = MW.S.selection.line; if (!line) return MW.toast('先选中一句台词', 'warn'); MW.setOv(line, { bubble: el.dataset.name }, { label: '换气泡' }); }
     else if (act === 'insert-dialog') MW.insertLine(MW.S.selection.line, '[崔允.冷淡]:新台词', '插入台词');
     else if (act === 'insert-narr') MW.insertLine(MW.S.selection.line, '[旁白]:新旁白', '插入旁白');
-    else if (act === 'insert-weather') MW.insertLineBefore(MW.S.selection.line || 1, '<weather>:rain=heavy', '插入天气');
-    else if (act === 'insert-camera') MW.insertLineBefore(MW.S.selection.line || 1, '<camera>:push=1.12', '插入镜头');
+    else if (act === 'insert-weather') { MW.insertLineBefore(MW.S.selection.line || 1, '<weather>:rain=heavy', '插入天气'); markDone('fx'); }
+    else if (act === 'insert-camera') { MW.insertLineBefore(MW.S.selection.line || 1, '<camera>:push=1.12', '插入镜头'); markDone('fx'); }
     else if (act === 'insert-fx') MW.Dialogs.openFxPalette(MW.S.selection.line);
     else if (act === 'insert-dice') MW.insertLine(MW.S.selection.line, '<dice>:(侦查,100,45,0)', '插入骰子');
     else if (act === 'goto') { MW.selectLine(Number(el.dataset.line), { seek: true }); MW.Stage.invalidate(); }
@@ -299,6 +402,7 @@
       MW.insertLine(line, `[${name}]:新台词`, '插入台词');
     }
     lastChar = name;
+    markDone('cast');
     MW.toast(`说话人：${name}`);
   }
 
@@ -321,6 +425,7 @@
     } else {
       MW.insertLine(0, `<background>:${name}`, '插入背景');
     }
+    markDone('cast');
     MW.toast(`背景：${name}`);
   }
 
@@ -474,7 +579,7 @@
         </div>
       </div>
       <div class="insp-sec"><div class="insp-sec-head"><span class="t">气泡</span></div>
-        <select class="select" data-bind="bubble"><option value="">跟随角色表${bubs.length ? '' : '（无）'}</option>${bubs.map((b) => `<option value="${esc(b)}" ${ov.bubble === b ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
+        <select class="select" data-bind="bubble" title="跟随角色面板（当前句是否继承角色默认气泡/语速）"><option value="">跟随角色表${bubs.length ? '' : '（无）'}</option>${bubs.map((b) => `<option value="${esc(b)}" ${ov.bubble === b ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
         <div class="field-row" style="margin-top:8px">
           <div class="field"><label>时长</label><input class="input" type="number" min="1" data-bind="duration" value="${ov.duration || ''}" placeholder="${Math.round(autoDur * (MW.S.tl.fps || 30))}"></div>
           <div class="field"><label>语速（字/分）</label><input class="input" type="number" min="60" step="10" data-bind="textSpeed" value="${ov.textSpeed || ''}" placeholder="${Math.round(seg ? (seg.dialogue ? seg.dialogue.speed : 0) : 0) || '自动'}"></div>
@@ -762,6 +867,7 @@
         MW.S.redo.length = 0;
         MW.emit('history');
         MW.compileNow();
+        markDone('line');
       }
       textBaseline = null;
     }
@@ -863,6 +969,7 @@
     const fxs = [...(MW.getOv(line).fx || [])];
     fxs.push({ kind, amount: kind === 'shake' ? 8 : kind === 'flash' ? 0.6 : 0.4 });
     MW.setOv(line, { fx: fxs }, { label: '加效果' });
+    markDone('fx');
   }
   function removeFx(line, idx) {
     const fxs = [...(MW.getOv(line).fx || [])];
@@ -875,6 +982,7 @@
     if (f) f.amount = amount; else fxs.push({ kind, amount });
     MW.S.doc.overrides.lines[String(line)] = { ...(MW.getOv(line)), fx: fxs };
     MW.S.ui.dirty = true;
+    if (amount > 0) markDone('fx');
     MW.scheduleCompile(140);
   }
   function applyGrade(grade) {
@@ -883,6 +991,7 @@
     const ov = MW.getOv(line);
     const cam = { ...(ov.camera || {}), grade };
     MW.setOv(line, { camera: cam }, { label: '调色' });
+    markDone('fx');
   }
   function applyPreset(line, id) {
     const preset = ((MW.S.catalog && MW.S.catalog.presets) || []).find((p) => p.id === id);
@@ -895,6 +1004,7 @@
     });
     const cam = { ...(MW.getOv(line).camera || {}), ...(preset.camera || {}) };
     MW.setOv(line, { fx: fxs, camera: cam }, { label: '应用预设' });
+    markDone('fx');
     MW.toast(`已应用「${preset.name}」`);
   }
 
