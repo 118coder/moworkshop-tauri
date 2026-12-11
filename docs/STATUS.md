@@ -66,3 +66,16 @@ CARGO_TARGET_DIR=E:/mw-target cargo test -p moworkshop-kernel   # 62 项测试
 ./bin/moworkshop-server.exe --port 8787 --frontend frontend --projects projects
 py -3 tools/ui_test.py --base http://127.0.0.1:8787
 ```
+
+## 五、云端构建（GitHub Actions）
+
+两个工作流，都跑在 `windows-latest`：
+
+| 工作流 | 触发 | 内容 |
+|---|---|---|
+| `ci.yml` | push / PR / 手动 | `cargo build --workspace` + 内核单元测试 + `node --check` 全部前端脚本 |
+| `build-tauri.yml` | push（crates/frontend/src-tauri 变更）/ 手动 | Tauri 安装包（MSI+NSIS）+ 免安装绿色版，产物 `MoWorkshop-Windows` |
+
+> 首次接入时踩过一个坑：`render::tests::build_command_basic` 直接 `unwrap()` ffmpeg 探测结果，
+> 云端没装 ffmpeg 就挂。已改成显式传入 ffmpeg 路径——单元测试不该依赖机器环境。
+
