@@ -208,6 +208,8 @@ def main():
                 c_case = CharTable(file_input=os.path.join(d, "characters.tsv"))
                 r_case = RplGenLog(string_input=script_rgl)
                 bh = BoardcastHandler(m_case, c_case, {"script": r_case})
+                # 原版调用方（素材列表重命名）先改定义名，再广播引用
+                m_case.rename(name, name + "__P")
                 cnt = bh.rename_media(ty, name, name + "__P")
                 cases.append({
                     "type": ty, "from": name, "to": name + "__P",

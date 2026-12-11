@@ -532,7 +532,7 @@ pub fn export_value(v: &RglValue) -> String {
 }
 
 /// 原版 `str(float)` 的最短表示（整数值带 `.0`）
-fn py_float(f: f64) -> String {
+pub fn py_float(f: f64) -> String {
     if f.is_finite() && f.fract() == 0.0 && f.abs() < 1e16 {
         format!("{:.1}", f)
     } else {

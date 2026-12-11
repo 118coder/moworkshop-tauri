@@ -803,6 +803,11 @@
       ]);
       add('api export 三件套', !!(m.content && ch.content), `${m.bytes}B / ${ch.bytes}B`);
     } catch (e) { add('api export 三件套', false, e.message); }
+    try {
+      const r = await MW.api.exportDoc(MW.S.doc, 'rgpj');
+      add('api rgpj 导出', !!(r.content && r.content.indexOf('"logfile"') > 0 && r.content.indexOf('"config"') > 0),
+        (r.bytes / 1024).toFixed(0) + ' KB');
+    } catch (e) { add('api rgpj 导出', false, e.message); }
     add('no js errors', errors.length === 0, errors.slice(0, 2).join(' | '));
     const failed = out.filter((x) => !x.ok);
     const el = document.createElement('div');

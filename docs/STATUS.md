@@ -4,7 +4,7 @@
 
 ## 一、复刻完成度（普通模式，对照原版 Python 源码）
 
-清单共 52 项：**36 项一致（✅）｜8 项有已知差异（⚠）｜8 项未实现（❌）**。
+清单共 52 项：**37 项一致（✅）｜8 项有已知差异（⚠）｜7 项未实现（❌）**。
 
 ### 已一致（节选，全量见交接清单）
 
@@ -64,7 +64,13 @@ bin/               打包产物（不入库）
 # 编译缓存建议外置，别占 C 盘
 CARGO_TARGET_DIR=E:/mw-target cargo test -p moworkshop-kernel   # 62 项测试
 ./bin/moworkshop-server.exe --port 8787 --frontend frontend --projects projects
-py -3 tools/ui_test.py --base http://127.0.0.1:8787
+py -3 tools/ui_test.py --base http://127.0.0.1:8787          # 20 项自检
+
+# 与原版逐字节对拍（7/7）
+py -3 tools/parity/compare.py --base http://127.0.0.1:8787 --golden tools/parity/golden.json
+
+# .rgpj 往返：拿原版原文件「打开→立即写回」，再用原版 Python 比对四段（5/5）
+py -3 tools/parity/roundtrip_rgpj.py --rgpj "<原版工程>.rgpj" --episode 第三集
 ```
 
 ## 五、云端构建（GitHub Actions）

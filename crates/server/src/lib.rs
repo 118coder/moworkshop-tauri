@@ -324,6 +324,17 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
                 return json_ok(json!({ "ok": true, "filename": format!("{}.rgl", safe_name(&doc.meta.name)),
                     "content": text, "mime": "text/plain; charset=utf-8", "bytes": text.len(), "diagnostics": diag }));
             }
+            if format == "rgpj" {
+                // 导出完整 .rgpj（不写盘，只回内容）；episode 缺省用当前集名
+                let ep = req.get("episode").and_then(|v| v.as_str()).unwrap_or("剧本");
+                let text = match rgpj::export_rgpj(&doc, None, ep) {
+                    Ok(t) => t,
+                    Err(e) => return json_err(422, "E_RGPJ_EXPORT", e),
+                };
+                return json_ok(json!({ "ok": true,
+                    "filename": format!("{}.rgpj", safe_name(&doc.meta.name)),
+                    "content": text, "mime": "application/json; charset=utf-8", "bytes": text.len() }));
+            }
             let b = kernel_build(&doc);
             let (filename, content, mime) = match format {
                 "rgl" => (format!("{}.rgl", safe_name(&b.project.meta.name)), kexport::export_rgl(&b.project, compat), "text/plain; charset=utf-8"),
@@ -593,6 +604,62 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
                 Err(e) => json_err(400, "E_RGPJ", e),
             }
         }
+        "/api/rgpj/save" => {
+            // 写回 .rgpj（原版 RplGenProJect.dump_json + backup_file 的等价实现）。
+            // 只替换本集的 logfile 与全局 config/mediadef/chartab，其它集原样保留。
+            let doc: ProjectDoc = match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
+                Ok(d) => d, Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
+            };
+            let state = app.rgpj.lock().ok().and_then(|g| g.clone());
+            let src = req.get("path").and_then(|v| v.as_str()).map(|s| s.to_string())
+                .or_else(|| state.as_ref().map(|s| s.source_path.clone()))
+                .unwrap_or_default();
+            if src.is_empty() {
+                return json_err(400, "E_NO_RGPJ", "当前工程不是从 .rgpj 打开的，没有可写回的原文件路径");
+            }
+            let path = PathBuf::from(&src);
+            if !path.is_file() {
+                return json_err(404, "E_RGPJ_404", format!("原 .rgpj 不存在：{}", src));
+            }
+            let base_text = match fs::read_to_string(&path) {
+                Ok(t) => t,
+                Err(e) => return json_err(500, "E_IO", format!("读原工程失败：{}", e)),
+            };
+            let base = match rgpj::parse_rgpj_value(&base_text) {
+                Ok(v) => v,
+                Err(e) => return json_err(400, "E_RGPJ", e),
+            };
+            let episode = req.get("episode").and_then(|v| v.as_str()).map(|s| s.to_string())
+                .or_else(|| state.as_ref().map(|s| s.episode.clone()))
+                .unwrap_or_else(|| "剧本".to_string());
+            let text = match rgpj::export_rgpj(&doc, Some(&base), &episode) {
+                Ok(t) => t,
+                Err(e) => return json_err(422, "E_RGPJ_EXPORT", e),
+            };
+            // 先备份再覆盖（原版顺序），备份失败直接中止，绝不冒险写坏原文件
+            let stamp = local_stamp();
+            let backup = match rgpj::backup_rgpj(&path, &doc.meta.name, &stamp) {
+                Ok(p) => p,
+                Err(e) => return json_err(500, "E_BACKUP", format!("备份失败，已中止写回：{}", e)),
+            };
+            let tmp = path.with_extension("rgpj.tmp");
+            if let Err(e) = fs::write(&tmp, text.as_bytes()) {
+                let _ = fs::remove_file(&tmp);
+                return json_err(500, "E_IO", format!("写临时文件失败：{}", e));
+            }
+            if let Err(e) = fs::rename(&tmp, &path) {
+                let _ = fs::remove_file(&tmp);
+                return json_err(500, "E_IO", format!("替换原工程失败：{}", e));
+            }
+            json_ok(json!({
+                "ok": true,
+                "path": path.to_string_lossy(),
+                "backup": backup.to_string_lossy(),
+                "episode": episode,
+                "bytes": text.len(),
+                "episodes": state.map(|s| s.episodes).unwrap_or_default(),
+            }))
+        }
         "/api/rename" => {
             // 更名广播（原版 Boardcast.py）：Rust 内核是唯一实现，前端不再本地做字符串替换。
             // kind = media / character / subtype / target；返回规范化后的三段文本与计数。
@@ -671,6 +738,32 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
 
 /// 官方 MediaObj.cmap 里的内置色名，不是磁盘文件，检查时视为可用。
 const BUILTIN_MEDIA: &[&str] = &["black", "white", "greenscreen", "notetext", "empty"];
+
+/// 本地时间戳 `YYYYMMDD-HHMMSS`（UTC+8，与原版 `readable_timestamp` 同形）。
+fn local_stamp() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0) + 8 * 3600;
+    let days = secs.div_euclid(86400);
+    let tod = secs.rem_euclid(86400);
+    let (y, m, d) = civil_from_days(days);
+    format!("{:04}{:02}{:02}-{:02}{:02}{:02}", y, m, d, tod / 3600, (tod % 3600) / 60, tod % 60)
+}
+
+/// Howard Hinnant 的 days→civil 算法（不引第三方日期库）
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as i64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
 
 fn media_roots(app: &App) -> Vec<PathBuf> {
     app.asset_roots.lock().ok().map(|g| g.clone()).unwrap_or_default()

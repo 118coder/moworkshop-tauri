@@ -102,6 +102,7 @@
     assistant: (message, doc, line) => request('/api/assistant', { message, doc, line }, 20000),
     mcp: (payload) => request('/api/mcp', payload, 20000),
     rgpjOpen: (path, episode) => request('/api/rgpj/open', { path, episode }, 60000),
+    rgpjSave: (doc, episode) => request('/api/rgpj/save', { doc, episode }, 60000),
     episodes: () => request('/api/episodes', undefined, 10000),
     ffmpeg: () => request('/api/ffmpeg', undefined, 10000),
     media: () => request('/api/media', undefined, 15000),

@@ -52,8 +52,8 @@ fn set_value(v: &Value) -> String {
 
 fn media_literal(v: &Value) -> Option<String> {
     match v {
-        Value::Null => None,
-        Value::Bool(b) => Some(b.to_string()),
+        Value::Null => Some("None".to_string()),
+        Value::Bool(b) => Some(if *b { "True".into() } else { "False".into() }),
         Value::Number(n) => Some(n.to_string()),
         Value::String(x) => {
             if x.starts_with('$') { Some(x.clone()) }
@@ -82,18 +82,37 @@ pub fn import_rgpj(text: &str, source_path: &str, want_episode: Option<&str>) ->
     let proj_dir = source.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
 
     // ---- 媒体定义 ----
-    let mut media_lines: Vec<String> = vec!["# 由回声工坊 .rgpj 导入（参数保持原样）".into()];
+    // 原样还原：注释来自 struct 里的 comment 条目，这里不再自己加头部/分组注释
+    let mut media_lines: Vec<String> = vec![];
     let mut last_type = String::new();
     let mut filepaths: BTreeMap<String, String> = BTreeMap::new();
     for (name, obj) in &media_map {
         let Some(o) = obj.as_object() else { continue; };
         let ty = o.get("type").map(s).unwrap_or_default();
         if ty.is_empty() { continue; }
-        if ty != last_type { media_lines.push(format!("# {}", ty)); last_type = ty.clone(); }
-        let mut parts = vec![format!("type='{}'", ty)];
+        // 原版 struct 里的空行/注释条目：还原成空行与 # 注释，不能当成媒体定义写
+        if ty == "blank" { media_lines.push(String::new()); continue; }
+        if ty == "comment" {
+            media_lines.push(format!("#{}", o.get("content").map(s).unwrap_or_default()));
+            continue;
+        }
+        let _ = &last_type;
+        // 不再写冗余的 `type='X'`：原版 instance_parser 不认这个键
+        let mut parts: Vec<String> = vec![];
         for (k, v) in o {
             if k == "type" { continue; }
-            if let Some(lit) = media_literal(v) { parts.push(format!("{}={}", k, lit)); }
+            // Pos/FreePos 的位置是**多个位置参数**，不是 `pos=(x,y)`：
+            // 写成 `FreePos((x,y))` 会让原版解析成「一个数组参数」，再导出又套一层括号。
+            if (ty == "Pos" || ty == "FreePos") && k == "pos" {
+                if let Value::Array(a) = v {
+                    let items: Vec<String> = a.iter().filter_map(media_literal).collect();
+                    parts.push(items.join(","));
+                    continue;
+                }
+            }
+            if let Some(lit) = media_literal(v) {
+                parts.push(format!("{}={}", k, lit));
+            }
         }
         if let Some(fp) = o.get("filepath").and_then(|v| v.as_str()) {
             if !fp.is_empty() && fp != "None" { filepaths.insert(name.clone(), fp.to_string()); }
@@ -159,7 +178,6 @@ pub fn import_rgpj(text: &str, source_path: &str, want_episode: Option<&str>) ->
     ordered.sort_by_key(|(n, _)| *n);
 
     let mut rgl = String::new();
-    rgl.push_str(&format!("# 由摸工坊从 .rgpj 导入：{} · {}\n", config.get("Name").map(s).unwrap_or_default().trim(), episode));
     let mut warnings: Vec<String> = vec![];
     for (_, line) in ordered {
         let Some(o) = line.as_object() else { continue; };
@@ -236,10 +254,9 @@ pub fn import_rgpj(text: &str, source_path: &str, want_episode: Option<&str>) ->
                     for (key, v) in list {
                         let snd = v.get("sound").map(s).unwrap_or_default();
                         if snd.is_empty() { continue; }
-                        let snd = snd.trim_matches('\'').to_string();
                         if key == "*" {
                             let t = num(v.get("time").unwrap_or(&Value::Null)).unwrap_or(0.0);
-                            sounds.push_str(&format!("{{{};*{}}}", snd, trim_float(t)));
+                            sounds.push_str(&format!("{{{};*{}}}", snd, crate::echo_log::py_float(t)));
                         } else {
                             let delay = v.get("delay").and_then(|x| x.as_u64())
                                 .or_else(|| key.parse::<u64>().ok()).unwrap_or(0);
@@ -261,10 +278,10 @@ pub fn import_rgpj(text: &str, source_path: &str, want_episode: Option<&str>) ->
 
     let name = config.get("Name").map(s).unwrap_or_else(|| "未命名工程".into());
     let meta = ProjectMeta {
-        name: format!("{} · {}", name.trim(), episode),
+        name: name.clone(),
         describe: format!("从回声工坊工程导入 · {} 行 · {} 集", rgl.lines().count(), episodes.len()),
         author: "回声工坊工程".into(),
-        cover: String::new(),
+        cover: config.get("Cover").map(s).unwrap_or_default(),
         licence: "沿用原工程".into(),
         look: "ink".into(),
     };
@@ -287,11 +304,6 @@ pub fn import_rgpj(text: &str, source_path: &str, want_episode: Option<&str>) ->
         source_path: source_path.to_string(),
         root: proj_dir.to_string_lossy().to_string(),
     })
-}
-
-fn trim_float(f: f64) -> String {
-    if (f - f.round()).abs() < 0.0001 { format!("{}", f.round() as i64) }
-    else { format!("{:.2}", f) }
 }
 
 fn is_image(p: &str) -> bool {
@@ -318,3 +330,382 @@ pub fn asset_roots(proj_dir: &Path) -> Vec<PathBuf> {
 }
 
 pub fn empty_object() -> Map<String, Value> { Map::new() }
+
+// ============================================================================
+// 导出：把工程写回 .rgpj（原版 RplGenProJect.dump_json 的等价实现）
+// ============================================================================
+
+use crate::echo_log::{RglDur, RglMethod, RglObj, RglSection, RglSoundEntry};
+use crate::media::{parse_char_table_tsv, parse_media_def};
+use crate::syntax;
+use serde::Serialize;
+
+/// 媒体文本 → 原版 `MediaDef.struct`。
+///
+/// 键与行号一致：空行/注释用 `str(行号)`，媒体对象用对象名；值保持原版的字面量语义
+/// （引用为 `"$名字"`、字符串为裸串、`True/False/None`、数值、数组）。
+pub fn media_struct(text: &str) -> Result<Value, String> {
+    let objs = parse_media_def(text).map_err(|e| e.to_string())?;
+    // 注释/空行由下面的「按行扫描」负责（要保留原行号做键），这里只消费真正的媒体对象；
+    // 否则游标会和注释条目错位，导致注释被当成媒体、末尾对象丢失。
+    let mut it = objs.iter().filter(|m| m.media_type != "comment" && m.media_type != "blank");
+    let mut out = Map::new();
+    for (i, raw) in text.trim_end_matches('\n').split('\n').enumerate() {
+        let t = raw.trim();
+        if t.is_empty() {
+            out.insert(i.to_string(), serde_json::json!({ "type": "blank" }));
+            continue;
+        }
+        if t.starts_with('#') {
+            out.insert(i.to_string(), serde_json::json!({
+                "type": "comment",
+                "content": t.trim_start_matches('#'),
+            }));
+            continue;
+        }
+        // 非空非注释行，按顺序消费解析结果
+        let Some(m) = it.next() else { break };
+        let mut o = Map::new();
+        o.insert("type".into(), Value::String(m.media_type.clone()));
+        for (k, v) in &m.args {
+            o.insert(k.clone(), media_value_struct(v));
+        }
+        out.insert(m.name.clone(), Value::Object(o));
+    }
+    Ok(Value::Object(out))
+}
+
+/// 媒体参数值 → 原版 struct 值。主要处理 `名字[1,2]` 这种下标引用。
+fn media_value_struct(v: &Value) -> Value {
+    match v {
+        Value::String(s) => {
+            if let Some((base, idx)) = split_subscript(s) {
+                if is_ident(base) {
+                    let items: Vec<Value> = idx.split(',')
+                        .map(|x| serde_json::json!(x.trim().parse::<i64>().unwrap_or(0)))
+                        .collect();
+                    return serde_json::json!({
+                        "type": "subscript",
+                        "object": format!("${}", base),
+                        "index": items,
+                    });
+                }
+            }
+            Value::String(s.clone())
+        }
+        Value::Array(a) => Value::Array(a.iter().map(media_value_struct).collect()),
+        other => other.clone(),
+    }
+}
+
+/// `名字[1,2]` → (`名字`, `1,2`)；只认末尾一对方括号。
+fn split_subscript(s: &str) -> Option<(&str, &str)> {
+    if !s.ends_with(']') { return None; }
+    let open = s.rfind('[')?;
+    let base = &s[..open];
+    let idx = &s[open + 1..s.len() - 1];
+    if base.is_empty() || idx.is_empty() { None } else { Some((base, idx)) }
+}
+
+fn is_ident(s: &str) -> bool {
+    !s.is_empty()
+        && !s.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(true)
+        && s.chars().all(|c| c.is_alphanumeric() || c == '_')
+}
+
+/// 角色表文本 → 原版 `CharTable.struct`（键为 `Name.Subtype`，语速/语调是整数）。
+pub fn chars_struct(text: &str) -> Result<Value, String> {
+    let table = parse_char_table_tsv(text).map_err(|e| e.to_string())?;
+    const BASE: &[&str] = &["Name", "Subtype", "Animation", "Bubble", "Voice", "SpeechRate", "PitchRate"];
+    let mut cols: Vec<String> = BASE.iter().map(|s| s.to_string()).collect();
+    for c in &table.columns {
+        if !BASE.contains(&c.as_str()) && !cols.iter().any(|x| x == c) {
+            cols.push(c.clone());
+        }
+    }
+    let mut out = Map::new();
+    for r in &table.rows {
+        let mut o = Map::new();
+        for c in &cols {
+            let key = c.as_str();
+            let v = match key {
+                "Name" => Value::String(r.name.clone()),
+                "Subtype" => Value::String(r.subtype.clone()),
+                "SpeechRate" | "PitchRate" => {
+                    let raw = r.fields.get(key).map(|s| s.as_str()).unwrap_or("");
+                    Value::Number(raw.trim().parse::<i64>().unwrap_or(0).into())
+                }
+                other => {
+                    let raw = r.fields.get(other).map(|s| s.as_str()).unwrap_or("");
+                    Value::String(if raw.is_empty() { "NA".into() } else { raw.to_string() })
+                }
+            };
+            o.insert(key.to_string(), v);
+        }
+        out.insert(format!("{}.{}", r.name, r.subtype), Value::Object(o));
+    }
+    Ok(Value::Object(out))
+}
+
+/// 剧本文本 → 原版 `RplGenLog.struct`（键 `"0".."N-1"`）。
+///
+/// 解析不了的行（原版会抛 `ParErr`）**拒绝导出**：写一个原版打不开的工程文件，
+/// 比不保存更糟。前端会把这些行号列出来让用户先修。
+pub fn log_struct(text: &str) -> Result<Value, String> {
+    let (stmts, _diag) = syntax::parse_rgl_with_diags(text);
+    let mut out = Map::new();
+    let mut bad: Vec<String> = vec![];
+    for (i, st) in stmts.iter().enumerate() {
+        match st.echo.as_ref() {
+            Some(section) => match section_struct(section) {
+                Ok(v) => { out.insert(i.to_string(), v); }
+                Err(line) => bad.push(format!("第 {} 行：{}", i + 1, line)),
+            },
+            None => bad.push(format!("第 {} 行：{}", i + 1, st.raw)),
+        }
+    }
+    if !bad.is_empty() {
+        return Err(format!(
+            "有 {} 行不是回声工坊可识别的语法，写回 .rgpj 会损坏工程，已中止：\n{}",
+            bad.len(),
+            bad.iter().take(10).cloned().collect::<Vec<_>>().join("\n")
+        ));
+    }
+    Ok(Value::Object(out))
+}
+
+fn section_struct(s: &RglSection) -> Result<Value, String> {
+    let v = match s {
+        RglSection::Blank => serde_json::json!({ "type": "blank" }),
+        RglSection::Comment { content } => serde_json::json!({ "type": "comment", "content": content }),
+        RglSection::Dialog { charactor_set, ab_method, content, tx_method, sound_set } => serde_json::json!({
+            "type": "dialog",
+            "charactor_set": pairs_map(charactor_set),
+            "ab_method": method_json(ab_method),
+            "content": content,
+            "tx_method": method_json(tx_method),
+            "sound_set": pairs_map_sound(sound_set),
+        }),
+        RglSection::Background { bg_method, object } => serde_json::json!({
+            "type": "background",
+            "bg_method": method_json(bg_method),
+            "object": object,
+        }),
+        RglSection::Animation { am_method, object } => serde_json::json!({
+            "type": "animation",
+            "am_method": method_json(am_method),
+            "object": obj_json(object),
+        }),
+        RglSection::Bubble { bb_method, object } => serde_json::json!({
+            "type": "bubble",
+            "bb_method": method_json(bb_method),
+            "object": obj_json(object),
+        }),
+        RglSection::Set { target, value_type, value } => serde_json::json!({
+            "type": "set",
+            "target": target,
+            "value_type": value_type,
+            "value": serde_json::to_value(value).unwrap_or(Value::Null),
+        }),
+        RglSection::Move { target, value } => serde_json::json!({
+            "type": "move",
+            "target": target,
+            "value": serde_json::to_value(value).unwrap_or(Value::Null),
+        }),
+        RglSection::Table { target, value } => serde_json::json!({
+            "type": "table",
+            "target": serde_json::to_value(target).unwrap_or(Value::Null),
+            "value": value,
+        }),
+        RglSection::Music { value } => serde_json::json!({ "type": "music", "value": value }),
+        RglSection::Clear { object } => serde_json::json!({ "type": "clear", "object": object }),
+        RglSection::HitPoint { content, hp_max, hp_begin, hp_end } => serde_json::json!({
+            "type": "hitpoint",
+            "content": content,
+            "hp_max": hp_max,
+            "hp_begin": hp_begin,
+            "hp_end": hp_end,
+        }),
+        RglSection::Dice { dice_set } => serde_json::json!({
+            "type": "dice",
+            "dice_set": pairs_map(dice_set),
+        }),
+        RglSection::Wait { time } => serde_json::json!({ "type": "wait", "time": time }),
+        RglSection::Exception { info, content } => return Err(format!("{}（{}）", content, info)),
+    };
+    Ok(v)
+}
+
+fn method_json(m: &RglMethod) -> Value {
+    serde_json::json!({
+        "method": m.method,
+        "method_dur": match m.method_dur { RglDur::Default => Value::String("default".into()), RglDur::Frames(n) => Value::Number(n.into()) },
+    })
+}
+
+fn pairs_map<T: serde::Serialize>(pairs: &[(String, T)]) -> Value {
+    let mut m = Map::new();
+    for (k, v) in pairs {
+        m.insert(k.clone(), serde_json::to_value(v).unwrap_or(Value::Null));
+    }
+    Value::Object(m)
+}
+
+fn pairs_map_sound(pairs: &[(String, RglSoundEntry)]) -> Value { pairs_map(pairs) }
+
+fn obj_json(o: &RglObj) -> Value {
+    match o {
+        RglObj::Na(()) => Value::Null,
+        RglObj::Named(s) => Value::String(s.clone()),
+        RglObj::Group(pairs) => pairs_map(pairs),
+        RglObj::Bubble(b) => serde_json::to_value(b).unwrap_or(Value::Null),
+    }
+}
+
+/// 工程配置 → 原版 `Config.get_struct()`（只有这 6 项，缺一项原版会抛 ArgumentError）。
+pub fn config_struct(doc: &ProjectDoc) -> Value {
+    serde_json::json!({
+        "Name": doc.meta.name,
+        "Cover": doc.meta.cover,
+        "Width": doc.config.width,
+        "Height": doc.config.height,
+        "frame_rate": doc.config.frame_rate,
+        "Zorder": doc.config.zorder,
+    })
+}
+
+/// 把当前工程合并进原 `.rgpj`（`base`）并输出。
+///
+/// 只替换 `config / mediadef / chartab / logfile[episode]`，其它集与未知顶层字段原样保留，
+/// 因此「只改本集」不会误删别的剧本。`base` 传 `None` 表示新建工程。
+pub fn export_rgpj(doc: &ProjectDoc, base: Option<&Value>, episode: &str) -> Result<String, String> {
+    let mut root: Map<String, Value> = match base {
+        Some(Value::Object(m)) => m.clone(),
+        _ => Map::new(),
+    };
+    root.insert("config".into(), config_struct(doc));
+    root.insert("mediadef".into(), media_struct(&doc.media)?);
+    root.insert("chartab".into(), chars_struct(&doc.chars)?);
+    let mut log = match root.get("logfile") {
+        Some(Value::Object(m)) => m.clone(),
+        _ => Map::new(),
+    };
+    log.insert(episode.to_string(), log_struct(&doc.rgl)?);
+    root.insert("logfile".into(), Value::Object(log));
+
+    // 原版 dump_json 用 indent=4；这里也按 4 空格输出，便于和原版文件对 diff
+    let mut buf = Vec::new();
+    let fmt = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+    let mut ser = serde_json::Serializer::with_formatter(&mut buf, fmt);
+    Value::Object(root).serialize(&mut ser).map_err(|e| e.to_string())?;
+    String::from_utf8(buf).map_err(|e| e.to_string())
+}
+
+/// 读取 `.rgpj` 文本为 JSON 值（供服务端合并用）。
+pub fn parse_rgpj_value(text: &str) -> Result<Value, String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    serde_json::from_str(text).map_err(|e| format!("不是合法的 .rgpj JSON：{}", e))
+}
+
+/// 原版 `backup_file`：`<media_dir>/backup/<Name>.<时间戳>.rgpj`，最多保留 10 份。
+pub fn backup_rgpj(src: &Path, name: &str, stamp: &str) -> std::io::Result<PathBuf> {
+    let dir = src.parent().unwrap_or_else(|| Path::new(".")).join("backup");
+    std::fs::create_dir_all(&dir)?;
+    let safe = name.replace(['/', '\\', ':', '*', '?', '"', '<', '>', '|'], "_");
+    let dst = dir.join(format!("{}.{}.rgpj", safe, stamp));
+    std::fs::copy(src, &dst)?;
+    // 超出 10 份时删最旧的（按文件名升序，时间戳可排序）
+    let mut list: Vec<PathBuf> = std::fs::read_dir(&dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            p.extension().map(|x| x == "rgpj").unwrap_or(false)
+                && p.file_name()
+                    .map(|f| f.to_string_lossy().starts_with(&format!("{}.", safe)))
+                    .unwrap_or(false)
+        })
+        .collect();
+    list.sort();
+    while list.len() > 10 {
+        let old = list.remove(0);
+        let _ = std::fs::remove_file(old);
+    }
+    Ok(dst)
+}
+
+#[cfg(test)]
+mod export_tests {
+    use super::*;
+
+    const PROJ: &str = "E:/网页小工具/摸工坊/projects/无限开拓地带-·-第三集";
+
+    fn doc_from(files: &str) -> ProjectDoc {
+        let d = PathBuf::from(files);
+        if !d.exists() {
+            return ProjectDoc::default();
+        }
+        ProjectDoc {
+            media: std::fs::read_to_string(d.join("media.txt")).unwrap(),
+            chars: std::fs::read_to_string(d.join("characters.tsv")).unwrap(),
+            rgl: std::fs::read_to_string(d.join("script.rgl")).unwrap(),
+            ..ProjectDoc::default()
+        }
+    }
+
+    #[test]
+    fn structs_match_python_shape() {
+        let doc = doc_from(PROJ);
+        if doc.rgl.is_empty() {
+            return; // 样例工程不在本机时跳过（CI 上不跑这一组）
+        }
+        let media = media_struct(&doc.media).unwrap();
+        assert!(media.get("主文本").is_some(), "媒体对象应以名字为键");
+        assert!(media.as_object().unwrap().values()
+            .any(|v| v.get("type").and_then(|t| t.as_str()) == Some("comment")));
+        let chars = chars_struct(&doc.chars).unwrap();
+        let row = chars.get("NPC.default").expect("角色表键为 Name.Subtype");
+        assert!(row.get("PitchRate").unwrap().is_number(), "语速/语调必须是数字");
+        let log = log_struct(&doc.rgl).unwrap();
+        assert_eq!(log.as_object().unwrap().len(), 300, "每行一个 section，键为 0..299");
+        assert_eq!(log["0"]["type"], "comment");
+    }
+
+    #[test]
+    fn reject_unparsable_line() {
+        let mut doc = doc_from(PROJ);
+        if doc.rgl.is_empty() { return; }
+        doc.rgl = format!("{}\n<fx>:rain\n", doc.rgl);
+        let err = log_struct(&doc.rgl).unwrap_err();
+        assert!(err.contains("第 301 行"), "错误里要带行号：{}", err);
+    }
+
+    #[test]
+    fn pos_roundtrip_from_struct() {
+        // 原版 struct 里 Pos/FreePos 的 pos 是数组；导入必须写成 FreePos(988,121)，
+        // 不能写成 FreePos((988,121))（后者原版会报语法错误，且每次读写多套一层括号）
+        let text = r#"{
+            "config": {"Name":"t","Cover":"","Width":1920,"Height":1080,"frame_rate":30,"Zorder":["BG1"]},
+            "mediadef": {"0": {"type":"FreePos","pos":[988,121]}},
+            "chartab": {"A.default":{"Name":"A","Subtype":"default","Animation":"NA","Bubble":"NA","Voice":"NA","SpeechRate":0,"PitchRate":0}},
+            "logfile": {"e": {"0": {"type":"blank"}}}
+        }"#;
+        let p = import_rgpj(text, "C:/tmp/t.rgpj", None).unwrap();
+        assert!(p.doc.media.contains("FreePos(988,121)"), "{}", p.doc.media);
+        let objs = crate::media::parse_media_def(&p.doc.media).unwrap();
+        let again = crate::media::export_media_def(&objs);
+        assert!(again.contains("FreePos(988,121)"), "再导出不能加括号：{}", again);
+    }
+
+    #[test]
+    fn export_merges_other_episodes() {
+        let doc = doc_from(PROJ);
+        if doc.rgl.is_empty() { return; }
+        let base = serde_json::json!({ "logfile": { "其他集": { "0": { "type": "blank" } } }, "extra": 1 });
+        let text = export_rgpj(&doc, Some(&base), "第三集").unwrap();
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert!(v["logfile"].get("其他集").is_some(), "别的集必须原样保留");
+        assert!(v["logfile"].get("第三集").is_some());
+        assert_eq!(v["extra"], 1);
+        assert_eq!(v["config"]["Name"], doc.meta.name);
+        assert!(text.contains("\n    \"config\""), "缩进应为 4 空格");
+    }
+}

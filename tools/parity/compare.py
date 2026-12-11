@@ -17,6 +17,7 @@ import json
 import os
 import sys
 import types
+import urllib.parse
 import urllib.request
 from collections import Counter
 
@@ -58,6 +59,20 @@ def main():
     os.chdir(SRC)  # Medias.py import 期按相对路径读模板
 
     g = json.load(io.open(golden_path, encoding="utf-8"))
+    # 基准里记了被测工程：显式载入并编译，不依赖服务端当前 app.last
+    # （否则上一次打开过别的 .rgpj 就会让"剧本条数"这类检查串味）
+    proj_name = os.path.basename(str(g.get("input", {}).get("project", "")).rstrip("/\\"))
+    rust_doc = None
+    if proj_name:
+        try:
+            rust_doc = json.loads(get(base + "/api/project/load?name=" + urllib.parse.quote(proj_name)))["doc"]
+        except Exception as e:
+            print("  [warn] 载入基准工程失败，回退到 app.last：", e)
+    if rust_doc is None:
+        rust_doc = json.loads(get(base + "/api/bootstrap"))["doc"]
+    _req0 = urllib.request.Request(base + "/api/compile",
+        data=json.dumps({"doc": rust_doc}).encode(), headers={"Content-Type": "application/json"})
+    urllib.request.urlopen(_req0, timeout=30).read()
     report = {"checks": [], "diffs": []}
 
     def check(name, ok, detail=""):
@@ -103,7 +118,7 @@ def main():
         report["diffs"].append({"scope": "media", "field": k, "count": len(items), "samples": items[:3]})
 
     # ---------- 3) 剧本 / 角色 ----------
-    rust_doc = json.loads(get(base + "/api/bootstrap"))["doc"]
+    # rust_doc 见开头：已按基准工程载入并编译
     # 与原版 RplGenLog.struct 同口径：结构条目数（含 blank/comment），取编译后的 segments
     _req = urllib.request.Request(base + "/api/compile",
         data=json.dumps({"doc": rust_doc}).encode(), headers={"Content-Type": "application/json"})

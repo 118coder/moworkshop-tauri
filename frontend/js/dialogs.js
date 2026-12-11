@@ -336,6 +336,7 @@
       { id: 'video', name: '视频', desc: 'ffmpeg 出真正 MP4（H.264 + AAC，含声音），或 WebM / 渲染清单', ext: 'mp4 / webm', icon: 'film' },
       { id: 'srt', name: '字幕 SRT', desc: '按句时间码，可再压进视频', ext: '.srt', icon: 'subtitles' },
       { id: 'rgl', name: '回声工坊剧本', desc: '可直接粘回回声工坊', ext: '.rgl', icon: 'code' },
+      { id: 'rgpj', name: '回声工坊工程', desc: '写回原 .rgpj（先备份）；无原文件时导出新工程', ext: '.rgpj', icon: 'save' },
       { id: 'json', name: '摸工坊工程', desc: '完整工程 + 时间轴，便于归档', ext: '.mow.json', icon: 'save' },
       { id: 'manifest', name: '渲染清单', desc: '给 ffmpeg / 自研渲染器的 JSON', ext: '.manifest.json', icon: 'layers' },
       { id: 'csv', name: '台词表 CSV', desc: '给剪辑与配音用的对白表', ext: '.csv', icon: 'note' },
@@ -410,6 +411,32 @@
                 await recordWebm(10, set, box, true);
               } else if (choice === 'record') {
                 await recordWebm(10, set, box, false);
+              }
+              return;
+            }
+            if (fmt === 'rgpj') {
+              set(30, '整理工程结构');
+              try {
+                const r = await MW.api.rgpjSave(MW.S.doc, (MW.S.source && MW.S.source.episode) || '');
+                set(100, '写回完成');
+                step.textContent = '已写回原 .rgpj';
+                log.textContent += '文件：' + r.path + '\n备份：' + r.backup + '\n';
+                exportDone();
+                const parts = String(r.backup).split(/[\\/]/);
+                MW.toast('已写回 .rgpj（备份：' + parts[parts.length - 1] + '）', 'ok', 3200);
+              } catch (e) {
+                const code = e && e.payload && e.payload.error && e.payload.error.code;
+                if (code === 'E_NO_RGPJ') {
+                  const r = await MW.api.exportDoc(MW.S.doc, 'rgpj');
+                  download(r.filename, r.content, r.mime);
+                  set(100, '已导出新工程');
+                  exportDone();
+                  MW.toast('当前工程没有原 .rgpj，已导出为 ' + r.filename, 'ok', 3000);
+                } else {
+                  set(100, '失败');
+                  log.textContent = e.message;
+                  MW.toast(e.message, 'err', 4200);
+                }
               }
               return;
             }
