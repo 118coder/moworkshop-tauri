@@ -163,8 +163,10 @@ mod tests {
             width: 1920, height: 1080, fps: 30,
             total_frames: 300, ..Default::default()
         };
-        let spec = ExportSpec::default();
+        // 显式给 ffmpeg 路径：本测试只验证参数拼装，不应依赖 CI 机器上是否装了 ffmpeg
+        let spec = ExportSpec { ffmpeg: "ffmpeg-stub".into(), ..Default::default() };
         let args = build_encode_command(&spec, &tl, Path::new("D:/frames")).unwrap();
+        assert_eq!(args[0], "ffmpeg-stub");
         assert!(args.iter().any(|a| a == "-framerate"));
         assert!(args.iter().any(|a| a == "30"));
         assert!(args.iter().any(|a| a == "libx264"));
