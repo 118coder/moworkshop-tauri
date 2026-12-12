@@ -1,0 +1,145 @@
+/* ============================================================
+   结构层 · controls（共享控件的尺寸与排布）
+   ------------------------------------------------------------
+   按钮 / 图标按钮 / 输入 / 滑块 / 开关 / 分段 / 芯片 / 页签 / 弹层
+   的位置、尺寸、内边距都收在这一个文件里，数值统一读 token。
+   在本文件之后加载的骨架文件不要再改这些控件的结构。
+   本文件里的规则都在 @layer structure 里。
+   ============================================================ */
+@layer structure {
+
+/* ============ 主工作区：左右面板宽读 token ============ */
+.workspace { grid-template-columns: var(--lib-w) minmax(0, 1fr) var(--insp-w); }
+.workspace.no-inspector { grid-template-columns: var(--lib-w) minmax(0, 1fr); }
+.workspace.no-library { grid-template-columns: minmax(0, 1fr) var(--insp-w); }
+
+/* ============ 文字按钮 ============ */
+.btn { height: var(--ctl-h); padding: 0 var(--ctl-px); gap: 6px; }
+.btn svg { width: var(--icon-sm); height: var(--icon-sm); flex: none; }
+.btn.small { height: var(--ctl-h-sm); padding: 0 8px; gap: 5px; }
+.btn.small svg { width: 12px; height: 12px; }
+.btn.icon { width: var(--ctl-h); padding: 0; }
+.btn.icon.small { width: var(--ctl-h-sm); }
+.btn:disabled { cursor: not-allowed; }
+.modal-foot .btn { min-width: 84px; }
+
+/* ============ 图标按钮 ============ */
+.icon-btn { width: var(--ctl-h); height: var(--ctl-h); padding: 0; flex: none; }
+.icon-btn svg { width: var(--icon-md); height: var(--icon-md); }
+.library .panel-head .icon-btn,
+.insp-head .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); }
+
+/* 问题清单按钮：有问题时变成「图标 + 数字」的胶囊 */
+.problems-btn:not(.clean) { width: auto; padding: 0 8px 0 6px; display: inline-flex; align-items: center; gap: 3px; }
+.problems-btn .count { top: -3px; right: -5px; min-width: 15px; height: 15px; padding: 0 4px; z-index: 1; }
+.problems-btn:not(.clean) .count { position: static; min-width: 0; height: auto; padding: 0; }
+
+/* ============ 顶栏 ============ */
+.topbar { gap: 10px; padding: 0 10px 0 12px; }
+.topbar .brand { gap: 8px; padding-right: 4px; }
+.topbar .brand-mark { width: 26px; height: 26px; }
+.topbar .brand-mark svg { width: 16px; height: 16px; }
+.topbar .brand-text { display: flex; }
+.topbar .brand-sub,
+.topbar .brand-ver { display: none; }
+.topbar .project-chip { height: var(--ctl-h); max-width: 220px; padding: 0 10px; gap: 7px; }
+.topbar .icon-btn { width: var(--ctl-h); height: var(--ctl-h); }
+.topbar .icon-btn svg { width: 16px; height: 16px; }
+.topbar .ai-btn { height: var(--ctl-h); padding: 0 10px; gap: 5px; }
+.topbar .ai-btn svg { width: 14px; height: 14px; }
+.topbar .mcp-btn { height: var(--ctl-h); padding: 0 10px; }
+.topbar .btn.primary { height: var(--ctl-h); padding: 0 12px; }
+.topbar .btn.primary svg { width: 14px; height: 14px; }
+.topbar .top-actions .sep { height: 18px; margin: 0 4px; }
+.topbar .seg.mode-switch { height: 32px; padding: 3px; gap: 2px; }
+.topbar .seg.mode-switch button { height: 100%; padding: 0 12px; }
+
+/* ============ 分段控件 ============ */
+.seg { height: var(--ctl-h); padding: 2px; gap: 2px; flex: none; }
+.seg button { height: 100%; padding: 0 10px; gap: 5px; white-space: nowrap; }
+.seg button svg { width: 12px; height: 12px; flex: none; }
+.tl-head .seg { height: var(--ctl-h); }
+.tl-head .seg button { height: 100%; padding: 0 10px; }
+.seg-mini { height: var(--ctl-h-sm); padding: 2px; gap: 1px; }
+.seg-mini button { height: 100%; padding: 0 8px; }
+.seg-mini button svg { width: 11px; height: 11px; }
+
+/* ============ 芯片 / 徽标 / 键帽 ============ */
+.chip { height: var(--ctl-h-sm); padding: 0 10px; gap: 5px; }
+.chip .dot { width: 6px; height: 6px; }
+.badge { min-width: 18px; height: 18px; padding: 0 6px; }
+.kbd { min-width: 18px; height: 18px; padding: 0 5px; }
+
+/* ============ 输入 ============ */
+.input, .select, .textarea { height: var(--ctl-h); padding: 0 10px; }
+.textarea { height: auto; min-height: 76px; padding: 7px 10px; }
+.select { padding-right: 28px; }
+.insp-body .select { padding-right: 24px; }
+.field .val { min-height: var(--ctl-h); padding: 0 10px; }
+.speech-rate .input,
+.num-row .input { height: var(--ctl-h-sm); }
+.script-toolbar .search .input { height: var(--ctl-h-sm); }
+input[type="checkbox"], input[type="radio"] { width: 14px; height: 14px; margin: 0; flex: none; vertical-align: -2px; }
+
+/* ============ 滑块 ============ */
+input[type="range"] { height: 20px; margin: 0; }
+input[type="range"]::-webkit-slider-runnable-track { height: 4px; }
+input[type="range"]::-webkit-slider-thumb { width: 14px; height: 14px; margin-top: -5px; }
+input[type="range"]::-moz-range-track { height: 4px; }
+input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; }
+
+/* ============ 开关 ============ */
+.toggle { width: 34px; height: 20px; }
+.toggle::after { width: 16px; height: 16px; }
+.toggle.on::after { left: 16px; }
+
+/* ============ 面板标题条 / 页签 ============ */
+.library .panel-head,
+.insp-head,
+.tl-head { height: var(--bar-h); min-height: var(--bar-h); padding: 0 8px 0 12px; gap: 8px; }
+.library .lib-tabs { padding: 6px 8px; gap: 2px; }
+.library .lib-tab { height: var(--ctl-h-sm); padding: 0 9px; }
+.dock-tab { height: var(--ctl-h-sm); padding: 0 10px; }
+.insp-tabs { padding: 6px 8px; gap: 2px; }
+.insp-tab { height: var(--ctl-h-sm); padding: 0 8px; }
+.dock-head { height: var(--bar-h); }
+.script-toolbar { height: var(--bar-h); }
+.stage-topbar { height: 28px; }
+.stage-topbar .stage-tools .icon-btn { width: 24px; height: 24px; }
+.stage-topbar .stage-tools .icon-btn svg { width: 15px; height: 15px; }
+.stage-topbar .stage-tools .chip { height: 22px; }
+.stage-topbar .stage-tools .divider.vert { height: 14px; }
+.tl-head .icon-btn { width: var(--ctl-h); height: var(--ctl-h); }
+.tl-head .tl-title svg { width: 14px; height: 14px; }
+.tl-zoom input { width: 72px; }
+.tl-zoom .v { width: 28px; }
+/* 标尺（--ruler-h 高）：上半是章节条，下半是刻度数字 */
+.tl-ruler .chapter-span { top: 3px; height: 13px; padding: 0 6px; }
+.clip { top: 2px; bottom: 2px; }
+.tl-ruler .tick span { top: 13px; }
+.insp-kind { flex: none; padding: 1px 6px; }
+
+/* ============ 走带 ============ */
+.transport { padding: 0 10px; gap: 8px; }
+.transport .play-btn { width: var(--ctl-h-lg); height: var(--ctl-h-lg); }
+.transport .play-btn svg { width: 16px; height: 16px; }
+.transport .icon-btn { width: var(--ctl-h); height: var(--ctl-h); }
+.time-display { min-width: 132px; gap: 4px; }
+.frame-tag { padding: 1px 6px; }
+
+/* ============ 弹层 ============ */
+[data-tip]::after { padding: 5px 9px; }
+.modal-head { padding: 18px 20px 14px; gap: 10px; }
+.modal-close { width: 28px; height: 28px; }
+.modal-body { padding: 16px 20px; }
+.modal-foot { padding: 12px 20px; }
+.toast { padding: 9px 13px 9px 10px; gap: 8px; }
+.ctx-menu { min-width: 200px; padding: 5px; }
+.ctx-item { height: 28px; padding: 0 8px; gap: 8px; }
+.cmdk-input { padding: 12px 14px; }
+.cmdk-item { padding: 8px 10px; gap: 9px; }
+
+/* 滚动条：细条、圆头 */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+
+}

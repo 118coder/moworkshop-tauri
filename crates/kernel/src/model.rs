@@ -290,7 +290,8 @@ pub enum StatementKind {
     HitPoint { character: String, max: i64, current: i64, delta: i64 },
     Dice { items: Vec<DiceItem> },
     Wait { frames: u64 },
-    /// 摸工坊扩展：<fx> / <camera> / <weather> / <prop> / <title>
+    /// 摸工坊扩展：<fx> / <camera> / <weather> / <prop> / <title>，
+    /// 以及演出扩展 <particle> / <curtain> / <transition> / <act> / <video> / <at> / <perf>
     Extension { name: String, body: String },
 }
 
@@ -456,6 +457,72 @@ pub struct Scene {
     pub dice: Option<DiceState>,
     pub title: Option<String>,
     pub style: String,
+    /// 闪光的颜色（`#rrggbb`）；空 = 默认的暖白
+    pub flash_color: String,
+    /// 持续生效的画面滤镜（老电影、色差、泛光……），0 = 关
+    pub lens: LensState,
+    /// 幕布的静止状态；合上 / 打开的动画过程见时间轴的 cues
+    pub curtain: CurtainState,
+    /// 标题文字的样式（动画、颜色、字号、位置）
+    pub title_fx: TitleFx,
+    /// 滤镜各自的详细参数（颗粒、划痕、光圈……），前端按名字取
+    pub lens_params: BTreeMap<String, String>,
+    /// 瞬时特效的附加参数（震屏方向、闪电次数……）
+    pub fx_params: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LensState {
+    pub film: f64,
+    pub ca: f64,
+    pub bloom: f64,
+    pub blur: f64,
+    pub mono: f64,
+    pub invert: f64,
+    pub pixel: f64,
+    /// 上下黑边的高度（像素）
+    pub bars: f64,
+    pub speed: f64,
+    /// 速度线方向： radial 集中线 / up / left / right
+    pub speed_dir: String,
+    pub godray: f64,
+    pub bgblur: f64,
+    pub scan: f64,
+    pub mask: f64,
+    pub mask_x: f64,
+    pub mask_y: f64,
+    pub mask_r: f64,
+    pub mask_soft: f64,
+    /// 聚光蒙层跟着哪个角色（空 = 用 mask_x / mask_y）
+    pub mask_target: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CurtainState {
+    pub closed: bool,
+    /// full 淡入淡出 / bars 上下降下 / side 左右合拢 / frame 四周收拢 / eye 眼帘
+    pub mode: String,
+    pub color: String,
+    /// 打开后留在画面边上的黑边（像素）
+    pub size: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TitleFx {
+    /// 带样式 = true；false 时沿用最早的居中大标题
+    pub styled: bool,
+    /// fade / typewriter / pop / slide / shake / wave / flash
+    pub anim: String,
+    pub color: String,
+    pub size: f64,
+    pub x: f64,
+    pub y: f64,
+    pub align: String,
+    /// plain / shadow / stroke / box
+    pub style: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -544,6 +611,14 @@ pub struct CameraState {
     pub pan_y: f64,
     pub focus: f64,
     pub grade: String,
+    /// 镜头倾斜角度（度），正 = 顺时针
+    pub rot: f64,
+    /// 手持晃动的幅度（像素），0 = 关
+    pub handheld: f64,
+    pub handheld_period: f64,
+    /// 呼吸缩放的幅度（比例），0 = 关
+    pub pulse: f64,
+    pub pulse_period: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -593,6 +668,43 @@ pub struct Transition {
     pub direction: f64,
     pub scale: f64,
     pub cut: String,
+    /// 摸工坊扩展转场的种类（22 种之一）；空 = 沿用 method 的叠化
+    pub effect: String,
+    /// 扩展转场的方向： left / right / up / down
+    pub dir: String,
+    /// 扩展转场用的颜色（黑场 / 白场 / 推移的底色）
+    pub color: String,
+}
+
+/// 演出事件：在时间轴上某一刻发生、持续若干帧的效果（镜头补间、粒子、幕布、视频……）。
+/// 前端只按「此刻有哪些事件在进行、走到百分之几」来画，不含任何效果逻辑。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Cue {
+    /// 效果目录里的编号，如 camera.push
+    pub id: String,
+    pub line: usize,
+    pub start: u64,
+    /// 持续帧数
+    pub frames: u64,
+    /// camera / curtain / particle / act / fx / video
+    pub kind: String,
+    /// 作用的角色名（空 = 不指定）
+    pub target: String,
+    pub params: BTreeMap<String, String>,
+    /// 补间类事件的起点状态
+    pub from: BTreeMap<String, String>,
+    /// 补间类事件的终点状态
+    pub to: BTreeMap<String, String>,
+    pub ease: String,
+    /// 大于 0 = 后台循环：每隔这么多帧从头再播一轮
+    pub loop_frames: u64,
+    /// 后台循环的演出一共跨多少帧（被「停止后台演出」或换章截止时写入）；0 = 不限
+    pub end: u64,
+    /// 这条事件所在的轨道（0 = 主线）
+    pub track: u32,
+    /// 轨道被小眼睛停用：时间照常占着，但画面/声音不生效
+    pub muted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -633,6 +745,60 @@ pub struct Segment {
     pub dialogue: Option<DialogueInfo>,
     pub note: String,
     pub hidden: bool,
+    /// 本段主显示的那条指令自己的起点（段被别的指令切开后，它不一定等于 start）
+    pub stmt_start: u64,
+    /// 那条指令自己的终点
+    pub stmt_end: u64,
+    /// 转场从哪一帧开始；0 = 没有转场
+    pub trans_start: u64,
+    /// 转场的「出发画面」是第几段；None = 前一段
+    pub trans_from: Option<usize>,
+    /// 这条指令所在的轨道号（0 = 主线）
+    pub track: u32,
+    /// 所属演出段的序号
+    pub block: Option<u32>,
+    /// 与本段时间有交集的演出事件（timeline.cues 的下标）
+    pub cues: Vec<u32>,
+}
+
+/// 一条剧本指令在时间轴上的位置。指令之间允许重叠（演出段、粒子、背景视频）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StmtTime {
+    pub line: usize,
+    pub start: u64,
+    pub end: u64,
+    /// 0 = 不占时间（空行、注释、被隐藏）
+    pub frames: u64,
+    pub track: u32,
+    pub block: Option<u32>,
+    /// 开始时间是不是在剧本里写死的（否 = 自动接在上一条后面）
+    pub fixed: bool,
+    /// 这条指令开始的那一刻落在第几段里
+    pub slice: usize,
+    /// 这条指令会不会把后面的时间往后推
+    pub advances: bool,
+}
+
+/// 演出段：一对 `<perf>:start` / `<perf>:end` 之间的指令排在同一条时间轴上。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Block {
+    pub name: String,
+    pub start: u64,
+    pub end: u64,
+    pub first_line: usize,
+    pub last_line: usize,
+    pub stmts: usize,
+    /// 后台循环：主线不等它
+    pub background: bool,
+    /// 后台循环在不去停的情况下重播的周期（帧）
+    pub period: u64,
+    /// 播完后等玩家点击才继续
+    pub wait_click: bool,
+    /// 已读也不能快进
+    pub must_watch: bool,
+    pub tracks: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -666,24 +832,38 @@ pub struct Timeline {
     pub chapters: Vec<Chapter>,
     pub assets: Vec<String>,
     pub stats: Stats,
+    /// 全部演出事件，按开始帧排好
+    pub cues: Vec<Cue>,
+    /// 每条剧本指令的起止时间（与 script 逐行对应，含空行注释）
+    pub stmts: Vec<StmtTime>,
+    pub blocks: Vec<Block>,
+    /// 用到的最大轨道号
+    pub max_track: u32,
+    /// 占时间的段在 segments 里的下标（不下发；反序列化后第一次查询时重算）
+    #[serde(skip)]
+    pub real: std::sync::OnceLock<Vec<u32>>,
 }
 
 impl Timeline {
     pub fn segment_at(&self, frame: u64) -> Option<&Segment> {
-        let real: Vec<usize> = self.segments.iter().enumerate()
-            .filter(|(_, s)| s.frames > 0).map(|(i, _)| i).collect();
+        if self.segments.is_empty() { return None; }
+        // 「占时间的段」下标表只算一次；之后每帧查询都是二分，不再整表扫描（长工程才不卡）
+        let real = self.real.get_or_init(|| {
+            self.segments.iter().enumerate()
+                .filter(|(_, s)| s.frames > 0).map(|(i, _)| i as u32).collect()
+        });
         if real.is_empty() { return None; }
         let frame = frame.min(self.total_frames.saturating_sub(1));
+        let segs = &self.segments;
         let mut lo = 0usize;
         let mut hi = real.len();
         while lo < hi {
             let mid = (lo + hi) / 2;
-            let s = &self.segments[real[mid]];
-            if s.start > frame { hi = mid; } else { lo = mid + 1; }
+            if segs[real[mid] as usize].start > frame { hi = mid; } else { lo = mid + 1; }
         }
-        if lo == 0 { return Some(&self.segments[real[0]]); }
-        let idx = real[(lo - 1).min(real.len() - 1)];
-        let seg = &self.segments[idx];
+        if lo == 0 { return Some(&segs[real[0] as usize]); }
+        let idx = real[(lo - 1).min(real.len() - 1)] as usize;
+        let seg = &segs[idx];
         if frame <= seg.end { Some(seg) } else { None }
     }
     pub fn index_at(&self, frame: u64) -> Option<usize> {

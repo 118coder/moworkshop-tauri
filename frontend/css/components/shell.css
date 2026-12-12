@@ -1,0 +1,144 @@
+/* ============================================================
+   组件层 · shell（应用外壳：顶栏 / 状态栏 / 面板标题条 / 走带 / 快捷条）
+   三种模式共用这一套外壳。位置和尺寸在骨架层，这里只有视觉。
+   本文件里的规则都在 @layer components 里。
+   ============================================================ */
+@layer components {
+
+/* ---------- 顶栏 ---------- */
+.topbar {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--line-1);
+  color: var(--fg-1);
+}
+.topbar .brand-mark { border-radius: var(--r-2); background: var(--accent); color: var(--fg-on-accent); }
+.topbar .brand-mark svg { color: inherit; }
+.brand-text { line-height: 1.15; }
+.brand-name {
+  font-family: var(--font-display);
+  font-size: var(--fs-3);
+  font-weight: var(--fw-semibold);
+  letter-spacing: .04em;
+  color: var(--fg-1);
+}
+
+/* 工程名胶囊：未保存时点变黄、名字后带星号 */
+.topbar .project-chip {
+  border-radius: var(--r-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg-2);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  transition: background-color var(--dur) var(--ease-out), color var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out);
+}
+.topbar .project-chip:hover { background: var(--hover); color: var(--fg-1); }
+.topbar .project-chip:active { background: var(--press); }
+.topbar .project-chip .dot { border-radius: 50%; background: var(--ok); }
+.topbar .project-chip .name { color: inherit; font-size: inherit; }
+.topbar .project-chip .fmt { color: var(--fg-3); font-size: var(--fs-1); }
+.topbar .project-chip.dirty .dot { background: var(--warn); }
+.topbar .project-chip.dirty .name::after { content: "*"; color: var(--warn-ink); font-weight: var(--fw-semibold); }
+
+/* 编译状态：小圆点 + 一句话 */
+.compile-state { font-size: var(--fs-1); color: var(--fg-3); }
+.compile-state .pulse { border-radius: 50%; background: var(--ok); }
+.compile-state.busy .pulse { background: var(--warn); animation: pulse 900ms ease-in-out infinite; }
+.compile-state.error .pulse { background: var(--danger); }
+.compile-state.error .txt { color: var(--danger-ink); }
+.topbar .compile-state.clickable:hover { color: var(--danger-ink); }
+.topbar .compile-state.clickable:hover .txt { text-decoration: underline; text-underline-offset: 2px; }
+
+/* 顶栏右侧按钮组 */
+.topbar .icon-btn { color: var(--fg-2); }
+.topbar .icon-btn.active { background: var(--accent-soft); color: var(--accent-ink); }
+.topbar .mcp-btn { font-family: var(--font-mono); font-size: var(--fs-1); letter-spacing: .04em; }
+.topbar .mcp-btn .dot { border-radius: 50%; background: var(--accent); }
+.topbar .btn.primary { font-size: var(--fs-2); font-weight: var(--fw-semibold); }
+.topbar .top-actions .sep { background: var(--line-1); }
+
+/* 问题清单按钮：有问题时 = 淡红胶囊 + 数字；干净时 = 普通图标 */
+.problems-btn:not(.clean) { background: var(--danger-soft); color: var(--danger-ink); border-radius: var(--r-pill); }
+.problems-btn:not(.clean):hover { background: color-mix(in srgb, var(--danger) 20%, transparent); color: var(--danger-ink); }
+.problems-btn:not(.clean) .count { font-size: var(--fs-1); font-weight: var(--fw-semibold); line-height: 1; }
+.problems-btn.clean .count { display: none; }
+
+/* ---------- 检查器标题条 ---------- */
+.insp-kind {
+  border-radius: var(--r-1);
+  background: var(--bg-sunken);
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+  line-height: 1.5;
+}
+.insp-title { flex: 1 1 auto; min-width: 0; font-size: var(--fs-3); font-weight: var(--fw-semibold); color: var(--fg-1); }
+.insp-head .icon-btn { color: var(--fg-3); }
+.insp-head .icon-btn:hover { color: var(--fg-1); }
+
+/* ---------- 剧本坞 / 时间轴标题条 ---------- */
+.dock-head { border-bottom: 1px solid var(--line-1); background: var(--bg-surface); }
+.tl-title { font-size: var(--fs-2); font-weight: var(--fw-semibold); color: var(--fg-1); }
+.tl-title svg { color: var(--fg-3); }
+.tl-tools .divider.vert { background: var(--line-2); }
+.tl-zoom .v { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.tl-ruler .chapter-span, .tl-ruler .tick span { line-height: 1; }
+
+/* ---------- 专业模式快捷演出条 ---------- */
+body[data-mode="pro"] .pro-quickbar {
+  border-radius: var(--r-4);
+  border: 1px solid var(--line-1);
+  background: var(--bg-surface);
+}
+.pro-quickbar button {
+  border-radius: var(--r-2);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--fg-2);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+  transition: background-color var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+}
+.pro-quickbar button svg { color: var(--fg-3); }
+.pro-quickbar button:hover { background: var(--accent-soft); color: var(--accent-ink); }
+.pro-quickbar button:hover svg { color: var(--accent); }
+.pro-quickbar .divider { background: var(--line-1); }
+.pro-quickbar .qhint { font-size: var(--fs-1); color: var(--fg-3); }
+
+/* ---------- 走带 ---------- */
+.transport {
+  background: var(--bg-surface);
+  border-top: 1px solid var(--line-1);
+  border-bottom: 1px solid var(--line-1);
+}
+.transport .icon-btn { color: var(--fg-2); }
+.time-display {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-3);
+}
+.time-display .cur { color: var(--fg-1); font-size: var(--fs-3); font-weight: var(--fw-medium); }
+.transport .frame-tag {
+  border-radius: var(--r-1);
+  background: var(--bg-sunken);
+  color: var(--fg-3);
+  font-family: var(--font-ui);
+  font-size: var(--fs-1);
+}
+.vol-wrap { color: var(--fg-3); }
+
+/* ---------- 状态栏 ---------- */
+.statusbar {
+  background: var(--bg-sunken);
+  border-top: 1px solid var(--line-1);
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+}
+.statusbar .st { color: var(--fg-3); }
+.statusbar .dot { border-radius: 50%; }
+.statusbar .dot.ok { background: var(--ok); }
+.statusbar .dot.warn { background: var(--warn); }
+.statusbar .hint, .statusbar .api { color: var(--fg-3); }
+
+}

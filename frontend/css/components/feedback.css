@@ -1,0 +1,109 @@
+/* ============================================================
+   组件层 · feedback（Toast / 右键菜单 / 命令面板 / 新手引导气泡）
+   这些都是盖在界面上的浮层：统一用「浮起底 + 一级线 + 二级阴影」。
+   本文件里的规则都在 @layer components 里。
+   ============================================================ */
+@layer components {
+
+/* ---------- Toast ---------- */
+.toast-root .toast {
+  border-radius: var(--r-4);
+  border: 1px solid var(--line-1);
+  background: var(--bg-raised);
+  color: var(--fg-1);
+  font-size: var(--fs-2);
+  box-shadow: var(--shadow-2);
+  animation: toastIn var(--dur-slow) var(--ease-out);
+}
+.toast svg { color: var(--ok-ink); }
+.toast.warn svg { color: var(--warn-ink); }
+.toast.err svg { color: var(--danger-ink); }
+.toast.out { animation: toastOut 220ms var(--ease-in-out) forwards; }
+
+@keyframes toastIn { from { opacity: 0; transform: translateY(12px) scale(.96); } }
+@keyframes toastOut { to { opacity: 0; transform: translateY(8px) scale(.96); } }
+
+/* 状态点 / 编译点的呼吸（busy 时） */
+@keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.8); } }
+
+/* ---------- 右键菜单 ---------- */
+.ctx-menu {
+  border-radius: var(--r-4);
+  border: 1px solid var(--line-1);
+  background: var(--bg-raised);
+  color: var(--fg-1);
+  box-shadow: var(--shadow-2);
+  animation: popIn var(--dur) var(--ease-out);
+}
+.ctx-item {
+  border-radius: var(--r-2);
+  color: var(--fg-1);
+  font-size: var(--fs-2);
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.ctx-item:hover { background: var(--hover); }
+.ctx-item.danger { color: var(--danger-ink); }
+.ctx-item.danger:hover { background: var(--danger-soft); }
+.ctx-item .k { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--fg-3); }
+.ctx-item svg { color: var(--fg-3); }
+.ctx-sep { background: var(--line-1); }
+
+@keyframes popIn { from { opacity: 0; transform: translateY(-4px) scale(.97); } }
+
+/* ---------- 命令面板（Ctrl K）---------- */
+.cmdk { background: var(--scrim); backdrop-filter: blur(4px); }
+.cmdk-box {
+  border-radius: var(--r-5);
+  border: 1px solid var(--line-1);
+  background: var(--bg-raised);
+  color: var(--fg-1);
+  box-shadow: var(--shadow-3);
+  animation: popIn var(--dur-slow) var(--ease-out);
+}
+.cmdk-input { border-bottom: 1px solid var(--line-1); }
+.cmdk-input svg { color: var(--fg-3); }
+.cmdk-input input { background: none; border: 0; outline: none; font-size: var(--fs-4); color: var(--fg-1); }
+.cmdk-input input::placeholder { color: var(--fg-3); }
+.cmdk-item { border-radius: var(--r-2); color: var(--fg-1); font-size: var(--fs-2); }
+.cmdk-item.active { background: var(--accent-soft); color: var(--accent-ink); }
+.cmdk-item svg { color: var(--fg-3); }
+.cmdk-item.active svg { color: var(--accent); }
+.cmdk-item .grp { font-size: var(--fs-1); color: var(--fg-3); }
+.cmdk-foot { border-top: 1px solid var(--line-1); font-size: var(--fs-1); color: var(--fg-3); }
+
+/* ---------- 全局搜索（Ctrl K，章节 / 台词 / 指令 / 资源）---------- */
+.gs .cmdk-box { max-width: 760px; }
+.gs .cmdk-input { display: flex; align-items: center; gap: var(--s2); }
+.gs .cmdk-input > svg { width: 18px; height: 18px; flex: none; }
+.gs .cmdk-input input { flex: 1 1 auto; min-width: 0; }
+.gs-mode {
+  flex: none; padding: 3px 10px; border: 1px solid var(--line-2); border-radius: var(--r-pill);
+  background: var(--bg-sunken); color: var(--fg-2); font-size: var(--fs-1); cursor: pointer;
+}
+.gs-mode:hover { color: var(--fg-1); border-color: var(--accent); }
+.gs-group {
+  padding: 8px 12px 4px; font-size: var(--fs-1); font-weight: var(--fw-semibold);
+  color: var(--fg-3); letter-spacing: .04em;
+}
+.gs-item { display: flex; align-items: center; gap: var(--s2); padding: 6px 10px; cursor: pointer; }
+.gs-item > svg { width: 16px; height: 16px; flex: none; }
+.gs-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.gs-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs-src { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); color: var(--fg-3); font-family: var(--font-mono); }
+.gs-tags { flex: none; display: flex; gap: 4px; }
+.gs-tags span { padding: 1px 6px; border-radius: var(--r-pill); background: var(--bg-sunken); color: var(--fg-3); font-size: var(--fs-1); }
+.gs-line { flex: none; font-family: var(--font-mono); font-size: var(--fs-1); color: var(--fg-3); }
+.gs mark { background: var(--warn-soft); color: var(--warn-ink); border-radius: 2px; padding: 0 1px; }
+.gs .cmdk-foot .sp { flex: 1 1 auto; }
+.cmdk-list mark { background: var(--warn-soft); color: var(--warn-ink); border-radius: 2px; }
+
+/* ---------- 新手引导：挖洞高亮 + 气泡 ---------- */
+.tour-hole { border-radius: var(--r-4); box-shadow: 0 0 0 200vmax var(--scrim); border: 2px solid var(--accent); transition: all var(--dur-slow) var(--ease-out); }
+.tour-tip { border-radius: var(--r-4); background: var(--bg-raised); border: 1px solid var(--line-1); box-shadow: var(--shadow-2); color: var(--fg-1); }
+.tour-tip .step { font-size: var(--fs-1); letter-spacing: .1em; text-transform: uppercase; color: var(--accent-ink); font-weight: var(--fw-semibold); }
+.tour-tip .tt { font-size: var(--fs-4); font-weight: var(--fw-semibold); color: var(--fg-1); }
+.tour-tip .tb { font-size: var(--fs-2); color: var(--fg-2); line-height: 1.65; }
+.tour-tip .tf .dots i { border-radius: 50%; background: var(--line-2); }
+.tour-tip .tf .dots i.on { background: var(--accent); }
+
+}

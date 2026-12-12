@@ -1,0 +1,361 @@
+/* ============================================================
+   组件层 · perf-stage（演出台）
+   四块面板：效果库 / 预览 / 参数 / 我的预设与指令。
+   位置与尺寸在 core/layout/perf-stage.css，这里只放视觉，只用契约 token。
+   ============================================================ */
+@layer components {
+
+#perfStudio {
+  background: var(--bg-app);
+  color: var(--fg-1);
+  font-family: var(--font-ui);
+  font-size: var(--fs-2);
+  -webkit-font-smoothing: antialiased;
+}
+
+#perfStudio > * {
+  background: var(--bg-surface);
+}
+
+body[data-mode="stage"] #perfLib,
+body[data-mode="stage"] #perfView {
+  border-right: 1px solid var(--line-1);
+}
+
+body[data-mode="stage"] #perfMine {
+  border-top: 1px solid var(--line-1);
+}
+
+/* ---------- 1. 面板头 / 提示文字 ---------- */
+.pf-head {
+  border-bottom-color: var(--line-1);
+  color: var(--fg-1);
+}
+
+.pf-head b {
+  font-weight: var(--fw-semibold);
+}
+
+.pf-count {
+  border-radius: var(--r-pill);
+  background: var(--bg-sunken);
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-tight);
+  font-family: var(--font-mono);
+}
+
+.pf-empty {
+  color: var(--fg-3);
+  font-size: var(--fs-2);
+  line-height: var(--lh);
+}
+
+.pf-hint {
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+  line-height: var(--lh-tight);
+}
+
+.pf-note {
+  border-radius: var(--r-2);
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  font-size: var(--fs-1);
+  line-height: var(--lh);
+}
+
+.pf-doc {
+  color: var(--fg-1);
+}
+
+.pf-doc b {
+  font-size: var(--fs-4);
+  font-weight: var(--fw-semibold);
+}
+
+.pf-doc span {
+  color: var(--fg-3);
+  line-height: var(--lh);
+}
+
+.pf-label {
+  color: var(--fg-2);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+}
+
+.pf-field .pf-hint {
+  margin-top: -2px;
+}
+
+.pf-sec {
+  border-top-color: var(--line-1);
+}
+
+.pf-sec-title {
+  color: var(--fg-2);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-semibold);
+}
+
+/* ---------- 2. 左栏：效果库 ---------- */
+.pf-search svg {
+  color: var(--fg-3);
+}
+
+.pf-group {
+  border-radius: var(--r-2);
+  background: transparent;
+  border: 0;
+  color: var(--fg-2);
+  font-size: var(--fs-2);
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+}
+
+.pf-group svg {
+  color: var(--fg-3);
+  transition: color var(--dur) var(--ease-out);
+}
+
+.pf-group:hover {
+  background: var(--hover);
+  color: var(--fg-1);
+}
+
+.pf-group:active {
+  background: var(--press);
+}
+
+.pf-group.active {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: var(--fw-semibold);
+}
+
+.pf-group.active svg {
+  color: var(--accent);
+}
+
+.pf-group .n {
+  border-radius: var(--r-pill);
+  background: var(--bg-sunken);
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+  line-height: var(--lh-tight);
+  font-family: var(--font-mono);
+}
+
+.pf-group.active .n {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.pf-item {
+  border: 0;
+  border-radius: var(--r-3);
+  background: transparent;
+  color: var(--fg-1);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease-out);
+}
+
+.pf-item .ico {
+  color: var(--fg-3);
+  transition: color var(--dur) var(--ease-out);
+}
+
+.pf-item .txt b {
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+}
+
+.pf-item .txt small {
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+}
+
+.pf-item .meta {
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+}
+
+.pf-item:hover {
+  background: var(--hover);
+}
+
+.pf-item:active {
+  background: var(--press);
+}
+
+.pf-item.on {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.pf-item.on .ico,
+.pf-item:hover .ico {
+  color: var(--accent);
+}
+
+/* ---------- 3. 中栏：预览 ---------- */
+.pf-anchor {
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+}
+
+.pf-anchor b {
+  color: var(--fg-2);
+  font-weight: var(--fw-medium);
+}
+
+.pf-anchor svg {
+  color: var(--accent);
+}
+
+.pf-anchor-text {
+  color: var(--fg-1);
+}
+
+.pf-stage {
+  background: var(--bg-sunken);
+}
+
+.pf-stage canvas {
+  border-radius: var(--r-3);
+  background: var(--bg-inverse);
+  box-shadow: var(--shadow-1);
+}
+
+.pf-trialbar,
+.pf-transport {
+  border-top-color: var(--line-1);
+}
+
+.pf-trialbar.pf-side {
+  border-top: 0;
+}
+
+.pf-trial,
+.pf-chip-main {
+  border-radius: var(--r-2);
+  border-color: var(--line-2);
+  background: var(--bg-surface);
+  color: var(--fg-2);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+}
+
+.pf-trial:hover,
+.pf-chip-main:hover {
+  background: var(--hover);
+  border-color: var(--fg-3);
+  color: var(--fg-1);
+}
+
+.pf-trial.active,
+.pf-chip-main.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.pf-trial.plain {
+  border-style: dashed;
+}
+
+.pf-chip-x {
+  border-color: var(--line-2);
+  border-left: 0;
+  border-radius: 0 var(--r-2) var(--r-2) 0;
+  background: var(--bg-surface);
+  color: var(--fg-3);
+  cursor: pointer;
+}
+
+.pf-chip-x:hover {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+.pf-time {
+  color: var(--fg-2);
+  font-size: var(--fs-1);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+#pfLoop.active,
+.pf-transport .icon-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.pf-transport .icon-btn.active svg {
+  color: var(--accent);
+}
+
+/* ---------- 4. 右栏：参数 ---------- */
+.pf-num {
+  border-radius: var(--r-2);
+  border: 1px solid var(--line-2);
+  background: var(--bg-surface);
+  color: var(--fg-1);
+  font-size: var(--fs-2);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-num:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus);
+}
+
+.pf-color input[type="color"] {
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-2);
+  background: var(--bg-surface);
+  cursor: pointer;
+}
+
+.pf-raw,
+.pf-code {
+  font-size: var(--fs-1);
+  font-family: var(--font-mono);
+}
+
+/* ---------- 5. 下栏：我的预设 / 指令 ---------- */
+.pf-mine-body .pf-empty {
+  color: var(--fg-3);
+  font-size: var(--fs-2);
+}
+
+.pf-card {
+  border-radius: var(--r-4);
+  border-color: var(--line-1);
+  background: var(--bg-surface);
+  transition: border-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
+}
+
+.pf-card:hover {
+  border-color: var(--line-2);
+  box-shadow: var(--shadow-1);
+}
+
+.pf-card-name b {
+  color: var(--fg-1);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-semibold);
+}
+
+.pf-card-name small {
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+}
+
+}

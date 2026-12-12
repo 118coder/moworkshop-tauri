@@ -2,8 +2,8 @@
 //! 前端是独立静态站点，通过 JSON API 与内核通信（前后端分离，可直接换成 Tauri 壳）。
 use moworkshop_kernel::{
     model::*, project as kproject, summary as kernel_summary, build as kernel_build,
-    catalog as kernel_catalog, export as kexport, importer, media as kmedia, render as krender, rgpj, syntax,
-    boardcast as kboardcast, echo_log as kecho,
+    catalog as kernel_catalog, export as kexport, importer, media as kmedia, perf, render as krender, rgpj, syntax,
+    boardcast as kboardcast,
 };
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -26,6 +26,8 @@ struct App {
     projects: PathBuf,
     last: Mutex<Option<ProjectDoc>>,
     asset_roots: Mutex<Vec<PathBuf>>,
+    /// 当前打开的工程所在目录：`@/` 和相对路径都按它算
+    current_root: Mutex<Option<PathBuf>>,
     rgpj: Mutex<Option<RgpjState>>,
     started: Instant,
 }
@@ -41,6 +43,7 @@ pub fn run_with_open(port: u16, frontend: PathBuf, projects: PathBuf, open: Opti
     let app = Arc::new(App {
         frontend, projects, last: Mutex::new(None),
         asset_roots: Mutex::new(Vec::new()),
+        current_root: Mutex::new(None),
         rgpj: Mutex::new(None),
         started: Instant::now(),
     });
@@ -86,6 +89,10 @@ fn import_and_register(app: &App, path: &Path, episode: Option<&str>) -> Result<
             if !guard.iter().any(|x| x == &c) { guard.push(c); }
         }
     }
+    // 之后换过别的工程，`@/` 仍要指向最近打开的这个
+    if let Ok(mut guard) = app.current_root.lock() {
+        *guard = Some(fs::canonicalize(&imported.root).unwrap_or_else(|_| PathBuf::from(&imported.root)));
+    }
     if let Ok(mut guard) = app.last.lock() { *guard = Some(imported.doc.clone()); }
     let state = RgpjState {
         source_path: imported.source_path.clone(),
@@ -109,9 +116,12 @@ fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()> {
     let method = it.next().unwrap_or("GET").to_string();
     let raw_path = it.next().unwrap_or("/").to_string();
     let mut content_len = 0usize;
+    let mut range: Option<String> = None;
     for l in lines {
         if let Some((k, v)) = l.split_once(':') {
             if k.eq_ignore_ascii_case("content-length") { content_len = v.trim().parse().unwrap_or(0); }
+            // 视频播放器会带 Range 头分段取数据（拖进度条也靠它）
+            if k.eq_ignore_ascii_case("range") { range = Some(v.trim().to_string()); }
         }
     }
     while data.len() < header_end + 4 + content_len {
@@ -121,6 +131,13 @@ fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()> {
             Err(_) => break,
         }
     }
+
+    // 素材一律流式发送：带 Range 头就只发那一段（视频拖进度条靠它），否则发整个文件。
+    // 都直接从磁盘边读边发，长视频不会把内存撑爆。
+    if (method == "GET" || method == "HEAD") && raw_path.starts_with("/api/asset") {
+        return serve_asset_stream(&mut stream, &app, &raw_path, range.as_deref(), method == "HEAD");
+    }
+
     let raw_body = if data.len() > header_end + 4 {
         data[header_end + 4..(header_end + 4 + content_len).min(data.len())].to_vec()
     } else { vec![] };
@@ -141,11 +158,126 @@ fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()> {
 
     let reason = match status { 200 => "OK", 204 => "No Content", 400 => "Bad Request", 404 => "Not Found", 500 => "Internal Server Error", _ => "OK" };
     let head = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Allow-Methods: GET,POST,OPTIONS\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Allow-Methods: GET,POST,OPTIONS\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         status, reason, mime, body.len()
     );
     stream.write_all(head.as_bytes())?;
     stream.write_all(&body)?;
+    stream.flush()
+}
+
+/// 解析 `Range: bytes=a-b` / `bytes=a-` / `bytes=-n`，返回文件内的 [起, 止]（含两端）。
+/// 超出文件长度返回 None（应回 416）。
+fn parse_range(spec: &str, len: u64) -> Option<(u64, u64)> {
+    let spec = spec.strip_prefix("bytes=")?.trim();
+    let (a, b) = spec.split_once('-')?;
+    if a.is_empty() {
+        // 最后 n 个字节
+        let n: u64 = b.trim().parse().ok()?;
+        if n == 0 { return None; }
+        let start = len.saturating_sub(n);
+        return if len == 0 { None } else { Some((start, len - 1)) };
+    }
+    let start: u64 = a.trim().parse().ok()?;
+    if start >= len { return None; }
+    let end = match b.trim().parse::<u64>() {
+        Ok(e) => e.min(len - 1),
+        Err(_) => len - 1,
+    };
+    if end < start { return None; }
+    Some((start, end))
+}
+
+fn range_reply_head(status: u16, reason: &str, mime: &str, len: u64, content_range: String) -> String {
+    format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nContent-Range: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: Content-Type,Range\r\nAccess-Control-Expose-Headers: Content-Range,Accept-Ranges,Content-Length\r\nAccess-Control-Allow-Methods: GET,POST,OPTIONS\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        status, reason, mime, len, content_range
+    )
+}
+
+/// 按扩展名给 MIME。音频和视频必须是正确的类型，浏览器的 <audio> / <video> 才肯播。
+fn file_mime(path: &Path) -> String {
+    match path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "html" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" | "mjs" => "application/javascript; charset=utf-8",
+        "json" | "map" => "application/json; charset=utf-8",
+        "png" => "image/png", "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp", "gif" => "image/gif", "svg" => "image/svg+xml",
+        "woff2" => "font/woff2", "ico" => "image/x-icon",
+        "wav" => "audio/wav", "mp3" => "audio/mpeg",
+        "ogg" => "audio/ogg", "m4a" => "audio/mp4",
+        "flac" => "audio/flac", "aac" => "audio/aac",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "mkv" => "video/x-matroska",
+        "ogv" => "video/ogg",
+        "avi" => "video/x-msvideo",
+        _ => "application/octet-stream",
+    }
+    .to_string()
+}
+
+/// 素材请求：带 Range 就只发那一段（视频拖进度条用，206），不带就整个文件发完（200）。
+/// 两种都直接从磁盘边读边发，不把整个文件读进内存——长视频才不会把内存撑爆。
+fn serve_asset_stream(stream: &mut TcpStream, app: &App, raw_path: &str, range: Option<&str>, head_only: bool) -> std::io::Result<()> {
+    let query = raw_path.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let raw = query.split('&').find_map(|kv| kv.strip_prefix("path=")).map(url_decode).unwrap_or_default();
+    let target = match asset_target(app, &raw) {
+        Ok(t) => t,
+        Err((status, code, msg)) => {
+            let body = serde_json::to_vec(&json!({ "ok": false, "error": { "code": code, "message": msg } })).unwrap_or_default();
+            let _ = stream.write_all(format!(
+                "HTTP/1.1 {} Error\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+                status, body.len()
+            ).as_bytes());
+            let _ = stream.write_all(&body);
+            return stream.flush();
+        }
+    };
+    let mut file = match fs::File::open(&target) {
+        Ok(f) => f,
+        Err(_) => {
+            let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 13\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n404 Not Found");
+            return stream.flush();
+        }
+    };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let mime = file_mime(&target);
+    let (status, reason, content_range, start, count) = match range {
+        Some(spec) => match parse_range(spec, len) {
+            Some((s, e)) => (206u16, "Partial Content", Some(format!("bytes {}-{}/{}", s, e, len)), s, e - s + 1),
+            None => {
+                let _ = stream.write_all(range_reply_head(416, "Range Not Satisfiable", &mime, 0, format!("bytes */{}", len)).as_bytes());
+                return stream.flush();
+            }
+        },
+        None => (200u16, "OK", None, 0u64, len),
+    };
+    let content_range = content_range.unwrap_or_default();
+    let head = if status == 206 {
+        range_reply_head(status, reason, &mime, count, content_range)
+    } else {
+        format!(
+            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: Content-Range,Accept-Ranges,Content-Length\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+            status, reason, mime, count
+        )
+    };
+    stream.write_all(head.as_bytes())?;
+    if head_only { return stream.flush(); }
+    use std::io::{Seek, SeekFrom};
+    if file.seek(SeekFrom::Start(start)).is_err() { return stream.flush(); }
+    let mut limited = (&mut file).take(count);
+    let mut chunk = vec![0u8; 262144];
+    let mut left = count;
+    while left > 0 {
+        let want = chunk.len().min(left as usize);
+        match limited.read(&mut chunk[..want]) {
+            Ok(0) | Err(_) => break,
+            Ok(k) => { stream.write_all(&chunk[..k])?; left -= k as u64; }
+        }
+    }
     stream.flush()
 }
 
@@ -266,6 +398,16 @@ fn route_get(raw_path: &str, app: &App) -> (u16, &'static str, Vec<u8>) {
         };
     }
     if path == "/api/catalog" { return json_ok(json!({ "ok": true, "catalog": kernel_catalog() })); }
+    if path == "/api/perf/videos" {
+        // 工程目录里现成的视频文件：演出台 / 专业模式选视频时列出来
+        return json_ok(json!({ "ok": true, "videos": list_videos(app, 80) }));
+    }
+    if path == "/api/perf/catalog" {
+        // 演出台用的整份效果目录（每个效果带「占多少帧、等不等」）+ 内置指令 + 用户存的预设 / 指令
+        let cat = perf::catalog_json();
+        return json_ok(json!({ "ok": true, "groups": cat["groups"], "effects": cat["effects"],
+            "commands": perf::builtin_commands(), "items": load_presets(app) }));
+    }
     if path == "/api/sample" { return json_ok(json!({ "ok": true, "doc": kproject::sample_doc() })); }
     if path == "/api/mcp/tools" { return json_ok(json!({ "ok": true, "tools": mcp_tools() })); }
     if path == "/" || path == "/index.html" {
@@ -318,11 +460,16 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
                 return json_ok(json!({ "ok": true, "filename": format!("{}.角色配置.tsv", safe_name(&doc.meta.name)),
                     "content": text, "mime": "text/tab-separated-values; charset=utf-8", "bytes": text.len() }));
             }
-            if format == "rgl-echo" {
-                let (stmts, diag) = syntax::parse_rgl_with_diags(&doc.rgl);
-                let text = kecho::export_rgl(&stmts);
+            if format == "rgl-echo" || format == "rgl-safe" {
+                // 回声工坊剧本：回声工坊不认的行（演出扩展指令等）写成「# [摸工坊扩展] 原行」，
+                // 回声工坊当普通注释，摸工坊重新导入时自动还原——来回不丢东西
+                let b = kernel_build(&doc);
+                let (_, diag) = syntax::parse_rgl_with_diags(&doc.rgl);
+                let text = kexport::export_echo_safe_rgl(&b.project);
+                let commented = text.lines().filter(|l| l.starts_with(kexport::ECHO_MARK)).count();
                 return json_ok(json!({ "ok": true, "filename": format!("{}.rgl", safe_name(&doc.meta.name)),
-                    "content": text, "mime": "text/plain; charset=utf-8", "bytes": text.len(), "diagnostics": diag }));
+                    "content": text, "mime": "text/plain; charset=utf-8", "bytes": text.len(), "diagnostics": diag,
+                    "commented": commented }));
             }
             if format == "rgpj" {
                 // 导出完整 .rgpj（不写盘，只回内容）；episode 缺省用当前集名
@@ -557,13 +704,15 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
             }
             let media = req.get("media").and_then(|v| v.as_str()).unwrap_or("");
             let chars = req.get("chars").and_then(|v| v.as_str()).unwrap_or("");
-            let rgl = req.get("rgl").and_then(|v| v.as_str()).unwrap_or("");
+            // 「# [摸工坊扩展] xxx」是摸工坊导出时给回声工坊留的注释，这里自动还原成演出指令
+            let (rgl, restored) = kexport::restore_rgl(req.get("rgl").and_then(|v| v.as_str()).unwrap_or(""));
             let (m, dm) = moworkshop_kernel::media::parse_media_def_with_diags(media);
             let ct = moworkshop_kernel::media::parse_char_table_tsv(chars);
-            let (st, ds) = syntax::parse_rgl_with_diags(rgl);
+            let (st, ds) = syntax::parse_rgl_with_diags(&rgl);
             let mut errors = dm.errors.clone();
             errors.extend(ds.errors.clone());
             json_ok(json!({ "ok": true,
+                "restored": restored,
                 "mediaCount": m.len(),
                 "mediaTypes": m.iter().map(|x| x.media_type.clone()).collect::<std::collections::BTreeSet<_>>(),
                 "charRows": ct.as_ref().map(|c| c.rows.len()).unwrap_or(0),
@@ -688,6 +837,77 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
                 "chars": doc.chars,
                 "rgl": doc.rgl,
             }))
+        }
+        "/api/perf/render" => {
+            // 效果 + 参数 → 一行剧本（演出台点「插入」时用；生成规则只在内核里有一份）
+            let id = req.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let params = perf_params(req.get("params"));
+            match perf::render_line(id, &params) {
+                Ok(line) => json_ok(json!({ "ok": true, "line": line, "parsed": perf::parse_line(&line) })),
+                Err(e) => json_err(400, "E_PERF_RENDER", e),
+            }
+        }
+        "/api/perf/parse" => {
+            // 剧本行 → 效果 + 参数（检查器用）；不是演出指令的行为 null
+            let lines: Vec<String> = req.get("lines").and_then(|v| v.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect())
+                .or_else(|| req.get("line").and_then(|v| v.as_str()).map(|s| vec![s.to_string()]))
+                .unwrap_or_default();
+            let items: Vec<Value> = lines.iter().map(|l| perf::parse_line(l).unwrap_or(Value::Null)).collect();
+            json_ok(json!({ "ok": true, "items": items }))
+        }
+        "/api/perf/save" => {
+            let mut item = req.get("item").cloned().unwrap_or(Value::Null);
+            if !item.is_object() { return json_err(400, "E_ARGS", "缺少要保存的内容"); }
+            let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+            if name.is_empty() { return json_err(400, "E_ARGS", "先给它起个名字"); }
+            if let Some(s) = item.get("name").and_then(|v| v.as_str()).map(|s| s.to_string()) { item["name"] = Value::String(s.trim().to_string()); }
+            let kind = item.get("kind").and_then(|v| v.as_str()).unwrap_or("preset").to_string();
+            if kind == "command" {
+                let n = item.get("lines").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0);
+                if n == 0 { return json_err(400, "E_ARGS", "指令里至少要有一行剧本"); }
+            } else if item.get("effectId").and_then(|v| v.as_str()).map(perf::find).is_none() {
+                return json_err(400, "E_ARGS", "预设要对应效果目录里的一个效果");
+            }
+            let id = item.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string())
+                .unwrap_or_else(|| format!("{}-{}", kind, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_micros()).unwrap_or(0)));
+            item["id"] = Value::String(id.clone());
+            item["kind"] = Value::String(kind);
+            if item.get("createdAt").is_none() { item["createdAt"] = json!(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)); }
+            let mut items = load_presets(app);
+            match items.iter_mut().find(|x| x.get("id").and_then(|v| v.as_str()) == Some(id.as_str())) {
+                Some(slot) => { *slot = item.clone(); }
+                None => items.push(item.clone()),
+            }
+            match save_presets(app, &items) {
+                Ok(()) => json_ok(json!({ "ok": true, "id": id, "items": items })),
+                Err(e) => json_err(500, "E_IO", format!("保存失败：{}", e)),
+            }
+        }
+        "/api/perf/delete" => {
+            let id = req.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let mut items = load_presets(app);
+            let before = items.len();
+            items.retain(|x| x.get("id").and_then(|v| v.as_str()) != Some(id));
+            match save_presets(app, &items) {
+                Ok(()) => json_ok(json!({ "ok": true, "removed": before - items.len(), "items": items })),
+                Err(e) => json_err(500, "E_IO", format!("删除失败：{}", e)),
+            }
+        }
+        "/api/perf/probe" => {
+            // 量一量视频多长（需要 ffprobe；没有就返回空，让界面按默认时长算）
+            let raw = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let fps = req.get("fps").and_then(|v| v.as_f64()).filter(|f| *f > 0.0).unwrap_or(30.0);
+            let target = match asset_target(app, raw) { Ok(t) => t, Err((s, c, m)) => return json_err(s, c, m) };
+            let probe = find_ffprobe();
+            let seconds = probe.as_ref().and_then(|p| {
+                Command::new(p).args(["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1"]).arg(&target).output().ok()
+                    .filter(|o| o.status.success())
+                    .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<f64>().ok())
+                    .filter(|s| *s > 0.0 && s.is_finite())
+            });
+            json_ok(json!({ "ok": true, "available": probe.is_some(),
+                "seconds": seconds, "frames": seconds.map(|s| (s * fps).round() as u64) }))
         }
         "/api/snippets" => {
             // TAE 联想引擎（原版 GUI_Snippets.py）：before/after = 光标前/后的文本。
@@ -888,40 +1108,62 @@ fn scan_media_dir(app: &App, dir: &str, names: &[String]) -> Value {
     json!({ "ok": true, "matches": matches, "found": matches.len(), "scanned": visited })
 }
 
-fn serve_asset(app: &App, raw: &str) -> (u16, &'static str, Vec<u8>) {    let roots: Vec<PathBuf> = app.asset_roots.lock().ok().map(|g| g.clone()).unwrap_or_default();
-    if roots.is_empty() { return json_err(403, "E_NO_ROOT", "还没有打开过带素材的工程"); }
-    let target = if let Some(rest) = raw.strip_prefix("@/") {
-        roots[0].join(rest)
-    } else if raw.starts_with("./") {
-        roots[0].join(&raw[2..])
+/// 把素材地址（`@/相对`、`./相对`、绝对路径、或工程目录下的相对路径）解成磁盘上的真实路径，
+/// 并确认它在已打开工程的目录里。
+fn asset_target(app: &App, raw: &str) -> Result<PathBuf, (u16, &'static str, String)> {
+    let roots: Vec<PathBuf> = app.asset_roots.lock().ok().map(|g| g.clone()).unwrap_or_default();
+    if roots.is_empty() { return Err((403, "E_NO_ROOT", "还没有打开过带素材的工程".into())); }
+    // 相对路径按「最近打开的工程」算；没记录时退回第一个登记的目录
+    let root = app.current_root.lock().ok().and_then(|g| g.clone()).unwrap_or_else(|| roots[0].clone());
+    let p = raw.replace('\\', "/");
+    let absolute = p.starts_with('/') || (p.len() >= 3 && p.as_bytes()[1] == b':');
+    let target = if let Some(rest) = p.strip_prefix("@/") {
+        root.join(rest)
+    } else if let Some(rest) = p.strip_prefix("./") {
+        root.join(rest)
+    } else if absolute {
+        PathBuf::from(p)
     } else {
-        PathBuf::from(raw)
+        // 光写文件名的按工程目录算
+        root.join(&p)
     };
-    let Some(canon) = canonical(&target) else {
-        return json_err(404, "E_ASSET_404", format!("素材不存在：{}", target.display()));
-    };
+    let canon = canonical(&target).ok_or_else(|| (404, "E_ASSET_404", format!("素材不存在：{}", target.display())))?;
     let allowed = roots.iter().any(|r| canon.starts_with(canonical(r).unwrap_or_else(|| r.clone())));
     if !allowed {
-        return json_err(403, "E_ASSET_DENIED", "这个路径不在已打开的工程目录里");
+        return Err((403, "E_ASSET_DENIED", "这个路径不在已打开的工程目录里".into()));
     }
-    serve_file(&canon)
+    Ok(canon)
+}
+
+fn serve_asset(app: &App, raw: &str) -> (u16, &'static str, Vec<u8>) {
+    match asset_target(app, raw) {
+        Ok(canon) => serve_file(&canon),
+        Err((status, code, msg)) => json_err(status, code, msg),
+    }
 }
 
 fn serve_file(path: &Path) -> (u16, &'static str, Vec<u8>) {
     match fs::read(path) {
         Ok(bytes) => {
-            let mime = match path.extension().and_then(|s| s.to_str()).unwrap_or("") {
+            let mime: &'static str = match path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
                 "html" => "text/html; charset=utf-8",
                 "css" => "text/css; charset=utf-8",
                 "js" | "mjs" => "application/javascript; charset=utf-8",
                 "json" | "map" => "application/json; charset=utf-8",
                 "png" => "image/png", "jpg" | "jpeg" => "image/jpeg",
-                "webp" => "image/webp", "svg" => "image/svg+xml",
+                "webp" => "image/webp", "gif" => "image/gif", "svg" => "image/svg+xml",
                 "woff2" => "font/woff2", "ico" => "image/x-icon",
                 // 音频：浏览器 <audio> 需要正确 MIME，否则 octet-stream 会静默失败
                 "wav" => "audio/wav", "mp3" => "audio/mpeg",
                 "ogg" => "audio/ogg", "m4a" => "audio/mp4",
                 "flac" => "audio/flac", "aac" => "audio/aac",
+                // 视频
+                "mp4" | "m4v" => "video/mp4",
+                "webm" => "video/webm",
+                "mov" => "video/quicktime",
+                "mkv" => "video/x-matroska",
+                "ogv" => "video/ogg",
+                "avi" => "video/x-msvideo",
                 _ => "application/octet-stream",
             };
             (200, mime, bytes)
@@ -931,6 +1173,94 @@ fn serve_file(path: &Path) -> (u16, &'static str, Vec<u8>) {
 }
 
 fn canonical(p: &Path) -> Option<PathBuf> { fs::canonicalize(p).ok() }
+
+// ---- 演出台的预设 / 指令存储：工程目录下的 .moworkshop\presets.json（跨工程共用） ----
+
+fn presets_path(app: &App) -> PathBuf { app.projects.join(".moworkshop").join("presets.json") }
+
+fn load_presets(app: &App) -> Vec<Value> {
+    let text = fs::read_to_string(presets_path(app)).unwrap_or_default();
+    serde_json::from_str::<Value>(&text).ok()
+        .and_then(|v| v.get("items").and_then(|i| i.as_array()).cloned())
+        .unwrap_or_default()
+}
+
+fn save_presets(app: &App, items: &[Value]) -> Result<(), String> {
+    let path = presets_path(app);
+    if let Some(dir) = path.parent() { let _ = fs::create_dir_all(dir); }
+    // 先写临时文件再改名：写一半断电也不会把存档写坏
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, serde_json::to_vec_pretty(&json!({ "version": 1, "items": items })).unwrap_or_default()).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, &path).map_err(|e| e.to_string())
+}
+
+/// ffprobe：环境变量 MW_FFPROBE > 与 ffmpeg 同目录 > PATH
+fn find_ffprobe() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = vec![];
+    let explicit = std::env::var("MW_FFPROBE").unwrap_or_default();
+    if !explicit.is_empty() { candidates.push(PathBuf::from(explicit)); }
+    if let Some(ffmpeg) = krender::find_ffmpeg() {
+        if ffmpeg != PathBuf::from("ffmpeg") {
+            if let Some(dir) = ffmpeg.parent() {
+                candidates.push(dir.join(if cfg!(windows) { "ffprobe.exe" } else { "ffprobe" }));
+            }
+        }
+    }
+    candidates.push(PathBuf::from("ffprobe"));
+    candidates.into_iter().find(|p| {
+        Command::new(p).arg("-version").output().map(|o| o.status.success()).unwrap_or(false)
+    })
+}
+
+/// 演出参数统一成文字：界面传来的可能是数字（300）也可能是文字（"300"），都按文字处理。
+fn perf_params(value: Option<&Value>) -> std::collections::BTreeMap<String, String> {
+    let mut out = std::collections::BTreeMap::new();
+    if let Some(map) = value.and_then(|v| v.as_object()) {
+        for (k, v) in map {
+            let s = match v {
+                Value::String(s) => s.clone(),
+                Value::Number(n) => n.to_string(),
+                Value::Bool(b) => if *b { "1".into() } else { "0".into() },
+                _ => continue,
+            };
+            out.insert(k.clone(), s);
+        }
+    }
+    out
+}
+
+fn is_video_file(path: &Path) -> bool {
+    matches!(path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase().as_str(), "mp4" | "m4v" | "webm" | "mov" | "mkv")
+}
+
+/// 工程目录里能直接用的视频文件（往下一两层找），给演出台和专业模式的「选视频」列出来。
+/// 只认最近打开的工程目录；没有就返回空，让用户自己填路径。
+fn list_videos(app: &App, limit: usize) -> Vec<Value> {
+    let root = match app.current_root.lock().ok().and_then(|g| g.clone()) {
+        Some(r) => r,
+        None => return vec![],
+    };
+    let mut out: Vec<Value> = vec![];
+    let mut stack: Vec<(PathBuf, usize)> = vec![(root.clone(), 0)];
+    while let Some((dir, depth)) = stack.pop() {
+        let entries = match fs::read_dir(&dir) { Ok(e) => e, Err(_) => continue };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') { continue; }
+            if p.is_dir() {
+                if depth < 2 { stack.push((p, depth + 1)); }
+            } else if is_video_file(&p) {
+                let rel = p.strip_prefix(&root).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| name.clone());
+                let mb = entry.metadata().map(|m| m.len() as f64 / 1048576.0).unwrap_or(0.0);
+                out.push(json!({ "path": format!("@/{}", rel), "name": name, "mb": (mb * 10.0).round() / 10.0 }));
+                if out.len() >= limit { return out; }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.get("name").and_then(|v| v.as_str()).unwrap_or("").cmp(b.get("name").and_then(|v| v.as_str()).unwrap_or("")));
+    out
+}
 
 fn safe_name(name: &str) -> String {
     let cleaned: String = name.chars().map(|c| if c.is_alphanumeric() || "-_.·".contains(c) { c } else { '-' }).collect();
@@ -1291,6 +1621,7 @@ fn mcp_call(params: &Value, app: &App) -> Result<Value, String> {
                 "csv" => kexport::export_transcript_csv(&b.timeline),
                 "manifest" => kexport::export_manifest(&doc, &b.project, &b.timeline).unwrap_or_default(),
                 "json" => kexport::export_project_json(&doc, &b.project, &b.timeline).unwrap_or_default(),
+                "rgl-echo" => kexport::export_echo_safe_rgl(&b.project),
                 _ => kexport::export_rgl(&b.project, compat),
             };
             Ok(text_result(content))

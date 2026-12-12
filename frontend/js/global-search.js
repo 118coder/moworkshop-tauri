@@ -1,0 +1,206 @@
+/* 摸工坊 · 全局搜索（Ctrl/⌘+K）
+ * 参考 LetGal Studio「全局搜索」：一个框搜章节、片段、台词、指令、资源；
+ * 结果分组、命中高亮、正文/源码切换、点击定位到真实剧本行。
+ * 所有模式共用：定位时自动切到普通模式并选中那一行；AVG 模式则让 AVG 自己跟随选中。
+ */
+(function () {
+  'use strict';
+  const MW = window.MW;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const esc = MW.esc;
+
+  /* 从当前剧本收集可搜索条目。
+   * 每条：{ group, icon, title, sub, line, tags:[], raw, body }
+   * group 用于分组标题；line 是真实 1-based 行号，用于定位。 */
+  function collect() {
+    const out = [];
+    const lines = MW.lines();
+    const S = MW.S;
+    const ep = (S.source && S.source.episode) || '';
+
+    // 1) 章节：#s 行 + 时间轴章节
+    const seenChapterLine = new Set();
+    lines.forEach((text, i) => {
+      const m = String(text).match(/^\s*#s\s+(.+)$/i);
+      if (m) {
+        out.push({ group: '章节与片段', icon: 'book', title: m[1].trim(), sub: ep, line: i + 1,
+          tags: ['章节'], raw: text, body: '' });
+        seenChapterLine.add(i + 1);
+      }
+    });
+    if (!out.length && S.tl && S.tl.chapters) {
+      S.tl.chapters.forEach((c) => out.push({ group: '章节与片段', icon: 'book', title: c.title || '章节', sub: ep,
+        line: c.line || 1, tags: ['章节'], raw: '#s ' + (c.title || ''), body: '' }));
+    }
+
+    // 2) AVG 的 Fragment（用块首行代表段落起点）
+    try {
+      const avg = S.avg;
+      if (avg && avg.ready && typeof avg.search === 'function') {
+        // 不直接依赖内部数组；用下面的台词扫描顺带生成 Fragment 视图
+      }
+    } catch (e) {}
+
+    // 3) 台词 / 旁白 / 指令行
+    lines.forEach((text, i) => {
+      const raw = String(text);
+      const t = raw.trim();
+      if (!t || /^\s*#/.test(t)) return;
+      let kind = 'raw', title = t, tags = [], body = '';
+      const d = t.match(/^\[([^\]]+)\]:(.*)$/);            // [角色.表情]:台词
+      const n = t.match(/^(.+?)[:：](.*)$/);               // 角色:台词（宽松）
+      if (d) {
+        const who = d[1].split('.')[0];
+        title = d[2].trim() || '（空白台词）';
+        body = d[2].trim();
+        tags = ['正文', who];
+        kind = 'dialog';
+      } else if (n && !t.startsWith('<')) {
+        title = (n[2] || '').trim() || '（空白台词）';
+        body = (n[2] || '').trim();
+        tags = ['正文', n[1].trim()];
+        kind = 'dialog';
+      } else if (t.startsWith('<')) {
+        const tag = (t.match(/^<([^>]+)>/) || [])[1] || '指令';
+        title = tag + ' · ' + t.slice(t.indexOf('>') + 1).replace(/^:/, '').trim();
+        body = t;
+        tags = ['演出', tag];
+        kind = 'perf';
+      } else {
+        title = t; body = t; tags = ['正文'];
+      }
+      out.push({ group: kind === 'perf' ? '演出指令' : '台词与正文', icon: kind === 'perf' ? 'sparkle' : 'bubble',
+        title, sub: ep, line: i + 1, tags, raw, body });
+    });
+
+    // 4) 指令 / 效果目录（点击插入提示：不定位行，而是记一个 insert 模板）
+    const cat = S.catalog || {};
+    const addCmd = (name, group, icon) => {
+      if (!name) return;
+      out.push({ group: '指令与效果', icon: icon || 'wand', title: String(name), sub: group,
+        line: 0, tags: ['指令'], raw: String(name), body: '', hint: '指令' });
+    };
+    const presets = cat.presets || {};
+    Object.keys(presets).forEach((k) => {
+      const v = presets[k];
+      if (Array.isArray(v)) v.forEach((x) => addCmd(typeof x === 'string' ? x : (x.name || x.id || x.title), k, 'sparkle'));
+      else if (v && typeof v === 'object') Object.keys(v).slice(0, 40).forEach((kk) => addCmd(v[kk].name || v[kk].title || kk, k, 'sparkle'));
+    });
+    const looks = cat.looks || [];
+    if (Array.isArray(looks)) looks.slice(0, 60).forEach((x) => addCmd(typeof x === 'string' ? x : (x.name || x.title), '画面风格', 'wand'));
+
+    // 5) 角色 / 场景资源（来自工程素材表）
+    const doc = S.doc || {};
+    const chars = String(doc.chars || '');
+    chars.split(/[\r\n,，、]+/).map((s) => s.trim()).filter(Boolean).slice(0, 80).forEach((c) =>
+      out.push({ group: '角色与资源', icon: 'user', title: c, sub: '角色', line: 0, tags: ['角色'], raw: c, body: '' }));
+
+    return out;
+  }
+
+  /** 高亮命中片段：返回安全 HTML */
+  function hi(text, q) {
+    const s = String(text == null ? '' : text);
+    if (!q) return esc(s);
+    const i = s.toLowerCase().indexOf(q.toLowerCase());
+    if (i < 0) return esc(s);
+    return esc(s.slice(0, i)) + '<mark>' + esc(s.slice(i, i + q.length)) + '</mark>' + esc(s.slice(i + q.length));
+  }
+
+  let root = null;
+  function open(opts) {
+    opts = opts || {};
+    root = $('#cmdkRoot');
+    if (!root) return MW.toast('全局搜索容器不存在', 'warn');
+    const items = collect();
+    root.innerHTML = `<div class="cmdk gs"><div class="cmdk-box">
+      <div class="cmdk-input"><svg><use href="#i-search"/></svg>
+        <input placeholder="搜章节、片段、台词、指令、角色…" id="gsInput" aria-label="全局搜索">
+        <button class="gs-mode" id="gsMode" title="切换正文 / 源码">正文</button>
+      </div>
+      <div class="cmdk-list" id="gsList" role="listbox"></div>
+      <div class="cmdk-foot"><span><span class="kbd">↑↓</span> 选择</span><span><span class="kbd">Enter</span> 定位</span><span><span class="kbd">Esc</span> 关闭</span><span class="sp"></span><span id="gsCount"></span></div>
+    </div></div>`;
+    const input = $('#gsInput', root), list = $('#gsList', root), modeBtn = $('#gsMode', root), count = $('#gsCount', root);
+    let sel = 0, srcMode = false, filtered = [];
+
+    const groupsOf = (arr) => {
+      const order = ['章节与片段', '台词与正文', '演出指令', '指令与效果', '角色与资源'];
+      const map = new Map();
+      arr.forEach((x) => { if (!map.has(x.group)) map.set(x.group, []); map.get(x.group).push(x); });
+      const keys = [...map.keys()].sort((a, b) => {
+        const ia = order.indexOf(a), ib = order.indexOf(b);
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+      });
+      const rows = []; let idx = 0;
+      keys.forEach((k) => {
+        rows.push({ head: k });
+        map.get(k).forEach((x) => rows.push({ item: x, index: idx++ }));
+      });
+      return { rows, total: idx };
+    };
+
+    const draw = () => {
+      const { rows, total } = groupsOf(filtered);
+      const q = input.value.trim();
+      list.innerHTML = rows.map((r) => {
+        if (r.head) return `<div class="gs-group">${esc(r.head)}</div>`;
+        const x = r.item, active = r.index === sel;
+        const shown = srcMode ? x.raw : (x.body || x.title);
+        return `<div class="cmdk-item gs-item ${active ? 'active' : ''}" role="option" aria-selected="${active}" data-i="${r.index}">
+          <svg><use href="#i-${esc(x.icon || 'bubble')}"/></svg>
+          <span class="gs-main"><span class="gs-title">${hi(x.title, q)}</span>${srcMode && x.body ? `<span class="gs-src">${hi(x.raw, q)}</span>` : ''}</span>
+          <span class="gs-tags">${(x.tags || []).slice(0, 3).map((t) => `<span>${esc(t)}</span>`).join('')}</span>
+          ${x.line ? `<span class="gs-line">L${x.line}</span>` : ''}
+        </div>`;
+      }).join('') || '<div class="empty">没有匹配。换个关键词试试。</div>';
+      count.textContent = total + ' 个结果';
+      list.querySelectorAll('[data-i]').forEach((el) => {
+        el.onclick = () => execute(Number(el.dataset.i));
+        el.onmouseenter = () => { sel = Number(el.dataset.i); list.querySelectorAll('.gs-item').forEach((n) => n.classList.toggle('active', n === el)); };
+      });
+      const activeEl = list.querySelector('.gs-item.active');
+      if (activeEl) activeEl.scrollIntoView({ block: 'nearest' });
+    };
+
+    const execute = (i) => {
+      const x = filtered[i];
+      cleanup();
+      if (!x) return;
+      if (x.line) {
+        // 跨模式定位：统一走普通模式的 MW.selectLine；AVG 自己监听 selection 跟随
+        if (MW.S.mode !== 'normal') MW.setMode('normal');
+        MW.selectLine(x.line, { seek: true });
+        setTimeout(() => { try { MW.Editor.scrollToLine(x.line); } catch (e) {} }, 60);
+        MW.toast(`已定位到第 ${x.line} 行`, 'ok', 1400);
+      } else if (opts.onHint) {
+        opts.onHint(x);
+      } else {
+        MW.toast('这一项没有对应的剧本行', 'warn');
+      }
+    };
+
+    const apply = () => {
+      const q = input.value.trim().toLowerCase();
+      filtered = q ? items.filter((x) => (x.title + ' ' + x.body + ' ' + x.raw + ' ' + (x.sub || '') + ' ' + (x.tags || []).join(' ')).toLowerCase().includes(q)) : items.slice(0, 60);
+      if (filtered.length > 300) filtered = filtered.slice(0, 300);
+      sel = 0; draw();
+    };
+
+    const key = (e) => {
+      if (e.key === 'Tab') { e.preventDefault(); srcMode = !srcMode; modeBtn.textContent = srcMode ? '源码' : '正文'; draw(); }
+      else if (e.key === 'Escape') { e.preventDefault(); cleanup(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(filtered.length - 1, sel + 1); draw(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, sel - 1); draw(); }
+      else if (e.key === 'Enter') { e.preventDefault(); execute(sel); }
+    };
+    const cleanup = () => { if (root) root.innerHTML = ''; document.removeEventListener('keydown', key); };
+
+    modeBtn.onclick = () => { srcMode = !srcMode; modeBtn.textContent = srcMode ? '源码' : '正文'; input.focus(); draw(); };
+    input.oninput = apply;
+    document.addEventListener('keydown', key);
+    input.focus(); apply();
+  }
+
+  MW.GlobalSearch = { open, collect };
+})();

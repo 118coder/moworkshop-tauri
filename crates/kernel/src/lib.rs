@@ -11,6 +11,7 @@ pub mod layout;
 pub mod media;
 pub mod model;
 pub mod motion;
+pub mod perf;
 pub mod project;
 pub mod render;
 pub mod richtext;

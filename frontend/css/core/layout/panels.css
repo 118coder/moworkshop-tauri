@@ -1,0 +1,825 @@
+/* ============================================================
+   结构层 · panels
+   只管位置、尺寸、排列、层级；不出现颜色/字体/圆角/阴影。
+   由 tools/ui_skin/css_split.py 从旧 panels.css 机械拆出；
+   本文件里的规则都在 @layer structure 里。
+   ============================================================ */
+@layer structure {
+/* ============ 素材库 ============ */
+.lib-section {
+  margin-bottom: 14px;
+}
+
+.lib-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 2px 2px 8px;
+}
+
+.cast-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cast-card {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: center;
+  padding: 7px 8px;
+  cursor: pointer;
+  position: relative;
+}
+
+.cast-face {
+  width: 44px;
+  height: 52px;
+  overflow: hidden;
+  position: relative;
+}
+
+.cast-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 12%;
+  transform: scale(1.28);
+  transform-origin: 50% 18%;
+}
+
+.cast-face .ph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.cast-info {
+  min-width: 0;
+}
+
+.cast-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.cast-name .color-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+}
+
+.cast-name .var-dot {
+  flex: 0 0 auto;
+}
+
+.cast-meta {
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cast-vars {
+  display: flex;
+  gap: 3px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.var-dot {
+  padding: 0 3px;
+}
+
+.asset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.asset-card {
+  overflow: hidden;
+  cursor: pointer;
+  position: relative;
+}
+
+.asset-card:hover {
+  transform: translateY(-1px);
+}
+
+.asset-thumb {
+  aspect-ratio: 16/10;
+  width: 100%;
+  display: block;
+  position: relative;
+  overflow: hidden;
+}
+
+.asset-thumb canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.asset-thumb .overlay-name {
+  position: absolute;
+  left: 5px;
+  bottom: 4px;
+}
+
+.asset-card .meta {
+  padding: 4px 6px 5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.asset-card .meta .n {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audio-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.audio-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  cursor: pointer;
+}
+
+.audio-item .waveform {
+  width: 30px;
+}
+
+.audio-item .an {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.style-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.style-card {
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.style-card:hover {
+  transform: translateY(-1px);
+}
+
+.style-preview {
+  height: 54px;
+  position: relative;
+  overflow: hidden;
+}
+
+.style-preview .bubble-demo {
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: 9px;
+  height: 18px;
+}
+
+.style-preview .bubble-demo::before {
+  position: absolute;
+  left: 7px;
+  top: 5px;
+  width: 44%;
+  height: 2px;
+}
+
+.style-preview .face-demo {
+  position: absolute;
+  right: 12%;
+  top: 8px;
+  width: 16px;
+  height: 26px;
+}
+
+.style-meta {
+  padding: 5px 7px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.prop-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.prop-card {
+  padding: 9px 6px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.prop-card svg {
+  width: 19px;
+  height: 19px;
+}
+
+.tip-card {
+  margin-top: 8px;
+  padding: 10px;
+}
+
+.tip-card .k {
+  display: inline-flex;
+}
+
+/* ============ 剧本坞（段落视图） ============ */
+.script-view {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.script-toolbar {
+  height: 32px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 8px;
+}
+
+.script-toolbar .search {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.script-toolbar .search .input {
+  height: 23px;
+  width: 136px;
+}
+
+.script-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 3px 0 24px;
+}
+
+.srow {
+  display: grid;
+  grid-template-columns: 34px 3px 40px minmax(0, 1fr) auto;
+  gap: 0 8px;
+  padding: 5px 10px 5px 0;
+  position: relative;
+  cursor: default;
+  min-height: 34px;
+}
+
+.srow-gutter {
+  text-align: right;
+  padding-top: 5px;
+}
+
+.srow-rail {
+  margin: 3px 0;
+}
+
+.srow-avatar {
+  width: 40px;
+  height: 40px;
+  margin-top: -1px;
+}
+
+.srow-avatar .av {
+  width: 38px;
+  height: 42px;
+  overflow: hidden;
+  position: relative;
+}
+
+.srow-avatar .av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 14%;
+  transform: scale(1.35);
+  transform-origin: 50% 20%;
+}
+
+.srow-avatar .av .ph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.srow-main {
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.srow-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 16px;
+}
+
+.speaker .sub {
+  margin-left: 4px;
+}
+
+.srow-top .meta {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.srow-top .tag {
+  padding: 0 4px;
+}
+
+.srow-text {
+  margin-top: 2px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  cursor: text;
+  user-select: text;
+}
+
+.srow-text .rt-bg {
+  padding: 0 1px;
+}
+
+.srow-actions {
+  display: flex;
+  align-items: flex-start;
+  gap: 1px;
+  padding-top: 2px;
+}
+
+.srow-actions .icon-btn {
+  width: 22px;
+  height: 22px;
+}
+
+.srow-actions .icon-btn svg {
+  width: 12px;
+  height: 12px;
+}
+
+.srow.chapter {
+  grid-template-columns: 34px minmax(0,1fr) auto;
+  padding: 12px 10px 6px 0;
+  min-height: 0;
+}
+
+.chapter-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 42px;
+}
+
+.chapter-line .ch-title {
+  white-space: nowrap;
+}
+
+.chapter-line .ch-rule {
+  flex: 1;
+  height: 1px;
+}
+
+.srow.cmd {
+  grid-template-columns: 34px 3px 40px minmax(0,1fr) auto;
+  min-height: 27px;
+}
+
+.srow.cmd .cmd-icon {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  margin-top: 2px;
+}
+
+.srow.cmd .cmd-icon svg {
+  width: 12px;
+  height: 12px;
+}
+
+.srow.cmd .cmd-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.srow.cmd .cmd-name {
+  white-space: nowrap;
+}
+
+.srow.cmd .cmd-arg {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.srow.cmd .cmd-flags {
+  display: flex;
+  gap: 3px;
+}
+
+.srow.blank {
+  min-height: 14px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+.srow.blank .srow-gutter {
+  padding-top: 0;
+}
+
+.diag-row {
+  grid-column: 4 / -1;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 4px 0 2px;
+  padding: 5px 8px;
+}
+
+.diag-row .dcode {
+  margin-left: auto;
+}
+
+.diag-row .diag-msg {
+  flex: 1;
+}
+
+.diag-row .fix-btns {
+  display: flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.diag-row .fix-btns button {
+  height: 20px;
+  padding: 0 6px;
+}
+
+/* 源码视图 */
+.code-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  position: relative;
+}
+
+.code-gutter {
+  width: 40px;
+  flex: 0 0 40px;
+  padding: 8px 7px 60px;
+  text-align: right;
+  overflow: hidden;
+  user-select: none;
+}
+
+.code-area {
+  flex: 1 1 auto;
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.code-highlight, .code-input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 8px 12px 60px;
+  white-space: pre;
+  overflow: auto;
+}
+
+.code-highlight {
+  pointer-events: none;
+}
+
+.code-input {
+  resize: none;
+  user-select: text;
+  overflow: auto;
+}
+
+/* ============ 检查器 ============ */
+.ov-group {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.ov-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ov-field .lab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.seg-mini {
+  display: flex;
+  gap: 1px;
+  padding: 2px;
+}
+
+.seg-mini button {
+  flex: 1;
+  height: 23px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.seg-mini button svg {
+  width: 11px;
+  height: 11px;
+}
+
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pill {
+  height: 23px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pill .sw {
+  width: 10px;
+  height: 10px;
+}
+
+.text-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  margin-bottom: 6px;
+}
+
+.text-tools button {
+  width: 24px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+}
+
+.text-tools button svg {
+  width: 12px;
+  height: 12px;
+}
+
+.text-tools .divider.vert {
+  height: 12px;
+  margin: 0 2px;
+}
+
+.text-tools .native {
+  margin-left: auto;
+  padding-right: 4px;
+}
+
+.speech-rate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.speech-rate .input {
+  width: 58px;
+  height: 26px;
+  text-align: center;
+}
+
+.fx-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fx-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 7px;
+}
+
+.fx-item .fx-ico {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+}
+
+.fx-item .fx-ico svg {
+  width: 11px;
+  height: 11px;
+}
+
+.fx-item .fx-amt {
+  margin-left: auto;
+}
+
+.fx-item input[type="range"] {
+  width: 52px;
+}
+
+.fx-item .icon-btn {
+  width: 18px;
+  height: 18px;
+}
+
+.fx-item .icon-btn svg {
+  width: 10px;
+  height: 10px;
+}
+
+.fx-add-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.fx-add {
+  height: 25px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.fx-add svg {
+  width: 10px;
+  height: 10px;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+}
+
+.toggle-row .d {
+  margin-top: 1px;
+}
+
+.toggle {
+  width: 30px;
+  height: 17px;
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.toggle::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+}
+
+.toggle.on::after {
+  left: 15px;
+}
+
+.num-row {
+  display: grid;
+  grid-template-columns: 1fr 62px;
+  gap: 8px;
+  align-items: center;
+}
+
+.num-row .input {
+  height: 26px;
+  text-align: right;
+}
+
+.quote-card {
+  padding: 8px 9px;
+  margin-bottom: 8px;
+}
+
+.quote-card .who {
+  margin-bottom: 3px;
+}
+
+.timeline-mini {
+  height: 3px;
+  position: relative;
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.timeline-mini i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+/* 项目概览卡 */
+.project-card {
+  margin: 10px 12px 0;
+  padding: var(--s4, 16px);
+}
+
+.project-card .cover {
+  height: 62px;
+  margin-bottom: 10px;
+  overflow: hidden;
+  position: relative;
+}
+
+.project-card .cover canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.project-card .pd {
+  margin-top: 3px;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.stat-cell {
+  padding: 7px 8px;
+}
+
+.stat-cell .v {
+  margin-top: 1px;
+}
+
+.stat-cell .v small {
+  margin-left: 2px;
+}
+
+/* ============================================================
+   补充类：原 JS 内联结构的归位
+   ============================================================ */
+
+.library .lib-hint {
+  margin-top: 8px;
+}
+
+.srow.cmd .cmd-time {
+  margin-left: auto;
+}
+
+}

@@ -650,7 +650,7 @@
       }
       render();
     } catch (e) {
-      if (root) root.innerHTML = `<div style="grid-column:1/-1;padding:40px;color:#999">加载失败：${esc(e.message)}</div>`;
+      if (root) root.innerHTML = `<div class="en-load-error">加载失败：${esc(e.message)}</div>`;
     }
   }
 
@@ -887,7 +887,7 @@
               const open = !!S.charOpen[gr.name];
               return `<div class="en-cgroup ${on ? 'active' : ''}">
                 <button class="en-char" data-open="char-${esc(gr.name)}" title="${esc(gr.name)}">
-                  <span class="dot" style="background:${esc(gr.color || '#bbb')}"></span>
+                  <span class="dot" style="--dot:${esc(gr.color)}"></span>
                   <span class="nm">${esc(gr.name)}</span>
                   ${gr.diffs.length > 1 ? `<i class="sub">${gr.diffs.length}</i>` : ''}
                 </button>
@@ -917,7 +917,7 @@
     const map = new Map();
     const push = (name, diff, color) => {
       let g = map.get(name);
-      if (!g) { g = { name, color: color || '#bbb', diffs: [] }; map.set(name, g); }
+      if (!g) { g = { name, color: color || 'var(--fg-disabled)', diffs: [] }; map.set(name, g); }
       if (diff && g.diffs.indexOf(diff) < 0) g.diffs.push(diff);
       if (color) g.color = color;
     };
@@ -1215,20 +1215,20 @@
     let body;
     if (isImg) body = `<img loading="lazy" src="${esc(MW.assetURL(path))}" alt="" style="object-fit:${fit}" onerror="this.style.display='none'">`;
     else if (['Text', 'RichText', 'StrokeText', 'HPLabel'].includes(m.type)) {
-      body = `<div class="card-text-preview" style="color:${rgbaOf(m.args.color, '#333')}">测试文本 Aa 123</div>`;
+      body = `<div class="card-text-preview" style="color:${rgbaOf(m.args.color, 'var(--fg-1)')}">测试文本 Aa 123</div>`;
     } else if (['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow'].includes(m.type)) {
       body = `<div class="card-bubble-preview">测试气泡</div>`;
     } else if (m.type === 'PosGrid') {
       body = `<div class="card-grid-preview"></div>`;
     } else if (m.type === 'BezierCurve') {
-      body = `<div class="card-curve-preview"><svg viewBox="0 0 100 60"><path d="M8 52 C 25 5, 70 5, 92 44" fill="none" stroke="#00aaaa" stroke-width="2"/></svg></div>`;
+      body = `<div class="card-curve-preview"><svg viewBox="0 0 100 60"><path class="en-card-curve-path" d="M8 52 C 25 5, 70 5, 92 44" fill="none" stroke-width="2"/></svg></div>`;
     } else if (m.type === 'BGM' || m.type === 'Audio') {
       body = `<div class="card-audio-preview">${icon(m.type === 'BGM' ? 'music' : 'volume')}<span>${esc(m.type)}</span></div>`;
     } else {
       body = `<div class="ph">${icon(meta.icon)}</div>`;
     }
     return `<button class="en-card ${sel}" data-card="${i}">
-      <div class="head" style="background:${meta.color}">${esc(m.name)}</div>
+      <div class="head en-card-head"><span class="en-card-kind" style="--kind:${meta.color}"></span><span class="en-card-title">${esc(m.name)}</span></div>
       <div class="body">${body}</div>
     </button>`;
   }
@@ -1237,7 +1237,7 @@
     const p = (am && am.args.filepath) || portraitOf(name, diff);
     const sel = S.selDiff && S.selDiff.name === name && S.selDiff.diff === diff ? 'sel' : '';
     return `<button class="en-card ${sel}" data-diffcard="${i}">
-      <div class="head" style="background:#d4529c">${esc(name)} ${i + 1} ${esc(diff)}</div>
+      <div class="head en-card-head"><span class="en-card-kind" style="--kind:#d4529c"></span><span class="en-card-title">${esc(name)} ${i + 1} ${esc(diff)}</span></div>
       <div class="body">${p ? `<img loading="lazy" src="${esc(MW.assetURL(p))}" alt="" onerror="this.style.display='none'">` : `<div class="ph">${icon('user')}</div>`}</div>
     </button>`;
   }
@@ -1494,7 +1494,7 @@
       if (bm) {
         const bp = Array.isArray(bm.args.pos) ? bm.args.pos : [0, 0];
         const bs = bm.args.scale != null ? Number(bm.args.scale) : 1;
-        bubbleBox = `<div class="cv-obj" style="left:${bp[0]}px;top:${bp[1]}px;transform:scale(${bs});opacity:.96">
+        bubbleBox = `<div class="cv-obj en-char-bubble" style="left:${bp[0]}px;top:${bp[1]}px;transform:scale(${bs})">
           ${previewContent(bm)}<i class="h tl"></i><i class="h tr"></i><i class="h bl"></i><i class="h br"></i></div>`;
       }
     }
@@ -2409,13 +2409,14 @@
     const meta = doc.meta || (doc.meta = {});
     const cfg = doc.config || (doc.config = { width: 1920, height: 1080, frameRate: 30, zorder: [] });
     const host = document.createElement('div');
+    host.className = 'en-dlg';
     host.style.cssText = 'position:fixed;inset:0;z-index:9500;pointer-events:auto';
-    const fld = (id, label, val) => `<label style="display:grid;gap:4px;font-size:12px;color:#4a5058">${label}
-      <input id="${id}" value="${esc(val == null ? '' : val)}" style="height:32px;border:1px solid #cfd3d8;border-radius:4px;padding:0 8px"></label>`;
+    const fld = (id, label, val) => `<label class="en-dlg-field">${label}
+      <input class="input en-dlg-control" id="${id}" value="${esc(val == null ? '' : val)}"></label>`;
     host.innerHTML = `<div class="attr-mask" data-close="1"></div>
       <div class="attr-dlg" role="dialog" aria-label="项目设置" style="width:min(640px,94vw)">
         <div class="attr-head"><b>项目设置</b><span>${esc(meta.name || '未命名工程')}</span><button data-close="1">×</button></div>
-        <div style="padding:12px 16px;display:grid;gap:10px;grid-template-columns:1fr 1fr">
+        <div class="en-dlg-form en-dlg-form2 en-dlg-pad">
           ${fld('psName', '工程名', meta.name)}
           ${fld('psAuthor', '作者', meta.author)}
           ${fld('psCover', '封面路径', meta.cover)}
@@ -2424,8 +2425,8 @@
           ${fld('psHeight', '画布高', cfg.height)}
           ${fld('psFps', '帧率', cfg.frameRate)}
           ${fld('psZorder', '图层顺序（逗号分隔）', (cfg.zorder || []).join(','))}
-          <label style="grid-column:1/-1;display:grid;gap:4px;font-size:12px;color:#4a5058">描述
-            <textarea id="psDescribe" style="min-height:60px;border:1px solid #cfd3d8;border-radius:4px;padding:6px 8px">${esc(meta.describe || '')}</textarea></label>
+          <label class="en-dlg-field en-dlg-field-full">描述
+            <textarea class="textarea en-dlg-textarea" id="psDescribe">${esc(meta.describe || '')}</textarea></label>
         </div>
         <div class="attr-foot"><span class="tiny">画布宽高须为正偶数</span><span class="sp"></span>
           <button data-close="1">取消</button><button class="primary" id="psOk">确定</button></div>
@@ -2494,17 +2495,16 @@
       });
     });
     const host = document.createElement('div');
+    host.className = 'en-dlg';
     host.style.cssText = 'position:fixed;inset:0;z-index:9500;pointer-events:auto';
     host.innerHTML = `<div class="attr-mask" data-close="1"></div>
       <div class="attr-dlg" role="dialog" aria-label="选择文件路径" style="width:min(620px,92vw)">
         <div class="attr-head"><b>选择文件路径</b><span>${esc(m.type)} · ${esc(key)}</span><button data-close="1">×</button></div>
-        <div style="padding:12px 16px">
-          <input class="en-path-input" id="enPathInput" value="${esc(m.args[key] || '')}" placeholder="输入或粘贴完整路径"
-            style="width:100%;height:34px;padding:0 10px;border:1px solid #cfd3d8;border-radius:4px;font:12px var(--font-mono,Consolas,monospace)">
-          <div style="margin-top:10px;max-height:300px;overflow:auto;border:1px solid #e3e5e8;border-radius:4px">
-            ${known.length ? known.map((p) => `<button class="en-path-item" data-path="${esc(p)}"
-              style="display:block;width:100%;text-align:left;padding:6px 10px;border:0;border-bottom:1px solid #f0f1f2;background:#fff;font:11px var(--font-mono,Consolas,monospace);cursor:pointer">${esc(p)}</button>`).join('')
-              : '<div style="padding:14px;color:#8b9199;font-size:12px">工程里还没有可参考的路径，请直接输入</div>'}
+        <div class="en-dlg-pad">
+          <input class="input en-dlg-control en-dlg-mono-field en-path-input" id="enPathInput" value="${esc(m.args[key] || '')}" placeholder="输入或粘贴完整路径">
+          <div class="en-dlg-list">
+            ${known.length ? known.map((p) => `<button class="en-path-item en-dlg-path-item" data-path="${esc(p)}">${esc(p)}</button>`).join('')
+              : '<div class="en-dlg-empty">工程里还没有可参考的路径，请直接输入</div>'}
           </div>
         </div>
         <div class="attr-foot"><span></span><span class="sp"></span>
@@ -2587,23 +2587,23 @@
       field: x.field || 'filepath', invalid: x.path || '', next: '',
     }));
     const host = document.createElement('div');
+    host.className = 'en-dlg';
     host.style.cssText = 'position:fixed;inset:0;z-index:9600;pointer-events:auto';
     const rowHTML = (r) => `<tr data-row="${r.no - 1}">
-        <td style="padding:5px 6px;text-align:center;color:#8b9199">${r.no}</td>
-        <td style="padding:5px 6px">${esc(r.name)}</td>
-        <td style="padding:5px 6px;font-family:var(--font-mono,Consolas,monospace);font-size:11px">${esc(r.file)}</td>
-        <td style="padding:5px 6px;font-family:var(--font-mono,Consolas,monospace);font-size:11px;color:#b04a4a;word-break:break-all" title="${esc(r.invalid)}">${esc(r.invalid)}</td>
-        <td style="padding:5px 6px"><input class="rel-next" data-i="${r.no - 1}" value="${esc(r.next)}" placeholder="留空或点搜索"
-          style="width:100%;min-width:180px;height:26px;border:1px solid #cfd3d8;border-radius:4px;padding:0 6px;font:11px var(--font-mono,Consolas,monospace)"></td>
+        <td class="en-dlg-td en-dlg-td-no">${r.no}</td>
+        <td class="en-dlg-td">${esc(r.name)}</td>
+        <td class="en-dlg-td en-dlg-mono-text">${esc(r.file)}</td>
+        <td class="en-dlg-td en-dlg-mono-text en-dlg-path-bad" title="${esc(r.invalid)}">${esc(r.invalid)}</td>
+        <td class="en-dlg-td"><input class="rel-next input en-dlg-cell-input en-dlg-mono-input" data-i="${r.no - 1}" value="${esc(r.next)}" placeholder="留空或点搜索"></td>
       </tr>`;
     host.innerHTML = `<div class="attr-mask" data-close="1"></div>
       <div class="attr-dlg" role="dialog" aria-label="重新定位媒体" style="width:min(1000px,96vw)">
         <div class="attr-head"><b>重新定位媒体</b><span id="relStat">[0/${rows.length}]</span><button data-close="1">×</button></div>
-        <div style="padding:8px 12px;max-height:54vh;overflow:auto">
-          <table style="width:100%;border-collapse:collapse;font-size:12px">
-            <thead><tr style="background:#f5f6f7;color:#5a6068">
-              <th style="padding:6px;width:44px">序号</th><th style="padding:6px;width:120px">媒体名</th>
-              <th style="padding:6px;width:130px">文件名</th><th style="padding:6px">脱机路径</th><th style="padding:6px;width:34%">新路径</th>
+        <div class="en-dlg-scroll">
+          <table class="en-dlg-table">
+            <thead><tr class="en-dlg-thead">
+              <th class="en-dlg-th en-dlg-th-no">序号</th><th class="en-dlg-th en-dlg-th-name">媒体名</th>
+              <th class="en-dlg-th en-dlg-th-file">文件名</th><th class="en-dlg-th">脱机路径</th><th class="en-dlg-th en-dlg-th-next">新路径</th>
             </tr></thead>
             <tbody>${rows.map(rowHTML).join('')}</tbody>
           </table>
@@ -2717,24 +2717,24 @@
     const degree = rest[2] || '1.0';
     const roleplay = rest[3] || 'Default';
     const host = document.createElement('div');
+    host.className = 'en-dlg';
     host.style.cssText = 'position:fixed;inset:0;z-index:9500;pointer-events:auto';
     host.innerHTML = `<div class="attr-mask" data-close="1"></div>
       <div class="attr-dlg" role="dialog" aria-label="语音选择" style="width:min(560px,92vw)">
         <div class="attr-head"><b>语音选择</b><span>${esc(name)} · ${esc(subtype)}</span><button data-close="1">×</button></div>
-        <div style="padding:12px 16px;display:grid;gap:10px">
-          <label style="display:grid;gap:4px;font-size:12px;color:#4a5058">引擎
-            <select id="vcEngine" style="height:32px;border:1px solid #cfd3d8;border-radius:4px;padding:0 8px">
+        <div class="en-dlg-form en-dlg-pad">
+          <label class="en-dlg-field">引擎
+            <select class="select en-dlg-control" id="vcEngine">
               ${['Aliyun', 'Azure', 'Tencent', 'Beats', 'System'].map((e) => `<option ${e === engine ? 'selected' : ''}>${e}</option>`).join('')}
             </select></label>
-          <label style="display:grid;gap:4px;font-size:12px;color:#4a5058">音源 / 角色
-            <input id="vcSpeaker" value="${esc(speaker)}" placeholder="例如 zh-CN-XiaoxiaoNeural / zhimi_emo"
-              style="height:32px;border:1px solid #cfd3d8;border-radius:4px;padding:0 8px;font-family:var(--font-mono,Consolas,monospace)"></label>
-          <div id="vcAzure" style="display:${engine === 'Azure' ? 'grid' : 'none'};gap:8px;grid-template-columns:1fr 1fr 1fr">
-            <label style="display:grid;gap:4px;font-size:12px;color:#4a5058">风格<input id="vcStyle" value="${esc(style)}" style="height:32px;border:1px solid #cfd3d8;border-radius:4px;padding:0 8px"></label>
-            <label style="display:grid;gap:4px;font-size:12px;color:#4a5058">程度<input id="vcDegree" value="${esc(degree)}" style="height:32px;border:1px solid #cfd3d8;border-radius:4px;padding:0 8px"></label>
-            <label style="display:grid;gap:4px;font-size:12px;color:#4a5058">角色扮演<input id="vcRoleplay" value="${esc(roleplay)}" style="height:32px;border:1px solid #cfd3d8;border-radius:4px;padding:0 8px"></label>
+          <label class="en-dlg-field">音源 / 角色
+            <input class="input en-dlg-control en-dlg-mono-field" id="vcSpeaker" value="${esc(speaker)}" placeholder="例如 zh-CN-XiaoxiaoNeural / zhimi_emo"></label>
+          <div id="vcAzure" class="en-dlg-azure" style="display:${engine === 'Azure' ? 'grid' : 'none'}">
+            <label class="en-dlg-field">风格<input class="input en-dlg-control" id="vcStyle" value="${esc(style)}"></label>
+            <label class="en-dlg-field">程度<input class="input en-dlg-control" id="vcDegree" value="${esc(degree)}"></label>
+            <label class="en-dlg-field">角色扮演<input class="input en-dlg-control" id="vcRoleplay" value="${esc(roleplay)}"></label>
           </div>
-          <div class="tiny" style="color:#8b9199">语音合成后端未接入，本页只编辑角色表 Voice 字段；试听/合成留待内核支持。</div>
+          <div class="tiny">语音合成后端未接入，本页只编辑角色表 Voice 字段；试听/合成留待内核支持。</div>
         </div>
         <div class="attr-foot"><button id="vcCopy">复制参数</button><span class="sp"></span>
           <button data-close="1">取消</button><button id="vcClear">清除语音</button><button class="primary" id="vcOk">确定</button></div>

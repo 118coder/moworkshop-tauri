@@ -1,0 +1,175 @@
+/* ============================================================
+   皮肤「Lucian」· 契约 token
+   ------------------------------------------------------------
+   把摸工坊的契约 token 指到 Lucian 官方色板（--ux-*，见 vendor/lucian-tokens.css）。
+   标【必填】的亮 / 暗两套都给全；没写的自动落回 css/core/tokens.css 的默认值。
+   ============================================================ */
+@layer tokens {
+
+:root {
+  color-scheme: light;
+
+  /* ---------- 表面【必填】---------- */
+  --bg-app: var(--ux-page);              /* 暖灰纸底 */
+  --bg-surface: var(--ux-surface);       /* 面板 */
+  --bg-sunken: var(--ux-surface-2);      /* 凹陷槽 */
+  --bg-raised: var(--ux-surface);        /* 浮层 */
+  --bg-rail: var(--ux-ink);              /* 图标栏：亮色下用墨色反白（Lucian #039 胶囊 / #437 提示的用法） */
+  --fg-rail: rgba(244, 240, 232, .58);
+  --fg-rail-active: var(--ux-accent-ink);
+  --rail-hover: rgba(255, 255, 255, .08);
+  --bg-inverse: var(--ux-ink);           /* 反色底（提示气泡）：亮色下墨底白字 */
+  --fg-inverse: var(--ux-surface);
+
+  /* ---------- 文字【必填】----------
+     Lucian 的三级墨色 #8E8A97 在纸底上只有 3.0:1（正文要求 4.5:1），
+     所以弱文字往二级墨色靠一点：约 #6C6874，在纸底 / 白面 / 凹槽上都 ≥ 4.4:1。 */
+  --fg-1: var(--ux-ink);
+  --fg-2: var(--ux-ink-2);
+  --fg-3: color-mix(in srgb, var(--ux-ink-3) 38%, var(--ux-ink-2));
+  --fg-disabled: color-mix(in srgb, var(--ux-ink-3) 62%, var(--ux-surface));
+  --fg-on-accent: var(--ux-accent-ink);
+
+  /* ---------- 强调色【必填】----------
+     官方强调色 #6A57F2 当字用在纸底上只有 4.4:1，往墨色压 10%（约 #604EE1）后各处都 ≥ 4.7:1，
+     肉眼看不出差别；--accent-2 只用于图形点缀，不拿来当字。 */
+  --accent: color-mix(in srgb, var(--ux-accent) 90%, var(--ux-ink));
+  --accent-2: var(--ux-accent-2);
+
+  /* ---------- 状态色【必填】---------- */
+  --ok: var(--ux-mint);
+  --warn: var(--ux-warn);
+  --danger: var(--ux-danger);
+  --info: var(--ux-accent-2);
+
+  /* ---------- 线条【必填】---------- */
+  --line-1: var(--ux-line);
+  --line-2: var(--ux-line-2);
+
+  /* ---------- 交互罩【必填】---------- */
+  --hover: rgba(22, 21, 27, .05);
+  --press: rgba(22, 21, 27, .09);
+
+  /* ---------- 强调色派生：直接用 Lucian 自己的淡底 ---------- */
+  --accent-soft: var(--ux-accent-soft);
+  --accent-ink: var(--accent);
+
+  /* 状态色的文字版：Lucian 的薄荷绿 / 橙 / 品红当字用只有 3.3~4.4:1，各往墨色压一截 */
+  --ok-ink: color-mix(in srgb, var(--ux-mint) 70%, var(--ux-ink));
+  --warn-ink: color-mix(in srgb, var(--ux-warn) 70%, var(--ux-ink));
+  --danger-ink: color-mix(in srgb, var(--ux-danger) 84%, var(--ux-ink));
+  --info-ink: color-mix(in srgb, var(--ux-accent-2) 72%, var(--ux-ink));
+
+  /* ---------- 其它交互派生 ---------- */
+  --selection: color-mix(in srgb, var(--ux-accent) 24%, transparent);
+  --highlight: rgba(255, 255, 255, .2);   /* 取自 #440 主按钮：inset 0 1px 0 rgba(255,255,255,.2) */
+
+  /* ---------- 内容分类色（时间轴片段 / AVG Block / 说话人标记）----------
+     不是 Lucian 的现成 token：按它的色系自己配的一组（蓝 / 紫 / 品红 / 青 / 绿 / 橙 / 红），
+     亲缘关系沿用旧设计：旁白≈音乐、场景≈背景、特效≈警告色 */
+  --kind-dialog: #2F8FE0;
+  --kind-narration: #7B61FF;
+  --kind-scene: #3D8BFF;
+  --kind-perf: #E0663F;
+  --kind-logic: #119C72;
+  --kind-music: #B04FD0;
+  --kind-sfx: #1FB89A;
+  --kind-bg: #3D8BFF;
+  --kind-fx: #D6731E;
+  --kind-title: #C98A12;
+  --kind-dice: #D93A55;
+  --playhead: var(--ux-danger);
+
+  /* ---------- 字体：Latin 走 Lucian 的 Pretendard 栈，中文落到雅黑 ---------- */
+  --font-ui: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  --font-display: var(--font-ui);
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+
+  /* ---------- 形状：比默认略圆润（对照 #416 页签 14/10、#435 Toast 16、#437 工具条 16）---------- */
+  --r-1: 5px;      /* 徽标、片段 */
+  --r-2: 8px;      /* 小控件 */
+  --r-3: 9px;      /* 按钮、输入框 */
+  --r-4: 14px;     /* 卡片、菜单 */
+  --r-5: 18px;     /* 弹窗 */
+  --ctl-h: 28px;
+  --ctl-h-sm: 24px;
+  --ctl-h-lg: 32px;
+
+  /* ---------- 阴影：Lucian 的双层叠法（贴身一层 + 远一层，取自 #416 / #437）---------- */
+  --shadow-1: 0 1px 2px var(--ux-shadow), 0 6px 14px -8px var(--ux-shadow-strong);
+  --shadow-2: 0 1px 2px var(--ux-shadow), 0 12px 28px -14px var(--ux-shadow-strong);
+  --shadow-3: 0 2px 6px var(--ux-shadow), 0 14px 30px -14px var(--ux-shadow-strong);
+  --shadow-accent: 0 10px 22px -12px var(--ux-accent);
+
+  /* ---------- 动效：Lucian 官方缓动 ---------- */
+  --ease-out: var(--ux-ease);
+  --ease-spring: var(--ux-spring);
+}
+
+/* ============================================================
+   暗色：同样一套名字，只换取值
+   ============================================================ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-app: var(--ux-page);
+  --bg-surface: var(--ux-surface);
+  --bg-sunken: var(--ux-surface-2);
+  --bg-raised: var(--ux-surface-2);
+  --bg-rail: var(--ux-page);             /* 暗色下图标栏不再反白 */
+  --fg-rail: rgba(244, 240, 232, .58);
+  --fg-rail-active: var(--ux-ink);
+  --rail-hover: rgba(255, 255, 255, .08);
+  --bg-inverse: var(--ux-surface-3);     /* 暗色下提示气泡改成浮起的浅面 */
+  --fg-inverse: var(--ux-ink);
+
+  --fg-1: var(--ux-ink);
+  --fg-2: var(--ux-ink-2);
+  --fg-3: color-mix(in srgb, var(--ux-ink-3) 46%, var(--ux-ink-2));  /* 官方 .42 透明度只有 3.7:1，提到 .56 */
+  --fg-disabled: color-mix(in srgb, var(--ux-ink) 38%, var(--ux-surface));
+  --fg-on-accent: var(--ux-accent-ink);
+
+  --accent: var(--ux-accent);
+  --accent-2: var(--ux-accent-2);
+
+  --ok: var(--ux-mint);
+  --warn: var(--ux-warn);
+  --danger: var(--ux-danger);
+  --info: var(--ux-accent-2);
+
+  --line-1: var(--ux-line);
+  --line-2: var(--ux-line-2);
+
+  --hover: rgba(255, 255, 255, .07);
+  --press: rgba(255, 255, 255, .12);
+
+  --accent-soft: var(--ux-accent-soft);
+  --accent-ink: var(--ux-accent);
+  --ok-ink: var(--ux-mint);      /* 暗色下状态色本来就是亮的，文字版 = 原色 */
+  --warn-ink: var(--ux-warn);
+  --danger-ink: var(--ux-danger);
+  --info-ink: var(--ux-accent-2);
+
+  --selection: color-mix(in srgb, var(--ux-accent) 30%, transparent);
+  --highlight: rgba(255, 255, 255, .1);
+
+  --kind-dialog: #7DB4FF;
+  --kind-narration: #B7A4FF;
+  --kind-scene: #8FB8FF;
+  --kind-perf: #FF9A78;
+  --kind-logic: #7EE8C0;
+  --kind-music: #D9A8FF;
+  --kind-sfx: #A5F2D3;
+  --kind-bg: #8FB8FF;
+  --kind-fx: #FFB26B;
+  --kind-title: #FFCF6B;
+  --kind-dice: #FF7D8C;
+
+  --shadow-1: 0 1px 2px var(--ux-shadow), 0 6px 14px -8px var(--ux-shadow-strong);
+  --shadow-2: 0 1px 2px var(--ux-shadow), 0 12px 28px -14px var(--ux-shadow-strong);
+  --shadow-3: 0 2px 6px var(--ux-shadow), 0 14px 30px -14px var(--ux-shadow-strong);
+}
+
+}

@@ -1,0 +1,12 @@
+{
+  "id": "_template",
+  "name": "我的皮肤",
+  "version": "0.1.0",
+  "author": "你的名字",
+  "desc": "一句话描述这套皮肤。",
+  "accent": "#127fae",
+  "schemes": ["light", "dark"],
+  "default": false,
+  "enhance": false,
+  "entry": "skin.css"
+}

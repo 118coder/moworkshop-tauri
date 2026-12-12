@@ -1,0 +1,498 @@
+/* ============================================================
+   结构层 · ui-buttons
+   只管位置、尺寸、排列、层级；不出现颜色/字体/圆角/阴影。
+   由 tools/ui_skin/css_split.py 从旧 ui-buttons.css 机械拆出；
+   本文件里的规则都在 @layer structure 里。
+   ============================================================ */
+@layer structure {
+/* ---------- 基础文本按钮（Material Text button） ---------- */
+.btn {
+  height: var(--ctl-h);
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.btn.primary:active {
+  transform: translateY(.5px);
+}
+
+.btn:disabled, .btn.primary:disabled, .btn.ghost:disabled, .icon-btn:disabled {
+  cursor: default;
+  transform: none;
+}
+
+.btn.small {
+  height: var(--ctl-h-sm);
+  padding: 0 11px;
+}
+
+.btn.small svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ---------- 图标按钮（Material Icon button，方形连续圆角） ---------- */
+.icon-btn {
+  width: 32px;
+  height: 32px;
+  display: inline-grid;
+  place-items: center;
+  position: relative;
+}
+
+.icon-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.icon-btn:disabled {
+  cursor: default;
+}
+
+/* ---------- 顶栏控件 ---------- */
+.topbar .icon-btn {
+  width: 30px;
+  height: 30px;
+}
+
+.topbar .ai-btn {
+  height: 30px;
+  padding: 0 14px;
+  gap: 6px;
+}
+
+.topbar .mcp-btn {
+  height: 30px;
+  padding: 0 12px;
+}
+
+.topbar .btn.primary {
+  height: 30px;
+  padding: 0 16px;
+}
+
+/* 分段控件（Material Segmented button） */
+.topbar .seg.mode-switch, .tl-head .seg, .seg#qualitySeg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+  padding: 3px;
+}
+
+.topbar .seg.mode-switch button, .tl-head .seg button, .seg#qualitySeg button {
+  height: 24px;
+  padding: 0 12px;
+}
+
+/* 项目胶囊 */
+.topbar .project-chip {
+  height: 30px;
+  padding: 0 12px;
+  gap: 7px;
+}
+
+.echo-rail .rail-btn.active::after {
+  display: none;
+}
+
+/* ---------- 标签页（Material Primary tabs / pill） ---------- */
+.library .lib-tab, .dock-tab, .insp-tab {
+  height: 28px;
+  padding: 0 11px;
+}
+
+/* ---------- 普通模式：分类、卡片、底部动作条 ---------- */
+.en-cat {
+  padding: 7px 10px;
+}
+
+.en-ep {
+  padding: 6px 10px;
+}
+
+.en-search input {
+  height: 30px;
+}
+
+.en-search button {
+  height: 30px;
+  padding: 0 16px;
+}
+
+.en-card:hover {
+  transform: translateY(-2px);
+}
+
+.en-card .head {
+  height: 28px;
+}
+
+/* 底部动作条：改成浅色工具条 + Material 按钮 */
+.en-actions {
+  padding: 0 14px;
+  gap: 8px;
+}
+
+.en-actions button {
+  height: 32px;
+  padding: 0 16px;
+}
+
+.en-actions .status {
+  padding: 4px 12px;
+}
+
+/* 属性区小按钮（Material Filled-tonal） */
+.en-row .mini {
+  height: 28px;
+  padding: 0 13px;
+}
+
+/* ---------- 专业模式快捷演出条 ---------- */
+.pro-quickbar {
+  padding: 6px 10px;
+}
+
+.pro-quickbar button {
+  height: 28px;
+  padding: 0 12px;
+}
+
+.transport .play-btn {
+  width: 36px;
+  height: 36px;
+}
+
+.transport .play-btn:hover {
+  transform: none;
+}
+
+.transport .play-btn:active {
+  transform: scale(.97);
+}
+
+/* 速度胶囊 / 小标签（Material chip） */
+.speed-chip, .chip {
+  height: 28px;
+  padding: 0 12px;
+}
+
+/* ---------- 弹窗按钮 ---------- */
+.modal-foot .btn {
+  min-width: 84px;
+}
+
+/* 分类头「新增」：Outlined 小胶囊 */
+.en-sec-head .add {
+  height: 20px;
+  padding: 0 9px;
+}
+
+/* 时间轴轨道名：加宽 + 省略号，避免专业模式被截断 */
+.tl-gutter {
+  width: 104px;
+  min-width: 104px;
+}
+
+.lane-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lane-label svg {
+  flex: 0 0 auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+.en-card:hover {
+  transform: none;
+}
+}
+
+/* ===== Layer 4 · 简洁皮肤（最后加载） ===== */
+    /* ------------------------------------------------------------
+    目标：一纸白、三层灰、一处蓝。全部为覆盖层，不改 DOM / 不动 JS。
+    顺序：① 深色残留 ② 结构对齐 ③ 专业模式纵向预算
+    ④ 收尾 ⑤ 补充（白底上仍发黑的控件）
+    ① token 已统一收口于 echo-ui.css :root，本文件不再定义色值
+    ------------------------------------------------------------ */
+/* 状态栏 24px：#app 底行与普通模式浮层一起对齐，避免 2px 缝 */
+#app {
+  grid-template-rows: var(--top-h) minmax(0, 1fr) var(--status-h);
+}
+
+#echoNormal {
+  top: var(--top-h);
+  bottom: var(--status-h);
+}
+
+/* 全站 tooltip：深底深字 → 墨底白字 */
+[data-tip]::after {
+  padding: 4px 8px;
+}
+
+/* 项目概览卡：纯黑封面 + 四个灰块 → 白卡 + 浅灰封面 + 浅底格子 */
+.project-card {
+  padding: var(--s4);
+}
+
+/* 舞台底座：删掉 16px 棋盘格噪点与盖在作品上的颗粒层 */
+.stage-area {
+  padding: 12px 16px;
+}
+
+.stage-grain {
+  display: none;
+}
+
+.tl-gutter .ruler-spacer {
+  height: var(--ruler-h);
+  flex: 0 0 var(--ruler-h);
+}
+
+/* 标尺：章节名与秒刻度不再叠字 */
+.tl-ruler {
+  height: var(--ruler-h);
+  flex: 0 0 var(--ruler-h);
+}
+
+.tl-ruler .tick span {
+  top: 18px;
+}
+
+.tl-ruler .chapter-span {
+  top: 3px;
+  height: 17px;
+}
+
+.snap-line {
+  top: var(--ruler-h);
+}
+
+.tl-empty {
+  inset: var(--ruler-h) 0 0;
+}
+
+/* 横条高度只留三档：32 / 40 / 24 */
+.library .panel-head, .insp-head, .tl-head {
+  height: var(--bar-h);
+  min-height: var(--bar-h);
+}
+
+.statusbar {
+  height: var(--status-h);
+  min-height: var(--status-h);
+}
+
+.transport {
+  height: var(--bar-h-lg);
+}
+
+/* 片段：统一灰底 + 左侧 3px 语义色条 */
+.clip {
+  top: 3px;
+  bottom: 3px;
+}
+
+.clip.selected {
+  z-index: 2;
+}
+
+.library .panel-head .icon-btn, .stage-tools .icon-btn, .stage-topbar .stage-tools .icon-btn, .tl-head .icon-btn, .insp-head .icon-btn, .dock-tools .icon-btn {
+  width: 24px;
+  height: 24px;
+}
+
+/* ---------- ④ 专业模式纵向预算 ---------- */
+body[data-mode="pro"] .pro-quickbar {
+  height: 36px;
+  padding: 0 var(--s2);
+  margin: 0;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+}
+
+.pro-quickbar::-webkit-scrollbar {
+  display: none;
+}
+
+.pro-quickbar .qlabel {
+  display: none;
+}
+
+.pro-quickbar button {
+  height: 24px;
+  padding: 0 8px;
+  flex: 0 0 auto;
+}
+
+body[data-mode="pro"] .stage-area {
+  min-height: 300px;
+}
+
+/* 左右面板宽、剧本坞 / 时间轴 / 走带的高度：全部读 token，见 budget.css 与 controls.css */
+
+/* 剧本坞：JS 已把 #scriptSearchWrap / #filterToggle reparent 进 dock-tools，工具栏可整行隐藏 */
+body[data-mode="pro"] .script-toolbar {
+  display: none;
+}
+
+body[data-mode="pro"] #scriptSearchWrap {
+  position: absolute;
+  top: 30px;
+  right: 8px;
+  width: 200px;
+  z-index: 8;
+  padding: 6px;
+}
+
+body[data-mode="pro"] #scriptSearchWrap svg {
+  width: 12px;
+  height: 12px;
+}
+
+body[data-mode="pro"] #scriptSearchWrap .input {
+  height: 28px;
+}
+
+/* 查找/筛选：并入 dock-tools 后统一 24px 图标按钮 */
+body[data-mode="pro"] #findBtn, body[data-mode="pro"] #filterToggle {
+  width: 24px;
+  height: 24px;
+}
+
+/* 播放头：1px --danger + 9px 三角（覆盖 echo-ui.css 的旧 2px 红） */
+.playhead {
+  width: 1px;
+}
+
+.playhead::before {
+  top: 0;
+  left: -5px;
+  width: 11px;
+  height: 9px;
+}
+
+/* 图标两档：12 / 14，且不再被 flex 压缩 */
+.lib-tab svg, .insp-tab svg, .lane-label svg {
+  width: 12px;
+  height: 12px;
+}
+
+.topbar .icon-btn svg, .dock-tools svg {
+  width: 14px;
+  height: 14px;
+}
+
+svg {
+  flex: 0 0 auto;
+}
+
+/* 空态 */
+.cast-list:empty::after, .asset-grid:empty::after, .audio-list:empty::after {
+  display: block;
+  padding: 24px 12px;
+  text-align: center;
+}
+
+.tl-lanes:empty::after {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+/* 滚动条统一 */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+/* 标尺可点拖 */
+.tl-ruler {
+  cursor: pointer;
+}
+
+.tl-ruler:active {
+  cursor: ew-resize;
+}
+
+.toggle.on::after {
+  left: 15px;
+}
+
+.topbar .project-chip.dirty .name::after {
+  margin-left: 2px;
+}
+
+/* 编译失败可点：光标 + hover 反馈（点了进问题清单） */
+.topbar .compile-state.clickable {
+  cursor: pointer;
+}
+
+/* 弹窗只读值（分辨率 / 帧率 等）：与 .input 同高同框，替代内联样式 */
+.field .val {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 9px;
+  user-select: text;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- ⑨ 第二轮收口（C2 / C3） ---------- */
+    /* C2：黑场无提示 —— 舞台里确实没有画面时，给一句可执行的话
+    （.stage-frame 在 stage.css 里已是 position:relative，::after 有参照；绝对定位不参与 flex 布局） */
+body[data-mode="pro"] .stage-area.no-scene .stage-frame::after {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: calc(100% - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  z-index: 3;
+}
+
+    /* C3：两列表单里的标签独占一行、不被压成半截；下拉框改单列全宽
+    （原生 select 的选中项文字不受 text-overflow 控制，两列必然截断） */
+.field-row .field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.field-row .field > label {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.field-row:has(> .field > .select) {
+  grid-template-columns: minmax(0,1fr);
+}
+
+/* 检查器里的下拉再省 6px 给文字（箭头从 9px 收到 6px），「跟随角色表（无）」这类长选项也不再被吃掉 */
+.insp-body .select {
+  padding-right: 20px;
+}
+
+}

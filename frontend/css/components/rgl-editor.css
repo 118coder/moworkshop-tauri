@@ -1,0 +1,408 @@
+/* ============================================================
+   组件层 · rgl-editor（普通模式「剧本」页签的源码编辑器）
+   行号栏 + 高亮镜像层 + 动作条 + 联想/右键弹层 + 查找条 + IPW 叠加层。
+   位置与尺寸在 core/layout/rgl-editor.css，这里只放视觉。
+   选择器沿用旧 rgl-editor.css，替换为契约 token。
+   ============================================================ */
+@layer components {
+
+/* ---------- 1. 行号栏 ---------- */
+body[data-mode="normal"] .rgl-gutter {
+  background: var(--bg-surface);
+  border-right: 1px solid var(--line-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+  line-height: 20px;
+  color: var(--fg-3);
+}
+
+body[data-mode="normal"] .rgl-gutter .ln:hover {
+  color: var(--fg-2);
+}
+
+body[data-mode="normal"] .rgl-gutter .ln.active {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  font-weight: var(--fw-semibold);
+}
+
+body[data-mode="normal"] .rgl-gutter .ln.err {
+  color: var(--danger-ink);
+  background: var(--danger-soft);
+  font-weight: var(--fw-semibold);
+}
+
+body[data-mode="normal"] .rgl-gutter .ln.warn {
+  color: var(--warn-ink);
+  background: var(--warn-soft);
+  font-weight: var(--fw-semibold);
+}
+
+body[data-mode="normal"] .rgl-gutter .ln.preview {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+
+body[data-mode="normal"] .rgl-rail-sep {
+  background: var(--line-1);
+}
+
+body[data-mode="normal"] .rgl-findinfo {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+/* ---------- 2. 编辑区：高亮镜像 + 透明输入 ---------- */
+body[data-mode="normal"] .rgl-editor {
+  background: var(--bg-surface);
+  border-top: 1px solid var(--line-1);
+}
+
+/* 键盘走进剧本编辑器：输入层是透明的（描边画不出来），所以把焦点环画在外框内侧；鼠标点进来不变 */
+body[data-mode="normal"] .rgl-editor:has(.rgl-input:focus-visible) { box-shadow: inset 0 0 0 2px var(--focus); }
+
+/* 皮肤层可能把 .ux 下的表单控件重置为 font/color:inherit；
+   把字体与透明字色放在父容器 .rgl-area 上，透明 textarea 靠继承拿到与高亮层完全一致的度量。 */
+body[data-mode="normal"] .rgl-area {
+  color: transparent;
+  font-family: var(--font-mono);
+  font-size: var(--fs-3);
+  line-height: 20px;
+}
+
+body[data-mode="normal"] .rgl-highlight, body[data-mode="normal"] .rgl-input {
+  border: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-3);
+  line-height: 20px;
+  letter-spacing: 0;
+  tab-size: 2;
+}
+
+body[data-mode="normal"] .rgl-highlight {
+  color: var(--fg-1);
+  background: var(--bg-surface);
+}
+
+body[data-mode="normal"] .rgl-input {
+  color: transparent;
+  caret-color: var(--accent);
+  background: transparent;
+  outline: none;
+}
+
+body[data-mode="normal"] .rgl-input::selection {
+  background: var(--selection);
+}
+
+/* 语法着色：全部用「文字版」token（成品色当字用不够深）。
+   标签=信息蓝 / 关键字=强调色 / 字符串=绿 / 媒体引用=橙 / 注释=弱文字 */
+body[data-mode="normal"] .rgl-b {
+  color: var(--info-ink);
+  font-weight: var(--fw-medium);
+}
+
+body[data-mode="normal"] .rgl-k {
+  color: var(--accent-ink);
+}
+
+body[data-mode="normal"] .rgl-s {
+  color: var(--ok-ink);
+}
+
+body[data-mode="normal"] .rgl-m {
+  color: var(--warn-ink);
+}
+
+body[data-mode="normal"] .rgl-g {
+  color: var(--accent-ink);
+}
+
+body[data-mode="normal"] .rgl-c {
+  color: var(--fg-3);
+}
+
+/* 搜索命中 */
+body[data-mode="normal"] .rgl-hit {
+  background: color-mix(in srgb, var(--warn) 24%, transparent);
+  color: inherit;
+  border-radius: var(--r-1);
+}
+
+body[data-mode="normal"] .rgl-hit.cur {
+  background: color-mix(in srgb, var(--warn) 42%, transparent);
+  box-shadow: inset 0 0 0 1px var(--warn);
+}
+
+/* ---------- 3. 右侧动作条 ---------- */
+body[data-mode="normal"] .rgl-editor .rgl-rail {
+  background: var(--bg-surface);
+  border-left: 1px solid var(--line-1);
+}
+
+body[data-mode="normal"] .rgl-rail button {
+  font-size: var(--fs-1);
+  line-height: 28px;
+  color: var(--fg-2);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-2);
+}
+
+body[data-mode="normal"] .rgl-rail button:hover {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+
+/* ---------- 4. 联想 / 右键弹层 ---------- */
+body[data-mode="normal"] .rgl-popup {
+  background: var(--bg-raised);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-4);
+  box-shadow: var(--shadow-2);
+}
+
+body[data-mode="normal"] .rgl-popup .rgl-head {
+  font-size: var(--fs-1);
+  font-weight: var(--fw-semibold);
+  color: var(--fg-3);
+  letter-spacing: .04em;
+}
+
+body[data-mode="normal"] .rgl-popup button {
+  font-size: var(--fs-2);
+  color: var(--fg-1);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-2);
+}
+
+body[data-mode="normal"] .rgl-popup button:hover:not(:disabled) {
+  color: var(--fg-1);
+  background: var(--hover);
+}
+
+/* 键盘上下键靠原生 :focus 移动，选中态用强调淡底 */
+body[data-mode="normal"] .rgl-popup button:focus,
+body[data-mode="normal"] .rgl-popup button:focus-visible {
+  outline: none;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+
+body[data-mode="normal"] .rgl-popup button:disabled {
+  color: var(--fg-disabled);
+}
+
+body[data-mode="normal"] .rgl-ctx button span {
+  font-size: var(--fs-1);
+  color: var(--fg-disabled);
+  font-family: var(--font-mono);
+}
+
+body[data-mode="normal"] .rgl-popup .rgl-sep {
+  background: var(--line-1);
+}
+
+/* ---------- 5. 行内预览浮层 ---------- */
+body[data-mode="normal"] .rgl-linepreview {
+  background: var(--bg-raised);
+  color: var(--fg-1);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-3);
+  box-shadow: var(--shadow-2);
+}
+
+body[data-mode="normal"] .rgl-linepreview .lp-no {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+body[data-mode="normal"] .rgl-linepreview pre {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+  line-height: var(--lh);
+}
+
+/* ---------- 6. 查找条 ---------- */
+body[data-mode="normal"] .rgl-findbar {
+  background: var(--bg-sunken);
+  border-top: 1px solid var(--line-1);
+}
+
+body[data-mode="normal"] .rgl-findbar input[type="text"], body[data-mode="normal"] .rgl-findbar input:not([type]) {
+  font-size: var(--fs-2);
+  color: var(--fg-1);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-2);
+}
+
+body[data-mode="normal"] .rgl-findbar input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus);
+}
+
+body[data-mode="normal"] .rgl-findbar button {
+  font-size: var(--fs-2);
+  color: var(--fg-2);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-2);
+}
+
+body[data-mode="normal"] .rgl-findbar button:hover {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+
+body[data-mode="normal"] .rgl-findbar label {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+/* ---------- 7. IPW 交互式编辑点叠加层 ---------- */
+body[data-mode="normal"] .ipw-dot {
+  border: 2px solid var(--bg-surface);
+  background: var(--dot, var(--accent));
+  border-radius: var(--r-1);
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+
+body[data-mode="normal"] .ipw-dot.blue, body[data-mode="normal"] .ipw-dot.control {
+  border-radius: 50%;
+}
+
+body[data-mode="normal"] .ipw-dot:hover, body[data-mode="normal"] .ipw-dot.selected {
+  box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 3px var(--dot, var(--accent)), var(--shadow-1);
+}
+
+body[data-mode="normal"] .ipw-line {
+  opacity: .8;
+}
+
+body[data-mode="normal"] .ipw-legend {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+  background: var(--bg-surface);
+  border-top: 1px solid var(--line-1);
+}
+
+body[data-mode="normal"] .ipw-legend i {
+  border-radius: 50%;
+}
+
+/* ---------- 8. 粘贴属性浮层 ---------- */
+body[data-mode="normal"] .attr-mask {
+  background: var(--scrim);
+}
+
+body[data-mode="normal"] .attr-dlg {
+  background: var(--bg-raised);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-4);
+  box-shadow: var(--shadow-3);
+  font-size: var(--fs-2);
+  color: var(--fg-1);
+}
+
+body[data-mode="normal"] .attr-head {
+  border-bottom: 1px solid var(--line-1);
+  font-size: var(--fs-3);
+  font-weight: var(--fw-semibold);
+}
+
+body[data-mode="normal"] .attr-head span {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+  font-weight: var(--fw-medium);
+}
+
+body[data-mode="normal"] .attr-head button {
+  border: 0;
+  background: transparent;
+  color: var(--fg-3);
+  font-size: var(--fs-4);
+  border-radius: var(--r-2);
+}
+
+body[data-mode="normal"] .attr-head button:hover {
+  background: var(--bg-sunken);
+}
+
+body[data-mode="normal"] .attr-tools {
+  border-bottom: 1px solid var(--line-1);
+  color: var(--fg-2);
+}
+
+body[data-mode="normal"] .attr-tools button {
+  border: 1px solid var(--line-2);
+  background: var(--bg-surface);
+  color: var(--fg-2);
+  border-radius: var(--r-2);
+  font-size: var(--fs-1);
+}
+
+body[data-mode="normal"] .attr-tools button:hover {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+body[data-mode="normal"] .attr-opt {
+  border-bottom: 1px solid var(--line-1);
+}
+
+body[data-mode="normal"] .attr-opt:hover {
+  background: var(--bg-sunken);
+}
+
+body[data-mode="normal"] .attr-opt span {
+  color: var(--fg-1);
+}
+
+body[data-mode="normal"] .attr-opt code {
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+}
+
+body[data-mode="normal"] .attr-empty {
+  color: var(--fg-3);
+}
+
+body[data-mode="normal"] .attr-foot {
+  border-top: 1px solid var(--line-1);
+  color: var(--fg-3);
+}
+
+body[data-mode="normal"] .attr-foot button {
+  border: 1px solid var(--line-2);
+  background: var(--bg-surface);
+  color: var(--fg-2);
+  border-radius: var(--r-2);
+  font-size: var(--fs-2);
+}
+
+body[data-mode="normal"] .attr-foot button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg-on-accent);
+  font-weight: var(--fw-semibold);
+}
+
+body[data-mode="normal"] .attr-foot button.primary:hover {
+  background: var(--accent-hover);
+}
+
+/* ---------- 9. 编辑器里的通用菜单分隔 / 快捷键 ---------- */
+body[data-mode="normal"] .en-menu .sep {
+  background: var(--line-1);
+}
+
+body[data-mode="normal"] .en-menu kbd {
+  font-size: var(--fs-1);
+  color: var(--fg-disabled);
+}
+
+}

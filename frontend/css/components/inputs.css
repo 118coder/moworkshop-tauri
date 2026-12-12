@@ -1,0 +1,97 @@
+/* ============================================================
+   组件层 · inputs（输入框 / 下拉 / 多行 / 滑块 / 开关 / 表单字段）
+   本文件里的规则都在 @layer components 里。
+   ============================================================ */
+@layer components {
+
+/* ---------- 文本输入 ---------- */
+.input, .select, .textarea,
+input[type="text"], input[type="number"], select {
+  border-radius: var(--r-3);
+  border: 1px solid var(--line-2);
+  background: var(--bg-surface);
+  color: var(--fg-1);
+  font-size: var(--fs-2);
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+.input:hover, .select:hover, .textarea:hover,
+input[type="text"]:hover, input[type="number"]:hover, select:hover { border-color: var(--fg-3); }
+
+.input:focus, .select:focus, .textarea:focus,
+input[type="text"]:focus, input[type="number"]:focus, select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus);
+}
+.input::placeholder, .textarea::placeholder { color: var(--fg-3); }
+.textarea { line-height: 1.6; }
+.input:disabled, .select:disabled, .textarea:disabled { background: var(--bg-sunken); color: var(--fg-disabled); cursor: not-allowed; }
+
+/* 下拉：自绘箭头（箭头是中性灰，亮暗两套都能看清） */
+.select {
+  appearance: none;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M2.5 2.5 6 6l3.5-3.5' fill='none' stroke='%23808890' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 12px 8px;
+}
+select { cursor: pointer; }
+select option { background: var(--bg-raised); color: var(--fg-1); }
+
+/* ---------- 复选 / 单选：跟随强调色 ---------- */
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); cursor: pointer; }
+
+/* ---------- 滑块：细轨 + 进度填充（--fill 由运行时维护）+ 圆钮 ---------- */
+input[type="range"] { -webkit-appearance: none; appearance: none; background: transparent; }
+input[type="range"]::-webkit-slider-runnable-track {
+  border-radius: var(--r-pill);
+  background: linear-gradient(90deg, var(--accent) var(--fill, 0%), var(--line-2) var(--fill, 0%));
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 1.5px var(--accent), var(--shadow-1);
+  transition: transform var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
+}
+input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.08); }
+input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.15); box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 7px var(--selection); }
+/* 键盘调滑块：焦点环画在圆钮上（给整条轨道描一圈太粗） */
+input[type="range"]:focus-visible { outline: none; }
+input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 5px var(--focus); }
+input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 5px var(--focus); }
+input[type="range"]::-moz-range-track { border-radius: var(--r-pill); background: var(--line-2); }
+input[type="range"]::-moz-range-thumb { border: 0; border-radius: 50%; background: var(--bg-surface); box-shadow: 0 0 0 1.5px var(--accent); }
+
+/* ---------- 开关：靠 .on 表示打开 ---------- */
+.toggle {
+  border-radius: var(--r-pill);
+  background: var(--line-2);
+  cursor: pointer;
+  transition: background-color var(--dur-slow) var(--ease-out);
+}
+.toggle::after {
+  content: "";
+  border-radius: 50%;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-1);
+  transition: left var(--dur-slow) var(--ease-spring);
+}
+.toggle.on { background: var(--accent); }
+.toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* ---------- 表单字段 ---------- */
+.field > label, .field-label { font-size: var(--fs-2); font-weight: var(--fw-medium); color: var(--fg-2); }
+.field-row .field > label { font-size: var(--fs-1); font-weight: var(--fw-medium); line-height: var(--lh-tight); color: var(--fg-3); }
+.field .val {
+  border-radius: var(--r-2);
+  border: 1px solid var(--line-1);
+  background: var(--bg-sunken);
+  color: var(--fg-2);
+  font-size: var(--fs-2);
+}
+.field .val.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-1); }
+
+}

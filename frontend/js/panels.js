@@ -35,11 +35,8 @@
 
   /* ---------------- 库 ---------------- */
   function init() {
-    // 简易模式四步：起点全未完成，只有真实动作成功才置位
-    MW.S.ui.simpleDone = MW.S.ui.simpleDone || { cast: false, line: false, fx: false, export: false };
     $$('#libTabs .lib-tab').forEach((b) => b.addEventListener('click', () => {
       MW.S.ui.libTab = b.dataset.tab;
-      MW.S.ui.simpleStep = null;
       renderLibrary();
     }));
     $('#libBody').addEventListener('click', onLibClick);
@@ -81,13 +78,8 @@
     renderLibrary(); renderInspector();
   }
 
-  /** 简易模式四步完成度：只有真实动作成功后才置位，重绘不重置 */
-  function markDone(key) {
-    const d = (MW.S.ui.simpleDone = MW.S.ui.simpleDone || { cast: false, line: false, fx: false, export: false });
-    if (d[key]) return;
-    d[key] = true;
-    if (MW.S.mode === 'simple') { try { renderLibrary(); } catch (e) {} }
-  }
+  /** 四步引导已随简易模式移除；保留空实现，兼容仍调用它的动作代码 */
+  function markDone() {}
   MW.markSimpleDone = markDone;
 
   /** 检查器「更多」菜单 */
@@ -137,7 +129,6 @@
     const body = $('#libBody');
     if (!body || !MW.S.summary) return;
     let html = '';
-    if (MW.S.mode === 'simple') html += stepsHTML();
     if (tab === 'cast') html += castHTML();
     else if (tab === 'scene') html += sceneHTML();
     else if (tab === 'audio') html += audioHTML();
@@ -161,61 +152,6 @@
     body.dataset.scroll = body.scrollTop;
   }
 
-  function stepsHTML() {
-    const d = MW.S.ui.simpleDone || { cast: false, line: false, fx: false, export: false };
-    const allDone = !!(d.cast && d.line && d.fx && d.export);
-    if (allDone) return doneCardHTML();
-    const steps = [
-      { i: 0, n: '选人、选场景', d: '从左边把角色和背景放上舞台', done: !!d.cast, act: 'step-cast' },
-      { i: 1, n: '写第一句台词', d: '双击台词卡片就能改字', done: !!d.line, act: 'step-script' },
-      { i: 2, n: '加一点演出', d: '镜头、天气、暗角，一句话就够', done: !!d.fx, act: 'step-fx' },
-      { i: 3, n: '预览并导出', d: '先看一遍，再出片', done: !!d.export, act: 'step-export' },
-    ];
-    const cur = MW.S.ui.simpleStep ?? 0;
-    return `<div class="steps">${steps.map((s) => {
-      const nextStep = steps[s.i + 1];
-      const canNext = !!s.done;
-      // 禁用时不能说「下一步：别人」，要说「先做：本步」，否则读起来像按钮坏了
-      const label = canNext ? `下一步：${nextStep ? nextStep.n : '导出'}` : `先做：${s.n}`;
-      const tip = canNext ? (nextStep ? `进入下一步：${nextStep.n}` : '') : `先完成这一步：${s.n}`;
-      return `
-      <div class="step ${s.done ? 'done' : ''} ${cur === s.i ? 'active' : ''}" data-act="${s.act}">
-        <div class="step-num">${s.done ? '✓' : s.i + 1}</div>
-        <div class="step-body"><div class="n">${s.n}</div><div class="d">${s.d}</div></div>
-        <svg class="step-check" style="width:12px;height:12px"><use href="#i-check"/></svg>
-        ${nextStep ? `<button class="btn small primary" data-act="step-next" data-next="${nextStep.i}" ${canNext ? '' : 'disabled'} title="${tip}">${label}</button>` : ''}
-      </div>`;
-    }).join('')}</div>
-      <div class="tip-card"><b>小提示</b>：剧本沿用回声工坊的写法，<span class="mono">[角色]</span> 开头就是一句台词，<span class="mono">#</span> 开头是注释。粘进来就能用。</div>`;
-  }
-
-  /** 四步都做完：换成一张完成卡，而不是继续挂着四个勾 */
-  function doneCardHTML() {
-    const st = (MW.S.summary && MW.S.summary.stats) || null;
-    const fps = MW.S.tl ? MW.S.tl.fps : 30;
-    const frames = st ? st.totalFrames : (MW.S.tl ? MW.S.tl.totalFrames : 0);
-    const lines = st ? st.lines : (MW.S.doc ? MW.S.doc.rgl.split('\n').length : 0);
-    const dialogs = st ? st.dialogueCount : 0;
-    return `<div class="steps-done">
-        <div class="sd-title">这一集可以出片了</div>
-        <div class="sd-meta">${lines} 行 · ${dialogs} 句 · ${MW.fmtTime(frames, fps)}</div>
-        <div class="sd-actions">
-          <button class="btn small primary" data-act="step-export">导出 MP4</button>
-          <button class="btn small ghost" data-act="step-pro">去专业模式精修</button>
-        </div>
-      </div>
-      <div class="tip-card"><b>还能更细</b>：专业模式里可以逐句调镜头、气泡、音效与轨道；素材和剧本始终是同一份。</div>`;
-  }
-
-  /** 四步各自的落点：点步骤卡片和点「下一步」走同一套逻辑 */
-  function runStep(n) {
-    MW.S.ui.simpleStep = n;
-    if (n === 0) { MW.S.ui.libTab = 'cast'; renderLibrary(); }
-    else if (n === 1) { MW.Editor.setMode('script'); MW.Editor.scrollToLine(MW.S.selection.line || 1); renderLibrary(); }
-    else if (n === 2) { MW.Dialogs.openFxPalette(MW.S.selection.line); renderLibrary(); }
-    else if (n === 3) { MW.Dialogs.openExport(); renderLibrary(); }
-  }
-
   function castHTML() {
     const names = MW.uniqueCharNames();
     if (!names.length) return `<div class="empty"><strong>还没有角色</strong>打开回声工坊工程，或在角色表里加人</div>`;
@@ -229,7 +165,7 @@
       return `<div class="cast-card ${lastChar === name ? 'selected' : ''}" data-char="${esc(name)}">
         <div class="cast-face">${avatar}</div>
         <div class="cast-info">
-          <div class="cast-name"><span class="color-dot" style="background:${info ? info.color : '#888'}"></span>${esc(name)}
+          <div class="cast-name"><span class="color-dot" style="background:${info ? info.color : 'var(--fg-3)'}"></span>${esc(name)}
             ${done ? '' : '<span class="var-dot">无立绘</span>'}</div>
           <div class="cast-meta">${esc(info && info.animation && info.animation !== 'NA' ? info.animation : '旁白 / 无立绘')}</div>
           <div class="cast-vars">${variants.slice(0, 4).map((v) => `<span class="var-dot" data-act="variant" data-char="${esc(name)}" data-sub="${esc(v)}">${esc(v === 'default' ? '默认' : v)}</span>`).join('')}${variants.length > 4 ? `<span class="var-dot">+${variants.length - 4}</span>` : ''}</div>
@@ -263,7 +199,7 @@
     }).join('');
     return `<div class="lib-section"><div class="lib-section-head"><span class="t">背景 · Scene</span><span class="n">${list.length}</span></div>
       <div class="asset-grid">${cards}</div>
-      <div class="hint" style="font-size:9.5px;color:var(--text-3);line-height:1.6;margin-top:8px">点背景会在当前句之前插入切换；选中已有的背景行则直接替换。</div>
+      <div class="hint lib-hint">点背景会在当前句之前插入切换；选中已有的背景行则直接替换。</div>
     </div>
     <div class="lib-section"><div class="lib-section-head"><span class="t">镜头与天气</span></div>
       <div class="prop-grid">
@@ -284,7 +220,7 @@
       </div>`).join('') || '<div class="empty">没有 BGM</div>'}</div></div>
       <div class="lib-section"><div class="lib-section-head"><span class="t">音效 · SFX</span><span class="n">${sfx.length}</span></div>
       <div class="audio-list">${sfx.map((n) => `<div class="audio-item" data-act="sfx" data-name="${esc(n)}">
-        <span class="waveform" style="color:var(--green)"><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="waveform is-sfx"><i></i><i></i><i></i><i></i><i></i></span>
         <span class="an">${esc(n)}</span>
         <button class="icon-btn play" data-act="preview" data-name="${esc(n)}"><svg><use href="#i-play"/></svg></button>
       </div>`).join('') || '<div class="empty">没有音效</div>'}</div></div>
@@ -304,7 +240,7 @@
     const bubs = bubbles();
     return `<div class="lib-section"><div class="lib-section-head"><span class="t">风格包 · Look</span></div>
       <div class="style-grid">${cards}</div>
-      <div class="hint" style="font-size:9.5px;color:var(--text-3);line-height:1.6;margin-top:8px">风格只改画面气质，不改剧本。真实工程使用自带对话框图时，气泡样式以原图为准。</div>
+      <div class="hint lib-hint">风格只改画面气质，不改剧本。真实工程使用自带对话框图时，气泡样式以原图为准。</div>
     </div>
     <div class="lib-section"><div class="lib-section-head"><span class="t">气泡样式</span><span class="n">${bubs.length}</span></div>
       <div class="pill-row">${bubs.map((b) => `<button class="pill" data-act="bubble" data-name="${esc(b)}">${esc(b)}</button>`).join('')}</div>
@@ -317,19 +253,19 @@
     const sc = seg.scene;
     const rows = [];
     const add = (icon, name, meta, line, extra = '') => rows.push(`<div class="audio-item" data-act="goto" data-line="${line || seg.line}">
-      <svg style="width:13px;height:13px;color:${extra || 'var(--text-3)'}"><use href="#i-${icon}"/></svg>
+      <svg style="width:13px;height:13px;color:${extra || 'var(--fg-3)'}"><use href="#i-${icon}"/></svg>
       <span class="an">${esc(name)}</span><span class="dur">${esc(meta || '')}</span></div>`);
-    if (sc.background) add('image', sc.background.name, '背景', seg.line, 'var(--moon)');
+    if (sc.background) add('image', sc.background.name, '背景', seg.line, 'var(--kind-bg)');
     (sc.sprites || []).forEach((s) => add('user', s.name, s.fit === 'natural' ? '原图 ' + Math.round(s.scale * 100) + '%' : '高度 ' + Math.round(s.scale * 100) + '%', seg.line, s.color));
-    (sc.bubbles || []).forEach((b) => add('bubble', b.header || b.media, '气泡', seg.line, 'var(--gold)'));
-    (sc.props || []).forEach((p) => add('wand', p.name, '道具', seg.line, 'var(--violet)'));
-    if (sc.music) add('music', sc.music, 'BGM', seg.line, 'var(--violet)');
-    if (sc.camera.push > 1.001) add('camera', '镜头 ' + sc.camera.push.toFixed(2) + '×', '', seg.line, 'var(--coral)');
-    if ((sc.weather.rain || 0) > 0) add('weather', '雨 ' + sc.weather.rain.toFixed(1), '', seg.line, 'var(--moon)');
-    if ((sc.weather.snow || 0) > 0) add('weather', '雪 ' + sc.weather.snow.toFixed(1), '', seg.line, 'var(--text-2)');
+    (sc.bubbles || []).forEach((b) => add('bubble', b.header || b.media, '气泡', seg.line, 'var(--kind-dialog)'));
+    (sc.props || []).forEach((p) => add('wand', p.name, '道具', seg.line, 'var(--kind-fx)'));
+    if (sc.music) add('music', sc.music, 'BGM', seg.line, 'var(--kind-music)');
+    if (sc.camera.push > 1.001) add('camera', '镜头 ' + sc.camera.push.toFixed(2) + '×', '', seg.line, 'var(--kind-perf)');
+    if ((sc.weather.rain || 0) > 0) add('weather', '雨 ' + sc.weather.rain.toFixed(1), '', seg.line, 'var(--kind-fx)');
+    if ((sc.weather.snow || 0) > 0) add('weather', '雪 ' + sc.weather.snow.toFixed(1), '', seg.line, 'var(--fg-2)');
     return `<div class="lib-section"><div class="lib-section-head"><span class="t">当前画面 · Layers</span><span class="n">${seg.label.slice(0, 16)}</span></div>
       <div class="audio-list">${rows.join('')}</div>
-      <div class="hint" style="font-size:9.5px;color:var(--text-3);line-height:1.6;margin-top:8px">图层来自当前帧的场景状态。点任意一项可跳到对应剧本行。</div></div>`;
+      <div class="hint lib-hint">图层来自当前帧的场景状态。点任意一项可跳到对应剧本行。</div></div>`;
   }
 
   /* ---------------- 库交互 ---------------- */
@@ -341,16 +277,7 @@
       return;
     }
     const act = el.dataset.act;
-    if (act === 'step-cast') runStep(0);
-    else if (act === 'step-script') runStep(1);
-    else if (act === 'step-fx') runStep(2);
-    else if (act === 'step-export') runStep(3);
-    else if (act === 'step-next') {
-      if (el.disabled) return;
-      runStep(Number(el.dataset.next) || 0);
-    }
-    else if (act === 'step-pro') MW.setMode('pro');
-    else if (act === 'speaker') applySpeaker(el.dataset.char);
+    if (act === 'speaker') applySpeaker(el.dataset.char);
     else if (act === 'variant') applyVariant(el.dataset.char, el.dataset.sub);
     else if (act === 'bg') applyBackground(el.dataset.name);
     else if (act === 'bgm') applyMusic(el.dataset.name);
@@ -362,7 +289,7 @@
     else if (act === 'insert-narr') MW.insertLine(MW.S.selection.line, '[旁白]:新旁白', '插入旁白');
     else if (act === 'insert-weather') { MW.insertLineBefore(MW.S.selection.line || 1, '<weather>:rain=heavy', '插入天气'); markDone('fx'); }
     else if (act === 'insert-camera') { MW.insertLineBefore(MW.S.selection.line || 1, '<camera>:push=1.12', '插入镜头'); markDone('fx'); }
-    else if (act === 'insert-fx') MW.Dialogs.openFxPalette(MW.S.selection.line);
+    else if (act === 'insert-fx') (MW.Perf && MW.Perf.openAt ? MW.Perf.openAt(MW.S.selection.line) : MW.Dialogs.openFxPalette(MW.S.selection.line));
     else if (act === 'insert-dice') MW.insertLine(MW.S.selection.line, '<dice>:(侦查,100,45,0)', '插入骰子');
     else if (act === 'goto') { MW.selectLine(Number(el.dataset.line), { seek: true }); MW.Stage.invalidate(); }
     else if (act === 'open-rgpj') MW.Dialogs.openRgpj();
@@ -380,6 +307,7 @@
     const name = card.dataset.char;
     MW.showContext(e.clientX, e.clientY, [
       { label: '设为说话人', icon: 'plus', action: () => applySpeaker(name) },
+      { label: '表情管理', icon: 'user', action: () => MW.CharStage && MW.CharStage.openCharStudio(name) },
       { label: '绑定立绘', icon: 'image', action: () => MW.Dialogs.portrait(name, 'default') },
       { label: '在角色表里查看', icon: 'note', action: () => MW.Dialogs.openChars() },
     ]);
@@ -553,13 +481,13 @@
       const ov = MW.getOv(line);
       const autoDur = seg ? Math.round(seg.frames / (MW.S.tl.fps || 30) * 10) / 10 : 0;
       const diagBlock = [...diag.errors, ...diag.warnings].map((e) => `<div class="diag-row ${diag.errors.includes(e) ? '' : 'warn'}" style="margin-top:6px"><span class="diag-msg">${esc(e.message)}</span><span class="dcode">${esc(e.code)}</span></div>`).join('');
-      return `<div class="quote-card" style="--sp:${info.color || 'var(--gold)'}"><div class="who">${esc(first.name)}${first.subtype && first.subtype !== 'default' ? ' · ' + esc(first.subtype) : ''}</div>
-        <div style="color:var(--text-2);font-size:11px">第 ${line} 行 · ${autoDur}s · ${seg ? MW.fmtTime(seg.start, MW.S.tl.fps) : ''}</div></div>
+      return `<div class="quote-card" style="--sp:${info.color || 'var(--kind-dialog)'}"><div class="who">${esc(first.name)}${first.subtype && first.subtype !== 'default' ? ' · ' + esc(first.subtype) : ''}</div>
+        <div class="insp-quote-sub">第 ${line} 行 · ${autoDur}s · ${seg ? MW.fmtTime(seg.start, MW.S.tl.fps) : ''}</div></div>
       <div class="insp-sec"><div class="insp-sec-head"><span class="t">台词</span><span class="tiny">${p.text.length} 字</span></div>
         <div class="text-tools" data-role="richtools" data-line="${line}">
           <button data-rich="b" title="加粗"><b>B</b></button><button data-rich="i" title="斜体"><i>I</i></button><button data-rich="u" title="下划线"><u>U</u></button><button data-rich="x" title="删除线"><s>S</s></button>
           <span class="divider vert"></span>
-          <button data-rich="fg:#E8B45A" title="跳色"><span style="color:#E8B45A">A</span></button>
+          <button data-rich="fg:#E8B45A" title="跳色"><span class="insp-rich-fg">A</span></button>
           <button data-rich="fs:44" title="加大字号">A+</button>
           <button data-rich="a" title="清除样式"><svg><use href="#i-eraser"/></svg></button>
           <span class="native">回声标记</span>
@@ -576,8 +504,10 @@
         <div class="field-row" style="margin-top:8px">
           <button class="btn small ghost" data-act="add-portrait" style="height:26px"><svg><use href="#i-image"/></svg>立绘</button>
           <button class="btn small ghost" data-act="copy-line" style="height:26px"><svg><use href="#i-copy"/></svg>复制这句</button>
+          <button class="btn small ghost" data-act="char-studio" style="height:26px"><svg><use href="#i-user"/></svg>表情管理</button>
         </div>
       </div>
+      ${MW.CharStage && MW.CharStage.posSectionHTML ? MW.CharStage.posSectionHTML(line) : ''}
       <div class="insp-sec"><div class="insp-sec-head"><span class="t">气泡</span></div>
         <select class="select" data-bind="bubble" title="跟随角色面板（当前句是否继承角色默认气泡/语速）"><option value="">跟随角色表${bubs.length ? '' : '（无）'}</option>${bubs.map((b) => `<option value="${esc(b)}" ${ov.bubble === b ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
         <div class="field-row" style="margin-top:8px">
@@ -680,7 +610,7 @@
       </div>
     </div>
     <div class="insp-sec"><div class="insp-sec-head"><span class="t">效果栈</span><span class="tiny">${fxs.length} 层</span></div>
-      <div class="fx-stack">${fxs.map(fxRow).join('') || '<div class="dim" style="font-size:10px;padding:4px 0">还没有叠加效果</div>'}</div>
+      <div class="fx-stack">${fxs.map(fxRow).join('') || '<div class="dim insp-dim" style="padding:4px 0">还没有叠加效果</div>'}</div>
       <div class="fx-add-grid">
         ${[['shake', '震屏'], ['flash', '闪白'], ['vignette', '暗角'], ['glitch', '故障'], ['dim', '压暗'], ['grade', '调色']].map(([k, n]) => `<button class="fx-add" data-act="add-fx" data-kind="${k}"><svg><use href="#i-plus"/></svg>${n}</button>`).join('')}
       </div>
@@ -701,8 +631,8 @@
         <input type="range" min="0" max="1" step="0.02" value="${ov.volume ?? 1}" data-bind="volume" data-live="1"></div>
     </div>
     <div class="insp-sec"><div class="insp-sec-head"><span class="t">音效</span><span class="tiny">${(seg && seg.scene.sfx ? seg.scene.sfx.length : 0)} 个</span></div>
-      ${(seg && seg.scene.sfx || []).map((s) => `<div class="audio-item"><span class="waveform" style="color:var(--green)"><i></i><i></i><i></i><i></i></span><span class="an mono">${esc(s)}</span>
-        <button class="icon-btn" data-act="preview" data-name="${esc(s)}"><svg><use href="#i-play"/></svg></button></div>`).join('') || '<div class="dim" style="font-size:10px">本句没有音效</div>'}
+      ${(seg && seg.scene.sfx || []).map((s) => `<div class="audio-item"><span class="waveform is-sfx"><i></i><i></i><i></i><i></i></span><span class="an mono">${esc(s)}</span>
+        <button class="icon-btn" data-act="preview" data-name="${esc(s)}"><svg><use href="#i-play"/></svg></button></div>`).join('') || '<div class="dim insp-dim">本句没有音效</div>'}
       <div class="pill-row" style="margin-top:8px">${sfx.slice(0, 6).map((n) => `<button class="pill" data-act="add-sfx" data-name="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>
       <div class="form-note">预览播放真实语音需要打开右下角声音开关；首次播放会被浏览器要求先点一下。</div>
     </div>`;
@@ -726,7 +656,7 @@
       <div class="toggle-row" style="margin-top:6px"><div><div class="t">在预览中隐藏</div><div class="d">保留这一行，但不参与画面</div></div><div class="toggle ${ov.hidden ? 'on' : ''}" data-act="hide"></div></div>
     </div>
     <div class="insp-sec"><div class="insp-sec-head"><span class="t">原文</span><button class="btn small ghost" data-act="open-code">源码</button></div>
-      <textarea class="textarea mono" data-raw-body="raw" style="min-height:64px;font-size:10.5px">${esc(raw)}</textarea>
+      <textarea class="textarea mono insp-raw-text" data-raw-body="raw" style="min-height:64px">${esc(raw)}</textarea>
       <div class="form-note">直接改原文适合处理少见写法；改完会重新编译。</div>
     </div>`;
   }
@@ -737,6 +667,15 @@
 
   /* ---------------- 检查器交互 ---------------- */
   function onInspClick(e) {
+    // 站位网格（语义化「距离 × 位置」，写在剧本注释里，跨模式同步）
+    const posCell = e.target.closest('[data-pos-key]');
+    if (posCell && MW.CharStage) {
+      const ln = MW.S.selection.line;
+      if (!ln) return MW.toast('先选中一句对白', 'warn');
+      MW.CharStage.PosState.setBoth(ln, posCell.dataset.posDist, posCell.dataset.posKey);
+      renderInspector();
+      return;
+    }
     const rich = e.target.closest('[data-rich]');
     if (rich) { wrapRich(rich.dataset.rich); return; }
     const grade = e.target.closest('[data-act="grade"]');
@@ -764,6 +703,10 @@
     else if (act === 'add-portrait') {
       const p = MW.parseLine(MW.getLine(line)); const sp = p.speakers && p.speakers[0];
       if (sp) MW.Dialogs.portrait(sp.name, sp.subtype);
+    }
+    else if (act === 'char-studio') {
+      const p = MW.parseLine(MW.getLine(line)); const sp = p.speakers && p.speakers[0];
+      if (MW.CharStage) MW.CharStage.openCharStudio(sp && sp.name);
     }
     else if (act === 'add-sfx') { if (line) applySfx(el.dataset.name); }
     else if (act === 'preview') previewAudio(el.dataset.name);

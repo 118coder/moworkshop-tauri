@@ -1,0 +1,52 @@
+/* ============================================================
+   结构层 · budget（各区域的纵向 / 横向预算）
+   ------------------------------------------------------------
+   专业模式中间区从上到下五段：快捷条 / 走带 / 舞台 / 剧本坞 / 时间轴。
+   这里的数值全部读 token（css/core/tokens.css 的「外壳与密度」），
+   换皮肤想调密度只改 token，本文件不用动。
+   本文件里的规则都在 @layer structure 里。
+   ============================================================ */
+@layer structure {
+
+/* ---------- 专业模式中间区：默认预算 ---------- */
+body[data-mode="pro"] .center {
+  --q-row: var(--bar-h);        /* 快捷条 */
+  --tp-row: var(--bar-h-lg);    /* 走带 */
+  --dock-row: var(--dock-h);    /* 剧本坞 */
+  --tl-row: var(--tl-h);        /* 时间轴（全轨道 11 条一屏看全） */
+}
+
+/* 剧本坞折叠成一条标题栏 */
+body[data-mode="pro"] .center:has(.script-dock.collapsed) {
+  --dock-row: var(--bar-h);
+}
+
+/* ---------- 大窗口：左右面板放宽，剧本坞多给一截 ---------- */
+@media (min-width: 1600px) and (min-height: 900px) {
+  :root { --lib-w: 280px; --insp-w: 344px; }
+  body[data-mode="pro"] .center { --dock-row: calc(var(--dock-h) + 16px); }
+}
+
+/* ---------- 矮窗口：剧本坞和时间轴各收一截，给舞台留地方 ----------
+   （时间轴轨道多于可见范围时靠纵向滚动） */
+@media (max-height: 820px) {
+  body[data-mode="pro"] .center {
+    --dock-row: calc(var(--dock-h) - 48px);
+    --tl-row: calc(var(--tl-h) - 72px);
+  }
+}
+
+/* ---------- 窄窗口：左右面板收窄 ---------- */
+@media (max-width: 1500px) {
+  :root { --lib-w: 252px; --insp-w: 300px; }
+}
+
+@media (max-width: 1280px) {
+  :root { --lib-w: 224px; --insp-w: 288px; }
+}
+
+@media (max-width: 1120px) {
+  :root { --lib-w: 0px; --insp-w: 280px; }
+}
+
+}

@@ -1,0 +1,591 @@
+/* ============================================================
+   组件层 · gallery（活样式指南页面自己的框架）
+   ------------------------------------------------------------
+   只服务 ?gallery=1 / ?shot=buttons 的控件目录页：
+   页面骨架、分区、色块格子。控件本身全部用应用真实类名，
+   这里只给「目录页自己」的 g-* 类写样式。
+   位置 / 尺寸 / 排列在 structure 层；颜色 / 字体 / 圆角 / 边框在 components 层。
+   ============================================================ */
+
+@layer structure {
+
+  /* ---------- 整页框架 ---------- */
+  .g-root {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    overflow: auto;
+  }
+
+  .g-head {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s4);
+    padding: var(--s3) var(--s5);
+  }
+
+  .g-brand {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    min-width: 0;
+  }
+
+  .g-logo {
+    width: 30px;
+    height: 30px;
+    flex: none;
+  }
+
+  .g-title-wrap {
+    min-width: 0;
+  }
+
+  .g-title {
+    margin: 0;
+  }
+
+  .g-sub {
+    display: block;
+    margin-top: 2px;
+  }
+
+  .g-switchbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s4);
+    margin-left: auto;
+  }
+
+  .g-switch-group {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+  }
+
+  .g-skin-list {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s1);
+  }
+
+  .g-body {
+    display: grid;
+    gap: var(--s4);
+    width: 100%;
+    max-width: 1480px;
+    margin: 0 auto;
+    padding: var(--s5) var(--s5) var(--s6);
+  }
+
+  /* ---------- 分区 ---------- */
+  .g-sec {
+    padding: var(--s4) var(--s4) var(--s5);
+  }
+
+  .g-sec-head {
+    margin-bottom: var(--s4);
+  }
+
+  .g-sec-title {
+    margin: 0 0 var(--s1);
+  }
+
+  .g-sec-desc {
+    margin: 0;
+    max-width: 1080px;
+  }
+
+  .g-row {
+    display: flex;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: var(--s4);
+  }
+
+  .g-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s1);
+    min-width: 0;
+  }
+
+  .g-cap {
+    max-width: 300px;
+  }
+
+  .g-demo-block {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    min-width: 0;
+  }
+
+  /* ---------- 尺寸辅助 ---------- */
+  .g-item .input,
+  .g-item .select,
+  .g-item .textarea {
+    width: 230px;
+  }
+
+  .g-item .textarea {
+    width: 320px;
+  }
+
+  .g-item .input[type="number"] {
+    width: 120px;
+  }
+
+  .g-search-demo .search {
+    margin-left: 0;
+  }
+
+  .g-range {
+    width: 280px;
+    padding-block: var(--s1);
+  }
+
+  .g-range-modal {
+    width: 340px;
+  }
+
+  .g-topbar-demo {
+    display: inline-flex;
+    padding: 0;
+    gap: 0;
+    z-index: auto;
+  }
+
+  .g-divider {
+    width: 220px;
+  }
+
+  .g-sec-desc code,
+  .g-tip-line code {
+    padding: 1px 4px;
+  }
+
+  .g-audio-list,
+  .g-style-grid,
+  .g-empty-box,
+  .g-insp-box {
+    width: 340px;
+  }
+
+  .g-style-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .g-check-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s4);
+  }
+
+  .g-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .g-tabset {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s1);
+  }
+
+  .g-tabset .lib-tab {
+    height: var(--ctl-h-sm);
+    padding: 0 9px;
+  }
+
+  /* ---------- 文字层级 ---------- */
+  .g-type-list {
+    display: grid;
+    gap: var(--s2);
+  }
+
+  .g-type-row {
+    display: grid;
+    grid-template-columns: 170px minmax(0, 1fr);
+    align-items: baseline;
+    gap: var(--s3);
+    padding: var(--s1) 0;
+  }
+
+  .g-type-name {
+    white-space: nowrap;
+  }
+
+  /* ---------- 分类色 ---------- */
+  .g-kind-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+    gap: var(--s2);
+  }
+
+  .g-kind {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+  }
+
+  .g-kind-color {
+    height: 38px;
+  }
+
+  /* ---------- 浮层 ---------- */
+  .g-overlay-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s3);
+  }
+
+  .g-overlay-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    padding: var(--s3);
+    min-width: 0;
+  }
+
+  .g-overlay-wide {
+    grid-column: 1 / -1;
+  }
+
+  .g-overlay-title {
+    display: block;
+  }
+
+  .g-toast-row {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: var(--s2);
+  }
+
+  .g-toast-stage {
+    position: relative;
+    transform: translateZ(0);
+    width: 210px;
+    height: 132px;
+  }
+
+  .g-ctx-stage {
+    position: relative;
+    transform: translateZ(0);
+    height: 210px;
+  }
+
+  .g-ctx-stage .ctx-menu {
+    position: static;
+    display: inline-block;
+  }
+
+  .g-modal-stage {
+    position: relative;
+    transform: translateZ(0);
+    height: 380px;
+  }
+
+  .g-modal-stage .modal-root {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    padding: 0;
+  }
+
+  .g-modal-stage .modal {
+    width: 100%;
+    max-width: 560px;
+    max-height: none;
+  }
+
+  .g-tip-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s2);
+  }
+
+  /* ---------- Token 色板 ---------- */
+  .g-palette-group {
+    margin-top: var(--s4);
+  }
+
+  .g-palette-group:first-child {
+    margin-top: 0;
+  }
+
+  .g-palette-title {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s2);
+    margin-bottom: var(--s2);
+  }
+
+  .g-swatch-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(188px, 1fr));
+    gap: var(--s2);
+  }
+
+  .g-swatch {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: var(--s2);
+    min-width: 0;
+  }
+
+  .g-swatch-color {
+    height: 42px;
+  }
+
+  .g-swatch-name,
+  .g-swatch-val {
+    overflow-wrap: anywhere;
+  }
+
+  /* ---------- 页脚 ---------- */
+  .g-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--s3);
+    padding: var(--s2) 0 var(--s3);
+  }
+
+}
+
+@layer components {
+
+  /* ---------- 整页框架 ---------- */
+  .g-root {
+    background: var(--bg-app);
+    color: var(--fg-1);
+    font-family: var(--font-ui);
+    font-size: var(--fs-3);
+    line-height: var(--lh);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .g-head {
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--line-1);
+    box-shadow: var(--shadow-1);
+  }
+
+  .g-logo {
+    color: var(--accent);
+  }
+
+  .g-title {
+    font-family: var(--font-display);
+    font-size: var(--fs-5);
+    font-weight: var(--fw-semibold);
+    letter-spacing: -.01em;
+    color: var(--fg-1);
+  }
+
+  .g-sub {
+    font-size: var(--fs-1);
+    color: var(--fg-3);
+    line-height: 1.4;
+  }
+
+  .g-switch-label {
+    font-size: var(--fs-1);
+    font-weight: var(--fw-semibold);
+    letter-spacing: .04em;
+    color: var(--fg-3);
+  }
+
+  .g-skin-list .chip .dot {
+    background: currentColor;
+  }
+
+  /* ---------- 分区 ---------- */
+  .g-sec {
+    background: var(--bg-surface);
+    border: 1px solid var(--line-1);
+    border-radius: var(--r-4);
+    box-shadow: var(--shadow-1);
+  }
+
+  .g-sec-title {
+    font-size: var(--fs-4);
+    font-weight: var(--fw-semibold);
+    color: var(--fg-1);
+  }
+
+  .g-sec-desc {
+    font-size: var(--fs-2);
+    color: var(--fg-3);
+    line-height: 1.6;
+  }
+
+  .g-cap {
+    font-family: var(--font-mono);
+    font-size: var(--fs-1);
+    color: var(--fg-3);
+    line-height: 1.4;
+  }
+
+  .g-demo-block > .g-demo-label,
+  .g-overlay-title {
+    font-size: var(--fs-1);
+    font-weight: var(--fw-semibold);
+    letter-spacing: .04em;
+    color: var(--fg-3);
+  }
+
+  /* ---------- 文字层级 ---------- */
+  .g-type-row {
+    border-bottom: 1px dashed var(--line-1);
+  }
+
+  .g-type-row:last-child {
+    border-bottom: 0;
+  }
+
+  .g-type-name {
+    font-family: var(--font-mono);
+    font-size: var(--fs-1);
+    color: var(--fg-3);
+  }
+
+  .g-type-sample {
+    color: var(--fg-1);
+  }
+
+  .g-demo .hint {
+    font-size: var(--fs-2);
+    color: var(--fg-3);
+    line-height: var(--lh);
+  }
+
+  /* ---------- 分类色 ---------- */
+  .g-kind-color {
+    border: 1px solid var(--line-1);
+    border-radius: var(--r-2);
+  }
+
+  .g-kind-name {
+    font-family: var(--font-mono);
+    font-size: var(--fs-1);
+    color: var(--fg-2);
+    line-height: 1.4;
+  }
+
+  /* ---------- 浮层 ---------- */
+  .g-overlay-card {
+    background: var(--bg-sunken);
+    border: 1px dashed var(--line-2);
+    border-radius: var(--r-3);
+  }
+
+  .g-modal-stage .modal,
+  .g-range-modal {
+    opacity: 1;
+    transform: none;
+  }
+
+  .g-modal-p {
+    margin: 0;
+    font-size: var(--fs-2);
+    color: var(--fg-2);
+    line-height: var(--lh);
+  }
+
+  .g-sec-desc code,
+  .g-tip-line code {
+    border-radius: var(--r-1);
+    background: var(--bg-sunken);
+    font-family: var(--font-mono);
+    font-size: var(--fs-1);
+    color: var(--fg-2);
+  }
+
+  .g-tip-line {
+    font-size: var(--fs-2);
+    color: var(--fg-3);
+  }
+
+  /* ---------- Token 色板 ---------- */
+  .g-palette-title {
+    font-size: var(--fs-3);
+    font-weight: var(--fw-semibold);
+    color: var(--fg-1);
+  }
+
+  .g-palette-count {
+    font-family: var(--font-mono);
+    font-size: var(--fs-1);
+    font-weight: var(--fw-medium);
+    color: var(--fg-3);
+  }
+
+  .g-swatch {
+    background: var(--bg-surface);
+    border: 1px solid var(--line-1);
+    border-radius: var(--r-2);
+  }
+
+  .g-swatch-color {
+    border: 1px solid var(--line-1);
+    border-radius: var(--r-1);
+  }
+
+  .g-swatch-name {
+    font-family: var(--font-mono);
+    font-size: var(--fs-1);
+    font-weight: var(--fw-semibold);
+    color: var(--fg-1);
+    line-height: 1.4;
+  }
+
+  .g-swatch-val {
+    font-family: var(--font-mono);
+    font-size: var(--fs-1);
+    color: var(--fg-3);
+    line-height: 1.4;
+  }
+
+  .g-swatch-ratio {
+    font-size: var(--fs-1);
+    color: var(--fg-2);
+    line-height: 1.4;
+  }
+
+  .g-swatch.is-low .g-swatch-ratio {
+    color: var(--danger-ink);
+    font-weight: var(--fw-semibold);
+  }
+
+  .g-nontext {
+    color: var(--fg-3);
+    font-weight: var(--fw-medium);
+  }
+
+  /* ---------- 页脚 ---------- */
+  .g-foot {
+    border-top: 1px solid var(--line-1);
+  }
+
+  .g-foot-note {
+    font-size: var(--fs-1);
+    color: var(--fg-3);
+  }
+
+}

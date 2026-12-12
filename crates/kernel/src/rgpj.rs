@@ -276,6 +276,10 @@ pub fn import_rgpj(text: &str, source_path: &str, want_episode: Option<&str>) ->
         rgl.push('\n');
     }
 
+    // 带「[摸工坊扩展]」标记的注释还原成演出指令
+    let (rgl, restored) = crate::export::restore_rgl(&rgl);
+    if restored > 0 { warnings.push(format!("已还原 {} 行摸工坊扩展指令", restored)); }
+
     let name = config.get("Name").map(s).unwrap_or_else(|| "未命名工程".into());
     let meta = ProjectMeta {
         name: name.clone(),
@@ -449,27 +453,25 @@ pub fn chars_struct(text: &str) -> Result<Value, String> {
 
 /// 剧本文本 → 原版 `RplGenLog.struct`（键 `"0".."N-1"`）。
 ///
-/// 解析不了的行（原版会抛 `ParErr`）**拒绝导出**：写一个原版打不开的工程文件，
-/// 比不保存更糟。前端会把这些行号列出来让用户先修。
+/// 回声工坊不认的行（摸工坊的演出扩展指令等）写成带标记的注释：原版能正常打开，
+/// 摸工坊重新导入时按标记自动还原，来回不丢东西。
 pub fn log_struct(text: &str) -> Result<Value, String> {
     let (stmts, _diag) = syntax::parse_rgl_with_diags(text);
+    let src: Vec<&str> = text.split('\n').collect();
     let mut out = Map::new();
-    let mut bad: Vec<String> = vec![];
     for (i, st) in stmts.iter().enumerate() {
-        match st.echo.as_ref() {
-            Some(section) => match section_struct(section) {
-                Ok(v) => { out.insert(i.to_string(), v); }
-                Err(line) => bad.push(format!("第 {} 行：{}", i + 1, line)),
-            },
-            None => bad.push(format!("第 {} 行：{}", i + 1, st.raw)),
-        }
-    }
-    if !bad.is_empty() {
-        return Err(format!(
-            "有 {} 行不是回声工坊可识别的语法，写回 .rgpj 会损坏工程，已中止：\n{}",
-            bad.len(),
-            bad.iter().take(10).cloned().collect::<Vec<_>>().join("\n")
-        ));
+        let recognized = matches!(st.echo.as_ref(), Some(section) if !matches!(section, RglSection::Exception { .. }));
+        let v = if recognized {
+            section_struct(st.echo.as_ref().unwrap())?
+        } else {
+            // 按剧本原文（而不是解析后的写法）保存，还原时一字不差
+            let raw = src.get(st.line.saturating_sub(1)).map(|l| l.trim_end_matches('\r')).unwrap_or("").trim();
+            serde_json::json!({
+                "type": "comment",
+                "content": format!("{}{}", crate::export::ECHO_MARK.trim_start_matches('#'), raw),
+            })
+        };
+        out.insert(i.to_string(), v);
     }
     Ok(Value::Object(out))
 }
@@ -670,12 +672,25 @@ mod export_tests {
     }
 
     #[test]
-    fn reject_unparsable_line() {
+    fn extension_lines_become_marked_comments_and_come_back() {
         let mut doc = doc_from(PROJ);
         if doc.rgl.is_empty() { return; }
-        doc.rgl = format!("{}\n<fx>:rain\n", doc.rgl);
-        let err = log_struct(&doc.rgl).unwrap_err();
-        assert!(err.contains("第 301 行"), "错误里要带行号：{}", err);
+        let before = doc.rgl.lines().count();
+        let mut rgl = String::from(doc.rgl.trim_end_matches('\n'));
+        rgl.push_str("\n<fx>:rain\n<particle>:sakura,dur=0\n<perf>:start,name=雨夜\n");
+        doc.rgl = rgl;
+        let log = log_struct(&doc.rgl).unwrap();
+        let n = log.as_object().unwrap().len();
+        assert_eq!(n, before + 3, "每行一个 section，回声工坊不认的行也不再被拒绝");
+        assert_eq!(log[(n - 3).to_string()]["type"], "comment");
+        assert_eq!(log[(n - 3).to_string()]["content"], " [摸工坊扩展] <fx>:rain");
+        assert_eq!(log[(n - 1).to_string()]["content"], " [摸工坊扩展] <perf>:start,name=雨夜");
+        // 写成 .rgpj 再读回来：三行演出指令原样还原，行数不变
+        let text = export_rgpj(&doc, None, "e").unwrap();
+        let back = import_rgpj(&text, "C:/tmp/t.rgpj", Some("e")).unwrap();
+        let tail: Vec<&str> = back.doc.rgl.lines().rev().take(3).collect::<Vec<_>>();
+        assert_eq!(tail, vec!["<perf>:start,name=雨夜", "<particle>:sakura,dur=0", "<fx>:rain"]);
+        assert_eq!(back.doc.rgl.lines().count(), doc.rgl.lines().count());
     }
 
     #[test]

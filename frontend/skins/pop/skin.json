@@ -1,0 +1,12 @@
+{
+  "id": "pop",
+  "name": "波普贴纸",
+  "version": "1.0.0",
+  "author": "摸工坊",
+  "desc": "示例皮肤：演示「整套形态大改」怎么做。亮蓝 + 明黄，粗描边、硬投影的贴纸感、歪斜标签、网点底纹——不动一行应用代码。",
+  "accent": "#0A6FD0",
+  "schemes": ["light", "dark"],
+  "default": false,
+  "enhance": false,
+  "entry": "skin.css"
+}

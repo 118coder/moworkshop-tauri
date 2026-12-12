@@ -1,0 +1,112 @@
+/* ============================================================
+   组件层 · buttons（文字按钮 / 图标按钮 / 播放键 / 图标栏按钮）
+   五种状态：默认 / 悬停 / 按下 / 选中 / 禁用，键盘另有聚焦环。
+   本文件里的规则都在 @layer components 里。
+   ============================================================ */
+@layer components {
+
+.btn, .icon-btn, .play-btn, .ai-btn {
+  transition:
+    background-color var(--dur) var(--ease-out),
+    border-color var(--dur) var(--ease-out),
+    color var(--dur) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
+}
+
+/* ---------- 文字按钮：默认淡底 ---------- */
+.btn {
+  border-radius: var(--r-3);
+  border: 1px solid transparent;
+  background: var(--bg-sunken);
+  color: var(--fg-1);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+}
+.btn:hover { background: var(--bg-surface); border-color: var(--line-2); }
+.btn:active { background: var(--press); border-color: var(--line-2); }
+.btn.small { font-size: var(--fs-1); border-radius: var(--r-2); }
+.btn:active:not(:disabled) { transform: scale(.97); }
+
+/* 描边：次操作 */
+.btn.ghost { background: transparent; border-color: var(--line-2); }
+.btn.ghost:hover { background: var(--hover); border-color: var(--fg-3); }
+.btn.ghost:active { background: var(--press); }
+
+/* 实心强调：每个区域只给一个主操作 */
+.btn.primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--fg-on-accent);
+  font-weight: var(--fw-semibold);
+  box-shadow: inset 0 1px 0 var(--highlight), var(--shadow-accent);
+}
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.primary:active { background: var(--accent-press); box-shadow: inset 0 1px 0 var(--highlight); }
+
+/* 危险操作：红字，悬停才上淡红底 */
+.btn.danger { color: var(--danger-ink); }
+.btn.danger:hover { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 34%, transparent); }
+.btn.danger:active { background: color-mix(in srgb, var(--danger) 20%, transparent); }
+
+/* 纯图标文字按钮 */
+.btn.icon { background: transparent; border-color: transparent; color: var(--fg-2); }
+.btn.icon:hover { background: var(--hover); color: var(--fg-1); }
+.btn.icon.active { background: var(--accent-soft); color: var(--accent-ink); }
+
+/* ---------- 禁用：换成「凹陷底 + 禁用字」，不靠透明度 ---------- */
+.btn:disabled, .btn.primary:disabled, .btn.ghost:disabled, .icon-btn:disabled {
+  background: var(--bg-sunken);
+  border-color: transparent;
+  color: var(--fg-disabled);
+  box-shadow: none;
+  transform: none;
+}
+
+/* ---------- 图标按钮 ---------- */
+.icon-btn { border-radius: var(--r-2); color: var(--fg-2); }
+.icon-btn:hover { background: var(--hover); color: var(--fg-1); }
+.icon-btn:active:not(:disabled) { background: var(--press); color: var(--fg-1); transform: scale(.94); }
+.icon-btn.active { background: var(--accent-soft); color: var(--accent-ink); }
+.icon-btn.active:hover { background: color-mix(in srgb, var(--accent) 19%, transparent); }
+
+/* ---------- 播放键：走带里唯一的圆形实心键 ---------- */
+.play-btn {
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--fg-on-accent);
+  box-shadow: inset 0 1px 0 var(--highlight), var(--shadow-accent);
+}
+.play-btn:hover { background: var(--accent-hover); transform: scale(1.05); }
+.play-btn:active { background: var(--accent-press); transform: scale(.95); }
+
+/* ---------- AI 助手按钮：淡强调胶囊 ---------- */
+.ai-btn {
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-semibold);
+}
+.ai-btn svg { color: var(--accent); }
+.ai-btn:hover { background: color-mix(in srgb, var(--accent) 19%, transparent); }
+.ai-btn:active { background: color-mix(in srgb, var(--accent) 26%, transparent); transform: scale(.97); }
+
+/* ---------- 左侧图标栏 ---------- */
+.echo-rail { background: var(--bg-rail); border-right: 1px solid var(--line-1); }
+.echo-rail .rail-logo { color: var(--accent); }
+.echo-rail .rail-btn {
+  border-radius: var(--r-4);
+  color: var(--fg-rail);
+  transition: background-color var(--dur) var(--ease-out), color var(--dur) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.echo-rail .rail-btn:hover { background: var(--rail-hover); color: var(--fg-rail-active); }
+.echo-rail .rail-btn:active { transform: scale(.92); }
+.echo-rail .rail-btn.active { background: var(--accent); color: var(--fg-on-accent); }
+.echo-rail .rail-btn.active:hover { background: var(--accent-hover); }
+
+/* 模态框右上角关闭 */
+.modal-close { border-radius: var(--r-2); color: var(--fg-3); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.modal-close:hover { background: var(--hover); color: var(--fg-1); }
+
+}

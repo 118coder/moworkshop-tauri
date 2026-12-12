@@ -1,0 +1,187 @@
+/* ============================================================
+   结构层 · stage
+   只管位置、尺寸、排列、层级；不出现颜色/字体/圆角/阴影。
+   由 tools/ui_skin/css_split.py 从旧 stage.css 机械拆出；
+   本文件里的规则都在 @layer structure 里。
+   ============================================================ */
+@layer structure {
+/* ============ 舞台 ============ */
+.stage-frame {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stage-shell {
+  position: relative;
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+
+.stage-shell canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.stage-grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.stage-corner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+
+.stage-corner.tl {
+  left: 8px;
+  top: 8px;
+}
+
+.stage-corner.tr {
+  right: 8px;
+  top: 8px;
+}
+
+.stage-corner.bl {
+  left: 8px;
+  bottom: 8px;
+}
+
+.stage-corner.br {
+  right: 8px;
+  bottom: 8px;
+}
+
+.stage-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  z-index: 3;
+}
+
+.stage-badge .rec {
+  width: 5px;
+  height: 5px;
+}
+
+.stage-hud {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 3px;
+  z-index: 4;
+}
+
+.stage-hud .icon-btn {
+  width: 24px;
+  height: 24px;
+}
+
+.stage-hud .icon-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.stage-hud .divider.vert {
+  height: 12px;
+  margin: 0 3px;
+}
+
+.stage-hud .zoom-val {
+  min-width: 30px;
+  text-align: center;
+}
+
+.stage-hint {
+  display: none;
+}
+
+.stage-hint .dot {
+  width: 3px;
+  height: 3px;
+}
+
+.stage-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 8;
+}
+
+.stage-loading .spin {
+  width: 22px;
+  height: 22px;
+}
+
+/* 舞台空态 */
+.stage-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  padding: 30px;
+}
+
+.stage-empty .mark {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+}
+
+.stage-empty .mark svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* 预览缩放控件浮层 */
+.stage-float {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+/* 全屏模式 */
+body.focus-stage .stage-hint {
+  display: none;
+}
+
+body.focus-stage .stage-badge {
+  top: 18px;
+  left: 18px;
+}
+
+body.focus-stage .stage-hud {
+  bottom: 18px;
+  right: 18px;
+}
+
+/* 舞台内 HUD 与顶部工具重复，默认收起，让画面干净 */
+.stage-hud {
+  display: none;
+}
+
+}

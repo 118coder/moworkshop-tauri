@@ -1,0 +1,474 @@
+/* ============================================================
+   结构层 · echo-ui
+   只管位置、尺寸、排列、层级；不出现颜色/字体/圆角/阴影。
+   由 tools/ui_skin/css_split.py 从旧 echo-ui.css 机械拆出；
+   本文件里的规则都在 @layer structure 里。
+   ============================================================ */
+@layer structure {
+* {
+  box-sizing: border-box;
+}
+
+body::before {
+  display: none;
+}
+
+/* ---------- 应用骨架：左侧图标栏 + 顶栏 + 工作区 + 状态栏 ---------- */
+#app {
+  display: grid;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  grid-template-rows: var(--top-h) minmax(0, 1fr) var(--status-h);
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+}
+
+/* 左侧深灰图标栏（回声工坊标志性导航） */
+.echo-rail {
+  grid-column: 1;
+  grid-row: 1 / 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 0 8px;
+  gap: 4px;
+  z-index: 6;
+}
+
+.echo-rail .rail-logo {
+  width: 38px;
+  height: 38px;
+  margin-bottom: 8px;
+  display: grid;
+  place-items: center;
+}
+
+.echo-rail .rail-logo svg {
+  width: 26px;
+  height: 26px;
+}
+
+.echo-rail .rail-btn {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+
+.echo-rail .rail-btn svg {
+  width: 21px;
+  height: 21px;
+}
+
+.echo-rail .rail-btn.active::after {
+  position: absolute;
+  right: -6px;
+  top: 9px;
+  bottom: 9px;
+  width: 2px;
+}
+
+.echo-rail .rail-spacer {
+  flex: 1 1 auto;
+}
+
+.echo-rail .rail-btn.small svg {
+  width: 19px;
+  height: 19px;
+}
+
+/* 标题栏：米白 → 纯白，去掉内阴影（顶栏与状态栏不再有灰黄过渡带） */
+.topbar {
+  grid-column: 2;
+  grid-row: 1;
+  height: var(--top-h);
+  min-height: var(--top-h);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+}
+
+.topbar .brand {
+  gap: 6px;
+  padding-right: 2px;
+}
+
+.topbar .brand-mark {
+  width: 20px;
+  height: 20px;
+}
+
+.topbar .brand-mark svg {
+  width: 14px;
+  height: 14px;
+}
+
+.topbar .brand-text {
+  display: none;
+}
+
+.topbar .brand-ver {
+  display: none;
+}
+
+.topbar .project-chip {
+  height: 22px;
+  padding: 0 8px;
+  gap: 6px;
+}
+
+/* 顶栏按钮 */
+.topbar .seg.mode-switch {
+  height: 22px;
+  padding: 2px;
+  gap: 1px;
+}
+
+.topbar .seg.mode-switch button {
+  height: 18px;
+  padding: 0 9px;
+}
+
+.topbar .icon-btn {
+  width: 24px;
+  height: 24px;
+}
+
+.topbar .icon-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.topbar .ai-btn {
+  height: 22px;
+  padding: 0 9px;
+  gap: 4px;
+}
+
+.topbar .ai-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.topbar .mcp-btn {
+  height: 22px;
+  padding: 0 8px;
+}
+
+.topbar .btn.primary {
+  height: 22px;
+  padding: 0 11px;
+}
+
+.topbar .btn.primary svg {
+  width: 13px;
+  height: 13px;
+}
+
+.topbar .top-actions .sep {
+  height: 16px;
+}
+
+/* 工作区 */
+.workspace {
+  grid-column: 2;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: clamp(240px, 16vw, 274px) minmax(0, 1fr) clamp(300px, 20vw, 340px);
+}
+
+.workspace.no-inspector {
+  grid-template-columns: clamp(240px, 16vw, 274px) minmax(0, 1fr);
+}
+
+.workspace.no-library {
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 20vw, 340px);
+}
+
+/* ---------- 左侧素材库（回声工坊：项目名 + 橙色分类 + 列表） ---------- */
+.library {
+  overflow: hidden;
+}
+
+.library .panel-head {
+  height: 34px;
+  padding: 0 8px 0 10px;
+}
+
+.library .panel-head .title {
+  gap: 5px;
+}
+
+.library .panel-head .title svg {
+  width: 13px;
+  height: 13px;
+}
+
+.library .panel-head .icon-btn {
+  width: 22px;
+  height: 22px;
+}
+
+.library .panel-head .icon-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.library .lib-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 6px 6px 4px;
+}
+
+.library .lib-tab {
+  height: 24px;
+  padding: 0 8px;
+  gap: 4px;
+}
+
+.library .lib-tab svg {
+  width: 12px;
+  height: 12px;
+}
+
+.library .lib-body {
+  padding: 8px;
+}
+
+/* 橙色分类条（回声工坊的分类折叠头） */
+.lib-section {
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+
+.lib-section-head {
+  margin: 0;
+  padding: 4px 8px;
+}
+
+/* 角色/素材卡片（回声工坊粉色标题头） */
+.cast-card {
+  padding: 5px;
+  gap: 7px;
+}
+
+.asset-card {
+  overflow: hidden;
+}
+
+/* ---------- 中间：舞台（纯浅灰底座，不再用棋盘格做噪点） ---------- */
+.center {
+  overflow: hidden;
+}
+
+.stage-area {
+  padding: 12px 16px;
+}
+
+.stage-topbar {
+  height: 24px;
+  margin-bottom: 6px;
+  padding: 0 8px;
+}
+
+.stage-topbar .stage-tools .icon-btn {
+  width: 22px;
+  height: 22px;
+}
+
+.stage-topbar .stage-tools .icon-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.stage-corner {
+  display: none;
+}
+
+.stage-hint {
+  display: none;
+}
+
+.dock-head {
+  height: 30px;
+  padding: 0 8px;
+}
+
+.dock-tab {
+  height: 22px;
+}
+
+.dock-tab svg {
+  width: 12px;
+  height: 12px;
+}
+
+.dock-tools .icon-btn {
+  width: 22px;
+  height: 22px;
+}
+
+.script-toolbar {
+  padding: 0 8px;
+  height: 26px;
+}
+
+/* ---------- 播放控制条 ---------- */
+.transport {
+  height: 40px;
+  padding: 0 10px;
+}
+
+.transport .icon-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.tl-head {
+  height: 30px;
+  padding: 0 8px;
+}
+
+.tl-title svg {
+  width: 13px;
+  height: 13px;
+}
+
+.tl-head .seg {
+  height: 22px;
+}
+
+.tl-head .icon-btn {
+  width: 22px;
+  height: 22px;
+}
+
+.playhead {
+  width: 2px;
+}
+
+.playhead::before {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+}
+
+/* ---------- 右侧检查器（回声工坊：基本信息 + 参数 + 蓝色按钮） ---------- */
+.inspector {
+  overflow: hidden;
+}
+
+.insp-head {
+  height: 34px;
+  padding: 0 8px 0 10px;
+}
+
+.insp-head .icon-btn {
+  width: 22px;
+  height: 22px;
+}
+
+.insp-tabs {
+  display: flex;
+  gap: 0;
+  padding: 0 6px;
+}
+
+.insp-tab {
+  height: 28px;
+  padding: 0 8px;
+  gap: 4px;
+}
+
+.insp-tab svg {
+  width: 12px;
+  height: 12px;
+}
+
+.insp-body {
+  padding: 8px 10px;
+}
+
+/* 检查器内的分组标题：蓝色小三角 + 蓝色下划线（回声工坊特征） */
+.insp-body .section-label, .insp-body .ip-head, .insp-body .group-title {
+  padding: 4px 0;
+  margin: 8px 0;
+}
+
+.insp-body .section-label .line {
+  display: none;
+}
+
+/* 表单控件：回声工坊的浅灰输入框 + 右侧蓝色小按钮 */
+.input, input[type=text], input[type=number], select {
+  padding: 3px 6px;
+}
+
+/* ---------- 底部状态栏 ---------- */
+.statusbar {
+  grid-column: 2;
+  grid-row: 3;
+  height: var(--status-h);
+  padding: 0 12px;
+}
+
+.statusbar .kbd {
+  padding: 0 3px;
+}
+
+.modal-head {
+  padding: 10px 14px;
+}
+
+/* 滚动条（浅色） */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+/* ---------- 专业模式快捷演出条 ---------- */
+.pro-quickbar {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 5px 8px;
+  margin: 0 0 6px;
+  flex: 0 0 auto;
+}
+
+body[data-mode="pro"] .pro-quickbar {
+  display: flex;
+}
+
+.pro-quickbar .qlabel {
+  margin-right: 2px;
+}
+
+.pro-quickbar button {
+  height: 24px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pro-quickbar button svg {
+  width: 12px;
+  height: 12px;
+}
+
+.pro-quickbar .divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+}
+
+.pro-quickbar .qhint {
+  margin-left: auto;
+}
+
+}

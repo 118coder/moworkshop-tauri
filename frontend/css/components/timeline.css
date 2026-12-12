@@ -1,0 +1,188 @@
+/* ============================================================
+   组件层 · timeline（专业模式时间轴）
+   标尺 / 轨道 / 片段 / 播放头 / 吸附线 / 空态
+   视觉一律走契约 token；位置尺寸在 core/layout/timeline.css。
+   本文件里的规则都在 @layer components 里。
+   ============================================================ */
+@layer components {
+
+/* ---------- 时间轴主体与左栏 ---------- */
+.tl-body { background: var(--bg-surface); }
+
+.tl-gutter {
+  background: var(--bg-surface);
+  border-right: 1px solid var(--line-1);
+  scrollbar-width: none;          /* 由 JS 同步 scrollTop 跟随，不显示自带滚动条 */
+}
+.tl-gutter .ruler-spacer { border-bottom: 1px solid var(--line-1); }
+
+.tl-scroll { scrollbar-width: thin; }
+
+/* ---------- 左栏轨道名 ---------- */
+.lane-label {
+  font-size: var(--fs-1);
+  color: var(--fg-2);
+  border-bottom: 1px solid var(--line-1);
+}
+.lane-label svg { color: var(--fg-3); }
+.lane-label .count {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-3);
+}
+
+/* ---------- 标尺：sticky 盖在轨道上，必须不透明 ---------- */
+.tl-ruler {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--line-1);
+  color: var(--fg-3);
+}
+.tl-ruler .tick { border-left: 1px solid var(--line-1); }
+.tl-ruler .tick.major { border-left-color: var(--line-2); }
+.tl-ruler .tick span {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-3);
+}
+.tl-ruler .chapter-span {
+  border-radius: var(--r-1);
+  border: 1px solid var(--line-1);
+  background: var(--bg-sunken);
+  color: var(--fg-2);
+  font-size: var(--fs-1);
+  line-height: var(--lh-tight);
+}
+
+/* ---------- 轨道行 ---------- */
+.tl-lane {
+  border-bottom: 1px solid var(--line-1);
+  background-color: transparent;
+  background-image: none;         /* 去掉旧的竖向网格渐变 */
+}
+.tl-lane:nth-child(even) {
+  background-color: color-mix(in srgb, var(--fg-1) 2.5%, transparent);
+}
+.tl-lanes { background: var(--bg-surface); }
+.tl-lanes .lane { border-bottom-color: var(--line-1); }
+.tl-lanes .lane:nth-child(even) {
+  background: color-mix(in srgb, var(--fg-1) 2.5%, transparent);
+}
+
+/* ---------- 片段：统一圆角，按分类色走 color-mix ---------- */
+.clip {
+  --clip-kind: var(--accent);     /* 每种类型在下面覆盖，视觉规则统一读它 */
+  border-radius: var(--r-1);
+  border: 1px solid color-mix(in srgb, var(--clip-kind) 40%, transparent);
+  border-left: 3px solid var(--clip-kind);
+  background: color-mix(in srgb, var(--clip-kind) 14%, var(--bg-surface));
+  color: color-mix(in srgb, var(--clip-kind) 58%, var(--fg-1));   /* 往前景色多混一点：饱和的分类色当字用也够深 */
+  font-size: var(--fs-1);
+  transition:
+    background-color var(--dur) var(--ease-out),
+    border-color var(--dur) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out);
+}
+.clip.dialog { --clip-kind: var(--kind-dialog); }
+.clip.bg     { --clip-kind: var(--kind-bg); }
+.clip.music  { --clip-kind: var(--kind-music); }
+.clip.sfx    { --clip-kind: var(--kind-sfx); }
+.clip.fx     { --clip-kind: var(--kind-fx); }
+.clip.title  { --clip-kind: var(--kind-title); border-style: dashed; }
+.clip.dice   { --clip-kind: var(--kind-dice); }
+
+.clip:hover {
+  background: color-mix(in srgb, var(--clip-kind) 20%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--clip-kind) 60%, transparent);
+}
+
+.clip.selected {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--focus);
+}
+.clip.dialog.selected { border-left-color: var(--accent); }
+
+.clip .cl-tag {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+.clip.thumbnail .cl-label {
+  font-size: var(--fs-1);
+  color: var(--fg-inverse);
+  background: color-mix(in srgb, var(--bg-inverse) 72%, transparent);
+  border-radius: var(--r-1);
+}
+
+.clip .detach-mark {
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* ---------- 裁剪把手：6px 热区里画一条竖线 ---------- */
+.clip .trim {
+  background: transparent;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.clip .trim::after {
+  content: "";
+  background: currentColor;       /* 跟随当前片段文字色 */
+}
+.clip:hover .trim,
+.clip.selected .trim { opacity: 1; }
+
+/* ---------- 播放头 ---------- */
+.playhead { background: var(--playhead); }
+.playhead::before {
+  content: "";
+  background: var(--playhead);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+/* ---------- 吸附线 / 标记 ---------- */
+.snap-line { background: var(--accent-2); }
+.marker::before {
+  content: "";
+  background: var(--accent);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+/* ---------- 空态 ---------- */
+.tl-empty {
+  color: var(--fg-3);
+  font-size: var(--fs-2);
+}
+.tl-lane .lane-empty {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+  font-style: italic;
+  line-height: var(--lane-h);
+}
+.tl-lanes:empty::after {
+  content: "还没有轨道 — 先加一句台词";
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+/* ---------- 轨道头：小眼睛 / 锁（专业模式） ---------- */
+.lane-label { display: flex; align-items: center; gap: 4px; }
+.lane-label > span:first-of-type { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trk-ctl { flex: none; display: inline-flex; gap: 2px; }
+.trk-ctl button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--r-1);
+  background: transparent; color: var(--fg-3); cursor: pointer;
+}
+.trk-ctl button svg { width: 13px; height: 13px; }
+.trk-ctl button:hover { background: var(--hover); color: var(--fg-1); }
+.trk-ctl .trk-eye.off { color: var(--fg-disabled); }
+.trk-ctl .trk-lock.on { color: var(--warn-ink); }
+.lane-label.trk-muted > span:first-of-type { opacity: .5; text-decoration: line-through; }
+.clip.trk-muted { opacity: .32; }
+.clip.trk-locked { cursor: not-allowed; }
+
+}

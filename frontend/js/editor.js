@@ -26,7 +26,7 @@
       render({ soft: false });
     });
     $('#addLineBtn').addEventListener('click', openInsertMenu);
-    $('#addFxBtn').addEventListener('click', () => MW.Dialogs.openFxPalette(MW.S.selection.line));
+    $('#addFxBtn').addEventListener('click', () => MW.Perf && MW.Perf.openAt ? MW.Perf.openAt(MW.S.selection.line) : MW.Dialogs.openFxPalette(MW.S.selection.line));
     $('#findBtn').addEventListener('click', () => {
       const w = $('#scriptSearchWrap');
       w.hidden = !w.hidden;
@@ -116,7 +116,7 @@
     const cls = ['srow', parsed.type === 'dialog' ? 'dialog-row' : '', hasErr ? 'has-error' : hasWarn ? 'has-warn' : '', ov.hidden ? 'dimmed' : ''].filter(Boolean).join(' ');
     const diagHTML = [...diag.errors.map((e) => diagRow(e, line, parsed, true)), ...diag.warnings.map((e) => diagRow(e, line, parsed, false))].join('');
     if (parsed.type === 'blank') {
-      return `<div class="${cls} blank" data-line="${line}"><div class="srow-gutter">${line}</div><div class="srow-rail" style="background:${hasErr ? 'var(--danger)' : 'transparent'}"></div><div></div><div></div><div></div></div>`;
+      return `<div class="${cls} blank" data-line="${line}"><div class="srow-gutter">${line}</div><div class="srow-rail"></div><div></div><div></div><div></div></div>`;
     }
     if (parsed.type === 'comment' && parsed.chapter) {
       const chIdx = MW.S.tl && MW.S.tl.chapters ? MW.S.tl.chapters.findIndex((c) => c.title === parsed.title) : -1;
@@ -133,9 +133,9 @@
     if (parsed.type === 'comment') {
       return `<div class="${cls} cmd" data-line="${line}">
         <div class="srow-gutter">${line}</div>
-        <div class="srow-rail" style="background:${hasErr ? 'var(--danger)' : 'transparent'}"></div>
+        <div class="srow-rail"></div>
         <div class="cmd-icon"><svg><use href="#i-note"/></svg></div>
-        <div class="srow-main"><div class="cmd-line"><span class="cmd-arg" style="color:var(--text-3)">${esc(parsed.text)}</span></div>${diagHTML}</div>
+        <div class="srow-main"><div class="cmd-line"><span class="cmd-arg">${esc(parsed.text)}</span></div>${diagHTML}</div>
         <div class="srow-actions">${rowActions(line)}</div>
       </div>`;
     }
@@ -153,7 +153,7 @@
     const first = p.speakers[0] || { name: '旁白', subtype: 'default' };
     const ch = MW.charInfo(first.name, first.subtype);
     const portrait = ch && ch.portraitPath;
-    const color = ch ? ch.color : 'var(--moon)';
+    const color = ch ? ch.color : 'var(--kind-narration)';
     const time = seg ? `${MW.fmtTime(seg.start, MW.S.tl.fps)} · ${(seg.frames / (MW.S.tl.fps || 30)).toFixed(1)}s` : '';
     const tags = [];
     if (p.method) tags.push(`<span class="tag">${esc(p.method)}</span>`);
@@ -201,7 +201,7 @@
     const time = seg ? MW.fmtTime(seg.start, MW.S.tl.fps) : '';
     return `<div class="${cls} cmd" data-line="${line}">
       <div class="srow-gutter">${line}</div>
-      <div class="srow-rail" style="background:${diag.errors.length ? 'var(--danger)' : 'transparent'}"></div>
+      <div class="srow-rail"></div>
       <div class="cmd-icon"><svg><use href="#i-${icon}"/></svg></div>
       <div class="srow-main">
         <div class="cmd-line">
@@ -209,7 +209,7 @@
           <span class="cmd-arg">${esc(arg)}</span>
           ${p.method ? `<span class="tag">${esc(p.method)}</span>` : ''}
           ${ov.hidden ? '<span class="tag">已隐藏</span>' : ''}
-          <span class="meta" style="margin-left:auto;font-family:var(--font-mono);font-size:8.5px;color:var(--text-3)">${time}</span>
+          <span class="meta cmd-time">${time}</span>
         </div>
         ${diagHTML}
       </div>
@@ -273,7 +273,7 @@
     const ta = document.createElement('textarea');
     ta.className = 'inline-edit textarea';
     ta.value = parts.text;
-    ta.style.cssText = 'width:100%;min-height:52px;font-size:12.5px;line-height:1.6;background:#0b0d10;border-color:var(--gold-line);resize:vertical;';
+    ta.style.cssText = 'width:100%;min-height:52px;resize:vertical;';
     ta.title = 'Enter 保存，Esc 取消，Shift+Enter 换行（写入 ^）';
     el.replaceWith(ta);
     ta.focus();
@@ -348,7 +348,7 @@
     MW.showContext(r.left, r.bottom || r.top, [
       { label: '在下方插入台词', icon: 'bubble', action: () => MW.insertLine(idx, '[崔允.冷淡]:新台词', '插入台词') },
       { label: '插入背景切换', icon: 'image', action: () => MW.insertLine(idx, '<background>:bg_study', '插入背景') },
-      { label: '给这行加效果', icon: 'wand', action: () => MW.Dialogs.openFxPalette(idx) },
+      { label: '给这行加效果', icon: 'wand', action: () => (MW.Perf && MW.Perf.openAt ? MW.Perf.openAt(idx) : MW.Dialogs.openFxPalette(idx)) },
       { sep: true },
       { label: '复制这行', icon: 'copy', action: () => MW.duplicateLine(idx) },
       { label: '上移', icon: 'arrow-up', action: () => MW.moveLine(idx, -1) },

@@ -1,0 +1,112 @@
+/* ============================================================
+   「我的皮肤」· 契约 token
+   ------------------------------------------------------------
+   做皮肤 = 填这张表。标【必填】的亮 / 暗两套都要给全（tools/ui_skin/skin_lint.py 会查），
+   其余 token 不写就自动用 css/core/tokens.css 的默认值（想改再抄过来改）。
+   完整的 token 清单和注释见 frontend/css/core/tokens.css。
+   ============================================================ */
+@layer tokens {
+
+:root {
+  color-scheme: light;
+
+  /* ---------- 表面【必填】---------- */
+  --bg-app: #f3f4f6;         /* 应用最底色：面板之间、舞台背后 */
+  --bg-surface: #ffffff;     /* 面板、卡片、顶栏 */
+  --bg-sunken: #f1f3f5;      /* 凹陷：输入框、分段槽、次级区块 */
+  --bg-raised: #ffffff;      /* 浮起：菜单、弹窗、悬浮卡 */
+  --bg-rail: #1f2329;        /* 左侧图标栏 */
+  --fg-rail: rgba(255, 255, 255, .62);
+  --fg-rail-active: #ffffff;
+  --rail-hover: rgba(255, 255, 255, .08);
+  --bg-inverse: #1f2329;     /* 反色底：toast、舞台角标 */
+  --fg-inverse: #ffffff;     /* 反色底上的字 */
+
+  /* ---------- 文字【必填】---------- */
+  --fg-1: #1f2329;           /* 主文字 */
+  --fg-2: #4a5058;           /* 次文字 */
+  --fg-3: #6b7280;           /* 弱文字：说明、占位 */
+  --fg-disabled: #9aa1a9;    /* 禁用 */
+  --fg-on-accent: #ffffff;   /* 强调色底上的字 */
+
+  /* ---------- 强调色【必填】---------- */
+  --accent: #127fae;         /* 唯一主强调色 */
+  --accent-2: #2f8fe0;       /* 辅助强调（少量点缀） */
+
+  /* ---------- 状态色【必填】---------- */
+  --ok: #1e8e4e;
+  --warn: #a9761a;
+  --danger: #c62828;
+  --info: #127fae;
+
+  /* ---------- 线条【必填】---------- */
+  --line-1: #e3e5e8;         /* 发丝线：面板分隔 */
+  --line-2: #cfd3d8;         /* 强线：输入框、描边按钮 */
+
+  /* ---------- 交互罩【必填】---------- */
+  --hover: rgba(16, 24, 40, .06);   /* 悬停时盖在任意表面上的一层 */
+  --press: rgba(16, 24, 40, .11);   /* 按下时的一层 */
+
+  /* ---------- 可选：气质相关（不写就用默认值）---------- */
+  /* 文字版 token：强调色 / 状态色当「字」用时专用（底色、圆点、描边继续用上面的原色）。
+     规矩是正文对比度要够 4.5:1（tools/ui_skin/ui_audit.py 会量）。默认皮肤的颜色本来就够深，不用写；
+     你的色板偏亮（比如薄荷绿、橙色、淡紫当字只有 3:1 左右）时，在这里给更深的取值。
+     注意：上面 :root 里的取值对暗色也生效，所以暗色块里要写回原色（见文件末尾）。 */
+  /* --accent-ink: color-mix(in srgb, var(--accent) 80%, #000); */
+  /* --ok-ink: …; --warn-ink: …; --danger-ink: …; --info-ink: …; */
+  /* 字体 */
+  /* --font-ui: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; */
+  /* --font-mono: "Cascadia Mono", "Consolas", monospace; */
+  /* 圆角：小方块 / 小控件 / 按钮输入框 / 卡片菜单 / 弹窗 */
+  /* --r-1: 4px; --r-2: 6px; --r-3: 8px; --r-4: 12px; --r-5: 16px; */
+  /* 控件高度：标准 / 紧凑 / 大号 */
+  /* --ctl-h: 28px; --ctl-h-sm: 24px; --ctl-h-lg: 32px; */
+  /* 阴影三级 + 强调色投影 */
+  /* --shadow-1: …; --shadow-2: …; --shadow-3: …; --shadow-accent: …; */
+  /* 动效缓动与时长 */
+  /* --ease-out: cubic-bezier(.2,.8,.2,1); --ease-spring: cubic-bezier(.34,1.45,.64,1); */
+  /* --dur-fast: 100ms; --dur: 160ms; --dur-slow: 260ms; */
+  /* 密度：顶栏 / 状态栏 / 面板标题条 / 走带 / 图标栏宽 / 左右面板宽 */
+  /* --top-h: 40px; --status-h: 26px; --bar-h: 36px; --bar-h-lg: 44px; --rail-w: 56px; */
+  /* --lib-w: 248px; --insp-w: 280px; */
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-app: #0b0c0f;
+  --bg-surface: #15171b;
+  --bg-sunken: #0e1013;
+  --bg-raised: #1d2026;
+  --bg-rail: #0e1013;
+  --fg-rail: rgba(255, 255, 255, .62);
+  --fg-rail-active: #ffffff;
+  --rail-hover: rgba(255, 255, 255, .08);
+  --bg-inverse: #262a31;
+  --fg-inverse: #f3f4f6;
+
+  --fg-1: #e8eaed;
+  --fg-2: #b4b9c0;
+  --fg-3: #858c95;
+  --fg-disabled: #5c636b;
+  --fg-on-accent: #0b0c0f;
+
+  --accent: #4aa3d0;
+  --accent-2: #7db4ff;
+
+  --ok: #4cc38a;
+  --warn: #e0a44a;
+  --danger: #ef7373;
+  --info: #4aa3d0;
+
+  --line-1: rgba(255, 255, 255, .08);
+  --line-2: rgba(255, 255, 255, .16);
+
+  --hover: rgba(255, 255, 255, .06);
+  --press: rgba(255, 255, 255, .11);
+
+  /* 亮色块里如果改过「文字版」token，这里要写回原色：暗色下状态色本来就是亮的，文字版 = 原色 */
+  /* --accent-ink: var(--accent); --ok-ink: var(--ok); --warn-ink: var(--warn); --danger-ink: var(--danger); --info-ink: var(--info); */
+}
+
+}

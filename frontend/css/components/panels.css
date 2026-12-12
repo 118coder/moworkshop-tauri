@@ -1,0 +1,935 @@
+/* ============================================================
+   组件层 · panels（面板内容：素材库 / 剧本坞 / 检查器 / 源码视图）
+   旧视觉层 panels.css / echo-ui.css / ui-buttons.css / shell.css 的对应块，
+   按契约 token 重写。本文件全部规则都在 @layer components 里。
+   只写视觉：尺寸 / 间距 / 排列在 core/layout/panels.css。
+   ============================================================ */
+@layer components {
+
+/* ============================================================
+   1. 素材库 · 分组标题 / 角色卡
+   ============================================================ */
+
+.lib-section {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.lib-section-head {
+  background: var(--bg-sunken);
+  color: var(--fg-3);
+  border-radius: 0;
+  box-shadow: inset 0 -1px 0 var(--line-1);
+}
+.lib-section-head .t {
+  font-size: var(--fs-1);
+  font-weight: var(--fw-semibold);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--fg-3);
+}
+.lib-section-head .t::before {
+  content: "▾ ";
+  font-size: var(--fs-1);
+  color: var(--line-2);
+}
+.lib-section-head .n {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-3);
+}
+
+/* ---------- 角色卡 ---------- */
+.cast-card {
+  border-radius: var(--r-3);
+  border: 1px solid var(--line-1);
+  background: var(--bg-surface);
+  transition:
+    background-color var(--dur) var(--ease-out),
+    border-color var(--dur) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out);
+}
+.cast-card:hover {
+  border-color: var(--line-2);
+  box-shadow: var(--shadow-1);
+}
+.cast-card.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 3px var(--focus);
+}
+
+.cast-face {
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-1);
+}
+.cast-face img {
+  filter: grayscale(.15) contrast(1.03);
+}
+.cast-face .ph {
+  font-family: var(--font-display);
+  font-size: var(--fs-5);
+  color: var(--fg-3);
+}
+
+.cast-name {
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  color: var(--fg-1);
+}
+.cast-name .color-dot {
+  border-radius: var(--r-pill);
+  background: var(--dot, var(--fg-3));
+}
+.cast-meta {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+.var-dot {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-1);
+  line-height: 1.2;
+}
+.var-dot.active {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+/* 悬停才露出的「设为说话人」 */
+.cast-card .add-speaker {
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease-out);
+}
+.cast-card:hover .add-speaker {
+  opacity: 1;
+}
+
+/* ============================================================
+   2. 素材卡 / 声音条 / 风格卡 / 道具卡 / 提示卡
+   ============================================================ */
+
+.asset-card {
+  border-radius: var(--r-3);
+  border: 1px solid var(--line-1);
+  background: var(--bg-surface);
+  transition:
+    border-color var(--dur) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out);
+}
+.asset-card:hover {
+  border-color: var(--line-2);
+  box-shadow: var(--shadow-1);
+}
+.asset-card.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 3px var(--focus);
+}
+.asset-thumb {
+  background: var(--bg-sunken);
+}
+.asset-thumb .overlay-name {
+  font-size: var(--fs-1);
+  color: var(--fg-2);
+}
+.asset-card .meta .n {
+  font-size: var(--fs-1);
+  color: var(--fg-1);
+}
+.asset-card .meta .k {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+  font-family: var(--font-mono);
+}
+
+/* ---------- 声音条 ---------- */
+.audio-item {
+  border-radius: var(--r-3);
+  border: 1px solid var(--line-1);
+  background: var(--bg-surface);
+  color: var(--fg-2);
+  transition:
+    background-color var(--dur) var(--ease-out),
+    border-color var(--dur) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out),
+    color var(--dur) var(--ease-out);
+}
+.audio-item:hover {
+  border-color: var(--line-2);
+  box-shadow: var(--shadow-1);
+  color: var(--fg-1);
+}
+.audio-item .waveform {
+  color: var(--wave);
+}
+.audio-item .waveform.is-sfx {
+  color: var(--kind-sfx);
+}
+.audio-item .an {
+  font-size: var(--fs-2);
+}
+.audio-item .dur {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.audio-item .play {
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease-out);
+}
+.audio-item:hover .play {
+  opacity: 1;
+}
+
+/* ---------- 风格卡 ---------- */
+.style-card {
+  border-radius: var(--r-3);
+  border: 1px solid var(--line-1);
+  background: var(--bg-surface);
+  transition:
+    border-color var(--dur) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out);
+}
+.style-card:hover {
+  border-color: var(--line-2);
+  box-shadow: var(--shadow-1);
+}
+.style-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus);
+}
+.style-preview .bubble-demo {
+  border-radius: var(--r-1);
+  opacity: .92;
+}
+.style-preview .bubble-demo::before {
+  content: "";
+  border-radius: var(--r-1);
+  background: currentColor;
+  opacity: .45;
+}
+.style-preview .face-demo {
+  border-radius: 40% 40% 20% 20%;
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--fg-2) 55%, transparent),
+    color-mix(in srgb, var(--fg-2) 12%, transparent));
+}
+.style-meta .n {
+  font-size: var(--fs-1);
+  color: var(--fg-2);
+}
+.style-card.active .style-meta .n {
+  color: var(--accent-ink);
+}
+.style-meta .check {
+  color: var(--accent);
+  opacity: 0;
+}
+.style-card.active .style-meta .check {
+  opacity: 1;
+}
+
+/* ---------- 道具卡 ---------- */
+.prop-card {
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-3);
+  background: var(--bg-surface);
+  color: var(--fg-2);
+  font-size: var(--fs-1);
+  transition:
+    background-color var(--dur) var(--ease-out),
+    border-color var(--dur) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out),
+    color var(--dur) var(--ease-out);
+}
+.prop-card svg {
+  color: var(--accent);
+  opacity: .85;
+}
+.prop-card:hover {
+  border-color: var(--line-2);
+  box-shadow: var(--shadow-1);
+  color: var(--fg-1);
+}
+
+/* ---------- 提示卡（弱化区块：凹陷底 + 圆角，无边框） ---------- */
+.tip-card {
+  border-radius: var(--r-3);
+  background: var(--bg-sunken);
+  border: 0;
+  font-size: var(--fs-1);
+  color: var(--fg-2);
+  line-height: var(--lh);
+}
+.tip-card b {
+  color: var(--accent-ink);
+  font-weight: var(--fw-semibold);
+}
+
+/* ============================================================
+   3. 剧本坞 · 工具栏 / 列表 / 剧本行
+   ============================================================ */
+
+.script-view {
+  background: var(--bg-surface);
+}
+.script-toolbar {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--line-1);
+}
+.script-toolbar .tiny {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+.script-list {
+  background: var(--bg-surface);
+}
+
+/* ---------- 剧本行：默认透明，悬停/选中，错误/警告左条 ---------- */
+.srow {
+  border-left: 2px solid transparent;
+  border-bottom: 1px solid transparent;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.srow:hover {
+  background: var(--hover);
+}
+.srow.selected {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+}
+.srow.has-error {
+  border-left-color: var(--danger);
+}
+.srow.has-warn {
+  border-left-color: var(--warn);
+}
+.srow.dimmed {
+  opacity: .55;
+}
+
+.srow-gutter {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-3);
+}
+.srow.selected .srow-gutter {
+  color: var(--accent-ink);
+}
+/* 说话人色竖条（JS 往行上写 --rail） */
+.srow-rail {
+  border-radius: var(--r-1);
+  background: var(--rail, transparent);
+  opacity: .85;
+}
+
+.srow-avatar .av {
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-1);
+}
+.srow-avatar .av img {
+  filter: grayscale(.12) brightness(1.08) contrast(1.03);
+}
+.srow-avatar .av .ph {
+  font-family: var(--font-display);
+  font-size: var(--fs-4);
+  color: var(--fg-2);
+}
+
+/* 说话人色读 JS 局部变量 --sp；文字版混入 45% 前景色，避免数据色当字太浅 */
+.srow { --sp-ink: color-mix(in srgb, var(--sp, var(--fg-1)) 45%, var(--fg-1)); }
+.speaker { --sp-ink: color-mix(in srgb, var(--sp, var(--fg-1)) 45%, var(--fg-1)); }
+.quote-card { --sp-ink: color-mix(in srgb, var(--sp, var(--fg-1)) 45%, var(--fg-1)); }
+
+.speaker {
+  font-size: var(--fs-2);
+  font-weight: var(--fw-semibold);
+  color: var(--sp-ink, var(--fg-1));
+  letter-spacing: .01em;
+}
+.speaker .sub {
+  font-weight: 400;
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+.srow-top .meta {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+.srow-top .tag {
+  font-size: var(--fs-1);
+  line-height: var(--lh-tight);
+  border-radius: var(--r-1);
+  color: var(--fg-3);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-1);
+  font-family: var(--font-mono);
+}
+
+.srow-text {
+  font-size: var(--fs-3);
+  line-height: var(--lh);
+  color: var(--fg-1);
+}
+.srow-text .rt-b {
+  font-weight: var(--fw-bold);
+  color: var(--accent-ink);
+}
+.srow-text .rt-i {
+  font-style: italic;
+  color: var(--fg-2);
+}
+.srow-text .rt-u {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.srow-text .rt-x {
+  text-decoration: line-through;
+  opacity: .75;
+}
+.srow-text .rt-bg {
+  border-radius: var(--r-1);
+  background: color-mix(in srgb, var(--warn) 22%, transparent);
+}
+.srow-text .rt-fs {
+  line-height: var(--lh-tight);
+}
+.srow-text .tag-inline {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--accent);
+  border-bottom: 1px dashed var(--accent-line);
+}
+
+/* 行内操作：默认隐藏，悬停/选中显示 */
+.srow-actions {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.srow:hover .srow-actions,
+.srow.selected .srow-actions {
+  opacity: 1;
+}
+
+/* ---------- 章节行：透明底，强调字重 ---------- */
+.srow.chapter {
+  border-left: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+.srow.chapter:hover {
+  background: transparent;
+}
+.chapter-line .ch-title {
+  font-family: var(--font-display);
+  font-size: var(--fs-3);
+  font-weight: var(--fw-semibold);
+  letter-spacing: .1em;
+  color: var(--fg-2);
+}
+.chapter-line .ch-rule {
+  background: linear-gradient(90deg, var(--line-2), transparent);
+}
+.chapter-line .ch-idx {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--accent);
+  opacity: .85;
+  letter-spacing: .08em;
+}
+
+/* ---------- 命令行 ---------- */
+.srow.cmd .cmd-icon {
+  border-radius: var(--r-1);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-1);
+  color: var(--fg-3);
+}
+.srow.cmd .cmd-name {
+  font-size: var(--fs-1);
+  color: var(--fg-2);
+}
+.srow.cmd .cmd-arg {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+.srow.cmd:hover .cmd-arg {
+  color: var(--fg-2);
+}
+.srow.blank .srow-gutter {
+  opacity: .35;
+}
+.srow.blank .srow-rail {
+  opacity: .18;
+}
+
+/* ============================================================
+   4. 诊断行
+   ============================================================ */
+.diag-row {
+  border: 0;
+  border-left: 2px solid var(--danger);
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+  font-size: var(--fs-1);
+  color: var(--fg-2);
+  line-height: var(--lh);
+}
+.diag-row.warn {
+  background: var(--warn-soft);
+  border-left-color: var(--warn);
+}
+.diag-row .dcode {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  opacity: .6;
+}
+.diag-row .fix-btns button {
+  border-radius: var(--r-1);
+  font-size: var(--fs-1);
+  border: 1px solid var(--line-2);
+  color: var(--fg-2);
+  background: var(--bg-surface);
+}
+.diag-row .fix-btns button:hover {
+  background: var(--hover);
+  color: var(--fg-1);
+  border-color: var(--fg-3);
+}
+.diag-row .fix-btns button.primary {
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+
+/* ============================================================
+   5. 源码视图
+   ============================================================ */
+.code-wrap {
+  background: var(--bg-sunken);
+}
+.code-gutter {
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+  line-height: 21px;
+  color: var(--fg-3);
+  border-right: 1px solid var(--line-1);
+}
+.code-gutter .ln.err {
+  color: var(--danger-ink);
+  opacity: .9;
+}
+.code-gutter .ln.warn {
+  color: var(--warn-ink);
+}
+/* 高亮层与输入层必须完全同字体同行高，否则叠层错位 */
+.code-highlight, .code-input {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2);
+  line-height: 21px;
+  tab-size: 2;
+}
+.code-highlight {
+  color: var(--fg-1);
+}
+.code-input {
+  background: transparent;
+  color: transparent;
+  caret-color: var(--accent);
+  border: 0;
+  outline: none;
+}
+.code-input::selection {
+  background: var(--selection);
+  color: transparent;
+}
+.code-highlight .k {
+  color: var(--accent-ink);
+}
+.code-highlight .s {
+  color: var(--ok-ink);
+}
+.code-highlight .c {
+  color: var(--fg-disabled);
+  font-style: italic;
+}
+.code-highlight .d {
+  color: var(--info-ink);
+}
+.code-highlight .cmd {
+  color: var(--warn-ink);
+}
+.code-highlight .errline {
+  background: var(--danger-soft);
+}
+.code-highlight .warnline {
+  background: var(--warn-soft);
+}
+
+/* ============================================================
+   6. 检查器内容
+   ============================================================ */
+
+.insp-body {
+  background: var(--bg-surface);
+}
+
+.section-label {
+  font-size: var(--fs-1);
+  font-weight: var(--fw-semibold);
+  color: var(--fg-3);
+}
+.insp-body .section-label,
+.insp-body .ip-head,
+.insp-body .group-title {
+  font-size: var(--fs-1);
+  font-weight: var(--fw-semibold);
+  color: var(--fg-3);
+  border-bottom: 1px solid var(--line-1);
+}
+.insp-body .section-label::before {
+  content: "▼ ";
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+.form-note {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+.insp-foot {
+  background: var(--bg-sunken);
+  border-top: 1px solid var(--line-1);
+}
+
+.insp-sec-head .t {
+  font-size: var(--fs-1);
+  font-weight: var(--fw-semibold);
+  letter-spacing: .04em;
+  color: var(--fg-3);
+}
+.insp-sec-head .t svg {
+  color: var(--accent);
+  opacity: .8;
+}
+.insp-empty {
+  color: var(--fg-3);
+}
+.insp-empty .glyph {
+  border-radius: var(--r-4);
+  border: 1px solid var(--line-1);
+  background: var(--bg-sunken);
+}
+.insp-empty .glyph svg {
+  color: var(--fg-3);
+}
+
+/* 专业模式：吸顶分组头需要不透明底 + 下边线 */
+body[data-mode="pro"] .insp-sec-head {
+  background: var(--bg-surface);
+  box-shadow: inset 0 -1px 0 var(--line-1);
+}
+body[data-mode="pro"] .insp-sec-head .t {
+  color: var(--fg-2);
+  letter-spacing: 0;
+}
+body[data-mode="pro"] .insp-empty {
+  color: var(--fg-3);
+}
+
+/* 检查器收起：竖排「属性」+ 选中提示圆点（结构在 core/layout/shell.css） */
+body[data-focus-insp="1"] .inspector::before {
+  content: "属性";
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+  letter-spacing: .12em;
+}
+body[data-focus-insp="1"][data-insp-hint="1"] .inspector::after,
+body[data-focus-insp="1"][data-insp-sel="1"] .inspector::after,
+body[data-focus-insp="1"][data-insp-has-sel="1"] .inspector::after {
+  content: "";
+  border-radius: var(--r-pill);
+  background: var(--accent);
+}
+
+/* ---------- 检查器里的小控件（非共享控件） ---------- */
+.ov-field .lab {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+.ov-field .lab .v {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--fg-2);
+}
+.ov-field .lab .v.auto {
+  color: var(--fg-3);
+  font-style: italic;
+}
+
+.speech-rate .unit {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+/* 特效条 */
+.fx-item {
+  border-radius: var(--r-3);
+  border: 1px solid var(--line-1);
+  background: var(--bg-surface);
+  transition:
+    border-color var(--dur) var(--ease-out),
+    box-shadow var(--dur) var(--ease-out);
+}
+.fx-item:hover {
+  border-color: var(--line-2);
+  box-shadow: var(--shadow-1);
+}
+.fx-item .fx-ico {
+  border-radius: var(--r-1);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.fx-item .fx-name {
+  font-size: var(--fs-1);
+  color: var(--fg-2);
+}
+.fx-item .fx-amt {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+.fx-add {
+  border-radius: var(--r-1);
+  border: 1px dashed var(--line-2);
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+  transition:
+    border-color var(--dur) var(--ease-out),
+    color var(--dur) var(--ease-out),
+    background-color var(--dur) var(--ease-out);
+}
+.fx-add:hover {
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
+
+.toggle-row .t {
+  font-size: var(--fs-1);
+  color: var(--fg-2);
+}
+.toggle-row .d {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+/* 引用卡 / 迷你时间轴 */
+.quote-card {
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+  border-left: 2px solid var(--sp, var(--line-2));
+  font-size: var(--fs-2);
+  color: var(--fg-2);
+  line-height: var(--lh);
+}
+.quote-card .who {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+.timeline-mini {
+  border-radius: var(--r-1);
+  background: var(--bg-sunken);
+}
+.timeline-mini i {
+  background: var(--accent);
+  opacity: .75;
+  border-radius: var(--r-1);
+}
+
+/* 圆角小标签（气泡样式等） */
+.pill {
+  border-radius: var(--r-1);
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+  border: 1px solid var(--line-1);
+  background: var(--bg-surface);
+  transition:
+    border-color var(--dur) var(--ease-out),
+    color var(--dur) var(--ease-out),
+    background-color var(--dur) var(--ease-out);
+}
+.pill:hover {
+  border-color: var(--line-2);
+  color: var(--fg-2);
+}
+.pill.active {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.pill .sw {
+  border-radius: var(--r-1);
+}
+
+/* 文本工具条（富文本按钮是普通 button） */
+.text-tools {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-3);
+}
+.text-tools button {
+  border-radius: var(--r-1);
+  color: var(--fg-2);
+  transition:
+    background-color var(--dur) var(--ease-out),
+    color var(--dur) var(--ease-out);
+}
+.text-tools button:hover {
+  background: var(--hover);
+  color: var(--fg-1);
+}
+.text-tools button.active {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.text-tools .native {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+/* ============================================================
+   7. 项目概览卡 / 统计格
+   ============================================================ */
+.project-card {
+  border-radius: var(--r-4);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-1);
+}
+.project-card .cover {
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+}
+.project-card .pn {
+  font-family: var(--font-display);
+  font-size: var(--fs-4);
+  letter-spacing: .06em;
+  color: var(--fg-1);
+}
+.project-card .pd {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+  line-height: var(--lh);
+}
+.stat-cell {
+  border-radius: var(--r-1);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-1);
+}
+.stat-cell .k {
+  font-size: var(--fs-1);
+  letter-spacing: .08em;
+  color: var(--fg-3);
+  text-transform: uppercase;
+}
+.stat-cell .v {
+  font-family: var(--font-mono);
+  font-size: var(--fs-4);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-1);
+}
+.stat-cell .v small {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+/* ============================================================
+   8. 空列表提示
+   ============================================================ */
+.cast-list:empty::after,
+.asset-grid:empty::after,
+.audio-list:empty::after {
+  content: "这个分类还空着 — 点右上角导入";
+  font-size: var(--fs-2);
+  color: var(--fg-3);
+}
+
+/* ============================================================
+   9. 补充类：原 JS 内联样式外移
+   ============================================================ */
+
+/* 素材库提示文字（原 9.5px，全站最小字号 11px） */
+.library .lib-hint {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+  line-height: var(--lh);
+}
+
+/* 检查器引用卡第二行 */
+.inspector .insp-quote-sub {
+  font-size: var(--fs-1);
+  color: var(--fg-2);
+}
+
+/* 富文本「跳色」按钮里的 A（原 #E8B45A） */
+.inspector .text-tools .insp-rich-fg {
+  color: var(--warn-ink);
+}
+
+/* 检查器里的弱提示 / 原始行文本框（原 10px / 10.5px） */
+.inspector .insp-dim {
+  font-size: var(--fs-1);
+}
+.inspector .insp-raw-text {
+  font-size: var(--fs-1);
+}
+
+/* 剧本行：错误时行侧竖条上色（原 JS 内联 background） */
+.srow.blank.has-error .srow-rail,
+.srow.cmd.has-error .srow-rail {
+  background: var(--danger);
+}
+
+/* 命令行右侧时间（原 8.5px） */
+.srow.cmd .cmd-time {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+/* 剧本行内联编辑（双击台词，原 JS cssText） */
+#scriptList .inline-edit.textarea {
+  font-size: var(--fs-2);
+  line-height: 1.6;
+  background: var(--bg-sunken);
+  border-color: var(--accent-line);
+}
+
+/* ---------- 对白站位网格（参考 LetGal「距离与位置」） ---------- */
+.pos-sec .pos-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.pos-sec .pos-dlabel { flex: 0 0 24px; color: var(--fg-3); font-size: var(--fs-1); }
+.pos-sec .pos-cells { flex: 1 1 auto; display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+.pos-sec .pos-cell {
+  padding: 4px 0; border: 1px solid var(--line-2); border-radius: var(--r-1);
+  background: var(--bg-sunken); color: var(--fg-2); font-size: var(--fs-1); cursor: pointer;
+}
+.pos-sec .pos-cell:hover { border-color: var(--accent); color: var(--fg-1); }
+.pos-sec .pos-cell.on { background: var(--accent); color: var(--fg-on-accent); border-color: var(--accent); }
+.pos-sec .pos-hint { margin-top: 6px; font-size: var(--fs-1); color: var(--fg-3); line-height: var(--lh-tight); }
+
+}

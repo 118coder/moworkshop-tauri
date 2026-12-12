@@ -1,0 +1,20 @@
+/* ============================================================
+   结构层 · skin-normal
+   只管位置、尺寸、排列、层级；不出现颜色/字体/圆角/阴影。
+   由 tools/ui_skin/css_split.py 从旧 skin-normal.css 机械拆出；
+   本文件里的规则都在 @layer structure 里。
+   ============================================================ */
+@layer structure {
+body[data-mode="normal"] #echoNormal .en-banner .bn-art {
+  display: none;
+}
+
+body[data-mode="normal"] #echoNormal .en-banner::after {
+  position: absolute;
+  left: 14px;
+  bottom: 4px;
+  width: 24px;
+  height: 3px;
+}
+
+}

@@ -1,10 +1,18 @@
-//! IR → 时间轴 + 场景。每一条剧本语句都会产出一个段（Segment），
-//! 段内携带「执行完这句之后」的完整画面状态。预览、时间轴、导出共用。
+//! IR → 时间轴 + 场景。预览、时间轴、导出共用。
+//!
+//! 编译分两步：
+//! 1. 排时间（`plan`）：给每条剧本指令定下起点、时长和轨道。普通指令一句接一句；
+//!    粒子、背景视频、立绘小动作这类只叠在画面上，不占时间；演出段（`<perf>:start` … `end`）
+//!    里的指令各有开始时间，可以同时进行。
+//! 2. 扫描（`Sweep`）：按时间顺序执行指令，在每个时间边界切出一段画面（Segment），
+//!    段内带「这一刻的完整画面」；有过程的效果（镜头补间、幕布、粒子……）记成演出事件（Cue）。
 use crate::error::{Diagnostics, EfError};
 use crate::layout;
 use crate::model::*;
 use crate::motion::{self, AlphaMode, CutMode, MotionMode, ScaleMode};
-use std::collections::BTreeMap;
+use crate::perf;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
 
 fn settings_default() -> BTreeMap<String, String> {
     let mut s = BTreeMap::new();
@@ -82,6 +90,7 @@ fn transition_for(
         direction: parsed.direction,
         scale: motion::scale_value(&parsed.scale),
         cut: cut_name(&parsed.cut).into(),
+        ..Default::default()
     }
     .with_scale_px(&parsed.scale)
 }
@@ -100,7 +109,7 @@ fn truncate(s: &str, n: usize) -> String {
 
 fn is_narration(name: &str) -> bool { name == "KP" || name == "旁白" || name == "Narrator" }
 
-fn apply_weather(scene: &mut Scene, k: &str, v: &str) {
+pub(crate) fn apply_weather(scene: &mut Scene, k: &str, v: &str) {
     let a = layout::wave_amount(v);
     match k {
         "rain" => scene.weather.rain = a,
@@ -128,7 +137,8 @@ fn apply_fx(scene: &mut Scene, kind: &str, amount: f64, color: Option<&str>) {
     }
 }
 
-fn apply_fx_body(scene: &mut Scene, body: &str) {
+/// 最早的 `<fx>:键=值` 写法（rain / flash / vignette / grade……）
+pub(crate) fn apply_fx_body(scene: &mut Scene, body: &str) {
     for (k, v) in layout::parse_kv(body) {
         let amount = layout::wave_amount(&v);
         apply_fx(scene, &k, amount, Some(v.as_str()));
@@ -146,32 +156,7 @@ fn apply_fx_body(scene: &mut Scene, body: &str) {
     }
 }
 
-fn apply_camera(scene: &mut Scene, body: &str) {
-    for (k, v) in layout::parse_kv(body) {
-        let n = v.parse::<f64>().unwrap_or(1.0);
-        match k.as_str() {
-            "push" | "zoom" => scene.camera.push = if n >= 10.0 { 1.0 + n / 100.0 } else { n },
-            "shake" => scene.camera.shake = n,
-            "pan" => {
-                if let Some((x, y)) = v.split_once(',') {
-                    scene.camera.pan_x = x.trim().parse().unwrap_or(0.0);
-                    scene.camera.pan_y = y.trim().parse().unwrap_or(0.0);
-                }
-            }
-            "pan_x" | "x" => scene.camera.pan_x = n,
-            "pan_y" | "y" => scene.camera.pan_y = n,
-            "focus" => scene.camera.focus = n,
-            "grade" => { scene.grade = v.clone(); scene.camera.grade = v; }
-            "reset" | "clear" => {
-                scene.camera = CameraState::default();
-                scene.grade = "none".into();
-            }
-            _ => {}
-        }
-    }
-}
-
-fn add_prop(scene: &mut Scene, project: &Project, body: &str) {
+pub(crate) fn add_prop(scene: &mut Scene, project: &Project, body: &str) {
     if body == "clear" || body == "清除" { scene.props.clear(); return; }
     let (name, coords) = match body.split_once('@') { Some((n, c)) => (n.trim(), Some(c)), None => (body.trim(), None) };
     if name.is_empty() { return; }
@@ -219,226 +204,615 @@ fn apply_override(scene: &mut Scene, ov: &LineOverride) {
     if let Some(m) = &ov.music { scene.music = if m == "stop" || m.is_empty() { None } else { Some(m.clone()) }; }
 }
 
-/// 编译整份工程。诊断会被追加到传入的 Diagnostics。
-pub fn compile(project: &Project, diag: &mut Diagnostics) -> Timeline {
-    let fps = project.config.frame_rate.max(1);
-    let mut settings = settings_default();
-    // 立绘被 <move> 改过的坐标，按媒体（Animation）名持久保存，后续台词重建立绘时沿用
-    let mut moved: BTreeMap<String, (f64, f64)> = BTreeMap::new();
+/// `<set:目标>:值` 存进设置表时的文本（方法写成 `<方法=帧数>`）
+fn setting_text(value: &SettingValue) -> String {
+    if value.value_type == SettingValueType::Method {
+        let m: MethodSpec = serde_json::from_value(value.value.clone()).unwrap_or(MethodSpec { method: "default".into(), duration: None });
+        format!("<{}{}>", m.method, m.duration.map(|d| format!("={}", d)).unwrap_or_default())
+    } else { value.as_text() }
+}
+
+fn sp_speed(project: &Project, name: &str, subtype: &str, settings: &BTreeMap<String, String>) -> f64 {
+    project.characters.get_char(name, Some(subtype))
+        .and_then(|r| r.get("SpeechRate")).and_then(|s| s.parse::<f64>().ok())
+        .filter(|v| *v > 0.0)
+        .unwrap_or_else(|| num_setting(settings, "speech_speed", 220.0))
+}
+
+/// 一条指令自己的帧数（不含「隐藏」）。排时间和执行都只认这里，避免两处算得不一样。
+fn stmt_frames(project: &Project, stmt: &Statement, ov: &LineOverride, settings: &BTreeMap<String, String>, hold: Option<u64>, in_block: bool) -> u64 {
     let g = &project.overrides.global;
-    let mut scene = Scene { style: project.meta.look.clone(), ..Default::default() };
-    let mut segments: Vec<Segment> = vec![];
-    let mut cursor: u64 = 0;
-    let mut chapters: Vec<Chapter> = vec![];
-    let mut chapter: Option<String> = None;
-    let mut chapter_start: u64 = 0;
-    let mut assets: Vec<String> = vec![];
+    let base = match &stmt.kind {
+        StatementKind::Blank | StatementKind::Comment { .. } => 0,
+        // 演出段里不用「等待」卡时间，改用开始时间
+        StatementKind::Wait { .. } if in_block => 0,
+        StatementKind::Dialog { characters, text, sounds, .. } => {
+            let fps = project.config.frame_rate.max(1) as f64;
+            let speed = ov.text_speed.unwrap_or_else(|| characters.last()
+                .map(|c| sp_speed(project, &c.name, c.subtype.as_deref().unwrap_or("default"), settings))
+                .unwrap_or_else(|| num_setting(settings, "speech_speed", 220.0)));
+            let chars = crate::richtext::plain_text(text).chars().filter(|c| !c.is_whitespace()).count() as f64;
+            let pause = num_setting(settings, "asterisk_pause", 12.0);
+            let star = sounds.iter().filter_map(|s| s.asterisk).fold(0.0f64, f64::max);
+            let auto = if star > 0.0 {
+                (pause + star * fps) as u64 + g.auto_hold
+            } else {
+                (pause + (chars * 60.0 / speed.max(1.0) * fps).ceil()) as u64 + g.auto_hold
+            };
+            (auto as f64 / g.speed_scale.max(0.2)).round() as u64
+        }
+        StatementKind::Place { what, method, .. } => {
+            let kind = match what { PlaceKind::Background => "bg", PlaceKind::Animation => "am", PlaceKind::Bubble => "bb" };
+            transition_for(project, method.as_ref(), kind, settings).frames.max(1)
+        }
+        StatementKind::Set { .. } | StatementKind::Move { .. } | StatementKind::Table { .. }
+        | StatementKind::Music { .. } | StatementKind::Clear { .. } => 1,
+        StatementKind::HitPoint { .. } => 120,
+        StatementKind::Dice { .. } => 150,
+        StatementKind::Wait { frames } => (*frames).max(1),
+        StatementKind::Extension { name, body } => {
+            // 一直生效的滤镜、手持晃动不用占时间，除非明确写了 dur
+            let f = perf::raw_frames(name, body);
+            if perf::class(name, body) == perf::Class::Persist && !perf::parse_any(name, body).has_dur() { 1 } else { f }
+        }
+    };
+    hold.or(ov.duration).map(|d| if base == 0 { 0 } else { d.max(1) }).unwrap_or(base)
+}
 
+// ============================================================================
+// 第一步：排时间
+// ============================================================================
+
+struct Plan {
+    stmts: Vec<StmtTime>,
+    blocks: Vec<Block>,
+    max_track: u32,
+    /// 被小眼睛停用的轨道号（mw-track 注释）
+    muted_tracks: std::collections::BTreeSet<u32>,
+    /// 语义站位：行号 -> (距离, 位置)；mw-pos 注释
+    positions: std::collections::BTreeMap<u32, (String, String)>,
+}
+
+/// 从注释里读摸工坊编辑器的轨道状态与站位标记。
+/// 注释在 parse 阶段已被识别为 Comment，text 是去掉 `#` 后的内容。
+/// - `# mw-track:2 mute=1 lock=0`
+/// - `# mw-pos:3 dist=near pos=cright`
+fn read_editor_marks(project: &Project) -> (std::collections::BTreeSet<u32>, std::collections::BTreeMap<u32, (String, String)>) {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut muted = BTreeSet::new();
+    let mut positions = BTreeMap::new();
     for stmt in &project.script {
-        let line_key = stmt.line.to_string();
-        let ov = project.overrides.lines.get(&line_key).cloned().unwrap_or_default();
-        let mut transition = Transition::default();
+        let text = match &stmt.kind {
+            StatementKind::Comment { text, .. } => text.as_str(),
+            _ => continue,
+        };
+        let t = text.trim();
+        if let Some(rest) = t.strip_prefix("mw-track:") {
+            let n = rest.split(|c: char| !c.is_ascii_digit()).next().unwrap_or("");
+            if let Ok(track) = n.parse::<u32>() {
+                if rest.split_whitespace().any(|kv| kv == "mute=1") { muted.insert(track); }
+            }
+        } else if let Some(rest) = t.strip_prefix("mw-pos:") {
+            let n = rest.split(|c: char| !c.is_ascii_digit()).next().unwrap_or("");
+            if let Ok(line) = n.parse::<u32>() {
+                let mut dist = String::new();
+                let mut pos = String::new();
+                for kv in rest.split_whitespace() {
+                    if let Some(v) = kv.strip_prefix("dist=") { dist = v.trim_matches(',').to_string(); }
+                    if let Some(v) = kv.strip_prefix("pos=") { pos = v.trim_matches(',').to_string(); }
+                }
+                if !dist.is_empty() && dist != "-" || !pos.is_empty() && pos != "-" {
+                    positions.insert(line, (dist, pos));
+                }
+            }
+        }
+    }
+    (muted, positions)
+}
 
-        // 一次性效果只在本段生效
-        scene.flash = 0.0;
-        scene.shake = 0.0;
-        scene.glitch = 0.0;
-        scene.title = None;
-        scene.dice = None;
-        scene.sfx.clear();
+/// 语义站位 -> 1920×1080 设计基准的画面坐标 (x, y) 与高度倍率。
+/// 距离（远/中/近）缩放立绘，位置（左/中左/中/中右/右）横向排布。
+fn stage_position(dist: &str, pos: &str) -> (f64, f64, f64) {
+    let x = match pos {
+        "left" => 360.0, "cleft" => 680.0, "center" => 960.0, "cright" => 1240.0, "right" => 1560.0,
+        _ => 960.0,
+    };
+    let (y, scale) = match dist {
+        "far" => (980.0, 0.62), "mid" => (1040.0, 0.85), "near" => (1080.0, 1.08),
+        _ => (1080.0, 1.0),
+    };
+    (x, y, scale)
+}
 
-        if ov.hidden {
-            segments.push(Segment {
-                index: segments.len(), line: stmt.line, start: cursor, end: cursor, frames: 0,
-                kind: stmt.type_name().into(), label: "（已隐藏）".into(), raw: stmt.raw.clone(),
-                chapter: chapter.clone(), scene: scene.clone(), transition: Transition::default(),
-                dialogue: None, note: ov.note.clone().unwrap_or_default(), hidden: true,
-            });
+fn ext_of(stmt: &Statement) -> Option<(&str, &str)> {
+    match &stmt.kind {
+        StatementKind::Extension { name, body } => Some((name.as_str(), body.as_str())),
+        _ => None,
+    }
+}
+
+/// 给每条指令定起点、时长和轨道。
+///
+/// - 普通指令一句接一句（和最早的版本完全一样）。
+/// - 粒子、立绘小动作、背景视频：叠在后面的指令上，不占时间。
+/// - `<at>:N`：下一句从「上一条占时间的指令」开头算 N 帧后开始，也不占时间。
+/// - 演出段（`<perf>:start` … `<perf>:end`）：段内指令从段头算时间，`<at>:N` 是固定的开始时间，
+///   没写就自动接在上一条占时间的指令后面；整段播完主线才继续（后台循环段除外）。
+fn plan(project: &Project, diag: &mut Diagnostics) -> Plan {
+    let mut settings = settings_default();
+    let n = project.script.len();
+    let mut blocks: Vec<Block> = vec![];
+    let mut max_track = 0u32;
+    let (muted_tracks, positions) = read_editor_marks(project);
+
+    let mut cursor: u64 = 0;         // 主线走到哪
+    let mut anchor: u64 = 0;         // 上一条占时间指令的起点（段外 `<at>` 的基准）
+    let mut last_start: u64 = 0;      // 上一条占画面的指令的起点（注释、<at> 这些不占时间的行挂在它附近）
+    let mut pending_at: Option<perf::AtDirective> = None;
+    // 当前演出段
+    let mut blk: Option<usize> = None;
+    let mut blk_len: u64 = 0;        // 段内最晚的结束时刻（相对段头）
+    let mut blk_cursor: u64 = 0;     // 段内「自动」的指令接在哪里
+    let mut lanes: Vec<u64> = vec![]; // 每条轨道上一条指令的结束时刻，给并行的指令自动分道
+    let mut pending_tr: Option<u64> = None; // <transition> 留给下一次换背景的转场时长
+
+    let mut stmts: Vec<StmtTime> = Vec::with_capacity(n);
+    for stmt in &project.script {
+        let ov = project.overrides.lines.get(&stmt.line.to_string()).cloned().unwrap_or_default();
+        let ext = ext_of(stmt);
+        let mut st = StmtTime { line: stmt.line, block: blk.map(|b| b as u32), ..Default::default() };
+
+        // 演出段标记：只管排时间，自己不占时间
+        if let Some(("perf", body)) = ext {
+            if let Some(mark) = perf::parse_perf_mark(body) {
+                st.start = cursor.max(last_start);
+                st.end = st.start;
+                match mark {
+                    perf::PerfMark::Start { name, background, wait_click, must_watch } => {
+                        if blk.is_some() {
+                            diag.error(EfError::new("E_PERF_NESTED", "演出段不能嵌套：上一段还没结束，又开了新的一段").at(stmt.line)
+                                .hint("先在这之前加一行 <perf>:end，或删掉多余的开始标记"));
+                        } else {
+                            blocks.push(Block {
+                                name, start: cursor, end: cursor, first_line: stmt.line, last_line: stmt.line,
+                                stmts: 0, background, period: 0, wait_click, must_watch, tracks: 0,
+                            });
+                            blk = Some(blocks.len() - 1);
+                            blk_len = 0;
+                            blk_cursor = 0;
+                            lanes.clear();
+                        }
+                    }
+                    perf::PerfMark::End => {
+                        if let Some(b) = blk.take() {
+                            blocks[b].end = blocks[b].start + blk_len;
+                            blocks[b].period = blk_len.max(1);
+                            blocks[b].last_line = stmt.line;
+                            st.start = blocks[b].end;
+                            st.end = st.start;
+                            if !blocks[b].background { cursor = blocks[b].end; anchor = blocks[b].start; }
+                        } else {
+                            diag.warn(EfError::new("W_PERF_END", "这个「演出结束」前面没有对应的演出段开头").at(stmt.line)
+                                .hint("删掉这一行，或在它前面加 <perf>:start"));
+                        }
+                    }
+                    perf::PerfMark::Stop { .. } => {}
+                }
+                stmts.push(st);
+                continue;
+            }
+        }
+        // <at>：记下给下一句的排时间信息；连写几行时后写的算数
+        if let Some(("at", body)) = ext {
+            let a = perf::parse_at(body);
+            let p = pending_at.get_or_insert_with(perf::AtDirective::default);
+            if a.start.is_some() { p.start = a.start; }
+            if a.hold.is_some() { p.hold = a.hold; }
+            if a.track.is_some() { p.track = a.track; }
+            st.start = cursor.max(last_start);
+            st.end = st.start;
+            stmts.push(st);
+            continue;
+        }
+        // 空行和注释不占时间，也不吃掉前面留给下一句的 <at>
+        if matches!(stmt.kind, StatementKind::Blank | StatementKind::Comment { .. }) {
+            st.start = cursor.max(last_start);
+            st.end = st.start;
+            stmts.push(st);
             continue;
         }
 
-        let mut dialogue: Option<DialogueInfo> = None;
-        let mut duration: u64 = 0;
+        let mut at = pending_at.take().unwrap_or_default();
+        if let Some((name, body)) = ext {
+            let a = perf::inline_at(name, &perf::parse_any(name, body));
+            if a.start.is_some() { at.start = a.start; }
+            if a.hold.is_some() { at.hold = a.hold; }
+            if a.track.is_some() { at.track = a.track; }
+        }
+        if let StatementKind::Set { target, value } = &stmt.kind { settings.insert(target.clone(), setting_text(value)); }
 
+        let in_block = blk.is_some();
+        let mut frames = if ov.hidden { 0 } else { stmt_frames(project, stmt, &ov, &settings, at.hold, in_block) };
+        // 换背景的那一句按 <transition> 指定的转场时长来（手动时长仍然优先）
+        if let StatementKind::Place { what: PlaceKind::Background, .. } = &stmt.kind {
+            if let Some(f) = pending_tr.take() {
+                if frames > 0 { frames = at.hold.or(ov.duration).unwrap_or(f.max(1)); }
+            }
+        }
+        if let Some(("transition", body)) = ext {
+            pending_tr = Some(perf::parse_any("transition", body).num("frames", 24.0) as u64);
+        }
+        let frames = frames;
+        let class = ext.map(|(name, body)| perf::class(name, body));
+        let explicit_dur = ov.duration.is_some() || at.hold.is_some()
+            || ext.map(|(name, body)| perf::parse_any(name, body).has_dur()).unwrap_or(false);
+        // 演出段里哪些指令会让后面的指令等它：台词、换背景、幕布、有过程的镜头
+        let blocking = match &stmt.kind {
+            StatementKind::Dialog { .. } | StatementKind::Place { .. } | StatementKind::HitPoint { .. } | StatementKind::Dice { .. } => true,
+            StatementKind::Extension { name, .. } => match class {
+                Some(perf::Class::Timed) => matches!(name.as_str(), "curtain" | "camera"),
+                _ => false,
+            },
+            _ => false,
+        };
+        let (start, advances) = if let Some(b) = blk {
+            let base = blocks[b].start;
+            (base + at.start.unwrap_or(blk_cursor), blocking && frames > 0)
+        } else {
+            match at.start {
+                Some(off) => (anchor + off, false),
+                None => (cursor, match class {
+                    Some(perf::Class::Overlay) => false,
+                    Some(perf::Class::Persist) => explicit_dur,
+                    _ => frames > 0,
+                }),
+            }
+        };
+        let start = start;
+
+        // 轨道：主线是 0；并行的指令放到第一条空着的轨道上（也可以用 track= 指定）
+        let track = match at.track {
+            Some(t) => t,
+            None if advances && !in_block => 0,
+            None => {
+                let slot = match lanes.iter().position(|e| *e <= start) {
+                    Some(s) => s,
+                    None => { lanes.push(start); lanes.len() - 1 }
+                };
+                lanes[slot] = start + frames;
+                slot as u32 + 1
+            }
+        };
+
+        if let Some(b) = blk {
+            let base = blocks[b].start;
+            if advances { blk_cursor = blk_cursor.max(start - base + frames); }
+            if frames > 0 { blk_len = blk_len.max(start - base + frames); }
+            blocks[b].stmts += 1;
+            blocks[b].tracks = blocks[b].tracks.max(track);
+            if blocks[b].background && blocking {
+                diag.warn(EfError::new("W_PERF_LOOP_STATE", "后台循环的演出段里，台词、换背景、幕布和镜头只播一轮")
+                    .at(stmt.line).hint("后台循环只放粒子、视频、浮动文字这类不改变剧情画面的指令"));
+            }
+        } else if advances {
+            cursor = start + frames;
+            anchor = start;
+        }
+        max_track = max_track.max(track);
+        st.start = start;
+        st.end = start + frames;
+        st.frames = frames;
+        st.track = track;
+        st.fixed = at.start.is_some();
+        st.advances = advances;
+        last_start = start;
+        stmts.push(st);
+    }
+
+    // 不占时间的行（注释、<at>、演出段标记）在时间轴上不晚于它的下一条指令：
+    // 注释贴着它下面那句，<at> 贴着它管的那句
+    let mut cap = u64::MAX;
+    for st in stmts.iter_mut().rev() {
+        if st.frames == 0 { st.start = st.start.min(cap); st.end = st.start; } else { cap = st.start; }
+    }
+
+    if let Some(b) = blk {
+        diag.warn(EfError::new("W_PERF_OPEN", format!("演出段「{}」缺少结束标记", blocks[b].name)).at(blocks[b].first_line)
+            .hint("在这一段的最后加一行 <perf>:end"));
+        blocks[b].end = blocks[b].start + blk_len;
+        blocks[b].period = blk_len.max(1);
+    }
+    Plan { stmts, blocks, max_track, muted_tracks, positions }
+}
+
+// ============================================================================
+// 第二步：按时间顺序执行，切出画面
+// ============================================================================
+
+#[derive(Default)]
+struct OneShots {
+    flash: Option<usize>,
+    shake: Option<usize>,
+    glitch: Option<usize>,
+    title: Option<usize>,
+    dice: Option<usize>,
+    sfx: Option<usize>,
+}
+
+struct Sweep<'a> {
+    project: &'a Project,
+    diag: &'a mut Diagnostics,
+    plan: Plan,
+    settings: BTreeMap<String, String>,
+    /// 立绘被 <move> 改过的坐标，按媒体（Animation）名持久保存，后续台词重建立绘时沿用
+    moved: BTreeMap<String, (f64, f64)>,
+    scene: Scene,
+    segments: Vec<Segment>,
+    cues: Vec<Cue>,
+    /// 一直生效、直到被停掉的演出事件（粒子、背景视频）
+    open: Vec<perf::Open>,
+    /// 后台循环里还没限定时长的演出事件
+    loops: Vec<usize>,
+    assets: Vec<String>,
+    chapters: Vec<Chapter>,
+    chapter: Option<String>,
+    chapter_start: u64,
+    /// 已经切出的画面走到哪
+    cursor: u64,
+    /// 正在进行的指令（按开始时间排）
+    active: Vec<usize>,
+    /// 最近开始的一条指令（没有指令在进行时，画面仍算它的）
+    last_started: Option<usize>,
+    ends: BinaryHeap<Reverse<(u64, usize)>>,
+    /// 一次性效果分别是哪条指令设的，那条指令结束时就收掉
+    owners: OneShots,
+    bubble_owner: Option<usize>,
+    last_dialogue: Option<(usize, DialogueInfo)>,
+    /// `<transition>` 留给下一次换背景的转场
+    pending_trans: Option<Transition>,
+    /// 正在进行的转场：定义、开始帧、结束帧、出发画面是第几段
+    cur_trans: Option<(Transition, u64, u64, Option<usize>)>,
+    /// 这一条指令执行时产生的转场
+    pending: Option<Transition>,
+}
+
+impl<'a> Sweep<'a> {
+    fn ov(&self, line: usize) -> LineOverride {
+        self.project.overrides.lines.get(&line.to_string()).cloned().unwrap_or_default()
+    }
+
+    /// 这一刻该显示哪条指令：正在说的台词优先，其次最近开始的指令
+    fn pick(&self) -> Option<usize> {
+        let is_dialog = |i: usize| matches!(self.project.script[i].kind, StatementKind::Dialog { .. });
+        self.active.iter().rev().find(|i| is_dialog(**i))
+            .or_else(|| self.active.last())
+            .copied()
+            .or(self.last_started)
+    }
+
+    fn describe(&self, seg: &mut Segment, p: Option<usize>) {
+        let i = match p { Some(i) => i, None => return };
+        let stmt = &self.project.script[i];
+        let st = &self.plan.stmts[i];
+        let ov = self.ov(stmt.line);
+        seg.line = stmt.line;
+        seg.raw = stmt.raw.clone();
+        seg.kind = stmt.type_name().into();
+        seg.label = label_of(stmt);
+        seg.note = ov.note.clone().unwrap_or_default();
+        seg.stmt_start = st.start;
+        seg.stmt_end = st.end;
+        seg.track = st.track;
+        seg.block = st.block;
+        if self.active.contains(&i) && matches!(stmt.kind, StatementKind::Dialog { .. }) {
+            if let Some((di, d)) = &self.last_dialogue { if *di == i { seg.dialogue = Some(d.clone()); } }
+        }
+    }
+
+    /// 紧挨在当前时刻之前、占时间的最后一段是第几段（转场的「出发画面」）
+    fn prev_real(&self) -> Option<usize> {
+        match self.segments.last() {
+            Some(s) if s.frames > 0 && s.end == self.cursor => Some(s.index),
+            _ => None,
+        }
+    }
+
+    /// 把画面切到 `until`：之前的那一段到此为止，带上此刻的画面
+    fn cut(&mut self, until: u64) {
+        if until <= self.cursor { return; }
+        let idx = self.segments.len();
+        let (transition, trans_start, trans_from) = match &self.cur_trans {
+            Some((t, s, e, from)) if *s <= self.cursor && self.cursor < *e => {
+                let mut t = t.clone();
+                t.frames = e - s;
+                (t, *s, from.filter(|f| f + 1 != idx))
+            }
+            _ => (Transition::default(), 0, None),
+        };
+        let mut seg = Segment {
+            index: idx, start: self.cursor, end: until, frames: until - self.cursor,
+            scene: self.scene.clone(), transition, trans_start, trans_from,
+            chapter: self.chapter.clone(), ..Default::default()
+        };
+        let p = self.pick();
+        self.describe(&mut seg, p);
+        self.segments.push(seg);
+        self.cursor = until;
+    }
+
+    fn clear_oneshot(&mut self, slot: usize) {
+        match slot {
+            0 => self.scene.flash = 0.0,
+            1 => self.scene.shake = 0.0,
+            2 => self.scene.glitch = 0.0,
+            3 => self.scene.title = None,
+            4 => self.scene.dice = None,
+            _ => self.scene.sfx.clear(),
+        }
+    }
+
+    fn owner(&self, slot: usize) -> Option<usize> {
+        match slot { 0 => self.owners.flash, 1 => self.owners.shake, 2 => self.owners.glitch, 3 => self.owners.title, 4 => self.owners.dice, _ => self.owners.sfx }
+    }
+    fn set_owner(&mut self, slot: usize, i: Option<usize>) {
+        match slot {
+            0 => self.owners.flash = i, 1 => self.owners.shake = i, 2 => self.owners.glitch = i,
+            3 => self.owners.title = i, 4 => self.owners.dice = i, _ => self.owners.sfx = i,
+        }
+    }
+
+    /// 一次性效果从这一刻起算这条指令的：那条指令结束时收掉
+    fn adopt_oneshots(&mut self, i: usize, before: [f64; 6]) {
+        let now = self.oneshot_values();
+        for k in 0..6 {
+            if now[k] > 0.0 && (self.owner(k).is_none() || now[k] != before[k]) { self.set_owner(k, Some(i)); }
+        }
+    }
+
+    fn oneshot_values(&self) -> [f64; 6] {
+        let s = &self.scene;
+        [s.flash, s.shake, s.glitch, s.title.is_some() as u8 as f64, s.dice.is_some() as u8 as f64, s.sfx.len() as f64]
+    }
+
+    /// 一条指令结束：收掉它带来的一次性效果；气泡平时留着，只有别的台词已经在同时说才让位
+    fn finish(&mut self, i: usize) {
+        self.active.retain(|x| *x != i);
+        for slot in 0..6 {
+            if self.owner(slot) == Some(i) { self.clear_oneshot(slot); self.set_owner(slot, None); }
+        }
+        if self.bubble_owner == Some(i) {
+            let other = self.active.iter().any(|x| matches!(self.project.script[*x].kind, StatementKind::Dialog { .. }));
+            if other { self.scene.bubbles.clear(); self.bubble_owner = None; }
+        }
+    }
+
+    fn drain_ends(&mut self, until: u64) {
+        while let Some(Reverse((e, i))) = self.ends.peek().copied() {
+            if e > until { break; }
+            self.ends.pop();
+            self.cut(e);
+            self.finish(i);
+        }
+    }
+
+    /// 停掉后台循环的演出段（换章时全部停；`<perf>:stop` 可以只停一段）
+    fn stop_loops(&mut self, at: u64, name: Option<&str>) {
+        let mut keep: Vec<usize> = vec![];
+        for &ci in &self.loops {
+            let bname = self.plan.stmts.get(self.cues[ci].line.saturating_sub(1))
+                .and_then(|st| st.block)
+                .and_then(|b| self.plan.blocks.get(b as usize))
+                .map(|b| b.name.clone())
+                .unwrap_or_default();
+            let hit = name.map(|n| n.is_empty() || n == bname).unwrap_or(true);
+            if hit && at > self.cues[ci].start {
+                // 只限定它一共播到哪：frames 是每轮自己的时长，不动
+                self.cues[ci].end = at - self.cues[ci].start;
+            } else {
+                keep.push(ci);
+            }
+        }
+        self.loops = keep;
+    }
+
+    fn execute(&mut self, i: usize) {
+        let st = self.plan.stmts[i];
+        let ov = self.ov(st.line);
+        self.drain_ends(st.start);
+        self.cut(st.start);
+        if ov.hidden {
+            let stmt = &self.project.script[i];
+            self.segments.push(Segment {
+                index: self.segments.len(), line: st.line, start: st.start, end: st.start, frames: 0,
+                kind: stmt.type_name().into(), label: "（已隐藏）".into(), raw: stmt.raw.clone(),
+                chapter: self.chapter.clone(), scene: self.scene.clone(), transition: Transition::default(),
+                dialogue: None, note: ov.note.clone().unwrap_or_default(), hidden: true,
+                stmt_start: st.start, stmt_end: st.start, track: st.track, block: st.block,
+                ..Default::default()
+            });
+            return;
+        }
+        let before = self.oneshot_values();
+        self.run(i, &ov, st.start, st.frames);
+        if st.frames > 0 {
+            self.adopt_oneshots(i, before);
+            self.cur_trans = self.pending.take().filter(|t| t.frames > 0)
+                .map(|t| { let f = t.frames; (t, st.start, st.start + f, self.prev_real()) });
+            self.active.push(i);
+            self.last_started = Some(i);
+            self.ends.push(Reverse((st.start + st.frames, i)));
+        } else {
+            // 不占时间的指令留一条 0 帧的记录，界面才能按行号找到它
+            let mut seg = Segment {
+                index: self.segments.len(), start: st.start, end: st.start, frames: 0,
+                scene: self.scene.clone(), chapter: self.chapter.clone(), ..Default::default()
+            };
+            self.describe(&mut seg, Some(i));
+            self.segments.push(seg);
+        }
+    }
+
+    /// 执行一条指令：改画面、记演出事件。注释里的章节标记、演出段标记也会走到这里。
+    fn run(&mut self, i: usize, ov: &LineOverride, start: u64, frames: u64) {
+        let stmt = &self.project.script[i];
+        let line = stmt.line;
+        let st = self.plan.stmts[i];
+        self.pending = None;
+        let settings = self.settings.clone();
         match &stmt.kind {
-            StatementKind::Blank => { duration = 0; }
+            StatementKind::Blank => {}
             StatementKind::Comment { text, section } => {
                 if let Some(SectionMark::Start) = section {
-                    if let Some(prev) = chapter.take() {
-                        chapters.push(Chapter { title: prev, start: chapter_start, end: cursor, line: stmt.line });
+                    let title = text.trim_start_matches('s').trim().to_string();
+                    if let Some(prev) = self.chapter.take() {
+                        self.chapters.push(Chapter { title: prev, start: self.chapter_start, end: start, line });
                     }
-                    chapter = Some(text.trim_start_matches('s').trim().to_string());
-                    chapter_start = cursor;
+                    self.chapter = Some(title);
+                    self.chapter_start = start;
+                    self.stop_loops(start, None);
                 } else if let Some(SectionMark::End) = section {
-                    if let Some(prev) = chapter.take() {
-                        chapters.push(Chapter { title: prev, start: chapter_start, end: cursor, line: stmt.line });
+                    if let Some(prev) = self.chapter.take() {
+                        self.chapters.push(Chapter { title: prev, start: self.chapter_start, end: start, line });
                     }
                 }
-                duration = 0;
             }
-            StatementKind::Dialog { characters, inline_method, text, text_effect, sounds } => {
-                scene.bubbles.clear();
-                let mut speakers: Vec<SpeakerInfo> = vec![];
-                let raw_effect = settings.get("tx_method_default").cloned().unwrap_or_else(|| "all".into());
-                let raw_effect = raw_effect.trim().trim_start_matches('<').trim_end_matches('>');
-                let (effect_name, effect_dur) = raw_effect.split_once('=').unwrap_or((raw_effect, ""));
-                let effect = text_effect.as_ref().map(|m| m.method.clone()).unwrap_or_else(|| effect_name.to_string());
-                let effect_frames = text_effect.as_ref().and_then(|m| m.duration)
-                    .or_else(|| effect_dur.parse::<u64>().ok())
-                    .unwrap_or_else(|| num_setting(&settings, "tx_dur_default", 5.0) as u64);
-                let spans = crate::richtext::parse_rich(text);
-
-                for (i, cr) in characters.iter().enumerate() {
-                    let subtype = cr.subtype.clone().unwrap_or_else(|| "default".into());
-                    let row = project.characters.get_char(&cr.name, cr.subtype.as_deref());
-                    if row.is_none() {
-                        diag.error(EfError::new("E_CHAR_404",
-                            format!("角色表里找不到「{}」，本行按临时角色渲染", cr.name))
-                            .at(stmt.line)
-                            .hint("补一行角色，或把方括号里的名字改成已有角色"));
-                    } else if cr.subtype.is_some() && row.map(|r| r.subtype != subtype).unwrap_or(false) {
-                        diag.warn(EfError::new("W_CHAR_SUBTYPE",
-                            format!("「{}」没有差分「{}」，已回退到默认差分", cr.name, subtype))
-                            .at(stmt.line)
-                            .hint("改成已有的差分，或在角色表里补一条"));
-                    }
-                    let last = i + 1 == characters.len();
-                    let alpha = cr.alpha.map(|a| a as f64).or(ov.alpha.map(|a| a as f64))
-                        .unwrap_or(if last { 100.0 } else { num_setting(&settings, "secondary_alpha", 58.0) });
-                    let color = layout::color_for(&cr.name);
-                    let (portrait, expr) = layout::portrait_for(project, &cr.name, &subtype);
-                    let animation = row.and_then(|r| r.get("Animation")).unwrap_or("NA");
-                    if animation != "NA" {
-                        let (mut geom, key) = layout::sprite_geom(project, animation, i);
-                        if let Some((mx, my)) = moved.get(animation) { geom.x = *mx; geom.y = *my; }
-                        if project.media.iter().any(|m| m.name == animation) {
-                            if !assets.contains(&key) && !key.is_empty() { assets.push(key.clone()); }
-                        } else {
-                            diag.warn(EfError::new("W_MEDIA_404",
-                                format!("找不到立绘媒体「{}」，先画占位剪影", animation)).at(stmt.line)
-                                .hint("在媒体定义里补 Animation，或把角色表的 Animation 改成 NA"));
-                        }
-                        let existing = scene.sprites.iter().position(|s| s.name == cr.name);
-                        let sp = SpriteState {
-                            name: cr.name.clone(), slot: existing.unwrap_or(i),
-                            x: geom.x, y: geom.y,
-                            scale: if geom.mode == "natural" { geom.scale } else if geom.height > 0.0 { geom.height * geom.scale / 1000.0 } else { geom.scale },
-                            fit: geom.mode.clone(),
-                            alpha, primary: last, portrait: portrait.clone(), expression: expr.clone(),
-                            anchor: geom.anchor.clone(), color: color.clone(),
-                        };
-                        match existing {
-                            Some(idx) => scene.sprites[idx] = sp,
-                            None => scene.sprites.push(sp),
-                        }
-                    } else if !is_narration(&cr.name) && portrait.is_empty() {
-                        diag.warn(EfError::new("W_PORTRAIT_404",
-                            format!("「{}」还没有绑定立绘，舞台上是剪影", cr.name)).at(stmt.line)
-                            .hint("到右侧检查器给它选一张立绘"));
-                    }
-
-                    let bubble_name = (if last { ov.bubble.clone() } else { None })
-                        .or_else(|| row.and_then(|r| r.get("Bubble")).map(|s| s.to_string()))
-                        .unwrap_or_else(|| "NA".to_string());
-                    if bubble_name != "NA" {
-                        let geom = layout::bubble_geom(project, &bubble_name, &cr.name, text, &effect);
-                        if !project.media.iter().any(|m| m.name == bubble_name) {
-                            diag.warn(EfError::new("W_BUBBLE_404",
-                                format!("找不到气泡媒体「{}」，已用内置样式", bubble_name)).at(stmt.line)
-                                .hint("在媒体定义里补 Bubble，或把角色表的 Bubble 改成 NA"));
-                        }
-                        scene.bubbles.push(BubbleState {
-                            media: bubble_name.clone(), header: cr.name.clone(), text: text.clone(),
-                            image: geom.image.clone(), image_scale: geom.image_scale,
-                            text_x: geom.text_x, text_y: geom.text_y,
-                            header_x: geom.header_x, header_y: geom.header_y,
-                            line_distance: geom.line_distance,
-                            header_font_size: geom.header_font_size, header_color: geom.header_color.clone(),
-                            spans: spans.clone(), x: geom.x, y: geom.y, w: geom.w, h: geom.h,
-                            font_size: geom.font_size, line_limit: geom.line_limit,
-                            shape: geom.shape, tail: geom.tail, align: geom.align,
-                            alpha: 100.0, effect: effect.clone(), effect_frames,
-                            speed: ov.text_speed.unwrap_or_else(|| {
-                                row.and_then(|r| r.get("SpeechRate")).and_then(|s| s.parse::<f64>().ok())
-                                    .filter(|v| *v > 0.0)
-                                    .unwrap_or_else(|| num_setting(&settings, "speech_speed", 220.0))
-                            }),
-                            color: geom.fill, text_color: geom.text_color,
-                            name_plate: geom.name_plate && !is_narration(&cr.name),
-                            caption: geom.caption || is_narration(&cr.name),
-                        });
-                    }
-
-                    speakers.push(SpeakerInfo {
-                        name: cr.name.clone(), subtype, alpha: alpha as u32, color,
-                        portrait, bubble: bubble_name,
-                    });
-                }
-
-                // 非说话者压暗
-                for sp in scene.sprites.iter_mut() {
-                    if !speakers.iter().any(|s| s.name == sp.name) { sp.alpha = num_setting(&settings, "secondary_alpha", 58.0); sp.primary = false; }
-                }
-                // 说话者气泡的台词速度写回（供前端逐字）
-                for b in scene.bubbles.iter_mut() {
-                    if let Some(sp) = speakers.iter().find(|s| s.name == b.header) { b.speed = ov.text_speed.unwrap_or(sp_speed(project, &sp.name, &sp.subtype, &settings)); }
-                }
-
-                let speed = ov.text_speed.unwrap_or_else(|| {
-                    speakers.last().map(|s| sp_speed(project, &s.name, &s.subtype, &settings))
-                        .unwrap_or_else(|| num_setting(&settings, "speech_speed", 220.0))
-                });
-                let plain = crate::richtext::plain_text(text);
-                let chars = plain.chars().filter(|c| !c.is_whitespace()).count() as f64;
-                let pause = num_setting(&settings, "asterisk_pause", 12.0);
-                let star = sounds.iter().filter_map(|s| s.asterisk).fold(0.0f64, f64::max);
-                let auto = if star > 0.0 {
-                    (pause + star * fps as f64) as u64 + g.auto_hold
-                } else {
-                    (pause + (chars * 60.0 / speed.max(1.0) * fps as f64).ceil()) as u64 + g.auto_hold
-                };
-                duration = ov.duration.unwrap_or(((auto as f64) / g.speed_scale.max(0.2)).round() as u64).max(1);
-                for s in sounds {
-                    if !s.name.is_empty() { scene.sfx.push(s.name.clone()); }
-                }
-                dialogue = Some(DialogueInfo {
-                    speakers, text: text.clone(), spans, speed,
-                    sound: sounds.iter().map(|s| s.name.clone()).collect(),
-                });
-                transition = transition_for(project, inline_method.as_ref(), "am", &settings);
+            StatementKind::Dialog { .. } => {
+                let (transition, dialogue) = self.exec_dialog(i, ov, frames);
+                self.bubble_owner = Some(i);
+                self.last_dialogue = Some((i, dialogue));
+                self.pending = Some(transition);
             }
             StatementKind::Place { what, method, target, bubble } => {
                 match what {
                     PlaceKind::Background => {
-                        if target == "NA" { scene.background = None; }
+                        if target == "NA" { self.scene.background = None; }
                         else {
-                            let key = layout::background_key(project, target);
-                            if !assets.contains(&key) && !key.is_empty() { assets.push(key.clone()); }
-                            if !project.media.iter().any(|m| m.name == *target) {
-                                diag.warn(EfError::new("W_MEDIA_404", format!("找不到背景「{}」，使用渐变占位", target))
-                                    .at(stmt.line).hint("检查背景名，或在媒体定义里补 Background"));
+                            let key = layout::background_key(self.project, target);
+                            if !self.assets.contains(&key) && !key.is_empty() { self.assets.push(key.clone()); }
+                            if !self.project.media.iter().any(|m| m.name == *target) {
+                                self.diag.warn(EfError::new("W_MEDIA_404", format!("找不到背景「{}」，使用渐变占位", target))
+                                    .at(line).hint("检查背景名，或在媒体定义里补 Background"));
                             }
-                            scene.background = Some(BackgroundState {
+                            self.scene.background = Some(BackgroundState {
                                 name: target.clone(), key,
                                 method: method.as_ref().map(|m| m.method.clone()).unwrap_or_else(|| "cross".into()),
                             });
                         }
-                        transition = transition_for(project, method.as_ref(), "bg", &settings);
-                        duration = ov.duration.unwrap_or(transition.frames.max(1));
+                        self.pending = self.pending_trans.take().or_else(|| Some(transition_for(self.project, method.as_ref(), "bg", &settings)));
                     }
                     PlaceKind::Animation => {
-                        if target == "NA" { scene.sprites.clear(); }
+                        if target == "NA" { self.scene.sprites.clear(); }
                         else {
-                            let media = project.media.iter().find(|m| m.name == *target);
-                            let (mut geom, key) = layout::sprite_geom(project, target, scene.sprites.len());
-                            if let Some((mx, my)) = moved.get(target) { geom.x = *mx; geom.y = *my; }
-                            if !assets.contains(&key) && !key.is_empty() { assets.push(key.clone()); }
+                            let media = self.project.media.iter().find(|m| m.name == *target);
+                            let (mut geom, key) = layout::sprite_geom(self.project, target, self.scene.sprites.len());
+                            if let Some((mx, my)) = self.moved.get(target) { geom.x = *mx; geom.y = *my; }
+                            if !self.assets.contains(&key) && !key.is_empty() { self.assets.push(key.clone()); }
                             if media.is_none() {
-                                diag.warn(EfError::new("W_MEDIA_404", format!("找不到立绘/物件「{}」，已用占位", target))
-                                    .at(stmt.line).hint("补媒体定义，或换一个已存在的名字"));
+                                self.diag.warn(EfError::new("W_MEDIA_404", format!("找不到立绘/物件「{}」，已用占位", target))
+                                    .at(line).hint("补媒体定义，或换一个已存在的名字"));
                             }
                             let sp = SpriteState {
-                                name: target.clone(), slot: scene.sprites.len(),
+                                name: target.clone(), slot: self.scene.sprites.len(),
                                 x: geom.x, y: geom.y,
                                 scale: if geom.mode == "natural" { geom.scale } else if geom.height > 0.0 { geom.height * geom.scale / 1000.0 } else { 1.0 },
                                 fit: geom.mode.clone(),
@@ -446,21 +820,20 @@ pub fn compile(project: &Project, diag: &mut Diagnostics) -> Timeline {
                                 portrait: key, expression: "default".into(), anchor: geom.anchor,
                                 color: layout::color_for(target),
                             };
-                            scene.sprites.retain(|s| s.name != *target);
-                            scene.sprites.push(sp);
+                            self.scene.sprites.retain(|s| s.name != *target);
+                            self.scene.sprites.push(sp);
                         }
-                        transition = transition_for(project, method.as_ref(), "am", &settings);
-                        duration = ov.duration.unwrap_or(transition.frames.max(1));
+                        self.pending = Some(transition_for(self.project, method.as_ref(), "am", &settings));
                     }
                     PlaceKind::Bubble => {
-                        if target == "NA" { scene.bubbles.clear(); }
+                        if target == "NA" { self.scene.bubbles.clear(); }
                         else {
                             let text = bubble.as_ref().map(|b| b.main.clone()).unwrap_or_default();
                             let header = bubble.as_ref().map(|b| b.header.clone()).unwrap_or_default();
                             let effect = bubble.as_ref().and_then(|b| b.text_effect.as_ref()).map(|m| m.method.clone())
                                 .unwrap_or_else(|| "all".into());
-                            let geom = layout::bubble_geom(project, &target, &header, &text, &effect);
-                            scene.bubbles.push(BubbleState {
+                            let geom = layout::bubble_geom(self.project, target, &header, &text, &effect);
+                            self.scene.bubbles.push(BubbleState {
                                 media: target.clone(), header, text: text.clone(),
                                 image: geom.image.clone(), image_scale: geom.image_scale,
                                 text_x: geom.text_x, text_y: geom.text_y,
@@ -476,156 +849,339 @@ pub fn compile(project: &Project, diag: &mut Diagnostics) -> Timeline {
                                 name_plate: geom.name_plate, caption: geom.caption,
                             });
                         }
-                        transition = transition_for(project, method.as_ref(), "bb", &settings);
-                        duration = ov.duration.unwrap_or(transition.frames.max(1));
+                        self.pending = Some(transition_for(self.project, method.as_ref(), "bb", &settings));
                     }
                 }
             }
-            StatementKind::Set { target, value } => {
-                let v = if value.value_type == SettingValueType::Method {
-                    let m: MethodSpec = serde_json::from_value(value.value.clone()).unwrap_or(MethodSpec { method: "default".into(), duration: None });
-                    format!("<{}{}>", m.method, m.duration.map(|d| format!("={}", d)).unwrap_or_default())
-                } else { value.as_text() };
-                settings.insert(target.clone(), v);
-                duration = ov.duration.unwrap_or(1);
-            }
+            StatementKind::Set { target, value } => { self.settings.insert(target.clone(), setting_text(value)); }
             StatementKind::Move { target, expr } => {
-                if let Some((x, y)) = resolve_pos(project, expr) {
-                    moved.insert(target.clone(), (x, y));
-                    let (_, key) = layout::sprite_geom(project, target, 0);
-                    for sp in scene.sprites.iter_mut() {
+                if let Some((x, y)) = resolve_pos(self.project, expr) {
+                    self.moved.insert(target.clone(), (x, y));
+                    let (_, key) = layout::sprite_geom(self.project, target, 0);
+                    for sp in self.scene.sprites.iter_mut() {
                         if sp.name == *target || (!key.is_empty() && sp.portrait == key) {
                             sp.x = x;
                             sp.y = y;
                         }
                     }
                 }
-                duration = ov.duration.unwrap_or(1);
             }
             StatementKind::Table { target, value } => {
                 if target.ends_with(".Header") {
                     let name = target.trim_end_matches(".Header");
-                    if let Some(b) = scene.bubbles.iter_mut().rev().find(|b| b.header == name || b.media == name) {
+                    if let Some(b) = self.scene.bubbles.iter_mut().rev().find(|b| b.header == name || b.media == name) {
                         b.header = value.clone();
                     }
                 }
-                duration = ov.duration.unwrap_or(1);
             }
             StatementKind::Music { target } => {
-                scene.music = if target == "stop" { None } else { Some(target.clone()) };
-                if let Some(m) = &ov.music { scene.music = if m == "stop" { None } else { Some(m.clone()) }; }
-                duration = ov.duration.unwrap_or(1);
+                self.scene.music = if target == "stop" { None } else { Some(target.clone()) };
+                if let Some(m) = &ov.music { self.scene.music = if m == "stop" { None } else { Some(m.clone()) }; }
             }
             StatementKind::Clear { target } => {
-                if target == "聊天窗" { scene.bubbles.clear(); }
-                else { scene.bubbles.retain(|b| b.media != *target); }
-                duration = ov.duration.unwrap_or(1);
+                if target == "聊天窗" { self.scene.bubbles.clear(); }
+                else { self.scene.bubbles.retain(|b| b.media != *target); }
             }
             StatementKind::HitPoint { character, max, current, delta } => {
-                scene.hp.insert(character.clone(), HpState { max: *max, current: *current, delta: *delta });
-                duration = ov.duration.unwrap_or(120);
+                self.scene.hp.insert(character.clone(), HpState { max: *max, current: *current, delta: *delta });
             }
             StatementKind::Dice { items } => {
                 let rolls: Vec<DiceRoll> = items.iter().map(|d| {
-                    let roll = layout::stable_roll(stmt.line, &d.label, d.faces);
+                    let roll = layout::stable_roll(line, &d.label, d.faces);
                     let (level, success) = coc_level(roll, d.difficulty);
                     DiceRoll { label: d.label.clone(), faces: d.faces, target: d.difficulty, points: d.points, roll, level: level.into(), success }
                 }).collect();
-                scene.dice = Some(DiceState { items: rolls, rolled: false });
-                duration = ov.duration.unwrap_or(150);
+                self.scene.dice = Some(DiceState { items: rolls, rolled: false });
             }
-            StatementKind::Wait { frames } => { duration = ov.duration.unwrap_or((*frames).max(1)); }
+            StatementKind::Wait { .. } => {}
             StatementKind::Extension { name, body } => {
-                match name.as_str() {
-                    "fx" => apply_fx_body(&mut scene, body),
-                    "camera" => apply_camera(&mut scene, body),
-                    "weather" => for (k, v) in layout::parse_kv(body) { apply_weather(&mut scene, &k, &v); },
-                    "prop" => add_prop(&mut scene, project, body),
-                    "title" => { scene.title = Some(body.split('|').next().unwrap_or(body).trim().to_string()); }
-                    _ => {}
+                let b = st.block.map(|b| b as usize).filter(|b| *b < self.plan.blocks.len());
+                let (blk_len, blk_loop) = match b {
+                    Some(b) => (if self.plan.blocks[b].background { self.plan.blocks[b].period } else { 0 }, self.plan.blocks[b].background),
+                    None => (0, false),
+                };
+                let base = b.map(|b| self.plan.blocks[b].start).unwrap_or(start);
+                if name == "at" {
+                    // 排时间时已经用过，这里不留任何东西
+                } else if name == "perf" {
+                    if let Some(perf::PerfMark::Stop { name: target }) = perf::parse_perf_mark(body) {
+                        self.stop_loops(start, Some(&target));
+                    }
+                } else {
+                    let track = st.track;
+                    let muted = self.plan.muted_tracks.contains(&track);
+                    // 小眼睛：静音轨的事件照常排进时间轴（时间占着），但画面/声音副作用要回退。
+                    // 只有确实静音时才快照 scene，避免每条指令都整表克隆。
+                    let before_scene = if muted { Some(self.scene.clone()) } else { None };
+                    let ctx = perf::Ctx { project: self.project, line, start, frames, rel: start - base, block_len: blk_len, block_loop: blk_loop };
+                    let before = self.cues.len();
+                    let t = perf::apply(name, body, &ctx, &mut self.scene, &mut self.open, &mut self.cues, &mut *self.diag);
+                    for k in before..self.cues.len() {
+                        self.cues[k].track = track;
+                        self.cues[k].muted = muted;
+                        if self.cues[k].loop_frames > 0 && self.cues[k].frames == 0 { self.loops.push(k); }
+                    }
+                    if let Some(scene) = before_scene { self.scene = scene; }
+                    if name == "transition" {
+                        // 转场留给下一次换背景，不作用在自己这一行
+                        self.pending_trans = t;
+                    } else {
+                        self.pending = t.or_else(|| self.pending_trans.take())
+                            .or_else(|| Some(transition_for(self.project, None, "bg", &settings)));
+                    }
                 }
-                duration = ov.duration.unwrap_or(match name.as_str() {
-                    "fx" | "camera" => 45,
-                    "title" => body.split('|').nth(1).and_then(|s| s.trim().parse().ok()).unwrap_or(90),
-                    "weather" | "prop" => 1,
-                    _ => 1,
-                });
-                transition = transition_for(project, None, "bg", &settings);
             }
         }
-
-        apply_override(&mut scene, &ov);
-
-        let label = match &stmt.kind {
-            StatementKind::Dialog { characters, text, .. } => format!(
-                "{}｜{}",
-                characters.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join("/"),
-                truncate(&crate::richtext::plain_text(text), 18)
-            ),
-            StatementKind::Place { what, target, .. } => format!("{}｜{}", match what {
-                PlaceKind::Background => "背景", PlaceKind::Animation => "立绘", PlaceKind::Bubble => "气泡",
-            }, target),
-            StatementKind::Music { target } => format!("音乐｜{}", target),
-            StatementKind::Dice { items } => format!("骰子｜{}", items.iter().map(|d| d.label.as_str()).collect::<Vec<_>>().join("、")),
-            StatementKind::HitPoint { character, .. } => format!("血量｜{}", character),
-            StatementKind::Wait { frames } => format!("等待｜{} 帧", frames),
-            StatementKind::Clear { target } => format!("清除｜{}", target),
-            StatementKind::Set { target, .. } => format!("设置｜{}", target),
-            StatementKind::Move { target, .. } => format!("移动｜{}", target),
-            StatementKind::Table { target, .. } => format!("表格｜{}", target),
-            StatementKind::Extension { name, body } => format!("{}｜{}", match name.as_str() {
-                "fx" => "特效", "camera" => "镜头", "weather" => "天气", "prop" => "道具", _ => "标题",
-            }, truncate(body, 18)),
-            StatementKind::Comment { text, .. } => format!("注释｜{}", truncate(text, 18)),
-            StatementKind::Blank => "空行".into(),
-        };
-
-        let start = cursor;
-        // 覆盖层里的持续时间优先
-        if let Some(d) = ov.duration { duration = d.max(if duration == 0 { 0 } else { 1 }); }
-        if matches!(stmt.kind, StatementKind::Blank | StatementKind::Comment { .. }) && ov.duration.is_none() { duration = 0; }
-        let frames = duration;
-        cursor += frames;
-
-        segments.push(Segment {
-            index: segments.len(), line: stmt.line, start, end: cursor, frames,
-            kind: stmt.type_name().into(), label, raw: stmt.raw.clone(),
-            chapter: chapter.clone(), scene: scene.clone(), transition,
-            dialogue, note: ov.note.clone().unwrap_or_default(), hidden: ov.hidden,
-        });
+        apply_override(&mut self.scene, ov);
     }
 
-    if let Some(prev) = chapter { chapters.push(Chapter { title: prev, start: chapter_start, end: cursor, line: project.script.len() }); }
+    /// 台词：重建立绘、生成气泡，算出这句的转场
+    fn exec_dialog(&mut self, i: usize, ov: &LineOverride, _frames: u64) -> (Transition, DialogueInfo) {
+        let stmt = &self.project.script[i];
+        let line = stmt.line;
+        let (characters, inline_method, text, text_effect, sounds) = match &stmt.kind {
+            StatementKind::Dialog { characters, inline_method, text, text_effect, sounds } => (characters, inline_method, text, text_effect, sounds),
+            _ => unreachable!(),
+        };
+        let settings = self.settings.clone();
+        let project = self.project;
+        self.scene.bubbles.clear();
+        let mut speakers: Vec<SpeakerInfo> = vec![];
+        let raw_effect = settings.get("tx_method_default").cloned().unwrap_or_else(|| "all".into());
+        let raw_effect = raw_effect.trim().trim_start_matches('<').trim_end_matches('>');
+        let (effect_name, effect_dur) = raw_effect.split_once('=').unwrap_or((raw_effect, ""));
+        let effect = text_effect.as_ref().map(|m| m.method.clone()).unwrap_or_else(|| effect_name.to_string());
+        let effect_frames = text_effect.as_ref().and_then(|m| m.duration)
+            .or_else(|| effect_dur.parse::<u64>().ok())
+            .unwrap_or_else(|| num_setting(&settings, "tx_dur_default", 5.0) as u64);
+        let spans = crate::richtext::parse_rich(text);
 
-    let stats = Stats {
-        lines: project.script.len(),
-        segments: segments.iter().filter(|s| s.frames > 0).count(),
-        dialogue_count: segments.iter().filter(|s| s.kind == "dialog").count(),
-        characters: project.characters.rows.iter().map(|r| r.name.clone()).collect::<std::collections::BTreeSet<_>>().len(),
-        total_frames: cursor,
-        seconds: cursor as f64 / fps as f64,
+        // 语义站位（# mw-pos:行 dist= pos=）：把「远/中/近 × 左/中左/中/中右/右」映射到设计基准坐标。
+        // 先取出来再进循环，避免同时借用 self.plan 与 self.scene。
+        let stage_pos = self.plan.positions.get(&(line as u32)).map(|(d, p)| {
+            if d.is_empty() && p.is_empty() { None } else { Some(stage_position(d, p)) }
+        }).unwrap_or(None);
+
+        for (idx, cr) in characters.iter().enumerate() {
+            let subtype = cr.subtype.clone().unwrap_or_else(|| "default".into());
+            let row = project.characters.get_char(&cr.name, cr.subtype.as_deref());
+            if row.is_none() {
+                self.diag.error(EfError::new("E_CHAR_404", format!("角色表里找不到「{}」，本行按临时角色渲染", cr.name))
+                    .at(line).hint("补一行角色，或把方括号里的名字改成已有角色"));
+            } else if cr.subtype.is_some() && row.map(|r| r.subtype != subtype).unwrap_or(false) {
+                self.diag.warn(EfError::new("W_CHAR_SUBTYPE", format!("「{}」没有差分「{}」，已回退到默认差分", cr.name, subtype))
+                    .at(line).hint("改成已有的差分，或在角色表里补一条"));
+            }
+            let last = idx + 1 == characters.len();
+            let alpha = cr.alpha.map(|a| a as f64).or(ov.alpha.map(|a| a as f64))
+                .unwrap_or(if last { 100.0 } else { num_setting(&settings, "secondary_alpha", 58.0) });
+            let color = layout::color_for(&cr.name);
+            let (portrait, expr) = layout::portrait_for(project, &cr.name, &subtype);
+            let animation = row.and_then(|r| r.get("Animation")).unwrap_or("NA");
+            if animation != "NA" {
+                let (mut geom, key) = layout::sprite_geom(project, animation, idx);
+                if let Some((mx, my)) = self.moved.get(animation) { geom.x = *mx; geom.y = *my; }
+                // 站位优先于默认几何：语义位置改写落点；height/natural 两种模式都应用缩放
+                if let Some((sx, sy, sscale)) = stage_pos {
+                    geom.x = sx; geom.y = sy;
+                    geom.height *= sscale;
+                    geom.scale *= sscale;
+                }
+                if project.media.iter().any(|m| m.name == animation) {
+                    if !self.assets.contains(&key) && !key.is_empty() { self.assets.push(key.clone()); }
+                } else {
+                    self.diag.warn(EfError::new("W_MEDIA_404", format!("找不到立绘媒体「{}」，先画占位剪影", animation)).at(line)
+                        .hint("在媒体定义里补 Animation，或把角色表的 Animation 改成 NA"));
+                }
+                let existing = self.scene.sprites.iter().position(|s| s.name == cr.name);
+                let sp = SpriteState {
+                    name: cr.name.clone(), slot: existing.unwrap_or(idx),
+                    x: geom.x, y: geom.y,
+                    scale: if geom.mode == "natural" { geom.scale } else if geom.height > 0.0 { geom.height * geom.scale / 1000.0 } else { geom.scale },
+                    fit: geom.mode.clone(),
+                    alpha, primary: last, portrait: portrait.clone(), expression: expr.clone(),
+                    anchor: geom.anchor.clone(), color: color.clone(),
+                };
+                match existing {
+                    Some(e) => self.scene.sprites[e] = sp,
+                    None => self.scene.sprites.push(sp),
+                }
+            } else if !is_narration(&cr.name) && portrait.is_empty() {
+                self.diag.warn(EfError::new("W_PORTRAIT_404", format!("「{}」还没有绑定立绘，舞台上是剪影", cr.name)).at(line)
+                    .hint("到右侧检查器给它选一张立绘"));
+            }
+
+            let bubble_name = (if last { ov.bubble.clone() } else { None })
+                .or_else(|| row.and_then(|r| r.get("Bubble")).map(|s| s.to_string()))
+                .unwrap_or_else(|| "NA".to_string());
+            if bubble_name != "NA" {
+                let geom = layout::bubble_geom(project, &bubble_name, &cr.name, text, &effect);
+                if !project.media.iter().any(|m| m.name == bubble_name) {
+                    self.diag.warn(EfError::new("W_BUBBLE_404", format!("找不到气泡媒体「{}」，已用内置样式", bubble_name)).at(line)
+                        .hint("在媒体定义里补 Bubble，或把角色表的 Bubble 改成 NA"));
+                }
+                self.scene.bubbles.push(BubbleState {
+                    media: bubble_name.clone(), header: cr.name.clone(), text: text.clone(),
+                    image: geom.image.clone(), image_scale: geom.image_scale,
+                    text_x: geom.text_x, text_y: geom.text_y,
+                    header_x: geom.header_x, header_y: geom.header_y,
+                    line_distance: geom.line_distance,
+                    header_font_size: geom.header_font_size, header_color: geom.header_color.clone(),
+                    spans: spans.clone(), x: geom.x, y: geom.y, w: geom.w, h: geom.h,
+                    font_size: geom.font_size, line_limit: geom.line_limit,
+                    shape: geom.shape, tail: geom.tail, align: geom.align,
+                    alpha: 100.0, effect: effect.clone(), effect_frames,
+                    speed: ov.text_speed.unwrap_or_else(|| {
+                        row.and_then(|r| r.get("SpeechRate")).and_then(|s| s.parse::<f64>().ok())
+                            .filter(|v| *v > 0.0)
+                            .unwrap_or_else(|| num_setting(&settings, "speech_speed", 220.0))
+                    }),
+                    color: geom.fill, text_color: geom.text_color,
+                    name_plate: geom.name_plate && !is_narration(&cr.name),
+                    caption: geom.caption || is_narration(&cr.name),
+                });
+            }
+
+            speakers.push(SpeakerInfo {
+                name: cr.name.clone(), subtype, alpha: alpha as u32, color,
+                portrait, bubble: bubble_name,
+            });
+        }
+
+        // 非说话者压暗
+        for sp in self.scene.sprites.iter_mut() {
+            if !speakers.iter().any(|s| s.name == sp.name) { sp.alpha = num_setting(&settings, "secondary_alpha", 58.0); sp.primary = false; }
+        }
+        // 说话者气泡的台词速度写回（供前端逐字）
+        for b in self.scene.bubbles.iter_mut() {
+            if let Some(sp) = speakers.iter().find(|s| s.name == b.header) { b.speed = ov.text_speed.unwrap_or(sp_speed(project, &sp.name, &sp.subtype, &settings)); }
+        }
+
+        let speed = ov.text_speed.unwrap_or_else(|| {
+            speakers.last().map(|s| sp_speed(project, &s.name, &s.subtype, &settings))
+                .unwrap_or_else(|| num_setting(&settings, "speech_speed", 220.0))
+        });
+        for s in sounds {
+            if !s.name.is_empty() { self.scene.sfx.push(s.name.clone()); }
+        }
+        let dialogue = DialogueInfo {
+            speakers, text: text.clone(), spans, speed,
+            sound: sounds.iter().map(|s| s.name.clone()).collect(),
+        };
+        (transition_for(project, inline_method.as_ref(), "am", &settings), dialogue)
+    }
+}
+
+fn label_of(stmt: &Statement) -> String {
+    match &stmt.kind {
+        StatementKind::Dialog { characters, text, .. } => format!(
+            "{}｜{}",
+            characters.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join("/"),
+            truncate(&crate::richtext::plain_text(text), 18)
+        ),
+        StatementKind::Place { what, target, .. } => format!("{}｜{}", match what {
+            PlaceKind::Background => "背景", PlaceKind::Animation => "立绘", PlaceKind::Bubble => "气泡",
+        }, target),
+        StatementKind::Music { target } => format!("音乐｜{}", target),
+        StatementKind::Dice { items } => format!("骰子｜{}", items.iter().map(|d| d.label.as_str()).collect::<Vec<_>>().join("、")),
+        StatementKind::HitPoint { character, .. } => format!("血量｜{}", character),
+        StatementKind::Wait { frames } => format!("等待｜{} 帧", frames),
+        StatementKind::Clear { target } => format!("清除｜{}", target),
+        StatementKind::Set { target, .. } => format!("设置｜{}", target),
+        StatementKind::Move { target, .. } => format!("移动｜{}", target),
+        StatementKind::Table { target, .. } => format!("表格｜{}", target),
+        StatementKind::Extension { name, body } => {
+            let tag = match name.as_str() {
+                "fx" => "特效", "camera" => "镜头", "weather" => "天气", "prop" => "道具", "title" => "标题",
+                "particle" => "粒子", "curtain" => "幕布", "transition" => "转场", "act" => "立绘",
+                "video" => "视频", "at" => "定时", "perf" => "演出段",
+                _ => "扩展",
+            };
+            // 能对上效果目录的，用目录里的中文名
+            let what = perf::parse_line(&stmt.raw)
+                .and_then(|v| v["name"].as_str().map(|s| s.to_string()))
+                .unwrap_or_else(|| truncate(body, 18));
+            format!("{}｜{}", tag, what)
+        }
+        StatementKind::Comment { text, .. } => format!("注释｜{}", truncate(text, 18)),
+        StatementKind::Blank => "空行".into(),
+    }
+}
+
+/// 把演出事件挂到与它时间有交集的段上（前端每帧只查当前段的这一小张表）
+fn attach_cues(segments: &mut [Segment], cues: &[Cue], total: u64, real: &[u32]) {
+    for (ci, cue) in cues.iter().enumerate() {
+        let end = if cue.frames > 0 { cue.start + cue.frames } else { total };
+        if end <= cue.start || real.is_empty() { continue; }
+        let first = real.partition_point(|&s| segments[s as usize].end <= cue.start);
+        for &s in &real[first..] {
+            let seg = &mut segments[s as usize];
+            if seg.start >= end { break; }
+            seg.cues.push(ci as u32);
+        }
+    }
+}
+
+/// 编译整份工程。诊断会被追加到传入的 Diagnostics。
+pub fn compile(project: &Project, diag: &mut Diagnostics) -> Timeline {
+    let fps = project.config.frame_rate.max(1);
+    let plan = plan(project, diag);
+    let total: u64 = plan.stmts.iter().map(|s| s.end).max().unwrap_or(0);
+    let max_track = plan.max_track;
+
+    let mut sw = Sweep {
+        project, diag, plan,
+        settings: settings_default(),
+        moved: BTreeMap::new(),
+        scene: Scene { style: project.meta.look.clone(), ..Default::default() },
+        segments: vec![], cues: vec![], open: vec![], loops: vec![], assets: vec![],
+        chapters: vec![], chapter: None, chapter_start: 0,
+        cursor: 0, active: vec![], last_started: None,
+        ends: BinaryHeap::new(), owners: OneShots::default(), bubble_owner: None, last_dialogue: None,
+        pending_trans: None, cur_trans: None, pending: None,
     };
 
-    // 同一角色反复缺立绘只提醒一次，避免几百条重复
+    // 按时间顺序执行；同一时刻按剧本顺序
+    let mut order: Vec<usize> = (0..project.script.len()).collect();
+    order.sort_by_key(|&i| (sw.plan.stmts[i].start, i));
+    for &i in &order { sw.execute(i); }
+    sw.drain_ends(u64::MAX);
+    sw.cut(total);
+
+    // 每条指令开始的那一刻落在第几段里（界面按行定位画面用）
+    let real: Vec<u32> = sw.segments.iter().enumerate().filter(|(_, s)| s.frames > 0).map(|(i, _)| i as u32).collect();
+    for st in &mut sw.plan.stmts {
+        let k = real.partition_point(|&s| sw.segments[s as usize].start < st.start);
+        st.slice = real.get(k).or(real.last()).map(|&s| s as usize).unwrap_or(0);
+    }
+    if let Some(prev) = sw.chapter.take() {
+        sw.chapters.push(Chapter { title: prev, start: sw.chapter_start, end: total, line: project.script.len() });
+    }
+    // 没被停掉的粒子 / 背景视频一直放到时间轴结束（frames = 0 即「不限」）
+    let mut cues = std::mem::take(&mut sw.cues);
+    cues.sort_by_key(|c| c.start);
+    attach_cues(&mut sw.segments, &cues, total, &real);
+
+    let dialogue_count = sw.segments.iter().filter(|s| s.kind == "dialog" && s.frames > 0 && s.stmt_start == s.start).count();
+    let stats = Stats {
+        lines: project.script.len(),
+        segments: real.len(),
+        dialogue_count,
+        characters: project.characters.rows.iter().map(|r| r.name.clone()).collect::<std::collections::BTreeSet<_>>().len(),
+        total_frames: total,
+        seconds: total as f64 / fps as f64,
+    };
+
+    // 同一条提醒只留一次，避免几百行重复
     let mut seen = std::collections::BTreeSet::new();
-    diag.warnings.retain(|w| seen.insert(format!("{}|{}", w.code, w.message)));
+    sw.diag.warnings.retain(|w| seen.insert(format!("{}|{}", w.code, w.message)));
 
     Timeline {
         width: project.config.width, height: project.config.height, fps,
-        total_frames: cursor, segments, chapters, assets, stats,
+        total_frames: total, segments: sw.segments, chapters: sw.chapters, assets: sw.assets, stats,
+        cues, stmts: sw.plan.stmts, blocks: sw.plan.blocks, max_track,
+        ..Default::default()
     }
-}
-
-fn sp_speed(project: &Project, name: &str, subtype: &str, settings: &BTreeMap<String, String>) -> f64 {
-    project.characters.get_char(name, Some(subtype))
-        .and_then(|r| r.get("SpeechRate")).and_then(|s| s.parse::<f64>().ok())
-        .filter(|v| *v > 0.0)
-        .unwrap_or_else(|| num_setting(settings, "speech_speed", 220.0))
-}
-
-impl Scene {
-    /// 预留给导出器读取设置快照（当前设置已在段内解析完毕）
-    pub fn is_ready(&self) -> bool { true }
 }
 
 pub fn validate(tl: &Timeline) -> Result<(), EfError> {
@@ -640,7 +1196,7 @@ pub fn validate(tl: &Timeline) -> Result<(), EfError> {
 }
 
 /// 解析相对位置名字：$X右/right → (base, +dx, 0)，左/left → (base, -dx, 0)，
-/// 上/up → (base, 0, -dy)，下/down → (base, 0, +dy)。无后缀则偏移为 0。
+/// 上/up → (base, 0, -dy)，下/up → (base, 0, +dy)。无后缀则偏移为 0。
 fn parse_relative_name(name: &str) -> (&str, f64, f64) {
     const STEP: f64 = 120.0; // 一个身位，回声工坊默认相对偏移
     let suffixes: [(&str, f64, f64); 8] = [
@@ -687,15 +1243,66 @@ fn resolve_pos(project: &Project, e: &PosExpr) -> Option<(f64, f64)> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn compile_minimal() {
+    fn project_of(rgl: &str) -> Project {
         let mut p = Project {
             meta: ProjectMeta::default(), config: Config::default(),
             media: vec![], characters: CharacterTable::default(),
-            script: crate::syntax::parse_rgl("#s 第一幕\n[KP]:你好\n<wait>:10\n[柳在宽.默认]:再见").unwrap(),
+            script: crate::syntax::parse_rgl(rgl).unwrap(),
             source: ProjectSource::default(), overrides: Overrides::default(),
             portraits: BTreeMap::new(),
         };
+        p.characters.rows.push(CharRow {
+            name: "柳在宽".into(), subtype: "默认".into(),
+            fields: [("Animation".to_string(), "NA".to_string()), ("Bubble".to_string(), "NA".to_string())].into_iter().collect(),
+        });
+        p
+    }
+
+    fn build(rgl: &str) -> (Timeline, Vec<String>) {
+        let p = project_of(rgl);
+        let mut d = Diagnostics::default();
+        let tl = compile(&p, &mut d);
+        (tl, d.warnings.iter().map(|w| w.code.clone()).collect())
+    }
+
+    /// 某一行（1 起）的指令时间
+    fn stmt(tl: &Timeline, line: usize) -> &StmtTime { &tl.stmts[line - 1] }
+
+    #[test]
+    fn muted_track_marks_cues_but_keeps_time() {
+        // 第 2 行是并行演出（<particle> 自动上轨道 1）；把轨道 1 停用
+        let rgl = "# mw-track:1 mute=1 lock=0\n[KP]:第一句\n<particle>:rain_m,dur=24\n[KP]:第二句";
+        let (tl, _) = build(rgl);
+        let pc: Vec<_> = tl.cues.iter().filter(|c| c.kind == "particle").collect();
+        assert!(!pc.is_empty(), "粒子事件应该存在（时间照常占着）");
+        assert!(pc.iter().all(|c| c.muted), "轨道1停用时，粒子事件应标记为 muted");
+        assert!(stmt(&tl, 3).frames > 0, "静音轨的指令仍要占时间");
+        // 对照组：不停用时 muted=false
+        let (tl2, _) = build("[KP]:第一句\n<particle>:rain_m,dur=24\n[KP]:第二句");
+        assert!(tl2.cues.iter().filter(|c| c.kind == "particle").all(|c| !c.muted));
+    }
+
+    #[test]
+    fn stage_position_moves_sprite() {
+        let mut p = project_of("[柳在宽]:近·中右站这里\n# mw-pos:1 dist=near pos=cright");
+        // 给角色绑定立绘媒体，站位改写才有对象
+        p.characters.rows[0].fields.insert("Animation".into(), "liu".into());
+        p.media.push(crate::model::MediaObject {
+            name: "liu".into(), media_type: "Animation".into(),
+            args: [("filepath".to_string(), serde_json::json!("char:liu"))].into_iter().collect(),
+        });
+        let mut d = Diagnostics::default();
+        let tl = compile(&p, &mut d);
+        let seg = tl.segments.iter().find(|s| s.line == 1).unwrap();
+        let sp = seg.scene.sprites.iter().find(|s| s.name == "柳在宽").unwrap();
+        assert!((sp.x - 1240.0).abs() < 1.0, "中右应落在 x≈1240，实际 {}", sp.x);
+        assert!((sp.y - 1080.0).abs() < 1.0, "近景 y≈1080");
+        assert!(sp.scale > 1.0, "近景应放大立绘，实际 {}", sp.scale);
+    }
+
+    #[test]
+    fn compile_minimal() {
+        let mut p = project_of("#s 第一幕\n[KP]:你好\n<wait>:10\n[柳在宽.默认]:再见");
         p.characters.rows.push(CharRow {
             name: "柳在宽".into(), subtype: "默认".into(),
             fields: [("Animation".to_string(), "NA".to_string()), ("Bubble".to_string(), "NA".to_string())].into_iter().collect(),
@@ -706,5 +1313,209 @@ mod tests {
         assert!(tl.total_frames > 0);
         assert_eq!(tl.chapters.len(), 1);
         assert_eq!(tl.chapters[0].title, "第一幕");
+    }
+
+    #[test]
+    fn plain_script_plays_exactly_like_before() {
+        // 一句接一句：段首尾相接，每段的主显示行就是剧本那一行
+        let (tl, _) = build("[KP]:第一句\n<wait>:10\n[KP]:第二句");
+        validate(&tl).unwrap();
+        let real: Vec<&Segment> = tl.segments.iter().filter(|s| s.frames > 0).collect();
+        assert_eq!(real.iter().map(|s| s.line).collect::<Vec<_>>(), vec![1, 2, 3]);
+        assert_eq!(real[1].frames, 10);
+        assert_eq!(real[1].start, real[0].end);
+        assert_eq!(real[2].start, real[1].end);
+        assert_eq!(tl.total_frames, real[2].end);
+        // 隔着一行注释，画面按时间二分仍能找对
+        let (tl, _) = build("[KP]:第一句\n# 一条注释\n[KP]:第二句");
+        let first_end = tl.segments[0].end;
+        assert_eq!(tl.segment_at(0).unwrap().line, 1);
+        assert_eq!(tl.segment_at(first_end).unwrap().line, 3);
+        assert!(tl.segment_at(first_end - 1).unwrap().line == 1);
+        // 再查一次走的是缓存，不重算
+        assert_eq!(tl.segment_at(first_end + 1).unwrap().line, 3);
+    }
+
+    #[test]
+    fn overlay_effects_do_not_delay_the_story() {
+        // 粒子、立绘小动作叠在后面的台词上，不占时间
+        let (tl, _) = build("[KP]:第一句\n<particle>:sakura\n<act>:jump,target=柳在宽\n[KP]:第二句");
+        let a = stmt(&tl, 1).end;
+        let b = stmt(&tl, 4);
+        assert_eq!(b.start, a, "第二句应该紧跟着第一句");
+        assert_eq!(stmt(&tl, 2).start, a);
+        assert_eq!(stmt(&tl, 2).frames, 0, "没写时长的粒子不限时");
+        assert_eq!(stmt(&tl, 3).frames, 24);
+        assert_eq!(tl.cues.len(), 2);
+        assert_eq!(tl.cues[0].kind, "particle");
+        assert_eq!(tl.cues[0].id, "particle.sakura");
+        assert_eq!(tl.cues[1].target, "柳在宽");
+        // 粒子从写下它的那一刻开始：第一句还没有，第二句全程都有
+        let real: Vec<&Segment> = tl.segments.iter().filter(|s| s.frames > 0).collect();
+        assert!(!real[0].cues.contains(&0));
+        assert!(real[1..].iter().all(|s| s.cues.contains(&0)), "每一段都列出了正在进行的演出事件");
+        assert!(stmt(&tl, 2).track >= 1, "叠加的指令不在主线上");
+        assert_eq!(stmt(&tl, 4).track, 0);
+        // <particle>:stop 把它截断
+        let (tl, _) = build("<particle>:snow_m\n[KP]:第一句\n<particle>:stop\n[KP]:第二句");
+        let stop_at = stmt(&tl, 3).start;
+        assert_eq!(tl.cues[0].start, 0);
+        assert_eq!(tl.cues[0].frames, stop_at);
+    }
+
+    #[test]
+    fn legacy_weather_no_longer_pauses_the_timeline() {
+        let (tl, _) = build("[KP]:第一句\n<fx>:rain\n<fx>:vignette=0.5\n[KP]:第二句");
+        assert_eq!(stmt(&tl, 4).start, stmt(&tl, 1).end);
+        let seg = tl.segment_at(stmt(&tl, 4).start).unwrap();
+        assert!(seg.scene.weather.rain > 0.0);
+        assert!((seg.scene.vignette - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn camera_tween_is_a_cue_and_the_rest_state_is_the_destination() {
+        let (tl, _) = build("<camera>:push,amount=1.3,dur=20,ease=out\n[KP]:第一句");
+        assert_eq!(stmt(&tl, 1).frames, 20);
+        assert_eq!(tl.cues.len(), 1);
+        let c = &tl.cues[0];
+        assert_eq!(c.kind, "camera");
+        assert_eq!(c.frames, 20);
+        assert_eq!(c.ease, "out");
+        assert!((c.from["push"].parse::<f64>().unwrap() - 1.0).abs() < 1e-9);
+        assert!((c.to["push"].parse::<f64>().unwrap() - 1.3).abs() < 1e-9);
+        // 补间过程中画面已经按「推到位」存着，过程由演出事件负责
+        let seg = tl.segment_at(5).unwrap();
+        assert!((seg.scene.camera.push - 1.3).abs() < 1e-9);
+        assert!(seg.cues.contains(&0));
+        // 旧写法立刻到位，不产生演出事件，时长不变
+        let (tl, _) = build("<camera>:push=12\n[KP]:第一句");
+        assert!(tl.cues.is_empty());
+        assert_eq!(stmt(&tl, 1).frames, 45);
+        assert!((tl.segment_at(0).unwrap().scene.camera.push - 1.12).abs() < 1e-9);
+    }
+
+    #[test]
+    fn curtain_closes_and_opens() {
+        let (tl, _) = build("<curtain>:close,mode=bars,dur=10\n[KP]:第一句\n<curtain>:open,dur=8\n[KP]:第二句");
+        assert_eq!(stmt(&tl, 1).frames, 10);
+        let closed = tl.segment_at(stmt(&tl, 2).start).unwrap();
+        assert!(closed.scene.curtain.closed);
+        assert_eq!(closed.scene.curtain.mode, "bars");
+        let open = tl.segment_at(stmt(&tl, 4).start).unwrap();
+        assert!(!open.scene.curtain.closed);
+        // 合上、停留、打开各是一条演出事件
+        let (tl, _) = build("<curtain>:closeopen,dur=10,hold=6");
+        let kinds: Vec<&str> = tl.cues.iter().map(|c| c.params["action"].as_str()).collect();
+        assert_eq!(kinds, vec!["close", "hold", "open"]);
+        assert_eq!(tl.cues[1].start, 10);
+        assert_eq!(tl.cues[2].start, 16);
+        assert_eq!(tl.total_frames, 26);
+    }
+
+    #[test]
+    fn transition_applies_to_the_next_background() {
+        let (tl, _) = build("<transition>:iris,frames=30\n<background>:教室\n[KP]:第一句");
+        let seg = tl.segment_at(0).unwrap();
+        assert_eq!(seg.line, 2, "转场指令自己不占时间，第一段就是换背景");
+        assert_eq!(seg.transition.effect, "iris");
+        assert_eq!(seg.transition.frames, 30);
+        assert_eq!(seg.frames, 30);
+        assert_eq!(stmt(&tl, 1).frames, 0);
+    }
+
+    #[test]
+    fn at_overlay_runs_during_the_previous_line() {
+        let (tl, _) = build("[KP]:第一句\n<at>:5\n<fx>:shockwave,dur=10\n[KP]:第二句");
+        assert_eq!(stmt(&tl, 3).start, 5);
+        assert_eq!(stmt(&tl, 4).start, stmt(&tl, 1).end, "第二句不被冲击波拖慢");
+        assert_eq!(tl.cues[0].start, 5);
+        assert_eq!(tl.cues[0].frames, 10);
+        // 冲击波进行到一半时画面被切开，但主显示行仍是第一句，文字进度按第一句的起点算
+        let mid = tl.segment_at(8).unwrap();
+        assert_eq!(mid.line, 1);
+        assert_eq!(mid.stmt_start, 0);
+        assert_eq!(mid.start, 5);
+    }
+
+    #[test]
+    fn performance_block_plays_in_parallel() {
+        let rgl = "<perf>:start,name=测试\n[KP]:第一句\n<at>:10\n<camera>:push,amount=1.2,dur=20\n[KP]:第二句\n<perf>:end\n[KP]:之后";
+        let (tl, warns) = build(rgl);
+        assert!(!warns.iter().any(|w| w.starts_with("W_PERF")), "{:?}", warns);
+        let d1 = stmt(&tl, 2);
+        let cam = stmt(&tl, 4);
+        let d2 = stmt(&tl, 5);
+        let after = stmt(&tl, 7);
+        assert_eq!(cam.start, 10);
+        assert!(cam.fixed);
+        assert_eq!(cam.frames, 20);
+        // 第二句是「自动」：接在第一句后面，而不是接在镜头后面
+        assert_eq!(d2.start, d1.end);
+        assert!(!d2.fixed);
+        // 段长 = 最晚结束的那条；主线从段尾继续
+        let block = &tl.blocks[0];
+        assert_eq!(block.name, "测试");
+        assert_eq!(block.end, d1.end.max(d2.end).max(cam.start + cam.frames));
+        assert_eq!(after.start, block.end);
+        assert_eq!(after.track, 0);
+        // 并行的镜头被分到另一条轨道
+        assert!(cam.track != d2.track);
+        assert!(tl.max_track >= 2);
+        // 镜头补间的那一半画面仍是台词
+        let mid = tl.segment_at(20).unwrap();
+        assert_eq!(mid.line, 2);
+        assert_eq!(mid.stmt_start, 0);
+    }
+
+    #[test]
+    fn unclosed_and_stray_markers_are_reported() {
+        let (_, warns) = build("<perf>:start,name=没结尾\n[KP]:第一句");
+        assert!(warns.contains(&"W_PERF_OPEN".to_string()));
+        let (_, warns) = build("<perf>:end");
+        assert!(warns.contains(&"W_PERF_END".to_string()));
+        let p = project_of("<perf>:start\n<perf>:start\n[KP]:一\n<perf>:end\n<perf>:end");
+        let mut d = Diagnostics::default();
+        let _ = compile(&p, &mut d);
+        assert!(d.errors.iter().any(|e| e.code == "E_PERF_NESTED"));
+    }
+
+    #[test]
+    fn background_loop_does_not_hold_the_story_and_stops_on_command() {
+        let rgl = "<perf>:start,name=雪,loop=1\n<particle>:snow_m\n<perf>:end\n[KP]:第一句\n<perf>:stop,name=雪\n[KP]:第二句";
+        let (tl, _) = build(rgl);
+        assert_eq!(stmt(&tl, 4).start, 0, "后台循环不占主线时间");
+        assert!(tl.blocks[0].background);
+        assert!(tl.cues[0].loop_frames > 0, "后台循环的演出事件带重播周期");
+        let stop_at = stmt(&tl, 5).start;
+        assert_eq!(tl.cues[0].end, stop_at, "停止后台演出后不再循环");
+        // 换章也会停
+        let (tl, _) = build("<perf>:start,name=雪,loop=1\n<particle>:snow_m\n<perf>:end\n[KP]:第一句\n#s 第二章\n[KP]:第二句");
+        let chapter_at = stmt(&tl, 5).start;
+        assert_eq!(tl.cues[0].end, chapter_at);
+    }
+
+    #[test]
+    fn video_as_background_keeps_the_story_going() {
+        let (tl, _) = build("<video>:bg,@/video/op.mp4\n[KP]:第一句\n<video>:stop");
+        assert_eq!(tl.cues[0].kind, "video");
+        assert_eq!(tl.cues[0].params["mode"], "bg");
+        assert_eq!(tl.cues[0].params["src"], "@/video/op.mp4");
+        assert_eq!(stmt(&tl, 2).start, 0);
+        let (tl, _) = build("<video>:op.mp4,dur=120\n[KP]:第一句");
+        assert_eq!(stmt(&tl, 1).frames, 120);
+        assert_eq!(stmt(&tl, 2).start, 120, "整屏播放时剧情等它播完");
+        assert_eq!(tl.cues[0].params["src"], "@/op.mp4");
+    }
+
+    #[test]
+    fn one_shot_effects_end_with_their_own_line() {
+        // 标题显示 30 帧；后面 10 帧处开始的冲击波不会把标题提前清掉
+        let (tl, _) = build("<title>:标题|30\n<at>:10\n<fx>:shockwave,dur=10\n[KP]:第一句");
+        let at_5 = tl.segment_at(5).unwrap();
+        assert_eq!(at_5.scene.title.as_deref(), Some("标题"));
+        let at_15 = tl.segment_at(15).unwrap();
+        assert_eq!(at_15.scene.title.as_deref(), Some("标题"), "冲击波开始时标题还在");
+        let at_31 = tl.segment_at(31).unwrap();
+        assert_eq!(at_31.scene.title, None, "标题自己的 30 帧走完才消失");
     }
 }

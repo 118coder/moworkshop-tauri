@@ -15,6 +15,7 @@
     const st = document.createElement('style');
     st.id = 'avgFallback';
     st.textContent = `
+    @layer avgFallback {
     #avgStudio{position:fixed;inset:92px 0 26px 0;z-index:60;display:none;grid-template-columns:230px minmax(360px,1fr) 320px 250px;grid-template-rows:1fr 188px;gap:1px;background:rgba(0,0,0,.35);font-size:12px;color:#e8e8e8}
     body[data-mode="avg"] #avgStudio{display:grid}
     #avgStudio>*{background:#15171b;min-width:0;min-height:0;overflow:auto}
@@ -58,6 +59,7 @@
     .avg-menu button:hover{background:#2f6fed}.avg-insert{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;padding:10px;position:absolute;z-index:120;background:#1a1e24;border:1px solid #39414c;border-radius:8px;box-shadow:0 12px 40px rgba(0,0,0,.6);max-width:calc(100vw - 80px);max-height:70vh;overflow-y:auto}
     .avg-insert h5{margin:0 0 6px;font-size:11px;color:#7fa8ff}.avg-insert button{display:block;width:100%;text-align:left;background:#242a32;border:1px solid #343b45;color:#d6dbe2;border-radius:5px;padding:5px 7px;font-size:11px;margin-bottom:4px;cursor:pointer}
     .avg-insert button.focus{background:#2f6fed;color:#fff}.avg-badge{font-size:10px;border-radius:999px;padding:1px 6px;background:#2c3440}
+    }
     `;
     document.head.insertBefore(st, document.head.firstChild);
   }
@@ -83,66 +85,72 @@
   // 按 AVG Engine 官方《Block 总览》的 7 大分类重建。
   // 每项 name 与官方 Block 名称一致；text 用摸工坊内核真实支持的 RGL 语法承载，
   // hint 说明官方语义；内核暂不能表达的项以等价注释 + 可运行降级语法落地，不造死控件。
+// AVG 的 Block 插入菜单（按 AVG Engine 官方 7 大分类）。
+  // 每一项都必须是内核真能演的写法：名字对了、写出来跑不动最坑，所以这里每一条都过过编译。
+  // 演出效果（116 种）不在这里铺开，放演出台里挑；这里只留最常用的几条。
   const INSERT_COLS = [
     { key: 'text', name: '文本对白', items: [
-      { name: '对白 Dialogue', hint: '角色台词，连续多行自动分组', text: (s) => `[黎星夜]:${s || '在这里写台词'}` },
-      { name: '旁白 Narration', hint: '无角色的叙述文字', text: (s) => `[旁白]:${s || '在这里写旁白'}` },
-      { name: '段落 Story Paragraph', hint: '整屏长文，销毁对话框', text: (s) => `[旁白]:${s || '在这里写整屏长文'}` },
-      { name: '注释 Comment', hint: '仅作者可见，运行时不渲染', text: () => '# 新注释' },
-      { name: '关闭对话框', hint: '收起对话框，保留舞台', text: () => '<fx>:hide_dialogue' },
-      { name: '设置对话参数', hint: '切换后续对白样式', text: () => '<set:dialogue_style>:default' },
-      { name: '连续对话', hint: 'Tab 选角色后逐句输入', text: () => '', continuous: true },
+      { name: '对白', hint: '角色台词；{音效} 写在句尾', text: (s) => `[${firstCast()}]:${s || '在这里写台词'}` },
+      { name: '旁白', hint: '无角色的叙述（KP）', text: (s) => `[KP]:${s || '在这里写旁白'}` },
+      { name: '连续对话', hint: '换行沿用同一角色，空行回车退出', text: () => '', continuous: true },
+      { name: '注释', hint: '仅作者可见，不参与演出', text: () => '# 新注释' },
+      { name: '章节标记', hint: 'AVG 的章节从这里开始', text: () => '#s 新章节' },
     ] },
     { key: 'char', name: '角色立绘', items: [
-      { name: '显示立绘', hint: '让角色登场并设表情站位', text: () => '<animation>:黎星夜_normal' },
-      { name: '更新立绘', hint: '改表情/皮肤/距离/位置', text: () => '<move>:黎星夜 120,80' },
-      { name: '移除立绘', hint: '让角色单独下场', text: () => '<clear>:黎星夜' },
-      { name: '立绘演出状态', hint: '改变立绘演出与镜头方式', text: () => '<fx>:portrait_state default' },
+      { name: '显示立绘', hint: '让角色登场 / 换差分', text: () => `<animation>:${firstCast()}_default` },
+      { name: '移动立绘', hint: '坐标如 (120,80)，也可以写位置名', text: () => `<move:${firstCast()}>:(120,80)` },
+      { name: '角色下场', hint: '只把这一角色移除', text: () => `<clear>:${firstCast()}` },
     ] },
     { key: 'stage', name: '场景镜头', items: [
-      { name: '场景 Scene', hint: '切换背景与转场', text: () => '<background>:机场_外部' },
-      { name: '显示插图', hint: '把道具/特写放到舞台', text: () => '<prop>:信件' },
-      { name: '销毁场景', hint: '移除背景场景层', text: () => '<clear>:background' },
-      { name: '幕布 Curtain', hint: '开合/淡入淡出遮罩', text: () => '<fx>:curtain close' },
-      { name: '镜头特效 Camera', hint: '位移/缩放/震动/调色', text: () => '<camera>:push 0.35' },
-      { name: '复位镜头', hint: '恢复默认构图', text: () => '<camera>:reset' },
-      { name: '蒙层 Stage Mask', hint: '聚光/挖洞/遮挡', text: () => '<fx>:mask 0.5' },
-      { name: '粒子效果 Particle', hint: '雨雪萤火等氛围', text: () => '<weather>:rain 0.6' },
-      { name: '浮动文字', hint: '屏幕任意位置动画文字', text: () => '<fx>:floating 文字' },
+      { name: '换场景', hint: '切背景', text: () => '<background>:背景名' },
+      { name: '带转场换场景', hint: '24 帧叠化过去', text: () => '<background><cross=24>:背景名' },
+      { name: '特写道具', hint: '把道具放到舞台上', text: () => '<prop>:道具名' },
+      { name: '移除背景', hint: '回到黑场', text: () => '<clear>:background' },
+      { name: '镜头推近', hint: '30 帧慢慢推上去', text: () => '<camera>:push,amount=1.2,dur=30' },
+      { name: '复位镜头', hint: '回到默认构图', text: () => '<camera>:reset' },
+      { name: '幕布·合上', hint: '黑场换景的第一步', text: () => '<curtain>:close,mode=full' },
+      { name: '幕布·打开', hint: '和合上成对', text: () => '<curtain>:open,mode=full' },
     ] },
     { key: 'perf', name: '演出编排', items: [
-      { name: '演出段 开始', hint: '起止标记之间的指令按时刻并行', text: () => '<fx>:performance_begin 新演出' },
-      { name: '演出段 结束', hint: '与开始标记成对', text: () => '<fx>:performance_end' },
-      { name: '停止后台演出', hint: '停止后台循环的演出段', text: () => '<fx>:stop_background' },
-      { name: '镜头动画', hint: '老工程保留，新建请用演出段', text: () => '<camera>:push 0.35' },
+      { name: '演出段·开始', hint: '段内指令按时刻并行；loop=1 是后台循环', text: () => '<perf>:start,name=新演出' },
+      { name: '演出段·结束', hint: '和开始成对', text: () => '<perf>:end' },
+      { name: '停止后台演出', hint: '停掉 loop=1 的段', text: () => '<perf>:stop,name=新演出' },
+      { name: '闪白', hint: '回忆切入、雷光', text: () => '<fx>:flash' },
+      { name: '震屏', hint: '冲击、重击', text: () => '<fx>:shake,strength=16,dur=24' },
+      { name: '下雨', hint: '一直下，直到 <particle>:stop', text: () => '<particle>:rain_m' },
+      { name: '关掉全部滤镜', hint: '镜头和幕布不动', text: () => '<fx>:clear' },
+      { name: '去演出台挑…', hint: '116 种效果，能调参数、存预设', act: 'stage' },
     ] },
     { key: 'av', name: '声音视频', items: [
-      { name: '声音 Sound', hint: '播放 BGM/音效/环境音/语音', text: () => '<BGM>:theme_01' },
-      { name: '声音控制', hint: '停止/暂停/继续音轨', text: () => '<clear>:BGM' },
-      { name: '调整音量', hint: '调整音轨音量可渐变', text: () => '<set:volume>:70' },
-      { name: '视频 Video', hint: '播放过场/叠加视频（需扩展）', text: () => '# 视频：需在扩展中配置\n<fx>:video' },
-      { name: '停止视频', hint: '停止并移除视频', text: () => '<fx>:video_stop' },
+      { name: 'BGM', hint: '开始播放背景音乐', text: () => '<BGM>:音乐名' },
+      { name: '停 BGM', hint: '停掉当前背景音乐', text: () => '<clear>:BGM' },
+      { name: '调整音量', hint: '0–100', text: () => '<set:volume>:70' },
+      { name: '背景视频', hint: '铺满背景，剧情继续', text: () => '<video>:bg,video/clip.mp4' },
+      { name: '整屏视频', hint: '剧情暂停 150 帧', text: () => '<video>:video/clip.mp4,dur=150' },
+      { name: '停止视频', hint: '收起视频', text: () => '<video>:stop' },
     ] },
     { key: 'logic', name: '逻辑流程', items: [
-      { name: '分支选项 Branch', hint: '选项内容写在它下面', text: () => '<table>:选项A|选项B' },
-      { name: '条件判断 If', hint: '按变量选一条路执行', text: () => '<set:if_flag>:1' },
-      { name: '赋值 Setvar', hint: '记录好感度/标记', text: () => '<set:flag_01>:1' },
-      { name: '玩家输入', hint: '输入写入变量（需扩展）', text: () => '<set:player_input>:' },
-      { name: '等待 Wait', hint: '计时或等待玩家推进', text: () => '<set:asterisk_pause>:30' },
-      { name: '调用片段', hint: '调用 Fragment 后返回', text: () => '#s 新片段' },
-      { name: '自动存档', hint: '在安全位置更新自动档（需扩展）', text: () => '<fx>:autosave' },
-      { name: '终止章节', hint: '跳过本章剩余', text: () => '#s 下一章' },
-      { name: '返回入口章节', hint: '重启回到开场', text: () => '#s 开始' },
+      { name: '分支选项', hint: '选项用竖线隔开', text: () => '<table:分支>:选项A|选项B' },
+      { name: '记一个标记', hint: '好感度、开关都行', text: () => '<set:flag_01>:1' },
+      { name: '等待', hint: '等 30 帧（1 秒）', text: () => '<wait>:30' },
+      { name: '掷骰', hint: '(名字,成功线,奖励,惩罚)', text: () => '<dice>:(侦查,100,45,17)' },
+      { name: '血量', hint: '(角色,当前,上限,变化)', text: () => `<hitpoint>:(${firstCast()},100,45,17)` },
     ] },
     { key: 'ui', name: '界面平台', items: [
-      { name: '标准消息框', hint: '单按钮提示或确认框', text: () => '<fx>:message 提示内容' },
-      { name: '显示界面', hint: '打开系统/可视化界面', text: () => '<fx>:show_ui 界面名' },
-      { name: '调用扩展方法', hint: '执行扩展注册的剧本方法', text: () => '<custom>:方法名 参数' },
-      { name: '打开外部链接', hint: '交给系统浏览器打开', text: () => '<fx>:open_url https://' },
-      { name: '解锁成就', hint: 'Steam 成就（需 Steam 版）', text: () => '<fx>:achievement 成就ID' },
       { name: '标题卡', hint: '章节标题演出', text: () => '<title>:第一章 · 抵达' },
+      { name: '眨眼', hint: '闭眼再睁开', text: () => '<curtain>:blink' },
+      { name: '转场·圆形', hint: '下一张背景从圆撑开', text: () => '<transition>:iris,frames=30' },
     ] },
   ];
+  /** 菜单里默认用的角色名：取角色表里第一个非 KP 的 */
+  function firstCast() {
+    const t = String((window.MW.S.doc && window.MW.S.doc.chars) || '');
+    for (const row of t.split(/\r?\n/).slice(1)) {
+      const n = row.split(/\t/)[0].trim();
+      if (n && n !== 'KP') return n;
+    }
+    return '角色名';
+  }
   const KIND_LABEL = { dialog: '对白', narration: '旁白', scene: '场景', perf: '演出', logic: '逻辑', note: '备注', extend: '扩展', raw: '原文' };
 
   /* ---------------- 状态 ---------------- */
@@ -181,7 +189,7 @@
     if (shortcutsAdded || !S.catalog) return;
     if (!Array.isArray(S.catalog.shortcuts)) S.catalog.shortcuts = [];
     [
-      ['4', 'AVG 模式 · 章节 → Fragment → Block'],
+      ['3', 'AVG 模式 · 章节 → Fragment → Block'], ['4', '演出台 · 挑效果、调参数、存预设'],
       ['F5', 'AVG 进入 / 退出调试（官方）'], ['Shift+F5', 'AVG 模拟游玩（官方）'],
       ['Ctrl+F / Ctrl+P', 'AVG 顶部搜索（官方）'],
       ['Alt+V', 'AVG 循环四视图'], ['Alt+L', 'AVG 切换高级/基础布局'],
@@ -189,6 +197,8 @@
       ['Ctrl+D', 'AVG 创建 Block 副本'],
       ['Ctrl+C/X/V', 'AVG 复制 / 剪切 / 粘贴 Block'], ['Ctrl+W', 'AVG 关闭当前页签'],
       ['Ctrl+Enter', 'AVG 调试运行 / 停止'], ['Alt+↑/↓', 'AVG 移动 Block / 换轨'],
+      ['[ / ]', '演出台：锚点移到上一句 / 下一句'], ['R', '演出台：从头再播这一段'],
+      ['Delete', '演出台：撤销上一条试用效果'],
     ].forEach((row) => S.catalog.shortcuts.push(row));
     shortcutsAdded = true;
   }
@@ -327,11 +337,14 @@
     }).join('');
     treeEl.innerHTML = `<div class="avg-head">
         <b>章节 / Fragment</b><span class="sp"></span>
-        <button data-avg-act="tree-fold" title="${treeCollapsed ? '展开全部' : '收起全部'}">${treeCollapsed ? '▸' : '▾'}</button>
+        <button data-avg-act="new-chapter" title="在剧本末尾加一节 #s 新章节">+ 章节</button>
+        <button data-avg-act="stage" title="打开演出台，给选中的 Block 挑演出">演出台</button>
+        <button data-avg-act="tree-fold" title="${treeCollapsed ? '展开全部' : '收起全部'}" aria-label="${treeCollapsed ? '展开全部' : '收起全部'}">${treeCollapsed ? '▸' : '▾'}</button>
         <button data-avg-act="help" title="快捷键">?</button>
       </div>
-      <div class="avg-search"><input id="avgSearch" class="avg-input" placeholder="搜索章节 / Block…" value="${esc(searchText)}" aria-label="搜索"></div>
-      <div class="avg-tree" role="tree" aria-multiselectable="true" aria-label="章节与 Fragment">${rows || `<div class="avg-empty">${q ? esc(EMPTY.search) : esc(EMPTY.chapter)}</div>`}</div>`;
+      <div class="avg-search"><svg><use href="#i-search"/></svg><input id="avgSearch" class="avg-input" placeholder="搜章节 / Block…" value="${esc(searchText)}" aria-label="搜索章节或 Block">${searchText ? '<button class="avg-search-x" data-avg-act="search-clear" aria-label="清空搜索">×</button>' : ''}</div>
+      <div class="avg-tree" role="tree" aria-multiselectable="true" aria-label="章节与 Fragment">${rows || `<div class="avg-empty">${q ? esc(EMPTY.search) : esc(EMPTY.chapter)}</div>`}</div>
+      <div class="avg-foot"><button data-avg-act="insert">插入 Block</button><button data-avg-act="help">快捷键 ?</button><span class="sp"></span><span class="avg-badge">${chapters.length} 章 · ${fragments.length} 段</span></div>`;
     const input = $('#avgSearch', treeEl);
     if (input) input.addEventListener('input', (e) => {
       searchText = e.target.value;
@@ -534,7 +547,7 @@
       const clips = laneSegs(l.id).map((x) => {
         const s = x.seg;
         const endFrame = x.endSeg ? x.endSeg.end : Math.max(s.end || s.start, s.start + 1);
-        const x0 = Math.round((s.start + (MW.getOv(s.line).offset || 0)) * ppf);
+        const x0 = Math.round((s.start) * ppf);
         const w = Math.max(5, Math.round((endFrame - s.start) * ppf));
         const active = A.selected.some((id) => (blockOf(id) || {}).line === s.line);
         return `<div class="avg-clip ${active ? 'selected' : ''}" role="button" tabindex="0" data-line="${s.line}" data-lane="${l.id}" aria-label="${esc(l.name)} · 第 ${s.line} 行 · ${esc(x.label)}" title="${esc(x.label)}" style="left:${x0}px;width:${w}px;top:${rulerH + i * laneH}px">${esc(x.label)}</div>`;
@@ -568,7 +581,7 @@
         (speakers[name] = speakers[name] || []).push(s);
       });
       bodyHTML = `<div class="avg-tl-script">${Object.keys(speakers).map((name) => `<div class="avg-script-lane"><div class="avg-script-head">${esc(name)}<span class="avg-badge">${speakers[name].length}</span></div><div class="avg-script-clips">${speakers[name].map((s) => {
-        const x0 = Math.round((s.start + (MW.getOv(s.line).offset || 0)) * ppf);
+        const x0 = Math.round((s.start) * ppf);
         const w = Math.max(5, Math.round(Math.max(s.end - s.start, 1) * ppf));
         const active = A.selected.some((id) => (blockOf(id) || {}).line === s.line);
         return `<div class="avg-clip ${active ? 'selected' : ''}" role="button" tabindex="0" data-line="${s.line}" style="left:${x0}px;width:${w}px" title="${esc(MW.plain((s.dialogue && s.dialogue.text) || '').slice(0, 40))}">${esc(MW.plain((s.dialogue && s.dialogue.text) || '').slice(0, 12))}</div>`;
@@ -805,7 +818,7 @@
     wrap.id = 'avgInsertMenu'; wrap.className = 'avg-insert';
     wrap.style.cssText = `left:${m.x}px;top:${m.y}px;position:fixed`;
     wrap.innerHTML = `<input class="avg-input" id="avgInsertSearch" placeholder="搜索插入项…" value="${esc(m.q)}" style="grid-column:1/-1">
-      ${cols}<div style="grid-column:1/-1;opacity:.55;font-size:10px">← → 跨列 · ↑ ↓ 选项 · Enter 插入 · Esc 关闭</div>`;
+      ${cols}<div class="avg-insert-hint">← → 跨列 · ↑ ↓ 选项 · Enter 插入 · Esc 关闭</div>`;
     root.appendChild(wrap);
     const inp = $('#avgInsertSearch', wrap);
     inp.focus();
@@ -817,14 +830,21 @@
   function doInsert(ci, ri) {
     const item = INSERT_COLS[ci] && INSERT_COLS[ci].items[ri];
     if (!item) return;
+    const anchor = blockOf(A.anchor || A.preview.blockId);
+    const anchorLine = anchor ? anchor.line : (S.doc.rgl || '').split('\n').length - 1;
+    if (item.act === 'stage') {
+      closeMenus();
+      if (anchor) MW.selectLine(anchor.line, { seek: false });
+      if (MW.Perf && MW.Perf.openAt) MW.Perf.openAt(anchorLine);
+      return;
+    }
     if (item.continuous) {
-      const speaker = '黎星夜';
+      const speaker = firstCast();
       continuous = { speaker };
       MW.toast(`进入连续对话：${speaker} · 换行沿用角色，空行 Enter 退出`);
       closeMenus(); return;
     }
-    const anchor = blockOf(A.anchor || A.preview.blockId);
-    MW.insertLine(anchor ? anchor.line : (S.doc.rgl || '').split('\n').length - 1, item.text(), '插入 Block');
+    MW.insertLine(anchorLine, item.text(), '插入 Block');
     closeMenus(); buildModel(); render();
   }
   function closeMenus() {
@@ -1123,6 +1143,18 @@
       const fold = e.target.closest('[data-avg-act="tree-fold"]');
       if (fold) { treeCollapsed = !treeCollapsed; try { localStorage.setItem('mw.avgTreeCollapsed', treeCollapsed ? '1' : '0'); } catch (err) {} renderTree(); return; }
       if (e.target.closest('[data-avg-act="help"]')) { showHelp(); return; }
+      if (e.target.closest('[data-avg-act="search-clear"]')) { searchText = ''; renderTree(); return; }
+      if (e.target.closest('[data-avg-act="insert"]')) { const r = treeEl.getBoundingClientRect(); openInsertMenu(r.left + 12, r.top + 90); return; }
+      if (e.target.closest('[data-avg-act="new-chapter"]')) {
+        const at = (S.doc.rgl || '').split('\n').length;
+        MW.insertLine(at - 1, '#s 新章节', '新建章节').then(() => { buildModel(); render(); MW.toast('新章节已加到剧本末尾', 'ok', 1600); });
+        return;
+      }
+      if (e.target.closest('[data-avg-act="stage"]')) {
+        const line = (A.selected[0] && blockOf(A.selected[0]) || {}).line || S.selection.line;
+        if (MW.Perf && MW.Perf.openAt) MW.Perf.openAt(line); else MW.toast('演出台还没装好', 'warn');
+        return;
+      }
       const x = e.target.closest('[data-close]');
       if (x) { closeTab(x.dataset.close); return; }
       const fr = e.target.closest('[data-fr]');

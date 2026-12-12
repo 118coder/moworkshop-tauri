@@ -26,7 +26,7 @@ static_re!(re_dice_one, r"^\((.+?),(\d+),(\d+|NA),(\d+)\)$");
 static_re!(re_bubble_inline, r#"^([\w ]+)\(\s*"(.*?)"\s*,\s*"(.*?)"\s*,?\s*(<[\w=]+>)?\s*\)$"#);
 static_re!(re_pos_atom, r"^([\w\ .$]+|[\w\ .$]+\[\s*-?\d+\s*,\s*-?\d+\s*\]|\[\s*-?\d+\s*,\s*-?\d+\s*\]|\(\s*-?\d+\s*,\s*-?\d+\s*\))$");
 static_re!(re_float, r"^-?\d+(?:\.\d+)?$");
-static_re!(re_extension, r"^<(fx|camera|weather|prop|title)>:(.+)$");
+static_re!(re_extension, r"^<(fx|camera|weather|prop|title|particle|curtain|transition|act|video|at|perf)>:(.+)$");
 
 /// 解析 `<method>` 或 `<method=30>`。兼容 `default` 写法。
 pub fn parse_method(s: &str) -> EfResult<Option<MethodSpec>> {
@@ -335,6 +335,7 @@ fn parse_line(t: &str, diag: &mut Diagnostics, line: usize) -> EfResult<Statemen
         return Ok(StatementKind::Clear { target: rest.trim().to_string() });
     }
     // 摸工坊扩展命令：<fx> / <camera> / <weather> / <prop> / <title>
+    // 以及演出扩展：<particle> / <curtain> / <transition> / <act> / <video> / <at> / <perf>（见 perf.rs）
     if let Some(c) = re_extension().captures(t) {
         return Ok(StatementKind::Extension {
             name: c.get(1).unwrap().as_str().to_string(),

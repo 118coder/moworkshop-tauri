@@ -1,0 +1,106 @@
+/* ============================================================
+   组件层 · base（页面基底、排版、滚动条、聚焦环、小零件）
+   只用契约 token，不写死颜色。本文件里的规则都在 @layer components 里。
+   ============================================================ */
+@layer components {
+
+/* ---------- 页面基底 ---------- */
+body {
+  background: var(--bg-app);
+  color: var(--fg-1);
+  font-family: var(--font-ui);
+  font-size: var(--fs-3);
+  line-height: var(--lh);
+  -webkit-font-smoothing: antialiased;
+}
+body::before { content: none; }
+::selection { background: var(--selection); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { background: none; border: 0; }
+a { color: var(--accent-ink); text-decoration: none; }
+a:hover { text-decoration: underline; text-underline-offset: 2px; }
+h1, h2, h3, h4 { font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+
+/* ---------- 聚焦环：键盘走到的元素统一一圈 ---------- */
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* ---------- 排版辅助 ---------- */
+.display { font-family: var(--font-display); font-weight: var(--fw-semibold); letter-spacing: -.01em; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-variant-ligatures: none; }
+.dim { color: var(--fg-3); }
+.dim-2 { color: var(--fg-2); }
+.tiny { font-size: var(--fs-1); color: var(--fg-3); }
+.eyebrow { font-size: var(--fs-1); font-weight: var(--fw-semibold); letter-spacing: .1em; text-transform: uppercase; color: var(--fg-3); }
+
+/* ---------- 滚动条：轨道透明，滑块圆头 ---------- */
+::-webkit-scrollbar-thumb {
+  background: var(--line-2);
+  border: 3px solid transparent;
+  border-radius: var(--r-pill);
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: var(--fg-3); background-clip: content-box; }
+::-webkit-scrollbar-thumb:active { background: var(--fg-2); background-clip: content-box; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+
+/* ---------- 分隔线 / 空状态 ---------- */
+.divider { background: var(--line-1); }
+.divider.vert { background: var(--line-2); }
+.empty { color: var(--fg-3); font-size: var(--fs-2); line-height: 1.7; }
+.empty strong { color: var(--fg-2); font-size: var(--fs-3); font-weight: var(--fw-medium); }
+
+/* ---------- 面板与标题条 ---------- */
+.panel { background: var(--bg-surface); }
+.hairline-r { border-right: 1px solid var(--line-1); }
+.hairline-b { border-bottom: 1px solid var(--line-1); }
+.library .panel-head,
+.insp-head,
+.tl-head { border-bottom: 1px solid var(--line-1); background: var(--bg-surface); }
+.panel-head .title { font-size: var(--fs-2); font-weight: var(--fw-semibold); letter-spacing: .02em; color: var(--fg-1); }
+.panel-head .title svg { color: var(--fg-3); }
+
+/* ---------- 芯片：描边胶囊，静态信息和轻量操作共用 ---------- */
+.chip {
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-2);
+  background: var(--bg-surface);
+  color: var(--fg-2);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+  transition: background-color var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+}
+.chip:hover { border-color: var(--fg-3); color: var(--fg-1); background: var(--bg-sunken); }
+.chip:active { background: var(--press); }
+.chip.active { border-color: var(--accent-line); color: var(--accent-ink); background: var(--accent-soft); }
+.chip .dot { border-radius: 50%; background: currentColor; }
+.chip button { color: inherit; }
+.speed-chip { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* ---------- 徽标：淡底深字 ---------- */
+.badge { border-radius: var(--r-1); background: var(--accent-soft); color: var(--accent-ink); font-size: var(--fs-1); font-weight: var(--fw-semibold); line-height: 1; }
+.badge.warn { background: var(--warn-soft); color: var(--warn-ink); }
+.badge.danger { background: var(--danger-soft); color: var(--danger-ink); }
+.badge.soft { background: var(--bg-sunken); color: var(--fg-2); font-weight: var(--fw-medium); }
+
+/* ---------- 键帽 ---------- */
+.kbd {
+  border-radius: var(--r-1);
+  border: 1px solid var(--line-1);
+  background: var(--bg-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  line-height: 1;
+  color: var(--fg-2);
+}
+
+/* ---------- 尊重系统「减少动态」设置 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+}

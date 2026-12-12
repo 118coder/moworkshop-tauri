@@ -1,0 +1,56 @@
+/* ============================================================
+   组件层 · seg（分段控件）与 tabs（面板页签）
+   分段 = 凹陷槽 + 浮起的选中块；页签 = 安静胶囊。
+   本文件里的规则都在 @layer components 里。
+   ============================================================ */
+@layer components {
+
+/* ---------- 分段控件：普通 / 专业 / AVG、预览 / 全质量…… ---------- */
+.seg, .seg-mini {
+  border-radius: calc(var(--r-3) + 2px);
+  background: var(--bg-sunken);
+  box-shadow: inset 0 0 0 1px var(--line-1);
+}
+.seg button, .seg-mini button {
+  border-radius: var(--r-3);
+  color: var(--fg-2);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  transition: background-color var(--dur) var(--ease-out), color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
+}
+.seg-mini { border-radius: calc(var(--r-2) + 2px); }
+.seg-mini button { border-radius: var(--r-2); font-size: var(--fs-1); }
+.seg button:hover, .seg-mini button:hover { color: var(--fg-1); }
+.seg button:active, .seg-mini button:active { background: var(--press); }
+.seg button.active, .seg-mini button.active {
+  background: var(--bg-surface);
+  color: var(--fg-1);
+  font-weight: var(--fw-semibold);
+  box-shadow: 0 0 0 1px var(--line-1), var(--shadow-1);
+}
+.seg button.active:hover, .seg-mini button.active:hover { background: var(--bg-surface); }
+.seg button.active svg, .seg-mini button.active svg { color: var(--accent); }
+
+/* 顶栏的模式切换：更圆、更大一档，是全窗口最醒目的切换 */
+.topbar .seg.mode-switch { border-radius: var(--r-pill); background: var(--bg-sunken); }
+.topbar .seg.mode-switch button { border-radius: var(--r-pill); padding-inline: 13px; }
+.topbar .seg.mode-switch button.active { border-radius: var(--r-pill); }
+
+/* ---------- 面板页签：素材库 / 剧本坞 / 检查器 ---------- */
+.lib-tab, .dock-tab, .insp-tab {
+  border-radius: var(--r-2);
+  color: var(--fg-2);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  transition: background-color var(--dur) var(--ease-out), color var(--dur) var(--ease-out);
+}
+.lib-tab svg, .dock-tab svg, .insp-tab svg { color: var(--fg-3); transition: color var(--dur) var(--ease-out); }
+.lib-tab:hover, .dock-tab:hover, .insp-tab:hover { background: var(--hover); color: var(--fg-1); }
+.lib-tab:active, .dock-tab:active, .insp-tab:active { background: var(--press); }
+.lib-tab.active, .dock-tab.active, .insp-tab.active { background: var(--accent-soft); color: var(--accent-ink); font-weight: var(--fw-semibold); }
+.lib-tab.active:hover, .dock-tab.active:hover, .insp-tab.active:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.lib-tab.active svg, .dock-tab.active svg, .insp-tab.active svg { color: var(--accent); }
+
+.lib-tabs, .insp-tabs { border-bottom: 1px solid var(--line-1); }
+
+}

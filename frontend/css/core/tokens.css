@@ -1,0 +1,235 @@
+/* ============================================================
+   摸工坊 · 契约 token（默认值）
+   ------------------------------------------------------------
+   这是「骨架 + 参考组件」唯一认的变量表。
+   皮肤（frontend/skins/<名字>/tokens.css）只覆盖想改的部分，
+   没覆盖的自动落到这里的默认值。
+
+   标【必填】的，做皮肤时亮/暗两套都要给全（tools/ui_skin/skin_lint.py 会查）。
+   标【派生】的，默认跟着必填项算，一般不用管。
+   字号 / 圆角 / 阴影 / 动效 / 尺寸这些，想改密度和气质时再覆盖。
+
+   这里给的是一套「素灰 + 蓝」的参考配色：没有皮肤时界面照样完整可用。
+   ============================================================ */
+@layer tokens {
+
+:root {
+  color-scheme: light;
+
+  /* ---------- 表面【必填】---------- */
+  --bg-app: #f3f4f6;         /* 应用最底色：面板之间、舞台背后 */
+  --bg-surface: #ffffff;     /* 面板、卡片、顶栏 */
+  --bg-sunken: #f1f3f5;      /* 凹陷：输入框、分段槽、次级区块 */
+  --bg-raised: #ffffff;      /* 浮起：菜单、弹窗、悬浮卡 */
+  --bg-rail: #1f2329;        /* 左侧图标栏 */
+  --fg-rail: rgba(255, 255, 255, .62);      /* 图标栏上的图标 */
+  --fg-rail-active: #ffffff;                /* 图标栏上选中项的图标 */
+  --rail-hover: rgba(255, 255, 255, .08);   /* 图标栏悬停罩 */
+  --bg-inverse: #1f2329;     /* 反色底：toast、舞台角标 */
+  --fg-inverse: #ffffff;     /* 反色底上的字 */
+
+  /* ---------- 文字【必填】---------- */
+  --fg-1: #1f2329;           /* 主文字 */
+  --fg-2: #4a5058;           /* 次文字 */
+  --fg-3: #6b7280;           /* 弱文字：说明、占位 */
+  --fg-disabled: #9aa1a9;    /* 禁用 */
+  --fg-on-accent: #ffffff;   /* 强调色底上的字 */
+
+  /* ---------- 强调色【必填】---------- */
+  --accent: #127fae;         /* 唯一主强调色 */
+  --accent-2: #2f8fe0;       /* 辅助强调（第二色相，少量点缀） */
+
+  /* ---------- 状态色【必填】---------- */
+  --ok: #1e8e4e;
+  --warn: #a9761a;
+  --danger: #c62828;
+  --info: #127fae;
+
+  /* ---------- 线条【必填】---------- */
+  --line-1: #e3e5e8;         /* 发丝线：面板分隔 */
+  --line-2: #cfd3d8;         /* 强线：输入框、描边按钮 */
+
+  /* ---------- 交互罩【必填】---------- */
+  --hover: rgba(16, 24, 40, .06);   /* 悬停时盖在任意表面上的一层 */
+  --press: rgba(16, 24, 40, .11);   /* 按下时的一层 */
+
+  /* ---------- 强调色派生 ---------- */
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, #000);
+  --accent-press: color-mix(in srgb, var(--accent) 76%, #000);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);   /* 淡底 */
+  --accent-line: color-mix(in srgb, var(--accent) 34%, transparent);   /* 描边 */
+  --accent-ink: color-mix(in srgb, var(--accent) 84%, #000);           /* 淡底上的字（比 accent 深一点） */
+  --accent-2-soft: color-mix(in srgb, var(--accent-2) 14%, transparent);
+
+  /* ---------- 状态色派生（淡底 / 深字）---------- */
+  --ok-soft: color-mix(in srgb, var(--ok) 12%, transparent);
+  --warn-soft: color-mix(in srgb, var(--warn) 13%, transparent);
+  --danger-soft: color-mix(in srgb, var(--danger) 11%, transparent);
+  --info-soft: color-mix(in srgb, var(--info) 12%, transparent);
+
+  /* 状态色的「文字版」。规则：底色、圆点、描边、图形线条用原色（--danger 等，够 3:1 即可）；
+     当文字用时用 -ink 版（要够 4.5:1）。默认色板的状态色本来就够深，所以两者相同；
+     色板偏亮的皮肤在自己的 tokens.css 里给 -ink 版换成更深的取值。 */
+  --ok-ink: var(--ok);
+  --warn-ink: var(--warn);
+  --danger-ink: var(--danger);
+  --info-ink: var(--info);
+
+  /* ---------- 其它交互派生 ---------- */
+  --selected: var(--accent-soft);                                  /* 选中态底 */
+  --focus: color-mix(in srgb, var(--accent) 55%, transparent);     /* 键盘聚焦环 */
+  --selection: color-mix(in srgb, var(--accent) 22%, transparent); /* 文本选区 */
+  --highlight: rgba(255, 255, 255, .24);                           /* 实心按钮顶部那道内高光 */
+  --scrim: rgba(16, 20, 26, .48);                                  /* 弹窗后面的压暗 */
+
+  /* ---------- 内容分类色（时间轴片段 / AVG Block / 说话人标记）----------
+     给的是「饱和的前景色」，淡底在组件里用 color-mix 现调 */
+  --kind-dialog: #2f8fe0;
+  --kind-narration: #8a7fc0;
+  --kind-scene: #5b93b8;
+  --kind-perf: #d98c6e;
+  --kind-logic: #6b8f71;
+  --kind-music: #8a7fc0;
+  --kind-sfx: #2fa36b;
+  --kind-bg: #5b93b8;
+  --kind-fx: #127fae;
+  --kind-title: #a9761a;
+  --kind-dice: #c62828;
+
+  /* ---------- 数据图形 ---------- */
+  --playhead: #d93a55;       /* 播放头 */
+  --wave: var(--accent);     /* 波形 */
+  --grid-line: var(--line-2);/* 网格 / 参考线 */
+
+  /* ---------- 字体与字号 ---------- */
+  --font-ui: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", "JetBrains Mono", monospace;
+  --font-display: var(--font-ui);
+  --fs-1: 11px;   /* 弱化说明、徽标、状态栏（全站最小）*/
+  --fs-2: 12px;   /* 辅助文字、按钮、输入框、页签 */
+  --fs-3: 13px;   /* 正文 */
+  --fs-4: 15px;   /* 小标题：面板名、卡片名 */
+  --fs-5: 18px;   /* 弹窗标题 */
+  --fs-6: 22px;   /* 大标题、空状态 */
+  --lh-tight: 1.3;
+  --lh: 1.5;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+
+  /* ---------- 形状 ---------- */
+  --r-1: 4px;     /* 徽标、片段、小方块 */
+  --r-2: 6px;     /* 小控件 */
+  --r-3: 8px;     /* 按钮、输入框、页签 */
+  --r-4: 12px;    /* 卡片、菜单 */
+  --r-5: 16px;    /* 弹窗 */
+  --r-pill: 999px;
+  --ctl-h: 28px;      /* 控件标准高 */
+  --ctl-h-sm: 24px;   /* 紧凑控件 */
+  --ctl-h-lg: 32px;   /* 大控件 */
+  --ctl-px: 10px;     /* 控件左右内边距 */
+  --icon-sm: 14px;
+  --icon-md: 16px;
+  --icon-lg: 20px;
+
+  /* ---------- 阴影（两级叠加：贴身一层 + 远一层）---------- */
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, .06), 0 4px 8px -4px rgba(16, 24, 40, .10);
+  --shadow-2: 0 2px 4px rgba(16, 24, 40, .06), 0 10px 22px -8px rgba(16, 24, 40, .20);
+  --shadow-3: 0 4px 8px rgba(16, 24, 40, .07), 0 28px 60px -16px rgba(16, 24, 40, .34);
+  --shadow-accent: 0 6px 16px -6px color-mix(in srgb, var(--accent) 60%, transparent);
+
+  /* ---------- 动效 ---------- */
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --ease-spring: cubic-bezier(.34, 1.45, .64, 1);
+  --ease-in-out: cubic-bezier(.65, 0, .35, 1);
+  --dur-fast: 100ms;
+  --dur: 160ms;
+  --dur-slow: 260ms;
+
+  /* ---------- 外壳与密度（骨架层读这些）----------
+     这里的默认值是「均衡」档：正文 13 / 辅助 12 / 最小 11，控件 28 高。 */
+  --rail-w: 56px;       /* 左侧图标栏宽 */
+  --top-h: 40px;        /* 顶栏高 */
+  --status-h: 26px;     /* 状态栏高 */
+  --bar-h: 36px;        /* 面板标题条高 */
+  --bar-h-lg: 44px;     /* 走带高 */
+  --lib-w: 248px;       /* 素材库宽 */
+  --insp-w: 280px;      /* 检查器宽 */
+  --tl-h: 256px;        /* 时间轴高（全轨道 11 条一屏看全：标题条 34 + 标尺 26 + 轨道 194）*/
+  --dock-h: 132px;      /* 剧本坞高 */
+  --lane-h: 28px;       /* 时间轴轨道高 */
+  --ruler-h: 26px;      /* 时间轴标尺高 */
+  --avg-gutter: 104px;  /* AVG 时间轴左栏宽 */
+  --avg-lane-h: 28px;
+  --avg-ruler-h: 34px;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+}
+
+/* ============================================================
+   暗色默认值：同样一套名字，只换取值
+   ============================================================ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-app: #0b0c0f;
+  --bg-surface: #15171b;
+  --bg-sunken: #0e1013;
+  --bg-raised: #1d2026;
+  --bg-rail: #0e1013;
+  --fg-rail: rgba(255, 255, 255, .62);
+  --fg-rail-active: #ffffff;
+  --rail-hover: rgba(255, 255, 255, .08);
+  --bg-inverse: #262a31;
+  --fg-inverse: #f3f4f6;
+
+  --fg-1: #e8eaed;
+  --fg-2: #b4b9c0;
+  --fg-3: #858c95;
+  --fg-disabled: #5c636b;
+  --fg-on-accent: #0b0c0f;
+
+  --accent: #4aa3d0;
+  --accent-2: #7db4ff;
+
+  --ok: #4cc38a;
+  --warn: #e0a44a;
+  --danger: #ef7373;
+  --info: #4aa3d0;
+
+  --line-1: rgba(255, 255, 255, .08);
+  --line-2: rgba(255, 255, 255, .16);
+
+  --hover: rgba(255, 255, 255, .06);
+  --press: rgba(255, 255, 255, .11);
+
+  /* 暗色下悬停要更亮而不是更暗 */
+  --accent-hover: color-mix(in srgb, var(--accent) 86%, #fff);
+  --accent-press: color-mix(in srgb, var(--accent) 74%, #fff);
+  --accent-ink: var(--accent);
+  --highlight: rgba(255, 255, 255, .12);
+  --scrim: rgba(0, 0, 0, .62);
+  --ok-ink: var(--ok);
+  --warn-ink: var(--warn);
+  --danger-ink: var(--danger);
+  --info-ink: var(--info);
+
+  --kind-dialog: #7db4ff;
+  --kind-narration: #b7a4ff;
+  --kind-scene: #7fb3d5;
+  --kind-perf: #f0a585;
+  --kind-logic: #8fc49a;
+  --kind-music: #b7a4ff;
+  --kind-sfx: #6fd3a0;
+  --kind-bg: #7fb3d5;
+  --kind-fx: #4aa3d0;
+  --kind-title: #e0a44a;
+  --kind-dice: #ef7373;
+
+  --playhead: #ff7d8c;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .40), 0 4px 8px -4px rgba(0, 0, 0, .50);
+  --shadow-2: 0 2px 4px rgba(0, 0, 0, .40), 0 10px 22px -8px rgba(0, 0, 0, .60);
+  --shadow-3: 0 4px 8px rgba(0, 0, 0, .45), 0 28px 60px -16px rgba(0, 0, 0, .75);
+}
+
+}

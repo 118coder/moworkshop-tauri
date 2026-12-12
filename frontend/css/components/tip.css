@@ -1,0 +1,32 @@
+/* ============================================================
+   组件层 · tip（[data-tip] 文字提示，纯 CSS 版）
+   悬停 350ms 后在元素下方弹出；皮肤脚本可以接管成会滑翔的浮层提示。
+   注意：opacity 的默认值和显示值必须写在同一层，否则会被层序压掉。
+   本文件里的规则都在 @layer components 里。
+   ============================================================ */
+@layer components {
+
+[data-tip]::after {
+  content: attr(data-tip);
+  z-index: 90;
+  border-radius: var(--r-2);
+  background: var(--bg-inverse);
+  color: var(--fg-inverse);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  box-shadow: var(--shadow-2);
+  transition: opacity var(--dur-fast) var(--ease-out), visibility 0s var(--dur-fast);
+}
+[data-tip]:hover::after {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--dur-fast) var(--ease-out) 350ms, visibility 0s 350ms;
+}
+
+}

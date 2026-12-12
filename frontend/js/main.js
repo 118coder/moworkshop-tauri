@@ -10,7 +10,7 @@
   window.addEventListener('unhandledrejection', (e) => { errors.push(String(e.reason && e.reason.message || e.reason)); });
 
   /* ---------------- 布局调度 / DOM 顺序 / 焦点（Phase2 共用基础设施） ---------------- */
-  const MODES = ['simple', 'normal', 'pro', 'avg'];
+  const MODES = ['normal', 'pro', 'avg', 'stage'];
   const CENTER_IDS = ['stageArea', 'proQuick', 'scriptDock', 'transport', 'timelineWrap'];
   const CENTER_PRO = ['proQuick', 'stageArea', 'transport', 'scriptDock', 'timelineWrap'];
   // pro 下 .script-toolbar 被 CSS 隐藏，会把绝对定位的搜索浮层一起吞掉；
@@ -279,9 +279,6 @@
   /* ---------------- 外壳 ---------------- */
   function setupShell() {
     document.body.dataset.mode = MW.S.mode;
-    if (MW.S.mode === 'simple') {
-      $('#workspace').classList.add('no-inspector');
-    }
     const v = MW.S.volume;
     const vol = $('#volSlider'); if (vol) { vol.value = Math.round(v * 100); paintRange(vol); }
     // 恢复检查器折叠 / 剧本坞上次高度（不改时间轴 188px，由 CSS 固定）
@@ -446,6 +443,9 @@
 
     // 快捷键
     document.addEventListener('keydown', onKey);
+    // 开关是用 div 画的：补上键盘可达性（见 a11yToggles）。业务 JS 随时重绘，所以盯着 DOM 变化
+    new MutationObserver(a11yToggles).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    a11yToggles();
     // 播放事件
     MW.on('playing', () => { updateTransport(); MW.Sound.setPlaying(MW.S.playing); });
     MW.on('compiled', () => { updateChrome(); MW.autosave(); });
@@ -460,6 +460,34 @@
     window.addEventListener('beforeunload', (e) => { if (MW.S.ui.dirty) { e.preventDefault(); e.returnValue = ''; } });
   }
 
+  /* 开关的键盘可达性：.toggle 是 div，Tab 键原本停不上去。
+     出现一个开关就让它可聚焦、声明成 switch；空格 / 回车等于点击（并拦住全局快捷键，免得同时触发播放）；
+     开 / 关的状态同步给读屏软件。同一轮 DOM 改动只整理一次（用微任务，不等下一帧——窗口在后台时下一帧可能很久才来）。 */
+  let a11yQueued = false;
+  function a11yToggles() {
+    if (a11yQueued) return;
+    a11yQueued = true;
+    queueMicrotask(() => {
+      a11yQueued = false;
+      document.querySelectorAll('.toggle:not([data-a11y])').forEach((t) => {
+        t.dataset.a11y = '1';
+        t.tabIndex = 0;
+        t.setAttribute('role', 'switch');
+        // 读屏软件要报得出「这是哪个开关」：名字取同一行里的标题（.setting-line / .toggle-row 里的 .t）
+        const row = t.closest('.setting-line, .toggle-row');
+        const label = row && row.querySelector('.t');
+        if (label && !t.hasAttribute('aria-label') && !t.hasAttribute('aria-labelledby')) t.setAttribute('aria-label', label.textContent.trim());
+        t.addEventListener('keydown', (e) => {
+          if (e.key !== ' ' && e.key !== 'Enter') return;
+          e.preventDefault();
+          e.stopPropagation();
+          t.click();
+        });
+      });
+      document.querySelectorAll('.toggle[data-a11y]').forEach((t) => t.setAttribute('aria-checked', t.classList.contains('on') ? 'true' : 'false'));
+    });
+  }
+
   function onKey(e) {
     const tag = (e.target.tagName || '').toLowerCase();
     const typing = ['input', 'textarea', 'select'].includes(tag) || e.target.isContentEditable;
@@ -469,7 +497,7 @@
     if (typing && mod && ['z', 'y', 'f'].includes(k)) return;
     // AVG 的 Ctrl+Enter 调试允许从输入框直接进入（其余组合在下面统一拦）
     if (mod && k === 'enter' && MW.S.mode === 'avg' && MW.AVG && MW.AVG.handleKey(e)) return;
-    if (mod && k === 'k') { e.preventDefault(); MW.Dialogs.openCmdk(); return; }
+    if (mod && k === 'k') { e.preventDefault(); if (MW.GlobalSearch) MW.GlobalSearch.open(); else MW.Dialogs.openCmdk(); return; }
     if (mod && k === 's') { e.preventDefault(); MW.saveProject(); return; }
     if (mod && k === 'e') {
       // 普通模式媒体页的 Ctrl+E 是官方的“固定预览”，交给 echo-normal 处理
@@ -482,9 +510,16 @@
     if (mod && k === 'f') { e.preventDefault(); $('#scriptSearchWrap').hidden = false; $('#scriptSearch').focus(); return; }
     if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) MW.redo(); else MW.undo(); return; }
     if (mod && k === 'y') { e.preventDefault(); MW.redo(); return; }
+    // 焦点是「用键盘走到」的按钮 / 开关时，空格和回车归控件自己（否则按一下会同时触发播放）。
+    // 鼠标点过的按钮不会匹配 :focus-visible，所以「点一下界面再按空格播放」的老习惯不受影响。
+    if ((e.key === ' ' || e.key === 'Enter') && e.target.matches && e.target.matches(':focus-visible') &&
+        e.target.closest('button, a, [role="switch"], [role="button"], [role="tab"], [role="menuitem"], [role="option"]')) return;
     // 输入态：方向键 / Space / Tab / Delete / 数字 / Alt 全部还给浏览器，只有 Esc 先失焦一次
     if (typing && mod && !['s', 'e', 'k', 'enter'].includes(k)) return;
     if (typing) { if (e.key === 'Escape' && !mod) { e.target.blur(); } return; }
+
+    // 演出台的快捷键（Delete = 撤销上一条试用、[ ] 换锚点、R 重播）
+    if (MW.S.mode === 'stage' && MW.Perf && MW.Perf.handleKey(e)) return;
 
     // AVG 模式优先处理自己的快捷键（返回 true 表示已消费）
     if (MW.S.mode === 'avg' && MW.AVG && MW.AVG.handleKey(e)) return;
@@ -510,10 +545,10 @@
     else if (e.key === 'f' || e.key === 'F') toggleFocusMode('stage', false);
     else if (e.key === 'g' || e.key === 'G') toggleView('grid');
     else if (e.key === '?') { e.preventDefault(); MW.Dialogs.openShortcuts(); }
-    else if (e.key === '1') MW.setMode('simple');
-    else if (e.key === '2') MW.setMode('normal');
-    else if (e.key === '3') MW.setMode('pro');
-    else if (e.key === '4') MW.setMode('avg');
+    else if (e.key === '1') MW.setMode('normal');
+    else if (e.key === '2') MW.setMode('pro');
+    else if (e.key === '3') MW.setMode('avg');
+    else if (e.key === '4') MW.setMode('stage');
     else if (e.key === 'Delete' || e.key === 'Backspace') {
       // 素材库 / 时间轴 / 舞台 / 弹窗里的 Delete 有自己的语义，别当成「删剧本行」
       if (e.target && e.target.closest && e.target.closest('#libBody,#tlScroll,#stageShell,#modalRoot')) return;
@@ -586,7 +621,7 @@
     const stApi = $('#stApi'); if (stApi) stApi.textContent = `Rust 内核 ${S.server ? S.server.version : ''} · ${Math.round(S.ui.compileMs)}ms`;
     const save = $('#stSave');
     if (save) save.textContent = S.ui.saving ? '保存中…' : S.ui.saveError ? '保存失败' : S.ui.dirty ? '未保存' : S.ui.lastSaved ? '已保存 ' + new Date(S.ui.lastSaved).toLocaleTimeString().slice(0, 5) : '已保存';
-    if (save) save.style.color = S.ui.saveError ? 'var(--danger)' : S.ui.dirty ? 'var(--warn)' : 'var(--text-3)';
+    if (save) save.style.color = S.ui.saveError ? 'var(--danger)' : S.ui.dirty ? 'var(--warn)' : 'var(--fg-3)';
     $('#undoBtn').disabled = !S.undo.length;
     $('#redoBtn').disabled = !S.redo.length;
     const status = $('#stStatus');
@@ -659,6 +694,7 @@
     if (!MODES.includes(mode)) return;
     const prev = MW.S.mode;
     if (prev === 'avg' && mode !== 'avg' && MW.AVG) MW.AVG.exit();
+    if (prev === 'stage' && mode !== 'stage' && MW.Perf) MW.Perf.exit();
     // 切模式清除所有焦点态；暂停播放但保留 time 与选中行
     clearFocus();
     MW.pause();
@@ -667,9 +703,7 @@
     document.body.dataset.mode = mode;
     $$('#modeSwitch button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
     const ws = $('#workspace');
-    ws.classList.toggle('no-inspector', mode === 'simple');
     ws.classList.toggle('no-library', false);
-    if (mode === 'simple') { MW.S.ui.libTab = 'cast'; MW.S.ui.timelineMode = 'normal'; }
     if (mode === 'pro' || mode === 'avg') MW.S.ui.timelineMode = 'pro';
     $$('#tlModeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.tl === MW.S.ui.timelineMode));
     // 真重排 DOM（Tab 焦点序与视觉序一致）
@@ -677,6 +711,7 @@
     MW.emit('mode');
     if (mode === 'pro') autoSelectFirstSeg();
     if (mode === 'avg' && MW.AVG) MW.AVG.enter();
+    if (mode === 'stage' && MW.Perf) MW.Perf.enter();
     scheduleLayout();
     MW.Panels.renderLibrary();
     MW.Panels.renderInspector();
@@ -690,8 +725,8 @@
     const restored = mode === 'avg' && MW.AVG && MW.AVG.restoredFragment;
     MW.toast(mode === 'avg'
       ? (restored ? 'AVG 模式：章节 → Fragment → Block · 已回到上次编辑的 Fragment' : 'AVG 模式：章节 → Fragment → Block')
-      : mode === 'simple' ? '简易模式：四步，先出片再精致'
-      : mode === 'pro' ? '专业模式：全轨道 + 细参数' : '普通模式：写台词、看舞台', 'ok', 1600);
+      : mode === 'pro' ? '专业模式：全轨道 + 细参数'
+      : mode === 'stage' ? '演出台：挑效果 → 立刻试 → 存成自己的预设' : '普通模式：写台词、看舞台', 'ok', 1600);
   };
   MW.toggleView = toggleView;
 
@@ -704,10 +739,10 @@
     if (MODES.includes(MW.S.mode)) {
       document.body.dataset.mode = MW.S.mode;
       $$('#modeSwitch button').forEach((b) => b.classList.toggle('active', b.dataset.mode === MW.S.mode));
-      $('#workspace').classList.toggle('no-inspector', MW.S.mode === 'simple');
       if (MW.S.mode === 'pro' || MW.S.mode === 'avg') { MW.S.ui.timelineMode = 'pro'; $$('#tlModeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.tl === 'pro')); }
       if (MW.S.mode === 'pro') reorderCenter('pro');
       if (MW.S.mode === 'avg') reorderCenter('avg');
+      if (MW.S.mode === 'stage' && MW.Perf) MW.Perf.enter();
       MW.emit('mode'); MW.Timeline.render();
       // ?shot=pro / ?mode=pro / ?shot=avg 走的是这条路径（不经过 setMode），这里也要补齐
       if (MW.S.mode === 'pro') autoSelectFirstSeg();
@@ -745,6 +780,7 @@
         else if (shot === 'rgpj') MW.Dialogs.openRgpj();
         else if (shot === 'settings') MW.Dialogs.openSettings();
         else if (shot === 'ai-settings') MW.Dialogs.openSettings('ai');
+        else if (shot === 'appearance-settings') MW.Dialogs.openSettings('appearance');
         else if (shot === 'project') MW.Dialogs.openProject();
         else if (shot === 'portrait') {
           const sp = MW.S.selection.line ? (MW.parseLine(MW.getLine(MW.S.selection.line)).speakers || [])[0] : null;

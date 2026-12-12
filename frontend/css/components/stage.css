@@ -1,0 +1,152 @@
+/* ============================================================
+   组件层 · stage（舞台预览区）
+   外围 / 顶条面包屑 / 舞台壳 / 角标 / 悬浮工具条 / 提示 / 加载 / 空态
+   视觉一律走契约 token；位置尺寸在 core/layout/stage.css。
+   本文件里的规则都在 @layer components 里。
+   ============================================================ */
+@layer components {
+
+/* ---------- 舞台外围：凹陷底，让白色舞台浮出来 ---------- */
+.stage-area { background: var(--bg-sunken); }
+body.focus-stage .stage-area { background: var(--bg-inverse); }
+
+/* ---------- 舞台顶条 + 面包屑 ---------- */
+.stage-topbar {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-2);
+}
+.scene-crumb { font-size: var(--fs-2); color: var(--fg-2); }
+.scene-crumb .chapter {
+  font-size: var(--fs-2);
+  font-weight: var(--fw-semibold);
+  color: var(--fg-1);
+}
+.scene-crumb .arrow { color: var(--fg-3); }
+.scene-crumb .label {
+  font-size: var(--fs-2);
+  color: var(--fg-2);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 舞台壳 ---------- */
+.stage-shell {
+  border-radius: var(--r-4);
+  background: var(--bg-inverse);
+  border: 1px solid var(--line-2);
+  box-shadow: var(--shadow-2);
+  transition: box-shadow var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out);
+}
+.stage-shell:hover { box-shadow: var(--shadow-3); }
+
+/* ---------- 颗粒层（结构层当前 display:none，保留纹理声明） ---------- */
+.stage-grain {
+  opacity: .22;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+}
+
+/* ---------- 取景角 ---------- */
+.stage-corner {
+  border-style: solid;
+  border-width: 0;
+  border-color: color-mix(in srgb, var(--fg-inverse) 26%, transparent);
+}
+.stage-corner.tl { border-left-width: 1px; border-top-width: 1px; }
+.stage-corner.tr { border-right-width: 1px; border-top-width: 1px; }
+.stage-corner.bl { border-left-width: 1px; border-bottom-width: 1px; }
+.stage-corner.br { border-right-width: 1px; border-bottom-width: 1px; }
+
+/* ---------- 角标 ---------- */
+.stage-badge {
+  border-radius: var(--r-pill);
+  background: var(--bg-inverse);
+  color: var(--fg-inverse);
+  border: 1px solid color-mix(in srgb, var(--fg-inverse) 12%, transparent);
+  font-size: var(--fs-1);
+  font-family: var(--font-mono);
+  letter-spacing: .03em;
+  opacity: .92;
+}
+.stage-badge .rec { border-radius: 50%; background: var(--danger); }
+.stage-badge .sep { color: color-mix(in srgb, var(--fg-inverse) 85%, transparent); }
+.stage-badge b { color: var(--fg-inverse); font-weight: var(--fw-semibold); }
+
+/* ---------- 悬浮工具条（默认略淡，悬停舞台壳时全显） ---------- */
+.stage-hud {
+  border-radius: var(--r-pill);
+  background: var(--bg-raised);
+  border: 1px solid var(--line-1);
+  box-shadow: var(--shadow-2);
+  opacity: .62;
+  transition: opacity var(--dur) var(--ease-out);
+}
+.stage-shell:hover .stage-hud { opacity: 1; }
+.stage-hud .icon-btn { border-radius: var(--r-2); }
+.stage-hud .zoom-val {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-2);
+}
+
+/* ---------- 提示条 ---------- */
+.stage-hint {
+  background: var(--bg-inverse);
+  color: var(--fg-inverse);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-1);
+}
+.stage-hint .dot { border-radius: 50%; background: currentColor; }
+.stage-hint.fade { animation: hintFade 5s var(--ease-out) 3s forwards; }
+
+@keyframes hintFade {
+  to { opacity: 0; }
+}
+
+/* ---------- 加载遮罩 ---------- */
+.stage-loading {
+  background: color-mix(in srgb, var(--bg-app) 72%, transparent);
+  backdrop-filter: blur(2px);
+}
+.stage-loading .spin {
+  border-radius: 50%;
+  border: 1.5px solid var(--line-2);
+  border-top-color: var(--accent);
+  animation: spin 700ms linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* ---------- 空舞台 ---------- */
+.stage-empty { color: var(--fg-3); }
+.stage-empty .mark {
+  border-radius: var(--r-4);
+  border: 1px dashed var(--line-2);
+}
+.stage-empty .mark svg { color: var(--fg-3); opacity: .6; }
+
+/* ---------- 舞台内浮层小胶囊 ---------- */
+.stage-float .chip {
+  background: color-mix(in srgb, var(--bg-inverse) 78%, transparent);
+  color: var(--fg-inverse);
+  border-color: color-mix(in srgb, var(--fg-inverse) 16%, transparent);
+}
+
+/* ---------- 无画面时的一句提示（结构层已定位） ---------- */
+body[data-mode="pro"] .stage-area.no-scene .stage-frame::after {
+  content: "这一刻还没有画面 —— 选一个背景，或写下第一句台词";
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+  letter-spacing: .02em;
+  box-shadow: var(--shadow-1);
+}
+
+}

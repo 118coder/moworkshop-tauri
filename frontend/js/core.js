@@ -40,7 +40,8 @@
     doc: null, tl: null, summary: null, catalog: null, projects: [], server: null,
     source: null, episodes: [], avg: null,
     diags: { errors: [], warnings: [] },
-    mode: localStorage.getItem('mw.mode') || 'normal',
+    // 简易模式已移除；老用户 localStorage 里残留的 simple 迁移为 normal
+    mode: (() => { const m = localStorage.getItem('mw.mode'); return (m === 'simple' ? 'normal' : m) || 'normal'; })(),
     selection: { line: 0 },
     time: 0, playing: false, speed: 1, loop: false,
     sound: localStorage.getItem('mw.sound') !== '0', volume: Number(localStorage.getItem('mw.volume') || 0.7),
@@ -51,6 +52,7 @@
       snap: true, ripple: false, filterIssues: false, search: '',
       compileBusy: false, compileMs: 0, compileError: null,
       dirty: false, saving: false, lastSaved: 0, saveError: null,
+      previewDoc: false,        // true = 舞台上现在是演出台的示例画面，不是用户的工程
       assistantOpen: false, startedAt: Date.now(),
     },
     undo: [], redo: [],
@@ -62,7 +64,14 @@
     if (location.protocol === 'file:') return localStorage.getItem('mw.api') || 'http://127.0.0.1:8787';
     return '';
   }
+  // 演出台的「示例画面」只是临时换上来看的：这时候绝不能把示例当成用户的工程存盘或导出
+  const WRITE_API = /^\/api\/(project\/(save|pack|delete)|rgpj\/save|export|import|rename|remap|fix|video-to-mp4|encode|frame-manifest)\b/;
   async function request(path, body, timeout = 20000) {
+    if (S.ui.previewDoc && WRITE_API.test(path)) {
+      const err = new Error('正在看示例画面，不能保存或导出。先切回「我的画面」');
+      err.status = 409;
+      throw err;
+    }
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeout);
     try {
@@ -110,6 +119,15 @@
     mediaScan: (dir, names) => request('/api/media/scan?dir=' + encodeURIComponent(dir) + '&names=' + encodeURIComponent((names || []).join('|')), undefined, 30000),
     projectPack: (doc) => request('/api/project/pack', { doc }, 240000),
     convertMP4: (webmB64) => request('/api/video-to-mp4', { webm: webmB64 }, 120000),
+    // 演出台：效果目录、剧本行生成 / 解析、预设与指令的存取、视频时长探测——规则都在内核
+    perfCatalog: () => request('/api/perf/catalog', undefined, 15000),
+    perfRender: (id, params) => request('/api/perf/render', { id, params }, 8000),
+    perfParse: (lines) => request('/api/perf/parse', { lines }, 8000),
+    perfSave: (item) => request('/api/perf/save', { item }, 8000),
+    perfDelete: (id) => request('/api/perf/delete', { id }, 8000),
+    perfProbe: (path, fps) => request('/api/perf/probe', { path, fps }, 20000),
+    perfVideos: () => request('/api/perf/videos', undefined, 15000),
+    sample: () => request('/api/sample', undefined, 15000),
   });
 
   /** 素材地址：绝对路径 / @/ 相对路径统一走本地只读通道；短键仍用演示素材 */
@@ -132,13 +150,22 @@
   MW.getLine = (n) => lines()[n - 1] || '';
 
   MW.segmentOfLine = (line) => S.tl && S.tl.segments.find((s) => s.line === line && s.frames > 0) || (S.tl && S.tl.segments.find((s) => s.line === line)) || null;
+  /** 某一行指令在时间轴上的起止（叠加在别的指令上的演出没有自己的画面段，也能查到） */
+  MW.stmtOfLine = (line) => (S.tl && S.tl.stmts ? S.tl.stmts[line - 1] || null : null);
+  // 「占时间的段」下标表：换了一次编译结果才重算，之后每帧二分查找，不再整表扫描（长工程不卡）
+  let realIdx = null, realFor = null;
   MW.segAt = (frame) => {
     if (!S.tl || !S.tl.segments.length) return null;
-    const segs = S.tl.segments.filter((s) => s.frames > 0);
-    if (!segs.length) return null;
-    let lo = 0, hi = segs.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (segs[mid].start > frame) hi = mid; else lo = mid + 1; }
-    return segs[Math.max(0, lo - 1)] || segs[0];
+    const segs = S.tl.segments;
+    if (realFor !== S.tl) {
+      realFor = S.tl;
+      realIdx = [];
+      for (let i = 0; i < segs.length; i++) if (segs[i].frames > 0) realIdx.push(i);
+    }
+    if (!realIdx.length) return null;
+    let lo = 0, hi = realIdx.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (segs[realIdx[mid]].start > frame) hi = mid; else lo = mid + 1; }
+    return segs[realIdx[Math.max(0, lo - 1)]] || segs[realIdx[0]];
   };
   MW.segIndex = (seg) => (seg ? seg.index : -1);
   MW.segByIndex = (i) => (S.tl ? S.tl.segments[i] : null);
@@ -480,6 +507,7 @@
   /* ---------------- 工程 ---------------- */
   MW.saveProject = async (silent) => {
     if (!S.doc) return;
+    if (S.ui.previewDoc) return MW.toast('示例画面只是预览，没有需要保存的改动', 'warn');
     S.ui.saving = true; MW.emit('save-state');
     try {
       const name = S.doc.meta.name || '未命名工程';
@@ -513,7 +541,7 @@
     } catch (e) { MW.toast('打开失败：' + e.message, 'err'); }
   };
   MW.autosave = debounce(() => {
-    if (!S.doc || !S.ui.dirty || S.ui.saving) return;
+    if (!S.doc || !S.ui.dirty || S.ui.saving || S.ui.previewDoc) return;
     if (localStorage.getItem('mw.autosave') === 'off') return;
     MW.saveProject(true).catch(() => {});
   }, 1600);

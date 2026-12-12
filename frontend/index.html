@@ -1,22 +1,55 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-skin="lucian" data-theme="light" data-theme-pref="auto">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>摸工坊 · 跑团 Replay 工作台</title>
-<meta name="description" content="摸工坊：把跑团日志变成有画面的视频。三档模式、实时预览、时间轴、AI 与 MCP。">
-<link rel="stylesheet" href="css/base.css">
-<link rel="stylesheet" href="css/shell.css">
-<link rel="stylesheet" href="css/stage.css">
-<link rel="stylesheet" href="css/timeline.css">
-<link rel="stylesheet" href="css/panels.css">
-<link rel="stylesheet" href="css/dialogs.css">
-<link rel="stylesheet" href="css/echo-ui.css">
-<link rel="stylesheet" href="css/echo-normal.css">
-<link rel="stylesheet" href="css/ui-buttons.css">
-<link rel="stylesheet" href="css/skin-normal.css">
-<link rel="stylesheet" href="css/avg-studio.css">
-<link rel="stylesheet" href="css/rgl-editor.css">
+<meta name="description" content="摸工坊：把跑团日志变成有画面的视频。四档模式（普通 / 专业 / AVG / 演出台）、实时预览、时间轴、AI 与 MCP。">
+<!-- 层顺序声明 + 元素默认值 -->
+<link rel="stylesheet" href="css/core/reset.css">
+<!-- token 层：契约默认值（素灰+蓝），下面被皮肤覆盖 -->
+<link rel="stylesheet" href="css/core/tokens.css">
+<!-- 皮肤：下面这条链接必须排在登记表脚本前面——脚本靠改它的地址来换皮肤
+     （排反了的话脚本执行时链接还没被解析到，启动时按记忆 / 网址参数选的皮肤就不会生效） -->
+<link rel="stylesheet" data-skin href="skins/lucian/skin.css">
+<script src="skins/index.js"></script>
+<!-- structure 层：骨架，只管位置尺寸 -->
+<link rel="stylesheet" href="css/core/layout/base.css">
+<link rel="stylesheet" href="css/core/layout/shell.css">
+<link rel="stylesheet" href="css/core/layout/budget.css">
+<link rel="stylesheet" href="css/core/layout/stage.css">
+<link rel="stylesheet" href="css/core/layout/timeline.css">
+<link rel="stylesheet" href="css/core/layout/panels.css">
+<link rel="stylesheet" href="css/core/layout/dialogs.css">
+<link rel="stylesheet" href="css/core/layout/echo-ui.css">
+<link rel="stylesheet" href="css/core/layout/echo-normal.css">
+<link rel="stylesheet" href="css/core/layout/ui-buttons.css">
+<link rel="stylesheet" href="css/core/layout/skin-normal.css">
+<link rel="stylesheet" href="css/core/layout/avg-studio.css">
+<link rel="stylesheet" href="css/core/layout/perf-stage.css">
+<link rel="stylesheet" href="css/core/layout/rgl-editor.css">
+<!-- 共享控件的尺寸与排布：必须排在其它骨架文件之后 -->
+<link rel="stylesheet" href="css/core/layout/controls.css">
+<!-- components 层：新设计的组件视觉，只用契约 token -->
+<link rel="stylesheet" href="css/components/base.css">
+<link rel="stylesheet" href="css/components/buttons.css">
+<link rel="stylesheet" href="css/components/inputs.css">
+<link rel="stylesheet" href="css/components/seg.css">
+<link rel="stylesheet" href="css/components/tip.css">
+<link rel="stylesheet" href="css/components/feedback.css">
+<link rel="stylesheet" href="css/components/modal.css">
+<link rel="stylesheet" href="css/components/shell.css">
+<!-- components 层：各区域（工作区容器 / 舞台 / 时间轴 / 面板 / 弹窗内容 / 普通模式 / AVG / 剧本编辑器） -->
+<link rel="stylesheet" href="css/components/workspace.css">
+<link rel="stylesheet" href="css/components/stage.css">
+<link rel="stylesheet" href="css/components/timeline.css">
+<link rel="stylesheet" href="css/components/panels.css">
+<link rel="stylesheet" href="css/components/dialogs.css">
+<link rel="stylesheet" href="css/components/echo-normal.css">
+<link rel="stylesheet" href="css/components/avg-studio.css">
+<link rel="stylesheet" href="css/components/perf-stage.css">
+<link rel="stylesheet" href="css/components/rgl-editor.css">
+<link rel="stylesheet" href="css/components/gallery.css">
 </head>
 <body data-mode="normal">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -62,6 +95,7 @@
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="12" cy="12" r="2.4" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
     <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10 6.2A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-2.4 3M6.4 7.4A17 17 0 0 0 2.5 12s3.5 6 9.5 6c1.2 0 2.3-.2 3.3-.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><path d="M6 10h12v10H6zM9 10V7a3 3 0 0 1 6 0v3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><path d="M6 10h12v10H6zM9 10V7a3 3 0 0 1 5.8-1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18" cy="12" r="1.3" fill="currentColor"/></symbol>
     <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 16h8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
@@ -142,10 +176,10 @@
     </button>
 
     <div class="seg mode-switch" id="modeSwitch" role="tablist" aria-label="编辑模式">
-      <button data-mode="simple" title="简易模式 · 四步做完（1）">简易</button>
-      <button data-mode="normal" class="active" title="普通模式 · 台词与舞台（2）">普通</button>
-      <button data-mode="pro" title="专业模式 · 全轨道与精细参数（3）">专业</button>
-      <button data-mode="avg" title="AVG 模式 · 章节/Fragment/Block（4）">AVG</button>
+      <button data-mode="normal" class="active" title="普通模式 · 台词与舞台（1）">普通</button>
+      <button data-mode="pro" title="专业模式 · 全轨道与精细参数（2）">专业</button>
+      <button data-mode="avg" title="AVG 模式 · 章节/Fragment/Block（3）">AVG</button>
+      <button data-mode="stage" title="演出台 · 挑效果、调参数、存成自己的预设（4）">演出台</button>
     </div>
 
     <div class="top-spacer"></div>
@@ -248,7 +282,7 @@
             <div class="script-toolbar">
               <span class="tiny" id="scriptCount">51 行 · 22 句台词</span>
               <div class="search" id="scriptSearchWrap" hidden>
-                <svg style="width:12px;height:12px;color:var(--text-3)"><use href="#i-search"/></svg>
+                <svg style="width:12px;height:12px;color:var(--fg-3)"><use href="#i-search"/></svg>
                 <input class="input" id="scriptSearch" placeholder="筛台词…">
               </div>
               <button class="icon-btn" id="filterToggle" data-tip="只看有问题的行"><svg><use href="#i-warning"/></svg></button>
@@ -303,6 +337,7 @@
             <button class="icon-btn" id="snapBtn" data-tip="吸附" aria-label="吸附"><svg><use href="#i-pin"/></svg></button>
             <button class="icon-btn" id="rippleBtn" data-tip="波纹编辑" aria-label="波纹编辑"><svg><use href="#i-arrow-down"/></svg></button>
             <span class="divider vert"></span>
+            <button class="btn small ghost" id="tlAddVideo" title="把视频插到播放头位置（背景 / 整屏 / 画中画）"><svg><use href="#i-film"/></svg>加视频</button>
             <button class="icon-btn" id="tlZoomOut" data-tip="缩小" aria-label="时间轴缩小"><svg><use href="#i-zoom-out"/></svg></button>
             <div class="tl-zoom"><input type="range" id="tlZoom" min="0.2" max="220" step="0.2" value="64"><span class="v" id="tlZoomVal">64</span></div>
             <button class="icon-btn" id="tlZoomIn" data-tip="放大" aria-label="时间轴放大"><svg><use href="#i-zoom-in"/></svg></button>
@@ -366,6 +401,14 @@
   <div id="avgTimeline"></div>
 </div>
 
+<!-- 演出台：效果库 / 预览 / 参数 / 我的预设与指令（内容由 js/perf-stage.js 按内核给的目录画出来） -->
+<div id="perfStudio" aria-label="演出台">
+  <aside id="perfLib"></aside>
+  <section id="perfView"></section>
+  <aside id="perfParams"></aside>
+  <div id="perfMine"></div>
+</div>
+
 <div class="modal-root" id="modalRoot" aria-hidden="true">
   <div class="modal-scrim" data-close="1"></div>
   <div class="modal" id="modalBox" role="dialog" aria-modal="true" aria-labelledby="modalTitle"></div>
@@ -382,6 +425,8 @@
 <script src="js/editor.js"></script>
 <script src="js/panels.js"></script>
 <script src="js/dialogs.js"></script>
+<script src="js/char-stage.js"></script>
+<script src="js/global-search.js"></script>
 <script src="js/main.js"></script>
 <script src="js/rgl-editor.js"></script>
 <script src="js/echo-normal.js"></script>
@@ -389,5 +434,10 @@
 <script src="js/ui-gallery.js"></script>
 <script src="js/echo-shell.js"></script>
 <script src="js/avg-studio.js"></script>
+<script src="js/perf-stage.js"></script>
+<!-- 皮肤运行时：切换皮肤/明暗 + 增强器。放最后，等界面画完再挂增强 -->
+<script src="js/skin.js"></script>
+<!-- 运行时审计：只在网址带 ?audit=1 时工作，平时不运行 -->
+<script src="js/ui-audit.js"></script>
 </body>
 </html>

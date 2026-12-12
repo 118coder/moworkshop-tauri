@@ -1,0 +1,40 @@
+/* ============================================================
+   组件层 · modal（模态弹窗外壳：遮罩 / 标题栏 / 内容 / 底栏）
+   弹窗内容的表单、列表在各区域文件里。这里只管壳。
+   注意：.modal 的 opacity 默认值和 .open 时的值写在同一层。
+   本文件里的规则都在 @layer components 里。
+   ============================================================ */
+@layer components {
+
+.modal-scrim {
+  background: var(--scrim);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  transition: opacity var(--dur-slow) var(--ease-out);
+}
+.modal-root.open .modal-scrim { opacity: 1; }
+
+.modal {
+  border-radius: var(--r-5);
+  border: 1px solid var(--line-1);
+  background: var(--bg-raised);
+  color: var(--fg-1);
+  box-shadow: var(--shadow-3);
+  opacity: 0;
+  transition: opacity var(--dur-slow) var(--ease-out), transform var(--dur-slow) var(--ease-out);
+}
+.modal-root.open .modal { opacity: 1; }
+
+.modal-head { border-bottom: 1px solid var(--line-1); }
+.modal-title {
+  font-family: var(--font-display);
+  font-size: var(--fs-5);
+  font-weight: var(--fw-semibold);
+  letter-spacing: -.01em;
+  color: var(--fg-1);
+}
+.modal-sub { font-size: var(--fs-2); color: var(--fg-3); line-height: 1.6; }
+.modal-body { background: var(--bg-raised); }
+.modal-foot { border-top: 1px solid var(--line-1); background: var(--bg-sunken); }
+
+}

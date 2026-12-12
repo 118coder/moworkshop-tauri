@@ -1,0 +1,806 @@
+/* ============================================================
+   结构层 · avg-studio
+   只管位置、尺寸、排列、层级；不出现颜色/字体/圆角/阴影。
+   由 tools/ui_skin/css_split.py 从旧 avg-studio.css 机械拆出；
+   本文件里的规则都在 @layer structure 里。
+   ============================================================ */
+@layer structure {
+/* ---------- 0. 浮层与栅格 ---------- */
+#avgStudio {
+  position: fixed;
+  left: var(--rail-w);
+  top: var(--top-h);
+  right: 0;
+  bottom: var(--status-h);
+  z-index: 60;
+  display: none;
+  grid-template-columns: 240px minmax(0, 1fr) 304px;
+  grid-template-rows: minmax(0, 1fr) 236px;
+  gap: 0;
+}
+
+body[data-mode="avg"] #avgStudio {
+  display: grid;
+}
+
+body[data-mode="normal"] #avgStudio, body[data-mode="pro"] #avgStudio {
+  display: none;
+}
+
+#avgStudio > * {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+body[data-mode="avg"] #avgTree {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+body[data-mode="avg"] #avgBlocks {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+body[data-mode="avg"] #avgPreview {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: start;
+  height: 40%;
+}
+
+body[data-mode="avg"] #avgInspector {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: end;
+  height: 60%;
+}
+
+body[data-mode="avg"] #avgTimeline {
+  grid-column: 2 / 4;
+  grid-row: 2;
+  overflow: hidden;
+}
+
+/* 高级/基础布局：右栏宽度不同，预览上 40% / 检查器下 60% */
+body[data-avg-layout="advanced"] #avgStudio {
+  grid-template-columns: 240px minmax(0, 1fr) 360px;
+}
+
+body[data-avg-layout="basic"] #avgStudio {
+  grid-template-columns: 240px minmax(0, 1fr) 272px;
+}
+
+body[data-avg-view="debug"] .avg-debug-stage, body[data-avg-view="perf"] .avg-debug-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+
+body[data-avg-view="debug"] .avg-debug-stage canvas, body[data-avg-view="perf"] .avg-debug-stage canvas {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+body[data-avg-view="debug"] .avg-debug-console {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+}
+
+body[data-avg-view="debug"] .avg-debug-console h5 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 2px 4px;
+}
+
+body[data-avg-view="debug"] .avg-debug-console .dbg-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+}
+
+body[data-avg-view="debug"] .avg-debug-console pre {
+  white-space: pre-wrap;
+  word-break: break-all;
+  padding: 8px;
+}
+
+/* ---------- 1. 通用按钮 / 输入：Outlined 24–28px ---------- */
+#avgStudio .avg-head button, #avgStudio .avg-toolbar button, #avgStudio .avg-tl-head button, #avgStudio .avg-prev-sub button, #avgStudio .avg-insp-ops button, #avgStudio .avg-insert button {
+  height: 24px;
+  padding: 0 8px;
+}
+
+#avgStudio .avg-input {
+  height: 28px;
+  padding: 0 8px;
+}
+
+#avgStudio input[type="range"]::-webkit-slider-runnable-track {
+  height: 3px;
+}
+
+#avgStudio input[type="range"]::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4.5px;
+}
+
+#avgStudio input[type="range"]::-moz-range-track {
+  height: 3px;
+}
+
+#avgStudio input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+}
+
+/* ---------- 2. 左栏：章节树 ---------- */
+body[data-mode="avg"] #avgTree .avg-head {
+  height: 32px;
+  min-height: 32px;
+  flex: 0 0 32px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  flex-wrap: nowrap;
+}
+
+body[data-mode="avg"] #avgTree .avg-head .sp {
+  flex: 1 1 auto;
+}
+
+body[data-mode="avg"] #avgTree .avg-search {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 28px;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+}
+
+body[data-mode="avg"] #avgTree .avg-search svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  margin-right: 6px;
+  pointer-events: none;
+}
+
+body[data-mode="avg"] #avgTree .avg-search .avg-input {
+  width: 100%;
+  padding-left: 4px;
+}
+
+body[data-mode="avg"] #avgTree .avg-search-x {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-left: 4px;
+  padding: 0;
+}
+
+/* 左栏底部：插入 Block / 快捷键 / 统计 */
+body[data-mode="avg"] #avgTree .avg-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-top-width: 1px;
+  border-top-style: solid;
+}
+
+body[data-mode="avg"] #avgTree .avg-foot .sp {
+  flex: 1 1 auto;
+}
+
+body[data-mode="avg"] #avgTree .avg-tree {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+body[data-mode="avg"] #avgTree .avg-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 8px;
+  cursor: pointer;
+}
+
+body[data-mode="avg"] #avgTree .avg-ch {
+  min-height: 28px;
+}
+
+body[data-mode="avg"] #avgTree .avg-fr {
+  min-height: 26px;
+  padding-left: 12px;
+}
+
+body[data-mode="avg"] #avgTree .avg-fr::before {
+  position: absolute;
+  left: 18px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+body[data-mode="avg"] #avgTree .avg-caret {
+  width: 10px;
+  flex: 0 0 10px;
+  text-align: center;
+}
+
+body[data-mode="avg"] #avgTree .avg-item .sub {
+  margin-left: auto;
+  padding: 0 5px;
+}
+
+body[data-mode="avg"] #avgTree .avg-item.disabled::after {
+  margin-left: 6px;
+}
+
+/* 底部「新建 Fragment」：JS 提供真实按钮时由 .avg-new-fr 接管，未接入前保留视觉位 */
+body[data-mode="avg"] #avgTree .avg-tree::after {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  margin: 8px;
+}
+
+body[data-mode="avg"] #avgTree:has(.avg-new-fr) .avg-tree::after {
+  display: none;
+}
+
+body[data-mode="avg"] #avgTree .avg-new-fr {
+  height: 32px;
+  min-height: 32px;
+  margin: 8px;
+}
+
+/* ---------- 3. 中栏：Fragment 头 + Block 卡 ---------- */
+body[data-mode="avg"] #avgBlocks .avg-toolbar {
+  height: 40px;
+  min-height: 40px;
+  flex: 0 0 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-badge, #avgStudio .avg-badge {
+  height: 18px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-toolbar .sp {
+  flex: 1 1 auto;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-viewseg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 2px;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-viewseg button {
+  height: 24px;
+  padding: 0 9px;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-tabs {
+  height: 28px;
+  min-height: 28px;
+  flex: 0 0 28px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  overflow-x: auto;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-tab {
+  height: 24px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-tab-x {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-block-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 24px 32px;
+}
+
+/* flex:none：列表是纵向弹性容器，卡片一旦写了 min-height 就不再受「内容最小高度」保护，
+   内容比列表高时会被整体压矮、把里面的输入框挤到下一张卡底下。卡片高度只由内容决定。 */
+body[data-mode="avg"] #avgBlocks .avg-blk {
+  position: relative;
+  flex: 0 0 auto;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+}
+
+/* 连续对话：同一说话人的相邻卡收窄间距（12→4）、隐藏重复的说话人标签 */
+body[data-mode="avg"] #avgBlocks .avg-blk.cont-next {
+  margin-top: -8px;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk.cont-next .hd b {
+  display: none;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk .hd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 18px;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk .hd .kind {
+  height: 18px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk .hd b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk .hd .sp {
+  flex: 1 1 auto;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk input, body[data-mode="avg"] #avgBlocks .avg-blk textarea {
+  height: 28px;
+  padding: 0 8px;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk textarea {
+  height: auto;
+  min-height: 44px;
+  padding: 6px 8px;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk .blk-raw {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk .ft {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 纯文本视图 */
+body[data-mode="avg"] #avgBlocks .avg-blk-text {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 2px 8px;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-kind {
+  height: 18px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-input {
+  flex: 1 1 auto;
+  height: 28px;
+  padding: 0 8px;
+}
+
+/* Ren'Py / JSON 只读视图 */
+body[data-mode="avg"] #avgBlocks .avg-code-note {
+  padding: 8px 0;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-code {
+  margin: 0;
+  padding: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 批量条 / 插入菜单 / 右键菜单 */
+#avgStudio .avg-batch {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+}
+
+#avgStudio .avg-insert {
+  position: absolute;
+  z-index: 120;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  max-width: min(1180px, calc(100vw - 80px));
+  max-height: 70vh;
+  overflow-y: auto;
+  gap: 8px;
+  padding: 12px;
+}
+
+#avgStudio .avg-insert h5 {
+  margin: 0 0 6px;
+}
+
+#avgStudio .avg-insert button {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+
+#avgStudio .avg-menu {
+  position: fixed;
+  z-index: 200;
+  min-width: 190px;
+  padding: 4px;
+}
+
+#avgStudio .avg-menu button {
+  display: block;
+  width: 100%;
+  padding: 6px 9px;
+  text-align: left;
+}
+
+/* ---------- 4. 右栏：预览 / 检查器 ---------- */
+body[data-mode="avg"] #avgPreview .avg-head, body[data-mode="avg"] #avgInspector .avg-head {
+  height: 28px;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+}
+
+body[data-mode="avg"] #avgPreview .avg-head .sp, body[data-mode="avg"] #avgInspector .avg-head .sp {
+  flex: 1 1 auto;
+}
+
+body[data-mode="avg"] #avgPreview .avg-preview-stage {
+  aspect-ratio: 16 / 9;
+  margin: 12px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+body[data-mode="avg"] #avgPreview .avg-prev-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+body[data-mode="avg"] #avgPreview .avg-prev-sub {
+  padding: 0 12px 12px;
+}
+
+body[data-mode="avg"] #avgPreview .avg-prev-sub p {
+  margin: 4px 0;
+}
+
+body[data-mode="avg"] #avgInspector .avg-field {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin: 8px 10px;
+}
+
+body[data-mode="avg"] #avgInspector .avg-field label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body[data-mode="avg"] #avgInspector .avg-field input, body[data-mode="avg"] #avgInspector .avg-field select {
+  height: 28px;
+  padding: 0 8px;
+}
+
+body[data-mode="avg"] #avgInspector .avg-field textarea {
+  min-height: 56px;
+  padding: 6px 8px;
+  resize: vertical;
+}
+
+body[data-mode="avg"] #avgInspector .avg-insp-ops {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 4px 10px 12px;
+}
+
+body[data-mode="avg"] #avgInspector::after {
+  position: sticky;
+  bottom: 0;
+  display: block;
+  padding: 8px 12px;
+}
+
+/* ---------- 5. 底轴：与主时间轴同尺度 34 / 28 / 104 ---------- */
+body[data-mode="avg"] #avgTimeline .avg-tl-head {
+  height: 32px;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tl-head .sp {
+  flex: 1 1 auto;
+}
+
+/* 官方演出段三视图切换（分段控件） */
+body[data-mode="avg"] #avgTimeline .avg-tlviews {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tlviews button {
+  height: 22px;
+  padding: 0 8px;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tl-main {
+  height: calc(100% - 32px);
+  min-height: 0;
+  overflow: hidden;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tl-body {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tl-gutter {
+  width: var(--avg-gutter);
+  flex: 0 0 var(--avg-gutter);
+  overflow: hidden;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tl-ruler-sp {
+  height: var(--avg-ruler-h);
+  flex: 0 0 var(--avg-ruler-h);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tl-gutter > div:not(.avg-tl-ruler-sp) {
+  height: var(--avg-lane-h);
+  flex: 0 0 var(--avg-lane-h);
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tl-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+  position: relative;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tl-content {
+  position: relative;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tl-ruler {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  cursor: pointer;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tick {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  padding-left: 4px;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-lane:empty::after {
+  display: grid;
+  place-items: center;
+  height: 100%;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-clip {
+  position: absolute;
+  height: 24px;
+  top: auto;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: grab;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  z-index: 8;
+  pointer-events: none;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-playhead::before {
+  position: absolute;
+  top: 0;
+  left: -5px;
+  width: 11px;
+  height: 9px;
+}
+
+/* ---------- 6. 横幅 / 空态 ---------- */
+#avgStudio .avg-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 10px;
+}
+
+#avgStudio .avg-banner .sp {
+  flex: 1 1 auto;
+}
+
+#avgStudio .avg-empty {
+  padding: 22px 14px;
+  text-align: center;
+}
+
+#avgStudio .avg-empty .btn.primary {
+  display: inline-flex;
+  margin-top: 8px;
+  height: 28px;
+  padding: 0 12px;
+}
+
+/* ---------- 6b. 官方演出段视图：提词本 / 台本轨道 ---------- */
+body[data-mode="avg"] #avgTimeline .avg-tl-cue {
+  height: 100%;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-cue-row {
+  display: grid;
+  grid-template-columns: 58px 44px minmax(0, 1fr) 60px;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 10px;
+  cursor: pointer;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-cue-row .cue-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-cue-row .cue-density {
+  text-align: right;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tl-script {
+  height: 100%;
+  overflow-y: auto;
+  padding: 4px 0;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-script-lane {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-script-head {
+  width: var(--avg-gutter);
+  flex: 0 0 var(--avg-gutter);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  height: 100%;
+  overflow: hidden;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-script-clips {
+  position: relative;
+  flex: 1 1 auto;
+  height: 28px;
+  overflow: hidden;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-script-clips .avg-clip {
+  top: 2px !important;
+}
+
+@media (max-width: 1400px) {
+body[data-mode="avg"] #avgStudio {
+  grid-template-columns: 216px minmax(0, 1fr) 264px;
+  grid-template-rows: minmax(0, 1fr) 216px;
+}
+body[data-mode="avg"] #avgBlocks .avg-block-list {
+  padding: 12px 16px 24px;
+}
+}
+
+/* 插入菜单底部快捷键提示：跨满整行 */
+#avgStudio .avg-insert-hint {
+  grid-column: 1 / -1;
+}
+
+}

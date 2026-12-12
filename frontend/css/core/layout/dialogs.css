@@ -1,0 +1,1176 @@
+/* ============================================================
+   结构层 · dialogs
+   只管位置、尺寸、排列、层级；不出现颜色/字体/圆角/阴影。
+   由 tools/ui_skin/css_split.py 从旧 dialogs.css 机械拆出；
+   本文件里的规则都在 @layer structure 里。
+   ============================================================ */
+@layer structure {
+/* ============ 弹窗系统 ============ */
+.modal-root {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  pointer-events: none;
+}
+
+.modal-root.open {
+  pointer-events: auto;
+}
+
+.modal-scrim {
+  position: absolute;
+  inset: 0;
+}
+
+.modal {
+  position: relative;
+  width: min(680px, 94vw);
+  max-height: min(86vh, 900px);
+  display: flex;
+  flex-direction: column;
+  transform: translateY(10px) scale(.985);
+  overflow: hidden;
+}
+
+.modal-root.open .modal {
+  transform: none;
+}
+
+.modal.wide {
+  width: min(880px, 94vw);
+}
+
+.modal.narrow {
+  width: min(480px, 94vw);
+}
+
+.modal.xwide {
+  width: min(1040px, 96vw);
+}
+
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px 18px 12px;
+  flex: 0 0 auto;
+}
+
+.modal-head .mh-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.modal-head .eyebrow {
+  margin-bottom: 4px;
+}
+
+.modal-sub {
+  margin-top: 3px;
+}
+
+.modal-close {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+
+.modal-close svg {
+  width: 14px;
+  height: 14px;
+}
+
+.modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 18px;
+}
+
+.modal-body.no-pad {
+  padding: 0;
+}
+
+.modal-foot {
+  flex: 0 0 auto;
+  padding: 12px 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modal-foot .right {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+
+/* 弹窗内 tab */
+.mtabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 0 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.mtab {
+  height: 28px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mtab svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* 选择卡片网格 */
+.choice-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.choice-card {
+  padding: 13px 12px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.choice-card:hover {
+  transform: translateY(-1px);
+}
+
+.choice-card .ci {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 2px;
+}
+
+.choice-card .ci svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* 表单组 */
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.form-grid.one {
+  grid-template-columns: 1fr;
+}
+
+.form-grid.three {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.form-note {
+  margin-top: 5px;
+}
+
+.section-label {
+  margin: 14px 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.section-label .line {
+  flex: 1;
+  height: 1px;
+}
+
+/* 导入向导 */
+.import-source {
+  display: grid;
+  grid-template-columns: repeat(3,1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.import-pane {
+  display: none;
+}
+
+.import-pane.active {
+  display: block;
+}
+
+.dropzone {
+  padding: 22px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.dropzone svg {
+  width: 22px;
+  height: 22px;
+  margin: 0 auto 8px;
+}
+
+.file-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+}
+
+.file-chip svg {
+  width: 11px;
+  height: 11px;
+}
+
+.preview-box {
+  margin-top: 12px;
+  overflow: hidden;
+}
+
+.preview-box .ph {
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+}
+
+.preview-box pre {
+  margin: 0;
+  padding: 9px 10px;
+  max-height: 190px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.import-stats {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.merge-opt {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.merge-opt .chip {
+  height: 28px;
+  padding: 0 10px;
+}
+
+/* 导出 */
+.export-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.export-card {
+  padding: 12px;
+  cursor: pointer;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.export-card .en {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.export-card .en svg {
+  width: 14px;
+  height: 14px;
+}
+
+.export-card .eb {
+  margin-top: auto;
+}
+
+.progress-wrap {
+  margin-top: 14px;
+  padding: 12px;
+}
+
+.progress-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+
+.progress-bar {
+  height: 4px;
+  overflow: hidden;
+}
+
+.progress-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+}
+
+.progress-log {
+  margin-top: 8px;
+  max-height: 62px;
+  overflow: auto;
+  padding: 6px 8px;
+}
+
+.export-note {
+  display: flex;
+  gap: 8px;
+  padding: 9px 10px;
+  margin-top: 12px;
+}
+
+.export-note svg {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+/* 问题清单 */
+.problem-summary {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.problem-summary .box {
+  flex: 1;
+  padding: 9px 11px;
+}
+
+.problem-summary .box .v {
+  margin-top: 2px;
+}
+
+.problem-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.problem-item {
+  display: grid;
+  grid-template-columns: 44px minmax(0,1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 10px 10px;
+}
+
+.problem-item .pl {
+  padding-top: 1px;
+}
+
+.problem-item .pm .code {
+  margin-left: 5px;
+}
+
+.problem-item .ph {
+  margin-top: 2px;
+}
+
+.problem-item .pa {
+  display: flex;
+  gap: 4px;
+}
+
+.problem-sev {
+  width: 6px;
+  height: 6px;
+  display: inline-block;
+  margin-right: 5px;
+}
+
+/* 历史 */
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 9px;
+  cursor: pointer;
+}
+
+.history-item .hi {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+}
+
+.history-item .hi svg {
+  width: 11px;
+  height: 11px;
+}
+
+.history-item .hn {
+  flex: 1;
+}
+
+/* 设置 */
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 132px;
+  flex: 0 0 132px;
+  padding: 12px 8px;
+}
+
+.settings-nav button {
+  height: 28px;
+  padding: 0 9px;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.settings-nav button svg {
+  width: 12px;
+  height: 12px;
+}
+
+.settings-panes {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 14px 16px;
+}
+
+.settings-pane {
+  display: none;
+}
+
+.settings-pane.active {
+  display: block;
+}
+
+.setting-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 0;
+}
+
+.setting-line .sl {
+  min-width: 0;
+}
+
+.setting-line .sl .d {
+  margin-top: 2px;
+}
+
+.setting-line .sc {
+  flex: 0 0 auto;
+}
+
+.setting-line .input {
+  width: 140px;
+  height: 27px;
+}
+
+.kv-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.kv-table td {
+  padding: 6px 8px;
+}
+
+.kv-table td:first-child {
+  width: 118px;
+}
+
+/* 肖像选择 */
+.portrait-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.portrait-cell {
+  overflow: hidden;
+  cursor: pointer;
+  aspect-ratio: 3/4;
+  position: relative;
+}
+
+.portrait-cell img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.portrait-cell:hover {
+  transform: translateY(-1px);
+}
+
+.portrait-cell .pn {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 3px 5px;
+}
+
+/* 项目列表 */
+.project-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.project-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  cursor: pointer;
+}
+
+.project-row .pr-cover {
+  width: 46px;
+  height: 30px;
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+
+.project-row .pr-meta {
+  margin-top: 2px;
+}
+
+.project-row .pr-open {
+  margin-left: auto;
+}
+
+/* ============ AI 面板 ============ */
+.ai-wrap {
+  display: flex;
+  flex-direction: column;
+  height: min(600px, 74vh);
+}
+
+.ai-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  flex: 0 0 auto;
+}
+
+.ai-orb {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+}
+
+.ai-orb svg {
+  width: 13px;
+  height: 13px;
+}
+
+.ai-top .st {
+  margin-top: 1px;
+}
+
+.ai-chat {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.msg {
+  display: flex;
+  gap: 8px;
+  max-width: 92%;
+}
+
+.msg.user {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+}
+
+.msg .avatar {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  margin-top: 2px;
+}
+
+.msg .bubble {
+  padding: 9px 11px;
+  white-space: pre-wrap;
+}
+
+.msg .bubble code {
+  padding: 0 3px;
+}
+
+.msg .meta {
+  margin-top: 4px;
+}
+
+.patch-card {
+  margin-top: 6px;
+  overflow: hidden;
+}
+
+.patch-card .pc-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.patch-card .pc-head svg {
+  width: 11px;
+  height: 11px;
+}
+
+.patch-card pre {
+  margin: 0;
+  padding: 7px 8px;
+  max-height: 110px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.patch-card .pc-actions {
+  padding: 6px 8px;
+  display: flex;
+  gap: 5px;
+}
+
+.ai-sugg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 0 14px 10px;
+}
+
+.ai-sugg button {
+  height: 24px;
+  padding: 0 8px;
+}
+
+.ai-input {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 7px;
+  padding: 10px 14px 12px;
+}
+
+.ai-input .input {
+  height: 34px;
+}
+
+.ai-input .send {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+}
+
+.ai-input .send svg {
+  width: 15px;
+  height: 15px;
+}
+
+.typing {
+  display: inline-flex;
+  gap: 3px;
+  padding: 2px 0;
+}
+
+.typing i {
+  width: 4px;
+  height: 4px;
+}
+
+/* ============ MCP 面板 ============ */
+.mcp-wrap {
+  display: flex;
+  flex-direction: column;
+  height: min(620px, 78vh);
+}
+
+.mcp-top {
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.mcp-url {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 8px;
+  height: 28px;
+}
+
+.mcp-url .proto {
+  padding: 1px 4px;
+}
+
+.mcp-url code {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mcp-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.mcp-tools {
+  width: 300px;
+  flex: 0 0 300px;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.mcp-tool {
+  padding: 8px;
+  cursor: pointer;
+  margin-bottom: 2px;
+}
+
+.mcp-tool .tn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mcp-tool .tn .dot {
+  width: 4px;
+  height: 4px;
+}
+
+.mcp-tool .td {
+  margin-top: 2px;
+}
+
+.mcp-console {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mcp-req {
+  flex: 0 0 auto;
+  padding: 10px;
+}
+
+.mcp-req textarea {
+  height: 92px;
+}
+
+.mcp-res {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 10px;
+  white-space: pre-wrap;
+}
+
+.mcp-config {
+  padding: 10px 14px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.mcp-config code {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ============ Toast ============ */
+.toast-root {
+  position: fixed;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 300;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  pointer-events: auto;
+  max-width: 460px;
+}
+
+.toast svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+
+/* ============ 引导 ============ */
+.tour-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  pointer-events: none;
+}
+
+.tour-hole {
+  position: absolute;
+  pointer-events: none;
+}
+
+.tour-tip {
+  position: absolute;
+  width: 280px;
+  padding: 13px 14px;
+  pointer-events: auto;
+  z-index: 401;
+}
+
+.tour-tip .tt {
+  margin: 4px 0 4px;
+}
+
+.tour-tip .tf {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.tour-tip .tf .dots {
+  display: flex;
+  gap: 3px;
+  margin-right: auto;
+}
+
+.tour-tip .tf .dots i {
+  width: 4px;
+  height: 4px;
+}
+
+/* ============ 右键菜单 ============ */
+.ctx-menu {
+  position: fixed;
+  z-index: 350;
+  min-width: 190px;
+  padding: 5px;
+}
+
+.ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 9px;
+  width: 100%;
+  text-align: left;
+}
+
+.ctx-item .k {
+  margin-left: auto;
+}
+
+.ctx-item svg {
+  width: 12px;
+  height: 12px;
+}
+
+.ctx-sep {
+  height: 1px;
+  margin: 4px 2px;
+}
+
+/* ============ 命令面板 ============ */
+.cmdk {
+  position: fixed;
+  inset: 0;
+  z-index: 380;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 14vh;
+}
+
+.cmdk-box {
+  width: min(560px, 92vw);
+  overflow: hidden;
+}
+
+.cmdk-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.cmdk-input svg {
+  width: 15px;
+  height: 15px;
+}
+
+.cmdk-input input {
+  flex: 1;
+}
+
+.cmdk-list {
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 5px;
+}
+
+.cmdk-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 9px;
+  cursor: pointer;
+}
+
+.cmdk-item svg {
+  width: 13px;
+  height: 13px;
+}
+
+.cmdk-item .grp {
+  margin-left: auto;
+}
+
+.cmdk-foot {
+  padding: 7px 12px;
+  display: flex;
+  gap: 10px;
+}
+
+/* ============ 首启/关于 ============ */
+.welcome-hero {
+  padding: 24px 22px 8px;
+  text-align: center;
+}
+
+.welcome-hero .mark {
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 14px;
+  display: grid;
+  place-items: center;
+}
+
+.welcome-hero .mark svg {
+  width: 30px;
+  height: 30px;
+}
+
+.welcome-hero p {
+  margin: 7px 0 0;
+}
+
+.welcome-grid {
+  display: grid;
+  grid-template-columns: repeat(3,1fr);
+  gap: 8px;
+  padding: 16px 20px 8px;
+}
+
+.welcome-card {
+  padding: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.welcome-card .wi {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 8px;
+}
+
+.welcome-card .wd {
+  margin-top: 3px;
+}
+
+.welcome-foot {
+  padding: 8px 20px 18px;
+  text-align: center;
+}
+
+/* 通用空态/错误条 */
+.error-banner {
+  position: fixed;
+  left: 50%;
+  top: 64px;
+  transform: translateX(-50%);
+  z-index: 360;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  max-width: 70vw;
+}
+
+.error-banner svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 900px) {
+.modal {
+  max-height: 92vh;
+}
+.choice-grid, .export-grid, .welcome-grid {
+  grid-template-columns: 1fr;
+}
+.mcp-tools {
+  width: 220px;
+  flex-basis: 220px;
+}
+.form-grid {
+  grid-template-columns: 1fr;
+}
+}
+
+/* ============================================================
+   补充类：原 JS 内联结构 / 尺寸的归位
+   ============================================================ */
+
+.modal .dlg-error-inline {
+  position: static;
+  transform: none;
+  margin-top: 12px;
+  max-width: none;
+}
+
+.modal .dlg-foot-flush {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.modal .import-pane.dlg-import-pane-center {
+  text-align: center;
+  padding: 26px 10px;
+}
+
+.modal .dlg-import-icon {
+  width: 42px;
+  height: 42px;
+  margin: 0 auto 10px;
+  display: grid;
+  place-items: center;
+}
+
+.modal .dlg-import-icon svg {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+}
+
+.modal .dlg-portrait-empty {
+  display: grid;
+  place-items: center;
+  height: 100%;
+}
+
+.modal .dlg-doc-textarea {
+  min-height: 52vh;
+}
+
+/* ---------- 设置 · 外观：皮肤卡片 ---------- */
+.skin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+  gap: var(--s3);
+  padding: var(--s4) 0 var(--s3);
+}
+
+.skin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+.skin-card.is-loading { cursor: progress; }
+
+/* 缩略图是一张用几块色片拼出来的「小界面」：顶栏 / 左侧图标栏 / 一张卡片 / 一个按钮 / 两行字 */
+.skin-preview {
+  position: relative;
+  display: block;
+  height: 88px;
+  margin-bottom: 2px;
+  overflow: hidden;
+}
+.skin-preview i { position: absolute; display: block; }
+.skin-preview .sp-top { left: 0; top: 0; right: 0; height: 14px; }
+.skin-preview .sp-side { left: 0; top: 14px; bottom: 0; width: 10px; }
+.skin-preview .sp-card { left: 24px; top: 26px; width: 46%; height: 44px; }
+.skin-preview .sp-btn { right: 12px; top: 30px; width: 38px; height: 12px; }
+.skin-preview .sp-line { left: 30px; top: 36px; width: 56%; height: 4px; }
+.skin-preview .sp-line.short { top: 46px; width: 38%; }
+
+}

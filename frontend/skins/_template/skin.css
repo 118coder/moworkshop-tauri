@@ -1,0 +1,4 @@
+/* 皮肤入口：只负责按层引入，自己不写样式 */
+@import url("tokens.css");
+/* 需要自己的组件样式 / 移植第三方控件时再放开下面这行（文件里写 @layer skin { … }）
+@import url("components.css"); */

@@ -1,0 +1,94 @@
+/* ============================================================
+   组件层 · workspace（工作区面板外壳：库 / 舞台 / 剧本坞 / 时间轴 / 检查器）
+   只管视觉：面板底色、分隔线、拖拽条样式、专注 / 折叠态的边界。
+   位置尺寸在 core/layout/shell.css、echo-ui.css 里。
+   本文件里的规则都在 @layer components 里。
+   ============================================================ */
+@layer components {
+
+/* ============ 工作区大底 ============ */
+.workspace { background: var(--bg-app); }
+
+/* ============ 左侧素材库 ============ */
+.library {
+  background: var(--bg-surface);
+  border-right: 1px solid var(--line-1);
+}
+/* 库内容区透明，透出面板底；页脚若有上边线用发丝线 */
+.lib-body { background: transparent; }
+.lib-foot { background: transparent; border-top: 1px solid var(--line-1); }
+
+/* ============ 中间舞台 ============ */
+.center { background: var(--bg-app); }
+
+/* ============ 底部剧本坞 ============ */
+.script-dock {
+  background: var(--bg-surface);
+  border-top: 1px solid var(--line-1);
+}
+
+/* 拖拽热区透明；中间画一条小横条（尺寸在骨架层，视觉在这里） */
+.dock-resizer { background: transparent; }
+.dock-resizer::after {
+  content: "";
+  border-radius: var(--r-pill);
+  background: var(--line-2);
+  transition: background-color var(--dur) var(--ease-out);
+}
+.dock-resizer:hover::after,
+.dock-resizer:active::after { background: var(--accent); }
+
+/* ============ 时间轴容器 ============ */
+.timeline-wrap {
+  background: var(--bg-surface);
+  border-top: 1px solid var(--line-1);
+}
+.tl-body { background: transparent; }
+
+/* 剧本专注态下时间轴临时探出（body.tl-peek）：像浮起一层 */
+body.tl-peek #timelineWrap {
+  box-shadow: var(--shadow-2);
+  border: 1px solid var(--line-1);
+}
+
+/* ============ 右侧检查器 ============ */
+.inspector {
+  background: var(--bg-surface);
+  border-left: 1px solid var(--line-1);
+}
+.insp-body { background: transparent; }
+.insp-foot { background: transparent; border-top: 1px solid var(--line-1); }
+
+/* 检查器折叠成窄条：底色 + 竖排「属性」+ 提示 / 选中圆点 */
+body[data-focus-insp="1"] .inspector { background: var(--bg-surface); }
+body[data-focus-insp="1"] .inspector::before {
+  content: "属性";
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+  letter-spacing: .12em;
+}
+body[data-focus-insp="1"][data-insp-hint="1"] .inspector::after {
+  content: "";
+  border-radius: 50%;
+  background: var(--warn);
+}
+body[data-focus-insp="1"][data-insp-sel="1"] .inspector::after,
+body[data-focus-insp="1"][data-insp-has-sel="1"] .inspector::after {
+  content: "";
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* ============ 专注模式的干净边界 ============ */
+/* 剧本专注 / 时间轴专注时，仍可见的面板之间保留一条发丝线（隐藏方式交给结构层） */
+body[data-focus="script"] #scriptDock,
+body.focus-script #scriptDock,
+body[data-focus="timeline"] #timelineWrap,
+body.focus-timeline #timelineWrap { border-top: 1px solid var(--line-1); }
+
+/* ============ 窄屏：素材库变成浮层，需要投影 ============ */
+@media (max-width: 1120px) {
+  .library { box-shadow: var(--shadow-2); }
+}
+
+}

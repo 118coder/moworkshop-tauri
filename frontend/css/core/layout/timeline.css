@@ -1,0 +1,297 @@
+/* ============================================================
+   结构层 · timeline
+   只管位置、尺寸、排列、层级；不出现颜色/字体/圆角/阴影。
+   由 tools/ui_skin/css_split.py 从旧 timeline.css 机械拆出；
+   本文件里的规则都在 @layer structure 里。
+   ============================================================ */
+@layer structure {
+/* ============ 时间轴 ============ */
+.timeline-wrap {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tl-head {
+  height: var(--bar-h);
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+}
+
+/* 专业模式与 dock-head 同规格：188 = 30 头 + 34 标尺 + 4×28 轨道 + 余量 */
+body[data-mode="pro"] .tl-head {
+  height: 30px;
+  min-height: 30px;
+}
+
+.tl-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tl-title svg {
+  width: 12px;
+  height: 12px;
+}
+
+.tl-head .seg {
+  padding: 2px;
+}
+
+.tl-head .seg button {
+  height: 22px;
+  padding: 0 8px;
+}
+
+.tl-tools {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.tl-zoom {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+}
+
+.tl-zoom input {
+  width: 62px;
+}
+
+.tl-zoom .v {
+  width: 26px;
+  text-align: right;
+}
+
+    /* 纵向滚动同步：滚动条只在 .tl-scroll 上出现，gutter 由 JS 写 scrollTop 跟随。
+    gutter 内容高度必须与 lanes 一致（34 标尺占位 + N×28 轨道行），所以不要 sticky / 不要内部滚动条。 */
+.tl-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  position: relative;
+  overflow: hidden;
+}
+
+.tl-gutter {
+  width: 104px;
+  flex: 0 0 104px;
+  display: flex;
+  flex-direction: column;
+  z-index: 3;
+  overflow: hidden;
+}
+
+.tl-gutter .ruler-spacer {
+  height: var(--ruler-h, 34px);
+  flex: 0 0 var(--ruler-h, 34px);
+}
+
+.lane-label {
+  height: var(--lane-h, 28px);
+  flex: 0 0 var(--lane-h, 28px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.lane-label svg {
+  width: 11px;
+  height: 11px;
+  flex: 0 0 auto;
+}
+
+.lane-label .count {
+  margin-left: auto;
+}
+
+.tl-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: auto;
+  position: relative;
+}
+
+.tl-content {
+  position: relative;
+  min-height: 100%;
+}
+
+.tl-ruler {
+  height: var(--ruler-h, 34px);
+  flex: 0 0 var(--ruler-h, 34px);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  cursor: pointer;
+}
+
+.tl-ruler:active {
+  cursor: ew-resize;
+}
+
+.tl-ruler .tick {
+  position: absolute;
+  top: 0;
+  height: 100%;
+}
+
+.tl-ruler .tick span {
+  position: absolute;
+  left: 4px;
+  top: 18px;
+}
+
+.tl-ruler .chapter-span {
+  position: absolute;
+  top: 3px;
+  height: 17px;
+  padding: 0 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tl-lanes {
+  position: relative;
+}
+
+.tl-lane {
+  height: var(--lane-h, 28px);
+  position: relative;
+}
+
+.clip {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: pointer;
+  will-change: transform;
+}
+
+.clip .cl-label {
+  flex: 0 1 auto;
+  min-width: 0;          /* 允许在 flex 行内被压缩，短片段文字走省略号而不是撑破片段 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.clip.selected {
+  z-index: 2;
+}
+
+.clip .trim {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.clip .trim::after {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  width: 1px;
+  height: 40%;
+  transform: translateY(-50%);
+}
+
+.clip.thumbnail {
+  padding: 0;
+  overflow: hidden;
+}
+
+.clip.thumbnail canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.clip.thumbnail .cl-label {
+  position: absolute;
+  left: 5px;
+  bottom: 2px;
+  padding: 0 3px;
+}
+
+.clip .detach-mark {
+  width: 4px;
+  height: 4px;
+}
+
+.playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  z-index: 8;
+  pointer-events: none;
+}
+
+.playhead::before {
+  position: absolute;
+  top: 0;
+  left: -5px;
+  width: 11px;
+  height: 9px;
+}
+
+.snap-line {
+  position: absolute;
+  top: var(--ruler-h, 34px);
+  bottom: 0;
+  width: 1px;
+  z-index: 7;
+  pointer-events: none;
+}
+
+.tl-empty {
+  position: absolute;
+  inset: var(--ruler-h, 34px) 0 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+/* 空轨提示（正常/专业模式下没有内容的轨道）：10px 下用 t-3 才够对比度 */
+.tl-lane .lane-empty {
+  padding: 0 8px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* 时间轴上的标记 */
+.marker {
+  position: absolute;
+  top: 0;
+  width: 9px;
+  height: 9px;
+  z-index: 6;
+  cursor: pointer;
+}
+
+.marker::before {
+  position: absolute;
+  inset: 0;
+}
+
+}

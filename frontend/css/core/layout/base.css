@@ -1,0 +1,399 @@
+/* ============================================================
+   结构层 · base
+   只管位置、尺寸、排列、层级；不出现颜色/字体/圆角/阴影。
+   由 tools/ui_skin/css_split.py 从旧 base.css 机械拆出；
+   本文件里的规则都在 @layer structure 里。
+   ============================================================ */
+@layer structure {
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  user-select: none;
+}
+
+button {
+  cursor: pointer;
+}
+
+svg {
+  display: block;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* 背景氛围：极弱的两团暖光 + 细纹 */
+body::before {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ---------- 排版 ---------- */
+h1, h2, h3, h4 {
+  margin: 0;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 按钮 ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+
+.btn:active {
+  transform: translateY(0.5px);
+}
+
+.btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.btn.small {
+  height: 25px;
+  padding: 0 9px;
+}
+
+.btn.small svg {
+  width: 13px;
+  height: 13px;
+}
+
+.btn.icon {
+  width: 30px;
+  padding: 0;
+}
+
+.btn.icon.small {
+  width: 25px;
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+}
+
+.icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------- 表单 ---------- */
+.input, .select, .textarea {
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  user-select: text;
+}
+
+.textarea {
+  height: auto;
+  min-height: 76px;
+  padding: 8px 9px;
+  resize: vertical;
+}
+
+.select {
+  padding-right: 26px;
+  cursor: pointer;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field > label, .field-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.field-row-3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+
+input[type="range"] {
+  width: 100%;
+  height: 18px;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 3px;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4.5px;
+}
+
+input[type="range"]::-moz-range-track {
+  height: 3px;
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+}
+
+/* ---------- 分段控件 / 标签 / 徽标 ---------- */
+.seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+}
+
+.seg button {
+  height: 26px;
+  padding: 0 11px;
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.chip .dot {
+  width: 5px;
+  height: 5px;
+}
+
+.chip button {
+  display: grid;
+  place-items: center;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+}
+
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 19px;
+  padding: 0 5px;
+}
+
+.panel-head {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  flex: 0 0 auto;
+}
+
+.panel-head .title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel-head .title svg {
+  width: 13px;
+  height: 13px;
+}
+
+.panel-scroll {
+  overflow: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* 细滚动条 */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+/* ---------- 提示 ---------- */
+[data-tip] {
+  position: relative;
+}
+
+[data-tip]::after {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 7px);
+  transform: translateX(-50%) translateY(-2px);
+  z-index: 90;
+  padding: 5px 8px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+[data-tip]:hover::after {
+  transform: translateX(-50%) translateY(0);
+}
+
+[data-tip-pos="top"]::after {
+  top: auto;
+  bottom: calc(100% + 7px);
+}
+
+/* ---------- 通用 ---------- */
+.stack {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+}
+
+.gap-4 {
+  gap: 4px;
+}
+
+.gap-6 {
+  gap: 6px;
+}
+
+.gap-8 {
+  gap: 8px;
+}
+
+.gap-10 {
+  gap: 10px;
+}
+
+.gap-12 {
+  gap: 12px;
+}
+
+.gap-16 {
+  gap: 16px;
+}
+
+.grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.divider {
+  height: 1px;
+  margin: 12px 0;
+}
+
+.divider.vert {
+  width: 1px;
+  height: 18px;
+  margin: 0 6px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.empty {
+  padding: 28px 18px;
+  text-align: center;
+}
+
+.empty strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+/* 声音波纹小装饰 */
+.waveform {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+}
+
+.waveform i {
+  width: 2px;
+  height: 40%;
+}
+
+.waveform i:nth-child(2) {
+  height: 80%;
+}
+
+.waveform i:nth-child(3) {
+  height: 55%;
+}
+
+.waveform i:nth-child(4) {
+  height: 100%;
+}
+
+.waveform i:nth-child(5) {
+  height: 65%;
+}
+
+.waveform i:nth-child(6) {
+  height: 35%;
+}
+
+.waveform i:nth-child(7) {
+  height: 75%;
+}
+
+}

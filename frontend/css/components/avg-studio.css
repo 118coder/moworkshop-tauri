@@ -1,0 +1,800 @@
+/* ============================================================
+   组件层 · avg-studio（AVG 剧本工作台）
+   五块面板：章节树 / Block 列表 / 预览 / 检查器 / 演出时间轴。
+   位置与尺寸在 core/layout/avg-studio.css，这里只放视觉。
+   选择器沿用旧 avg-studio.css，替换为契约 token。
+   ============================================================ */
+@layer components {
+
+/* ---------- 0. 工作台底色与面板分隔 ---------- */
+#avgStudio {
+  background: var(--bg-app);
+  color: var(--fg-1);
+  font-family: var(--font-ui);
+  font-size: var(--fs-2);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 面板各自一整块 surface；面板间用 1px line-1 分隔，不画外框与投影 */
+#avgStudio > * {
+  background: var(--bg-surface);
+}
+
+body[data-mode="avg"] #avgTree {
+  border-right: 1px solid var(--line-1);
+}
+
+body[data-mode="avg"] #avgBlocks {
+  background: var(--bg-surface);
+  border-right: 1px solid var(--line-1);
+}
+
+body[data-mode="avg"] #avgPreview {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--line-1);
+}
+
+body[data-mode="avg"] #avgInspector {
+  background: var(--bg-surface);
+}
+
+body[data-mode="avg"] #avgTimeline {
+  background: var(--bg-surface);
+  border-top: 1px solid var(--line-1);
+}
+
+/* ---------- 1. 调试 / 演出运行态：深色舞台 + 警告色提示只读 ---------- */
+body[data-avg-view="debug"] #avgBlocks, body[data-avg-view="perf"] #avgBlocks {
+  background: var(--bg-inverse);
+}
+/* 大预览下面那行说明文字也在深色底上：亮色模式下墨色字会看不见，这里换成反色文字 */
+body[data-avg-view="debug"] #avgBlocks .avg-prev-sub, body[data-avg-view="perf"] #avgBlocks .avg-prev-sub {
+  color: var(--fg-inverse);
+}
+
+body[data-avg-view="debug"] .avg-debug-stage, body[data-avg-view="perf"] .avg-debug-stage {
+  background: var(--bg-inverse);
+}
+
+body[data-avg-view="debug"] .avg-debug-console {
+  background: var(--bg-surface);
+}
+
+body[data-avg-view="debug"] .avg-debug-console h5 {
+  font-size: var(--fs-1);
+  font-weight: var(--fw-semibold);
+  color: var(--warn-ink);
+}
+
+body[data-avg-view="debug"] .avg-debug-console .dbg-count {
+  border-radius: var(--r-pill);
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+}
+
+body[data-avg-view="debug"] .avg-debug-console pre {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  line-height: var(--lh);
+  background: var(--bg-sunken);
+  color: var(--fg-2);
+  border-radius: var(--r-1);
+}
+
+/* 调试中（body[data-avg-status] 非空）：标题条转警告色，写操作按钮淡警告底 */
+body[data-avg-status]:not([data-avg-status=""]) #avgStudio .avg-head,
+body[data-avg-status]:not([data-avg-status=""]) #avgStudio .avg-tl-head {
+  border-bottom-color: var(--warn);
+}
+body[data-avg-status]:not([data-avg-status=""]) #avgStudio .avg-head b {
+  color: var(--warn-ink);
+}
+body[data-avg-status]:not([data-avg-status=""]) #avgStudio [data-avg-write]:disabled {
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 34%, transparent);
+  color: var(--warn-ink);
+}
+
+/* ---------- 2. 通用小按钮（区内的描边小按钮） ---------- */
+#avgStudio .avg-head button, #avgStudio .avg-toolbar button, #avgStudio .avg-tl-head button, #avgStudio .avg-prev-sub button, #avgStudio .avg-insp-ops button, #avgStudio .avg-insert button {
+  border-radius: var(--r-2);
+  border: 1px solid var(--line-2);
+  background: var(--bg-surface);
+  color: var(--fg-2);
+  font-size: var(--fs-1);
+  transition: background-color var(--dur) var(--ease-out),
+      border-color var(--dur) var(--ease-out),
+      color var(--dur) var(--ease-out),
+      box-shadow var(--dur) var(--ease-out);
+}
+
+#avgStudio button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+
+#avgStudio button:active:not(:disabled) {
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+
+#avgStudio button:disabled {
+  background: var(--bg-sunken);
+  color: var(--fg-disabled);
+  border-color: transparent;
+  box-shadow: none;
+  opacity: 1;
+}
+
+#avgStudio button:focus-visible, #avgStudio input:focus-visible, #avgStudio textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---------- 3. 输入控件（区内） ---------- */
+#avgStudio .avg-input, #avgStudio .avg-field input, #avgStudio .avg-field textarea, #avgStudio .avg-field select {
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-2);
+  background: var(--bg-surface);
+  color: var(--fg-1);
+  font-family: var(--font-ui);
+  font-size: var(--fs-2);
+}
+
+#avgStudio .avg-input:hover, #avgStudio .avg-field input:hover, #avgStudio .avg-field select:hover {
+  border-color: var(--fg-3);
+}
+
+#avgStudio .avg-input:focus, #avgStudio .avg-field input:focus, #avgStudio .avg-field textarea:focus, #avgStudio .avg-field select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus);
+  outline: none;
+}
+
+/* ---------- 4. 左栏：章节 / Fragment 树 ---------- */
+body[data-mode="avg"] #avgTree .avg-head {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--line-1);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-semibold);
+  color: var(--fg-1);
+}
+
+body[data-mode="avg"] #avgTree .avg-search {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--line-1);
+}
+
+body[data-mode="avg"] #avgTree .avg-search svg {
+  color: var(--fg-3);
+}
+
+body[data-mode="avg"] #avgTree .avg-search-x {
+  border-radius: var(--r-2);
+  border: 0;
+  background: transparent;
+  color: var(--fg-3);
+  font-size: var(--fs-3);
+  cursor: pointer;
+}
+
+body[data-mode="avg"] #avgTree .avg-search-x:hover {
+  background: var(--hover);
+  color: var(--fg-1);
+}
+
+body[data-mode="avg"] #avgTree .avg-foot {
+  border-top-color: var(--line-1);
+  background: var(--bg-surface);
+}
+
+body[data-mode="avg"] #avgTree .avg-item {
+  border-left: 2px solid transparent;
+  background: transparent;
+  color: var(--fg-2);
+  font-size: var(--fs-2);
+}
+
+body[data-mode="avg"] #avgTree .avg-ch {
+  font-size: var(--fs-2);
+  font-weight: var(--fw-semibold);
+  color: var(--fg-1);
+}
+
+body[data-mode="avg"] #avgTree .avg-fr {
+  color: var(--fg-2);
+}
+
+body[data-mode="avg"] #avgTree .avg-fr::before {
+  content: "";
+  background: var(--line-1);
+}
+
+body[data-mode="avg"] #avgTree .avg-caret {
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+}
+
+body[data-mode="avg"] #avgTree .avg-item .sub {
+  border-radius: var(--r-pill);
+  background: var(--bg-sunken);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+body[data-mode="avg"] #avgTree .avg-item:hover {
+  background: var(--hover);
+}
+
+body[data-mode="avg"] #avgTree .avg-item.selected {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-left-color: var(--accent);
+}
+
+body[data-mode="avg"] #avgTree .avg-item.selected .avg-caret, body[data-mode="avg"] #avgTree .avg-item.selected .sub {
+  color: var(--accent-ink);
+}
+
+body[data-mode="avg"] #avgTree .avg-item.disabled {
+  color: var(--fg-disabled);
+  text-decoration: line-through;
+}
+
+body[data-mode="avg"] #avgTree .avg-item.disabled::after {
+  content: "已禁用";
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-1);
+  color: var(--fg-disabled);
+  font-size: var(--fs-1);
+  text-decoration: none;
+}
+
+body[data-mode="avg"] #avgTree .avg-tree::after {
+  content: "＋ 新建 Fragment";
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-2);
+  background: var(--bg-surface);
+  color: var(--accent-ink);
+  font-size: var(--fs-2);
+}
+
+body[data-mode="avg"] #avgTree:has(.avg-new-fr) .avg-tree::after {
+  content: none;
+}
+
+body[data-mode="avg"] #avgTree .avg-new-fr {
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-2);
+  background: var(--bg-surface);
+  color: var(--accent-ink);
+  font-size: var(--fs-2);
+}
+
+/* ---------- 5. 中栏：工具条 / 视图页签 / Block 卡 ---------- */
+body[data-mode="avg"] #avgBlocks .avg-toolbar {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--line-1);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-badge, #avgStudio .avg-badge {
+  border-radius: var(--r-pill);
+  background: var(--bg-sunken);
+  color: var(--fg-2);
+  font-size: var(--fs-1);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-viewseg {
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-viewseg button {
+  border: 1px solid transparent;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--fg-3);
+  font-size: var(--fs-2);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-viewseg button.active {
+  background: var(--bg-surface);
+  color: var(--accent-ink);
+  font-weight: var(--fw-semibold);
+  box-shadow: var(--shadow-1);
+  border-color: transparent;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-tabs {
+  background: var(--bg-sunken);
+  border-bottom: 1px solid var(--line-1);
+  scrollbar-width: none;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-tab {
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-2);
+  background: var(--bg-surface);
+  color: var(--fg-2);
+  font-size: var(--fs-2);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-tab.active {
+  background: var(--bg-surface);
+  color: var(--fg-1);
+  font-weight: var(--fw-semibold);
+  box-shadow: var(--shadow-1);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-tab-x {
+  border: 0;
+  background: transparent;
+  color: var(--fg-3);
+  font-size: var(--fs-3);
+  line-height: 1;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-tab-x:hover {
+  color: var(--danger-ink);
+  background: var(--danger-soft);
+}
+
+/* Block 卡：默认 surface + line-1 描边，左 3px 分类条；悬停浅阴影，选中强调描边 */
+body[data-mode="avg"] #avgBlocks .avg-blk {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-1);
+  border-left: 3px solid var(--k, var(--accent));
+  border-radius: var(--r-4);
+  transition: box-shadow var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk:hover {
+  border-color: var(--line-2);
+  border-left-color: var(--k, var(--accent));
+  box-shadow: var(--shadow-1);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk.selected {
+  border-color: var(--accent);
+  border-left-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus), var(--shadow-2);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk.cont-next {
+  border-top-left-radius: 0;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk .hd {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+/* 类型标签：分类色块（底 14% + 字 72% 混前景，亮暗都读得清） */
+body[data-mode="avg"] #avgBlocks .avg-blk .hd .kind {
+  border-radius: var(--r-1);
+  background: color-mix(in srgb, var(--k, var(--accent)) 14%, var(--bg-surface));
+  color: color-mix(in srgb, var(--k, var(--accent)) 58%, var(--fg-1));
+  font-size: var(--fs-1);
+  font-weight: var(--fw-semibold);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk .hd b {
+  color: var(--fg-1);
+  font-size: var(--fs-3);
+  font-weight: var(--fw-semibold);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk .hd > span:not(.sp):not(.kind) {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-3);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk input, body[data-mode="avg"] #avgBlocks .avg-blk textarea {
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-2);
+  background: var(--bg-surface);
+  color: var(--fg-1);
+  font-size: var(--fs-2);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk .blk-raw {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--fg-2);
+}
+
+/* 分类色：Block 种类 → --kind-*（--k 供上面的通用规则读取） */
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-dialog { --k: var(--kind-dialog); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-narration { --k: var(--kind-narration); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-scene { --k: var(--kind-scene); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-perf { --k: var(--kind-perf); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-logic { --k: var(--kind-logic); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-music { --k: var(--kind-music); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-sfx { --k: var(--kind-sfx); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-bg { --k: var(--kind-bg); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-fx { --k: var(--kind-fx); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-title { --k: var(--kind-title); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-dice { --k: var(--kind-dice); }
+
+/* 纯文本视图 */
+body[data-mode="avg"] #avgBlocks .avg-blk-text {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-1);
+  border-left: 2px solid transparent;
+  border-radius: var(--r-3);
+  font-size: var(--fs-2);
+  color: var(--fg-2);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-kind {
+  border-radius: var(--r-1);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-semibold);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-input {
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-2);
+  background: var(--bg-surface);
+  color: var(--fg-1);
+  font-size: var(--fs-2);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk-text.selected {
+  background: var(--accent-soft);
+  border-left-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* Ren'Py / JSON 只读视图 */
+body[data-mode="avg"] #avgBlocks .avg-code-note {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-code {
+  border-radius: var(--r-3);
+  background: var(--bg-sunken);
+  color: var(--fg-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  line-height: 1.6;
+}
+
+body[data-mode="avg"] #avgBlocks .rk-key {
+  color: var(--accent-ink);
+}
+
+body[data-mode="avg"] #avgBlocks .rk-str {
+  color: var(--ok-ink);
+}
+
+body[data-mode="avg"] #avgBlocks .rk-num {
+  color: var(--fg-2);
+}
+
+body[data-mode="avg"] #avgBlocks .rk-var {
+  color: var(--warn-ink);
+}
+
+body[data-mode="avg"] #avgBlocks .rk-com {
+  color: var(--fg-3);
+}
+
+/* 批量条 / 插入菜单 / 右键菜单 */
+#avgStudio .avg-batch {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-radius: var(--r-2);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-semibold);
+}
+
+#avgStudio .avg-insert {
+  background: var(--bg-raised);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-4);
+  box-shadow: var(--shadow-2);
+}
+
+#avgStudio .avg-insert h5 {
+  font-size: var(--fs-2);
+  color: var(--accent-ink);
+}
+
+#avgStudio .avg-insert button.focus {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+
+#avgStudio .avg-menu {
+  background: var(--bg-raised);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-4);
+  box-shadow: var(--shadow-2);
+}
+
+#avgStudio .avg-menu button {
+  border: 0;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--fg-2);
+  font-size: var(--fs-2);
+}
+
+#avgStudio .avg-menu button:hover {
+  background: var(--hover);
+  color: var(--fg-1);
+}
+
+/* ---------- 6. 右栏：预览 / 检查器 ---------- */
+body[data-mode="avg"] #avgPreview .avg-head, body[data-mode="avg"] #avgInspector .avg-head {
+  border-bottom: 1px solid var(--line-1);
+  background: var(--bg-surface);
+  color: var(--fg-1);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-semibold);
+}
+
+/* 调试态下中栏与左栏也是 .avg-head，补一份同款视觉 */
+body[data-mode="avg"] #avgBlocks .avg-head {
+  border-bottom: 1px solid var(--line-1);
+  background: var(--bg-surface);
+  color: var(--fg-1);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-semibold);
+}
+
+body[data-mode="avg"] #avgPreview .avg-head span:not(.sp), body[data-mode="avg"] #avgInspector .avg-head span:not(.sp) {
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+}
+
+body[data-mode="avg"] #avgPreview .avg-preview-stage {
+  background: var(--bg-inverse);
+  border-radius: var(--r-3);
+  box-shadow: var(--shadow-1);
+}
+
+body[data-mode="avg"] #avgPreview .avg-prev-canvas {
+  background: var(--bg-inverse);
+}
+
+body[data-mode="avg"] #avgPreview .avg-prev-sub {
+  color: var(--fg-2);
+  font-size: var(--fs-2);
+  line-height: var(--lh);
+}
+
+body[data-mode="avg"] #avgPreview .avg-prev-sub b {
+  color: var(--fg-1);
+  font-size: var(--fs-3);
+}
+
+body[data-mode="avg"] #avgPreview .avg-prev-sub p {
+  color: var(--fg-3);
+}
+
+body[data-mode="avg"] #avgInspector .avg-field label {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+body[data-mode="avg"] #avgInspector .avg-field .v, body[data-mode="avg"] #avgInspector .kv-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+body[data-mode="avg"] #avgInspector .kv-table td:first-child {
+  color: var(--fg-3);
+}
+
+body[data-mode="avg"] #avgInspector::after {
+  content: "字段内 Ctrl+Z 只撤销本字段";
+  background: var(--bg-surface);
+  border-top: 1px solid var(--line-1);
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+}
+
+/* ---------- 7. 底轴：演出时间轴 ---------- */
+body[data-mode="avg"] #avgTimeline .avg-tl-head {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--line-1);
+  color: var(--fg-1);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-semibold);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tl-head #avgTlHint {
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tlviews {
+  background: var(--bg-sunken);
+  border-radius: var(--r-2);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tlviews button {
+  border: 0;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--fg-3);
+  font-size: var(--fs-2);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tlviews button.active {
+  background: var(--bg-surface);
+  color: var(--accent-ink);
+  font-weight: var(--fw-semibold);
+  box-shadow: var(--shadow-1);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tl-gutter {
+  border-right: 1px solid var(--line-1);
+  background: var(--bg-sunken);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tl-ruler-sp {
+  border-bottom: 1px solid var(--line-1);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tl-gutter > div:not(.avg-tl-ruler-sp) {
+  border-bottom: 1px solid var(--line-1);
+  color: var(--fg-2);
+  font-size: var(--fs-2);
+}
+
+/* 标尺：不透明 surface 底，保证滚动时压在轨道上方可读 */
+body[data-mode="avg"] #avgTimeline .avg-tl-ruler {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--line-1);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-tick {
+  border-left: 1px solid var(--line-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-lane {
+  border-bottom: 1px solid var(--line-1);
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--fg-1) 6%, transparent) 1px, transparent 1px);
+  background-size: 60px 100%;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-lane:empty::after {
+  content: "空轨";
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+}
+
+/* 片段：分类色 12% 淡底 + 左 3px 实心条，圆角 r-1 */
+body[data-mode="avg"] #avgTimeline .avg-clip {
+  border-radius: var(--r-1);
+  background: color-mix(in srgb, var(--k, var(--accent)) 12%, var(--bg-surface));
+  border: 1px solid color-mix(in srgb, var(--k, var(--accent)) 40%, transparent);
+  border-left: 3px solid var(--k, var(--accent));
+  color: color-mix(in srgb, var(--k, var(--accent)) 58%, var(--fg-1));
+  font-size: var(--fs-1);
+  text-overflow: ellipsis;
+}
+
+/* 轨道 → 分类色（JS 给每个片段写了 data-lane） */
+body[data-mode="avg"] #avgTimeline .avg-clip[data-lane="dialog"] { --k: var(--kind-dialog); }
+body[data-mode="avg"] #avgTimeline .avg-clip[data-lane="voice"] { --k: var(--kind-narration); }
+body[data-mode="avg"] #avgTimeline .avg-clip[data-lane="bgm"] { --k: var(--kind-music); }
+body[data-mode="avg"] #avgTimeline .avg-clip[data-lane="sfx"] { --k: var(--kind-sfx); }
+body[data-mode="avg"] #avgTimeline .avg-clip[data-lane="perf"] { --k: var(--kind-perf); }
+body[data-mode="avg"] #avgTimeline .avg-clip[data-lane="camera"] { --k: var(--kind-bg); }
+
+body[data-mode="avg"] #avgTimeline .avg-clip:hover {
+  background: color-mix(in srgb, var(--k, var(--accent)) 18%, var(--bg-surface));
+}
+
+body[data-mode="avg"] #avgTimeline .avg-clip.selected {
+  background: color-mix(in srgb, var(--accent) 34%, var(--bg-surface));
+  border-color: var(--accent);
+  border-left-color: var(--accent);
+  color: var(--fg-1);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-playhead {
+  background: var(--playhead);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-playhead::before {
+  content: "";
+  background: var(--playhead);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+/* ---------- 8. 横幅 / 空态 ---------- */
+#avgStudio .avg-banner {
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-3);
+  color: var(--fg-2);
+  font-size: var(--fs-2);
+}
+
+#avgStudio .avg-empty {
+  color: var(--fg-3);
+  font-size: var(--fs-2);
+  line-height: 1.7;
+}
+
+/* ---------- 9. 演出段视图：提词本 / 台本轨道 ---------- */
+body[data-mode="avg"] #avgTimeline .avg-cue-row {
+  border-bottom: 1px solid var(--line-1);
+  font-size: var(--fs-2);
+  color: var(--fg-2);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-cue-row:hover {
+  background: var(--hover);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-cue-row.selected {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-cue-row .cue-t {
+  font-family: var(--font-mono);
+  color: var(--fg-3);
+  font-variant-numeric: tabular-nums;
+}
+
+body[data-mode="avg"] #avgTimeline .avg-cue-row .cue-kind {
+  color: var(--accent-ink);
+  font-size: var(--fs-1);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-cue-row .cue-density {
+  color: var(--warn-ink);
+  letter-spacing: 1px;
+  font-size: var(--fs-1);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-script-lane {
+  border-bottom: 1px solid var(--line-1);
+}
+
+body[data-mode="avg"] #avgTimeline .avg-script-head {
+  background: var(--bg-sunken);
+  border-right: 1px solid var(--line-1);
+  font-size: var(--fs-2);
+  color: var(--fg-2);
+}
+
+/* 脚本视图的台词片段：窄片段用省略号，别被判成文字裁切 */
+body[data-mode="avg"] #avgTimeline .avg-script-clips .avg-clip {
+  text-overflow: ellipsis;
+}
+
+/* ---------- 10. 插入菜单底部快捷键提示 ---------- */
+#avgStudio .avg-insert-hint {
+  opacity: .55;
+  font-size: var(--fs-1);
+}
+
+}
