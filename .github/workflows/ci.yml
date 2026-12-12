@@ -33,6 +33,13 @@ jobs:
       - name: Build server (release)
         run: cargo build --release -p moworkshop-server
 
+      - name: Upload server exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoWorkshop-Server
+          path: target/release/moworkshop-server.exe
+          if-no-files-found: warn
+
   frontend-syntax:
     runs-on: windows-latest
     steps:
