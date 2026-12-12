@@ -220,11 +220,11 @@
         <div class="form-grid">
           <div class="field"><label>剧本 .rgl</label><textarea class="textarea mono" id="impRgl" placeholder="粘贴剧本，或拖文件进来" style="min-height:110px"></textarea></div>
           <div class="field"><label>媒体定义 .txt</label><textarea class="textarea mono" id="impMedia" placeholder="粘贴媒体定义（可留空）" style="min-height:110px"></textarea></div>
-          <div class="field"><label>角色表 .tsv</label><textarea class="textarea mono" id="impChars" placeholder="粘贴角色表（可留空）" style="min-height:110px"></textarea></div>
+          <div class="field"><label>角色表 .tsv <button class="btn tiny ghost" id="impXlsxBtn" style="float:right" title="从 Excel .xlsx 读取角色表">导入 xlsx</button></label><textarea class="textarea mono" id="impChars" placeholder="粘贴角色表，或点右上「导入 xlsx」（可留空）" style="min-height:110px"></textarea><input type="file" id="impXlsxFile" accept=".xlsx" hidden></div>
           <div class="field"><label>应用方式</label><div class="merge-opt"><button class="chip active" data-merge="replace">替换当前</button><button class="chip" data-merge="append">合并</button></div>
             <div class="form-note">合并时媒体与角色按名字去重，剧本追加到末尾。</div></div>
         </div>
-        <div class="dropzone" id="impDrop"><svg><use href="#i-upload"/></svg>把 .rgl / .txt / .tsv 拖到这里，自动分栏</div>
+        <div class="dropzone" id="impDrop"><svg><use href="#i-upload"/></svg>把 .rgl / .txt / .tsv 拖到这里，自动分栏（.xlsx 请用角色表旁的按钮）</div>
         <div class="preview-box"><div class="ph"><span>解析预览</span><span id="impStat">等待输入</span></div><pre id="impPre">粘贴或拖入文件后，这里会显示行数、角色数与问题。</pre></div>
         <div class="modal-foot dlg-foot-flush"><button class="btn ghost" id="impCheck">先检查</button><div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="impApply">应用</button></div></div>
       </div>
@@ -258,10 +258,34 @@
             const ext = f.name.split('.').pop().toLowerCase();
             if (ext === 'rgl') box.querySelector('#impRgl').value = r.result;
             else if (ext === 'tsv' || ext === 'csv') box.querySelector('#impChars').value = r.result;
+            else if (ext === 'xlsx') { MW.toast('请用角色表旁的「导入 xlsx」按钮读取 Excel', 'warn'); return; }
             else box.querySelector('#impMedia').value = r.result;
             check();
           };
           r.readAsText(f, 'utf-8');
+        };
+        // xlsx 角色表：读成 base64 交给服务端解析成九列 TSV
+        const xlsxFile = box.querySelector('#impXlsxFile');
+        box.querySelector('#impXlsxBtn').onclick = () => xlsxFile.click();
+        xlsxFile.onchange = async () => {
+          const f = xlsxFile.files && xlsxFile.files[0];
+          if (!f) return;
+          box.querySelector('#impStat').textContent = '正在读取 xlsx…';
+          try {
+            const buf = await f.arrayBuffer();
+            let bin = ''; const u8 = new Uint8Array(buf);
+            for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+            const b64 = btoa(bin);
+            const r = await MW.api.importXlsx(b64);
+            box.querySelector('#impChars').value = r.chars || '';
+            box.querySelector('#impStat').textContent = `${r.charRows} 角色（来自 ${f.name}）`;
+            box.querySelector('#impPre').textContent = `角色：${(r.charNames || []).join('、') || '无'}\n\n${(r.chars || '').split('\n').slice(0, 8).join('\n')}`;
+            MW.toast(`已读入 ${r.charRows} 个角色`, 'ok');
+          } catch (e) {
+            box.querySelector('#impStat').textContent = 'xlsx 读取失败';
+            box.querySelector('#impPre').textContent = e.message || String(e);
+          }
+          xlsxFile.value = '';
         };
         const drop = box.querySelector('#impDrop');
         drop.onclick = () => {
@@ -756,6 +780,7 @@
           </div>
           <div class="settings-pane" data-pane="play">
             <div class="setting-line"><div class="sl"><div class="t">默认音量</div><div class="d">BGM、语音与音效的总音量</div></div><div class="sc"><input type="range" id="setVol" min="0" max="1" step="0.05" value="${MW.S.volume}"></div></div>
+            <div class="setting-line"><div class="sl"><div class="t">对白语音朗读（TTS）</div><div class="d">播放台词时用系统语音读出；有配音素材时优先用配音。需浏览器支持中文语音</div></div><div class="sc"><div class="toggle ${MW.S.tts ? 'on' : ''}" data-set="tts"></div></div></div>
             <div class="setting-line"><div class="sl"><div class="t">循环播放</div><div class="d">到片尾后从头再来</div></div><div class="sc"><div class="toggle ${MW.S.loop ? 'on' : ''}" data-set="loop"></div></div></div>
             <div class="setting-line"><div class="sl"><div class="t">字幕烧录</div><div class="d">默认把台词烧进画面底部</div></div><div class="sc"><div class="toggle ${MW.S.view.subtitles ? 'on' : ''}" data-set="subtitles"></div></div></div>
             <div class="setting-line"><div class="sl"><div class="t">时间轴吸附</div><div class="d">剪辑时对齐片头、片尾与其他片段</div></div><div class="sc"><div class="toggle ${MW.S.ui.snap ? 'on' : ''}" data-set="snap"></div></div></div>
@@ -807,6 +832,7 @@
           const k = t.dataset.set;
           if (k === 'autosave') { const off = localStorage.getItem('mw.autosave') === 'off'; MW.pref('autosave', off ? 'on' : 'off'); t.classList.toggle('on', off); }
           else if (k === 'loop') { MW.S.loop = !MW.S.loop; MW.pref('loop', MW.S.loop ? '1' : '0'); t.classList.toggle('on', MW.S.loop); }
+          else if (k === 'tts') { MW.S.tts = !MW.S.tts; MW.pref('tts', MW.S.tts ? '1' : '0'); t.classList.toggle('on', MW.S.tts); if (!MW.S.tts && MW.StageSound) MW.StageSound.cancelSpeak(); MW.toast(MW.S.tts ? '已开启对白朗读' : '已关闭对白朗读'); }
           else if (k === 'subtitles') { MW.S.view.subtitles = !MW.S.view.subtitles; t.classList.toggle('on', MW.S.view.subtitles); MW.emit('view'); }
           else if (k === 'snap') { MW.S.ui.snap = !MW.S.ui.snap; MW.pref('snap', MW.S.ui.snap ? 'on' : 'off'); t.classList.toggle('on', MW.S.ui.snap); }
         });
@@ -1357,10 +1383,77 @@
     });
   }
 
+  /* ---------------- 创意工坊：预设模板包 ---------------- */
+  async function openWorkshop() {
+    let data;
+    try { data = await MW.api.workshopList(); }
+    catch (e) { return MW.toast('打不开创意工坊：' + e.message, 'warn'); }
+    const list = data.templates || [];
+    const card = (t) => {
+      const m = t.meta || {}, id = t.id || '';
+      const cover = m.cover ? `<img src="${esc(m.cover)}" alt="" onerror="this.style.display='none'">` : `<div class="ws-cover-ph"><svg><use href="#i-wand"/></svg></div>`;
+      return `<div class="ws-card" data-id="${esc(id)}">
+        <div class="ws-cover">${cover}</div>
+        <div class="ws-body"><div class="ws-name">${esc(m.name || '未命名')}${t.builtin ? '<span class="ws-tag">内建</span>' : ''}</div>
+        <div class="ws-desc">${esc(m.describe || '没有描述')}</div>
+        <div class="ws-meta">${esc(m.author || '佚名')}${m.licence ? ' · ' + esc(m.licence) : ''}</div>
+        <div class="ws-actions"><button class="btn small primary" data-ws="apply" data-id="${esc(id)}">套用</button>
+        ${t.builtin ? '' : `<button class="btn small ghost" data-ws="del" data-id="${esc(id)}">删除</button>`}</div></div>
+      </div>`;
+    };
+    open({
+      title: '创意工坊', eyebrow: 'Workshop', size: 'wide',
+      sub: '预设模板包：一键套用现成的剧本骨架，或把当前工程发布成模板。仿回声工坊的工坊模板机制。',
+      body: `<div class="ws-bar"><div class="ws-bar-title">现成模板 <span class="pf-count">${list.length}</span></div>
+          <button class="btn small" id="wsPublish">发布当前工程为模板</button></div>
+        <div class="ws-grid">${list.map(card).join('') || '<div class="pf-empty">还没有模板</div>'}</div>
+        <div class="ws-publish" id="wsPublishPane" hidden>
+          <div class="form-grid">
+            <div class="field"><label>模板名</label><input class="input" id="wsName" placeholder="给模板起个名字"></div>
+            <div class="field"><label>作者</label><input class="input" id="wsAuthor" placeholder="你的名字"></div>
+            <div class="field"><label>描述</label><input class="input" id="wsDesc" placeholder="这个模板是做什么的"></div>
+          </div>
+          <div class="modal-foot dlg-foot-flush"><button class="btn ghost" id="wsCancel">取消</button><button class="btn primary" id="wsDoPublish">发布</button></div>
+        </div>`,
+      mount(box) {
+        const pubPane = box.querySelector('#wsPublishPane');
+        box.querySelector('#wsPublish').onclick = () => { pubPane.hidden = false; box.querySelector('#wsName').focus(); };
+        box.querySelector('#wsCancel').onclick = () => { pubPane.hidden = true; };
+        box.querySelector('#wsDoPublish').onclick = async () => {
+          const name = box.querySelector('#wsName').value.trim();
+          if (!name) return MW.toast('请填模板名', 'warn');
+          const meta = { name, author: box.querySelector('#wsAuthor').value.trim(), describe: box.querySelector('#wsDesc').value.trim(), cover: '', licence: '自由使用' };
+          try {
+            const r = await MW.api.workshopPublish(name, MW.S.doc, meta);
+            MW.toast(`已发布模板「${r.name}」`, 'ok');
+            close(); openWorkshop();
+          } catch (e) { MW.toast('发布失败：' + e.message, 'warn'); }
+        };
+        box.querySelectorAll('[data-ws]').forEach((b) => b.onclick = async (e) => {
+          e.stopPropagation();
+          const id = b.dataset.id;
+          if (!confirm(`确定${b.dataset.ws === 'apply' ? '套用这个模板（会替换当前剧本/媒体/角色表）' : '删除这个模板'}？`)) return;
+          try {
+            if (b.dataset.ws === 'del') {
+              await MW.api.workshopDelete(id);
+              MW.toast('模板已删除', 'ok'); close(); openWorkshop();
+            } else {
+              const r = await MW.api.workshopApply(id);
+              MW.mark('套用模板');
+              MW.S.doc = r.doc; MW.S.ui.dirty = true;
+              close(); await MW.compileNow(); MW.emit('doc');
+              MW.toast('已套用模板', 'ok');
+            }
+          } catch (er) { MW.toast('操作失败：' + er.message, 'warn'); }
+        });
+      },
+    });
+  }
+
   MW.Dialogs = {
     init, open, close, openRgpj, openEpisodes, openImport, openExport, openProblems, openHistory,
     openSettings, openPortrait, openMedia, openChars, openFxPalette, openAI, openMCP, openProject,
-    openCmdk, openShortcuts, openTour, openAbout, download,
+    openCmdk, openShortcuts, openTour, openAbout, openWorkshop, download,
     /** 收起新手引导（别的模式要抢用屏幕时用；收过一次就不再自动弹） */
     closeTour: () => { const r = $('#tourRoot'); if (r && r.innerHTML) { r.innerHTML = ''; MW.pref('tourDone', '1'); } },
   };

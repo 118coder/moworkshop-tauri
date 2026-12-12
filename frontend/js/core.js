@@ -45,6 +45,7 @@
     selection: { line: 0 },
     time: 0, playing: false, speed: 1, loop: false,
     sound: localStorage.getItem('mw.sound') !== '0', volume: Number(localStorage.getItem('mw.volume') || 0.7),
+    tts: localStorage.getItem('mw.tts') === '1',   // 对白语音朗读（浏览器 SpeechSynthesis），默认关，避免突然出声
     view: { grid: false, safe: false, subtitles: false, full: false, quality: 'preview', zoom: 1 },
     ui: {
       libTab: 'cast', inspTab: 'content', dock: 'script',
@@ -107,6 +108,11 @@
     snippets: (before, after) => request('/api/snippets', { before, after }, 8000),
     importEcho: (payload) => request('/api/import', { kind: 'echo', ...payload }, 20000),
     importLog: (text, format) => request('/api/import', { kind: 'log', text, format: format || 'auto' }, 20000),
+    importXlsx: (b64) => request('/api/import', { kind: 'xlsx', data: b64 }, 30000),
+    workshopList: () => request('/api/workshop/list', {}, 15000),
+    workshopPublish: (name, doc, meta) => request('/api/workshop/publish', { name, doc, meta }, 20000),
+    workshopApply: (id) => request('/api/workshop/apply', { id }, 15000),
+    workshopDelete: (id) => request('/api/workshop/delete', { id }, 15000),
     remap: (oldRgl, newRgl, overrides) => request('/api/remap', { oldRgl, newRgl, overrides }, 15000),
     assistant: (message, doc, line) => request('/api/assistant', { message, doc, line }, 20000),
     mcp: (payload) => request('/api/mcp', payload, 20000),

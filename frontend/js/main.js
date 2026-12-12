@@ -310,6 +310,7 @@
     $('#settingsBtn').onclick = () => MW.Dialogs.openSettings();
     $('#exportBtn').onclick = () => MW.Dialogs.openExport();
     $('#importBtn').onclick = () => MW.Dialogs.openImport();
+    $('#workshopBtn').onclick = () => MW.Dialogs.openWorkshop();
 
     // 舞台工具
     $('#gridBtn').onclick = () => toggleView('grid');
@@ -806,13 +807,14 @@
     add('library', $$('#libBody .cast-card, #libBody .asset-card').length > 0);
     // 画布确实画了东西
     const c = $('#stageCanvas');
-    let painted = false;
+    let painted = false, nz = 0;
     try {
       const g = c.getContext('2d');
       const d = g.getImageData(0, 0, 40, 40).data;
-      painted = d.some((v, i) => i % 4 !== 3 && v > 8);
+      for (let i = 0; i < d.length; i += 4) if (d[i] > 8 || d[i + 1] > 8 || d[i + 2] > 8) nz++;
+      painted = nz > 0;
     } catch (e) {}
-    add('stage painted', painted);
+    add('stage painted', painted, `非黑像素 ${nz} · 第 ${Math.round(MW.S.time)} 帧`);
     // 控件存在
     ['#playBtn', '#aiBtn', '#mcpBtn', '#exportBtn', '#problemsBtn', '#modeSwitch'].forEach((s) => add('ui ' + s, !!$(s)));
     // 快速交互：切模式/选句/开关视图

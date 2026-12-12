@@ -515,4 +515,20 @@
 .cs-add .cs-exp-img { border: 1px dashed var(--line-2); }
 .cs-tip { margin-top: 14px; font-size: var(--fs-1); color: var(--fg-3); line-height: var(--lh); }
 
+/* 创意工坊：模板包卡片 */
+.ws-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.ws-bar-title { font-weight: 600; font-size: var(--fs-2); }
+.ws-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.ws-card { border: 1px solid var(--line-1); border-radius: var(--r-2); overflow: hidden; background: var(--bg-surface); display: flex; flex-direction: column; }
+.ws-cover { height: 96px; background: var(--bg-sunken); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.ws-cover img { width: 100%; height: 100%; object-fit: cover; }
+.ws-cover-ph svg { width: 40px; height: 40px; color: var(--fg-3); }
+.ws-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.ws-name { font-weight: 600; font-size: var(--fs-2); display: flex; align-items: center; gap: 6px; }
+.ws-tag { font-size: var(--fs-1); padding: 1px 6px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); font-weight: 400; }
+.ws-desc { font-size: var(--fs-1); color: var(--fg-2); line-height: var(--lh); min-height: 2.4em; }
+.ws-meta { font-size: var(--fs-1); color: var(--fg-3); }
+.ws-actions { display: flex; gap: 8px; margin-top: 4px; }
+.ws-publish { margin-top: 14px; border-top: 1px solid var(--line-1); padding-top: 12px; }
+
 }

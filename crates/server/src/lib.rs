@@ -14,6 +14,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use std::fs;
 
+mod xlsx;
+mod workshop;
+
 #[derive(Clone)]
 struct RgpjState {
     source_path: String,
@@ -682,8 +685,47 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
                 "downloadUrl": format!("/api/pack/download?name={}", urlencode(&format!("{}-打包.zip", name)))
             }))
         }
+        "/api/workshop/list" => json_ok(workshop::list(&app.projects)),
+        "/api/workshop/publish" => {
+            let name = req.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let doc: ProjectDoc = match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
+                Ok(d) => d, Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
+            };
+            let meta = req.get("meta").cloned().unwrap_or(json!({}));
+            match workshop::publish(&app.projects, name, &doc, &meta) {
+                Ok(v) => json_ok(v), Err(e) => json_err(400, "E_WORKSHOP", e),
+            }
+        }
+        "/api/workshop/apply" => {
+            let id = req.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            match workshop::apply(&app.projects, id) {
+                Ok(v) => json_ok(v), Err(e) => json_err(404, "E_WORKSHOP", e),
+            }
+        }
+        "/api/workshop/delete" => {
+            let id = req.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            match workshop::remove(&app.projects, id) {
+                Ok(v) => json_ok(v), Err(e) => json_err(400, "E_WORKSHOP", e),
+            }
+        }
         "/api/import" => {
             let kind = req.get("kind").and_then(|v| v.as_str()).unwrap_or("echo");
+            if kind == "xlsx" {
+                use base64::Engine;
+                let b64 = req.get("data").and_then(|v| v.as_str()).unwrap_or("");
+                let bytes = match base64::engine::general_purpose::STANDARD.decode(b64) {
+                    Ok(b) => b,
+                    Err(_) => return json_err(400, "E_B64", "xlsx 数据不是合法 base64"),
+                };
+                return match xlsx::xlsx_to_char_tsv(&bytes) {
+                    Ok(tsv) => {
+                        let ct = moworkshop_kernel::media::parse_char_table_tsv(&tsv);
+                        let names = ct.as_ref().map(|c| c.rows.iter().map(|r| r.name.clone()).collect::<std::collections::BTreeSet<_>>()).unwrap_or_default();
+                        json_ok(json!({ "ok": true, "chars": tsv, "charRows": names.len(), "charNames": names }))
+                    }
+                    Err(e) => json_err(400, "E_XLSX", e),
+                };
+            }
             if kind == "log" {
                 let text = req.get("text").and_then(|v| v.as_str()).unwrap_or("");
                 let fmt = req.get("format").and_then(|v| v.as_str()).unwrap_or("auto");

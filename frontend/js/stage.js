@@ -2384,6 +2384,60 @@
       }
       synthSfx(name);
     }
+    /* ---- 对白语音朗读（TTS）：浏览器 SpeechSynthesis，按角色表 Voice/语速/语调 ---- */
+    let currentUtter = null;
+    function cancelSpeak() {
+      try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+      currentUtter = null;
+    }
+    function pickVoice(lang) {
+      const all = (window.speechSynthesis && window.speechSynthesis.getVoices()) || [];
+      if (!all.length) return null;
+      const wantZh = /zh/i.test(lang || 'zh-CN');
+      const zh = all.filter((v) => /zh|cmn/i.test(v.lang));
+      const pool = wantZh && zh.length ? zh : all;
+      return pool.find((v) => v.lang && v.lang.toLowerCase().startsWith((lang || 'zh').slice(0, 2).toLowerCase())) || pool[0];
+    }
+    /// text: 纯文本；speaker: 说话人名；rateHint: 角色 SpeechRate；pitchHint: 角色 PitchRate；voiceName: 角色 Voice
+    function speak(text, speaker, rateHint, pitchHint, voiceName) {
+      if (!MW.S.tts || !MW.S.sound || !text) return;
+      if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') return;
+      cancelSpeak();
+      // 角色绑定了真实配音素材时不重复朗读（交给音频素材系统）
+      if (voiceName && voiceName !== 'NA' && assetURLFor(voiceName)) return;
+      const u = new SpeechSynthesisUtterance(String(text).replace(/\s+/g, ' ').trim());
+      const r = Number(rateHint);
+      u.rate = r > 0 ? clamp(r / 220, 0.6, 1.8) : 1;
+      const p = Number(pitchHint);
+      u.pitch = p !== 0 && Number.isFinite(p) ? clamp(1 + p / 100, 0.5, 2) : 1;
+      u.volume = clamp(MW.S.volume, 0, 1);
+      u.lang = /[\u4e00-\u9fff]/.test(text) ? 'zh-CN' : 'en-US';
+      const v = pickVoice(u.lang);
+      if (v) u.voice = v;
+      currentUtter = u;
+      try { window.speechSynthesis.speak(u); } catch (e) {}
+    }
+    function speakSegment(seg) {
+      if (!seg || !MW.S.tts || !MW.S.playing) return;
+      // 有配音素材（“sound”列）时不重复朗读
+      const sounds = (seg.dialogue && seg.dialogue.sound) || (seg.scene && seg.scene.sound) || [];
+      if (sounds.length) return;
+      const text = MW.plain ? MW.plain(seg.dialogue && seg.dialogue.text || '') : (seg.dialogue && seg.dialogue.text || '');
+      if (!text.trim()) return;
+      const speakers = (seg.dialogue && seg.dialogue.speakers) || [];
+      const sp = speakers.length ? speakers[speakers.length - 1] : null;
+      const name = sp ? sp.name : '';
+      const ch = (MW.S.summary && MW.S.summary.characters || []).find((c) => c.name === name) || {};
+      // Voice/PitchRate 不在 summary 里，回退查原始角色表
+      let voice = '', pitch = 0;
+      if (name && MW.S.doc && MW.S.doc.chars) {
+        for (const line of String(MW.S.doc.chars).split('\n')) {
+          const cols = line.split('\t');
+          if (cols[0] === name) { voice = cols[4] || ''; pitch = Number(cols[6]) || 0; break; }
+        }
+      }
+      speak(text, name, ch.speechRate, pitch, voice);
+    }
     function onSegment(seg) {
       if (!seg) return;
       if (seg.line === lastSfxLine) return;
@@ -2392,16 +2446,17 @@
       if (MW.S.sound) (seg.scene.sfx || []).forEach(sfx);
       const music = seg.scene.music;
       if (music !== currentBgm) { if (music) startBgm(music); else stopBgm(); }
+      speakSegment(seg);
     }
     function setPlaying(playing) {
       if (bgmAudio) { if (playing && MW.S.sound) bgmAudio.play().catch(() => {}); else bgmAudio.pause(); }
-      if (!playing) voices.forEach((a) => { try { a.pause(); } catch (e) {} }); 
+      if (!playing) { voices.forEach((a) => { try { a.pause(); } catch (e) {} }); cancelSpeak(); }
     }
     function restart() {
       lastSfxLine = -1;
       if (bgmAudio && MW.S.playing && MW.S.sound) bgmAudio.play().catch(() => {});
     }
-    return { unlock, setVolume, startBgm, stopBgm, onSegment, ensure, setPlaying, restart, sfx, audioStream };
+    return { unlock, setVolume, startBgm, stopBgm, onSegment, ensure, setPlaying, restart, sfx, audioStream, speak, cancelSpeak };
   })();
   MW.StageSound = Sound;
 

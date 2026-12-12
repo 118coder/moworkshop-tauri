@@ -845,8 +845,24 @@
         root.setMode && root.setMode('pro');
         setTimeout(() => { root.play && root.play(); root.toast && root.toast('已切到专业模式播放预览', 'ok', 1800); }, 220);
       }
-      // 语音合成后端尚未接入（原版 TTSengines/SpeechSynth 未迁移），明确提示而非静默
-      else if (a === 'synth') { root.toast && root.toast('当前内核未接入语音合成后端', 'warn'); }
+      else if (a === 'synth') {
+        // 用浏览器 SpeechSynthesis 朗读当前行；角色表里的语速/语调会生效
+        const ln = (root.S && root.S.selection && root.S.selection.line) || 0;
+        const p = root.parseLine ? root.parseLine(root.getLine(ln)) : null;
+        if (!p || p.type !== 'dialog') return root.toast && root.toast('这一句不是台词，没有可朗读的正文', 'warn');
+        if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') return root.toast && root.toast('当前浏览器不支持语音朗读', 'warn');
+        const sp = (p.speakers && p.speakers[p.speakers.length - 1]) || {};
+        const ch = (root.S.summary && root.S.summary.characters || []).find((c) => c.name === sp.name) || {};
+        let voice = '', pitch = 0;
+        if (sp.name && root.S.doc && root.S.doc.chars) {
+          for (const row of String(root.S.doc.chars).split('\n')) {
+            const cols = row.split('\t');
+            if (cols[0] === sp.name) { voice = cols[4] || ''; pitch = Number(cols[6]) || 0; break; }
+          }
+        }
+        root.Sound && root.Sound.speak(root.plain(p.text), sp.name, ch.speechRate, pitch, voice);
+        root.toast && root.toast(`朗读：${sp.name || '旁白'} · ${MW.plain(p.text).slice(0, 20)}`, 'ok', 1500);
+      }
       else if (a === 'exportpr') { root.Dialogs && root.Dialogs.openExport && root.Dialogs.openExport(); }
       else if (a === 'exportvideo') { root.Dialogs && root.Dialogs.openExport && root.Dialogs.openExport(); }
       else if (a === 'asteriskAdd') addAsterisk();
