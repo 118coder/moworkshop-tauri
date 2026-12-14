@@ -1,0 +1,1 @@
+{"id":"studio","name":"剪辑台 · PR/AE 风格","version":"1.0.0","author":"摸工坊","desc":"对标 Premiere Pro / After Effects 的工作台外观：黑色分隔线、实心灰按钮、近乎方角、无多余阴影。面向专业、AVG 与演出台，普通模式只换视觉。","accent":"#1473e6","schemes":["light","dark"],"default":false,"enhance":true,"entry":"skin.css"}

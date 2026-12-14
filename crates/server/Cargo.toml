@@ -7,6 +7,8 @@ license.workspace = true
 [dependencies]
 moworkshop-kernel = { path = "../kernel" }
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 base64 = "0.22"
 zip = { version = "2", default-features = false, features = ["deflate"] }
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Media_Core", "Media_SpeechSynthesis", "Storage_Streams", "Win32_System_WinRT"] }

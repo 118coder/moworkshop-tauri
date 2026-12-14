@@ -6,7 +6,7 @@
   let modal = { root: null, box: null, resolve: null };
   let aiHistory = [];
   let mcpState = { tools: [], selected: null, response: '' };
-  let recording = false;
+  let recording = false, exportingMovie = false;
   let activeRec = null;        // 录制器句柄，供「取消录制」调用
   let recordCancelled = false;
 
@@ -40,15 +40,15 @@
   }
 
   /** 官方未保存守卫：打开/切换/新建/删工程前先确认丢弃改动 */
-  function confirmDiscard() {
-    if (!MW.S.ui || !MW.S.ui.dirty) return true;
-    return window.confirm('当前工程还有未保存的改动。\n继续操作会丢失这些改动；取消后可以先保存。\n\n确定继续？');
-  }
+  function confirmDiscard() { return MW.confirmReplace(); }
 
   function open(opts) {
+    if(exportingMovie)return MW.toast('请等出片结束，或先停止出片','warn');
     const { title, sub, eyebrow, size = '', body = '', footer = '', mount, onClose } = opts;
     // 记住弹窗打开前焦点在哪，关掉后回去；弹窗套弹窗时别把「弹窗里的东西」记成去处
     if (!modal.root.contains(document.activeElement)) modal.prevFocus = document.activeElement;
+    // 以另一个弹窗替换时，同样释放原弹窗的预览、计时器和监听。
+    if (modal.onClose) { const release = modal.onClose; modal.onClose = null; release(); }
     modal.box.className = 'modal ' + size;
     modal.box.innerHTML = `
       <div class="modal-head">
@@ -71,6 +71,7 @@
 
   function close() {
     if (!modal.root.classList.contains('open')) return;
+    if (exportingMovie) return MW.toast('出片中，可用「停止出片」取消','warn');
     if (recording) return MW.toast('正在录制，完成后再关闭', 'warn');
     modal.root.classList.remove('open');
     modal.root.setAttribute('aria-hidden', 'true');
@@ -114,17 +115,19 @@
   MW.applyRgl = applyRgl;
 
   /* ---------------- 打开回声工程 ---------------- */
-  function openRgpj() {
+  function openRgpj(initial) {
+    const picked=typeof initial==='string'?initial:'';
     const cur = MW.S.source || {};
-    const def = cur.path || 'D:/跑团/无限开拓地带/工程/无限开拓地带 .rgpj';
-    const episodes = MW.S.episodes || [];
+    const def = picked || cur.path || MW.Atelier?.pref('lastRgpj','') || '';
+    const fileName=s=>String(s||'').trim().replace(/^["“](.*)["”]$/,'$1').trim();
+    const episodes = picked?[]:MW.S.episodes || [];
     open({
       title: '打开回声工坊工程', eyebrow: '兼容 · .rgpj', size: 'wide',
       sub: '直接读取原工程的剧本、媒体定义、角色表与立绘路径；不改动原文件。',
       body: `
         <div class="field"><label>工程文件路径（.rgpj）</label>
           <input class="input mono" id="rgpjPath" value="${esc(def)}" placeholder="D:/.../工程.rgpj" spellcheck="false"></div>
-        <div class="form-note">路径由本地服务读取；首次打开时会把工程目录加入只读素材白名单，用于舞台显示图片与播放语音。</div>
+        <div class="form-note">在资源管理器选中工程，按 Ctrl+Shift+C 复制文件路径，粘贴后按回车查看剧集。路径只交给本机服务读取。</div>
         <div class="section-label">剧集<span class="line"></span></div>
         <div class="pill-row" id="rgpjEps">${episodes.length ? episodes.map((e) => `<button class="pill ${cur.episode === e ? 'active' : ''}" data-ep="${esc(e)}">${esc(e)}</button>`).join('') : '<span class="dim">输入路径后点「读取剧集」</span>'}</div>
         <div class="error-banner dlg-error-inline" id="rgpjErr" hidden></div>
@@ -133,7 +136,7 @@
           <tr><td>剧本</td><td>按集转换，保留注释、演出方法、音效与语音时间</td></tr>
           <tr><td>媒体</td><td>保留原参数（位置、缩放、字体、颜色），背景与立绘仍用原文件</td></tr>
           <tr><td>角色</td><td>角色表差分、显示名、语速等列全部保留</td></tr>
-          <tr><td>限制</td><td>先支持「读入 + 改稿 + 导出 rgl/srt」，不直接回写 .rgpj</td></tr>
+          <tr><td>保存</td><td>按来源和剧集分开保存本机副本。只有在导出面板确认「写回」后才会改原文件。</td></tr>
         </table></div>`,
       footer: `<button class="btn small ghost" data-close="1">取消</button>
         <div class="right"><button class="btn ghost" id="rgpjList">读取剧集</button>
@@ -141,22 +144,17 @@
       mount(box) {
         const pathEl = box.querySelector('#rgpjPath');
         const err = box.querySelector('#rgpjErr');
+        let seq=0;
+        const pathValue=()=>{const path=fileName(pathEl.value);pathEl.value=path;return path;};
+        pathEl.oninput=()=>{seq++;err.hidden=true;box.querySelector('#rgpjEps').textContent='读取剧集后可指定打开哪一集';};
+        pathEl.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();box.querySelector('#rgpjList').click();}};
         const list = async (ep) => {
+          const path=pathValue();if(!path){pathEl.focus();return MW.toast('请先粘贴 .rgpj 工程路径','warn');}
           if (!confirmDiscard()) return;
           err.hidden = true;
           try {
-            const r = await MW.api.rgpjOpen(pathEl.value.trim(), ep || null);
-            MW.S.doc = r.doc;
-            MW.S.summary = r.summary;
-            MW.S.diags = r.diagnostics || { errors: [], warnings: [] };
-            MW.S.episodes = r.episodes || [];
-            MW.S.source = { kind: 'rgpj', path: r.sourcePath, episode: r.episode, episodes: r.episodes };
-            MW.S.selection.line = 0;
-            MW.S.time = 0;
-            MW.S.undo.length = 0; MW.S.redo.length = 0;
-            MW.Stage.prepare();
-            await MW.compileNow();
-            MW.emit('doc'); MW.emit('mode');
+            const r = await MW.replaceProject(()=>MW.api.rgpjOpen(path,ep||null),{source:true});
+            if(!r)return;MW.Atelier?.save('lastRgpj',r.sourcePath||path);
             close();
             MW.toast(`已打开「${r.doc.meta.name}」`);
           } catch (e) {
@@ -167,11 +165,13 @@
         box.querySelector('#rgpjList').onclick = async () => {
           err.hidden = true;
           try {
-            const r = await MW.api.rgpjOpen(pathEl.value.trim(), null);
-            MW.S.episodes = r.episodes || [];
-            box.querySelector('#rgpjEps').innerHTML = MW.S.episodes.map((e) => `<button class="pill ${r.episode === e ? 'active' : ''}" data-ep="${esc(e)}">${esc(e)}</button>`).join('');
+            const path=pathValue();if(!path){pathEl.focus();return MW.toast('请先粘贴 .rgpj 工程路径','warn');}
+            const n=++seq;const r=await MW.api.rgpjOpen(path,null,true);
+            if(n!==seq||!pathEl.isConnected||fileName(pathEl.value)!==path)return;
+            const found = r.episodes || [];
+            box.querySelector('#rgpjEps').innerHTML = found.map((e) => `<button class="pill ${r.episode === e ? 'active' : ''}" data-ep="${esc(e)}">${esc(e)}</button>`).join('');
             bindEps();
-            MW.toast(`找到 ${MW.S.episodes.length} 集`);
+            MW.toast(`找到 ${found.length} 集`);
           } catch (e) { err.hidden = false; err.innerHTML = `<svg><use href="#i-warning"/></svg><span>${esc(e.message)}</span>`; }
         };
         box.querySelector('#rgpjOpen').onclick = () => list(null);
@@ -179,6 +179,7 @@
           box.querySelectorAll('#rgpjEps [data-ep]').forEach((b) => b.onclick = () => list(b.dataset.ep));
         }
         bindEps();
+        if(picked)box.querySelector('#rgpjList').click();
       },
     });
   }
@@ -187,18 +188,23 @@
     const eps = MW.S.episodes || [];
     if (!eps.length) return openRgpj();
     open({
-      title: '切换剧集', size: 'narrow', eyebrow: '回声工坊工程',
-      body: `<div class="project-list">${eps.map((e) => `<div class="project-row" data-ep="${esc(e)}">
-        <div class="pr-cover"></div><div><div class="pr-name">${esc(e)} ${MW.S.source && MW.S.source.episode === e ? '<span class="badge soft">当前</span>' : ''}</div>
-        <div class="pr-meta">同一工程 · 切换后重新编译</div></div><button class="btn small ghost pr-open">打开</button></div>`).join('')}</div>`,
+      title: '选择剧集', size: 'narrow', eyebrow: `回声工坊工程 · 共 ${eps.length} 集`,
+      body: `<div class="episode-list">${eps.map((e,i) => {
+        const current = MW.S.source?.episode === e;
+        return `<button type="button" data-ep="${esc(e)}" aria-current="${current}">
+          <span>${String(i+1).padStart(2,'0')}</span><strong>${esc(e)}</strong><span>${current?'当前':'打开 →'}</span></button>`;
+      }).join('')}</div>`,
       mount(box) {
+        box.querySelector('[data-ep][aria-current="true"]')?.focus({preventScroll:true});
         box.querySelectorAll('[data-ep]').forEach((row) => row.onclick = async () => {
           try {
-            const r = await MW.api.rgpjOpen(MW.S.source.path, row.dataset.ep);
-            MW.S.doc = r.doc; MW.S.summary = r.summary; MW.S.diags = r.diagnostics || MW.S.diags;
-            MW.S.source.episode = r.episode; MW.S.episodes = r.episodes;
-            MW.S.selection.line = 0; MW.S.time = 0;
-            await MW.compileNow(); MW.emit('doc');
+            const src=MW.S.source;
+            if(row.dataset.ep===src?.episode){close();if(MW.S.mode==='normal')window.MWEcho.openScript();return;}
+            if(!confirmDiscard())return;
+            const tab=window.MWEcho?.state.tabs.find(t=>t.kind==='script'&&t.ep===src?.episode);
+            if(tab)tab.rgl=MW.S.doc.rgl;
+            const r=await MW.replaceProject(()=>MW.api.rgpjOpen(MW.S.source.path,row.dataset.ep),{source:true,keepTabs:true});
+            if(!r)return;
             close(); MW.toast(`已切到 ${r.episode}`);
           } catch (e) { MW.toast(e.message, 'err'); }
         });
@@ -218,21 +224,21 @@
       </div>
       <div class="import-pane active" data-pane="echo">
         <div class="form-grid">
-          <div class="field"><label>剧本 .rgl</label><textarea class="textarea mono" id="impRgl" placeholder="粘贴剧本，或拖文件进来" style="min-height:110px"></textarea></div>
+          <div class="field"><label>剧本 .rgl</label><textarea class="textarea mono" id="impRgl" placeholder="粘贴中文指令或原始剧本，也可拖文件进来" style="min-height:110px"></textarea></div>
           <div class="field"><label>媒体定义 .txt</label><textarea class="textarea mono" id="impMedia" placeholder="粘贴媒体定义（可留空）" style="min-height:110px"></textarea></div>
           <div class="field"><label>角色表 .tsv <button class="btn tiny ghost" id="impXlsxBtn" style="float:right" title="从 Excel .xlsx 读取角色表">导入 xlsx</button></label><textarea class="textarea mono" id="impChars" placeholder="粘贴角色表，或点右上「导入 xlsx」（可留空）" style="min-height:110px"></textarea><input type="file" id="impXlsxFile" accept=".xlsx" hidden></div>
           <div class="field"><label>应用方式</label><div class="merge-opt"><button class="chip active" data-merge="replace">替换当前</button><button class="chip" data-merge="append">合并</button></div>
             <div class="form-note">合并时媒体与角色按名字去重，剧本追加到末尾。</div></div>
         </div>
-        <div class="dropzone" id="impDrop"><svg><use href="#i-upload"/></svg>把 .rgl / .txt / .tsv 拖到这里，自动分栏（.xlsx 请用角色表旁的按钮）</div>
+        <div class="dropzone" id="impDrop"><svg><use href="#i-upload"/></svg>把 .rgl / .txt / .tsv / .xlsx 拖到这里，自动分栏</div>
         <div class="preview-box"><div class="ph"><span>解析预览</span><span id="impStat">等待输入</span></div><pre id="impPre">粘贴或拖入文件后，这里会显示行数、角色数与问题。</pre></div>
         <div class="modal-foot dlg-foot-flush"><button class="btn ghost" id="impCheck">先检查</button><div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="impApply">应用</button></div></div>
       </div>
       <div class="import-pane" data-pane="log">
         <div class="field"><label>聊天记录</label><textarea class="textarea mono" id="logText" placeholder="把 QQ 导出、QQ 频道、复制文本或海豹骰日志粘进来" style="min-height:160px"></textarea></div>
-        <div class="field" style="margin-top:8px"><label>格式</label><select class="select" id="logFmt"><option value="auto">自动识别</option><option value="qqexport">QQ 导出</option><option value="qqchannel">QQ 频道</option><option value="qqcopy">QQ 复制</option><option value="sealdice">海豹骰</option><option value="plain">纯文本</option></select></div>
+        <div class="field" style="margin-top:8px"><label>格式</label><select class="select" id="logFmt">${MW.Dialogs.storyFormats}</select></div>
         <div class="preview-box"><div class="ph"><span>转成台词</span><span id="logStat">等待输入</span></div><pre id="logPre">识别后显示发言人数与转换结果。</pre></div>
-        <div class="modal-foot dlg-foot-flush"><button class="btn ghost" id="logCheck">识别</button><div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="logApply">应用</button></div></div>
+        <div class="modal-foot dlg-foot-flush"><button class="btn ghost" id="logCheck">识别</button><button class="btn" id="logSmart">分集建新工程</button><div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="logApply">应用</button></div></div>
       </div>
       <div class="import-pane dlg-import-pane-center" data-pane="rgpj">
         <div class="ci dlg-import-icon"><svg><use href="#i-folder"/></svg></div>
@@ -253,12 +259,12 @@
         });
         box.querySelector('#impOpenRgpj').onclick = () => { close(); openRgpj(); };
         const fileTo = (f) => {
+          const ext = f.name.split('.').pop().toLowerCase();
+          if (ext === 'xlsx') return loadXlsx(f);
           const r = new FileReader();
           r.onload = () => {
-            const ext = f.name.split('.').pop().toLowerCase();
             if (ext === 'rgl') box.querySelector('#impRgl').value = r.result;
             else if (ext === 'tsv' || ext === 'csv') box.querySelector('#impChars').value = r.result;
-            else if (ext === 'xlsx') { MW.toast('请用角色表旁的「导入 xlsx」按钮读取 Excel', 'warn'); return; }
             else box.querySelector('#impMedia').value = r.result;
             check();
           };
@@ -267,8 +273,8 @@
         // xlsx 角色表：读成 base64 交给服务端解析成九列 TSV
         const xlsxFile = box.querySelector('#impXlsxFile');
         box.querySelector('#impXlsxBtn').onclick = () => xlsxFile.click();
-        xlsxFile.onchange = async () => {
-          const f = xlsxFile.files && xlsxFile.files[0];
+        xlsxFile.onchange = () => loadXlsx(xlsxFile.files?.[0]);
+        async function loadXlsx(f) {
           if (!f) return;
           box.querySelector('#impStat').textContent = '正在读取 xlsx…';
           try {
@@ -286,11 +292,11 @@
             box.querySelector('#impPre').textContent = e.message || String(e);
           }
           xlsxFile.value = '';
-        };
+        }
         const drop = box.querySelector('#impDrop');
         drop.onclick = () => {
           const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true;
-          inp.accept = '.rgl,.txt,.tsv,.csv';
+          inp.accept = '.rgl,.txt,.tsv,.csv,.xlsx';
           inp.onchange = () => [...inp.files].forEach(fileTo);
           inp.click();
         };
@@ -299,7 +305,7 @@
         drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('drag'); [...e.dataTransfer.files].forEach(fileTo); };
 
         async function check() {
-          const rgl = box.querySelector('#impRgl').value, media = box.querySelector('#impMedia').value, chars = box.querySelector('#impChars').value;
+          const rgl = MW.CommandZh.readScript(box.querySelector('#impRgl').value), media = box.querySelector('#impMedia').value, chars = box.querySelector('#impChars').value;
           if (!rgl.trim() && !media.trim() && !chars.trim()) return;
           box.querySelector('#impStat').textContent = '检查中…';
           try {
@@ -317,7 +323,7 @@
         }
         box.querySelector('#impCheck').onclick = check;
         box.querySelector('#impApply').onclick = async () => {
-          const rgl = box.querySelector('#impRgl').value;
+          const rgl = MW.CommandZh.readScript(box.querySelector('#impRgl').value);
           if (!rgl.trim()) return MW.toast('至少要有剧本', 'warn');
           const media = box.querySelector('#impMedia').value, chars = box.querySelector('#impChars').value;
           // 回声工坊剧本里被标成「# [摸工坊扩展] …」的行先还原成真正的演出指令，再写进工程
@@ -330,11 +336,15 @@
           MW.mark('导入剧本');
           if (merge === 'replace') {
             MW.S.doc.rgl = useRgl;
+            if (MW.S.doc.overrides) MW.S.doc.overrides.lines = {};
+            MW.S.selection.line=1; MW.S.time=0;
             if (media.trim()) MW.S.doc.media = media;
             if (chars.trim()) MW.S.doc.chars = chars;
           } else {
             const old = MW.S.doc.rgl.trimEnd();
-            MW.S.doc.rgl = old + '\n' + useRgl;
+            const offset=old ? old.split('\n').length : 0;
+            useRgl=useRgl.replace(/^(\s*#\s*(?:mw-pos|机位):)(\d+)/gm,(_,prefix,n)=>prefix+(Number(n)+offset));
+            MW.S.doc.rgl = old ? old + '\n' + useRgl : useRgl;
             if (media.trim()) MW.S.doc.media = mergeText(MW.S.doc.media, media, /^([^\s=]+)\s*=/);
             if (chars.trim()) MW.S.doc.chars = mergeText(MW.S.doc.chars, chars, null);
           }
@@ -344,19 +354,25 @@
           MW.emit('doc');
           MW.toast(restored ? `已导入 · 自动还原了 ${restored} 行摸工坊扩展指令` : '已导入', 'ok', restored ? 3000 : 2600);
         };
+        const logInput=box.querySelector('#logText'),fmt=box.querySelector('#logFmt');
+        let logDoc=null,seq=0;
+        logInput.oninput=fmt.onchange=()=>{seq++;logDoc=null;box.querySelector('#logStat').textContent='等待识别';box.querySelector('#logPre').textContent='内容已改变，请重新识别';};
+        box.querySelector('#logSmart').onclick=()=>MW.Dialogs.openSmart(logInput.value,fmt.value);
         box.querySelector('#logCheck').onclick = async () => {
+          const token=++seq;logDoc=null;
           const text = box.querySelector('#logText').value;
           if (!text.trim()) return;
           try {
-            const r = await MW.api.importLog(text, box.querySelector('#logFmt').value);
+            const r = await MW.api.importLog(text, fmt.value);
+            if(token!==seq||!logInput.isConnected)return;
             box.querySelector('#logStat').textContent = `${r.lines} 条 · ${r.speakers.length} 人`;
-            box.querySelector('#logPre').textContent = `说话人：${r.speakers.join('、')}\n\n${r.rgl.slice(0, 600)}${r.rgl.length > 600 ? '\n…' : ''}`;
-            box.dataset.logDoc = JSON.stringify(r);
-          } catch (e) { box.querySelector('#logPre').textContent = e.message; }
+            box.querySelector('#logPre').textContent = `${(r.warnings||[]).join('\n')}\n说话人：${r.speakers.join('、')}\n\n${r.rgl.slice(0, 600)}${r.rgl.length > 600 ? '\n…' : ''}`;
+            logDoc = r;
+          } catch (e) { if(token===seq&&logInput.isConnected)box.querySelector('#logPre').textContent = e.message; }
         };
         box.querySelector('#logApply').onclick = async () => {
-          if (!box.dataset.logDoc) return MW.toast('先点「识别」', 'warn');
-          const r = JSON.parse(box.dataset.logDoc);
+          if (!logDoc) return MW.toast('先点「识别」', 'warn');
+          const r = logDoc;
           MW.mark('导入聊天日志');
           MW.S.doc.rgl = r.rgl;
           if (r.chars) MW.S.doc.chars = r.chars;
@@ -379,11 +395,82 @@
   }
 
   /* ---------------- 导出 ---------------- */
-  function openExport() {
+  function mountMovie(box){
+    const $=s=>box.querySelector(s),panel=$('#moviePanel'),prefs=MW.Preferences.current;
+    const total=MW.S.tl?.totalFrames||0,fps=MW.S.tl?.fps||30,head=Math.max(0,Math.min(total-1,Math.floor(MW.S.time||0)));
+    panel.innerHTML=`<div class="movie-line"><strong>出片设置</strong>
+      <select class="select" id="movieFormat" aria-label="出片方式"><option value="mp4">MP4 · 离线逐帧</option><option value="png">PNG · 单帧</option><option value="quickMP4">MP4 · 快速录制 10 秒</option><option value="quickWebm">WebM · 快速录制 10 秒</option></select>
+      <output id="movieLength"></output></div>
+      <fieldset id="movieControls"><div class="movie-line">
+        <button class="btn small" data-span="all">整集</button><button class="btn small" data-span="clip">当前段</button><button class="btn small" data-span="head">从播放头开始</button>
+        <span id="movieRangeNote">从第 0 帧计，结束帧不包含在内</span></div>
+        <div class="movie-fields">
+          <label>起始帧<input class="input" id="movieIn" type="number" min="0" max="${total-1}" value="0"></label>
+          <label data-film>结束帧<input class="input" id="movieOut" type="number" min="1" max="${total}" value="${total}"></label>
+          <label>输出宽度<select class="select" id="movieWidth"><option value="">跟随工程</option>${[640,960,1280,1920,2560,3840].map(w=>`<option value="${w}">${w} 像素</option>`).join('')}</select></label>
+          <label data-film>质量 · 越低越清晰<input class="input" type="number" id="movieCrf" min="0" max="51" value="${prefs.movieCrf}"></label></div>
+        <output id="movieTimes"></output>
+        <div data-film class="movie-line"><label><input type="checkbox" id="movieAudio" checked> 混入配音、音效与音乐</label><label><input type="checkbox" id="movieSrt" ${prefs.movieSrt?'checked':''}> 另存同名字幕 SRT</label></div>
+      </fieldset>`;
+    const select=$('#movieFormat'),start=$('#movieIn'),end=$('#movieOut'),width=$('#movieWidth'),crf=$('#movieCrf');
+    let id='',stopping=false;
+    const mode=()=>select.value.startsWith('quick')?'quick':select.value;
+    function update(){
+      const still=mode()==='png',quick=mode()==='quick';
+      $('#movieControls').hidden=quick;
+      panel.querySelectorAll('[data-film],[data-span]:not([data-span="head"])').forEach(el=>el.hidden=still);
+      $('[data-span="head"]').textContent=still?'取播放头画面':'从播放头开始';
+      $('#movieRangeNote').textContent=still?'输入帧号可改取其他画面':'从第 0 帧计，结束帧不包含在内';
+      const a=start.valueAsNumber,b=end.valueAsNumber,n=b-a,seg=MW.segAt(head);
+      const valid=start.value&&start.checkValidity()&&(still||end.value&&end.checkValidity()&&n>0);
+      $('#movieTimes').textContent=!valid?'请填写有效的帧号':still?`时间点　${MW.fmtTime(a,fps)}`:`出片范围　${MW.fmtTime(a,fps)}  →  ${MW.fmtTime(b,fps)}`;
+      const span=!valid?'':still?(a===head?'head':''):a===0&&b===total?'all':a===head&&b===total?'head':a===(seg?.stmtStart??seg?.start)&&b===(seg?.stmtEnd||seg?.end)?'clip':'';
+      panel.querySelectorAll('[data-span]').forEach(el=>el.setAttribute('aria-pressed',String(span===el.dataset.span)));
+      $('#movieLength').textContent=quick?'从片头实时录制':still?'单张图片':n>0?`${n} 帧 · ${(n/fps).toFixed(2)} 秒 · ${fps} fps`:'请检查帧范围';
+    }
+    panel.oninput=update;
+    select.onchange=()=>{if(mode()==='png')start.value=head;else{start.value=0;end.value=total;}update();};
+    panel.querySelectorAll('[data-span]').forEach(el=>el.onclick=()=>{
+      const seg=MW.segAt(head),key=el.dataset.span;
+      start.value=key==='all'?0:key==='head'?head:(seg?.stmtStart??seg?.start??head);
+      end.value=key==='clip'?(seg?.stmtEnd||seg?.end||total):total;update();
+    });
+    function stop(){stopping=true;$('#expCancel').disabled=true;$('#expStep').textContent='正在停止…';}
+    async function run(set,log,cancel){
+      const controls=[...box.querySelectorAll('.export-card,[data-take],#moviePanel input,#moviePanel button,#moviePanel select')];
+      try{
+        const png=mode()==='png';
+        for(const input of png?[start]:[start,end,crf])if(!input.value||!input.checkValidity()){input.focus();throw Error('请检查'+input.parentNode.textContent+'的范围和整数格式');}
+        const opts={format:mode(),start:start.valueAsNumber};
+        if(width.value)opts.width=+width.value;
+        if(!png)Object.assign(opts,{end:end.valueAsNumber,crf:crf.valueAsNumber,audio:$('#movieAudio').checked,srt:$('#movieSrt').checked});
+        exportingMovie=true;stopping=false;controls.forEach(el=>el.disabled=true);
+        set(0,'正在准备…');cancel.scrollIntoView({block:'nearest'});
+        let job=await MW.api.movie('start',opts);id=job.id;
+        let failures=0;
+        while(!job.terminal){
+          set(Math.min(99,job.done/job.frames*100),stopping?'正在停止…':`${job.phase} · ${job.done} / ${job.frames} 帧`);
+          await new Promise(r=>setTimeout(r,450));
+          try{job=await MW.api.movie(stopping?'cancel':'status',id);failures=0;}
+          catch(e){if(++failures>=3)throw Error(`查询中断，任务可能仍在继续。请检查 ${job.directory}。${e.message}`);}
+        }
+        if(job.phase==='已取消'){set(0,'已停止','未生成文件');return;}
+        if(!job.generated)throw Error(job.message||'未生成文件');
+        set(100,`完成 · ${job.width} × ${job.height} · ${job.frames} 帧`,[job.path,job.subtitle,...job.warnings].filter(Boolean).join('\n'));
+        const copy=$('#copyMovie');copy.hidden=false;copy.onclick=async()=>{try{await navigator.clipboard.writeText(job.path);MW.toast('路径已复制');}catch{MW.toast('请在上方选中路径复制','warn');}};
+        copy.scrollIntoView({block:'nearest'});exportDone();MW.toast(job.warnings.length?'已出片，请检查声音提醒':'已保存到成片目录');
+      }catch(e){set(0,'无法完成出片',e.message);log.scrollIntoView({block:'nearest'});}
+      finally{id='';exportingMovie=false;controls.forEach(el=>el.disabled=false);}
+    }
+    return {mode,run,stop,quickMP4:()=>select.value==='quickMP4',show(){update();panel.scrollIntoView({block:'nearest'});}};
+  }
+
+  function openExport(initialFormat='rgl') {
     const formats = [
       { id: 'rgl', name: '剧本（普通）', desc: '保留全部摸工坊扩展指令，留给自己和以后的编辑用', ext: '.rgl', icon: 'code' },
       { id: 'rgl-echo', name: '剧本（回声工坊）', desc: '回声工坊不认的语法标成注释；拿回摸工坊重新导入会自动还原', ext: '.rgl', icon: 'code' },
-      { id: 'video', name: '视频', desc: 'ffmpeg 出真正 MP4（H.264 + AAC，含声音），或 WebM / 渲染清单', ext: 'mp4 / webm', icon: 'film' },
+      { id: 'video', name: '视频', desc: '整集、选段、当前画面或 10 秒预览', ext: 'mp4 / png / webm', icon: 'film' },
+      { id: 'xml', name: 'PR 剪辑点 XML', desc: '片段名称、时长和入出点，不含画面与媒体链接', ext: '.xml', icon: 'film' },
       { id: 'srt', name: '字幕 SRT', desc: '按句时间码，可再压进视频', ext: '.srt', icon: 'subtitles' },
       { id: 'rgpj', name: '回声工坊工程', desc: '写回原 .rgpj（先备份）；无原文件时导出新工程', ext: '.rgpj', icon: 'save' },
       { id: 'json', name: '摸工坊工程', desc: '完整工程 + 时间轴，便于归档', ext: '.mow.json', icon: 'save' },
@@ -393,10 +480,10 @@
     ];
     open({
       title: '导出', eyebrow: 'Export', size: 'wide',
-      sub: '分辨率、帧率跟随工程；视频导出用浏览器录制 10 秒画面+声音，再由内置 ffmpeg 转成真正 MP4。完整长片请用渲染清单。',
-      body: `<div class="export-grid">${formats.map((f, i) => `<button class="export-card ${i === 0 ? 'active' : ''}" data-fmt="${f.id}">
+      sub: '选择交付格式。视频可以只出当前画面、一个镜头，或整集。',
+      body: `${MW.Atelier.matrix()}<div class="export-grid">${formats.map((f, i) => `<button class="export-card ${i === 0 ? 'active' : ''}" data-fmt="${f.id}">
         <div class="en"><svg><use href="#i-${f.icon}"/></svg>${f.name}</div><div class="ed">${f.desc}</div><div class="eb">${f.ext}</div></button>`).join('')}</div>
-        <div id="expOptions" style="margin-top:12px">
+        <section id="moviePanel" hidden></section><section id="swCompat" hidden></section><div id="expOptions" style="margin-top:12px">
           <div class="form-grid">
             <div class="field"><label>分辨率</label>
               <div class="val mono">${(MW.S.doc.config && MW.S.doc.config.width) || 1920} × ${(MW.S.doc.config && MW.S.doc.config.height) || 1080}（跟随工程）</div></div>
@@ -406,30 +493,40 @@
           <div class="form-note">跟随工程设置，可在设置里改</div>
           <div class="form-note">两种剧本格式：普通剧本保留全部扩展指令；回声工坊剧本把对方不认的语法标成注释，拿回来导入会自动还原。</div>
         </div>
-        <div class="export-note"><svg><use href="#i-help"/></svg><span id="expNote">视频：选「导出 MP4」会用 ffmpeg 转成 H.264 + AAC 真 MP4（含声音）；长片请走渲染清单。</span></div>
+        <div class="export-note"><svg><use href="#i-help"/></svg><span id="expNote">离线出片使用本机 Edge / Chrome，MP4 还需要 FFmpeg。混入已绑定的素材，不会自动朗读。</span></div>
         <div class="progress-wrap" id="expProgress" hidden>
           <div class="progress-top"><span id="expStep">准备中</span><span class="pct" id="expPct">0%</span></div>
           <div class="progress-bar"><i id="expBar"></i></div>
-          <div class="progress-log" id="expLog"></div>
+          <div class="progress-log" id="expLog" role="status"></div><button hidden type="button" class="btn small" id="copyMovie">复制文件路径</button>
           <div style="margin-top:8px" id="expCancelWrap" hidden><button class="btn small ghost" id="expCancel">取消录制</button></div>
         </div>`,
       footer: `<span class="tiny" id="expSummary">${MW.S.summary ? MW.S.summary.stats.dialogueCount + ' 句 · ' + MW.fmtTime(MW.S.summary.stats.totalFrames, MW.S.tl ? MW.S.tl.fps : 30) : ''}</span>
         <div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="expRun"><svg><use href="#i-export"/></svg>开始导出</button></div>`,
       mount(box) {
-        let fmt = 'rgl';
-        const compat = false;
+        MW.Atelier.bindMatrix(box);let fmt = 'rgl';
+        const compat = false, movie=mountMovie(box);
         box.querySelectorAll('[data-fmt]').forEach((b) => b.onclick = () => {
           fmt = b.dataset.fmt;
+          b.closest('.export-grid').classList.toggle('video-mode',fmt==='video');
+          box.querySelectorAll('.export-card').forEach(el=>{el.title=fmt==='video'?el.querySelector('.ed').textContent:'';});
+          box.querySelector('#swCompat').hidden=fmt!=='rgl-echo';
+          box.querySelector('#expOptions').hidden=fmt==='rgl-echo'||fmt==='video';
+          box.querySelector('#moviePanel').hidden=fmt!=='video';
+          box.querySelector('#expProgress').hidden=true;
+          if(fmt==='video')movie.show();else if(initialFormat==='video')box.querySelector('.modal-body').scrollTop=0;
+          if(fmt==='rgl-echo')MW.Atelier.compat(box);
           box.querySelectorAll('[data-fmt]').forEach((x) => x.classList.toggle('active', x === b));
-          box.querySelector('#expNote').textContent = fmt === 'video'
-            ? '视频：选「导出 MP4」会用 ffmpeg 转成 H.264 + AAC 真 MP4（含声音）；长片请走渲染清单。'
+          box.querySelector('#expNote').textContent = fmt==='xml'?'这是 XML 时间码清单，不是 .prproj 工程；不包含音视频、动画或特效。':fmt === 'video'
+            ? '离线出片使用本机 Edge / Chrome，MP4 还需要 FFmpeg。混入已绑定的素材，不会自动朗读。'
             : fmt === 'rgl' ? '普通剧本：原样保留全部摸工坊扩展指令，重新导入就是现在这个样子。'
               : fmt === 'rgl-echo' ? '回声工坊剧本：对方不认的语法会写成「# [摸工坊扩展] 原行」，拿回摸工坊导入会自动还原。'
                 : '文本导出由 Rust 内核生成，和界面看到的时间轴完全同源。';
         });
+        [...box.querySelectorAll('.export-card')].find(el=>el.dataset.fmt===initialFormat)?.click();
         const cancelWrap = box.querySelector('#expCancelWrap');
         const cancelBtn = box.querySelector('#expCancel');
         if (cancelBtn) cancelBtn.onclick = () => {
+          if(exportingMovie){movie.stop();return;}
           recordCancelled = true;
           recording = false;
           try { if (activeRec && activeRec.state !== 'inactive') activeRec.stop(); } catch (e) {}
@@ -438,35 +535,27 @@
           const btn = box.querySelector('#expRun');
           if (!btn || btn.disabled) return;   // 防连点：一次导出只跑一遍
           btn.disabled = true;
+          box.querySelector('#copyMovie').hidden=true;
           const prog = box.querySelector('#expProgress');
           prog.hidden = false;
           const bar = box.querySelector('#expBar'), pct = box.querySelector('#expPct'), step = box.querySelector('#expStep'), log = box.querySelector('#expLog');
-          const set = (p, s, line) => { bar.style.width = p + '%'; pct.textContent = Math.round(p) + '%'; if (s) step.textContent = s; if (line) log.textContent += line + '\n'; };
+          const set = (p, s, line) => { if(line||p===100)logTask(line||s);bar.style.width = p + '%'; pct.textContent = Math.round(p) + '%'; if (s) step.textContent = s; if (line) log.textContent += line + '\n'; };
           try {
             if (fmt === 'video') {
-              const choice = await askVideoMode();
-              if (!choice) { set(0, '已取消'); prog.hidden = true; return; }
-              if (cancelWrap) cancelWrap.hidden = false;
-              if (choice === 'manifest') {
-                set(20, '生成渲染清单');
-                try {
-                  const r = await MW.api.exportDoc(MW.S.doc, 'manifest', compat);
-                  set(100, '完成');
-                  download(r.filename, r.content, r.mime);
-                  exportDone();
-                  MW.toast('渲染清单已下载');
-                } catch (e) { set(100, '失败'); log.textContent = e.message; }
-              } else if (choice === 'mp4') {
-                await recordWebm(10, set, box, true);
-              } else if (choice === 'record') {
-                await recordWebm(10, set, box, false);
-              }
+              const mode=movie.mode();
+              log.textContent='';
+              cancelWrap.hidden=false;cancelBtn.disabled=false;
+              cancelBtn.textContent=mode==='quick'?'取消录制':'停止出片';
+              if(mode==='quick')await recordWebm(10,set,box,movie.quickMP4());
+              else await movie.run(set,log,cancelBtn);
               return;
             }
             if (fmt === 'rgpj') {
+              if(MW.S.source?.path&&!window.confirm(`写回原工程的「${MW.S.source.episode}」和共用素材表？\n${MW.S.source.path}\n写入前会备份。只想分享文本请改选「剧本（回声工坊）」。`)){prog.hidden=true;return;}
               set(30, '整理工程结构');
               try {
                 const r = await MW.api.rgpjSave(MW.S.doc, (MW.S.source && MW.S.source.episode) || '');
+                if(MW.S.source?.episode===r.episode)MW.S.source.draft=false;
                 set(100, '写回完成');
                 step.textContent = '已写回原 .rgpj';
                 log.textContent += '文件：' + r.path + '\n备份：' + r.backup + '\n';
@@ -494,14 +583,17 @@
               try {
                 const r = await MW.api.projectPack(MW.S.doc);
                 set(88, '打包完成', `${r.files} 个素材 · ${(r.bytes / 1024 / 1024).toFixed(1)} MB`);
-                if (r.downloadUrl) {
+                if (r.downloadUrl && !location.search.includes('desktop=1')) {
                   const a = document.createElement('a');
                   a.href = r.downloadUrl; a.download = r.name;
                   document.body.appendChild(a); a.click(); a.remove();
                 }
                 set(100, '完成', '已保存：' + r.path + (r.skipped && r.skipped.length ? `（${r.skipped.length} 个素材缺失已跳过）` : ''));
                 exportDone();
-                MW.toast(`工程已打包：${r.files} 个素材`, 'ok', 2600);
+                const report=r.rehearsal;
+                step.textContent=report?.passed?'离线彩排通过 · 可交给别人':'已打包 · 暂不建议交付';
+                log.textContent+='\n'+(report?.passed?`只使用包内 ${report.entries} 份文件重新打开，核对 ${report.references} 项依赖，已移除临时副本。`:[...(report?.missing||[]),...(report?.errors||[])].join('\n'));
+                MW.toast(step.textContent,report?.passed?'ok':'warn',4000);
               } catch (e) {
                 set(100, '打包失败', e.message);
                 MW.toast('打包失败：' + e.message, 'err');
@@ -527,55 +619,7 @@
       },
     });
 
-    // 视频导出方式：独立浮层提问，不覆盖导出弹窗本身（进度还要在原弹窗里显示）
-    // 关闭/Esc/点遮罩都 resolve(null)，调用方拿到 null 就中止，绝不悬挂
-    function askVideoMode() {
-      return new Promise((resolve) => {
-        const wrap = document.createElement('div');
-        wrap.className = 'modal-root open';
-        wrap.setAttribute('aria-hidden', 'false');
-        wrap.style.zIndex = '260';
-        wrap.innerHTML = `
-          <div class="modal-scrim" data-vclose="1"></div>
-          <div class="modal narrow" role="dialog" aria-modal="true" aria-label="视频导出方式">
-            <div class="modal-head">
-              <div class="mh-body"><div class="eyebrow">Video</div><div class="modal-title">视频导出方式</div></div>
-              <button class="modal-close" data-vclose="1" aria-label="取消"><svg><use href="#i-close"/></svg></button>
-            </div>
-            <div class="modal-body">
-              <div class="choice-grid" style="grid-template-columns:1fr">
-                <button class="choice-card active" data-v="mp4"><div class="ci"><svg><use href="#i-film"/></svg></div><div class="cn">导出 MP4（推荐）</div><div class="cd">录 10 秒 → ffmpeg 转 H.264 + AAC，真正 MP4，含 BGM / 语音 / 音效</div></button>
-                <button class="choice-card" data-v="record"><div class="ci"><svg><use href="#i-film"/></svg></div><div class="cn">录 10 秒 WebM</div><div class="cd">浏览器原始录制，速度快，便于快速预览</div></button>
-                <button class="choice-card" data-v="manifest"><div class="ci"><svg><use href="#i-layers"/></svg></div><div class="cn">渲染清单</div><div class="cd">JSON + ffmpeg 命令，给外部渲染器用</div></button>
-              </div>
-            </div>
-            <div class="modal-foot"><span class="tiny">选一种方式；取消不会动工程</span>
-              <div class="right"><button class="btn ghost" data-vclose="1">取消</button></div></div>
-          </div>`;
-        let settled = false;
-        const finish = (v) => {
-          if (settled) return;
-          settled = true;
-          document.removeEventListener('keydown', onEsc, true);
-          wrap.remove();
-          resolve(v);
-        };
-        const onEsc = (e) => {
-          if (e.key !== 'Escape') return;
-          e.preventDefault();
-          e.stopPropagation();
-          finish(null);
-        };
-        wrap.addEventListener('click', (e) => {
-          if (!(e.target instanceof Element)) return;
-          const pick = e.target.closest('[data-v]');
-          if (pick) { e.preventDefault(); finish(pick.dataset.v); return; }
-          if (e.target.closest('[data-vclose]')) finish(null);
-        });
-        document.addEventListener('keydown', onEsc, true);
-        document.body.appendChild(wrap);
-      });
-    }
+
   }
 
   async function recordWebm(seconds, set, box, toMp4 = false) {
@@ -599,11 +643,9 @@
     recording = true;
     activeRec = rec;
     recordCancelled = false;
-    MW.S.time = 0; MW.S.playing = true; MW.emit('playing');
-    MW.Sound.unlock();
-    MW.Sound.setPlaying(true);
-    MW.Sound.restart();
+    MW.Sound.unlock();MW.Sound.restart();
     rec.start(200);
+    MW.S.time = 0; MW.S.playing = true; MW.emit('playing');
     set(5, '录制画面…', '从 00:00 开始录 10 秒，含真实背景、立绘与声音');
     const t0 = performance.now();
     await new Promise((res) => {
@@ -667,6 +709,36 @@
   }
 
   /* ---------------- 问题 ---------------- */
+  const taskLog=[];
+  function logTask(message){
+    taskLog.push(String(message).slice(0,4000));if(taskLog.length>300)taskLog.shift();
+    const el=document.querySelector('#taskOutput');if(el){el.append(ansi(message),document.createTextNode('\n'));el.scrollTop=el.scrollHeight;}
+  }
+  function ansi(line){
+    const frag=document.createDocumentFragment();let color='',bold=false;
+    const map={31:'danger',32:'ok',33:'warn',34:'accent-ink',35:'kind-narration',36:'info',37:'fg-1'};
+    for(const part of String(line).split(/(\x1b\[[\d;]*m)/)){
+      if(part.startsWith('\x1b[')){for(const n of part.slice(2,-1).split(';').map(Number)){
+        if(n===0||n===39)color='';if(n===0||n===22)bold=false;if(n===1)bold=true;
+        if(map[n])color=map[n];}continue;}
+      const span=document.createElement('span');span.textContent=part;if(color)span.style.color=`var(--${color})`;if(bold)span.style.fontWeight='700';frag.append(span);
+    }return frag;
+  }
+  MW.on('project',()=>{taskLog.length=0;});
+  MW.on('compiled',()=>{
+    const d=MW.S.diags||{};logTask(`编译 · ${MW.S.tl?.totalFrames||0} 帧 · ${d.errors?.length||0} 错误 / ${d.warnings?.length||0} 提醒`);
+    for(const issue of [...(d.errors||[]),...(d.warnings||[])])logTask(`\x1b[${issue.code?.startsWith('E')?31:33}m${issue.code} · ${issue.line||'-'} 行\x1b[0m ${issue.message}`);
+  });
+  function openConsole(){
+    open({title:'运行日志',size:'wide',sub:'本次工程的编译和导出记录，最多保留 300 条。只可停止本窗口播放或正在进行的录制。',body:'<pre class="mcp-res" id="taskOutput"></pre>',
+      footer:'<button class="btn ghost" id="logClear">清空记录</button><button class="btn ghost" id="logStop">停止播放或录制</button><button class="btn primary" data-close="1">关闭</button>',mount(box){
+        const pre=box.querySelector('#taskOutput');for(const line of taskLog)pre.append(ansi(line),document.createTextNode('\n'));pre.scrollTop=pre.scrollHeight;
+        box.querySelector('#logClear').onclick=()=>{pre.textContent='';taskLog.length=0;};
+        const stop=box.querySelector('#logStop');stop.disabled=!recording&&!MW.S.playing;
+        stop.onclick=()=>{if(recording){recordCancelled=true;recording=false;if(activeRec?.state==='recording')activeRec.stop();}MW.pause();logTask('已停止');stop.disabled=true;};
+      }});
+  }
+
   function openProblems() {
     const d = MW.S.diags;
     const items = [
@@ -688,13 +760,14 @@
         <div class="pa"><button class="btn small ghost" data-jump="${e.line || 0}">跳到</button>
           ${e.sev === 'e' ? `<button class="btn small ghost danger" data-del="${e.line || 0}">删掉</button>` : ''}</div>
       </div>`).join('') || '<div class="empty"><strong>干净</strong>没有错误，也没有资源缺失。</div>'}</div>`,
-      footer: `<span class="tiny">修完会自动重新编译</span><div class="right"><button class="btn ghost" id="probRecompile">重新编译</button><button class="btn primary" data-close="1">知道了</button></div>`,
+      footer: `<span class="tiny">修完会自动重新编译</span><div class="right"><button class="btn ghost" id="probConsole">运行日志</button><button class="btn ghost" id="probRecompile">重新编译</button><button class="btn primary" data-close="1">知道了</button></div>`,
       mount(box) {
         box.querySelectorAll('[data-jump]').forEach((b) => b.onclick = () => {
           const line = Number(b.dataset.jump);
           close(); MW.selectLine(line, { seek: true }); MW.Editor.scrollToLine(line);
         });
         box.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => { const line = Number(b.dataset.del); if (line) { MW.deleteLine(line); setTimeout(openProblems, 350); } });
+        box.querySelector('#probConsole').onclick=openConsole;
         box.querySelector('#probRecompile').onclick = () => { MW.compileNow(); close(); };
       },
     });
@@ -747,6 +820,17 @@
     }).join('');
   }
 
+  const readingOptions=MW.Preferences.reading;
+  function applyReading(){
+    const root=document.documentElement;
+    for(const [key,[,options]] of Object.entries(readingOptions)){
+      const val=localStorage.getItem('mw.'+key);
+      if(!Object.hasOwn(options,val)){delete root.dataset[key];root.style.removeProperty('--'+key);continue;}
+      root.dataset[key]=val;
+      if(key.endsWith('Size')){if(val==='auto')root.style.removeProperty('--'+key);else root.style.setProperty('--'+key,val+'px');}
+    }
+  }
+  applyReading();
   function openSettings(focusPane) {
     const themePref = window.MW.Skin ? MW.Skin.preference() : 'auto';
     let unsubSkin = null;     // 订阅「皮肤被别处切换」的通知，弹窗关掉时取消
@@ -758,6 +842,7 @@
           <button class="active" data-pane="general"><svg><use href="#i-settings"/></svg>通用</button>
           <button data-pane="appearance"><svg><use href="#i-eye"/></svg>外观</button>
           <button data-pane="play"><svg><use href="#i-play"/></svg>播放</button>
+          <button data-pane="replay"><svg><use href="#i-sparkle"/></svg>回声偏好</button>
           <button data-pane="ai"><svg><use href="#i-sparkle"/></svg>AI 接口</button>
           <button data-pane="engine"><svg><use href="#i-terminal"/></svg>内核</button>
           <button data-pane="about"><svg><use href="#i-help"/></svg>关于</button>
@@ -766,8 +851,11 @@
           <div class="settings-pane active" data-pane="general">
             <div class="setting-line"><div class="sl"><div class="t">自动保存</div><div class="d">改动后 1.6 秒写入 projects 目录</div></div><div class="sc"><div class="toggle ${localStorage.getItem('mw.autosave') !== 'off' ? 'on' : ''}" data-set="autosave"></div></div></div>
             <div class="setting-line"><div class="sl"><div class="t">工程名</div><div class="d">同时用于导出文件名</div></div><div class="sc"><input class="input" id="setName" value="${esc(MW.S.doc.meta.name)}"></div></div>
+            ${Object.entries(readingOptions).map(([key,[label,options]])=>`<label class="setting-line"><span class="sl">${label}</span><select class="select" data-reading="${key}">${Object.entries(options).sort(([a],[b])=>Number(b==='auto')-Number(a==='auto')).map(([v,t])=>`<option value="${v}" ${document.documentElement.dataset[key]===v?'selected':''}>${t}</option>`).join('')}</select></label>`).join('')}
+            <button class="btn small ghost" id="readingReset">恢复阅读设置</button>
             <div class="setting-line"><div class="sl"><div class="t">界面语言</div><div class="d">当前只有简体中文</div></div><div class="sc"><select class="select"><option>简体中文</option></select></div></div>
           </div>
+          ${MW.Preferences.pane()}
           <div class="settings-pane" data-pane="appearance">
             <div class="setting-line"><div class="sl"><div class="t">明暗</div><div class="d">「跟随系统」会随 Windows 的浅色 / 深色模式自动切换</div></div>
               <div class="sc"><div class="seg" id="setTheme">
@@ -779,8 +867,9 @@
             <div class="form-note">换皮肤只改界面外观，不动工程和剧本，选择会自动记住。想做一套自己的皮肤，见 tools/ui_skin/换肤手册.md。</div>
           </div>
           <div class="settings-pane" data-pane="play">
+            <div class="setting-line"><div class="sl"><div class="t">本机配音</div><div class="d">按角色或星标生成录音，试听后再回填</div></div><button class="btn" id="setDub">打开配音台</button></div>
             <div class="setting-line"><div class="sl"><div class="t">默认音量</div><div class="d">BGM、语音与音效的总音量</div></div><div class="sc"><input type="range" id="setVol" min="0" max="1" step="0.05" value="${MW.S.volume}"></div></div>
-            <div class="setting-line"><div class="sl"><div class="t">对白语音朗读（TTS）</div><div class="d">播放台词时用系统语音读出；有配音素材时优先用配音。需浏览器支持中文语音</div></div><div class="sc"><div class="toggle ${MW.S.tts ? 'on' : ''}" data-set="tts"></div></div></div>
+            <div class="setting-line"><div class="sl"><div class="t">对白语音朗读（TTS）</div><div class="d">${MW.Sound.scriptSkipsSpeech() ? '本集不自动朗读，音乐、音效和已有配音照常播放。此开关只影响其他未限制的剧集。' : '有配音就播放原声，无配音时可使用系统语音。若某集只看文字，可在剧本第一行写 # [本集不自动朗读]。'}</div></div><div class="sc"><div class="toggle ${MW.S.tts ? 'on' : ''}" data-set="tts"></div></div></div>
             <div class="setting-line"><div class="sl"><div class="t">循环播放</div><div class="d">到片尾后从头再来</div></div><div class="sc"><div class="toggle ${MW.S.loop ? 'on' : ''}" data-set="loop"></div></div></div>
             <div class="setting-line"><div class="sl"><div class="t">字幕烧录</div><div class="d">默认把台词烧进画面底部</div></div><div class="sc"><div class="toggle ${MW.S.view.subtitles ? 'on' : ''}" data-set="subtitles"></div></div></div>
             <div class="setting-line"><div class="sl"><div class="t">时间轴吸附</div><div class="d">剪辑时对齐片头、片尾与其他片段</div></div><div class="sc"><div class="toggle ${MW.S.ui.snap ? 'on' : ''}" data-set="snap"></div></div></div>
@@ -813,18 +902,23 @@
     }
   }
 }</pre></div>
-            <div class="form-note">AI 助手通过同一套工具改剧本；所有改动都会走编译与撤销。</div>
+            <div class="form-note">外部工具编辑的是工程快照，不会自动改动当前窗口。保留修改请保存为副本，再打开核对。</div>
           </div>
           <div class="settings-pane" data-pane="about">
             <div class="welcome-hero" style="padding:6px 0 0"><div class="mark"><svg><use href="#i-logo"/></svg></div>
-              <h2>摸工坊</h2><p>跑团 Replay 工作台 · 0.3.0<br>Rust 内核 · 三档模式 · 兼容回声工坊 .rgl / .rgpj</p></div>
-            <div class="form-note" style="text-align:center;margin-top:14px">剧本是唯一事实来源；界面只做覆盖层。<br>你的原工程永远不会被改写。</div>
+              <h2>摸工坊</h2><p>跑团 Replay 工作台 · 0.3.0<br>Rust 内核 · 四种工作模式 · 兼容回声工坊 .rgl / .rgpj</p></div>
+            <div class="form-note" style="text-align:center;margin-top:14px">剧本是唯一事实来源；界面只做覆盖层。<br>仅确认写回 .rgpj 时更新原文件，并先备份。</div>
           </div>
         </div>
       </div>`,
       footer: `<span class="tiny">改动即时生效</span><div class="right"><button class="btn primary" data-close="1">完成</button></div>`,
       mount(box) {
+        MW.Preferences.mount(box,applyReading,download);
+        const reading=box.querySelectorAll('[data-reading]');
+        reading.forEach(el=>el.onchange=()=>{MW.pref(el.dataset.reading,el.value);applyReading();});
+        box.querySelector('#readingReset').onclick=()=>{reading.forEach(el=>{el.selectedIndex=0;localStorage.removeItem('mw.'+el.dataset.reading);});applyReading();};
         box.querySelectorAll('.settings-nav button').forEach((b) => b.onclick = () => {
+          box.querySelector('.settings-panes').scrollTop=0;
           box.querySelectorAll('.settings-nav button').forEach((x) => x.classList.toggle('active', x === b));
           box.querySelectorAll('.settings-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === b.dataset.pane));
         });
@@ -832,10 +926,11 @@
           const k = t.dataset.set;
           if (k === 'autosave') { const off = localStorage.getItem('mw.autosave') === 'off'; MW.pref('autosave', off ? 'on' : 'off'); t.classList.toggle('on', off); }
           else if (k === 'loop') { MW.S.loop = !MW.S.loop; MW.pref('loop', MW.S.loop ? '1' : '0'); t.classList.toggle('on', MW.S.loop); }
-          else if (k === 'tts') { MW.S.tts = !MW.S.tts; MW.pref('tts', MW.S.tts ? '1' : '0'); t.classList.toggle('on', MW.S.tts); if (!MW.S.tts && MW.StageSound) MW.StageSound.cancelSpeak(); MW.toast(MW.S.tts ? '已开启对白朗读' : '已关闭对白朗读'); }
+          else if (k === 'tts') { MW.S.tts = !MW.S.tts; MW.pref('tts', MW.S.tts ? '1' : '0'); t.classList.toggle('on', MW.S.tts); if (!MW.S.tts && MW.StageSound) MW.StageSound.cancelSpeak(); MW.toast(MW.S.tts ? (MW.Sound.scriptSkipsSpeech() ? '已开启全局朗读，本集仍不自动朗读' : '已开启对白朗读') : '已关闭对白朗读'); }
           else if (k === 'subtitles') { MW.S.view.subtitles = !MW.S.view.subtitles; t.classList.toggle('on', MW.S.view.subtitles); MW.emit('view'); }
           else if (k === 'snap') { MW.S.ui.snap = !MW.S.ui.snap; MW.pref('snap', MW.S.ui.snap ? 'on' : 'off'); t.classList.toggle('on', MW.S.ui.snap); }
         });
+        box.querySelector('#setDub').onclick = () => MW.Dubbing.open();
         box.querySelector('#setVol').oninput = (e) => {
           MW.S.volume = Number(e.target.value);
           MW.Sound.setVolume(MW.S.volume);
@@ -1001,7 +1096,7 @@
       body: `<div class="export-grid" style="grid-template-columns:repeat(4,1fr)">${items.map(([id, n, d, ic]) => `<button class="choice-card" data-fx="${id}" style="padding:10px">
         <div class="ci"><svg><use href="#i-${ic}"/></svg></div><div class="cn">${n}</div><div class="cd">${d}</div></button>`).join('')}</div>
         <div class="section-label">本句已叠加<span class="line"></span></div>
-        <div class="fx-stack" id="fxList">${fxs.map((f, i) => `<div class="fx-item"><span class="fx-ico"><svg><use href="#i-wand"/></svg></span><span class="fx-name">${esc(f.kind)}</span><span class="fx-amt">${f.amount}</span><button class="icon-btn" data-del-fx="${i}"><svg><use href="#i-close"/></svg></button></div>`).join('') || '<div class="dim dlg-dim">本句还没有叠加效果</div>'}</div>`,
+        <div class="fx-stack" id="fxList">${fxs.map((f, i) => `<div class="fx-item"><span class="fx-ico"><svg><use href="#i-wand"/></svg></span><span class="fx-name">${esc(MW.CommandZh.effect('fx',f.kind))}</span><span class="fx-amt">${f.amount}</span><button class="icon-btn" data-del-fx="${i}"><svg><use href="#i-close"/></svg></button></div>`).join('') || '<div class="dim dlg-dim">本句还没有叠加效果</div>'}</div>`,
       footer: `<span class="tiny">效果写入覆盖层，不改剧本原文</span><div class="right"><button class="btn ghost" data-close="1">完成</button></div>`,
       mount(box) {
         const add = (kind, amount) => {
@@ -1112,7 +1207,7 @@
       ? `<div class="msg user"><div class="avatar">你</div><div><div class="bubble">${esc(m.text)}</div></div></div>`
       : `<div class="msg bot"><div class="avatar">AI</div><div><div class="bubble">${esc(m.text)}</div>
           ${m.patch ? `<div class="patch-card"><div class="pc-head"><svg><use href="#i-code"/></svg>将写入 ${m.patch.rgl.split('\n').length} 行剧本</div>
-            <pre>${esc(m.patch.rgl.split('\n').slice(0, 8).join('\n'))}${m.patch.rgl.split('\n').length > 8 ? '\n…' : ''}</pre>
+            <pre>${esc(MW.CommandZh.showScript(m.patch.rgl.split('\n').slice(0, 8).join('\n')))}${m.patch.rgl.split('\n').length > 8 ? '\n…' : ''}</pre>
             <div class="pc-actions"><button class="btn small ghost" data-apply="${i}">应用</button></div></div>` : ''}
           ${m.actions && m.actions.length ? `<div class="meta">${m.actions.map((a) => esc(a)).join(' · ')}</div>` : ''}</div></div>`).join('');
   }
@@ -1132,7 +1227,7 @@
   "id": 1,
   "method": "tools/list"
 }</textarea>
-              <div class="row gap-6" style="margin-top:6px"><button class="btn small primary" id="mcpRun">发送请求</button><span class="tiny">同一个端点也供外部 AI 使用</span></div></div>
+              <div class="row gap-6" style="margin-top:6px"><button class="btn small primary" id="mcpRun">发送请求</button><span class="tiny">操作编译快照，不改桌面稿件。保存副本、生成配音会写入文件。</span></div></div>
             <pre class="mcp-res" id="mcpRes">// 响应会显示在这里</pre>
           </div>
         </div>
@@ -1143,7 +1238,7 @@
         const run = async (payload) => {
           resEl.textContent = '请求中…';
           try {
-            const r = await MW.api.mcp(payload);
+            const r = await MW.api.mcp(payload,60000);
             resEl.textContent = JSON.stringify(r, null, 2);
             return r;
           } catch (e) { resEl.textContent = '错误：' + e.message; }
@@ -1159,7 +1254,7 @@
             const t = tools.find((x) => x.name === el.dataset.tool);
             const props = (t && t.inputSchema && t.inputSchema.properties) || {};
             const args = {};
-            Object.keys(props).forEach((k) => { args[k] = props[k].type === 'integer' ? 1 : props[k].type === 'boolean' ? false : props[k].type === 'number' ? 1 : ''; });
+            for(const k of t.inputSchema.required){const p=props[k];args[k]=p.examples?.[0]??p.enum?.[0]??(p.type==='integer'?p.minimum??1:p.type==='object'?k==='doc'?{rgl:''}:{}:'');} resEl.textContent=JSON.stringify(t,null,2);
             reqEl.value = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: t.name, arguments: args } }, null, 2);
           });
         };
@@ -1179,7 +1274,8 @@
 
   /* ---------------- 工程管理 ---------------- */
   /** 官方“新建空白项目”（GUI_NewProject）：名称/画布/帧率/图层，建空工程并立即保存 */
-  function openNewProject() {
+  function openNewProject(purpose) {
+    if(!purpose)return MW.Atelier.start();
     const zorder = ['BG2', 'BG1', 'Am3', 'Am2', 'Am1', 'AmS', 'Bb', 'BbS'];
     open({
       title: '新建空白工程', eyebrow: 'New Project', size: '',
@@ -1187,12 +1283,13 @@
       body: `<div class="form-grid">
         <div class="field"><label>工程名</label><input class="input" id="npName" value="未命名工程"></div>
         <div class="field"><label>作者</label><input class="input" id="npAuthor" value=""></div>
+        <div class="field" style="grid-column:1/-1"><label>封面路径（可选）</label><input class="input" id="npCover" placeholder="填写本机图片路径，留空则不设封面"></div>
         <div class="field"><label>画布宽</label><input class="input" id="npW" type="number" value="1920"></div>
         <div class="field"><label>画布高</label><input class="input" id="npH" type="number" value="1080"></div>
         <div class="field"><label>帧率</label><input class="input" id="npFps" type="number" value="30"></div>
         <div class="field"><label>图层顺序</label><input class="input mono" id="npZ" value="${zorder.join(',')}"></div>
       </div>
-      <div class="form-note">画布宽高必须是正偶数，帧率 1–120；同名工程会被覆盖前先确认。</div>`,
+      <div class="form-note">画布宽高必须是正偶数，帧率 1–120；不会覆盖已有的同名工程。</div>`,
       footer: `<button class="btn small ghost" data-close="1">取消</button>
         <div class="right"><button class="btn primary" id="npOk">创建并打开</button></div>`,
       mount(box) {
@@ -1203,9 +1300,9 @@
           const fps = Math.round(Number(box.querySelector('#npFps').value));
           if (!(w > 0 && w % 2 === 0 && h > 0 && h % 2 === 0)) return MW.toast('画布宽高必须是正偶数', 'warn');
           if (!(fps >= 1 && fps <= 120)) return MW.toast('帧率范围 1-120', 'warn');
-          if (MW.S.ui.dirty && !confirmDiscard()) return;
+          if (!confirmDiscard()) return;
           const doc = {
-            meta: { name, author: box.querySelector('#npAuthor').value.trim(), cover: '', describe: '新建空白工程', licence: '', look: 'ink' },
+            meta: { name, author: box.querySelector('#npAuthor').value.trim(), cover: box.querySelector('#npCover').value.trim(), describe: '新建空白工程', licence: '', look: 'ink' },
             config: { width: w, height: h, frameRate: fps, zorder: box.querySelector('#npZ').value.split(',').map((s) => s.trim()).filter(Boolean) },
             media: '',
             chars: 'Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate',
@@ -1213,12 +1310,16 @@
             rgl: '# ' + name,
             overrides: { lines: {} },
           };
-          MW.S.doc = doc; MW.S.selection.line = 0; MW.S.time = 0;
-          MW.S.ui.dirty = true;
+          try {
+            const known=await MW.api.projects(), key=name.replace(/[^\p{L}\p{N}_·.\-]/gu,'-').replace(/^-+|-+$/g,'').slice(0,64).toLowerCase();
+            if(!key||/^\.+$/.test(key))return MW.toast('请换一个工程名','warn');
+            if(known.projects.some(p=>p.name.toLowerCase()===key))return MW.toast('已有同名工程，请换个名字，避免覆盖原稿','warn');
+          }catch(e){return MW.toast('核对本地工程失败：'+e.message,'err');}
+          if(purpose==='avg'){doc.rgl='#s 开场\n[KP]:第一句话';doc.chars+='\nKP\tdefault\tNA\tNA\tNA\t220\t0';}
+          if(!await MW.replaceProject(()=>({doc}),{dirty:true,focus:purpose}))return;
           close();
-          try { await MW.saveProject(true); } catch (e) {}
-          await MW.compileNow();
-          MW.emit('doc'); MW.emit('mode');
+          try { await MW.saveProject(true); } catch (e) {MW.toast('已打开，但尚未存盘：'+e.message,'warn');}
+          await MW.Atelier.focusPurpose(purpose);
           MW.toast('已创建「' + name + '」');
         };
       },
@@ -1226,43 +1327,52 @@
   }
 
   async function openProject() {
-    let projects = [];
-    try { const r = await MW.api.projects(); projects = r.projects || []; } catch (e) {}
+    if(MW.Atelier.practicing)return MW.Atelier.finish();
+    let projects = [],books=[];
+    try { const r = await MW.api.projects(); projects = r.projects || []; books=r.rgpj||[]; } catch (e) { MW.toast(e.message,'warn'); }
     open({
       title: '工程', eyebrow: 'Project', size: 'wide',
-      sub: '保存到本地 projects 目录；回声工坊工程以只读方式打开。',
+      sub: '保存到本地 projects 目录；打开不会写回 .rgpj；仅导出回声工程并确认时写回。',
       body: `<div class="form-grid">
         <div class="field"><label>工程名</label><input class="input" id="projName" value="${esc(MW.S.doc.meta.name)}"></div>
-        <div class="field"><label>操作</label><div class="row gap-6"><button class="btn small ghost" id="projSave">保存</button><button class="btn small ghost" id="projSaveAs">另存为</button><button class="btn small ghost" id="projNew">新建空白</button><button class="btn small ghost" id="projSample">新建示例</button></div></div>
+        <div class="field"><label>操作</label><div class="row gap-6"><button class="btn small ghost" id="projSave">保存</button><button class="btn small ghost" id="projSaveAs">另存为</button><button class="btn small ghost" id="projNew">新建工程</button><button class="btn small ghost" id="projSample">练习稿</button></div></div>
       </div>
+      ${books.length?`<div class="section-label">多集工程 · ${books.length}<span class="line"></span></div>
+      <div class="project-list smart-books">${books.map(p=>`<button class="btn ghost" data-book="${esc(p.path)}"><span>${esc(p.file)}</span>选择剧集</button>`).join('')}</div>`:''}
       <div class="section-label">本地工程<span class="line"></span></div>
       <div class="project-list">${projects.map((p) => `<div class="project-row" data-name="${esc(p.name)}">
         <div class="pr-cover"></div><div><div class="pr-name">${esc(p.title)}</div><div class="pr-meta">${esc(p.name)} · ${p.updated ? new Date(p.updated * 1000).toLocaleDateString() : ''}</div></div>
         <button class="btn small ghost pr-open">打开</button><button class="icon-btn" data-del="${esc(p.name)}"><svg><use href="#i-trash"/></svg></button></div>`).join('') || '<div class="empty">还没有保存过工程</div>'}</div>`,
-      footer: `<button class="btn small ghost" id="projOpenRgpj"><svg><use href="#i-folder"/></svg>打开 .rgpj</button><div class="right"><button class="btn ghost" data-close="1">关闭</button></div>`,
+      footer: `<button class="btn small ghost" id="projOpenRgpj"><svg><use href="#i-folder"/></svg>打开 .rgpj</button>${MW.S.source?.episode?'<button class="btn small" id="projEpisodes">切换剧集 · '+esc(MW.S.source.episode)+'</button>':''}<div class="right"><button class="btn ghost" data-close="1">关闭</button></div>`,
       mount(box) {
-        box.querySelector('#projSave').onclick = async () => { MW.S.doc.meta.name = box.querySelector('#projName').value || MW.S.doc.meta.name; await MW.saveProject(); close(); };
-        box.querySelector('#projSaveAs').onclick = async () => {
-          const name = prompt('另存为工程名', MW.S.doc.meta.name + ' 副本'); if (!name) return;
-          const old = MW.S.doc.meta.name; MW.S.doc.meta.name = name;
-          await MW.saveProject(); MW.toast('已另存为 ' + name); MW.RenameSafe = true;
+        box.querySelectorAll('[data-book]').forEach(b=>b.onclick=()=>openRgpj(b.dataset.book));
+        const saveAs=async(value,copy=false)=>{
+          const name=value?.trim();if(!name)return;
+          const key=name.replace(/[^\p{L}\p{N}_·.\-]/gu,'-').replace(/^-+|-+$/g,'').slice(0,64);
+          const old=MW.S.doc.meta.name;
+          if(!key||/^\.+$/.test(key))return MW.toast('请换一个工程名','warn');
+          if((copy||name!==old)&&projects.some(p=>p.name.toLowerCase()===key.toLowerCase())&&!window.confirm('本机已有同名工程「'+key+'」。确定要覆盖该副本吗？'))return;
+          try{
+            MW.S.doc.meta.name=name;
+            const result=await MW.saveProject(false,(copy||old!==name)?name:'');if(!result){MW.S.doc.meta.name=old;return;}
+            if(copy||old!==name){MW.S.source=null;MW.S.episodes=[];MW.emit('doc');}close();
+          }catch{MW.S.doc.meta.name=old;}
         };
+        box.querySelector('#projSave').onclick=()=>saveAs(box.querySelector('#projName').value);
+        box.querySelector('#projSaveAs').onclick=()=>saveAs(prompt('另存为工程名',MW.S.doc.meta.name+' 副本'),true);
         box.querySelector('#projNew').onclick = () => { close(); openNewProject(); };
         box.querySelector('#projSample').onclick = async () => {
-          if (!confirmDiscard()) return;
-          MW.mark('新建示例');
-          const r = await fetch('/api/sample').then((x) => x.json());
-          MW.S.doc = r.doc; MW.S.selection.line = 0; MW.S.time = 0;
-          close(); await MW.compileNow(); MW.emit('doc'); MW.toast('已新建示例工程');
+          return MW.Atelier.practiceStart();
         };
         box.querySelectorAll('[data-name]').forEach((row) => row.onclick = async () => {
-          if (!confirmDiscard()) return;
           close(); await MW.loadProject(row.dataset.name);
         });
         box.querySelectorAll('[data-del]').forEach((btn) => btn.onclick = async (e) => {
           e.stopPropagation();
-          try { await fetch('/api/project/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: btn.dataset.del }) }); close(); openProject(); MW.toast('已删除'); } catch (err) {}
+          if(!window.confirm('确认删除本机工程「'+btn.dataset.del+'」？这不会删除原 .rgpj，但本地工程无法撤销。'))return;
+          try{await MW.api.deleteProject(btn.dataset.del);close();openProject();MW.toast('已删除');}catch(err){MW.toast('未能删除：'+err.message,'err');}
         });
+        box.querySelector('#projEpisodes')?.addEventListener('click',()=>{close();openEpisodes();});
         box.querySelector('#projOpenRgpj').onclick = () => { close(); openRgpj(); };
       },
     });
@@ -1289,7 +1399,9 @@
       { n: '播放 / 暂停', g: '播放', i: 'play', run: () => MW.togglePlay() },
       { n: '导出', g: '文件', i: 'export', run: openExport },
       { n: '保存工程', g: '文件', i: 'save', run: () => MW.saveProject() },
+      { n: '找回素材 · 重定位脱机文件', g: '文件', i: 'folder', run: async () => { await MW.setMode('normal'); if(MW.S.mode==='normal')await window.MWEcho.locateMedia(); } },
       { n: '打开回声工坊工程', g: '文件', i: 'folder', run: openRgpj },
+      { n: '从稿件新建工程 · 智能分集', g: '文件', i: 'import', run: ()=>MW.Dialogs.openSmart() },
       { n: '导入剧本文本', g: '文件', i: 'import', run: openImport },
       { n: '问题清单', g: '编辑', i: 'warning', run: openProblems },
       { n: '历史记录', g: '编辑', i: 'clock', run: openHistory },
@@ -1338,27 +1450,27 @@
         <tr><td><span class="kbd">Ctrl+Z</span></td><td>撤销（在输入框里是浏览器原生撤销）</td></tr>
         <tr><td><span class="kbd">Ctrl+Shift+Z</span></td><td>重做</td></tr>
         <tr><td><span class="kbd">Alt+←→</span></td><td>前后 5 秒（Shift+←→ 前后 1 秒）</td></tr>
-        <tr><td><span class="kbd">1 / 2 / 3</span></td><td>普通 / 专业 / AVG</td></tr>
-        <tr><td><span class="kbd">?</span></td><td>打开这份列表</td></tr></table></div>`,
+        <tr><td><span class="kbd">1 / 2 / 3 / 4</span></td><td>普通 / 专业 / AVG / 演出台</td></tr>
+        <tr><td><span class="kbd">?</span></td><td>按住查看当前可用的快捷键，Esc 返回</td></tr></table></div>`,
     });
   }
 
   function openTour() {
     const steps = [
       { sel: '.brand', t: '欢迎来到摸工坊', b: '这里是跑团 Replay 工作台：剧本、舞台、时间轴在同一个窗口，改一句立刻看到画面。', pos: 'bottom' },
-      { sel: '#modeSwitch', t: '四档模式', b: '普通模式写台词、看舞台；专业模式开放全轨道和细参数；AVG 模式按章节 / Fragment / Block 编排；演出台挑演出效果、调参数、存成自己的预设。按 1/2/3/4 切换。', pos: 'bottom' },
+      { sel: '#modeSwitch', t: '四档模式', b: '普通模式写台词、看舞台；专业模式开放全轨道和细参数；AVG 模式按章节 / 片段 / 卡片 编排；演出台挑演出效果、调参数、存成自己的预设。按 1/2/3/4 切换。', pos: 'bottom' },
       { sel: '#libTabs', t: '素材与风格', b: '角色、背景、BGM 都来自工程本身；风格包只改变气质，不改剧本。', pos: 'right' },
       { sel: '#scriptList', t: '台词卡', b: '双击任意一句修改文字，点行选中后舞台/时间轴/检查器同步。问题行会直接标出来，并给一键修复。', pos: 'top' },
       { sel: '#inspTabs', t: '检查器', b: '内容、演出、声音、更多。所有调整写在覆盖层里，原文保持干净，随时可重置。', pos: 'left' },
       { sel: '#aiBtn', t: 'AI 与 MCP', b: '用一句话改戏；也能把同一套能力交给外部 AI（MCP 工具台可直接试跑）。', pos: 'bottom' },
-      { sel: '#exportBtn', t: '该出片了', b: '字幕、剧本、工程、渲染清单都能导出；演示版还能直接录一段 WebM 看效果。', pos: 'bottom' },
+      { sel: '#exportBtn', t: '该出片了', b: '导出整集 MP4、选段或单帧，也可只带走剧本、字幕或工程。', pos: 'bottom' },
     ];
     let i = 0;
     const root = $('#tourRoot');
     const draw = () => {
       const s = steps[i];
       const el = document.querySelector(s.sel);
-      if (!el) { i++; if (i < steps.length) draw(); else cleanup(); return; }
+      if (!el?.getClientRects().length) { i++; if (i < steps.length) draw(); else cleanup(); return; }
       const r = el.getBoundingClientRect();
       const pad = 6;
       root.innerHTML = `<div class="tour-scrim"><div class="tour-hole" style="left:${r.left - pad}px;top:${r.top - pad}px;width:${r.width + pad * 2}px;height:${r.height + pad * 2}px"></div>
@@ -1379,7 +1491,7 @@
       title: '关于摸工坊', eyebrow: 'About', size: 'narrow',
       body: `<div class="welcome-hero"><div class="mark"><svg><use href="#i-logo"/></svg></div><h2>摸工坊</h2>
         <p>跑团 Replay 工作台 · 0.3.0<br>Rust 内核 + 独立前端 · 兼容回声工坊</p></div>
-        <div class="form-note" style="text-align:center;margin-top:12px">剧本是唯一事实来源；界面只做覆盖层。<br>你的原工程永远不会被改写。</div>`,
+        <div class="form-note" style="text-align:center;margin-top:12px">剧本是唯一事实来源；界面只做覆盖层。<br>仅确认写回 .rgpj 时更新原文件，并先备份。</div>`,
     });
   }
 
@@ -1438,10 +1550,8 @@
               await MW.api.workshopDelete(id);
               MW.toast('模板已删除', 'ok'); close(); openWorkshop();
             } else {
-              const r = await MW.api.workshopApply(id);
-              MW.mark('套用模板');
-              MW.S.doc = r.doc; MW.S.ui.dirty = true;
-              close(); await MW.compileNow(); MW.emit('doc');
+              if(!confirmDiscard()||!await MW.replaceProject(()=>MW.api.workshopApply(id),{dirty:true}))return;
+              close();
               MW.toast('已套用模板', 'ok');
             }
           } catch (er) { MW.toast('操作失败：' + er.message, 'warn'); }
@@ -1451,7 +1561,7 @@
   }
 
   MW.Dialogs = {
-    init, open, close, openRgpj, openEpisodes, openImport, openExport, openProblems, openHistory,
+    init, open, close, openNewProject, openRgpj, openEpisodes, openImport, openExport, openProblems, openHistory,
     openSettings, openPortrait, openMedia, openChars, openFxPalette, openAI, openMCP, openProject,
     openCmdk, openShortcuts, openTour, openAbout, openWorkshop, download,
     /** 收起新手引导（别的模式要抢用屏幕时用；收过一次就不再自动弹） */

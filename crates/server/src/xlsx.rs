@@ -6,7 +6,15 @@ use std::io::Cursor;
 
 /// 标准九列（与 kernel::media::CHAR_COLUMNS 一致）
 const COLS: [&str; 9] = [
-    "Name", "Subtype", "Animation", "Bubble", "Voice", "SpeechRate", "PitchRate", "Header", "HitPoint",
+    "Name",
+    "Subtype",
+    "Animation",
+    "Bubble",
+    "Voice",
+    "SpeechRate",
+    "PitchRate",
+    "Header",
+    "HitPoint",
 ];
 
 /// 每列可识别的表头别名（小写比较）
@@ -36,12 +44,19 @@ fn unescape(s: &str) -> String {
                 let end = i + rel;
                 let ent = &s[i + 1..end];
                 let ch = match ent {
-                    "lt" => Some('<'), "gt" => Some('>'), "quot" => Some('"'),
-                    "apos" => Some('\''), "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    "amp" => Some('&'),
                     _ if ent.starts_with("#x") || ent.starts_with("#X") => {
-                        u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
+                        u32::from_str_radix(&ent[2..], 16)
+                            .ok()
+                            .and_then(char::from_u32)
                     }
-                    _ if ent.starts_with('#') => ent[1..].parse::<u32>().ok().and_then(char::from_u32),
+                    _ if ent.starts_with('#') => {
+                        ent[1..].parse::<u32>().ok().and_then(char::from_u32)
+                    }
                     _ => None,
                 };
                 if let Some(c) = ch {
@@ -71,10 +86,16 @@ fn texts_of(s: &str) -> String {
     let mut rest = s;
     while let Some(p) = rest.find("<t") {
         let after_open = &rest[p + 2..];
-        let gt = match after_open.find('>') { Some(g) => g, None => break };
+        let gt = match after_open.find('>') {
+            Some(g) => g,
+            None => break,
+        };
         let body_start = p + 2 + gt + 1;
         let body = &rest[body_start..];
-        let end = match body.find("</t>") { Some(e) => e, None => break };
+        let end = match body.find("</t>") {
+            Some(e) => e,
+            None => break,
+        };
         out.push_str(&unescape(&body[..end]));
         rest = &body[end + 4..];
     }
@@ -83,8 +104,13 @@ fn texts_of(s: &str) -> String {
 
 /// 列字母（A=0, B=1, ..., AA=26）转索引
 fn col_index(ref_text: &str) -> Option<usize> {
-    let letters: String = ref_text.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
-    if letters.is_empty() { return None; }
+    let letters: String = ref_text
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect();
+    if letters.is_empty() {
+        return None;
+    }
     let mut n = 0usize;
     for c in letters.bytes() {
         n = n * 26 + (c.to_ascii_uppercase() - b'A') as usize + 1;
@@ -98,7 +124,10 @@ fn parse_shared(xml: &str) -> Vec<String> {
     let mut rest = xml;
     while let Some(p) = rest.find("<si") {
         let after = &rest[p + 3..];
-        let close = match after.find("</si>") { Some(c) => c, None => break };
+        let close = match after.find("</si>") {
+            Some(c) => c,
+            None => break,
+        };
         let item = &after[..close];
         out.push(texts_of(item));
         rest = &after[close + 5..];
@@ -128,10 +157,16 @@ fn parse_sheet(xml: &str, shared: &[String]) -> Vec<Vec<String>> {
     let mut rest = xml;
     while let Some(p) = rest.find("<row") {
         let after_open = &rest[p + 4..];
-        let gt = match after_open.find('>') { Some(g) => g, None => break };
+        let gt = match after_open.find('>') {
+            Some(g) => g,
+            None => break,
+        };
         let row_start = p + 4 + gt + 1;
         let row_xml = &rest[row_start..];
-        let row_end = match row_xml.find("</row>") { Some(e) => e, None => break };
+        let row_end = match row_xml.find("</row>") {
+            Some(e) => e,
+            None => break,
+        };
         let row_content = &row_xml[..row_end];
 
         let mut cells: Vec<(usize, String)> = Vec::new();
@@ -139,7 +174,10 @@ fn parse_sheet(xml: &str, shared: &[String]) -> Vec<Vec<String>> {
         let mut auto_col = 0usize;
         while let Some(cp) = cs.find("<c") {
             let c_after = &cs[cp + 2..];
-            let c_gt = match c_after.find('>') { Some(g) => g, None => break };
+            let c_gt = match c_after.find('>') {
+                Some(g) => g,
+                None => break,
+            };
             // 自闭合 <c .../> 跳过
             let head = &c_after[..c_gt];
             let body_start = cp + 2 + c_gt + 1;
@@ -159,9 +197,16 @@ fn parse_sheet(xml: &str, shared: &[String]) -> Vec<Vec<String>> {
             cells.push((col, text));
             cs = next;
         }
-        let max_col = cells.iter().map(|(c, _)| *c).max().map(|m| m + 1).unwrap_or(0);
+        let max_col = cells
+            .iter()
+            .map(|(c, _)| *c)
+            .max()
+            .map(|m| m + 1)
+            .unwrap_or(0);
         let mut row = vec![String::new(); max_col];
-        for (c, t) in cells { row[c] = t; }
+        for (c, t) in cells {
+            row[c] = t;
+        }
         rows.push(row);
         rest = &row_xml[row_end + 6..];
     }
@@ -193,7 +238,8 @@ fn read_entry(archive: &mut zip::ZipArchive<Cursor<Vec<u8>>>, name: &str) -> Opt
 /// 主入口：xlsx 字节 → 九列 TSV 字符串
 pub fn xlsx_to_char_tsv(bytes: &[u8]) -> Result<String, String> {
     let cur = Cursor::new(bytes.to_vec());
-    let mut archive = zip::ZipArchive::new(cur).map_err(|e| format!("不是有效的 xlsx（zip 损坏）：{}", e))?;
+    let mut archive =
+        zip::ZipArchive::new(cur).map_err(|e| format!("不是有效的 xlsx（zip 损坏）：{}", e))?;
 
     let shared = read_entry(&mut archive, "xl/sharedStrings.xml")
         .map(|s| parse_shared(&s))
@@ -204,7 +250,9 @@ pub fn xlsx_to_char_tsv(bytes: &[u8]) -> Result<String, String> {
         .or_else(|| read_entry(&mut archive, "xl/worksheets/sheet1.xml"))
         .ok_or_else(|| "找不到工作表 sheet1.xml".to_string())?;
     let rows = parse_sheet(&sheet, &shared);
-    if rows.is_empty() { return Err("角色表是空的".to_string()); }
+    if rows.is_empty() {
+        return Err("角色表是空的".to_string());
+    }
 
     // 定位表头行：某行中命中的别名列数 >= 2
     let mut header_idx = None;
@@ -213,16 +261,26 @@ pub fn xlsx_to_char_tsv(bytes: &[u8]) -> Result<String, String> {
         let mut hit = 0;
         for cell in row {
             let key = cell.trim().to_lowercase();
-            if COLS.iter().enumerate().any(|(i, _)| aliases(i).iter().any(|a| *a == key)) {
+            if COLS
+                .iter()
+                .enumerate()
+                .any(|(i, _)| aliases(i).iter().any(|a| *a == key))
+            {
                 hit += 1;
             }
         }
-        if hit > best { best = hit; header_idx = Some(ri); }
+        if hit > best {
+            best = hit;
+            header_idx = Some(ri);
+        }
     }
 
     let (header, data_rows) = if best >= 2 {
         let hi = header_idx.unwrap();
-        (Some(&rows[hi]), rows.iter().skip(hi + 1).cloned().collect::<Vec<_>>())
+        (
+            Some(&rows[hi]),
+            rows.iter().skip(hi + 1).cloned().collect::<Vec<_>>(),
+        )
     } else {
         (None, rows.clone())
     };
@@ -233,15 +291,21 @@ pub fn xlsx_to_char_tsv(bytes: &[u8]) -> Result<String, String> {
         for (src, cell) in h.iter().enumerate() {
             let key = cell.trim().to_lowercase();
             for i in 0..9 {
-                if aliases(i).iter().any(|a| *a == key) { map[i] = Some(src); }
+                if aliases(i).iter().any(|a| *a == key) {
+                    map[i] = Some(src);
+                }
             }
         }
     } else {
         // 无表头：按顺序对位（标准九列）
-        for i in 0..9 { map[i] = Some(i); }
+        for i in 0..9 {
+            map[i] = Some(i);
+        }
     }
     // Name 列必须有
-    if map[0].is_none() { return Err("找不到「名字/Name」列".to_string()); }
+    if map[0].is_none() {
+        return Err("找不到「名字/Name」列".to_string());
+    }
 
     // 输出 TSV
     let mut out = String::new();
@@ -253,12 +317,20 @@ pub fn xlsx_to_char_tsv(bytes: &[u8]) -> Result<String, String> {
             let v = map[i].and_then(|c| row.get(c)).cloned().unwrap_or_default();
             let v = v.trim().replace('\t', " ").replace('\n', " ");
             let v = if v.is_empty() {
-                if i == 5 || i == 6 { "0".to_string() } else { "NA".to_string() }
-            } else { v };
+                if i == 5 || i == 6 {
+                    "0".to_string()
+                } else {
+                    "NA".to_string()
+                }
+            } else {
+                v
+            };
             vals.push(v);
         }
         // 跳过完全空行或名字为空的行
-        if vals[0].is_empty() || vals[0] == "NA" { continue; }
+        if vals[0].is_empty() || vals[0] == "NA" {
+            continue;
+        }
         out.push_str(&vals.join("\t"));
         out.push('\n');
     }
@@ -276,8 +348,13 @@ mod tests {
             let mut zw = zip::ZipWriter::new(Cursor::new(&mut buf));
             let opts = zip::write::SimpleFileOptions::default()
                 .compression_method(zip::CompressionMethod::Deflated);
-            let ss = format!("<?xml version=\"1.0\"?><sst>{}</sst>",
-                shared.iter().map(|s| format!("<si><t>{}</t></si>", s)).collect::<String>());
+            let ss = format!(
+                "<?xml version=\"1.0\"?><sst>{}</sst>",
+                shared
+                    .iter()
+                    .map(|s| format!("<si><t>{}</t></si>", s))
+                    .collect::<String>()
+            );
             zw.start_file("xl/sharedStrings.xml", opts).unwrap();
             zw.write_all(ss.as_bytes()).unwrap();
             zw.start_file("xl/worksheets/sheet1.xml", opts).unwrap();
@@ -295,17 +372,23 @@ mod tests {
             <row r=\"2\"><c r=\"A2\" t=\"s\"><v>3</v></c><c r=\"B2\" t=\"s\"><v>4</v></c><c r=\"F2\"><v>210</v></c></row>\
             <row r=\"3\"><c r=\"A3\" t=\"s\"><v>5</v></c><c r=\"B3\" t=\"s\"><v>4</v></c><c r=\"F3\"><v>195</v></c></row>\
             </sheetData></worksheet>";
-        let bytes = make_xlsx(&["名字", "差分", "语速", "柳在宽", "default", "崔允"], sheet);
+        let bytes = make_xlsx(
+            &["名字", "差分", "语速", "柳在宽", "default", "崔允"],
+            sheet,
+        );
         let tsv = xlsx_to_char_tsv(&bytes).unwrap();
         let lines: Vec<&str> = tsv.lines().collect();
-        assert_eq!(lines[0], "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\tHeader\tHitPoint");
+        assert_eq!(
+            lines[0],
+            "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\tHeader\tHitPoint"
+        );
         assert_eq!(lines.len(), 3, "表头 + 2 行");
         let r1: Vec<&str> = lines[1].split('\t').collect();
         assert_eq!(r1[0], "柳在宽");
         assert_eq!(r1[1], "default");
         assert_eq!(r1[5], "210");
         assert_eq!(r1[2], "NA"); // 缺列补 NA
-        assert_eq!(r1[6], "0");  // 缺列补 0
+        assert_eq!(r1[6], "0"); // 缺列补 0
         let r2: Vec<&str> = lines[2].split('\t').collect();
         assert_eq!(r2[0], "崔允");
     }

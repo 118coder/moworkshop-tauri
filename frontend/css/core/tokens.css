@@ -14,7 +14,27 @@
 @layer tokens {
 
 :root {
+  /* 普通模式可选阅读主题，不改变其他工作区。 */
+  --scriptSize:var(--fs-3); --logSize:var(--fs-3);
+  --monokai-bg:#272822;
+  --monokai-fg:#f8f8f2;
+  --monokai-speaker:#66d9ef;
+  --monokai-keyword:#f92672;
+  --monokai-media:#e6db74;
+  --monokai-sound:#a6e22e;
+  --monokai-move:#ae81ff;
+  --monokai-comment:#b1ad98;
+  --monokai-fx:#fd971f;
+  --monokai-rich:#a1e8d1;
+
   color-scheme: light;
+  /* 镜头本使用固定的暗色监看区，避免明暗主题改变预览的观感。 */
+  --reel-base: #1e2638;
+  --reel-screen: #101321;
+  --reel-ink: #f6f8ff;
+  --reel-secondary: #c0cee6;
+  --reel-highlight: #ffd361;
+  --reel-on-highlight: #132044;
 
   /* ---------- 表面【必填】---------- */
   --bg-app: #f3f4f6;         /* 应用最底色：面板之间、舞台背后 */
@@ -232,4 +252,55 @@
   --shadow-3: 0 4px 8px rgba(0, 0, 0, .45), 0 28px 60px -16px rgba(0, 0, 0, .75);
 }
 
+}
+
+@layer tokens {
+html[data-script-palette="ayu-dark"] {
+  --monokai-bg:#0d1017;
+  --monokai-fg:#e6e1cf;
+  --monokai-speaker:#59c2ff;
+  --monokai-keyword:#ff8f40;
+  --monokai-media:#e6b450;
+  --monokai-sound:#aad94c;
+  --monokai-move:#d2a6ff;
+  --monokai-comment:#a0a8b1;
+  --monokai-fx:#f07178;
+  --monokai-rich:#95e6cb;
+}
+html[data-script-palette="ayu-light"] {
+  --monokai-bg:#fafafa;
+  --monokai-fg:#343b44;
+  --monokai-speaker:#00649c;
+  --monokai-keyword:#924000;
+  --monokai-media:#765400;
+  --monokai-sound:#426c00;
+  --monokai-move:#6b48a2;
+  --monokai-comment:#596470;
+  --monokai-fx:#b82947;
+  --monokai-rich:#006965;
+}
+html[data-script-palette="dracula"] {
+  --monokai-bg:#282a36;
+  --monokai-fg:#f8f8f2;
+  --monokai-speaker:#8be9fd;
+  --monokai-keyword:#ff79c6;
+  --monokai-media:#f1fa8c;
+  --monokai-sound:#50fa7b;
+  --monokai-move:#bd93f9;
+  --monokai-comment:#a0b1d7;
+  --monokai-fx:#ffb86c;
+  --monokai-rich:#ffb1b1;
+}
+html[data-script-palette="mariana"] {
+  --monokai-bg:#303841;
+  --monokai-fg:#f8f8f2;
+  --monokai-speaker:#8ac6f2;
+  --monokai-keyword:#f590ad;
+  --monokai-media:#f9cb8b;
+  --monokai-sound:#a8d99c;
+  --monokai-move:#c6a4ed;
+  --monokai-comment:#a9b4be;
+  --monokai-fx:#ffa579;
+  --monokai-rich:#7fdbca;
+}
 }

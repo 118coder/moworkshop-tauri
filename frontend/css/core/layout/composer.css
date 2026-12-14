@@ -1,0 +1,95 @@
+@layer structure {
+#composer{display:none;position:fixed;left:var(--rail-w);top:var(--top-h);right:0;bottom:var(--status-h);z-index:61;--cm-label:208px;grid-template-columns:clamp(218px,17vw,288px) minmax(0,1fr) clamp(264px,20vw,350px);grid-template-rows:49px minmax(0,1fr) var(--cm-height,clamp(207px,34vh,380px));gap:1px}
+body[data-mode=stage][data-composer='1'] #composer{display:grid}
+body[data-mode=stage][data-composer='1'] #perfStudio{display:none}
+#composer>*{min-width:0;min-height:0;overflow:hidden}
+#composer :where(button,.cm-line,.cm-mode,.cm-mode b,.cm-duration,.cm-insp-title,.cm-insp-title b,.cm-keybar,.cm-filter,.cm-tabs,#cmHead,.cm-label,.cm-saved>div){display:flex;align-items:center;gap:6px}
+#composer :is(button,input,select){height:29px;min-width:0;padding:0 8px}
+#composer button{justify-content:center;white-space:nowrap;flex-shrink:0}
+#composer svg{width:16px;height:16px;flex:none}
+#composer .grow{flex:1}
+#composer #cmHead{grid-column:1/-1;gap:9px;padding:0 12px;overflow:auto;white-space:nowrap}
+#composer .cm-mode{padding:3px;gap:2px;flex:none}
+#composer .cm-mode b{height:30px;padding:0 10px}
+#composer #cmTitle{width:clamp(145px,17vw,320px);min-width:110px}
+#composer #cmDuration{width:75px}#composer .cm-duration{margin-left:8px}
+#cmLibrary,.cm-preview,.cm-bottom{display:flex;flex-direction:column}
+#composer .cm-tabs{padding:8px 8px 6px;gap:2px}
+#composer .cm-tabs button{flex:1 1 auto;padding:0 5px}
+#composer .cm-list,#cmControls{padding:0 13px 15px;overflow:auto;min-height:0;overscroll-behavior:contain}
+#composer h3{margin:14px 0 8px;display:flex;align-items:center;justify-content:space-between}
+#composer :is(.cm-types,.cm-presets,.cm-pair){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#composer .cm-types button{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;gap:2px 8px;text-align:left;height:56px;padding:8px}
+#composer .cm-types svg{grid-row:1/3;width:20px;height:20px}
+#composer .cm-battle{display:grid;grid-template-columns:1fr auto;text-align:left;width:100%;height:62px;gap:4px;padding:10px 12px}
+#composer .cm-battle svg{grid-column:2;grid-row:1/3}
+#composer .cm-slot{width:100%;text-align:left;height:46px;justify-content:flex-start;gap:9px}
+#composer .cm-slot span{flex:1;min-width:0}
+#composer :is(.cm-slot span,.cm-slot small,.cm-label span,.cm-presets button){display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#composer .cm-saved{padding:10px 0;overflow-wrap:anywhere}#composer .cm-saved>div{margin-top:6px}
+#composer .cm-filter{padding:8px;flex-wrap:wrap}#composer .cm-filter>*{width:100%}
+#cmViewport{flex:1;container-type:size;display:grid;place-items:center;min-height:0;margin:10px}
+#cmStage{position:relative;width:min(100cqw,177.77778cqh);aspect-ratio:16/9;overflow:hidden;user-select:none}
+#cmCanvas{display:block;width:100%;height:100%;touch-action:none}
+#cmSelection,#cmWarn{position:absolute;pointer-events:none}#cmWarn{bottom:5%;left:5%;padding:4px 10px}
+#composer .cm-player{padding:5px 12px;gap:5px}#composer #cmFrame{width:64px}#composer #cmPlay{width:38px}
+#composer .cm-insp-title{height:45px}
+#composer fieldset{display:grid;gap:9px;padding:10px 0 0;min-width:0;margin:0}
+#composer fieldset label{display:flex;align-items:center;justify-content:space-between;gap:7px;min-width:0;white-space:nowrap}
+#composer fieldset :is(input,select){flex:1;max-width:72%;width:0}
+#composer .cm-pair label{display:grid;gap:3px;grid-template-columns:minmax(0,1fr)}
+#composer .cm-pair :is(input,select){max-width:100%;width:100%}
+#composer fieldset h3{margin:3px 0 0;padding-top:10px}
+#composer .cm-keybar button:nth-child(2),#composer fieldset .cm-line button{flex:1}
+#composer p{margin:4px 0 8px;white-space:normal}
+#composer .cm-bottom{grid-column:1/-1}
+#composer .cm-tools{padding:5px 12px;gap:3px;overflow-x:auto;flex:none;white-space:nowrap}
+#composer .cm-tools b{margin-right:12px}#composer .cm-tools i{height:19px;margin:0 5px}
+#composer #cmZoom{min-width:32px;text-align:center}
+#cmTracks{flex:1;overflow:auto;user-select:none;overscroll-behavior:contain}
+.cm-sheet{position:relative;min-height:100%;padding-bottom:12px}
+.cm-row{display:grid;grid-template-columns:var(--cm-label) minmax(0,1fr);height:32px;scroll-margin-top:26px}
+#composer .cm-label{position:sticky;left:0;z-index:3;gap:0;padding-left:7px;min-width:0}
+#composer .cm-label button{height:26px;padding:0 5px}#composer .cm-label button:last-child{flex:1;justify-content:flex-start;overflow:hidden}
+.cm-ruler{height:26px;position:sticky;top:0;z-index:4}
+.cm-track{position:relative;touch-action:none;margin:0 10px}
+.cm-ruler span{position:absolute;top:3px;bottom:0;padding-left:4px;overflow:hidden;max-width:100%}
+.cm-clip{position:absolute;top:4px;bottom:4px;min-width:3px}
+.cm-clip i{position:absolute;top:0;bottom:0;width:min(9px,40%)}.cm-clip i:first-child{left:0}.cm-clip i:last-child{right:0}
+#composer button.cm-dot{position:absolute;top:50%;padding:0;width:10px;height:10px;transform:translate(-50%,-50%) rotate(45deg)}
+#cmNeedle{position:absolute;top:0;bottom:0;width:2px;z-index:2;pointer-events:none}
+#cmNeedle:before{content:'';position:absolute;left:-5px;top:25px;width:12px;height:10px;clip-path:polygon(0 0,100% 0,100% 50%,50% 100%,0 50%)}
+@media(max-width:1250px){#composer .cm-tools small,#composer .cm-state{display:none}#composer .cm-types button{gap:2px 4px;padding:5px}#composer #cmHead{gap:4px}#composer .cm-player{gap:1px;padding-inline:5px}}
+@media(max-width:1000px){#composer{grid-template-columns:202px minmax(300px,1fr) 235px;overflow:auto}#composer .cm-list,#cmControls{padding-inline:8px}#composer .cm-player{flex-wrap:wrap}}
+@media(max-height:720px){#composer{grid-template-rows:43px minmax(220px,1fr) var(--cm-height,185px);overflow:auto}}
+}
+
+@layer structure {
+#cmSelection i{position:absolute;width:14px;height:14px;right:-7px;pointer-events:auto;touch-action:none}
+#cmSelection [data-handle=scale]{bottom:6%}
+#cmSelection [data-handle=rotate]{top:6%}
+#composer fieldset [data-cm^="animate:"]{height:24px;width:24px;padding:0}
+#composer #cmResize{height:5px;flex:none;touch-action:none}
+#composer .cm-clip i{width:min(7px,30%)}
+
+
+#composer .cm-player{min-height:38px}
+#composer .cm-pair label{display:flex;flex-direction:column;align-items:stretch;gap:3px}
+#composer .cm-pair :is(input,select){flex:auto}
+}
+
+@layer structure {
+#composer .cm-battle{justify-content:stretch}
+#composer .cm-types button{justify-content:stretch}
+#composer .cm-track .cm-dot{top:38%}
+#composer .cm-clip i{top:45%;width:min(10px,42%);z-index:1}
+#composer .cm-track{overflow:visible}
+#composer .cm-ruler .cm-track{overflow:hidden}
+#composer .cm-tabs button{overflow:hidden}
+#composer #cmFrame{width:72px}
+#composer .cm-tools small{overflow:hidden;text-overflow:ellipsis}
+#composer .cm-list>button[data-cm=download],#composer .cm-list>button[data-cm=import]{width:100%;margin:4px 0}
+#composer .cm-list .cm-battle small{white-space:normal}
+#composer .cm-bottom .cm-tools{min-height:39px}
+@media(max-width:1300px){#composer .cm-types svg{width:16px;height:16px}#composer .cm-types button{padding-inline:5px;gap:2px 4px}}
+}

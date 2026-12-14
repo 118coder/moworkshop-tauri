@@ -33,7 +33,7 @@ def find_edge():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", default="http://127.0.0.1:8799")
+    ap.add_argument("--base", default="http://127.0.0.1:8787")
     ap.add_argument("--json", action="store_true", help="输出 JSON")
     ap.add_argument("--selftest-param", default="?selftest=1")
     ap.add_argument("--timeout", type=int, default=120)

@@ -18,19 +18,39 @@ pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 ///
 /// 因此：凭空增加 `Prop` / `HitPoint` / `Dice` 到文件，原版解析一律 SyntaxsError。
 pub const SUPPORTED_MEDIA_TYPES: &[&str] = &[
-    "Pos", "FreePos", "PosGrid", "BezierCurve",
-    "Text", "StrokeText", "RichText", "HPLabel",
-    "Bubble", "Balloon", "DynamicBubble", "ChatWindow",
-    "Animation", "Sprite", "GroupedAnimation", "BuiltInAnimation",
-    "Background", "BGM", "Audio",
+    "Pos",
+    "FreePos",
+    "PosGrid",
+    "BezierCurve",
+    "Text",
+    "StrokeText",
+    "RichText",
+    "HPLabel",
+    "Bubble",
+    "Balloon",
+    "DynamicBubble",
+    "ChatWindow",
+    "Animation",
+    "Sprite",
+    "GroupedAnimation",
+    "BuiltInAnimation",
+    "Background",
+    "BGM",
+    "Audio",
 ];
 
 pub const FORMULAS: &[&str] = &[
-    "linear", "quadratic", "quadraticR", "sigmoid", "right", "left", "sincurve",
+    "linear",
+    "quadratic",
+    "quadraticR",
+    "sigmoid",
+    "right",
+    "left",
+    "sincurve",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(default, rename_all = "camelCase")]
 pub struct Config {
     pub width: u32,
     pub height: u32,
@@ -45,8 +65,14 @@ impl Default for Config {
             height: 1080,
             frame_rate: 30,
             zorder: vec![
-                "BG2".into(), "BG1".into(), "Bb".into(), "BbS".into(),
-                "Am3".into(), "Am2".into(), "Am1".into(), "AmS".into(),
+                "BG2".into(),
+                "BG1".into(),
+                "Bb".into(),
+                "BbS".into(),
+                "Am3".into(),
+                "Am2".into(),
+                "Am1".into(),
+                "AmS".into(),
             ],
         }
     }
@@ -117,8 +143,12 @@ pub struct CharRow {
 }
 
 impl CharRow {
-    pub fn get(&self, key: &str) -> Option<&str> { self.fields.get(key).map(|s| s.as_str()) }
-    pub fn key(&self) -> String { format!("{}.{}", self.name, self.subtype) }
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.fields.get(key).map(|s| s.as_str())
+    }
+    pub fn key(&self) -> String {
+        format!("{}.{}", self.name, self.subtype)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -133,8 +163,20 @@ pub struct CharacterTable {
 impl Default for CharacterTable {
     fn default() -> Self {
         Self {
-            columns: ["Name", "Subtype", "Animation", "Bubble", "Voice", "SpeechRate", "PitchRate", "Header", "HitPoint"]
-                .into_iter().map(String::from).collect(),
+            columns: [
+                "Name",
+                "Subtype",
+                "Animation",
+                "Bubble",
+                "Voice",
+                "SpeechRate",
+                "PitchRate",
+                "Header",
+                "HitPoint",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect(),
             rows: vec![],
             custom: vec![],
             header: "Name".into(),
@@ -145,13 +187,23 @@ impl Default for CharacterTable {
 impl CharacterTable {
     pub fn get_char(&self, name: &str, subtype: Option<&str>) -> Option<&CharRow> {
         let sub = subtype.unwrap_or("default");
-        self.rows.iter().find(|r| r.name == name && r.subtype == sub)
-            .or_else(|| self.rows.iter().find(|r| r.name == name && r.subtype == "default"))
+        self.rows
+            .iter()
+            .find(|r| r.name == name && r.subtype == sub)
+            .or_else(|| {
+                self.rows
+                    .iter()
+                    .find(|r| r.name == name && r.subtype == "default")
+            })
             .or_else(|| self.rows.iter().find(|r| r.name == name))
     }
     /// 该角色所有可用差分
     pub fn variants(&self, name: &str) -> Vec<String> {
-        self.rows.iter().filter(|r| r.name == name).map(|r| r.subtype.clone()).collect()
+        self.rows
+            .iter()
+            .filter(|r| r.name == name)
+            .map(|r| r.subtype.clone())
+            .collect()
     }
 }
 
@@ -199,11 +251,16 @@ pub enum PosExpr {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub enum PosOp { Add, Sub }
+pub enum PosOp {
+    Add,
+    Sub,
+}
 
 impl PosExpr {
     pub fn eval<F>(&self, resolve: &F) -> Option<(i64, i64)>
-    where F: Fn(&str, Option<(usize, usize)>) -> Option<(i64, i64)> {
+    where
+        F: Fn(&str, Option<(usize, usize)>) -> Option<(i64, i64)>,
+    {
         match self {
             PosExpr::Tuple(x, y) => Some((*x, *y)),
             PosExpr::Bracket(x, y) => Some((*x, *y)),
@@ -230,14 +287,26 @@ pub struct SettingValue {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum SettingValueType { Method, Digit, Float, Function, Text }
+pub enum SettingValueType {
+    Method,
+    Digit,
+    Float,
+    Function,
+    Text,
+}
 
 impl SettingValue {
     pub fn method(m: MethodSpec) -> Self {
-        Self { value_type: SettingValueType::Method, value: serde_json::to_value(m).unwrap_or_default() }
+        Self {
+            value_type: SettingValueType::Method,
+            value: serde_json::to_value(m).unwrap_or_default(),
+        }
     }
     pub fn text(t: impl Into<String>) -> Self {
-        Self { value_type: SettingValueType::Text, value: serde_json::Value::String(t.into()) }
+        Self {
+            value_type: SettingValueType::Text,
+            value: serde_json::Value::String(t.into()),
+        }
     }
     pub fn as_text(&self) -> String {
         match &self.value {
@@ -249,7 +318,11 @@ impl SettingValue {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum PlaceKind { Background, Animation, Bubble }
+pub enum PlaceKind {
+    Background,
+    Animation,
+    Bubble,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -262,13 +335,21 @@ pub struct InlineBubble {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum SectionMark { Start, End, Ref, Plain }
+pub enum SectionMark {
+    Start,
+    End,
+    Ref,
+    Plain,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum StatementKind {
     Blank,
-    Comment { text: String, section: Option<SectionMark> },
+    Comment {
+        text: String,
+        section: Option<SectionMark>,
+    },
     Dialog {
         characters: Vec<CharacterRef>,
         inline_method: Option<MethodSpec>,
@@ -282,17 +363,42 @@ pub enum StatementKind {
         target: String,
         bubble: Option<InlineBubble>,
     },
-    Set { target: String, value: SettingValue },
-    Move { target: String, expr: PosExpr },
-    Table { target: String, value: String },
-    Music { target: String },
-    Clear { target: String },
-    HitPoint { character: String, max: i64, current: i64, delta: i64 },
-    Dice { items: Vec<DiceItem> },
-    Wait { frames: u64 },
+    Set {
+        target: String,
+        value: SettingValue,
+    },
+    Move {
+        target: String,
+        expr: PosExpr,
+    },
+    Table {
+        target: String,
+        value: String,
+    },
+    Music {
+        target: String,
+    },
+    Clear {
+        target: String,
+    },
+    HitPoint {
+        character: String,
+        max: i64,
+        current: i64,
+        delta: i64,
+    },
+    Dice {
+        items: Vec<DiceItem>,
+    },
+    Wait {
+        frames: u64,
+    },
     /// 摸工坊扩展：<fx> / <camera> / <weather> / <prop> / <title>，
     /// 以及演出扩展 <particle> / <curtain> / <transition> / <act> / <video> / <at> / <perf>
-    Extension { name: String, body: String },
+    Extension {
+        name: String,
+        body: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -361,7 +467,14 @@ pub struct GlobalOverride {
 
 impl Default for GlobalOverride {
     fn default() -> Self {
-        Self { master_volume: 0.8, bgm_volume: 0.55, speed_scale: 1.0, auto_hold: 8, subtitles: false, safe_area: false }
+        Self {
+            master_volume: 0.8,
+            bgm_volume: 0.55,
+            speed_scale: 1.0,
+            auto_hold: 8,
+            subtitles: false,
+            safe_area: false,
+        }
     }
 }
 
@@ -393,7 +506,9 @@ pub struct FxSpec {
     pub color: Option<String>,
 }
 
-fn one() -> f64 { 1.0 }
+fn one() -> f64 {
+    1.0
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -537,6 +652,7 @@ pub struct BackgroundState {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SpriteState {
+    pub persistent: bool,
     pub name: String,
     pub slot: usize,
     pub x: f64,
@@ -556,6 +672,8 @@ pub struct SpriteState {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct BubbleState {
+    pub persistent: bool,
+    pub start_frame: u64,
     pub media: String,
     /// 气泡底图绝对路径（回声工坊的整图对话窗）。空 = 用程序绘制。
     pub image: String,
@@ -589,6 +707,48 @@ pub struct BubbleState {
     pub name_plate: bool,
     /// 是否为旁白字幕条
     pub caption: bool,
+    /// 聊天窗历史快照下标。历史本体放在 timeline.chat_windows，
+    /// 每个画面段只带这个编号，避免逐段复制整段聊天。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chat_history: Option<usize>,
+}
+
+/// 聊天窗中的一条消息。子气泡仍复用 BubbleState 的完整几何与文本字段。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChatEntryState {
+    /// 子气泡键，例如“白”“红”。它不参与显示，只用于校验和清空。
+    pub key: String,
+    /// left / right
+    pub align: String,
+    /// 与这条消息同侧的小头像（Animation 的图片键），空 = 无头像。
+    pub animation: String,
+    pub bubble: BubbleState,
+}
+
+/// 某一帧可见的一份聊天窗历史。编译器只在追加或清空时生成新快照，
+/// 画面段仅保存下标，所以连续播放和直接跳帧都能复用同一份可复现状态。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChatWindowState {
+    pub window: String,
+    /// 母窗底图绝对路径。空 = 画内置聊天窗底框。
+    pub image: String,
+    pub image_scale: f64,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    /// 子气泡内容区（绝对坐标）。
+    pub content_x: f64,
+    pub content_y: f64,
+    pub content_w: f64,
+    pub content_h: f64,
+    pub am_left: f64,
+    pub am_right: f64,
+    pub sub_distance: f64,
+    /// 旧消息在前、新消息在后。
+    pub messages: Vec<ChatEntryState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -633,6 +793,10 @@ pub struct WeatherState {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct HpState {
+    pub start: u64,
+    pub end: u64,
+    pub begin: i64,
+    pub finish: i64,
     pub max: i64,
     pub current: i64,
     pub delta: i64,
@@ -641,6 +805,8 @@ pub struct HpState {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DiceState {
+    pub start: u64,
+    pub end: u64,
     pub items: Vec<DiceRoll>,
     pub rolled: bool,
 }
@@ -837,6 +1003,8 @@ pub struct Timeline {
     /// 每条剧本指令的起止时间（与 script 逐行对应，含空行注释）
     pub stmts: Vec<StmtTime>,
     pub blocks: Vec<Block>,
+    /// 聊天窗的历史快照池。segment.scene.bubbles[].chatHistory 指向这里。
+    pub chat_windows: Vec<ChatWindowState>,
     /// 用到的最大轨道号
     pub max_track: u32,
     /// 占时间的段在 segments 里的下标（不下发；反序列化后第一次查询时重算）
@@ -846,25 +1014,43 @@ pub struct Timeline {
 
 impl Timeline {
     pub fn segment_at(&self, frame: u64) -> Option<&Segment> {
-        if self.segments.is_empty() { return None; }
+        if self.segments.is_empty() {
+            return None;
+        }
         // 「占时间的段」下标表只算一次；之后每帧查询都是二分，不再整表扫描（长工程才不卡）
         let real = self.real.get_or_init(|| {
-            self.segments.iter().enumerate()
-                .filter(|(_, s)| s.frames > 0).map(|(i, _)| i as u32).collect()
+            self.segments
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.frames > 0)
+                .map(|(i, _)| i as u32)
+                .collect()
         });
-        if real.is_empty() { return None; }
+        if real.is_empty() {
+            return None;
+        }
         let frame = frame.min(self.total_frames.saturating_sub(1));
         let segs = &self.segments;
         let mut lo = 0usize;
         let mut hi = real.len();
         while lo < hi {
             let mid = (lo + hi) / 2;
-            if segs[real[mid] as usize].start > frame { hi = mid; } else { lo = mid + 1; }
+            if segs[real[mid] as usize].start > frame {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
         }
-        if lo == 0 { return Some(&segs[real[0] as usize]); }
+        if lo == 0 {
+            return Some(&segs[real[0] as usize]);
+        }
         let idx = real[(lo - 1).min(real.len() - 1)] as usize;
         let seg = &segs[idx];
-        if frame <= seg.end { Some(seg) } else { None }
+        if frame <= seg.end {
+            Some(seg)
+        } else {
+            None
+        }
     }
     pub fn index_at(&self, frame: u64) -> Option<usize> {
         self.segment_at(frame).map(|s| s.index)

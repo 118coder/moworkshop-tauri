@@ -1,0 +1,64 @@
+name: 晴窗 · Windows 单窗版
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/**']
+permissions:
+  contents: read
+concurrency:
+  group: atelier-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_INCREMENTAL: '0'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Cargo.toml
+            /Cargo.lock
+            /crates/
+            /src-tauri/
+            /frontend/
+            /tools/ci_windows.py
+            /tools/test_command_zh.mjs
+            /tools/script_roundtrip.py
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: 检查前端、Rust 单元测试和自包含集成测试
+        run: |
+          $ErrorActionPreference='Stop'
+          Get-ChildItem frontend -Recurse -File -Filter *.js | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE) { throw "脚本检查失败：$($_.Name)" }
+          }
+          cargo test --locked --workspace --lib --bins
+          if ($LASTEXITCODE) { throw '单元测试失败' }
+          # 两项 *parity.rs 依赖私有工程和原版数据，只在授权的本机运行。
+          cargo test --locked -p moworkshop-kernel --test snippets_context
+          if ($LASTEXITCODE) { throw '联想矩阵测试失败' }
+      - name: 构建本机服务与桌面宿主
+        run: |
+          cargo build --locked --release -p moworkshop-server -p moworkshop-cli
+          if ($LASTEXITCODE) { throw '服务构建失败' }
+          cargo build --locked --release --manifest-path src-tauri/Cargo.toml
+          if ($LASTEXITCODE) { throw '桌面宿主构建失败' }
+      - name: 中文指令、剧本双向往返、单窗自检及打包
+        run: python -B tools/ci_windows.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: MoWorkshop-Windows-${{ github.sha }}
+          path: portable/
+          retention-days: 10
+          if-no-files-found: error

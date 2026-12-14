@@ -27,6 +27,14 @@ jobs:
       - name: Build workspace (debug)
         run: cargo build --workspace
 
+      - name: Headless interface and media round-trip
+        run: |
+          python -X utf8 -B tools/test_headless.py target/debug/moworkshop.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -X utf8 -B tools/test_smart.py target/debug/moworkshop.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -X utf8 -B tools/test_relink.py target/debug/moworkshop.exe
+
       - name: Kernel tests (单元测试，不依赖本地工程样例)
         run: cargo test -p moworkshop-kernel --lib
 

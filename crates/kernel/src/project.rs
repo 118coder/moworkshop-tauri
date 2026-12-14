@@ -14,18 +14,35 @@ pub fn parse_doc(doc: &ProjectDoc) -> (Project, Diagnostics) {
     } else {
         match crate::media::parse_char_table_tsv(&doc.chars) {
             Ok(t) => t,
-            Err(e) => { diag.error(e); CharacterTable::default() }
+            Err(e) => {
+                diag.error(e);
+                CharacterTable::default()
+            }
         }
     };
     let mut config = doc.config.clone();
-    if config.width == 0 { config.width = 1920; }
-    if config.height == 0 { config.height = 1080; }
-    if config.frame_rate == 0 { config.frame_rate = 30; }
+    if config.width == 0 {
+        config.width = 1920;
+    }
+    if config.height == 0 {
+        config.height = 1080;
+    }
+    if config.frame_rate == 0 {
+        config.frame_rate = 30;
+    }
     let mut meta = doc.meta.clone();
-    if meta.name.trim().is_empty() { meta.name = "未命名工程".into(); }
-    if meta.look.trim().is_empty() { meta.look = "ink".into(); }
+    if meta.name.trim().is_empty() {
+        meta.name = "未命名工程".into();
+    }
+    if meta.look.trim().is_empty() {
+        meta.look = "ink".into();
+    }
     let project = Project {
-        meta, config, media, characters, script,
+        meta,
+        config,
+        media,
+        characters,
+        script,
         source: ProjectSource::default(),
         overrides: doc.overrides.clone(),
         portraits: doc.portraits.clone(),
@@ -49,7 +66,10 @@ pub fn remap_overrides(old: &str, new: &str, overrides: &Overrides) -> Overrides
     let old_lines: Vec<&str> = old.lines().collect();
     let new_lines: Vec<&str> = new.lines().collect();
     let pairs = align_lines(&old_lines, &new_lines);
-    let mut out = Overrides { global: overrides.global.clone(), lines: BTreeMap::new() };
+    let mut out = Overrides {
+        global: overrides.global.clone(),
+        lines: BTreeMap::new(),
+    };
     for (oi, ni) in pairs {
         if let Some(v) = overrides.lines.get(&(oi + 1).to_string()) {
             out.lines.insert((ni + 1).to_string(), v.clone());
@@ -60,20 +80,32 @@ pub fn remap_overrides(old: &str, new: &str, overrides: &Overrides) -> Overrides
 
 fn align_lines(a: &[&str], b: &[&str]) -> Vec<(usize, usize)> {
     // LCS（长度上限 4000，超出则退化为同位映射）
-    if a.len() * b.len() > 4_000_000 { return (0..a.len().min(b.len())).map(|i| (i, i)).collect(); }
+    if a.len() * b.len() > 4_000_000 {
+        return (0..a.len().min(b.len())).map(|i| (i, i)).collect();
+    }
     let (n, m) = (a.len(), b.len());
     let mut dp = vec![vec![0u16; m + 1]; n + 1];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            dp[i][j] = if a[i].trim() == b[j].trim() { dp[i + 1][j + 1] + 1 }
-                else { dp[i + 1][j].max(dp[i][j + 1]) };
+            dp[i][j] = if a[i].trim() == b[j].trim() {
+                dp[i + 1][j + 1] + 1
+            } else {
+                dp[i + 1][j].max(dp[i][j + 1])
+            };
         }
     }
     let (mut i, mut j) = (0, 0);
     let mut out = vec![];
     while i < n && j < m {
-        if a[i].trim() == b[j].trim() { out.push((i, j)); i += 1; j += 1; }
-        else if dp[i + 1][j] >= dp[i][j + 1] { i += 1; } else { j += 1; }
+        if a[i].trim() == b[j].trim() {
+            out.push((i, j));
+            i += 1;
+            j += 1;
+        } else if dp[i + 1][j] >= dp[i][j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
     }
     out
 }
@@ -90,12 +122,13 @@ pub fn sample_doc() -> ProjectDoc {
 [柳在宽.生气]:崔允，你最好解释一下。书房里为什么会有第二组脚印？
 [崔允.冷淡]:先进去。外面太冷，我不想在雪里跟你吵。
 <background><cross=24>:bg_hall
-<animation>:怀表
+<prop>:怀表
 [崔允.思考]:玄关的钟停在十一点四十七分。我上次来，它还走着。
 [柳在宽.default]:钟摆上有血。[b]很新。[/b]
 <dice>:(侦查,100,45,17)
 [KP]:骰子滚过地板，停在[b][fg:#E8B45A]17[/fg][/b]。成功。你注意到钟摆后面卡着一小片深色布料。
 [崔允.害怕]:那不是我的。
+<prop>:clear
 <background><black_pass_up_major=28>:bg_study
 <BGM>:音乐_弦乐
 <prop>:手电筒@(1268,612)
@@ -109,6 +142,7 @@ pub fn sample_doc() -> ProjectDoc {
 <camera>:push=1.18,shake=3
 <fx>:flash=0.55
 [KP]:雷声落下来的那一瞬，窗玻璃上映出第三个人影。
+<prop>:clear
 <background><cross=20>:bg_window
 <weather>:rain=heavy
 <BGM>:stop
@@ -159,10 +193,12 @@ bubble_caption = Bubble(pos=(196,132),size=(1528,232),font_size=31,line_limit=36
 音效_翻页 = Audio(filepath='sfx:paper')
 
 # 道具
-手电筒 = Prop(filepath='prop:flashlight',pos=(1268,612),scale=1.0,alpha=95)
-旧照片 = Prop(filepath='prop:photo',pos=(760,558),scale=1.0,alpha=100)
+怀表 = Animation(filepath='prop:watch',pos=(960,480),scale=1.0)
+手电筒 = Animation(filepath='prop:flashlight',pos=(1268,612),scale=1.0,alpha=95)
+旧照片 = Animation(filepath='prop:photo',pos=(760,558),scale=1.0,alpha=100)
 "#;
-    let chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\tHeader\tHitPoint\n\
+    let chars =
+        "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\tHeader\tHitPoint\n\
 KP\tdefault\tNA\tbubble_caption\tNA\t240\t0\t旁白\tNA\n\
 柳在宽\tdefault\tliu\tbubble_left\tNA\t205\t0\t柳在宽\tNA\n\
 柳在宽\t生气\tliu\tbubble_left\tNA\t195\t0\t柳在宽\tNA\n\
@@ -170,19 +206,28 @@ KP\tdefault\tNA\tbubble_caption\tNA\t240\t0\t旁白\tNA\n\
 崔允\tdefault\tcui\tbubble_right\tNA\t230\t0\t崔允\tNA\n\
 崔允\t冷淡\tcui\tbubble_right\tNA\t225\t0\t崔允\tNA\n\
 崔允\t思考\tcui\tbubble_right\tNA\t210\t0\t崔允\tNA\n\
-崔允\t开心\tcui\tbubble_right\tNA\t240\t0\t崔允\tNA\n";
+崔允\t开心\tcui\tbubble_right\tNA\t240\t0\t崔允\tNA\n\
+崔允\t害怕\tcui\tbubble_right\tNA\t210\t0\t崔允\tNA\n\
+老管家\tdefault\tNA\tbubble_caption\tNA\t190\t0\t老管家\tNA\n";
     let mut portraits = BTreeMap::new();
-    portraits.insert("柳在宽".to_string(), BTreeMap::from([
-        ("default".to_string(), "liu-normal".to_string()),
-        ("生气".to_string(), "liu-angry".to_string()),
-        ("释然".to_string(), "liu-relieved".to_string()),
-    ]));
-    portraits.insert("崔允".to_string(), BTreeMap::from([
-        ("default".to_string(), "cui-normal".to_string()),
-        ("冷淡".to_string(), "cui-cold".to_string()),
-        ("思考".to_string(), "cui-think".to_string()),
-        ("开心".to_string(), "cui-happy".to_string()),
-    ]));
+    portraits.insert(
+        "柳在宽".to_string(),
+        BTreeMap::from([
+            ("default".to_string(), "liu-normal".to_string()),
+            ("生气".to_string(), "liu-angry".to_string()),
+            ("释然".to_string(), "liu-relieved".to_string()),
+        ]),
+    );
+    portraits.insert(
+        "崔允".to_string(),
+        BTreeMap::from([
+            ("default".to_string(), "cui-normal".to_string()),
+            ("冷淡".to_string(), "cui-cold".to_string()),
+            ("思考".to_string(), "cui-think".to_string()),
+            ("开心".to_string(), "cui-happy".to_string()),
+            ("害怕".to_string(), "cui-normal".to_string()),
+        ]),
+    );
     ProjectDoc {
         meta: ProjectMeta {
             name: "雪夜旧宅".into(),
@@ -193,8 +238,27 @@ KP\tdefault\tNA\tbubble_caption\tNA\t240\t0\t旁白\tNA\n\
             look: "ink".into(),
         },
         config: Config::default(),
-        rgl: rgl.into(), media: media.into(), chars: chars.into(),
+        rgl: rgl.into(),
+        media: media.into(),
+        chars: chars.into(),
         overrides: Overrides::default(),
         portraits,
     }
+}
+/// 诊断教学单独提供，正常示例不带故障，练习只在此处注入三种真实问题。
+pub fn troubleshooting_doc() -> ProjectDoc {
+    let mut d = sample_doc();
+    d.meta.name = "雪夜旧宅 · 排错练习".into();
+    d.meta.describe = "在问题清单中找出缺少的角色、差分和立绘。".into();
+    d.chars = d
+        .chars
+        .lines()
+        .filter(|s| !s.starts_with("老管家\t") && !s.starts_with("崔允\t害怕\t"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if let Some(p) = d.portraits.get_mut("崔允") {
+        p.remove("害怕");
+    }
+    d.rgl = d.rgl.replace("<prop>:怀表", "<animation>:遗失的怀表");
+    d
 }

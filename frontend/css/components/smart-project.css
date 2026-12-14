@@ -1,0 +1,20 @@
+@layer components {
+.smart-grid{display:grid;grid-template-columns:1.08fr 1fr;gap:24px;font-size:13px;line-height:1.65;color:var(--fg-2)}
+#smartForm,.smart-proof{min-width:0;display:flex;flex-direction:column;gap:12px}
+#smartForm{border:0;margin:0;padding:0}#smartForm:disabled{opacity:.76}
+.smart-dialog .field{margin:0;min-width:0;display:grid;gap:5px;font-weight:500}
+.smart-dialog :is(input:not([type=checkbox]),textarea,select){min-width:0;width:100%;max-width:100%;box-sizing:border-box}
+.smart-half{display:grid;grid-template-columns:1fr 1fr;gap:12px}.smart-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.smart-row label{margin-right:auto}
+#smartText{min-height:125px;height:clamp(135px,21vh,245px);line-height:1.75;resize:vertical;font-size:14px;margin-top:-7px}
+.smart-dialog summary{cursor:pointer}#smartExternal label,.smart-dialog details label{margin-top:8px}
+.smart-proof{background:var(--bg-sunken);padding:18px;border-radius:var(--r-3);overflow-wrap:anywhere}
+#smartStat{color:var(--accent-ink);font-size:15px}#smartEmpty{margin:auto 6%;padding-block:30px}#smartEmpty b{color:var(--fg-1);font-size:16px}
+#smartEnds,#smartWarnings,#smartTarget{white-space:pre-wrap;line-height:1.8;font-size:13px;margin:12px 0}
+#smartEnds{padding:10px 14px;background:var(--bg-surface);border-radius:var(--r-2);color:var(--fg-1);max-height:16vh;overflow:auto}
+#smartPeople{max-height:20vh;overflow:auto}#smartPeople>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.8fr) auto;gap:10px;padding-block:8px;border-bottom:1px solid var(--line-1)}
+#smartWarnings,#smartNote.problem{color:var(--warn)}#smartNote{min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:1.6;max-height:12vh;overflow:auto}.smart-dialog .modal-foot .right{flex-shrink:0}
+@media(max-width:790px){.smart-grid{grid-template-columns:minmax(0,1fr);gap:16px}.smart-dialog .modal-foot{flex-wrap:wrap}.smart-proof{padding:12px}}
+}
+@layer components {
+.smart-books{max-height:24vh;overflow:auto}.smart-books .btn{display:flex;justify-content:space-between;gap:12px;width:100%;height:auto;padding:10px 12px;color:var(--accent-ink)}.smart-books span{min-width:0;overflow-wrap:anywhere;text-align:left;white-space:normal;color:var(--fg-1)}
+}

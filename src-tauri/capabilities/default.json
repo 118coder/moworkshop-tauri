@@ -1,15 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "摸工坊桌面应用权限：本地服务 + 文件对话框",
+  "description": "编辑操作均经本地服务，窗口不开放任意读写。",
   "windows": ["main"],
-  "permissions": [
-    "core:default",
-    "dialog:allow-open",
-    "dialog:allow-save",
-    "fs:allow-read-text-file",
-    "fs:allow-write-text-file",
-    { "identifier": "fs:allow-read", "allow": ["**"] },
-    { "identifier": "fs:allow-write", "allow": ["**"] }
-  ]
+  "permissions": ["core:default"]
 }

@@ -35,19 +35,13 @@
     setBoth(line, dist, pos) {
       const state = this.read();
       const cur = state[line] || { dist: '', pos: '', line: 0 };
-      if (dist !== null) cur.dist = dist === cur.dist ? '' : dist;
-      if (pos !== null) cur.pos = pos === cur.pos ? '' : pos;
-      const text = `# mw-pos:${line} dist=${cur.dist || '-'} pos=${cur.pos || '-'}`;
-      const markLine = cur.line;
-      return MW.mutateScript((a) => {
-        // 关键：注释行插入/删除后，目标行会移动；用「去掉旧标记 → 在原行后插新标记」保持语义绑在正文行上
-        let anchor = line; // 正文行号（原文数组里的位置）
-        if (markLine && markLine <= a.length && MARK.test(String(a[markLine - 1]))) {
-          a.splice(markLine - 1, 1);
-          if (markLine - 1 < anchor) anchor--;
-        }
-        a.splice(anchor, 0, text);
-        return a;
+      const same=(dist===null || dist===cur.dist) && (pos===null || pos===cur.pos);
+      if (dist!==null) cur.dist=same ? '' : dist;
+      if (pos!==null) cur.pos=same ? '' : pos;
+      const text=`# mw-pos:${line} dist=${cur.dist || '-'} pos=${cur.pos || '-'}`;
+      return MW.mutateScript(a=>{
+        if (cur.line) a[cur.line-1]=cur.dist || cur.pos ? text : '';
+        else if (cur.dist || cur.pos) a.push(text);
       }, `设置第 ${line} 行站位`);
     },
     set(line, key, val) { return this.setBoth(line, key === 'dist' ? val : null, key === 'pos' ? val : null); },
@@ -75,80 +69,58 @@
   }
 
   function openCharStudio(preselect) {
-    const chars = allChars();
-    let curName = preselect || (chars[0] && chars[0].name) || '';
-    const root = $('#modalRoot');
-    if (!root) return MW.toast('弹窗容器不存在', 'warn');
-
-    const draw = () => {
-      const ch = chars.find((c) => c.name === curName) || { name: curName, variants: ['default'] };
-      const info = MW.charInfo ? MW.charInfo(curName, 'default') : null;
-      const portrait = info && info.portraitPath;
-      root.innerHTML = `<div class="modal-scrim" data-close="1"></div>
-        <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="csTitle">
-          <div class="modal-head"><div class="mh-body"><div class="eyebrow">Cast</div><div class="modal-title" id="csTitle">角色与表情</div></div>
-            <button class="modal-close" data-close="1" aria-label="关闭"><svg><use href="#i-close"/></svg></button></div>
-          <div class="modal-body cs-body">
-            <aside class="cs-chars"><div class="cs-h">角色列表</div>
-              ${chars.map((c) => `<button class="cs-char ${c.name === curName ? 'on' : ''}" data-cs-char="${esc(c.name)}">
-                <span class="cs-avatar">${(() => { const ci = MW.charInfo && MW.charInfo(c.name, 'default'); return ci && ci.portraitPath ? `<img src="${esc(ci.portraitPath)}" alt="" onerror="this.style.display='none'">` : ''; })()}</span>
-                <span class="cs-cname">${esc(c.name)}</span><span class="cs-cnum">${c.variants.length} 表情</span></button>`).join('') || '<div class="empty">还没有角色</div>'}
-            </aside>
-            <section class="cs-main">
-              <div class="cs-h">表情资源 · ${esc(curName)} <span class="cs-hint">（点击缩略图把该表情写进当前对白）</span></div>
-              <div class="cs-grid">
-                ${ch.variants.map((v) => `<button class="cs-exp" data-cs-exp="${esc(v)}">
-                  <span class="cs-exp-img">${portrait ? `<img src="${esc(portrait)}" alt="" onerror="this.style.display='none'">` : '<svg><use href="#i-user"/></svg>'}</span>
-                  <span class="cs-exp-name">${esc(v === 'default' ? '默认' : v)}</span></button>`).join('')}
-                <button class="cs-exp cs-add" data-cs-add="1"><span class="cs-exp-img"><svg><use href="#i-plus"/></svg></span><span class="cs-exp-name">添加表情</span></button>
-              </div>
-              <div class="cs-tip">表情来自工程角色表的「Subtype」列；添加表情就是在角色表里给 ${esc(curName)} 增加一行差分。数据随工程保存，所有模式共用。</div>
-            </section>
-          </div>
-          <div class="modal-foot"><span class="tiny">表情 / 立绘由工程素材决定，这里只做选择与编排</span>
-            <button class="btn ghost" data-close="1">关闭</button></div>
-        </div>`;
-      root.classList.add('open');
-      root.setAttribute('aria-hidden', 'false');
-      bind();
-    };
-
-    const applyExp = (v) => {
-      const line = MW.S.selection.line;
-      if (!line) return MW.toast('先选中一句对白，再选表情', 'warn');
-      const p = MW.parseLine(MW.getLine(line));
-      const sp = p.speakers && p.speakers[0];
-      if (!sp) return MW.toast('这一行没有说话人', 'warn');
-      const raw = MW.getLine(line);
-      let next;
-      if (/^\[([^\]]+)\]:/.test(raw)) next = raw.replace(/^\[([^\]]+)\]:/, (_m, who) => `[${who.split('.')[0]}${v && v !== 'default' ? '.' + v : ''}]:`);
-      else return MW.toast('这行不是 [角色]:台词 格式，暂时改不了表情', 'warn');
-      MW.replaceLine(line, next, `表情设为 ${v}`);
-      MW.toast(`第 ${line} 行表情：${v === 'default' ? '默认' : v}`, 'ok', 1400);
-    };
-
-    const addExp = () => {
-      const name = prompt(`给「${curName}」添加表情（Subtype 名，如：害羞）`);
-      if (!name) return;
-      const doc = MW.S.doc;
-      const rows = String(doc.chars || '').split(/\r?\n/);
-      const head = rows[0] || 'Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\tHeader\tHitPoint';
-      const tpl = rows.find((r) => r.startsWith(curName + '\t')) || head;
-      const cells = tpl.split('\t');
-      cells[0] = curName; cells[1] = name.trim();
-      doc.chars = rows.concat([cells.join('\t')]).join('\n');
-      MW.S.doc = doc;
-      const idx = chars.findIndex((c) => c.name === curName);
-      if (idx >= 0 && chars[idx].variants.indexOf(name.trim()) < 0) chars[idx].variants.push(name.trim());
-      MW.toast(`已加表情「${name.trim()}」（记得保存工程）`, 'ok');
-      draw();
-    };
-
-    const bind = () => {
-      $$('[data-close="1"]', root).forEach((b) => b.onclick = () => { root.innerHTML = ''; root.classList.remove('open'); root.setAttribute('aria-hidden', 'true'); });
-      $$('[data-cs-char]', root).forEach((b) => b.onclick = () => { curName = b.dataset.csChar; draw(); });
-      $$('[data-cs-exp]', root).forEach((b) => b.onclick = () => { applyExp(b.dataset.csExp); });
-      const add = $('[data-cs-add]', root); if (add) add.onclick = addExp;
+    const line=MW.S.selection.line;
+    let name=preselect || MW.parseLine(MW.getLine(line)).speakers?.[0]?.name || allChars()[0]?.name || '';
+    let variant=MW.parseLine(MW.getLine(line)).speakers?.find(s=>s.name===name)?.subtype || 'default';
+    const draw=()=>{
+      const chars=allChars(), variants=MW.variantsOf(name), assets=MW.S.summary?.mediaByType?.Animation || [];
+      const image=(v)=>{
+        const info=MW.charInfo(name,v);
+        const path=info?.portraitPath || MW.assetURL(MW.S.summary?.mediaAssets?.[info?.animation]);
+        return path ? `<img src="${esc(path)}" alt="${esc(v)}">` : '<span>无立绘</span>';
+      };
+      MW.Dialogs.open({title:'角色与表情', size:'wide',sub:`第 ${line} 行 · 选中表情后可预览，点「应用」才会改台词。`,body:`
+        <div class="mw-cast"><nav><input class="input" id="swActorSearch" aria-label="搜索角色" placeholder="姓名 / 拼音首字母">${chars.map(c=>`<button class="btn ${c.name===name?'on':''}" data-cs-char="${esc(c.name)}">${esc(c.name)} · ${c.variants.length}</button>`).join('')}</nav>
+        <div class="mw-cast-grid">${variants.map(v=>`<button class="${v===variant?'on':''}" data-cs-exp="${esc(v)}">${image(v)}${esc(v==='default'?'默认':v)}</button>`).join('')}</div>
+        <div class="mw-cast-preview">${image(variant)}<b>${esc(name)} · ${esc(variant)}</b></div></div>
+        <form class="mw-cast-form"><select class="select" aria-label="添加类型" id="csKind"><option value="exp">添加表情</option><option value="char">添加角色</option></select>
+        <input id="csName" class="input" required maxlength="48" placeholder="输入名称" aria-label="名称">
+        <select id="csArt" class="select" aria-label="绑定立绘"><option value="">沿用默认立绘</option>${assets.map(a=>`<option>${esc(a)}</option>`).join('')}<option value="NA">无立绘</option></select>
+        <button class="btn" data-cs-add>添加</button></form>`,footer:`<button class="btn" data-close="1">关闭</button><button class="btn primary" id="csApply" ${variants.includes(variant)?'':'disabled'}>应用到第 ${line} 行</button>`,mount(box){
+        $('#swActorSearch',box).oninput=e=>{const q=e.target.value.trim().toLowerCase();for(const b of $$('[data-cs-char]',box)){const n=b.dataset.csChar;b.hidden=!n.toLowerCase().includes(q)&&!MW.AvgTools.initials(n).includes(q);}};
+        $$('[data-cs-char]',box).forEach(b=>b.onclick=()=>{name=b.dataset.csChar;variant=MW.variantsOf(name)[0];draw()});
+        $$('[data-cs-exp]',box).forEach(b=>b.onclick=()=>{variant=b.dataset.csExp;draw()});
+        $('#csApply',box).onclick=()=>{
+          const raw=MW.getLine(line), speakers=MW.parseLine(raw).speakers;
+          if (!speakers?.length) return MW.toast('先选中一句对白，再应用表情','warn');
+          const idx=Math.max(0,speakers.findIndex(s=>s.name===name));
+          const next=raw.replace(/^(\s*)\[([^\]]+)\]/,(_,indent,who)=>{
+            const parts=who.split(',');const alpha=parts[idx].match(/\(\d*\)/)?.[0] || '';
+            parts[idx]=name+alpha+(variant==='default'?'':'.'+variant);
+            return `${indent}[${parts.join(',')}]`;
+          });
+          MW.Dialogs.close(); MW.replaceLine(line,next,`表情：${name} · ${variant}`);
+        };
+        $('form',box).onsubmit=async e=>{
+          e.preventDefault(); const value=$('#csName',box).value.trim(), addChar=$('#csKind',box).value==='char';
+          if (!/^[\w\u3400-\u9fff]+$/u.test(value)) return MW.toast('名称请使用汉字、字母、数字或下划线','warn');
+          if (addChar ? chars.some(c=>c.name===value) : !name || variants.includes(value)) return MW.toast('名称已占用，或尚未选择角色','warn');
+          const doc=MW.S.doc, rows=doc.chars.trimEnd().split(/\r?\n/);
+          if (!rows[0]) rows[0]='Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\tHeader\tHitPoint';
+          const keys=rows[0].replace(/^\uFEFF/,'').split('\t');
+          const base=addChar ? [] : (rows.find(r=>r.startsWith(name+'\tdefault\t')) || rows.find(r=>r.startsWith(name+'\t')) || '').split('\t');
+          const art=$('#csArt',box).value;
+          const n=addChar ? value : name, v=addChar ? 'default' : value;
+          const fields={Name:n,Subtype:v,Animation:art || base[keys.indexOf('Animation')] || 'NA',Header:n};
+          rows.push(keys.map((k,i)=>fields[k] ?? base[i] ?? (k.endsWith('Rate')?'0':'NA')).join('\t'));
+          MW.mark(addChar?'添加角色':'添加表情');doc.chars=rows.join('\n');
+          if(art && art!=='NA') {
+            const path=MW.S.summary.mediaAssets[art] || MW.S.summary.characters.find(c=>c.animation===art)?.portraits?.default;
+            if(path) {doc.portraits ||= {}; (doc.portraits[n] ||= {})[v]=path;}
+          }
+          name=n;variant=v;MW.emit('doc');await MW.compileNow();if(box.querySelector('#csName') && $('#modalRoot.open')) draw();
+        };
+      }});
     };
     draw();
   }

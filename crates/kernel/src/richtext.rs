@@ -6,8 +6,14 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StyleKind {
-    Bold, Italic, Underline, Strike,
-    Foreground, Background, FontSize, Reset,
+    Bold,
+    Italic,
+    Underline,
+    Strike,
+    Foreground,
+    Background,
+    FontSize,
+    Reset,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -33,18 +39,38 @@ pub struct TextSpan {
 
 impl Default for TextSpan {
     fn default() -> Self {
-        Self { text: String::new(), bold: false, italic: false, underline: false,
-               strike: false, fg: None, bg: None, font_size: None }
+        Self {
+            text: String::new(),
+            bold: false,
+            italic: false,
+            underline: false,
+            strike: false,
+            fg: None,
+            bg: None,
+            font_size: None,
+        }
     }
 }
 
 /// 解析一个标记字符串，如 `[fg:#ff9999]` / `[/b]` / `[fs:30]` / `[a]`
 pub fn parse_tag(s: &str) -> Option<StyleTag> {
-    if !s.starts_with('[') || !s.ends_with(']') { return None; }
-    let inner = &s[1..s.len()-1];
-    if inner.is_empty() { return None; }
-    let (closing, body) = if let Some(b) = inner.strip_prefix('/') { (true, b) } else { (false, inner) };
-    let (name, value) = if let Some((n, v)) = body.split_once(':') { (n, Some(v.to_string())) } else { (body, None) };
+    if !s.starts_with('[') || !s.ends_with(']') {
+        return None;
+    }
+    let inner = &s[1..s.len() - 1];
+    if inner.is_empty() {
+        return None;
+    }
+    let (closing, body) = if let Some(b) = inner.strip_prefix('/') {
+        (true, b)
+    } else {
+        (false, inner)
+    };
+    let (name, value) = if let Some((n, v)) = body.split_once(':') {
+        (n, Some(v.to_string()))
+    } else {
+        (body, None)
+    };
     let kind = match name {
         "b" => StyleKind::Bold,
         "i" => StyleKind::Italic,
@@ -56,7 +82,11 @@ pub fn parse_tag(s: &str) -> Option<StyleTag> {
         "a" => StyleKind::Reset,
         _ => return None,
     };
-    Some(StyleTag { kind, value, closing })
+    Some(StyleTag {
+        kind,
+        value,
+        closing,
+    })
 }
 
 /// 把富文本字符串切成带样式的片段序列。
@@ -70,7 +100,7 @@ pub fn parse_rich(text: &str) -> Vec<TextSpan> {
     while i < chars.len() {
         if chars[i] == '[' {
             // 找最近的 ]
-            if let Some(rel) = (i+1..chars.len()).find(|&j| chars[j] == ']') {
+            if let Some(rel) = (i + 1..chars.len()).find(|&j| chars[j] == ']') {
                 let tag_str: String = chars[i..=rel].iter().collect();
                 if let Some(tag) = parse_tag(&tag_str) {
                     if !buf.is_empty() {
@@ -86,8 +116,13 @@ pub fn parse_rich(text: &str) -> Vec<TextSpan> {
         buf.push(chars[i]);
         i += 1;
     }
-    if !buf.is_empty() { cur.text = buf; spans.push(cur); }
-    if spans.is_empty() { spans.push(TextSpan::default()); }
+    if !buf.is_empty() {
+        cur.text = buf;
+        spans.push(cur);
+    }
+    if spans.is_empty() {
+        spans.push(TextSpan::default());
+    }
     spans
 }
 
@@ -98,11 +133,32 @@ fn apply_tag(span: &mut TextSpan, tag: &StyleTag) {
         StyleKind::Italic => span.italic = on,
         StyleKind::Underline => span.underline = on,
         StyleKind::Strike => span.strike = on,
-        StyleKind::Foreground => { if on { span.fg = tag.value.clone(); } else { span.fg = None; } }
-        StyleKind::Background => { if on { span.bg = tag.value.clone(); } else { span.bg = None; } }
-        StyleKind::FontSize => { if on { span.font_size = tag.value.as_deref().and_then(|v| v.parse().ok()); } else { span.font_size = None; } }
+        StyleKind::Foreground => {
+            if on {
+                span.fg = tag.value.clone();
+            } else {
+                span.fg = None;
+            }
+        }
+        StyleKind::Background => {
+            if on {
+                span.bg = tag.value.clone();
+            } else {
+                span.bg = None;
+            }
+        }
+        StyleKind::FontSize => {
+            if on {
+                span.font_size = tag.value.as_deref().and_then(|v| v.parse().ok());
+            } else {
+                span.font_size = None;
+            }
+        }
         StyleKind::Reset => {
-            *span = TextSpan { text: span.text.clone(), ..Default::default() };
+            *span = TextSpan {
+                text: span.text.clone(),
+                ..Default::default()
+            };
         }
     }
 }

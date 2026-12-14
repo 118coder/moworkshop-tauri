@@ -141,21 +141,36 @@ static_re!(re_char_plain, r"^\[([\w .,()]+,){0,2}([\w .()]+)\z");
 // `<background>(<\w+(=\d+)?>)?:`
 static_re!(re_background_arg, r"^<background>(<\w+(=\d+)?>)?:\z");
 // `<animation>(<\w+(=\d+)?>)?:\(?(\w+,)*`
-static_re!(re_animation_arg, r"^<animation>(<\w+(=\d+)?>)?:\(?(\w+,)*\z");
+static_re!(
+    re_animation_arg,
+    r"^<animation>(<\w+(=\d+)?>)?:\(?(\w+,)*\z"
+);
 // `<bubble>(<\w+(=\d+)?>)?:`
 static_re!(re_bubble_arg, r"^<bubble>(<\w+(=\d+)?>)?:\z");
 // `<(BGM|bgm)>:`
 static_re!(re_bgm_arg, r"^<(BGM|bgm)>:\z");
 // `^\[[\w \.\,\(\)]+\](<\w+(=\d+)?>)?:[^\\"]+`  —— 台词（可带切换效果）已有内容
-static_re!(re_text_content, r#"^\[[\w .,()]+\](<\w+(=\d+)?>)?:[^\\"]+\z"#);
+static_re!(
+    re_text_content,
+    r#"^\[[\w .,()]+\](<\w+(=\d+)?>)?:[^\\"]+\z"#
+);
 // `^\[[\w \.\,\(\)]+\](<\w+(=\d+)>)?:[^\\"]+`  —— 注意此处原版没有 `?`（与上一条不同）
-static_re!(re_text_content_noopt, r#"^\[[\w .,()]+\](<\w+(=\d+)>)?:[^\\"]+\z"#);
+static_re!(
+    re_text_content_noopt,
+    r#"^\[[\w .,()]+\](<\w+(=\d+)>)?:[^\\"]+\z"#
+);
 // `\{.+\}`  —— 下游整段是音效块
 static_re!(re_brace_block, r"^\{.+\}\z");
 // `^\[[\w \.\,\(\)]+\](<\w+(=\d+)?>)?:[^\\"]+\{\w+;`  —— 星标音效长度待补
-static_re!(re_text_asterisk, r#"^\[[\w .,()]+\](<\w+(=\d+)?>)?:[^\\"]+\{\w+;\z"#);
+static_re!(
+    re_text_asterisk,
+    r#"^\[[\w .,()]+\](<\w+(=\d+)?>)?:[^\\"]+\{\w+;\z"#
+);
 // `^\[[\w \.\,\(\)]+\](<\w+(=\d+)?>)?:[^\\"]*\[`  —— 台词的富文本方括号已开
-static_re!(re_text_rich, r#"^\[[\w .,()]+\](<\w+(=\d+)?>)?:[^\\"]*\[\z"#);
+static_re!(
+    re_text_rich,
+    r#"^\[[\w .,()]+\](<\w+(=\d+)?>)?:[^\\"]*\[\z"#
+);
 // `\{.*?\*.*?\}`  —— 上游是否已经写过星标
 static_re!(re_has_asterisk, r"\{.*?\*.*?\}");
 // `^<set:(\w+)>:`
@@ -288,8 +303,12 @@ pub fn context_of(upstream: &str, downstream: &str) -> ContextKind {
         if down.is_empty() {
             let key = caps.get(1).map(|m| m.as_str()).unwrap_or("");
             return match key {
-                "am_dur_default" | "bb_dur_default" | "bg_dur_default" | "asterisk_pause"
-                | "secondary_alpha" | "secondary_brightness" => ContextKind::AmDur,
+                "am_dur_default"
+                | "bb_dur_default"
+                | "bg_dur_default"
+                | "asterisk_pause"
+                | "secondary_alpha"
+                | "secondary_brightness" => ContextKind::AmDur,
                 "am_method_default" | "bb_method_default" => ContextKind::AbMet,
                 "bg_method_default" => ContextKind::BgMet,
                 "tx_dur_default" => ContextKind::TxDur,
@@ -386,12 +405,24 @@ pub struct MenuItem {
 }
 
 impl MenuItem {
-    pub const fn new(label_zh: &'static str, label_en: &'static str, template: &'static str) -> Self {
-        MenuItem { label_zh, label_en, template, sep_after: false }
+    pub const fn new(
+        label_zh: &'static str,
+        label_en: &'static str,
+        template: &'static str,
+    ) -> Self {
+        MenuItem {
+            label_zh,
+            label_en,
+            template,
+            sep_after: false,
+        }
     }
     /// 此项之后加分隔线（原版紧随其后的 `"sepN": 'sep'`）
     pub const fn sep(self) -> Self {
-        MenuItem { sep_after: true, ..self }
+        MenuItem {
+            sep_after: true,
+            ..self
+        }
     }
 }
 
@@ -422,9 +453,21 @@ pub fn command_menu() -> Vec<MenuItem> {
 /// `<set:>:` 的键菜单（原版 `Snippets[*]['set']`，15 项 + 4 条分隔线）。
 pub fn setting_menu() -> Vec<MenuItem> {
     vec![
-        MenuItem::new("默认切换效果-立绘", "am_method_default", "am_method_default"),
-        MenuItem::new("默认切换效果-气泡", "bb_method_default", "bb_method_default"),
-        MenuItem::new("默认切换效果-背景", "bg_method_default", "bg_method_default"),
+        MenuItem::new(
+            "默认切换效果-立绘",
+            "am_method_default",
+            "am_method_default",
+        ),
+        MenuItem::new(
+            "默认切换效果-气泡",
+            "bb_method_default",
+            "bb_method_default",
+        ),
+        MenuItem::new(
+            "默认切换效果-背景",
+            "bg_method_default",
+            "bg_method_default",
+        ),
         MenuItem::new("默认文字效果", "tx_method_default", "tx_method_default").sep(),
         MenuItem::new("无语音句子的播放速度", "speech_speed", "speech_speed"),
         MenuItem::new("句子的间隔时间", "asterisk_pause", "asterisk_pause"),
@@ -517,11 +560,26 @@ pub fn value_menu_items(kind: &str) -> Vec<MenuItem> {
             "推入",
             "覆盖",
         ],
-        "ab_met" => &["直接替换", "交叉溶解", "淡入淡出", "左进右出", "上进上出", "震动*"],
+        "ab_met" => &[
+            "直接替换",
+            "交叉溶解",
+            "淡入淡出",
+            "左进右出",
+            "上进上出",
+            "震动*",
+        ],
         _ => return Vec::new(),
     };
     let en_names: &[&str] = match kind {
-        "formula" => &["linear", "quadratic", "quadraticR", "sigmoid", "right", "left", "sincurve"],
+        "formula" => &[
+            "linear",
+            "quadratic",
+            "quadraticR",
+            "sigmoid",
+            "right",
+            "left",
+            "sincurve",
+        ],
         "inline" => &["both", "animation", "bubble", "none"],
         "protocol" => &["identical", "charactor", "subtype", "none"],
         "tx_met" => &["<all=_>", "<w2w=_>", "<l2l=_>", "<run=_>"],
@@ -611,7 +669,5 @@ pub fn color_menu() -> Vec<MenuItem> {
 
 /// `[fs:` 的字号取值：10..=100 步长 10（原版 `range(10,101,10)`）。
 pub fn fontsize_values() -> Vec<&'static str> {
-    vec![
-        "10", "20", "30", "40", "50", "60", "70", "80", "90", "100",
-    ]
+    vec!["10", "20", "30", "40", "50", "60", "70", "80", "90", "100"]
 }

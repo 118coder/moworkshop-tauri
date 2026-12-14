@@ -8,12 +8,11 @@
   const W = 1920, H = 1080;
   let canvas, ctx, buf, bctx, shell, frameEl;
   let dirty = true;
-  let images = new Map();     // 合成线稿缓存
-  let rawImages = new Map();  // key -> HTMLImageElement（演示素材）
+  const offline = !!document.getElementById('mwMovie');
+  const frameImages=new Set();
   let imgCache = new Map();   // url -> {img, ready}
-  let procCache = new Map();  // 白底线稿处理结果
   let lastSeg = null, lastLine = -1;
-  let drag = null;
+  let drag = null, rigView = null;
   let thumbCache = new Map();
 
   const LOOKS = {
@@ -40,7 +39,8 @@
     resize();
     bindStage();
     MW.on('tick', () => { dirty = true; });
-    MW.on('compiled', () => { dirty = true; lastSeg = null; prepareVideos(); });
+    MW.on('playing', () => { dirty = true; });
+    MW.on('compiled', () => { dirty = true; lastSeg = null; thumbCache.clear(); prepareVideos(); });
     MW.on('view', () => { dirty = true; resize(); });
     MW.on('selection', () => { dirty = true; });
     // 首次预载立绘
@@ -70,69 +70,40 @@
     const seg = MW.segAt(MW.S.time);
     if (!seg) return;
     (seg.scene.sprites || []).forEach((sp) => { if (sp.portrait) getImage(sp.portrait); });
-    if (seg.scene.background && seg.scene.background.key) getImage(seg.scene.background.key);
-    (seg.scene.bubbles || []).forEach((b) => { if (b.image) getImage(b.image); });
+    const bg = seg.scene.background?.key;
+    if (bg && (MW.isFilePath(bg) || /\.(png|jpe?g|gif|webp)$/i.test(bg))) getImage(bg);
+    (seg.scene.bubbles || []).forEach((b) => {
+      if (b.image) getImage(b.image);
+      const cw=b.chatHistory==null?null:MW.S.tl?.chatWindows?.[b.chatHistory];
+      if(!cw)return;
+      if(cw.image)getImage(cw.image);
+      (cw.messages||[]).forEach(m=>{
+        if(m.bubble?.image)getImage(m.bubble.image);
+        if(m.animation)getImage(m.animation);
+      });
+    });
   }
 
   /* ---------------- 素材加载 ---------------- */
   function getImage(key) {
     if (!key) return null;
-    const url = MW.assetURL(key);
+    const url = MW.assetURL(key === 'liu' || key === 'cui' ? key + '-normal' : key);
+    if(offline)frameImages.add(url);
     let rec = imgCache.get(url);
-    if (rec) return rec;
+    if (rec){imgCache.delete(url);imgCache.set(url,rec);return rec;}
+    if(imgCache.size>=72){for(const [k,r] of imgCache){if(!r.ready&&!r.error)continue;imgCache.delete(k);if(imgCache.size<64)break;}}
     rec = { img: new Image(), ready: false, url };
-    rec.img.onload = () => { rec.ready = true; dirty = true; MW.emit('asset-loaded', url); };
-    rec.img.onerror = () => { rec.error = true; };
+    rec.img.onload = () => { rec.ready = true; dirty = true; thumbCache.clear(); MW.emit('asset-loaded', url); };
+    rec.img.onerror = () => { rec.error = true; dirty = true; };
     rec.img.src = url;
     imgCache.set(url, rec);
     return rec;
   }
 
-  /** 立绘：真实路径直接原图；演示用的白底线稿做透明化处理 */
-  function portraitImg(key, accent) {
-    if (!key) return null;
-    if (MW.isFilePath(key) || /\.(png|jpe?g|webp)$/i.test(key)) {
-      const rec = getImage(key);
-      return rec && rec.ready ? rec.img : null;
-    }
-    const rec = getImage(key);
-    if (!rec || !rec.ready) return null;
-    const ck = key + '|' + accent;
-    if (!procCache.has(ck)) procCache.set(ck, processLineArt(rec.img, accent));
-    return procCache.get(ck);
-  }
-
-  function processLineArt(img, accent) {
-    const sw = img.naturalWidth, sh = img.naturalHeight;
-    const scale = Math.min(1, 900 / sh);
-    const c = makeCanvas(Math.round(sw * scale), Math.round(sh * scale));
-    const g = c.getContext('2d');
-    g.drawImage(img, 0, 0, c.width, c.height);
-    try {
-      const d = g.getImageData(0, 0, c.width, c.height).data;
-      const ar = parseInt(accent.slice(1, 3), 16) || 240;
-      const ag = parseInt(accent.slice(3, 5), 16) || 235;
-      const ab = parseInt(accent.slice(5, 7), 16) || 225;
-      for (let i = 0; i < d.length; i += 4) {
-        const r = d[i], gg = d[i + 1], b = d[i + 2];
-        const lum = 0.299 * r + 0.587 * gg + 0.114 * b;
-        const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
-        const sat = mx - mn;
-        let a = clamp((246 - lum) * 2.2, 0, 255);
-        if (lum < 90) a = 255;
-        if (sat > 34 && lum < 220) { // 保留少量彩色（眼睛）
-          d[i] = clamp(r * 1.1 + 20, 0, 255); d[i + 1] = gg; d[i + 2] = clamp(b * 1.15 + 15, 0, 255);
-          d[i + 3] = Math.max(a, 190);
-        } else {
-          d[i] = clamp((230 + ar) / 2 + (255 - lum) * 0.08, 0, 255);
-          d[i + 1] = clamp((220 + ag) / 2 + (255 - lum) * 0.08, 0, 255);
-          d[i + 2] = clamp((210 + ab) / 2 + (255 - lum) * 0.08, 0, 255);
-          d[i + 3] = a;
-        }
-      }
-      g.putImageData(new ImageData(d, c.width, c.height), 0, 0);
-    } catch (e) { /* 安全限制时退回原图 */ }
-    return c;
+  // 内置立绘也是透明 PNG。保留原图的 Alpha 与颜色，不再对白底做二次抠图。
+  function portraitImg(key) {
+    const rec = key ? getImage(key) : null;
+    return rec?.ready ? rec.img : null;
   }
 
   function drawCover(g, img) {
@@ -464,16 +435,7 @@
     g.save();
     g.globalAlpha = alpha;
     if (act) {
-      // 立绘小动作：绕着「图片中心 / 脚底」位移、缩放、旋转
-      const img0 = sp.portrait ? portraitImg(sp.portrait, sp.color || pal.accent) : null;
-      const iw = img0 ? (natural ? (img0.naturalWidth || img0.width) * (sp.scale || 1) : height * (img0.width / img0.height)) : (natural ? 700 : height * .46);
-      const ih = img0 ? (natural ? (img0.naturalHeight || img0.height) * (sp.scale || 1) : height) : (natural ? 1300 : height);
-      const ax = natural ? x + iw / 2 : x, ay = natural ? y + ih / 2 : y;
-      g.translate(ax + (act.dx || 0), ay + (act.dy || 0));
-      g.rotate(act.rot || 0);
-      g.scale(act.scale || 1, act.scale || 1);
-      g.translate(-ax, -ay);
-      if (act.flash > 0) g.filter = `brightness(${(1 + act.flash * 2.5).toFixed(2)}) saturate(${(1 - act.flash).toFixed(2)})`;
+      if (act.flash > 0) g.filter = (g.filter==='none'?'':g.filter+' ')+`brightness(${(1 + act.flash * 2.5).toFixed(2)}) saturate(${(1 - act.flash).toFixed(2)})`;
     }
     const key = sp.portrait;
     const img = key ? portraitImg(key, sp.color || pal.accent) : null;
@@ -500,13 +462,10 @@
       } else {
         g.drawImage(img, x - w / 2, y - height, w, height);
       }
-      const fade = g.createLinearGradient(0, y - 150, 0, y + 20);
-      fade.addColorStop(0, 'transparent'); fade.addColorStop(1, 'rgba(5,6,8,.9)');
-      g.fillStyle = fade; g.fillRect(x - w / 2 - 4, y - 155, w + 8, 180);
     } else {
       // 无立绘：剪影占位（有真实尺寸时按真实尺寸）
-      const iw = natural ? 700 : height * 0.46;
-      const ih = natural ? 1300 : height;
+      const iw = natural ? height*.7 : height * 0.46;
+      const ih = natural ? height*1.3 : height;
       const left = natural ? x : x - iw / 2;
       const top = natural ? y : y - ih;
       const grad = g.createLinearGradient(0, top, 0, top + ih);
@@ -544,20 +503,44 @@
       const bold = sp.bold ? 700 : 600;
       for (const ch of sp.text) {
         g.font = fontOf(fs, bold);
-        chars.push({ ch, w: g.measureText(ch).width, style: sp, size: fs, bold });
+        chars.push({ ch, w: g.measureText(ch).width+Math.min(2,fs*.04), style: sp, size: fs, bold });
       }
     });
     const lines = [];
     let line = { chars: [], width: 0 };
-    const pushLine = () => { lines.push(line); line = { chars: [], width: 0 }; };
+    // 自动折行只在本段内借字。先找句号/逗号，其次平衡行宽；手工换行和富文本顺序不变。
+    let paragraphStart = 0;
+    const pushLine = (endParagraph = false) => {
+      if (endParagraph && lines.length > paragraphStart && line.chars.length) {
+        const prev = lines.at(-1);
+        if (line.width < prev.width * .42 && prev.chars.length >= 5) {
+          let move = 0, width = 0, best = Infinity, moved = 0;
+          for (let n = 1; n <= prev.chars.length - 2; n++) {
+            const first = prev.chars.at(-n), last = prev.chars.at(-n - 1);
+            width += first.w;
+            if (width + line.width > maxW || (maxChars && n + line.chars.length > maxChars)) break;
+            if (CJK_START.test(first.ch) || /^[「『【（〈《“‘(\[]$/.test(last.ch)) continue;
+            if (/\w/.test(first.ch) && /\w/.test(last.ch)) continue;
+            const score = Math.abs(prev.width - line.width - 2 * width) - (/[。！？；，：、,.!?;:]/.test(last.ch) ? prev.width * .28 : 0);
+            if (score < best) { best = score; move = n; moved = width; }
+          }
+          if (move) {
+            line.chars = prev.chars.splice(-move).concat(line.chars);
+            prev.width -= moved; line.width += moved;
+          }
+        }
+      }
+      lines.push(line); line = { chars: [], width: 0 };
+      if (endParagraph) paragraphStart = lines.length;
+    };
     for (let i = 0; i < chars.length; i++) {
       const c = chars[i];
-      if (c.ch === '\n') { pushLine(); continue; }
+      if (c.ch === '\n') { pushLine(true); continue; }
       const hard = maxChars && line.chars.length >= maxChars;
       const over = line.width + c.w > maxW;
       if ((hard || over) && line.chars.length) {
         // 避免行首标点：把上一个字带下来
-        if (CJK_START.test(c.ch) && line.chars.length > 1) {
+        if (CJK_START.test(c.ch) && line.chars.length > 1 && line.chars.at(-1).w+c.w<=maxW) {
           const prev = line.chars.pop();
           line.width -= prev.w;
           pushLine();
@@ -566,7 +549,7 @@
       }
       line.chars.push(c); line.width += c.w;
     }
-    if (line.chars.length) pushLine();
+    if (line.chars.length) pushLine(true);
     return lines;
   }
 
@@ -579,7 +562,7 @@
       if (opts.emerge) { ox = (1 - opts.emerge) * (c.w * 1.5); alpha = opts.emerge; }
       if (opts.shake) { ox += Math.sin(i * 1.7 + (opts.t || 0) * .4) * opts.shake; oy += Math.cos(i * 2.3 + (opts.t || 0) * .35) * opts.shake * .6; }
       g.save();
-      g.globalAlpha = alpha;
+      g.globalAlpha *= alpha;
       g.font = fontOf(c.size, c.bold);
       if (opts.shadow) { g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 4; g.shadowOffsetY = 1; }
       if (c.style.bg) { g.fillStyle = c.style.bg; g.fillRect(x + ox - 1, y - c.size * .82 + oy, c.w + 2, c.size * 1.1); }
@@ -595,45 +578,112 @@
 
   function bubblePath(g, b, radius, tailSize) {
     const { x, y, w, h } = b;
-    const r = Math.min(radius, h / 2);
-    g.beginPath();
-    g.moveTo(x + r, y);
-    g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r);
-    g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    // 尾巴
-    if (b.tail === 'left') {
-      const ty = y + h * .55;
-      g.lineTo(x + 34, y + h);
-      g.lineTo(x - tailSize, ty + tailSize * .8);
-      g.lineTo(x + 14, ty - tailSize * .45);
-    } else if (b.tail === 'right') {
-      const ty = y + h * .55;
-      g.lineTo(x + w - 34, y + h);
-      g.lineTo(x + w + tailSize, ty + tailSize * .8);
-      g.lineTo(x + w - 14, ty - tailSize * .45);
-    } else {
-      g.lineTo(x + r, y + h);
+    // 顺着外轮廓经过尾巴，两侧完全镜像。不可在画完右下角后折返到右侧，
+    // 否则连到左下角的曲线会横切正文，留下三角形缺口。
+    const r = Math.min(radius,w/2,h/2),bottom=y+h,right=x+w;
+    const mid=y+h*.58,half=Math.max(0,Math.min(tailSize*.68,h*.42-r));
+    g.beginPath();g.moveTo(x+r,y);
+    g.lineTo(right-r,y);g.quadraticCurveTo(right,y,right,y+r);
+    if(half&&b.tail==='right'&&right<W){
+      g.lineTo(right,mid-half);g.lineTo(Math.min(W-1,right+tailSize),mid+half*.66);g.lineTo(right,mid+half);
     }
-    g.quadraticCurveTo(x, y + h, x, y + h - r);
-    g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y);
+    g.lineTo(right,bottom-r);g.quadraticCurveTo(right,bottom,right-r,bottom);
+    g.lineTo(x+r,bottom);g.quadraticCurveTo(x,bottom,x,bottom-r);
+    if(half&&b.tail==='left'&&x>0){
+      g.lineTo(x,mid+half);g.lineTo(Math.max(1,x-tailSize),mid+half*.66);g.lineTo(x,mid-half);
+    }
+    g.lineTo(x,y+r);g.quadraticCurveTo(x,y,x+r,y);
     g.closePath();
   }
 
-  function drawBubble(g, b0, seg, pal, t) {
-    const isCurrent = seg.line === MW.S.selection.line;
-    const p = clamp((t - seg.start) / Math.max(1, seg.transition.frames || 12), 0, 1);
-    const appear = MW.S.view.quality === 'preview' ? p : 1;
-    let b = b0;
-    let iw = 0, ih = 0;
-    if (b.image) {
-      const rec = getImage(b.image);
-      if (rec && rec.ready) {
-        iw = rec.img.naturalWidth || rec.img.width;
-        ih = rec.img.naturalHeight || rec.img.height;
-        b = { ...b, w: iw * (b.imageScale || 1), h: ih * (b.imageScale || 1) };
-      }
+  function messageGeometry(m,cw){
+    const img=m.image&&getImage(m.image)?.img;
+    let w=img?.naturalWidth?(img.naturalWidth*(m.imageScale||1)):(m.w||0);
+    let h=img?.naturalHeight?(img.naturalHeight*(m.imageScale||1)):(m.h||0);
+    if(!img?.naturalWidth){
+      const fs=Math.max(16,m.fontSize||30), chars=Math.max(1,Array.from(m.text||'').length);
+      const cols=Math.max(6,Math.min(28,Math.ceil(Math.sqrt(chars*1.8))));
+      w=Math.min(cw.contentW,Math.max(240,cols*fs+56));
+      const rows=Math.max(1,Math.ceil(chars/Math.max(1,Math.floor((w-56)/fs))));
+      h=Math.max(66,rows*fs*(m.lineDistance||1.4)+42);
     }
-    const imageMode = !!(b.image && iw);
+    w=Math.min(cw.contentW,w||cw.contentW);
+    h=Math.min(cw.contentH,h||100);
+    return {w,h};
+  }
+
+  function drawChatWindow(g,b,seg,pal,t,appear){
+    const cw=MW.FrameLayout.chatOf?.(b.source||b)||b.chatData;
+    if(!cw)return false;
+    const outer=b.image&&getImage(b.image);
+    g.save();
+    g.globalAlpha=appear*(b.alpha==null?1:b.alpha/100);
+    if(outer?.ready){
+      g.drawImage(outer.img,b.x,b.y,b.w,b.h);
+    }else{
+      g.fillStyle='rgba(12,14,18,.96)';
+      g.beginPath();g.roundRect(b.x,b.y,Math.max(180,b.w),Math.max(160,b.h),10);g.fill();
+      g.strokeStyle='rgba(232,215,180,.32)';g.lineWidth=2;g.stroke();
+    }
+    g.save();
+    g.beginPath();g.rect(cw.contentX,cw.contentY,cw.contentW,cw.contentH);g.clip();
+    const messages=cw.messages||[],sizes=messages.map(m=>messageGeometry(m.bubble,cw));
+    const last=messages.at(-1),lastSize=sizes.at(-1),lastStart=last?.bubble?.startFrame??0;
+    let bottom=cw.contentY+cw.contentH,hideLatest=false;
+    if(last?.bubble?.effect==='run'&&t>=lastStart){
+      const progress=clamp((t-lastStart)/Math.max(1,last.bubble.effectFrames||5),0,1);
+      if(progress<1){hideLatest=true;bottom-=progress*((lastSize?.h||0)+cw.subDistance);}
+    }
+    for(let i=messages.length-1;i>=0;i--){
+      if(hideLatest&&i===messages.length-1)continue;
+      const m=messages[i],size=sizes[i],src=m.bubble;
+      const msg={...src,persistent:true,chatHistory:undefined,x:0,y:0,w:size.w,h:size.h};
+      msg.y=bottom-size.h;
+      msg.x=m.align==='right'?cw.contentX+cw.contentW-size.w:cw.contentX;
+      if(msg.y+cw.subDistance>=cw.contentY&&msg.y<=cw.contentY+cw.contentH)drawBubble(g,msg,seg,pal,t);
+      const av=m.animation&&getImage(m.animation);
+      if(av?.ready){
+        const iw=av.img.naturalWidth||av.img.width,ih=av.img.naturalHeight||av.img.height;
+        if(iw>0&&ih>0){
+          const areaW=Math.max(1,cw.amRight-cw.amLeft),scale=Math.min(1,areaW/iw);
+          const aw=iw*scale,ah=ih*scale;
+          const ax=m.align==='right'?cw.x+cw.amRight-aw:cw.x+cw.amLeft;
+          g.drawImage(av.img,ax,msg.y+size.h-ah,aw,ah);
+        }
+      }
+      bottom-=size.h+cw.subDistance;
+      if(bottom<cw.contentY-size.h)break;
+    }
+    g.restore();
+    g.restore();
+    return true;
+  }
+
+  // 停在对白起始帧时展示完整构图，播放、录制和帧内拖动仍按真实过渡进度。
+  const stillLine=(seg,t)=>!MW.S.playing&&!!seg.dialogue&&t===(seg.stmtStart??seg.start);
+  function visibleBubbles(seg,arranged,covered=false,replay=covered?[]:MW.FrameLayout.replay(seg.scene,arranged)) {
+    const all=seg.scene?.bubbles||[], d=seg.dialogue;
+    const custom=MW.DialogDesign?.current();
+    return MW.FrameLayout.bubbles(seg,all.filter(b=>{
+      if(b.persistent)return true;
+      if(covered||!d||custom)return false;
+      if(b.chatHistory!=null){
+        const window=b.media?.split(':')[0];
+        return !d.speakers?.length||d.speakers.some(s=>s.bubble?.split(':')[0]===window);
+      }
+      return !d.speakers?.length||b.header===d.speakers[0].name;
+    }),arranged,replay,covered);
+  }
+  function drawBubble(g, b, seg, pal, t) {
+    const isCurrent = !b.persistent && seg.line === MW.S.selection.line;
+    const start=b.startFrame??seg.stmtStart??seg.start;
+    const p = b.persistent||stillLine(seg,t)?1:clamp((t-start)/Math.max(1, seg.transition.frames||12),0,1);
+    const appear = MW.S.view.quality === 'preview' ? p : 1;
+    if(b.chatHistory!=null&&(MW.S.tl?.chatWindows?.[b.chatHistory]||b.chatData)){
+      drawChatWindow(g,b,seg,pal,t,appear);
+      return;
+    }
+    const imageMode=!!(b.image&&getImage(b.image)?.ready);
     const caption = b.caption && !imageMode;
     const radius = caption ? 6 : b.shape === 'sharp' ? 3 : 18;
     const tailSize = 26;
@@ -677,63 +727,71 @@
       g.font = `600 ${hf}px ${FONT_STACK}`;
       g.fillStyle = b.headerColor || pal.warm;
       g.textAlign = 'left';
-      g.fillText(b.header, b.x + (b.headerX || 0), b.y + (b.headerY || 0) + hf * .9);
+      const hx=clamp(b.headerX||0,10,Math.max(10,b.w-64));
+      g.fillText(b.header,b.x+hx,b.y+Math.max(6,b.headerY||0)+hf*.9,Math.max(1,b.w-hx-12));
       if (b.primaryName) {
         // 显示名（角色表的自定义列）暂不覆盖
       }
     } else if (b.namePlate && b.header) {
       g.font = '600 24px "Songti SC",serif';
-      const nw = g.measureText(b.header).width + 34;
+      const nw = Math.min(b.w - 24, g.measureText(b.header).width + 34);
       const nx = b.tail === 'right' ? b.x + b.w - nw - 6 : b.x + 18;
-      const ny = b.y - 30;
+      const ny = Math.max(0,b.y - 30);
       g.fillStyle = 'rgba(18,20,24,.94)';
       g.beginPath(); g.roundRect(nx, ny, nw, 36, 6); g.fill();
       g.fillStyle = pal.accent; g.fillRect(nx, ny, 4, 36);
       g.fillStyle = '#EDE7DA'; g.textAlign = 'left'; g.textBaseline = 'middle';
-      g.fillText(b.header, nx + 16, ny + 19);
+      g.fillText(b.header, nx + 16, ny + 19, Math.max(1,nw-28));
       g.textBaseline = 'alphabetic';
     }
 
     // 文本排版
     const fontSize = b.fontSize || 34;
-    const innerW = imageMode ? Math.max(200, b.w - (b.textX || 0) - 64) : b.w - (caption ? 52 : 60);
-    const lines = layoutText(g, b.spans || [], fontSize, innerW, b.lineLimit || 0);
-    const lineH = imageMode ? Math.round(fontSize * (b.lineDistance || 1.2)) : Math.round(fontSize * 1.55);
-    const totalH = lines.length * lineH;
-    let ty = imageMode ? b.y + (b.textY || 0) + fontSize : b.y + (b.h - totalH) / 2 + fontSize;
+    const margin=Math.min(b.w*.08, b.persistent?16:36), padY=Math.min(b.h*.12,b.persistent?9:20);
+    let left=imageMode?clamp(b.textX||0,margin,b.w*.8):margin;
+    // 右对齐模板的正文起点可能只留几个字；优先保留内容，再向左借空间。
+    if(b.align==='right')left=Math.min(left,Math.max(margin,b.w-margin-(Array.from(b.text).length+1)*fontSize));
+    const innerW=Math.max(1,b.w-left-margin);
+    const top=imageMode?clamp(Math.max(b.textY||0,b.header?(b.headerY||0)+(b.headerFontSize||46)+12:0),padY,b.h*.7):padY;
+    const available=Math.max(1,b.h-top-padY);
+    let scale=1,lines,heights,totalH;
+    for(let pass=0;pass<6;pass++){
+      lines=layoutText(g,b.spans||[],fontSize,innerW/scale,b.lineLimit||0);
+      heights=lines.map(l=>Math.max(fontSize,...l.chars.map(c=>c.size))*clamp(b.lineDistance||1.42,b.persistent?1.32:1.42,2.5));
+      totalH=heights.reduce((a,b)=>a+b,0);
+      const fit=Math.min(available/Math.max(1,totalH), innerW/Math.max(1,...lines.map(l=>l.width)));
+      if(fit>=scale)break;
+      scale=pass===5?fit:Math.sqrt(fit*scale);
+    }
+    g.save();g.translate(b.x+left,b.y+top+(imageMode?0:(available-totalH*scale)/2));g.scale(scale,scale);g.textAlign='left';
+    let ty=0;
     let totalChars = 0;
     lines.forEach((l) => (totalChars += l.chars.length));
 
     let revealed = null;
-    if (MW.S.playing || t > seg.start) {
-      if (b.effect && b.effect.startsWith('w2w')) revealed = Math.max(0, Math.floor((t - seg.start) / (b.effectFrames || 5))) + 1;
+    if (MW.S.playing || t > start) {
+      if (b.effect && b.effect.startsWith('w2w')) revealed = Math.max(0, Math.floor((t - start) / (b.effectFrames || 5))) + 1;
       else if (b.effect === 'l2l') {
-        const per = Math.max(1, Math.floor((t - seg.start) / (b.effectFrames || 5)));
+        const per = Math.max(1, Math.floor((t - start) / (b.effectFrames || 5)));
         revealed = lines.slice(0, per).reduce((a, l) => a + l.chars.length, 0);
       } else revealed = totalChars;
     }
-    if (t < seg.start) revealed = 0;
+    if (t < start) revealed = 0;
 
     let before = 0;
     const align = b.align || 'left';
     lines.forEach((l, li) => {
-      let x;
-      if (imageMode) {
-        if (align === 'right') x = b.x + b.w - 46 - l.width;
-        else if (align === 'center') x = b.x + (b.w - l.width) / 2;
-        else x = b.x + (b.textX || 0);
-      } else {
-        x = align === 'center' ? b.x + (b.w - l.width) / 2 : b.x + 30;
-      }
-      drawRichChars(g, l, x, ty + li * lineH, revealed, before, {
+      const x=(innerW/scale-l.width)*(align==='right'?1:align==='center'?.5:0);
+      drawRichChars(g,l,x,ty+heights[li]*.72,revealed,before,{
         color: b.textColor || '#221E1A',
         emerge: b.effect === 'emerge' ? p : 0,
         shake: b.effect === 'shake' ? 1.2 : 0,
         shadow: imageMode,
         t,
       });
-      before += l.chars.length;
+      before += l.chars.length;ty+=heights[li];
     });
+    g.restore();
 
     if (isCurrent && !MW.S.playing) {
       g.strokeStyle = 'rgba(228,180,95,.85)'; g.lineWidth = 2; g.setLineDash([6, 6]);
@@ -745,61 +803,62 @@
   }
 
   /* ---------------- 骰子 / 血量 / 标题 / 道具 ---------------- */
-  function drawDice(g, dice, t, seg, pal) {
-    const frames = Math.max(1, seg.frames);
-    const p = clamp((t - seg.start) / frames, 0, 1);
-    const rolling = p < .55;
-    const x = 960, y = 520;
-    g.save();
-    g.globalAlpha = clamp(p * 8, 0, 1);
-    g.translate(x, y);
-    const wig = rolling ? Math.sin(t * .9) * 4 : 0;
-    g.translate(wig, 0);
-    g.fillStyle = 'rgba(12,14,17,.9)';
-    g.beginPath(); g.roundRect(-210, -120, 420, 250, 14); g.fill();
-    g.strokeStyle = 'rgba(228,180,95,.5)'; g.lineWidth = 1.5; g.stroke();
-    g.fillStyle = pal.warm; g.font = '600 16px "PingFang SC",sans-serif'; g.textAlign = 'center';
-    g.fillText('D100 · ' + (dice.items[0] ? dice.items[0].label : '检定'), 0, -82);
-    const it = dice.items[0] || { roll: 0, target: null };
-    const shown = rolling ? 1 + Math.floor(seeded(Math.floor(t * .5), 5) * 100) : it.roll;
-    g.font = '700 82px "Georgia",serif'; g.fillStyle = '#F2D296';
-    g.fillText(String(shown).padStart(2, '0'), 0, 22);
-    g.font = '400 15px "PingFang SC",sans-serif'; g.fillStyle = 'rgba(237,231,218,.55)';
-    g.fillText(it.target ? `目标 ${it.target}` : '无目标', 0, 58);
-    if (!rolling && it.level) {
-      const good = it.success;
-      g.fillStyle = good ? 'rgba(130,180,154,.18)' : 'rgba(226,112,107,.2)';
-      g.beginPath(); g.roundRect(-64, 74, 128, 26, 5); g.fill();
-      g.fillStyle = good ? '#A8D3BA' : '#F0A29D'; g.font = '600 14px "PingFang SC",sans-serif';
-      g.fillText(it.level, 0, 92);
-    }
-    g.restore();
+  // 画面可能在同一个检定期间被并行轨切成多段。动画只依赖事件自身的时钟。
+  function replayBox(g, box) {
+    g.fillStyle='rgba(14,18,25,.94)';g.strokeStyle='rgba(202,220,250,.29)';g.lineWidth=2;
+    g.beginPath();g.roundRect(box.x,box.y,box.w,box.h,20);g.fill();g.stroke();
   }
-
-  function drawHp(g, hp, pal) {
-    const entries = Object.entries(hp || {});
-    if (!entries.length) return;
+  function replayText(g,text,x,y,width,size,color,align='left') {
+    g.textAlign=align;g.textBaseline='middle';g.fillStyle=color;
+    g.font=`600 ${size}px "Microsoft YaHei UI",sans-serif`;
+    let value=String(text);
+    if(g.measureText(value).width>width && !/^\d/.test(value)){
+      let out='';for(const c of value){if(g.measureText(out+c+'…').width>width)break;out+=c;}value=out+'…';
+    }
+    g.fillText(value,x,y,width);
+  }
+  function drawReplay(g,scene,t,boxes) {
+    const prefs=MW.Preferences.current, dice=scene.dice;
+    const size=clamp(Math.round(prefs.biaSize*H),32,76);
     g.save();
-    g.textAlign = 'left'; g.textBaseline = 'middle';
-    entries.slice(0, 3).forEach(([name, v], i) => {
-      const x = W - 300, y = 90 + i * 56;
-      g.font = '600 20px "PingFang SC",sans-serif'; g.fillStyle = 'rgba(237,231,218,.7)';
-      g.fillText(name, x, y + 2);
-      const ratio = clamp(v.current / Math.max(1, v.max), 0, 1);
-      const hearts = 10;
-      for (let k = 0; k < hearts; k++) {
-        const filled = k < Math.round(ratio * hearts);
-        g.fillStyle = filled ? (ratio > .4 ? '#D98C8C' : '#E2706B') : 'rgba(237,231,218,.12)';
-        const hx = x + 86 + k * 17, hy = y + 2;
-        g.beginPath();
-        g.moveTo(hx, hy + 5);
-        g.bezierCurveTo(hx - 7, hy - 1, hx - 2, hy - 7, hx, hy - 2);
-        g.bezierCurveTo(hx + 2, hy - 7, hx + 7, hy - 1, hx, hy + 5);
-        g.fill();
+    for(const box of boxes){
+      const {x,y,w,h}=box;
+      replayBox(g,box);
+      if(box.type==='dice'){
+        const p=clamp((t-dice.start)/Math.max(1,dice.end-dice.start),0,1);
+        const rolling=p<.5;
+        dice.items.slice(0,4).forEach((it,i)=>{
+          const cy=y+68+i*108;
+          if(i){g.fillStyle='rgba(202,220,250,.16)';g.fillRect(x+32,cy-54,w-64,2);}
+          const shown=rolling?1+Math.floor(seeded(Math.floor(p*65),i+3)*it.faces):it.roll;
+          replayText(g,it.label,x+38,cy,350,32,'#f1f4fa');
+          replayText(g,'D'+it.faces,x+412,cy,156,29,'#aac8ff');
+          replayText(g,it.target==null?'无目标':'目标 '+it.target,x+586,cy,186,27,'#c3ccdb');
+          replayText(g,shown,x+881,cy,176,size,'#ffe0a2','center');
+          const color=rolling||it.level==='无检定'?'#c3ccdb':it.success?'#87ecc9':'#ff9d99';
+          replayText(g,rolling?'投掷中':it.level,x+w-40,cy,148,34,color,'right');
+        });
+      }else{
+        const v=scene.hp[box.name], seconds=4*(t-v.start)/Math.max(1,v.end-v.start);
+        const percent=v.delta<0?clamp((seconds-2)*2,0,1):clamp(seconds-1,0,1);
+        const value=Math.round(v.begin+percent*v.delta),ratio=clamp(value/v.max,0,1);
+        const color=v.delta<0?'#ff9d99':'#87ecc9';
+        replayText(g,box.name,x+28,y+40,242,29,'#f1f4fa');
+        replayText(g,`${value} / ${v.max}`,x+w-28,y+40,252,clamp(size*.62,25,40),'#f1f4fa','right');
+        const gap=clamp(prefs.heartGap*W,16,60),count=Math.ceil(v.max/2),cy=y+h-36;
+        if(count*gap<=w-160){
+          for(let i=0;i<count;i++){
+            const cx=x+28+(i+.5)*gap,fs=Math.min(gap*.94,40);
+            replayText(g,'♥',cx,cy,gap,fs,'#525d70','center');
+            g.save();g.beginPath();g.rect(cx-gap/2,cy-30,gap*clamp((value-2*i)/2,0,1),60);g.clip();
+            replayText(g,'♥',cx,cy,gap,fs,color,'center');g.restore();
+          }
+        }else{
+          g.fillStyle='#525d70';g.fillRect(x+28,cy-6,w-160,12);g.fillStyle=color;g.fillRect(x+28,cy-6,(w-160)*ratio,12);
+        }
+        replayText(g,(v.delta>0?'+':'')+v.delta,x+w-28,cy,100,28,color,'right');
       }
-      g.font = '500 12px "JetBrains Mono",monospace'; g.fillStyle = 'rgba(237,231,218,.4)';
-      g.fillText(`${v.current}/${v.max}`, x + 86, y + 20);
-    });
+    }
     g.restore();
   }
 
@@ -828,7 +887,16 @@
     g.globalAlpha = clamp(prop.alpha / 100, 0, 1);
     g.translate(x, y);
     const key = String(prop.key || prop.name || '');
-    if (key.includes('flash') || prop.name.includes('手电')) {
+    g.scale(prop.scale??1,prop.scale??1);
+    if (key.includes('watch') || prop.name.includes('怀表')) {
+      g.strokeStyle='#dbb271';g.lineWidth=9;g.beginPath();g.arc(0,-106,18,0,Math.PI*2);g.stroke();
+      g.fillStyle='#f7ebd1';g.beginPath();g.arc(0,0,91,0,Math.PI*2);g.fill();g.stroke();
+      g.fillStyle='#564736';for(let i=0;i<12;i++){g.fillRect(-2,-81,4,11);g.rotate(Math.PI/6);}
+      g.strokeStyle='#352c24';g.lineCap='round';g.lineWidth=6;
+      for(const [part,len] of [[(11+47/60)/12,43],[47/60,65]]){
+        g.save();g.rotate(2*Math.PI*part);g.beginPath();g.moveTo(0,0);g.lineTo(0,-len);g.stroke();g.restore();
+      }
+    } else if (key.includes('flash') || prop.name.includes('手电')) {
       g.rotate(-0.5);
       g.fillStyle = '#23262b'; g.beginPath(); g.roundRect(-24, -18, 92, 36, 8); g.fill();
       g.fillStyle = '#3a3f46'; g.beginPath(); g.roundRect(44, -26, 44, 52, 6); g.fill();
@@ -862,6 +930,18 @@
     inout: (p) => (p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2),
     snap: (p) => 1 - Math.pow(1 - p, 4),
   };
+  const bounceOut = (p) => {
+    if (p < 1 / 2.75) return 7.5625 * p * p;
+    if (p < 2 / 2.75) return 7.5625 * (p - 1.5 / 2.75) ** 2 + .75;
+    if (p < 2.5 / 2.75) return 7.5625 * (p - 2.25 / 2.75) ** 2 + .9375;
+    return 7.5625 * (p - 2.625 / 2.75) ** 2 + .984375;
+  };
+  for (const [name, enter] of Object.entries({ sine: (p) => 1 - Math.cos(p * Math.PI / 2), cubic: (p) => p ** 3,
+    quart: (p) => p ** 4, expo: (p) => p === 0 ? 0 : 2 ** (10 * (p - 1)), bounce: (p) => 1 - bounceOut(1 - p) })) {
+    EASE[name + '-in'] = enter;
+    EASE[name + '-out'] = (p) => 1 - enter(1 - p);
+    EASE[name + '-inout'] = (p) => p < .5 ? enter(p * 2) / 2 : 1 - enter((1 - p) * 2) / 2;
+  }
   const ease = (name, p) => (EASE[name] || EASE.inout)(clamp(p, 0, 1));
   const smooth = (p, a, b) => { const x = clamp((p - a) / (b - a || 1), 0, 1); return x * x * (3 - 2 * x); };
   const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
@@ -885,8 +965,10 @@
     if (noiseTile) return noiseTile;
     const c = makeCanvas(256, 256), g = c.getContext('2d');
     const img = g.createImageData(256, 256);
+    let seed=417;
     for (let i = 0; i < img.data.length; i += 4) {
-      const v = Math.floor(Math.random() * 255);
+      seed=seed*16807%2147483647;
+      const v = Math.floor(seed/2147483647 * 255);
       img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
     }
     g.putImageData(img, 0, 0);
@@ -1015,8 +1097,8 @@
         case 'lean': a.scale = 1 + .07 * s * Math.sin(p * Math.PI); a.dy = 14 * s * Math.sin(p * Math.PI); break;
         case 'pop': a.scale = 1 + .2 * s * Math.sin(p * Math.PI) * (1 - p); break;
         case 'zoom': a.scale = 1 + .55 * s * Math.min(1, p * 4) * (1 - smooth(p, .72, 1)); break;
-        case 'flash': a.flash = Math.sin(p * Math.PI); break;
-        case 'emo': a.emo = { kind: c.params.emo || 'sweat', p }; break;
+        case 'flash': a.flash = Math.sin(p * Math.PI)*num(c.params.opacity,1); break;
+        case 'emo': a.emo = { kind: c.params.emo || 'sweat', p,opacity:num(c.params.opacity,1) }; break;
         default: break;
       }
     }
@@ -1032,7 +1114,7 @@
     const inK = smooth(emo.p, 0, .18), outK = 1 - smooth(emo.p, .78, 1);
     g.save();
     g.translate(x, y - 26 * ease('out', inK));
-    g.globalAlpha = clamp(inK * outK, 0, 1);
+    g.globalAlpha = clamp(inK * outK * (emo.opacity??1), 0, 1);
     const s = .6 + .4 * ease('snap', inK);
     g.scale(s, s);
     g.fillStyle = 'rgba(8,10,14,.55)';
@@ -1045,13 +1127,15 @@
 
   /* ---------------- 粒子 ---------------- */
   const PETAL = { sakura: ['#FFB7D5', '#FF9CC4', '#FFD3E4'], petal: ['#F7C6D9', '#F4D6E6', '#EFC3CF'], leaf: ['#E0A040', '#C9802E', '#B8702A'] };
-  function drawParticles(g, live, t, layer, pal) {
-    let open = false;
+  function drawParticles(g, live, t, layer, pal, screenMatrix, worldMatrix) {
     for (const cu of live) {
       if (cu.c.kind !== 'particle') continue;
       const P = cu.c.params;
       if ((P.layer || 'front') !== layer) continue;
-      if (!open) { g.save(); open = true; }
+      g.save();
+      g.setTransform(P.follow==='1' || (P.follow!=='0' && layer==='back') ? worldMatrix : screenMatrix);
+      if (num(P.fade,0)>0) g.globalAlpha*=clamp(cu.lt/num(P.fade,1),0,1);
+      try {
       const kind = P.preset || 'dust';
       const n = Math.min(600, Math.round(num(P.amount, 40)));
       const size = num(P.size, 1), speed = num(P.speed, 1), wind = num(P.wind, 0);
@@ -1059,7 +1143,20 @@
       const areas = { full: [0, H], top: [0, H * .55], bottom: [H * .45, H], center: [H * .2, H * .8] };
       const [y0, y1] = areas[P.area || 'full'] || areas.full;
       const span = y1 - y0;
-      const tt = t * speed;
+      const tt = cu.lt * speed;
+      const tex=P.tex && getImage(MW.S.summary?.mediaAssets?.[P.tex] || P.tex);
+      if(tex?.ready){
+        const rain=kind.startsWith('rain'), rising=['bubble','firefly','smoke'].includes(kind);
+        for(let i=0;i<n;i++){
+          const a=seeded(i+base,1), b=seeded(i+base,2), c=seeded(i+base,3);
+          const x=mod(a*W+wind*tt*(rain?45:3)+Math.sin(tt*.021+i)*(rain?0:40),W);
+          const dy=mod(b*span+tt*(rain?38:1.6)*(.6+c),span);
+          const y=rising ? y1-dy : y0+dy;
+          const w=(12+18*c)*size,h=w*tex.img.height/Math.max(1,tex.img.width);
+          g.drawImage(tex.img,x-w/2,y-h/2,w,h);
+        }
+        continue;
+      }
       if (kind === 'smoke') {
         for (let i = 0; i < n; i++) {
           const r1 = seeded(i + base, 1), r2 = seeded(i + base, 2), r3 = seeded(i + base, 3);
@@ -1145,16 +1242,45 @@
           g.beginPath(); g.arc(x, y, (.9 + r3 * 2) * size, 0, 7); g.fill();
         }
       }
+      } finally {g.restore();}
     }
-    if (open) g.restore();
   }
 
   /* ---------------- 视频 ---------------- */
-  const videos = new Map();          // src -> { el, ready, error }
-  const videoURL = (key) => /^(https?:|data:|blob:)/i.test(key) ? key : '/api/asset?path=' + encodeURIComponent(String(key).replace(/\\/g, '/'));
-  function getVideo(src) {
-    let rec = videos.get(src);
-    if (rec) return rec;
+  const videos = new Map();          // cue line + src -> { el, ready, error }
+  // 内置短音效本地合成，可和视频共用时钟、暂停、裁剪及录制通道，不需要额外解码器。
+  const toneClips=new Map();
+  function toneURL(name){
+    const kind=['重击','铃音','掠过','脚步'].includes(name)?name:'重击';if(toneClips.has(kind))return toneClips.get(kind);
+    const rate=24000,n=Math.floor(rate*.7),bytes=new DataView(new ArrayBuffer(44+n*2));
+    for(const [offset,word] of [[0,'RIFF'],[8,'WAVEfmt '],[36,'data']])for(let i=0;i<word.length;i++)bytes.setUint8(offset+i,word.charCodeAt(i));
+    for(const [offset,value] of [[4,36+n*2],[16,16],[24,rate],[28,rate*2],[40,2*n]])bytes.setUint32(offset,value,true);
+    for(const [offset,value] of [[20,1],[22,1],[32,2],[34,16]])bytes.setUint16(offset,value,true);
+    let seed=19,noise=0;
+    for(let i=0;i<n;i++){
+      const t=i/rate,p=t*Math.PI*2,a=Math.min(1,t*450);seed=(seed*16807)%2147483647;noise=noise*.66+(seed/1073741824-1)*.34;
+      const z=kind==='铃音'?(.5*Math.sin(880*p)+.19*Math.sin(1320*p))*Math.exp(-7*t):kind==='掠过'?noise*Math.sin(Math.PI*i/n)**4:kind==='脚步'?(.4*Math.sin(93*p)+noise)*Math.exp(-23*t):(.65*Math.sin(60*p+12*(1-Math.exp(-43*t)))+.75*noise)*Math.exp(-9*t);
+      bytes.setInt16(44+i*2,Math.round(clamp(z*a,-1,1)*25200),true);
+    }
+    const url=URL.createObjectURL(new Blob([bytes.buffer],{type:'audio/wav'}));toneClips.set(kind,url);return url;
+  }
+  const videoURL = (key) => String(key).startsWith('tone:')?toneURL(key.slice(5)):key === '@builtin/impact.webm' ? 'assets/impact.webm' : /^(https?:|data:|blob:)/i.test(key) ? key : '/api/asset?path=' + encodeURIComponent(String(key).replace(/\\/g, '/'));
+  // 内置光片由静态目录整文件返回，直接 seek 会反复回到零秒。只缓存这一段
+  // 约 616 KiB 的短片，各实例共享 URL、各自保留时钟；用户长视频仍走分段流。
+  let impactSource;
+  function impactURL() {
+    if (!impactSource) {
+      impactSource = fetch(videoURL('@builtin/impact.webm')).then(async response => {
+        if (!response.ok) throw Error('内置冲击光片读取失败');
+        return URL.createObjectURL(await response.blob());
+      }).catch(error => { impactSource = null; throw error; });
+    }
+    return impactSource;
+  }
+  function getVideo(src, line) {
+    const key = line + ':' + src;
+    let rec = videos.get(key);
+    if (rec) {videos.delete(key);videos.set(key,rec);return rec;}
     const el = document.createElement('video');
     el.preload = 'auto'; el.playsInline = true; el.loop = false;
     el.muted = true;
@@ -1162,18 +1288,26 @@
     el.addEventListener('error', () => { rec.error = true; dirty = true; });
     el.addEventListener('canplay', () => { dirty = true; });
     rec = { el, ready: false, error: false, src };
-    videos.set(src, rec);
-    el.src = videoURL(src);
+    videos.set(key, rec);
+    if (src === '@builtin/impact.webm') {
+      impactURL().then(url => {
+        if (videos.get(key) === rec) el.src = url;
+      }).catch(() => { rec.error = true; dirty = true; });
+    } else el.src = offline ? MW.movieURL(videoURL(src)) : videoURL(src);
     return rec;
   }
   /** 把画面里要用的视频提前加载好（最多几个，免得一次解码太多） */
   function prepareVideos() {
     const tl = MW.S.tl;
+    const liveKeys=new Set((tl?.cues||[]).filter(c=>!c.muted && c.kind==='video').map(c=>c.line+':'+c.params.src));
+    for (const [key,rec] of videos) if (!liveKeys.has(key)) {
+      rec.el.pause();rec.el.removeAttribute('src');rec.el.load();videos.delete(key);
+    }
     if (!tl || !tl.cues) return;
     let n = 0;
     for (const c of tl.cues) {
       if (c.muted || c.kind !== 'video' || !c.params || !c.params.src) continue;
-      getVideo(c.params.src);
+      getVideo(c.params.src, c.line);
       if (++n >= 6) break;
     }
   }
@@ -1186,19 +1320,27 @@
     const P = cue.params || {};
     const fps = (MW.S.tl && MW.S.tl.fps) || 30;
     const dur = el.duration || 0;
-    let at = lt / fps;
-    if (cue.loopFrames > 0 && P.loop === '1') at = (lt % cue.loopFrames) / fps;
-    if (dur > 0) at = P.loop === '1' ? at % dur : Math.min(at, Math.max(0, dur - .05));
-    at += .5 / fps;                                       // 往后挪半帧：浏览器跳到某个时间点时给的是它前面那一帧
+    const rate = clamp(num(P.rate, 1), .25, 4);
+    const end = Math.max(0, dur - .025);
+    const from = clamp(num(P.in, 0), 0, end);
+    const elapsed = (lt + .5) * rate / fps;
+    const at = from + (P.loop === '1' && dur > from ? elapsed % (dur - from) : Math.min(elapsed, end - from));
+    const playbackRate = clamp(rate * (MW.S.playing && !MW.Composer?.active ? MW.S.speed || 1 : 1), .125, 8);
+    if (el.playbackRate !== playbackRate) el.playbackRate = playbackRate;
     const vol = MW.S.sound ? MW.S.volume * num(P.volume, 80) / 100 : 0;
-    if (vol > 0) { el.muted = false; el.volume = clamp(vol, 0, 1); } else { el.muted = true; }
+    if (vol > 0) { Sound.routeElement(el); el.muted = false; el.volume = clamp(vol, 0, 1); } else { el.muted = true; }
     const drift = Math.abs((el.currentTime || 0) - at);
     // 视频跳到某一帧要花点时间，跳完得重画一次（拖进度条时才不会停在上一帧）
     const seek = (time) => {
       if (!el.seeking) el.addEventListener('seeked', () => { dirty = true; }, { once: true });
       el.currentTime = time;
     };
-    if (playing) {
+    if(offline){
+      rec.movieAudio={url:el.src,src:rec.src,from,rate,loop:P.loop==='1',volume:clamp(num(P.volume,80)/100,0,1),elapsed:lt*rate/fps};
+      if(drift>.0005&&!el.seeking)seek(at);
+      return;
+    }
+    if (playing && at < end) {
       if (el.paused) { seek(at); el.play().catch(() => {}); }
       else if (drift > .2) seek(at);
     } else {
@@ -1208,6 +1350,12 @@
   }
   function releaseVideos() {
     videos.forEach((rec) => { if (!usedVideos.has(rec) && !rec.el.paused) rec.el.pause(); });
+    // 长稿的每段合成都有独立的音视频时钟，勿让已经移出播放区的解码器一直常驻。
+    if(videos.size>16)for(const [key,rec] of videos){
+      if(videos.size<=16)break;
+      if(usedVideos.has(rec)||lastUsedVideos.has(rec))continue;
+      rec.el.pause();rec.el.removeAttribute('src');rec.el.load();rec.frame=null;videos.delete(key);
+    }
     lastUsedVideos = usedVideos;
     usedVideos = new Set();
   }
@@ -1215,7 +1363,7 @@
       不靠「跳完了」的通知：实测那个通知有时来得太早（视频其实还在跳），所以这里直接每隔一会儿看一眼实际状态；最多等 timeout 毫秒。 */
   function settle(timeout = 1500) {
     const want = [...lastUsedVideos].filter((rec) => !rec.error);
-    const done = () => want.every((rec) => !rec.el.seeking && (rec.el.readyState >= 2 || rec.el.networkState === 3));   // 3 = 加载失败
+    const done = () => want.every((rec) => !rec.el.seeking && (rec.el.readyState >= 2 || (offline ? rec.error : rec.el.networkState === 3)));   // 3 = 加载失败
     if (done()) return Promise.resolve(false);
     const start = performance.now();
     return new Promise((resolve) => {
@@ -1237,9 +1385,9 @@
       if (cu.c.kind !== 'video' || !cu.c.params || !cu.c.params.src) continue;
       const P = cu.c.params;
       // 背景视频画在立绘后面；整屏播放和画中画画在立绘前面
-      const want = P.mode === 'bg' ? 'back' : 'front';
+      const want = P.mode === 'bg' || (P.mode === 'insert' && P.layer === 'back') ? 'back' : 'front';
       if (want !== layer) continue;
-      const rec = getVideo(P.src);
+      const rec = getVideo(P.src, cu.c.line);
       syncVideo(rec, cu.c, cu.lt, playing);
       const el = rec.el;
       if (rec.error) {
@@ -1314,26 +1462,75 @@
     return true;
   }
 
+  function frameAt(seg,t,live=liveCues(seg,t),held=null){
+    const scene=seg.scene,cam=cameraAt(scene,live,t),speakers=seg.dialogue?.speakers||[];
+    const primary=speakers[0]?.name||scene.sprites?.find(s=>s.primary)?.name;
+    const arranged=MW.FrameLayout.animate(scene,held,primary,live),mattes=MW.FrameLayout.mattes(scene);
+    const rig=held?.view?held.view.rig:MW.Rig?.frame(seg,t,live,arranged);
+    const t0=seg.stmtStart??seg.start,t1=seg.stmtEnd??seg.end;
+    const age=clamp((t-t0)/Math.max(1,t1-t0),0,1),dir=scene.fxParams?.dir||'xy';
+    const amp=(cam.shake||0)+(scene.shake||0)*(1-age);
+    const sx=dir!=='y'?Math.sin(t*1.7)*amp:0,sy=dir!=='x'?Math.cos(t*2.3)*amp*.7:0;
+    const camera=new DOMMatrix().translateSelf(W/2+cam.panX+sx,H/2+cam.panY+sy)
+      .rotateSelf(cam.rot||0).scaleSelf(cam.push).translateSelf(-W/2,-H/2);
+    // 心跳是第二次合成时的全画面变换。界面气泡反向抵消，避免出屏。
+    let beat=1;
+    for(const {c,lt} of live)if(c.kind==='fx'&&c.params.preset==='heartbeat'){
+      const period=Math.max(1,c.frames/Math.max(1,Math.round(num(c.params.count,3)))),ph=(lt%period)/period;
+      beat=clamp(1+num(c.params.strength,.04)*Math.exp(-ph*6)*Math.sin(ph*Math.PI*3),.05,6);
+    }
+    const pulse=new DOMMatrix([beat,0,0,beat,W/2*(1-beat),H/2*(1-beat)]);
+    const world=pulse.multiply(camera);
+    if(rig)world.multiplySelf(new DOMMatrix([rig.z,0,0,rig.z,rig.tx,rig.ty]));
+    for(const s of arranged){
+      s.viewMatrix=world;s.screen=world.multiply(s.local);s.screenBox=MW.FrameLayout.project(s.box,s.screen);
+      s.head=MW.FrameLayout.project({...s.box,h:s.box.h*.32},s.screen);
+    }
+    const overlays=[],plans=new Map(),engine=MW.SceneEngine;
+    let covered=false,groups=arranged.length?[arranged]:[];
+    for(const item of live)if(item.c.kind==='compose'&&engine){
+      const doc=engine.cueDoc(item.c);if(!doc)continue;
+      const plan=engine.framePlan(doc,engine.cueTime(doc,item.c,item.lt));
+      // 换景盖住之前的画面，底层仍照常播放，但不再抢鼠标或挤走地点框。
+      if(plan.covers){covered=true;overlays.length=0;groups=[];}
+      if(doc.avoid!==false&&plan.visible.length)groups.push(plan.visible);
+      overlays.push(...plan.visible);plans.set(item,plan);
+    }
+    if(groups.length>1)MW.FrameLayout.separateScreen(groups.flat());
+    const exposed=covered?overlays:overlays.length?[...arranged,...overlays]:arranged;
+    const replay=covered?[]:MW.FrameLayout.replay(scene,exposed);
+    const bubbles=visibleBubbles(seg,exposed,covered,replay);
+    return {seg,t,replay,primary,arranged,mattes,bubbles,rig,world,inverse:world.inverse(),camera,pulse,beat,plans,overlays,covered,exposed};
+  }
+
+  // 常驻的全屏框饰不是角色。按 AmS 相对于人物的层序画一次，不随镜头、避让和跟拍缩放。
+  function paintMattes(g,items,matrix,behind,prevScene=null,progress=1){
+    if(!items.length)return;
+    const z=MW.S.doc?.config?.zorder||[],am=z.indexOf('Am1'),ams=z.indexOf('AmS');
+    if(behind!==(ams>=0&&am>=0&&ams<am))return;
+    g.save();g.setTransform(matrix);
+    for(const sp of items){
+      const img=portraitImg(sp.portrait);if(!img)continue;
+      const fade=prevScene&&progress<1&&!prevScene.sprites?.some(p=>p.persistent&&p.portrait===sp.portrait);
+      g.globalAlpha=clamp(sp.alpha/100,0,1)*(fade?progress:1);
+      g.drawImage(img,sp.x,sp.y,img.naturalWidth*(sp.scale||1),img.naturalHeight*(sp.scale||1));
+    }
+    g.restore();
+  }
+
   /* ---------------- 组合一帧（舞台内的画面） ---------------- */
   function drawScene(g, scene, seg, t, pal, prevScene, prevSeg, transP, fx) {
     const live = fx && fx.live ? fx.live : liveCues(seg, t);
-    const cam = fx && fx.cam ? fx.cam : cameraAt(scene, live, t);
-    // 一次性效果按「主显示的那句指令」自己的起点算进度（画面可能被同时进行的演出切开）
-    const t0 = seg.stmtStart != null ? seg.stmtStart : seg.start;
-    const t1 = seg.stmtEnd != null ? seg.stmtEnd : seg.end;
-    const age = clamp((t - t0) / Math.max(1, t1 - t0), 0, 1);
-    const shakeDir = (scene.fxParams && scene.fxParams.dir) || 'xy';
-    const shakeAmp = (cam.shake || 0) + (scene.shake || 0) * (1 - age);
-    const sx = shakeAmp && shakeDir !== 'y' ? Math.sin(t * 1.7) * shakeAmp : 0;
-    const sy = shakeAmp && shakeDir !== 'x' ? Math.cos(t * 2.3) * shakeAmp * .7 : 0;
-    g.save();
-    g.translate(W / 2 + cam.panX + sx, H / 2 + cam.panY + sy);
-    g.rotate((cam.rot || 0) * Math.PI / 180);
-    g.scale(cam.push, cam.push);
-    g.translate(-W / 2, -H / 2);
+    const main=!proofing&&g===bctx;
+    const frame=frameAt(seg,t,live,main&&drag?.seg===seg?drag:null);
+    const {rig,arranged,primary,bubbles,camera}=frame,t0=seg.stmtStart??seg.start;
+    const screenMatrix=g.getTransform();
+    if(main)rigView=frame;
+    g.save();g.setTransform(screenMatrix.multiply(camera));
 
+    if(rig){g.save();g.transform(rig.bz,0,0,rig.bz,rig.bx,rig.by);}
     const lens = scene.lens || {};
-    const bgblur = num(lens.bgblur, 0) > .01 ? num(lens.bgblur, 0) : 0;
+    const bgblur = Math.max(num(lens.bgblur, 0) > .01 ? num(lens.bgblur, 0) : 0, (rig?.bgBlur||0)/9);
     const paint = (key, s) => {
       if (bgblur > 0) {                                  // 背景虚化：背景单独画一层再模糊，立绘保持清楚
         aux();
@@ -1357,44 +1554,40 @@
 
     // 立绘后面的视频和粒子
     videoLayer(g, live, t, 'back');
-    drawParticles(g, live, t, 'back', pal);
+    const worldMatrix=g.getTransform();
+    drawParticles(g, live, t, 'back', pal,screenMatrix,worldMatrix);
 
     drawWeather(g, scene.weather, t, pal);
 
-    // 立绘：非说话者压暗已在 scene.alpha 里
-    const speakers = seg.dialogue ? seg.dialogue.speakers : [];
-    const primary = speakers.length ? speakers[speakers.length - 1].name : ((scene.sprites || []).find((s) => s.primary) || {}).name;
-    (scene.sprites || []).forEach((sp) => {
+    if(rig){g.restore();g.save();g.transform(rig.z,0,0,rig.z,rig.tx,rig.ty);}
+    const fixed=frame.beat===1?screenMatrix:screenMatrix.multiply(frame.pulse.inverse());
+    paintMattes(g,frame.mattes,fixed,true,prevScene,transP);
+    const speakers=seg.dialogue?.speakers||[];
+    arranged.forEach((sp) => {
       let alpha = sp.alpha;
       if (prevScene && transP < 1) {
         const inPrev = (prevScene.sprites || []).some((p) => p.name === sp.name && p.portrait === sp.portrait);
         if (!inPrev) alpha *= transP;
       }
-      drawSprite(g, { ...sp, alpha }, pal, t, seg.line, seg.line === MW.S.selection.line, actFor(sp.name, live, primary));
+      const featured=speakers.length>1 && speakers.some(s=>s.name===sp.name) ? sp.name===primary : sp.primary;
+      const soft=rig?.soften(sp.name);
+      g.save();g.setTransform(g.getTransform().multiply(sp.local));
+      if(soft)g.filter=`blur(${soft.toFixed(1)}px)`;
+      drawSprite(g, { ...sp, alpha, primary:featured }, pal, t, seg.line, seg.line === MW.S.selection.line, sp.act);
+      g.restore();
     });
-    // 情绪符号画在立绘头顶
-    (scene.sprites || []).forEach((sp) => {
-      const act = actFor(sp.name, live, primary);
-      if (!act || !act.emo) return;
-      const natural = sp.fit === 'natural';
-      const img = sp.portrait ? portraitImg(sp.portrait, sp.color || pal.accent) : null;
-      const h = natural ? (img ? img.height * (sp.scale || 1) : 1300) : 1000 * (sp.scale || 1);
-      const w = natural ? (img ? img.width * (sp.scale || 1) : 700) : h * .46;
-      drawEmo(g, act.emo, natural ? sp.x + w : sp.x + w * .3, (natural ? sp.y : sp.y - h) + 20, pal);
-    });
+    for(const sp of arranged)if(sp.act?.emo){
+      const b=sp.moving;drawEmo(g,sp.act.emo,b.x+b.w*.8,b.y+20,pal);
+    }
     (scene.props || []).forEach((p) => drawProp(g, p, pal));
 
-    // 气泡（说话者最多 3 个）
-    (scene.bubbles || []).forEach((b) => {
-      let bb = { ...b };
-      if (MW.S.view.subtitles && !b.caption && b.header) {
-        // 打开字幕后，把气泡文字同时烧进底部字幕
-      }
-      drawBubble(g, bb, seg, pal, t);
-    });
+    if(rig)g.restore();
+    paintMattes(g,frame.mattes,fixed,false,prevScene,transP);
+    g.setTransform(fixed); // 气泡固定在屏幕，不随镜头移出画面
+    // 回声的角色 0 发言，其余角色仅陪衬。保留单独放置的气泡和旁注。
+    if (!suppressText) bubbles.filter(b=>!b.persistent).forEach(b=>drawBubble(g,b,seg,pal,t));
 
-    if (scene.dice) drawDice(g, scene.dice, t, seg, pal);
-    if (scene.hp) drawHp(g, scene.hp, pal);
+    if(frame.replay.length)drawReplay(g,scene,t,frame.replay);
     if (scene.title) { if (!drawTitleFx(g, scene, seg, t, pal)) drawTitle(g, scene.title, t, seg, pal); }
 
     // 额外一次性效果
@@ -1414,13 +1607,14 @@
 
     // 暗角
     const vg = g.createRadialGradient(W / 2, H / 2, H * .35, W / 2, H / 2, H * .9);
-    vg.addColorStop(0, 'transparent'); vg.addColorStop(1, `rgba(0,0,0,${.28 + (scene.vignette || 0) * .4})`);
+    vg.addColorStop(0, 'transparent'); vg.addColorStop(1, `rgba(0,0,0,${(frame.mattes.length?0:.28) + (scene.vignette || 0) * .4})`);
     g.fillStyle = vg; g.fillRect(0, 0, W, H);
     if (scene.dim > 0) { g.fillStyle = `rgba(0,0,0,${clamp(scene.dim, 0, .9)})`; g.fillRect(0, 0, W, H); }
 
     // 立绘前面的视频和粒子
     videoLayer(g, live, t, 'front');
-    drawParticles(g, live, t, 'front', pal);
+    drawParticles(g, live, t, 'front', pal,screenMatrix,worldMatrix);
+    return frame;
   }
 
   function gradeFilter(grade, pal) {
@@ -1564,17 +1758,17 @@
   }
 
   /** 画面滤镜里 CSS filter 做不了的那些：泛光、色差、颗粒、扫描线、光束、速度线、蒙层、黑边 */
-  function drawLens(g, scene, t, seg) {
+  function drawLens(g, scene, t, seg, source=buf) {
     const lens = scene.lens || {};
     const on = lens.bloom || lens.ca || lens.film || lens.scan || lens.godray || lens.speed || lens.mask || lens.bars || lens.pixel;
     if (!on) return;
     aux();
     const P = scene.lensParams || {};
-    if (lens.pixel > .01) drawPixelated(g, buf, 2 + lens.pixel * 46, clamp(lens.pixel * 1.5, 0, 1));
+    if (lens.pixel > .01) drawPixelated(g, source, 2 + lens.pixel * 46, clamp(lens.pixel * 1.5, 0, 1));
     if (lens.bloom > .01) {                              // 泛光：缩小、提亮、模糊，再用「滤色」叠回去
       qctx.setTransform(1, 0, 0, 1, 0, 0); qctx.globalAlpha = 1; qctx.imageSmoothingEnabled = true; qctx.globalCompositeOperation = 'source-over';
       qctx.clearRect(0, 0, QW, QH);
-      qctx.filter = `brightness(${1 + num(P.threshold, .7) * .5}) blur(2px)`; qctx.drawImage(buf, 0, 0, QW, QH); qctx.filter = 'none';
+      qctx.filter = `brightness(${1 + num(P.threshold, .7) * .5}) blur(2px)`; qctx.drawImage(source, 0, 0, QW, QH); qctx.filter = 'none';
       g.save(); g.globalCompositeOperation = 'screen'; g.globalAlpha = clamp(lens.bloom * .6, 0, 1);
       g.filter = 'blur(10px)'; g.drawImage(qbuf, 0, 0, QW, QH, 0, 0, W, H); g.filter = 'none'; g.restore();
     }
@@ -1628,8 +1822,8 @@
         if (sp) {
           const natural = sp.fit === 'natural';
           const img = sp.portrait ? portraitImg(sp.portrait, sp.color) : null;
-          const h = natural ? (img ? img.height * (sp.scale || 1) : 1300) : 1000 * (sp.scale || 1);
-          const w = natural ? (img ? img.width * (sp.scale || 1) : 700) : h * .46;
+          const h = natural ? (img ? img.height * (sp.scale || 1) : 1300 * (sp.scale || 1)) : 1000 * (sp.scale || 1);
+          const w = natural ? (img ? img.width * (sp.scale || 1) : 700 * (sp.scale || 1)) : h * .46;
           mx = natural ? sp.x + w / 2 : sp.x; my = (natural ? sp.y : sp.y - h) + h * .3;
         }
       }
@@ -1882,6 +2076,16 @@
     }
   }
 
+  // 单帧校样：只在同步绘制期间借用舞台管线，不派发事件、切工程、保存或启动音频。
+  let proofing=false,suppressText=false;
+  function proof(dest,doc,timeline,t,withoutText=false){
+    const S=MW.S,saved={doc:S.doc,tl:S.tl,time:S.time,playing:S.playing,view:S.view},savedCtx=ctx,oldSeg=lastSeg;
+    try{
+      proofing=true;suppressText=withoutText;
+      Object.assign(S,{doc,tl:timeline,time:t,playing:offline,view:{...S.view,grid:false,safe:false,subtitles:false}});
+      ctx=dest.getContext('2d');draw(t);
+    }finally{ctx=savedCtx;lastSeg=oldSeg;proofing=false;suppressText=false;Object.assign(S,saved);}
+  }
   function draw(t) {
     if (!ctx) return;
     const S = MW.S;
@@ -1905,11 +2109,10 @@
     const pal = LOOKS[seg.scene.style] || look();
     const scene = seg.scene;
     const live = liveCues(seg, t);
-    const cam = cameraAt(scene, live, t);
 
     const tr = seg.transition;
-    const transStart = seg.transStart || seg.start;
-    const transP = tr && tr.frames > 0 ? clamp((t - transStart) / tr.frames, 0, 1) : 1;
+    const transStart = seg.transStart ?? seg.start;
+    const transP = !stillLine(seg,t) && tr && tr.frames > 0 ? clamp((t - transStart) / tr.frames, 0, 1) : 1;
     const fromSeg = seg.transFrom != null ? S.tl.segments[seg.transFrom] : (S.tl.segments[seg.index - 1] || null);
     // 摸工坊的 22 种转场：出发画面和到达画面各画一张，再按转场方式合成
     const fancy = tr && tr.effect && transP < 1 && fromSeg && fromSeg.scene;
@@ -1917,7 +2120,7 @@
     bctx.save();
     bctx.setTransform(1, 0, 0, 1, 0, 0);
     bctx.fillStyle = '#050607'; bctx.fillRect(0, 0, W, H);
-    drawScene(bctx, scene, seg, t, pal, fancy ? null : (fromSeg ? fromSeg.scene : null), fromSeg, transP, { live, cam });
+    const frame=drawScene(bctx, scene, seg, t, pal, fancy ? null : (fromSeg ? fromSeg.scene : null), fromSeg, transP, { live });
     bctx.restore();
     if (fancy) {
       aux();
@@ -1939,14 +2142,7 @@
     }
     ctx.save();
     ctx.filter = lensFilterString(scene);
-    let beat = 1;                                        // 心跳：整幅画面跟着一下一下放大
-    for (const { c, p, lt } of live) {
-      if (c.kind !== 'fx' || c.params.preset !== 'heartbeat') continue;
-      const count = Math.max(1, Math.round(num(c.params.count, 3)));
-      const period = Math.max(1, c.frames / count);
-      const ph = (lt % period) / period;
-      beat = 1 + num(c.params.strength, .04) * Math.exp(-ph * 6) * Math.sin(ph * Math.PI * 3);
-    }
+    const beat=frame.beat;
     if (beat !== 1) { ctx.translate(W / 2, H / 2); ctx.scale(beat, beat); ctx.translate(-W / 2, -H / 2); }
     if (fancy) compositeTransition(ctx, abuf, buf, tr, transP, t);
     else ctx.drawImage(base, 0, 0, W, H);
@@ -1974,11 +2170,18 @@
     drawLens(ctx, scene, t, seg);
     for (const cu of live) if (cu.c.kind === 'fx') drawFxShot(ctx, cu.c, cu.p, cu.lt, t, scene);
 
+    const dialogueStyle=MW.DialogDesign?.current();
+    if(!suppressText&&dialogueStyle&&seg.dialogue){
+      const ms=stillLine(seg,t)?Infinity:(t-(seg.stmtStart??seg.start))*1000/Math.max(1,S.tl.fps);
+      MW.DialogDesign.paint(ctx,dialogueStyle,seg.dialogue,ms);
+    }
     // 幕布盖在画面最上面（字幕除外）
     drawCurtain(ctx, curtainAt(scene, live));
 
+    for(const [item,plan] of frame.plans)MW.SceneEngine.playCue(ctx,item,S.playing,plan);
+    if(!suppressText)frame.bubbles.filter(b=>b.persistent).forEach(b=>drawBubble(ctx,b,seg,pal,t));
     // 字幕烧录
-    if (S.view.subtitles && seg.dialogue && seg.dialogue.text) {
+    if (!suppressText && S.view.subtitles && seg.dialogue && seg.dialogue.text) {
       drawSubtitle(ctx, seg, t, pal);
     }
     // 构图辅助
@@ -2017,7 +2220,7 @@
     const grad = g.createLinearGradient(0, by, 0, by + bh);
     grad.addColorStop(0, 'rgba(5,6,8,0)'); grad.addColorStop(.35, 'rgba(5,6,8,.62)'); grad.addColorStop(1, 'rgba(5,6,8,.72)');
     g.fillStyle = grad; g.fillRect(0, by, W, bh);
-    g.textAlign = 'center';
+    g.textAlign = 'left';
     let before = 0;
     const revealed = Math.min(999, Math.floor((t - seg.start) / 2) + 2);
     lines.forEach((l, i) => {
@@ -2042,18 +2245,32 @@
     g.setLineDash([]); g.restore();
   }
 
+  let sampleStart=0,updates=0,measured=0;
   function updateBadges(seg, t) {
+    if(proofing)return;
     const fallback = (MW.S.source && MW.S.source.episode) || (MW.S.doc && MW.S.doc.meta.name) || '—';
-    const ch = MW.$('#badgeChapter'); if (ch) ch.textContent = (seg && seg.chapter) || fallback;
     const tm = MW.$('#badgeTime'); if (tm) tm.textContent = fmtTime(t, MW.S.tl ? MW.S.tl.fps : 30);
-    const fps = MW.$('#badgeFps'); if (fps) fps.textContent = MW.S.tl ? MW.S.tl.fps : 30;
+    const prefs=MW.Preferences.current, fps=MW.$('#badgeFps'), bar=MW.$('#replayProgress');
+    if(fps){
+      const now=performance.now();
+      if(!MW.S.playing){sampleStart=updates=measured=0;}
+      else if(!sampleStart)sampleStart=now;
+      else if(++updates && now-sampleStart>=600){measured=Math.round(updates*1000/(now-sampleStart));sampleStart=now;updates=0;}
+      fps.parentElement.hidden=!prefs.showFps;
+      fps.textContent=measured||MW.S.tl?.fps||30;
+      fps.parentElement.title=measured?'舞台实际刷新次数 / 秒':'工程帧率';
+    }
+    if(bar){bar.hidden=prefs.progress==='hide';bar.dataset.style=prefs.progress;
+      bar.style.transform=`scaleX(${clamp(t/Math.max(1,(MW.S.tl?.totalFrames||1)-1),0,1)})`;}
+
     const crumb = MW.$('#crumbChapter'); if (crumb) crumb.textContent = (seg && seg.chapter) || fallback;
     const lab = MW.$('#crumbLabel'); if (lab) lab.textContent = crumbLabel(seg);
     // 黑场提示：只切舞台容器的 class，绝不画进 canvas（会被录进导出）
     const area = MW.$('#stageArea');
     if (area) {
       const sc = seg && seg.scene;
-      const empty = !seg || !sc || (!sc.background && !(sc.sprites || []).length);
+      const empty = !seg || !sc || !(sc.background || sc.sprites?.length || sc.dice || Object.keys(sc.hp||{}).length ||
+        sc.bubbles?.length || sc.props?.length || sc.title || seg.dialogue || seg.cues?.length);
       area.classList.toggle('no-scene', !!empty);
     }
   }
@@ -2075,15 +2292,22 @@
   /* ---------------- 缩略图 ---------------- */
   function renderThumb(seg, w = 160, h = 90) {
     if (!seg) return null;
-    const key = seg.line + '|' + (seg.scene.background ? seg.scene.background.key : '') + '|' + w + 'x' + h + '|' + (seg.scene.sprites || []).map((s) => s.portrait).join(',');
+    const shot=MW.Rig?.get(seg.line)?.shot;
+    const key = (MW.S.doc?.config?.zorder||[]).join(',')+'|'+(shot?JSON.stringify(shot):'')+seg.line + '|' + (seg.scene.background ? seg.scene.background.key : '') + '|' + w + 'x' + h + '|' + (seg.scene.sprites || []).map(s=>[s.portrait,s.x,s.y,s.scale,s.alpha,s.fit,s.persistent].join(':')).join(',');
     if (thumbCache.has(key)) return thumbCache.get(key);
     const c = makeCanvas(w, h);
     const g = c.getContext('2d');
     const pal = LOOKS[seg.scene.style] || look();
     g.save(); g.scale(w / W, h / H);
+    const t=(seg.stmtEnd??seg.end)-1;
+    const rig=shot&&MW.Rig.frame(seg,t,liveCues(seg,t));
+    if(rig){g.save();g.transform(rig.bz,0,0,rig.bz,rig.bx,rig.by);}
     if (seg.scene.background) paintBg(g, seg.scene.background.key, 0, pal, seg);
     else { g.fillStyle = '#07080a'; g.fillRect(0, 0, W, H); }
-    (seg.scene.sprites || []).forEach((sp) => {
+    if(rig){g.restore();g.save();g.transform(rig.z,0,0,rig.z,rig.tx,rig.ty);}
+    const mattes=MW.FrameLayout.mattes(seg.scene),fixed=new DOMMatrix([w/W,0,0,h/H,0,0]);
+    paintMattes(g,mattes,fixed,true);
+    MW.FrameLayout.actors(seg.scene).forEach((sp) => {
       const img = sp.portrait ? portraitImg(sp.portrait, sp.color || pal.accent) : null;
       g.globalAlpha = clamp(sp.alpha / 100, 0, 1);
       if (img) {
@@ -2095,14 +2319,16 @@
           g.drawImage(img, sp.x - ww / 2, sp.y - hh, ww, hh);
         }
       } else {
-        const w = sp.fit === 'natural' ? 700 : 180, h = sp.fit === 'natural' ? 1300 : 700;
+        const {w,h} = sp.box;
         g.fillStyle = (sp.color || pal.accent) + '33';
         g.fillRect(sp.x - (sp.fit === 'natural' ? 0 : w / 2), sp.y - (sp.fit === 'natural' ? 0 : h), w, h);
       }
       g.globalAlpha = 1;
     });
+    if(rig)g.restore();
+    paintMattes(g,mattes,fixed,false);
     // 气泡色块
-    const b = (seg.scene.bubbles || [])[0];
+    const b = visibleBubbles(seg)[0];
     if (b) {
       g.fillStyle = b.caption ? 'rgba(8,10,14,.6)' : b.color;
       g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 16); g.fill();
@@ -2121,25 +2347,14 @@
   function hitTest(x, y) {
     const seg = MW.segAt(MW.S.time);
     if (!seg) return null;
-    const bubbles = seg.scene.bubbles || [];
-    for (let i = bubbles.length - 1; i >= 0; i--) {
-      const b = bubbles[i];
-      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return { kind: 'bubble', seg, bubble: b };
+    const view=rigView?.seg===seg&&rigView.t===MW.S.time?rigView:frameAt(seg,MW.S.time);
+    for (const b of [...view.bubbles].reverse()) {
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return { kind: 'bubble', seg, bubble: b.source };
     }
-    const sprites = [...(seg.scene.sprites || [])].reverse();
-    for (const sp of sprites) {
-      let ww, hh, left, top;
-      if (sp.fit === 'natural') {
-        const rec = sp.portrait ? getImage(sp.portrait) : null;
-        if (rec && rec.ready) {
-          ww = (rec.img.naturalWidth || rec.img.width) * (sp.scale || 1);
-          hh = (rec.img.naturalHeight || rec.img.height) * (sp.scale || 1);
-        } else { ww = 700 * (sp.scale || 1); hh = 1300 * (sp.scale || 1); }
-        left = sp.x; top = sp.y;
-      } else {
-        hh = 1000 * (sp.scale || 1); ww = hh * .5; left = sp.x - ww / 2; top = sp.y - hh;
-      }
-      if (x >= left && x <= left + ww && y >= top && y <= top + hh) return { kind: 'sprite', seg, sprite: sp };
+    if(view.covered||view.overlays.some(s=>x>=s.screenBox.x&&x<=s.screenBox.x+s.screenBox.w&&y>=s.screenBox.y&&y<=s.screenBox.y+s.screenBox.h))return {kind:'stage',seg};
+    for(const sp of [...view.arranged].reverse()){
+      const b=sp.box,p=sp.screen.inverse().transformPoint({x,y});
+      if(p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h)return {kind:'sprite',seg,sprite:sp.source,view,layout:[sp]};
     }
     return { kind: 'stage', seg };
   }
@@ -2149,11 +2364,13 @@
       const p = stagePoint(e);
       const hit = hitTest(p.x, p.y);
       if (!hit) return;
-      MW.selectLine(hit.seg.line, { seek: true });
+      MW.pause();
+      MW.selectLine(hit.seg.line, { seek: false });
       if (hit.kind === 'sprite' || hit.kind === 'bubble') {
         e.preventDefault();
         shell.setPointerCapture(e.pointerId);
-        drag = { ...hit, startX: p.x, startY: p.y, moved: false, id: e.pointerId };
+        const target = hit.sprite || hit.bubble;
+        drag = { ...hit, target, originX: target.x, originY: target.y, startX: p.x, startY: p.y, moved: false, id: e.pointerId };
         shell.style.cursor = 'grabbing';
       } else {
         shell.style.cursor = 'default';
@@ -2172,28 +2389,20 @@
       if (!drag.moved) return;
       const scene = MW.segAt(MW.S.time)?.scene;
       if (!scene) return;
-      const pal = LOOKS[scene.style] || look();
-      // 实时在画布上临时移动（不写文档）
+      // 只移动命中的对象；写回交给 pointerup，取消拖动则复原。
+      const step=drag.view?drag.view.inverse.transformPoint({x:dx,y:dy,w:0}):{x:dx,y:dy};
+      drag.target.x += step.x; drag.target.y += step.y;
+      drag.startX = p.x; drag.startY = p.y;
       draw(MW.S.time);
       ctx.save();
       if (drag.kind === 'sprite') {
-        const sp = (scene.sprites || []).find((s) => s.name === drag.sprite.name);
-        if (sp) { sp.x += dx; sp.y += dy; drag.startX = p.x; drag.startY = p.y; }
-        ctx.strokeStyle = 'rgba(228,180,95,.6)'; ctx.setLineDash([4, 4]);
-        if (sp) {
-          if (sp.fit === 'natural') {
-            const rec = sp.portrait ? getImage(sp.portrait) : null;
-            const ww = rec && rec.ready ? (rec.img.naturalWidth || rec.img.width) * sp.scale : 700 * sp.scale;
-            const hh = rec && rec.ready ? (rec.img.naturalHeight || rec.img.height) * sp.scale : 1300 * sp.scale;
-            ctx.strokeRect(sp.x, sp.y, ww, hh);
-          } else {
-            const hh = 1000 * sp.scale; ctx.strokeRect(sp.x - hh * .25, sp.y - hh, hh * .5, hh);
-          }
-        }
+        const sprite=rigView?.arranged.find(s=>s.source===drag.target);
+        if(sprite)ctx.setTransform(sprite.screen);
+        const b=sprite?.box;
+        ctx.strokeStyle='rgba(100,177,255,.9)';ctx.setLineDash([4,4]);
+        if(b)ctx.strokeRect(b.x,b.y,b.w,b.h);
       } else if (drag.kind === 'bubble') {
-        const b = (scene.bubbles || [])[0];
-        if (b) { b.x += dx; b.y += dy; }
-        drag.startX = p.x; drag.startY = p.y;
+        const b = rigView?.bubbles.find(b=>b.source===drag.bubble);
         if (b) { ctx.strokeStyle = 'rgba(228,180,95,.6)'; ctx.setLineDash([4, 4]); ctx.strokeRect(b.x, b.y, b.w, b.h); }
       }
       ctx.setLineDash([]); ctx.restore();
@@ -2204,17 +2413,19 @@
       shell.style.cursor = 'default';
       try { shell.releasePointerCapture(e.pointerId); } catch (_) {}
       if (!d.moved) return;
-      const scene = MW.segAt(MW.S.time)?.scene;
-      if (!scene) return;
+      const { x, y } = d.target;
+      d.target.x = d.originX; d.target.y = d.originY; dirty = true;
       if (d.kind === 'sprite') {
-        const sp = (scene.sprites || []).find((s) => s.name === d.sprite.name);
-        if (sp) await moveSprite(sp.name, sp.x, sp.y);
-      } else if (d.kind === 'bubble') {
-        const b = (scene.bubbles || [])[0];
-        if (b) await moveBubble(b.media, b.x, b.y);
-      }
+        if (d.sprite.primary && MW.PosState?.get(d.seg.line).line) {
+          MW.toast('这句用了固定站位，请先在站位格再点一次取消，再拖动立绘', 'warn'); return;
+        }
+        await moveSprite(d.sprite, x, y);
+      } else await moveBubble(d.bubble.media, x, y);
     });
-    shell.addEventListener('pointercancel', () => { drag = null; shell.style.cursor = 'default'; });
+    shell.addEventListener('pointercancel', () => {
+      if (drag) { drag.target.x = drag.originX; drag.target.y = drag.originY; dirty = true; }
+      drag = null; shell.style.cursor = 'default';
+    });
     shell.addEventListener('wheel', (e) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
@@ -2222,12 +2433,12 @@
     }, { passive: false });
   }
 
-  async function moveSprite(name, x, y) {
-    // 找到角色对应的 Animation 媒体，改写 pos；这是真正写进工程的操作
-    const ch = (MW.S.summary.characters || []).find((c) => c.name === name);
-    const mediaName = ch && ch.animation;
+  async function moveSprite(sprite, x, y) {
+    const name = sprite.name;
+    const mediaName = MW.charInfo(name, sprite.expression)?.animation ||
+      (MW.S.summary.mediaByType?.Animation?.includes(name) ? name : '');
     if (!mediaName || mediaName === 'NA') { MW.toast('这个角色没有立绘媒体，无法拖位', 'warn'); return; }
-    const re = new RegExp('(^' + escapeRe(mediaName) + '\\s*=.*?\\bpos\\s*=\\s*)\\([^)]*\\)');
+    const re = new RegExp('(^[ \\t]*' + escapeRe(mediaName) + '\\s*=.*?\\bpos\\s*=\\s*)\\([^)]*\\)', 'm');
     if (!re.test(MW.S.doc.media)) { MW.toast('媒体定义里没有 pos 参数', 'warn'); return; }
     MW.mark('移动立绘');
     MW.S.doc.media = MW.S.doc.media.replace(re, `$1(${Math.round(x)},${Math.round(y)})`);
@@ -2237,7 +2448,7 @@
   }
   async function moveBubble(media, x, y) {
     if (!media) return;
-    const re = new RegExp('(^' + escapeRe(media) + '\\s*=.*?\\bpos\\s*=\\s*)\\([^)]*\\)');
+    const re = new RegExp('(^[ \\t]*' + escapeRe(media) + '\\s*=.*?\\bpos\\s*=\\s*)\\([^)]*\\)', 'm');
     if (!re.test(MW.S.doc.media)) { MW.toast('这个气泡没有 pos 参数', 'warn'); return; }
     MW.mark('移动气泡');
     MW.S.doc.media = MW.S.doc.media.replace(re, `$1(${Math.round(x)},${Math.round(y)})`);
@@ -2252,26 +2463,23 @@
     let ac = null, master = null, bgmNodes = [], currentBgm = null, currentUrl = '';
     let bgmAudio = null;
     let voices = [];
-    let lastSfxLine = -1;
+    let current=null, delayed=[], lastFrame=-1, playbackRate=1;
+    const playingRate=()=>clamp(Number(MW.S.speed)||1,.25,4);
+    const cleanName=name=>String(name??'').trim().replace(/^(['"])(.*)\1$/,'$2').trim();
+    const silent=name=>/^(?:NA|none|stop|\*)?$/i.test(cleanName(name));
     // 录制用：把 master 同时接到一个 MediaStreamDestination，导出视频可带声音
     let recordDest = null;
     const elementSources = new WeakMap();
 
     function assetURLFor(name) {
-      if (!name) return '';
-      // 去掉回声工坊的语音/音效前缀，如 {@voice:xxx} / @voice/xxx / @audio/
-      let n = String(name).trim()
-        .replace(/^\{@?voice:/i, '').replace(/^\{@?audio:/i, '')
-        .replace(/\}$/, '')
-        .replace(/^@?(voice|audio|sfx|music)\//i, '');
-      if (MW.isFilePath(n) || /^[A-Za-z]:[\\/]/.test(n) || n.startsWith('@/')) return MW.assetURL(n);
-      if (/\.(mp3|wav|ogg|m4a|flac|aac)$/i.test(n)) return MW.assetURL(n);
-      const map = (MW.S.summary && MW.S.summary.mediaAssets) || {};
-      if (map[name]) return MW.assetURL(map[name]);
-      if (map[n]) return MW.assetURL(map[n]);
-      // 模糊匹配：媒体键里包含该名字（回声工坊的 voice 名常带目录前缀）
-      const key = Object.keys(map).find((k) => k === n || k.endsWith('/' + n) || k.includes(n) || n.includes(k));
-      return key ? MW.assetURL(map[key]) : '';
+      if (silent(name)) return '';
+      // 回声的配音通常是带引号的 '@/voice/xxx.wav'，引号不是文件名。
+      const raw=cleanName(name).replace(/^\{@?(?:voice|audio):/i,'').replace(/\}$/,'');
+      const map=MW.S.summary?.mediaAssets||{};
+      const key=raw.replace(/^@?(voice|audio|sfx|music)\//i,'');
+      for(const k of [raw,key])if(Object.hasOwn(map,k)&&map[k])return MW.assetURL(cleanName(map[k]));
+      if (MW.isFilePath(raw) || /\.(mp3|wav|ogg|m4a|flac|aac|opus)$/i.test(raw))return MW.assetURL(raw);
+      return '';
     }
     function ensure() {
       if (ac) return ac;
@@ -2317,17 +2525,19 @@
     function startBgm(name) {
       stopBgm();
       currentBgm = name;
+      if(silent(name))return;
       const url = assetURLFor(name);
       if (url) {
         currentUrl = url;
         bgmAudio = new Audio(url);
-        bgmAudio.loop = true;
+        bgmAudio.loop = true;bgmAudio.playbackRate=playingRate();
         bgmAudio.crossOrigin = 'anonymous';
         bgmAudio.volume = clamp(MW.S.volume * 0.9, 0, 1);
         routeElement(bgmAudio);
         if (MW.S.playing && MW.S.sound) bgmAudio.play().catch(() => {});
         return;
       }
+      if(MW.echoCast())return;  // 真实工程未找到音乐时不凭空添加嗡鸣。
       // 演示素材：合成氛围垫
       const a = ensure(); if (!a) return;
       const roots = { '音乐_雪夜': 146.83, '音乐_弦乐': 110.0, 'bgm:snow': 146.83, 'bgm:tension': 110.0 };
@@ -2367,28 +2577,49 @@
         noise(.35, 320, .16, 'sine');
       }
     }
-    function sfx(name) {
-      if (!MW.S.sound) return;
-      const url = assetURLFor(name);
-      if (url) {
-        try {
-          const a = new Audio(url);
-          a.crossOrigin = 'anonymous';
-          a.volume = clamp(MW.S.volume, 0, 1);
-          routeElement(a);
-          voices.push(a);
-          a.onended = () => { voices = voices.filter((x) => x !== a); };
-          a.play().catch(() => {});
-          return;
-        } catch (e) { /* 落回合成音 */ }
-      }
-      synthSfx(name);
+    function sfx(name,offset=0) {
+      if (!MW.S.sound||silent(name))return;
+      const url=assetURLFor(name);
+      if (!url) { if(!MW.echoCast()&&offset<.25)synthSfx(String(name));return; }
+      try {
+        const a=new Audio(url);
+        a.crossOrigin='anonymous';a.volume=clamp(MW.S.volume,0,1);a.playbackRate=playingRate();
+        routeElement(a);voices.push(a);
+        const release=()=>{voices=voices.filter(x=>x!==a);};
+        a.onended=a.onerror=release;
+        if(offset>.07)a.currentTime=offset;
+        a.play().catch(e=>{if(e.name!=='AbortError')release();});
+      } catch { /* 无法解码的录音不应变成提示音 */ }
+    }
+    function stopVoices(){
+      for(const a of voices){a.onended=a.onerror=null;a.pause();a.removeAttribute('src');a.load();}
+      voices=[];delayed=[];cancelSpeak();
     }
     /* ---- 对白语音朗读（TTS）：浏览器 SpeechSynthesis，按角色表 Voice/语速/语调 ---- */
     let currentUtter = null;
     function cancelSpeak() {
-      try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) {}
+      try { if(currentUtter&&window.speechSynthesis){window.speechSynthesis.cancel();if(window.speechSynthesis.paused)window.speechSynthesis.resume();} } catch {}
       currentUtter = null;
+    }
+    // 剧集限制只管自动 TTS；不修改用户偏好，也不切断配乐、音效、录音和主动试听。
+    // 只认剧本开头的独立注释，避免粘贴对白或追加另一集时误关整集。
+    let speechSource, skipAutoSpeech = false;
+    function scriptSkipsSpeech() {
+      const text = MW.S.doc?.rgl || '';
+      if (speechSource !== text) {
+        speechSource = text;
+        skipAutoSpeech = false;
+        for (const match of text.matchAll(/[^\r\n]+/g)) {
+          const row = match[0].trim();
+          if (!row) continue;
+          if (!row.startsWith('#')) break;
+          if (/^#\s*\[本集不自动朗读\](?:\s|$)/.test(row)) {
+            skipAutoSpeech = true;
+            break;
+          }
+        }
+      }
+      return skipAutoSpeech;
     }
     function pickVoice(lang) {
       const all = (window.speechSynthesis && window.speechSynthesis.getVoices()) || [];
@@ -2399,69 +2630,104 @@
       return pool.find((v) => v.lang && v.lang.toLowerCase().startsWith((lang || 'zh').slice(0, 2).toLowerCase())) || pool[0];
     }
     /// text: 纯文本；speaker: 说话人名；rateHint: 角色 SpeechRate；pitchHint: 角色 PitchRate；voiceName: 角色 Voice
-    function speak(text, speaker, rateHint, pitchHint, voiceName) {
-      if (!MW.S.tts || !MW.S.sound || !text) return;
+    function speak(text, speaker, rateHint, pitchHint, voiceName, manual=false) {
+      if ((!manual && (!MW.S.tts || scriptSkipsSpeech())) || !MW.S.sound || !text) return false;
       if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') return;
       cancelSpeak();
       // 角色绑定了真实配音素材时不重复朗读（交给音频素材系统）
-      if (voiceName && voiceName !== 'NA' && assetURLFor(voiceName)) return;
+      if (!manual && voiceName && voiceName !== 'NA' && assetURLFor(voiceName)) return;
+      text=Array.from(String(text)).filter(c=>!MW.Preferences.current.maskedSymbols.includes(c)).join('');
+      if(!text.trim())return false;
       const u = new SpeechSynthesisUtterance(String(text).replace(/\s+/g, ' ').trim());
       const r = Number(rateHint);
-      u.rate = r > 0 ? clamp(r / 220, 0.6, 1.8) : 1;
+      const voiceSpeed=MW.echoCast()?1+(r||0)/500:(r>0?r/220:1);
+      u.rate=clamp(voiceSpeed*(manual?1:playingRate()),.5,2.8);
       const p = Number(pitchHint);
       u.pitch = p !== 0 && Number.isFinite(p) ? clamp(1 + p / 100, 0.5, 2) : 1;
       u.volume = clamp(MW.S.volume, 0, 1);
       u.lang = /[\u4e00-\u9fff]/.test(text) ? 'zh-CN' : 'en-US';
-      const v = pickVoice(u.lang);
+      const selected=String(voiceName||'').replace(/^System::/i,'');
+      const v = window.speechSynthesis.getVoices?.().find(x=>x.name===selected||x.voiceURI===selected)||pickVoice(u.lang);
       if (v) u.voice = v;
+      u.onend=u.onerror=()=>{if(currentUtter===u)currentUtter=null;};
       currentUtter = u;
-      try { window.speechSynthesis.speak(u); } catch (e) {}
+      try { window.speechSynthesis.speak(u); return true; } catch (e) {return false;}
     }
-    function speakSegment(seg) {
-      if (!seg || !MW.S.tts || !MW.S.playing) return;
-      // 有配音素材（“sound”列）时不重复朗读
-      const sounds = (seg.dialogue && seg.dialogue.sound) || (seg.scene && seg.scene.sound) || [];
-      if (sounds.length) return;
-      const text = MW.plain ? MW.plain(seg.dialogue && seg.dialogue.text || '') : (seg.dialogue && seg.dialogue.text || '');
-      if (!text.trim()) return;
-      const speakers = (seg.dialogue && seg.dialogue.speakers) || [];
-      const sp = speakers.length ? speakers[speakers.length - 1] : null;
-      const name = sp ? sp.name : '';
-      const ch = (MW.S.summary && MW.S.summary.characters || []).find((c) => c.name === name) || {};
-      // Voice/PitchRate 不在 summary 里，回退查原始角色表
-      let voice = '', pitch = 0;
-      if (name && MW.S.doc && MW.S.doc.chars) {
-        for (const line of String(MW.S.doc.chars).split('\n')) {
-          const cols = line.split('\t');
-          if (cols[0] === name) { voice = cols[4] || ''; pitch = Number(cols[6]) || 0; break; }
-        }
+    function speakDialogue(d,manual=false){
+      const sp=d?.speakers?.[0], {text}=MW.dialogueText(d);
+      const plain=MW.plain(text).replace(/#(?=【)/g,'，').trim();
+      if(!plain)return false;
+      const [head,...rows]=String(MW.S.doc?.chars||'').split(/\r?\n/).map(x=>x.split('\t'));
+      const col=k=>head.indexOf(k), sub=sp?.subtype||'default';
+      const cast=rows.filter(r=>r[col('Name')]===sp?.name);
+      const row=cast.find(r=>r[col('Subtype')]===sub)||cast.find(r=>r[col('Subtype')]==='default')||[];
+      return speak(plain,sp?.name,row[col('SpeechRate')],row[col('PitchRate')],row[col('Voice')],manual);
+    }
+    function tracks(seg){
+      const cues=MW.parseLine(seg.raw||MW.getLine(seg.line)).sounds||[];
+      const pending=cues.map(raw=>{const [name,hint='']=raw.split(';');return {name:cleanName(name),hint:hint.trim()};});
+      return (seg.scene.sfx||[]).filter(name=>!silent(name)).map(name=>{
+        const i=pending.findIndex(s=>s.name===cleanName(name)), hint=i<0?'':pending.splice(i,1)[0].hint;
+        // 「;*」标记的是配音时长，「;数字」是音效进入的帧数。普通音效不应让 TTS 失声。
+        const voice=hint.startsWith('*')||/^(?:@?voice[:/]|@\/(?:voice|convert)\/)/i.test(cleanName(name));
+        return {name,voice,seconds:voice&&/^\*\d+(?:\.\d+)?$/.test(hint)?Number(hint.slice(1)):0,delay:/^\d+$/.test(hint)?Number(hint):0};
+      });
+    }
+    function onSegment(seg){
+      const {S}=MW;
+      if(!S.playing||!S.sound||!seg)return;
+      const frame=S.time,fps=S.tl?.fps||30,start=seg.stmtStart??seg.start;
+      const jumped=lastFrame>=0&&(frame<lastFrame-.1||frame-lastFrame>Math.max(6,fps*.24*playingRate()));
+      if(!current||current.line!==seg.line||current.start!==start||current.doc!==S.doc||current.raw!==seg.raw||jumped){
+        stopVoices();current={line:seg.line,start,doc:S.doc,raw:seg.raw};
+        const music=seg.scene.music;
+        if(music!==currentBgm){if(music)startBgm(music);else stopBgm();}
+        delayed=tracks(seg);
+        if(S.tts&&seg.dialogue&&!scriptSkipsSpeech()&&!delayed.some(x=>x.voice&&assetURLFor(x.name)))speakDialogue(seg.dialogue);
       }
-      speak(text, name, ch.speechRate, pitch, voice);
+      if(delayed.length)delayed=delayed.filter(c=>{
+        const delta=frame-start-c.delay;
+        if(delta<0)return true;
+        sfx(c.name,delta/fps);return false;
+      });
+      lastFrame=frame;
+      const speed=playingRate();
+      if(playbackRate!==speed){playbackRate=speed;if(bgmAudio)bgmAudio.playbackRate=speed;for(const a of voices)a.playbackRate=speed;}
     }
-    function onSegment(seg) {
-      if (!seg) return;
-      if (seg.line === lastSfxLine) return;
-      lastSfxLine = seg.line;
-      if (!MW.S.playing) return;
-      if (MW.S.sound) (seg.scene.sfx || []).forEach(sfx);
-      const music = seg.scene.music;
-      if (music !== currentBgm) { if (music) startBgm(music); else stopBgm(); }
-      speakSegment(seg);
+    function setPlaying(playing){
+      const {S}=MW;
+      if(!playing||!S.sound){
+        bgmAudio?.pause();if(bgmNodes.length)stopBgm();
+        for(const a of voices)a.pause();
+        if(currentUtter)try{window.speechSynthesis.pause();}catch{cancelSpeak();}
+        if(!S.sound)restart();
+        return;
+      }
+      // 从静止画面点播放也要播当前句，正常暂停则接回同一条录音，不要从头重复。
+      const seg=MW.segAt(S.time);
+      if(current&&Math.abs(lastFrame-S.time)>.1)restart();
+      if(current){
+        if(currentUtter)try{window.speechSynthesis.resume();}catch{cancelSpeak();}
+        for(const a of voices)if(a.paused&&!a.ended)a.play().catch(()=>{});
+        if(seg?.scene.music&&!currentBgm)startBgm(seg.scene.music);
+        else if(bgmAudio?.paused)bgmAudio.play().catch(()=>{});
+      }
+      onSegment(seg);
     }
-    function setPlaying(playing) {
-      if (bgmAudio) { if (playing && MW.S.sound) bgmAudio.play().catch(() => {}); else bgmAudio.pause(); }
-      if (!playing) { voices.forEach((a) => { try { a.pause(); } catch (e) {} }); cancelSpeak(); }
+    function restart(){
+      current=null;lastFrame=-1;stopVoices();stopBgm();
     }
-    function restart() {
-      lastSfxLine = -1;
-      if (bgmAudio && MW.S.playing && MW.S.sound) bgmAudio.play().catch(() => {});
-    }
-    return { unlock, setVolume, startBgm, stopBgm, onSegment, ensure, setPlaying, restart, sfx, audioStream, speak, cancelSpeak };
+    MW.on('project', restart);
+    MW.on('doc', () => { if (currentUtter && scriptSkipsSpeech()) cancelSpeak(); });
+    return { tracks, assetURLFor, routeElement, unlock, setVolume, startBgm, stopBgm, onSegment, ensure, setPlaying, restart, sfx, audioStream, speak, speakDialogue, cancelSpeak, scriptSkipsSpeech };
   })();
   MW.StageSound = Sound;
 
   MW.Stage = {
-    init, resize, draw, renderThumb,
+    init, resize, draw, renderThumb,proof,liveCues,visibleBubbles,frameAt,hitTest,
+    compositeTools:{ease,look,getImage,paintBg,getVideo,syncVideo,keepFrame,releaseVideos,actFor,drawEmo,drawTitleFx,
+      drawParticles,drawCurtain,drawLens,drawChannels,drawFxShot,lensFilterString,aux,compositeTransition},
+    propThumb(cv,key){drawProp(cv.getContext('2d'),{name:'',key,x:cv.width/2,y:cv.height/2+8,scale:cv.height/260,alpha:100},look());},
     backgroundThumb: (key, w = 160, h = 90) => {
       const c = makeCanvas(w, h);
       const g = c.getContext('2d');
@@ -2481,6 +2747,23 @@
       MW.toast('当前帧已导出 PNG');
     },
     prepare: preload,
+    // 离线时不能使用预览的旧帧占位。素材解码、视频定位完成后才提交画面。
+    async movieFrame(dest,t){
+      if(!offline)throw Error('仅供离线出片页');
+      const S=MW.S;
+      for(let pass=0;pass<5;pass++){
+        frameImages.clear();proof(dest,S.doc,S.tl,t);
+        const pending=[...frameImages].map(k=>imgCache.get(k)).filter(r=>r&&!r.ready);
+        const bad=[...lastUsedVideos].find(r=>r.error||r.el.error);
+        if(bad)throw Error('无法解码音视频：'+bad.src+' '+(bad.el.error?.message||''));
+        if(!pending.length&&[...lastUsedVideos].every(r=>r.ready&&!r.el.seeking&&r.el.readyState>=2&&r.movieAudio))return [...lastUsedVideos];
+        await Promise.all(pending.map(async r=>{try{await r.img.decode();r.ready=true;}catch{throw Error('图片缺失或损坏：'+decodeURIComponent(r.url.split('path=').pop()));}}));
+        await settle(12000);
+      }
+      const stalled=[...lastUsedVideos].filter(r=>!r.ready||r.el.seeking||r.el.readyState<2||!r.movieAudio);
+      const names=(stalled.length?stalled:[...lastUsedVideos]).map(r=>r.src).slice(0,3);
+      throw Error('素材定位超时，请检查：'+(names.join('、')||'当前帧的图片'));
+    },
     settle,
   };
   function setZoom(z) {

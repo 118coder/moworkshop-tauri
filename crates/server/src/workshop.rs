@@ -13,10 +13,14 @@ fn templates_dir(projects: &Path) -> PathBuf {
 }
 
 fn safe_name(s: &str) -> String {
-    s.chars().map(|c| match c {
-        '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
-        _ => c,
-    }).collect::<String>().trim().to_string()
+    s.chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            _ => c,
+        })
+        .collect::<String>()
+        .trim()
+        .to_string()
 }
 
 /// 内建模板（用 sample_doc 派生几种常见剧本骨架）
@@ -29,14 +33,19 @@ pub fn builtin(projects: &Path) -> Vec<Value> {
         }),
         json!({
             "id": "builtin:gal", "builtin": true,
-            "meta": { "name": " gal 对白起步", "author": "摸工坊", "describe": "含角色、立绘、气泡的典型 AVG 对白结构", "cover": "", "licence": "自由使用" }
+            "meta": { "name": "雪夜旧宅 · 对白起步", "author": "摸工坊", "describe": "含角色、立绘、气泡的典型 AVG 对白结构", "cover": "", "licence": "自由使用" }
+        }),
+        json!({
+            "id": "builtin:diagnostics", "builtin": true,
+            "meta": { "name": "雪夜旧宅 · 排错练习", "author": "摸工坊", "describe": "故意保留三处问题：用问题清单补角色、差分和立绘。" }
         }),
     ]
 }
 
 /// 读取一个模板目录的 meta（从 template.json 的 meta 字段）
 fn read_meta(dir: &Path) -> Option<Value> {
-    let v: Value = serde_json::from_str(&fs::read_to_string(dir.join("template.json")).ok()?).ok()?;
+    let v: Value =
+        serde_json::from_str(&fs::read_to_string(dir.join("template.json")).ok()?).ok()?;
     let meta = v.get("meta").cloned().unwrap_or(json!({}));
     Some(meta)
 }
@@ -47,9 +56,14 @@ pub fn list(projects: &Path) -> Value {
     let dir = templates_dir(projects);
     if let Ok(rd) = fs::read_dir(&dir) {
         for e in rd.flatten() {
-            if !e.path().is_dir() { continue; }
+            if !e.path().is_dir() {
+                continue;
+            }
             if let Some(meta) = read_meta(&e.path()) {
-                let name = meta.get("name").and_then(|v| v.as_str()).unwrap_or("未命名");
+                let name = meta
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("未命名");
                 items.push(json!({
                     "id": format!("user:{}", e.file_name().to_string_lossy()),
                     "builtin": false,
@@ -66,13 +80,25 @@ pub fn list(projects: &Path) -> Value {
 }
 
 /// 发布当前工程为模板
-pub fn publish(projects: &Path, name: &str, doc: &ProjectDoc, meta: &Value) -> Result<Value, String> {
+pub fn publish(
+    projects: &Path,
+    name: &str,
+    doc: &ProjectDoc,
+    meta: &Value,
+) -> Result<Value, String> {
     let safe = safe_name(name);
-    if safe.is_empty() { return Err("模板名不能为空".to_string()); }
+    if safe.is_empty() {
+        return Err("模板名不能为空".to_string());
+    }
     let dir = templates_dir(projects).join(&safe);
     fs::create_dir_all(&dir).map_err(|e| format!("创建模板目录失败：{}", e))?;
     let mut full = meta.clone();
-    if full.get("name").and_then(|v| v.as_str()).unwrap_or("").is_empty() {
+    if full
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .is_empty()
+    {
         full["name"] = json!(safe);
     }
     let payload = json!({ "meta": full, "doc": doc });
@@ -85,14 +111,18 @@ pub fn publish(projects: &Path, name: &str, doc: &ProjectDoc, meta: &Value) -> R
 pub fn apply(projects: &Path, id: &str) -> Result<Value, String> {
     if let Some(safe) = id.strip_prefix("user:") {
         let path = templates_dir(projects).join(safe).join("template.json");
-        let v: Value = serde_json::from_str(&fs::read_to_string(&path).map_err(|_| "模板不存在".to_string())?)
-            .map_err(|_| "模板内容损坏".to_string())?;
+        let v: Value =
+            serde_json::from_str(&fs::read_to_string(&path).map_err(|_| "模板不存在".to_string())?)
+                .map_err(|_| "模板内容损坏".to_string())?;
         let doc = v.get("doc").ok_or_else(|| "模板缺少工程内容".to_string())?;
         return Ok(json!({ "ok": true, "doc": doc }));
     }
+    if id == "builtin:diagnostics" {
+        return Ok(json!({"ok":true,"doc":moworkshop_kernel::project::troubleshooting_doc()}));
+    }
     if id == "builtin:blank" {
         let mut doc = moworkshop_kernel::project::sample_doc();
-        doc.rgl = "#s 第一幕\n\n[旁白]:故事从这里开始。\n".to_string();
+        doc.rgl = "#s 第一幕\n\n[KP]:故事从这里开始。\n".to_string();
         doc.meta.name = "空白剧本".to_string();
         return Ok(json!({ "ok": true, "doc": doc }));
     }
@@ -105,9 +135,13 @@ pub fn apply(projects: &Path, id: &str) -> Result<Value, String> {
 
 /// 删除用户模板
 pub fn remove(projects: &Path, id: &str) -> Result<Value, String> {
-    let safe = id.strip_prefix("user:").ok_or_else(|| "内建模板不能删除".to_string())?;
+    let safe = id
+        .strip_prefix("user:")
+        .ok_or_else(|| "内建模板不能删除".to_string())?;
     let dir = templates_dir(projects).join(safe);
-    if !dir.exists() { return Err("模板不存在".to_string()); }
+    if !dir.exists() {
+        return Err("模板不存在".to_string());
+    }
     fs::remove_dir_all(&dir).map_err(|e| format!("删除失败：{}", e))?;
     Ok(json!({ "ok": true }))
 }
@@ -118,7 +152,11 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
     fn tmp() -> PathBuf {
-        let p = std::env::temp_dir().join(format!("mw-ws-test-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let p = std::env::temp_dir().join(format!(
+            "mw-ws-test-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = fs::create_dir_all(&p);
         p
     }
@@ -132,7 +170,7 @@ mod tests {
         assert_eq!(r["id"], "user:我的模板");
         let list_v = list(&root);
         let arr = list_v["templates"].as_array().unwrap();
-        assert!(arr.len() >= 3); // 2 内建 + 1 用户
+        assert!(arr.len() >= 4); // 3 内建 + 1 用户
         assert!(arr.iter().any(|x| x["meta"]["name"] == "我的模板"));
         let applied = apply(&root, "user:我的模板").unwrap();
         assert_eq!(applied["doc"]["meta"]["name"], doc.meta.name);
@@ -146,6 +184,15 @@ mod tests {
         let root = tmp();
         assert_eq!(apply(&root, "builtin:blank").unwrap()["ok"], true);
         assert!(apply(&root, "builtin:gal").unwrap()["doc"]["rgl"].is_string());
+        for name in ["builtin:gal", "builtin:blank", "builtin:diagnostics"] {
+            let doc = serde_json::from_value(apply(&root, name).unwrap()["doc"].clone()).unwrap();
+            let diag = moworkshop_kernel::build(&doc).diagnostics;
+            assert_eq!(
+                diag.has_errors(),
+                name == "builtin:diagnostics",
+                "{name}: {diag:?}"
+            );
+        }
         assert!(apply(&root, "nope").is_err());
         let _ = fs::remove_dir_all(&root);
     }

@@ -1,0 +1,375 @@
+@layer skin {
+/* ---------- 基础：桌面前作的密度、焦点和滚动条 ---------- */
+html,body{background:var(--bg-app);color:var(--fg-1)}
+body{font:var(--fs-3)/1.5 var(--font-ui);letter-spacing:normal;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+button,input,textarea,select{font-family:inherit}
+button:not(:disabled),[role=button]:not([aria-disabled=true]),a[href],summary,select{cursor:pointer}
+::selection{background:var(--selection);color:var(--fg-1)}
+:is(button,a,input,select,textarea,summary,[tabindex]):focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+:is(input,select,textarea):focus-visible{outline:none;border-color:var(--focus);box-shadow:0 0 0 1px var(--focus)}
+*{scrollbar-width:thin;scrollbar-color:var(--pr-scroll) transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--pr-scroll);border:3px solid transparent;border-radius:8px;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:var(--pr-scroll-hover);border:2px solid transparent;background-clip:padding-box}
+[disabled],[aria-disabled=true]{cursor:not-allowed}
+
+/* ---------- 外壳：顶栏是工作上下文，工具栏不抢画面 ---------- */
+#app{background:var(--bg-app);color:var(--fg-1)}
+#app .topbar{background:var(--pr-bar);border-bottom:1px solid var(--line-2);box-shadow:none;padding-inline:10px;gap:6px}
+#app .brand{gap:8px;min-width:max-content;padding-right:4px}
+#app .brand-mark,#app .brand .brand-mark{width:30px;height:30px;color:var(--accent);background:transparent}
+#app .brand-name{font-size:15px;line-height:1.2;font-weight:650;letter-spacing:.015em;color:var(--fg-1)}
+#app .brand-sub,#app .brand-ver{display:none}
+#app #projectChip{height:30px;min-width:58px;max-width:16vw;padding:0 9px;gap:7px;border:1px solid transparent;border-radius:var(--r-3);background:transparent;box-shadow:none;color:var(--fg-1)}
+#app #projectChip:hover{background:var(--hover);border-color:var(--line-1)}
+#app #projectChip .name{font-weight:550;color:var(--fg-1);max-width:11vw}
+#app #projectChip .fmt,#app #projectChip .dot{color:var(--fg-3)}
+#app #modeSwitch{height:32px;margin:0 3px;padding:2px;gap:1px;align-items:stretch;border:1px solid var(--line-1);border-radius:6px;background:var(--bg-sunken);box-shadow:inset 0 1px 1px color-mix(in srgb,var(--fg-1) 7%,transparent)}
+#app #modeSwitch button{height:26px;padding:0 clamp(8px,1vw,14px);border:0;border-radius:4px;gap:6px;color:var(--fg-2);background:transparent;font-size:12px;font-weight:500;box-shadow:none}
+#app #modeSwitch button:hover{background:var(--hover);color:var(--fg-1)}
+#app #modeSwitch button.active{background:var(--bg-raised);color:var(--fg-1);font-weight:650;box-shadow:0 1px 2px color-mix(in srgb,var(--fg-1) 13%,transparent),inset 0 0 0 1px var(--line-1)}
+#app #modeSwitch button.active:after{display:none}
+#app #modeSwitch button svg{width:16px;height:16px;color:var(--fg-3)}
+#app #modeSwitch button.active svg{color:var(--accent)}
+#app .top-actions{gap:2px}
+#app .top-actions .icon-btn,#app .top-actions .btn:not(.primary){width:30px;height:30px;border-radius:4px;color:var(--fg-2)}
+#app .top-actions .icon-btn:hover,#app .top-actions .btn:not(.primary):hover{background:var(--hover);color:var(--fg-1)}
+#app .top-actions .icon-btn.active{background:var(--accent-soft);color:var(--accent-ink)}
+#app #commandLanguage{height:28px;padding-inline:9px;border:1px solid var(--line-1);border-radius:4px;background:var(--bg-sunken);color:var(--fg-2);font-size:11px;font-weight:500}
+#app #commandLanguage[aria-pressed=true]{border-color:var(--accent-line);background:var(--accent-soft);color:var(--accent-ink)}
+#app #commandLanguage[aria-pressed=true]:before{background:var(--accent)}
+#app #exportBtn{width:auto;min-width:70px;height:30px;padding-inline:13px;border:0;border-radius:4px;background:var(--accent);color:var(--fg-on-accent);font-weight:650;box-shadow:none}
+#app #exportBtn:hover{background:var(--accent-hover)}
+#app #exportBtn:active{background:var(--accent-press)}
+
+#app .echo-rail{background:var(--bg-rail);border-right:1px solid var(--pr-rail-strong);padding-top:5px;gap:4px}
+#echoRail .rail-logo{height:40px;color:var(--fg-rail-active)}
+#echoRail .rail-btn{width:36px;height:36px;border-radius:4px;color:var(--fg-rail);background:transparent}
+#echoRail .rail-btn:hover{background:var(--rail-hover);color:var(--fg-rail-active)}
+#echoRail .rail-btn.active{background:var(--rail-hover);color:var(--fg-rail-active);box-shadow:inset 2px 0 var(--accent)}
+#app .statusbar{background:var(--pr-status-bg);border-top:1px solid var(--line-1);color:var(--pr-status-fg);font:11px/1.4 var(--font-ui);font-variant-numeric:tabular-nums;box-shadow:none}
+#app .statusbar strong,#app .statusbar b{color:var(--fg-2)}
+
+/* ---------- 控件：一条规则贯穿主界面、检查器和所有弹窗 ---------- */
+:is(#app,#modalRoot,#composer,#avgStudio,#echoNormal) :is(.btn,.icon-btn,.chip,.input,.select,.textarea,.seg,.toggle,button){box-sizing:border-box}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn){min-height:var(--ctl-h);padding:0 12px;border:1px solid var(--pr-field-border);border-radius:var(--r-3);background:transparent;color:var(--fg-1);font-size:12px;font-weight:550;box-shadow:none;transition:background var(--dur) var(--ease-out),border-color var(--dur) var(--ease-out),color var(--dur) var(--ease-out)}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn):hover{background:var(--hover);border-color:var(--pr-field-hover);color:var(--fg-1)}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn):active:not(:disabled){background:var(--press);transform:none}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.small){min-height:24px;padding:0 8px;font-size:11px}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.tiny){min-height:21px;padding:0 6px;font-size:11px}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.ghost){border-color:var(--line-2);background:transparent}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.primary){border-color:var(--accent);background:var(--accent);color:var(--fg-on-accent);font-weight:650;box-shadow:none}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.primary):hover{border-color:var(--accent-hover);background:var(--accent-hover)}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.primary):active:not(:disabled){border-color:var(--accent-press);background:var(--accent-press)}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.danger){border-color:color-mix(in srgb,var(--danger) 42%,var(--line-2));background:transparent;color:var(--danger-ink)}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.danger):hover{border-color:var(--danger);background:var(--danger-soft)}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn):disabled,:is(#app,#modalRoot) :is(.icon-btn):disabled{border-color:var(--line-1);background:color-mix(in srgb,var(--bg-sunken) 75%,transparent);color:var(--fg-disabled);box-shadow:none}
+:is(#app,#modalRoot,#composer,#avgStudio) .icon-btn{width:28px;height:28px;border:1px solid transparent;border-radius:var(--r-3);background:transparent;color:var(--fg-2);box-shadow:none}
+:is(#app,#modalRoot,#composer,#avgStudio) .icon-btn:hover{border-color:var(--line-1);background:var(--hover);color:var(--fg-1)}
+:is(#app,#modalRoot,#composer,#avgStudio) .icon-btn.active{border-color:var(--accent-line);background:var(--accent-soft);color:var(--accent-ink)}
+:is(#app,#modalRoot,#composer,#avgStudio) .icon-btn svg{width:16px;height:16px}
+:is(#app,#modalRoot,#composer,#avgStudio) .btn svg{width:15px;height:15px}
+:is(#app,#modalRoot) .seg{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--line-1);border-radius:5px;background:var(--bg-sunken);box-shadow:none}
+:is(#app,#modalRoot) .seg button{min-height:24px;padding:0 10px;border:1px solid transparent;border-radius:3px;background:transparent;color:var(--fg-2);font-size:11px;font-weight:550;box-shadow:none}
+:is(#app,#modalRoot) .seg button:hover{background:var(--hover);color:var(--fg-1)}
+:is(#app,#modalRoot) .seg button.active,:is(#app,#modalRoot) .seg button.on{border-color:var(--line-1);background:var(--bg-raised);color:var(--fg-1);box-shadow:0 1px 2px color-mix(in srgb,var(--fg-1) 12%,transparent)}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.input,.select,.textarea),:is(#app,#modalRoot,#composer,#avgStudio) input[type=text],:is(#app,#modalRoot,#composer,#avgStudio) input[type=number],:is(#app,#modalRoot,#composer,#avgStudio) select{min-height:var(--ctl-h);padding:4px 8px;border:1px solid var(--pr-field-border);border-radius:var(--r-3);background-color:var(--pr-field-bg);color:var(--fg-1);font-size:12px;box-shadow:none}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.textarea){padding:7px 9px;line-height:1.6}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.input,.select,.textarea):hover,:is(#app,#modalRoot,#composer,#avgStudio) input[type=text]:hover,:is(#app,#modalRoot,#composer,#avgStudio) input[type=number]:hover,:is(#app,#modalRoot,#composer,#avgStudio) select:hover{border-color:var(--pr-field-hover)}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.input,.select,.textarea):focus,:is(#app,#modalRoot,#composer,#avgStudio) input[type=text]:focus,:is(#app,#modalRoot,#composer,#avgStudio) input[type=number]:focus,:is(#app,#modalRoot,#composer,#avgStudio) select:focus{outline:none;border-color:var(--focus);box-shadow:0 0 0 1px var(--focus)}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.input,.select,.textarea)::placeholder{color:var(--fg-3);opacity:1}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.input,.select,.textarea):disabled{background:var(--bg-sunken);color:var(--fg-disabled);border-color:var(--line-1)}
+:is(#app,#modalRoot) .chip{height:24px;padding:0 8px;gap:5px;border:1px solid var(--line-2);border-radius:4px;background:transparent;color:var(--fg-2);font-size:11px;font-weight:550}
+:is(#app,#modalRoot) .chip:hover{border-color:var(--pr-field-hover);background:var(--hover);color:var(--fg-1)}
+:is(#app,#modalRoot) .chip.active{border-color:var(--accent-line);background:var(--accent-soft);color:var(--accent-ink)}
+:is(#app,#modalRoot) .badge{padding:0 5px;border-radius:2px;font-size:10px;font-weight:650;letter-spacing:.02em}
+:is(#app,#modalRoot) .kbd{min-width:19px;height:19px;padding:0 4px;border:1px solid var(--line-2);border-bottom-color:var(--pr-field-hover);border-radius:3px;background:var(--bg-sunken);color:var(--fg-2);box-shadow:none}
+:is(#app,#modalRoot) .toggle{width:32px;height:18px;border:1px solid var(--line-2);background:var(--bg-sunken);box-shadow:none}
+:is(#app,#modalRoot) .toggle::after{width:14px;height:14px;top:1px;left:1px;background:var(--fg-2);box-shadow:none}
+:is(#app,#modalRoot) .toggle.on{border-color:var(--accent);background:var(--accent)}
+:is(#app,#modalRoot) .toggle.on::after{background:var(--fg-on-accent)}
+:is(#app,#modalRoot) input[type=range]{height:20px}
+:is(#app,#modalRoot) input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:2px;background:linear-gradient(90deg,var(--accent) var(--fill,0%),var(--line-2) var(--fill,0%))}
+:is(#app,#modalRoot) input[type=range]::-webkit-slider-thumb{width:14px;height:14px;margin-top:-5.5px;border:2px solid var(--bg-surface);background:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+
+/* ---------- 工作区：面板标题、列表、检查器、时间轴 ---------- */
+#app :is(.panel-head,.dock-head,.tl-head,.cm-insp-title,.cm-tabs,.avg-head,.avg-toolbar,.avg-tl-head,.wb-head){background:var(--pr-panel-head);border-bottom:1px solid var(--line-1);box-shadow:none;color:var(--fg-2)}
+#app :is(.panel-head .title,.tl-title,.avg-head b,.cm-insp-title b,.wb-head){font-size:12px;font-weight:650;letter-spacing:.015em;color:var(--fg-1)}
+#app :is(.panel-head,.dock-head,.tl-head,.cm-tabs,.avg-head,.avg-toolbar) svg{color:var(--fg-3)}
+#app :is(.panel-head,.dock-head,.tl-head,.cm-tabs,.avg-head,.avg-toolbar) :is(button,.icon-btn){color:var(--fg-2)}
+#app :is(.panel-head,.dock-head,.tl-head,.cm-tabs,.avg-head,.avg-toolbar) :is(button,.icon-btn):hover{color:var(--fg-1)}
+body[data-mode=pro] #workspace,body[data-mode=avg] #avgStudio{background:var(--bg-app)}
+body[data-mode=pro] #workspace{gap:4px;padding:4px}
+body[data-mode=pro] #workspace>:is(#library,#inspector,#stageArea,#scriptDock,#timelineWrap,#transport,#proQuick){border:1px solid var(--line-1);border-radius:2px;background:var(--bg-surface);box-shadow:none}
+body[data-mode=pro] #stageArea{background:var(--pr-stage);border-color:var(--line-2)}
+body[data-mode=pro] .stage-topbar{background:var(--pr-stage);color:var(--pr-stage-ink);border:0}
+#app #proQuick .pro-tool{width:30px;padding:0;gap:0;border-color:transparent;background:transparent;color:var(--fg-3);font-size:11px}
+#app #proQuick .pro-tool>span{display:none}
+#app #proQuick .pro-tool:hover{border-color:var(--line-2);background:var(--hover);color:var(--fg-1)}
+#app #proQuick .pro-tool svg{width:16px;height:16px;min-width:16px}
+body[data-mode=pro] .stage-topbar :is(button,.chip,#fitChip,.stage-badge){border:1px solid color-mix(in srgb,var(--pr-stage-ink) 20%,transparent);border-radius:3px;background:color-mix(in srgb,var(--pr-stage-ink) 8%,transparent);color:var(--pr-stage-ink);box-shadow:none}
+body[data-mode=pro] .stage-topbar :is(button,.chip,#fitChip,.stage-badge):hover{border-color:color-mix(in srgb,var(--pr-stage-ink) 38%,transparent);background:color-mix(in srgb,var(--pr-stage-ink) 15%,transparent)}
+body[data-mode=pro] .stage-topbar .stage-badge :is(span,b){color:var(--pr-stage-ink)}
+#library #libTabs{background:var(--bg-surface);border-bottom:1px solid var(--line-1);gap:1px}
+#libTabs .lib-tab{border-radius:0;background:transparent;color:var(--fg-2);font-weight:550}
+#libTabs .lib-tab:hover{background:var(--hover);color:var(--fg-1)}
+#libTabs .lib-tab.active{background:transparent;color:var(--fg-1);font-weight:650;box-shadow:inset 0 -2px var(--accent)}
+#library #libBody{padding:8px}
+.media-card,.cast-card{background:var(--pr-card);border:1px solid var(--line-1);border-radius:var(--r-3);box-shadow:none}
+.media-card:hover,.cast-card:hover{border-color:var(--line-2);background:var(--pr-card-hover)}
+.media-card.active,.cast-card.selected{border-color:var(--accent-line);background:var(--accent-soft);box-shadow:inset 2px 0 var(--accent)}
+#inspector{background:var(--bg-surface)}
+.inspector .insp-sec,.inspector .insp-sec-head{border-color:var(--line-1)}
+.inspector .insp-sec-head{background:var(--pr-panel-head);min-height:30px}
+.inspector .insp-sec-head .t{font-size:12px;font-weight:650;color:var(--fg-2)}
+.inspector .insp-raw-text{font-family:var(--font-mono);background:var(--pr-field-bg)}
+.inspector .text-tools button{border-color:var(--line-1);background:var(--bg-sunken);color:var(--fg-2)}
+.inspector .text-tools button:hover{border-color:var(--line-2);background:var(--bg-raised);color:var(--fg-1)}
+.kv-table td{padding:6px 7px;border-color:var(--line-1);color:var(--fg-2)}
+.kv-table td:first-child{color:var(--fg-3);font-weight:500}
+#scriptDock .srow{border-bottom:1px solid color-mix(in srgb,var(--line-1) 78%,transparent)}
+#scriptDock .srow:hover{background:var(--hover)}
+#scriptDock .srow.selected{background:var(--accent-soft);box-shadow:inset 2px 0 var(--accent)}
+#scriptDock .srow-top .meta{color:var(--fg-3);font-variant-numeric:tabular-nums}
+#scriptDock .srow .srow-text{color:var(--fg-1)}
+#timelineWrap{background:var(--bg-surface)}
+#timelineWrap .tl-lane{background:var(--bg-sunken);border-bottom:1px solid var(--line-1)}
+#timelineWrap .tl-lane:nth-child(even){background:color-mix(in srgb,var(--bg-surface) 62%,var(--bg-sunken))}
+#timelineWrap #tlRuler,#tlGutter .ruler-spacer{background:var(--pr-panel-head);border-bottom:1px solid var(--line-1)}
+#timelineWrap #tlRuler .tick span{color:var(--fg-2);font:10px/1 var(--font-mono)}
+#timelineWrap .tl-gutter{background:var(--bg-surface);border-right:1px solid var(--line-1)}
+#timelineWrap .lane-label{color:var(--fg-2);font-weight:550}
+#timelineWrap .clip{box-shadow:none;border-radius:2px}
+#timelineWrap .clip.selected{outline:2px solid var(--accent);outline-offset:-2px}
+#timelineWrap .tl-map{background:var(--pr-panel-head);border-color:var(--line-1);color:var(--fg-3)}
+#transport{background:var(--bg-surface);border-top:1px solid var(--line-1)}
+#transport .play-btn,.play-btn{background:var(--accent);color:var(--fg-on-accent);box-shadow:none}
+#transport .play-btn:hover,.play-btn:hover{background:var(--accent-hover)}
+#tlJump,#cmClock,.frame-tag,#badgeTime{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+
+/* ---------- 普通模式：把旧回声工作台压进同一套 Adobe 层次 ---------- */
+:root[data-theme] body[data-mode=normal] #echoNormal{--echo-paper:var(--bg-sunken);--echo-white:var(--bg-surface);--echo-text:var(--fg-1);--echo-muted:var(--line-1);--echo-orange:var(--accent-soft);--echo-blue:var(--accent-ink);--echo-tab:var(--pr-panel-head);--echo-code:var(--pr-stage);--echo-pink:var(--kind-music);--fg-2:var(--fg-2);background:var(--bg-app)}
+#echoNormal .en-left,#echoNormal .en-right{background:var(--bg-surface)}
+#echoNormal .en-center{background:var(--bg-sunken)}
+#echoNormal .en-center.full{background:var(--bg-sunken)}
+#echoNormal .en-banner{background:var(--pr-panel-head);border-bottom:1px solid var(--line-1);box-shadow:none}
+#echoNormal .en-banner:before,#echoNormal .en-banner:after{display:none}
+#echoNormal .bn-name{font-size:15px;font-weight:650;color:var(--fg-1);letter-spacing:.015em;text-shadow:none}
+#echoNormal .bn-sub{font-size:11px;color:var(--fg-3)}
+#echoNormal .en-left-tools,#echoNormal .en-tabbar,#echoNormal .en-actions{background:var(--pr-panel-head);border-color:var(--line-1)}
+#echoNormal .en-left-tools button,#echoNormal .en-actions button{color:var(--fg-2)}
+#echoNormal .en-left-tools button:hover,#echoNormal .en-actions button:hover{background:var(--hover);color:var(--fg-1)}
+#echoNormal .en-sec-head{background:var(--pr-panel-head);min-height:31px;border-bottom:1px solid var(--line-1);color:var(--fg-2);font-weight:650}
+#echoNormal .en-left :is(.en-type,.en-file,.en-char,.en-ep){min-height:29px;border-radius:3px;color:var(--fg-2)}
+#echoNormal .en-left :is(.en-type,.en-file,.en-char,.en-ep):hover{background:var(--hover);color:var(--fg-1)}
+#echoNormal .en-left :is(.en-type,.en-file,.en-char,.en-ep).active{background:var(--accent-soft);color:var(--accent-ink);font-weight:600;box-shadow:inset 2px 0 var(--accent)}
+#echoNormal .en-tabbar{gap:1px;padding-top:3px}
+#echoNormal .en-tab{border-radius:0;border:0;color:var(--fg-2);font-size:12px;font-weight:550}
+#echoNormal .en-tab:hover{background:var(--hover);color:var(--fg-1)}
+#echoNormal .en-tab.active{border-radius:3px 3px 0 0;background:var(--bg-surface);color:var(--fg-1);font-weight:650;box-shadow:inset 0 2px var(--accent)}
+#echoNormal .en-toolbar{background:var(--bg-surface);border-bottom:1px solid var(--line-1)}
+#echoNormal .en-toolbar button{min-height:24px;border:1px solid var(--line-2);border-radius:var(--r-3);background:var(--bg-sunken);color:var(--fg-1);font-size:11px;font-weight:550}
+#echoNormal .en-toolbar button:hover{border-color:var(--pr-field-hover);background:var(--hover);color:var(--fg-1)}
+#echoNormal .en-toolbar .en-search button{border-color:var(--accent-line);background:var(--accent-soft);color:var(--accent-ink);font-weight:650}
+#echoNormal .en-card{border:1px solid var(--line-1);border-radius:var(--r-3);background:var(--pr-card);box-shadow:none;overflow:hidden}
+#echoNormal .en-card:hover{border-color:var(--line-2);background:var(--pr-card-hover)}
+#echoNormal .en-card.sel,#echoNormal .en-card.active{border-color:var(--accent-line);background:var(--accent-soft);box-shadow:inset 0 2px var(--accent)}
+#echoNormal .en-card .head{background:var(--pr-panel-head);color:var(--fg-1);font-weight:600}
+#echoNormal .en-right .en-group-head{color:var(--fg-2);font-weight:650}
+#echoNormal .en-row{border-bottom:1px solid color-mix(in srgb,var(--line-1) 82%,transparent)}
+#echoNormal .en-row>label{color:var(--fg-3)}
+#echoNormal .en-row .val{color:var(--fg-1)}
+#echoNormal .en-row .val.plain{color:var(--fg-2)}
+#echoNormal .cv-viewport{background-color:var(--bg-sunken);background-image:radial-gradient(circle,var(--line-1) 0.8px,transparent 0.9px);box-shadow:inset 0 0 0 1px var(--line-1)}
+#echoNormal .en-right .cv-ruler-x,#echoNormal .en-right .cv-ruler-y{background:var(--pr-panel-head)}
+
+/* ---------- 故事编辑、演出、走带与容器 ---------- */
+#avgStudio #avgTree,#avgStudio #avgBlocks,#avgStudio #avgInspector,#avgStudio #avgTimeline{background:var(--bg-surface);border-color:var(--line-1);border-radius:2px;box-shadow:none}
+#avgWorkNav,#composer #cmHead{background:var(--pr-bar);border-bottom:1px solid var(--line-1);box-shadow:none}
+#avgStudio :is(.avg-head,.avg-toolbar,.avg-tl-head){background:var(--pr-panel-head);border-bottom-color:var(--line-1);min-height:38px}
+#avgStudio #avgTree .avg-search{border-color:var(--pr-field-border);background:var(--pr-field-bg);border-radius:var(--r-3)}
+#avgStudio #avgTree .avg-item{border-radius:3px;color:var(--fg-2)}
+#avgStudio #avgTree .avg-item:hover{background:var(--hover);color:var(--fg-1)}
+#avgStudio #avgTree .avg-fr.selected{background:var(--accent-soft);color:var(--accent-ink);box-shadow:inset 2px 0 var(--accent);border-radius:3px}
+#avgStudio #avgBlocks .avg-blk{border-bottom:1px solid var(--line-1);border-radius:0;background:var(--bg-surface);padding:11px 14px}
+#avgStudio #avgBlocks .avg-blk:hover{background:var(--hover)}
+#avgStudio #avgBlocks .avg-blk.selected{background:var(--accent-soft);box-shadow:inset 3px 0 var(--accent);border-radius:0}
+#avgStudio #avgBlocks .avg-blk .hd{color:var(--fg-3);font-size:11px}
+#avgStudio #avgBlocks .avg-blk .hd b{color:var(--fg-2);font-size:12px}
+#avgStudio #avgBlocks .avg-blk .blk-text{color:var(--fg-1);font-size:14px;line-height:1.7}
+#avgStudio #avgInspector label{color:var(--fg-3)}
+#avgStudio #avgPreview{background:var(--pr-stage);border:1px solid var(--line-2);border-radius:2px}
+#avgStudio .avg-prev-sub{background:var(--pr-stagebar);color:var(--pr-stage-ink);border-top:1px solid var(--pr-stagebar)}
+#avgStudio .avg-prev-sub p,#avgStudio .avg-prev-sub b{color:var(--pr-stage-ink)}
+#composer{background:var(--bg-app)}
+#composer #cmHead,.cm-insp-title,.cm-tabs{background:var(--pr-panel-head);border-color:var(--line-1)}
+#composer>:is(.cm-bottom,#cmLibrary,#cmControls,.cm-preview),#composer #cmRack>*{background:var(--bg-surface);border:1px solid var(--line-1);border-radius:2px;box-shadow:none}
+#composer .cm-preview{background:var(--pr-stage);border-color:var(--line-2)}
+#composer .cm-tabs button{border-radius:0;color:var(--fg-2)}
+#composer .cm-tabs button.on{color:var(--fg-1);font-weight:650;background:transparent;box-shadow:inset 0 -2px var(--accent)}
+#composer .cm-slot{border-radius:var(--r-3);border:1px solid transparent;background:transparent;box-shadow:none}
+#composer .cm-slot:hover{background:var(--hover)}
+#composer .cm-slot.on{border-color:var(--accent-line);background:var(--accent-soft);color:var(--accent-ink);box-shadow:inset 2px 0 var(--accent)}
+#composer .cm-guide{color:var(--fg-3);line-height:1.7}
+#composer .cm-battle{border:1px solid var(--accent-line);border-left:3px solid var(--accent);border-radius:var(--r-3);background:linear-gradient(105deg,var(--accent-soft),color-mix(in srgb,var(--accent) 22%,var(--bg-surface)))}
+#composer .cm-battle :is(strong,b){color:var(--fg-1)}#composer .cm-battle small{color:var(--fg-2);text-shadow:none}
+#composer .cm-row{background:var(--bg-sunken);border-color:var(--line-1)}
+#composer .cm-clip{border-radius:2px}
+#composer .cm-player{background:var(--bg-surface);border-top:1px solid var(--line-1)}
+#cmRack .cr-side .cr-totals{border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--accent-ink);border-radius:var(--r-3)}
+#cmRack .cr-main{background:var(--bg-sunken)}
+#cmRack .cr-card{border:1px solid var(--line-1);border-radius:var(--r-3);background:var(--pr-card);box-shadow:none}
+#cmRack .cr-card:hover{border-color:var(--line-2);background:var(--pr-card-hover)}
+#cmRack .cr-card.selected{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+
+/* ---------- 弹窗、向导、设置：不再出现亮暗混搭 ---------- */
+#modalRoot .modal-scrim{background:var(--scrim)}
+#modalRoot .modal{border:1px solid var(--line-2);border-radius:6px;background:var(--bg-raised);color:var(--fg-1);box-shadow:var(--shadow-3)}
+#modalRoot .modal-head{padding:16px 20px 12px;background:var(--bg-raised);border-bottom:1px solid var(--line-1)}
+#modalRoot .modal-title{font-size:18px;font-weight:650;letter-spacing:-.01em;color:var(--fg-1)}
+#modalRoot .eyebrow{font-size:10px;font-weight:650;letter-spacing:.1em;color:var(--accent-ink)}
+#modalRoot .modal-sub{color:var(--fg-3);font-size:12px}
+#modalRoot .modal-close{width:28px;height:28px;border-radius:3px;color:var(--fg-3)}
+#modalRoot .modal-close:hover{background:var(--hover);color:var(--fg-1)}
+#modalRoot .modal-body{background:var(--bg-raised)}
+#modalRoot .modal-foot{padding:11px 20px;background:var(--bg-sunken);border-top:1px solid var(--line-1);color:var(--fg-3)}
+#modalRoot .msg.bot .avatar{background:var(--accent);color:var(--fg-on-accent);font-size:11px;font-weight:650}
+#modalRoot .ai-top .badge.soft{height:20px;padding:0 7px;background:var(--bg-sunken);color:var(--fg-2);font-size:11px;font-weight:550}
+#modalRoot .choice-card,#modalRoot .export-card{border:1px solid var(--line-2);border-radius:var(--r-3);background:var(--pr-card);color:var(--fg-1);box-shadow:none}
+#modalRoot .choice-card:hover,#modalRoot .export-card:hover{border-color:var(--pr-field-hover);background:var(--pr-card-hover)}
+#modalRoot .choice-card.active,#modalRoot .export-card.active{border-color:var(--accent);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
+#modalRoot .choice-card .ci{width:28px;height:28px;border:1px solid var(--accent-line);border-radius:var(--r-3);background:var(--accent-soft);color:var(--accent-ink)}
+#modalRoot .choice-card .cn,#modalRoot .export-card .en{color:var(--fg-1);font-weight:600}
+#modalRoot .choice-card .cd,#modalRoot .export-card .ed{color:var(--fg-3);line-height:1.55}
+#modalRoot .export-card .eb{color:var(--accent-ink)}
+#modalRoot .form-note,#modalRoot .tiny{color:var(--fg-3);line-height:1.55}
+#modalRoot .field>label,#modalRoot .field-label{font-weight:550;color:var(--fg-2)}
+#modalRoot .preview-box{border:1px solid var(--line-1);border-radius:var(--r-3);background:var(--bg-sunken);color:var(--fg-2)}
+#modalRoot .preview-box .ph{border-bottom:1px solid var(--line-1);background:var(--pr-panel-head);color:var(--fg-2);font-weight:550}
+#modalRoot .dropzone{border:1px dashed var(--pr-field-border);background:var(--bg-sunken);color:var(--fg-3)}
+#modalRoot .dropzone:hover{border-color:var(--accent);color:var(--accent-ink);background:var(--accent-soft)}
+#modalRoot .export-note{border:1px solid var(--line-1);border-left:2px solid var(--accent);border-radius:var(--r-3);background:var(--bg-sunken);color:var(--fg-2)}
+#modalRoot .settings-nav{width:154px;flex-basis:154px;padding:10px 8px;background:var(--bg-sunken);border-right:1px solid var(--line-1);gap:2px}
+#modalRoot .settings-nav button{height:32px;padding:0 10px;border:1px solid transparent;border-radius:var(--r-3);gap:8px;color:var(--fg-2);font-weight:500}
+#modalRoot .settings-nav button svg{width:14px;height:14px;color:var(--fg-3)}
+#modalRoot .settings-nav button:hover{background:var(--hover);color:var(--fg-1)}
+#modalRoot .settings-nav button.active{border-color:var(--accent-line);background:var(--accent-soft);color:var(--accent-ink);font-weight:600;box-shadow:inset 2px 0 var(--accent)}
+#modalRoot .settings-nav button.active svg{color:var(--accent)}
+#modalRoot .settings-panes{background:var(--bg-raised);padding:14px 18px}
+#modalRoot .setting-line{min-height:54px;border-bottom:1px solid var(--line-1);color:var(--fg-1)}
+#modalRoot .setting-line .sl{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
+#modalRoot .setting-line .sl .t{font-size:12px;font-weight:600;color:var(--fg-1)}
+#modalRoot .setting-line .sl .d{font-size:11px;color:var(--fg-3);line-height:1.55}
+#modalRoot .setting-line .sc .input,#modalRoot .setting-line .sc .select{min-width:180px}
+#modalRoot .settings-pane[data-pane=about] .welcome-hero h2{color:var(--fg-1)}
+#modalRoot .settings-pane[data-pane=about] .welcome-hero p{color:var(--fg-3)}
+#modalRoot .pref-box{border:1px solid var(--line-1);border-radius:var(--r-3);background:var(--bg-sunken)}
+#modalRoot .pref-box b{color:var(--fg-1)}#modalRoot .pref-box p{color:var(--fg-3)}
+#modalRoot .skin-grid{gap:10px}
+#modalRoot .skin-card{border:1px solid var(--line-1);border-radius:var(--r-3);background:var(--pr-card);box-shadow:none}
+#modalRoot .skin-card:hover{border-color:var(--line-2);background:var(--pr-card-hover)}
+#modalRoot .skin-card.active{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--accent-soft)}
+#modalRoot .skin-name{color:var(--fg-1)}#modalRoot .skin-card.active .skin-name{color:var(--accent-ink)}
+#modalRoot .skin-desc{color:var(--fg-3)}
+/* 创作起点：使用产品自己的中性顶栏，不拿装饰图片压住任务卡片。 */
+#modalRoot .sw-start .modal-head{min-height:96px;padding:17px 26px;background:var(--pr-bar);border-bottom:1px solid var(--line-1)}
+#modalRoot .sw-start .modal-title{color:var(--fg-1);font-size:22px;letter-spacing:.01em}
+#modalRoot .sw-start .modal-title:before{content:'摸工坊  /  创作起点';color:var(--accent-ink);font-size:11px;letter-spacing:.09em}
+#modalRoot .sw-goals button{border:1px solid var(--line-2);border-radius:var(--r-3);background:var(--pr-card);box-shadow:none}
+#modalRoot .sw-goals button:hover,#modalRoot .sw-goals button:focus-visible{border-color:var(--accent);background:var(--accent-soft)}
+#modalRoot .sw-goals span{border:1px solid var(--accent-line);border-radius:var(--r-3);background:var(--accent-soft);color:var(--accent-ink)}
+#modalRoot .sw-goals b{color:var(--fg-1)}#modalRoot .sw-goals small{color:var(--fg-3)}
+#modalRoot .sw-start .modal-close{color:var(--fg-3);background:transparent;border-radius:3px}
+#modalRoot .sw-warmup{border:1px solid var(--line-1);border-radius:var(--r-3);background:var(--bg-sunken)}
+#swPractice{background:var(--accent);color:var(--fg-on-accent);border:0;box-shadow:none;border-radius:var(--r-3)}
+
+/* ---------- 浮层、反馈、命令面板与工具提示 ---------- */
+.ctx-menu{border:1px solid var(--line-2);border-radius:var(--r-3);background:var(--bg-raised);color:var(--fg-1);box-shadow:var(--shadow-2)}
+.ctx-item{border-radius:var(--r-1);color:var(--fg-1);font-size:12px}
+.ctx-item:hover,.ctx-item:focus-visible{background:var(--accent-soft);color:var(--accent-ink);outline:none}
+.ctx-item svg{color:var(--fg-3)}.ctx-item:hover svg{color:var(--accent)}
+.ctx-sep{background:var(--line-1)}
+.toast-root .toast{border:1px solid var(--line-2);border-left:3px solid var(--ok);border-radius:var(--r-3);background:var(--bg-raised);color:var(--fg-1);box-shadow:var(--shadow-2)}
+.toast-root .toast.warn{border-left-color:var(--warn)}.toast-root .toast.err{border-left-color:var(--danger)}
+.cmdk{background:var(--scrim);backdrop-filter:blur(2px)}
+.cmdk-box{border:1px solid var(--line-2);border-radius:6px;background:var(--bg-raised);color:var(--fg-1);box-shadow:var(--shadow-3)}
+.cmdk-input{border-color:var(--line-1);background:var(--pr-bar)}
+.cmdk-input input{color:var(--fg-1);font-size:16px}
+.cmdk-item{border-radius:var(--r-1);color:var(--fg-1)}
+.cmdk-item.active{background:var(--accent-soft);color:var(--accent-ink)}
+.cmdk-foot{border-color:var(--line-1);background:var(--bg-sunken);color:var(--fg-3)}
+#studioTip{position:fixed;z-index:12000;pointer-events:none;max-width:min(340px,90vw);padding:7px 9px;border:1px solid var(--line-2);border-radius:var(--r-3);background:var(--bg-raised);color:var(--fg-1);font:12px/1.55 var(--font-ui);box-shadow:var(--shadow-2);overflow-wrap:anywhere}
+[data-tip]::after{content:none}
+
+/* ---------- 紧凑窗口与减少动态效果 ---------- */
+@media(max-width:1360px){#app .topbar{padding-inline:7px;gap:4px}#app #modeSwitch button{padding-inline:8px}#app #projectChip{padding-inline:6px}}
+@media(max-width:1250px){#echoNormal .en-toolbar{height:auto;min-height:34px;flex-wrap:wrap;gap:4px 7px;padding:4px 7px}#echoNormal .en-search{flex:1 1 160px;min-width:130px}#echoNormal .en-search input{flex:1 1 auto;width:auto;min-width:96px}#echoNormal .en-toolbar .en-check{flex:0 0 auto;white-space:nowrap}}
+@media(max-width:1190px){#app .brand{display:none}#app #modeSwitch{margin:0}#app #modeSwitch button{padding-inline:7px}#app #exportBtn{padding-inline:9px}}
+@media(prefers-reduced-motion:reduce){#app *,#app *:before,#app *:after,#modalRoot *,#modalRoot *:before,#modalRoot *:after,#composer *,#composer *:before,#composer *:after,#avgStudio *,#avgStudio *:before,#avgStudio *:after{scroll-behavior:auto;animation-duration:.01ms;animation-iteration-count:1;transition-duration:.01ms}}
+}
+
+@layer skin {
+/* =====================================================================
+   PR / AE 视觉层（写在最后：同层后写覆盖先写）
+   原则：分隔靠线不靠阴影；按钮实心灰；圆角接近方角；监视器全黑；
+        选中用亮边；时间码用等宽蓝字。普通模式与 AVG 只改颜色，不动布局。
+   ===================================================================== */
+
+/* ---------- 外壳 ---------- */
+#app .topbar{background:var(--pr-bar);border-bottom:1px solid var(--bg-app);box-shadow:none}
+#app .statusbar{background:var(--pr-status-bg);border-top:1px solid var(--bg-app)}
+#app .echo-rail{border-right:1px solid var(--bg-app)}
+#echoRail .rail-btn{border-radius:var(--r-2)}
+#echoRail .rail-btn.active{box-shadow:inset 2px 0 var(--accent)}
+
+/* 模式切换 = 工作区标签：激活项与面板同色，顶上一条强调线 */
+#app #modeSwitch{height:32px;padding:0;gap:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+#app #modeSwitch button{height:32px;border-radius:0}
+#app #modeSwitch button.active{background:var(--bg-surface);color:var(--fg-1);box-shadow:inset 0 2px var(--accent)}
+#app #exportBtn{border-radius:var(--r-2)}
+
+/* ---------- 按钮：PR 的实心灰 ---------- */
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn):not(.primary,.ghost,.danger){background:var(--pr-btn);border-color:var(--pr-btn-edge);color:var(--fg-1)}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn):not(.primary,.ghost,.danger):hover{background:var(--pr-btn-hover);border-color:var(--pr-btn-edge);color:var(--fg-1)}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn):not(.primary,.ghost,.danger):active:not(:disabled){background:var(--pr-btn-press)}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.primary){border-radius:var(--r-2)}
+:is(#app,#modalRoot) .seg{border-radius:var(--r-2);background:var(--bg-sunken)}
+:is(#app,#modalRoot) .seg button.active,:is(#app,#modalRoot) .seg button.on{border-radius:var(--r-1);background:var(--pr-btn);border-color:var(--pr-btn-edge);box-shadow:none}
+
+/* ---------- 面板标题与标签 ---------- */
+#app :is(.panel-head,.dock-head,.tl-head,.cm-insp-title,.cm-tabs,.avg-head,.avg-toolbar,.avg-tl-head,.wb-head){background:var(--pr-panel-head);border-bottom:1px solid var(--bg-app)}
+#libTabs .lib-tab.active{background:var(--pr-tab);color:var(--fg-1);box-shadow:inset 0 2px var(--accent)}
+#composer .cm-tabs button.on{background:var(--pr-tab);color:var(--fg-1);box-shadow:inset 0 2px var(--accent)}
+#composer .cm-tabs button{border-radius:0}
+
+/* ---------- 专业工作区：面板之间用黑线相接，不留空隙 ---------- */
+body[data-mode=pro] #workspace{gap:0;padding:0}
+body[data-mode=pro] #workspace>:is(#library,#inspector,#stageArea,#scriptDock,#timelineWrap,#transport,#proQuick){border:1px solid var(--bg-app);border-radius:0;box-shadow:none}
+body[data-mode=pro] #stageArea{background:var(--pr-stage)}
+body[data-mode=pro] .stage-topbar{background:var(--pr-panel-head);color:var(--fg-1);border-bottom:1px solid var(--bg-app)}
+body[data-mode=pro] .stage-topbar :is(button,.chip,#fitChip,.stage-badge){border-color:var(--pr-btn-edge);background:var(--pr-btn);color:var(--fg-1)}
+body[data-mode=pro] .stage-topbar :is(button,.chip,#fitChip,.stage-badge):hover{border-color:var(--pr-btn-edge);background:var(--pr-btn-hover)}
+body[data-mode=pro] .stage-topbar .stage-badge :is(span,b){color:var(--fg-1)}
+
+/* ---------- 时间轴：轨道交替深浅、标尺压暗、选中片段亮边 ---------- */
+#timelineWrap .tl-lane{background:var(--pr-lane);border-bottom:1px solid var(--bg-app)}
+#timelineWrap .tl-lane:nth-child(even){background:var(--pr-lane-alt)}
+#timelineWrap #tlRuler,#tlGutter .ruler-spacer{background:var(--pr-ruler);border-bottom:1px solid var(--bg-app)}
+#timelineWrap .tl-gutter{border-right:1px solid var(--bg-app)}
+#timelineWrap .tl-map{background:var(--pr-ruler);border-color:var(--bg-app)}
+#timelineWrap .clip{border-radius:0}
+#timelineWrap .clip.selected{outline:2px solid var(--fg-1);outline-offset:-2px}
+#tlJump,#cmClock,.frame-tag,#badgeTime{color:var(--pr-timecode)}
+
+/* ---------- 弹窗与浮层：方角、黑边 ---------- */
+#modalRoot .modal{border-color:var(--bg-app);border-radius:var(--r-5)}
+#modalRoot .modal-head{background:var(--pr-panel-head)}
+#modalRoot .modal-body{background:var(--bg-raised)}
+.ctx-menu,.cmdk-box,.toast-root .toast{border-color:var(--bg-app);border-radius:var(--r-3)}
+#studioTip{border-color:var(--bg-app);border-radius:var(--r-2)}
+/* ---------- 收编归档皮肤后遗留的两处写死颜色 ---------- */
+/* 普通模式源码编辑器：归档皮肤把强调字写死成浅粉，亮色下与选中底几乎同色。改回跟随本皮肤色板。 */
+#echoNormal .rgl-editor{--echo-pink:var(--kind-music);--echo-white:var(--pr-stage-ink)}
+/* AVG 类型标签的写死颜色已从 parts/daybreak.css 里去掉，改由应用组件层按本块类型取色。 */
+}

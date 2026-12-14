@@ -14,11 +14,15 @@
     const row = rows.find((c) => c.subtype === (subtype || 'default')) || rows.find((c) => c.subtype === 'default') || rows[0];
     if (!row) return null;
     const pmap = row.portraits || (MW.S.doc.portraits && MW.S.doc.portraits[name]) || {};
-    const key = pmap[subtype] || pmap.default || Object.values(pmap)[0] || '';
+    // 与舞台一致：优先指定差分、默认立绘；缺省则查角色绑定的 Animation 媒体。
+    const media = MW.S.summary.mediaAssets || {};
+    const animation = row.animation?.trim();
+    const bound = animation && animation !== 'NA' && Object.hasOwn(media, animation) ? media[animation] : '';
+    const key = pmap[subtype || 'default'] || pmap.default || Object.values(pmap)[0] || bound || '';
     return {
       ...row,
       color: row.color || '#7FB3D5',
-      portraitPath: key ? MW.assetURL(key) : '',
+      portraitPath: key ? MW.assetURL(key.replace(/^char:/,'').replace(/^(liu|cui)$/,'$1-normal')) : '',
       variants: rows.map((r) => r.subtype),
     };
   };
@@ -60,6 +64,7 @@
       renderInspector();
     }));
     MW.on('asset-loaded', MW.debounce(() => { renderLibrary(); }, 260));
+    MW.on('command-language', renderInspector);
     MW.on('insp-tab', () => { MW.S.ui.inspTab = MW.S.ui.inspTab || 'content'; renderInspector(); });
 
     // 检查器右上角「更多」：原来只有 tooltip，没有事件
@@ -124,6 +129,7 @@
   function assetPath(name) { return (MW.S.summary && MW.S.summary.mediaAssets && MW.S.summary.mediaAssets[name]) || name; }
 
   function renderLibrary() {
+    if(MW.S.mode!=='pro')return;
     const tab = MW.S.ui.libTab;
     $$('#libTabs .lib-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     const body = $('#libBody');
@@ -134,7 +140,7 @@
     else if (tab === 'audio') html += audioHTML();
     else if (tab === 'style') html += styleHTML();
     else if (tab === 'layers') html += layersHTML();
-    body.innerHTML = html;
+    if(body._lastLibrary!==html){body.innerHTML=html;body._lastLibrary=html;}
     body.scrollTop = body.dataset.scroll ? Number(body.dataset.scroll) : body.scrollTop;
     // 场景缩略图
     $$('[data-bg-thumb]', body).forEach((cv) => {
@@ -156,9 +162,9 @@
     const names = MW.uniqueCharNames();
     if (!names.length) return `<div class="empty"><strong>还没有角色</strong>打开回声工坊工程，或在角色表里加人</div>`;
     const cards = names.map((name) => {
-      const info = MW.charInfo(name, lastChar === name ? undefined : undefined);
+      const info = MW.charInfo(name);
       const variants = MW.variantsOf(name);
-      const done = MW.S.doc.portraits && Object.keys(MW.S.doc.portraits[name] || {}).length;
+      const done = !!info?.portraitPath;
       const avatar = info && info.portraitPath
         ? `<img src="${esc(info.portraitPath)}" loading="lazy" decoding="async" alt="" onerror="this.style.display='none'">`
         : `<span class="ph">${esc(name.slice(0, 1))}</span>`;
@@ -166,7 +172,7 @@
         <div class="cast-face">${avatar}</div>
         <div class="cast-info">
           <div class="cast-name"><span class="color-dot" style="background:${info ? info.color : 'var(--fg-3)'}"></span>${esc(name)}
-            ${done ? '' : '<span class="var-dot">无立绘</span>'}</div>
+            ${done || !info?.animation || info.animation === 'NA' ? '' : '<span class="var-dot">未绑定图片</span>'}</div>
           <div class="cast-meta">${esc(info && info.animation && info.animation !== 'NA' ? info.animation : '旁白 / 无立绘')}</div>
           <div class="cast-vars">${variants.slice(0, 4).map((v) => `<span class="var-dot" data-act="variant" data-char="${esc(name)}" data-sub="${esc(v)}">${esc(v === 'default' ? '默认' : v)}</span>`).join('')}${variants.length > 4 ? `<span class="var-dot">+${variants.length - 4}</span>` : ''}</div>
         </div>
@@ -206,6 +212,7 @@
         <div class="prop-card" data-act="insert-weather"><svg><use href="#i-weather"/></svg>雨 / 雪</div>
         <div class="prop-card" data-act="insert-camera"><svg><use href="#i-camera"/></svg>镜头推近</div>
         <div class="prop-card" data-act="insert-fx"><svg><use href="#i-wand"/></svg>叠一个效果</div>
+        <div class="prop-card" data-act="insert-hp"><svg><use href="#i-heart"/></svg>血量变化</div>
         <div class="prop-card" data-act="insert-dice"><svg><use href="#i-dice"/></svg>骰子检定</div>
       </div></div>`;
   }
@@ -242,7 +249,7 @@
       <div class="style-grid">${cards}</div>
       <div class="hint lib-hint">风格只改画面气质，不改剧本。真实工程使用自带对话框图时，气泡样式以原图为准。</div>
     </div>
-    <div class="lib-section"><div class="lib-section-head"><span class="t">气泡样式</span><span class="n">${bubs.length}</span></div>
+    <div class="lib-section"><div class="lib-section-head"><span class="t">气泡样式</span><button class="btn small" data-sw-dialog>对话框设计</button><span class="n">${bubs.length}</span></div>
       <div class="pill-row">${bubs.map((b) => `<button class="pill" data-act="bubble" data-name="${esc(b)}">${esc(b)}</button>`).join('')}</div>
     </div>`;
   }
@@ -282,6 +289,7 @@
     else if (act === 'bg') applyBackground(el.dataset.name);
     else if (act === 'bgm') applyMusic(el.dataset.name);
     else if (act === 'sfx') applySfx(el.dataset.name);
+    else if (act === 'dub') MW.Dubbing.open();
     else if (act === 'preview') previewAudio(el.dataset.name);
     else if (act === 'look') { MW.mark('换风格包'); MW.S.doc.meta.look = el.dataset.id; MW.S.ui.dirty = true; MW.compileNow(); MW.toast('风格已切换'); }
     else if (act === 'bubble') { const line = MW.S.selection.line; if (!line) return MW.toast('先选中一句台词', 'warn'); MW.setOv(line, { bubble: el.dataset.name }, { label: '换气泡' }); }
@@ -290,7 +298,8 @@
     else if (act === 'insert-weather') { MW.insertLineBefore(MW.S.selection.line || 1, '<weather>:rain=heavy', '插入天气'); markDone('fx'); }
     else if (act === 'insert-camera') { MW.insertLineBefore(MW.S.selection.line || 1, '<camera>:push=1.12', '插入镜头'); markDone('fx'); }
     else if (act === 'insert-fx') (MW.Perf && MW.Perf.openAt ? MW.Perf.openAt(MW.S.selection.line) : MW.Dialogs.openFxPalette(MW.S.selection.line));
-    else if (act === 'insert-dice') MW.insertLine(MW.S.selection.line, '<dice>:(侦查,100,45,0)', '插入骰子');
+    else if (act === 'insert-dice') MW.insertLine(MW.S.selection.line, '<dice>:(侦查,100,45,17)', '插入骰子');
+    else if (act === 'insert-hp') MW.insertLine(MW.S.selection.line, '<hitpoint>:(角色,12,11,7)', '插入血量');
     else if (act === 'goto') { MW.selectLine(Number(el.dataset.line), { seek: true }); MW.Stage.invalidate(); }
     else if (act === 'open-rgpj') MW.Dialogs.openRgpj();
     if (e.target.closest('.cast-card') && !['variant', 'speaker'].includes(act)) {
@@ -376,8 +385,9 @@
   }
 
   function previewAudio(name) {
-    const p = assetPath(name);
-    if (!p || p === name) return MW.toast('这个素材没有可播放文件', 'warn');
+    const key = String(name || '').replace(/^(['"])(.*)\1$/, '$2');
+    const p = assetPath(key);
+    if (!p || (p === key && !/\.(wav|mp3|ogg|opus|flac|aac|m4a)$/i.test(p))) return MW.toast('这个素材没有可播放文件', 'warn');
     try {
       const a = new Audio(MW.assetURL(p));
       a.volume = clamp(MW.S.volume, 0, 1);
@@ -387,7 +397,7 @@
 
   /* ---------------- 检查器 ---------------- */
   function renderInspector() {
-    if (!MW.S.doc) return;
+    if (!MW.S.doc || MW.S.mode!=='pro') return;
     const active = document.activeElement;
     if (active && $('#inspBody').contains(active) && ['INPUT', 'TEXTAREA'].includes(active.tagName)) {
       // 正在输入就不重绘，避免光标丢失
@@ -472,7 +482,77 @@
     </div>`;
   }
 
+  function videoHTML(cue,raw) {
+    const p=cue.params, fps=MW.S.tl.fps;
+    const locked=MW.TrackState.isLocked(cue.track);
+    const mode=({bg:'背景视频',insert:'画中画',play:'整屏视频'})[p.mode] || '视频';
+    const input=(k,name,v,min,max,step='any')=>`<label class="field">${name}<input class="input" type="number" min="${min}" max="${max}" step="${step}" data-video-field="${k}" value="${esc(String(v))}"></label>`;
+    return `<div class="insp-sec"><div class="insp-sec-head"><span class="t">${mode}</span><span>${cue.frames} 帧</span></div>
+      <div class="form-note" title="${esc(p.src)}">${esc(p.src.split(/[\\/]/).pop().replace(/-[a-f0-9]{16}(?=\.)/i,''))}</div>
+      ${locked?'<p>轨道已锁定，解锁后可编辑。</p>':''}
+      <fieldset class="mw-video-fields" data-video-line="${cue.line}" ${locked?'disabled':''}>
+        ${input('dur','时长（秒）',+(cue.frames/fps).toFixed(3),1/fps,36000)}
+        ${input('in','入点（秒）',p.in||0,0,36000)}
+        ${input('rate','速度（倍）',p.rate||1,.25,4,.05)}
+        ${input('volume','音量（%）',p.volume??0,0,100,1)}
+        ${input('track','轨道（0 自动）',cue.track,0,64,1)}
+        <label class="field">播放方式<select class="select" data-video-field="loop"><option value="0">播放一次</option><option value="1" ${p.loop==='1'?'selected':''}>循环</option></select></label>
+        ${p.mode==='insert'?input('scale','大小（倍）',p.scale,.05,4)+input('x','水平位置',p.x,0,1920,1)+input('y','垂直位置',p.y,0,1080,1):''}
+        <button class="btn small" data-act="video-trim" title="先在视频片段内点一下，保留播放头之前的部分">裁到播放头</button>
+      </fieldset>
+      <details><summary>查看指令</summary><textarea class="textarea mono" data-raw-body="raw" ${locked?'readonly':''}>${esc(MW.CommandZh.show(raw))}</textarea></details></div>`;
+  }
+  function replayEditor(line,raw,p){
+    const dice=p.type==='dice',labels=dice?['检定名称','面数','目标','出目']:['角色或说明','上限','起点','终点'];
+    const rows=[];let rest=p.body.trim();
+    while(rest){
+      const match=rest.match(dice?/^\((.+?),(\d+),(\d+|NA),(\d+)\)/:/^\((.+?),(\d+),(\d+),(-?\d+)\)$/);
+      if(!match)break;
+      const [,name,max,begin,end]=match;
+      rows.push([name,max,begin==='NA'?'':begin,end.startsWith('-')?String(+begin+Number(end)):end]);
+      rest=rest.slice(match[0].length).trimStart();if(!rest.startsWith(',')||rest===',')break;
+      rest=rest.slice(1).trimStart();
+    }
+    const locked=MW.TrackState.isLocked(MW.stmtOfLine(line)?.track||0);
+    const source=`<details><summary>查看指令</summary><textarea class="textarea mono" data-raw-body="raw" ${locked?'readonly':''}>${esc(MW.CommandZh.show(raw))}</textarea></details>`;
+    if(rest||!rows.length)return `<div class="insp-sec">请检查这行的${labels.join('、')}。${source.replace('<details>','<details open>')}</div>`;
+    const rule={COC:'出目 ≤ 目标成功',DND:'出目 ≥ 目标成功',ruleless:'只显示出目'}[MW.Preferences.current.diceMode];
+    return `<div class="insp-sec replay-editor" data-replay-line="${line}" data-original="${esc(raw)}">
+      <div class="insp-sec-head"><span class="t">${dice?'骰子检定':'血量变化'}</span>${dice?'<button class="btn small ghost" data-roll="rules">设置规则</button>':''}</div>
+      <div class="form-note">${locked?'轨道已锁定。':dice?rule+'。目标留空则不判定。':'终点比起点低为受伤，高为治疗。'}</div>
+      ${rows.map((r,i)=>`<fieldset ${locked?'disabled':''}>${r.map((v,n)=>`<label>${labels[n]}<input class="input" data-value="${n}" value="${esc(v)}" ${n?`type="number" step="1" min="${n===1?1:0}"`:''} ${dice&&n===2?'placeholder="无"':'required'}></label>`).join('')}
+      ${rows.length>1?`<button class="btn small ghost" data-roll="remove" aria-label="移除第 ${i+1} 项">移除</button>`:''}</fieldset>`).join('')}
+      <p role="status"></p>
+      ${dice&&!locked&&rows.length<4?'<button class="btn small" data-roll="add">＋ 增加检定</button>':''}
+      ${rows.length>4?'<p class="form-note">只显示前四项，其余仍保留在剧本中。</p>':''}${source}</div>`;
+  }
+  function changeReplay(el,action){
+    const root=el.closest('.replay-editor'),line=Number(root.dataset.replayLine),status=root.querySelector('[role=status]');
+    if(action==='rules')return MW.Dialogs.openSettings('replay');
+    if(line!==MW.S.selection.line||MW.getLine(line)!==root.dataset.original||MW.TrackState.isLocked(MW.stmtOfLine(line)?.track||0))return renderInspector();
+    const type=MW.parseLine(root.dataset.original).type,dice=type==='dice',rows=[];
+    const warn=msg=>{status.textContent=msg+'，尚未写入。';};
+    for(const row of root.querySelectorAll('fieldset')){
+      if(action==='remove'&&row.contains(el))continue;
+      const fields=Array.from(row.querySelectorAll('input'));
+      if(fields.some(f=>!f.checkValidity()))return warn('请按要求填入非负整数和名称');
+      const [name,a,b,c]=fields.map(f=>f.value.trim());
+      if(!name||name.includes(',')||name.includes('\n'))return warn('请填写名称，避免英文逗号');
+      if(![a,b,c].every(s=>Number.isSafeInteger(+s)))return warn('数值超出范围');
+      if(+b>+a||+c>+a)return warn(dice?'目标和出目不能超过面数':'起点和终点不能超过上限');
+      if(!dice&&+b===+c)return warn('起点和终点不能相同');
+      rows.push(`(${name},${+a},${b===''?'NA':+b},${+c})`);
+    }
+    if(action==='add'&&rows.length<4)rows.push('(新检定,20,10,12)');
+    if(!rows.length)return;
+    const next=`<${type}>:${rows.join(',')}`;
+    root.dataset.original=next;status.textContent='';
+    MW.replaceLine(line,next,dice?'调整检定':'调整血量');
+  }
   function contentHTML(line, raw, p, seg, diag) {
+    if(p.cmd==='compose')return `<div class="insp-sec"><b>${esc(p.body.split('|')[0])}</b><div class="form-note">演出模板 · ${Number(p.body.split('|')[1])||0} 帧。图层和动作随剧本保存。</div><button class="btn primary" data-act="compose">编辑图层和关键帧</button></div>`;
+    const video=MW.S.tl?.cues.find(c=>c.kind==='video' && c.line===line);
+    if(video && p.cmd==='video') return videoHTML(video,raw);
     if (p.type === 'dialog') {
       const first = p.speakers[0] || {};
       const info = MW.charInfo(first.name, first.subtype) || {};
@@ -508,7 +588,7 @@
         </div>
       </div>
       ${MW.CharStage && MW.CharStage.posSectionHTML ? MW.CharStage.posSectionHTML(line) : ''}
-      <div class="insp-sec"><div class="insp-sec-head"><span class="t">气泡</span></div>
+      <div class="insp-sec"><div class="insp-sec-head"><span class="t">气泡</span><button class="btn small" data-sw-dialog>对话框设计</button></div>
         <select class="select" data-bind="bubble" title="跟随角色面板（当前句是否继承角色默认气泡/语速）"><option value="">跟随角色表${bubs.length ? '' : '（无）'}</option>${bubs.map((b) => `<option value="${esc(b)}" ${ov.bubble === b ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>
         <div class="field-row" style="margin-top:8px">
           <div class="field"><label>时长</label><input class="input" type="number" min="1" data-bind="duration" value="${ov.duration || ''}" placeholder="${Math.round(autoDur * (MW.S.tl.fps || 30))}"></div>
@@ -554,30 +634,26 @@
         <div class="field"><label>帧数</label><input class="input" type="number" min="1" value="${esc(p.body)}" data-raw-body="wait"></div>
         <div class="form-note">${(Number(p.body) / (MW.S.tl.fps || 30)).toFixed(2)} 秒</div></div>`;
     }
-    if (p.type === 'dice') {
-      return `<div class="insp-sec"><div class="insp-sec-head"><span class="t">骰子检定</span></div>
-        <div class="field"><label>原始写法</label><input class="input mono" value="${esc(p.body)}" data-raw-body="dice"></div>
-        <div class="form-note">格式：(标签,面数,目标值,奖励点)。预览里会做滚动动画并按 COC 规则判定。</div></div>`;
-    }
+    if (p.type==='dice'||p.type==='hitpoint')return replayEditor(line,raw,p);
     if (p.type === 'fx') {
       const title = { fx: '特效', camera: '镜头', weather: '天气', prop: '道具', title: '标题' }[p.kind] || p.kind;
       return `<div class="insp-sec"><div class="insp-sec-head"><span class="t">${title}</span><span class="tiny">摸工坊扩展</span></div>
-        <div class="field"><label>参数</label><input class="input mono" value="${esc(p.body)}" data-raw-body="extension"></div>
-        <div class="form-note">写法：<span class="mono">push=1.15,shake=4</span> 或 <span class="mono">rain=heavy</span>。导出兼容剧本时，这一行会转成注释。</div></div>`;
+        <div class="field"><label>参数</label><input class="input mono" value="${esc(MW.CommandZh.body(p.kind,p.body))}" data-raw-body="extension"></div>
+        <div class="form-note">写法：<span class="mono">${esc(MW.CommandZh.body('camera','push=1.15,shake=4'))}</span> 或 <span class="mono">${esc(MW.CommandZh.body('weather','rain=heavy'))}</span>。导出兼容剧本时，这一行会转成注释。</div></div>`;
     }
     if (p.type === 'comment') {
       return `<div class="insp-sec"><div class="insp-sec-head"><span class="t">注释</span></div>
         <div class="field"><input class="input" value="${esc(p.text)}" data-raw-body="comment"></div></div>`;
     }
-    return `<div class="insp-sec"><div class="insp-sec-head"><span class="t">原始行</span></div>
-      <textarea class="textarea mono" data-raw-body="raw">${esc(raw)}</textarea>
-      <div class="form-note">这一行不是标准台词，直接改原文即可。</div></div>`;
+    return `<div class="insp-sec"><div class="insp-sec-head"><span class="t">编辑指令</span></div>
+      <textarea class="textarea mono" data-raw-body="raw">${esc(MW.CommandZh.show(raw))}</textarea>
+      <div class="form-note">可直接修改指令，中文和原文都能识别。</div></div>`;
   }
 
   function methodOptions(cur) {
     const list = (MW.S.catalog && MW.S.catalog.methodPresets) || [];
     const c = (cur || '').replace(/^</, '').replace(/>$/, '');
-    return `<option value="">默认</option>` + list.map((m) => `<option value="${esc(m.token)}" ${c.startsWith(m.token.split('_')[0]) ? 'selected' : ''}>${esc(m.name)} · ${esc(m.token)}</option>`).join('');
+    return `<option value="">默认</option>` + list.map((m) => `<option value="${esc(m.token)}" ${c.startsWith(m.token.split('_')[0]) ? 'selected' : ''}>${esc(m.name)}${MW.CommandZh.enabled ? '' : ' · '+esc(m.token)}</option>`).join('');
   }
 
   function fxHTML(line, raw, p, seg) {
@@ -634,6 +710,7 @@
       ${(seg && seg.scene.sfx || []).map((s) => `<div class="audio-item"><span class="waveform is-sfx"><i></i><i></i><i></i><i></i></span><span class="an mono">${esc(s)}</span>
         <button class="icon-btn" data-act="preview" data-name="${esc(s)}"><svg><use href="#i-play"/></svg></button></div>`).join('') || '<div class="dim insp-dim">本句没有音效</div>'}
       <div class="pill-row" style="margin-top:8px">${sfx.slice(0, 6).map((n) => `<button class="pill" data-act="add-sfx" data-name="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>
+      <button class="btn" data-act="dub">打开配音台</button>
       <div class="form-note">预览播放真实语音需要打开右下角声音开关；首次播放会被浏览器要求先点一下。</div>
     </div>`;
   }
@@ -655,9 +732,9 @@
       <textarea class="textarea" data-bind="note" placeholder="给自己留一句提示，不会出现在画面里">${esc(ov.note || '')}</textarea>
       <div class="toggle-row" style="margin-top:6px"><div><div class="t">在预览中隐藏</div><div class="d">保留这一行，但不参与画面</div></div><div class="toggle ${ov.hidden ? 'on' : ''}" data-act="hide"></div></div>
     </div>
-    <div class="insp-sec"><div class="insp-sec-head"><span class="t">原文</span><button class="btn small ghost" data-act="open-code">源码</button></div>
-      <textarea class="textarea mono insp-raw-text" data-raw-body="raw" style="min-height:64px">${esc(raw)}</textarea>
-      <div class="form-note">直接改原文适合处理少见写法；改完会重新编译。</div>
+    <div class="insp-sec"><div class="insp-sec-head"><span class="t">剧本行</span><button class="btn small ghost" data-act="open-code">源码</button></div>
+      <textarea class="textarea mono insp-raw-text" data-raw-body="raw" style="min-height:64px">${esc(MW.CommandZh.show(raw))}</textarea>
+      <div class="form-note">可直接修改剧本，改完会重新编译。</div>
     </div>`;
   }
 
@@ -667,6 +744,7 @@
 
   /* ---------------- 检查器交互 ---------------- */
   function onInspClick(e) {
+    const edit=e.target.closest('[data-roll]');if(edit)return changeReplay(edit,edit.dataset.roll);
     // 站位网格（语义化「距离 × 位置」，写在剧本注释里，跨模式同步）
     const posCell = e.target.closest('[data-pos-key]');
     if (posCell && MW.CharStage) {
@@ -687,6 +765,13 @@
     }
     const act = el.dataset.act;
     const line = MW.S.selection.line;
+    if (act==='compose') return MW.Composer.edit(line);
+    if (act==='video-trim') {
+      const c=MW.S.tl.cues.find(c=>c.kind==='video' && c.line===line);
+      const frames=c && Math.round(MW.S.time-c.start);
+      if (!c || frames<1 || frames>=c.frames) return MW.toast('先点视频片段中间，选好保留到哪里','warn');
+      return MW.Timeline.trimLine(line,frames);
+    }
     if (act === 'reset') { if (line) MW.resetOv(line); }
     else if (act === 'delete') { if (line) MW.deleteLine(line); }
     else if (act === 'duplicate' || act === 'copy-line') { if (line) MW.duplicateLine(line); }
@@ -709,6 +794,7 @@
       if (MW.CharStage) MW.CharStage.openCharStudio(sp && sp.name);
     }
     else if (act === 'add-sfx') { if (line) applySfx(el.dataset.name); }
+    else if (act === 'dub') MW.Dubbing.open();
     else if (act === 'preview') previewAudio(el.dataset.name);
     else if (act === 'add-fx') { addFx(line, el.dataset.kind); }
     else if (act === 'remove-fx') { removeFx(line, Number(el.dataset.index)); }
@@ -717,11 +803,24 @@
   }
 
   function onInspChange(e) {
+    if(e.target.matches('.replay-editor input[data-value]'))return changeReplay(e.target,'change');
     const el = e.target;
     const line = MW.S.selection.line;
     if (!line) {
       if (el.dataset.bind) updateMeta(el);
       return;
+    }
+    if (el.dataset.videoField) {
+      const field=el.dataset.videoField;
+      const n=Number(el.closest('[data-video-line]').dataset.videoLine);
+      if (n!==line || !el.value || !el.checkValidity()) { el.reportValidity(); renderInspector(); return; }
+      const c=MW.S.tl.cues.find(c=>c.kind==='video' && c.line===n);
+      if (!c || MW.TrackState.isLocked(c.track)) return;
+      if(field==='dur') return MW.Timeline.trimLine(n,Math.round(+el.value*MW.S.tl.fps));
+      if(field==='track') return MW.Timeline.setLineTrack(n,Number(el.value));
+      const parts=MW.getLine(n).split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/);
+      const next=parts.filter((x,i)=>!i || !x.trim().startsWith(field+'=')).concat(field+'='+String(+el.value));
+      return MW.replaceLine(n,next.join(','),'调整视频');
     }
     if (el.dataset.bind) {
       const k = el.dataset.bind;
@@ -743,7 +842,7 @@
       else MW.fixSubtype(line, sp.name, el.value);
       return;
     }
-    if (el.dataset.rawTarget || el.dataset.rawMethod || el.dataset.rawBody) {
+    if (el.dataset.rawTarget || el.hasAttribute('data-raw-method') || el.dataset.rawBody) {
       updateRaw(line, el);
       return;
     }
@@ -806,7 +905,7 @@
     if (ta && textBaseline && textBaseline.line === Number(ta.dataset.line)) {
       const changed = MW.S.doc.rgl !== textBaseline.rgl;
       if (changed) {
-        MW.S.undo.push({ doc: { ...MW.clone(MW.S.doc), rgl: textBaseline.rgl }, time: MW.S.time, sel: MW.S.selection.line, label: '改台词', at: Date.now() });
+        MW.S.undo.push({ doc: Object.assign(MW.historyDoc(), { rgl: textBaseline.rgl }), time: MW.S.time, sel: MW.S.selection.line, label: '改台词', at: Date.now() });
         MW.S.redo.length = 0;
         MW.emit('history');
         MW.compileNow();
@@ -824,7 +923,7 @@
     const raw = MW.getLine(line);
     const parts = MW.dialogParts(raw);
     if (!parts) return;
-    const next = parts.prefix + ta.value + parts.suffix;
+    const next = parts.prefix + ta.value.replace(/\r?\n/g,'^') + parts.suffix;
     const arr = MW.S.doc.rgl.split('\n');
     arr[line - 1] = next;
     MW.S.doc.rgl = arr.join('\n');
@@ -882,7 +981,7 @@
       const m = raw.match(new RegExp(`^<${target}>(<[^>]+>)?:[\\s\\S]*$`));
       const method = m && m[1] ? m[1] : '';
       next = `<${target}>${method}:${el.value}`;
-    } else if (el.dataset.rawMethod) {
+    } else if (el.hasAttribute('data-raw-method')) {
       const token = el.value;
       next = raw.replace(/^(<(?:background|animation|bubble)>)(<[^>]+>)?:/, (m0, tag) => `${tag}${token ? '<' + token + '>' : ''}:`);
       if (!/^<(background|animation|bubble)>/.test(raw)) {
@@ -893,17 +992,16 @@
       const kind = el.dataset.rawBody;
       if (kind === 'comment') next = '#' + el.value;
       else if (kind === 'wait') next = `<wait>:${el.value}`;
-      else if (kind === 'dice') next = `<dice>:${el.value}`;
       else if (kind === 'music') {
         if (/^<BGM>:/i.test(raw)) next = `<BGM>:${el.value}`;
         else next = `<BGM>:${el.value}`;
       } else if (kind === 'extension') {
         const m = raw.match(/^<(\w+)>:/);
-        next = m ? `<${m[1]}>:${el.value}` : raw;
+        next = m ? MW.CommandZh.read(`<${m[1]}>:${el.value}`) : raw;
       } else if (kind === 'animation') {
         const m = raw.match(/^<animation>(<[^>]+>)?:/);
         next = `<animation>${m && m[1] ? m[1] : ''}:${el.value}`;
-      } else next = el.value;
+      } else next = MW.CommandZh.read(el.value);
     }
     if (next !== raw) MW.replaceLine(line, next, '改原文');
   }

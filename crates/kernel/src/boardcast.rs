@@ -25,10 +25,10 @@
 //! 6. **已知缺口**：media 侧的 subscript 引用（如 `Main_Text=网格[1,2]`）会被
 //!    `media::parse_media_def` 解析成普通字符串，因此不会被当作引用改写（原版会识别出
 //!    `{object,index}`）。参考工程与黄金基准里没有这种写法；rgl 侧的 subscript（`<move>`）已完整支持。
-use crate::echo_log::{
-    export_section, RglCharactor, RglObj, RglSection, RglSoundEntry, RglValue,
+use crate::echo_log::{export_section, RglCharactor, RglObj, RglSection, RglSoundEntry, RglValue};
+use crate::media::{
+    export_char_table_tsv, export_media_def, parse_char_table_tsv, parse_media_def,
 };
-use crate::media::{export_char_table_tsv, export_media_def, parse_char_table_tsv, parse_media_def};
 use crate::model::{CharacterTable, MediaObject, ProjectDoc, Statement};
 use crate::syntax;
 use serde_json::{json, Value};
@@ -83,13 +83,15 @@ pub fn rename_media(doc: &mut ProjectDoc, media_type: &str, old: &str, new: &str
         // 气泡类：聊天窗的 sub_Bubble + 角色表 Bubble 列 + rgl 的 bubble / move
         "Bubble" | "Balloon" | "DynamicBubble" => {
             counts.mediadef += rewrite_media(doc, |media| handle_bubble(media, old, new));
-            counts.chartab += rewrite_chars(doc, |t| broadcast_chartab(t, "Bubble", old, new, false));
+            counts.chartab +=
+                rewrite_chars(doc, |t| broadcast_chartab(t, "Bubble", old, new, false));
             counts.logfile += rewrite_rgl(doc, |stmts| broadcast_bubble(stmts, old, new));
             counts.logfile += rewrite_rgl(doc, |stmts| broadcast_move(stmts, old, new, false));
         }
         // 聊天窗：角色表 Bubble 列（保留 `:sub` 后缀）+ rgl 的 bubble / clear / move
         "ChatWindow" => {
-            counts.chartab += rewrite_chars(doc, |t| broadcast_chartab(t, "Bubble", old, new, true));
+            counts.chartab +=
+                rewrite_chars(doc, |t| broadcast_chartab(t, "Bubble", old, new, true));
             counts.logfile += rewrite_rgl(doc, |stmts| broadcast_bubble(stmts, old, new));
             counts.logfile += rewrite_rgl(doc, |stmts| broadcast_clear(stmts, old, new));
             counts.logfile += rewrite_rgl(doc, |stmts| broadcast_move(stmts, old, new, false));
@@ -97,7 +99,8 @@ pub fn rename_media(doc: &mut ProjectDoc, media_type: &str, old: &str, new: &str
         // 立绘：聊天窗的 sub_Anime + 角色表 Animation 列 + rgl 的 animation / move
         "Animation" | "Sprite" => {
             counts.mediadef += rewrite_media(doc, |media| handle_animation(media, old, new));
-            counts.chartab += rewrite_chars(doc, |t| broadcast_chartab(t, "Animation", old, new, false));
+            counts.chartab +=
+                rewrite_chars(doc, |t| broadcast_chartab(t, "Animation", old, new, false));
             counts.logfile += rewrite_rgl(doc, |stmts| broadcast_animation(stmts, old, new));
             counts.logfile += rewrite_rgl(doc, |stmts| broadcast_move(stmts, old, new, false));
         }
@@ -133,12 +136,19 @@ pub fn rename_character(doc: &mut ProjectDoc, old: &str, new: &str) -> RenameCou
 }
 
 /// 原版 `rename_subtype(old_name,new_name)`（形如 `角色.差分`）：只影响同名角色的差分。
-pub fn rename_subtype(doc: &mut ProjectDoc, char_name: &str, old_sub: &str, new_sub: &str) -> RenameCounts {
+pub fn rename_subtype(
+    doc: &mut ProjectDoc,
+    char_name: &str,
+    old_sub: &str,
+    new_sub: &str,
+) -> RenameCounts {
     let mut counts = RenameCounts::default();
     if char_name.is_empty() || old_sub == new_sub {
         return counts;
     }
-    counts.logfile += rewrite_rgl(doc, |stmts| broadcast_subtype(stmts, char_name, old_sub, new_sub));
+    counts.logfile += rewrite_rgl(doc, |stmts| {
+        broadcast_subtype(stmts, char_name, old_sub, new_sub)
+    });
     normalize_all(doc);
     counts
 }
@@ -176,7 +186,10 @@ pub fn rename_custom(doc: &mut ProjectDoc, old: &str, new: &str) -> RenameCounts
 /// 广播只改「引用」，改名必须单独做——这两件事在原版是分开的两个调用。
 fn rename_definition(doc: &mut ProjectDoc, old: &str, new: &str) {
     if let Ok(mut media) = parse_media_def(&doc.media) {
-        if let Some(i) = media.iter().position(|m| m.name == old && m.media_type != "comment") {
+        if let Some(i) = media
+            .iter()
+            .position(|m| m.name == old && m.media_type != "comment")
+        {
             let mut m = media.remove(i);
             m.name = new.to_string();
             media.push(m);
@@ -197,7 +210,9 @@ fn normalize_all(doc: &mut ProjectDoc) {
 }
 
 fn rewrite_media(doc: &mut ProjectDoc, mut f: impl FnMut(&mut Vec<MediaObject>) -> usize) -> usize {
-    let Ok(mut media) = parse_media_def(&doc.media) else { return 0 };
+    let Ok(mut media) = parse_media_def(&doc.media) else {
+        return 0;
+    };
     let n = f(&mut media);
     // 原版保存工程时总是整段重导出（会顺带规范化），这里保持一致，
     // 否则「0 命中的更名」会让文本停在未规范化的旧状态，导出结果与原版不一致。
@@ -206,7 +221,9 @@ fn rewrite_media(doc: &mut ProjectDoc, mut f: impl FnMut(&mut Vec<MediaObject>) 
 }
 
 fn rewrite_chars(doc: &mut ProjectDoc, mut f: impl FnMut(&mut CharacterTable) -> usize) -> usize {
-    let Ok(mut table) = parse_char_table_tsv(&doc.chars) else { return 0 };
+    let Ok(mut table) = parse_char_table_tsv(&doc.chars) else {
+        return 0;
+    };
     let n = f(&mut table);
     doc.chars = export_char_table_tsv(&table);
     n
@@ -270,7 +287,13 @@ fn rename_value(v: &mut Value, old_ref: &str, new_ref: &str) -> usize {
     }
 }
 
-fn broadcast_mediadef(media: &mut [MediaObject], types: &[&str], arg: &str, old: &str, new: &str) -> usize {
+fn broadcast_mediadef(
+    media: &mut [MediaObject],
+    types: &[&str],
+    arg: &str,
+    old: &str,
+    new: &str,
+) -> usize {
     let old_ref = dollar(old);
     let new_ref = dollar(new);
     let mut n = 0;
@@ -287,7 +310,14 @@ fn broadcast_mediadef(media: &mut [MediaObject], types: &[&str], arg: &str, old:
 
 const BUBBLE_TYPES: &[&str] = &["Bubble", "Balloon", "DynamicBubble"];
 const POS_TYPES: &[&str] = &[
-    "BezierCurve", "Animation", "Sprite", "Bubble", "Balloon", "DynamicBubble", "ChatWindow", "Background",
+    "BezierCurve",
+    "Animation",
+    "Sprite",
+    "Bubble",
+    "Balloon",
+    "DynamicBubble",
+    "ChatWindow",
+    "Background",
 ];
 
 fn handle_pos(media: &mut [MediaObject], old: &str, new: &str) -> usize {
@@ -318,10 +348,18 @@ fn handle_target(media: &mut [MediaObject], old: &str, new: &str) -> usize {
 
 /// 角色表某列的广播。`cw=true` 时按原版聊天窗语义保留 `:sub` 后缀
 /// （`旧名:子键` → `新名:子键`，多冒号只保留第二段，与原版 `split(':')[1]` 一致）。
-fn broadcast_chartab(table: &mut CharacterTable, arg: &str, old: &str, new: &str, cw: bool) -> usize {
+fn broadcast_chartab(
+    table: &mut CharacterTable,
+    arg: &str,
+    old: &str,
+    new: &str,
+    cw: bool,
+) -> usize {
     let mut n = 0;
     for row in table.rows.iter_mut() {
-        let Some(cell) = row.fields.get_mut(arg) else { continue };
+        let Some(cell) = row.fields.get_mut(arg) else {
+            continue;
+        };
         if cell.as_str() == old {
             *cell = new.to_string();
             n += 1;
@@ -350,7 +388,9 @@ fn broadcast_chartab(table: &mut CharacterTable, arg: &str, old: &str, new: &str
 fn broadcast_move(stmts: &mut [Statement], old: &str, new: &str, with_pos: bool) -> usize {
     let mut n = 0;
     for st in stmts.iter_mut() {
-        let Some(RglSection::Move { target, value }) = st.echo.as_mut() else { continue };
+        let Some(RglSection::Move { target, value }) = st.echo.as_mut() else {
+            continue;
+        };
         if target.as_str() == old {
             *target = new.to_string();
             n += 1;
@@ -406,7 +446,9 @@ fn rename_pos_expr(v: &mut RglValue, old: &str, new: &str) -> usize {
 fn broadcast_animation(stmts: &mut [Statement], old: &str, new: &str) -> usize {
     let mut n = 0;
     for st in stmts.iter_mut() {
-        let Some(RglSection::Animation { object, .. }) = st.echo.as_mut() else { continue };
+        let Some(RglSection::Animation { object, .. }) = st.echo.as_mut() else {
+            continue;
+        };
         match object {
             RglObj::Named(s) => {
                 if s.as_str() == old {
@@ -434,7 +476,9 @@ fn broadcast_animation(stmts: &mut [Statement], old: &str, new: &str) -> usize {
 fn broadcast_bubble(stmts: &mut [Statement], old: &str, new: &str) -> usize {
     let mut n = 0;
     for st in stmts.iter_mut() {
-        let Some(RglSection::Bubble { object, .. }) = st.echo.as_mut() else { continue };
+        let Some(RglSection::Bubble { object, .. }) = st.echo.as_mut() else {
+            continue;
+        };
         match object {
             RglObj::Named(s) => {
                 if s.as_str() == old {
@@ -458,7 +502,9 @@ fn broadcast_bubble(stmts: &mut [Statement], old: &str, new: &str) -> usize {
 fn broadcast_background(stmts: &mut [Statement], old: &str, new: &str) -> usize {
     let mut n = 0;
     for st in stmts.iter_mut() {
-        let Some(RglSection::Background { object, .. }) = st.echo.as_mut() else { continue };
+        let Some(RglSection::Background { object, .. }) = st.echo.as_mut() else {
+            continue;
+        };
         if object.as_str() == old {
             *object = new.to_string();
             n += 1;
@@ -471,7 +517,9 @@ fn broadcast_background(stmts: &mut [Statement], old: &str, new: &str) -> usize 
 fn broadcast_clear(stmts: &mut [Statement], old: &str, new: &str) -> usize {
     let mut n = 0;
     for st in stmts.iter_mut() {
-        let Some(RglSection::Clear { object }) = st.echo.as_mut() else { continue };
+        let Some(RglSection::Clear { object }) = st.echo.as_mut() else {
+            continue;
+        };
         if object.as_str() == old {
             *object = new.to_string();
             n += 1;
@@ -484,7 +532,9 @@ fn broadcast_clear(stmts: &mut [Statement], old: &str, new: &str) -> usize {
 fn broadcast_music(stmts: &mut [Statement], old: &str, new: &str) -> usize {
     let mut n = 0;
     for st in stmts.iter_mut() {
-        let Some(RglSection::Music { value }) = st.echo.as_mut() else { continue };
+        let Some(RglSection::Music { value }) = st.echo.as_mut() else {
+            continue;
+        };
         if value.as_str() == old {
             *value = new.to_string();
             n += 1;
@@ -497,7 +547,9 @@ fn broadcast_music(stmts: &mut [Statement], old: &str, new: &str) -> usize {
 fn broadcast_sound(stmts: &mut [Statement], old: &str, new: &str) -> usize {
     let mut n = 0;
     for st in stmts.iter_mut() {
-        let Some(RglSection::Dialog { sound_set, .. }) = st.echo.as_mut() else { continue };
+        let Some(RglSection::Dialog { sound_set, .. }) = st.echo.as_mut() else {
+            continue;
+        };
         for (_, entry) in sound_set.iter_mut() {
             match entry {
                 RglSoundEntry::Eff(e) => {
@@ -522,7 +574,9 @@ fn broadcast_sound(stmts: &mut [Statement], old: &str, new: &str) -> usize {
 fn broadcast_char_name(stmts: &mut [Statement], old: &str, new: &str) -> usize {
     let mut n = 0;
     for st in stmts.iter_mut() {
-        let Some(RglSection::Dialog { charactor_set, .. }) = st.echo.as_mut() else { continue };
+        let Some(RglSection::Dialog { charactor_set, .. }) = st.echo.as_mut() else {
+            continue;
+        };
         for (_, c) in charactor_set.iter_mut() {
             if c.name.as_str() == old {
                 c.name = new.to_string();
@@ -534,10 +588,17 @@ fn broadcast_char_name(stmts: &mut [Statement], old: &str, new: &str) -> usize {
 }
 
 /// 同名角色的差分：`charactor_set.*.subtype`（对应原版 `_boardcast_dialog_subtype`）。
-fn broadcast_subtype(stmts: &mut [Statement], char_name: &str, old_sub: &str, new_sub: &str) -> usize {
+fn broadcast_subtype(
+    stmts: &mut [Statement],
+    char_name: &str,
+    old_sub: &str,
+    new_sub: &str,
+) -> usize {
     let mut n = 0;
     for st in stmts.iter_mut() {
-        let Some(RglSection::Dialog { charactor_set, .. }) = st.echo.as_mut() else { continue };
+        let Some(RglSection::Dialog { charactor_set, .. }) = st.echo.as_mut() else {
+            continue;
+        };
         for (_, RglCharactor { name, subtype, .. }) in charactor_set.iter_mut() {
             if name.as_str() != char_name {
                 continue;
@@ -569,7 +630,11 @@ mod tests {
     }
 
     fn counts(mediadef: usize, chartab: usize, logfile: usize) -> RenameCounts {
-        RenameCounts { mediadef, chartab, logfile }
+        RenameCounts {
+            mediadef,
+            chartab,
+            logfile,
+        }
     }
 
     #[test]
@@ -602,7 +667,11 @@ mod tests {
         let c = rename_media(&mut d, "BGM", "曲", "曲2");
         assert_eq!(c.logfile, 1);
         assert_eq!(c.mediadef, 0);
-        assert!(d.rgl.starts_with("<bgm>:曲2"), "原版导出固定小写 tag：{}", d.rgl);
+        assert!(
+            d.rgl.starts_with("<bgm>:曲2"),
+            "原版导出固定小写 tag：{}",
+            d.rgl
+        );
         assert!(d.rgl.contains("<bgm>:stop"));
     }
 
@@ -694,11 +763,24 @@ mod tests {
 
     #[test]
     fn no_op_and_unknown_type_are_safe() {
-        let mut d = doc("位置 = FreePos(0,480)\n", "Name\tSubtype\tAnimation\tBubble\n旁白\tdefault\tNA\tNA\n", "<wait>:10\n");
-        assert_eq!(rename_media(&mut d, "Animation", "同名", "同名"), RenameCounts::default());
-        assert_eq!(rename_media(&mut d, "Prop", "a", "b"), RenameCounts::default());
+        let mut d = doc(
+            "位置 = FreePos(0,480)\n",
+            "Name\tSubtype\tAnimation\tBubble\n旁白\tdefault\tNA\tNA\n",
+            "<wait>:10\n",
+        );
+        assert_eq!(
+            rename_media(&mut d, "Animation", "同名", "同名"),
+            RenameCounts::default()
+        );
+        assert_eq!(
+            rename_media(&mut d, "Prop", "a", "b"),
+            RenameCounts::default()
+        );
         assert_eq!(d.rgl, "<wait>:10");
-        assert!(d.media.contains("位置 = FreePos(0,480)"), "无改动不应重写 media");
+        assert!(
+            d.media.contains("位置 = FreePos(0,480)"),
+            "无改动不应重写 media"
+        );
     }
 
     #[test]
@@ -738,15 +820,15 @@ B\tdefault\tNA\t框\n";
 [A]:你好{声;5}\n\
 [A]:嗯{声;*0.5}\n";
         let cases: [(&str, &str, RenameCounts); 9] = [
-            ("ChatWindow", "窗", counts(0, 2, 2)),   // chartab 窗:左上 + 窗；bubble 表达式 + clear
-            ("Bubble", "框", counts(1, 1, 1)),       // 窗.sub_Bubble；角色表；<bubble>:框
-            ("Animation", "立绘", counts(1, 1, 2)),  // 窗.sub_Anime；角色表；<animation> + <move> target
+            ("ChatWindow", "窗", counts(0, 2, 2)), // chartab 窗:左上 + 窗；bubble 表达式 + clear
+            ("Bubble", "框", counts(1, 1, 1)),     // 窗.sub_Bubble；角色表；<bubble>:框
+            ("Animation", "立绘", counts(1, 1, 2)), // 窗.sub_Anime；角色表；<animation> + <move> target
             ("Background", "背景", counts(0, 0, 1)),
             ("BGM", "曲", counts(0, 0, 1)),
-            ("Audio", "声", counts(0, 0, 2)),        // 普通音效 + 星标音效
-            ("Pos", "位置", counts(3, 0, 1)),        // 框/窗/立绘 的 pos；<move:立绘>:位置
-            ("Pos", "网格", counts(0, 0, 1)),        // 只有 <move>:网格[7,3] 的下标算引用
-            ("Text", "主", counts(1, 0, 0)),         // 框.Main_Text
+            ("Audio", "声", counts(0, 0, 2)), // 普通音效 + 星标音效
+            ("Pos", "位置", counts(3, 0, 1)), // 框/窗/立绘 的 pos；<move:立绘>:位置
+            ("Pos", "网格", counts(0, 0, 1)), // 只有 <move>:网格[7,3] 的下标算引用
+            ("Text", "主", counts(1, 0, 0)),  // 框.Main_Text
         ];
         for (mtype, name, expect) in cases {
             let mut d = doc(media, chars, rgl);

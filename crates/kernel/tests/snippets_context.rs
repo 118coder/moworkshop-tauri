@@ -16,7 +16,10 @@ fn chr_(dot: bool) -> ContextKind {
     ContextKind::Charactor { dot }
 }
 fn sub(name: &str, dot: bool) -> ContextKind {
-    ContextKind::Subtype { name: name.to_string(), dot }
+    ContextKind::Subtype {
+        name: name.to_string(),
+        dot,
+    }
 }
 
 /// 32 例矩阵：空行 / 角色 / 差分 / 点逗号 / wait / 背景 / 立绘 / 气泡 / BGM /
@@ -39,9 +42,30 @@ fn context_matrix_matches_python_original() {
         ("[爱丽丝.", "", sub("爱丽丝", false)),
         ("[爱丽丝(2).", "", sub("爱丽丝(2)", false)),
         // 6 `[名字` + 后续 → 点/逗号
-        ("[爱丽丝", "：你好", ContextKind::Dot { comma: true, dot: true }),
-        ("[爱丽丝.脸红", "，下一句", ContextKind::Dot { comma: true, dot: false }),
-        ("[a,b,c", "x", ContextKind::Dot { comma: false, dot: true }),
+        (
+            "[爱丽丝",
+            "：你好",
+            ContextKind::Dot {
+                comma: true,
+                dot: true,
+            },
+        ),
+        (
+            "[爱丽丝.脸红",
+            "，下一句",
+            ContextKind::Dot {
+                comma: true,
+                dot: false,
+            },
+        ),
+        (
+            "[a,b,c",
+            "x",
+            ContextKind::Dot {
+                comma: false,
+                dot: true,
+            },
+        ),
         // 7 `<wait>:` → 时长值域
         ("<wait>:", "", ContextKind::AmDur),
         // 8 `<background>:` / 带效果 → 背景媒体
@@ -55,8 +79,16 @@ fn context_matrix_matches_python_original() {
         ("<BGM>:", "", ContextKind::Bgm),
         // 12 台词末尾 3 态：普通 / 已有效果 / 已带星标
         ("[爱丽丝]:你好", "", ContextKind::AudioTxMet),
-        ("[爱丽丝]:你好<cross=>", "", ContextKind::Audio { asterisk: true }),
-        ("[爱丽丝]:你好{轻音;*1.2}", "", ContextKind::Audio { asterisk: false }),
+        (
+            "[爱丽丝]:你好<cross=>",
+            "",
+            ContextKind::Audio { asterisk: true },
+        ),
+        (
+            "[爱丽丝]:你好{轻音;*1.2}",
+            "",
+            ContextKind::Audio { asterisk: false },
+        ),
         // 13 下游整段 `{...}` → 文字效果
         ("[爱丽丝]:你好", "{轻声}", ContextKind::TxMet),
         // 14 `...{名;` 且光标在 `}` 前 → 音效时长
@@ -170,13 +202,28 @@ fn setting_menu_data() {
 
 #[test]
 fn value_menu_data() {
-    assert_eq!(value_menu("am_dur"), vec!["0", "10", "20", "30", "60", "100"]);
+    assert_eq!(
+        value_menu("am_dur"),
+        vec!["0", "10", "20", "30", "60", "100"]
+    );
     assert_eq!(value_menu("tx_dur"), vec!["1", "2", "3", "10", "30"]);
-    assert_eq!(value_menu("speed"), vec!["220", "300", "600", "900", "1800"]);
+    assert_eq!(
+        value_menu("speed"),
+        vec!["220", "300", "600", "900", "1800"]
+    );
     assert_eq!(value_menu("formula").len(), 7);
-    assert_eq!(value_menu("inline"), vec!["both", "animation", "bubble", "none"]);
-    assert_eq!(value_menu("protocol"), vec!["identical", "charactor", "subtype", "none"]);
-    assert_eq!(value_menu("tx_met"), vec!["<all=>", "<w2w=>", "<l2l=>", "<run=>"]);
+    assert_eq!(
+        value_menu("inline"),
+        vec!["both", "animation", "bubble", "none"]
+    );
+    assert_eq!(
+        value_menu("protocol"),
+        vec!["identical", "charactor", "subtype", "none"]
+    );
+    assert_eq!(
+        value_menu("tx_met"),
+        vec!["<all=>", "<w2w=>", "<l2l=>", "<run=>"]
+    );
     assert_eq!(value_menu("bg_met").len(), 7);
     assert_eq!(value_menu("ab_met").len(), 6);
     assert!(value_menu("unknown").is_empty());
@@ -214,6 +261,8 @@ fn rich_and_misc_menus() {
     assert_eq!(color_menu()[1].template, "#ffffff");
     assert!(color_menu()[1].sep_after);
     assert_eq!(color_menu()[2].label_zh, "（选择颜色）");
-    assert_eq!(fontsize_values(), vec!["10","20","30","40","50","60","70","80","90","100"]);
+    assert_eq!(
+        fontsize_values(),
+        vec!["10", "20", "30", "40", "50", "60", "70", "80", "90", "100"]
+    );
 }
-

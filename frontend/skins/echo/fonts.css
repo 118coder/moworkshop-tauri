@@ -1,0 +1,15 @@
+/* 回声工坊 · 字体
+   界面字体：思源黑体 CN Regular（assets/SourceHanSansCN-Regular.otf，SIL OFL 1.1）。
+   机器上已装有同名或同源字体（思源黑体 / Noto Sans SC）时直接用本机字体，不下载；
+   否则用随皮肤附带的这一份。等宽字体不附带文件：装了更纱黑体（Sarasa Mono SC）就用，否则回落到系统等宽字体。
+   字体族名在 tokens.css 的 --font-ui / --font-mono 里引用。 */
+@layer tokens {
+@font-face {
+  font-family: "Source Han Sans CN";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local("Source Han Sans CN"), local("Source Han Sans SC"), local("思源黑体"), local("Noto Sans SC"),
+       url("fonts/SourceHanSansCN-Regular.otf") format("opentype");
+}
+}

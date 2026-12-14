@@ -30,7 +30,7 @@
     layoutRAF = requestAnimationFrame(() => {
       layoutRAF = 0;
       try { if (MW.Stage && MW.Stage.resize) MW.Stage.resize(); } catch (e) {}
-      try { if (MW.Timeline && MW.Timeline.render) MW.Timeline.render(); } catch (e) {}
+      try { if (MW.S.mode==='pro') MW.Timeline?.layoutChanged(); } catch (e) {}
       try { if (MW.AVG && MW.AVG.layoutChanged) MW.AVG.layoutChanged(); } catch (e) {}
     });
   }
@@ -114,6 +114,7 @@
   MW.toggleFocusMode = toggleFocusMode;
 
   function setInspFold(collapsed) {
+    if(collapsed&&document.body.dataset.workbench==='pro')return MW.toast('自由布局中，可把「属性」拖到另一面板中央收为标签页。');
     const cur = document.body.dataset.focusInsp === '1';
     if (!!collapsed === cur) return;
     const insp = $('#inspector');
@@ -138,13 +139,14 @@
   MW.setInspFold = setInspFold;
 
   function setDockCollapsed(collapsed, viaKey) {
+    if(collapsed&&document.body.dataset.workbench==='pro')return MW.toast('自由布局中，可把「剧本」拖到另一面板中央收为标签页。');
     const dock = $('#scriptDock');
     if (!dock) return;
     dockCollapsed = !!collapsed;
     dock.classList.toggle('collapsed', dockCollapsed);
     const bodyEl = dock.querySelector('.dock-body');
     if (bodyEl) bodyEl.style.display = dockCollapsed ? 'none' : '';
-    dock.style.height = (dockCollapsed ? 34 : dockExpandedH) + 'px';
+    dock.style.height = dockCollapsed ? '34px' : '';
     MW.S.ui.dockH = dockCollapsed ? 34 : dockExpandedH;
     if (dockCollapsed && document.body.dataset.focus === 'script') applyFocus('');
     updateProToolbar();
@@ -157,6 +159,7 @@
   function buildProToolbar() {
     const bar = $('#proQuick');
     if (!bar || bar.dataset.built === '1') return;
+    bar.addEventListener('wheel', e => { if (e.deltaY) { e.preventDefault(); bar.scrollLeft += e.deltaY; } }, {passive:false});
     bar.dataset.built = '1';
     const defs = [
       ['stage', '聚焦舞台 Alt+1', 'fullscreen'],
@@ -167,7 +170,7 @@
       ['dock', '收起剧本坞 Alt+D', 'chevron-down'],
     ];
     bar.innerHTML = defs.map(([k, tip, ico]) =>
-      `<button class="btn small ghost pro-tool" data-pro="${k}" data-tip="${esc(tip)}" title="${esc(tip)}"><svg><use href="#i-${ico}"/></svg>${esc(tip.split(' ')[0])}</button>`).join('');
+      `<button class="btn small ghost pro-tool" data-pro="${k}" data-tip="${esc(tip)}" title="${esc(tip)}" aria-label="${esc(tip.split(' ')[0])}"><svg aria-hidden="true"><use href="#i-${ico}"/></svg><span aria-hidden="true">${esc(tip.split(' ')[0])}</span></button>`).join('');
     bar.addEventListener('click', (e) => {
       const b = e.target.closest('[data-pro]');
       if (!b) return;
@@ -228,7 +231,10 @@
     bindAll();
     requestAnimationFrame(loop);
     try {
-      const r = await MW.api.bootstrap();
+      MW.CommandZh.bind($('#commandLanguage'));
+      const [r, dictionary] = await Promise.all([MW.api.bootstrap(), MW.api.perfCatalog().catch(()=>null)]);
+      if (dictionary) MW.CommandZh.install(dictionary);
+      else MW.toast('演出目录加载失败，部分指令暂时显示原文', 'warn');
       MW.S.doc = r.doc;
       MW.S.catalog = r.catalog;
       MW.S.summary = r.summary;
@@ -236,6 +242,7 @@
       MW.S.projects = r.projects || [];
       MW.S.server = r.server;
       MW.S.source = r.source || null;
+      MW.S.mediaSource = r.source?.path || null;
       MW.S.episodes = r.episodes || [];
       MW.S.ready = true;
       const isDesktop = new URLSearchParams(location.search).get('desktop') === '1';
@@ -255,10 +262,11 @@
       }
       MW.emit('doc');
       updateChrome();
-      if (r.source) MW.toast(`已载入回声工坊工程 · ${r.source.episode}`, 'ok', 3200);
+      if (isDesktop && r.source && MW.S.episodes.length > 1 && !['line','frame','time','shot','selftest'].some(k=>q0.has(k))) MW.Dialogs.openEpisodes();
+      else if (r.source) MW.toast(`已载入回声工坊工程 · ${r.source.episode}`, 'ok', 3200);
       else MW.toast('摸工坊已就绪 · 示例工程', 'ok', 2200);
-      if (!localStorage.getItem('mw.tourDone') && !new URLSearchParams(location.search).has('shot')) {
-        setTimeout(() => MW.Dialogs.openTour(), 1200);
+      if (!r.source && !localStorage.getItem('mw.tourDone') && !/[?&](?:shot|freeze|audit|selftest)(?:=|&|$)/.test(location.search)) {
+        setTimeout(() => { if (!localStorage.getItem('mw.tourDone') && document.activeElement === document.body && !$('#modalRoot.open')) MW.Atelier.start(); }, 650);
       }
     } catch (e) {
       fatal(e);
@@ -303,8 +311,8 @@
     $('#projectChip').onclick = () => MW.Dialogs.openProject();
     $('#problemsBtn').onclick = () => MW.Dialogs.openProblems();
     $('#historyBtn').onclick = () => MW.Dialogs.openHistory();
-    $('#undoBtn').onclick = () => MW.undo();
-    $('#redoBtn').onclick = () => MW.redo();
+    $('#undoBtn').onclick = () => MW.Composer?.active ? MW.Composer.undo() : MW.undo();
+    $('#redoBtn').onclick = () => MW.Composer?.active ? MW.Composer.redo() : MW.redo();
     $('#aiBtn').onclick = () => MW.Dialogs.openAI();
     $('#mcpBtn').onclick = () => MW.Dialogs.openMCP();
     $('#settingsBtn').onclick = () => MW.Dialogs.openSettings();
@@ -448,7 +456,7 @@
     new MutationObserver(a11yToggles).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     a11yToggles();
     // 播放事件
-    MW.on('playing', () => { updateTransport(); MW.Sound.setPlaying(MW.S.playing); });
+    MW.on('playing', () => { if(MW.S.playing)lastLine=-1;updateTransport(); MW.Sound.setPlaying(MW.S.playing); });
     MW.on('compiled', () => { updateChrome(); MW.autosave(); });
     MW.on('selection', () => {
       updateChrome();
@@ -457,8 +465,8 @@
     });
     MW.on('history', () => updateChrome());
     MW.on('save-state', () => updateChrome());
-    MW.on('meta', () => { $('#projectName').textContent = MW.S.doc.meta.name; document.title = MW.S.doc.meta.name + ' · 摸工坊'; });
-    window.addEventListener('beforeunload', (e) => { if (MW.S.ui.dirty) { e.preventDefault(); e.returnValue = ''; } });
+    MW.on('meta', () => { $('#projectName').textContent = MW.S.doc.meta.name; document.title = (new URLSearchParams(location.search).get('desktop') === '1' ? 'MoWorkshop · ' : '') + MW.S.doc.meta.name + ' · 摸工坊'; });
+    window.addEventListener('beforeunload', (e) => { if (MW.S.ui.dirty || MW.Composer?.unsaved) { e.preventDefault(); e.returnValue = ''; } });
   }
 
   /* 开关的键盘可达性：.toggle 是 div，Tab 键原本停不上去。
@@ -494,6 +502,10 @@
     const typing = ['input', 'textarea', 'select'].includes(tag) || e.target.isContentEditable;
     const mod = e.ctrlKey || e.metaKey;
     const k = String(e.key).toLowerCase();
+    if(e.defaultPrevented || e.isComposing || e.keyCode===229 || e.target.closest?.('#modalRoot,#cmdkRoot'))return;
+    if (MW.Composer?.active && MW.Composer.key(e,typing)) return;
+    if (MW.S.mode==='avg' && MW.AVG.state.debug && (['Delete','Backspace'].includes(e.key) || mod && ['z','y','x','v'].includes(k))) {e.preventDefault();return;}
+    if (MW.S.mode==='avg' && e.target.closest?.('#avgBlocks') && (e.key==='Tab' && !e.shiftKey || e.key==='Enter' && !mod && typing) && MW.AVG.handleKey(e))return;
     // 输入态放行浏览器原生撤销/重做/查找：在 textarea 里按 Ctrl+Z 不该撤销整篇文档
     if (typing && mod && ['z', 'y', 'f'].includes(k)) return;
     // AVG 的 Ctrl+Enter 调试允许从输入框直接进入（其余组合在下面统一拦）
@@ -508,6 +520,7 @@
     }
     // AVG 模式的 Ctrl+F / Ctrl+P 是它的顶部搜索（官方规范），交给 AVG，不落普通剧本搜索
     if (mod && (k === 'f' || k === 'p') && MW.S.mode === 'avg' && MW.AVG && MW.AVG.handleKey(e)) return;
+    if (mod && k==='f' && MW.S.mode!=='pro') { e.preventDefault();MW.GlobalSearch.open();return; }
     if (mod && k === 'f') { e.preventDefault(); $('#scriptSearchWrap').hidden = false; $('#scriptSearch').focus(); return; }
     if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) MW.redo(); else MW.undo(); return; }
     if (mod && k === 'y') { e.preventDefault(); MW.redo(); return; }
@@ -567,7 +580,10 @@
     last = now;
     const S = MW.S;
     if (S.playing && S.tl && S.tl.totalFrames > 0) {
-      S.time += dt * S.tl.fps * S.speed;
+      const before=S.time, preview=S.mode==='avg' && (MW.AVG?.state.debug || MW.AVG?.state.perfFullscreen);
+      const section=preview && S.tl.blocks?.find(b=>!b.background && before>=b.start && before<b.end);
+      S.time += dt * S.tl.fps * (section?.mustWatch?Math.min(1,S.speed):S.speed);
+      if(section?.waitClick && S.time>=section.end){S.time=section.end;MW.pause();MW.toast('演出结束 · 点击预览或按空格继续');}
       const total = S.tl.totalFrames;
       if (S.time >= total) {
         if (S.loop) { S.time = 0; MW.Sound.restart(); }
@@ -577,13 +593,14 @@
     }
     if (S.tl) {
       const seg = MW.segAt(S.time);
+      if (S.playing) MW.Sound.onSegment(seg);
       if (seg && seg.line !== lastLine) {
         lastLine = seg.line;
-        MW.Sound.onSegment(seg);
         if (S.playing) MW.emit('playhead-line', seg);
       }
     }
-    if (S.playing || MW.Stage.dirty) { MW.Stage.draw(S.time); MW.Stage.clearDirty(); }
+    if (MW.Composer?.active) { MW.Composer.tick(now,MW.Stage.dirty); MW.Stage.clearDirty(); }
+    else if (S.playing || MW.Stage.dirty) { MW.Stage.draw(S.time); MW.Stage.clearDirty(); }
     requestAnimationFrame(loop);
   }
 
@@ -623,8 +640,8 @@
     const save = $('#stSave');
     if (save) save.textContent = S.ui.saving ? '保存中…' : S.ui.saveError ? '保存失败' : S.ui.dirty ? '未保存' : S.ui.lastSaved ? '已保存 ' + new Date(S.ui.lastSaved).toLocaleTimeString().slice(0, 5) : '已保存';
     if (save) save.style.color = S.ui.saveError ? 'var(--danger)' : S.ui.dirty ? 'var(--warn)' : 'var(--fg-3)';
-    $('#undoBtn').disabled = !S.undo.length;
-    $('#redoBtn').disabled = !S.redo.length;
+    $('#undoBtn').disabled = MW.Composer?.active ? !MW.Composer.canUndo : !S.undo.length;
+    $('#redoBtn').disabled = MW.Composer?.active ? !MW.Composer.canRedo : !S.redo.length;
     const status = $('#stStatus');
     const avgStatus = S.mode === 'avg' ? (document.body.dataset.avgStatus || '') : '';
     if (status) status.textContent = avgStatus || (S.ui.compileBusy ? '编译中' : errs ? `${errs} 个错误` : '就绪');
@@ -691,11 +708,17 @@
     } catch (e) {}
   }
 
+  let switchRequest = 0;
   MW.setMode = (mode) => {
     if (!MODES.includes(mode)) return;
     const prev = MW.S.mode;
+    const request = ++switchRequest;
+    if (prev==='stage' && MW.Perf?.pending) {
+      return MW.Perf.pending.then(() => { if (request===switchRequest) return MW.setMode(mode); });
+    }
+    if(prev==='avg'&&MW.Composer?.active)MW.Composer.exit();
     if (prev === 'avg' && mode !== 'avg' && MW.AVG) MW.AVG.exit();
-    if (prev === 'stage' && mode !== 'stage' && MW.Perf) MW.Perf.exit();
+    if (prev === 'stage' && mode !== 'stage') { MW.Composer.exit(); MW.Perf.exit(); }
     // 切模式清除所有焦点态；暂停播放但保留 time 与选中行
     clearFocus();
     MW.pause();
@@ -712,22 +735,16 @@
     MW.emit('mode');
     if (mode === 'pro') autoSelectFirstSeg();
     if (mode === 'avg' && MW.AVG) MW.AVG.enter();
-    if (mode === 'stage' && MW.Perf) MW.Perf.enter();
+    if (mode === 'stage') MW.Composer.enter();
     scheduleLayout();
-    MW.Panels.renderLibrary();
-    MW.Panels.renderInspector();
     // 只在用户没调过缩放时给专业模式一个默认值，切模式不再覆盖用户的选择
     if (mode === 'pro' && !localStorage.getItem('mw.tlZoom')) MW.Timeline.setZoom(74);
     // 切模式后回到选中的那一行，别丢上下文（AVG 自己管选中，不滚剧本）
-    if (mode !== 'avg' && MW.Editor && MW.S.selection && MW.S.selection.line) {
+    if (mode === 'pro' && MW.Editor && MW.S.selection && MW.S.selection.line) {
       try { MW.Editor.scrollToLine(MW.S.selection.line); } catch (e) {}
     }
     syncModeURL(mode);
-    const restored = mode === 'avg' && MW.AVG && MW.AVG.restoredFragment;
-    MW.toast(mode === 'avg'
-      ? (restored ? 'AVG 模式：章节 → Fragment → Block · 已回到上次编辑的 Fragment' : 'AVG 模式：章节 → Fragment → Block')
-      : mode === 'pro' ? '专业模式：全轨道 + 细参数'
-      : mode === 'stage' ? '演出台：挑效果 → 立刻试 → 存成自己的预设' : '普通模式：写台词、看舞台', 'ok', 1600);
+
   };
   MW.toggleView = toggleView;
 
@@ -743,7 +760,7 @@
       if (MW.S.mode === 'pro' || MW.S.mode === 'avg') { MW.S.ui.timelineMode = 'pro'; $$('#tlModeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.tl === 'pro')); }
       if (MW.S.mode === 'pro') reorderCenter('pro');
       if (MW.S.mode === 'avg') reorderCenter('avg');
-      if (MW.S.mode === 'stage' && MW.Perf) MW.Perf.enter();
+      if (MW.S.mode === 'stage') MW.Composer.enter();
       MW.emit('mode'); MW.Timeline.render();
       // ?shot=pro / ?mode=pro / ?shot=avg 走的是这条路径（不经过 setMode），这里也要补齐
       if (MW.S.mode === 'pro') autoSelectFirstSeg();
@@ -797,6 +814,8 @@
 
   /* ---------------- 自检 ---------------- */
   async function selftest() {
+    // 以下四个检查针对专业面板，不用其他模式下的隐藏副本代替。
+    if(MW.S.mode!=='pro')await MW.setMode('pro');
     const out = [];
     const add = (name, ok, note) => out.push({ name, ok: !!ok, note: note || '' });
     add('bootstrap', !!MW.S.doc, MW.S.doc && MW.S.doc.meta.name);

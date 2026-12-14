@@ -31,15 +31,27 @@ macro_rules! static_re {
 }
 
 // ---- 与原版 Regexs.py 一一对应（\w 在 Python3 与 Rust regex 中都是 Unicode 单词字符）----
-static_re!(re_dialogue, r"^\[([ \w.;(),]+)\](<[\w=\d]+>)?:(.+?)(<[\w=\d]+>)?(\{.+?\})?$");
-static_re!(re_placeobj, r"^<(background|animation|bubble)>(<[\w=]+>)?:(.+)$");
-static_re!(re_bubble, r#"(\w+)\("([^"]*)","([^"]*)",?(<(\w+)=?(\d+)?>)?\)"#);
+static_re!(
+    re_dialogue,
+    r"^\[([ \w.;(),]+)\](<[\w=\d]+>)?:(.+?)(<[\w=\d]+>)?(\{.+?\})?$"
+);
+static_re!(
+    re_placeobj,
+    r"^<(background|animation|bubble)>(<[\w=]+>)?:(.+)$"
+);
+static_re!(
+    re_bubble,
+    r#"(\w+)\("([^"]*)","([^"]*)",?(<(\w+)=?(\d+)?>)?\)"#
+);
 static_re!(re_setting, r"^<(set|move|table):([\w .]+)>:(.+)$");
 static_re!(re_characor, r"([\w ]+)(\(\d*\))?(\.\w+)?");
 static_re!(re_modify, r"<(\w+)(=\d+)?>");
 static_re!(re_sound_simple, r"\{[^*]+?\}");
 static_re!(re_asterisk, r"\{([^{}]*?;)?\*([\w .,，。：？！“”]*)?\}");
-static_re!(re_pos_exp, r"^(\w+|\w+\[[\d, ]+\]|\([\d, -]+\))( *(\+|\-) *(\w+|\w+\[[\d, ]+\]|\([\d, -]+\)))?$");
+static_re!(
+    re_pos_exp,
+    r"^(\w+|\w+\[[\d, ]+\]|\([\d, -]+\))( *(\+|\-) *(\w+|\w+\[[\d, ]+\]|\([\d, -]+\)))?$"
+);
 static_re!(re_hitpoint, r"<hitpoint>:\((.+?),(\d+),(\d+),(\d+)\)");
 static_re!(re_dice, r"\((.+?),(\d+),(\d+|NA),(\d+)\)");
 static_re!(re_value_num, r"^-?[\d.]+(e-?\d+)?$");
@@ -48,7 +60,10 @@ static_re!(re_value_list, r"^\[.+\]|\(.+\)$");
 static_re!(re_value_instance, r"^[a-zA-Z_]\w*\(.*\)$");
 static_re!(re_value_subscript, r"^(\w+)\[([\d, ]+)\]$");
 static_re!(re_value_ident, r"^\w*$");
-static_re!(re_list_split, r"(\w+\(\)|\[[-\w,. ]+\]|\([-\d,. ]+\)|\w+\[[\d,]+\]|[^,()]+)");
+static_re!(
+    re_list_split,
+    r"(\w+\(\)|\[[-\w,. ]+\]|\([-\d,. ]+\)|\w+\[[\d,]+\]|[^,()]+)"
+);
 
 // ============================================================================
 // 有序字典：原版 section dict 的键序（`0`,`1`,… 与 `*`,`{*}` 的插入顺序）决定导出结果，
@@ -159,7 +174,6 @@ pub enum RglObj {
     Group(#[serde(serialize_with = "map_ser")] RglMap<RglValue>),
     Bubble(RglBubble),
 }
-
 
 /// 原版 `MediaDef.value_parser` 的产物（用于 `<move:...>` 的位置表达式与分组）。
 #[derive(Debug, Clone, PartialEq)]
@@ -350,19 +364,34 @@ fn charactor_parser(cr: &str) -> Result<RglMap<RglCharactor>, String> {
     for (k, c) in all.iter().take(3).enumerate() {
         let name = g(c, 1).to_string();
         let alpha_raw = g(c, 2);
-        let sub_raw = if g(c, 3).is_empty() { None } else { Some(g(c, 3).to_string()) };
+        let sub_raw = if g(c, 3).is_empty() {
+            None
+        } else {
+            Some(g(c, 3).to_string())
+        };
         let alpha = if alpha_raw.is_empty() {
             None
         } else {
             // 去掉首尾括号
             let inner = &alpha_raw[1..alpha_raw.len() - 1];
-            Some(inner.parse::<i64>().map_err(|_| format!("alpha 非数字: {}", alpha_raw))?)
+            Some(
+                inner
+                    .parse::<i64>()
+                    .map_err(|_| format!("alpha 非数字: {}", alpha_raw))?,
+            )
         };
         let subtype = match sub_raw {
             None => "default".to_string(),
             Some(s) => s[1..].to_string(), // 去除首字符 '.'
         };
-        out.push((k.to_string(), RglCharactor { name, subtype, alpha }));
+        out.push((
+            k.to_string(),
+            RglCharactor {
+                name,
+                subtype,
+                alpha,
+            },
+        ));
     }
     Ok(out)
 }
@@ -370,17 +399,29 @@ fn charactor_parser(cr: &str) -> Result<RglMap<RglCharactor>, String> {
 /// 原版 `method_parser`：`''` -> default/default；`<m>`/`<m=30>` -> 具体值
 fn method_parser(method: &str) -> Result<RglMethod, String> {
     if method.is_empty() {
-        return Ok(RglMethod { method: "default".to_string(), method_dur: RglDur::Default });
+        return Ok(RglMethod {
+            method: "default".to_string(),
+            method_dur: RglDur::Default,
+        });
     }
-    let c = re_modify().captures(method).ok_or_else(|| format!("无法解析效果: {}", method))?;
+    let c = re_modify()
+        .captures(method)
+        .ok_or_else(|| format!("无法解析效果: {}", method))?;
     let name = g(&c, 1).to_string();
     let dur_raw = g(&c, 2);
     let method_dur = if dur_raw.is_empty() {
         RglDur::Default
     } else {
-        RglDur::Frames(dur_raw[1..].parse::<u64>().map_err(|_| format!("效果时长非数字: {}", dur_raw))?)
+        RglDur::Frames(
+            dur_raw[1..]
+                .parse::<u64>()
+                .map_err(|_| format!("效果时长非数字: {}", dur_raw))?,
+        )
     };
-    Ok(RglMethod { method: name, method_dur })
+    Ok(RglMethod {
+        method: name,
+        method_dur,
+    })
 }
 
 /// 原版 `sound_parser`：`{音效;30}` / `{音效;*50}` / `{*语音}` / `{音效;*}`
@@ -397,7 +438,11 @@ fn sound_parser(sound: &str) -> Result<RglMap<RglSoundEntry>, String> {
     if let Some(c) = ast.first() {
         let head = g(c, 1); // `音效;` 或 ``（Rust 的 0 号组是整个匹配，对应原版 1 号组）
         let tail = g(c, 2); // `50` / `abc` / ``
-        let snd = if head.is_empty() { None } else { Some(head[..head.len() - 1].to_string()) };
+        let snd = if head.is_empty() {
+            None
+        } else {
+            Some(head[..head.len() - 1].to_string())
+        };
         let mut time = None;
         let mut specified_speech = None;
         if !tail.is_empty() {
@@ -411,8 +456,16 @@ fn sound_parser(sound: &str) -> Result<RglMap<RglSoundEntry>, String> {
                 }
             }
         }
-        let entry = RglAsterisk { sound: snd, time, specified_speech };
-        let key = if entry.sound.is_none() || entry.time.is_none() { "{*}" } else { "*" };
+        let entry = RglAsterisk {
+            sound: snd,
+            time,
+            specified_speech,
+        };
+        let key = if entry.sound.is_none() || entry.time.is_none() {
+            "{*}"
+        } else {
+            "*"
+        };
         out.push((key.to_string(), RglSoundEntry::Asterisk(entry)));
     }
     // 普通音效（不含 '*' 的框）
@@ -424,9 +477,15 @@ fn sound_parser(sound: &str) -> Result<RglMap<RglSoundEntry>, String> {
             if parts.len() != 2 {
                 return Err(format!("音效框分号过多: {}", whole));
             }
-            RglSoundEff { sound: parts[0].to_string(), delay: parts[1].trim().parse::<u64>().unwrap_or(0) }
+            RglSoundEff {
+                sound: parts[0].to_string(),
+                delay: parts[1].trim().parse::<u64>().unwrap_or(0),
+            }
         } else {
-            RglSoundEff { sound: inner.to_string(), delay: 0 }
+            RglSoundEff {
+                sound: inner.to_string(),
+                delay: 0,
+            }
         };
         out.push((k.to_string(), RglSoundEntry::Eff(entry)));
     }
@@ -435,7 +494,9 @@ fn sound_parser(sound: &str) -> Result<RglMap<RglSoundEntry>, String> {
 
 /// 原版 `bubble_parser`：`Bubble("header","main",<w2w=1>)`
 fn bubble_parser(exp: &str) -> Result<RglBubble, String> {
-    let c = re_bubble().captures(exp).ok_or_else(|| format!("气泡表达式无法解析: {}", exp))?;
+    let c = re_bubble()
+        .captures(exp)
+        .ok_or_else(|| format!("气泡表达式无法解析: {}", exp))?;
     Ok(RglBubble {
         bubble: g(&c, 1).to_string(),
         header_text: g(&c, 2).to_string(),
@@ -448,9 +509,15 @@ fn bubble_parser(exp: &str) -> Result<RglBubble, String> {
 fn value_parser(value: &str) -> Result<RglValue, String> {
     if re_value_num().is_match(value) {
         if value.contains('.') {
-            return value.parse::<f64>().map(RglValue::Float).map_err(|_| format!("InvExp: {}", value));
+            return value
+                .parse::<f64>()
+                .map(RglValue::Float)
+                .map_err(|_| format!("InvExp: {}", value));
         }
-        return value.parse::<i64>().map(RglValue::Int).map_err(|_| format!("InvExp: {}", value));
+        return value
+            .parse::<i64>()
+            .map(RglValue::Int)
+            .map_err(|_| format!("InvExp: {}", value));
     }
     if re_value_str().is_match(value) {
         return Ok(RglValue::Str(value[1..value.len() - 1].to_string()));
@@ -474,7 +541,10 @@ fn value_parser(value: &str) -> Result<RglValue, String> {
         "None" => return Ok(RglValue::Null),
         _ => {}
     }
-    if re_value_ident().is_match(value) && !value.is_empty() && !value.chars().next().unwrap().is_ascii_digit() {
+    if re_value_ident().is_match(value)
+        && !value.is_empty()
+        && !value.chars().next().unwrap().is_ascii_digit()
+    {
         return Ok(RglValue::Str(format!("${}", value)));
     }
     Err(format!("InvExp: {}", value))
@@ -509,24 +579,48 @@ pub fn export_value(v: &RglValue) -> String {
             None => format!("'{}'", s),
         },
         RglValue::List(items) => {
-            let numeric = items.iter().all(|x| matches!(x, RglValue::Int(_) | RglValue::Float(_)));
+            let numeric = items
+                .iter()
+                .all(|x| matches!(x, RglValue::Int(_) | RglValue::Float(_)));
             let body = items.iter().map(export_value).collect::<Vec<_>>().join(",");
-            if numeric { format!("({})", body) } else { format!("[{}]", body) }
+            if numeric {
+                format!("({})", body)
+            } else {
+                format!("[{}]", body)
+            }
         }
         RglValue::Map(m) => {
             if let Some(RglValue::Str(kind)) = m.first().map(|(_, v)| v) {
                 if kind == "subscript" {
-                    let name = m.iter().find(|(k, _)| k == "object").and_then(|(_, v)| v.as_str()).unwrap_or("");
-                    let idx = m.iter().find(|(k, _)| k == "index").map(|(_, v)| v.clone()).unwrap_or(RglValue::List(vec![]));
+                    let name = m
+                        .iter()
+                        .find(|(k, _)| k == "object")
+                        .and_then(|(_, v)| v.as_str())
+                        .unwrap_or("");
+                    let idx = m
+                        .iter()
+                        .find(|(k, _)| k == "index")
+                        .map(|(_, v)| v.clone())
+                        .unwrap_or(RglValue::List(vec![]));
                     let body = match &idx {
-                        RglValue::List(items) => items.iter().map(export_value).collect::<Vec<_>>().join(","),
+                        RglValue::List(items) => {
+                            items.iter().map(export_value).collect::<Vec<_>>().join(",")
+                        }
                         other => export_value(other),
                     };
                     return format!("{}[{}]", name.strip_prefix('$').unwrap_or(name), body);
                 }
             }
-            let args = m.iter().map(|(k, v)| format!("{}={}", k, export_value(v))).collect::<Vec<_>>().join(",");
-            format!("{}({})", m.first().and_then(|(_, v)| v.as_str()).unwrap_or(""), args)
+            let args = m
+                .iter()
+                .map(|(k, v)| format!("{}={}", k, export_value(v)))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(
+                "{}({})",
+                m.first().and_then(|(_, v)| v.as_str()).unwrap_or(""),
+                args
+            )
         }
     }
 }
@@ -542,12 +636,17 @@ pub fn py_float(f: f64) -> String {
 
 /// 原版 `<background>` / `<animation>` / `<bubble>` 分支
 fn place_section(line: &str) -> Result<RglSection, String> {
-    let c = re_placeobj().captures(line).ok_or_else(|| format!("UnableParse: {}", line))?;
+    let c = re_placeobj()
+        .captures(line)
+        .ok_or_else(|| format!("UnableParse: {}", line))?;
     let obj_type = g(&c, 1).to_string();
     let method = method_parser(g(&c, 2))?;
     let objc = g(&c, 3).to_string();
     match obj_type.as_str() {
-        "background" => Ok(RglSection::Background { bg_method: method, object: objc }),
+        "background" => Ok(RglSection::Background {
+            bg_method: method,
+            object: objc,
+        }),
         "animation" => {
             let object = if objc == "NA" || objc == "None" {
                 RglObj::Na(())
@@ -560,7 +659,10 @@ fn place_section(line: &str) -> Result<RglSection, String> {
             } else {
                 RglObj::Named(objc)
             };
-            Ok(RglSection::Animation { am_method: method, object })
+            Ok(RglSection::Animation {
+                am_method: method,
+                object,
+            })
         }
         "bubble" => {
             let object = if objc == "NA" || objc == "None" {
@@ -570,7 +672,10 @@ fn place_section(line: &str) -> Result<RglSection, String> {
             } else {
                 RglObj::Bubble(bubble_parser(&objc)?)
             };
-            Ok(RglSection::Bubble { bb_method: method, object })
+            Ok(RglSection::Bubble {
+                bb_method: method,
+                object,
+            })
         }
         other => Err(format!("未知放置类型: {}", other)),
     }
@@ -582,20 +687,37 @@ fn py_int(s: &str) -> Option<i64> {
 }
 
 fn set_section(line: &str) -> Result<RglSection, String> {
-    let c = re_setting().captures(line).ok_or_else(|| format!("UnableParse: {}", line))?;
+    let c = re_setting()
+        .captures(line)
+        .ok_or_else(|| format!("UnableParse: {}", line))?;
     let target = g(&c, 2).to_string();
     let args = g(&c, 3);
     let digit_targets = [
-        "am_dur_default", "bb_dur_default", "bg_dur_default", "tx_dur_default",
-        "speech_speed", "asterisk_pause", "secondary_alpha", "secondary_brightness",
+        "am_dur_default",
+        "bb_dur_default",
+        "bg_dur_default",
+        "tx_dur_default",
+        "speech_speed",
+        "asterisk_pause",
+        "secondary_alpha",
+        "secondary_brightness",
     ];
-    let method_targets = ["am_method_default", "bb_method_default", "bg_method_default", "tx_method_default"];
+    let method_targets = [
+        "am_method_default",
+        "bb_method_default",
+        "bg_method_default",
+        "tx_method_default",
+    ];
     if digit_targets.contains(&target.as_str()) {
         let value = match py_int(args) {
             Some(n) => RglSetValue::Int(n),
             None => RglSetValue::Str(args.to_string()),
         };
-        return Ok(RglSection::Set { target, value_type: "digit".to_string(), value });
+        return Ok(RglSection::Set {
+            target,
+            value_type: "digit".to_string(),
+            value,
+        });
     }
     if method_targets.contains(&target.as_str()) {
         return Ok(RglSection::Set {
@@ -609,38 +731,67 @@ fn set_section(line: &str) -> Result<RglSection, String> {
         if !ok {
             return Err(format!("UnspFormula: {}", args));
         }
-        return Ok(RglSection::Set { target, value_type: "function".to_string(), value: RglSetValue::Str(args.to_string()) });
+        return Ok(RglSection::Set {
+            target,
+            value_type: "function".to_string(),
+            value: RglSetValue::Str(args.to_string()),
+        });
     }
     if target == "inline_method_apply" {
-        return Ok(RglSection::Set { target, value_type: "enumerate".to_string(), value: RglSetValue::Str(args.to_string()) });
+        return Ok(RglSection::Set {
+            target,
+            value_type: "enumerate".to_string(),
+            value: RglSetValue::Str(args.to_string()),
+        });
     }
     if target == "method_protocol" {
-        return Ok(RglSection::Set { target, value_type: "protocol".to_string(), value: RglSetValue::Str(args.to_string()) });
+        return Ok(RglSection::Set {
+            target,
+            value_type: "protocol".to_string(),
+            value: RglSetValue::Str(args.to_string()),
+        });
     }
     Err(format!("UnsuppSet: {}", target))
 }
 
 fn move_section(line: &str) -> Result<RglSection, String> {
-    let c = re_setting().captures(line).ok_or_else(|| format!("UnableParse: {}", line))?;
+    let c = re_setting()
+        .captures(line)
+        .ok_or_else(|| format!("UnableParse: {}", line))?;
     let target = g(&c, 2).to_string();
     let args = g(&c, 3);
-    let e = re_pos_exp().captures(args).ok_or_else(|| format!("UnableParse: {}", args))?;
+    let e = re_pos_exp()
+        .captures(args)
+        .ok_or_else(|| format!("UnableParse: {}", args))?;
     let pos1 = value_parser(g(&e, 1))?;
     let (operator, pos2) = if g(&e, 2).is_empty() {
         (None, None)
     } else {
         (Some(g(&e, 3).to_string()), Some(value_parser(g(&e, 4))?))
     };
-    Ok(RglSection::Move { target, value: RglPosValue { pos1, operator, pos2 } })
+    Ok(RglSection::Move {
+        target,
+        value: RglPosValue {
+            pos1,
+            operator,
+            pos2,
+        },
+    })
 }
 
 fn table_section(line: &str) -> Result<RglSection, String> {
-    let c = re_setting().captures(line).ok_or_else(|| format!("UnableParse: {}", line))?;
+    let c = re_setting()
+        .captures(line)
+        .ok_or_else(|| format!("UnableParse: {}", line))?;
     let target = g(&c, 2).to_string();
     let args = g(&c, 3).to_string();
     let parts: Vec<&str> = target.split('.').collect();
     let t = match parts.len() {
-        2 => RglTableTarget { name: parts[0].to_string(), subtype: None, column: parts[1].to_string() },
+        2 => RglTableTarget {
+            name: parts[0].to_string(),
+            subtype: None,
+            column: parts[1].to_string(),
+        },
         3 => RglTableTarget {
             name: parts[0].to_string(),
             subtype: Some(parts[1].to_string()),
@@ -648,11 +799,16 @@ fn table_section(line: &str) -> Result<RglSection, String> {
         },
         _ => return Err(format!("UnsuppSet: {}", target)),
     };
-    Ok(RglSection::Table { target: t, value: args })
+    Ok(RglSection::Table {
+        target: t,
+        value: args,
+    })
 }
 
 fn dialog_section(line: &str) -> Result<RglSection, String> {
-    let c = re_dialogue().captures(line).ok_or_else(|| format!("UnableDial: {}", line))?;
+    let c = re_dialogue()
+        .captures(line)
+        .ok_or_else(|| format!("UnableDial: {}", line))?;
     Ok(RglSection::Dialog {
         charactor_set: charactor_parser(g(&c, 1))?,
         ab_method: method_parser(g(&c, 2))?,
@@ -674,14 +830,22 @@ fn dice_section(line: &str) -> Result<RglSection, String> {
         let check = if check_raw == "NA" {
             None
         } else {
-            Some(check_raw.parse::<i64>().map_err(|_| format!("ParErrDice: {}", check_raw))?)
+            Some(
+                check_raw
+                    .parse::<i64>()
+                    .map_err(|_| format!("ParErrDice: {}", check_raw))?,
+            )
         };
         set.push((
             k.to_string(),
             RglDice {
                 content: g(c, 1).to_string(),
-                dicemax: g(c, 2).parse::<i64>().map_err(|_| "ParErrDice".to_string())?,
-                face: g(c, 4).parse::<i64>().map_err(|_| "ParErrDice".to_string())?,
+                dicemax: g(c, 2)
+                    .parse::<i64>()
+                    .map_err(|_| "ParErrDice".to_string())?,
+                face: g(c, 4)
+                    .parse::<i64>()
+                    .map_err(|_| "ParErrDice".to_string())?,
                 check,
             },
         ));
@@ -690,12 +854,20 @@ fn dice_section(line: &str) -> Result<RglSection, String> {
 }
 
 fn hitpoint_section(line: &str) -> Result<RglSection, String> {
-    let c = re_hitpoint().captures(line).ok_or_else(|| format!("ParErrHit: {}", line))?;
+    let c = re_hitpoint()
+        .captures(line)
+        .ok_or_else(|| format!("ParErrHit: {}", line))?;
     Ok(RglSection::HitPoint {
         content: g(&c, 1).to_string(),
-        hp_max: g(&c, 2).parse::<i64>().map_err(|_| "ParErrHit".to_string())?,
-        hp_begin: g(&c, 3).parse::<i64>().map_err(|_| "ParErrHit".to_string())?,
-        hp_end: g(&c, 4).parse::<i64>().map_err(|_| "ParErrHit".to_string())?,
+        hp_max: g(&c, 2)
+            .parse::<i64>()
+            .map_err(|_| "ParErrHit".to_string())?,
+        hp_begin: g(&c, 3)
+            .parse::<i64>()
+            .map_err(|_| "ParErrHit".to_string())?,
+        hp_end: g(&c, 4)
+            .parse::<i64>()
+            .map_err(|_| "ParErrHit".to_string())?,
     })
 }
 
@@ -706,12 +878,17 @@ fn section_of(line: &str) -> Result<RglSection, String> {
     }
     let first = line.chars().next().unwrap();
     if first == '#' {
-        return Ok(RglSection::Comment { content: line[1..].to_string() });
+        return Ok(RglSection::Comment {
+            content: line[1..].to_string(),
+        });
     }
     if first == '[' && line.contains(']') {
         return dialog_section(line);
     }
-    if line.starts_with("<background>") || line.starts_with("<animation>") || line.starts_with("<bubble>") {
+    if line.starts_with("<background>")
+        || line.starts_with("<animation>")
+        || line.starts_with("<bubble>")
+    {
         return place_section(line);
     }
     if line.starts_with("<set:") && line.contains(">:") {
@@ -724,10 +901,14 @@ fn section_of(line: &str) -> Result<RglSection, String> {
         return table_section(line);
     }
     if line.starts_with("<BGM>:") || line.starts_with("<bgm>:") {
-        return Ok(RglSection::Music { value: line[6..].to_string() });
+        return Ok(RglSection::Music {
+            value: line[6..].to_string(),
+        });
     }
     if line.starts_with("<clear>:") {
-        return Ok(RglSection::Clear { object: line[8..].to_string() });
+        return Ok(RglSection::Clear {
+            object: line[8..].to_string(),
+        });
     }
     if line.starts_with("<hitpoint>:") {
         return hitpoint_section(line);
@@ -738,7 +919,9 @@ fn section_of(line: &str) -> Result<RglSection, String> {
     if line.starts_with("<wait>:") {
         let rest = &line[7..];
         let time = py_int(rest).ok_or_else(|| format!("InvWaitArg: {}", rest))?;
-        return Ok(RglSection::Wait { time: time.max(0) as u64 });
+        return Ok(RglSection::Wait {
+            time: time.max(0) as u64,
+        });
     }
     Err(format!("UnrecLine: {}", line))
 }
@@ -747,13 +930,19 @@ fn section_of(line: &str) -> Result<RglSection, String> {
 pub fn parse_line_section(line: &str) -> RglSection {
     match section_of(line) {
         Ok(s) => s,
-        Err(info) => RglSection::Exception { info, content: line.to_string() },
+        Err(info) => RglSection::Exception {
+            info,
+            content: line.to_string(),
+        },
     }
 }
 
 /// 整份剧本解析（原版：`script.rstrip('\n').split('\n')`，逐行保持行号稳定）。
 pub fn parse_sections(text: &str) -> Vec<RglSection> {
-    split_lines(text).into_iter().map(parse_line_section).collect()
+    split_lines(text)
+        .into_iter()
+        .map(parse_line_section)
+        .collect()
 }
 
 /// 原版的行切分（只去掉行尾的 `\n`，不 trim 行内空白，保留空行与 CR）。
@@ -870,7 +1059,10 @@ fn export_pos_value(v: &RglPosValue) -> String {
 fn export_dice_set(set: &RglMap<RglDice>) -> String {
     set.iter()
         .map(|(_, d)| {
-            let check = d.check.map(|c| c.to_string()).unwrap_or_else(|| "NA".to_string());
+            let check = d
+                .check
+                .map(|c| c.to_string())
+                .unwrap_or_else(|| "NA".to_string());
             format!("({},{},{},{})", d.content, d.dicemax, check, d.face)
         })
         .collect::<Vec<_>>()
@@ -882,8 +1074,18 @@ pub fn export_section(s: &RglSection) -> Option<String> {
     Some(match s {
         RglSection::Blank => String::new(),
         RglSection::Comment { content } => format!("#{}", content),
-        RglSection::Dialog { charactor_set, ab_method, content, tx_method, sound_set } => {
-            let cr = charactor_set.iter().map(|(_, c)| export_charactor(c)).collect::<Vec<_>>().join(",");
+        RglSection::Dialog {
+            charactor_set,
+            ab_method,
+            content,
+            tx_method,
+            sound_set,
+        } => {
+            let cr = charactor_set
+                .iter()
+                .map(|(_, c)| export_charactor(c))
+                .collect::<Vec<_>>()
+                .join(",");
             format!(
                 "[{}]{}:{}{}{}",
                 cr,
@@ -902,7 +1104,11 @@ pub fn export_section(s: &RglSection) -> Option<String> {
         RglSection::Bubble { bb_method, object } => {
             format!("<bubble>{}:{}", bb_method.export(), export_obj(object))
         }
-        RglSection::Set { target, value_type, value } => {
+        RglSection::Set {
+            target,
+            value_type,
+            value,
+        } => {
             let v = match value_type.as_str() {
                 "digit" => match value {
                     RglSetValue::Int(n) => n.to_string(),
@@ -924,16 +1130,29 @@ pub fn export_section(s: &RglSection) -> Option<String> {
             };
             format!("<set:{}>:{}", target, v)
         }
-        RglSection::Move { target, value } => format!("<move:{}>:{}", target, export_pos_value(value)),
+        RglSection::Move { target, value } => {
+            format!("<move:{}>:{}", target, export_pos_value(value))
+        }
         RglSection::Table { target, value } => match &target.subtype {
             None => format!("<table:{}.{}>:{}", target.name, target.column, value),
-            Some(sub) => format!("<table:{}.{}.{}>:{}", target.name, sub, target.column, value),
+            Some(sub) => format!(
+                "<table:{}.{}.{}>:{}",
+                target.name, sub, target.column, value
+            ),
         },
         // 原版固定导出小写 tag
         RglSection::Music { value } => format!("<bgm>:{}", value),
         RglSection::Clear { object } => format!("<clear>:{}", object),
-        RglSection::HitPoint { content, hp_max, hp_begin, hp_end } => {
-            format!("<hitpoint>:({},{},{},{})", content, hp_max, hp_begin, hp_end)
+        RglSection::HitPoint {
+            content,
+            hp_max,
+            hp_begin,
+            hp_end,
+        } => {
+            format!(
+                "<hitpoint>:({},{},{},{})",
+                content, hp_max, hp_begin, hp_end
+            )
         }
         RglSection::Dice { dice_set } => format!("<dice>:{}", export_dice_set(dice_set)),
         RglSection::Wait { time } => format!("<wait>:{}", time),
@@ -969,15 +1188,33 @@ mod tests {
     fn dialog_matches_python_shape() {
         let s = sec(r#"[张安翔(60).害怕,KP]:“你好”<w2w=2>{音效;5}"#);
         match s {
-            RglSection::Dialog { charactor_set, ab_method, content, tx_method, sound_set } => {
+            RglSection::Dialog {
+                charactor_set,
+                ab_method,
+                content,
+                tx_method,
+                sound_set,
+            } => {
                 assert_eq!(charactor_set[0].1.name, "张安翔");
                 assert_eq!(charactor_set[0].1.subtype, "害怕");
                 assert_eq!(charactor_set[0].1.alpha, Some(60));
                 assert_eq!(charactor_set[1].1.subtype, "default");
                 assert_eq!(charactor_set[1].1.alpha, None);
-                assert_eq!(ab_method, RglMethod { method: "default".into(), method_dur: RglDur::Default });
+                assert_eq!(
+                    ab_method,
+                    RglMethod {
+                        method: "default".into(),
+                        method_dur: RglDur::Default
+                    }
+                );
                 assert_eq!(content, "“你好”");
-                assert_eq!(tx_method, RglMethod { method: "w2w".into(), method_dur: RglDur::Frames(2) });
+                assert_eq!(
+                    tx_method,
+                    RglMethod {
+                        method: "w2w".into(),
+                        method_dur: RglDur::Frames(2)
+                    }
+                );
                 assert_eq!(sound_set.len(), 1);
                 match &sound_set[0].1 {
                     RglSoundEntry::Eff(e) => {
@@ -1000,7 +1237,13 @@ mod tests {
         let s = sec(r#"[骰子]:「检定」<all=0>{NA;*0.7}{桌上掷骰子的声音}"#);
         match s {
             RglSection::Dialog { sound_set, .. } => {
-                assert_eq!(sound_set.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), vec!["*", "0"]);
+                assert_eq!(
+                    sound_set
+                        .iter()
+                        .map(|(k, _)| k.as_str())
+                        .collect::<Vec<_>>(),
+                    vec!["*", "0"]
+                );
                 match &sound_set[0].1 {
                     RglSoundEntry::Asterisk(a) => {
                         assert_eq!(a.sound.as_deref(), Some("NA"));
@@ -1020,7 +1263,9 @@ mod tests {
     fn tts_marks() {
         // 原版语义：整个正文就是一个音效框时，`(.+?)` 至少吞 1 个字符，框会被吞进 content
         match sec("[A]:{*}") {
-            RglSection::Dialog { content, sound_set, .. } => {
+            RglSection::Dialog {
+                content, sound_set, ..
+            } => {
                 assert_eq!(content, "{*}");
                 assert!(sound_set.is_empty());
             }
@@ -1045,7 +1290,9 @@ mod tests {
         // {*指定发言}
         match sec("[A]:你好{*abc}") {
             RglSection::Dialog { sound_set, .. } => match &sound_set[0].1 {
-                RglSoundEntry::Asterisk(a) => assert_eq!(a.specified_speech.as_deref(), Some("abc")),
+                RglSoundEntry::Asterisk(a) => {
+                    assert_eq!(a.specified_speech.as_deref(), Some("abc"))
+                }
                 _ => panic!("应为星标"),
             },
             other => panic!("{:?}", other),
@@ -1054,7 +1301,10 @@ mod tests {
         match sec("[A]:你好{音效;*}") {
             RglSection::Dialog { sound_set, .. } => {
                 assert_eq!(sound_set[0].0, "{*}");
-                assert_eq!(export_section(&sec("[A]:你好{音效;*}")).unwrap(), "[A]:你好{音效;*}");
+                assert_eq!(
+                    export_section(&sec("[A]:你好{音效;*}")).unwrap(),
+                    "[A]:你好{音效;*}"
+                );
             }
             other => panic!("{:?}", other),
         }
@@ -1065,27 +1315,41 @@ mod tests {
         assert_eq!(
             sec("<background><cross=30>:机场_外部"),
             RglSection::Background {
-                bg_method: RglMethod { method: "cross".into(), method_dur: RglDur::Frames(30) },
+                bg_method: RglMethod {
+                    method: "cross".into(),
+                    method_dur: RglDur::Frames(30)
+                },
                 object: "机场_外部".to_string(),
             }
         );
         match sec(r#"<bubble>:地点气泡("","清晨·机场外")"#) {
-            RglSection::Bubble { object: RglObj::Bubble(b), .. } => {
+            RglSection::Bubble {
+                object: RglObj::Bubble(b),
+                ..
+            } => {
                 assert_eq!(b.bubble, "地点气泡");
                 assert_eq!(b.main_text, "清晨·机场外");
             }
             other => panic!("{:?}", other),
         }
         match sec("<set:tx_method_default>:<w2w=2>") {
-            RglSection::Set { value_type, value, .. } => {
+            RglSection::Set {
+                value_type, value, ..
+            } => {
                 assert_eq!(value_type, "method");
                 assert!(matches!(value, RglSetValue::Method(_)));
             }
             other => panic!("{:?}", other),
         }
         assert_eq!(sec("<wait>:100"), RglSection::Wait { time: 100 });
-        assert!(matches!(sec("<dice>:(试验,100,30,21)"), RglSection::Dice { .. }));
-        assert!(matches!(sec("<hitpoint>:(张安翔,10,10,7)"), RglSection::HitPoint { .. }));
+        assert!(matches!(
+            sec("<dice>:(试验,100,30,21)"),
+            RglSection::Dice { .. }
+        ));
+        assert!(matches!(
+            sec("<hitpoint>:(张安翔,10,10,7)"),
+            RglSection::HitPoint { .. }
+        ));
         assert_eq!(
             export_section(&sec("<BGM>:stop")).unwrap(),
             "<bgm>:stop",
@@ -1099,7 +1363,10 @@ mod tests {
         let line = "<animation><black_pass_up_major=30>:(张安翔,果汁)";
         let s = sec(line);
         match &s {
-            RglSection::Animation { object: RglObj::Group(g), .. } => {
+            RglSection::Animation {
+                object: RglObj::Group(g),
+                ..
+            } => {
                 assert_eq!(g[0].1.as_str(), Some("张安翔"));
                 assert_eq!(g[1].1.as_str(), Some("果汁"));
             }
@@ -1123,7 +1390,10 @@ mod tests {
         match &mv {
             RglSection::Move { value, .. } => match &value.pos1 {
                 RglValue::Map(m) => {
-                    assert_eq!(m.iter().find(|(k, _)| k == "object").unwrap().1.as_str(), Some("$位置网格"));
+                    assert_eq!(
+                        m.iter().find(|(k, _)| k == "object").unwrap().1.as_str(),
+                        Some("$位置网格")
+                    );
                 }
                 other => panic!("{:?}", other),
             },
@@ -1132,23 +1402,70 @@ mod tests {
         assert_eq!(export_section(&mv).unwrap(), "<move:X>:位置网格[7,3]");
 
         // 加减运算
-        assert_eq!(export_section(&sec("<move:X>:KP + (10,20)")).unwrap(), "<move:X>:KP+(10,20)");
+        assert_eq!(
+            export_section(&sec("<move:X>:KP + (10,20)")).unwrap(),
+            "<move:X>:KP+(10,20)"
+        );
     }
 
     #[test]
     fn table_dice_hitpoint_wait() {
-        assert_eq!(export_section(&sec("<table:张安翔.害怕.Header>:标题")).unwrap(), "<table:张安翔.害怕.Header>:标题");
-        assert_eq!(export_section(&sec("<dice>:(A,100,NA,21),(B,20,5,3)")).unwrap(), "<dice>:(A,100,NA,21),(B,20,5,3)");
-        assert_eq!(export_section(&sec("<hitpoint>:(张安翔,10,3,7)")).unwrap(), "<hitpoint>:(张安翔,10,3,7)");
+        assert_eq!(
+            export_section(&sec("<table:张安翔.害怕.Header>:标题")).unwrap(),
+            "<table:张安翔.害怕.Header>:标题"
+        );
+        assert_eq!(
+            export_section(&sec("<dice>:(A,100,NA,21),(B,20,5,3)")).unwrap(),
+            "<dice>:(A,100,NA,21),(B,20,5,3)"
+        );
+        assert_eq!(
+            export_section(&sec("<hitpoint>:(张安翔,10,3,7)")).unwrap(),
+            "<hitpoint>:(张安翔,10,3,7)"
+        );
         assert_eq!(export_section(&sec("<wait>: 60")).unwrap(), "<wait>:60");
-        assert_eq!(export_section(&sec("<clear>:聊天窗")).unwrap(), "<clear>:聊天窗");
+        assert_eq!(
+            export_section(&sec("<clear>:聊天窗")).unwrap(),
+            "<clear>:聊天窗"
+        );
     }
 
     #[test]
     fn blank_and_comment() {
         assert_eq!(sec(""), RglSection::Blank);
-        assert_eq!(sec("# 说明"), RglSection::Comment { content: " 说明".to_string() });
+        assert_eq!(
+            sec("# 说明"),
+            RglSection::Comment {
+                content: " 说明".to_string()
+            }
+        );
         assert!(matches!(sec("乱写的行"), RglSection::Exception { .. }));
     }
 }
 
+/// 只读原版对白结尾的带引号声音标记。正文、指定发言和同名媒体引用不参与路径替换。
+pub fn sound_paths(text: &str) -> Vec<crate::media::MediaPath<'_>> {
+    static_re!(
+        sound_file,
+        r#"\{\s*(?:'([^'{};]+)'|"([^"{};]+)")\s*(?:;[^{}]*)?\}"#
+    );
+    let mut paths = vec![];
+    for (i, raw) in text.trim_start_matches('\u{feff}').lines().enumerate() {
+        let line = raw.trim();
+        let Some(cap) = re_dialogue().captures(line) else {
+            continue;
+        };
+        let Some(tail) = cap.get(5) else { continue };
+        for c in sound_file().captures_iter(tail.as_str()) {
+            let value = c.get(1).or_else(|| c.get(2)).unwrap().as_str();
+            let start = value.as_ptr() as usize - text.as_ptr() as usize;
+            paths.push(crate::media::MediaPath {
+                line: i + 1,
+                name: cap.get(1).unwrap().as_str(),
+                field: "sound",
+                value,
+                span: start..start + value.len(),
+            });
+        }
+    }
+    paths
+}

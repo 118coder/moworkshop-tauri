@@ -1,6 +1,6 @@
 /* 摸工坊 · 回声工坊交互完整复刻：RGL 可编辑剧本区 + TAE 文本联想引擎
  * 依据官方 GUI_Snippets.py、GUI_CodeView.py、RGLRightClick 逐条移植。
- * 设计原则：菜单显示中文，插入官方 RGL 英文语法（底层零改动）。
+ * 设计原则：菜单和编辑区支持中文显示，提交时还原官方 RGL 语法。
  */
 (function () {
   'use strict';
@@ -90,7 +90,7 @@
       const line = raw.trim();
       if (!line || line.charAt(0) === '#') return;
       const m = line.match(/^([^=]+?)\s*=\s*([A-Za-z_]\w*)\s*\((.*)\)\s*$/);
-      if (m) out.push({ name: m[1].trim(), type: m[2] });
+      if (m) out.push({ name: m[1].trim(), type: m[2], color:m[3].match(/\blabel_color\s*=\s*['"]([^'"]+)['"]/)?.[1]||'未标色' });
     });
     return out;
   }
@@ -263,7 +263,7 @@
   /* ============ 8 色高亮（官方 monokai 语义，映射为简洁皮肤 token） ============ */
   function highlightLine(line) {
     if (!line) return '&nbsp;';
-    const re = /(\{[^}]*\}|<[^<>]*>|\[[^\]]*\]|#.*$)/g;
+    const re = /(\{[^}]*\}|<[^<>]*>|〈[^〈〉]*〉|\[[^\]]*\]|#.*$)/g;
     let out = '', last = 0, m;
     while ((m = re.exec(line))) {
       out += esc(line.slice(last, m.index));
@@ -271,10 +271,11 @@
       let cls = 'k';
       if (t.startsWith('#')) cls = 'c';
       else if (t.startsWith('{')) cls = t.indexOf('*') >= 0 ? 'm' : 's';
-      else if (t.startsWith('<')) {
+      else if (t.startsWith('<') || t.startsWith('〈')) {
         cls = /^<(set|move|table)/.test(t) ? 'g' : 'm';
         if (/black|white|cross|replace|w2w|l2l|all|run|NA|stop/.test(t)) cls = 'k';
-      } else if (t.startsWith('[')) cls = 'b';
+        if (/^<(?:particle|fx|camera|act|curtain|title|compose|video)\b|^〈(?:粒子|特效|镜头|动作|幕布|标题|演出|视频)/i.test(t)) cls='o';
+      } else if (t.startsWith('[')) cls = /^\[\/?(?:b|i|u|x|fs|fg|bg|a|p|n)(?:\]|:|=)/i.test(t)&&m.index>0?'r':'b';
       out += `<span class="rgl-${cls}">${esc(t)}</span>`;
       last = re.lastIndex;
     }
@@ -342,8 +343,9 @@
           <button data-ract="tab" title="文本联想 Tab">联想</button>
           <span class="rgl-rail-sep"></span>
           <button data-ract="preview" title="播放预览">预览</button>
-          <button data-ract="synth" title="语音合成（内核未接入时将提示）">合成</button>
-          <button data-ract="exportpr" title="导出 PR 项目">PR</button>
+          <button data-ract="synth" title="朗读当前台词（使用系统语音）">试听</button>
+          <button data-ract="dub" title="生成本机配音，试听后再回填">配音台</button>
+          <button data-ract="exportpr" title="导出剪辑点 XML，不含媒体">PR</button>
           <button data-ract="exportvideo" title="导出视频">视频</button>
           <span class="rgl-rail-sep"></span>
           <button data-ract="asteriskAdd" title="给有语音的角色添加语音合成标记">加星标</button>
@@ -384,7 +386,7 @@
       if (readOnly || !hist.length) return;
       pushHistory(true);
       const next = Math.max(0, Math.min(hist.length - 1, hpos + dir));
-      if (next === hpos) return;
+      if (next === hpos) return dir < 0 ? root.undo() : root.redo();
       hpos = next;
       input.value = hist[hpos];
       lastSnap = input.value;
@@ -457,16 +459,19 @@
       if (info) info.textContent = searchQ ? (hits.length ? `${hitCur + 1}/${hits.length}` : '0/0') : '';
     }
     function syncScroll() { hl.scrollTop = input.scrollTop; hl.scrollLeft = input.scrollLeft; gutter.scrollTop = input.scrollTop; }
+    let lastEdit=0;
     function commit() {
       if (readOnly || !root.S.doc) return;
-      root.S.doc.rgl = input.value;
+      if (root.S.doc.rgl === root.CommandZh.source(input)) return;
+      if (Date.now()-lastEdit>900 || root.S.undo.at(-1)?.label!=='普通模式编辑') root.mark('普通模式编辑');
+      lastEdit=Date.now(); root.commitSource(input);
       root.S.ui.dirty = true;
       root.scheduleCompile && root.scheduleCompile(260);
     }
     function load() {
       if (!root.S.doc && opts.value == null) return;
-      input.value = opts.value != null ? String(opts.value) : String(root.S.doc.rgl || '');
-      if (!readOnly) root.S.doc.rgl = input.value;
+      root.CommandZh.load(input, opts.value != null ? String(opts.value) : String(root.S.doc.rgl || ''));
+
       resetHistory();
       activeLine = 0;
       refresh();
@@ -495,13 +500,38 @@
         next = input.value.slice(0, ls) + snippet + (le < 0 ? '' : input.value.slice(le));
         caret = ls + snippet.length;
       }
-      input.value = next;
+      const start = next.lastIndexOf('\n',caret-1)+1, row=next.slice(start).split('\n',1)[0];
+      const view = root.CommandZh.show(root.CommandZh.read(row));
+      caret=start+root.CommandZh.locate(row,view,caret-start);
+      input.value=next.slice(0,start)+view+next.slice(start+row.length);
       input.focus();
       input.setSelectionRange(caret, caret);
       commit(); refresh(); closePopup(); updateActiveLine();
     }
     function openPopup(ctx) {
-      const items = menuItems(ctx).filter((it) => it);
+      let items = menuItems(ctx).filter(Boolean);
+      const mode=document.documentElement.dataset.mediaMenu;
+      if(['group','label'].includes(mode)&&['background','animation','bubble','audio','audio|tx_met','bgm','chatwindow'].includes(ctx.type)){
+        const colors=new Map(mediaDefs().map(m=>[m.name,m.color])),groups=new Map(),other=[];
+        for(const it of items){
+          if(!colors.has(it.label)||it.act||it.force){other.push(it);continue;}
+          const color=colors.get(it.label);
+          if(!groups.has(color))groups.set(color,[]);
+          groups.get(color).push(it);
+        }
+        const labels={Lavender:'薰衣草紫',Violet:'紫罗兰',Rose:'玫瑰红',Mango:'芒果黄',Caribbean:'海蓝',Tan:'棕黄',Forest:'森林绿',Orange:'橙色',Yellow:'黄色',Green:'绿色',Blue:'蓝色',Purple:'紫色',Magenta:'品红',Red:'红色'};
+        const base=[...other];
+        for(const [k,list] of groups)base.push({label:(Object.hasOwn(labels,k)?labels[k]:k)+' · '+list.length+' 项 ›',group:list});
+        if(mode==='label'){
+          items=items.map(it=>{
+            if(!colors.has(it.label)||it.act||it.force)return it;
+            const k=colors.get(it.label);
+            return {...it,label:it.label+' · '+(Object.hasOwn(labels,k)?labels[k]:k)};
+          });
+        }else items=base;
+      }
+      function paint(options){
+      items=options;
       if (!items.length) { closePopup(); return; }
       popup.innerHTML = items.map((it, i) => {
         if (it.header) return `<div class="rgl-head">${esc(it.header)}</div>`;
@@ -518,6 +548,8 @@
           ev.preventDefault();
           const it = items[+b.dataset.i];
           if (!it || it.disabled) return;
+          if(it.group){const parent=items;paint([{label:'‹ 全部标签',back:parent},...it.group]);popup.scrollTop=0;popup.querySelector('button')?.focus();return;}
+          if(it.back){paint(it.back);popup.scrollTop=0;popup.querySelector('button')?.focus();return;}
           if (it.act) { runAct(it.act); return; }
           insert(it.snippet, it.cpos, it.force);
         };
@@ -535,6 +567,8 @@
           (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.i != null ? document.activeElement : btns[0]).click();
         } else if (ev.key === 'Escape') { ev.preventDefault(); closePopup(); input.focus(); }
       };
+      }
+      paint(items);
     }
     function closePopup() { popup.hidden = true; }
     function runAct(act) {
@@ -565,7 +599,9 @@
       const rowStart = up.lastIndexOf('\n') + 1;
       const lineUp = up.slice(rowStart);
       const lineDown = input.value.slice(s, input.value.indexOf('\n', s) < 0 ? input.value.length : input.value.indexOf('\n', s));
-      const ctx = contextOf(lineUp, lineDown);
+      const row=lineUp+lineDown, source=root.CommandZh.read(row);
+      const pos=root.CommandZh.locate(row,source,lineUp.length);
+      const ctx = contextOf(source.slice(0,pos), source.slice(pos));
       if (ctx) { openPopup(ctx); return true; }
       closePopup();
       return false;
@@ -612,7 +648,7 @@
       const caret = dir < 0 ? otherStart + other.length + 1 + col : rowStart + block.length + 1 + col;
       input.setSelectionRange(caret, caret); commit(); refresh(); updateActiveLine();
     }
-    const SAY_RE = /^(\[[\w\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af\ \.\,\(\)]+\](<\w+(=\d+)?>)?:)([^\\"])+$/;
+    const SAY_RE = /^(\[[\w\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af\ \.\,\(\)]+\]([<〈][^>〉]+[>〉])?:)([^\\"])+$/;
     function splitLine() {
       if (readOnly) return false;
       const s = input.selectionStart;
@@ -798,12 +834,14 @@
       gutter.querySelectorAll('.ln').forEach((g) => g.classList.remove('preview'));
     }
 
-    input.addEventListener('input', () => { scheduleHistory(); commit(); refresh(); updateActiveLine(); });
+    input.addEventListener('input', (e) => { if (!e.isComposing) { scheduleHistory(); commit(); } refresh(); updateActiveLine(); });
+    input.addEventListener('compositionend', () => { scheduleHistory(); commit(); refresh(); });
     input.addEventListener('scroll', syncScroll);
     input.addEventListener('keyup', updateActiveLine);
     input.addEventListener('click', () => { updateActiveLine(); closePopup(); ctxMenu.hidden = true; });
     input.addEventListener('contextmenu', openCtx);
     input.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode===229) return;
       const mod = e.ctrlKey || e.metaKey;
       if (e.key === 'Tab' && !mod && !e.altKey) { e.preventDefault(); e.stopPropagation(); tryTab(); return; }
       // 补全菜单键盘导航
@@ -845,26 +883,20 @@
         root.setMode && root.setMode('pro');
         setTimeout(() => { root.play && root.play(); root.toast && root.toast('已切到专业模式播放预览', 'ok', 1800); }, 220);
       }
+      else if (a === 'dub') root.Dubbing.open();
       else if (a === 'synth') {
         // 用浏览器 SpeechSynthesis 朗读当前行；角色表里的语速/语调会生效
         const ln = (root.S && root.S.selection && root.S.selection.line) || 0;
         const p = root.parseLine ? root.parseLine(root.getLine(ln)) : null;
         if (!p || p.type !== 'dialog') return root.toast && root.toast('这一句不是台词，没有可朗读的正文', 'warn');
         if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') return root.toast && root.toast('当前浏览器不支持语音朗读', 'warn');
-        const sp = (p.speakers && p.speakers[p.speakers.length - 1]) || {};
-        const ch = (root.S.summary && root.S.summary.characters || []).find((c) => c.name === sp.name) || {};
-        let voice = '', pitch = 0;
-        if (sp.name && root.S.doc && root.S.doc.chars) {
-          for (const row of String(root.S.doc.chars).split('\n')) {
-            const cols = row.split('\t');
-            if (cols[0] === sp.name) { voice = cols[4] || ''; pitch = Number(cols[6]) || 0; break; }
-          }
-        }
-        root.Sound && root.Sound.speak(root.plain(p.text), sp.name, ch.speechRate, pitch, voice);
+        const sp = p.speakers?.[0]||{};
+        if (!root.S.sound || !root.S.volume) return root.toast('请先在设置里打开声音、调高音量','warn');
+        if (!root.Sound?.speakDialogue(p,true)) return root.toast('没有可用的语音，请检查系统语音设置','warn');
         root.toast && root.toast(`朗读：${sp.name || '旁白'} · ${MW.plain(p.text).slice(0, 20)}`, 'ok', 1500);
       }
-      else if (a === 'exportpr') { root.Dialogs && root.Dialogs.openExport && root.Dialogs.openExport(); }
-      else if (a === 'exportvideo') { root.Dialogs && root.Dialogs.openExport && root.Dialogs.openExport(); }
+      else if (a === 'exportpr') root.Dialogs.openExport('xml');
+      else if (a === 'exportvideo') root.Dialogs.openExport('video');
       else if (a === 'asteriskAdd') addAsterisk();
       else if (a === 'asteriskDel') delAsterisk();
       else if (a === 'intelImport') { if (root.Dialogs && root.Dialogs.openImport) root.Dialogs.openImport(); }
@@ -918,7 +950,7 @@
       let add = 0, miss = 0;
       const rows = charRows();
       const next = lines.map((line) => {
-        const m = line.match(/^\[([^\]]+)\](?:<[^>]+>)?:(.*)$/);
+        const m = line.match(/^\[([^\]]+)\](?:[<〈][^>〉]+[>〉])?:(.*)$/);
         if (!m) return line;
         if (/\{[^}]*\*[^}]*\}/.test(line)) return line;
         const first = m[1].split(',')[0].trim();
@@ -951,9 +983,13 @@
         currentErrors = (errors || []).map((e) => Number(e.line)).filter((n) => n > 0);
         refresh();
       },
-      setLine: (n) => { activeLine = Math.max(0, Number(n) || 0); refresh(); },
+      setLine: (n) => {
+        activeLine = Math.max(0, Number(n) || 0); refresh();
+        const pos = activeLine>1 ? input.value.split('\n').slice(0,activeLine-1).join('\n').length+1 : 0;
+        input.setSelectionRange(pos,pos); input.scrollTop=Math.max(0,(activeLine-5)*20);syncScroll();
+      },
       getLine: () => activeLine,
-      destroy: () => { try { host.innerHTML = ''; } catch (e) {} },
+      destroy: () => { languageOff(); unsubscribe?.(); clearTimeout(histTimer); try { host.innerHTML = ''; } catch (e) {} },
       handleKey: (e) => {
         const mod = e.ctrlKey || e.metaKey;
         const k = String(e.key || '').toLowerCase();
@@ -965,7 +1001,14 @@
         return false;
       },
     };
-    root.on('doc', () => { if (host.offsetParent && document.activeElement !== input && !readOnly) { load(); if (opts.onLoaded) opts.onLoaded(input.value); } });
+    const languageOff = root.on('command-language', () => {
+      if (!host.isConnected) return;
+      closePopup();
+      root.CommandZh.switchInput(input,readOnly?String(opts.value):root.S.doc.rgl);
+      hist=hist.map(v=>root.CommandZh.showScript(root.CommandZh.readScript(v)));
+      lastSnap=hist[hpos]; refresh(); syncScroll();
+    });
+    const unsubscribe = root.on('doc', () => { if (host.offsetParent && document.activeElement !== input && !readOnly) load(); });
     load();
     return editor;
   }

@@ -1,0 +1,98 @@
+@layer skin {
+/* 工作区：用轮廓而不是阴影区分面板。焦点线不占尺寸。 */
+body{font:var(--fs-3)/1.5 var(--font-ui);letter-spacing:normal}
+button,input,textarea,select{font-family:inherit}button{letter-spacing:normal}
+:is(button,a,input,select,textarea,[tabindex]):focus-visible{outline:2px solid var(--cut-ring);outline-offset:-2px}
+#app .topbar{background:var(--cut-bar);border-bottom:1px solid var(--cut-edge);padding-inline:12px;gap:8px;scrollbar-width:thin}
+#app .brand .brand-name{font-size:15px;letter-spacing:.035em;font-weight:650}
+#app .echo-rail{background:var(--bg-rail);border-right:1px solid var(--cut-edge);gap:5px;padding-top:4px}
+#echoRail .rail-logo{height:43px;color:#83bbff}#echoRail .rail-logo svg{width:29px;height:29px}
+#echoRail .rail-btn{width:36px;height:36px;border-radius:4px}#echoRail .rail-btn svg{width:18px;height:18px}
+#echoRail .rail-btn.active{background:#38485b;color:#a9d2ff;box-shadow:inset 2px 0 #62acff}#echoRail .rail-btn:hover{color:#fff}
+#app #modeSwitch{margin:0 4px;gap:0;align-items:stretch}
+#app #modeSwitch button{font-size:13px;padding-inline:clamp(10px,1vw,16px);font-weight:500;gap:7px;color:var(--fg-2);background:none;border-radius:0}
+#app #modeSwitch button:hover{background:var(--hover)}#app #modeSwitch button.active{color:var(--fg-1);font-weight:650}
+#app #modeSwitch button.active svg{color:var(--accent)}#app #modeSwitch button:after{height:2px;inset-inline:8px;border-radius:0}
+#app #projectChip{padding-inline:10px;min-width:56px;max-width:15vw;gap:6px}#app #swEpisodes{max-width:12vw}
+#app .top-actions{gap:3px}#app .top-actions .icon-btn{width:30px;height:30px}#app .top-actions svg{width:16px;height:16px}
+#app #commandLanguage,#app #swWork,#app #swReel{border:1px solid var(--line-2);background:transparent;color:var(--fg-2);font-size:12px;height:28px}
+#app #commandLanguage[aria-pressed=true]:before{background:var(--accent)}
+#app #exportBtn,#modalRoot .btn.primary,#composer button.primary,#swPractice{color:var(--cut-on);background:var(--cut-cta);font-weight:600;box-shadow:none;border:0;border-radius:4px}
+#app #exportBtn{height:31px;padding-inline:15px}#app #exportBtn:hover,#modalRoot .btn.primary:hover,#composer button.primary:hover{background:#0958af}
+#app .statusbar{font:12px/1.4 var(--font-ui);background:var(--cut-bar);border-color:var(--cut-edge);font-variant-numeric:tabular-nums}
+#app :is(.panel-head,.dock-head,.tl-head,.cm-insp-title,.cm-tabs,.avg-head,.avg-toolbar,.avg-tl-head,.wb-head){background:var(--cut-bar);border-bottom:1px solid var(--line-1);box-shadow:none}
+#app :is(.panel-head .title,.tl-title,.avg-head b,.cm-insp-title b,.wb-head){font-size:13px;line-height:1.4;font-weight:600;letter-spacing:.015em}
+#app :is(.btn,.icon-btn,.seg,.seg button,.chip,.input,.select,.textarea){border-radius:var(--r-2);box-shadow:none}
+#app :is(.panel-head,.tl-head,.dock-head,.cm-tabs,.avg-head) svg{width:16px;height:16px;flex-shrink:0}
+#app :is(.input,.select,.textarea):not(:focus),#modalRoot :is(.input,.select,.textarea):not(:focus),#composer :is(input,select):not(:focus,[type=range],[type=checkbox]){background-color:var(--bg-sunken);border-color:var(--line-2);color:var(--fg-1)}
+#app :is(#library,#scriptDock,#timelineWrap,#inspector,#avgBlocks,#avgTree,#avgInspector,#cmLibrary,#cmControls,.cm-bottom,.en-left,.en-right,.en-center):focus-within{outline:1px solid var(--cut-ring);outline-offset:-1px}
+/* 普通模式不碰网格、编辑器镜像或字号设置。 */
+:root[data-theme] body[data-mode=normal] #echoNormal{--echo-paper:var(--bg-sunken);--echo-white:var(--bg-surface);--echo-text:var(--fg-1);--echo-muted:var(--line-1);--echo-orange:var(--accent-soft);--echo-blue:var(--accent-ink);--echo-tab:var(--cut-bar);--echo-code:#1a1c20;--echo-pink:var(--kind-music);--fg-2:inherit}
+#echoNormal .en-banner{background:var(--cut-bar);border-bottom:1px solid var(--line-1)}#echoNormal .en-banner:before,#echoNormal .en-banner:after{display:none}
+#echoNormal .bn-name,#echoNormal .bn-sub{color:var(--fg-1);max-width:calc(100% - 28px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:none}
+#echoNormal .bn-sub{color:var(--fg-3)}#echoNormal .en-banner .bn-art{opacity:.15}
+#echoNormal :is(.en-tabbar,.en-actions,.en-left-tools,.en-sec-head){background:var(--cut-bar);border-color:var(--line-1)}
+#echoNormal .en-tab,#echoNormal :is(.en-left-tools,.en-actions) button:not(.active,:hover){color:var(--fg-2)}
+#echoNormal .en-tab.active{border-radius:0;box-shadow:inset 0 2px var(--accent);font-weight:600}
+#echoNormal .en-sec-head{font-size:13px;line-height:1.5;letter-spacing:.015em}#echoNormal .en-card{border-radius:4px;border:1px solid var(--line-1)}
+#echoNormal .en-card .head{background:var(--cut-bar)}#echoNormal :is(.en-type,.en-file,.en-ep,.en-char){font-size:13px;border-radius:3px}
+#echoNormal :is(.en-type,.en-file,.en-ep,.en-char).active{background:var(--accent-soft);color:var(--accent-ink);box-shadow:inset 2px 0 var(--accent)}
+/* 专业：监视器不染色；时间码字宽固定，片段靠实线色标区分。 */
+body[data-mode=pro]:not([data-focus]) #workspace{gap:4px;padding:4px}
+body[data-mode=pro] #workspace>:is(#library,#inspector),body[data-mode=pro] :is(#stageArea,#scriptDock,#timelineWrap,#transport,#proQuick){border-radius:2px;border-color:var(--cut-edge);box-shadow:none}
+body[data-mode=pro] .stage-topbar :is(button,#fitChip),#avgStudio #avgPreview .avg-prev-sub :is(.avg-badge,button){background:#303235;color:#eee;border:1px solid #484b50;border-radius:3px}
+body[data-mode=pro] .stage-topbar button:hover{background:#45484c}
+body[data-mode=pro] #library #libTabs{padding:3px 6px;min-height:40px;gap:4px}
+body[data-mode=pro] #libTabs .lib-tab{background:none;border-radius:0;color:var(--fg-2);font-size:13px;font-weight:500;border:0}
+body[data-mode=pro] #libTabs .lib-tab.active,#composer .cm-tabs button.on{color:var(--fg-1);box-shadow:inset 0 -2px var(--accent);background:none;font-weight:600}
+#app :is(#tlJump,#cmClock,.frame-tag,#badgeTime,.tick span){font-family:var(--font-mono);font-variant-numeric:tabular-nums;letter-spacing:0}
+#timelineWrap{--clip-kind:var(--accent)}
+#timelineWrap .tl-map{background:var(--cut-track)}#timelineWrap .tl-head{padding-inline:10px}
+#timelineWrap .tl-lane{background:var(--bg-sunken)}#timelineWrap .tl-lane:nth-child(even){background:var(--cut-track)}
+#timelineWrap .clip:not(.thumbnail){border-radius:2px;background:color-mix(in srgb,var(--clip-kind) 22%,var(--bg-surface));color:var(--fg-1);border-left:3px solid var(--clip-kind)}
+#timelineWrap .clip.selected,#composer .cm-clip.selected{outline:2px solid var(--accent);outline-offset:-2px}
+#timelineWrap .clip:not(.thumbnail):hover{background:color-mix(in srgb,var(--clip-kind) 32%,var(--bg-surface))}
+#timelineWrap .lane-label{font-weight:500;color:var(--fg-2)}#timelineWrap #tlRuler .tick span{font-size:12px}
+#scriptDock .srow-top .meta{font-size:12px}#scriptDock .srow .srow-text{line-height:1.65;overflow-wrap:anywhere}
+/* AVG 与演出台：对白留出阅读空间，舞台参数对齐。 */
+#composer>:is(.cm-bottom,#cmLibrary,#cmControls,.cm-preview),#composer #cmRack>*,#avgStudio>:is(#avgTree,#avgBlocks,#avgTimeline,#avgPreview,#avgInspector){border-radius:2px;box-shadow:none}
+#composer,#composer #cmRack{gap:4px}#composer{padding:0 4px 4px}
+#avgWorkNav,#composer #cmHead{background:var(--cut-bar);padding:4px 10px;gap:8px}
+#composer .cm-mode button.on,#avgWorkNav button.on{background:var(--accent-soft);border-color:transparent;box-shadow:none}
+#composer .cm-tabs{padding:4px 8px}#composer .cm-tabs button{border-radius:0}#composer .cm-slot,#cmRack .cr-card,#cmRack .cr-side .cr-totals{border-radius:4px}
+#composer .cm-slot small,#composer .cm-battle small,#avgStudio #avgBlocks .avg-blk :is(.hd,.kind){font-size:12px;line-height:1.5}
+#composer .cm-battle{border-radius:4px;background:linear-gradient(110deg,#16324e,#284a6b);border-left:3px solid #67aeff}
+#composer .cm-guide{font-size:13px;line-height:1.65}#composer #cmControls{padding-inline:14px}
+#composer .cm-row{background:var(--cut-track)}#composer .cm-clip{border-radius:2px}#composer .cm-ruler{background:var(--cut-bar)}
+#cmRack .cr-main{background:var(--bg-sunken)}#cmRack #crGrid{gap:12px;padding:16px}
+#avgStudio #avgTree :is(.avg-search,.avg-item),#avgStudio #avgBlocks .avg-blk.selected{border-radius:3px}
+#avgStudio #avgBlocks .avg-blk{padding:14px 16px;gap:8px}#avgStudio #avgBlocks .avg-blk .blk-text{font-size:15px;line-height:1.75;letter-spacing:.025em;overflow-wrap:anywhere}
+#avgStudio #avgPreview .avg-prev-sub p{color:#dedfe2}#avgStudio #avgPreview .avg-prev-sub{background:#202123}
+/* 弹窗与首页 */
+#modalRoot .modal{border-radius:7px;box-shadow:var(--shadow-3);border:1px solid var(--line-2)}
+#modalRoot .modal-title{font-size:18px;font-weight:600;letter-spacing:.01em}#modalRoot .modal-head{padding:18px 22px 14px}
+#modalRoot .modal-foot{padding:14px 22px;gap:12px}#modalRoot .sw-start .modal-head{background:var(--cut-bar);min-height:92px;border-bottom:1px solid var(--line-1);padding:16px 26px}
+#modalRoot .sw-start .modal-title{color:var(--fg-1);font-size:21px;letter-spacing:.015em}#modalRoot .sw-start .modal-title:before{content:'摸工坊   /   创作起点';color:var(--accent-ink);margin-bottom:6px;letter-spacing:.08em}
+#modalRoot .sw-start .modal-close{color:var(--fg-2);background:none;margin:0}#modalRoot .sw-goals button,#modalRoot .sw-warmup,#modalRoot .sw-goals span{border-radius:5px}
+@media(max-width:1360px){#app .topbar{padding-inline:8px;gap:6px}#app #modeSwitch button{padding-inline:9px}#app .top-actions{gap:2px}#app #projectChip{padding-inline:5px}}
+@media(max-width:1190px){#app .topbar{padding-inline:6px;gap:4px}#app #modeSwitch button{padding-inline:8px}#app #modeSwitch{margin:0}#app #exportBtn{padding-inline:10px}#app .top-actions .icon-btn{width:28px}#app #swEpisodes{max-width:100px}}
+@media(max-height:740px){#modalRoot .modal-head{padding-block:12px}#modalRoot .modal-foot{padding-block:10px}#avgStudio #avgBlocks .avg-blk{padding-block:10px}}
+}
+@layer skin {
+ [data-tip]::after{content:none}
+ #cutroomTip{position:fixed;z-index:12000;pointer-events:none;padding:6px 10px;max-width:min(340px,90vw);overflow-wrap:anywhere;line-height:1.55;background:var(--bg-inverse);color:var(--fg-inverse);font:12px/1.55 var(--font-ui);box-shadow:var(--shadow-2);border-radius:4px}
+ body[data-mode=pro] .stage-topbar .stage-badge{background:#282b30;border-color:#44494f;border-radius:3px;opacity:1}
+ body[data-mode=pro] .stage-topbar .stage-badge :is(span,b){color:#e4e8ef}
+ body[data-mode=pro] .stage-topbar .stage-badge b{color:#a5d0ff}
+ #echoNormal .en-left,#echoNormal .en-left .en-sec{background:var(--bg-surface)}
+ #echoNormal .en-left :is(.en-type,.en-file,.en-char){min-height:27px;line-height:1.5}
+ #echoNormal .en-left .en-sec-head{background:var(--bg-sunken);min-height:31px}
+ #echoNormal .en-left :is(.en-type,.en-file,.en-char,.en-ep):not(.active,:hover){color:var(--fg-2)}
+ #echoNormal .en-left .en-char .nm{font-weight:500}
+ #app .cast-card{padding:7px 9px;gap:10px;border-radius:4px}#app .cast-card .cast-name{font-size:13px}
+}
+@layer skin {
+ #timelineWrap .tl-map{height:27px;font-size:12px;gap:5px}
+ #timelineWrap .tl-overview-track #tlOverview{margin:0}
+ #tlBack:not(:disabled){color:var(--accent-ink)}
+}

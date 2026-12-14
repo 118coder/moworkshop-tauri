@@ -359,3 +359,10 @@ body[data-mode="stage"] #perfMine {
 }
 
 }
+@layer components {
+#proEffects{background:var(--bg-surface);border:1px solid var(--line-1);border-radius:var(--r-4);color:var(--fg-1);box-shadow:var(--shadow-2)}
+#proEffects::backdrop{background:var(--bg-rail);opacity:.54}
+#proEffects header b{font-size:var(--fs-4)}#proEffects header span,#proEffects h3{font-size:var(--fs-2);color:var(--fg-3)}
+#proEffects :is(input,button){font:inherit;background:var(--bg-sunken);border:1px solid var(--line-1);border-radius:var(--r-2);color:var(--fg-1)}
+#proEffects button{cursor:pointer}#proEffects button:is(:hover,:focus-visible){color:var(--accent-ink);border-color:var(--accent-line);background:var(--accent-soft)}
+}

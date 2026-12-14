@@ -1,0 +1,6 @@
+@import url("tokens.css");
+/* 原「晴窗」组件层：含 AVG 与演出台的网格布局，合并进来是为了不改这两处的布局。 */
+@import url("parts/daybreak.css");
+/* 原「暗房」组件层：焦点线、时间轴片段色标等补充规则。 */
+@import url("parts/cutroom.css");
+@import url("components.css");

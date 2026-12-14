@@ -933,3 +933,17 @@ body[data-focus-insp="1"][data-insp-has-sel="1"] .inspector::after {
 .pos-sec .pos-hint { margin-top: 6px; font-size: var(--fs-1); color: var(--fg-3); line-height: var(--lh-tight); }
 
 }
+@layer components {
+.stage-topbar .stage-badge {position:static;flex:none;white-space:nowrap;color:var(--fg-2);font-variant-numeric:tabular-nums;background:var(--bg-sunken);border-radius:var(--r-2);border-color:var(--line-1)}
+.stage-topbar .stage-badge :is(b,.sep) {color:var(--fg-2)}
+.stage-topbar .scene-crumb .chapter {min-width:0;max-width:22ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.replay-editor fieldset {border:0;border-top:1px solid var(--line-1);margin:10px 0 0;padding:10px 0 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;min-width:0}
+.replay-editor label {display:grid;min-width:0;gap:5px;color:var(--fg-2);line-height:1.5}
+.replay-editor label:first-child {grid-row:1;grid-column:1/-1}
+.replay-editor fieldset:has(button) label:first-child {grid-column:1/3}
+.replay-editor fieldset button {grid-column:3;grid-row:1;align-self:end}
+.replay-editor input {min-width:0;width:100%;font-variant-numeric:tabular-nums}
+.replay-editor [role=status] {color:var(--warn-ink);line-height:1.6}
+.replay-editor details {margin-top:16px;line-height:1.7}
+.replay-editor summary {cursor:pointer;color:var(--fg-2)}
+}

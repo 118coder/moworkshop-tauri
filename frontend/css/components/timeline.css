@@ -186,3 +186,15 @@
 .clip.trk-locked { cursor: not-allowed; }
 
 }
+@layer components {
+ #timelineWrap .tl-map {display:flex;align-items:center;gap:8px;height:26px;flex:none;background:var(--bg-sunken);border-block:1px solid var(--line-1);font-size:var(--fs-1)}
+ #tlChapters,#tlBack {height:22px;flex:none;cursor:pointer;font:inherit;background:transparent;color:var(--fg-2);border:none;padding:0 6px;line-height:20px}
+ #tlChapters {width:min(126px,25%);text-overflow:ellipsis}#tlChapters option{background:var(--bg-raised);color:var(--fg-1)}
+ #tlBack:not(:disabled):hover,#tlChapters:not(:disabled):hover {background:var(--hover);color:var(--accent-ink)}
+ #tlBack:disabled,#tlChapters:disabled {color:var(--fg-3);cursor:default}
+ .tl-overview-track{position:relative;flex:1;min-width:0;display:flex;align-items:center;overflow:hidden;height:100%}
+ .tl-overview-track #tlOverview{width:100%;margin:0;flex:1;min-width:0;height:16px;cursor:ew-resize;touch-action:none;accent-color:var(--accent);position:relative}
+ #tlViewport{position:absolute;top:1px;bottom:1px;border:1px solid var(--accent-line);background:var(--accent-soft);border-radius:var(--r-1);min-width:2px;pointer-events:none}
+ #tlViewport.choosing{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 28%,var(--bg-surface))}
+ #timelineWrap .tl-zoom .v{width:36px;font-variant-numeric:tabular-nums}
+}

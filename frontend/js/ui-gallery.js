@@ -253,7 +253,7 @@
       <section class="g-sec">
         <div class="g-sec-head">
           <h2 class="g-sec-title">04 开关 / 复选 / 单选 · Toggle</h2>
-          <p class="g-sec-desc">开关 <code>.toggle</code> 用 <code>on</code> 类表示打开，Lucian 皮肤下按下会「捏宽」、松开弹回；复选和单选沿用系统控件，但勾选色跟随强调色。</p>
+          <p class="g-sec-desc">开关 <code>.toggle</code> 用 <code>on</code> 类表示打开，开合反馈随当前皮肤的动效节奏；复选和单选沿用系统控件，勾选色跟随语义强调色。</p>
         </div>
         <div class="g-demo g-check-row">
           ${item('关', `<div class="toggle" role="switch" aria-checked="false" aria-label="开关示例（关）"></div>`)}
@@ -266,7 +266,7 @@
       <section class="g-sec">
         <div class="g-sec-head">
           <h2 class="g-sec-title">05 滑块 · Range</h2>
-          <p class="g-sec-desc">滑块用于音量、不透明度和时间轴缩放。普通版是紧凑圆钮；放进 <code>.modal</code> 表单里会换成表单版的大圆钮（Lucian 皮肤下 16px → 32px）。</p>
+          <p class="g-sec-desc">滑块用于音量、不透明度和时间轴缩放。主界面保留紧凑圆钮，弹窗表单按当前皮肤调整握把与轨道尺寸，键盘焦点会明确显示在圆钮上。</p>
         </div>
         <div class="g-demo g-row">
           ${item('普通（紧凑版）', `<div class="g-range"><input type="range" min="0" max="100" value="62"></div>`)}
@@ -277,7 +277,7 @@
       <section class="g-sec">
         <div class="g-sec-head">
           <h2 class="g-sec-title">06 分段控件 · Segmented</h2>
-          <p class="g-sec-desc">分段控件是凹陷槽 + 浮起的选中块，2–3 项最常用；<code>.seg-mini</code> 更紧凑；<code>.seg.mode-switch</code> 是顶栏的普通 / 专业 / AVG 模式切换，Lucian 皮肤下带滑动胶囊。</p>
+          <p class="g-sec-desc">分段控件是凹陷槽 + 浮起的选中块，2–3 项最常用；<code>.seg-mini</code> 更紧凑；<code>.seg.mode-switch</code> 是顶栏的普通 / 专业 / AVG 模式切换，反馈样式随当前皮肤统一。</p>
         </div>
         <div class="g-demo g-row">
           ${item('.seg · 2 项', `<div class="seg"><button class="active">预览</button><button>全质量</button></div>`)}
@@ -319,7 +319,7 @@
       <section class="g-sec">
         <div class="g-sec-head">
           <h2 class="g-sec-title">09 列表行与卡片 · Rows / Cards</h2>
-          <p class="g-sec-desc"><code>.audio-item</code> 是素材库的声音行（波形 + 名称 + 时长），<code>.style-card</code> 是风格包预览卡，<code>.empty</code> 是空状态（带 <code>&lt;strong&gt;</code> 标题时 Lucian 会画小插画），<code>.insp-sec</code> 是检查器的属性分组。</p>
+          <p class="g-sec-desc"><code>.audio-item</code> 是素材库的声音行（波形 + 名称 + 时长），<code>.style-card</code> 是风格包预览卡，<code>.empty</code> 是空状态，<code>.insp-sec</code> 是检查器的属性分组。</p>
         </div>
         <div class="g-demo g-row">
           ${item('.audio-item（BGM）', `<div class="audio-list g-audio-list"><div class="audio-item"><span class="waveform"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="an">雪夜旧宅 · BGM</span><span class="dur">02:14</span></div></div>`)}
@@ -368,7 +368,7 @@
       <section class="g-sec">
         <div class="g-sec-head">
           <h2 class="g-sec-title">12 浮层 · Overlays</h2>
-          <p class="g-sec-desc"><code>.toast</code> 是底部提示（成功 / 警告 / 错误），<code>.ctx-menu</code> 是右键菜单（<code>.is-open</code> 摆开态），<code>.ux-tip</code> 是 Lucian 的滑翔提示——悬停任意带 <code>data-tip</code> 的按钮就能看到，<code>.modal</code> 是弹窗外壳。</p>
+          <p class="g-sec-desc"><code>.toast</code> 是底部提示（成功 / 警告 / 错误），<code>.ctx-menu</code> 是右键菜单（<code>.is-open</code> 摆开态），统一工具提示会跟随带 <code>data-tip</code> 的按钮，<code>.modal</code> 是弹窗外壳。</p>
         </div>
         <div class="g-overlay-grid">
           <div class="g-overlay-card">
@@ -392,7 +392,7 @@
           </div>
           <div class="g-overlay-card g-overlay-wide">
             <span class="g-overlay-title">.ux-tip 滑翔提示</span>
-            <div class="g-tip-line">悬停这个按钮试试：<button class="btn small ghost" data-tip="这就是 Lucian 的滑翔提示">鼠标放上来</button></div>
+            <div class="g-tip-line">悬停这个按钮试试：<button class="btn small ghost" data-tip="统一工具提示：焦点和悬停都能触发">鼠标放上来</button></div>
           </div>
           <div class="g-overlay-card g-overlay-wide">
             <span class="g-overlay-title">Modal 弹窗外壳（标题 + 正文 + .modal-foot）</span>

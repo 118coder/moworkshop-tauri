@@ -406,3 +406,19 @@ body[data-mode="normal"] .en-menu kbd {
 }
 
 }
+
+@layer components {
+body[data-mode="normal"] :is(.rgl-area,.rgl-input,.rgl-highlight){font-size:var(--scriptSize,var(--fs-3))}
+body[data-mode="normal"] .rgl-o{color:var(--warn-ink)}
+body[data-mode="normal"] .rgl-r{color:var(--ok-ink)}
+html[data-script-palette]:not([data-script-palette="skin"]) body[data-mode="normal"] .rgl-highlight{background:var(--monokai-bg);color:var(--monokai-fg)}
+html[data-script-palette]:not([data-script-palette="skin"]) body[data-mode="normal"] .rgl-input{caret-color:var(--monokai-fg)}
+html[data-script-palette]:not([data-script-palette="skin"]) .rgl-highlight .rgl-b{color:var(--monokai-speaker)}
+html[data-script-palette]:not([data-script-palette="skin"]) .rgl-highlight .rgl-k{color:var(--monokai-keyword)}
+html[data-script-palette]:not([data-script-palette="skin"]) .rgl-highlight .rgl-m{color:var(--monokai-media)}
+html[data-script-palette]:not([data-script-palette="skin"]) .rgl-highlight .rgl-s{color:var(--monokai-sound)}
+html[data-script-palette]:not([data-script-palette="skin"]) .rgl-highlight .rgl-g{color:var(--monokai-move)}
+html[data-script-palette]:not([data-script-palette="skin"]) .rgl-highlight .rgl-c{color:var(--monokai-comment)}
+html[data-script-palette]:not([data-script-palette="skin"]) .rgl-highlight .rgl-o{color:var(--monokai-fx)}
+html[data-script-palette]:not([data-script-palette="skin"]) .rgl-highlight .rgl-r{color:var(--monokai-rich)}
+}

@@ -1,7 +1,7 @@
-# 摸工坊 HTTP API（v0.4.0）
+# 摸工坊 离线出片 · CLI / MCP 与 HTTP 接口
 
-所有接口都在 `http://127.0.0.1:<port>/api` 下，除 `GET` 外均为 `POST application/json`，返回 JSON。
-统一成功结构：`{ "ok": true, ... }`；失败：`{ "ok": false, "code": "E_xxx", "message": "..." }`（HTTP 4xx）。
+所有接口都在 `http://127.0.0.1:<port>/api` 下，除 `GET`、流式上传外，普通请求为 `POST application/json`，返回 JSON。
+普通数据接口成功结构：`{ "ok": true, ... }`；失败：`{ "ok": false, "error": { "code": "E_xxx", "message": "..." } }`（HTTP 4xx/5xx）。二进制文件与 JSON-RPC 单独处理。
 
 ## 1. 读取
 
@@ -27,9 +27,9 @@
 `timeline.segments[]` 每段：`{ line, label, start, end, scene:{background,sprites,bubbles,props,music,sfx,camera,weather,grade,flash,shake,glitch,dim,vignette,hp,dice,title,style} }`
 
 ### POST /api/export
-`{ doc, format: "rgl"|"srt"|"csv"|"json"|"manifest"|"xml", compat?: bool }`
+`{ doc, format: "rgl"|"rgl-echo"|"rgpj"|"media"|"chars"|"srt"|"csv"|"json"|"manifest"|"xml", compat?: bool }`
 → `{ ok, filename, content, mime, bytes, diagnostics, stats }`
-`compat=true` 时摸工坊扩展命令导出为注释，保证回声工坊可读。
+推荐 `rgl-echo`：不支持的扩展指令变成标记注释；`commented` 表示标记数量。保留注释才能还原。导出 `rgpj` 仅取内容，不是写回。不同格式的可选返回字段有差异，XML 是剪辑点清单，不是完整 PR 工程。
 
 ### POST /api/remap
 `{ oldRgl, newRgl, overrides }` → `{ ok, overrides }`（剧本改动后按行对齐覆盖层）
@@ -47,7 +47,7 @@
 | `POST /api/encode` | 帧清单参数 | 批量帧 → 编码（框架已备，前端批量出帧未接） |
 | `GET /api/frame-manifest` | — | 生成逐帧渲染清单（完整长片渲染用） |
 
-> 当前前端导出为**固定 10 秒预览**录制后转 MP4；完整长片渲染仍需前端批量出帧落盘，见交接文档「下一步」。
+> 导出 → 视频：整集、选段、当前画面和 10 秒快速录制是独立选项。离线导出使用 `/api/movie`，详见第 8 节。
 
 ## 3. 工程保存
 
@@ -58,6 +58,8 @@
 | POST | `/api/project/pack` | `{ doc? }` | 工程 + 引用素材按类型归类打包成 zip；返回 `{path, files, bytes, skipped, downloadUrl}` |
 | POST | `/api/rgpj/open` | `{ path?, episode? }` | 打开/切换回声工程剧集；返回 `{doc, summary, source:{kind,path,episode,episodes}, sourcePath, episode, episodes}` |
 
+直接写回是独立的 `POST /api/rgpj/save`：`{doc,path,episode,createOnly}`。写入本集及共享配置、角色和素材表；先备份到同级 `backup`。新增时请使用 `createOnly:true`；同名返回 409 `E_EPISODE_EXISTS`。只有明确允许写入时才能调用。不写源稿请使用新副本。
+
 ## 4. AI 助手
 
 ### POST /api/assistant
@@ -65,22 +67,206 @@
 规则式中文意图：加雨/雪/雾、推近、震屏、暗角、闪白、快慢、标题、旁白、删除、导出、MCP、特效、检查修复。
 `patch.rgl` 可直接替换当前剧本（前端会走 remap 保留覆盖层并支持撤销）。
 
-## 5. MCP（JSON-RPC 2.0）
+## 5. 不启动桌面的用法
 
-### POST /api/mcp
-- `initialize` → `{ protocolVersion, capabilities, serverInfo }`
-- `ping`、`tools/list`、`tools/call`、`resources/list`、`resources/read`、`prompts/list`
-- 工具调用示例：
+`moworkshop.exe` 为 CLI，中文的 `摸工坊.exe` 才是桌面版。下列命令在便携目录运行。`help` 列出入口；`tools` 返回可机器读取的说明、字段类型、枚举、上下限、读写提示和返回字段。剧本行号从 1 起，帧从 0 起，时间段按起点含、终点不含读取。没有指定项目时工具读内置示例。
 
-```json
-{ "jsonrpc":"2.0","id":1,"method":"tools/call",
-  "params":{ "name":"moworkshop_list_characters","arguments":{} } }
+```powershell
+.\moworkshop.exe help
+.\moworkshop.exe tools
+.\moworkshop.exe state
+.\moworkshop.exe call get_script --args '{"line":1,"limit":3}'
+.\moworkshop.exe call frame --args '{"frame":0}'
+.\moworkshop.exe episodes 'E:\示例\工程.rgpj'
+.\moworkshop.exe validate 'E:\示例\工程.rgpj' --episode '第1集' --json
+.\moworkshop.exe mcp --project 'E:\示例\工程.rgpj' --episode '第1集' --projects 'E:\示例\副本'
 ```
 
-stdio 转发：`moworkshop.exe mcp --url http://127.0.0.1:8799`，逐行读 JSON-RPC 请求并转发到 HTTP 端点。
+用 PowerShell 7；较早的 shell 不便传 JSON 时，将 UTF-8 参数写入文件并指定 `--args '@参数.json'`。`call` 可不带 `moworkshop_` 前缀，单次调用退出即释放快照。`--project` 可读 RGPJ、RGL、工程目录、project.json；纯文本不自带素材和角色表。`validate` 未通过退出码 1，参数或执行失败退出码 2，错误写 stderr。`--out` 是显式写文件，指定新路径避免覆盖。
 
-## 6. 安全说明
+## 6. MCP / JSON-RPC 2.0
 
-- 素材接口只允许读取“当前工程目录、其父目录、已登记素材所在目录”，`canonicalize` 后必须落在白名单内。
-- 服务只监听本机，不对外网开放；不做任何 GitHub/网络外发。
-- `.rgpj` 与原始素材始终只读。
+默认 `mcp` 走逐行标准输入/输出，在进程内执行；常规命令和渲染预检无需浏览器或端口，只有实际出片会启动无头浏览器和临时回环服务。保持同一个进程完成编辑。每个请求占一行，例如：
+
+```jsonl
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"review","version":"1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"moworkshop_state","arguments":{}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"moworkshop_timeline","arguments":{"line":1,"limit":5}}}
+```
+
+1. 先查看 `state` 的范围、帧率、统计、诊断和 `revision`；再用 `get_script`、`timeline` 分段读；`frame` 给出出场与常驻气泡等状态，不返回像素。`list_characters`、`list_media`、`catalog` 查可用对象。
+2. `get_project` 返回当前文档，`set_project` 替换快照；`insert_line`、`replace_line`、`delete_line` 只操作单行，插在最前用 `afterLine:0`。通过 `add_fx` 或 `set_override` 处理覆盖层。每次写建议带上上次返回的 `ifRevision`，并在成功后换成新的 `revision`。
+3. `compile`、`validate`、`list_diagnostics` 检查结果。成功调用不等于稿件可用，还应查 `structuredContent.ok` 和诊断。`export` 返回文本，`restore_script` 还原标记，不自动改稿。独立 RGL 不包含全部覆盖与媒体；要留存请用 `save_project` 新建副本，已存在的名称不覆盖。
+4. `ping`、`resources/list`、`resources/read`、`prompts/list`、`prompts/get` 可用。响应从 `result.structuredContent` 取对象，也有 `content` 文本。合法通知不回复。解析失败 -32700，方法不存在 -32601，参数/工具名不合法 -32602。工具业务失败看 `result.isError` 与 `_meta.code`：`E_CONFLICT` 重读，`E_RANGE` 检查行帧，`E_ARGUMENT` 查 schema，`E_SAVE` 检查目录与同名。
+5. 仅要接入现有本机服务时，使用 `mcp --url http://127.0.0.1:8787`，端口按实际替换，不能同时带 `--project`。HTTP 入口 `POST /api/mcp`；`GET /api/mcp/tools` 返回工具清单。服务快照可能被下一次界面编译替换，**不是双向控制当前窗口**。重要修改优先使用独立进程并保留副本。
+
+### 6.1 搜索、规划、合成与回填
+
+本版 30 个工具，参数以随包 `工具契约.json` 或 `tools/list` 为准。`state` 的 `workflow` 给出建议次序，另有 `totalLines / totalFrames / maxTrack / quiet`。`find` 搜索原稿（不是界面翻译的别名），传非空 `query`、可选 `track`、`line`、`limit`（默认 20，至多 200），`matches` 给行号、起止帧、轨道、原文摘要。对 `find`、`timeline`、`voice_plan`，下一页从上次返回的 `nextLine` 开始，0 表示结束。
+
+```powershell
+.\moworkshop.exe call find --project 'E:\示例\第一集.rgl' --args '{"query":"车站","limit":10}'
+.\moworkshop.exe call voices
+.\moworkshop.exe call voice_plan --project 'E:\示例\第一集.rgl' --args '{"line":1,"limit":200}'
+.\moworkshop.exe call synthesize --args '{"line":1,"doc":{"rgl":"[小雨]:车来了。{*}"},"voice":"auto"}'
+```
+
+最后一条是**预检**，不会生成文件，也不验证本机是否安装指定语音。真实合成使用 Windows 语言包，不连接云端：
+
+1. `voices` 返回 `available / reason / voices[{name,language}]`。`voice_plan` 可传 `doc`，否则读快照。`limit` 限制扫描的源行数（默认 200，上限 1000），不是命中条数。即使 `items` 为空也按 `nextLine` 翻页。整集 `quiet` 或行 `reason` 非空则跳过。`marked` 指待配音星标；默认取第一位角色及差分，`{*指定发言}` 优先于显示文字。
+2. 在持久 `mcp` 会话中先 `state`；计划确认后再调用下例，行号与版本必须替换为实际值。`generate:true` 将 WAV 写到 `--projects` 下 `.moworkshop/voice`，文件独占新建。`apply:true` 另回填当前快照，要求 `generate:true` 且不传 `doc`。仅想试听就省略 `apply`，用返回的 `replacement` 配合 `replace_line` 与原 `ifRevision` 回填，避免再次生成。`save_project` 新建副本才保存快照。
+
+```jsonl
+{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"moworkshop_synthesize","arguments":{"line":8,"voice":"auto","rate":1,"pitch":1,"generate":true,"apply":true,"ifRevision":"替换为上次的版本"}}}
+```
+
+3. 省略 `voice` 沿用角色表；`auto` 按中英文选声，或传 `voices` 实际返回的名称。语速和音调均为 0.5–2 倍。结果含 `generated / applied / voice / rate / pitch / seconds / path / replacement`。`E_VOICE` 先检查禁读、已有录音、星标、单句 500 字上限、本机声音或目录权限。冲突重读版本，不盲目重试写操作。撤销只还原文本，不删除录音。跨机使用请带媒体一起打包。
+
+### 6.2 普通模式多选文件
+
+网页内同源请求 `POST /api/media/upload?name=<经编码的文件名>`，请求头 `X-MW-Video: 1`，请求体为单个文件的原始字节。单文件上限 256 MiB，图片 PNG、JPEG、WebP、GIF，音频 WAV、OGG、MP3、M4A、FLAC，字体 TTF、OTF。返回 `{ok:true,path}`；这一步只将文件复制到 `.moworkshop/media`，不编辑工程。界面按选中顺序逐个复制，再整批写入素材表。中断时已复制的文件保留。手工粘贴路径只创建引用，不复制文件，也不保证可访问。
+
+### 6.3 角色总表：预览、提交与回读
+
+`call character_rows --args '{"query":"甲","limit":50}'` 返回 `items`（`row/name/subtype/values`）、`editable`、`totalRows`、`nextRow` 和 `revision`。`row` 是角色表的物理行号，并非剧本行号：表头为 1，数据从 2 起，空行也计入行号。`totalRows` 含表头，`nextRow` 为 0 表示没有下一页。`query` 跨列匹配，`limit` 1–500，默认 100。纯文本工程没有角色表时请先导入工程。
+
+1. 先调用 `character_rows`，从 `items` 选择具体行号。`editable` 列出可编辑属性，不允许在这里修改角色名或差分名。`list_media` 查素材类型和名称。
+2. 例如 `call batch_characters --args '{"rows":[2,4],"field":"SpeechRate","value":"35"}'` 只返回 `changes`（每项包含角色、差分、行号、原值和新值），`applied:false` 不写会话。`rows` 需要 1–2000 个互不重复的整数。`value` 必须是非空单行字符串。语速、音调只接受 -500 到 500 的整数。`Animation` 使用有文件路径的立绘素材，`Bubble` 使用气泡素材，两者均可填 `NA` 解除指定。立绘路径与角色表一起更新。
+3. 发送到同一 `mcp` 进程：`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"moworkshop_batch_characters","arguments":{"rows":[2,4],"field":"SpeechRate","value":"35","apply":true,"ifRevision":"替换为读取时的 revision"}}}`。任一行不合法则整批拒绝。`applied:true` 只改会话；重读 `character_rows` 确认后才用 `save_project` 另存。一次性 `call` 不保留更改。
+4. `-32602` 检查参数和重复行号；`E_RANGE` 重新选择有效物理行；`E_CHARACTER` 核对表头、列名、版本参数、值及素材类型；`E_CONFLICT` 重读版本、重新预览，不要直接重试旧行号。
+
+画面边界：`frame` 返回编译出的场景和提示，不包含图片透明像素测量、相机投影及最终画面。模板的 `自由叠放:true` 允许角色重合；未设置时渲染器按起始左右顺序避让，原关键帧不被修改。实际几何验收使用无头浏览器，不将原始场景当作最终像素。
+
+### 6.3.1 聊天窗历史
+
+`ChatWindow` 的剧集内消息历史按母窗分别保存，不把地点常驻框或其他窗口算进去。`<bubble>:母窗` 重显当前历史；`<bubble>:母窗("子键#头文本","正文")` 追加一条；带 `ChatWindow:子键` 的角色对白也会追加。`<clear>:母窗` 只清目标窗的记录，当前已显示的画面要到下一次裸放置或对白才换成新历史，与原版对象语义一致。
+
+编译结果顶层有 `chatWindows[]`。每条画面气泡的 `chatHistory` 是快照下标，用它到 `chatWindows[chatHistory]` 取母窗内容区、对齐、头像和 `messages[]`。消息顺序是旧到新，键分别为 `key`、`align`、`animation`、`bubble`。消息的 `startFrame/effect/effectFrames` 足以从任意帧复现逐字与 `run` 滚动，不需要先连续播放。无效子键会报 `W_CHAT_KEY`，带参数放置缺少 `子键#头文本` 会报 `E_CHAT_KEY`。
+
+`moworkshop_frame` 同时返回本次编译的 `chatWindows`，避免只拿到下标却无法解析；`moworkshop_compile` 的完整时间轴包含同一组快照。前端和离线出片共用这份数据，连续播放与直接跳到同帧应得到相同消息位置。
+
+### 6.4 回放与配音过滤
+
+- `moworkshop_compile`、`moworkshop_frame`、`moworkshop_export`、`moworkshop_render` 输入可传 `diceMode`（默认 `COC`，出目 ≤ 目标；`DND`，出目 ≥ 目标；`ruleless`，不判定）和 `diceThreshold`（单端比例 0～0.5，默认 0.05）。只影响本次结果，不改剧本、工程或会话版本。CLI 用 `call` 传同一参数。桌面偏好不会自动传给外部 CLI/MCP。HTTP `/api/compile`、`/api/frame-manifest`、`/api/export` 的编译结果也可用这两个顶层字段；纯文本导出不改原始指令。非法参数：MCP `-32602`；HTTP 编译 `400 E_DICE_RULE`。
+- 传 `doc` 时 `rgl` 必填，`config` 可只给 `frameRate`，其余默认为 1920×1080、30 帧/秒与内置图层序。读取 `segment.scene` 或 `timeline.segments[].scene`。事件 `start` 包含、`end` 不包含，使用事件自己的区间，不是被剪开的片段时长。`frame-manifest` 在 `segments[]` 上直接列出 `dice` 和 `hp`。
+- `<dice>:(检定名称,面数,目标或NA,出目)` 默认 5 秒；`scene.dice` 不活动时为 null。`items[]` 含 `label/faces/target/points/roll/level/success`。`roll` 使用剧本出目，允许 0。`target` 为空或设置不判定时看 `level=无检定`，不要用 `success` 判断失败。两端为 `出目/面数 ≤ 阈值` 或 `> 1-阈值`。前端同时显示前四项，更多仍保存在剧本和数据里。`W_DICE_LIMIT` 提醒分行，`E_DICE` 表示格式、面数或范围错误。
+- `<hitpoint>:(角色,上限,起点,终点)` 默认 4 秒。第四项**不是扣减量**。兼容老稿负数表示相对扣减，在回声版脚本中该扩展按注释保留。`scene.hp[角色]` 包含 `begin/finish/max/delta/start/end`，`current` 为兼容原字段，等于起点；`delta=finish-begin`。起终点不得相同或越界，否则 `E_HITPOINT`。离场后删除该角色记录。
+- `voice_plan` 与 `synthesize` 可传 `maskedSymbols`，最多 128 个 Unicode 字符，在提取星标提示后按字符过滤，只影响朗读。两次调用须传相同的值。过滤后为空会跳过，不绕过已有配音和禁读保护。
+
+PowerShell 示例（在便携目录使用，PowerShell 7）：
+
+```powershell
+.\moworkshop.exe call frame --args '{"doc":{"rgl":"<dice>:(意志,20,12,20)","config":{"frameRate":24}},"frame":96,"diceMode":"DND"}'
+.\moworkshop.exe call voice_plan --args '{"doc":{"rgl":"[甲]:早～★"},"maskedSymbols":"～★"}'
+```
+
+预期分别为 `roll:20, level:大成功` 和 `text:早`。用 `moworkshop.exe tools` 或 MCP `tools/list` 获取每个工具的输入、输出、读写约束；本地副本见同目录 `工具契约.json`。偏好迁移只由本地页面读取用户选择的 JSON，接口不读取桌面或回声的配置文件。
+
+
+### 回声工程的时间基准
+
+通过 `.rgpj` 读取的工程带有 `meta.author = 回声工坊工程` 的来源标记。此时角色表的 `SpeechRate` 是合成语音偏移，不再作为每分钟字数参与估时，也不修改角色表原值。默认文字速度使用 `speech_speed`，行上指定 `textSpeed` 时优先采用；真实原声时长和手填帧数仍有优先权。普通摸工坊工程继续支持角色表正数作为绝对字速。保存为普通文档时如果另改作者、去掉标记，CLI 不一定能推断原来的来源。测试样例《慢了十三分钟》在 30 fps 下为 2,587 帧。
+
+## 7. 使用边界
+
+- 本地服务用于可信机器。工程与素材路径可能出现在接口结果中，不要共享原始会话记录。
+- 自动保存和 `save_project` 不等于回写原 RGPJ；写回之前确认路径。原始媒体不随剧本文本迁移。
+- 云端 AI 或外部语音服务不是运行本地工具的前提；不要把密钥写入剧本或参数文件。
+
+
+## 8. 无窗口导出像素和整集声音
+
+```powershell
+$src = 'E:\网页小工具\摸工坊\内部测试\离线出片-十三分钟-20261214\慢了十三分钟·有声版.rgpj'
+.\moworkshop.exe state $src
+.\moworkshop.exe render $src
+.\moworkshop.exe render $src --projects 'E:\样片' --args '{"format":"png","start":188,"width":1280,"generate":true}'
+.\moworkshop.exe render $src --projects 'E:\样片' --args '{"start":90,"end":180,"srt":true,"generate":true}'
+.\moworkshop.exe render $src --projects 'E:\样片' --args '{"width":1280,"srt":true,"generate":true}'
+```
+
+`render 文件` 等价于 `call render --project 文件`。若有多集，先 `episodes`，再传 `--episode`。默认 `--projects` 是运行目录下的 projects，出片文件都在其「成片」子目录；`--out` 仅保存命令返回的 JSON。便携包自动找同级 frontend，源码构建可传 `--frontend` 指向可信前端目录。未指定文件时 `call` 和 MCP 使用当前快照或内置示例。不要把不同工程的相对路径混用。
+
+`tools/call` 名称 `moworkshop_render`。**先预检，再决定是否执行**。例：
+
+```json
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"moworkshop_render","arguments":{"format":"mp4","width":1280,"audio":true,"srt":true,"generate":false}}}
+```
+
+- `doc` 可选，只用于本次渲染，不换快照。`ifRevision` 对比当前会话快照；显式传 doc 时，返回的 revision 属于本次编译文档。需连续编辑就先 `get_project`，再 `set_project`，最后 `state` 获取版本。永不将成片回写工程。
+- 默认 `generate:false`，返回 `ready/missing`、`start/end/frames/fps/seconds`、`width/height`、`directory`。只检查工程编译、区间、程序路径，不事先解码所有媒体或探测编码器能力。`generate:true` 同步等待发布，成功看 `generated:true`、`path`、`subtitle`、`warnings`；无字幕时 subtitle 为空字符串。长片请放宽客户端超时，或用下方异步 HTTP。不要把超时当成没有生成文件而立即重试。
+- `format` 默认 `mp4`。区间 `[start,end)` 含起点、不含终点，默认整集；`png` 仅一帧，默认 `end=start+1`。`width` 默认工程宽，偶数 160–3840，高度按工程比例取偶数，限 90–3840。帧率跟随工程，1–120。`crf` 为整数 0–51，默认 18，越小越清晰。`audio:true` 混合已绑定录音、音乐、音效与可解码视频声音，`false` 不建音轨。`srt:true` 追加同名外置字幕，截入对白从选段零点开始。PNG 忽略音频、字幕与 CRF。`biaSize` 0.03–0.07、`heartGap` 0.0085–0.031，检定参数同第 6 节。
+- MCP 参数错误 `-32602`，版本冲突 `E_CONFLICT`，帧越界 `E_RANGE`，素材或渲染错误 `E_RENDER`。CLI 对工具错误返回 stderr JSON，读取 `error.code` 与 `error.message`；本地参数、文件读取等普通错误的 `error` 也可能是字符串，退出码 2。不要解析自然语言推断任务状态。
+- `POST /api/movie` 发 `{"action":"plan","options":{"doc":{"rgl":"<wait>:30"}}}`；把 `plan` 改为 `start` 开始异步任务，`options` 与工具参数同型，但必须给 doc，生成由 action 决定，HTTP 此处不校验会话版本，按传入的文档快照执行。可在顶层提供已登记工程的 `source` 路径用于解析 `@/`。再发 `{"action":"status","id":"启动返回的 job.id"}` 或 `cancel`，每 0.5–1 秒查询至 `job.terminal:true`。HTTP 成功只表示取回状态，须检查 `job.ok/generated/phase/message`；`done` 为已交画面数，不表示混音完成。取消不等于立即终止，发布后不撤回。请求错误为 `400 E_RENDER`，跨站出片请求 `403 E_ORIGIN`。同一服务一次一个任务，最多暂存 32 条，不能跨进程续传。
+- 出片用本机 Edge/Chrome（可设置 `MW_BROWSER` 绝对路径）临时无头实例；MP4 还需本机带 libx264、AAC 的 FFmpeg（可设置 `MW_FFMPEG`），未捆绑。输出盘须支持硬链接，建议本机 NTFS。CLI 限启动工程目录、该工程媒体表直接列出的本机文件及本机素材库；外部路径不可用时请先整理工程包。不要中途退出。画布以 1920×1080 合成后再缩放；实时系统朗读需先生成并回填 WAV。单个媒体文件超过 256 MiB 时不解码其音轨，视频记录警告，独立音频报错；先拆分或单独挂载音轨。8 秒分段混音仍需解码单个音频，长片要预留内存。
+
+## 素材找回：先看，再选，最后另存
+
+每次针对当前文档或 `.rgpj` 的指定一集，不会自动改写整本。`relink`、`call relink_media` 和 `mcp --project` 都可用 `--media-root` 授权搜索本机素材目录；可重复，不会自动扫描。下面是 PowerShell 7 示例。服务器返回的 `id` 不要拆开推断，直接原样带回。
+
+```powershell
+$cli = '.\moworkshop.exe'
+$src = 'E:\示例\分镜\project.json'
+$root = 'E:\示例\新素材'
+$flags = @('relink', $src, '--media-root', $root, '--projects', 'E:\示例\修复副本')
+& $cli relink $src
+$opts = @{directories=@($root)}
+$scan = & $cli @flags --args ($opts|ConvertTo-Json -Compress) | ConvertFrom-Json
+$scan.missing | Format-Table name,field,line,path,status,count
+# 示例只预览一个唯一候选；有重名时先人工核对路径。
+$item = $scan.missing | Where-Object status -eq 'unique' | Select-Object -First 1
+if ($item) {
+  $opts.ifRevision = $scan.revision
+  $opts.choices = @(@{id=$item.id;path=$scan.candidates.($item.group)[0]})
+  $preview = & $cli @flags --args ($opts|ConvertTo-Json -Depth 6 -Compress) | ConvertFrom-Json
+  $preview.changes | Format-List
+  if ($preview.changes -and (Read-Host '核对路径，输入 YES 另存') -ceq 'YES') {
+    $opts.apply = $true
+    $saved = & $cli @flags --args ($opts|ConvertTo-Json -Depth 6 -Compress) --copy '修复稿01' | ConvertFrom-Json
+    if ($saved.copy) { & $cli relink $saved.copy }
+  }
+}
+```
+
+- 大批量改用 `--args '@E:\示例\选择.json'`。每次最多传 16 个目录、5000 条选择。`directories:["@/"]` 指工程目录；无根快照不能用。`authorized` 是启动时额外授权的范围，不支持整盘或网络路径。搜索最多访问 60000 项、总命中 10000 个、每名保留 128 个；跳过链接与不可读目录。`complete:false` 说明有跳过或截断，缩小范围复查，不能当成“没有其他同名”。
+- 空参数返回 `checked / unsupported / missing / root / revision`。媒体表、台词直引声音、音乐、视频、粒子贴图、演出非文字素材与图层差分、独立立绘和单句音乐使用相同的检查和打包定位。`line` 从 1 起，独立立绘的 `line=0`。不检查无扩展名别名、序列通配符、未知格式和网络路径；不验证解码或内容是否一致。
+- `missing[].group` 是 `candidates` 的小写文件名键；`missing` 无候选，`unique` 完整扫描且只有一处原路径与一份候选，`choose` 需要人工判断。不同旧路径同名时，即使只找到一份也不代选。`changes` 是新旧值，预览不写；提交必须再次给目录、`choices`、`ifRevision`、`apply:true`。返回的缺失列表描述**提交前**，提交后请重新检查。`E_RELINK` 检查类型、候选、特殊符号、重复选择和目录权限；`E_CONFLICT` 重新读取与预览；`E_SAVE` 换新副本名。单独视频或粒子指令路径不能有逗号、等号或竖线。
+- MCP 工具名为 `moworkshop_relink_media`。在同一 stdio 会话检查、预览、提交，只改快照；再调用 `moworkshop_save_project`，参数 `name`、`linkMedia:true`、提交后的 `ifRevision`。CLI `relink` 带 `apply:true` 必须同时用 `--copy`，自动开启 `linkMedia`。已有相对文件在副本中指向原文件绝对位置；不搬文件、不能据此删除原目录。跨电脑应发工程包，连同 `projects/.moworkshop` 内引用的库文件一起带走。
+- 工作台 `POST /api/media/relink` 接收 `{doc,source?,options}`，`source` 为当前文件，`options` 同上述参数；用户可手填有效本机路径。确认后 `updated` 返回媒体表、剧本、立绘和覆盖层，不代写磁盘。`GET /api/project/load` 的 `mediaSource` 可随 `POST /api/project/save` 传回，异目录另存时保持在线相对资源。`GET /api/media/check`、`GET /api/media/scan?dir=...&names=...` 为兼容接口。新集与旧集可能共用媒体表，写回 `.rgpj` 前请单独核对。
+
+
+## 从稿件新建多集工程（smart）和只读选集（project_library）
+
+在便携目录运行。以下第一段只预览；用原稿文件和已有工程库的完整路径。不要把名为 `planId` 的预览标识当成 `revision`。PowerShell 通过参数文件也能避免旧宿主丢失 JSON 引号。
+
+```powershell
+$exe = '.\moworkshop.exe'
+$source = 'E:\网页小工具\摸工坊\内部测试\智能建项-末班渡船-20261214\末班渡船·原稿.txt'
+$library = (Resolve-Path '.\projects').Path
+$plan = & $exe smart $source --projects $library | ConvertFrom-Json
+$plan | Format-List name,format,lines,speakers,episodes,warnings,target,exists,planId
+```
+
+确认路径、同名、首末句和角色后，下面才新建。若第一次指定了 `--args`，必须保留原参数再加两项，而不是删掉原参数。示例只适用于上面未指定参数的预览。
+
+```powershell
+if (!$plan.ok -or $plan.exists -or !$plan.planId) { throw '先检查预览，改名后重新预览' }
+$ticket = Join-Path $library ([guid]::NewGuid().ToString()+'.json')
+try {
+  [IO.File]::WriteAllText($ticket,(@{generate=$true;planId=$plan.planId}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+  & $exe smart $source --projects $library --args ('@'+$ticket)
+} finally { Remove-Item -LiteralPath $ticket -ErrorAction SilentlyContinue }
+& $exe call project_library --projects $library
+```
+
+- CLI `smart` 从 UTF-8 文件取 `text`，缺省 `name` 取去扩展名的文件名。MCP `moworkshop_smart_project` 直接传 `{"name":"渡口","text":"甲：开船吗？\n乙：再等等。","template":"street","perEpisode":8}`；成功预览时 `generated:false`，`path` 为空，`target` 是拟建路径。`episodes.start/end` 特指**从 1 起、两端都包括**的发言序号，不是帧。写入时原参数、原库不变，加 `generate:true` 和预览返回的 `planId`。成功返回 `generated:true` 和 `path`，不切换当前会话。只新建、不覆盖同名文件；需要支持硬链接的本地工程库。`ifRevision` 可选，保护会话快照，不能替代计划校验。
+- `format` 默认 `auto`，根据首个可识别发言头锁定。可指定 `dialogue` 姓名冒号、`plain` 逐行旁白、`qqexport / qqchannel / qqcopy / sealdice / fvtt / rgloid / rendered`。混合样本先核对行数和首尾；此处是**提取对白**，保留原剧本命令请走正常打开，不走日志导入。4 MiB、50000 条、512 人、单句 8192；`perEpisode` 默认 200，0 不分集，最多 500 集。`keepSource` 默认关闭，打开后原稿保存在 `moworkshopSource`，分享前注意账号、聊天隐私，预览和生成稿本身也可能包含姓名或正文。
+- `template` 为 `study / street / caption / rgint`。CLI 两次都用 `--template-file` 指定可信 `main.rgint`（≤512 KiB），自动带上 `assetDir`。MCP 外部模板传 `template:"rgint"`、`rgint` 原文及本机绝对素材目录 `assetDir`，可选 `includeExample:true` 把例稿单列；例稿不参与正文逐集编译。仅链接素材，不复制、不保证文件存在或字体可用。`cover` 可选封面路径。
+- `moworkshop_project_library` 空参数列当前库，`offset` 从 0 开始、`limit` 默认 40，最多 200，`next:0` 结束。按返回的完整 `file`（含 `.rgpj`，不是绝对路径）查 `episodes`；追加 `episode` 和 `readDoc:true` 只读取该集 `doc`，不自动载入。需编辑请显式 `set_project` 或 `mcp --project 路径 --episode 集名`。桌面 `/api/projects` 可列工程，`POST /api/rgpj/open` 传 `path`、`inspectOnly:true` 只查集名；打开时指定未知集不再悄悄回落到第一集。
+- 错误：`-32602` 检查工具字段和类型，`E_SMART` 核对姓名、格式、模板、上限、同名和文件系统，`E_LIBRARY` 重新列出工程库核实文件和集名，`E_CONFLICT` 表示预览或版本已失效，读取状态并重新预览。精确参数见随包 `工具契约.json`。CLI 非零退出时先处理报错，不继续发布。
+
+## 时间轴定位：同名章节与区间
+
+`moworkshop_state`、`moworkshop_compile`、`moworkshop_validate` 均返回按时间排列的 `chapters`。例如 `{"title":"码头","line":3,"start":10,"end":22}` 表示第 3 行 `#s` 开始，覆盖第 10 至 21 帧。行号从 1 起，帧号从 0 起，区间不含 `end`。同名章节用 `line` 区分，不要拿标题当唯一键。修改后重新读 `state`，用新的 `revision` 和位置。不要和 `smart_project.episodes` 从 1 起、两端都含的发言序号混用。

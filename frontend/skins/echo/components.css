@@ -1,0 +1,259 @@
+@layer skin {
+/* ============================================================
+   回声工坊视觉层（RplGen Studio 风格）
+   ------------------------------------------------------------
+   只改外观：没有动任何尺寸、间距、定位和排版属性；唯一的例外是普通模式搜索框的
+   min-width（窄窗口下防止按钮互相盖住，见下方注释）。
+   颜色一律走 tokens.css 里的契约 token 或本皮肤自己的 --ec-* 色槽。
+   出处与「新增设计决策」清单见同目录 README.md。
+   ============================================================ */
+
+/* ---------- 左侧导航栏：success 色导航栏 + 选中项左侧的 primary 竖条 ----------
+   原版竖条 5×60 贴在 60×60 的导航按钮左侧；这里图标栏窄，按比例收到 4px。 */
+body[data-mode="normal"] #echoRail { background: var(--bg-rail); }
+.echo-rail { background: var(--bg-rail); border-right: 0; }
+.echo-rail .rail-logo { color: var(--fg-rail-active); }
+.echo-rail .rail-btn { border-radius: var(--r-2); color: var(--fg-rail); }
+.echo-rail .rail-btn:hover { background: var(--rail-hover); color: var(--fg-rail-active); }
+.echo-rail .rail-btn.active,
+.echo-rail .rail-btn.active:hover {
+  background: var(--rail-hover);
+  color: var(--fg-rail-active);
+  border-radius: 0;
+  box-shadow: inset 4px 0 0 var(--accent);
+}
+
+/* ---------- 顶栏：窗口底色 + 一条 border 线 ---------- */
+.topbar { background: var(--bg-raised); border-bottom: 1px solid var(--line-1); }
+.topbar .brand-mark { border-radius: var(--r-2); background: var(--accent); }
+
+/* ---------- 分段控件 / 面板页签：Notebook primary 的习惯——选中 = 实心主色 + 白字 ---------- */
+.seg, .seg-mini { background: var(--bg-sunken); box-shadow: inset 0 0 0 1px var(--line-1); }
+.seg button.active, .seg-mini button.active,
+.seg button.active:hover, .seg-mini button.active:hover {
+  background: var(--ec-solid);
+  color: var(--fg-on-accent);
+  box-shadow: none;
+}
+.seg button.active svg, .seg-mini button.active svg { color: var(--fg-on-accent); }
+.topbar .seg.mode-switch { border-radius: var(--r-3); }
+.topbar .seg.mode-switch button,
+.topbar .seg.mode-switch button.active { border-radius: var(--r-2); }
+
+.lib-tab.active, .dock-tab.active, .insp-tab.active {
+  background: var(--ec-solid);
+  color: var(--fg-on-accent);
+}
+.lib-tab.active:hover, .dock-tab.active:hover, .insp-tab.active:hover {
+  background: var(--ec-solid-hover);
+  color: var(--fg-on-accent);
+}
+.lib-tab.active svg, .dock-tab.active svg, .insp-tab.active svg { color: var(--fg-on-accent); }
+body[data-mode="avg"] #avgStudio .avg-tab.active { background: var(--ec-solid); color: var(--fg-on-accent); }
+
+/* ---------- 按钮：light 实心底 + border 描边；主操作 primary 实心；危险 danger 实心 ----------
+   全部没有阴影、没有顶部高光（ttkbootstrap 按钮是纯平的）。 */
+.btn {
+  background: var(--ec-btn);
+  border-color: var(--ec-btn-edge);
+  color: var(--ec-btn-fg);
+  box-shadow: none;
+}
+.btn:hover { background: var(--ec-btn-hover); border-color: var(--ec-btn-edge-hover); }
+.btn:active { background: var(--ec-btn-press); border-color: var(--ec-btn-edge-hover); }
+.btn.small { border-radius: var(--r-2); }
+
+.btn.ghost { background: transparent; border-color: var(--ec-outline); color: var(--fg-1); }
+.btn.ghost:hover { background: var(--hover); border-color: var(--fg-2); }
+.btn.ghost:active { background: var(--press); }
+
+.btn.primary {
+  background: var(--ec-solid);
+  border-color: transparent;
+  color: var(--fg-on-accent);
+  box-shadow: none;
+}
+.btn.primary:hover { background: var(--ec-solid-hover); }
+.btn.primary:active { background: var(--ec-solid-press); box-shadow: none; }
+
+.btn.danger {
+  background: var(--ec-danger-solid);
+  border-color: transparent;
+  color: var(--fg-on-accent);
+}
+.btn.danger:hover { background: var(--ec-danger-solid-hover); border-color: transparent; }
+.btn.danger:active { background: var(--ec-danger-solid-press); border-color: transparent; }
+
+.btn.icon { background: transparent; border-color: transparent; color: var(--fg-2); }
+.btn.icon:hover { background: var(--hover); border-color: transparent; color: var(--fg-1); }
+.btn.icon:active { background: var(--press); border-color: transparent; }
+.btn.icon.active { background: var(--press); color: var(--accent-ink); }
+
+.btn:disabled, .btn.primary:disabled, .btn.ghost:disabled, .btn.danger:disabled, .icon-btn:disabled {
+  background: var(--bg-sunken);
+  border-color: transparent;
+  color: var(--fg-disabled);
+  box-shadow: none;
+}
+
+.icon-btn:hover { background: var(--hover); }
+.icon-btn:active:not(:disabled) { background: var(--press); }
+.icon-btn.active { background: var(--accent-soft); color: var(--accent-ink); }
+
+.play-btn { background: var(--ec-solid); color: var(--fg-on-accent); box-shadow: none; }
+.play-btn:hover { background: var(--ec-solid-hover); }
+.play-btn:active { background: var(--ec-solid-press); box-shadow: none; }
+
+.ai-btn { border-radius: var(--r-3); background: var(--ec-btn); color: var(--ec-btn-fg); }
+.ai-btn:hover { background: var(--ec-btn-hover); }
+.ai-btn:active { background: var(--ec-btn-press); }
+
+/* ---------- 其余「主色实心 + 白字」的控件：底色统一换成带白字够 4.5 的 --ec-solid ----------
+   亮色主题里 primary #158cba 上白字只有 3.82；线条、聚焦环、滑块、进度条仍用原色。 */
+#swDrawer,
+#avgBlocks .avg-toolbar #swCompose,
+#avgStudio .avg-toolbar [data-avg-act="insert"],
+#perfLib .pf-group.active,
+#dubRun.primary:not(:disabled), #dubApply.primary:not(:disabled),
+#mwRelink .rel-primary,
+.pos-sec .pos-cell.on,
+#composer button.primary,
+.ai-input .send,
+.ai-orb { background: var(--ec-solid); color: var(--fg-on-accent); }
+/* 危险色实心 + 白字同理（#ff4136 上白字只有 3.46） */
+#cmWarn { background: var(--ec-danger-solid); color: var(--fg-on-accent); }
+
+/* ---------- 输入框：白底（inputbg）+ border 描边，聚焦换 primary ---------- */
+.input, .select, .textarea,
+input[type="text"], input[type="number"], select {
+  background: var(--ec-input-bg);
+  border-color: var(--line-2);
+  border-radius: var(--r-3);
+}
+.input:hover, .select:hover, .textarea:hover,
+input[type="text"]:hover, input[type="number"]:hover, select:hover { border-color: var(--fg-3); }
+.input:focus, .select:focus, .textarea:focus,
+input[type="text"]:focus, input[type="number"]:focus, select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--focus);
+}
+.input:disabled, .select:disabled, .textarea:disabled { background: var(--bg-sunken); color: var(--fg-disabled); }
+
+/* ---------- 滚动条：secondary 圆头（secondary-round） ---------- */
+::-webkit-scrollbar-thumb { background: var(--ec-secondary); background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--fg-2); background-clip: content-box; }
+::-webkit-scrollbar-thumb:active { background: var(--fg-1); background-clip: content-box; }
+
+/* ---------- 文字提示：反相小标签，没有阴影 ---------- */
+[data-tip]::after {
+  background: var(--ec-tip-bg);
+  color: var(--ec-tip-fg);
+  border-radius: var(--r-2);
+  box-shadow: none;
+}
+
+/* ---------- AVG 类型标签：回声工坊的实心色块标签 ----------
+   亮色：底 = 标签色；深色：底 #1d1d1d、字 = 标签色（三种太深的标签改成实心底，见 tokens.css）。 */
+body[data-mode="avg"] #avgBlocks .avg-blk .hd .kind { border-radius: var(--r-1); font-weight: var(--fw-bold); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-dialog .hd .kind { background: var(--ec-lbl-dialog-bg); color: var(--ec-lbl-dialog-fg); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-narration .hd .kind { background: var(--ec-lbl-narration-bg); color: var(--ec-lbl-narration-fg); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-scene .hd .kind { background: var(--ec-lbl-scene-bg); color: var(--ec-lbl-scene-fg); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-perf .hd .kind { background: var(--ec-lbl-perf-bg); color: var(--ec-lbl-perf-fg); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-logic .hd .kind { background: var(--ec-lbl-logic-bg); color: var(--ec-lbl-logic-fg); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-music .hd .kind { background: var(--ec-lbl-music-bg); color: var(--ec-lbl-music-fg); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-sfx .hd .kind { background: var(--ec-lbl-sfx-bg); color: var(--ec-lbl-sfx-fg); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-bg .hd .kind { background: var(--ec-lbl-bg-bg); color: var(--ec-lbl-bg-fg); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-fx .hd .kind { background: var(--ec-lbl-fx-bg); color: var(--ec-lbl-fx-fg); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-title .hd .kind { background: var(--ec-lbl-title-bg); color: var(--ec-lbl-title-fg); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-dice .hd .kind { background: var(--ec-lbl-dice-bg); color: var(--ec-lbl-dice-fg); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-note .hd .kind { background: var(--ec-lbl-note-bg); color: var(--ec-lbl-note-fg); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-extend .hd .kind { background: var(--ec-lbl-extend-bg); color: var(--ec-lbl-extend-fg); }
+body[data-mode="avg"] #avgBlocks .avg-blk.kind-raw .hd .kind { background: var(--ec-lbl-raw-bg); color: var(--ec-lbl-raw-fg); }
+/* 选中页签上的关闭 × 跟着白字走 */
+body[data-mode="avg"] #avgBlocks .avg-tab.active .avg-tab-x { color: var(--fg-on-accent); }
+body[data-mode="avg"] #avgBlocks .avg-tab.active .avg-tab-x:hover { color: var(--fg-on-accent); background: var(--rail-hover); }
+
+/* ---------- 时间轴片段：标签色很亮，应用自带的「58% 标签色 + 前景」当字用不够深，改用正文色 ----------
+   片段的底色、左边的实心条仍然用标签色。 */
+body[data-mode="avg"] #avgTimeline .avg-clip { color: var(--fg-1); }
+body[data-mode="avg"] #avgTimeline .avg-clip.selected { color: var(--ec-on-selected); }
+
+/* ---------- 朗读时长提示：警告态用文字版的警告色 ---------- */
+#avgBlocks .sw-meter.warn { color: var(--warn-ink); background: var(--warn-soft); }
+
+/* ---------- AI 头像：淡强调底上的字改用文字版强调色 ---------- */
+.msg.bot .avatar { color: var(--accent-ink); }
+
+/* ---------- 普通模式：回声工坊工作台 ----------
+   这一模式跟着明暗主题走：亮色 = rplgenlight，深色 = rplgendark。 */
+body[data-mode="normal"] #echoNormal {
+  --echo-paper: var(--ec-n-bg);        /* 页面底：bg */
+  --echo-white: #ffffff;               /* 蓝色 / 深灰条上的字 */
+  --echo-text: var(--ec-n-fg);         /* fg */
+  --echo-muted: var(--ec-n-border);    /* border */
+  --echo-tab: var(--ec-n-success);     /* 导航栏与页签条：success */
+  --echo-blue: var(--ec-n-solid);      /* 带白字的蓝色工具条 */
+  --echo-orange: var(--ec-n-headbar-bg);
+  --echo-pink: var(--ec-n-solid);      /* 素材卡片头 */
+  --echo-cyan: var(--ec-n-code-dialog);
+  --echo-green: var(--ec-n-code-setdync);
+  --echo-gold: var(--ec-n-code-method);
+  --echo-comment: var(--ec-n-code-comment);
+  --echo-code: var(--ec-n-code-bg);
+  /* 应用组件没覆盖到的契约 token，按回声工坊的取值补齐 */
+  --bg-app: var(--ec-n-bg);
+  --bg-surface: var(--ec-n-surface);
+  --bg-sunken: var(--ec-n-light);
+  --fg-2: var(--ec-n-fg-2);
+  --fg-3: var(--ec-n-fg-3);
+  --bg-raised: var(--ec-n-bg);
+  --line-2: var(--ec-n-border);
+  --accent: var(--ec-n-solid);         /* 普通模式里带白字的主色实心块统一用这一档 */
+  --accent-ink: var(--ec-n-accent-ink);
+  --accent-soft: var(--ec-n-accent-soft);
+  --accent-line: var(--ec-n-accent-line);
+  --hover: var(--ec-n-hover);
+  --press: var(--ec-n-press);
+  --selected: var(--ec-n-press);
+  --focus: var(--ec-n-focus);
+  --ok-ink: var(--ec-n-ok-ink);
+  --warn-ink: var(--ec-n-warn-ink);
+  --danger-ink: var(--ec-n-danger-ink);
+  --info-ink: var(--ec-n-info-ink);
+}
+/* 窄窗口：搜索框会被压得比内容还窄，蓝色「搜索」按钮就盖住了后面的「清除」。
+   让它至少和内容一样宽（工具条本来就是横向滚动的），宽窗口下尺寸不变。 */
+#echoNormal .en-search { min-width: max-content; }
+#echoNormal .en-card { background: var(--ec-n-surface); }
+#echoNormal .en-card .head { color: var(--ec-n-on-solid); }
+#echoNormal .en-sec-head { background: var(--ec-n-headbar-bg); color: var(--ec-n-headbar-fg); }
+#echoNormal .en-sec-head .add { color: inherit; }
+#echoNormal .en-group-head { color: var(--ec-n-accent-ink); }
+/* 横幅是白 + 浅蓝的圆点底纹，标题用黑字才读得清 */
+#echoNormal .bn-name { color: var(--ec-n-ink-black); }
+/* 页签：未选中 = 导航色条上的白字；选中 = 实心主色 + 白字（Notebook primary） */
+#echoNormal .en-tab.active { background: var(--ec-n-solid); color: var(--ec-n-on-solid); }
+#echoNormal .en-tab .x,
+#echoNormal .en-tab-new { color: var(--ec-n-rail-fg); }
+#echoNormal .en-tab .x:hover { background: var(--ec-n-rail-hover); color: var(--ec-n-rail-fg); }
+
+/* 剧本编辑器：底 = text_bg，字 = text_fg，语法着色按源码里的脚本语义色 */
+body[data-mode="normal"] #echoNormal .rgl-editor {
+  --bg-surface: var(--ec-n-code-bg);
+  --fg-1: var(--ec-n-code-fg);
+  --info-ink: var(--ec-n-code-dialog);
+  --accent-ink: var(--ec-n-code-place);
+  --ok-ink: var(--ec-n-code-setdync);
+  --success-ink: var(--ec-n-code-setdync);
+  --warn-ink: var(--ec-n-code-method);
+  --fg-3: var(--ec-n-code-comment);
+  --accent: var(--ec-n-code-dialog);
+}
+body[data-mode="normal"] #echoNormal .rgl-editor .rgl-g { color: var(--ec-n-code-digit); }
+/* 当前行 / 预览行的行号：底换成容器色，字换成正文色（原规则用强调淡底 + 强调字，和编辑器的语义色撞了） */
+body[data-mode="normal"] #echoNormal .rgl-editor .rgl-gutter .ln.active,
+body[data-mode="normal"] #echoNormal .rgl-editor .rgl-gutter .ln.preview { color: var(--ec-n-code-fg); background: var(--ec-n-light); }
+body[data-mode="normal"] #echoNormal .rgl-editor .rgl-r { color: var(--ec-n-code-exception); }
+/* 补全浮层的分组头：角色表头 CharHead */
+body[data-mode="normal"] .rgl-popup .rgl-head { background: var(--ec-n-head-bg); color: var(--ec-n-head-fg); }
+}

@@ -82,14 +82,15 @@
   async function ensureCatalog() {
     if (CAT) return CAT;
     const r = await MW.api.perfCatalog();
-    CAT = { groups: r.groups || [], effects: r.effects || [], commands: r.commands || [], items: r.items || [] };
+    MW.CommandZh.install(r);
+    CAT = { groups: r.groups || [], effects: r.effects || [], commands: r.commands || [], items: (r.items || []).filter(i=>i.kind!=='template') };
     byId.clear();
     CAT.effects.forEach((e) => byId.set(e.id, e));
     return CAT;
   }
   async function refreshItems() {
     if (!CAT) return;
-    try { CAT.items = (await MW.api.perfCatalog()).items || []; } catch (e) {}
+    try { CAT.items = ((await MW.api.perfCatalog()).items || []).filter(i=>i.kind!=='template'); } catch (e) {}
   }
 
   /* ---------------- 锚点：效果插在哪句台词旁边 ---------------- */
@@ -112,8 +113,7 @@
     computeLoop();
     MW.pause();
     const st = MW.stmtOfLine(P.anchor);
-    MW.seekFrame(st ? st.start : 0, { select: false });
-    S.selection.line = P.anchor;
+    if(active){ MW.seekFrame(st ? st.start : 0, { select: false }); S.selection.line = P.anchor; }
     renderView(); renderParams();
     loadNear().then(() => { if (!cur()) renderParams(); });
   }
@@ -134,7 +134,10 @@
   /** 把几行演出指令写进剧本（默认替换掉上一次试用；打开了「叠加」就接着往后加） */
   async function applyLines(texts, label) {
     if (!S.doc || !CAT) return null;
+    relink(P.trial);
+    const original=S.doc.rgl;
     const r = await MW.api.perfParse(texts);
+    if (!active || S.doc.rgl!==original) return null;
     const infos = r.items || [];
     const stack = P.stack && P.trial.length > 0;
     const olds = stack ? [] : P.trial.map((t) => t.line).filter((n) => n >= 1).sort((a, b) => b - a);
@@ -157,6 +160,7 @@
         S.selection.line = first;
       }, label || (stack ? '演出台：叠加效果' : '演出台：加效果'), { select: null });
     } catch (e) { MW.toast('写入失败：' + e.message, 'err'); return null; }
+    if(!active)return null;
     // 锚点 / 留下的试用：行号可能变了，按原文对回去
     if (MW.getLine(P.anchor) !== anchorText) {
       let hit = 0;
@@ -214,6 +218,7 @@
     S.selection.line = P.anchor || S.selection.line;
     computeLoop();
     await loadNear();
+    if(!active)return;
     renderAll();
     playFromStart();
   }
@@ -279,14 +284,28 @@
 
   /** 改一个参数：让内核重新写这一行，再写回剧本。
    *  live = 正在拖动：直接改这一行再编译，不记撤销（一次拖动只在开始时记一条） */
-  async function setParam(key, value, live) {
+  // 合并快速输入的不同参数。切换工作区和保存预设时等最后一次生成完成。
+  let pending = null;
+  function trackEdit(job) {
+    pending = job;
+    const clear = () => { if (pending === job) pending = null; };
+    job.then(clear, clear);
+    return job;
+  }
+  function setParam(key,value,live) { return trackEdit(writeParam(key,value,live)); }
+  async function writeParam(key, value, live) {
     const c = cur();
     if (!c || !c.id) return false;
     if (MW.getLine(c.line) !== c.text) { MW.toast('这一行已经被改动过，请重新选一次', 'warn'); return false; }
     const my = ++seq;
+    const doc = S.doc;
+    c.draft = { ...c.draft, [key]: String(value) };
     let r;
-    try { r = await MW.api.perfRender(c.id, { ...c.params, [key]: String(value) }); } catch (e) { showNote(e.message); return false; }
-    if (my !== seq || cur() !== c) return false;
+    try { r = await MW.api.perfRender(c.id, { ...c.params, ...c.draft }); }
+    catch (e) { if(my===seq){delete c.draft;showNote(e.message);}return false; }
+    if (my===seq) delete c.draft;
+    if (doc!==S.doc) return false;
+    if (my !== seq || cur() !== c || MW.getLine(c.line)!==c.text) return false;
     hideNote();
     c.params = r.parsed.params; c.text = r.line; c.advance = !!r.parsed.advance; c.frames = r.parsed.frames || 0;
     if (live) {
@@ -314,6 +333,7 @@
     if (p.type === 'color') {
       return `<div class="pf-field pf-col">${label}<div class="pf-color"><input type="color" ${on} value="${esc(value)}" aria-label="${esc(p.name)}"><input type="text" class="input" id="${fid}" ${on} value="${esc(value)}" spellcheck="false" maxlength="24"></div>${hint}</div>`;
     }
+    if (p.key==='tex') return `<div class="pf-field pf-col">${label}<input type="text" class="input" id="${fid}" ${on} value="${esc(value)}" placeholder="留空使用内置图形"><input type="file" id="pfPng" accept="image/png,.png" aria-label="导入 PNG 粒子贴图">${hint}</div>`;
     if (p.type === 'text') {
       return `<div class="pf-field pf-col">${label}<input type="text" class="input" id="${fid}" ${on} value="${esc(value)}" spellcheck="false"${p.key === 'src' ? ' list="pfVideoList"' : ''}>${hint}</div>`;
     }
@@ -326,14 +346,15 @@
     const list = near.filter((n) => !own.has(n.line));
     if (!list.length) return '';
     return `<div class="pf-sec"><div class="pf-sec-title">这段里已有的演出</div><div class="pf-chips">${list.map((n) => `<span class="pf-chip">
-      <button class="pf-chip-main${P.edit && P.edit.line === n.line ? ' active' : ''}" data-pf-near="${n.line}" title="第 ${n.line} 行 · ${esc(n.text)}">${esc(n.name || n.id || '演出')}</button>
+      <button class="pf-chip-main${P.edit && P.edit.line === n.line ? ' active' : ''}" data-pf-near="${n.line}" title="第 ${n.line} 行 · ${esc(MW.CommandZh.show(n.text))}">${esc(n.name || n.id || '演出')}</button>
       <button class="pf-chip-x" data-pf-near-del="${n.line}" aria-label="删除第 ${n.line} 行的演出" title="删掉第 ${n.line} 行">${svgIn('close')}</button></span>`).join('')}</div>
       <small class="pf-hint">点一下就能在这里改参数。</small></div>`;
   }
   function startEdit(line) {
-    const text = MW.getLine(line);
+    const text = MW.getLine(line), doc = S.doc;
     if (!text) return;
-    MW.api.perfParse([text]).then((r) => {
+    return MW.api.perfParse([text]).then((r) => {
+      if (!active || S.doc!==doc || MW.getLine(line)!==text) return;
       const it = r.items && r.items[0];
       if (!it || !it.id) return MW.toast('这一行不是效果目录里的指令', 'warn');
       P.edit = { line, text, id: it.id, name: it.name || '', params: it.params || {}, advance: !!it.advance, frames: it.frames || 0 };
@@ -360,12 +381,12 @@
         <small class="pf-hint">${c.advance ? '这一条要占剧情时间：后面的指令会等它播完。' : '这一条不占剧情时间：叠在台词上，后面的照常进行。'}</small></div>` : '';
     paramEl.innerHTML = `<div class="pf-head"><b>参数</b><span class="sp"></span><span class="badge soft">${P.edit ? `改第 ${c.line} 行` : `试用中 · 第 ${c.line} 行`}</span></div>
       <div class="pf-body">
-        <div class="pf-doc"><b>${esc(c.name || (def ? def.name : '演出指令'))}</b>${def && def.doc ? `<span>${esc(def.doc)}</span>` : ''}</div>
+        <div class="pf-doc"><b>${esc(c.name || (def ? def.name : '演出指令'))}</b>${def && def.doc ? `<span>${esc(MW.CommandZh.help(def.doc))}</span>` : ''}</div>
         ${def ? `<div class="seg seg-mini pf-seg" role="group" aria-label="参数多少"><button data-pf-simple="1" class="${P.simple ? 'active' : ''}" aria-pressed="${P.simple}">简单</button><button data-pf-simple="0" class="${P.simple ? '' : 'active'}" aria-pressed="${!P.simple}">详细</button></div>` : ''}
         ${rows || (def ? '<div class="pf-empty">这条指令没有可调的参数。</div>' : '<div class="pf-empty">这不是效果目录里的指令，只能改原文。</div>')}
         ${placeHTML}
-        <div class="pf-sec"><div class="pf-sec-title">指令原文</div>
-          <input type="text" class="input pf-raw" id="pfRaw" value="${esc(c.text)}" spellcheck="false" aria-label="指令原文"><div class="pf-note" id="pfNote" hidden></div></div>
+        <div class="pf-sec"><div class="pf-sec-title">${MW.CommandZh.enabled?'中文指令':'指令原文'}</div>
+          <input type="text" class="input pf-raw" id="pfRaw" value="${esc(MW.CommandZh.show(c.text))}" spellcheck="false" aria-label="编辑演出指令"><div class="pf-note" id="pfNote" hidden></div></div>
         <datalist id="pfVideoList">${(P.videos || []).map((v) => `<option value="${esc(v.path)}">${esc(v.name)}${v.mb != null ? ` · ${v.mb} MB` : ''}</option>`).join('')}</datalist>
         <div class="pf-actions">
           ${mine ? `<button class="btn small" data-pf-act="trial-keep" title="留在这段剧本里，接着试别的">保留这些</button>
@@ -384,7 +405,7 @@
   function updateRaw() {
     const c = cur(); if (!c) return;
     const raw = $('#pfRaw', paramEl);
-    if (raw && raw.value !== c.text && document.activeElement !== raw) raw.value = c.text;
+    if (raw && document.activeElement !== raw) raw.value = MW.CommandZh.show(c.text);
   }
   function showNote(msg) { const n = $('#pfNote', paramEl); if (n) { n.hidden = false; n.textContent = msg; } }
   function hideNote() { const n = $('#pfNote', paramEl); if (n) n.hidden = true; }
@@ -402,7 +423,7 @@
   }
 
   /* ---------------- 参数事件 ---------------- */
-  const liveText = debounce((k, v) => setParam(k, v, true), 80);
+
   function onParam(e, live) {
     const el = e.target, k = el.dataset.pfK;
     if (!k || !cur()) return;
@@ -414,8 +435,9 @@
       return;
     }
     if (kind === 'text' || kind === 'number') {
-      if (live) { beginGesture(); liveText(k, el.value); }
-      else endGesture();
+      if (live) { beginGesture(); setParam(k, el.value, true); }
+      else if (gesture) trackEdit(Promise.resolve(pending).then(endGesture));
+      else setParam(k, el.value, false);
       syncTwin(k, el.value);
       return;
     }
@@ -431,9 +453,10 @@
   }
   async function onRaw() {
     const c = cur(); if (!c) return;
-    const text = $('#pfRaw', paramEl).value.trim();
+    const text = MW.CommandZh.read($('#pfRaw', paramEl).value.trim());
     if (!text || text === MW.getLine(c.line)) return;
     const r = await MW.api.perfParse([text]);
+    if (!active || cur()!==c || MW.getLine(c.line)!==c.text) return;
     const it = r.items && r.items[0];
     if (!it || !it.id) { showNote('这一行内核不认，剧本没有改。可以照上面的参数改。'); return; }
     hideNote();
@@ -445,9 +468,9 @@
   /* ---------------- 左栏：效果库 ---------------- */
   function rows() {
     const q = P.q.trim().toLowerCase();
-    const hit = (o) => !q || `${o.name} ${o.doc || ''} ${o.category || ''}`.toLowerCase().includes(q);
+    const hit = (o) => !q || `${o.id} ${o.tag||''} ${o.name} ${o.doc || ''} ${o.category || ''}`.toLowerCase().includes(q);
     const cmds = () => CAT.commands.map((c) => ({ kind: 'cmd', id: c.id, name: c.name, doc: c.doc, category: c.category, n: c.lines.length }))
-      .concat(CAT.items.filter((i) => i.kind === 'command').map((i) => ({ kind: 'command', id: i.id, name: i.name, doc: (i.lines || []).join('  '), n: (i.lines || []).length })));
+      .concat(CAT.items.filter((i) => i.kind === 'command').map((i) => ({ kind: 'command', id: i.id, name: i.name, doc: (i.lines || []).map(MW.CommandZh.show).join('  '), n: (i.lines || []).length })));
     const presets = () => CAT.items.filter((i) => i.kind !== 'command').map((i) => ({ kind: 'preset', id: i.id, name: i.name, doc: (byId.get(i.effectId) || {}).name || '' }));
     const fxs = (list) => list.map((e) => ({ kind: 'fx', id: e.id, name: e.name, doc: e.doc, group: e.group, frames: e.frames, advance: e.advance, timing: e.timing }));
     if (q) return fxs(CAT.effects.filter(hit)).concat(cmds().filter(hit)).concat(presets().filter(hit));
@@ -464,9 +487,9 @@
         : r.timing === 'instant' ? '即时'
           : r.advance ? '占时'
             : r.timing === 'persist' ? '常驻' : '叠加';
-      return `<button class="pf-item${picked.has(r.id) ? ' on' : ''}" data-pf-pick="${r.kind}:${esc(r.id)}" title="${esc(r.doc || '')}">
+      return `<button class="pf-item${picked.has(r.id) ? ' on' : ''}" data-pf-pick="${r.kind}:${esc(r.id)}" title="${esc(MW.CommandZh.help(r.doc || ''))}">
         ${svgIn(GICON[r.group] || GICON[r.kind] || 'sparkle').replace('<svg>', '<svg class="ico">')}
-        <span class="txt"><b>${esc(r.name)}</b><small>${esc(r.doc || '')}</small></span><span class="meta">${meta}</span></button>`;
+        <span class="txt"><b>${esc(r.name)}</b><small>${esc(MW.CommandZh.help(r.doc || ''))}</small></span><span class="meta">${meta}</span></button>`;
     }).join('');
   }
   function renderLib() {
@@ -474,7 +497,7 @@
     const count = (g) => (g === 'cmd' ? CAT.commands.length + CAT.items.filter((i) => i.kind === 'command').length
       : g === 'preset' ? CAT.items.filter((i) => i.kind !== 'command').length : CAT.effects.filter((e) => e.group === g).length);
     const groups = [{ id: 'cmd', name: GNAME.cmd, doc: '几行搭配好的现成写法' }, { id: 'preset', name: GNAME.preset, doc: '自己存的效果' }].concat(CAT.groups);
-    libEl.innerHTML = `<div class="pf-head"><b>效果库</b><span class="sp"></span><span class="pf-count">${CAT.effects.length} 种效果</span></div>
+    libEl.innerHTML = `<div class="pf-head"><button class="btn small" data-pf-act="compose">← 模板制作</button><b>单句效果</b><span class="sp"></span><span class="pf-count">${CAT.effects.length} 种效果</span></div>
       <div class="pf-search">${svgIn('search')}<input type="text" class="input" id="pfSearch" placeholder="搜效果、指令…" value="${esc(P.q)}" aria-label="搜索效果"></div>
       <div class="pf-groups" role="tablist" aria-label="效果分类">${groups.map((g) => `<button class="pf-group${P.group === g.id && !P.q.trim() ? ' active' : ''}" role="tab" aria-selected="${P.group === g.id && !P.q.trim()}" data-pf-group="${g.id}" title="${esc(g.doc || '')}">
         ${svgIn(GICON[g.id] || 'wand')}<span>${esc(g.name)}</span><span class="n">${count(g.id)}</span></button>`).join('')}</div>
@@ -486,7 +509,7 @@
       libEl.querySelectorAll('.pf-group').forEach((b) => { const on = b.dataset.pfGroup === P.group && !P.q.trim(); b.classList.toggle('active', on); b.setAttribute('aria-selected', on); });
     }, 90));
   }
-  async function pick(kind, id) {
+  async function pick(kind, id, insert=applyLines) {
     if (!CAT || !S.doc) return;
     const render = async (def, params) => { try { return (await MW.api.perfRender(def.id, params)).line; } catch (e) { MW.toast(e.message, 'warn'); return null; } };
     let lines = null, name = '';
@@ -496,7 +519,7 @@
       const params = {};
       def.macroParams.concat(def.params).forEach((p) => { if (p.default != null && p.default !== '') params[p.key] = p.default; });
       if (def.tag === 'title') { params.text = def.id === 'text.float' ? '在这里写文字' : '第一章 · 标题'; }
-      if (def.tag === 'video') params.src = ((P.videos && P.videos[0]) || {}).path || 'video/clip.mp4';
+      if (def.tag === 'video' && id!=='video.stop') return MW.Timeline.openAddVideo(id);
       if (def.tag === 'at') params.at = 0;
       const line = await render(def, params);
       if (line) { lines = [line]; name = def.name; }
@@ -511,12 +534,12 @@
         if (line) lines = [line];
       } else lines = item.lines || [];
     }
-    if (lines && lines.length) await applyLines(lines, `演出台：${name}`);
+    if (lines && lines.length) return insert(lines, `演出台：${name}`);
   }
 
   /* ---------------- 中栏：预览 ---------------- */
   function trialItemsHTML() {
-    return P.trial.map((t, i) => `<button class="pf-chip-main pf-trial${i === P.sel && !P.edit ? ' active' : ''}${t.id ? '' : ' plain'}" data-pf-sel="${i}" title="第 ${t.line} 行 · ${esc(t.text)}">${esc(t.name || '指令')}</button>`).join('')
+    return P.trial.map((t, i) => `<button class="pf-chip-main pf-trial${i === P.sel && !P.edit ? ' active' : ''}${t.id ? '' : ' plain'}" data-pf-sel="${i}" title="第 ${t.line} 行 · ${esc(MW.CommandZh.show(t.text))}">${esc(t.name || '指令')}</button>`).join('')
       + `<span class="pf-hint">在第 ${P.anchor || '—'} 行旁边${P.trial.length > 1 ? ' · 点名字改哪一条' : ''}</span>`;
   }
   function renderView() {
@@ -554,7 +577,10 @@
     if (!viewEl) return;
     const b = $('#pfPlay', viewEl);
     if (b) b.innerHTML = svgIn(S.playing ? 'pause' : 'play');
-    ['#pfLoop', '[data-pf-act="stack"]'].forEach((sel) => { const x = $(sel, viewEl); if (x) x.classList.toggle('active', sel === '#pfLoop' ? P.loop : P.stack); });
+    ['#pfLoop', '[data-pf-act="stack"]'].forEach((sel) => { const x = $(sel, viewEl); if (x) {
+      const pressed = sel === '#pfLoop' ? P.loop : P.stack;
+      x.classList.toggle('active', pressed); x.setAttribute('aria-pressed', String(pressed));
+    } });
   }
   function startMirror() {
     const paintFrame = () => {
@@ -575,7 +601,7 @@
   function renderMine() {
     if (!mineEl || !CAT) return;
     const presets = CAT.items.filter((i) => i.kind !== 'command'), cmds = CAT.items.filter((i) => i.kind === 'command');
-    const card = (i, kind) => `<div class="pf-card"><div class="pf-card-name" title="${esc(kind === 'command' ? (i.lines || []).join('\n') : i.line || '')}"><b>${esc(i.name)}</b><small>${kind === 'command' ? `${(i.lines || []).length} 行指令` : esc((byId.get(i.effectId) || {}).name || '预设')}</small></div>
+    const card = (i, kind) => `<div class="pf-card"><div class="pf-card-name" title="${esc(MW.CommandZh.showScript(kind === 'command' ? (i.lines || []).join('\n') : i.line || ''))}"><b>${esc(i.name)}</b><small>${kind === 'command' ? `${(i.lines || []).length} 行指令` : esc((byId.get(i.effectId) || {}).name || '预设')}</small></div>
       <div class="ops"><button class="btn small ghost" data-pf-use="${esc(i.id)}">用</button>${kind !== 'command' ? '<button class="btn small ghost" data-pf-tune="' + esc(i.id) + '" title="调参数后再存">调</button>' : ''}
       <button class="icon-btn" data-pf-share="${esc(i.id)}" data-tip="分享码" aria-label="分享码">${svgIn('command')}</button>
       <button class="icon-btn" data-pf-del="${esc(i.id)}" data-tip="删除" aria-label="删除">${svgIn('trash')}</button></div></div>`;
@@ -602,8 +628,8 @@
   async function putItem(item) {
     try {
       const r = await MW.api.perfSave(item);
-      CAT.items = r.items || CAT.items;
-      renderMine(); renderLib();
+      CAT.items = (r.items || CAT.items).filter(i=>i.kind!=='template');
+      renderMine(); renderLib(); renderQuickbar();
       MW.toast(`已存为${item.kind === 'command' ? '指令' : '预设'}「${item.name}」`, 'ok');
     } catch (e) { MW.toast('保存失败：' + e.message, 'err'); }
   }
@@ -689,9 +715,10 @@
     if (on) {
       if (savedReal) return;
       if (!sampleDoc) { try { sampleDoc = (await MW.api.sample()).doc; } catch (e) { return MW.toast('拿不到示例工程：' + e.message, 'err'); } }
+      if(!active || S.mode!=='stage')return;
       savedReal = { doc: S.doc, time: S.time, sel: S.selection.line, undo: S.undo, redo: S.redo, dirty: S.ui.dirty };
       // 示例里做的改动都是一次性的：撤销栈清空，免得在示例里按撤销把真工程的内容翻出来
-      S.doc = { ...sampleDoc, rgl: DEMO.join('\n') };
+      S.doc = { ...MW.clone(sampleDoc), rgl: DEMO.join('\n') };
       S.undo = []; S.redo = []; S.ui.previewDoc = true; S.ui.dirty = false;
       P.trial = []; P.edit = null; P.sel = -1; P.anchor = 2;
     } else {
@@ -706,8 +733,7 @@
     await MW.compileNow();
     computeLoop();
     const st = MW.stmtOfLine(P.anchor);
-    MW.seekFrame(st ? st.start : 0, { select: false });
-    S.selection.line = P.anchor;
+    if (on && active && savedReal) { MW.seekFrame(st ? st.start : 0, { select: false }); S.selection.line = P.anchor; }
     await loadNear();
     if (active) renderAll();
     MW.emit('history');
@@ -720,24 +746,25 @@
     try { if (MW.Dialogs && MW.Dialogs.closeTour && document.getElementById('tourRoot') && document.getElementById('tourRoot').innerHTML) MW.Dialogs.closeTour(); } catch (e) {}
     build();
     try { await ensureCatalog(); } catch (e) { MW.toast('读不到效果目录：' + e.message, 'err'); return; }
+    if (!active || S.mode !== 'stage') return;
     if (!GROUPS.includes(P.group)) P.group = 'cmd';
-    if (!P.videos) MW.api.perfVideos().then((r) => { P.videos = r.videos || []; }).catch(() => {});
+    MW.api.perfVideos().then((r) => { P.videos = r.videos || []; }).catch(() => {});
     relink(P.trial);
     if (!P.trial.some((t, i) => i === P.sel)) P.sel = P.trial.findIndex((t) => t.id);
-    if (savedReal || P.demo) await setDemo(true);
+    if (savedReal) await setDemo(true);
     else {
       P.anchor = computeAnchor();
-      if (!P.anchor && !MW.lines().some((l) => l.trim())) { await setDemo(true); MW.toast('剧本还是空的，先用示例画面给你看效果', 'ok', 2600); }
+      if (!P.anchor) P.anchor=1; P.demo=false;
     }
     computeLoop();
     await loadNear();
     renderAll();
-    if (P.trial.length) playFromStart();
-    else { const st = MW.stmtOfLine(P.anchor); if (st) MW.seekFrame(st.start, { select: false }); }
   }
   function exit() {
     if (!active) return;
     active = false;
+    // 离开即保留，返回时不能误删其它模式已经采用的演出。
+    P.trial = []; P.edit = null; P.sel = -1;
     gesture = false;
     if (mirrorRAF) { cancelAnimationFrame(mirrorRAF); mirrorRAF = 0; }
     if (savedReal) setDemo(false);
@@ -750,9 +777,22 @@
     libEl = $('#perfLib'); viewEl = $('#perfView'); paramEl = $('#perfParams'); mineEl = $('#perfMine');
     root.addEventListener('click', onClick);
     paramEl.addEventListener('input', (e) => onParam(e, true));
-    paramEl.addEventListener('change', (e) => onParam(e, false));
+    paramEl.addEventListener('change', async e=>{
+      if(e.target.id==='pfRaw')return trackEdit(onRaw());
+      if(e.target.id!=='pfPng')return onParam(e,false);
+      const file=e.target.files[0], item=cur();if(!file)return;
+      try {
+        if(!/\.png$/i.test(file.name) || file.size>4194304)throw Error('请选择 4 MB 以内的 PNG 图片');
+        const img=await createImageBitmap(file);const size=Math.max(img.width,img.height);img.close();
+        if(size>4096)throw Error('请使用长边不超过 4096 像素的贴图');
+        const r=await fetch('/api/perf/upload-texture?name='+encodeURIComponent(file.name),{method:'POST',headers:{'X-MW-Video':'1'},body:file});
+        const data=await r.json();if(!data.ok)throw Error(data.error?.message||'导入失败');
+        if(active && cur()===item){await setParam('tex',data.path,false);renderParams();}
+      } catch(err) {MW.toast(err.message,'warn')}
+    });
     paramEl.addEventListener('focusout', (e) => { if (['text', 'number'].includes(e.target.type) && e.target.dataset.pfK) endGesture(); });
-    paramEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'pfRaw') { e.preventDefault(); onRaw(); } });
+    paramEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'pfRaw') { e.preventDefault(); trackEdit(onRaw()); } });
+    MW.on('command-language', renderAll);
     MW.on('tick', onTick);
     MW.on('playing', () => { if (active) updatePlayBtn(); });
     MW.on('compiled', () => {
@@ -782,6 +822,8 @@
   }
 
   async function onClick(e) {
+    if (pending) await pending;
+    if (!active) return;
     const pickBtn = e.target.closest('[data-pf-pick]');
     if (pickBtn) { const [kind, id] = pickBtn.dataset.pfPick.split(/:(.+)/); await pick(kind, id); return; }
     const g = e.target.closest('[data-pf-group]');
@@ -813,7 +855,7 @@
     if (rm) {
       const it = item(rm.dataset.pfDel);
       if (it && window.confirm(`删除「${it.name}」？`)) {
-        try { const r = await MW.api.perfDelete(it.id); CAT.items = r.items || []; renderMine(); renderLib(); } catch (err) { MW.toast('删除失败：' + err.message, 'err'); }
+        try { const r = await MW.api.perfDelete(it.id); CAT.items = (r.items || []).filter(i=>i.kind!=='template'); renderMine(); renderLib(); } catch (err) { MW.toast('删除失败：' + err.message, 'err'); }
       }
       return;
     }
@@ -835,9 +877,10 @@
       case 'trial-keep': { const n = P.trial.length; P.trial = []; P.sel = -1; computeLoop(); await loadNear(); renderAll(); MW.toast(`已保留 ${n} 条演出指令`, 'ok'); break; }
       case 'edit-done': P.edit = null; renderParams(); renderTrialStrip(); break;
       case 'edit-del': { const line = P.edit && P.edit.line; if (line) { P.edit = null; await removeLines([line], '删除演出', true); } break; }
+      case 'compose': MW.Composer.enter();break;
       case 'save-preset': await saveItem('preset'); break;
       case 'save-command': await saveItem('command'); break;
-      case 'copy-lines': { const c = cur(); if (c) copyText(P.trial.includes(c) ? P.trial.map((t) => t.text).join('\n') : c.text); break; }
+      case 'copy-lines': { const c = cur(); if (c) copyText(MW.CommandZh.showScript(P.trial.includes(c) ? P.trial.map((t) => t.text).join('\n') : c.text)); break; }
       case 'import': importDialog(); break;
       case 'export-all': if (CAT.items.length) showCode('我的分享码', `一共 ${CAT.items.length} 条预设和指令`, encodeItems(CAT.items), '发给别人，对方点「导入分享码」就能全部拿到。'); break;
     }
@@ -879,8 +922,8 @@
         for (let n = Math.max(1, anchor); n <= a.length; n++) if (/^\s*<background>/i.test(a[n - 1])) { idx = n - 1; break; }
       } else idx = infos.some((x) => x && x.advance) ? clamp(anchor, 0, a.length) : clamp(anchor - 1, 0, a.length);
       a.splice(idx, 0, ...lines);
+      S.selection.line = keep > idx ? keep + lines.length : keep || idx + 1;
     }, label || '快捷演出', { select: null });
-    S.selection.line = keep;
     return MW.lines().length > before;
   }
   /** 专业模式快捷演出条：内置指令 + 我的预设 / 指令，数据都来自内核 */
@@ -899,48 +942,70 @@
       const sep = document.createElement('span'); sep.className = 'divider';
       bar.appendChild(sep); bar.appendChild(hint);
     }
-    const one = (kind, id, name, title) => `<button data-pf-quick="${kind}:${esc(id)}" title="${esc(title || name)}">${esc(name)}</button>`;
-    box.innerHTML = '<span class="qlabel">快捷演出</span>' +
-      cat.commands.map((c) => one('cmd', c.id, c.name, `${c.doc}（${c.lines.length} 行）`)).join('') +
-      cat.items.map((i) => one(i.kind === 'command' ? 'command' : 'preset', i.id, i.name, i.kind === 'command' ? (i.lines || []).join('\n') : i.line)).join('');
-    box.querySelectorAll('[data-pf-quick]').forEach((b) => {
-      b.onclick = async () => {
-        const [kind, id] = b.dataset.pfQuick.split(/:(.+)/);
-        const it = kind === 'cmd' ? cat.commands.find((c) => c.id === id) : cat.items.find((c) => c.id === id);
-        if (!it) return MW.toast('这条指令已经不在了', 'warn');
-        let lines;
-        if (it.effectId) {
-          const def = byId.get(it.effectId);
-          if (!def) return MW.toast('这个预设对应的效果已经不在目录里了', 'warn');
-          try { lines = [(await MW.api.perfRender(def.id, it.params || {})).line]; } catch (e) { return MW.toast(e.message, 'warn'); }
-        } else lines = it.lines || [];
-        MW.toast((await quickInsert(lines, `快捷演出：${it.name}`)) ? `已插入「${it.name}」· Ctrl+Z 可撤销` : '没有插入', 'ok', 1800);
+    const glyph=id=>`<svg aria-hidden="true"><use href="#i-${id}"/></svg>`;
+    const one=(c,kind)=>`<button data-pf-quick="${kind}:${esc(c.id)}" title="${esc(c.doc||c.name)}">${esc(c.name)}</button>`;
+    box.innerHTML=`<button data-open-fx>${glyph('search')}全部效果</button><button data-open-rack>${glyph('boxes')}容器设置</button>`+
+      cat.commands.slice(0,4).map(c=>one(c,'cmd')).join('');
+    let dlg=document.getElementById('proEffects');
+    if(!dlg){
+      dlg=document.createElement('dialog');dlg.id='proEffects';dlg.setAttribute('aria-labelledby','proFxTitle');document.body.append(dlg);
+      dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close();});
+      dlg.addEventListener('keydown',e=>e.stopPropagation());
+    }
+    async function insert(b){
+      const [kind,id]=b.dataset.pfQuick.split(/:(.+)/);
+      if(dlg.open)dlg.close();
+      try{if(await pick(kind,id,quickInsert))MW.toast(`已插入「${b.textContent}」· Ctrl+Z 可撤销`,'ok',1800);}
+      catch(e){MW.toast(e.message,'warn');}
+    }
+    box.onclick=async e=>{
+      const b=e.target.closest('button');if(!b)return;
+      if(b.hasAttribute('data-open-rack')){await MW.setMode('avg');document.querySelector('[data-studio-page="rack"]').click();return;}
+      if(b.dataset.pfQuick)return insert(b);
+      const groups=[['常用组合','cmd',cat.commands],['我的预设与指令','mine',cat.items],...cat.groups.map(g=>[g.name,'fx',cat.effects.filter(c=>c.group===g.id)])];
+      dlg.innerHTML=`<section><header><b id="proFxTitle">插入演出</b><span>选中后加到当前台词旁 · 可撤销</span><button aria-label="关闭">关闭</button></header>
+        <input type="search" placeholder="搜索效果、用途或自己的预设，例如：雪、镜头、回忆" aria-label="搜索效果"><main></main></section>`;
+      const field=dlg.querySelector('input'),list=dlg.querySelector('main');
+      field.oninput=()=>{
+        const q=field.value.trim().toLowerCase();
+        list.innerHTML=groups.map(([label,kind,items])=>{
+          const hits=items.filter(c=>[label,c.name,c.doc,c.id].join(' ').toLowerCase().includes(q));
+          return hits.length?`<h3>${esc(label)} · ${hits.length}</h3><div>${hits.map(c=>one(c,kind)).join('')}</div>`:'';
+        }).join('')||'<p>没有匹配的效果，换个词试试。</p>';list.scrollTop=0;
       };
-    });
+      field.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();list.querySelector('button')?.click();}};
+      dlg.querySelector('header button').onclick=()=>dlg.close();
+      list.onclick=e=>{const b=e.target.closest('button');if(b)insert(b);};
+      field.oninput();dlg.showModal();field.focus();
+    };
   }
 
   MW.Perf = {
     enter, exit, handleKey,
+    get pending() { return pending; },
     applyLines, quickInsert, renderQuickbar, ensureCatalog,
+    search(q) { if(MW.Composer?.active) return MW.Composer.search(q); P.q=q; if (active && CAT) renderLib(); },
     get catalog() { return CAT; },
     /** 从别的模式进来（「加效果」按钮等）：把锚点放在这一句台词上 */
     openAt(line) {
+      if (MW.getLine(line)?.trim().startsWith('<compose>:')) return MW.Composer.edit(line);
       if (savedReal) setDemo(false);
       if (line && isAnchorLine(line)) { P.anchor = line; S.selection.line = line; const st = MW.stmtOfLine(line); if (st) S.time = st.start; }
-      if (S.mode !== 'stage') MW.setMode('stage');
+      if(active && CAT)onAnchorMove(); else MW.Composer.quick();
     },
     /** 打开演出台并直接修改剧本里的某一行演出 */
     async editLine(line) {
+      if (MW.getLine(line)?.trim().startsWith('<compose>:')) return MW.Composer.edit(line);
       if (savedReal) await setDemo(false);
       P.demo = false; savePref('demo', '0');
-      if (S.mode !== 'stage') MW.setMode('stage');
+      if (!active) await MW.Composer.quick();
       await ensureCatalog();
-      await new Promise((r) => setTimeout(r, 160));
-      P.anchor = Math.max(1, line); P.trial = []; P.sel = -1;
+      if (!active || S.mode!=='stage') return;
+      S.selection.line=line;P.anchor = Math.max(1, line); P.trial = []; P.sel = -1;
       computeLoop();
       await loadNear();
       if (active) renderAll();
-      startEdit(line);
+      if (active) return startEdit(line);
     },
   };
 })();

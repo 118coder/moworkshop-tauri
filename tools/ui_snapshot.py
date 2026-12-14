@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import time
+from urllib.parse import quote
 
 EDGE_CANDIDATES = [
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -74,6 +75,10 @@ def main():
     ap.add_argument("--only", default="", help="只截指定项，逗号分隔，如 normal,pro")
     ap.add_argument("--scale", default="1600x900", help="窗口尺寸，默认 1600x900（16:9）")
     ap.add_argument("--profile-root", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".ui-snap-profile"))
+    ap.add_argument("--theme", default="", help="指定明暗：light / dark（不填 = 跟随系统），文件名加后缀")
+    ap.add_argument("--skin", default="", help="指定皮肤 id（frontend/skins/ 下的文件夹名），文件名加后缀")
+    ap.add_argument("--motion", action="store_true", help="不冻结过渡和动画（平时看效果用；比对基准不要加）")
+    ap.add_argument("--extra", default="", help="额外网址参数，原样接在最后，如 epseq=第一集")
     args = ap.parse_args()
 
     edge = find_edge()
@@ -84,15 +89,28 @@ def main():
     wanted = [s.strip() for s in args.only.split(",") if s.strip()]
     items = [s for s in SHOTS if not wanted or any(k in s[0] for k in wanted)]
 
+    extra = []
+    if not args.motion:
+        extra.append("freeze=1")  # 关掉页面里的过渡和动画，截图才能逐像素复现（比对用）
+    if args.skin:
+        extra.append("skin=" + quote(args.skin))
+    if args.theme:
+        extra.append("theme=" + quote(args.theme))
+    if args.extra:
+        extra.append(args.extra)
+    suffix = ("-" + args.skin if args.skin else "") + ("-" + args.theme if args.theme else "")
+
     print(f"Edge   : {edge}")
     print(f"Base   : {args.base}")
     print(f"Output : {out_dir}")
+    if extra:
+        print(f"参数   : {'&'.join(extra)}")
     print(f"共 {len(items)} 张\n")
 
     ok = 0
     for name, query, desc in items:
-        png = os.path.join(out_dir, f"{name}.png")
-        profile = os.path.abspath(os.path.join(args.profile_root, name))
+        png = os.path.join(out_dir, f"{name}{suffix}.png")
+        profile = os.path.abspath(os.path.join(args.profile_root, name + suffix))
         cmd = [
             edge,
             "--headless=new", "--disable-gpu", "--hide-scrollbars",
@@ -101,7 +119,7 @@ def main():
             f"--user-data-dir={profile}",
             f"--virtual-time-budget=8000",
             f"--screenshot={png}",
-            f"{args.base}/{query}",
+            "{}/{}{}{}".format(args.base, query, "&" if "?" in query else "?", "&".join(extra)),
         ]
         t0 = time.time()
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)

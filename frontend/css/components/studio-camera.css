@@ -1,0 +1,36 @@
+/* 机位校样台：画面与取景控制同屏，窄窗保持单列。 */
+@layer components {
+.modal.rig-dialog{width:min(1080px,95vw);max-width:95vw;max-height:95vh}
+.rig-dialog .modal-body{padding:14px 20px}
+.rig-dialog .modal-head,.rig-dialog .modal-foot{padding-block:12px}
+.rig-library{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.rig-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start;color:var(--fg-1);font-size:13px}
+.rig-watch,.rig-controls{display:grid;gap:8px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.rig-watch canvas{display:block;width:100%;aspect-ratio:16/9;box-shadow:var(--shadow-1);background:var(--bg-rail);border-radius:var(--r-3)}
+.rig-cut,.rig-transport,.rig-storage,.rig-presets,.rig-controls label{display:flex;align-items:center;gap:8px;min-width:0}
+.rig-grid input[type=range]{min-width:0;flex:1;accent-color:var(--accent);cursor:pointer}
+.rig-grid output{font-variant-numeric:tabular-nums;color:var(--fg-2);white-space:nowrap;text-align:right;font-size:12px}
+.rig-controls{padding:14px;background:var(--bg-sunken);border-radius:var(--r-3);border:1px solid var(--line-1);gap:13px}
+.rig-controls label{min-height:26px;gap:14px;font-weight:500}
+.rig-controls output{width:48px}
+.rig-storage :is(select,input),.rig-controls select{flex:1;width:0;min-width:0;background:var(--bg-surface);font:inherit;color:inherit;min-height:32px}
+.rig-controls small,#rigNote{font-size:12px;line-height:1.65;color:var(--fg-2)}
+.rig-controls small,.rig-presets{padding-top:12px;border-top:1px solid var(--line-2)}
+.rig-presets{flex-wrap:wrap;gap:6px;margin-bottom:4px}
+.rig-presets button:hover,#avgInspector [data-rig-line]{background:var(--accent-soft);color:var(--accent-ink)}
+#avgInspector [data-rig-line]{max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.rig-cut output{margin-left:auto;color:var(--accent-ink)}
+.rig-grid select.select{appearance:auto;padding-right:6px}
+.rig-grid input[type=range]:focus-visible{outline-offset:2px}
+.rig-dialog .modal-foot{flex-wrap:wrap}
+@media(min-width:821px) and (max-height:825px){
+  .rig-dialog .modal-head,.rig-dialog .modal-foot{padding-block:7px}
+  .rig-dialog .modal-body{padding:10px 16px}
+  .rig-watch canvas{max-width:min(100%,max(360px,calc((95vh - 305px)*16/9)));justify-self:center}
+  .rig-controls{gap:7px;padding:10px}
+  .rig-controls small,.rig-presets{padding-top:7px}
+}
+@media(max-width:980px){.rig-library{grid-template-columns:minmax(0,1fr);gap:6px}}
+@media(max-width:820px){.rig-grid{grid-template-columns:minmax(0,1fr);gap:12px}.rig-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.rig-controls small{grid-column:1/-1}}
+@media(max-width:580px){.rig-controls{grid-template-columns:minmax(0,1fr)}.rig-transport,.rig-cut{flex-wrap:wrap}}
+}

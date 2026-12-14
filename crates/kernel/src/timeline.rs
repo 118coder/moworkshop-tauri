@@ -27,7 +27,9 @@ fn settings_default() -> BTreeMap<String, String> {
         ("asterisk_pause", "12"),
         ("secondary_alpha", "58"),
         ("formula", "linear"),
-    ] { s.insert(k.into(), v.into()); }
+    ] {
+        s.insert(k.into(), v.into());
+    }
     s
 }
 
@@ -36,31 +38,65 @@ fn num_setting(s: &BTreeMap<String, String>, key: &str, fallback: f64) -> f64 {
 }
 
 fn alpha_name(a: &AlphaMode) -> &'static str {
-    match a { AlphaMode::Replace => "replace", AlphaMode::Delay => "delay", AlphaMode::Cross => "cross", AlphaMode::Black => "black" }
+    match a {
+        AlphaMode::Replace => "replace",
+        AlphaMode::Delay => "delay",
+        AlphaMode::Cross => "cross",
+        AlphaMode::Black => "black",
+    }
 }
 fn motion_name(m: &MotionMode) -> &'static str {
     match m {
-        MotionMode::Static => "static", MotionMode::Pass => "pass",
-        MotionMode::Leap => "leap", MotionMode::Circular => "circular", MotionMode::Shake(_) => "shake",
+        MotionMode::Static => "static",
+        MotionMode::Pass => "pass",
+        MotionMode::Leap => "leap",
+        MotionMode::Circular => "circular",
+        MotionMode::Shake(_) => "shake",
     }
 }
 fn cut_name(c: &CutMode) -> &'static str {
-    match c { CutMode::In => "in", CutMode::Out => "out", CutMode::Both => "both" }
+    match c {
+        CutMode::In => "in",
+        CutMode::Out => "out",
+        CutMode::Both => "both",
+    }
 }
 
 fn transition_for(
-    project: &Project,
+    _project: &Project,
     method: Option<&MethodSpec>,
     kind: &str,
     settings: &BTreeMap<String, String>,
 ) -> Transition {
     let clean_method = |s: &str| -> String {
-        s.trim().trim_start_matches('<').trim_end_matches('>').split('=').next().unwrap_or("cross").trim().to_string()
+        s.trim()
+            .trim_start_matches('<')
+            .trim_end_matches('>')
+            .split('=')
+            .next()
+            .unwrap_or("cross")
+            .trim()
+            .to_string()
     };
     let default_method = match kind {
-        "bg" => clean_method(&settings.get("bg_method_default").cloned().unwrap_or_else(|| "cross".into())),
-        "am" => clean_method(&settings.get("am_method_default").cloned().unwrap_or_else(|| "cross".into())),
-        "bb" => clean_method(&settings.get("bb_method_default").cloned().unwrap_or_else(|| "cross".into())),
+        "bg" => clean_method(
+            &settings
+                .get("bg_method_default")
+                .cloned()
+                .unwrap_or_else(|| "cross".into()),
+        ),
+        "am" => clean_method(
+            &settings
+                .get("am_method_default")
+                .cloned()
+                .unwrap_or_else(|| "cross".into()),
+        ),
+        "bb" => clean_method(
+            &settings
+                .get("bb_method_default")
+                .cloned()
+                .unwrap_or_else(|| "cross".into()),
+        ),
         _ => "cross".into(),
     };
     let name = method.map(|m| m.method.clone()).unwrap_or(default_method);
@@ -69,7 +105,10 @@ fn transition_for(
         let mut t = Transition::default();
         t.method = "cross".into();
         t.frames = 18;
-        t.formula = settings.get("formula").cloned().unwrap_or_else(|| "linear".into());
+        t.formula = settings
+            .get("formula")
+            .cloned()
+            .unwrap_or_else(|| "linear".into());
         t.alpha_mode = "cross".into();
         t.motion = "static".into();
         t.scale = 0.3;
@@ -78,13 +117,24 @@ fn transition_for(
     }
     let parsed = motion::parse_method_name(&name).unwrap_or_default();
     let frames = method.and_then(|m| m.duration).unwrap_or_else(|| {
-        if name.contains("pass") || name.contains("leap") || name.contains("circular")
-            || name.contains("cross") || name.contains("black") { 24 } else { 1 }
+        if name.contains("pass")
+            || name.contains("leap")
+            || name.contains("circular")
+            || name.contains("cross")
+            || name.contains("black")
+        {
+            24
+        } else {
+            1
+        }
     });
     Transition {
         method: name,
         frames,
-        formula: settings.get("formula").cloned().unwrap_or_else(|| "linear".into()),
+        formula: settings
+            .get("formula")
+            .cloned()
+            .unwrap_or_else(|| "linear".into()),
         alpha_mode: alpha_name(&parsed.alpha).into(),
         motion: motion_name(&parsed.motion).into(),
         direction: parsed.direction,
@@ -97,17 +147,25 @@ fn transition_for(
 
 impl Transition {
     fn with_scale_px(mut self, s: &ScaleMode) -> Self {
-        if let ScaleMode::Pixels(p) = s { self.scale = *p as f64; }
+        if let ScaleMode::Pixels(p) = s {
+            self.scale = *p as f64;
+        }
         self
     }
 }
 
 fn truncate(s: &str, n: usize) -> String {
     let chars: Vec<char> = s.chars().collect();
-    if chars.len() <= n { s.to_string() } else { format!("{}…", chars[..n].iter().collect::<String>()) }
+    if chars.len() <= n {
+        s.to_string()
+    } else {
+        format!("{}…", chars[..n].iter().collect::<String>())
+    }
 }
 
-fn is_narration(name: &str) -> bool { name == "KP" || name == "旁白" || name == "Narrator" }
+fn is_narration(name: &str) -> bool {
+    name == "KP" || name == "旁白" || name == "Narrator"
+}
 
 pub(crate) fn apply_weather(scene: &mut Scene, k: &str, v: &str) {
     let a = layout::wave_amount(v);
@@ -116,7 +174,10 @@ pub(crate) fn apply_weather(scene: &mut Scene, k: &str, v: &str) {
         "snow" => scene.weather.snow = a,
         "fog" | "mist" => scene.weather.fog = a,
         "dust" | "ember" => scene.weather.dust = a,
-        "clear" => { scene.weather = WeatherState::default(); scene.grade = "none".into(); }
+        "clear" => {
+            scene.weather = WeatherState::default();
+            scene.grade = "none".into();
+        }
         _ => {}
     }
 }
@@ -132,7 +193,11 @@ fn apply_fx(scene: &mut Scene, kind: &str, amount: f64, color: Option<&str>) {
         "glitch" => scene.glitch = amount.max(0.2),
         "vignette" => scene.vignette = amount,
         "dim" | "letterbox" => scene.dim = amount,
-        "grade" => scene.grade = color.map(|s| s.to_string()).unwrap_or_else(|| "cold".into()),
+        "grade" => {
+            scene.grade = color
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| "cold".into())
+        }
         _ => {}
     }
 }
@@ -143,7 +208,9 @@ pub(crate) fn apply_fx_body(scene: &mut Scene, body: &str) {
         let amount = layout::wave_amount(&v);
         apply_fx(scene, &k, amount, Some(v.as_str()));
         // grade 的值本身是色名，不当强度
-        if k == "grade" { scene.grade = v.clone(); }
+        if k == "grade" {
+            scene.grade = v.clone();
+        }
         if k == "clear" || v == "clear" || v == "none" {
             match k.as_str() {
                 "rain" | "snow" | "fog" | "dust" => scene.weather = WeatherState::default(),
@@ -157,15 +224,41 @@ pub(crate) fn apply_fx_body(scene: &mut Scene, body: &str) {
 }
 
 pub(crate) fn add_prop(scene: &mut Scene, project: &Project, body: &str) {
-    if body == "clear" || body == "清除" { scene.props.clear(); return; }
-    let (name, coords) = match body.split_once('@') { Some((n, c)) => (n.trim(), Some(c)), None => (body.trim(), None) };
-    if name.is_empty() { return; }
-    let media = project.media.iter().find(|m| m.name == name && m.media_type == "Prop");
-    let key = media.and_then(|m| m.s("filepath").or_else(|| m.s("image")).map(|s| s.to_string()))
+    if body == "clear" || body == "清除" {
+        scene.props.clear();
+        return;
+    }
+    let (name, coords) = match body.split_once('@') {
+        Some((n, c)) => (n.trim(), Some(c)),
+        None => (body.trim(), None),
+    };
+    if name.is_empty() {
+        return;
+    }
+    let media = project
+        .media
+        .iter()
+        .find(|m| m.name == name && matches!(m.media_type.as_str(), "Prop" | "Animation"));
+    let key = media
+        .and_then(|m| {
+            m.s("filepath")
+                .or_else(|| m.s("image"))
+                .map(|s| s.to_string())
+        })
         .unwrap_or_else(|| name.to_string());
-    let mut p = PropState { name: name.to_string(), key, x: 960.0, y: 520.0, scale: 1.0, alpha: 100.0 };
+    let mut p = PropState {
+        name: name.to_string(),
+        key,
+        x: 960.0,
+        y: 520.0,
+        scale: 1.0,
+        alpha: 100.0,
+    };
     if let Some(m) = media {
-        if let Some((x, y)) = m.pos() { p.x = x; p.y = y; }
+        if let Some((x, y)) = m.pos() {
+            p.x = x;
+            p.y = y;
+        }
         p.scale = m.f("scale").unwrap_or(1.0);
         p.alpha = m.f("alpha").unwrap_or(100.0);
     }
@@ -176,64 +269,150 @@ pub(crate) fn add_prop(scene: &mut Scene, project: &Project, body: &str) {
             nums.first().and_then(|s| s.parse::<f64>().ok()),
             nums.get(1).and_then(|s| s.parse::<f64>().ok()),
         ) {
-            p.x = x; p.y = y;
+            p.x = x;
+            p.y = y;
         }
     }
     scene.props.retain(|q| q.name != p.name);
     scene.props.push(p);
 }
 
-fn coc_level(roll: u64, target: Option<u64>) -> (&'static str, bool) {
-    let Some(t) = target else { return ("无检定", true); };
-    if roll <= t / 5 { ("极难成功", true) }
-    else if roll <= t / 2 { ("困难成功", true) }
-    else if roll <= t { ("成功", true) }
-    else if roll == 100 || (roll >= 96 && t < 50) { ("大失败", false) }
-    else { ("失败", false) }
+impl DiceRoll {
+    /// 回放脚本记录的出目，不重新掷骰。与原版 Dice 的两端显著区间一致。
+    pub fn judge(&mut self, mode: &str, threshold: f64) {
+        let Some(target) = self.target.filter(|_| mode != "ruleless") else {
+            self.level = "无检定".into();
+            self.success = false;
+            return;
+        };
+        self.success = if mode == "DND" {
+            self.roll >= target
+        } else {
+            self.roll <= target
+        };
+        let ratio = self.roll as f64 / self.faces.max(1) as f64;
+        let extreme = ratio <= threshold || ratio > 1.0 - threshold;
+        self.level = match (self.success, extreme) {
+            (true, true) => "大成功",
+            (true, false) => "成功",
+            (false, true) => "大失败",
+            (false, false) => "失败",
+        }
+        .into();
+    }
 }
 
 fn apply_override(scene: &mut Scene, ov: &LineOverride) {
-    for fx in &ov.fx { apply_fx(scene, &fx.kind, fx.amount, fx.color.as_deref()); }
-    if let Some(c) = &ov.camera {
-        if c.push > 0.0 { scene.camera.push = c.push; }
-        if c.shake > 0.0 { scene.camera.shake = c.shake; }
-        scene.camera.pan_x = c.pan_x; scene.camera.pan_y = c.pan_y;
-        if c.focus > 0.0 { scene.camera.focus = c.focus; }
-        if let Some(g) = &c.grade { if g != "none" { scene.grade = g.clone(); } }
+    for fx in &ov.fx {
+        apply_fx(scene, &fx.kind, fx.amount, fx.color.as_deref());
     }
-    if let Some(m) = &ov.music { scene.music = if m == "stop" || m.is_empty() { None } else { Some(m.clone()) }; }
+    if let Some(c) = &ov.camera {
+        if c.push > 0.0 {
+            scene.camera.push = c.push;
+        }
+        if c.shake > 0.0 {
+            scene.camera.shake = c.shake;
+        }
+        scene.camera.pan_x = c.pan_x;
+        scene.camera.pan_y = c.pan_y;
+        if c.focus > 0.0 {
+            scene.camera.focus = c.focus;
+        }
+        if let Some(g) = &c.grade {
+            if g != "none" {
+                scene.grade = g.clone();
+            }
+        }
+    }
+    if let Some(m) = &ov.music {
+        scene.music = if m == "stop" || m.is_empty() {
+            None
+        } else {
+            Some(m.clone())
+        };
+    }
 }
 
 /// `<set:目标>:值` 存进设置表时的文本（方法写成 `<方法=帧数>`）
 fn setting_text(value: &SettingValue) -> String {
     if value.value_type == SettingValueType::Method {
-        let m: MethodSpec = serde_json::from_value(value.value.clone()).unwrap_or(MethodSpec { method: "default".into(), duration: None });
-        format!("<{}{}>", m.method, m.duration.map(|d| format!("={}", d)).unwrap_or_default())
-    } else { value.as_text() }
+        let m: MethodSpec = serde_json::from_value(value.value.clone()).unwrap_or(MethodSpec {
+            method: "default".into(),
+            duration: None,
+        });
+        format!(
+            "<{}{}>",
+            m.method,
+            m.duration.map(|d| format!("={}", d)).unwrap_or_default()
+        )
+    } else {
+        value.as_text()
+    }
 }
 
-fn sp_speed(project: &Project, name: &str, subtype: &str, settings: &BTreeMap<String, String>) -> f64 {
-    project.characters.get_char(name, Some(subtype))
-        .and_then(|r| r.get("SpeechRate")).and_then(|s| s.parse::<f64>().ok())
+fn sp_speed(
+    project: &Project,
+    name: &str,
+    subtype: &str,
+    settings: &BTreeMap<String, String>,
+) -> f64 {
+    // 回声表中的 SpeechRate 是 TTS 偏移量，不能当作每分钟字数。
+    // 使用和前端一致的导入标记，不改写角色表，手工帧数及原声时长仍优先。
+    if project.meta.author == "回声工坊工程" {
+        return num_setting(settings, "speech_speed", 220.0);
+    }
+    project
+        .characters
+        .get_char(name, Some(subtype))
+        .and_then(|r| r.get("SpeechRate"))
+        .and_then(|s| s.parse::<f64>().ok())
         .filter(|v| *v > 0.0)
         .unwrap_or_else(|| num_setting(settings, "speech_speed", 220.0))
 }
 
 /// 一条指令自己的帧数（不含「隐藏」）。排时间和执行都只认这里，避免两处算得不一样。
-fn stmt_frames(project: &Project, stmt: &Statement, ov: &LineOverride, settings: &BTreeMap<String, String>, hold: Option<u64>, in_block: bool) -> u64 {
+fn stmt_frames(
+    project: &Project,
+    stmt: &Statement,
+    ov: &LineOverride,
+    settings: &BTreeMap<String, String>,
+    hold: Option<u64>,
+    in_block: bool,
+) -> u64 {
     let g = &project.overrides.global;
     let base = match &stmt.kind {
         StatementKind::Blank | StatementKind::Comment { .. } => 0,
         // 演出段里不用「等待」卡时间，改用开始时间
         StatementKind::Wait { .. } if in_block => 0,
-        StatementKind::Dialog { characters, text, sounds, .. } => {
+        StatementKind::Dialog {
+            characters,
+            text,
+            sounds,
+            ..
+        } => {
             let fps = project.config.frame_rate.max(1) as f64;
-            let speed = ov.text_speed.unwrap_or_else(|| characters.last()
-                .map(|c| sp_speed(project, &c.name, c.subtype.as_deref().unwrap_or("default"), settings))
-                .unwrap_or_else(|| num_setting(settings, "speech_speed", 220.0)));
-            let chars = crate::richtext::plain_text(text).chars().filter(|c| !c.is_whitespace()).count() as f64;
+            let speed = ov.text_speed.unwrap_or_else(|| {
+                characters
+                    .first()
+                    .map(|c| {
+                        sp_speed(
+                            project,
+                            &c.name,
+                            c.subtype.as_deref().unwrap_or("default"),
+                            settings,
+                        )
+                    })
+                    .unwrap_or_else(|| num_setting(settings, "speech_speed", 220.0))
+            });
+            let chars = crate::richtext::plain_text(text)
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .count() as f64;
             let pause = num_setting(settings, "asterisk_pause", 12.0);
-            let star = sounds.iter().filter_map(|s| s.asterisk).fold(0.0f64, f64::max);
+            let star = sounds
+                .iter()
+                .filter_map(|s| s.asterisk)
+                .fold(0.0f64, f64::max);
             let auto = if star > 0.0 {
                 (pause + star * fps) as u64 + g.auto_hold
             } else {
@@ -242,21 +421,38 @@ fn stmt_frames(project: &Project, stmt: &Statement, ov: &LineOverride, settings:
             (auto as f64 / g.speed_scale.max(0.2)).round() as u64
         }
         StatementKind::Place { what, method, .. } => {
-            let kind = match what { PlaceKind::Background => "bg", PlaceKind::Animation => "am", PlaceKind::Bubble => "bb" };
-            transition_for(project, method.as_ref(), kind, settings).frames.max(1)
+            let kind = match what {
+                PlaceKind::Background => "bg",
+                PlaceKind::Animation => "am",
+                PlaceKind::Bubble => "bb",
+            };
+            transition_for(project, method.as_ref(), kind, settings)
+                .frames
+                .max(1)
         }
-        StatementKind::Set { .. } | StatementKind::Move { .. } | StatementKind::Table { .. }
-        | StatementKind::Music { .. } | StatementKind::Clear { .. } => 1,
-        StatementKind::HitPoint { .. } => 120,
-        StatementKind::Dice { .. } => 150,
+        StatementKind::Set { .. }
+        | StatementKind::Move { .. }
+        | StatementKind::Table { .. }
+        | StatementKind::Music { .. }
+        | StatementKind::Clear { .. } => 1,
+        StatementKind::HitPoint { .. } => 4 * u64::from(project.config.frame_rate.max(1)),
+        StatementKind::Dice { .. } => 5 * u64::from(project.config.frame_rate.max(1)),
         StatementKind::Wait { frames } => (*frames).max(1),
         StatementKind::Extension { name, body } => {
             // 一直生效的滤镜、手持晃动不用占时间，除非明确写了 dur
             let f = perf::raw_frames(name, body);
-            if perf::class(name, body) == perf::Class::Persist && !perf::parse_any(name, body).has_dur() { 1 } else { f }
+            if perf::class(name, body) == perf::Class::Persist
+                && !perf::parse_any(name, body).has_dur()
+            {
+                1
+            } else {
+                f
+            }
         }
     };
-    hold.or(ov.duration).map(|d| if base == 0 { 0 } else { d.max(1) }).unwrap_or(base)
+    hold.or(ov.duration)
+        .map(|d| if base == 0 { 0 } else { d.max(1) })
+        .unwrap_or(base)
 }
 
 // ============================================================================
@@ -277,7 +473,12 @@ struct Plan {
 /// 注释在 parse 阶段已被识别为 Comment，text 是去掉 `#` 后的内容。
 /// - `# mw-track:2 mute=1 lock=0`
 /// - `# mw-pos:3 dist=near pos=cright`
-fn read_editor_marks(project: &Project) -> (std::collections::BTreeSet<u32>, std::collections::BTreeMap<u32, (String, String)>) {
+fn read_editor_marks(
+    project: &Project,
+) -> (
+    std::collections::BTreeSet<u32>,
+    std::collections::BTreeMap<u32, (String, String)>,
+) {
     use std::collections::{BTreeMap, BTreeSet};
     let mut muted = BTreeSet::new();
     let mut positions = BTreeMap::new();
@@ -288,18 +489,30 @@ fn read_editor_marks(project: &Project) -> (std::collections::BTreeSet<u32>, std
         };
         let t = text.trim();
         if let Some(rest) = t.strip_prefix("mw-track:") {
-            let n = rest.split(|c: char| !c.is_ascii_digit()).next().unwrap_or("");
+            let n = rest
+                .split(|c: char| !c.is_ascii_digit())
+                .next()
+                .unwrap_or("");
             if let Ok(track) = n.parse::<u32>() {
-                if rest.split_whitespace().any(|kv| kv == "mute=1") { muted.insert(track); }
+                if rest.split_whitespace().any(|kv| kv == "mute=1") {
+                    muted.insert(track);
+                }
             }
         } else if let Some(rest) = t.strip_prefix("mw-pos:") {
-            let n = rest.split(|c: char| !c.is_ascii_digit()).next().unwrap_or("");
+            let n = rest
+                .split(|c: char| !c.is_ascii_digit())
+                .next()
+                .unwrap_or("");
             if let Ok(line) = n.parse::<u32>() {
                 let mut dist = String::new();
                 let mut pos = String::new();
                 for kv in rest.split_whitespace() {
-                    if let Some(v) = kv.strip_prefix("dist=") { dist = v.trim_matches(',').to_string(); }
-                    if let Some(v) = kv.strip_prefix("pos=") { pos = v.trim_matches(',').to_string(); }
+                    if let Some(v) = kv.strip_prefix("dist=") {
+                        dist = v.trim_matches(',').to_string();
+                    }
+                    if let Some(v) = kv.strip_prefix("pos=") {
+                        pos = v.trim_matches(',').to_string();
+                    }
                 }
                 if !dist.is_empty() && dist != "-" || !pos.is_empty() && pos != "-" {
                     positions.insert(line, (dist, pos));
@@ -314,11 +527,17 @@ fn read_editor_marks(project: &Project) -> (std::collections::BTreeSet<u32>, std
 /// 距离（远/中/近）缩放立绘，位置（左/中左/中/中右/右）横向排布。
 fn stage_position(dist: &str, pos: &str) -> (f64, f64, f64) {
     let x = match pos {
-        "left" => 360.0, "cleft" => 680.0, "center" => 960.0, "cright" => 1240.0, "right" => 1560.0,
+        "left" => 360.0,
+        "cleft" => 680.0,
+        "center" => 960.0,
+        "cright" => 1240.0,
+        "right" => 1560.0,
         _ => 960.0,
     };
     let (y, scale) = match dist {
-        "far" => (980.0, 0.62), "mid" => (1040.0, 0.85), "near" => (1080.0, 1.08),
+        "far" => (980.0, 0.72),
+        "mid" => (1040.0, 1.0),
+        "near" => (1080.0, 1.38),
         _ => (1080.0, 1.0),
     };
     (x, y, scale)
@@ -345,22 +564,31 @@ fn plan(project: &Project, diag: &mut Diagnostics) -> Plan {
     let mut max_track = 0u32;
     let (muted_tracks, positions) = read_editor_marks(project);
 
-    let mut cursor: u64 = 0;         // 主线走到哪
-    let mut anchor: u64 = 0;         // 上一条占时间指令的起点（段外 `<at>` 的基准）
-    let mut last_start: u64 = 0;      // 上一条占画面的指令的起点（注释、<at> 这些不占时间的行挂在它附近）
+    let mut cursor: u64 = 0; // 主线走到哪
+    let mut anchor: u64 = 0; // 上一条占时间指令的起点（段外 `<at>` 的基准）
+    let mut last_start: u64 = 0; // 上一条占画面的指令的起点（注释、<at> 这些不占时间的行挂在它附近）
     let mut pending_at: Option<perf::AtDirective> = None;
     // 当前演出段
     let mut blk: Option<usize> = None;
-    let mut blk_len: u64 = 0;        // 段内最晚的结束时刻（相对段头）
-    let mut blk_cursor: u64 = 0;     // 段内「自动」的指令接在哪里
+    let mut blk_len: u64 = 0; // 段内最晚的结束时刻（相对段头）
+    let mut blk_cursor: u64 = 0; // 段内「自动」的指令接在哪里
     let mut lanes: Vec<u64> = vec![]; // 每条轨道上一条指令的结束时刻，给并行的指令自动分道
     let mut pending_tr: Option<u64> = None; // <transition> 留给下一次换背景的转场时长
 
     let mut stmts: Vec<StmtTime> = Vec::with_capacity(n);
     for stmt in &project.script {
-        let ov = project.overrides.lines.get(&stmt.line.to_string()).cloned().unwrap_or_default();
+        let ov = project
+            .overrides
+            .lines
+            .get(&stmt.line.to_string())
+            .cloned()
+            .unwrap_or_default();
         let ext = ext_of(stmt);
-        let mut st = StmtTime { line: stmt.line, block: blk.map(|b| b as u32), ..Default::default() };
+        let mut st = StmtTime {
+            line: stmt.line,
+            block: blk.map(|b| b as u32),
+            ..Default::default()
+        };
 
         // 演出段标记：只管排时间，自己不占时间
         if let Some(("perf", body)) = ext {
@@ -368,14 +596,34 @@ fn plan(project: &Project, diag: &mut Diagnostics) -> Plan {
                 st.start = cursor.max(last_start);
                 st.end = st.start;
                 match mark {
-                    perf::PerfMark::Start { name, background, wait_click, must_watch } => {
+                    perf::PerfMark::Start {
+                        name,
+                        background,
+                        wait_click,
+                        must_watch,
+                    } => {
                         if blk.is_some() {
-                            diag.error(EfError::new("E_PERF_NESTED", "演出段不能嵌套：上一段还没结束，又开了新的一段").at(stmt.line)
-                                .hint("先在这之前加一行 <perf>:end，或删掉多余的开始标记"));
+                            diag.error(
+                                EfError::new(
+                                    "E_PERF_NESTED",
+                                    "演出段不能嵌套：上一段还没结束，又开了新的一段",
+                                )
+                                .at(stmt.line)
+                                .hint("先在这之前加一行 <perf>:end，或删掉多余的开始标记"),
+                            );
                         } else {
                             blocks.push(Block {
-                                name, start: cursor, end: cursor, first_line: stmt.line, last_line: stmt.line,
-                                stmts: 0, background, period: 0, wait_click, must_watch, tracks: 0,
+                                name,
+                                start: cursor,
+                                end: cursor,
+                                first_line: stmt.line,
+                                last_line: stmt.line,
+                                stmts: 0,
+                                background,
+                                period: 0,
+                                wait_click,
+                                must_watch,
+                                tracks: 0,
                             });
                             blk = Some(blocks.len() - 1);
                             blk_len = 0;
@@ -390,10 +638,19 @@ fn plan(project: &Project, diag: &mut Diagnostics) -> Plan {
                             blocks[b].last_line = stmt.line;
                             st.start = blocks[b].end;
                             st.end = st.start;
-                            if !blocks[b].background { cursor = blocks[b].end; anchor = blocks[b].start; }
+                            if !blocks[b].background {
+                                cursor = blocks[b].end;
+                                anchor = blocks[b].start;
+                            }
                         } else {
-                            diag.warn(EfError::new("W_PERF_END", "这个「演出结束」前面没有对应的演出段开头").at(stmt.line)
-                                .hint("删掉这一行，或在它前面加 <perf>:start"));
+                            diag.warn(
+                                EfError::new(
+                                    "W_PERF_END",
+                                    "这个「演出结束」前面没有对应的演出段开头",
+                                )
+                                .at(stmt.line)
+                                .hint("删掉这一行，或在它前面加 <perf>:start"),
+                            );
                         }
                     }
                     perf::PerfMark::Stop { .. } => {}
@@ -406,16 +663,25 @@ fn plan(project: &Project, diag: &mut Diagnostics) -> Plan {
         if let Some(("at", body)) = ext {
             let a = perf::parse_at(body);
             let p = pending_at.get_or_insert_with(perf::AtDirective::default);
-            if a.start.is_some() { p.start = a.start; }
-            if a.hold.is_some() { p.hold = a.hold; }
-            if a.track.is_some() { p.track = a.track; }
+            if a.start.is_some() {
+                p.start = a.start;
+            }
+            if a.hold.is_some() {
+                p.hold = a.hold;
+            }
+            if a.track.is_some() {
+                p.track = a.track;
+            }
             st.start = cursor.max(last_start);
             st.end = st.start;
             stmts.push(st);
             continue;
         }
         // 空行和注释不占时间，也不吃掉前面留给下一句的 <at>
-        if matches!(stmt.kind, StatementKind::Blank | StatementKind::Comment { .. }) {
+        if matches!(
+            stmt.kind,
+            StatementKind::Blank | StatementKind::Comment { .. }
+        ) {
             st.start = cursor.max(last_start);
             st.end = st.start;
             stmts.push(st);
@@ -425,59 +691,108 @@ fn plan(project: &Project, diag: &mut Diagnostics) -> Plan {
         let mut at = pending_at.take().unwrap_or_default();
         if let Some((name, body)) = ext {
             let a = perf::inline_at(name, &perf::parse_any(name, body));
-            if a.start.is_some() { at.start = a.start; }
-            if a.hold.is_some() { at.hold = a.hold; }
-            if a.track.is_some() { at.track = a.track; }
+            if a.start.is_some() {
+                at.start = a.start;
+            }
+            if a.hold.is_some() {
+                at.hold = a.hold;
+            }
+            if a.track.is_some() {
+                at.track = a.track;
+            }
         }
-        if let StatementKind::Set { target, value } = &stmt.kind { settings.insert(target.clone(), setting_text(value)); }
+        if !at.track.is_some_and(|t| muted_tracks.contains(&t)) {
+            if let StatementKind::Set { target, value } = &stmt.kind {
+                settings.insert(target.clone(), setting_text(value));
+            }
+        }
 
         let in_block = blk.is_some();
-        let mut frames = if ov.hidden { 0 } else { stmt_frames(project, stmt, &ov, &settings, at.hold, in_block) };
+        let mut frames = if ov.hidden {
+            0
+        } else {
+            stmt_frames(project, stmt, &ov, &settings, at.hold, in_block)
+        };
         // 换背景的那一句按 <transition> 指定的转场时长来（手动时长仍然优先）
-        if let StatementKind::Place { what: PlaceKind::Background, .. } = &stmt.kind {
+        if let StatementKind::Place {
+            what: PlaceKind::Background,
+            ..
+        } = &stmt.kind
+        {
             if let Some(f) = pending_tr.take() {
-                if frames > 0 { frames = at.hold.or(ov.duration).unwrap_or(f.max(1)); }
+                if frames > 0 {
+                    frames = at.hold.or(ov.duration).unwrap_or(f.max(1));
+                }
             }
         }
         if let Some(("transition", body)) = ext {
-            pending_tr = Some(perf::parse_any("transition", body).num("frames", 24.0) as u64);
+            if !at.track.is_some_and(|t| muted_tracks.contains(&t)) {
+                pending_tr = Some(perf::parse_any("transition", body).num("frames", 24.0) as u64);
+            }
         }
         let frames = frames;
         let class = ext.map(|(name, body)| perf::class(name, body));
-        let explicit_dur = ov.duration.is_some() || at.hold.is_some()
-            || ext.map(|(name, body)| perf::parse_any(name, body).has_dur()).unwrap_or(false);
+        let explicit_dur = ov.duration.is_some()
+            || at.hold.is_some()
+            || ext
+                .map(|(name, body)| perf::parse_any(name, body).has_dur())
+                .unwrap_or(false);
         // 演出段里哪些指令会让后面的指令等它：台词、换背景、幕布、有过程的镜头
         let blocking = match &stmt.kind {
-            StatementKind::Dialog { .. } | StatementKind::Place { .. } | StatementKind::HitPoint { .. } | StatementKind::Dice { .. } => true,
+            StatementKind::Dialog { .. }
+            | StatementKind::Place { .. }
+            | StatementKind::HitPoint { .. }
+            | StatementKind::Dice { .. } => true,
             StatementKind::Extension { name, .. } => match class {
-                Some(perf::Class::Timed) => matches!(name.as_str(), "curtain" | "camera"),
+                Some(perf::Class::Timed) => {
+                    matches!(name.as_str(), "curtain" | "camera" | "compose")
+                }
                 _ => false,
             },
             _ => false,
         };
         let (start, advances) = if let Some(b) = blk {
             let base = blocks[b].start;
-            (base + at.start.unwrap_or(blk_cursor), blocking && frames > 0)
+            (
+                base + at.start.unwrap_or(blk_cursor),
+                blocking && frames > 0,
+            )
         } else {
             match at.start {
                 Some(off) => (anchor + off, false),
-                None => (cursor, match class {
-                    Some(perf::Class::Overlay) => false,
-                    Some(perf::Class::Persist) => explicit_dur,
-                    _ => frames > 0,
-                }),
+                None => (
+                    cursor,
+                    match class {
+                        Some(perf::Class::Overlay) => false,
+                        Some(perf::Class::Persist) => explicit_dur,
+                        _ => frames > 0,
+                    },
+                ),
             }
         };
         let start = start;
 
         // 轨道：主线是 0；并行的指令放到第一条空着的轨道上（也可以用 track= 指定）
         let track = match at.track {
-            Some(t) => t,
+            Some(t) => {
+                let t = t.min(64);
+                if t > 0 {
+                    let slot = t as usize - 1;
+                    if lanes.len() <= slot {
+                        lanes.resize(slot + 1, 0);
+                    }
+                    lanes[slot] = lanes[slot].max(start + frames);
+                }
+                t
+            }
             None if advances && !in_block => 0,
             None => {
                 let slot = match lanes.iter().position(|e| *e <= start) {
                     Some(s) => s,
-                    None => { lanes.push(start); lanes.len() - 1 }
+                    None => {
+                        lanes.push(start);
+                        lanes.len() - 1
+                    }
                 };
                 lanes[slot] = start + frames;
                 slot as u32 + 1
@@ -486,13 +801,23 @@ fn plan(project: &Project, diag: &mut Diagnostics) -> Plan {
 
         if let Some(b) = blk {
             let base = blocks[b].start;
-            if advances { blk_cursor = blk_cursor.max(start - base + frames); }
-            if frames > 0 { blk_len = blk_len.max(start - base + frames); }
+            if advances {
+                blk_cursor = blk_cursor.max(start - base + frames);
+            }
+            if frames > 0 {
+                blk_len = blk_len.max(start - base + frames);
+            }
             blocks[b].stmts += 1;
             blocks[b].tracks = blocks[b].tracks.max(track);
             if blocks[b].background && blocking {
-                diag.warn(EfError::new("W_PERF_LOOP_STATE", "后台循环的演出段里，台词、换背景、幕布和镜头只播一轮")
-                    .at(stmt.line).hint("后台循环只放粒子、视频、浮动文字这类不改变剧情画面的指令"));
+                diag.warn(
+                    EfError::new(
+                        "W_PERF_LOOP_STATE",
+                        "后台循环的演出段里，台词、换背景、幕布和镜头只播一轮",
+                    )
+                    .at(stmt.line)
+                    .hint("后台循环只放粒子、视频、浮动文字这类不改变剧情画面的指令"),
+                );
             }
         } else if advances {
             cursor = start + frames;
@@ -513,16 +838,33 @@ fn plan(project: &Project, diag: &mut Diagnostics) -> Plan {
     // 注释贴着它下面那句，<at> 贴着它管的那句
     let mut cap = u64::MAX;
     for st in stmts.iter_mut().rev() {
-        if st.frames == 0 { st.start = st.start.min(cap); st.end = st.start; } else { cap = st.start; }
+        if st.frames == 0 {
+            st.start = st.start.min(cap);
+            st.end = st.start;
+        } else {
+            cap = st.start;
+        }
     }
 
     if let Some(b) = blk {
-        diag.warn(EfError::new("W_PERF_OPEN", format!("演出段「{}」缺少结束标记", blocks[b].name)).at(blocks[b].first_line)
-            .hint("在这一段的最后加一行 <perf>:end"));
+        diag.warn(
+            EfError::new(
+                "W_PERF_OPEN",
+                format!("演出段「{}」缺少结束标记", blocks[b].name),
+            )
+            .at(blocks[b].first_line)
+            .hint("在这一段的最后加一行 <perf>:end"),
+        );
         blocks[b].end = blocks[b].start + blk_len;
         blocks[b].period = blk_len.max(1);
     }
-    Plan { stmts, blocks, max_track, muted_tracks, positions }
+    Plan {
+        stmts,
+        blocks,
+        max_track,
+        muted_tracks,
+        positions,
+    }
 }
 
 // ============================================================================
@@ -535,7 +877,6 @@ struct OneShots {
     shake: Option<usize>,
     glitch: Option<usize>,
     title: Option<usize>,
-    dice: Option<usize>,
     sfx: Option<usize>,
 }
 
@@ -557,6 +898,7 @@ struct Sweep<'a> {
     chapters: Vec<Chapter>,
     chapter: Option<String>,
     chapter_start: u64,
+    chapter_line: usize,
     /// 已经切出的画面走到哪
     cursor: u64,
     /// 正在进行的指令（按开始时间排）
@@ -566,7 +908,14 @@ struct Sweep<'a> {
     ends: BinaryHeap<Reverse<(u64, usize)>>,
     /// 一次性效果分别是哪条指令设的，那条指令结束时就收掉
     owners: OneShots,
-    bubble_owner: Option<usize>,
+    dice_stack: Vec<(usize, DiceState)>,
+    hp_stack: Vec<(usize, String, HpState)>,
+    /// 每个母窗独立保存的记录；键只到母窗名，不带子键。
+    chat_histories: BTreeMap<String, Vec<ChatEntryState>>,
+    /// 每次追加/清空生成一份不可变快照，画面段只记下标。
+    chat_store: Vec<ChatWindowState>,
+    // 短对白插入长句时，仅暂存被盖住的对白层，不回滚背景或常驻容器。
+    suspended: Vec<(usize, DialogueInfo, Vec<SpriteState>, Vec<BubbleState>)>,
     last_dialogue: Option<(usize, DialogueInfo)>,
     /// `<transition>` 留给下一次换背景的转场
     pending_trans: Option<Transition>,
@@ -578,20 +927,216 @@ struct Sweep<'a> {
 
 impl<'a> Sweep<'a> {
     fn ov(&self, line: usize) -> LineOverride {
-        self.project.overrides.lines.get(&line.to_string()).cloned().unwrap_or_default()
+        self.project
+            .overrides
+            .lines
+            .get(&line.to_string())
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn chat_snapshot(&mut self, window: &str) -> Option<usize> {
+        let geom = layout::chat_window_geom(self.project, window)?;
+        let messages = self
+            .chat_histories
+            .get(&geom.window)
+            .cloned()
+            .unwrap_or_default();
+        let idx = self.chat_store.len();
+        self.chat_store.push(ChatWindowState {
+            window: geom.window,
+            image: geom.image,
+            image_scale: geom.image_scale,
+            x: geom.x,
+            y: geom.y,
+            w: geom.w,
+            h: geom.h,
+            content_x: geom.content_x,
+            content_y: geom.content_y,
+            content_w: geom.content_w,
+            content_h: geom.content_h,
+            am_left: geom.am_left,
+            am_right: geom.am_right,
+            sub_distance: geom.sub_distance,
+            messages,
+        });
+        Some(idx)
+    }
+
+    fn chat_bubble(
+        &mut self,
+        window: &str,
+        media: String,
+        start: u64,
+        header: String,
+        effect: String,
+    ) -> Option<BubbleState> {
+        let geom = layout::chat_window_geom(self.project, window)?;
+        let history = self.chat_snapshot(window)?;
+        Some(BubbleState {
+            persistent: false,
+            start_frame: start,
+            media,
+            image: geom.image,
+            image_scale: geom.image_scale,
+            text_x: 0.0,
+            text_y: 0.0,
+            header_x: 0.0,
+            header_y: 0.0,
+            line_distance: 1.2,
+            header_font_size: 24.0,
+            header_color: "#EDE7DA".into(),
+            header,
+            text: String::new(),
+            spans: vec![],
+            x: geom.x,
+            y: geom.y,
+            w: geom.w,
+            h: geom.h,
+            font_size: 30.0,
+            line_limit: 0,
+            shape: "chat".into(),
+            tail: "none".into(),
+            align: "left".into(),
+            alpha: 100.0,
+            effect,
+            effect_frames: 0,
+            speed: 220.0,
+            color: String::new(),
+            text_color: "#221E1A".into(),
+            name_plate: false,
+            caption: false,
+            chat_history: Some(history),
+        })
+    }
+
+    /// 往指定窗口追加消息并返回当前窗口画面。历史按内容区高度裁掉最早记录。
+    #[allow(clippy::too_many_arguments)]
+    fn append_chat(
+        &mut self,
+        window: &str,
+        key: &str,
+        header: &str,
+        text: &str,
+        effect: &str,
+        effect_frames: u64,
+        speed: f64,
+        start: u64,
+        line: usize,
+    ) -> Option<BubbleState> {
+        let cw = layout::chat_window_geom(self.project, window)?;
+        let Some((geom, align, animation)) =
+            layout::chat_message_geom(self.project, window, key, header, text, effect)
+        else {
+            self.diag.warn(
+                EfError::new(
+                    "W_CHAT_KEY",
+                    format!(
+                        "聊天窗「{}」没有子键「{}」或子气泡不可用，本条消息未追加",
+                        cw.window, key
+                    ),
+                )
+                .at(line)
+                .hint("检查 sub_key / sub_Bubble，或把角色表 Bubble 改成已有子键"),
+            );
+            return None;
+        };
+        let message = BubbleState {
+            persistent: false,
+            start_frame: start,
+            media: geom.media.clone(),
+            image: geom.image.clone(),
+            image_scale: geom.image_scale,
+            text_x: geom.text_x,
+            text_y: geom.text_y,
+            header_x: geom.header_x,
+            header_y: geom.header_y,
+            line_distance: geom.line_distance,
+            header_font_size: geom.header_font_size,
+            header_color: geom.header_color.clone(),
+            header: header.to_string(),
+            text: text.to_string(),
+            spans: crate::richtext::parse_rich(text),
+            x: cw.content_x,
+            y: cw.content_y,
+            w: geom.w,
+            h: geom.h,
+            font_size: geom.font_size,
+            line_limit: geom.line_limit,
+            shape: geom.shape,
+            tail: geom.tail,
+            align: geom.align,
+            alpha: 100.0,
+            effect: effect.to_string(),
+            effect_frames,
+            speed,
+            color: geom.fill,
+            text_color: geom.text_color,
+            name_plate: geom.name_plate,
+            caption: geom.caption,
+            chat_history: None,
+        };
+        let min_h = if geom.h > 0.0 {
+            geom.h
+        } else {
+            (geom.font_size * geom.line_distance.max(1.2) * 1.25).max(48.0)
+        };
+        let capacity = ((cw.content_h + cw.sub_distance) / (min_h + cw.sub_distance).max(1.0))
+            .ceil()
+            .max(1.0) as usize;
+        let history = self.chat_histories.entry(cw.window.clone()).or_default();
+        history.push(ChatEntryState {
+            key: key.to_string(),
+            align,
+            animation,
+            bubble: message,
+        });
+        if history.len() > capacity {
+            let drop = history.len() - capacity;
+            history.drain(0..drop);
+        }
+        self.chat_bubble(
+            &cw.window,
+            format!("{}:{}", cw.window, key),
+            start,
+            header.to_string(),
+            effect.to_string(),
+        )
+    }
+
+    fn put_chat_bubble(&mut self, bubble: BubbleState) {
+        let window = bubble
+            .chat_history
+            .and_then(|id| self.chat_store.get(id))
+            .map(|s| s.window.clone());
+        self.scene.bubbles.retain(|b| {
+            if let (Some(w), Some(id)) = (window.as_ref(), b.chat_history) {
+                self.chat_store.get(id).is_none_or(|old| old.window != *w)
+            } else {
+                b.media != bubble.media
+            }
+        });
+        self.scene.bubbles.push(bubble);
     }
 
     /// 这一刻该显示哪条指令：正在说的台词优先，其次最近开始的指令
     fn pick(&self) -> Option<usize> {
-        let is_dialog = |i: usize| matches!(self.project.script[i].kind, StatementKind::Dialog { .. });
-        self.active.iter().rev().find(|i| is_dialog(**i))
+        let is_dialog =
+            |i: usize| matches!(self.project.script[i].kind, StatementKind::Dialog { .. });
+        self.active
+            .iter()
+            .rev()
+            .find(|i| is_dialog(**i))
             .or_else(|| self.active.last())
             .copied()
             .or(self.last_started)
     }
 
     fn describe(&self, seg: &mut Segment, p: Option<usize>) {
-        let i = match p { Some(i) => i, None => return };
+        let i = match p {
+            Some(i) => i,
+            None => return,
+        };
         let stmt = &self.project.script[i];
         let st = &self.plan.stmts[i];
         let ov = self.ov(stmt.line);
@@ -605,7 +1150,11 @@ impl<'a> Sweep<'a> {
         seg.track = st.track;
         seg.block = st.block;
         if self.active.contains(&i) && matches!(stmt.kind, StatementKind::Dialog { .. }) {
-            if let Some((di, d)) = &self.last_dialogue { if *di == i { seg.dialogue = Some(d.clone()); } }
+            if let Some((di, d)) = &self.last_dialogue {
+                if *di == i {
+                    seg.dialogue = Some(d.clone());
+                }
+            }
         }
     }
 
@@ -619,7 +1168,9 @@ impl<'a> Sweep<'a> {
 
     /// 把画面切到 `until`：之前的那一段到此为止，带上此刻的画面
     fn cut(&mut self, until: u64) {
-        if until <= self.cursor { return; }
+        if until <= self.cursor {
+            return;
+        }
         let idx = self.segments.len();
         let (transition, trans_start, trans_from) = match &self.cur_trans {
             Some((t, s, e, from)) if *s <= self.cursor && self.cursor < *e => {
@@ -630,9 +1181,16 @@ impl<'a> Sweep<'a> {
             _ => (Transition::default(), 0, None),
         };
         let mut seg = Segment {
-            index: idx, start: self.cursor, end: until, frames: until - self.cursor,
-            scene: self.scene.clone(), transition, trans_start, trans_from,
-            chapter: self.chapter.clone(), ..Default::default()
+            index: idx,
+            start: self.cursor,
+            end: until,
+            frames: until - self.cursor,
+            scene: self.scene.clone(),
+            transition,
+            trans_start,
+            trans_from,
+            chapter: self.chapter.clone(),
+            ..Default::default()
         };
         let p = self.pick();
         self.describe(&mut seg, p);
@@ -646,49 +1204,92 @@ impl<'a> Sweep<'a> {
             1 => self.scene.shake = 0.0,
             2 => self.scene.glitch = 0.0,
             3 => self.scene.title = None,
-            4 => self.scene.dice = None,
             _ => self.scene.sfx.clear(),
         }
     }
 
     fn owner(&self, slot: usize) -> Option<usize> {
-        match slot { 0 => self.owners.flash, 1 => self.owners.shake, 2 => self.owners.glitch, 3 => self.owners.title, 4 => self.owners.dice, _ => self.owners.sfx }
+        match slot {
+            0 => self.owners.flash,
+            1 => self.owners.shake,
+            2 => self.owners.glitch,
+            3 => self.owners.title,
+            _ => self.owners.sfx,
+        }
     }
     fn set_owner(&mut self, slot: usize, i: Option<usize>) {
         match slot {
-            0 => self.owners.flash = i, 1 => self.owners.shake = i, 2 => self.owners.glitch = i,
-            3 => self.owners.title = i, 4 => self.owners.dice = i, _ => self.owners.sfx = i,
+            0 => self.owners.flash = i,
+            1 => self.owners.shake = i,
+            2 => self.owners.glitch = i,
+            3 => self.owners.title = i,
+            _ => self.owners.sfx = i,
         }
     }
 
     /// 一次性效果从这一刻起算这条指令的：那条指令结束时收掉
-    fn adopt_oneshots(&mut self, i: usize, before: [f64; 6]) {
+    fn adopt_oneshots(&mut self, i: usize, before: [f64; 5]) {
         let now = self.oneshot_values();
-        for k in 0..6 {
-            if now[k] > 0.0 && (self.owner(k).is_none() || now[k] != before[k]) { self.set_owner(k, Some(i)); }
+        for k in 0..5 {
+            if now[k] > 0.0 && (self.owner(k).is_none() || now[k] != before[k]) {
+                self.set_owner(k, Some(i));
+            }
         }
     }
 
-    fn oneshot_values(&self) -> [f64; 6] {
+    fn oneshot_values(&self) -> [f64; 5] {
         let s = &self.scene;
-        [s.flash, s.shake, s.glitch, s.title.is_some() as u8 as f64, s.dice.is_some() as u8 as f64, s.sfx.len() as f64]
+        [
+            s.flash,
+            s.shake,
+            s.glitch,
+            s.title.is_some() as u8 as f64,
+            s.sfx.len() as f64,
+        ]
     }
 
     /// 一条指令结束：收掉它带来的一次性效果；气泡平时留着，只有别的台词已经在同时说才让位
     fn finish(&mut self, i: usize) {
         self.active.retain(|x| *x != i);
-        for slot in 0..6 {
-            if self.owner(slot) == Some(i) { self.clear_oneshot(slot); self.set_owner(slot, None); }
+        if let Some(n) = self.dice_stack.iter().position(|(owner, _)| *owner == i) {
+            self.dice_stack.remove(n);
+            self.scene.dice = self.dice_stack.last().map(|(_, v)| v.clone());
         }
-        if self.bubble_owner == Some(i) {
-            let other = self.active.iter().any(|x| matches!(self.project.script[*x].kind, StatementKind::Dialog { .. }));
-            if other { self.scene.bubbles.clear(); self.bubble_owner = None; }
+        if let Some(n) = self.hp_stack.iter().position(|(owner, ..)| *owner == i) {
+            let (_, name, _) = self.hp_stack.remove(n);
+            self.scene.hp.remove(&name);
+            if let Some((_, _, v)) = self.hp_stack.iter().rev().find(|(_, k, _)| *k == name) {
+                self.scene.hp.insert(name, v.clone());
+            }
+        }
+        for slot in 0..5 {
+            if self.owner(slot) == Some(i) {
+                self.clear_oneshot(slot);
+                self.set_owner(slot, None);
+            }
+        }
+        self.suspended.retain(|(owner, ..)| *owner != i);
+        if self
+            .last_dialogue
+            .as_ref()
+            .is_some_and(|(owner, _)| *owner == i)
+        {
+            self.last_dialogue = None;
+            if let Some((owner, dialogue, actors, bubbles)) = self.suspended.pop() {
+                self.scene.sprites.retain(|s| s.persistent);
+                self.scene.bubbles.retain(|b| b.persistent);
+                self.scene.sprites.extend(actors);
+                self.scene.bubbles.extend(bubbles);
+                self.last_dialogue = Some((owner, dialogue));
+            }
         }
     }
 
     fn drain_ends(&mut self, until: u64) {
         while let Some(Reverse((e, i))) = self.ends.peek().copied() {
-            if e > until { break; }
+            if e > until {
+                break;
+            }
             self.ends.pop();
             self.cut(e);
             self.finish(i);
@@ -699,7 +1300,10 @@ impl<'a> Sweep<'a> {
     fn stop_loops(&mut self, at: u64, name: Option<&str>) {
         let mut keep: Vec<usize> = vec![];
         for &ci in &self.loops {
-            let bname = self.plan.stmts.get(self.cues[ci].line.saturating_sub(1))
+            let bname = self
+                .plan
+                .stmts
+                .get(self.cues[ci].line.saturating_sub(1))
                 .and_then(|st| st.block)
                 .and_then(|b| self.plan.blocks.get(b as usize))
                 .map(|b| b.name.clone())
@@ -723,11 +1327,24 @@ impl<'a> Sweep<'a> {
         if ov.hidden {
             let stmt = &self.project.script[i];
             self.segments.push(Segment {
-                index: self.segments.len(), line: st.line, start: st.start, end: st.start, frames: 0,
-                kind: stmt.type_name().into(), label: "（已隐藏）".into(), raw: stmt.raw.clone(),
-                chapter: self.chapter.clone(), scene: self.scene.clone(), transition: Transition::default(),
-                dialogue: None, note: ov.note.clone().unwrap_or_default(), hidden: true,
-                stmt_start: st.start, stmt_end: st.start, track: st.track, block: st.block,
+                index: self.segments.len(),
+                line: st.line,
+                start: st.start,
+                end: st.start,
+                frames: 0,
+                kind: stmt.type_name().into(),
+                label: "（已隐藏）".into(),
+                raw: stmt.raw.clone(),
+                chapter: self.chapter.clone(),
+                scene: self.scene.clone(),
+                transition: Transition::default(),
+                dialogue: None,
+                note: ov.note.clone().unwrap_or_default(),
+                hidden: true,
+                stmt_start: st.start,
+                stmt_end: st.start,
+                track: st.track,
+                block: st.block,
                 ..Default::default()
             });
             return;
@@ -736,16 +1353,23 @@ impl<'a> Sweep<'a> {
         self.run(i, &ov, st.start, st.frames);
         if st.frames > 0 {
             self.adopt_oneshots(i, before);
-            self.cur_trans = self.pending.take().filter(|t| t.frames > 0)
-                .map(|t| { let f = t.frames; (t, st.start, st.start + f, self.prev_real()) });
+            self.cur_trans = self.pending.take().filter(|t| t.frames > 0).map(|t| {
+                let f = t.frames;
+                (t, st.start, st.start + f, self.prev_real())
+            });
             self.active.push(i);
             self.last_started = Some(i);
             self.ends.push(Reverse((st.start + st.frames, i)));
         } else {
             // 不占时间的指令留一条 0 帧的记录，界面才能按行号找到它
             let mut seg = Segment {
-                index: self.segments.len(), start: st.start, end: st.start, frames: 0,
-                scene: self.scene.clone(), chapter: self.chapter.clone(), ..Default::default()
+                index: self.segments.len(),
+                start: st.start,
+                end: st.start,
+                frames: 0,
+                scene: self.scene.clone(),
+                chapter: self.chapter.clone(),
+                ..Default::default()
             };
             self.describe(&mut seg, Some(i));
             self.segments.push(seg);
@@ -757,6 +1381,11 @@ impl<'a> Sweep<'a> {
         let stmt = &self.project.script[i];
         let line = stmt.line;
         let st = self.plan.stmts[i];
+        if self.plan.muted_tracks.contains(&st.track)
+            && !matches!(stmt.kind, StatementKind::Extension { .. })
+        {
+            return;
+        }
         self.pending = None;
         let settings = self.settings.clone();
         match &stmt.kind {
@@ -765,95 +1394,280 @@ impl<'a> Sweep<'a> {
                 if let Some(SectionMark::Start) = section {
                     let title = text.trim_start_matches('s').trim().to_string();
                     if let Some(prev) = self.chapter.take() {
-                        self.chapters.push(Chapter { title: prev, start: self.chapter_start, end: start, line });
+                        self.chapters.push(Chapter {
+                            title: prev,
+                            start: self.chapter_start,
+                            end: start,
+                            line: self.chapter_line,
+                        });
                     }
                     self.chapter = Some(title);
                     self.chapter_start = start;
+                    self.chapter_line = line;
                     self.stop_loops(start, None);
                 } else if let Some(SectionMark::End) = section {
                     if let Some(prev) = self.chapter.take() {
-                        self.chapters.push(Chapter { title: prev, start: self.chapter_start, end: start, line });
+                        self.chapters.push(Chapter {
+                            title: prev,
+                            start: self.chapter_start,
+                            end: start,
+                            line: self.chapter_line,
+                        });
                     }
                 }
             }
             StatementKind::Dialog { .. } => {
+                if let Some((owner, prev)) = self.last_dialogue.take() {
+                    if self.active.contains(&owner) {
+                        self.suspended.push((
+                            owner,
+                            prev,
+                            self.scene
+                                .sprites
+                                .iter()
+                                .filter(|s| !s.persistent)
+                                .cloned()
+                                .collect(),
+                            self.scene
+                                .bubbles
+                                .iter()
+                                .filter(|b| !b.persistent)
+                                .cloned()
+                                .collect(),
+                        ));
+                    }
+                }
                 let (transition, dialogue) = self.exec_dialog(i, ov, frames);
-                self.bubble_owner = Some(i);
                 self.last_dialogue = Some((i, dialogue));
                 self.pending = Some(transition);
             }
-            StatementKind::Place { what, method, target, bubble } => {
+            StatementKind::Place {
+                what,
+                method,
+                target,
+                bubble,
+            } => {
                 match what {
                     PlaceKind::Background => {
-                        if target == "NA" { self.scene.background = None; }
-                        else {
+                        if target == "NA" {
+                            self.scene.background = None;
+                        } else {
                             let key = layout::background_key(self.project, target);
-                            if !self.assets.contains(&key) && !key.is_empty() { self.assets.push(key.clone()); }
+                            if !self.assets.contains(&key) && !key.is_empty() {
+                                self.assets.push(key.clone());
+                            }
                             if !self.project.media.iter().any(|m| m.name == *target) {
-                                self.diag.warn(EfError::new("W_MEDIA_404", format!("找不到背景「{}」，使用渐变占位", target))
-                                    .at(line).hint("检查背景名，或在媒体定义里补 Background"));
+                                self.diag.warn(
+                                    EfError::new(
+                                        "W_MEDIA_404",
+                                        format!("找不到背景「{}」，使用渐变占位", target),
+                                    )
+                                    .at(line)
+                                    .hint("检查背景名，或在媒体定义里补 Background"),
+                                );
                             }
                             self.scene.background = Some(BackgroundState {
-                                name: target.clone(), key,
-                                method: method.as_ref().map(|m| m.method.clone()).unwrap_or_else(|| "cross".into()),
+                                name: target.clone(),
+                                key,
+                                method: method
+                                    .as_ref()
+                                    .map(|m| m.method.clone())
+                                    .unwrap_or_else(|| "cross".into()),
                             });
                         }
-                        self.pending = self.pending_trans.take().or_else(|| Some(transition_for(self.project, method.as_ref(), "bg", &settings)));
+                        self.pending = self.pending_trans.take().or_else(|| {
+                            Some(transition_for(
+                                self.project,
+                                method.as_ref(),
+                                "bg",
+                                &settings,
+                            ))
+                        });
                     }
                     PlaceKind::Animation => {
-                        if target == "NA" { self.scene.sprites.clear(); }
-                        else {
+                        // AmS / BbS 各自一个独立槽位，替换和关闭不影响当句人物。
+                        self.scene.sprites.retain(|s| !s.persistent);
+                        if target != "NA" {
                             let media = self.project.media.iter().find(|m| m.name == *target);
-                            let (mut geom, key) = layout::sprite_geom(self.project, target, self.scene.sprites.len());
-                            if let Some((mx, my)) = self.moved.get(target) { geom.x = *mx; geom.y = *my; }
-                            if !self.assets.contains(&key) && !key.is_empty() { self.assets.push(key.clone()); }
+                            let (mut geom, key) =
+                                layout::sprite_geom(self.project, target, self.scene.sprites.len());
+                            if let Some((mx, my)) = self.moved.get(target) {
+                                geom.x = *mx;
+                                geom.y = *my;
+                            }
+                            if !self.assets.contains(&key) && !key.is_empty() {
+                                self.assets.push(key.clone());
+                            }
                             if media.is_none() {
-                                self.diag.warn(EfError::new("W_MEDIA_404", format!("找不到立绘/物件「{}」，已用占位", target))
-                                    .at(line).hint("补媒体定义，或换一个已存在的名字"));
+                                self.diag.warn(
+                                    EfError::new(
+                                        "W_MEDIA_404",
+                                        format!("找不到立绘/物件「{}」，已用占位", target),
+                                    )
+                                    .at(line)
+                                    .hint("补媒体定义，或换一个已存在的名字"),
+                                );
                             }
                             let sp = SpriteState {
-                                name: target.clone(), slot: self.scene.sprites.len(),
-                                x: geom.x, y: geom.y,
-                                scale: if geom.mode == "natural" { geom.scale } else if geom.height > 0.0 { geom.height * geom.scale / 1000.0 } else { 1.0 },
+                                persistent: true,
+                                name: target.clone(),
+                                slot: self.scene.sprites.len(),
+                                x: geom.x,
+                                y: geom.y,
+                                scale: if geom.mode == "natural" {
+                                    geom.scale
+                                } else if geom.height > 0.0 {
+                                    geom.height * geom.scale / 1000.0
+                                } else {
+                                    1.0
+                                },
                                 fit: geom.mode.clone(),
-                                alpha: ov.alpha.map(|a| a as f64).unwrap_or(100.0), primary: false,
-                                portrait: key, expression: "default".into(), anchor: geom.anchor,
+                                alpha: ov.alpha.map(|a| a as f64).unwrap_or(100.0),
+                                primary: false,
+                                portrait: key,
+                                expression: "default".into(),
+                                anchor: geom.anchor,
                                 color: layout::color_for(target),
                             };
                             self.scene.sprites.retain(|s| s.name != *target);
                             self.scene.sprites.push(sp);
                         }
-                        self.pending = Some(transition_for(self.project, method.as_ref(), "am", &settings));
+                        self.pending = Some(transition_for(
+                            self.project,
+                            method.as_ref(),
+                            "am",
+                            &settings,
+                        ));
                     }
                     PlaceKind::Bubble => {
-                        if target == "NA" { self.scene.bubbles.clear(); }
-                        else {
-                            let text = bubble.as_ref().map(|b| b.main.clone()).unwrap_or_default();
-                            let header = bubble.as_ref().map(|b| b.header.clone()).unwrap_or_default();
-                            let effect = bubble.as_ref().and_then(|b| b.text_effect.as_ref()).map(|m| m.method.clone())
-                                .unwrap_or_else(|| "all".into());
-                            let geom = layout::bubble_geom(self.project, target, &header, &text, &effect);
-                            self.scene.bubbles.push(BubbleState {
-                                media: target.clone(), header, text: text.clone(),
-                                image: geom.image.clone(), image_scale: geom.image_scale,
-                                text_x: geom.text_x, text_y: geom.text_y,
-                                header_x: geom.header_x, header_y: geom.header_y,
-                                line_distance: geom.line_distance,
-                                header_font_size: geom.header_font_size, header_color: geom.header_color.clone(),
-                                spans: crate::richtext::parse_rich(&text),
-                                x: geom.x, y: geom.y, w: geom.w, h: geom.h,
-                                font_size: geom.font_size, line_limit: geom.line_limit,
-                                shape: geom.shape, tail: geom.tail, align: geom.align,
-                                alpha: 100.0, effect, effect_frames: 5, speed: 220.0,
-                                color: geom.fill, text_color: geom.text_color,
-                                name_plate: geom.name_plate, caption: geom.caption,
-                            });
+                        let chat_place = target != "NA"
+                            && layout::chat_window_geom(self.project, target).is_some();
+                        if chat_place {
+                            // 普通气泡仍保持“一个放置槽”；聊天窗是容器，允许不同母窗并存，
+                            // 同一母窗只保留最新快照。
+                            self.scene
+                                .bubbles
+                                .retain(|b| !b.persistent || b.chat_history.is_some());
+                        } else {
+                            self.scene.bubbles.retain(|b| !b.persistent);
                         }
-                        self.pending = Some(transition_for(self.project, method.as_ref(), "bb", &settings));
+                        if target != "NA" {
+                            let text = bubble.as_ref().map(|b| b.main.clone()).unwrap_or_default();
+                            let raw_header = bubble
+                                .as_ref()
+                                .map(|b| b.header.clone())
+                                .unwrap_or_default();
+                            let effect = bubble
+                                .as_ref()
+                                .and_then(|b| b.text_effect.as_ref())
+                                .map(|m| m.method.clone())
+                                .unwrap_or_else(|| "all".into());
+                            let effect_frames = bubble
+                                .as_ref()
+                                .and_then(|b| b.text_effect.as_ref()?.duration)
+                                .unwrap_or(5);
+                            if let Some(cw) = layout::chat_window_geom(self.project, target) {
+                                let mut shown = String::new();
+                                let mut chat = if bubble.is_some() {
+                                    let (key, header) = layout::split_chat_header(&raw_header);
+                                    shown = header.clone();
+                                    if key.is_empty() {
+                                        self.diag.error(
+                                            EfError::new(
+                                                "E_CHAT_KEY",
+                                                format!(
+                                                    "聊天窗「{}」的放置参数缺少「子键#头文本」",
+                                                    cw.window
+                                                ),
+                                            )
+                                            .at(line)
+                                            .hint("例如：<bubble>:胶片(\"白#主持人\",\"正文\")"),
+                                        );
+                                        None
+                                    } else {
+                                        self.append_chat(
+                                            &cw.window,
+                                            &key,
+                                            &header,
+                                            &text,
+                                            &effect,
+                                            effect_frames,
+                                            220.0,
+                                            start,
+                                            line,
+                                        )
+                                    }
+                                } else {
+                                    self.chat_bubble(
+                                        &cw.window,
+                                        cw.window.clone(),
+                                        start,
+                                        String::new(),
+                                        "all".into(),
+                                    )
+                                };
+                                if let Some(b) = chat.as_mut() {
+                                    b.persistent = true;
+                                    b.header = shown;
+                                    self.put_chat_bubble(b.clone());
+                                }
+                            } else {
+                                let geom = layout::bubble_geom(
+                                    self.project,
+                                    target,
+                                    &raw_header,
+                                    &text,
+                                    &effect,
+                                );
+                                self.scene.bubbles.push(BubbleState {
+                                    persistent: true,
+                                    start_frame: start,
+                                    media: target.clone(),
+                                    header: raw_header,
+                                    text: text.clone(),
+                                    image: geom.image.clone(),
+                                    image_scale: geom.image_scale,
+                                    text_x: geom.text_x,
+                                    text_y: geom.text_y,
+                                    header_x: geom.header_x,
+                                    header_y: geom.header_y,
+                                    line_distance: geom.line_distance,
+                                    header_font_size: geom.header_font_size,
+                                    header_color: geom.header_color.clone(),
+                                    spans: crate::richtext::parse_rich(&text),
+                                    x: geom.x,
+                                    y: geom.y,
+                                    w: geom.w,
+                                    h: geom.h,
+                                    font_size: geom.font_size,
+                                    line_limit: geom.line_limit,
+                                    shape: geom.shape,
+                                    tail: geom.tail,
+                                    align: geom.align,
+                                    alpha: 100.0,
+                                    effect,
+                                    effect_frames,
+                                    speed: 220.0,
+                                    color: geom.fill,
+                                    text_color: geom.text_color,
+                                    name_plate: geom.name_plate,
+                                    caption: geom.caption,
+                                    chat_history: None,
+                                });
+                            }
+                        }
+                        self.pending = Some(transition_for(
+                            self.project,
+                            method.as_ref(),
+                            "bb",
+                            &settings,
+                        ));
                     }
                 }
             }
-            StatementKind::Set { target, value } => { self.settings.insert(target.clone(), setting_text(value)); }
+            StatementKind::Set { target, value } => {
+                self.settings.insert(target.clone(), setting_text(value));
+            }
             StatementKind::Move { target, expr } => {
                 if let Some((x, y)) = resolve_pos(self.project, expr) {
                     self.moved.insert(target.clone(), (x, y));
@@ -869,42 +1683,137 @@ impl<'a> Sweep<'a> {
             StatementKind::Table { target, value } => {
                 if target.ends_with(".Header") {
                     let name = target.trim_end_matches(".Header");
-                    if let Some(b) = self.scene.bubbles.iter_mut().rev().find(|b| b.header == name || b.media == name) {
+                    if let Some(b) = self
+                        .scene
+                        .bubbles
+                        .iter_mut()
+                        .rev()
+                        .find(|b| b.header == name || b.media == name)
+                    {
                         b.header = value.clone();
                     }
                 }
             }
             StatementKind::Music { target } => {
-                self.scene.music = if target == "stop" { None } else { Some(target.clone()) };
-                if let Some(m) = &ov.music { self.scene.music = if m == "stop" { None } else { Some(m.clone()) }; }
+                self.scene.music = if target == "stop" {
+                    None
+                } else {
+                    Some(target.clone())
+                };
+                if let Some(m) = &ov.music {
+                    self.scene.music = if m == "stop" { None } else { Some(m.clone()) };
+                }
             }
             StatementKind::Clear { target } => {
-                if target == "聊天窗" { self.scene.bubbles.clear(); }
-                else { self.scene.bubbles.retain(|b| b.media != *target); }
+                if let Some(cw) = layout::chat_window_geom(self.project, target) {
+                    // 原版 clear 只清对象里的历史；当前已放到画布上的快照要等下一次
+                    // 裸放置或对白才会换成空历史。两个母窗彼此独立。
+                    self.chat_histories.remove(&cw.window);
+                } else {
+                    self.scene.bubbles.retain(|b| b.media != *target);
+                }
             }
-            StatementKind::HitPoint { character, max, current, delta } => {
-                self.scene.hp.insert(character.clone(), HpState { max: *max, current: *current, delta: *delta });
+            StatementKind::HitPoint {
+                character,
+                max,
+                current,
+                delta,
+            } => {
+                // 原版第四项是结束值。兼容旧稿的负数相对扣减，不改导出的原文。
+                let finish = if *delta < 0 {
+                    current.saturating_add(*delta)
+                } else {
+                    *delta
+                };
+                if *max <= 0 || finish < 0 || *max < finish.max(*current) || *current == finish {
+                    self.diag.error(
+                        EfError::new("E_HITPOINT", "血量起点和终点应在 0 到上限之间且不能相同")
+                            .at(line),
+                    );
+                    return;
+                }
+                let hp = HpState {
+                    max: *max,
+                    current: *current,
+                    begin: *current,
+                    finish,
+                    delta: finish - current,
+                    start,
+                    end: start + frames,
+                };
+                self.hp_stack.push((i, character.clone(), hp.clone()));
+                self.scene.hp.insert(character.clone(), hp);
             }
             StatementKind::Dice { items } => {
-                let rolls: Vec<DiceRoll> = items.iter().map(|d| {
-                    let roll = layout::stable_roll(line, &d.label, d.faces);
-                    let (level, success) = coc_level(roll, d.difficulty);
-                    DiceRoll { label: d.label.clone(), faces: d.faces, target: d.difficulty, points: d.points, roll, level: level.into(), success }
-                }).collect();
-                self.scene.dice = Some(DiceState { items: rolls, rolled: false });
+                if items.len() > 4 {
+                    self.diag.warn(
+                        EfError::new(
+                            "W_DICE_LIMIT",
+                            "同屏最多显示四项，额外检定仍保留在剧本和时间轴",
+                        )
+                        .at(line),
+                    );
+                }
+                let mut rolls = Vec::new();
+                for d in items {
+                    if d.faces == 0
+                        || d.points > d.faces
+                        || d.difficulty.is_some_and(|n| n > d.faces)
+                    {
+                        self.diag.error(
+                            EfError::new(
+                                "E_DICE",
+                                format!("{}：面数须大于 0，目标与出目不能超过面数", d.label),
+                            )
+                            .at(line),
+                        );
+                        continue;
+                    }
+                    let mut roll = DiceRoll {
+                        label: d.label.clone(),
+                        faces: d.faces,
+                        target: d.difficulty,
+                        points: d.points,
+                        roll: d.points,
+                        ..Default::default()
+                    };
+                    roll.judge("COC", 0.05);
+                    rolls.push(roll);
+                }
+                if !rolls.is_empty() {
+                    let state = DiceState {
+                        items: rolls,
+                        rolled: true,
+                        start,
+                        end: start + frames,
+                    };
+                    self.dice_stack.push((i, state.clone()));
+                    self.scene.dice = Some(state);
+                }
             }
             StatementKind::Wait { .. } => {}
             StatementKind::Extension { name, body } => {
-                let b = st.block.map(|b| b as usize).filter(|b| *b < self.plan.blocks.len());
+                let b = st
+                    .block
+                    .map(|b| b as usize)
+                    .filter(|b| *b < self.plan.blocks.len());
                 let (blk_len, blk_loop) = match b {
-                    Some(b) => (if self.plan.blocks[b].background { self.plan.blocks[b].period } else { 0 }, self.plan.blocks[b].background),
+                    Some(b) => (
+                        if self.plan.blocks[b].background {
+                            self.plan.blocks[b].period
+                        } else {
+                            0
+                        },
+                        self.plan.blocks[b].background,
+                    ),
                     None => (0, false),
                 };
                 let base = b.map(|b| self.plan.blocks[b].start).unwrap_or(start);
                 if name == "at" {
                     // 排时间时已经用过，这里不留任何东西
                 } else if name == "perf" {
-                    if let Some(perf::PerfMark::Stop { name: target }) = perf::parse_perf_mark(body) {
+                    if let Some(perf::PerfMark::Stop { name: target }) = perf::parse_perf_mark(body)
+                    {
                         self.stop_loops(start, Some(&target));
                     }
                 } else {
@@ -912,21 +1821,60 @@ impl<'a> Sweep<'a> {
                     let muted = self.plan.muted_tracks.contains(&track);
                     // 小眼睛：静音轨的事件照常排进时间轴（时间占着），但画面/声音副作用要回退。
                     // 只有确实静音时才快照 scene，避免每条指令都整表克隆。
-                    let before_scene = if muted { Some(self.scene.clone()) } else { None };
-                    let ctx = perf::Ctx { project: self.project, line, start, frames, rel: start - base, block_len: blk_len, block_loop: blk_loop };
+                    let before_scene = if muted {
+                        Some(self.scene.clone())
+                    } else {
+                        None
+                    };
+                    let ctx = perf::Ctx {
+                        project: self.project,
+                        line,
+                        start,
+                        frames,
+                        rel: start - base,
+                        block_len: blk_len,
+                        block_loop: blk_loop,
+                    };
                     let before = self.cues.len();
-                    let t = perf::apply(name, body, &ctx, &mut self.scene, &mut self.open, &mut self.cues, &mut *self.diag);
+                    // 停用的「停止视频/粒子」不能截断其他轨道的事件。
+                    let t = if muted {
+                        perf::apply(
+                            name,
+                            body,
+                            &ctx,
+                            &mut self.scene,
+                            &mut Vec::new(),
+                            &mut self.cues,
+                            &mut *self.diag,
+                        )
+                    } else {
+                        perf::apply(
+                            name,
+                            body,
+                            &ctx,
+                            &mut self.scene,
+                            &mut self.open,
+                            &mut self.cues,
+                            &mut *self.diag,
+                        )
+                    };
                     for k in before..self.cues.len() {
                         self.cues[k].track = track;
                         self.cues[k].muted = muted;
-                        if self.cues[k].loop_frames > 0 && self.cues[k].frames == 0 { self.loops.push(k); }
+                        if self.cues[k].loop_frames > 0 && self.cues[k].frames == 0 {
+                            self.loops.push(k);
+                        }
                     }
-                    if let Some(scene) = before_scene { self.scene = scene; }
+                    if let Some(scene) = before_scene {
+                        self.scene = scene;
+                        return;
+                    }
                     if name == "transition" {
                         // 转场留给下一次换背景，不作用在自己这一行
                         self.pending_trans = t;
                     } else {
-                        self.pending = t.or_else(|| self.pending_trans.take())
+                        self.pending = t
+                            .or_else(|| self.pending_trans.take())
                             .or_else(|| Some(transition_for(self.project, None, "bg", &settings)));
                     }
                 }
@@ -936,154 +1884,361 @@ impl<'a> Sweep<'a> {
     }
 
     /// 台词：重建立绘、生成气泡，算出这句的转场
-    fn exec_dialog(&mut self, i: usize, ov: &LineOverride, _frames: u64) -> (Transition, DialogueInfo) {
+    fn exec_dialog(
+        &mut self,
+        i: usize,
+        ov: &LineOverride,
+        _frames: u64,
+    ) -> (Transition, DialogueInfo) {
         let stmt = &self.project.script[i];
         let line = stmt.line;
         let (characters, inline_method, text, text_effect, sounds) = match &stmt.kind {
-            StatementKind::Dialog { characters, inline_method, text, text_effect, sounds } => (characters, inline_method, text, text_effect, sounds),
+            StatementKind::Dialog {
+                characters,
+                inline_method,
+                text,
+                text_effect,
+                sounds,
+            } => (characters, inline_method, text, text_effect, sounds),
             _ => unreachable!(),
         };
         let settings = self.settings.clone();
         let project = self.project;
-        self.scene.bubbles.clear();
+        self.scene.bubbles.retain(|b| b.persistent);
+        self.scene.sprites.retain(|s| s.persistent);
         let mut speakers: Vec<SpeakerInfo> = vec![];
-        let raw_effect = settings.get("tx_method_default").cloned().unwrap_or_else(|| "all".into());
-        let raw_effect = raw_effect.trim().trim_start_matches('<').trim_end_matches('>');
+        let raw_effect = settings
+            .get("tx_method_default")
+            .cloned()
+            .unwrap_or_else(|| "all".into());
+        let raw_effect = raw_effect
+            .trim()
+            .trim_start_matches('<')
+            .trim_end_matches('>');
         let (effect_name, effect_dur) = raw_effect.split_once('=').unwrap_or((raw_effect, ""));
-        let effect = text_effect.as_ref().map(|m| m.method.clone()).unwrap_or_else(|| effect_name.to_string());
-        let effect_frames = text_effect.as_ref().and_then(|m| m.duration)
+        let effect = text_effect
+            .as_ref()
+            .map(|m| m.method.clone())
+            .unwrap_or_else(|| effect_name.to_string());
+        let effect_frames = text_effect
+            .as_ref()
+            .and_then(|m| m.duration)
             .or_else(|| effect_dur.parse::<u64>().ok())
             .unwrap_or_else(|| num_setting(&settings, "tx_dur_default", 5.0) as u64);
         let spans = crate::richtext::parse_rich(text);
 
         // 语义站位（# mw-pos:行 dist= pos=）：把「远/中/近 × 左/中左/中/中右/右」映射到设计基准坐标。
         // 先取出来再进循环，避免同时借用 self.plan 与 self.scene。
-        let stage_pos = self.plan.positions.get(&(line as u32)).map(|(d, p)| {
-            if d.is_empty() && p.is_empty() { None } else { Some(stage_position(d, p)) }
-        }).unwrap_or(None);
+        let stage_pos = self
+            .plan
+            .positions
+            .get(&(line as u32))
+            .map(|(d, p)| {
+                if d.is_empty() && p.is_empty() {
+                    None
+                } else {
+                    Some(stage_position(d, p))
+                }
+            })
+            .unwrap_or(None);
 
         for (idx, cr) in characters.iter().enumerate() {
             let subtype = cr.subtype.clone().unwrap_or_else(|| "default".into());
             let row = project.characters.get_char(&cr.name, cr.subtype.as_deref());
             if row.is_none() {
-                self.diag.error(EfError::new("E_CHAR_404", format!("角色表里找不到「{}」，本行按临时角色渲染", cr.name))
-                    .at(line).hint("补一行角色，或把方括号里的名字改成已有角色"));
+                self.diag.error(
+                    EfError::new(
+                        "E_CHAR_404",
+                        format!("角色表里找不到「{}」，本行按临时角色渲染", cr.name),
+                    )
+                    .at(line)
+                    .hint("补一行角色，或把方括号里的名字改成已有角色"),
+                );
             } else if cr.subtype.is_some() && row.map(|r| r.subtype != subtype).unwrap_or(false) {
-                self.diag.warn(EfError::new("W_CHAR_SUBTYPE", format!("「{}」没有差分「{}」，已回退到默认差分", cr.name, subtype))
-                    .at(line).hint("改成已有的差分，或在角色表里补一条"));
+                self.diag.warn(
+                    EfError::new(
+                        "W_CHAR_SUBTYPE",
+                        format!("「{}」没有差分「{}」，已回退到默认差分", cr.name, subtype),
+                    )
+                    .at(line)
+                    .hint("改成已有的差分，或在角色表里补一条"),
+                );
             }
-            let last = idx + 1 == characters.len();
-            let alpha = cr.alpha.map(|a| a as f64).or(ov.alpha.map(|a| a as f64))
-                .unwrap_or(if last { 100.0 } else { num_setting(&settings, "secondary_alpha", 58.0) });
+            let primary = idx == 0;
+            let alpha = cr
+                .alpha
+                .map(|a| a as f64)
+                .or(ov.alpha.map(|a| a as f64))
+                .unwrap_or(if primary {
+                    100.0
+                } else {
+                    num_setting(&settings, "secondary_alpha", 58.0)
+                });
             let color = layout::color_for(&cr.name);
             let (portrait, expr) = layout::portrait_for(project, &cr.name, &subtype);
-            let animation = row.and_then(|r| r.get("Animation")).unwrap_or("NA");
+            let binding = row
+                .and_then(|r| r.get("Animation"))
+                .map(str::trim)
+                .filter(|v| !v.is_empty());
+            let animation = binding.unwrap_or("NA");
             if animation != "NA" {
                 let (mut geom, key) = layout::sprite_geom(project, animation, idx);
-                if let Some((mx, my)) = self.moved.get(animation) { geom.x = *mx; geom.y = *my; }
-                // 站位优先于默认几何：语义位置改写落点；height/natural 两种模式都应用缩放
-                if let Some((sx, sy, sscale)) = stage_pos {
-                    geom.x = sx; geom.y = sy;
-                    geom.height *= sscale;
+                if let Some((mx, my)) = self.moved.get(animation) {
+                    geom.x = *mx;
+                    geom.y = *my;
+                }
+                // 站位格以脚底中心为落点。原图模式的坐标本来是左上角，不能直接套用脚底坐标。
+                if let Some((sx, sy, sscale)) = stage_pos.filter(|_| primary) {
+                    if geom.mode == "natural" {
+                        geom.mode = "height".into();
+                        geom.height = 1000.0;
+                        geom.scale = 1.0;
+                    }
+                    geom.anchor = "bottom".into();
                     geom.scale *= sscale;
+                    geom.x = sx;
+                    // 放大时让画框裁掉腿而非头，保留 24 像素头顶余量。
+                    geom.y = sy.max(geom.height * geom.scale + 24.0);
                 }
                 if project.media.iter().any(|m| m.name == animation) {
-                    if !self.assets.contains(&key) && !key.is_empty() { self.assets.push(key.clone()); }
+                    if !self.assets.contains(&key) && !key.is_empty() {
+                        self.assets.push(key.clone());
+                    }
                 } else {
-                    self.diag.warn(EfError::new("W_MEDIA_404", format!("找不到立绘媒体「{}」，先画占位剪影", animation)).at(line)
-                        .hint("在媒体定义里补 Animation，或把角色表的 Animation 改成 NA"));
+                    self.diag.warn(
+                        EfError::new(
+                            "W_MEDIA_404",
+                            format!("找不到立绘媒体「{}」，先画占位剪影", animation),
+                        )
+                        .at(line)
+                        .hint("在媒体定义里补 Animation，或把角色表的 Animation 改成 NA"),
+                    );
                 }
-                let existing = self.scene.sprites.iter().position(|s| s.name == cr.name);
+                let existing = self
+                    .scene
+                    .sprites
+                    .iter()
+                    .position(|s| !s.persistent && s.name == cr.name);
                 let sp = SpriteState {
-                    name: cr.name.clone(), slot: existing.unwrap_or(idx),
-                    x: geom.x, y: geom.y,
-                    scale: if geom.mode == "natural" { geom.scale } else if geom.height > 0.0 { geom.height * geom.scale / 1000.0 } else { geom.scale },
+                    persistent: false,
+                    name: cr.name.clone(),
+                    slot: existing.unwrap_or(idx),
+                    x: geom.x,
+                    y: geom.y,
+                    scale: if geom.mode == "natural" {
+                        geom.scale
+                    } else if geom.height > 0.0 {
+                        geom.height * geom.scale / 1000.0
+                    } else {
+                        geom.scale
+                    },
                     fit: geom.mode.clone(),
-                    alpha, primary: last, portrait: portrait.clone(), expression: expr.clone(),
-                    anchor: geom.anchor.clone(), color: color.clone(),
+                    alpha,
+                    primary,
+                    portrait: if portrait.is_empty() {
+                        key.clone()
+                    } else {
+                        portrait.clone()
+                    },
+                    expression: expr.clone(),
+                    anchor: geom.anchor.clone(),
+                    color: color.clone(),
                 };
                 match existing {
                     Some(e) => self.scene.sprites[e] = sp,
                     None => self.scene.sprites.push(sp),
                 }
-            } else if !is_narration(&cr.name) && portrait.is_empty() {
-                self.diag.warn(EfError::new("W_PORTRAIT_404", format!("「{}」还没有绑定立绘，舞台上是剪影", cr.name)).at(line)
-                    .hint("到右侧检查器给它选一张立绘"));
+            } else if row.is_some()
+                && binding.is_none()
+                && !is_narration(&cr.name)
+                && portrait.is_empty()
+            {
+                self.diag.warn(
+                    EfError::new(
+                        "W_PORTRAIT_404",
+                        format!("「{}」没有填写立绘，画外音请设为 NA", cr.name),
+                    )
+                    .at(line)
+                    .hint("到右侧检查器给它选一张立绘"),
+                );
             }
 
-            let bubble_name = (if last { ov.bubble.clone() } else { None })
+            let bubble_name = (if primary { ov.bubble.clone() } else { None })
                 .or_else(|| row.and_then(|r| r.get("Bubble")).map(|s| s.to_string()))
                 .unwrap_or_else(|| "NA".to_string());
-            if bubble_name != "NA" {
-                let geom = layout::bubble_geom(project, &bubble_name, &cr.name, text, &effect);
-                if !project.media.iter().any(|m| m.name == bubble_name) {
-                    self.diag.warn(EfError::new("W_BUBBLE_404", format!("找不到气泡媒体「{}」，已用内置样式", bubble_name)).at(line)
-                        .hint("在媒体定义里补 Bubble，或把角色表的 Bubble 改成 NA"));
+            if primary && bubble_name != "NA" {
+                let speed = ov
+                    .text_speed
+                    .unwrap_or_else(|| sp_speed(project, &cr.name, &subtype, &settings));
+                if let Some((window, key)) = bubble_name
+                    .split_once(':')
+                    .filter(|(w, _)| layout::chat_window_geom(project, w).is_some())
+                {
+                    // 原版头文本来自子气泡的 ht_target 列，而不是角色名。
+                    let target = layout::bubble_source(project, &bubble_name)
+                        .and_then(|(m, _)| m.s("ht_target"))
+                        .unwrap_or("Name");
+                    let shown = row
+                        .and_then(|r| r.get(target))
+                        .filter(|v| !v.is_empty())
+                        .unwrap_or(&cr.name)
+                        .to_string();
+                    if let Some(b) = self.append_chat(
+                        window,
+                        key,
+                        &shown,
+                        text,
+                        &effect,
+                        effect_frames,
+                        speed,
+                        self.plan.stmts[i].start,
+                        line,
+                    ) {
+                        self.put_chat_bubble(b);
+                    }
+                } else if layout::chat_window_geom(project, &bubble_name).is_some() {
+                    self.diag.warn(
+                        EfError::new(
+                            "W_CHAT_SUBKEY",
+                            format!("角色气泡「{}」只写了母窗，没有指定聊天窗子键", bubble_name),
+                        )
+                        .at(line)
+                        .hint("改成「母窗:子键」，例如「胶片:白」"),
+                    );
+                    if let Some(b) = self.chat_bubble(
+                        &bubble_name,
+                        bubble_name.clone(),
+                        self.plan.stmts[i].start,
+                        cr.name.clone(),
+                        effect.clone(),
+                    ) {
+                        self.put_chat_bubble(b);
+                    }
+                } else {
+                    let geom = layout::bubble_geom(project, &bubble_name, &cr.name, text, &effect);
+                    if layout::bubble_source(project, &bubble_name).is_none() {
+                        self.diag.warn(
+                            EfError::new(
+                                "W_BUBBLE_404",
+                                format!("找不到气泡媒体「{}」，已用内置样式", bubble_name),
+                            )
+                            .at(line)
+                            .hint("在媒体定义里补 Bubble，或把角色表的 Bubble 改成 NA"),
+                        );
+                    }
+                    self.scene.bubbles.push(BubbleState {
+                        persistent: false,
+                        start_frame: self.plan.stmts[i].start,
+                        media: bubble_name.clone(),
+                        header: cr.name.clone(),
+                        text: text.clone(),
+                        image: geom.image.clone(),
+                        image_scale: geom.image_scale,
+                        text_x: geom.text_x,
+                        text_y: geom.text_y,
+                        header_x: geom.header_x,
+                        header_y: geom.header_y,
+                        line_distance: geom.line_distance,
+                        header_font_size: geom.header_font_size,
+                        header_color: geom.header_color.clone(),
+                        spans: spans.clone(),
+                        x: geom.x,
+                        y: geom.y,
+                        w: geom.w,
+                        h: geom.h,
+                        font_size: geom.font_size,
+                        line_limit: geom.line_limit,
+                        shape: geom.shape,
+                        tail: geom.tail,
+                        align: geom.align,
+                        alpha: 100.0,
+                        effect: effect.clone(),
+                        effect_frames,
+                        speed,
+                        color: geom.fill,
+                        text_color: geom.text_color,
+                        name_plate: geom.name_plate && !is_narration(&cr.name),
+                        caption: geom.caption || is_narration(&cr.name),
+                        chat_history: None,
+                    });
                 }
-                self.scene.bubbles.push(BubbleState {
-                    media: bubble_name.clone(), header: cr.name.clone(), text: text.clone(),
-                    image: geom.image.clone(), image_scale: geom.image_scale,
-                    text_x: geom.text_x, text_y: geom.text_y,
-                    header_x: geom.header_x, header_y: geom.header_y,
-                    line_distance: geom.line_distance,
-                    header_font_size: geom.header_font_size, header_color: geom.header_color.clone(),
-                    spans: spans.clone(), x: geom.x, y: geom.y, w: geom.w, h: geom.h,
-                    font_size: geom.font_size, line_limit: geom.line_limit,
-                    shape: geom.shape, tail: geom.tail, align: geom.align,
-                    alpha: 100.0, effect: effect.clone(), effect_frames,
-                    speed: ov.text_speed.unwrap_or_else(|| {
-                        row.and_then(|r| r.get("SpeechRate")).and_then(|s| s.parse::<f64>().ok())
-                            .filter(|v| *v > 0.0)
-                            .unwrap_or_else(|| num_setting(&settings, "speech_speed", 220.0))
-                    }),
-                    color: geom.fill, text_color: geom.text_color,
-                    name_plate: geom.name_plate && !is_narration(&cr.name),
-                    caption: geom.caption || is_narration(&cr.name),
-                });
             }
 
             speakers.push(SpeakerInfo {
-                name: cr.name.clone(), subtype, alpha: alpha as u32, color,
-                portrait, bubble: bubble_name,
+                name: cr.name.clone(),
+                subtype,
+                alpha: alpha as u32,
+                color,
+                portrait,
+                bubble: bubble_name,
             });
         }
 
-        // 非说话者压暗
-        for sp in self.scene.sprites.iter_mut() {
-            if !speakers.iter().any(|s| s.name == sp.name) { sp.alpha = num_setting(&settings, "secondary_alpha", 58.0); sp.primary = false; }
-        }
         // 说话者气泡的台词速度写回（供前端逐字）
-        for b in self.scene.bubbles.iter_mut() {
-            if let Some(sp) = speakers.iter().find(|s| s.name == b.header) { b.speed = ov.text_speed.unwrap_or(sp_speed(project, &sp.name, &sp.subtype, &settings)); }
+        for b in self.scene.bubbles.iter_mut().filter(|b| !b.persistent) {
+            if let Some(sp) = speakers.iter().find(|s| s.name == b.header) {
+                b.speed =
+                    ov.text_speed
+                        .unwrap_or(sp_speed(project, &sp.name, &sp.subtype, &settings));
+            }
         }
 
         let speed = ov.text_speed.unwrap_or_else(|| {
-            speakers.last().map(|s| sp_speed(project, &s.name, &s.subtype, &settings))
+            speakers
+                .first()
+                .map(|s| sp_speed(project, &s.name, &s.subtype, &settings))
                 .unwrap_or_else(|| num_setting(&settings, "speech_speed", 220.0))
         });
         for s in sounds {
-            if !s.name.is_empty() { self.scene.sfx.push(s.name.clone()); }
+            if !s.name.is_empty() {
+                self.scene.sfx.push(s.name.clone());
+            }
         }
         let dialogue = DialogueInfo {
-            speakers, text: text.clone(), spans, speed,
+            speakers,
+            text: text.clone(),
+            spans,
+            speed,
             sound: sounds.iter().map(|s| s.name.clone()).collect(),
         };
-        (transition_for(project, inline_method.as_ref(), "am", &settings), dialogue)
+        (
+            transition_for(project, inline_method.as_ref(), "am", &settings),
+            dialogue,
+        )
     }
 }
 
 fn label_of(stmt: &Statement) -> String {
     match &stmt.kind {
-        StatementKind::Dialog { characters, text, .. } => format!(
+        StatementKind::Dialog {
+            characters, text, ..
+        } => format!(
             "{}｜{}",
-            characters.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join("/"),
+            characters
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect::<Vec<_>>()
+                .join("/"),
             truncate(&crate::richtext::plain_text(text), 18)
         ),
-        StatementKind::Place { what, target, .. } => format!("{}｜{}", match what {
-            PlaceKind::Background => "背景", PlaceKind::Animation => "立绘", PlaceKind::Bubble => "气泡",
-        }, target),
+        StatementKind::Place { what, target, .. } => format!(
+            "{}｜{}",
+            match what {
+                PlaceKind::Background => "背景",
+                PlaceKind::Animation => "立绘",
+                PlaceKind::Bubble => "气泡",
+            },
+            target
+        ),
         StatementKind::Music { target } => format!("音乐｜{}", target),
-        StatementKind::Dice { items } => format!("骰子｜{}", items.iter().map(|d| d.label.as_str()).collect::<Vec<_>>().join("、")),
+        StatementKind::Dice { items } => format!(
+            "骰子｜{}",
+            items
+                .iter()
+                .map(|d| d.label.as_str())
+                .collect::<Vec<_>>()
+                .join("、")
+        ),
         StatementKind::HitPoint { character, .. } => format!("血量｜{}", character),
         StatementKind::Wait { frames } => format!("等待｜{} 帧", frames),
         StatementKind::Clear { target } => format!("清除｜{}", target),
@@ -1091,10 +2246,25 @@ fn label_of(stmt: &Statement) -> String {
         StatementKind::Move { target, .. } => format!("移动｜{}", target),
         StatementKind::Table { target, .. } => format!("表格｜{}", target),
         StatementKind::Extension { name, body } => {
+            if name == "compose" {
+                return format!(
+                    "演出模板｜{}",
+                    truncate(body.split('|').next().unwrap_or(""), 32)
+                );
+            }
             let tag = match name.as_str() {
-                "fx" => "特效", "camera" => "镜头", "weather" => "天气", "prop" => "道具", "title" => "标题",
-                "particle" => "粒子", "curtain" => "幕布", "transition" => "转场", "act" => "立绘",
-                "video" => "视频", "at" => "定时", "perf" => "演出段",
+                "fx" => "特效",
+                "camera" => "镜头",
+                "weather" => "天气",
+                "prop" => "道具",
+                "title" => "标题",
+                "particle" => "粒子",
+                "curtain" => "幕布",
+                "transition" => "转场",
+                "act" => "立绘",
+                "video" => "视频",
+                "at" => "定时",
+                "perf" => "演出段",
                 _ => "扩展",
             };
             // 能对上效果目录的，用目录里的中文名
@@ -1111,12 +2281,20 @@ fn label_of(stmt: &Statement) -> String {
 /// 把演出事件挂到与它时间有交集的段上（前端每帧只查当前段的这一小张表）
 fn attach_cues(segments: &mut [Segment], cues: &[Cue], total: u64, real: &[u32]) {
     for (ci, cue) in cues.iter().enumerate() {
-        let end = if cue.frames > 0 { cue.start + cue.frames } else { total };
-        if end <= cue.start || real.is_empty() { continue; }
+        let end = if cue.frames > 0 {
+            cue.start + cue.frames
+        } else {
+            total
+        };
+        if end <= cue.start || real.is_empty() {
+            continue;
+        }
         let first = real.partition_point(|&s| segments[s as usize].end <= cue.start);
         for &s in &real[first..] {
             let seg = &mut segments[s as usize];
-            if seg.start >= end { break; }
+            if seg.start >= end {
+                break;
+            }
             seg.cues.push(ci as u32);
         }
     }
@@ -1130,66 +2308,143 @@ pub fn compile(project: &Project, diag: &mut Diagnostics) -> Timeline {
     let max_track = plan.max_track;
 
     let mut sw = Sweep {
-        project, diag, plan,
+        project,
+        diag,
+        plan,
         settings: settings_default(),
         moved: BTreeMap::new(),
-        scene: Scene { style: project.meta.look.clone(), ..Default::default() },
-        segments: vec![], cues: vec![], open: vec![], loops: vec![], assets: vec![],
-        chapters: vec![], chapter: None, chapter_start: 0,
-        cursor: 0, active: vec![], last_started: None,
-        ends: BinaryHeap::new(), owners: OneShots::default(), bubble_owner: None, last_dialogue: None,
-        pending_trans: None, cur_trans: None, pending: None,
+        scene: Scene {
+            style: project.meta.look.clone(),
+            ..Default::default()
+        },
+        segments: vec![],
+        cues: vec![],
+        open: vec![],
+        loops: vec![],
+        assets: vec![],
+        chapters: vec![],
+        chapter: None,
+        chapter_start: 0,
+        chapter_line: 0,
+        cursor: 0,
+        active: vec![],
+        last_started: None,
+        ends: BinaryHeap::new(),
+        owners: OneShots::default(),
+        dice_stack: vec![],
+        hp_stack: vec![],
+        chat_histories: BTreeMap::new(),
+        chat_store: vec![],
+        suspended: vec![],
+        last_dialogue: None,
+        pending_trans: None,
+        cur_trans: None,
+        pending: None,
     };
 
     // 按时间顺序执行；同一时刻按剧本顺序
     let mut order: Vec<usize> = (0..project.script.len()).collect();
     order.sort_by_key(|&i| (sw.plan.stmts[i].start, i));
-    for &i in &order { sw.execute(i); }
+    for &i in &order {
+        sw.execute(i);
+    }
     sw.drain_ends(u64::MAX);
     sw.cut(total);
 
     // 每条指令开始的那一刻落在第几段里（界面按行定位画面用）
-    let real: Vec<u32> = sw.segments.iter().enumerate().filter(|(_, s)| s.frames > 0).map(|(i, _)| i as u32).collect();
+    let real: Vec<u32> = sw
+        .segments
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.frames > 0)
+        .map(|(i, _)| i as u32)
+        .collect();
     for st in &mut sw.plan.stmts {
         let k = real.partition_point(|&s| sw.segments[s as usize].start < st.start);
-        st.slice = real.get(k).or(real.last()).map(|&s| s as usize).unwrap_or(0);
+        st.slice = real
+            .get(k)
+            .or(real.last())
+            .map(|&s| s as usize)
+            .unwrap_or(0);
     }
     if let Some(prev) = sw.chapter.take() {
-        sw.chapters.push(Chapter { title: prev, start: sw.chapter_start, end: total, line: project.script.len() });
+        sw.chapters.push(Chapter {
+            title: prev,
+            start: sw.chapter_start,
+            end: total,
+            line: sw.chapter_line,
+        });
     }
     // 没被停掉的粒子 / 背景视频一直放到时间轴结束（frames = 0 即「不限」）
     let mut cues = std::mem::take(&mut sw.cues);
     cues.sort_by_key(|c| c.start);
     attach_cues(&mut sw.segments, &cues, total, &real);
 
-    let dialogue_count = sw.segments.iter().filter(|s| s.kind == "dialog" && s.frames > 0 && s.stmt_start == s.start).count();
+    let dialogue_count = sw
+        .segments
+        .iter()
+        .filter(|s| s.kind == "dialog" && s.frames > 0 && s.stmt_start == s.start)
+        .count();
     let stats = Stats {
         lines: project.script.len(),
         segments: real.len(),
         dialogue_count,
-        characters: project.characters.rows.iter().map(|r| r.name.clone()).collect::<std::collections::BTreeSet<_>>().len(),
+        characters: project
+            .characters
+            .rows
+            .iter()
+            .map(|r| r.name.clone())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
         total_frames: total,
         seconds: total as f64 / fps as f64,
     };
 
     // 同一条提醒只留一次，避免几百行重复
     let mut seen = std::collections::BTreeSet::new();
-    sw.diag.warnings.retain(|w| seen.insert(format!("{}|{}", w.code, w.message)));
+    sw.diag
+        .warnings
+        .retain(|w| seen.insert(format!("{}|{}", w.code, w.message)));
 
     Timeline {
-        width: project.config.width, height: project.config.height, fps,
-        total_frames: total, segments: sw.segments, chapters: sw.chapters, assets: sw.assets, stats,
-        cues, stmts: sw.plan.stmts, blocks: sw.plan.blocks, max_track,
+        width: project.config.width,
+        height: project.config.height,
+        fps,
+        total_frames: total,
+        segments: sw.segments,
+        chapters: sw.chapters,
+        assets: sw.assets,
+        stats,
+        cues,
+        stmts: sw.plan.stmts,
+        blocks: sw.plan.blocks,
+        chat_windows: sw.chat_store,
+        max_track,
         ..Default::default()
     }
 }
 
 pub fn validate(tl: &Timeline) -> Result<(), EfError> {
-    if tl.segments.is_empty() { return Err(EfError::new("E_TIMELINE_EMPTY", "时间轴为空，剧本里还没有可播放的语句")); }
+    if tl.segments.is_empty() {
+        return Err(EfError::new(
+            "E_TIMELINE_EMPTY",
+            "时间轴为空，剧本里还没有可播放的语句",
+        ));
+    }
     let mut prev = 0u64;
     for s in &tl.segments {
-        if s.start != prev { return Err(EfError::new("E_TIMELINE_GAP", format!("第{}行起点不连续", s.line))); }
-        if s.end < s.start { return Err(EfError::new("E_TIMELINE_RANGE", format!("第{}行区间非法", s.line))); }
+        if s.start != prev {
+            return Err(EfError::new(
+                "E_TIMELINE_GAP",
+                format!("第{}行起点不连续", s.line),
+            ));
+        }
+        if s.end < s.start {
+            return Err(EfError::new(
+                "E_TIMELINE_RANGE",
+                format!("第{}行区间非法", s.line),
+            ));
+        }
         prev = s.end;
     }
     Ok(())
@@ -1200,13 +2455,20 @@ pub fn validate(tl: &Timeline) -> Result<(), EfError> {
 fn parse_relative_name(name: &str) -> (&str, f64, f64) {
     const STEP: f64 = 120.0; // 一个身位，回声工坊默认相对偏移
     let suffixes: [(&str, f64, f64); 8] = [
-        ("右边", STEP, 0.0), ("左侧", -STEP, 0.0), ("左边", -STEP, 0.0),
-        ("右侧", STEP, 0.0), ("上方", 0.0, -STEP), ("下方", 0.0, STEP),
-        (".right", STEP, 0.0), (".left", -STEP, 0.0),
+        ("右边", STEP, 0.0),
+        ("左侧", -STEP, 0.0),
+        ("左边", -STEP, 0.0),
+        ("右侧", STEP, 0.0),
+        ("上方", 0.0, -STEP),
+        ("下方", 0.0, STEP),
+        (".right", STEP, 0.0),
+        (".left", -STEP, 0.0),
     ];
     for (suf, dx, dy) in suffixes {
         if let Some(base) = name.strip_suffix(suf) {
-            if !base.is_empty() { return (base, dx, dy); }
+            if !base.is_empty() {
+                return (base, dx, dy);
+            }
         }
     }
     (name, 0.0, 0.0)
@@ -1222,11 +2484,13 @@ fn resolve_pos(project: &Project, e: &PosExpr) -> Option<(f64, f64)> {
             // 常见形式：$符识 / $符识.right / $符识右边；方位后缀按偏移处理。
             let raw = n.trim_start_matches('$');
             let (base, dx, dy) = parse_relative_name(raw);
-            project.media.iter()
+            project
+                .media
+                .iter()
                 .find(|m| m.name == base || m.name.trim_start_matches('$') == base)
                 .and_then(|m| m.pos())
                 .map(|(x, y)| (x + dx, y + dy))
-        },
+        }
         PosExpr::Grid(..) => None,
         PosExpr::Binary(a, op, b) => {
             let (ax, ay) = resolve_pos(project, a)?;
@@ -1245,15 +2509,24 @@ mod tests {
 
     fn project_of(rgl: &str) -> Project {
         let mut p = Project {
-            meta: ProjectMeta::default(), config: Config::default(),
-            media: vec![], characters: CharacterTable::default(),
+            meta: ProjectMeta::default(),
+            config: Config::default(),
+            media: vec![],
+            characters: CharacterTable::default(),
             script: crate::syntax::parse_rgl(rgl).unwrap(),
-            source: ProjectSource::default(), overrides: Overrides::default(),
+            source: ProjectSource::default(),
+            overrides: Overrides::default(),
             portraits: BTreeMap::new(),
         };
         p.characters.rows.push(CharRow {
-            name: "柳在宽".into(), subtype: "默认".into(),
-            fields: [("Animation".to_string(), "NA".to_string()), ("Bubble".to_string(), "NA".to_string())].into_iter().collect(),
+            name: "柳在宽".into(),
+            subtype: "默认".into(),
+            fields: [
+                ("Animation".to_string(), "NA".to_string()),
+                ("Bubble".to_string(), "NA".to_string()),
+            ]
+            .into_iter()
+            .collect(),
         });
         p
     }
@@ -1265,8 +2538,296 @@ mod tests {
         (tl, d.warnings.iter().map(|w| w.code.clone()).collect())
     }
 
+    const CHAT_MEDIA: &str = "\
+主文本 = Text(fontsize=30,line_limit=20)\n\
+头文本 = Text(fontsize=20,line_limit=20)\n\
+甲泡 = Bubble(filepath='a.png',Main_Text='$主文本',Header_Text='$头文本',pos=(0,0),mt_pos=(10,10),ht_pos=(10,10),ht_target='显示名')\n\
+乙泡 = Bubble(filepath='b.png',Main_Text='$主文本',Header_Text='$头文本',pos=(0,0),mt_pos=(10,10),ht_pos=(10,10),ht_target='显示名')\n\
+左窗 = ChatWindow(filepath='left.png',sub_key=['甲','乙'],sub_Bubble=['$甲泡','$乙泡'],sub_Anime=[None,None],sub_align=['left','right'],pos=(80,40),sub_pos=(20,80),sub_end=(420,520),am_left=0,am_right=420,sub_distance=12)\n\
+右窗 = ChatWindow(filepath='right.png',sub_key=['甲'],sub_Bubble=['$甲泡'],sub_Anime=[None],sub_align=['left'],pos=(1020,40),sub_pos=(20,80),sub_end=(400,520),am_left=0,am_right=400,sub_distance=12)\n";
+
+    fn chat_project(rgl: &str) -> Project {
+        let mut p = project_of(rgl);
+        p.media = crate::media::parse_media_def(CHAT_MEDIA).unwrap();
+        p
+    }
+
+    fn chat_at(tl: &Timeline, line: usize) -> (&BubbleState, &ChatWindowState) {
+        let seg = tl
+            .segments
+            .iter()
+            .find(|s| s.line == line && s.scene.bubbles.iter().any(|b| b.chat_history.is_some()))
+            .unwrap_or_else(|| panic!("第 {line} 行没有聊天窗"));
+        let bubble = seg
+            .scene
+            .bubbles
+            .iter()
+            .find(|b| b.chat_history.is_some())
+            .unwrap();
+        let history = &tl.chat_windows[bubble.chat_history.unwrap()];
+        (bubble, history)
+    }
+
+    fn chat_window_at<'a>(
+        tl: &'a Timeline,
+        line: usize,
+        window: &str,
+    ) -> (&'a BubbleState, &'a ChatWindowState) {
+        let seg = tl
+            .segments
+            .iter()
+            .find(|s| {
+                s.line == line
+                    && s.scene.bubbles.iter().any(|b| {
+                        (b.media == window || b.media.starts_with(&format!("{window}:")))
+                            && b.chat_history.is_some()
+                    })
+            })
+            .unwrap_or_else(|| panic!("第 {line} 行没有聊天窗「{window}」"));
+        let bubble = seg
+            .scene
+            .bubbles
+            .iter()
+            .find(|b| {
+                (b.media == window || b.media.starts_with(&format!("{window}:")))
+                    && b.chat_history.is_some()
+            })
+            .unwrap();
+        let history = &tl.chat_windows[bubble.chat_history.unwrap()];
+        (bubble, history)
+    }
+
+    #[test]
+    fn chat_windows_replay_append_and_clear_independently() {
+        let p = chat_project(
+            "\
+<bubble>:左窗(\"甲#主持\",\"第一句\")\n\
+<bubble>:左窗(\"乙#乙角色\",\"第二句\")\n\
+<bubble>:右窗(\"甲#主持\",\"右窗一句\")\n\
+<clear>:左窗\n\
+<bubble>:左窗\n\
+<bubble>:右窗",
+        );
+        let tl = compile(&p, &mut Diagnostics::default());
+
+        let (_, first) = chat_at(&tl, 1);
+        assert_eq!(first.messages.len(), 1);
+        assert_eq!(first.messages[0].bubble.text, "第一句");
+        assert_eq!(first.messages[0].align, "left");
+
+        let (_, second) = chat_at(&tl, 2);
+        assert_eq!(
+            second
+                .messages
+                .iter()
+                .map(|m| m.bubble.text.as_str())
+                .collect::<Vec<_>>(),
+            ["第一句", "第二句"]
+        );
+        assert_eq!(second.messages[1].align, "right");
+
+        let seg = tl.segments.iter().find(|s| s.line == 4).unwrap();
+        let left = seg
+            .scene
+            .bubbles
+            .iter()
+            .find(|b| b.media == "左窗" || b.media.starts_with("左窗:"))
+            .unwrap();
+        assert_eq!(
+            tl.chat_windows[left.chat_history.unwrap()].messages.len(),
+            2,
+            "clear 修改对象历史，但当前已放上的画面不立即消失"
+        );
+
+        let (_, cleared) = chat_window_at(&tl, 5, "左窗");
+        assert!(cleared.messages.is_empty());
+        let (_, right) = chat_window_at(&tl, 5, "右窗");
+        assert_eq!(right.messages[0].bubble.text, "右窗一句");
+    }
+
+    #[test]
+    fn dialog_appends_to_chat_window_with_header_target() {
+        let mut p = chat_project("[柳在宽]:对白进入聊天窗");
+        let row = &mut p.characters.rows[0];
+        row.fields.insert("Bubble".into(), "左窗:乙".into());
+        row.fields.insert("显示名".into(), "柳老板".into());
+        let mut diag = Diagnostics::default();
+        let tl = compile(&p, &mut diag);
+        let (_, history) = chat_at(&tl, 1);
+        assert_eq!(history.messages.len(), 1);
+        assert_eq!(history.messages[0].key, "乙");
+        assert_eq!(history.messages[0].bubble.header, "柳老板");
+        assert_eq!(history.messages[0].bubble.text, "对白进入聊天窗");
+        assert!(diag.errors.is_empty());
+    }
+
+    #[test]
+    fn invalid_chat_subkey_is_reported_without_creating_a_window() {
+        let mut p = chat_project("[柳在宽]:不应误加");
+        p.characters.rows[0]
+            .fields
+            .insert("Bubble".into(), "左窗:不存在".into());
+        let mut diag = Diagnostics::default();
+        let tl = compile(&p, &mut diag);
+        assert!(diag.warnings.iter().any(|w| w.code == "W_CHAT_KEY"));
+        assert!(tl.segments.iter().all(|s| s
+            .scene
+            .bubbles
+            .iter()
+            .all(|b| b.chat_history.is_none())));
+    }
+
+    #[test]
+    fn chat_history_keeps_only_records_that_fit_the_content_area() {
+        let script = (1..=12)
+            .map(|i| format!("<bubble>:左窗(\"甲#主持\",\"消息{i}\")"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let p = chat_project(&script);
+        let tl = compile(&p, &mut Diagnostics::default());
+        let last = tl.chat_windows.last().unwrap();
+        assert!(last.messages.len() < 12, "窗口应丢掉放不下的旧记录");
+        assert!(!last.messages.is_empty());
+        assert_eq!(last.messages.last().unwrap().bubble.text, "消息12");
+        assert_ne!(last.messages.first().unwrap().bubble.text, "消息1");
+        assert_eq!(
+            tl.chat_windows[0].messages.len(),
+            1,
+            "早期快照仍是可独立跳帧的不可变历史"
+        );
+    }
+
+    #[test]
+    fn chapter_points_to_opening_mark_even_with_duplicate_titles() {
+        let (tl, _) =
+            build("#s 门口\n<wait>:10\n#s 门口\n<wait>:12\n#e\n<wait>:3\n#s 终章\n<wait>:8");
+        let positions: Vec<_> = tl
+            .chapters
+            .iter()
+            .map(|c| (c.line, c.start, c.end))
+            .collect();
+        assert_eq!(positions, [(1, 0, 10), (3, 10, 22), (7, 25, 33)]);
+    }
+
     /// 某一行（1 起）的指令时间
-    fn stmt(tl: &Timeline, line: usize) -> &StmtTime { &tl.stmts[line - 1] }
+    fn stmt(tl: &Timeline, line: usize) -> &StmtTime {
+        &tl.stmts[line - 1]
+    }
+
+    #[test]
+    fn echo_rate_is_not_characters_per_minute() {
+        let mut p = project_of("[柳在宽]:还有几分钟？\n[柳在宽]:快。{NA;*3}");
+        p.characters.rows[0].subtype = "default".into();
+        p.characters.rows[0]
+            .fields
+            .insert("SpeechRate".into(), "25".into());
+        let native = compile(&p, &mut Diagnostics::default());
+        p.meta.author = "回声工坊工程".into();
+        let echo = compile(&p, &mut Diagnostics::default());
+        assert!(stmt(&native, 1).frames > stmt(&echo, 1).frames);
+        assert_eq!(stmt(&native, 2).frames, stmt(&echo, 2).frames);
+        assert_eq!(echo.segments[0].dialogue.as_ref().unwrap().speed, 220.0);
+        assert_eq!(p.characters.rows[0].get("SpeechRate").unwrap(), "25");
+        p.overrides.lines.entry("1".into()).or_default().text_speed = Some(180.0);
+        let manual = compile(&p, &mut Diagnostics::default());
+        assert_eq!(manual.segments[0].dialogue.as_ref().unwrap().speed, 180.0);
+    }
+
+    #[test]
+    fn short_replay_overlay_restores_its_predecessor() {
+        for (long, short) in [
+            (
+                "<dice>:(侦查(夜),100,45,17),(O'Neil,20,NA,1)",
+                "<dice>:(插播,6,3,4)",
+            ),
+            ("<hitpoint>:(甲,12,11,7)", "<hitpoint>:(甲,12,7,10)"),
+        ] {
+            let mut p = project_of(&format!("{long}\n<at>:5\n{short}\n<wait>:2"));
+            p.overrides.lines.entry("3".into()).or_default().duration = Some(12);
+            let tl = compile(&p, &mut Diagnostics::default());
+            let at = |t| &tl.segment_at(t).unwrap().scene;
+            if long.starts_with("<dice>") {
+                let dice = |t| at(t).dice.as_ref().unwrap();
+                assert_eq!(dice(0).items.len(), 2);
+                assert_eq!(
+                    (
+                        dice(4).items[0].roll,
+                        dice(5).items[0].roll,
+                        dice(17).start,
+                        dice(17).end
+                    ),
+                    (17, 4, 0, 150)
+                );
+                assert!(at(150).dice.is_none());
+            } else {
+                assert_eq!(
+                    (
+                        at(4).hp["甲"].finish,
+                        at(5).hp["甲"].finish,
+                        at(17).hp["甲"].start
+                    ),
+                    (7, 10, 0)
+                );
+                assert!(at(120).hp.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn offscreen_role_is_not_a_missing_binding() {
+        let mut p = project_of("[柳在宽]:门外有人。");
+        for missing in [false, true] {
+            if missing {
+                p.characters.rows[0].fields.remove("Animation");
+            }
+            let mut d = Diagnostics::default();
+            let tl = compile(&p, &mut d);
+            assert!(tl.segments[0].scene.sprites.is_empty());
+            assert_eq!(
+                d.warnings.iter().any(|e| e.code == "W_PORTRAIT_404"),
+                missing
+            );
+        }
+    }
+
+    #[test]
+    fn replay_duration_and_scripted_rolls() {
+        for fps in [24, 30, 60] {
+            let mut p = project_of("<dice>:(侦查,100,45,17),(灵感,100,60,52),(空,6,NA,0)\n<hitpoint>:(甲,12,7,11)\n<wait>:2");
+            p.config.frame_rate = fps;
+            let mut d = Diagnostics::default();
+            let tl = compile(&p, &mut d);
+            assert!(d.errors.is_empty());
+            let dice = tl.segments[0].scene.dice.as_ref().unwrap();
+            assert_eq!(dice.end, 5 * fps as u64);
+            assert_eq!(
+                dice.items.iter().map(|r| r.roll).collect::<Vec<_>>(),
+                [17, 52, 0]
+            );
+            assert_eq!(dice.items[2].level, "无检定");
+            assert!(tl.segments[1].scene.dice.is_none());
+            let hp = &tl.segments[1].scene.hp["甲"];
+            assert_eq!(
+                (hp.start, hp.end, hp.delta),
+                (5 * fps as u64, 9 * fps as u64, 4)
+            );
+            assert!(tl.segments[2].scene.hp.is_empty());
+        }
+    }
+
+    #[test]
+    fn composed_scene_is_timed_and_self_contained() {
+        let raw = r#"<compose>:战斗模板：对碰|150|{"版本":1,"帧率":30,"图层":[{"素材":"a|b,track=4","关键帧":[[0,900,540]]}]}"#;
+        let (tl, warnings) = build(&format!("{}\n<wait>:20", raw));
+        assert!(!warnings.iter().any(|s| s == "W_COMPOSE"));
+        assert_eq!(stmt(&tl, 2).start, 150);
+        assert_eq!(tl.cues[0].kind, "compose");
+        assert_eq!(tl.cues[0].track, 0);
+        assert_eq!(tl.cues[0].params["name"], "战斗模板：对碰");
+        assert_eq!(tl.cues[0].frames, 150);
+        let (bad, warnings) = build("<compose>:错|20|{}");
+        assert!(bad.cues.is_empty() && warnings.iter().any(|s| s == "W_COMPOSE"));
+    }
 
     #[test]
     fn muted_track_marks_cues_but_keeps_time() {
@@ -1275,37 +2836,181 @@ mod tests {
         let (tl, _) = build(rgl);
         let pc: Vec<_> = tl.cues.iter().filter(|c| c.kind == "particle").collect();
         assert!(!pc.is_empty(), "粒子事件应该存在（时间照常占着）");
-        assert!(pc.iter().all(|c| c.muted), "轨道1停用时，粒子事件应标记为 muted");
+        assert!(
+            pc.iter().all(|c| c.muted),
+            "轨道1停用时，粒子事件应标记为 muted"
+        );
         assert!(stmt(&tl, 3).frames > 0, "静音轨的指令仍要占时间");
         // 对照组：不停用时 muted=false
         let (tl2, _) = build("[KP]:第一句\n<particle>:rain_m,dur=24\n[KP]:第二句");
-        assert!(tl2.cues.iter().filter(|c| c.kind == "particle").all(|c| !c.muted));
+        assert!(tl2
+            .cues
+            .iter()
+            .filter(|c| c.kind == "particle")
+            .all(|c| !c.muted));
+    }
+
+    #[test]
+    fn assigned_track_reserves_its_slot() {
+        let (tl, _) = build(
+            "<particle>:snow_m,dur=90,track=1\n<video>:insert,@video/test.mp4,dur=90\n[KP]:对白",
+        );
+        assert_eq!(tl.stmts[0].track, 1);
+        assert_eq!(tl.stmts[1].track, 2);
+    }
+
+    #[test]
+    fn pip_overlaps_dialogue_and_video_trim_reaches_cue() {
+        let (tl, _) = build(
+            "<at>:hold=21,track=3\n<video>:insert,@/demo.mp4,dur=120\n[KP]:同时播放\n<video>:stop",
+        );
+        assert_eq!(stmt(&tl, 3).start, 0);
+        assert_eq!(stmt(&tl, 4).frames, 1);
+        assert_eq!((tl.cues[0].frames, tl.cues[0].track), (21, 3));
+    }
+
+    #[test]
+    fn short_interruption_returns_to_original_dialog() {
+        let mut p = project_of("<bubble>:地点(\"\",\"夜\")\n[柳在宽]:长句\n<at>:5\n[柳在宽]:插话");
+        p.characters.rows[0]
+            .fields
+            .insert("Bubble".into(), "对白".into());
+        p.overrides.lines.entry("2".into()).or_default().duration = Some(90);
+        p.overrides.lines.entry("4".into()).or_default().duration = Some(12);
+        let tl = compile(&p, &mut Diagnostics::default());
+        let lines: Vec<_> = tl
+            .segments
+            .iter()
+            .filter_map(|s| s.dialogue.as_ref().map(|d| d.text.as_str()))
+            .collect();
+        assert_eq!(lines, ["长句", "插话", "长句"]);
+        for seg in tl.segments.iter().filter(|s| s.dialogue.is_some()) {
+            assert_eq!(seg.scene.bubbles[0].text, "夜");
+            assert_eq!(
+                seg.scene.bubbles[1].text,
+                seg.dialogue.as_ref().unwrap().text
+            );
+        }
+    }
+
+    #[test]
+    fn independent_place_slots_and_speaker_order() {
+        let mut p = project_of(
+            r#"<bubble>:地点气泡("","下午-后山")
+<animation>:常驻
+<background>:外景
+[柳在宽,乙]:合影
+[乙]:换人
+<bubble>:牌("","夜")
+<animation>:另一位
+[柳在宽]:继续
+<bubble>:NA
+<animation>:NA
+[乙]:收尾"#,
+        );
+        let mut second = p.characters.rows[0].clone();
+        second.name = "乙".into();
+        p.characters.rows.push(second);
+        for row in &mut p.characters.rows {
+            row.fields.insert("Animation".into(), row.name.clone());
+            row.fields.insert("Bubble".into(), "对白".into());
+        }
+        let tl = compile(&p, &mut Diagnostics::default());
+        let at = |n| &tl.segments.iter().find(|s| s.line == n).unwrap().scene;
+        assert_eq!(at(4).sprites.len(), 3);
+        assert_eq!(
+            at(4).sprites.iter().find(|s| s.primary).unwrap().name,
+            "柳在宽"
+        );
+        assert_eq!(at(4).bubbles.len(), 2);
+        assert_eq!(at(4).bubbles[1].header, "柳在宽");
+        assert_eq!(at(5).sprites.len(), 2);
+        assert_eq!(at(5).sprites[0].alpha, 100.);
+        assert_eq!(at(5).bubbles[0].text, "下午-后山");
+        assert_eq!(at(8).bubbles.len(), 2);
+        assert_eq!(at(8).bubbles[0].text, "夜");
+        assert_eq!(at(8).sprites[0].name, "另一位");
+        assert_eq!(at(11).bubbles.len(), 1);
+        assert_eq!(at(11).sprites.len(), 1);
     }
 
     #[test]
     fn stage_position_moves_sprite() {
         let mut p = project_of("[柳在宽]:近·中右站这里\n# mw-pos:1 dist=near pos=cright");
         // 给角色绑定立绘媒体，站位改写才有对象
-        p.characters.rows[0].fields.insert("Animation".into(), "liu".into());
+        p.characters.rows[0]
+            .fields
+            .insert("Animation".into(), "liu".into());
         p.media.push(crate::model::MediaObject {
-            name: "liu".into(), media_type: "Animation".into(),
-            args: [("filepath".to_string(), serde_json::json!("char:liu"))].into_iter().collect(),
+            name: "liu".into(),
+            media_type: "Animation".into(),
+            args: [("filepath".to_string(), serde_json::json!("char:liu"))]
+                .into_iter()
+                .collect(),
         });
         let mut d = Diagnostics::default();
         let tl = compile(&p, &mut d);
         let seg = tl.segments.iter().find(|s| s.line == 1).unwrap();
-        let sp = seg.scene.sprites.iter().find(|s| s.name == "柳在宽").unwrap();
-        assert!((sp.x - 1240.0).abs() < 1.0, "中右应落在 x≈1240，实际 {}", sp.x);
-        assert!((sp.y - 1080.0).abs() < 1.0, "近景 y≈1080");
+        let sp = seg
+            .scene
+            .sprites
+            .iter()
+            .find(|s| s.name == "柳在宽")
+            .unwrap();
+        assert!(
+            (sp.x - 1240.0).abs() < 1.0,
+            "中右应落在 x≈1240，实际 {}",
+            sp.x
+        );
+        assert_eq!(sp.fit, "height");
+        assert!(sp.y - sp.scale * 1000.0 >= 23.9, "放大的立绘不能裁掉脸");
+        assert_eq!(sp.portrait, "liu");
         assert!(sp.scale > 1.0, "近景应放大立绘，实际 {}", sp.scale);
+    }
+
+    #[test]
+    fn explicit_height_preserves_scale_and_headroom_only_at_marked_line() {
+        let mut p = project_of("[柳在宽]:普通\n[柳在宽]:近景\n# mw-pos:2 dist=near pos=center");
+        p.characters.rows[0]
+            .fields
+            .insert("Animation".into(), "liu".into());
+        p.media.push(crate::model::MediaObject {
+            name: "liu".into(),
+            media_type: "Animation".into(),
+            args: [
+                ("filepath".to_string(), serde_json::json!("portrait.png")),
+                ("height".to_string(), serde_json::json!(1010)),
+            ]
+            .into_iter()
+            .collect(),
+        });
+        let tl = compile(&p, &mut Diagnostics::default());
+        let actor = |line| {
+            &tl.segments
+                .iter()
+                .find(|s| s.line == line)
+                .unwrap()
+                .scene
+                .sprites[0]
+        };
+        assert_eq!(actor(1).y, 1080.0);
+        assert_eq!(actor(1).portrait, "portrait.png");
+        assert!((actor(2).scale - 1.01 * 1.38).abs() < 0.001);
+        assert!((actor(2).y - 1000.0 * actor(2).scale - 24.0).abs() < 0.01);
     }
 
     #[test]
     fn compile_minimal() {
         let mut p = project_of("#s 第一幕\n[KP]:你好\n<wait>:10\n[柳在宽.默认]:再见");
         p.characters.rows.push(CharRow {
-            name: "柳在宽".into(), subtype: "默认".into(),
-            fields: [("Animation".to_string(), "NA".to_string()), ("Bubble".to_string(), "NA".to_string())].into_iter().collect(),
+            name: "柳在宽".into(),
+            subtype: "默认".into(),
+            fields: [
+                ("Animation".to_string(), "NA".to_string()),
+                ("Bubble".to_string(), "NA".to_string()),
+            ]
+            .into_iter()
+            .collect(),
         });
         let mut d = Diagnostics::default();
         let tl = compile(&p, &mut d);
@@ -1321,7 +3026,10 @@ mod tests {
         let (tl, _) = build("[KP]:第一句\n<wait>:10\n[KP]:第二句");
         validate(&tl).unwrap();
         let real: Vec<&Segment> = tl.segments.iter().filter(|s| s.frames > 0).collect();
-        assert_eq!(real.iter().map(|s| s.line).collect::<Vec<_>>(), vec![1, 2, 3]);
+        assert_eq!(
+            real.iter().map(|s| s.line).collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
         assert_eq!(real[1].frames, 10);
         assert_eq!(real[1].start, real[0].end);
         assert_eq!(real[2].start, real[1].end);
@@ -1339,7 +3047,8 @@ mod tests {
     #[test]
     fn overlay_effects_do_not_delay_the_story() {
         // 粒子、立绘小动作叠在后面的台词上，不占时间
-        let (tl, _) = build("[KP]:第一句\n<particle>:sakura\n<act>:jump,target=柳在宽\n[KP]:第二句");
+        let (tl, _) =
+            build("[KP]:第一句\n<particle>:sakura\n<act>:jump,target=柳在宽\n[KP]:第二句");
         let a = stmt(&tl, 1).end;
         let b = stmt(&tl, 4);
         assert_eq!(b.start, a, "第二句应该紧跟着第一句");
@@ -1353,7 +3062,10 @@ mod tests {
         // 粒子从写下它的那一刻开始：第一句还没有，第二句全程都有
         let real: Vec<&Segment> = tl.segments.iter().filter(|s| s.frames > 0).collect();
         assert!(!real[0].cues.contains(&0));
-        assert!(real[1..].iter().all(|s| s.cues.contains(&0)), "每一段都列出了正在进行的演出事件");
+        assert!(
+            real[1..].iter().all(|s| s.cues.contains(&0)),
+            "每一段都列出了正在进行的演出事件"
+        );
         assert!(stmt(&tl, 2).track >= 1, "叠加的指令不在主线上");
         assert_eq!(stmt(&tl, 4).track, 0);
         // <particle>:stop 把它截断
@@ -1396,7 +3108,9 @@ mod tests {
 
     #[test]
     fn curtain_closes_and_opens() {
-        let (tl, _) = build("<curtain>:close,mode=bars,dur=10\n[KP]:第一句\n<curtain>:open,dur=8\n[KP]:第二句");
+        let (tl, _) = build(
+            "<curtain>:close,mode=bars,dur=10\n[KP]:第一句\n<curtain>:open,dur=8\n[KP]:第二句",
+        );
         assert_eq!(stmt(&tl, 1).frames, 10);
         let closed = tl.segment_at(stmt(&tl, 2).start).unwrap();
         assert!(closed.scene.curtain.closed);
@@ -1405,7 +3119,11 @@ mod tests {
         assert!(!open.scene.curtain.closed);
         // 合上、停留、打开各是一条演出事件
         let (tl, _) = build("<curtain>:closeopen,dur=10,hold=6");
-        let kinds: Vec<&str> = tl.cues.iter().map(|c| c.params["action"].as_str()).collect();
+        let kinds: Vec<&str> = tl
+            .cues
+            .iter()
+            .map(|c| c.params["action"].as_str())
+            .collect();
         assert_eq!(kinds, vec!["close", "hold", "open"]);
         assert_eq!(tl.cues[1].start, 10);
         assert_eq!(tl.cues[2].start, 16);
@@ -1441,7 +3159,11 @@ mod tests {
     fn performance_block_plays_in_parallel() {
         let rgl = "<perf>:start,name=测试\n[KP]:第一句\n<at>:10\n<camera>:push,amount=1.2,dur=20\n[KP]:第二句\n<perf>:end\n[KP]:之后";
         let (tl, warns) = build(rgl);
-        assert!(!warns.iter().any(|w| w.starts_with("W_PERF")), "{:?}", warns);
+        assert!(
+            !warns.iter().any(|w| w.starts_with("W_PERF")),
+            "{:?}",
+            warns
+        );
         let d1 = stmt(&tl, 2);
         let cam = stmt(&tl, 4);
         let d2 = stmt(&tl, 5);
@@ -1514,7 +3236,11 @@ mod tests {
         let at_5 = tl.segment_at(5).unwrap();
         assert_eq!(at_5.scene.title.as_deref(), Some("标题"));
         let at_15 = tl.segment_at(15).unwrap();
-        assert_eq!(at_15.scene.title.as_deref(), Some("标题"), "冲击波开始时标题还在");
+        assert_eq!(
+            at_15.scene.title.as_deref(),
+            Some("标题"),
+            "冲击波开始时标题还在"
+        );
         let at_31 = tl.segment_at(31).unwrap();
         assert_eq!(at_31.scene.title, None, "标题自己的 30 帧走完才消失");
     }

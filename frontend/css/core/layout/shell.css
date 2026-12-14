@@ -837,7 +837,7 @@ body.focus-stage .stage-area {
 }
 
 @media (max-width: 1120px) {
-.library {
+body:not([data-mode="pro"]) .library {
   position: absolute;
   left: 0;
   top: 0;
@@ -846,8 +846,8 @@ body.focus-stage .stage-area {
   z-index: 30;
   display: none;
 }
-.workspace {
-  grid-template-columns: minmax(0, 1fr) var(--insp-w) !important;
+body:not([data-mode="pro"]) .workspace {
+  grid-template-columns: minmax(0, 1fr) var(--insp-w);
 }
 body.lib-open .library {
   display: flex;

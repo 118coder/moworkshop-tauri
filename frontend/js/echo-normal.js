@@ -121,13 +121,20 @@
     if (/^-?\d+(\.\d+)?$/.test(v)) return Number(v);
     return v;
   }
-  function splitArgs(body) {
-    const out = {};
-    splitTop(body || '').forEach((p) => {
-      const i = p.indexOf('=');
-      if (i < 0) return;
-      out[p.slice(0, i).trim()] = parseVal(p.slice(i + 1));
+  // 命名和位置参数共用分词。路径里的等号不是参数名，编辑时保留原来的空格。
+  function mediaArgs(body,type){
+    let pos=0,base=0;
+    return splitTop(body).map(part=>{
+      const head=part.match(/^\s*([a-zA-Z_]\w*)\s*=\s*/);
+      const offset=head?head[0].length:part.length-part.trimStart().length;
+      const raw=part.slice(offset).trimEnd(),start=base+offset;base+=part.length+1;
+      const key=head?head[1]:part.trim()&&!['Pos','FreePos'].includes(type)?MEDIA_DEFAULTS[type]?.[pos++]?.[0]:null;
+      return {key,raw,start,end:start+raw.length};
     });
+  }
+  function splitArgs(body,type) {
+    const out={};
+    for(const arg of mediaArgs(body,type))if(arg.key)out[arg.key]=parseVal(arg.raw);
     return out;
   }
   function parseMediaText(text) {
@@ -137,14 +144,15 @@
       if (!line || line.charAt(0) === '#') return;
       const m = line.match(/^([^=]+?)\s*=\s*([A-Za-z_]\w*)\s*\((.*)\)\s*$/);
       if (!m) return;
-      out.push({ name: m[1].trim(), type: m[2], args: splitArgs(m[3]), line: i });
+      out.push({ name: m[1].trim(), type: m[2], args: splitArgs(m[3],m[2]), line: i });
     });
     return out;
   }
   function groupMedia() {
     const g = {};
     S.media.forEach((m) => {
-      const ed = (TYPE_META[m.type] || {}).editor || 'Background';
+      const ed = TYPE_META[m.type]?.editor;
+      if (!ed) return;
       (g[ed] = g[ed] || []).push(m);
     });
     return g;
@@ -170,18 +178,9 @@
     const open = line.indexOf('(');
     if (open < 0) return null;
     const body = line.slice(open + 1, line.lastIndexOf(')'));
-    const base = open + 1;
-    let start = 0;
-    const parts = splitTop(body);
-    for (const p of parts) {
-      const i = p.indexOf('=');
-      if (i >= 0 && p.slice(0, i).trim() === key) {
-        const lead = p.length - p.trimStart().length;
-        const valueStart = base + start + lead + i + 1;
-        return { start: valueStart, end: valueStart + (p.length - lead - i - 1) };
-      }
-      start += p.length + 1; // 逗号
-    }
+    const type=line.slice(0,open).split('=').pop().trim();
+    const arg=mediaArgs(body,type).findLast(x=>x.key===key);
+    if(arg)return {start:open+1+arg.start,end:open+1+arg.end};
     return null;
   }
   function patchMediaText(text, name, key, value, type) {
@@ -273,7 +272,7 @@
     const pairs = [];
     defs.forEach(([k, v]) => {
       let val = Array.isArray(v) ? JSON.parse(JSON.stringify(v)) : v;
-      if ((k === 'filepath' || k === 'fontfile') && filepath != null && k === 'filepath') val = filepath;
+      if ((k === 'filepath' || k === 'fontfile') && filepath != null) val = filepath;
       if (k === 'filepath' && val === '') val = samplePath(type);
       if (k === 'fontfile' && val === '') val = sampleFont();
       if (k === 'fg_path' || k === 'bg_path') val = val || samplePath('Background');
@@ -321,17 +320,58 @@
     if (['Pos', 'FreePos', 'PosGrid', 'BezierCurve'].indexOf(type) >= 0) {
       return MW.toast('位置类材料没有文件，不能批量新增', 'warn');
     }
-    const v = window.prompt(`批量新增「${label}」：每行一个文件完整路径`, '');
-    if (!v) return;
-    const paths = v.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-    if (!paths.length) return;
-    let last = null;
-    paths.forEach((p) => { last = addMedia(type, p, fileStem(p)) || last; });
-    if (last) {
-      S.sel = S.media.find((m) => m.name === last) || S.sel;
-      render();
-      MW.toast(`已批量新增 ${paths.length} 个「${label}」`, 'ok', 1800);
-    }
+    if (!MEDIA_DEFAULTS[type]?.some(([k])=>['filepath','fontfile'].includes(k))) return MW.toast('请选用带文件的素材类型','warn');
+    const doc=MW.S.doc, before=doc.media, accept=TYPE_META[type].editor==='Text'?'.ttf,.otf':
+      TYPE_META[type].editor==='Audio'?'.wav,.ogg,.mp3,.m4a,.flac':'.jpg,.jpeg,.webp,.png,.gif';
+    let closed=false;
+    const stale=()=>closed||doc!==MW.S.doc||doc.media!==before||MW.S.ui.previewDoc||MW.Atelier?.practicing;
+    MW.Dialogs.open({title:'批量新增 · '+label,sub:'多选文件会复制到本机素材库，单个不超过 256 MB。引用已有工程文件，可直接粘贴路径。',
+      body:`<div class="batch-media"><label>选择文件 · ${esc(accept)}<input id="batchFiles" type="file" multiple accept="${accept}"></label>
+        <label>或粘贴路径，每行一个<textarea id="batchPaths" class="input" rows="4" placeholder="可直接粘贴资源管理器复制的路径"></textarea></label>
+        <div id="batchStatus" role="status">确认后一次新增，重名自动区分。撤销不会删除素材库文件。</div></div>`,
+      footer:'<button class="btn" data-close="1">取消</button><button class="btn primary" id="batchOk" disabled>新增</button>',
+      onClose(){closed=true;},mount(box){
+        const files=box.querySelector('#batchFiles'),paths=box.querySelector('#batchPaths'),status=box.querySelector('#batchStatus'),ok=box.querySelector('#batchOk');
+        const pasted=()=>[...new Set(paths.value.split(/\r?\n/).map(x=>x.trim().replace(/^"(.*)"$/,'$1').replace(/\\/g,'/')).filter(Boolean))];
+        const uploaded=new Map();
+        function count(){const n=files.files.length+pasted().length;ok.textContent=`新增 ${n} 项`;ok.disabled=!n;}
+        files.onchange=count;paths.oninput=count;
+        ok.onclick=async()=>{
+          const sources=pasted().map(path=>({path,name:fileStem(path)}));
+          files.disabled=paths.disabled=ok.disabled=true;
+          try {
+            if(stale())throw Error('请切回自己的工程并重新打开批量新增。');
+            for(const file of files.files){
+              if(stale())throw Error('工程已变化，没有修改素材表。');
+              if(!accept.split(',').some(ext=>file.name.toLowerCase().endsWith(ext)))throw Error('文件类型不匹配：'+file.name);
+              if(file.size>256*1024*1024)throw Error('单个文件不能超过 256 MB：'+file.name);
+              status.textContent='正在复制 · '+file.name;
+              if(!uploaded.has(file)){
+                // 先在本地解码，损坏的图片不入库。仅校验文件头无法发现截断图片。
+                if(accept.includes('.png')){
+                  try {const bitmap=await createImageBitmap(file);bitmap.close();}
+                  catch {throw Error('图片文件头或内容无效：'+file.name);}
+                  if(stale())throw Error('工程已变化，没有修改素材表。');
+                }
+                const res=await fetch('/api/media/upload?name='+encodeURIComponent(file.name),{method:'POST',headers:{'X-MW-Video':'1'},body:file});
+                const r=await res.json();if(!res.ok||!r.ok)throw Error(r.error?.message||'复制失败：'+file.name);
+                uploaded.set(file,r.path);
+              }
+              sources.push({path:uploaded.get(file),name:fileStem(file.name)});
+            }
+            if(stale())throw Error('工程已变化，没有修改素材表。');
+            const names=new Set(S.media.map(m=>m.name));
+            const made=sources.map(({path,name})=>{
+              const base=name;for(let i=2;names.has(name);i++)name=base+'_'+i;
+              names.add(name);return makeMediaLine(type,name,path);
+            });
+            if(!made.length)return;
+            MW.mark('批量新增'+label);doc.media=[String(before||'').trimEnd(),...made.map(m=>m.text)].filter(Boolean).join('\n');
+            MW.S.ui.dirty=true;syncMedia();S.sel=S.media.find(m=>m.name===made.at(-1).name)||S.sel;
+            MW.Dialogs.close();MW.emit('doc');MW.compileNow();render();MW.toast(`已新增 ${made.length} 项，可一次撤销`,'ok');
+          }catch(e){status.textContent=e.message==='Failed to fetch'?'复制中断，请检查文件格式和本机服务后重试。':e.message;files.disabled=paths.disabled=false;count();}
+        };
+      }});
   }
   /** 官方容器 Ctrl+C：复制元素（不是属性；属性在 Alt+V / 右键里） */
   function copyElements() {
@@ -484,20 +524,17 @@
     const doc = MW.S.doc;
     if (!doc) return false;
     const lines = String(doc.media).split('\n');
-    const defLine = (name) => lines.findIndex((l) => {
-      const m = l.match(/^([^=]+?)\s*=/);
-      return m && m[1].trim() === name;
+    // 只重排当前分类和筛选命中的槽位；其他分类、注释、空行原位保留。
+    const chosen=new Set(orderedNames), slots=[], rowByName=new Map();
+    if(chosen.size!==orderedNames.length)return false;
+    lines.forEach((line,i)=>{
+      const name=line.match(/^([^=]+?)\s*=/)?.[1].trim();
+      if(!chosen.has(name))return;
+      slots.push(i);rowByName.set(name,line);
     });
-    const picked = [], rest = lines.slice();
-    orderedNames.forEach((nm) => {
-      const i = defLine(nm);
-      if (i < 0) return;
-      picked.push(rest[i]);
-      rest[i] = null;
-    });
-    let out = [], k = 0;
-    lines.forEach((l) => { out.push(l === null ? picked[k++] : l); });
-    // 会有一种情况：rest[i] 被置 null 后 defLine 仍按原 lines 找，正确
+    if(slots.length!==chosen.size||rowByName.size!==chosen.size)return false;
+    const out=lines.slice();
+    slots.forEach((slot,i)=>{out[slot]=rowByName.get(orderedNames[i]);});
     const next = out.join('\n');
     if (next === doc.media) return false;
     if (MW.mark) MW.mark('排序素材');
@@ -518,6 +555,7 @@
       return nameCmp(a.name, b.name);
     });
     const changed = reorderDocMedia(sorted.map((m) => m.name));
+    render();
     const label = by === 'type' ? '类型' : by === 'label' ? '标签色' : '名称';
     MW.toast(changed ? '已按' + label + '排序' : '已经是排序状态', changed ? 'ok' : 'warn');
   }
@@ -631,10 +669,10 @@
   }
   async function load() {
     try {
-      if (!(MW.S.episodes && MW.S.episodes.length)) {
+      if (MW.S.source?.path && !MW.S.episodes?.length) {
         try { const e = await MW.api.episodes(); if (e && e.episodes) MW.S.episodes = e.episodes; } catch (_) { /* ignore */ }
       }
-      if (!MW.S.doc || !MW.S.doc.media) {
+      if (!MW.S.doc) {
         const r = await MW.api.bootstrap();
         MW.S.doc = r.doc; MW.S.summary = r.summary; MW.S.catalog = r.catalog;
       }
@@ -658,9 +696,15 @@
   function tabTitle(t) {
     if (t.kind === 'media') return '媒体-' + (EDITORS.find((e) => e.key === t.type) || {}).label;
     if (t.kind === 'char') return '角色-' + t.name;
-    return '剧本-' + t.ep;
+    return t.ep ? '剧本-' + t.ep : '当前剧本';
+  }
+  function activateScript(ep){
+    const id='script-'+ep;
+    if(!S.tabs.some(t=>t.id===id))S.tabs.push({id,kind:'script',ep});
+    S.active=id;S.lineSel=MW.S.selection.line;S.sel=S.selDiff=null;S.page=0;
   }
   function ensureTab() {
+    if(!S.tabs.length&&MW.S.source?.episode)activateScript(MW.S.source.episode);
     if (!S.tabs.length) {
       const tab = { id: 'media-Pos', kind: 'media', type: 'Pos' };
       S.tabs.push(tab);
@@ -711,7 +755,9 @@
 
   function render() {
     if (!root) return;
+    syncDiffSelection();
     const sc = captureScroll();
+    MW._normEditor?.destroy(); MW._normEditor=null;
     const t = activeTab();
     root.innerHTML = `
       ${leftHTML()}
@@ -723,6 +769,12 @@
     bind();
     bindAttrDialog();
     restoreScroll(sc);
+    // 仅在显示层解析内置逻辑键，保留媒体定义原文，缩略图与舞台共用一套绘制。
+    root.querySelectorAll('canvas[data-en-prop]').forEach(cv=>MW.Stage.propThumb(cv,cv.dataset.enProp));
+    root.querySelectorAll('canvas[data-en-bg]').forEach((cv) => {
+      const frame = MW.Stage.backgroundThumb(cv.dataset.enBg, cv.width, cv.height);
+      cv.getContext('2d').drawImage(frame, 0, 0);
+    });
     if (t && t.kind === 'script') {
       // 官方交互复刻：剧本页换成真正可编辑区 + TAE（普通模式专用，其它模式不受影响）。
       // 只替换正文容器，保留页签条（否则页签/关闭按钮会被一起冲掉）。
@@ -747,9 +799,10 @@
         const ed = MW.RGLEditor.mount(host, {
           value: isLive ? null : String(t.rgl || ''),
           readOnly: !isLive,
-          onLine: (n) => { S.lineSel = n; if (MW.S.selection) MW.S.selection.line = n; },
+          onLine: (n) => { if(isLive && n && MW.S.mode==='normal' && document.activeElement===host.querySelector('textarea') && n!==MW.S.selection.line) { S.lineSel = n; MW.selectLine(n); } },
         });
         if (ed) {
+          if (isLive) S.lineSel=MW.S.selection.line;
           if (S.lineSel) ed.setLine(S.lineSel);
           ed.setDiagnostics((MW.S.diags && MW.S.diags.errors) || []);
           MW._normEditor = ed;
@@ -845,7 +898,7 @@
   function leftHTML() {
     const g = groupMedia();
     const groups = charGroups();
-    const eps = MW.S.episodes || [];
+    const eps = MW.S.episodes?.length ? MW.S.episodes : ['当前剧本'];
     return `
       <aside class="en-left">
         <div class="en-banner">
@@ -859,7 +912,7 @@
           <button data-act="import" title="导入工程文件">${icon('import')}</button>
           <button data-act="export" title="导出工程文件">${icon('export')}</button>
           <button data-act="exportScripts" title="导出媒体库/角色表/剧本三件套">${icon('download')}</button>
-          <button data-act="relocate" title="素材重定位（查找脱机素材）">${icon('folder')}</button>
+          <button data-act="relocate" title="找回素材（素材重定位）" aria-label="找回素材">${icon('folder')}</button>
           <button data-act="closeProj" title="关闭工程（回专业模式）">${icon('close')}</button>
         </div>
 
@@ -878,6 +931,7 @@
 
         <div class="en-sec">
           <div class="en-sec-head" data-fold="chars"><i>${icon('chevron-down')}</i>角色配置
+            <button class="add" data-act="allDiffs" title="跨角色筛选、框选和批量修改差分">总表${pickedDiffs.size?` · ${pickedDiffs.size}`:''}</button>
             <button class="add" data-act="newChar" title="新增角色">新增+</button></div>
           ${groups.length > 5 ? `<div class="en-mini-search">${icon('search')}
             <input id="enCharQ" placeholder="筛选角色…" value="${esc(S.charQ || '')}"></div>` : ''}
@@ -1192,11 +1246,56 @@
       </div>`;
   }
 
+  // 以角色名 + 差分名标识卡片，避免排序后套用到另一行。
+  let pickedDiffs = new Set(), diffAnchor = '', pickDoc = null, pickTable = '';
+  const diffId = (name,diff) => JSON.stringify([name,diff]);
+  function syncDiffSelection() {
+    if(pickDoc===MW.S.doc && pickTable===MW.S.doc?.chars)return;
+    pickedDiffs.clear(); diffAnchor=''; pickDoc=MW.S.doc; pickTable=pickDoc?.chars;
+  }
+  function pickDiff(name,index,e) {
+    syncDiffSelection();
+    const list=diffsOf(name), diff=list[index]||'default', key=diffId(name,diff);
+    const add=e.ctrlKey||e.metaKey, start=list.findIndex(d=>diffId(name,d)===diffAnchor);
+    if(!add)pickedDiffs.clear();
+    if(e.shiftKey && start>=0){
+      for(let n=Math.min(start,index);n<=Math.max(start,index);n++)pickedDiffs.add(diffId(name,list[n]));
+    }else{
+      if(add && pickedDiffs.has(key))pickedDiffs.delete(key);else pickedDiffs.add(key);
+      diffAnchor=key;
+    }
+    S.selDiff={name,diff}; S.sel=animMediaOf(name,diff); render();
+    root.querySelector(`[data-diffcard="${index}"]`)?.focus({preventScroll:true});
+  }
+  function batchCharacters(name) {
+    syncDiffSelection();
+    MW.DiffBatch.open(name,pickedDiffs,S.media,()=>{pickedDiffs.clear();diffAnchor='';render();});
+  }
+  function newEpisode(){
+    const owner=MW.S.doc,src=MW.S.source;
+    MW.Dialogs.open({title:'新增剧本',sub:'沿用当前角色和媒体，另起一集。不会自动改写原工程。',body:'<label>剧集名<input class="input" id="episodeName" maxlength="80" placeholder="例如：第二集 · 归途"></label>',footer:'<button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="episodeCreate">新建工作稿</button>',mount(box){
+      const input=box.querySelector('#episodeName');input.focus();const create=box.querySelector('#episodeCreate');
+      input.onkeydown=e=>{if(!e.isComposing&&e.key==='Enter')create.click();};
+      create.onclick=async()=>{
+        const ep=input.value.trim();if(!ep||MW.S.episodes?.includes(ep)||ep===src?.episode||/[\r\n\t]/.test(ep))return MW.toast('请使用未占用的剧集名','warn');
+        if(owner!==MW.S.doc||!MW.confirmReplace())return;
+        const doc=structuredClone(owner);doc.rgl='#s '+ep+'\n';doc.overrides.lines={};if(!src?.path)doc.meta.name=ep;
+        create.disabled=true;
+        try{const r=await MW.replaceProject(()=>({doc,episode:ep,sourcePath:src?.path,episodes:[...(MW.S.episodes||[]),ep]}),{dirty:true,source:!!src?.path});if(!r)return;
+          if(src?.path)MW.S.source.draft=true;
+          MW.Dialogs.close();if(src?.path)activateScript(ep);else openTab({id:'script-current',kind:'script',ep:''});render();
+          MW.toast(src?.path?'工作稿已建立。导出回声工程并确认后才会写入新集。':'已建立独立工作稿，请保存副本');
+        }catch(e){MW.toast(e.message,'err');}finally{create.disabled=false;}
+      };
+    }});
+  }
   function charBody(t) {
     const diffs = diffsOf(t.name);
     const list = diffs.length ? diffs : ['default'];
     return `<div class="en-toolbar">
       <span class="en-crumb">角色 <b>${esc(t.name)}</b> · ${list.length} 个差分</span>
+      <button class="en-swap" data-act="batchDiff">批量 / 排序</button>
+      <button class="en-swap" data-act="allDiffs">跨角色总表${pickedDiffs.size?` · ${pickedDiffs.size}`:''}</button>
       <button class="en-swap" data-act="charPortrait" title="在专业模式里配置差分立绘">立绘映射</button>
     </div>
       <div class="en-grid-wrap">
@@ -1206,14 +1305,22 @@
       </div>`;
   }
 
+  function displayImage(path, selection) {
+    if (!/^char:/.test(path)) return path;
+    const variant = selection && portraitOf(selection.name, selection.diff);
+    return variant && !/^char:/.test(variant) ? variant : path.slice(5).replace(/^(liu|cui)$/,'$1-normal');
+  }
   function cardHTML(m, i, t) {
     const meta = TYPE_META[m.type] || { label: m.type, color: '#d4529c', icon: 'layers' };
-    const path = m.args.filepath || m.args.image || '';
-    const isImg = path && /\.(png|jpe?g|webp|gif|bmp)$/i.test(path);
+    const source = m.args.filepath || m.args.image || '';
+    const path = displayImage(source);
+    const isImg = /^char:/.test(source) || path && /\.(png|jpe?g|webp|gif|bmp)$/i.test(path);
     const fit = m.type === 'Background' ? 'cover' : 'contain';
     const sel = (S.multi.indexOf(m.name) >= 0 || (S.sel && S.sel.name === m.name)) ? 'sel' : '';
     let body;
-    if (isImg) body = `<img loading="lazy" src="${esc(MW.assetURL(path))}" alt="" style="object-fit:${fit}" onerror="this.style.display='none'">`;
+    if (m.type === 'Background' && /^bg:/.test(path)) body = `<canvas data-en-bg="${esc(path)}" width="384" height="216"></canvas>`;
+    else if (/^prop:/.test(source)) body=`<canvas data-en-prop="${esc(source)}" width="384" height="216"></canvas>`;
+    else if (isImg) body = `<img loading="lazy" src="${esc(MW.assetURL(path))}" alt="" style="object-fit:${fit}" onerror="this.style.display='none'">`;
     else if (['Text', 'RichText', 'StrokeText', 'HPLabel'].includes(m.type)) {
       body = `<div class="card-text-preview" style="color:${rgbaOf(m.args.color, 'var(--fg-1)')}">测试文本 Aa 123</div>`;
     } else if (['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow'].includes(m.type)) {
@@ -1234,9 +1341,10 @@
   }
   function diffCardHTML(name, diff, i) {
     const am = animMediaOf(name, diff);
-    const p = (am && am.args.filepath) || portraitOf(name, diff);
-    const sel = S.selDiff && S.selDiff.name === name && S.selDiff.diff === diff ? 'sel' : '';
-    return `<button class="en-card ${sel}" data-diffcard="${i}">
+    const p = displayImage(am?.args.filepath || portraitOf(name, diff), { name, diff });
+    const selected=pickedDiffs.has(diffId(name,diff));
+    const sel = selected || (!pickedDiffs.size && S.selDiff?.name===name && S.selDiff.diff===diff) ? 'sel' : '';
+    return `<button class="en-card ${sel}" data-diffcard="${i}" aria-pressed="${selected}" title="Ctrl 加选 · Shift 连选 · Ctrl+A 全选本角色 · 总表可跨角色批改">${selected?'<span class="diff-tick">✓</span>':''}
       <div class="head en-card-head"><span class="en-card-kind" style="--kind:#d4529c"></span><span class="en-card-title">${esc(name)} ${i + 1} ${esc(diff)}</span></div>
       <div class="body">${p ? `<img loading="lazy" src="${esc(MW.assetURL(p))}" alt="" onerror="this.style.display='none'">` : `<div class="ph">${icon('user')}</div>`}</div>
     </button>`;
@@ -1424,7 +1532,16 @@
     if (!obj) return '';
     const a = obj.args || {};
     const ty = obj.type;
-    const path = a.filepath || a.image || '';
+    const source = a.filepath || a.image || '';
+    if (ty === 'Background' && /^bg:/.test(source)) {
+      return `<canvas data-en-bg="${esc(source)}" width="${MW.S.tl?.width || 1920}" height="${MW.S.tl?.height || 1080}"></canvas>`;
+    }
+    if (/^prop:/.test(source)) return `<canvas data-en-prop="${esc(source)}" width="320" height="260"></canvas>`;
+    const path = displayImage(source, !S.fixed && S.selDiff);
+    if (ty === 'Animation' && (/^char:/.test(source) || /^(liu|cui)-[a-z]+$/.test(path))) {
+      const height = Math.max(1, Number(a.height) || 1000);
+      return `<img src="${esc(MW.assetURL(path))}" height="${height}" draggable="false" alt="">`;
+    }
     const hasImg = path && /\.(png|jpe?g|webp|gif|bmp)$/i.test(path);
     if (['Text', 'RichText', 'StrokeText', 'HPLabel'].includes(ty)) {
       const size = Number(a.fontsize) || 40;
@@ -1482,7 +1599,8 @@
     const left = isText ? W / 2 : isAbs ? 0 : pos[0];
     const top = isText ? H / 2 : isAbs ? 0 : pos[1];
     const tf = isText ? 'translate(-50%,-50%) scale(' + scale + ')' : isAbs ? 'none' : 'scale(' + scale + ')';
-    const box = obj ? `<div class="cv-obj ${isText ? 'textish' : ''}" style="left:${left}px;top:${top}px;transform:${tf}">
+    const anchor = obj?.type === 'Animation' && obj.args.anchor === 'bottom' ? ' translate(-50%,-100%)' : '';
+    const box = obj ? `<div class="cv-obj ${isText ? 'textish' : ''}" style="left:${left}px;top:${top}px;transform:${tf}${anchor}">
         ${previewContent(obj)}
         ${isAbs ? '' : '<i class="h tl"></i><i class="h tr"></i><i class="h bl"></i><i class="h br"></i>'}
       </div>` : '';
@@ -1722,7 +1840,20 @@
     const p = portraitOf(name, d);
     const m = animMediaOf(name, d);
     const animOptions = [{ v: 'NA', t: '（无）' }].concat(S.media.filter((x) => x.type === 'Animation' || x.type === 'Sprite').map((x) => ({ v: x.name, t: x.name })));
-    const bubbleOptions = [{ v: 'NA', t: '（无）' }].concat(S.media.filter((x) => ['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow'].includes(x.type)).map((x) => ({ v: x.name, t: x.name })));
+    const bubbleOptions = [{ v: 'NA', t: '（无）' }];
+    S.media.filter((x) => ['Bubble', 'Balloon', 'DynamicBubble'].includes(x.type))
+      .forEach((x) => bubbleOptions.push({ v: x.name, t: x.name }));
+    S.media.filter((x) => x.type === 'ChatWindow').forEach((x) => {
+      const keys = Array.isArray(x.args.sub_key) ? x.args.sub_key : [];
+      keys.forEach((key) => bubbleOptions.push({
+        v: `${x.name}:${key}`,
+        t: `${x.name} · ${key}`,
+      }));
+    });
+    const currentBubble = r.Bubble || 'NA';
+    if (!bubbleOptions.some((x) => x.v === currentBubble)) {
+      bubbleOptions.push({ v: currentBubble, t: `${currentBubble}（当前）` });
+    }
     const custom = charTableHead().filter((h) => ['Name', 'Subtype', 'Animation', 'Bubble', 'Voice', 'SpeechRate', 'PitchRate'].indexOf(h) < 0);
     return `${group('角色', [
       row('角色名', name, [btn('重命名', 'renameChar')]),
@@ -1731,7 +1862,7 @@
     ])}
     ${group('角色表字段', [
       selectRow('立绘 Animation', 'Animation', r.Animation || 'NA', animOptions, 'charmedia'),
-      selectRow('气泡 Bubble', 'Bubble', r.Bubble || 'NA', bubbleOptions, 'charmedia'),
+      selectRow('气泡 Bubble', 'Bubble', currentBubble, bubbleOptions, 'charmedia'),
       row('语音 Voice', r.Voice || 'NA', [btn('选择', 'voice')]),
       numRow('语速 SpeechRate', Number(r.SpeechRate || 0), 'SpeechRate', 10),
       numRow('语调 PitchRate', Number(r.PitchRate || 0), 'PitchRate', 10),
@@ -1785,7 +1916,7 @@
     // 官方 NewElementCommand：底部是按本页可新建的类型（左键新增，右键从文件批量新增）
     const list = NEW_BUTTONS[t.type] || [];
     return `<footer class="en-actions en-newbar">
-      <span class="en-newlabel">新增</span>
+      ${t.type!=='Pos'&&list.length?`<button data-batch-media="${list[0].t}" title="批量新增${esc(list[0].n)}。右键其他类型可切换。">多选导入</button>`:'<span class="en-newlabel">新增</span>'}
       ${list.map((v) => `<button class="variant" data-newmedia="${v.t}" data-name="${esc(v.n)}"
         title="左键新增一个「${esc(v.n)}」；右键从文件批量新增">${esc(v.n)}</button>`).join('')}
       <span class="sp"></span>
@@ -1943,20 +2074,14 @@
     });
     root.querySelectorAll('[data-diffcard]').forEach((b) => {
       const i = Number(b.dataset.diffcard);
-      b.onclick = () => {
-        const t = activeTab();
-        const d = (diffsOf(t.name).length ? diffsOf(t.name) : ['default'])[i];
-        S.selDiff = { name: t.name, diff: d };
-        S.sel = animMediaOf(t.name, d);
-        render();
-      };
-      b.ondblclick = () => { S.selDiff = null; doApplyDiff(); };
+      b.onclick = e => pickDiff(activeTab().name,i,e);
+      b.ondblclick = () => doApplyDiff();
     });
     root.querySelectorAll('[data-line]').forEach((rowEl) => {
       rowEl.onclick = () => selectLine(Number(rowEl.dataset.line), rowEl);
       rowEl.ondblclick = () => {
         const n = Number(rowEl.dataset.line);
-        copyText(String((MW.S.doc.rgl || '')).split('\n')[n - 1] || '');
+        copyText(MW.CommandZh.show(MW.getLine(n) || ''));
       };
       rowEl.oncontextmenu = (e) => { e.preventDefault(); selectLine(Number(rowEl.dataset.line), rowEl); openLineMenu(e, Number(rowEl.dataset.line)); };
     });
@@ -1993,6 +2118,7 @@
     root.querySelectorAll('[data-step]').forEach((b) => {
       b.onclick = () => stepValue(b.dataset.step, Number(b.dataset.dir) * Number(b.dataset.by || 1));
     });
+    root.querySelectorAll('[data-batch-media]').forEach(b=>b.onclick=()=>batchAdd(b.dataset.batchMedia));
     root.querySelectorAll('[data-newmedia]').forEach((b) => {
       b.onclick = () => {
         const nm = addMedia(b.dataset.newmedia);
@@ -2212,7 +2338,9 @@
         MW.toast(`已新增角色「${v}」`, 'ok', 1600);
         break;
       }
-      case 'newEp': MW.setMode('pro'); MW.toast('新增剧本请用专业模式的导入/保存', 'ok', 1800); break;
+      case 'newEp': newEpisode(); break;
+      case 'allDiffs': batchCharacters(null);break;
+      case 'batchDiff': if(t?.kind==='char')batchCharacters(t.name);break;
       case 'search': render(); break;
       case 'searchClear': S.q = ''; S.filter = ''; S.scriptQ = ''; render(); break;
       case 'searchScript': S.scriptQ = (root.querySelector('#enSearch') || {}).value || ''; render(); break;
@@ -2307,7 +2435,7 @@
       case 'insertChapter': insertLine('#s 新章节'); break;
       case 'delLine': if (S.lineSel) MW.deleteLine(S.lineSel); break;
       case 'dupLine': if (S.lineSel) MW.duplicateLine(S.lineSel); break;
-      case 'copyLine': copyText(String(MW.S.doc.rgl || '').split('\n')[(S.lineSel || 1) - 1] || ''); break;
+      case 'copyLine': copyText(MW.CommandZh.show(MW.getLine(S.lineSel || 1) || '')); break;
       case 'pgPrev': {
         const maxPage = scriptPageCount(t);
         S.page = Math.max(0, S.page - 1); S.page = Math.min(S.page, maxPage - 1);
@@ -2524,186 +2652,153 @@
     inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') host.querySelector('#enPathOk').click(); if (ev.key === 'Escape') close(); });
   }
 
-  /* ================= 官方素材重定位 =================
-   * 源码依据：GUI_FileManager.check_project_media_exist → GUI_CustomDialog.relocate_file
-   *          → GUI_Relocate.RelocateFile（序号/媒体名/文件名/脱机路径/新路径 + 全部脱机/脱机/搜索/确定）
-   * 服务端 /api/media/check 与 /api/media/scan 只做文件系统判定与目录搜索，回写仍在前端 doc.media。
-   */
-  const BUILTIN_MEDIA = ['black', 'white', 'greenscreen', 'notetext', 'empty'];
+  /* 素材找回：用当前内存稿做快照。查询和预览不改变工程，确认后整批只压一个撤销点。 */
   let relocateBusy = false;
-
-  function mediaPathField(m) {
-    if (!m || !m.args) return null;
-    if (Object.prototype.hasOwnProperty.call(m.args, 'filepath')) return 'filepath';
-    if (Object.prototype.hasOwnProperty.call(m.args, 'fontfile')) return 'fontfile';
-    return null;
-  }
-  function isRelocatablePath(raw) {
-    const t = String(raw == null ? '' : raw).trim();
-    return !!t && t !== 'None' && t.charAt(0) !== '$' && BUILTIN_MEDIA.indexOf(t) < 0;
-  }
-  /* 老内核没有 /api/media/check 时，用 /api/asset 逐个探测：404=缺失，200/403=可用 */
-  async function probeMissingByAsset() {
-    const miss = [];
-    for (const m of S.media) {
-      const field = mediaPathField(m);
-      if (!field) continue;
-      const raw = m.args[field];
-      if (!isRelocatablePath(raw)) continue;
-      const clean = String(raw).replace(/\\/g, '/');
-      let status = 0;
-      try { const r = await fetch('/api/asset?path=' + encodeURIComponent(clean), { method: 'HEAD' }); status = r.status; }
-      catch (_) { status = 404; }
-      if (status === 404 || status === 0) {
-        miss.push({ name: m.name, path: clean, file: clean.split('/').pop(), field });
-      }
+  const relFields={portrait:'独立立绘',music_override:'单句音乐',video:'视频',texture:'粒子贴图',bgm:'背景音乐',layer:'演出素材',variant:'图层差分',layer_tex:'演出贴图',eye_path:'眼睛',mouth_path:'口型',font_file:'字体',filepath:'素材',fontfile:'字体',fg_path:'前景',bg_path:'底图',sub_icon:'行内图标',eyepath:'眼睛',mouthpath:'口型',image:'图片',sound:'剧本声音'};
+  const relPath=s=>s.trim().replace(/^"(.*)"$/,'$1').replace(/\\/g,'/');
+  async function checkMediaMissing(){return (await MW.api.relink(MW.S.doc,{})).missing;}
+  async function openRelocateDialog(preset,auto=false) {
+    if(relocateBusy||!MW.S.doc||document.getElementById('mwRelink'))return;
+    const doc=MW.S.doc,source=MW.S.source?.path||'',snapshot=JSON.stringify(doc),original=JSON.parse(snapshot);
+    const changed=()=>MW.S.doc!==doc||JSON.stringify(doc)!==snapshot||(MW.S.source?.path||'')!==source;
+    let plan;
+    try{relocateBusy=true;plan=await MW.api.relink(original,{});}
+    catch(e){return MW.toast('检测素材失败：'+e.message,'err');}
+    finally{relocateBusy=false;}
+    if(changed()||MW.S.mode!=='normal')return;
+    if(!plan.missing.length){
+      if(!auto)MW.toast(`已检查 ${plan.checked} 处文件引用，没有发现缺失`+(plan.unsupported?`；另有 ${plan.unsupported} 处别名或不支持的路径未检查`:''),'ok',3500);
+      return;
     }
-    return miss;
-  }
-  async function checkMediaMissing() {
-    try {
-      const r = await MW.api.mediaCheck();
-      return (r && r.missing) || [];
-    } catch (e) {
-      if (e && e.status === 404) return probeMissingByAsset();
-      throw e;
-    }
-  }
-
-  /** 打开重定位弹窗；preset 为空则先向服务端检测。 */
-  async function openRelocateDialog(preset) {
-    if (relocateBusy) return;
-    let missing = preset;
-    if (!missing) {
-      relocateBusy = true;
-      try { missing = await checkMediaMissing(); }
-      catch (e) { relocateBusy = false; return MW.toast('检测素材失败：' + e.message, 'err'); }
-      relocateBusy = false;
-    }
-    if (!missing || !missing.length) return MW.toast('所有素材都在线，无需重定位', 'ok', 1800);
-
-    const rows = missing.map((x, i) => ({
-      no: i + 1, name: x.name, file: x.file || String(x.path || '').split('/').pop(),
-      field: x.field || 'filepath', invalid: x.path || '', next: '',
-    }));
-    const host = document.createElement('div');
-    host.className = 'en-dlg';
-    host.style.cssText = 'position:fixed;inset:0;z-index:9600;pointer-events:auto';
-    const rowHTML = (r) => `<tr data-row="${r.no - 1}">
-        <td class="en-dlg-td en-dlg-td-no">${r.no}</td>
-        <td class="en-dlg-td">${esc(r.name)}</td>
-        <td class="en-dlg-td en-dlg-mono-text">${esc(r.file)}</td>
-        <td class="en-dlg-td en-dlg-mono-text en-dlg-path-bad" title="${esc(r.invalid)}">${esc(r.invalid)}</td>
-        <td class="en-dlg-td"><input class="rel-next input en-dlg-cell-input en-dlg-mono-input" data-i="${r.no - 1}" value="${esc(r.next)}" placeholder="留空或点搜索"></td>
-      </tr>`;
-    host.innerHTML = `<div class="attr-mask" data-close="1"></div>
-      <div class="attr-dlg" role="dialog" aria-label="重新定位媒体" style="width:min(1000px,96vw)">
-        <div class="attr-head"><b>重新定位媒体</b><span id="relStat">[0/${rows.length}]</span><button data-close="1">×</button></div>
-        <div class="en-dlg-scroll">
-          <table class="en-dlg-table">
-            <thead><tr class="en-dlg-thead">
-              <th class="en-dlg-th en-dlg-th-no">序号</th><th class="en-dlg-th en-dlg-th-name">媒体名</th>
-              <th class="en-dlg-th en-dlg-th-file">文件名</th><th class="en-dlg-th">脱机路径</th><th class="en-dlg-th en-dlg-th-next">新路径</th>
-            </tr></thead>
-            <tbody>${rows.map(rowHTML).join('')}</tbody>
-          </table>
-        </div>
-        <div class="attr-foot">
-          <button id="relAll">全部脱机</button><button id="relOne">脱机</button><button id="relSearch">搜索目录</button>
-          <span class="sp"></span><button data-close="1">取消</button><button class="primary" id="relOk">确定</button>
-        </div>
-      </div>`;
-    document.body.appendChild(host);
-    const close = () => host.remove();
-    host.querySelectorAll('[data-close]').forEach((b) => b.onclick = close);
-
-    const inputs = Array.from(host.querySelectorAll('.rel-next'));
-    const rowEls = Array.from(host.querySelectorAll('tbody tr'));
-    const stat = () => {
-      const done = rows.filter((r) => r.next.trim()).length;
-      const el = host.querySelector('#relStat');
-      if (el) el.textContent = `[${done}/${rows.length}]`;
+    const focus=document.activeElement,host=document.createElement('dialog');host.id='mwRelink';host.setAttribute('aria-labelledby','relTitle');
+    host.innerHTML=`<header><b id="relTitle">找回素材</b><span id="relStat"></span><button data-close title="关闭（Esc）" aria-label="关闭">${icon('close')}</button></header>
+      <div class="rel-search"><label for="relDirs">搜索范围<small>每行一个目录</small></label><textarea spellcheck="false" id="relDirs" rows="2" placeholder="粘贴文件夹路径，可一次搜索多个目录"></textarea><div><button id="relRoot">当前工程</button><button id="relSearch">${icon('search')}搜索目录</button></div></div>
+      <div class="rel-tools"><select id="relFilter" aria-label="筛选状态"></select><input id="relQuery" type="search" aria-label="查找素材" placeholder="搜索素材、角色或路径"><button id="relUnique">选用唯一匹配</button><button id="relAll">全部脱机</button></div>
+      <div id="relInfo" role="status"></div><div id="relRows" tabindex="-1"></div>
+      <div class="rel-pages"><button id="relPrev">上一页</button><span></span><button id="relNext">下一页</button></div>
+      <footer><span id="relHint"></span><button id="relBack">取消</button><button class="rel-primary" id="relOk">预览修改</button></footer>`;
+    document.body.append(host);
+    const $=s=>host.querySelector(s),btn=$('#relOk'),area=$('#relRows'),dirs=$('#relDirs'),filter=$('#relFilter'),query=$('#relQuery');
+    const selections=new Map(),offline=new Set();let review=null,busy=false,page=0,limit=50,scope='';
+    const selected=id=>selections.get(id)||'';
+    const close=()=>{host.close();host.remove();if(focus?.isConnected)focus.focus({preventScroll:true});};
+    const info=(s,error=false)=>{$('#relInfo').textContent=s;$('#relInfo').classList.toggle('error',error);};
+    const warning='工程或素材已经变化。请关闭窗口，重新检测。';
+    const showStats=()=>{
+      const n=selections.size,total=plan.missing.length;
+      $('#relStat').textContent=`[${n+offline.size}/${total}]`;
+      $('#relHint').textContent=review?`本次修改 ${n} 处，其他 ${total-n} 处保留原路径。可整批撤销。`:`已选 ${n} 处 · 暂不处理 ${offline.size} 处 · 留空保留原路径`;
+      btn.disabled=busy||!n;btn.textContent=review?`确认替换 ${n} 处`:'预览修改';
+      $('#relBack').textContent=review?'返回选择':'取消';
     };
-    const syncRow = (i) => { const inp = inputs[i]; if (inp && inp.value !== rows[i].next) inp.value = rows[i].next; };
-    inputs.forEach((inp) => {
-      inp.oninput = () => { rows[Number(inp.dataset.i)].next = inp.value; stat(); };
-      inp.onfocus = () => { rowEls.forEach((tr) => tr.classList.remove('sel')); const tr = inp.closest('tr'); if (tr) tr.classList.add('sel'); };
-    });
-    rowEls.forEach((tr) => tr.onclick = (e) => {
-      if (e.target && e.target.tagName === 'INPUT') return;
-      rowEls.forEach((x) => x.classList.remove('sel'));
-      tr.classList.add('sel');
-    });
-
-    host.querySelector('#relAll').onclick = () => {
-      rows.forEach((r, i) => { r.next = '脱机'; syncRow(i); });
-      stat();
+    const choose=(id,path,skip=false)=>{
+      if(skip)offline.add(id);else offline.delete(id);
+      if(path)selections.set(id,path);else selections.delete(id);
+      showStats();
     };
-    host.querySelector('#relOne').onclick = () => {
-      const sel = rowEls.map((tr, i) => tr.classList.contains('sel') ? i : -1).filter((i) => i >= 0);
-      const idx = sel.length ? sel : [0];
-      idx.forEach((i) => { rows[i].next = '脱机'; syncRow(i); });
-      stat();
-    };
-    host.querySelector('#relSearch').onclick = async () => {
-      const todo = rows.filter((r) => !r.next.trim());
-      if (!todo.length) return MW.toast('所有条目都已处理', 'ok', 1500);
-      const dir = window.prompt('输入要搜索的目录（绝对路径），例如 D:\\跑团\\工程\\assets', '');
-      if (!dir) return;
-      let res;
-      try {
-        res = await MW.api.mediaScan(dir, todo.map((r) => r.file));
-        if (res && res.ok === false) throw new Error((res.error && res.error.message) || '搜索失败');
-      } catch (e) {
-        if (e && e.status === 404) return MW.toast('当前内核不支持目录搜索，请直接在新路径里手动填写', 'warn', 2600);
-        return MW.toast('搜索失败：' + e.message, 'err');
-      }
-      const matches = (res && res.matches) || {};
-      let n = 0;
-      rows.forEach((r, i) => {
-        if (r.next.trim()) return;
-        const hit = matches[String(r.file).toLowerCase()];
-        if (hit && hit.path) { r.next = hit.path; syncRow(i); n++; }
+    const getRows=()=>{
+      const q=query.value.trim().toLowerCase();return plan.missing.filter(x=>{
+        if(review)return selections.has(x.id);
+        if(q&&!`${x.name} ${x.path} ${selected(x.id)}`.toLowerCase().includes(q))return false;
+        if(filter.value==='pending')return !selections.has(x.id)&&!offline.has(x.id);
+        if(filter.value==='picked')return selections.has(x.id);
+        return !filter.value||filter.value===x.status;
       });
-      stat();
-      MW.toast(n ? `搜索到 ${n} 个匹配文件` : '这个目录里没有找到同名文件', n ? 'ok' : 'warn', 2200);
     };
-    host.querySelector('#relOk').onclick = () => {
-      if (rows.some((r) => !r.next.trim())) {
-        return MW.toast('还有尚未处理的待定位文件！\n请完成搜索，或将设置为脱机。', 'warn', 2600);
+    function renderList(){
+      const f=filter.value,all=plan.missing.length;
+      filter.innerHTML=[['','全部缺失',all],['choose','需确认',plan.conflicts],['unique','唯一匹配',plan.unique],['missing','未匹配',all-plan.unique-plan.conflicts],['pending','待处理',all-offline.size-selections.size],['picked','已选择',selections.size]].map(([k,s,n])=>`<option value="${k}">${s} · ${n}</option>`).join('');filter.value=f;
+      const rows=getRows(),last=Math.max(0,Math.ceil(rows.length/limit)-1);page=Math.min(page,last);
+      $('.rel-pages').hidden=last===0;$('.rel-pages span').textContent=`${page+1} / ${last+1} 页`;$('#relPrev').disabled=!page;$('#relNext').disabled=page>=last;
+      $('.rel-search').hidden=$('.rel-tools').hidden=!!review;
+      $('#relTitle').textContent=review?'确认新旧路径':'找回素材';
+      $('#relUnique').disabled=!rows.some(r=>r.status==='unique'&&!offline.has(r.id)&&!selections.has(r.id));
+      const visible=rows.slice(page*limit,(page+1)*limit);
+      area.innerHTML=visible.map(x=>{
+        const files=plan.candidates[x.group]||[],chosen=selected(x.id),skip=offline.has(x.id);
+        const title=skip?'暂不处理':chosen?'已选':x.status==='choose'?`需确认 · ${files.length} 个候选`:x.status==='unique'?'唯一匹配':'未匹配';
+        const detail=review?`<div class="rel-pair"><span>${esc(x.path)}</span><strong>${esc(review.get(x.id))}</strong></div>`:
+          `<div class="rel-dest">${files.length?`<select aria-label="${esc(x.name)} 的候选位置"><option value="">${x.status==='choose'?'有重名或未完整扫描，请确认路径':'选择找到的文件'}</option>${files.map(p=>`<option ${chosen===p?'selected':''} value="${esc(p)}">${esc(p)}</option>`).join('')}</select>`:''}<input class="rel-next" spellcheck="false" aria-label="${esc(x.name)} 的新路径" placeholder="${skip?'保留脱机，填写后恢复':'或直接粘贴新文件的完整路径'}" value="${esc(chosen)}"></div><button class="rel-skip" aria-pressed="${skip}">${skip?'恢复':'脱机'}</button>`;
+        return `<div class="rel-row" data-id="${esc(x.id)}" data-status="${chosen?'picked':skip?'skip':x.status}"><div class="rel-origin"><div><b>${esc(x.name)}</b><small>${relFields[x.field]}${x.line?` · 第 ${x.line} 行`:''}</small></div><span title="${esc(x.path)}">${esc(review?x.file:x.path)}</span><em>${esc(title)}</em></div>${detail}</div>`;
+      }).join('')||'<div class="rel-empty">没有符合条件的素材，试试其他关键词或筛选。</div>';
+      showStats();
+    }
+    function stateText(){
+      const incomplete=!plan.complete?` · ${plan.skipped} 项跳过${plan.truncated?'，达到扫描上限':''}，请缩小范围复查`:'';
+      const note=plan.unsupported?` · 未检查 ${plan.unsupported} 处别名或不支持的路径`:'';
+      info((scope?`已扫描 ${plan.scanned} 项 · 唯一匹配 ${plan.unique} · 需确认 ${plan.conflicts}`:`已检查 ${plan.checked} 处引用 · 缺失 ${plan.missing.length} 处。可粘贴目录查找，或逐项填写。`)+incomplete+note,!!incomplete);
+    }
+    function searchScope(){return [...new Set(dirs.value.split(/\r?\n/).map(relPath).filter(Boolean))];}
+    function setBusy(v){busy=v;for(const panel of host.querySelectorAll('.rel-search,.rel-tools,#relRows,.rel-pages'))panel.inert=v;showStats();}
+    async function execute(action){
+      if(busy||!host.isConnected)return;
+      if(changed())return info(warning,true);
+      const scan=action==='search',apply=action==='apply',options={ifRevision:plan.revision};
+      if(scan){options.directories=searchScope();if(!options.directories.length){dirs.focus();return info('先粘贴一个或多个文件夹路径。',true);}}
+      else {options.choices=[...selections].map(([id,path])=>({id,path}));options.apply=apply;}
+      setBusy(true);info(scan?'正在检查子目录和同名文件…':'正在复核位置与文件类型…');
+      try{
+        const res=await MW.api.relink(original,options);
+        if(!host.isConnected)return;
+        if(changed()||res.root!==plan.root)return info(warning,true);
+        if(scan){
+          scope=dirs.value;plan=res;const live=new Set(res.missing.map(x=>x.id));
+          for(const key of [...selections.keys(),...offline])if(!live.has(key)){offline.delete(key);selections.delete(key);}
+          page=0;filter.value='';renderList();stateText();
+        }else if(!apply){
+          review=new Map(res.changes.map(x=>[x.id,x.after]));page=0;renderList();area.scrollTop=0;info('请核对每项新路径。确认只更新当前工作稿，不会移动文件或覆盖原工程。');btn.focus();
+        }else{
+          if(!res.applied||!res.updated||res.changes.some(x=>review.get(x.id)!==x.after))return info('新路径发生变化，请返回选择并重新预览。',true);
+          MW.mark('批量找回素材');Object.assign(doc,res.updated);syncMedia();close();MW.emit('doc');MW.compileNow();render();
+          MW.toast(`已更新 ${res.changes.length} 处引用，可以整批撤销`,'ok',3000);
+        }
+      }catch(e){if(host.isConnected)info(e.name==='AbortError'?'扫描超时，请缩小搜索目录。':e.message,true);}
+      finally{if(host.isConnected)setBusy(false);}
+    }
+    host.oncancel=e=>{e.preventDefault();close();};host.onkeydown=e=>{e.stopPropagation();if(e.target===dirs&&e.ctrlKey&&e.key==='Enter'){e.preventDefault();execute('search');}};
+    $('[data-close]').onclick=close;
+    $('#relRoot').disabled=!plan.root;$('#relRoot').title=plan.root||'先打开工程';
+    $('#relRoot').onclick=()=>{const roots=searchScope();if(!roots.includes(plan.root))roots.push(plan.root);dirs.value=roots.join('\n');dirs.dispatchEvent(new Event('input'));};
+    dirs.oninput=()=>{
+      if(scope&&scope!==dirs.value){
+        for(const row of plan.missing){if((plan.candidates[row.group]||[]).includes(selected(row.id)))selections.delete(row.id);row.status='missing';}
+        plan.candidates={};plan.unique=plan.conflicts=0;scope='';renderList();info('目录已变更，请重新搜索。');
       }
-      let text = MW.S.doc && MW.S.doc.media;
-      let n = 0;
-      rows.forEach((r) => {
-        const v = r.next.trim();
-        if (v === 'None' || v === '脱机' || v === 'Offline') return;
-        const t = patchMediaText(text, r.name, r.field, v);
-        if (t != null) { text = t; n++; }
-      });
-      close();
-      if (n) {
-        if (MW.mark) MW.mark('素材重定位');
-        MW.S.doc.media = text;
-        MW.S.ui.dirty = true;
-        syncMedia();
-        if (MW.compileNow) MW.compileNow();
-        if (MW.emit) MW.emit('doc');
-        render();
-      }
-      MW.toast(n ? `已重定位 ${n} 个素材` : '已全部标记为脱机', 'ok', 2200);
     };
+    $('#relSearch').onclick=()=>execute('search');
+    filter.onchange=query.oninput=()=>{page=0;renderList();area.scrollTop=0;};
+    $('#relPrev').onclick=()=>{page--;renderList();area.scrollTop=0;};$('#relNext').onclick=()=>{page++;renderList();area.scrollTop=0;};
+    $('#relUnique').onclick=()=>{
+      for(const x of getRows())if(x.status==='unique'&&!selected(x.id)&&!offline.has(x.id))selections.set(x.id,plan.candidates[x.group][0]);
+      renderList();info('只选入筛选内的唯一匹配，重名项请逐条确认。');
+    };
+    $('#relAll').onclick=()=>{selections.clear();for(const x of plan.missing)offline.add(x.id);filter.value='';renderList();info('全部保留原路径。可关闭窗口，或点恢复继续选择。');};
+    area.onclick=e=>{if(!e.target.matches('.rel-skip'))return;const id=e.target.closest('[data-id]').dataset.id;choose(id,'',!offline.has(id));renderList();};
+    area.oninput=e=>{
+      const el=e.target,row=el.closest('[data-id]');if(!row)return;
+      const path=relPath(el.value);choose(row.dataset.id,path);const select=row.querySelector('select');
+      if(el===select)row.querySelector('input').value=path;else if(select)select.value=path;
+      row.dataset.status=path?'picked':'missing';row.querySelector('em').textContent=path?'已选':'待处理';
+      const skip=row.querySelector('.rel-skip');skip.textContent='脱机';skip.setAttribute('aria-pressed','false');
+      $('#relUnique').disabled=!getRows().some(r=>r.status==='unique'&&!offline.has(r.id)&&!selections.has(r.id));
+      const opts=filter.options;opts[4].textContent=`待处理 · ${plan.missing.length-offline.size-selections.size}`;opts[5].textContent=`已选择 · ${selections.size}`;
+    };
+    $('#relBack').onclick=()=>{if(!review)return close();if(!busy){review=null;page=0;renderList();stateText();}};
+    btn.onclick=()=>execute(review?'apply':'preview');
+    renderList();stateText();host.showModal();dirs.focus();
   }
 
   /** 打开真正工程时自动检测一次（同一工程不重复弹） */
   function maybeRelocate() {
-    const src = MW.S.source && MW.S.source.path;
+    const src = MW.S.source?.path || MW.S.mediaSource;
     if (!src) return;
     // 无头验收/调试参数下不自动弹窗，避免打断脚本；工具栏按钮仍可手动打开
     const q = new URLSearchParams(location.search);
     if (q.get('shot') || q.get('media') || q.get('char') || q.get('rglmenu') || q.get('noReloc')) return;
-    if (S.relocSrc === src) return;
-    S.relocSrc = src;
-    openRelocateDialog();
+    const key=src+'\n'+(MW.S.source?.episode||'');
+    if (S.relocSrc === key || MW.S.mode!=='normal'||MW.Atelier?.practicing) return;
+    S.relocSrc = key;
+    openRelocateDialog(null,true);
   }
 
   /** 官方语音选择器（GUI_VoiceChooser）：Voice 字段 = Engine::speaker[:style:degree:roleplay] */
@@ -2712,7 +2807,7 @@
     const parts = cur === 'NA' ? ['Aliyun', ''] : (cur.indexOf('::') >= 0 ? cur.split('::') : ['Aliyun', cur]);
     const engine = parts[0] || 'Aliyun';
     const rest = (parts[1] || '').split(':');
-    const speaker = rest[0] || '';
+    const speaker = engine==='System'?cur.slice('System::'.length):rest[0] || '';
     const style = rest[1] || 'Default';
     const degree = rest[2] || '1.0';
     const roleplay = rest[3] || 'Default';
@@ -2734,16 +2829,36 @@
             <label class="en-dlg-field">程度<input class="input en-dlg-control" id="vcDegree" value="${esc(degree)}"></label>
             <label class="en-dlg-field">角色扮演<input class="input en-dlg-control" id="vcRoleplay" value="${esc(roleplay)}"></label>
           </div>
-          <div class="tiny">语音合成后端未接入，本页只编辑角色表 Voice 字段；试听/合成留待内核支持。</div>
+          <datalist id="vcLocalVoices"></datalist>
+          <label class="en-dlg-field">试听内容<input id="vcSample" class="input en-dlg-control" maxlength="160" value="这场雨停了，我们就出发。"></label>
+          <div class="tiny" id="vcNotice"></div>
         </div>
-        <div class="attr-foot"><button id="vcCopy">复制参数</button><span class="sp"></span>
+        <div class="attr-foot"><button id="vcPlay">系统试听</button><button id="vcCopy">复制参数</button><span class="sp"></span>
           <button data-close="1">取消</button><button id="vcClear">清除语音</button><button class="primary" id="vcOk">确定</button></div>
       </div>`;
     document.body.appendChild(host);
-    const close = () => host.remove();
+    const synth=window.speechSynthesis, eng=host.querySelector('#vcEngine'), input=host.querySelector('#vcSpeaker'), notice=host.querySelector('#vcNotice');
+    let played=false;
+    const voices=()=>synth?.getVoices?.()||[];
+    const refresh=()=>{
+      const local=eng.value==='System';
+      host.querySelector('#vcAzure').style.display=eng.value==='Azure'?'grid':'none';
+      if(local)input.setAttribute('list','vcLocalVoices');else input.removeAttribute('list');
+      host.querySelector('#vcLocalVoices').innerHTML=voices().map(v=>`<option value="${esc(v.name)}">${esc(v.lang)}</option>`).join('');
+      input.placeholder=local?'从系统已安装的声音里选择':'例如 zh-CN-XiaoxiaoNeural / zhimi_emo';
+      notice.textContent=local?'这里只试听，生成录音请打开配音台。':'此引擎只保存参数；试听使用系统默认语音，不连接外部配音服务。';
+    };
+    const close = () => {synth?.removeEventListener?.('voiceschanged',refresh);if(played)MW.Sound.cancelSpeak();host.remove();};
     host.querySelectorAll('[data-close]').forEach((b) => b.onclick = close);
-    host.querySelector('#vcEngine').onchange = (e) => {
-      host.querySelector('#vcAzure').style.display = e.target.value === 'Azure' ? 'grid' : 'none';
+    synth?.addEventListener?.('voiceschanged',refresh);eng.onchange=refresh;refresh();
+    host.querySelector('#vcPlay').onclick=()=>{
+      const local=eng.value==='System', voice=input.value.trim(),text=host.querySelector('#vcSample').value.trim();
+      if(!text)return notice.textContent='请先填写试听内容。';
+      if(local&&voice&&!voices().some(v=>v.name===voice||v.voiceURI===voice))return notice.textContent='系统没有这个声音，请在音源列表重新选择。';
+      if(!MW.S.sound||!MW.S.volume)return notice.textContent='请先打开声音并调高音量。';
+      if(MW.S.playing)MW.pause();
+      played=!!MW.Sound.speak(text,name,charField(name,subtype,'SpeechRate'),charField(name,subtype,'PitchRate'),local?voice:'',true);
+      notice.textContent=played?'试听已提交 · '+(local&&voice?voice:'系统默认语音')+'，不会写入剧本。':'系统语音不可用，请检查本机语音设置。';
     };
     const build = () => {
       const eng = host.querySelector('#vcEngine').value;
@@ -3138,10 +3253,9 @@
     const src = MW.S.source;
     const cur = src && src.episode;
     const id = 'script-' + ep;
+    if (ep === '当前剧本' && !cur) { S.lineSel=MW.S.selection.line; openTab({id:'script-current',kind:'script',ep:''});return; }
     if (ep === cur) {
-      if (!S.tabs.some((t) => t.id === id)) S.tabs.push({ id, kind: 'script', ep });
-      S.active = id;
-      S.page = 0;
+      activateScript(ep);
       render();
       return;
     }
@@ -3152,7 +3266,7 @@
       render();
       return;
     }
-    if (MW.S.ui.dirty && !window.confirm('当前集还有未保存的改动。\n切换剧集会丢失这些改动；取消后可以先保存。\n\n确定继续？')) return;
+    if(!MW.confirmReplace())return;
     MW.toast('正在切换到 ' + ep + ' …', 'ok', 1500);
     // 切集前把当前集页签的内容存成快照（多页签并存，读旧集不乱）
     if (cur && MW.S.doc) {
@@ -3160,22 +3274,14 @@
       if (oldTab) oldTab.rgl = MW.S.doc.rgl;
     }
     try {
-      const r = await MW.api.rgpjOpen(src.path, ep);
-      MW.S.doc = r.doc;
-      MW.S.summary = r.summary || MW.S.summary;
-      MW.S.diagnostics = r.diagnostics || { errors: [], warnings: [] };
-      const eps = r.episodes || MW.S.episodes || [];
-      MW.S.episodes = eps;
-      MW.S.source = { kind: 'rgpj', path: r.sourcePath || src.path, episode: r.episode || ep, episodes: eps };
+      const r=await MW.replaceProject(()=>MW.api.rgpjOpen(src.path,ep),{source:true,keepTabs:true});
+      if(!r)return;
       const realEp = r.episode || ep;
       const nid = 'script-' + realEp;
       if (!S.tabs.some((t) => t.id === nid)) S.tabs.push({ id: nid, kind: 'script', ep: realEp });
       S.active = nid;
       S.page = 0; S.lineSel = 0; S.sel = null; S.selDiff = null;
       syncMedia();
-      await MW.compileNow();
-      if (MW.Stage && MW.Stage.prepare) MW.Stage.prepare();
-      if (MW.emit) MW.emit('doc');
       render();
       MW.toast('已切换到 ' + MW.S.source.episode, 'ok', 1800);
     } catch (e) {
@@ -3186,16 +3292,23 @@
   /* ---------------- 键盘 ---------------- */
   function onKey(e) {
     if (!root || MW.S.mode !== 'normal') return;
+    if(document.querySelector('#modalRoot.open'))return;
     const t0 = activeTab();
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
     if (e.key === 'Escape') {
+      if(t0?.kind==='char' && pickedDiffs.size){pickedDiffs.clear();diffAnchor='';render();return;}
       if (S.canvasFull) { S.canvasFull = false; render(); return; }
       if (S.pickPos) { S.pickPos = false; render(); }
       if (S.swapFrom) { S.swapFrom = null; render(); }
       return;
     }
     // 官方 IPW：方向键微调选中交互点（Shift=100 / Ctrl=10 / 默认=1）
+    if(t0?.kind==='char'&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){
+      e.preventDefault();syncDiffSelection();
+      for(const d of diffsOf(t0.name))pickedDiffs.add(diffId(t0.name,d));
+      render();return;
+    }
     if (S.ipwSel && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
       const multi = e.shiftKey ? 100 : (e.ctrlKey || e.metaKey ? 10 : 1);
       const dv = { ArrowUp: [0, -multi], ArrowDown: [0, multi], ArrowLeft: [-multi, 0], ArrowRight: [multi, 0] }[e.key];
@@ -3264,8 +3377,7 @@
       else idx = Math.max(0, list.findIndex((m) => m.name === curName));
       const nx = Math.max(0, Math.min(list.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1)));
       if (t.kind === 'char') {
-        S.selDiff = { name: t.name, diff: list[nx] };
-        S.sel = animMediaOf(t.name, list[nx]);
+        pickDiff(t.name,nx,e);e.preventDefault();return;
       } else S.sel = list[nx];
       render();
       e.preventDefault();
@@ -3339,6 +3451,17 @@
     document.addEventListener('pointermove', onDragMove);
     document.addEventListener('pointerup', onDragEnd);
     if (MW.on) {
+      MW.on('project',({keepTabs}={})=>{
+        if(!keepTabs){S.tabs=[];S.active='';}
+        S.lineSel=S.page=0;S.sel=S.selDiff=null;S.menu=null;
+        if(MW.S.source?.episode)activateScript(MW.S.source.episode);
+        syncMedia();ensureTab();
+      });
+      MW.on('mode', () => {
+        clearTimeout(MW._normRenderTimer);
+        if (MW.S.mode!=='normal' || !S.ready) return;
+        syncMedia(); S.lineSel=MW.S.selection.line; render();
+      });
       MW.on('doc', () => {
         if (MW.S.mode !== 'normal' || !S.ready) return;
         syncMedia();
@@ -3371,9 +3494,10 @@
 
   window.MWEcho = {
     reload: () => load(),
+    locateMedia: () => openRelocateDialog(),
     state: S,
     open: (t) => openTab(t),
-    openScript: (ep) => openEpisode(ep),
+    openScript: (ep) => openEpisode(ep || MW.S.source?.episode || '当前剧本'),
     // 官方交互复刻调试接口（供无头验收使用）
     debug: {
       ipwDots: () => ipwDots(canvasTarget()),

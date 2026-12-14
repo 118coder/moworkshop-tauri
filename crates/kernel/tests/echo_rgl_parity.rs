@@ -24,7 +24,12 @@ fn locate(abs: &str, rel: &str) -> PathBuf {
     }
     // 工程被整体搬动时的兜底：以 crate 目录为锚点往上找
     let alt = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel);
-    assert!(alt.exists(), "找不到基准文件：{}（也没有 {}）", abs, alt.display());
+    assert!(
+        alt.exists(),
+        "找不到基准文件：{}（也没有 {}）",
+        abs,
+        alt.display()
+    );
     alt
 }
 
@@ -39,7 +44,11 @@ fn diff(path: &str, py: &Value, rs: &Value, out: &mut Vec<String>) {
                 }
             }
             for k in keys {
-                let sub = if path.is_empty() { k.clone() } else { format!("{}.{}", path, k) };
+                let sub = if path.is_empty() {
+                    k.clone()
+                } else {
+                    format!("{}.{}", path, k)
+                };
                 match (a.get(&k), b.get(&k)) {
                     (Some(x), Some(y)) => diff(&sub, x, y, out),
                     (Some(x), None) => out.push(format!("{}: python={} rust=<缺失>", sub, x)),
@@ -50,7 +59,12 @@ fn diff(path: &str, py: &Value, rs: &Value, out: &mut Vec<String>) {
         }
         (Value::Array(a), Value::Array(b)) => {
             if a.len() != b.len() {
-                out.push(format!("{}: 数组长度 python={} rust={}", path, a.len(), b.len()));
+                out.push(format!(
+                    "{}: 数组长度 python={} rust={}",
+                    path,
+                    a.len(),
+                    b.len()
+                ));
             }
             for i in 0..a.len().min(b.len()) {
                 diff(&format!("{}[{}]", path, i), &a[i], &b[i], out);
@@ -70,7 +84,9 @@ fn ir_type_name(section: &RglSection) -> &'static str {
         RglSection::Blank => "blank",
         RglSection::Comment { .. } => "comment",
         RglSection::Dialog { .. } => "dialog",
-        RglSection::Background { .. } | RglSection::Animation { .. } | RglSection::Bubble { .. } => "place",
+        RglSection::Background { .. }
+        | RglSection::Animation { .. }
+        | RglSection::Bubble { .. } => "place",
         RglSection::Set { .. } => "set",
         RglSection::Move { .. } => "move",
         RglSection::Table { .. } => "table",
@@ -93,7 +109,8 @@ fn fixture() -> Fixture {
     let rgl_path = project.join("script.rgl");
     let text = std::fs::read_to_string(&rgl_path)
         .unwrap_or_else(|e| panic!("读不了 {}: {}", rgl_path.display(), e));
-    let golden_text = std::fs::read_to_string(locate(GOLDEN, "../../tools/parity/golden.json")).unwrap();
+    let golden_text =
+        std::fs::read_to_string(locate(GOLDEN, "../../tools/parity/golden.json")).unwrap();
     let golden: Value = serde_json::from_str(&golden_text).expect("golden.json 不是合法 JSON");
     let (stmts, _diag) = parse_rgl_with_diags(&text);
     Fixture { stmts, golden }
@@ -102,16 +119,26 @@ fn fixture() -> Fixture {
 #[test]
 fn rgl_type_sequence_matches_python() {
     let f = fixture();
-    let struct_ = f.golden["rgl"]["struct"].as_object().expect("golden.rgl.struct 应为对象");
+    let struct_ = f.golden["rgl"]["struct"]
+        .as_object()
+        .expect("golden.rgl.struct 应为对象");
     let mut bad = vec![];
 
     if struct_.len() != f.stmts.len() {
-        bad.push(format!("条数：python={} rust={}", struct_.len(), f.stmts.len()));
+        bad.push(format!(
+            "条数：python={} rust={}",
+            struct_.len(),
+            f.stmts.len()
+        ));
     }
     let mut matched = 0usize;
     for (i, stmt) in f.stmts.iter().enumerate() {
         let Some(py) = struct_.get(&i.to_string()) else {
-            bad.push(format!("第 {} 条：python 没有这一行（rust 多出 {})", i + 1, stmt.type_name()));
+            bad.push(format!(
+                "第 {} 条：python 没有这一行（rust 多出 {})",
+                i + 1,
+                stmt.type_name()
+            ));
             continue;
         };
         let py_type = py["type"].as_str().unwrap_or("<无 type>");
@@ -140,12 +167,16 @@ fn rgl_type_sequence_matches_python() {
 #[test]
 fn rgl_sections_match_python_field_by_field() {
     let f = fixture();
-    let struct_ = f.golden["rgl"]["struct"].as_object().expect("golden.rgl.struct 应为对象");
+    let struct_ = f.golden["rgl"]["struct"]
+        .as_object()
+        .expect("golden.rgl.struct 应为对象");
     let mut problems: Vec<String> = vec![];
     let mut equal = 0usize;
 
     for (i, stmt) in f.stmts.iter().enumerate() {
-        let Some(py) = struct_.get(&i.to_string()) else { continue };
+        let Some(py) = struct_.get(&i.to_string()) else {
+            continue;
+        };
         let Some(section) = stmt.echo.as_ref() else {
             problems.push(format!("第 {} 条：rust 没有 echo section", i + 1));
             continue;
@@ -166,9 +197,18 @@ fn rgl_sections_match_python_field_by_field() {
         }
     }
 
-    println!("[parity] section 逐字段 {}/{} 完全一致", equal, f.stmts.len());
+    println!(
+        "[parity] section 逐字段 {}/{} 完全一致",
+        equal,
+        f.stmts.len()
+    );
     if !problems.is_empty() {
-        let shown = problems.iter().take(40).cloned().collect::<Vec<_>>().join("\n");
+        let shown = problems
+            .iter()
+            .take(40)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n");
         panic!(
             "section 有 {} 条不一致（仅显示前 {} 条）：\n{}",
             problems.len(),
@@ -187,7 +227,9 @@ fn dialog_speakers_and_text_match_python() {
     let mut bad: Vec<String> = vec![];
 
     for (i, stmt) in f.stmts.iter().enumerate() {
-        let Some(py) = struct_.get(&i.to_string()) else { continue };
+        let Some(py) = struct_.get(&i.to_string()) else {
+            continue;
+        };
         if py["type"] != "dialog" {
             continue;
         }
@@ -195,7 +237,11 @@ fn dialog_speakers_and_text_match_python() {
         // ---- 解析层：echo / IR 都应给出与原版一样的说话人 ----
         let section = stmt.echo.as_ref().expect("应有 echo");
         let (chars, text) = match section {
-            RglSection::Dialog { charactor_set, content, .. } => (
+            RglSection::Dialog {
+                charactor_set,
+                content,
+                ..
+            } => (
                 charactor_set
                     .iter()
                     .map(|(k, c)| {
@@ -203,14 +249,20 @@ fn dialog_speakers_and_text_match_python() {
                             "{}|{}|{}",
                             k,
                             c.name,
-                            c.alpha.map(|a| a.to_string()).unwrap_or_else(|| "None".into())
+                            c.alpha
+                                .map(|a| a.to_string())
+                                .unwrap_or_else(|| "None".into())
                         ) + &format!("|{}", c.subtype)
                     })
                     .collect::<Vec<_>>(),
                 content.clone(),
             ),
             other => {
-                bad.push(format!("第 {} 条：rust section 不是 dialog（{:?}）", i + 1, other.type_name()));
+                bad.push(format!(
+                    "第 {} 条：rust section 不是 dialog（{:?}）",
+                    i + 1,
+                    other.type_name()
+                ));
                 continue;
             }
         };
@@ -231,7 +283,12 @@ fn dialog_speakers_and_text_match_python() {
             })
             .unwrap_or_default();
         if py_chars != chars {
-            bad.push(format!("第 {} 条：说话人 python={:?} rust={:?}", i + 1, py_chars, chars));
+            bad.push(format!(
+                "第 {} 条：说话人 python={:?} rust={:?}",
+                i + 1,
+                py_chars,
+                chars
+            ));
         }
         if py["content"].as_str().unwrap_or("") != text {
             bad.push(format!(
@@ -243,7 +300,11 @@ fn dialog_speakers_and_text_match_python() {
         }
         // ---- IR 层：同一条对话在 `StatementKind` 里也应一致 ----
         match &stmt.kind {
-            StatementKind::Dialog { characters, text: ir_text, .. } => {
+            StatementKind::Dialog {
+                characters,
+                text: ir_text,
+                ..
+            } => {
                 let ir: Vec<String> = characters
                     .iter()
                     .enumerate()
@@ -252,13 +313,20 @@ fn dialog_speakers_and_text_match_python() {
                             "{}|{}|{}|{}",
                             k,
                             c.name,
-                            c.alpha.map(|a| a.to_string()).unwrap_or_else(|| "None".into()),
+                            c.alpha
+                                .map(|a| a.to_string())
+                                .unwrap_or_else(|| "None".into()),
                             c.subtype.clone().unwrap_or_else(|| "default".into())
                         )
                     })
                     .collect();
                 if ir != py_chars {
-                    bad.push(format!("第 {} 条：IR 说话人 python={:?} rust={:?}", i + 1, py_chars, ir));
+                    bad.push(format!(
+                        "第 {} 条：IR 说话人 python={:?} rust={:?}",
+                        i + 1,
+                        py_chars,
+                        ir
+                    ));
                 }
                 if ir_text != py["content"].as_str().unwrap_or("") {
                     bad.push(format!(
@@ -269,13 +337,28 @@ fn dialog_speakers_and_text_match_python() {
                     ));
                 }
             }
-            other => bad.push(format!("第 {} 条：IR 不是 dialog，而是 {}", i + 1, other_type(other))),
+            other => bad.push(format!(
+                "第 {} 条：IR 不是 dialog，而是 {}",
+                i + 1,
+                other_type(other)
+            )),
         }
     }
 
-    println!("[parity] dialog 行 {} 条的说话人/正文均已比对", dialog_lines);
-    assert!(dialog_lines >= 224, "黄金基准里应有 224 条对话，实际 {}", dialog_lines);
-    assert!(bad.is_empty(), "对话不一致：\n{}", bad.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    println!(
+        "[parity] dialog 行 {} 条的说话人/正文均已比对",
+        dialog_lines
+    );
+    assert!(
+        dialog_lines >= 224,
+        "黄金基准里应有 224 条对话，实际 {}",
+        dialog_lines
+    );
+    assert!(
+        bad.is_empty(),
+        "对话不一致：\n{}",
+        bad.iter().take(40).cloned().collect::<Vec<_>>().join("\n")
+    );
 }
 
 /// JSON 值 -> 可比对字符串（缺省 / null 统一成 "None"）
@@ -311,8 +394,12 @@ fn ir_type_matches_python_type() {
     let struct_ = f.golden["rgl"]["struct"].as_object().unwrap();
     let mut bad = vec![];
     for (i, stmt) in f.stmts.iter().enumerate() {
-        let Some(py) = struct_.get(&i.to_string()) else { continue };
-        let Some(section) = stmt.echo.as_ref() else { continue };
+        let Some(py) = struct_.get(&i.to_string()) else {
+            continue;
+        };
+        let Some(section) = stmt.echo.as_ref() else {
+            continue;
+        };
         let expect = ir_type_name(section);
         let got = stmt.type_name();
         if expect != got {
@@ -326,32 +413,57 @@ fn ir_type_matches_python_type() {
             ));
         }
     }
-    println!("[parity] IR 类型与 python 类型映射一致 {}/300", 300 - bad.len());
-    assert!(bad.is_empty(), "IR 与 python 类型不一致：\n{}", bad.join("\n"));
+    println!(
+        "[parity] IR 类型与 python 类型映射一致 {}/300",
+        300 - bad.len()
+    );
+    assert!(
+        bad.is_empty(),
+        "IR 与 python 类型不一致：\n{}",
+        bad.join("\n")
+    );
 }
 
 #[test]
 fn export_matches_python_export() {
     let f = fixture();
-    let expected = f.golden["rgl"]["export"].as_str().expect("golden 缺 rgl.export");
+    let expected = f.golden["rgl"]["export"]
+        .as_str()
+        .expect("golden 缺 rgl.export");
     let got = export_rgl(&f.stmts);
     if got != expected {
         let a: Vec<&str> = expected.split('\n').collect();
         let b: Vec<&str> = got.split('\n').collect();
         let mut diffs = vec![];
         for i in 0..a.len().max(b.len()) {
-            let (x, y) = (a.get(i).copied().unwrap_or("<缺行>"), b.get(i).copied().unwrap_or("<缺行>"));
+            let (x, y) = (
+                a.get(i).copied().unwrap_or("<缺行>"),
+                b.get(i).copied().unwrap_or("<缺行>"),
+            );
             if x != y {
-                diffs.push(format!("第 {} 行：\n  python: {}\n  rust  : {}", i + 1, x, y));
+                diffs.push(format!(
+                    "第 {} 行：\n  python: {}\n  rust  : {}",
+                    i + 1,
+                    x,
+                    y
+                ));
             }
         }
         panic!(
             "export 与原版不一致（{} 行差异，仅显示前 20）：\n{}",
             diffs.len(),
-            diffs.iter().take(20).cloned().collect::<Vec<_>>().join("\n")
+            diffs
+                .iter()
+                .take(20)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n")
         );
     }
-    println!("[parity] export 与原版逐字符一致（{} 行）", expected.split('\n').count());
+    println!(
+        "[parity] export 与原版逐字符一致（{} 行）",
+        expected.split('\n').count()
+    );
 }
 
 #[test]
@@ -368,20 +480,34 @@ fn no_unparsed_lines() {
             _ => None,
         })
         .collect();
-    assert!(bad.is_empty(), "有原版无法解析的行（本基准不应出现）：\n{}", bad.join("\n"));
+    assert!(
+        bad.is_empty(),
+        "有原版无法解析的行（本基准不应出现）：\n{}",
+        bad.join("\n")
+    );
 }
 
 #[test]
 fn roundtrip_and_asterisk_match_python() {
     let f = fixture();
     // 原版 golden 记录 roundtrip_equal=true / asterisk=0
-    assert_eq!(f.golden["rgl"]["roundtrip_equal"], Value::Bool(true), "黄金基准的往返一致性应为 true");
+    assert_eq!(
+        f.golden["rgl"]["roundtrip_equal"],
+        Value::Bool(true),
+        "黄金基准的往返一致性应为 true"
+    );
 
     let sections: Vec<RglSection> = f.stmts.iter().filter_map(|s| s.echo.clone()).collect();
     let expect_asterisk = f.golden["rgl"]["asterisk"].as_u64().unwrap_or(0) as usize;
     let got_asterisk = moworkshop_kernel::echo_log::asterisk_counter(&sections);
-    println!("[parity] asterisk_counter python={} rust={}", expect_asterisk, got_asterisk);
-    assert_eq!(got_asterisk, expect_asterisk, "星标计数（待合成语音的行数）不一致");
+    println!(
+        "[parity] asterisk_counter python={} rust={}",
+        expect_asterisk, got_asterisk
+    );
+    assert_eq!(
+        got_asterisk, expect_asterisk,
+        "星标计数（待合成语音的行数）不一致"
+    );
 
     // 导出 -> 再解析 -> section 必须与原 section 等价（原版 roundtrip_equal）
     let exported = export_rgl(&f.stmts);
@@ -393,13 +519,24 @@ fn roundtrip_and_asterisk_match_python() {
             bad.push(format!("第 {} 条：缺少 echo", i + 1));
             continue;
         };
-        let (jx, jy) = (serde_json::to_value(x).unwrap(), serde_json::to_value(y).unwrap());
+        let (jx, jy) = (
+            serde_json::to_value(x).unwrap(),
+            serde_json::to_value(y).unwrap(),
+        );
         let mut d = vec![];
         diff("", &jx, &jy, &mut d);
         if !d.is_empty() {
             bad.push(format!("第 {} 条：{}", i + 1, d.join("; ")));
         }
     }
-    println!("[parity] 往返解析 {}/{} 条等价", f.stmts.len() - bad.len(), f.stmts.len());
-    assert!(bad.is_empty(), "往返后结构不等价：\n{}", bad.iter().take(20).cloned().collect::<Vec<_>>().join("\n"));
+    println!(
+        "[parity] 往返解析 {}/{} 条等价",
+        f.stmts.len() - bad.len(),
+        f.stmts.len()
+    );
+    assert!(
+        bad.is_empty(),
+        "往返后结构不等价：\n{}",
+        bad.iter().take(20).cloned().collect::<Vec<_>>().join("\n")
+    );
 }

@@ -1,0 +1,64 @@
+@layer components {
+#composer{background:var(--line-1);color:var(--fg-1);font-size:var(--fs-2);font-variant-numeric:tabular-nums}
+#composer>*{background:var(--bg-surface)}
+#composer :is(button,input,select){background:var(--bg-sunken);border:1px solid transparent;border-radius:var(--r-2);color:var(--fg-1);font:inherit}
+#composer :is(input,select){border-color:var(--line-1)}
+#composer button{cursor:pointer;font-weight:500}
+#composer button:is(:hover,:focus-visible),#composer button.on{background:var(--accent-soft);color:var(--accent-ink)}
+#composer button:disabled{opacity:.42;cursor:default}
+#composer :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#composer button.primary{background:var(--accent);color:var(--fg-on-accent)}#composer button.primary:hover{filter:brightness(1.1)}
+#composer svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#composer :is(.cm-line,.cm-label,.cm-insp-title,.cm-mode,.cm-tabs) button:not(.on,.primary,:hover){background:transparent;color:var(--fg-2)}
+#composer :is(.cm-mode,.cm-preview,.cm-ruler,.cm-ruler .cm-label){background:var(--bg-sunken)}
+#composer .cm-mode,#composer .cm-mode b{border-radius:var(--r-2)}
+#composer .cm-mode b{color:var(--accent-ink);background:var(--bg-surface)}
+#composer #cmTitle{font-weight:650}
+#composer :is(.cm-state,small,p){color:var(--fg-2);font-size:12px;font-weight:400;line-height:1.45}
+#composer :is(h3,b){font-size:13px;font-weight:650}
+#composer :is(.cm-tabs,.cm-saved,.cm-insp-title,.cm-tools,.cm-row){border-bottom:1px solid var(--line-1)}
+#composer .cm-types svg,#composer .cm-insp-title svg{color:var(--accent-ink)}
+#composer .cm-battle{background:var(--accent-soft);color:var(--accent-ink);font-weight:650;border:1px solid color-mix(in srgb,var(--accent) 28%,transparent)}
+#composer .cm-slot:not(:hover){background:transparent}
+#cmStage{background:var(--bg-inverse)}#cmCanvas{cursor:move}
+#cmSelection{border:2px solid var(--accent);box-shadow:0 0 0 1px var(--fg-on-accent) inset}
+#cmWarn{color:var(--fg-on-accent);background:var(--danger);border-radius:var(--r-2)}
+#composer .cm-player{background:var(--bg-surface)}#cmClock{font-weight:600}
+#composer fieldset{border:0;color:var(--fg-2)}#composer fieldset h3{color:var(--fg-1);border-top:1px solid var(--line-1)}
+#composer .cm-tools i,#composer .cm-label,#composer .cm-ruler span{border-right:1px solid var(--line-1)}
+#composer .cm-label{background:var(--bg-surface)}
+#composer .cm-ruler .cm-label{color:var(--fg-2);font-size:12px}
+#composer .cm-ruler span{border-right:none;border-left:1px solid var(--line-1);font-size:11px;color:var(--fg-2)}
+#composer .cm-ruler .cm-track{cursor:crosshair}
+#composer .cm-row.selected,#composer .selected .cm-label{background:color-mix(in srgb,var(--accent) 8%,var(--bg-surface))}
+#composer .selected .cm-label span{color:var(--accent-ink);font-weight:650}
+#composer .muted .cm-track{opacity:.35}
+#composer .cm-clip{--tint:var(--accent);background:color-mix(in srgb,var(--tint) 25%,var(--bg-surface));border-radius:var(--r-2);cursor:grab}
+#composer .cm-clip[data-type=场景]{--tint:var(--ok)}#composer .cm-clip[data-type=效果]{--tint:var(--warn)}#composer .cm-clip[data-type=视频]{--tint:var(--danger)}
+#composer .cm-clip i{cursor:ew-resize;background:color-mix(in srgb,var(--tint) 32%,transparent);border-radius:var(--r-2)}
+#composer .selected .cm-clip{outline:1px solid var(--tint)}
+#composer button.cm-dot{background:var(--bg-surface);border:1px solid var(--fg-2);border-radius:1px;cursor:ew-resize}
+#composer button.cm-dot:is(.at,:hover){background:var(--accent);border-color:var(--fg-on-accent);box-shadow:0 0 0 1px var(--accent)}
+#cmNeedle,#cmNeedle:before{background:var(--danger)}
+}
+
+@layer components {
+#cmSelection i{background:var(--accent);border:2px solid var(--fg-on-accent);cursor:nwse-resize}
+#cmSelection [data-handle=rotate]{border-radius:50%;cursor:grab}
+#cmResize{cursor:ns-resize;background:var(--bg-sunken)}#cmResize:hover{background:var(--accent)}
+}
+
+@layer components {
+#composer .cm-battle span{font-size:14px}
+#composer .cm-types small{font-size:11px}
+#composer .cm-player,#composer #cmControls,#composer #cmHead{font-size:13px}
+#composer .cm-track .cm-clip i{background:var(--tint);opacity:.5}
+#composer .cm-clip:hover i{opacity:1}
+}
+@layer components {
+#composer .cm-presets.sw-cine{gap:9px 7px}
+#composer .sw-cine button{height:auto;padding:0;display:grid;gap:0;overflow:hidden;cursor:pointer;border:1px solid var(--line-1);background:var(--bg-surface);border-radius:var(--r-2);min-width:0}
+#composer .sw-cine button:is(:hover,:focus-visible){border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink)}
+#composer .sw-cine canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;pointer-events:none}
+#composer .sw-cine button span{padding:5px 0;display:block;font-size:12px;line-height:1.4;text-align:center;overflow:hidden;text-overflow:ellipsis}
+}

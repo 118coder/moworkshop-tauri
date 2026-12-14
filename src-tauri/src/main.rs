@@ -1,132 +1,83 @@
-//! 摸工坊 Tauri 2 桌面应用。
-//!
-//! 架构（方案 B）：Tauri 只做 WebView2 原生窗口壳；在同一个进程里启动
-//! moworkshop-server 的本地 HTTP 服务，窗口加载 http://127.0.0.1:<port>。
-//! 这样前端零改动即可复用全部 API（工程导入 / 编译 / MCP / AI / 导出）。
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! 唯一的桌面宿主。服务与原生 WebView 在同一进程，关闭窗口即停止服务。
+#![windows_subsystem = "windows"]
 
-use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
-use tauri::Manager;
-
-const DEFAULT_RGJ: &str = "D:/跑团/无限开拓地带/工程/无限开拓地带 .rgpj";
-
-fn first_existing(cands: &[PathBuf]) -> Option<PathBuf> {
-    cands.iter().find(|p| p.exists()).cloned()
-}
-
-/// 找到前端目录：安装包内是从 bundle 资源释放的 resource_dir/frontend；
-/// 开发时是工程根 frontend。
-fn find_frontend(app: &tauri::AppHandle) -> Option<PathBuf> {
-    let mut cands = Vec::new();
-    if let Ok(res) = app.path().resource_dir() {
-        cands.push(res.join("frontend"));
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            cands.push(dir.join("frontend"));
-            cands.push(dir.join("../frontend"));
-        }
-    }
-    cands.push(PathBuf::from("frontend"));
-    first_existing(&cands)
-}
-
-/// 工程保存目录：优先 exe 同级（E 盘绿色版），不可写再回退应用数据目录。
-fn find_projects(app: &tauri::AppHandle) -> PathBuf {
-    let mut cands = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            cands.push(dir.join("../projects"));
-            cands.push(dir.join("projects"));
-        }
-    }
-    if let Some(p) = first_existing(&cands) {
-        return p;
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let p = dir.join("../projects");
-            if std::fs::create_dir_all(&p).is_ok() {
-                return p;
-            }
-        }
-    }
-    app.path()
-        .app_data_dir()
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join("projects")
-}
+use std::{net::TcpListener, path::PathBuf};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 fn main() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
-        .setup(|app| {
-            let handle = app.handle().clone();
-
-            let frontend = find_frontend(&handle)
-                .unwrap_or_else(|| PathBuf::from("frontend"));
-            let projects = find_projects(&handle);
-            let _ = std::fs::create_dir_all(&projects);
-
-            let mut open: Option<PathBuf> = None;
-            // 允许命令行 --open <path> 指定工程
-            let args: Vec<String> = std::env::args().collect();
-            for (i, a) in args.iter().enumerate() {
-                if a == "--open" {
-                    if let Some(p) = args.get(i + 1) {
-                        open = Some(PathBuf::from(p));
-                    }
-                }
-            }
-            if open.is_none() && Path::new(DEFAULT_RGJ).exists() {
-                open = Some(PathBuf::from(DEFAULT_RGJ));
-            }
-
-            // 先占一个随机空闲端口，随后交给 server 绑定
-            let port = TcpListener::bind(("127.0.0.1", 0))
-                .and_then(|l| l.local_addr())
-                .map(|a| a.port())
-                .unwrap_or(18787);
-
-            std::thread::spawn(move || {
-                moworkshop_server::run_with_open(port, frontend, projects, open);
-            });
-
-            // 等服务就绪（最多 12 秒）
-            let addr: std::net::SocketAddr = format!("127.0.0.1:{}", port).parse().unwrap();
-            let deadline = Instant::now() + Duration::from_secs(12);
-            while Instant::now() < deadline {
-                if TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(80));
-            }
-
-            // 让主窗口加载本地服务（前端从 HTTP 走，API 相对路径即可）
+    let smoke = std::env::args().any(|a| a == "--self-check");
+    let result = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if let Some(win) = app.get_webview_window("main") {
-                // 运行时设回中文标题（打包配置用英文以避开 WiX code page 限制）
-                let _ = win.set_title("摸工坊 · MoWorkshop");
-                let url = tauri::Url::parse(&format!(
-                    "http://127.0.0.1:{}/?desktop=1&tauri=1",
-                    port
-                ))?;
-                win.navigate(url)?;
+                if !args.iter().any(|a| a == "--self-check") && win.is_visible().unwrap_or(false) {
+                    let _ = win.unminimize();
+                    let _ = win.set_focus();
+                }
+            }
+        }))
+        .setup(move |app| {
+            let exe = std::env::current_exe()?;
+            let dir = exe.parent().ok_or("无法定位程序目录")?;
+            let resource = app.path().resource_dir()?;
+            let frontend = [dir.join("frontend"), resource.join("frontend"), resource.join("_up_/frontend"),
+                dir.join("../frontend"), PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../frontend")]
+                .into_iter().find(|p| p.join("index.html").is_file()).ok_or("找不到 frontend/index.html")?;
+            let mut data = dir.to_owned();
+            if std::fs::create_dir_all(data.join("projects")).is_err()
+                || std::fs::create_dir_all(data.join(".webview")).is_err() {
+                data = app.path().app_local_data_dir()?;
+            }
+            let projects = data.join("projects");
+            std::fs::create_dir_all(&projects)?;
+            let open = std::env::args_os().skip_while(|a| a != "--open").nth(1).map(PathBuf::from);
+            // 固定首选端口让本机的快捷键/面板/主题在下次启动时仍属于同一来源。
+            let listener = TcpListener::bind(("127.0.0.1", 18786))
+                .or_else(|_| TcpListener::bind(("127.0.0.1", 0)))?;
+            let port = listener.local_addr()?.port();
+            std::thread::spawn(move || moworkshop_server::run_on(listener, frontend, projects, open));
+            let url = tauri::Url::parse(&format!("http://127.0.0.1:{port}/?desktop=1&tauri=1"))?;
+            let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                .title("摸工坊").inner_size(1480.0, 880.0).min_inner_size(900.0, 560.0)
+                .resizable(true).center().visible(!smoke).focused(!smoke)
+                .data_directory(data.join(".webview"))
+                .disable_drag_drop_handler() // 使用网页的拖入预告与 HTML5 文件队列
+                .on_navigation(move |url| url.scheme() == "http" && url.host_str() == Some("127.0.0.1") && url.port() == Some(port))
+                .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+            if smoke {
+                // 只在专用自检进程执行，不显示窗口、不编辑或保存项目。
+                let path = data.join("window-check.txt");
+                builder = builder.on_document_title_changed(|window, value| { if value == "MW_UI_READY" { let _=window.set_title(&value); } }).on_page_load(move |w, event| {
+                    if event.event() == tauri::webview::PageLoadEvent::Finished {
+                        let w = w.clone(); let path = path.clone();
+                        std::thread::spawn(move || {
+                            let _ = w.eval("{const check=setInterval(()=>{if(window.MW && MW.S?.tl && MW.Composer && MW.Atelier && document.querySelector('canvas')){clearInterval(check);document.title='MW_UI_READY'}},100)}");
+                            for _ in 0..50 {
+                                std::thread::sleep(std::time::Duration::from_millis(150));
+                                if w.title().unwrap_or_default() == "MW_UI_READY" { break; }
+                            }
+                            let _ = std::fs::write(path, format!("{} | windows={} | port={port}", w.title().unwrap_or_default(), w.app_handle().webview_windows().len()));
+                            w.app_handle().exit(0);
+                        });
+                    }
+                });
+            }
+            let window = builder.build()?;
+            if !smoke {
+                if let Some(monitor) = window.current_monitor()? {
+                    let s = monitor.size().to_logical::<f64>(monitor.scale_factor());
+                    if s.width < 1500.0 || s.height < 960.0 { let _ = window.maximize(); }
+                }
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_info])
-        .run(tauri::generate_context!())
-        .expect("摸工坊启动失败");
+        .run(tauri::generate_context!());
+    if let Err(e) = result {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::fs::write(
+                exe.with_file_name("启动异常.txt"),
+                format!("摸工坊无法启动：{e}"),
+            );
+        }
+    }
 }
 
-#[tauri::command]
-fn app_info() -> serde_json::Value {
-    serde_json::json!({
-        "app": "摸工坊",
-        "engine": "tauri-2",
-        "version": "0.4.0"
-    })
-}

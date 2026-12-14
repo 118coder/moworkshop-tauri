@@ -1,0 +1,36 @@
+@layer components {
+#avgWorkNav{background:var(--bg-surface);border-bottom:1px solid var(--line-1)}
+#avgWorkNav button{background:transparent;border:0;color:var(--fg-2);font-weight:600;cursor:pointer;border-radius:var(--r-3)}
+#avgWorkNav button:is(.on,:hover),#composer .cm-mode .on{background:var(--accent-soft);color:var(--accent-ink)}
+#avgWorkNav span{color:var(--fg-3);font-size:var(--fs-2)}
+#composer .cm-mode{background:transparent}
+#composer .cm-wide{border:1px dashed var(--line-2);color:var(--fg-2)}
+#composer .cm-slot{border:1px solid var(--line-1)}
+#composer .cm-slot.on{border-color:var(--accent-line);color:var(--accent-ink);background:var(--accent-soft)}
+#cmRack{background:var(--line-1);font-size:13px}
+#cmRack>*{background:var(--bg-surface)}#cmRack .cr-main{background:var(--bg-app)}
+#cmRack h2{font-size:17px;font-weight:700}#cmRack .cr-side h3{color:var(--fg-3);font-size:12px}
+#cmRack .cr-side button:not(:hover,.on),#cmRack .cr-batch button:not(:hover){background:transparent;color:var(--fg-2)}
+#cmRack .cr-totals{background:var(--accent-soft);border-radius:var(--r-3);color:var(--accent-ink)}
+#cmRack .cr-totals b{font-size:22px}#cmRack .cr-totals span{color:var(--fg-2)}
+#cmRack .cr-filter>label,#cmRack .cr-filter>div{color:var(--fg-3);background:var(--bg-surface);border:1px solid var(--line-1);border-radius:var(--r-3)}
+#cmRack .cr-filter>label:focus-within{border-color:var(--accent)}
+#cmRack .cr-filter input{background:transparent;outline:0;border:0}
+#cmRack .cr-filter button:not(.on,:hover){background:transparent}
+#cmRack .cr-card{border:1px solid var(--line-1);border-radius:var(--r-4);background:var(--bg-surface)}
+#cmRack .cr-card:hover{border-color:var(--accent-line);box-shadow:var(--shadow-1)}
+#cmRack .cr-card.selected{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-line)}
+#cmRack .cr-card>button{background:var(--bg-surface);color:var(--fg-1);border:0}
+#cmRack .cr-card>button>strong{font-size:14px;font-weight:600}
+#cmRack .cr-art{background:linear-gradient(135deg,var(--accent-2-soft),var(--accent-soft)),var(--bg-sunken);color:var(--fg-2)}
+#cmRack .cr-art[data-kind=角色]{background:linear-gradient(155deg,var(--accent-soft),var(--bg-sunken)),var(--bg-surface)}
+#cmRack .cr-art span{background:var(--bg-inverse);color:var(--fg-inverse);font-size:11px;border-radius:var(--r-1)}
+#cmRack .cr-flag{background:var(--bg-surface);border-radius:var(--r-3);box-shadow:var(--shadow-1);cursor:pointer}
+#cmRack input[type=checkbox]{accent-color:var(--accent);cursor:pointer}
+#cmRack .cr-footer{background:var(--bg-surface);border-top:1px solid var(--line-1);color:var(--fg-2)}
+#cmRack .cr-footer span svg{color:var(--ok)}#cmRack .cr-prophead b{font-size:16px}
+#cmRack .cr-check{border-radius:var(--r-3);background:var(--bg-sunken);cursor:pointer}
+#cmRack .cr-check:has(:checked){background:var(--accent-soft);color:var(--accent-ink)}
+#cmRack .cr-art.large{border-radius:var(--r-3)}
+#cmRack .cr-empty{color:var(--fg-2)}#cmRack .cr-empty b{color:var(--fg-1);font-size:16px}
+}

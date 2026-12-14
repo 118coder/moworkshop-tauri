@@ -4,7 +4,7 @@
   const MW = window.MW;
   const { clamp, esc, fmtTime } = MW;
 
-  let zoom = Number(localStorage.getItem('mw.tlZoom') || 64);
+  let zoom = clamp(Number(localStorage.getItem('mw.tlZoom')) || 64, .001, 220);
   let rulerEl, lanesEl, gutterEl, contentEl, playheadEl, scrollEl;
   let dragging = null;
   let selectedClip = null;
@@ -14,8 +14,8 @@
   /* ---------------- 轨道状态：小眼睛（停用）/ 锁 ----------------
    * 状态写进剧本注释行，跟回声扩展注释走同一套：# mw-track:2 mute=1 lock=0
    * 这样所有模式看到的是同一份真实剧本，切换/导出/导入都同步。
-   * mute = 编辑期停用（片段变淡、不响应拖动）；lock = 不能选中/拖动/改。
-   * 注：真正"游戏里也不播放"需要内核静音轨支持，当前版本先看编辑期语义。 */
+   * mute = 停用预览演出，保留位置；lock = 禁止时间轴修改。 */
+  const TRACK_LIMIT = 64;
   const TRACK_MARK = /^\s*#\s*mw-track:(\d+)(.*)$/i;
   const TrackState = (MW.TrackState = {
     read() {
@@ -46,6 +46,20 @@
     isMuted(n) { return this.get(n).mute; },
   });
 
+  // 音频分类沿用播放器。内核会按并行事件切开同一句，录音只铺一次。
+  const audioCache=new WeakMap();
+  function soundInfo(seg){
+    const raw=seg.raw||MW.getLine(seg.line),cached=audioCache.get(seg);
+    if(cached?.raw===raw)return cached;
+    const tracks=MW.Sound.tracks(seg),recorded=tracks.find(t=>t.voice);
+    const pending=!recorded&&seg.dialogue&&/\{\*[^{}]*\}/.test(raw);
+    const result={raw,tracks,recorded,pending};audioCache.set(seg,result);return result;
+  }
+  function replayLabel(scene){
+    const dice=scene.dice?.items.map(roll=>`${roll.label} D${roll.faces} → ${roll.roll} ${roll.level}`)||[];
+    const hp=Object.entries(scene.hp||{}).map(([name,v])=>`${name} 血量 ${v.begin} → ${v.finish}`);
+    return [...dice,...hp].join(' · ');
+  }
   function lanes() {
     const pro = MW.S.ui.timelineMode === 'pro';
     if (!pro) return [
@@ -57,13 +71,23 @@
     const tl = MW.S.tl;
     const maxTrack = (tl && tl.maxTrack) || 0;
     const list = [
-      { id: 'chapter', name: '章节', icon: 'book', h: 18 },
-      { id: 'main', name: '主线', icon: 'bubble', h: 26 },
+      { id: 'chapter', name: '章节', icon: 'book', h: 26 },
+      { id: 'main', name: '主线', icon: 'bubble', h: 36 },
     ];
-    for (let t = 1; t <= Math.max(maxTrack + 1, 3); t++) list.push({ id: 'trk:' + t, name: '轨道 ' + t, icon: 'layers', h: 20, track: t });
-    list.push({ id: 'event', name: '演出事件', icon: 'sparkle', h: 20 });
-    list.push({ id: 'video', name: '视频', icon: 'film', h: 20 });
-    return list;
+    const marked = Math.max(0, ...Object.keys(TrackState.read()).map(Number).filter((n) => n <= TRACK_LIMIT));
+    for (let t = 1; t <= Math.min(TRACK_LIMIT, Math.max(maxTrack, marked, 1)); t++) list.push({ id: 'trk:' + t, name: '轨道 ' + t, icon: 'layers', h: 30, track: t });
+    if(tl?.segments.some(s=>s.scene.dice||Object.keys(s.scene.hp||{}).length))list.push({id:'replay',name:'检定与血量',icon:'sparkle',h:32});
+    list.push({ id: 'event', name: '演出事件', icon: 'sparkle', h: 28 });
+    list.push({ id: 'video', name: '视频', icon: 'film', h: 28 });
+    if(tl?.segments.some(s=>soundInfo(s).recorded||soundInfo(s).pending))list.push({id:'voice',name:'对白配音',icon:'music',h:32});
+    for(const [id,name,icon] of [['location','常驻气泡','bubble'],['cast','出场角色','user'],['bg','背景','image'],['audio','声音','music']]){
+      if(tl?.segments.some(seg=>{const s=seg.scene;return id==='cast'?s.sprites.some(p=>p.alpha>0):id==='location'?s.bubbles.some(b=>b.persistent):id==='audio'?s.music||soundInfo(seg).tracks.some(t=>!t.voice):s.background;}))list.push({id,name,icon,h:28});
+    }
+    // 不改变轨道编号。空投放轨仍可用，但首屏优先展示已有内容。
+    const used=new Set((tl?.stmts||[]).filter(s=>s.frames>0).map(s=>s.track));
+    const cues=tl?.cues||[];
+    const empty=l=>l.track?!used.has(l.track):l.id==='event'?!cues.some(c=>c.kind!=='video'):l.id==='video'?!cues.some(c=>c.kind==='video'):false;
+    return list.sort((a,b)=>Number(empty(a))-Number(empty(b)));
   }
 
   /** 一行剧本的短标签（时间轴片段上用） */
@@ -71,15 +95,19 @@
     const p = MW.parseLine(MW.getLine(line));
     if (p.type === 'dialog') { const s = MW.plain(p.text || '') || '（空白台词）'; return s.length > max ? s.slice(0, max) + '…' : s; }
     if (p.type === 'place') return (p.what === 'background' ? '背景 · ' : '') + String(p.target || '').slice(0, max);
-    const raw = MW.getLine(line).trim();
+    if (p.cmd==='compose') return '模板 · '+p.body.split('|',1)[0];
+    const raw = MW.CommandZh.show(MW.getLine(line).trim());
+    if (p.cmd==='video') { const c=MW.S.tl.cues.find(c=>c.kind==='video' && c.line===line); if(c)return cueLabel(c); }
     return raw.length > max ? raw.slice(0, max) + '…' : raw || '空行';
   }
   /** 演出事件的短标签：粒子 · rain_m / 镜头 · push / … */
   function cueLabel(c) {
     const P = c.params || {};
+    if(c.kind==='compose') return '模板 · '+P.name;
+    if(c.kind==='video') return (({insert:'画中画',bg:'背景',play:'整屏'})[P.mode]||'视频')+' · '+String(P.src||'').split(/[\\/]/).pop().replace(/-[a-f0-9]{16}(?=\.)/i,'');
     const names = { particle: '粒子', camera: '镜头', act: '立绘', fx: '特效', curtain: '幕布', video: '视频', title: '文字' };
     const base = P.preset || P.mode || (c.kind === 'video' ? String(P.src || '').split(/[\\/]/).pop() : '') || String(c.id || '').split('.').pop();
-    return (names[c.kind] || c.kind) + ' · ' + base;
+    return (names[c.kind] || MW.CommandZh.tag(c.kind)) + ' · ' + MW.CommandZh.effect(c.kind,base,c.id);
   }
 
   /** 片段的横向位置/宽度（frame → px），复用同一个计算 */
@@ -97,10 +125,11 @@
     scrollEl = MW.$('#tlScroll');
     bind();
     MW.on('compiled', render);
-    MW.on('selection', () => { markSelected(); scrollToTime(true); });
+    MW.on('selection', () => { if(MW.S.mode==='pro'){markSelected(); scrollToTime(true);} });
     MW.on('tick', tick);
     MW.on('doc', render);
-    MW.on('mode', render);
+    MW.on('mode',()=>{followOnOpen=true;render();});
+    MW.on('command-language', render);
     MW.on('view', render);
     render();
   }
@@ -155,14 +184,97 @@
   function chooseStep() {
     const fps = MW.S.tl ? MW.S.tl.fps : 30;
     const candidates = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 180, 300, 600, 1200];
-    return candidates.find((s) => s * zoom >= 54) || 120;
+    return candidates.find((s) => s * zoom >= 54) || Math.ceil(54 / zoom / 3600) * 3600;
   }
 
+  // 一小时长稿按秒排满会有几千个节点。只生成视窗和前后各一屏的尺标。
+  function rulerWindow(scroller,holder,seconds,step,unit,makeTick){
+    const count=Math.floor(seconds/step)+2;
+    let first=-1,last=-1;
+    return function drawTicks(){
+      const left=scroller.scrollLeft, width=Math.max(scroller.clientWidth,640), stride=step*unit;
+      const a=Math.max(0,Math.floor(left/stride)),b=Math.min(count,Math.ceil((left+width)/stride)+1);
+      if(a>=first&&b<=last)return;
+      const pad=Math.ceil(width/stride);
+      first=Math.max(0,a-pad);last=Math.min(count,b+pad);
+      let html='';for(let i=first;i<last;i++)html+=makeTick(i*step,i);
+      holder.innerHTML=html;
+    };
+  }
+  let refreshTicks, followOnOpen=false;
+  // 导航条始终代表整集。框选只改视野，不移动播放头、不改剧本或撤销记录。
+  let mapTimeline, mapRange, previousView;
+  function showViewport() {
+    const viewport=MW.$('#tlViewport');
+    if (!viewport || !scrollEl) return;
+    const duration=Math.max(1,totalFrames()), width=Math.max(1,frameToX(duration));
+    const lo=mapRange ? Math.min(mapRange.from,mapRange.to) : scrollEl.scrollLeft/width;
+    const hi=mapRange ? Math.max(mapRange.from,mapRange.to) : (scrollEl.scrollLeft+scrollEl.clientWidth)/width;
+    viewport.style.left=clamp(lo,0,1)*100+'%';
+    viewport.style.width=Math.max(0,Math.min(1,hi)-Math.max(0,lo))*100+'%';
+    viewport.classList.toggle('choosing',!!mapRange);
+  }
+  function updateMap(tl) {
+    if (mapTimeline!==tl) {
+      mapTimeline=tl; mapRange=previousView=null;
+      MW.$('#tlBack').disabled=true;
+      const pick=MW.$('#tlChapters');
+      pick.replaceChildren(new Option('全片导航',''));
+      (tl?.chapters||[]).forEach((c,i)=>pick.add(new Option(`${i+1} · ${c.title || '未命名'}　#${c.line}　${fmtTime(c.start,tl.fps)}`,String(i))));
+      pick.disabled=!tl?.chapters?.length;
+    }
+    showViewport();
+  }
+  function bindMap() {
+    const input=MW.$('#tlOverview'), pick=MW.$('#tlChapters'), back=MW.$('#tlBack');
+    const fraction=e=>{const r=input.getBoundingClientRect();return clamp((e.clientX-r.left)/Math.max(1,r.width),0,1);};
+    pick.onchange=()=>{
+      if(pick.value==='')return;
+      const chapter=MW.S.tl?.chapters?.[Number(pick.value)];pick.value='';
+      if(chapter){locate(chapter.start);MW.selectLine(chapter.line,{seek:false});}
+    };
+    input.oninput=e=>{if(!mapRange)locate(+e.target.value);};
+    input.ondblclick=fit;
+    input.addEventListener('pointerdown',e=>{
+      if(!e.shiftKey || e.button!==0 || !totalFrames() || mapRange)return;
+      e.preventDefault();input.setPointerCapture(e.pointerId);
+      const from=fraction(e);mapRange={from,to:from,id:e.pointerId};showViewport();
+    });
+    input.addEventListener('pointermove',e=>{
+      if(mapRange?.id!==e.pointerId)return;
+      mapRange.to=fraction(e);showViewport();
+    });
+    input.addEventListener('pointerup',e=>{
+      if(mapRange?.id!==e.pointerId)return;
+      const from=mapRange.from,to=fraction(e);mapRange=null;
+      if(Math.abs(to-from)*input.clientWidth<4){showViewport();return;}
+      previousView={zoom,left:scrollEl.scrollLeft};back.disabled=false;
+      const duration=totalFrames()/MW.S.tl.fps;
+      setZoom(scrollEl.clientWidth/(duration*Math.abs(to-from)));
+      scrollEl.scrollLeft=duration*zoom*Math.min(from,to);refreshTicks?.();showViewport();
+    });
+    function cancel(){mapRange=null;showViewport();}
+    input.addEventListener('pointercancel',cancel);
+    input.addEventListener('lostpointercapture',cancel);
+    window.addEventListener('keydown',e=>{if(mapRange&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();cancel();}},true);
+    back.onclick=()=>{
+      if(!previousView)return;
+      const saved=previousView;previousView=null;back.disabled=true;
+      setZoom(saved.zoom);scrollEl.scrollLeft=saved.left;refreshTicks?.();showViewport();
+    };
+  }
+  function layoutChanged(){
+    if(!scrollEl||MW.S.mode!=='pro')return;
+    contentEl.style.width=contentWidth()+'px';
+    if(followOnOpen && scrollEl.clientWidth){followOnOpen=false;scrollToTime(true);}
+    refreshTicks?.();showViewport();
+  }
   function render() {
-    if (!rulerEl) return;
+    if (!rulerEl || MW.S.mode!=='pro') return;
     const tl = MW.S.tl;
     const w = contentWidth();
     contentEl.style.width = w + 'px';
+    updateMap(tl);
     const layerDefs = lanes();
     const ts = TrackState.read();
     // gutter：并行轨道（trk:N）带小眼睛（停用）和锁；主线/章节等固定轨不带
@@ -171,34 +283,31 @@
       const n = isTrk ? Number(l.id.slice(4)) : 0;
       const st = ts[n] || { mute: false, lock: false };
       const ctl = isTrk ? `<span class="trk-ctl">
-        <button class="trk-eye ${st.mute ? 'off' : ''}" data-trk="${n}" data-act="mute" title="${st.mute ? '轨道已停用：点此恢复' : '停用这条轨道（片段变淡、不参与拖动）'}" aria-label="轨道 ${n} 停用开关" aria-pressed="${st.mute}">${icon(st.mute ? 'eye-off' : 'eye')}</button>
+        <button class="trk-eye ${st.mute ? 'off' : ''}" data-trk="${n}" data-act="mute" title="${st.mute ? '轨道已停用：点此恢复' : '停用这条轨道的演出和视频'}" aria-label="轨道 ${n} 停用开关" aria-pressed="${st.mute}">${icon(st.mute ? 'eye-off' : 'eye')}</button>
         <button class="trk-lock ${st.lock ? 'on' : ''}" data-trk="${n}" data-act="lock" title="${st.lock ? '轨道已锁定：点此解锁' : '锁定这条轨道（不能选中、拖动、修改）'}" aria-label="轨道 ${n} 锁定开关" aria-pressed="${st.lock}">${icon(st.lock ? 'lock' : 'unlock')}</button>
       </span>` : '';
       return `<div class="lane-label ${st.mute ? 'trk-muted' : ''} ${st.lock ? 'trk-locked' : ''}" style="height:${l.h}px;flex-basis:${l.h}px">${icon(l.icon)}<span>${esc(l.name)}</span>${ctl}</div>`;
     }).join('');
 
     if (!tl || !tl.segments.length) {
-      rulerEl.innerHTML = '';
+      refreshTicks=null;rulerEl.innerHTML = '';lanesEl._content=null;tick();
       lanesEl.innerHTML = '<div class="tl-empty">写第一句台词后，这里会长出可拖的时间轴</div>';
       playheadEl.style.left = '0px';
       return;
     }
-    // ruler
-    const step = chooseStep();
-    const fps = tl.fps;
-    let ticks = '';
-    const totalSec = tl.totalFrames / fps;
-    for (let s = 0; s <= totalSec + step; s += step) {
-      const major = Math.abs(s % (step * 4)) < 0.001;
-      const x = s * zoom;
-      ticks += `<div class="tick ${major ? 'major' : ''}" style="left:${x}px">${major ? `<span>${fmtTick(s)}</span>` : ''}</div>`;
-    }
+    const step=chooseStep();
+    let ticks='<div class="tl-ticks"></div>';
     const chapters = (tl.chapters && tl.chapters.length) ? tl.chapters : [{ title: (MW.S.source && MW.S.source.episode) || '全片', start: 0, end: tl.totalFrames, line: 0 }];
     chapters.forEach((c) => {
-      const x = frameToX(c.start), ww = Math.max(30, frameToX(c.end - c.start));
+      const x = frameToX(c.start), ww = frameToX(c.end - c.start);
+      if(ww<22)return; // 过短的章节可从全片导航选择，不让文字挤压相邻章节。
       ticks += `<div class="chapter-span" style="left:${x}px;width:${ww}px">${esc(c.title)}</div>`;
     });
     rulerEl.innerHTML = ticks;
+    refreshTicks=rulerWindow(scrollEl,rulerEl.firstElementChild,tl.totalFrames/tl.fps,step,zoom,(s,i)=>{
+      const major=i%2===0;
+      return `<div class="tick ${major?'major':''}" style="left:${s*zoom}px">${major?`<span>${fmtTick(s)}</span>`:''}</div>`;
+    });
 
     // lanes
     const segs = tl.segments;
@@ -207,18 +316,21 @@
       const fill = clips || '<div class="lane-empty">本集没有该类片段</div>';
       return `<div class="tl-lane" style="height:${lane.h}px" data-lane="${esc(lane.id)}">${fill}</div>`;
     }).join('');
-    lanesEl.innerHTML = html;
-    markSelected();
+    if(lanesEl._content!==html||lanesEl.querySelector('.tl-empty')){
+      lanesEl.innerHTML=html;lanesEl._content=html;
+    }
+    if(followOnOpen&&scrollEl.clientWidth){followOnOpen=false;scrollToTime(true);}
+    refreshTicks();markSelected();
     tick();
     // 轨道名在 .tl-gutter、轨道条在 .tl-scroll，两个兄弟节点：纵向滚动必须同步，否则名与条错行
     if (!scrollEl._syncBound) {
       scrollEl._syncBound = true;
-      scrollEl.addEventListener('scroll', () => { if (gutterEl) gutterEl.scrollTop = scrollEl.scrollTop; }, { passive: true });
+      scrollEl.addEventListener('scroll', () => { if (gutterEl) gutterEl.scrollTop = scrollEl.scrollTop; refreshTicks?.();showViewport(); }, { passive: true });
     }
   }
 
   function fmtTick(s) {
-    if (zoom < 40) return s >= 60 ? Math.floor(s / 60) + 'm' : Math.round(s) + 's';
+
     if (s < 60) return Math.round(s) + 's';
     return Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
   }
@@ -250,29 +362,29 @@
         const seg = byIndex(s.slice);
         const sp = seg && seg.dialogue && seg.dialogue.speakers[0];
         const cls = kind === 'dialog' ? 'dialog' : kind === 'scene' || kind === 'place' ? 'bg' : 'title';
-        return `<div class="clip ${cls}" data-line="${s.line}" style="left:${frameToX(s.start)}px;width:${Math.max(6, frameToX(Math.max(1, s.frames)))}px;${sp && sp.color ? `--speaker-color:${sp.color};` : ''}" title="${esc(lineLabel(s.line, 40))} · ${esc(fmtTime(s.start, fps))}">
-          <span class="cl-label">${esc(lineLabel(s.line))}</span></div>`;
+        return `<div class="clip ${cls}" data-track="0" data-line="${s.line}" style="left:${frameToX(s.start)}px;width:${Math.max(6, frameToX(Math.max(1, s.frames)))}px;${sp && sp.color ? `--speaker-color:${sp.color};` : ''}" title="${esc(lineLabel(s.line, 40))} · ${esc(fmtTime(s.start, fps))}">
+          <span class="cl-label">${esc(lineLabel(s.line))}</span><span class="trim" data-trim="1"></span></div>`;
       }).join('');
     }
     if (lane.startsWith('trk:')) {
       const t = Number(lane.slice(4));
       const st = TrackState.get(t);
       const cls = `clip fx movable${st.mute ? ' trk-muted' : ''}${st.lock ? ' trk-locked' : ''}`;
-      return (tl.stmts || []).filter((s) => s.track === t).map((s) => `<div class="${cls}" data-line="${s.line}" data-track="${s.track}" style="left:${frameToX(s.start)}px;width:${Math.max(8, frameToX(Math.max(1, s.frames || 2)))}px" title="${esc(lineLabel(s.line, 40))} · 轨道 ${s.track}${st.mute ? ' · 已停用' : ''}${st.lock ? ' · 已锁定' : ''}${s.frames ? ' · ' + esc(fmtTime(s.start, fps)) : ''}">
+      return (tl.stmts || []).filter((s) => s.track === t && s.frames>0).map((s) => `<div class="${cls}" data-line="${s.line}" data-track="${s.track}" style="left:${frameToX(s.start)}px;width:${Math.max(8, frameToX(Math.max(1, s.frames || 2)))}px" title="${esc(lineLabel(s.line, 40))} · 轨道 ${s.track}${st.mute ? ' · 已停用' : ''}${st.lock ? ' · 已锁定' : ''}${s.frames ? ' · ' + esc(fmtTime(s.start, fps)) : ''}">
         <span class="cl-label">${esc(lineLabel(s.line))}</span>${st.lock ? '' : '<span class="trim" data-trim="1"></span>'}</div>`).join('');
     }
     if (lane === 'event') {
-      return (tl.cues || []).filter((c) => c.kind !== 'video').map((c, i) => {
+      return (tl.cues || []).map((c, i) => ({ c, i })).filter(({ c }) => c.kind !== 'video').map(({ c, i }) => {
         const frames = c.frames || (c.end > c.start ? c.end - c.start : 12);
-        return `<div class="clip fx" data-line="${c.line}" data-cue="${i}" style="left:${frameToX(c.start)}px;width:${Math.max(6, frameToX(frames))}px" title="${esc(cueLabel(c))} · ${esc(fmtTime(c.start, fps))}">
+        return `<div class="clip fx${c.muted ? ' trk-muted' : ''}" data-line="${c.line}" data-track="${c.track || 0}" data-cue="${i}" style="left:${frameToX(c.start)}px;width:${Math.max(6, frameToX(frames))}px" title="${esc(cueLabel(c))} · ${esc(fmtTime(c.start, fps))}">
           <span class="cl-label">${esc(cueLabel(c))}</span></div>`;
       }).join('');
     }
     if (lane === 'video') {
       return (tl.cues || []).map((c, i) => ({ c, i })).filter(({ c }) => c.kind === 'video').map(({ c, i }) => {
         const frames = c.frames || (c.end > c.start ? c.end - c.start : 30);
-        return `<div class="clip music" data-line="${c.line}" data-cue="${i}" style="left:${frameToX(c.start)}px;width:${Math.max(10, frameToX(frames))}px" title="${esc(cueLabel(c))}">
-          <span class="cl-label">${esc(cueLabel(c))}</span><span class="trim" data-trim="1"></span></div>`;
+        return `<div class="clip music${c.muted ? ' trk-muted' : ''}" data-line="${c.line}" data-track="${c.track || 0}" data-cue="${i}" style="left:${frameToX(c.start)}px;width:${Math.max(10, frameToX(frames))}px" title="${esc(cueLabel(c))}">
+          <span class="cl-label">${esc(cueLabel(c))}</span>${TrackState.isLocked(c.track) ? '' : '<span class="trim" data-trim="1"></span>'}</div>`;
       }).join('');
     }
     if (lane === 'chapter') {
@@ -287,6 +399,30 @@
         return clipHTML(s, { cls: 'dialog' + (zoom > 54 ? ' thumbnail' : ''), color: speaker ? speaker.color : '', thumb: true });
       }).join('');
     }
+    if(lane==='location'||lane==='cast'||lane==='replay'){
+      const runs=[];
+      for(const seg of segs){if(!seg.frames)continue;
+        const label=lane==='replay'?replayLabel(seg.scene):lane==='location'?seg.scene.bubbles.filter(b=>b.persistent).map(b=>b.text||b.media).join(' · '):seg.scene.sprites.filter(s=>s.alpha>0).map(s=>s.name).join('、');
+        if(!label)continue;const last=runs.at(-1);
+        const eventStart=lane==='replay'?Math.max(seg.scene.dice?.start??-1,...Object.values(seg.scene.hp||{}).map(h=>h.start)):null;
+        if(last?.label===label&&last.end===seg.start&&last.eventStart===eventStart){last.end=seg.end;last.frames+=seg.frames;}
+        else runs.push({...seg,label,eventStart});
+      }
+      return runs.map(r=>clipHTML(r,{cls:lane==='cast'?'fx':'title',trim:false})).join('');
+    }
+    if(lane==='voice'){
+      const seen=new Set(), clips=[];
+      for(const s of segs){
+        const {recorded,pending}=soundInfo(s);
+        if((!recorded&&!pending)||seen.has(s.line))continue;
+        seen.add(s.line);
+        const who=s.dialogue?.speakers?.[0]?.name||'配音',seconds=recorded?.seconds;
+        const frames=seconds?Math.round(seconds*fps):MW.stmtOfLine(s.line)?.frames||s.frames;
+        const label=who+' · '+(pending?'待配音':seconds?seconds+' 秒':'原声');
+        clips.push(clipHTML({...s,start:s.stmtStart??s.start,frames},{cls:pending?'fx':'music',trim:false,label}));
+      }
+      return clips.join('');
+    }
     if (lane === 'audio') {
       let out = '';
       let musicStart = null, musicName = null;
@@ -295,8 +431,9 @@
           if (musicName && musicStart != null) out += `<div class="clip music" data-line="${byIndex(musicStart).line}" style="left:${frameToX(byIndex(musicStart).start)}px;width:${Math.max(8, frameToX(s.start - byIndex(musicStart).start))}px"><span class="cl-label">♪ ${esc(musicName)}</span></div>`;
           musicName = s.scene.music; musicStart = s.scene.music ? i : null;
         }
-        (s.scene.sfx || []).forEach((n, k) => {
-          out += `<div class="clip sfx" data-line="${s.line}" style="left:${frameToX(s.start) + k * 3}px;width:${Math.max(6, zoom * .28)}px" title="音效 ${esc(n)}"><span class="cl-label">${esc(n)}</span></div>`;
+        if(s.stmtStart!=null&&s.stmtStart!==s.start)return;
+        soundInfo(s).tracks.filter(t=>!t.voice||MW.S.ui.timelineMode!=='pro').forEach(({name:n,delay,seconds}, k) => {
+          out += `<div class="clip sfx" data-line="${s.line}" style="left:${frameToX(s.start+delay) + k * 3}px;width:${Math.max(6, zoom * (seconds||.28))}px" title="音效 ${esc(n)}"><span class="cl-label">${esc(n)}</span></div>`;
         });
       });
       const last = segs[segs.length - 1];
@@ -352,7 +489,8 @@
     const cur = MW.$('#timeCur'); if (cur) cur.textContent = fmtTime(MW.S.time, MW.S.tl ? MW.S.tl.fps : 30);
     const tot = MW.$('#timeTotal'); if (tot) tot.textContent = fmtTime(totalFrames(), MW.S.tl ? MW.S.tl.fps : 30);
     const ft = MW.$('#frameTag'); if (ft) ft.textContent = '帧 ' + Math.round(MW.S.time);
-    if (MW.S.playing) scrollToTime(false);
+    const overview=MW.$('#tlOverview');overview.max=Math.max(1,totalFrames()-1);overview.value=MW.S.time;
+    if (MW.S.playing&&MW.S.mode==='pro') scrollToTime(false);
   }
 
   function scrollToTime(center) {
@@ -369,11 +507,49 @@
   }
 
   /* ---------------- 交互 ---------------- */
+  function locate(frame){
+    MW.pause();MW.seekFrame(clamp(Math.round(frame),0,Math.max(0,totalFrames()-1)));
+    scrollEl.scrollLeft=Math.max(0,frameToX(MW.S.time)-scrollEl.clientWidth*.38);refreshTicks?.();
+  }
+  function jump(q,reverse=false){
+    const tl=MW.S.tl;if(!tl||!q)return;
+    if(/^#\d+$/.test(q)){
+      const n=+q.slice(1),st=MW.stmtOfLine(n);if(!st)return MW.toast('行号超出剧本','warn');
+      locate(st.start);MW.selectLine(n,{seek:false});return;
+    }
+    if(/^\d+f$/i.test(q))return locate(+q.slice(0,-1));
+    if(/^\d+(?::\d{1,2}){0,3}(?:\.\d+)?$/.test(q)){
+      const a=q.split(':').map(Number),frames=a.length===4?a.pop():0;
+      if(frames>=tl.fps||a.slice(1).some(v=>v>=60))return MW.toast('请检查分、秒和帧号','warn');
+      return locate(a.reduce((n,x)=>60*n+x,0)*tl.fps+frames);
+    }
+    const term=q.toLowerCase(),matches=[],seen=new Set();
+    for(const s of tl.segments){
+      if(!s.frames||seen.has(s.line))continue;
+      seen.add(s.line);
+      const names=s.dialogue?.speakers?.map(p=>p.name).join(' ');
+      const place=s.scene.bubbles.filter(b=>b.persistent).map(b=>b.text).join(' ');
+      const label=[s.label,s.dialogue?.text,names,place,replayLabel(s.scene),soundInfo(s).pending?'待配音':''].join(' ');
+      if(label.toLowerCase().includes(term))matches.push(s);
+    }
+    const hit=reverse?(matches.findLast(s=>s.start<MW.S.time)||matches.at(-1)):(matches.find(s=>s.start>MW.S.time)||matches[0]);
+    if(!hit)return MW.toast('没有找到这段文字','warn');
+    locate(hit.start);MW.selectLine(hit.line,{seek:false});
+    MW.toast(`第 ${matches.indexOf(hit)+1} / ${matches.length} 处 · 行 ${hit.line}`,'ok',1200);
+  }
   function bind() {
+    MW.$('#tlJump').onkeydown=e=>{e.stopPropagation();if(!e.isComposing&&e.key==='Enter')jump(e.target.value.trim(),e.shiftKey);};
+    MW.$('#tlFocus').onclick=()=>{const st=MW.stmtOfLine(MW.S.selection.line);if(!st?.frames)return MW.toast('请先选一段有时长的内容','warn');setZoom(scrollEl.clientWidth*.76*MW.S.tl.fps/st.frames);locate(st.start);scrollEl.scrollLeft=Math.max(0,frameToX(st.start)-scrollEl.clientWidth*.1);};
+    bindMap();
+    let pan=null;
+    scrollEl.addEventListener('pointerdown',e=>{if(e.button!==1)return;e.preventDefault();e.stopPropagation();scrollEl.setPointerCapture(e.pointerId);pan={x:e.clientX,y:e.clientY,l:scrollEl.scrollLeft,t:scrollEl.scrollTop};},true);
+    scrollEl.addEventListener('pointermove',e=>{if(pan){scrollEl.scrollLeft=pan.l+pan.x-e.clientX;scrollEl.scrollTop=pan.t+pan.y-e.clientY;}});
+    scrollEl.addEventListener('lostpointercapture',()=>{pan=null;});
+    rulerEl.addEventListener('pointercancel',()=>{dragging=null;});
+    gutterEl.addEventListener('wheel',e=>{if(scrollEl.scrollHeight>scrollEl.clientHeight){e.preventDefault();scrollEl.scrollTop+=e.deltaY}},{passive:false});
     // 标尺：点击/拖动定位
     rulerEl.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.chapter-span')) return;
-      const x = e.clientX - rulerEl.getBoundingClientRect().left + scrollEl.scrollLeft;
+      if (e.button!==0) return;
       // ruler 是 sticky，left 已在 content 内；改用 content 坐标
       const cx = e.clientX - contentEl.getBoundingClientRect().left;
       const frame = clamp(xToFrame(cx), 0, Math.max(0, totalFrames() - 1));
@@ -411,10 +587,18 @@
       if (MW.S.playing) MW.pause();
       const clipTrack = clip.dataset.track != null ? Number(clip.dataset.track) : null;
       const locked = clipTrack != null && TrackState.isLocked(clipTrack);
-      MW.selectLine(line, { seek: true });
+      const video=MW.S.tl.cues.find(c=>c.kind==='video' && c.line===line);
+      if (video) {
+        MW.S.ui.inspTab='content';
+        MW.seekFrame(clamp(xToFrame(e.clientX-contentEl.getBoundingClientRect().left),video.start,video.start+video.frames-1),{select:false});
+      }
+      MW.selectLine(line, {seek: !video});
       if (locked) {
         MW.toast(`轨道 ${clipTrack} 已锁定，先点轨道头的锁解开`, 'warn', 1600);
         return;
+      }
+      if(['replay','location','cast','bg','audio','voice','chapter'].includes(clip.closest('.tl-lane')?.dataset.lane)){
+        MW.seekFrame(xToFrame(e.clientX-contentEl.getBoundingClientRect().left));return;
       }
       const trim = e.target.closest('.trim');
       const rect = clip.getBoundingClientRect();
@@ -426,7 +610,7 @@
         cue, trackNew: null, vertical: false, frameNew: null,
       };
       clip.setPointerCapture(e.pointerId);
-      if (cue) MW.seekFrame(cue.start);
+      if (cue && !video) MW.seekFrame(cue.start,{select:false});
     });
     lanesEl.addEventListener('pointermove', (e) => {
       if (!dragging) return;
@@ -441,11 +625,11 @@
         dragging.frames = frames;
         return;
       }
-      if (dragging.kind !== 'clip' || MW.S.ui.timelineMode !== 'pro' || dragging.cue) return;
+      if (dragging.kind !== 'clip' || MW.S.ui.timelineMode !== 'pro' || (dragging.cue && dragging.cue.kind !== 'video')) return;
       // 上下拖：换轨道（拖到空轨上就是新建一条轨道）
       if (dragging.track != null && Math.abs(dy) > Math.abs(dx) + 4) {
         dragging.vertical = true;
-        const over = document.elementFromPoint(e.clientX, e.clientY);
+        const over = document.elementsFromPoint(e.clientX, e.clientY).find(el=>el.classList.contains('tl-lane'));
         const laneEl = over && over.closest('.tl-lane');
         const id = laneEl && laneEl.dataset.lane;
         dragging.trackNew = id === 'main' ? 0 : (id && id.startsWith('trk:') ? Number(id.slice(4)) : null);
@@ -456,9 +640,15 @@
       // 左右拖：改开始时间（写一行 <at>，内核照着排）
       dragging.vertical = false;
       dragging.clip.style.transform = `translateX(${dx}px)`;
-      const delta = snapFrames(Math.round(xToFrame(dx)));
+      const start = (MW.stmtOfLine(dragging.line) || {}).start || 0;
+      const target = start + xToFrame(dx);
+      const delta = (e.altKey ? target : snapFrames(target)) - start;
       showTip(dragging.clip, (delta >= 0 ? '+' : '') + delta + 'f');
       dragging.frameNew = delta;
+    });
+    lanesEl.addEventListener('pointercancel', () => {
+      if (!dragging) return;
+      dragging = null; hideTip(); hideSnapLine(); lanesEl._content=null;render();
     });
     lanesEl.addEventListener('pointerup', (e) => {
       if (!dragging) return;
@@ -466,17 +656,19 @@
       hideTip();
       hideSnapLine();
       if (!d.moved) return;
+      lanesEl._content=null;d.clip.style.transform='';
       if (d.kind === 'trim') {
         const frames = d.frames || Math.round(xToFrame(d.clip.style.width));
-        MW.setOv(d.line, { duration: clamp(Math.round(frames), 2, 60 * 60 * 30) }, { label: '改时长' });
-        MW.toast(`本句时长改为 ${(frames / (MW.S.tl.fps || 30)).toFixed(2)} 秒`);
+        trimLine(d.line,frames);
+        MW.toast(`片段时长改为 ${(frames / (MW.S.tl.fps || 30)).toFixed(2)} 秒`);
         return;
       }
-      if (d.vertical && d.trackNew != null && d.trackNew !== d.track) { setLineTrack(d.line, d.trackNew); return; }
+      if (d.vertical && d.trackNew!=null && TrackState.isLocked(d.trackNew)) {render();return MW.toast('目标轨道已锁定','warn');}
+      if (d.vertical && d.trackNew != null && d.trackNew !== d.track && !TrackState.isLocked(d.trackNew)) { setLineTrack(d.line, d.trackNew); return; }
       if (!d.vertical && d.frameNew) { moveLineStart(d.line, d.frameNew); return; }
       render();
     });
-    lanesEl.addEventListener('pointercancel', () => { dragging = null; hideTip(); hideSnapLine(); });
+
     lanesEl.addEventListener('contextmenu', (e) => {
       const clip = e.target.closest('.clip');
       if (!clip) return;
@@ -506,23 +698,39 @@
 
     // 缩放
     MW.$('#tlZoom').value = zoom;
-    MW.$('#tlZoomVal').textContent = zoom;
+    updateZoomLabel();
+    MW.$('#tlZoom').addEventListener('keydown',e=>{
+      if(!['ArrowRight','ArrowLeft','ArrowUp','ArrowDown'].includes(e.key))return;
+      e.preventDefault();e.stopPropagation();setZoom(zoom*(['ArrowRight','ArrowUp'].includes(e.key)?1.25:.8));
+    });
     MW.$('#tlZoom').addEventListener('input', (e) => setZoom(Number(e.target.value)));
     MW.$('#tlZoomIn').onclick = () => setZoom(zoom * 1.25);
     MW.$('#tlZoomOut').onclick = () => setZoom(zoom / 1.25);
     MW.$('#tlFit').onclick = fit;
     const vidBtn = MW.$('#tlAddVideo');
-    if (vidBtn) vidBtn.onclick = openAddVideo;
+    if (vidBtn) vidBtn.onclick = ()=>openAddVideo();
+    const trackBtn = MW.$('#tlAddTrack');
+    if (trackBtn) trackBtn.onclick = async () => {
+      if (!MW.S.doc) return;
+      const n = Math.max(0, ...lanes().map((l) => l.track || 0), ...Object.keys(TrackState.read()).map(Number).filter((t) => t <= TRACK_LIMIT));
+      if (n >= TRACK_LIMIT) return MW.toast('最多 64 条并行轨道', 'warn');
+      MW.S.ui.timelineMode = 'pro';
+      await TrackState.set(n + 1, 'lock', false);
+      render();
+      const target = lanesEl.querySelector(`[data-lane="trk:${n + 1}"]`);
+      if (target) scrollEl.scrollTop = Math.max(0, target.offsetTop - scrollEl.clientHeight / 2);
+      MW.toast(`已加轨道 ${n + 1}`);
+    };
     scrollEl.addEventListener('wheel', (e) => {
       // Ctrl / ⌘ + 滚轮 = 缩放；普通滚轮 = 横移（Shift 加速 3×）
-      if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(zoom * (e.deltaY > 0 ? .92 : 1.08)); return; }
-      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(zoom * (e.deltaY > 0 ? .9 : 1/.9), e.clientX-scrollEl.getBoundingClientRect().left); return; }
+      if ((e.shiftKey || scrollEl.scrollHeight <= scrollEl.clientHeight) && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
         e.preventDefault();
         scrollEl.scrollLeft += e.deltaY * (e.shiftKey ? 3 : 1);
       }
     }, { passive: false });
-    scrollEl.addEventListener('scroll', () => { if (dragging && dragging.kind === 'seek') {} });
-    window.addEventListener('resize', () => { if (!MW.S.playing) render(); });
+
+    window.addEventListener('resize', layoutChanged);
   }
 
   function showTip(el, text) {
@@ -541,61 +749,66 @@
     if (!dragging) hideSnapLine();
   }
   function fmtDurationFrames(f) { return (f / (MW.S.tl ? MW.S.tl.fps : 30)).toFixed(2) + 's / ' + Math.round(f) + 'f'; }
-  function setZoom(z) {
-    zoom = clamp(Number(z) || 1, 0.2, 220);
+  function updateZoomLabel(){
+    const el=MW.$('#tlZoomVal');
+    el.textContent=zoom<.1?zoom.toFixed(3):zoom<1?zoom.toFixed(2):zoom<10?zoom.toFixed(1):String(Math.round(zoom));
+    el.title=`每秒 ${el.textContent} 像素`;
+  }
+  function setZoom(z,anchor) {
+    const frame=anchor==null?null:(scrollEl.scrollLeft+anchor)/pxPerFrame();
+    zoom = clamp(Number(z) || 1, .001, 220);
     localStorage.setItem('mw.tlZoom', zoom);
     MW.$('#tlZoom').value = zoom;
-    MW.$('#tlZoomVal').textContent = zoom < 10 ? zoom.toFixed(1) : Math.round(zoom);
+    updateZoomLabel();
     render();
-    // 缩放后播放头多半已经跑出视野，把视野拉回来
-    scrollToTime(true);
+    if(frame==null)scrollToTime(true);else scrollEl.scrollLeft=frameToX(frame)-anchor;refreshTicks?.();showViewport();
   }
   function fit() {
     if (!scrollEl || !MW.S.tl || !MW.S.tl.totalFrames) return;
     const sec = MW.S.tl.totalFrames / MW.S.tl.fps;
-    setZoom((scrollEl.clientWidth - 90) / Math.max(1, sec));
+    setZoom(Math.max(1,scrollEl.clientWidth - 90) / Math.max(1, sec));scrollEl.scrollLeft=0;showViewport();
   }
 
   /* ---------------- 轨道 / 开始时间：都写回剧本 ---------------- */
   /** 把一行演出指令换到某条轨道（0 = 主线）。空轨拖上去就等于新建一条轨道。 */
-  async function setLineTrack(line, track) {
-    const raw = MW.getLine(line);
-    const r = await MW.api.perfParse([raw]).catch(() => null);
-    const it = r && r.items && r.items[0];
-    if (!it || !it.id) return MW.toast('这一行不是演出指令，换不了轨道', 'warn');
-    const params = { ...it.params };
-    if (track > 0) params.track = String(track); else delete params.track;
-    let text;
-    try { text = (await MW.api.perfRender(it.id, params)).line; } catch (e) { return MW.toast(e.message, 'warn'); }
-    if (track <= 0) await stripAtTrack(line);
-    await MW.replaceLine(line, text, track > 0 ? '换到轨道 ' + track : '自动排轨');
-    MW.toast(track > 0 ? `已放到轨道 ${track}` : '已改回自动排轨（并行演出不占主线）', 'ok', 1800);
+  // 时间轴与文本共用一条 <at>，保留同一行的其它排程参数。
+  async function timing(line,key,value,label) {
+    const st=MW.stmtOfLine(line);if(!st || TrackState.isLocked(st.track))return;
+    let prev=line-2, a=MW.lines();while(prev>=0 && /^\s*(?:#|$)/.test(a[prev]))prev--;
+    const tag=a[prev]?.trim().match(/^<at>:(.*)$/i);
+    const parts=(tag?.[1]||'').split(',').map(s=>s.trim()).filter(s=>s && !s.startsWith(key+'='));
+    if(value!=null)parts.push(key+'='+value);
+    const at=tag?prev:line-1;
+    const video=key==='hold' && /^\s*<video>:(?!stop)/.test(a[line-1]);
+    let index=line;
+    await MW.mutateScript(arr=>{
+      if (/^\s*<(?:fx|camera|particle|curtain|video|transition|act|title|weather)>/.test(arr[line-1]) && !(key==='hold' && arr[line-1].includes('<curtain>'))) {
+        arr[line-1]=arr[line-1].replace(new RegExp(',\\s*'+key+'=[^,]*','ig'),'');
+      }
+      if(video) {arr[line-1]=arr[line-1].replace(/,\s*dur=[^,]*/ig,'')+',dur='+value;parts.pop();}
+      if(parts.length){arr.splice(at,tag?1:0,'<at>:'+parts.join(','));if(!tag)index++;}
+      else if(tag){arr.splice(at,1);index--;}
+      MW.S.selection.line=index;
+    },label);
+    MW.selectLine(index,{seek:false});
   }
-  /** 前面那行 <at> 上的 track= 去掉（否则内核还是按那条轨道排） */
-  async function stripAtTrack(line) {
-    for (let n = line - 1; n >= 1; n--) {
-      const raw = MW.getLine(n).trim();
-      if (!raw || raw.startsWith('#')) continue;
-      const m = raw.match(/^<at>:(.*)$/i);
-      if (!m) return;
-      const parts = m[1].split(',').map((s) => s.trim()).filter((s) => s && !/^track=/i.test(s));
-      if (parts.join(',') === m[1].split(',').map((s) => s.trim()).filter(Boolean).join(',')) return;
-      if (!parts.length) await MW.deleteLine(n, '去掉轨道指令');
-      else await MW.replaceLine(n, '<at>:' + parts.join(','), '去掉轨道指令');
-      return;
-    }
+  function setLineTrack(line,track){
+    if(track>TRACK_LIMIT || TrackState.isLocked(track)) return MW.toast('目标轨道无法编辑','warn');
+    return timing(line,'track',track||null,'修改轨道');
   }
+  function trimLine(line,frames){return timing(line,'hold',clamp(Math.round(frames),1,2160000),'裁剪片段');}
 
   /** 把一行往后/往前挪 delta 帧：在它前面维护一行 <at>（内核按「上一句的起点 + N」排时间） */
   async function moveLineStart(line, delta) {
     const st = MW.stmtOfLine(line);
-    if (!st) return;
+    if (!st || TrackState.isLocked(st.track)) return;
     const fps = (MW.S.tl && MW.S.tl.fps) || 30;
     const stmts = (MW.S.tl && MW.S.tl.stmts) || [];
-    let anchorStart = 0;
+    const block = st.block == null ? null : (MW.S.tl.blocks || [])[st.block];
+    let anchorStart = block ? block.start : 0;
     for (let n = line - 1; n >= 1; n--) {
       const s = stmts[n - 1];
-      if (s && s.advances && s.frames > 0) { anchorStart = s.start; break; }
+      if (!block && s && s.block == null && s.advances && s.frames > 0) { anchorStart = s.start; break; }
     }
     const want = Math.max(anchorStart, Math.round(st.start + delta));
     const offset = want - anchorStart;
@@ -608,32 +821,37 @@
       break;
     }
     const keep = atBody.split(',').map((s) => s.trim()).filter((s) => s && !/^\d+$/.test(s) && !/^at=/i.test(s));
-    if (offset <= 0 && !keep.length) {
-      if (atLine) await MW.deleteLine(atLine, '回到原位'); else render();
-      return;
-    }
-    const text = '<at>:' + (offset > 0 ? [String(offset)].concat(keep).join(',') : keep.join(','));
-    if (atLine) await MW.replaceLine(atLine, text, '移动片段');
-    else await MW.insertLineBefore(line, text, '移动片段');
-    MW.toast(offset > 0 ? `片段挪到 +${offset} 帧（${(offset / fps).toFixed(2)} 秒）` : '片段回到原位', 'ok', 1800);
+    const text = '<at>:' + [String(offset), ...keep].join(',');
+    await MW.mutateScript((a) => {
+      // 显式 at= 的优先级高于上一行的 <at>；拖动时以新位置为准。
+      if(!/^\s*<compose>:/.test(a[line-1]))a[line - 1] = a[line - 1].replace(/,\s*at=\d+(?:\.\d+)?(?=,|$)/i, '');
+      if (atLine) a[atLine - 1] = text;
+      else a.splice(line - 1, 0, text);
+    }, '移动片段', { select: line + (atLine ? 0 : 1) });
+    MW.seekFrame(want, { select: false });
+    MW.toast(`片段移到 ${(want / fps).toFixed(2)} 秒`, 'ok', 1800);
   }
 
   /* ---------------- 加视频 ---------------- */
-  function openAddVideo() {
+  function openAddVideo(preferred='video.bg') {
     if (!MW.S.doc) return;
+    if (MW.S.ui.previewDoc) return MW.toast('请先退出示例预览', 'warn');
     if (!MW.Perf) return MW.toast('演出台还没装好', 'warn');
     const fps = (MW.S.tl && MW.S.tl.fps) || 30;
     const modes = [['video.bg', '背景视频', '铺满背景，剧情照常继续'], ['video.play', '整屏播放', '占满画面，剧情停下来'], ['video.insert', '画中画', '角落里放一小块，剧情照常']];
     const scaleOpts = [['0.3', '小'], ['0.5', '中'], ['0.75', '大']];
     MW.Dialogs.open({
-      title: '加视频', eyebrow: 'Video', sub: '插到当前播放的位置；视频文件放在工程目录里就能直接选，也可以填 @/ 开头的相对路径',
+      title: '加视频', eyebrow: '时间轴',
       body: `<div class="form-grid">
         <div class="field"><label>怎么放</label><div class="seg seg-mini" id="vdMode" role="group" aria-label="视频方式">${modes.map(([id, n], i) => `<button data-vmode="${id}" class="${i === 0 ? 'active' : ''}" aria-pressed="${i === 0}">${n}</button>`).join('')}</div></div>
-        <div class="field"><label>视频文件</label><input type="text" class="input" id="vdSrc" placeholder="@/video/clip.mp4" list="vdList"><datalist id="vdList"></datalist></div>
-        <div class="field"><label>时长（秒）</label><div class="row"><input type="number" class="input" id="vdSec" value="5" min="0.1" max="600" step="0.1"><button class="btn small ghost" id="vdProbe" title="用 ffprobe 量一下视频多长">量一下</button></div></div>
+        <div class="field"><label for="vdFile">本地视频</label><input type="file" class="input" id="vdFile" accept=".mp4,.m4v,.webm,.mov,.mkv"></div>
+        <div class="field"><label for="vdSrc">或用已有素材</label><input type="text" class="input" id="vdSrc" placeholder="选择素材或输入路径" list="vdList"><datalist id="vdList"></datalist></div>
+        <div class="field"><label>时长（秒）</label><div class="row"><input type="number" class="input" id="vdSec" value="5" min="0.1" max="36000" step="0.1"><button class="btn small ghost" id="vdProbe" title="用 ffprobe 量一下视频多长">量一下</button></div></div>
         <div class="field" id="vdScaleWrap" hidden><label>画中画大小</label><div class="seg seg-mini" id="vdScale" role="group" aria-label="画中画大小">${scaleOpts.map(([v, n], i) => `<button data-vscale="${v}" class="${i === 1 ? 'active' : ''}" aria-pressed="${i === 1}">${n}</button>`).join('')}</div></div>
         <div class="field"><label>声音</label><div class="row"><input type="range" id="vdVol" min="0" max="100" step="5" value="0"><span class="val mono" id="vdVolVal">静音</span></div></div>
       </div>
+      <div class="form-grid"><div class="field"><label for="vdIn">素材入点（秒）</label><input class="input" type="number" id="vdIn" value="0" min="0" step="0.1"></div>
+      <div class="field"><label for="vdRate">播放速度</label><select class="select" id="vdRate">${[.25,.5,.75,1,1.25,1.5,2,3,4].map(n=>`<option value="${n}" ${n===1?'selected':''}>${n}×</option>`).join('')}</select></div></div>
       <div class="form-note" id="vdNote">背景视频不占剧情时间；整屏视频会占时间（剧情停下等它播完）；画中画也不占。</div>
       <div class="toggle-row" style="margin-top:6px"><div><div class="t">循环播放</div><div class="d">播完从头再来（背景视频常用）</div></div><div class="toggle on" id="vdLoop" role="switch" aria-checked="true"></div></div>`,
       footer: '<div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="vdOk">插入视频</button></div>',
@@ -641,6 +859,21 @@
         let mode = 'video.bg', loop = true, scale = '0.5';
         const $ = (s) => box.querySelector(s);
         const sec = $('#vdSec'), vol = $('#vdVol'), volVal = $('#vdVolVal');
+        const source = $('#vdSrc'), fileInput = $('#vdFile'), ok = $('#vdOk');
+        let loading = false;
+        source.addEventListener('input', () => { fileInput.value = ''; });
+        fileInput.onchange = () => {
+          const file = fileInput.files[0];
+          if (!file) return;
+          source.value = '';
+          const video = document.createElement('video');
+          const url = URL.createObjectURL(file);
+          const done = () => { video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); };
+          video.preload = 'metadata';
+          video.onloadedmetadata = () => { if (fileInput.files[0] === file && Number.isFinite(video.duration)) sec.value = String(Math.max(.1, Math.round(video.duration * 10) / 10)); done(); };
+          video.onerror = () => { if (fileInput.files[0] === file) MW.toast('浏览器无法读取此编码，推荐 MP4（H.264）或 WebM', 'warn'); done(); };
+          video.src = url;
+        };
         const paintVol = () => { volVal.textContent = Number(vol.value) ? vol.value : '静音'; const p = Number(vol.value) + '%'; vol.style.setProperty('--fill', p); };
         paintVol();
         vol.oninput = paintVol;
@@ -649,7 +882,7 @@
           box.querySelectorAll('[data-vmode]').forEach((x) => { const on = x === b; x.classList.toggle('active', on); x.setAttribute('aria-pressed', on); });
           $('#vdScaleWrap').hidden = mode !== 'video.insert';
           $('#vdNote').textContent = mode === 'video.play'
-            ? '整屏视频会占时间：剧情停下来，等它播完（时长就是上面填的秒数）。'
+            ? '整屏视频插在当前句前，剧情顺延；背景和画中画则从播放头精确开始。'
             : mode === 'video.bg' ? '背景视频不占剧情时间，剧情照常往下走；可以循环。' : '画中画不占剧情时间，放在画面角落，剧情照常。';
         });
         box.querySelectorAll('[data-vscale]').forEach((b) => b.onclick = () => {
@@ -661,12 +894,11 @@
           $('#vdLoop').classList.toggle('on', loop);
           $('#vdLoop').setAttribute('aria-checked', String(loop));
         };
+        box.querySelector(`[data-vmode="${modes.some(([k])=>k===preferred)?preferred:'video.bg'}"]`)?.click();
         // 工程目录里的视频列出来当候选
         MW.api.perfVideos().then((r) => {
           const list = r.videos || [];
           $('#vdList').innerHTML = list.map((v) => `<option value="${esc(v.path)}">${esc(v.name)}${v.mb != null ? ' · ' + v.mb + ' MB' : ''}</option>`).join('');
-          if (list.length && !$('#vdSrc').value) $('#vdSrc').value = list[0].path;
-          if (!list.length) $('#vdNote').textContent = '工程目录里没找到视频文件：把 mp4 放进工程目录，或直接填完整路径。';
         }).catch(() => {});
         $('#vdProbe').onclick = async () => {
           const src = $('#vdSrc').value.trim();
@@ -677,28 +909,56 @@
             else MW.toast(r.available ? '量不出时长，按填的秒数来' : '没有 ffprobe，按填的秒数来', 'warn', 2600);
           } catch (e) { MW.toast(e.message, 'err'); }
         };
-        $('#vdOk').onclick = async () => {
-          const src = $('#vdSrc').value.trim();
-          if (!src) return MW.toast('先选视频文件', 'warn');
-          const dur = Math.max(1, Math.round(Number(sec.value) * fps));
-          const params = { src, dur: mode === 'video.bg' ? String(dur) : String(dur), loop: loop ? '1' : '0', volume: String(Math.round(Number(vol.value))) };
-          if (mode === 'video.insert') { params.scale = scale; params.x = '1500'; params.y = '300'; }
-          if (mode === 'video.bg') params.dur = String(dur);
-          let line, name;
+        ok.onclick = async () => {
+          if (loading) return;
+          let src = source.value.trim();
+          const file = fileInput.files[0];
+          const seconds = Number(sec.value);
+          if (!src && !file) return MW.toast('先选视频文件', 'warn');
+          if (!Number.isFinite(seconds) || seconds < .1 || seconds > 36000) return MW.toast('请填写 0.1 到 36000 秒', 'warn');
+          const doc = MW.S.doc, head=MW.S.time, selection=MW.S.selection.line;
+          MW.pause();
+          loading = true; ok.disabled = true;
           try {
-            const r = await MW.api.perfRender(mode, params);
-            line = r.line; name = (MW.Perf.catalog && (MW.Perf.catalog.effects.find((e) => e.id === mode) || {}).name) || '视频';
-          } catch (e) { return MW.toast(e.message, 'warn'); }
-          MW.Dialogs.close();
-          const ok = await MW.Perf.quickInsert([line], '加视频');
-          MW.toast(ok ? `已插入${name} · Ctrl+Z 可撤销` : '没有插入', ok ? 'ok' : 'warn', 2400);
+            if (file) {
+              ok.textContent = '正在复制视频…';
+              const reply = await fetch('/api/perf/upload-video?name=' + encodeURIComponent(file.name), { method:'POST', headers:{'X-MW-Video':'1'}, body:file });
+              const r = await reply.json();
+              if (!reply.ok || !r.ok) throw new Error(r.error?.message || '视频复制失败');
+              src = r.path;
+              fileInput.value = ''; source.value = src;
+            }
+            if (!ok.isConnected || !box.closest('.open') || MW.S.doc !== doc) return;
+            const params = { src, in:String(clamp(Number($('#vdIn').value),0,36000)), rate:$('#vdRate').value, dur: String(Math.max(1, Math.round(seconds * fps))), loop: loop ? '1' : '0', volume: String(Number(vol.value)) };
+            if (mode === 'video.insert') Object.assign(params, { scale, x:'1500', y:'300' });
+            const stmts=MW.S.tl.stmts;
+            const main=stmts.filter(s=>s.block==null && s.advances && s.frames>0 && s.start<=head).at(-1);
+            const block=MW.S.tl.blocks?.find(b=>!b.background && b.start<=head && head<b.end);
+            let at=main?.line||0;
+            if (mode!=='video.play') {
+              if(block){at=block.firstLine; params.at=String(head-block.start);}
+              else params.at=String(head-(main?.start||0));
+            }else {
+              at=Math.max(0,(selection||main?.line||1)-1);
+              while(at && /^\s*<at>:/i.test(MW.getLine(at)))at--;
+            }
+            const { line } = await MW.api.perfRender(mode, params);
+            if (!ok.isConnected || !box.closest('.open') || MW.S.doc!==doc) return;
+            MW.Dialogs.close();
+            await MW.mutateScript(a=>{a.splice(at,0,line)},'加视频',{select:at+1});
+            const inserted=MW.stmtOfLine(at+1);MW.selectLine(at+1);
+            if(MW.S.mode==='stage') MW.Perf.editLine(at+1);
+            if(MW.S.mode==='avg') MW.AVG.enter();
+            MW.toast(inserted ? '已插入视频 · Ctrl+Z 可撤销' : '没有插入视频', inserted ? 'ok' : 'warn');
+          } catch (e) { MW.toast(e.message, 'warn'); }
+          finally { loading = false; ok.disabled = false; ok.textContent = '插入视频'; }
         };
       },
     });
   }
 
   MW.Timeline = {
-    init, render, tick, setZoom, fit, openAddVideo,
+    init, render, tick, setZoom, fit, layoutChanged, rulerWindow, openAddVideo, trimLine, moveLineStart, setLineTrack,
     get zoom() { return zoom; },
   };
 })();

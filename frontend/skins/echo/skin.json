@@ -1,0 +1,1 @@
+{"id":"echo","name":"回声工坊 · RplGen 风格","version":"1.0.0","author":"摸工坊","desc":"按回声工坊（RplGen Studio）源码里的主题色、媒体标签色、脚本语义色和 ttkbootstrap 控件习惯做的外观：浅灰容器 + 白底输入框、蓝色主操作、深灰导航栏带蓝色选中竖条、实心色块标签。界面字体为思源黑体。","accent":"#158cba","schemes":["light","dark"],"default":true,"enhance":false,"entry":"skin.css"}

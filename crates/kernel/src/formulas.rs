@@ -2,7 +2,10 @@
 //! 值域保证 [0,1]，dur=0 时不 panic（EchoForge 的加固点）。
 
 pub fn is_formula(s: &str) -> bool {
-    matches!(s, "linear" | "quadratic" | "quadraticR" | "sigmoid" | "right" | "left" | "sincurve")
+    matches!(
+        s,
+        "linear" | "quadratic" | "quadraticR" | "sigmoid" | "right" | "left" | "sincurve"
+    )
 }
 
 /// 输入进度 t∈[0,1]，输出缓动后的进度∈[0,1]
@@ -45,8 +48,12 @@ fn normalize_sigmoid(x: f64) -> f64 {
 
 /// 生成 dur 帧的插值序列（begin..end），dur=0 返回空 vec，dur=1 返回 [begin]
 pub fn sequence(name: &str, begin: f64, end: f64, dur: usize) -> Vec<f64> {
-    if dur == 0 { return vec![]; }
-    if dur == 1 { return vec![begin]; }
+    if dur == 0 {
+        return vec![];
+    }
+    if dur == 1 {
+        return vec![begin];
+    }
     (0..dur)
         .map(|i| begin + (end - begin) * ease(name, i as f64 / (dur - 1) as f64))
         .collect()
@@ -57,7 +64,15 @@ mod tests {
     use super::*;
     #[test]
     fn all_formulas_bounded() {
-        for f in ["linear", "quadratic", "quadraticR", "sigmoid", "right", "left", "sincurve"] {
+        for f in [
+            "linear",
+            "quadratic",
+            "quadraticR",
+            "sigmoid",
+            "right",
+            "left",
+            "sincurve",
+        ] {
             for d in [0usize, 1, 2, 30] {
                 for v in sequence(f, 0.0, 100.0, d) {
                     assert!(v >= -1e-9 && v <= 100.0 + 1e-9, "{} {}", f, v);

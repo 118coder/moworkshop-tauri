@@ -1,0 +1,50 @@
+/* 写作台与校样弹窗。与皮肤共用字号、语义色与对比度。 */
+@layer components {
+#avgBlocks .avg-toolbar :is(button,summary),#swStrip button,.sw-meter,.sw-jump button,.sw-type button,.sw-compose button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:0;line-height:1.5;cursor:pointer;font:inherit;color:var(--fg-2);border:0;border-radius:var(--r-2);background:none;padding:4px 8px;white-space:nowrap}
+#avgBlocks .avg-toolbar :is(button,summary):hover,#swStrip button:hover,.sw-meter:hover,.sw-type button:hover,.sw-compose button:hover,.sw-jump button:hover{background:var(--hover);color:var(--accent-ink)}
+#avgBlocks .avg-toolbar svg,#swStrip svg{width:15px;height:15px}
+#avgBlocks .avg-toolbar #swCompose{color:var(--fg-on-accent);background:var(--accent);font-weight:600;padding-inline:12px}
+#avgBlocks .avg-toolbar #swCompose:hover{filter:brightness(1.08)}
+#swMore{position:relative;flex:none}#swMore summary{list-style:none;display:flex}#swMore summary::-webkit-details-marker{display:none}
+#swMore[open]>div{display:grid;position:absolute;z-index:22;right:0;top:100%;padding:6px;min-width:148px;gap:3px;border:1px solid var(--line-2);border-radius:var(--r-3);background:var(--bg-surface);box-shadow:var(--shadow-2)}#swMore[open]>div button{justify-content:flex-start}
+#swStrip{display:inline-flex;flex:none;align-items:center;gap:3px;margin-left:auto;position:sticky;z-index:2;right:0;background:var(--bg-surface);box-shadow:-10px 0 9px var(--bg-surface);padding-left:6px}
+#swStrip button{padding:3px 6px;font-size:12px}#swStrip [draggable]{cursor:grab}
+.sw-gap{flex:none;box-sizing:border-box;line-height:34px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--accent-ink);background:var(--accent-soft);border-block:1px dashed var(--accent);font-size:12px;font-weight:600}.sw-gap.blocked{color:var(--danger,var(--fg-1));border-color:currentColor}
+#avgBlocks .sw-meter{padding:2px 5px;color:var(--fg-3);font-size:11px;max-width:100%;white-space:normal;text-align:left}
+#avgBlocks .sw-meter.warn,.sw-jump{color:color-mix(in srgb,var(--warn) 58%,var(--fg-1));background:color-mix(in srgb,var(--warn) 10%,transparent)}
+.sw-story{width:100%;font-size:13px;color:var(--fg-1);display:grid;gap:9px;grid-template-columns:minmax(0,1fr)}.sw-story>div,.sw-jump>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+:is(.sw-story,.sw-jump) figure{margin:0;position:relative;overflow:hidden;border-radius:var(--r-2);background:var(--sw-desk,var(--bg-sunken))}
+:is(.sw-story,.sw-jump) figure canvas{display:block;width:100%;aspect-ratio:16/9}
+:is(.sw-story,.sw-jump) figcaption{position:absolute;bottom:0;left:0;line-height:1.2;padding:4px 6px;border-top-right-radius:var(--r-2);font-size:11px;color:var(--fg-on-accent);background:var(--bg-rail)}
+.sw-story summary{cursor:pointer;color:var(--accent-ink);font-size:12px}.sw-story pre{max-height:175px;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-all;line-height:1.8;padding:12px;background:var(--bg-sunken)}
+.sw-jump{border-radius:var(--r-3);padding:12px;margin:8px 12px}.sw-jump>div{grid-template-columns:1fr 1fr;margin:8px 0}.sw-jump button{background:var(--bg-surface);margin-right:5px;color:var(--accent-ink)}
+#avgMirror{cursor:help}#avgPreview #swTrace{background:var(--accent-soft);color:var(--accent-ink)}
+.sw-scene{display:grid;grid-template-columns:minmax(84px,1fr) minmax(80px,1fr) 58px auto;gap:8px;margin:12px 14px;align-items:end}
+.sw-scene label,.sw-drop-setup label{display:grid;gap:4px;min-width:0;font-size:12px;color:var(--fg-2)}
+.sw-drop-setup{display:grid;gap:15px;padding:12px 4px}.sw-drop-setup select{width:100%}
+.sw-scene :is(select,input),.sw-compose :is(select,textarea),.sw-type :is(select,textarea,input[type=number]){background:var(--bg-sunken);font:inherit;color:var(--fg-1);border:1px solid var(--line-1);border-radius:var(--r-2);min-width:0;height:31px;padding:3px 7px}
+.sw-compose{display:grid;grid-template-columns:minmax(130px,23%) 1fr;gap:22px;min-height:310px}.sw-compose :is(section,nav){display:flex;flex-direction:column;min-width:0;gap:12px}
+#swPeople{display:flex;flex-direction:column;max-height:43vh;overflow:auto;gap:3px}#swPeople button{justify-content:space-between;min-height:36px;font-size:13px;gap:8px}#swPeople small{font-size:11px}
+.sw-compose section>div,.sw-type aside>div{display:flex;align-items:center;gap:14px;justify-content:space-between}
+#swLines{flex:1;width:100%;font-size:15px;line-height:1.95;padding:13px 16px;resize:vertical}
+.sw-compose small,.sw-type small,#swTraceStatus,#swTempo p{color:var(--fg-3);font-size:12px;line-height:1.6}
+#swTraceList{margin-top:14px;max-height:31vh;overflow:auto}#swTraceList label{display:flex;align-items:center;gap:11px;padding:8px 10px;border-bottom:1px solid var(--line-1);font-size:13px;cursor:pointer}
+#swTraceList :is(label:hover,label:has(:checked)){background:var(--accent-soft)}#swTraceList span{flex:1;overflow-wrap:anywhere}
+#swTempo{display:grid;grid-template-columns:1fr 1fr;gap:15px}#swTempo section{padding:12px 16px;border-radius:var(--r-3);background:var(--bg-sunken);min-width:0;word-break:break-all}#swTempo input{width:100%}
+#swTwo p{background:var(--bg-surface);padding:8px 10px;color:var(--fg-1);font-size:13px;border-radius:var(--r-2)}.sw-time-compare i{display:block;background:var(--accent);width:100%;height:9px;margin-bottom:12px;border-radius:var(--r-2)}.sw-time-compare i:first-child{background:var(--line-2)}
+#modalBox.sw-dialog{width:min(1270px,96vw);max-width:none}.sw-type{display:grid;grid-template-columns:15% minmax(300px,33%) minmax(220px,1fr);gap:18px;min-height:280px;height:clamp(340px,57vh,630px);font-size:13px}
+.sw-type :is(aside,nav,.sw-type-edit){overflow:auto;min-width:0;padding-right:3px}.sw-type nav>div{position:relative;display:flex;margin-bottom:6px}.sw-type nav [data-theme-index]{display:grid;gap:4px;width:100%;text-align:left;grid-template-columns:1fr;font-size:12px;padding:6px 8px}.sw-type canvas{display:block;width:100%;border-radius:var(--r-2);background:var(--bg-sunken)}
+.sw-type [data-dremove]{position:absolute;top:5px;right:6px;background:var(--bg-surface);padding:2px 6px}
+.sw-type-edit header{display:flex;align-items:center;justify-content:space-between;padding:4px;gap:3px;margin-bottom:7px;border-radius:var(--r-3);background:var(--bg-sunken);position:sticky;z-index:1;top:0}
+.sw-type-edit header button{padding:6px 7px}.sw-type button.on,.sw-compose button.on{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+.sw-type-edit label{display:flex;align-items:center;gap:10px;justify-content:space-between;min-height:40px;padding:4px 7px;border-bottom:1px solid var(--line-1)}.sw-type-edit label span{flex:none;min-width:86px;color:var(--fg-2);font-size:12px}
+.sw-type-edit label input[type=number]{width:68px}.sw-type-edit label input[type=range]{min-width:0;flex:1}.sw-type-edit input[type=color]{flex:1;padding:0 2px;border:none;background:transparent;cursor:pointer}.sw-type output{width:68px;font:12px monospace}
+.sw-type-edit select{flex:1}.sw-type-edit :is(input,select,textarea){accent-color:var(--accent)}
+#swRawStyle,#swTestText{resize:vertical;line-height:1.8;width:100%;height:auto;padding:12px}#swRawStyle{font:12px/1.7 Consolas,monospace;min-height:34vh}#swTypeProblem{color:var(--danger,var(--warn))}
+.sw-type aside>div{margin:12px 0 9px}#swStyleName{width:164px;min-width:0}#swActorSearch{margin-bottom:6px;position:sticky;top:0;flex:none}
+@media(max-width:1050px){.sw-type{grid-template-columns:15% 40% 1fr;gap:10px}.sw-type-edit label{gap:4px}#swStrip svg{display:none}.sw-type-edit header button{padding-inline:4px}.sw-scene{grid-template-columns:1fr 1fr;gap:4px}}
+}
+@layer components {
+/* 让长对白自动折行，粘贴的换行以 ^ 保存在同一个剧本行里。 */
+body[data-mode=avg] #avgStudio #avgBlocks .avg-blk textarea.blk-text{display:block;field-sizing:content;resize:none;white-space:pre-wrap;overflow-wrap:anywhere;min-height:29px;max-height:12em;height:auto;width:100%;min-width:0;line-height:1.65;overflow:auto;font-family:inherit;padding-block:2px}
+}

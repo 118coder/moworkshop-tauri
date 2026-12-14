@@ -12,10 +12,21 @@ pub struct EfError {
 
 impl EfError {
     pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
-        Self { code: code.into(), message: message.into(), line: None, hint: None }
+        Self {
+            code: code.into(),
+            message: message.into(),
+            line: None,
+            hint: None,
+        }
     }
-    pub fn at(mut self, line: usize) -> Self { self.line = Some(line); self }
-    pub fn hint(mut self, hint: impl Into<String>) -> Self { self.hint = Some(hint.into()); self }
+    pub fn at(mut self, line: usize) -> Self {
+        self.line = Some(line);
+        self
+    }
+    pub fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
 }
 
 impl fmt::Display for EfError {
@@ -24,7 +35,9 @@ impl fmt::Display for EfError {
             Some(l) => write!(f, "[{}] 第{}行: {}", self.code, l, self.message)?,
             None => write!(f, "[{}] {}", self.code, self.message)?,
         }
-        if let Some(h) = &self.hint { write!(f, " (提示: {})", h)?; }
+        if let Some(h) = &self.hint {
+            write!(f, " (提示: {})", h)?;
+        }
         Ok(())
     }
 }
@@ -41,7 +54,13 @@ pub struct Diagnostics {
 }
 
 impl Diagnostics {
-    pub fn error(&mut self, e: EfError) { self.errors.push(e); }
-    pub fn warn(&mut self, e: EfError) { self.warnings.push(e); }
-    pub fn has_errors(&self) -> bool { !self.errors.is_empty() }
+    pub fn error(&mut self, e: EfError) {
+        self.errors.push(e);
+    }
+    pub fn warn(&mut self, e: EfError) {
+        self.warnings.push(e);
+    }
+    pub fn has_errors(&self) -> bool {
+        !self.errors.is_empty()
+    }
 }

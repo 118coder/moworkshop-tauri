@@ -4,16 +4,15 @@
    注意：index.html 里 <link data-skin> 必须排在本脚本前面——本脚本靠改那条链接的地址来换皮肤，
    排反了的话脚本执行时链接还没被解析到，启动时就不会换皮肤（skin_registry.py --check 会查）。 */
 window.MOW_SKINS = {
-  default: "lucian",
+  default: "echo",
   skins: [
-    { id: "ink", name: "墨青", accent: "#0D6E77", schemes: ["light", "dark"], enhance: false, desc: "冷灰纸底 + 青瓷强调色，小圆角、扁平硬朗。只填 token、不带任何控件样式和脚本，用来验证「换整套 UI 只改一张表」。", entry: "skin.css", preview: {"app": "#eceff0", "surface": "#ffffff", "accent": "#0d6e77", "ink": "#14252b"} },
-    { id: "lucian", name: "Lucian 原味", accent: "#6A57F2", schemes: ["light", "dark"], enhance: true, desc: "暖灰纸感底色 + 紫罗兰强调色，控件带果冻滑动、弹性回弹等微动效。亮 / 暗双色。", entry: "skin.css", preview: {"app": "#F4F2EE", "surface": "#FFFFFF", "accent": "#6A57F2", "ink": "#16151B"} },
-    { id: "pop", name: "波普贴纸", accent: "#0A6FD0", schemes: ["light", "dark"], enhance: false, desc: "示例皮肤：演示「整套形态大改」怎么做。亮蓝 + 明黄，粗描边、硬投影的贴纸感、歪斜标签、网点底纹——不动一行应用代码。", entry: "skin.css", preview: {"app": "#e8f2ff", "surface": "#ffffff", "accent": "#0a6fd0", "ink": "#10233f"} }
+    { id: "echo", name: "回声工坊 · RplGen 风格", accent: "#158cba", schemes: ["light", "dark"], enhance: false, desc: "按回声工坊（RplGen Studio）源码里的主题色、媒体标签色、脚本语义色和 ttkbootstrap 控件习惯做的外观：浅灰容器 + 白底输入框、蓝色主操作、深灰导航栏带蓝色选中竖条、实心色块标签。界面字体为思源黑体。", entry: "skin.css", preview: {"app": "#ffffff", "surface": "#f0f0f0", "accent": "#158cba", "ink": "#555555"} },
+    { id: "studio", name: "剪辑台 · PR/AE 风格", accent: "#1473e6", schemes: ["light", "dark"], enhance: true, desc: "对标 Premiere Pro / After Effects 的工作台外观：黑色分隔线、实心灰按钮、近乎方角、无多余阴影。面向专业、AVG 与演出台，普通模式只换视觉。", entry: "skin.css", preview: {"app": "#d4d4d4", "surface": "#e9e9e9", "accent": "#1473e6", "ink": "#1f1f1f"} }
   ]
 };
 
 /* 启动引导：在首帧画出来之前，把皮肤和明暗挂到 <html> 上，并把皮肤样式表指到对应文件夹。
-   优先级：网址参数 ?skin= &theme=  >  上次的选择  >  默认皮肤 / 跟随系统 */
+   优先级：网址参数 ?skin= &theme=  >  上次的选择  >  默认皮肤 / 深色 */
 (function () {
   var reg = window.MOW_SKINS;
   if (!reg) return;
@@ -24,7 +23,7 @@ window.MOW_SKINS = {
   (reg.skins || []).forEach(function (s) { byId[s.id] = s; });
   var id = (q && q.get('skin')) || saved('mw.skin') || reg.default;
   if (!byId[id]) id = reg.default;
-  var pref = (q && q.get('theme')) || saved('mw.theme') || 'auto';
+  var pref = (q && q.get('theme')) || saved('mw.theme') || 'dark';
   if (pref !== 'auto' && pref !== 'light' && pref !== 'dark') pref = 'auto';
   var schemes = (byId[id] && byId[id].schemes) || ['light'];
   var resolved = pref === 'auto'

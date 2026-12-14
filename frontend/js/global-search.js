@@ -62,7 +62,7 @@
         kind = 'dialog';
       } else if (t.startsWith('<')) {
         const tag = (t.match(/^<([^>]+)>/) || [])[1] || '指令';
-        title = tag + ' · ' + t.slice(t.indexOf('>') + 1).replace(/^:/, '').trim();
+        title = MW.CommandZh.show(t);
         body = t;
         tags = ['演出', tag];
         kind = 'perf';
@@ -80,6 +80,7 @@
       out.push({ group: '指令与效果', icon: icon || 'wand', title: String(name), sub: group,
         line: 0, tags: ['指令'], raw: String(name), body: '', hint: '指令' });
     };
+    for(const e of MW.Perf?.catalog?.effects||[])addCmd(e.name,'演出台','sparkle');
     const presets = cat.presets || {};
     Object.keys(presets).forEach((k) => {
       const v = presets[k];
@@ -91,10 +92,9 @@
 
     // 5) 角色 / 场景资源（来自工程素材表）
     const doc = S.doc || {};
-    const chars = String(doc.chars || '');
-    chars.split(/[\r\n,，、]+/).map((s) => s.trim()).filter(Boolean).slice(0, 80).forEach((c) =>
-      out.push({ group: '角色与资源', icon: 'user', title: c, sub: '角色', line: 0, tags: ['角色'], raw: c, body: '' }));
-
+    MW.uniqueCharNames().forEach(c=>out.push({group:'角色与资源',icon:'user',title:c,sub:'角色',tags:MW.variantsOf(c),raw:c,body:'',character:c}));
+    for(const [type,names] of Object.entries(S.summary?.mediaByType || {})) for(const name of names) if(type!=='comment')
+      out.push({group:'角色与资源',icon:'image',title:name,sub:type,tags:['素材'],raw:name,body:'',asset:type});
     return out;
   }
 
@@ -125,7 +125,7 @@
     let sel = 0, srcMode = false, filtered = [];
 
     const groupsOf = (arr) => {
-      const order = ['章节与片段', '台词与正文', '演出指令', '指令与效果', '角色与资源'];
+      const order = ['工程操作', '章节与片段', '台词与正文', '演出指令', '指令与效果', '角色与资源'];
       const map = new Map();
       arr.forEach((x) => { if (!map.has(x.group)) map.set(x.group, []); map.get(x.group).push(x); });
       const keys = [...map.keys()].sort((a, b) => {
@@ -142,6 +142,7 @@
 
     const draw = () => {
       const { rows, total } = groupsOf(filtered);
+      filtered=rows.filter(r=>r.item).map(r=>r.item);
       const q = input.value.trim();
       list.innerHTML = rows.map((r) => {
         if (r.head) return `<div class="gs-group">${esc(r.head)}</div>`;
@@ -149,7 +150,7 @@
         const shown = srcMode ? x.raw : (x.body || x.title);
         return `<div class="cmdk-item gs-item ${active ? 'active' : ''}" role="option" aria-selected="${active}" data-i="${r.index}">
           <svg><use href="#i-${esc(x.icon || 'bubble')}"/></svg>
-          <span class="gs-main"><span class="gs-title">${hi(x.title, q)}</span>${srcMode && x.body ? `<span class="gs-src">${hi(x.raw, q)}</span>` : ''}</span>
+          <span class="gs-main"><span class="gs-title">${hi(x.title, q)}</span>${srcMode && x.body ? `<span class="gs-src">${hi(MW.CommandZh.show(x.raw), q)}</span>` : ''}</span>
           <span class="gs-tags">${(x.tags || []).slice(0, 3).map((t) => `<span>${esc(t)}</span>`).join('')}</span>
           ${x.line ? `<span class="gs-line">L${x.line}</span>` : ''}
         </div>`;
@@ -167,12 +168,16 @@
       const x = filtered[i];
       cleanup();
       if (!x) return;
+      if (x.locate) return Promise.resolve(MW.setMode('normal')).then(()=>{if(MW.S.mode==='normal')return window.MWEcho.locateMedia()});
+      if (x.character) return MW.CharStage.openCharStudio(x.character);
+      if (x.asset) {
+        MW.setMode('normal'); const type=({FreePos:'Pos',PosGrid:'Pos',BezierCurve:'Pos',BGM:'Audio',Sprite:'Animation',RichText:'Text',Balloon:'Bubble',DynamicBubble:'Bubble',ChatWindow:'Bubble'})[x.asset] || x.asset;
+        window.MWEcho.open({id:'media-'+type,kind:'media',type});
+        const card=[...document.querySelectorAll('#echoNormal .en-card')].find(c=>c.dataset.name===x.title || c.querySelector('.head')?.textContent.trim()===x.title);card?.click();card?.scrollIntoView({block:'nearest'});return;
+      }
+      if (x.hint) { MW.setMode('stage'); MW.Perf.search(x.title); return; }
       if (x.line) {
-        // 跨模式定位：统一走普通模式的 MW.selectLine；AVG 自己监听 selection 跟随
-        if (MW.S.mode !== 'normal') MW.setMode('normal');
-        MW.selectLine(x.line, { seek: true });
-        setTimeout(() => { try { MW.Editor.scrollToLine(x.line); } catch (e) {} }, 60);
-        MW.toast(`已定位到第 ${x.line} 行`, 'ok', 1400);
+        MW.Reel.go(x.line, 'search').catch(e => MW.toast(e.message, 'err'));
       } else if (opts.onHint) {
         opts.onHint(x);
       } else {
@@ -182,12 +187,14 @@
 
     const apply = () => {
       const q = input.value.trim().toLowerCase();
-      filtered = q ? items.filter((x) => (x.title + ' ' + x.body + ' ' + x.raw + ' ' + (x.sub || '') + ' ' + (x.tags || []).join(' ')).toLowerCase().includes(q)) : items.slice(0, 60);
+      filtered = q ? items.filter((x) => (x.title + ' ' + MW.CommandZh.chinese(x.raw) + ' ' + x.body + ' ' + x.raw + ' ' + (x.sub || '') + ' ' + (x.tags || []).join(' ')).toLowerCase().includes(q)) : items.slice(0, 60);
+      if(q && '找回素材 素材重定位 脱机文件 缺图 缺失素材'.includes(q))filtered.unshift({group:'工程操作',icon:'folder',title:'找回素材',tags:['检查脱机文件'],raw:'',body:'',locate:true});
       if (filtered.length > 300) filtered = filtered.slice(0, 300);
       sel = 0; draw();
     };
 
     const key = (e) => {
+      if (e.isComposing || e.keyCode===229) return;
       if (e.key === 'Tab') { e.preventDefault(); srcMode = !srcMode; modeBtn.textContent = srcMode ? '源码' : '正文'; draw(); }
       else if (e.key === 'Escape') { e.preventDefault(); cleanup(); }
       else if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(filtered.length - 1, sel + 1); draw(); }

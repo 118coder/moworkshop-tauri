@@ -1,0 +1,128 @@
+/* 工作区尺寸：全宽多轨、故事与检查器、双列效果库。 */
+@layer structure {
+body[data-mode="normal"] #echoNormal { grid-template-columns:clamp(204px,20vw,380px) minmax(0,1fr) minmax(320px,37vw); grid-template-rows:minmax(0,1fr) 40px; }
+#echoNormal .en-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#echoNormal .en-card .body {aspect-ratio:1.05}
+#echoNormal .en-card .body canvas {width:100%;height:100%;object-fit:cover;display:block}
+#echoNormal .cv-obj canvas {display:block}
+#workspace #inspector #inspBody .mw-video-fields label.field {display:flex;flex-direction:column;align-items:stretch}
+#echoNormal .en-card .head {justify-content:center;flex:none}
+#echoNormal .en-banner {height:clamp(96px,16vh,172px)}
+#echoNormal .en-sec-head {height:28px;justify-content:center;position:relative}
+#echoNormal .en-sec-head .add {position:absolute;right:6px}
+#echoNormal .en-left-tools {justify-content:space-evenly}
+#echoNormal .en-left-tools button {flex:1;min-width:0}
+#echoNormal .en-right {grid-row:1/3}
+#echoNormal .en-actions {grid-column:2;padding:0;overflow-x:auto;gap:0}
+#echoNormal .en-actions button {flex:1 0 auto;padding:0 9px;height:100%;white-space:nowrap}
+#echoNormal .en-actions :is(.status,.sp,.en-newlabel) {display:none}
+#echoNormal .en-toolbar {overflow-x:auto;white-space:nowrap}
+#echoNormal .en-search {min-width:74px;flex:1}
+#echoNormal .en-canvas:not(.full) {height:clamp(220px,23vw,46vh)}
+#echoNormal .en-grid-wrap {padding:6px}
+#echoNormal .en-card,.en-center,.en-right,.en-toolbar {min-width:0}
+body[data-mode="pro"]:not([data-focus="script"],[data-focus="stage"],[data-focus="timeline"]) #workspace {display:grid;grid-template-columns:clamp(252px,21vw,360px) minmax(0,1fr) clamp(276px,22vw,384px);grid-template-rows:36px minmax(0,1fr) 40px clamp(194px,29vh,378px);gap:1px;min-height:0}
+body[data-mode="pro"]:not([data-focus="script"],[data-focus="stage"],[data-focus="timeline"]) #workspace {
+ .center {display:contents}
+ #library {grid-column:1;grid-row:1/4;display:flex;min-height:0;width:auto}
+ #inspector {grid-column:3;grid-row:1/4;width:auto}
+ #proQuick {grid-column:2;grid-row:1;min-width:0;overflow-x:auto;display:flex;gap:6px;align-items:center;padding:0 8px}
+ #stageArea {grid-column:2;grid-row:2;min-height:0;min-width:0}
+ #transport {grid-column:2;grid-row:3;min-width:0;overflow-x:auto}
+ #scriptDock {grid-column:1;grid-row:4;height:auto;min-width:0}
+ #timelineWrap {grid-column:2/4;grid-row:4;min-width:0;height:auto}
+ &:has(#scriptDock.collapsed) #timelineWrap {grid-column:1/4; margin-left:40px}
+ &:has(#scriptDock.collapsed) #scriptDock {width:40px;overflow:hidden}
+}
+#proQuick .pro-quick-items {display:flex;align-items:center;gap:5px;flex:none}
+#proQuick :is(button,.qlabel) {flex:none;white-space:nowrap;padding:4px 8px}
+#proQuick :is(.qhint,.divider) {display:none}
+body[data-mode="pro"] .dock-head {overflow-x:auto;white-space:nowrap;gap:4px;padding:0 6px}
+body[data-mode="pro"] .dock-head>* {flex:none}
+body[data-mode="pro"] .tl-head {height:38px;overflow-x:auto;white-space:nowrap}
+body[data-mode="pro"] .tl-gutter {width:134px;flex-basis:134px}
+body[data-mode="pro"] .lane-label {flex-shrink:0}
+body[data-mode="pro"] #workspace {--lane-h:32px}
+body[data-mode="avg"]:not([data-avg-view="perf"]) #avgStudio:not(.perf-full) {grid-template-columns:clamp(192px,16vw,292px) minmax(0,1fr) clamp(330px,30vw,590px);grid-template-rows:minmax(0,1fr) clamp(168px,24vh,292px)}
+body[data-mode="avg"]:not([data-avg-view="perf"])[data-avg-layout="basic"] #avgStudio:not(.perf-full) {grid-template-columns:clamp(180px,15vw,252px) minmax(0,1fr) clamp(304px,26vw,480px)}
+body[data-mode="avg"]:not([data-avg-view="perf"]) #avgTimeline {grid-column:2;grid-row:2}
+body[data-mode="avg"]:not([data-avg-view="perf"]) #avgPreview {grid-row:1/3;height:clamp(202px,calc(17vw + 53px),45%)}
+body[data-mode="avg"]:not([data-avg-view="perf"]) #avgInspector {grid-row:1/3;height:calc(100% - clamp(202px,calc(17vw + 53px),45%));overflow:auto}
+#avgStudio .avg-toolbar,#avgStudio .avg-tl-head {overflow-x:auto;white-space:nowrap}
+#avgStudio .avg-toolbar>* {flex-shrink:0}
+body[data-mode="avg"] #avgStudio #avgTree .avg-tree::after {display:none}
+body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk {padding:9px 12px;margin:0 0 7px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px;min-height:0}
+body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk .hd {grid-column:1/-1;display:flex;align-items:center;gap:8px}
+body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk .bd {min-width:0;align-self:center}
+body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk .ft {align-self:center;margin:0}
+body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk .blk-text {width:100%;padding:3px 4px}
+body[data-mode="avg"] #avgStudio #avgBlocks .avg-block-list {padding:12px;overflow:auto}
+#avgStudio .avg-tl-head .avg-tl-hint {display:none}
+#avgStudio .avg-insert {max-width:calc(100vw - 20px);max-height:75vh;overflow:auto}
+body[data-mode="stage"] #perfStudio {grid-template-columns:clamp(308px,25vw,438px) minmax(0,1fr) clamp(296px,23vw,400px);grid-template-rows:minmax(0,1fr) clamp(120px,18vh,208px)}
+#perfLib .pf-groups {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:5px 10px 12px;max-height:35vh;flex:none;overflow:auto}
+#perfLib .pf-group {padding:5px 4px;justify-content:center;height:30px;min-width:0;gap:4px;white-space:nowrap}
+#perfLib .pf-group .n {margin:0;min-width:0;padding:0 2px}
+#perfLib .pf-group svg {display:none}
+#perfLib .pf-list {padding:8px 10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:8px;overflow:auto}
+#perfLib .pf-item {min-width:0;display:flex;position:relative;align-items:flex-start;flex-direction:column;gap:7px;padding:11px;height:auto;overflow:visible}
+#perfLib .pf-item .meta {position:absolute;top:10px;right:8px}
+#perfLib .pf-item .txt {width:100%;min-width:0}
+#perfLib .pf-item .txt small {white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:4px}
+#perfLib .pf-item .ico {width:18px;height:18px}
+.mw-cast {display:grid;grid-template-columns:150px 1fr 28%;min-height:270px;gap:14px}
+.mw-cast nav,.mw-cast-grid {overflow:auto;max-height:42vh}
+.mw-cast nav button {display:block;width:100%;margin-bottom:6px}
+.mw-cast-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));align-content:start;gap:8px}
+.mw-cast-grid img,.mw-cast-preview img {display:block;object-fit:contain;width:100%;height:108px}
+.mw-cast-preview img {height:34vh}
+.mw-cast-form {display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.mw-cast-form :is(input,select) {min-width:90px;flex:1}
+@media(max-width:1180px){
+ body[data-mode="pro"] #transport .vol-wrap,body[data-mode="pro"] #frameTag,#perfLib .pf-group .n {display:none}
+ body[data-mode="avg"]:not([data-avg-view="perf"]) #avgStudio:not(.perf-full){grid-template-columns:184px minmax(0,1fr) 318px}
+ body[data-mode="stage"] #perfStudio{grid-template-columns:268px minmax(0,1fr) 288px}
+}
+}
+@layer structure {
+#pfPlay svg {width:18px;height:18px;flex:none}
+#pfPlay.ux-play-morph:has(.ux-play) > svg:not(.ux-play) {display:none}
+#avgStudio #avgTimeline .avg-tl-gutter {overflow:hidden}
+#avgStudio #avgTimeline .avg-tl-scroll {overflow:auto}
+#avgStudio #avgTimeline #avgTlHint {overflow:hidden;text-overflow:ellipsis;min-width:0}
+body[data-mode="avg"]:not([data-avg-view="perf"]) #avgStudio #avgPreview {height:clamp(222px,calc(17vw + 90px),48%)}
+body[data-mode="avg"]:not([data-avg-view="perf"]) #avgStudio #avgInspector {height:calc(100% - clamp(222px,calc(17vw + 90px),48%));padding:0 12px 16px}
+#avgStudio .avg-prev-sub {overflow:auto;max-height:56px}
+#avgStudio .avg-prev-sub p {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#avgStudio .avg-tl-gutter>div{flex:none}
+#avgStudio #avgInsertMenu {width:min(1120px,95vw);grid-template-columns:repeat(8,minmax(98px,1fr))}
+#avgStudio #avgInsertMenu button {width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body[data-mode="pro"][data-focus-insp="1"] #workspace:not(.no-inspector) {grid-template-columns:clamp(252px,21vw,360px) minmax(0,1fr) 0}
+#proQuick .pro-tool {order:-1;width:30px;flex:0 0 30px}
+#proQuick .pro-tool svg {height:16px;width:16px;flex:none}
+}
+@layer structure {
+#avgStudio #avgInspector::after {display:none}
+body[data-mode="avg"] #avgStudio #avgPreview {display:grid;grid-template-rows:28px minmax(0,1fr) 36px;min-height:0}
+body[data-mode="avg"] #avgStudio #avgPreview .avg-preview-stage {aspect-ratio:auto;margin:6px 10px;min-height:0;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr)}
+body[data-mode="avg"] #avgStudio #avgPreview .avg-prev-sub {display:flex;gap:6px;align-items:center;padding:0 10px 5px;overflow:hidden}
+#avgStudio #avgPreview .avg-prev-sub p {flex:1;margin:0;min-width:0}
+#avgStudio #avgPreview .avg-prev-sub b {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:25%}
+#avgStudio #avgPreview .avg-prev-sub :is(button,.avg-badge) {flex:none}
+body[data-mode="avg"] #avgStudio #avgInspector .avg-field {grid-template-columns:64px minmax(0,1fr);margin:6px 0}
+body[data-mode="avg"] #avgStudio #avgInspector .avg-insp-ops {padding:3px 0 8px}
+#inspBody .mw-video-fields {margin:10px 0;min-width:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}
+#inspBody .mw-video-fields .field {margin:0;display:grid;gap:4px;min-width:0}
+#inspBody .mw-video-fields :is(input,select) {width:100%;min-width:0}
+}
+@layer structure {
+body[data-mode="avg"][data-avg-view="perf"] #avgStudio {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) clamp(152px,23vh,250px)}
+body[data-mode="avg"][data-avg-view="perf"] #avgStudio :is(#avgTree,#avgBlocks,#avgInspector) {display:none}
+body[data-mode="avg"][data-avg-view="perf"] #avgStudio #avgPreview {grid-column:1;grid-row:1;height:100%}
+body[data-mode="avg"][data-avg-view="perf"] #avgStudio #avgTimeline {grid-column:1;grid-row:2}
+@media(max-width:1180px){
+ #avgStudio .avg-toolbar #avgModeLabel {display:none}
+ body[data-mode="avg"] #avgStudio .avg-toolbar {padding-inline:4px;gap:4px}
+ body[data-mode="avg"] #avgStudio .avg-toolbar button {padding-inline:5px}
+}
+}

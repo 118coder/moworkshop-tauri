@@ -1,0 +1,36 @@
+@layer components {
+#swWork{display:inline-flex;flex:none;align-items:center;gap:5px;font-size:12px;font-weight:550;padding-inline:8px;border:1px solid transparent;background:transparent;color:var(--fg-2);box-shadow:none}
+#swWork svg{width:17px;height:17px}#swWork:is(:hover,[aria-expanded=true],[aria-pressed=true]){color:var(--accent-ink);background:var(--accent-soft)}
+#wbMenu{position:fixed;z-index:170;width:min(375px,96vw);max-height:calc(100dvh - var(--top-h) - 24px);overflow:auto;padding:16px 17px;border-radius:var(--r-4);border:1px solid var(--line-1);background:var(--bg-surface);box-shadow:var(--shadow-2);font-size:13px;color:var(--fg-1)}
+#wbMenu :is(header,form,.wb-list>div,.wb-controls){display:flex;align-items:center;gap:6px}#wbMenu header b{font-size:15px;flex:1}
+#wbMenu button:not(.btn){display:flex;align-items:center;gap:8px;font-size:12px;padding:6px 8px;background:none;color:var(--fg-2);border:0;border-radius:var(--r-2);cursor:pointer}
+#wbMenu button:not(.btn):enabled:hover{color:var(--accent-ink);background:var(--accent-soft)}#wbMenu button[data-sure]{color:var(--danger)}#wbMenu button:disabled{opacity:.46;cursor:default}
+#wbMenu svg{width:15px;height:15px}#wbMenu form{margin:15px 0 9px;border-top:1px solid var(--line-1);padding-top:13px}#wbMenu form input{min-width:0;flex:1}
+#wbMenu .wb-options{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding-block:8px 0}
+#wbMenu .wb-options button{flex-direction:column;align-items:stretch;gap:5px;text-align:center;font-size:12px}
+.wb-schematic{aspect-ratio:1.64;display:flex}.wb-schematic :is(span,i){display:grid;flex:1;gap:3px}.wb-schematic i{background:color-mix(in srgb,var(--accent) 18%,var(--bg-sunken));border-radius:3px}.wb-schematic i:nth-child(even),.wb-schematic>i{background:color-mix(in srgb,var(--accent) 70%,var(--bg-sunken))}
+#wbMenu p,#wbMenu small{font-size:12px;line-height:1.75;color:var(--fg-2);display:block;margin-block:7px 12px}#wbMenu small{font-size:11px;margin:9px 0 0;color:var(--fg-3)}#wbMenu .wb-controls{justify-content:space-between}
+#wbMenu .wb-list button:first-child{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}#wbMenu .wb-list svg{flex-shrink:0}
+[data-workbench] .wb-chrome :is(.wb-head,.wb-divider,.wb-frame,.wb-hint){display:flex;position:absolute;grid-area:auto;box-sizing:border-box;user-select:none;touch-action:none}
+[data-workbench] .wb-chrome .wb-head{align-items:center;background:var(--bg-sunken);padding:2px 6px;gap:4px;border-bottom:1px solid var(--line-1);border-radius:9px 9px 0 0;cursor:grab;overflow:hidden;box-shadow:var(--shadow-1)}
+.wb-head.floating{background:var(--accent-soft)}.wb-grip{flex:0 0 8px;height:15px;background:radial-gradient(circle,var(--fg-3) 1px,transparent 1.3px) 0 0/4px 5px;opacity:.72;margin:0 2px}
+.wb-head [role=tablist]{display:flex;flex:1 1 auto;min-width:0;overflow:auto;scrollbar-width:none;gap:3px}
+body[data-workbench] .wb-chrome .wb-head button{flex:none;background:transparent;color:var(--fg-3);border:none;box-shadow:none;min-width:0;padding:0 5px;gap:4px;height:23px;font:550 12px/1.3 "Microsoft YaHei UI",sans-serif;display:inline-flex;align-items:center;white-space:nowrap;cursor:pointer;border-radius:5px;touch-action:none}
+body[data-workbench] .wb-chrome .wb-head button[role=tab]{padding:0 9px;cursor:grab}body[data-workbench] .wb-chrome .wb-head button[aria-selected=true]{color:var(--accent-ink);background:var(--bg-surface);box-shadow:var(--shadow-1);font-weight:650}
+body[data-workbench] .wb-chrome .wb-head button:hover{background:var(--accent-soft);color:var(--accent-ink)}body[data-workbench] .wb-chrome .wb-head svg{height:14px;width:14px;flex:none}
+.wb-chrome .wb-divider{z-index:7;align-items:center;justify-content:center;cursor:col-resize}.wb-chrome .wb-divider.y{cursor:row-resize}
+.wb-divider:after{content:'';width:3px;height:32px;border-radius:2px;background:var(--line-2)}.wb-divider.y:after{height:3px;width:32px}.wb-divider:is(:hover,:focus-visible):after{background:var(--accent);width:3px;height:88%}.wb-divider.y:is(:hover,:focus-visible):after{width:88%;height:3px}
+.wb-chrome .wb-frame{pointer-events:none;overflow:visible;border:1px solid var(--accent-line);border-radius:10px;box-shadow:var(--shadow-2)}.wb-frame i{display:block;position:absolute;pointer-events:auto;touch-action:none}
+.wb-frame [data-wb-edge=e],.wb-frame [data-wb-edge=w]{width:8px;top:6px;bottom:6px;cursor:ew-resize}.wb-frame [data-wb-edge=n],.wb-frame [data-wb-edge=s]{height:8px;left:6px;right:6px;cursor:ns-resize}
+.wb-frame [data-wb-edge^=n]{top:-4px}.wb-frame [data-wb-edge^=s]{bottom:-4px}.wb-frame [data-wb-edge$=w]{left:-4px}.wb-frame [data-wb-edge$=e]{right:-4px}
+.wb-frame :is([data-wb-edge=nw],[data-wb-edge=se],[data-wb-edge=sw],[data-wb-edge=ne]){width:14px;height:14px;cursor:nwse-resize}.wb-frame :is([data-wb-edge=sw],[data-wb-edge=ne]){cursor:nesw-resize}
+.wb-frame [data-wb-edge=se]{border-right:3px solid var(--accent);border-bottom:3px solid var(--accent);border-radius:0 0 7px 0;right:0;bottom:0}
+body[data-workbench] .wb-chrome .wb-hint{z-index:70;pointer-events:none;align-items:center;justify-content:center;color:var(--accent-ink);background:color-mix(in srgb,var(--accent-soft) 84%,transparent);border:2px solid var(--accent);border-radius:var(--r-3);font-weight:700;font-size:15px;box-shadow:var(--shadow-1)}body[data-workbench] .wb-chrome .wb-hint[hidden]{display:none}
+body[data-wb-drag]{cursor:grabbing;user-select:none}
+body[data-workbench=pro] :is(#dockResizer,#tlResizer,#inspFold,#dockToggle,#proQuick [data-pro=dock],#proQuick [data-pro=insp]),body[data-workbench=edit] #cmResize{display:none}
+body[data-workbench] #composer .cm-player,body[data-workbench] #composer .cm-tabs,body[data-workbench] #avgBlocks .avg-tabs,body[data-workbench] #avgStudio .avg-tl-head{overflow-x:auto;white-space:nowrap;flex:none}
+body[data-workbench] #avgBlocks .avg-toolbar{flex-wrap:wrap;flex-basis:auto;min-height:39px;height:auto;padding:6px;gap:5px}
+body[data-workbench] #composer .cm-sheet{min-width:460px}
+body[data-workbench=normal] #echoNormal .en-actions{overflow-x:auto;min-width:0;white-space:nowrap}body[data-workbench=normal] #echoNormal .en-canvas:not(.full){max-height:57%}
+@media(max-width:1290px){#swWork span{display:none}#swWork{padding-inline:5px}}
+}

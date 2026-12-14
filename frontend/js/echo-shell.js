@@ -20,7 +20,18 @@
     if (!rail) return;
 
     rail.querySelectorAll('[data-hit]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
+        if(btn.dataset.mode) return;
+        if(btn.dataset.hit==='#scriptDock') {
+          if(MW.S.mode==='pro') {MW.setDockCollapsed(false); MW.Editor.setMode('code');document.querySelector('#codeInput')?.focus();}
+          else {if(MW.S.mode!=='normal') await MW.setMode('normal');await window.MWEcho.openScript();document.querySelector('.rgl-input')?.focus();}
+          return;
+        }
+        if(btn.dataset.hit==='#library' && MW.S.mode!=='pro') {
+          if(MW.S.mode!=='normal') await MW.setMode('normal');
+          window.MWEcho.open({id:'media-Background',kind:'media',type:'Background'});return;
+        }
+        if(btn.dataset.hit==='#playBtn' && MW.S.mode==='normal') {await MW.setMode('pro');MW.play();return;}
         const target = document.querySelector(btn.dataset.hit);
         if (target) {
           // 触发已有按钮的逻辑；非按钮元素则聚焦/滚动

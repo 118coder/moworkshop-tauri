@@ -38,3 +38,10 @@ tools/parity/rust_media_export.txt
 tools/parity/new_media_lines.json
 tools/parity/parity_report.json
 tools/parity/_rgpj_*.rgpj
+
+# 本地试映副本、界面参考和自动生成的中间文件
+/内部测试/
+/.build-tmp/
+/UI参考用-禁止删除/
+/src-tauri/gen/
+**/.webview/

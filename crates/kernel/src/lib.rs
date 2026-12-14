@@ -5,7 +5,6 @@ pub mod echo_log;
 pub mod error;
 pub mod export;
 pub mod formulas;
-pub mod snippets;
 pub mod importer;
 pub mod layout;
 pub mod media;
@@ -14,8 +13,10 @@ pub mod motion;
 pub mod perf;
 pub mod project;
 pub mod render;
-pub mod richtext;
 pub mod rgpj;
+pub mod richtext;
+pub mod smart;
+pub mod snippets;
 pub mod syntax;
 pub mod timeline;
 
@@ -32,7 +33,11 @@ pub struct Build {
 
 pub fn build(doc: &ProjectDoc) -> Build {
     let (project, timeline, diagnostics) = project::compile_doc(doc);
-    Build { project, timeline, diagnostics }
+    Build {
+        project,
+        timeline,
+        diagnostics,
+    }
 }
 
 /// 给前端的工程摘要（不含完整时间轴，减小包体）
@@ -40,16 +45,27 @@ pub fn summary(b: &Build) -> Value {
     let tl = &b.timeline;
     let mut media_by_type: std::collections::BTreeMap<String, Vec<String>> = Default::default();
     for m in &b.project.media {
-        media_by_type.entry(m.media_type.clone()).or_default().push(m.name.clone());
+        media_by_type
+            .entry(m.media_type.clone())
+            .or_default()
+            .push(m.name.clone());
     }
-    let characters: Vec<Value> = b.project.characters.rows.iter().map(|r| json!({
-        "name": r.name, "subtype": r.subtype,
-        "animation": r.get("Animation").unwrap_or("NA"),
-        "bubble": r.get("Bubble").unwrap_or("NA"),
-        "speechRate": r.get("SpeechRate").and_then(|s| s.parse::<f64>().ok()),
-        "color": layout::color_for(&r.name),
-        "portraits": b.project.portraits.get(&r.name),
-    })).collect();
+    let characters: Vec<Value> = b
+        .project
+        .characters
+        .rows
+        .iter()
+        .map(|r| {
+            json!({
+                "name": r.name, "subtype": r.subtype,
+                "animation": r.get("Animation").unwrap_or("NA"),
+                "bubble": r.get("Bubble").unwrap_or("NA"),
+                "speechRate": r.get("SpeechRate").and_then(|s| s.parse::<f64>().ok()),
+                "color": layout::color_for(&r.name),
+                "portraits": b.project.portraits.get(&r.name),
+            })
+        })
+        .collect();
     let mut media_assets = serde_json::Map::new();
     for m in &b.project.media {
         if let Some(fp) = m.s("filepath").or_else(|| m.s("image")) {
@@ -125,7 +141,7 @@ pub fn catalog() -> Value {
         "shortcuts": [
             ["Space", "播放 / 暂停"], ["← →", "前后一帧"], ["Shift+← →", "前后一秒"],
             ["Ctrl+Z / Ctrl+Shift+Z", "撤销 / 重做"], ["Ctrl+S", "保存工程"], ["Ctrl+E", "导出"],
-            ["Ctrl+K", "命令面板"], ["1 / 2 / 3", "简易 / 普通 / 专业模式"], ["F", "全屏预览"]
+            ["Ctrl+K", "命令面板"], ["1 / 2 / 3 / 4", "普通 / 专业 / AVG / 演出台"], ["F", "专注舞台"]
         ]
     })
 }
@@ -140,9 +156,27 @@ mod tests {
         let b = build(&doc);
         assert!(b.timeline.total_frames > 0);
         assert!(!b.timeline.segments.is_empty());
-        // 示例故意留了 3 个可修复问题
-        let all = b.diagnostics.errors.len() + b.diagnostics.warnings.len();
-        assert!(all >= 3, "expected seeded diagnostics, got {}", all);
+        assert!(
+            b.diagnostics.errors.is_empty() && b.diagnostics.warnings.is_empty(),
+            "{:?}",
+            b.diagnostics
+        );
+        assert!(b.timeline.segments.iter().any(|s| s
+            .scene
+            .props
+            .iter()
+            .any(|p| p.key == "prop:watch")));
+        let practice = build(&project::troubleshooting_doc()).diagnostics;
+        for code in ["E_CHAR_404", "W_CHAR_SUBTYPE", "W_MEDIA_404"] {
+            assert!(
+                practice
+                    .errors
+                    .iter()
+                    .chain(&practice.warnings)
+                    .any(|e| e.code == code),
+                "{practice:?}"
+            );
+        }
         let compat = export::export_rgl(&b.project, true);
         let again = syntax::parse_rgl(&compat).unwrap();
         assert!(again.len() >= b.project.script.len());
@@ -153,7 +187,13 @@ mod tests {
         let old = "[A]:一\n[B]:二\n[C]:三";
         let new = "[X]:零\n[A]:一\n[B]:二\n[C]:三";
         let mut ov = Overrides::default();
-        ov.lines.insert("2".into(), LineOverride { duration: Some(42), ..Default::default() });
+        ov.lines.insert(
+            "2".into(),
+            LineOverride {
+                duration: Some(42),
+                ..Default::default()
+            },
+        );
         let mapped = project::remap_overrides(old, new, &ov);
         assert_eq!(mapped.lines.get("3").unwrap().duration, Some(42));
     }
