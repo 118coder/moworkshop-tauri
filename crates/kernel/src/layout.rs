@@ -57,6 +57,8 @@ pub struct BubbleGeom {
     pub main_hp_style: Option<HpLabelStyle>,
     pub glyphs: BTreeMap<String, String>,
     pub glyph_scale: f64,
+    pub vertical_align: String,
+    pub line_num_est: f64,
 }
 
 /// ChatWindow 母窗的固定版面。消息本身仍由 `bubble_geom` 计算各自的子气泡样式。
@@ -119,6 +121,8 @@ pub fn default_bubble(tail: &str) -> BubbleGeom {
             main_hp_style: None,
             glyphs: BTreeMap::new(),
             glyph_scale: 1.0,
+            vertical_align: String::new(),
+            line_num_est: 0.0,
         },
         "caption" => BubbleGeom {
             x: 250.0,
@@ -154,6 +158,8 @@ pub fn default_bubble(tail: &str) -> BubbleGeom {
             main_hp_style: None,
             glyphs: BTreeMap::new(),
             glyph_scale: 1.0,
+            vertical_align: String::new(),
+            line_num_est: 0.0,
         },
         _ => BubbleGeom {
             x: 100.0,
@@ -189,6 +195,8 @@ pub fn default_bubble(tail: &str) -> BubbleGeom {
             main_hp_style: None,
             glyphs: BTreeMap::new(),
             glyph_scale: 1.0,
+            vertical_align: String::new(),
+            line_num_est: 0.0,
         },
     }
 }
@@ -542,8 +550,15 @@ pub fn bubble_geom(
         g.x = x;
         g.y = y;
     }
+    let mut no_bubble_image = false;
     if let Some(img) = m.s("filepath").or_else(|| m.s("image")) {
-        if img != "None" && !img.is_empty() {
+        if img.eq_ignore_ascii_case("empty") || img.eq_ignore_ascii_case("notetext") {
+            no_bubble_image = true;
+            g.image = String::new();
+            g.shape = "none".into();
+            g.name_plate = false;
+            g.caption = false;
+        } else if !img.eq_ignore_ascii_case("none") && !img.is_empty() {
             g.image = img.to_string();
             g.image_scale = m.f("scale").unwrap_or(1.0);
             g.shape = "image".into();
@@ -568,6 +583,12 @@ pub fn bubble_geom(
         g.header_y = y;
     }
     g.line_distance = m.f("line_distance").unwrap_or(1.2);
+    if let Some(s) = m.s("vertical_align") {
+        g.vertical_align = s.to_string();
+    }
+    if let Some(n) = m.f("line_num_est") {
+        g.line_num_est = n.max(0.0);
+    }
     if let Some(s) = m.s("align") {
         g.align = s.to_string();
     }
@@ -590,6 +611,7 @@ pub fn bubble_geom(
     }
     if let Some(t) = m.s("Header_Text").and_then(|n| text_media(project, n)) {
         g.header_font_size = t.f("fontsize").unwrap_or(g.header_font_size);
+        let h_limit = t.i("line_limit").unwrap_or(0).max(0) as usize;
         if let Some(c) = media_color(t) {
             g.header_color = c;
         }
@@ -604,6 +626,7 @@ pub fn bubble_geom(
             rotate: rot,
             align,
             font_size: g.header_font_size,
+            line_limit: h_limit,
             color: g.header_color.clone(),
             target,
             hp_style: ht_hp,
@@ -644,6 +667,7 @@ pub fn bubble_geom(
             let fsize = tm
                 .and_then(|t| t.f("fontsize").or_else(|| t.f("font_size")))
                 .unwrap_or(g.header_font_size);
+            let h_limit = tm.and_then(|t| t.i("line_limit")).unwrap_or(0).max(0) as usize;
             let color = tm
                 .and_then(media_color)
                 .unwrap_or_else(|| g.header_color.clone());
@@ -661,6 +685,7 @@ pub fn bubble_geom(
                 rotate: rot,
                 align,
                 font_size: fsize,
+                line_limit: h_limit,
                 color,
                 target,
                 hp_style,
@@ -698,6 +723,16 @@ pub fn bubble_geom(
             .get("caption")
             .map(|v| v.as_bool().unwrap_or(v.as_str() == Some("true")))
             .unwrap_or(g.caption);
+    }
+    if no_bubble_image && m.pair("size").is_none() && m.f("width").or_else(|| m.f("w")).is_none() {
+        let stage_w = project.config.width.max(1) as f64;
+        let stage_h = project.config.height.max(1) as f64;
+        g.w = if g.text_x > 0.0 && g.x + g.text_x < stage_w - 80.0 {
+            (stage_w - g.x - g.text_x).max(g.w)
+        } else {
+            (stage_w - g.x).max(400.0)
+        };
+        g.h = (stage_h - g.y).max(160.0);
     }
     g.effect = effect.to_string();
     let _ = text;

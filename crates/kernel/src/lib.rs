@@ -69,10 +69,38 @@ pub fn summary(b: &Build) -> Value {
         .collect();
     let mut media_assets = serde_json::Map::new();
     for m in &b.project.media {
-        if let Some(fp) = m.s("filepath").or_else(|| m.s("image")) {
-            if !fp.is_empty() && fp != "None" {
-                media_assets.insert(m.name.clone(), Value::String(fp.to_string()));
+        let mut resolved = m
+            .s("filepath")
+            .or_else(|| m.s("image"))
+            .filter(|fp| {
+                !fp.is_empty()
+                    && !matches!(
+                        fp.to_ascii_lowercase().as_str(),
+                        "none" | "na" | "empty" | "black" | "white" | "greenscreen" | "notetext"
+                    )
+            })
+            .map(str::to_string);
+        if resolved.is_none() && m.media_type == "GroupedAnimation" {
+            if let Some(arr) = m.args.get("subanimation_list").and_then(|v| v.as_array()) {
+                for item in arr {
+                    let cname = item
+                        .as_str()
+                        .unwrap_or("")
+                        .trim()
+                        .trim_start_matches('$');
+                    if let Some(sub) = b.project.media.iter().find(|x| x.name == cname) {
+                        if let Some(sfp) = sub.s("filepath").or_else(|| sub.s("image")) {
+                            if !sfp.is_empty() && !sfp.eq_ignore_ascii_case("none") && !sfp.eq_ignore_ascii_case("empty") {
+                                resolved = Some(sfp.to_string());
+                                break;
+                            }
+                        }
+                    }
+                }
             }
+        }
+        if let Some(fp) = resolved {
+            media_assets.insert(m.name.clone(), Value::String(fp));
         }
     }
     json!({

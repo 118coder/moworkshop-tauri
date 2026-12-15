@@ -319,6 +319,7 @@
     $('#exportBtn').onclick = () => MW.Dialogs.openExport();
     $('#importBtn').onclick = () => MW.Dialogs.openImport();
     $('#workshopBtn').onclick = () => MW.Dialogs.openWorkshop();
+    bindWindowControls();
 
     // 舞台工具
     $('#gridBtn').onclick = () => toggleView('grid');
@@ -350,6 +351,7 @@
       $$('#qualitySeg button').forEach((x) => x.classList.toggle('active', x === b));
       MW.S.view.quality = b.dataset.q;
       MW.Stage.invalidate();
+      MW.Stage.draw?.(MW.S.time);
     });
     $('#soundBtn').onclick = () => {
       MW.S.sound = !MW.S.sound;
@@ -467,6 +469,84 @@
     MW.on('save-state', () => updateChrome());
     MW.on('meta', () => { $('#projectName').textContent = MW.S.doc.meta.name; document.title = (new URLSearchParams(location.search).get('desktop') === '1' ? 'MoWorkshop · ' : '') + MW.S.doc.meta.name + ' · 摸工坊'; });
     window.addEventListener('beforeunload', (e) => { if (MW.S.ui.dirty || MW.Composer?.unsaved) { e.preventDefault(); e.returnValue = ''; } });
+  }
+
+  /** 无边框桌面窗口（Tauri 2）控制：最小化、最大化/还原、关闭、顶栏拖拽与四边调整尺寸 */
+  function bindWindowControls() {
+    const getWin = () => window.__TAURI__?.window?.getCurrentWindow?.();
+    const isTauri = !!getWin() || new URLSearchParams(location.search).has('tauri');
+    const wrap = $('#winControls');
+    if (!isTauri || !wrap) return;
+    document.body.dataset.frameless = '1';
+    wrap.hidden = false;
+
+    const minBtn = $('#winMinBtn');
+    const maxBtn = $('#winMaxBtn');
+    const closeBtn = $('#winCloseBtn');
+    let maximized = false;
+
+    const syncMax = async () => {
+      const w = getWin();
+      if (!w || !maxBtn) return;
+      try {
+        maximized = !!(await w.isMaximized());
+        const use = maxBtn.querySelector('use');
+        if (use) use.setAttribute('href', maximized ? '#i-win-restore' : '#i-win-max');
+        maxBtn.dataset.tip = maximized ? '向下还原' : '最大化';
+        maxBtn.setAttribute('aria-label', maximized ? '向下还原' : '最大化');
+      } catch (e) {}
+    };
+
+    if (minBtn) minBtn.onclick = () => { try { getWin()?.minimize(); } catch (e) {} };
+    if (maxBtn) maxBtn.onclick = async () => {
+      const w = getWin();
+      if (!w) return;
+      try { await w.toggleMaximize(); } catch (e) {}
+      await syncMax();
+    };
+    if (closeBtn) closeBtn.onclick = () => { try { getWin()?.close(); } catch (e) {} };
+
+    // 顶栏空白区域由 Tauri data-tauri-drag-region="deep" 负责拖拽与双击最大化；
+    // 四边 5px 热区负责无边框缩放（未最大化时启用）
+    const hitEdge = (e) => {
+      if (maximized || !getWin()?.startResizeDragging) return '';
+      const edge = 5, x = e.clientX, y = e.clientY, W = window.innerWidth, H = window.innerHeight;
+      const n = y <= edge, s = y >= H - edge, w = x <= edge, r = x >= W - edge;
+      if (n && w) return 'NorthWest';
+      if (n && r) return 'NorthEast';
+      if (s && w) return 'SouthWest';
+      if (s && r) return 'SouthEast';
+      if (n) return 'North';
+      if (s) return 'South';
+      if (w) return 'West';
+      if (r) return 'East';
+      return '';
+    };
+    const cursorMap = {
+      North: 'n-resize', South: 's-resize', West: 'w-resize', East: 'e-resize',
+      NorthWest: 'nw-resize', NorthEast: 'ne-resize', SouthWest: 'sw-resize', SouthEast: 'se-resize',
+    };
+    let activeCursor = '';
+    window.addEventListener('mousemove', (e) => {
+      const next = cursorMap[hitEdge(e)] || '';
+      if (next !== activeCursor) {
+        activeCursor = next;
+        document.documentElement.style.cursor = next;
+      }
+    }, true);
+    window.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      const dir = hitEdge(e);
+      if (!dir) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try { getWin()?.startResizeDragging(dir); } catch (err) {}
+    }, true);
+
+    const w = getWin();
+    if (w?.onResized) { try { w.onResized(() => { syncMax(); }); } catch (e) {} }
+    window.addEventListener('resize', () => { syncMax(); });
+    setTimeout(syncMax, 80);
   }
 
   /* 开关的键盘可达性：.toggle 是 div，Tab 键原本停不上去。
@@ -623,9 +703,11 @@
     if (S.ui.compileError) {
       cs.title = String(S.ui.compileError) + ' · 点击查看问题清单';
       cs.classList.add('clickable');
+      cs.setAttribute('data-tauri-drag-region', 'false');
     } else {
       cs.removeAttribute('title');
       cs.classList.remove('clickable');
+      cs.removeAttribute('data-tauri-drag-region');
     }
     const chip = $('#projectChip');
     if (chip) chip.classList.toggle('dirty', !!S.ui.dirty);

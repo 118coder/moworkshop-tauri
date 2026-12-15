@@ -252,7 +252,7 @@
       // 图片主框是用户的原始构图，不自动平移整张底图。
       if(b.persistent||!b.image)place(b,blocks,heads,b.persistent?bodies:[]);
       const above=b.namePlate&&b.header&&!b.image?30:0;
-      blocks.push({...b,y:b.y-above,h:b.h+above});
+      if(!(b.persistent&&b.w>=W-8&&b.h>=H-8))blocks.push({...b,y:b.y-above,h:b.h+above});
     }
     return items;
   }

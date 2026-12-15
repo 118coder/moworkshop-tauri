@@ -207,28 +207,101 @@ body[data-mode="normal"] .rgl-ctx button span {
   font-family: var(--font-mono);
 }
 
-body[data-mode="normal"] .rgl-popup .rgl-sep {
-  background: var(--line-1);
-}
-
-/* ---------- 5. 行内预览浮层 ---------- */
-body[data-mode="normal"] .rgl-linepreview {
-  background: var(--bg-raised);
-  color: var(--fg-1);
+body[data-mode="normal"] .rgl-ctx-preview {
+  background: var(--bg-sunken);
   border: 1px solid var(--line-1);
-  border-radius: var(--r-3);
-  box-shadow: var(--shadow-2);
+  border-radius: var(--r-2);
 }
 
-body[data-mode="normal"] .rgl-linepreview .lp-no {
+body[data-mode="normal"] .rgl-ctx-preview:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+
+body[data-mode="normal"] .rgl-ctx-meta b {
+  font-size: var(--fs-1);
+  font-weight: var(--fw-semibold);
+  color: var(--fg-1);
+}
+
+body[data-mode="normal"] .rgl-ctx-meta span {
   font-size: var(--fs-1);
   color: var(--fg-3);
 }
 
-body[data-mode="normal"] .rgl-linepreview pre {
+body[data-mode="normal"] .rgl-popup .rgl-sep {
+  background: var(--line-1);
+}
+
+/* ---------- 5. 行内预览浮层（普通/专业剧本共用） ---------- */
+.rgl-linepreview {
+  background: var(--bg-raised);
+  color: var(--fg-1);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-3);
+  box-shadow: var(--shadow-3);
+}
+
+.rgl-linepreview .lp-no {
+  font-size: var(--fs-1);
+  font-weight: var(--fw-semibold);
+  color: var(--accent-ink);
+}
+
+.rgl-linepreview .lp-meta {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+
+.rgl-linepreview .lp-close {
+  border: 0;
+  background: transparent;
+  color: var(--fg-3);
+  border-radius: var(--r-2);
+  font-size: var(--fs-3);
+}
+
+.rgl-linepreview .lp-close:hover {
+  background: var(--hover);
+  color: var(--fg-1);
+}
+
+.rgl-linepreview .lp-stage {
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-2);
+}
+
+.rgl-linepreview pre {
   font-family: var(--font-mono);
   font-size: var(--fs-2);
   line-height: var(--lh);
+  color: var(--fg-2);
+}
+
+.rgl-linepreview .lp-btn {
+  border: 1px solid var(--line-2);
+  background: var(--bg-surface);
+  color: var(--fg-1);
+  border-radius: var(--r-2);
+  font-size: var(--fs-1);
+}
+
+.rgl-linepreview .lp-btn:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.rgl-linepreview .lp-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg-on-accent);
+  font-weight: var(--fw-semibold);
+}
+
+.rgl-linepreview .lp-btn.primary:hover {
+  background: var(--accent-hover);
 }
 
 /* ---------- 6. 查找条 ---------- */

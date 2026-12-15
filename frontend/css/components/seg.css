@@ -35,6 +35,9 @@
 .topbar .seg.mode-switch { border-radius: var(--r-pill); background: var(--bg-sunken); }
 .topbar .seg.mode-switch button { border-radius: var(--r-pill); padding-inline: 13px; }
 .topbar .seg.mode-switch button.active { border-radius: var(--r-pill); }
+@media (max-width: 1180px) {
+  .topbar .seg.mode-switch button { padding-inline: 8px; }
+}
 
 /* ---------- 面板页签：素材库 / 剧本坞 / 检查器 ---------- */
 .lib-tab, .dock-tab, .insp-tab {

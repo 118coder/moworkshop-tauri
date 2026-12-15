@@ -17,10 +17,9 @@ button:not(:disabled),[role=button]:not([aria-disabled=true]),a[href],summary,se
 /* ---------- 外壳：顶栏是工作上下文，工具栏不抢画面 ---------- */
 #app{background:var(--bg-app);color:var(--fg-1)}
 #app .topbar{background:var(--pr-bar);border-bottom:1px solid var(--line-2);box-shadow:none;padding-inline:10px;gap:6px}
-#app .brand{gap:8px;min-width:max-content;padding-right:4px}
-#app .brand-mark,#app .brand .brand-mark{width:30px;height:30px;color:var(--accent);background:transparent}
-#app .brand-name{font-size:15px;line-height:1.2;font-weight:650;letter-spacing:.015em;color:var(--fg-1)}
-#app .brand-sub,#app .brand-ver{display:none}
+#app .win-controls .win-btn{width:30px;height:30px;border-radius:4px;color:var(--fg-2)}
+#app .win-controls .win-btn:hover{background:var(--hover);color:var(--fg-1)}
+#app .win-controls .win-close:hover{background:var(--danger);color:var(--fg-on-accent)}
 #app #projectChip{height:30px;min-width:58px;max-width:16vw;padding:0 9px;gap:7px;border:1px solid transparent;border-radius:var(--r-3);background:transparent;box-shadow:none;color:var(--fg-1)}
 #app #projectChip:hover{background:var(--hover);border-color:var(--line-1)}
 #app #projectChip .name{font-weight:550;color:var(--fg-1);max-width:11vw}
@@ -178,7 +177,7 @@ body[data-mode=pro] .stage-topbar .stage-badge :is(span,b){color:var(--pr-stage-
 #echoNormal .en-card:hover{border-color:var(--line-2);background:var(--pr-card-hover)}
 #echoNormal .en-card.sel,#echoNormal .en-card.active{border-color:var(--accent-line);background:var(--accent-soft);box-shadow:inset 0 2px var(--accent)}
 #echoNormal .en-card .head{background:var(--pr-panel-head);color:var(--fg-1);font-weight:600}
-#echoNormal .en-right .en-group-head{color:var(--fg-2);font-weight:650}
+#echoNormal .en-right .en-group-head{color:var(--accent-ink);font-weight:650;border-bottom:1.5px solid var(--accent)}
 #echoNormal .en-row{border-bottom:1px solid color-mix(in srgb,var(--line-1) 82%,transparent)}
 #echoNormal .en-row>label{color:var(--fg-3)}
 #echoNormal .en-row .val{color:var(--fg-1)}
@@ -309,7 +308,8 @@ body[data-mode=pro] .stage-topbar .stage-badge :is(span,b){color:var(--pr-stage-
 /* ---------- 紧凑窗口与减少动态效果 ---------- */
 @media(max-width:1360px){#app .topbar{padding-inline:7px;gap:4px}#app #modeSwitch button{padding-inline:8px}#app #projectChip{padding-inline:6px}}
 @media(max-width:1250px){#echoNormal .en-toolbar{height:auto;min-height:34px;flex-wrap:wrap;gap:4px 7px;padding:4px 7px}#echoNormal .en-search{flex:1 1 160px;min-width:130px}#echoNormal .en-search input{flex:1 1 auto;width:auto;min-width:96px}#echoNormal .en-toolbar .en-check{flex:0 0 auto;white-space:nowrap}}
-@media(max-width:1190px){#app .brand{display:none}#app #modeSwitch{margin:0}#app #modeSwitch button{padding-inline:7px}#app #exportBtn{padding-inline:9px}}
+@media(max-width:1190px){#app #modeSwitch{margin:0}#app #modeSwitch button{padding-inline:7px}#app #exportBtn{padding-inline:9px}}
+@media(max-width:1000px){#app #projectChip{max-width:84px;padding-inline:5px}#app #swWork,#app #historyBtn,#app #aiBtn,#app #mcpBtn,#app .top-actions .sep{display:none}#app #modeSwitch button{padding-inline:6px}#app #commandLanguage{padding-inline:5px}}
 @media(prefers-reduced-motion:reduce){#app *,#app *:before,#app *:after,#modalRoot *,#modalRoot *:before,#modalRoot *:after,#composer *,#composer *:before,#composer *:after,#avgStudio *,#avgStudio *:before,#avgStudio *:after{scroll-behavior:auto;animation-duration:.01ms;animation-iteration-count:1;transition-duration:.01ms}}
 }
 

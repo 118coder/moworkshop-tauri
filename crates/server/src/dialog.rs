@@ -23,12 +23,30 @@ pub fn pick(args: &Value) -> Result<Value, String> {
         .as_str()
         .filter(|s| s.contains('|'))
         .unwrap_or("所有文件 (*.*)|*.*");
-    let initial = args["initialDir"]
+    let initial_clean = args["initialDir"]
         .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty() && Path::new(s).exists())
+        .map(crate::clean_user_path)
+        .unwrap_or_default();
+    let initial_buf = {
+        let p = Path::new(&initial_clean);
+        if initial_clean.is_empty() {
+            None
+        } else if p.is_dir() {
+            Some(p.to_path_buf())
+        } else if p.is_file() {
+            p.parent().filter(|pp| pp.is_dir()).map(Path::to_path_buf)
+        } else {
+            p.parent().filter(|pp| pp.is_dir()).map(Path::to_path_buf)
+        }
+    };
+    let initial = initial_buf
+        .as_ref()
+        .and_then(|p| p.to_str())
         .unwrap_or("");
-    let default_name = args["defaultName"].as_str().unwrap_or("");
+    let default_name = args["defaultName"]
+        .as_str()
+        .map(crate::clean_user_path)
+        .unwrap_or_default();
 
     #[cfg(not(windows))]
     {
@@ -39,10 +57,12 @@ pub fn pick(args: &Value) -> Result<Value, String> {
     #[cfg(windows)]
     {
         let mut script = String::from(
-            "Add-Type -AssemblyName System.Windows.Forms;\n\
+            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;\n\
+             Add-Type -AssemblyName System.Windows.Forms;\n\
              [System.Windows.Forms.Application]::EnableVisualStyles();\n\
              $owner = New-Object System.Windows.Forms.Form;\n\
-             $owner.TopMost = $true;\n",
+             $owner.TopMost = $true;\n\
+             $picked = '';\n",
         );
         match kind {
             "open" | "files" => {
@@ -59,11 +79,11 @@ pub fn pick(args: &Value) -> Result<Value, String> {
                     script.push_str(&format!("$d.InitialDirectory = {};\n", ps_quote(initial)));
                 }
                 if !default_name.is_empty() {
-                    script.push_str(&format!("$d.FileName = {};\n", ps_quote(default_name)));
+                    script.push_str(&format!("$d.FileName = {};\n", ps_quote(&default_name)));
                 }
                 script.push_str(
                     "if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {\n\
-                       [Console]::Out.Write(($d.FileNames -join \"`n\"))\n\
+                       $picked = ($d.FileNames -join \"`n\")\n\
                      }\n",
                 );
             }
@@ -79,11 +99,11 @@ pub fn pick(args: &Value) -> Result<Value, String> {
                     script.push_str(&format!("$d.InitialDirectory = {};\n", ps_quote(initial)));
                 }
                 if !default_name.is_empty() {
-                    script.push_str(&format!("$d.FileName = {};\n", ps_quote(default_name)));
+                    script.push_str(&format!("$d.FileName = {};\n", ps_quote(&default_name)));
                 }
                 script.push_str(
                     "if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {\n\
-                       [Console]::Out.Write($d.FileName)\n\
+                       $picked = $d.FileName\n\
                      }\n",
                 );
             }
@@ -99,13 +119,19 @@ pub fn pick(args: &Value) -> Result<Value, String> {
                 }
                 script.push_str(
                     "if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {\n\
-                       [Console]::Out.Write($d.SelectedPath)\n\
+                       $picked = $d.SelectedPath\n\
                      }\n",
                 );
             }
         }
-        script.push_str("$owner.Dispose();\n");
+        script.push_str(
+            "$owner.Dispose();\n\
+             if ($picked) {\n\
+               [Console]::Out.Write([Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($picked)))\n\
+             }\n",
+        );
 
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
         use std::os::windows::process::CommandExt;
         let encoded = encode_utf16le_base64(&script);
         let out = Command::new("powershell.exe")
@@ -127,19 +153,24 @@ pub fn pick(args: &Value) -> Result<Value, String> {
                 err
             });
         }
-        let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if raw.is_empty() {
+        let b64 = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if b64.is_empty() {
             return Ok(json!({ "ok": true, "cancelled": true, "path": "", "paths": [] }));
         }
+        let bytes = STANDARD
+            .decode(b64.as_bytes())
+            .map_err(|e| format!("系统选择框路径解码失败：{e}"))?;
+        let raw = String::from_utf8(bytes)
+            .map_err(|e| format!("系统选择框返回了无效 UTF-8 路径：{e}"))?;
         let paths: Vec<String> = raw
             .lines()
-            .map(|l| l.trim().to_string())
+            .map(crate::clean_user_path)
             .filter(|l| !l.is_empty())
             .collect();
         let first = paths.first().cloned().unwrap_or_default();
         Ok(json!({
             "ok": true,
-            "cancelled": false,
+            "cancelled": paths.is_empty(),
             "path": first,
             "paths": paths,
         }))
@@ -167,5 +198,29 @@ mod tests {
             encode_utf16le_base64("Write-Host 'hi'"),
             "VwByAGkAdABlAC0ASABvAHMAdAAgACcAaABpACcA"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn powershell_utf8_base64_preserves_chinese_path_with_spaces() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        use std::os::windows::process::CommandExt;
+        let expected = r"D:\跑团\朝夜之馆 2760367610\工程\朝夜之馆\朝夜之馆.rgpj";
+        let script = format!(
+            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;\n\
+             $p = {};\n\
+             [Console]::Out.Write([Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($p)));",
+            ps_quote(expected)
+        );
+        let out = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encode_utf16le_base64(&script)])
+            .creation_flags(0x0800_0000)
+            .output()
+            .expect("powershell executes");
+        assert!(out.status.success());
+        let b64 = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let bytes = STANDARD.decode(b64.as_bytes()).expect("valid base64");
+        let got = String::from_utf8(bytes).expect("valid utf8");
+        assert_eq!(got, expected);
     }
 }

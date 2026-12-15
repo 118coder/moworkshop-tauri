@@ -148,7 +148,8 @@
       $('#prefApply').onclick=()=>{const next={...base};for(const el of changes.querySelectorAll('input:checked'))next[el.value]=encode(result[el.value]);commit(next,base);};
     }
     for(const k of controls){const el=$(`[data-replay="${k}"]`),f=fields[k];el.onchange=()=>{
-      const v=f.integer?el.valueAsNumber:f.range?el.valueAsNumber/100:f.opts===bool?el.value==='true':el.value;
+      const v=f.integer?el.valueAsNumber:f.range?el.valueAsNumber/100:f.opts===bool?el.value==='true':f.pathLike&&MW.cleanPath?MW.cleanPath(el.value):el.value;
+      if(f.pathLike&&typeof v==='string'&&el.value!==v)el.value=v;
       if(!valid(f,v)){message(f.integer?'请输入 0 到 51 的整数。':f.range?`请输入 ${f.range[0]} 到 ${f.range[1]} 之间的百分数。`:'字符长度超限或含不支持的控制符。');sync();return;}
       const base=snapshot();commit({...base,[k]:encode(v)},base);
     };}

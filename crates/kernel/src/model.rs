@@ -691,6 +691,12 @@ fn default_one_f64() -> f64 {
 fn is_default_one_f64(v: &f64) -> bool {
     (*v - 1.0).abs() < 1e-6
 }
+fn is_zero_usize(v: &usize) -> bool {
+    *v == 0
+}
+fn is_zero_f64(v: &f64) -> bool {
+    v.abs() < 1e-9
+}
 
 /// Sprite 精灵立绘的眨眼与口型音量同步元数据。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -751,6 +757,8 @@ pub struct BubbleHeaderSlot {
     pub rotate: f64,
     pub align: String,
     pub font_size: f64,
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub line_limit: usize,
     pub color: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub target: String,
@@ -881,6 +889,10 @@ pub struct BubbleState {
     pub glyph_scale: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub curve_path: Option<CurveTrack>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub vertical_align: String,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub line_num_est: f64,
 }
 
 impl Default for BubbleState {
@@ -928,6 +940,8 @@ impl Default for BubbleState {
             glyphs: BTreeMap::new(),
             glyph_scale: 1.0,
             curve_path: None,
+            vertical_align: String::new(),
+            line_num_est: 0.0,
         }
     }
 }

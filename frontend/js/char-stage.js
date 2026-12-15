@@ -76,8 +76,9 @@
       const chars=allChars(), variants=MW.variantsOf(name), assets=MW.S.summary?.mediaByType?.Animation || [];
       const image=(v)=>{
         const info=MW.charInfo(name,v);
-        const path=info?.portraitPath || MW.assetURL(MW.S.summary?.mediaAssets?.[info?.animation]);
-        return path ? `<img src="${esc(path)}" alt="${esc(v)}">` : '<span>无立绘</span>';
+        const raw=info?.portraitKey || MW.S.summary?.mediaAssets?.[info?.animation] || '';
+        if (raw && !MW.isBuiltinMedia?.(raw)) return MW.imgAttrs(raw, '', `alt="${esc(v)}"`);
+        return info?.portraitPath ? `<img src="${esc(info.portraitPath)}" alt="${esc(v)}">` : '<span>无立绘</span>';
       };
       MW.Dialogs.open({title:'角色与表情', size:'wide',sub:`第 ${line} 行 · 选中表情后可预览，点「应用」才会改台词。`,body:`
         <div class="mw-cast"><nav><input class="input" id="swActorSearch" aria-label="搜索角色" placeholder="姓名 / 拼音首字母">${chars.map(c=>`<button class="btn ${c.name===name?'on':''}" data-cs-char="${esc(c.name)}">${esc(c.name)} · ${c.variants.length}</button>`).join('')}</nav>

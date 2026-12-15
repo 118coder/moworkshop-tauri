@@ -514,6 +514,13 @@
   <path d="M13 19h8" />
   <path d="M3 10a2 2 0 0 0 2 2h3" />
   <path d="M3 5v12a2 2 0 0 0 2 2h3" />
+</g></symbol><symbol id="i-win-min" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" fill="none">
+  <path d="M5 12h14" />
+</g></symbol><symbol id="i-win-max" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" fill="none">
+  <rect x="5" y="5" width="14" height="14" rx="1.5" />
+</g></symbol><symbol id="i-win-restore" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" fill="none">
+  <path d="M8 8V6a1.5 1.5 0 0 1 1.5-1.5H18A1.5 1.5 0 0 1 19.5 6v8.5A1.5 1.5 0 0 1 18 16h-2" />
+  <rect x="4.5" y="8.5" width="11.5" height="11.5" rx="1.5" />
 </g></symbol></defs>
 </svg>
 
@@ -553,16 +560,7 @@
     </button>
   </nav>
 
-  <header class="topbar">
-    <div class="brand" title="摸工坊 · 跑团 Replay 工作台">
-      <div class="brand-mark"><svg><use href="#i-logo"/></svg></div>
-      <div class="brand-text">
-        <div class="brand-name">摸工坊</div>
-        <div class="brand-sub">Replay Atelier</div>
-      </div>
-      <span class="brand-ver">0.3</span>
-    </div>
-
+  <header class="topbar" data-tauri-drag-region="deep">
     <button class="project-chip" id="projectChip" title="工程信息 / 保存与切换">
       <span class="dot"></span>
       <span class="name" id="projectName">雪夜旧宅</span>
@@ -580,7 +578,7 @@
     <button id="commandLanguage" class="btn small ghost" type="button" aria-pressed="true">中文指令</button>
     <button id="swReel" class="btn small ghost" hidden title="本集镜头本 · 逐镜预览与定位"><svg aria-hidden="true"><use href="#i-film"/></svg>镜头本 <span></span></button>
     <button id="swExercise" class="btn small" hidden title="结束练习">练习中，未改原稿 · 结束</button>
-    <div class="top-spacer"></div>
+    <div class="top-spacer" data-tauri-drag-region></div>
     <div class="compile-state" id="compileState"><span class="pulse"></span><span class="txt">编译就绪</span></div>
 
     <div class="top-actions">
@@ -602,6 +600,12 @@
       <button class="btn small ghost" id="swWork" aria-label="工作区布局" title="工作区布局 · 自由分栏、浮动和保存" aria-haspopup="dialog" aria-expanded="false"><svg><use href="#i-panels-top-left"/></svg><span>布局</span></button>
       <button class="icon-btn" id="settingsBtn" data-tip="设置" aria-label="设置"><svg><use href="#i-settings"/></svg></button>
       <button class="btn primary" id="exportBtn"><svg><use href="#i-export"/></svg>导出</button>
+    </div>
+
+    <div class="win-controls" id="winControls" hidden role="group" aria-label="窗口控制">
+      <button class="icon-btn win-btn" id="winMinBtn" type="button" data-tip="最小化" aria-label="最小化"><svg aria-hidden="true"><use href="#i-win-min"/></svg></button>
+      <button class="icon-btn win-btn" id="winMaxBtn" type="button" data-tip="最大化" aria-label="最大化"><svg aria-hidden="true"><use href="#i-win-max"/></svg></button>
+      <button class="icon-btn win-btn win-close" id="winCloseBtn" type="button" data-tip="关闭" aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
   </header>
 

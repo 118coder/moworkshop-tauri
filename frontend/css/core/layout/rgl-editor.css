@@ -41,23 +41,94 @@ body[data-mode="normal"] .rgl-findinfo {
   text-align: center;
 }
 
-body[data-mode="normal"] .rgl-linepreview {
+.rgl-linepreview {
   position: fixed;
   z-index: 9600;
-  min-width: 220px;
-  max-width: 400px;
-  padding: 8px 10px;
+  width: min(420px, 92vw);
+  min-width: 280px;
+  max-width: 440px;
+  padding: 10px 12px;
   pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-body[data-mode="normal"] .rgl-linepreview .lp-no {
-  margin-bottom: 4px;
+.rgl-linepreview[hidden] {
+  display: none;
 }
 
-body[data-mode="normal"] .rgl-linepreview pre {
+.rgl-linepreview.pinned {
+  pointer-events: auto;
+}
+
+.rgl-linepreview .lp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rgl-linepreview .lp-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.rgl-linepreview .lp-no {
+  flex: 0 0 auto;
+}
+
+.rgl-linepreview .lp-meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rgl-linepreview .lp-close {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  cursor: pointer;
+}
+
+.rgl-linepreview .lp-stage {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+}
+
+.rgl-linepreview canvas.lp-canvas,
+body[data-mode="normal"] .rgl-ctx-preview canvas.lp-canvas {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  display: block;
+}
+
+.rgl-linepreview pre {
   margin: 0;
   white-space: pre-wrap;
   word-break: break-all;
+  max-height: 72px;
+  overflow: auto;
+}
+
+.rgl-linepreview .lp-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.rgl-linepreview .lp-btn {
+  height: 26px;
+  padding: 0 10px;
+  cursor: pointer;
 }
 
 body[data-mode="normal"] .en-center.full .rgl-editor {
@@ -167,8 +238,25 @@ body[data-mode="normal"] .rgl-popup button:disabled {
 }
 
 body[data-mode="normal"] .rgl-popup.rgl-ctx {
-  min-width: 200px;
-  max-height: 400px;
+  min-width: 256px;
+  max-width: min(320px, 92vw);
+  max-height: 85vh;
+}
+
+body[data-mode="normal"] .rgl-ctx-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 4px;
+  cursor: pointer;
+}
+
+body[data-mode="normal"] .rgl-ctx-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 body[data-mode="normal"] .rgl-ctx button {

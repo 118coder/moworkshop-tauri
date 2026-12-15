@@ -64,6 +64,7 @@
     modal.root.classList.add('open');
     modal.root.setAttribute('aria-hidden', 'false');
     if (mount) mount(modal.box);
+    MW.hydrateWildcardImgs?.(modal.box);
     const first = modal.box.querySelector('input, textarea, button.primary');
     if (first) setTimeout(() => first.focus(), 60);
     return modal.box;
@@ -116,10 +117,10 @@
 
   /* ---------------- 打开回声工程 ---------------- */
   function openRgpj(initial) {
-    const picked=typeof initial==='string'?initial:'';
+    const fileName = (s) => (MW.cleanPath ? MW.cleanPath(s) : String(s || '').trim().replace(/^["“](.*)["”]$/, '$1').trim());
+    const picked = typeof initial === 'string' ? fileName(initial) : '';
     const cur = MW.S.source || {};
-    const def = picked || cur.path || MW.Atelier?.pref('lastRgpj','') || '';
-    const fileName=s=>String(s||'').trim().replace(/^["“](.*)["”]$/,'$1').trim();
+    const def = fileName(picked || cur.path || MW.Atelier?.pref('lastRgpj','') || '');
     const episodes = picked?[]:MW.S.episodes || [];
     open({
       title: '打开回声工坊工程', eyebrow: '兼容 · .rgpj', size: 'wide',
@@ -150,6 +151,8 @@
         let seq=0;
         const pathValue=()=>{const path=fileName(pathEl.value);pathEl.value=path;return path;};
         pathEl.oninput=()=>{seq++;err.hidden=true;box.querySelector('#rgpjEps').textContent='读取剧集后可指定打开哪一集';};
+        pathEl.onpaste=()=>{setTimeout(()=>{const cleaned=fileName(pathEl.value);if(cleaned!==pathEl.value)pathEl.value=cleaned;},0);};
+        pathEl.onblur=()=>{const cleaned=fileName(pathEl.value);if(cleaned!==pathEl.value)pathEl.value=cleaned;};
         pathEl.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();box.querySelector('#rgpjList').click();}};
         const list = async (ep) => {
           const path=pathValue();if(!path){pathEl.focus();return MW.toast('请先粘贴 .rgpj 工程路径','warn');}
@@ -179,8 +182,8 @@
         };
         box.querySelector('#rgpjBrowse')?.addEventListener('click', async () => {
           try {
-            const r = await MW.api.dialogPick({ kind: 'open', title: '选择回声工坊工程 (.rgpj)', filter: '回声工坊工程 (*.rgpj)|*.rgpj|所有文件 (*.*)|*.*' });
-            if (!r.cancelled && r.path) { pathEl.value = r.path; box.querySelector('#rgpjList').click(); }
+            const r = await MW.api.dialogPick({ kind: 'open', title: '选择回声工坊工程 (.rgpj)', initialDir: pathValue(), filter: '回声工坊工程 (*.rgpj)|*.rgpj|所有文件 (*.*)|*.*' });
+            if (!r.cancelled && r.path) { pathEl.value = fileName(r.path); box.querySelector('#rgpjList').click(); }
           } catch (e) { MW.toast('未能调用系统选择器：' + e.message, 'warn'); }
         });
         box.querySelector('#rgpjOpen').onclick = () => list(null);
@@ -655,6 +658,8 @@
     if (!canvas.captureStream || !window.MediaRecorder) return MW.toast('这个浏览器不支持录制', 'err');
     const mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
     // 画面轨 + 声音轨（BGM/语音/音效经 Web Audio 混合）
+    MW.Stage?.setFullRes?.(true);
+    MW.Stage?.draw?.(MW.S.time);
     const stream = canvas.captureStream(30);
     try {
       const audio = window.MW && MW.Sound && MW.Sound.audioStream && MW.Sound.audioStream();
@@ -691,6 +696,7 @@
     await done;
     recording = false;
     activeRec = null;
+    MW.Stage?.setFullRes?.(false);
     if (recordCancelled) {
       recordCancelled = false;
       set(0, '已取消录制');
@@ -1049,7 +1055,7 @@
         const key = (r.portraits || {})[r.subtype] || '';
         const selected = cur[r.subtype] === key || (r.subtype === (subtype || 'default') && key);
         return `<div class="portrait-cell ${selected ? 'selected' : ''}" data-sub="${esc(r.subtype)}" data-key="${esc(key)}">
-          ${key ? `<img src="${esc(MW.assetURL(key))}" alt="">` : '<div class="dlg-portrait-empty">无图</div>'}
+          ${key && !MW.isBuiltinMedia?.(key) ? MW.imgAttrs(key, '') : '<div class="dlg-portrait-empty">无图</div>'}
           <div class="pn">${esc(r.subtype === 'default' ? '默认' : r.subtype)}</div></div>`;
       }).join('') || '<div class="empty">这个角色没有差分</div>'}</div>`,
       footer: `<span class="tiny">选中的图会写入当前工程的立绘映射，不动原工程文件</span><div class="right"><button class="btn ghost" data-close="1">取消</button></div>`,
@@ -1494,7 +1500,7 @@
 
   function openTour() {
     const steps = [
-      { sel: '.brand', t: '欢迎来到摸工坊', b: '这里是跑团 Replay 工作台：剧本、舞台、时间轴在同一个窗口，改一句立刻看到画面。', pos: 'bottom' },
+      { sel: '#projectChip', t: '欢迎来到摸工坊', b: '这里是跑团 Replay 工作台：剧本、舞台、时间轴在同一个窗口，改一句立刻看到画面。', pos: 'bottom' },
       { sel: '#modeSwitch', t: '四档模式', b: '普通模式写台词、看舞台；专业模式开放全轨道和细参数；AVG 模式按章节 / 片段 / 卡片 编排；演出台挑演出效果、调参数、存成自己的预设。按 1/2/3/4 切换。', pos: 'bottom' },
       { sel: '#libTabs', t: '素材与风格', b: '角色、背景、BGM 都来自工程本身；风格包只改变气质，不改剧本。', pos: 'right' },
       { sel: '#scriptList', t: '台词卡', b: '双击任意一句修改文字，点行选中后舞台/时间轴/检查器同步。问题行会直接标出来，并给一键修复。', pos: 'top' },

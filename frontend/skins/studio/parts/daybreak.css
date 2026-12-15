@@ -9,7 +9,6 @@ body{font-family:"Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;letter-
 #echoRail .rail-btn svg{width:19px;height:19px}#echoRail .rail-btn.active{background:#ffffff24;color:white}#echoRail .rail-btn.active:after{display:none}
 #echoRail .rail-btn:hover{background:var(--rail-hover);color:var(--sw-sun)}
 #app .topbar{background:var(--bg-surface);border:0;border-bottom:1px solid var(--line-1);padding-inline:18px;gap:13px;box-shadow:none;overflow:visible}
-.brand .brand-mark,.brand .brand-ver,.brand .brand-sub{display:none}.brand .brand-name{font-size:17px;letter-spacing:.07em;font-weight:800;color:var(--fg-1)}
 #projectChip{background:none;box-shadow:none;border:none;border-left:1px solid var(--line-2);height:24px;border-radius:0;padding:0 7px 0 14px;gap:7px}
 #projectChip .name{font-size:13px;max-width:10vw;font-weight:500;color:var(--fg-2)}#projectChip .fmt{display:none}#projectChip:after{content:'⌄';color:var(--fg-3);font-size:14px;margin-left:1px}
 #modeSwitch{display:flex;margin:0 0 0 1vw;gap:4px;height:100%;background:none;border:none;box-shadow:none;padding:0;flex:none;overflow:visible}
@@ -100,7 +99,7 @@ body[data-mode=normal] #echoNormal{--echo-paper:var(--sw-frost);--echo-text:#1b2
 #modalRoot .modal{border-radius:17px;box-shadow:var(--shadow-2);border:1px solid var(--line-1)}#modalRoot .modal-head{padding:22px 24px 15px}#modalRoot .modal-title{font-size:20px;letter-spacing:.02em}#modalRoot .eyebrow{display:none}
 #modalRoot .modal-body{padding-inline:24px}#modalRoot .modal-foot{padding:15px 24px}
 @media(max-width:1450px){#modeSwitch{margin:0;gap:0}#modeSwitch button{padding-inline:12px}#app .topbar{gap:8px;padding-inline:12px}#mcpBtn{display:none}.top-actions{gap:2px}#composer .cm-mode button{padding-inline:8px}#composer .cm-tools small{display:none}#proQuick .pro-quick-items [data-pf-quick]:nth-of-type(n+5){display:none}}
-@media(max-width:1250px){#modeSwitch button{padding-inline:10px}#aiBtn,.brand,#projectChip .dot{display:none}#app .topbar{padding-inline:10px;gap:7px}#projectChip{padding:0;border:0}#composer #cmHead{gap:6px}#composer .cm-mode button{padding-inline:7px}#composer #cmTitle{min-width:95px;width:12vw}#composer .cm-state{display:none}#composer .cm-duration{margin:0}#composer #cmDuration{width:61px}#proQuick .pro-quick-items [data-pf-quick]{display:none}}
+@media(max-width:1250px){#modeSwitch button{padding-inline:10px}#aiBtn,#projectChip .dot{display:none}#app .topbar{padding-inline:10px;gap:7px}#projectChip{padding:0;border:0}#composer #cmHead{gap:6px}#composer .cm-mode button{padding-inline:7px}#composer #cmTitle{min-width:95px;width:12vw}#composer .cm-state{display:none}#composer .cm-duration{margin:0}#composer #cmDuration{width:61px}#proQuick .pro-quick-items [data-pf-quick]{display:none}}
 @media(max-width:1100px){#modeSwitch button svg,#composer .cm-mode svg,#historyBtn,#stHint{display:none}#modeSwitch button{font-size:13px;padding-inline:9px}#app .topbar{gap:5px;padding-inline:6px}#composer .cm-tools{gap:1px;padding-inline:6px}#composer .cm-mode button{padding-inline:5px}#app .topbar{overflow-x:auto}#exportBtn{padding-inline:9px}body[data-mode=avg]:not([data-avg-view=perf]) #avgStudio:not(.perf-full){grid-template-columns:158px minmax(290px,1fr) minmax(320px,37vw);--sw-view:clamp(196px,calc(20.5vw + 50px),51%)}}
 @media(max-height:745px){:root{--top-h:48px;--status-h:24px}#composer{--cm-height:190px}#composer .cm-row{height:29px}}
 @media(prefers-reduced-motion:reduce){button:enabled{transition:none}}
@@ -160,8 +159,8 @@ body[data-mode=pro] #scriptDock{container:scriptSheet / inline-size}
 }
 @layer skin {
 #app .topbar{gap:10px;padding-inline:14px;white-space:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
-#app .topbar :is(.brand,.brand-name,.brand-text,.top-actions,#modeSwitch){flex-shrink:0;white-space:nowrap;line-height:1.3}
-#app .topbar .brand{min-width:max-content}#projectChip{min-width:56px;flex:0 1 auto;overflow:hidden}#projectChip .name,#swEpisodes span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#app .topbar :is(.top-actions,.win-controls,#modeSwitch){flex-shrink:0;white-space:nowrap;line-height:1.3}
+#projectChip{min-width:56px;flex:0 1 auto;overflow:hidden}#projectChip .name,#swEpisodes span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #swEpisodes{flex:0 1 auto;min-width:68px;max-width:clamp(92px,10vw,220px)}#swEpisodes[hidden]{display:none}
 #modeSwitch button{font-size:13px;padding-inline:clamp(8px,1vw,19px);gap:6px}#modeSwitch button svg{width:17px;height:17px}#modeSwitch button.active{background:var(--accent-soft)}
 #echoRail .rail-btn,#app :is(.btn,.icon-btn),#app #exportBtn,#app #commandLanguage{border-radius:var(--r-2)}
@@ -187,5 +186,6 @@ body[data-mode=pro] #library #libBody{padding:10px 8px;min-height:0;overflow:aut
 #timelineWrap .tl-lane[data-lane=location] .clip{background:var(--accent-soft);color:var(--accent-ink);border-left:3px solid var(--accent)}
 @container timeline (max-width:890px){#timelineWrap .tl-title,#timelineWrap .tl-tools .divider{display:none}#timelineWrap .tl-head{gap:4px}#tlJump{width:112px}}
 @media(max-width:1360px){#app .topbar{gap:6px;padding-inline:8px}#modeSwitch button{padding-inline:9px}#swWork span,#swReel span{display:none}}
-@media(max-width:1140px){#modeSwitch button svg{display:none}#app .topbar .brand{display:none}#app .topbar{padding-inline:6px}#app .top-actions{gap:2px}}
+@media(max-width:1140px){#modeSwitch button svg{display:none}#app .topbar{padding-inline:6px}#app .top-actions{gap:2px}}
+@media(max-width:1000px){#app .topbar{gap:4px}#app #projectChip{max-width:84px;padding-left:8px}#app #modeSwitch button{padding-inline:7px;font-size:12px}#app #swWork,#app #historyBtn,#app #aiBtn,#app #mcpBtn,#app .top-actions .sep{display:none}#app #exportBtn{padding-inline:9px}}
 }

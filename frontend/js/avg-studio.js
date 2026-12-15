@@ -470,26 +470,21 @@
       <button data-avg-act="${A.perfFullscreen?'perf-exit':'perf'}" title="${A.perfFullscreen?'返回剧本':'演出全屏'}">${A.perfFullscreen?'返回剧本':'全屏'}</button></div>`;
     startMirror();
   }
+  function paintMirror() {
+    if (!previewEl || S.mode !== 'avg' || !document.body.contains(previewEl)) return false;
+    const src = $('#stageCanvas');
+    if (!MW.Composer?.active && src && src.width && src.height) {
+      root.querySelectorAll('#avgMirror,#avgDebugMirror').forEach((dst) => {
+        try { dst.getContext('2d').drawImage(src, 0, 0, dst.width, dst.height); } catch (e) {}
+      });
+      return true;
+    }
+    return false;
+  }
   function startMirror() {
-    const paint = () => {
-      const src = $('#stageCanvas');
-      if (!MW.Composer?.active && src && src.width && src.height) {
-        root.querySelectorAll('#avgMirror,#avgDebugMirror').forEach((dst) => {
-          try { dst.getContext('2d').drawImage(src, 0, 0, dst.width, dst.height); } catch (e) {}
-        });
-        return true;
-      }
-      return false;
-    };
-    // 同步首帧：进入 AVG / 调试态立即有画面，避免慢机器或 headless 截图下的一帧黑屏
-    paint();
-    if (mirrorRAF) return;
-    const tick = () => {
-      if (S.mode !== 'avg' || !document.body.contains(previewEl)) { mirrorRAF = 0; return; }
-      paint();
-      mirrorRAF = requestAnimationFrame(tick);
-    };
-    mirrorRAF = requestAnimationFrame(tick);
+    if (mirrorRAF) { cancelAnimationFrame(mirrorRAF); mirrorRAF = 0; }
+    // 按需同步当前帧与后续 stage-drawn 事件，静止时零轮询拷贝开销
+    paintMirror();
   }
 
   /* ---------------- 演出时间轴：六轨 ---------------- */
@@ -924,6 +919,8 @@
       },block?'解散演出段':'包成演出段',{select:block?block.firstLine:start+1}).then(()=>MW.AVG.enter());
     };
     showMenu(x, y, [
+      { label: start ? `预览第 ${start} 行画面` : '预览当帧画面', disabled: !start, run: () => start && MW.Stage?.showLinePreview?.(start, { x: x + 12, y: y + 8, pinned: true }) },
+      { sep: true },
       {label:block?'解散演出段（保留内容）':`第 ${start}–${end} 行包成演出段`,disabled:!block && overlap,run:toggleGroup},
       { label: n > 1 ? `已选 ${n} 个 · 批量删除` : '删除卡片', run: deleteSelected },
       { label: '创建副本 Ctrl+D', run: duplicateSelected },
@@ -1349,6 +1346,7 @@
       }
     });
     MW.on('tick', () => { if (S.mode === 'avg') { A.preview.frame = S.time; tickTimeline(); } });
+    MW.on('stage-drawn', () => { if (S.mode === 'avg') paintMirror(); });
     MW.on('command-language', () => { if (S.mode==='avg') { buildModel(); renderSoon(); } });
     MW.on('mode', () => renderSoon());
     document.addEventListener('keydown', (e) => { if (S.mode === 'avg' && e.altKey && String(e.key).toLowerCase() === 'v') {} });

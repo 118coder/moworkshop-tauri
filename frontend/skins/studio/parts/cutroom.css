@@ -4,7 +4,7 @@ body{font:var(--fs-3)/1.5 var(--font-ui);letter-spacing:normal}
 button,input,textarea,select{font-family:inherit}button{letter-spacing:normal}
 :is(button,a,input,select,textarea,[tabindex]):focus-visible{outline:2px solid var(--cut-ring);outline-offset:-2px}
 #app .topbar{background:var(--cut-bar);border-bottom:1px solid var(--cut-edge);padding-inline:12px;gap:8px;scrollbar-width:thin}
-#app .brand .brand-name{font-size:15px;letter-spacing:.035em;font-weight:650}
+#app .win-controls .win-btn{width:30px;height:30px}#app .win-controls svg{width:15px;height:15px}
 #app .echo-rail{background:var(--bg-rail);border-right:1px solid var(--cut-edge);gap:5px;padding-top:4px}
 #echoRail .rail-logo{height:43px;color:#83bbff}#echoRail .rail-logo svg{width:29px;height:29px}
 #echoRail .rail-btn{width:36px;height:36px;border-radius:4px}#echoRail .rail-btn svg{width:18px;height:18px}
