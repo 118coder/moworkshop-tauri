@@ -48,6 +48,7 @@ def main():
             "pyttsx3": {"init": lambda *a, **k: _Any()},
             "pydub": {"AudioSegment": _Any},
             "websocket": {"ABNF": _Any(), "WebSocketApp": _Any},
+            "emoji": {"replace_emoji": lambda text, *a, **k: text},
         }.items():
             sys.modules.setdefault(mod, types.SimpleNamespace(**attrs))
         azure = sys.modules.setdefault("azure", types.ModuleType("azure"))
