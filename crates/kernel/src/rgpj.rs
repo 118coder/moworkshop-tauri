@@ -598,8 +598,8 @@ pub fn resolve_path(p: &str, proj_dir: &Path) -> String {
     if let Some(rest) = p.strip_prefix("@/") {
         return proj_dir.join(rest).to_string_lossy().to_string();
     }
-    if p.starts_with("./") {
-        return proj_dir.join(&p[2..]).to_string_lossy().to_string();
+    if let Some(rest) = p.strip_prefix("./") {
+        return proj_dir.join(rest).to_string_lossy().to_string();
     }
     p.to_string()
 }

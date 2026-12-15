@@ -21,7 +21,7 @@ body[data-mode="normal"] #echoNormal {--accent:var(--echo-blue);--accent-ink:var
 #echoNormal .en-card .head {background:var(--echo-pink);color:var(--echo-white);font-weight:var(--fw-semibold)}
 #echoNormal .en-card:is(.active,.sel,.selected) {outline:2px solid var(--echo-blue);box-shadow:none}
 #echoNormal .en-group-head {color:var(--echo-blue);font-weight:var(--fw-bold)}
-#echoNormal .en-row :is(.val,input,select) {background:var(--echo-paper);color:var(--echo-text)}
+#echoNormal .en-row :is(.val:not(.plain),input,select) {background:var(--echo-white);border:1px solid var(--line-1);color:var(--echo-text)}
 body[data-mode="normal"] #echoNormal .rgl-editor {--bg-surface:var(--echo-code);--fg-1:var(--echo-white);--info-ink:var(--echo-cyan);--accent-ink:var(--echo-pink);--success-ink:var(--echo-gold);--fg-3:var(--echo-comment);--warn-ink:var(--echo-gold);--accent:var(--echo-cyan)}
 #workspace .pro-tool,#proQuick .pro-quick-items button {border-radius:var(--r-2);background:var(--bg-sunken);color:var(--fg-2)}
 #workspace .pro-tool:hover,#proQuick .pro-quick-items button:hover {background:var(--accent-soft);color:var(--accent-ink)}

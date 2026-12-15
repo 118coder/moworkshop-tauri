@@ -130,17 +130,13 @@ pub fn alpha_sequence(m: &MotionArgs, formula: &str, total: usize, method_dur: u
         CutMode::Both => (1, 1),
     };
     let mut out = vec![100.0; total];
-    let base = 255.0 / 255.0; // 归一化到 1
+    let base = 1.0; // 归一化 alpha 上限（原 255/255）
     match m.alpha {
         AlphaMode::Replace => {
-            for x in &mut out {
-                *x = 100.0;
-            }
+            out.fill(100.0);
         }
         AlphaMode::Delay => {
-            for i in 0..md.min(total) {
-                out[i] = 0.0;
-            }
+            out[..md.min(total)].fill(0.0);
         }
         AlphaMode::Cross | AlphaMode::Black => {
             // 前段淡入：0 -> 100（cutin 控制有无）
@@ -207,23 +203,23 @@ pub fn position_sequence(
             }
             if m.motion == MotionMode::Leap {
                 // leap：中段有抛物线跳跃
-                for i in 0..total {
+                for (i, pt) in out.iter_mut().enumerate() {
                     let t = i as f64 / total.max(1) as f64;
-                    out[i].1 -= (std::f64::consts::PI * t).sin() * screen_h * scale;
+                    pt.1 -= (std::f64::consts::PI * t).sin() * screen_h * scale;
                 }
             }
             if m.motion == MotionMode::Circular {
-                for i in 0..total {
+                for (i, pt) in out.iter_mut().enumerate() {
                     let t = i as f64 / total.max(1) as f64 * std::f64::consts::PI * 2.0;
-                    out[i].0 += t.cos() * screen_w * scale * 0.1;
-                    out[i].1 += t.sin() * screen_h * scale * 0.1;
+                    pt.0 += t.cos() * screen_w * scale * 0.1;
+                    pt.1 += t.sin() * screen_h * scale * 0.1;
                 }
             }
         }
         MotionMode::Shake(amp) => {
-            for i in 0..total {
+            for (i, pt) in out.iter_mut().enumerate() {
                 let t = i as f64;
-                out[i] = ((t * 1.7).sin() * amp, (t * 2.3).cos() * amp);
+                *pt = ((t * 1.7).sin() * amp, (t * 2.3).cos() * amp);
             }
         }
     }

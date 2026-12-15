@@ -14,7 +14,7 @@
   bottom: var(--status-h);
   z-index: 60;
   display: none;
-  grid-template-columns: 272px minmax(0, 1fr) 348px;
+  grid-template-columns: clamp(232px, 20vw, 290px) minmax(0, 1fr) clamp(272px, 24vw, 360px);
   grid-template-rows: minmax(0, 1fr) 168px;
   gap: 0;
 }
@@ -64,10 +64,11 @@ body[data-mode="stage"] #perfMine {
 .pf-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--s2);
   flex: none;
   min-height: 34px;
-  padding: 0 var(--s3);
+  padding: 4px var(--s3);
   border-bottom-width: 1px;
   border-bottom-style: solid;
 }
@@ -92,7 +93,7 @@ body[data-mode="stage"] #perfMine {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-  padding: var(--s3);
+  padding: var(--s3) var(--s3) 18px;
   display: flex;
   flex-direction: column;
   gap: var(--s3);
@@ -330,6 +331,7 @@ body[data-mode="stage"] #perfMine {
 .pf-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--s2);
 }
@@ -380,7 +382,7 @@ body[data-mode="stage"] #perfMine {
 
 .pf-actions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 76px), 1fr));
   gap: var(--s2);
 }
 

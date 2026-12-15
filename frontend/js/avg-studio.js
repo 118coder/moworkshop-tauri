@@ -9,62 +9,6 @@
   const { $, $$, esc, clamp, debounce, fmtTime } = MW;
   const S = MW.S;
 
-  /* ---------------- 兜底骨架：放在所有 <link> 之前，CSS 线的 avg-studio.css 会覆盖 ---------------- */
-  function injectFallback() {
-    if (document.getElementById('avgFallback')) return;
-    const st = document.createElement('style');
-    st.id = 'avgFallback';
-    st.textContent = `
-    @layer avgFallback {
-    #avgStudio{position:fixed;inset:92px 0 26px 0;z-index:60;display:none;grid-template-columns:230px minmax(360px,1fr) 320px 250px;grid-template-rows:1fr 188px;gap:1px;background:rgba(0,0,0,.35);font-size:12px;color:#e8e8e8}
-    body[data-mode="avg"] #avgStudio{display:grid}
-    #avgStudio>*{background:#15171b;min-width:0;min-height:0;overflow:auto}
-    #avgTree{grid-column:1;grid-row:1}#avgBlocks{grid-column:2;grid-row:1;display:flex;flex-direction:column}
-    #avgPreview{grid-column:3;grid-row:1}#avgInspector{grid-column:4;grid-row:1}
-    #avgTimeline{grid-column:1/-1;grid-row:2;overflow:hidden}
-    .avg-head{display:flex;align-items:center;gap:6px;padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap}
-    .avg-head .sp{flex:1}.avg-head button,.avg-toolbar button,.avg-tabs button{background:#252a31;color:#cfd4dc;border:1px solid #343b45;border-radius:6px;padding:4px 8px;font-size:11px;cursor:pointer}
-    .avg-head button.active,.avg-tabs button.active{background:#2f6fed;color:#fff;border-color:#2f6fed}
-    .avg-head input{background:#0e1013;color:#dfe3e8;border:1px solid #343b45;border-radius:6px;padding:4px 8px;font-size:11px;min-width:0}
-    body[data-focus="stage"] #scriptDock,body[data-focus="stage"] #timelineWrap,
-    body[data-focus="script"] #stageArea,body[data-focus="script"] #timelineWrap,
-    body[data-focus="timeline"] #stageArea,body[data-focus="timeline"] #scriptDock{display:none}
-    body[data-focus-insp="1"] #inspector{width:0;overflow:hidden}
-    .script-dock.collapsed .dock-body{display:none}
-    .avg-debug-stage{flex:1;display:grid;place-items:center;background:#000;min-height:0}
-    .avg-debug-stage canvas{max-width:100%;max-height:100%}
-    .avg-debug-console pre{font:11px/1.5 "JetBrains Mono",Consolas,monospace;white-space:pre-wrap;word-break:break-all;background:#0e1013;padding:8px;border-radius:6px;max-height:160px;overflow:auto}
-    .avg-item{padding:6px 9px;cursor:pointer;border-left:2px solid transparent}
-    .avg-item:hover{background:rgba(255,255,255,.05)}.avg-item.selected{background:rgba(47,111,237,.16);border-left-color:#4d8bff}
-    .avg-item.disabled{opacity:.45;text-decoration:line-through}.avg-item .sub{opacity:.55;font-size:10px;margin-left:6px}
-    .avg-tabs{display:flex;gap:4px;padding:6px 8px;overflow-x:auto;border-bottom:1px solid rgba(255,255,255,.08)}
-    .avg-list{flex:1;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:6px}
-    .avg-blk{border:1px solid #323840;border-radius:8px;padding:8px 10px;background:#1b1e23;cursor:pointer}
-    .avg-blk:hover{border-color:#4b5563}.avg-blk.selected{border-color:#4d8bff;box-shadow:0 0 0 1px rgba(77,139,255,.35) inset}
-    .avg-blk .hd{display:flex;gap:8px;font-size:10px;opacity:.75;margin-bottom:5px}
-    .avg-blk .hd .kind{border-radius:4px;padding:0 5px;background:#2c3440}.avg-blk input,.avg-blk textarea{width:100%;background:#0e1013;border:1px solid #343b45;color:#e6e8eb;border-radius:5px;padding:4px 6px;font-size:12px}
-    .avg-empty{padding:22px 14px;text-align:center;opacity:.5;font-size:11px;line-height:1.7}
-    .avg-code{font:11px/1.6 "JetBrains Mono",Consolas,monospace;white-space:pre-wrap;padding:10px;color:#cfd6df}
-    .avg-prev-canvas{width:100%;display:block;background:#000}.avg-prev-sub{padding:8px 10px;line-height:1.7}
-    .avg-field{display:flex;flex-direction:column;gap:4px;margin:8px 10px}.avg-field label{font-size:10px;opacity:.6}
-    .avg-field input,.avg-field textarea,.avg-field select{background:#0e1013;border:1px solid #343b45;color:#e6e8eb;border-radius:5px;padding:5px 7px;font-size:12px}
-    .avg-tl-head{display:flex;gap:8px;align-items:center;padding:5px 10px;border-bottom:1px solid rgba(255,255,255,.08)}
-    .avg-tl-body{display:flex;height:calc(100% - 30px)}.avg-tl-gutter{width:78px;flex:none;border-right:1px solid rgba(255,255,255,.08)}
-    .avg-tl-gutter div{padding:0 8px;border-bottom:1px solid rgba(255,255,255,.05);font-size:10px;opacity:.7;display:flex;align-items:center}
-    .avg-tl-scroll{flex:1;overflow:auto;position:relative}.avg-tl-content{position:relative;height:100%}
-    .avg-clip{position:absolute;height:16px;border-radius:3px;background:#35508a;color:#fff;font-size:9px;overflow:hidden;white-space:nowrap;padding:1px 4px;cursor:grab}
-    .avg-playhead{position:absolute;top:0;bottom:0;width:1px;background:#ff6b6b;pointer-events:none}
-    .avg-menu{position:fixed;z-index:200;background:#20242b;border:1px solid #3b424d;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.5);padding:4px;min-width:190px}
-    .avg-menu button{display:block;width:100%;text-align:left;background:none;border:0;color:#dfe3e8;padding:6px 9px;font-size:11px;border-radius:5px;cursor:pointer}
-    .avg-menu button:hover{background:#2f6fed}.avg-insert{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;padding:10px;position:absolute;z-index:120;background:#1a1e24;border:1px solid #39414c;border-radius:8px;box-shadow:0 12px 40px rgba(0,0,0,.6);max-width:calc(100vw - 80px);max-height:70vh;overflow-y:auto}
-    .avg-insert h5{margin:0 0 6px;font-size:11px;color:#7fa8ff}.avg-insert button{display:block;width:100%;text-align:left;background:#242a32;border:1px solid #343b45;color:#d6dbe2;border-radius:5px;padding:5px 7px;font-size:11px;margin-bottom:4px;cursor:pointer}
-    .avg-insert button.focus{background:#2f6fed;color:#fff}.avg-badge{font-size:10px;border-radius:999px;padding:1px 6px;background:#2c3440}
-    }
-    `;
-    document.head.insertBefore(st, document.head.firstChild);
-  }
-  injectFallback();
-
   /* ---------------- 常量 ---------------- */
   const EMPTY = {
     chapter: '还没有章节。在剧本里写一行 #s 章节名，或先导入一本剧本。',
@@ -142,6 +86,13 @@
       { name: '标题卡', hint: '章节标题演出', text: () => '<title>:第一章 · 抵达' },
       { name: '眨眼', hint: '闭眼再睁开', text: () => '<curtain>:blink' },
       { name: '转场·圆形', hint: '下一张背景从圆撑开', text: () => '<transition>:iris,frames=30' },
+    ] },
+    { key: 'interactive', name: '互动对话', items: [
+      { name: '双人互动', hint: '左右交替进场退场', text: () => '<interactive>:mode=turn,weaken=dim,back=45,down=30' },
+      { name: '主角模式', hint: '主角常驻、配角交替', text: () => '<interactive>:mode=host,host=主角,major=left,weaken=blur' },
+      { name: '镜像翻转', hint: '翻转左或右侧立绘', text: () => '<interactive>:mirror,side=left,flip=1' },
+      { name: '中途切立绘', hint: '同句内切换差分或表情', text: () => '[角色]:这句话开头，\\S[惊讶]到这里中途切换立绘。' },
+      { name: '退出互动清场', hint: '立绘滑出并恢复普通模式', text: () => '<interactive>:clear' },
     ] },
   ];
   /** 菜单里默认用的角色名：取角色表里第一个非 KP 的 */
@@ -649,7 +600,7 @@
     }
     timelineEl.innerHTML = `<div class="avg-tl-head"><b>演出时间轴</b><span class="avg-badge">${A.tlView === 'free' ? '六轨' : A.tlView === 'cue' ? '提词本' : '台本轨道'}</span>
         <span class="avg-tlviews">${viewTabs}</span><span class="sp"></span>
-        <span id="avgTlHint">点击标尺定位 · Ctrl+滚轮锚点缩放 · 拖动片段改开始时间</span>
+        <span id="avgTlHint" title="点击标尺定位 · Ctrl+滚轮锚点缩放 · 拖动片段改开始时间">点击标尺定位 · Ctrl+滚轮锚点缩放 · 拖动片段改开始时间</span>
         </div>
       <div class="avg-tl-main">${bodyHTML}</div>
       ${noData ? `<div class="avg-empty">${esc(EMPTY.timeline)}</div>` : ''}`;
@@ -891,7 +842,7 @@
     if (!insertMenu || !root) return;
     const old = $('#avgInsertMenu', root); if (old) old.remove();
     const m = insertMenu;
-    const keys=['db pb lxdh zs zjbj','xslh ydlh jsxc','hcj dzchcj txdj ycbj jttj fwjt mbhs mbdk','ycdks ycdjs tzhtyc sb zp xy gdqblj qyctt','bgm tbgm hzh bjsp zpsp tzsp','tzys pdds dd tz xl','btk zy zcyx'];
+    const keys=['db pb lxdh zs zjbj','xslh ydlh jsxc','hcj dzchcj txdj ycbj jttj fwjt mbhs mbdk','ycdks ycdjs tzhtyc sb zp xy gdqblj qyctt','bgm tbgm hzh bjsp zpsp tzsp','tzys pdds dd tz xl','btk zy zcyx','srhd zjms jxfz ztqlh tchd'];
     const recent=[...new Set(MW.lines().slice(0,S.selection.line).reverse().map(s=>MW.parseLine(s).speakers?.[0]?.name).filter(Boolean))].slice(0,5);
     const people=m.q.trim()?[...new Set([...recent,...MW.uniqueCharNames()])]:recent;
     const extra=[{name:'表情',code:'bq',act:'exp'},{name:'站位',code:'zw',act:'pos'},...people.map(name=>({name,code:MW.AvgTools.initials(name),text:()=>`[${name}]:新对白`}))];

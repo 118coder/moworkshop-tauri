@@ -168,7 +168,7 @@ pub fn encode(spec: &ExportSpec, tl: &Timeline, frame_dir: &Path) -> EfResult<()
         ));
     }
     let args = build_encode_command(spec, tl, frame_dir)?;
-    let program = args.get(0).cloned().unwrap_or_else(|| "ffmpeg".into());
+    let program = args.first().cloned().unwrap_or_else(|| "ffmpeg".into());
     let output = media_command(&program)
         .args(&args[1..])
         .output()

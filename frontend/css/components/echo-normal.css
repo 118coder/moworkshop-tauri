@@ -113,7 +113,21 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
 
 .en-sec-head i,
 .en-sec-head i svg {
-  color: var(--fg-3);
+  color: inherit;
+}
+
+.en-sec-head i svg {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.en-sec.folded > .en-sec-head i svg {
+  transform: rotate(-90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .en-sec-head i svg {
+    transition: none;
+  }
 }
 
 /* “新增”小按钮：透明底、无边框、r-2、悬停 --hover */
@@ -446,6 +460,12 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
   box-shadow: 0 0 0 3px var(--focus);
 }
 
+#echoNormal .en-card.sel:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--focus);
+}
+
 /* 选中角标（功能性伪元素：右下角对勾） */
 .en-card.sel::after {
   content: "✓";
@@ -523,6 +543,7 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
 .cv-ruler-y i {
   color: var(--fg-3);
   font-size: var(--fs-1);
+  line-height: 1;
   font-style: normal;
 }
 
@@ -634,7 +655,7 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
 /* 卡片类素材的预览 */
 .card-text-preview {
   font-family: var(--font-ui);
-  font-size: var(--fs-6);
+  font-size: clamp(14px, 1.35vw, var(--fs-6));
   font-weight: var(--fw-semibold);
   background: var(--bg-surface);
 }
@@ -672,6 +693,7 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
 
 .cv-hint {
   font-size: var(--fs-1);
+  line-height: 1.35;
   color: var(--fg-3);
 }
 
@@ -679,6 +701,7 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: var(--fs-1);
+  line-height: 1.35;
   color: var(--fg-3);
 }
 
@@ -710,13 +733,26 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
 }
 
 .en-row .val {
-  border: 1px solid transparent;
+  border: 1px solid var(--line-2);
   border-radius: var(--r-2);
-  background: var(--bg-sunken);
+  background: var(--bg-raised, var(--bg-surface));
   color: var(--fg-1);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: var(--fs-1);
+  transition: border-color var(--dur-fast) var(--ease-out),
+              background-color var(--dur-fast) var(--ease-out);
+}
+
+.en-row .val[data-val-act],
+.en-row .val[data-copy-val] {
+  cursor: pointer;
+}
+
+.en-row .val[data-val-act]:hover,
+.en-row .val[data-copy-val]:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .en-row .val.num {
@@ -887,60 +923,60 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
 }
 
 /* 剧本行 */
-.sl {
+#echoNormal .sl {
   border-left: 2px solid transparent;
   transition: background-color var(--dur-fast) var(--ease-out);
 }
 
-.sl:hover {
+#echoNormal .sl:hover {
   background: var(--hover);
 }
 
-.sl.sel {
+#echoNormal .sl.sel {
   background: var(--accent-soft);
   border-left-color: var(--accent);
 }
 
-.sl .no {
+#echoNormal .sl .no {
   color: var(--fg-disabled);
   font-size: var(--fs-1);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-.sl.sel .no {
+#echoNormal .sl.sel .no {
   color: var(--accent-ink);
   font-weight: var(--fw-semibold);
 }
 
-.sl .tx {
+#echoNormal .sl .tx {
   color: var(--fg-1);
 }
 
-.sl.head {
+#echoNormal .sl.head {
   background: transparent;
 }
 
-.sl.head .tx {
+#echoNormal .sl.head .tx {
   color: var(--accent-ink);
   font-weight: var(--fw-semibold);
 }
 
-.sl.say .who {
+#echoNormal .sl.say .who {
   color: var(--accent-ink);
   font-weight: var(--fw-semibold);
 }
 
-.sl.cmd .tag {
+#echoNormal .sl.cmd .tag {
   color: var(--ok-ink);
   font-weight: var(--fw-semibold);
 }
 
-.sl .snd {
+#echoNormal .sl .snd {
   color: var(--ok-ink);
 }
 
-.sl.plain .tx {
+#echoNormal .sl.plain .tx {
   color: var(--fg-2);
 }
 
@@ -1155,7 +1191,8 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
   .en-type,
   .en-char,
   .en-file,
-  .en-tab {
+  .en-tab,
+  .en-row .val {
     transition: none;
   }
 }

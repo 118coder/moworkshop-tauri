@@ -92,6 +92,7 @@ pub struct GroupDef {
 // 目录
 // ============================================================================
 
+#[allow(clippy::too_many_arguments)]
 fn p(
     key: &str,
     name: &str,
@@ -205,6 +206,7 @@ fn color(name: &str, default: &str, doc: &str) -> ParamDef {
     p("color", name, "color", 0.0, 0.0, 0.0, default, doc)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn def(
     id: &str,
     group: &str,
@@ -1721,6 +1723,22 @@ fn build() -> Vec<EffectDef> {
             )],
         ),
     );
+    d(
+        &mut v,
+        act(
+            "mirror",
+            "镜像翻转",
+            "水平翻转立绘朝向（适合对话双方对视）",
+            1,
+            vec![pe(
+                "flip",
+                "状态",
+                &[("toggle", "切换"), ("1", "开启镜像"), ("0", "恢复正向")],
+                "toggle",
+                "开启、关闭或切换水平翻转",
+            )],
+        ),
+    );
 
     // ---- 文字 ----
     const TEXT_ANIM: &[(&str, &str)] = &[
@@ -2266,6 +2284,7 @@ pub fn is_perf_tag(name: &str) -> bool {
             | "title"
             | "at"
             | "perf"
+            | "interactive"
     )
 }
 
@@ -2347,7 +2366,7 @@ pub fn parse_body(body: &str) -> Perf {
         .or_else(|| body.strip_prefix("pan ="))
     {
         let toks: Vec<&str> = rest
-            .split(|c| c == ',' || c == '|')
+            .split([',', '|'])
             .map(str::trim)
             .collect();
         let is_pair =
@@ -2365,7 +2384,7 @@ pub fn parse_body(body: &str) -> Perf {
             return perf;
         }
     }
-    let mut it = body.split(|c| c == ',' || c == '|').map(str::trim);
+    let mut it = body.split([',', '|']).map(str::trim);
     let first = it.next().unwrap_or("").to_string();
     if first.is_empty() {
         return perf;
@@ -2414,7 +2433,7 @@ fn parse_video(body: &str) -> Perf {
     let mut perf = parse_body(body);
     match perf.kind.as_str() {
         "bg" | "insert" | "play" | "stop" => {
-            if perf.params.get("src").is_none() {
+            if !perf.params.contains_key("src") {
                 // 跟在种类词后面的裸文件名（被当成了「键=1」）挪到 src
                 let file = perf
                     .params
@@ -2466,7 +2485,7 @@ fn parse_title(body: &str) -> (Perf, Option<u64>) {
             frames = seg.parse::<u64>().ok();
             continue;
         }
-        for tok in seg.split(|c| c == ',' || c == '|') {
+        for tok in seg.split([',', '|']) {
             let tok = tok.trim();
             if tok.is_empty() {
                 continue;
@@ -2507,7 +2526,7 @@ fn frames_param(perf: &Perf) -> Option<u64> {
 pub fn raw_frames(name: &str, body: &str) -> u64 {
     match name {
         "compose" => body
-            .splitn(3, '|')
+            .split('|')
             .nth(1)
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(1)
@@ -2578,6 +2597,7 @@ pub fn raw_frames(name: &str, body: &str) -> u64 {
             }
         }
         "at" | "perf" => 0,
+        "interactive" => 1,
         _ => 1,
     }
 }
@@ -2627,6 +2647,7 @@ pub fn class(name: &str, body: &str) -> Class {
             }
         }
         "at" | "perf" => Class::Instant,
+        "interactive" => Class::Persist,
         _ => Class::Instant,
     }
 }
@@ -3011,7 +3032,7 @@ pub fn apply(
                     if o.family != "particle" {
                         return true;
                     }
-                    if names.is_empty() || names.iter().any(|n| *n == o.name) {
+                    if names.is_empty() || names.contains(&o.name) {
                         cues[o.idx].frames = ctx.start.saturating_sub(cues[o.idx].start).max(1);
                         false
                     } else {
@@ -3124,14 +3145,16 @@ pub fn apply(
                     return None;
                 }
             };
-            let mut t = Transition::default();
-            t.method = format!("mw:{}", perf.kind);
-            t.frames = perf.val(Some(def), "frames", 24.0).max(1.0) as u64;
-            t.effect = perf.kind.clone();
-            t.dir = perf.text(Some(def), "dir");
             let c = perf.text(Some(def), "color");
-            t.color = if c.is_empty() { "#000000".into() } else { c };
-            t.alpha_mode = "cross".into();
+            let t = Transition {
+                method: format!("mw:{}", perf.kind),
+                frames: perf.val(Some(def), "frames", 24.0).max(1.0) as u64,
+                effect: perf.kind.clone(),
+                dir: perf.text(Some(def), "dir"),
+                color: if c.is_empty() { "#000000".into() } else { c },
+                alpha_mode: "cross".into(),
+                ..Default::default()
+            };
             Some(t)
         }
         "act" => {

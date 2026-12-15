@@ -298,7 +298,7 @@ def check_modal(args, rep, only):
     """弹窗：Tab 绕圈、焦点环、开关切换"""
     if not ({"modal-trap", "toggle-keys", "focus-ring"} & only):
         return
-    res, png, _ = run(args, "modal-trap", "?shot=settings&mode=pro", keys=",".join(["Tab"] * 14 + ["Shift+Tab"] * 2))
+    res, png, _ = run(args, "modal-trap", "?shot=settings&mode=pro", keys=",".join(["Tab"] * 22 + ["Shift+Tab"] * 2))
     if not res:
         rep.fail("modal-trap", "没拿到页面结果（本地服务开着吗？）")
         return

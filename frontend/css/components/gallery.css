@@ -143,6 +143,13 @@
     width: 120px;
   }
 
+  .g-search-demo {
+    border-bottom: 0;
+    background: transparent;
+    padding: 0;
+    height: auto;
+  }
+
   .g-search-demo .search {
     margin-left: 0;
   }
@@ -366,6 +373,88 @@
     padding: var(--s2) 0 var(--s3);
   }
 
+  /* ---------- 预览预设宽度 & 导出栏 ---------- */
+  .g-body[data-vp="1600"] { max-width: 1520px; }
+  .g-body[data-vp="1280"] { max-width: 1200px; }
+  .g-body[data-vp="1100"] { max-width: 1020px; }
+  .g-body[data-vp="960"] { max-width: 880px; }
+
+  .g-export-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s2);
+  }
+
+  .g-switchbar .seg-mini button {
+    white-space: nowrap;
+    flex: none;
+  }
+
+  .g-echo-specimen {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    min-height: 270px;
+    overflow: hidden;
+  }
+
+  #gEchoSpecHost .echo-rail {
+    position: static;
+    width: 48px;
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 0;
+  }
+
+  #gEchoSpecHost #echoNormal {
+    position: static;
+    inset: auto;
+    display: grid;
+    grid-template-columns: clamp(220px, 26%, 268px) minmax(0, 1fr);
+    grid-template-rows: auto;
+    width: 100%;
+    height: auto;
+  }
+
+  #gEchoSpecHost .en-left {
+    position: static;
+    grid-column: 1;
+    grid-row: 1;
+    min-width: 0;
+    height: auto;
+    overflow: hidden;
+  }
+
+  #gEchoSpecHost .en-right-demo {
+    grid-column: 2;
+    grid-row: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(120px, 1fr);
+    min-width: 0;
+  }
+
+  #gEchoSpecHost .en-props {
+    padding: 10px 14px;
+    overflow: hidden;
+  }
+
+  #gEchoSpecHost .rgl-editor {
+    height: 112px;
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+
+  .g-meta-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s2);
+    margin-bottom: var(--s3);
+  }
+
 }
 
 @layer components {
@@ -586,6 +675,21 @@
   .g-foot-note {
     font-size: var(--fs-1);
     color: var(--fg-3);
+  }
+
+  /* ---------- 回声工坊规范标本与预览状态 ---------- */
+  .g-echo-specimen {
+    border: 1px solid var(--line-1);
+    border-radius: var(--r-3);
+    background: var(--bg-surface);
+  }
+
+  .g-status-pill {
+    font-family: var(--font-mono);
+    font-size: var(--fs-1);
+    color: var(--ok-ink);
+    background: var(--ok-soft);
+    border-radius: var(--r-pill);
   }
 
 }

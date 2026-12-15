@@ -75,7 +75,7 @@ mod tests {
         ] {
             for d in [0usize, 1, 2, 30] {
                 for v in sequence(f, 0.0, 100.0, d) {
-                    assert!(v >= -1e-9 && v <= 100.0 + 1e-9, "{} {}", f, v);
+                    assert!((-1e-9..=100.0 + 1e-9).contains(&v), "{} {}", f, v);
                 }
             }
         }

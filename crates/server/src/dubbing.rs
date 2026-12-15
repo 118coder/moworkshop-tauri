@@ -75,7 +75,7 @@ mod system {
         let mut found = false;
         for i in 0..voices.Size()? {
             let v = voices.GetAt(i)?;
-            if v.DisplayName()?.to_string() == voice {
+            if v.DisplayName()? == voice {
                 s.SetVoice(&v)?;
                 found = true;
                 break;

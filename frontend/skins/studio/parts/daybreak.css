@@ -42,10 +42,11 @@ body[data-cm-page=rack] #composer{grid-template-rows:44px minmax(0,1fr)}
 #composer .cm-slot.on{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-line)}
 #composer .cm-slot small{font-size:11px;color:var(--fg-3);margin-top:2px}#composer .cm-slot svg:first-child{width:27px;height:27px;color:var(--accent-ink);padding:4px;background:var(--sw-chip);border-radius:7px}
 #composer .cm-guide{font-size:12px;line-height:1.75;color:var(--fg-3)}
-#composer .cm-battle{isolation:isolate;position:relative;height:86px;overflow:hidden;align-content:center;gap:5px;background:linear-gradient(80deg,#161f52 3%,#243d86 50%,#657ee1);border:0;border-radius:10px;color:white;padding:12px 14px;font-size:14px;font-weight:650}
-#composer .cm-battle:before{content:'';position:absolute;width:52%;height:135%;bottom:-28%;right:-10%;background:url('../../assets/portraits/liu-angry.png') center top/contain no-repeat;opacity:.85;mask-image:linear-gradient(90deg,transparent,#000 51%);z-index:-1;transform:rotate(8deg)}
+#composer .cm-battle{isolation:isolate;position:relative;height:auto;min-height:80px;overflow:hidden;grid-template-columns:minmax(0,1fr) auto;align-content:center;gap:5px;background:linear-gradient(80deg,#161f52 3%,#243d86 50%,#657ee1);border:0;border-radius:10px;color:white;padding:12px 14px;font-size:14px;font-weight:650}
+#composer .cm-battle span{white-space:normal;line-height:1.3}
+#composer .cm-battle:before{content:'';position:absolute;width:46%;height:100%;bottom:0;right:0;background:url('../../assets/portraits/liu-angry.png') center 18%/contain no-repeat;opacity:.82;mask-image:linear-gradient(90deg,transparent,#000 51%);z-index:-1}
 #composer .cm-battle small{font-size:11px;text-shadow:0 1px 3px #142758;color:#ecf1ff}#composer .cm-battle svg{color:var(--sw-sun)}
-#composer .cm-battle:hover:before{transform:rotate(3deg) scale(1.08)}
+#composer .cm-battle:hover:before{transform:scale(1.04)}
 #composer :is(.cm-insp-title,.cm-intro) b,#avgStudio .avg-head b{font-weight:700;font-size:14px}
 #composer #cmControls{padding-inline:16px}#composer fieldset{padding-top:12px}#composer fieldset h3{padding-top:13px}
 #composer :is(input,select):not(:focus){border-color:transparent}#composer .cm-keybar button:nth-child(2){background:var(--accent-soft);color:var(--accent-ink)}

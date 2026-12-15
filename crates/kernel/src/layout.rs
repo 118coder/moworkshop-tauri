@@ -247,16 +247,8 @@ pub fn chat_window_geom(project: &Project, name: &str) -> Option<ChatWindowGeom>
         .filter(|p| *p != "None" && !p.is_empty())
         .unwrap_or_default()
         .to_string();
-    let w = if image.is_empty() {
-        sub_end_x.max(1.0)
-    } else {
-        sub_end_x.max(1.0)
-    };
-    let h = if image.is_empty() {
-        sub_end_y.max(1.0)
-    } else {
-        sub_end_y.max(1.0)
-    };
+    let w = sub_end_x.max(1.0);
+    let h = sub_end_y.max(1.0);
     Some(ChatWindowGeom {
         window: window.name.clone(),
         image,

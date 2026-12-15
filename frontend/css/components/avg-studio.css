@@ -369,6 +369,12 @@ body[data-mode="avg"] #avgBlocks .avg-blk.selected {
   box-shadow: 0 0 0 3px var(--focus), var(--shadow-2);
 }
 
+body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk.selected:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  box-shadow: 0 0 0 3px var(--focus);
+}
+
 body[data-mode="avg"] #avgBlocks .avg-blk.cont-next {
   border-top-left-radius: 0;
 }

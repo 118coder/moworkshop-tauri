@@ -180,7 +180,7 @@ pub fn rename_custom(doc: &mut ProjectDoc, old: &str, new: &str) -> RenameCounts
 /// 为什么要在更名后做：原版 `GUI_FileManager.save_file` 会把整个工程 dump 一遍，
 /// 即便某个 section 一处未改，也会被重新导出（列顺序、浮点写法、CRLF 等随之规范化）。
 /// 摸工坊的 doc 存的是文本，不做这一步就会出现「改名后 chars 还是旧排版」的假差异。
-
+///
 /// 原版 `MediaDef.rename`：改定义名，且 pop+赋值会把该条移到字典末尾（导出顺序随之变化）。
 ///
 /// 广播只改「引用」，改名必须单独做——这两件事在原版是分开的两个调用。
@@ -486,11 +486,9 @@ fn broadcast_bubble(stmts: &mut [Statement], old: &str, new: &str) -> usize {
                     n += 1;
                 }
             }
-            RglObj::Bubble(b) => {
-                if b.bubble.as_str() == old {
-                    b.bubble = new.to_string();
-                    n += 1;
-                }
+            RglObj::Bubble(b) if b.bubble.as_str() == old => {
+                b.bubble = new.to_string();
+                n += 1;
             }
             _ => {}
         }

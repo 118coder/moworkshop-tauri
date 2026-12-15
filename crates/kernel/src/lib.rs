@@ -6,6 +6,7 @@ pub mod error;
 pub mod export;
 pub mod formulas;
 pub mod importer;
+pub mod interactive;
 pub mod layout;
 pub mod media;
 pub mod model;

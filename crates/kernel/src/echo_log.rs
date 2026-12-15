@@ -533,7 +533,7 @@ fn value_parser(value: &str) -> Result<RglValue, String> {
         let c = re_value_subscript().captures(value).unwrap();
         let name = c.get(1).map(|m| m.as_str()).unwrap_or("");
         let idx = c.get(2).map(|m| m.as_str()).unwrap_or("");
-        return Ok(subscript(name, idx)?);
+        return subscript(name, idx);
     }
     match value {
         "False" => return Ok(RglValue::Bool(false)),
@@ -905,9 +905,9 @@ fn section_of(line: &str) -> Result<RglSection, String> {
             value: line[6..].to_string(),
         });
     }
-    if line.starts_with("<clear>:") {
+    if let Some(object) = line.strip_prefix("<clear>:") {
         return Ok(RglSection::Clear {
-            object: line[8..].to_string(),
+            object: object.to_string(),
         });
     }
     if line.starts_with("<hitpoint>:") {
@@ -916,8 +916,7 @@ fn section_of(line: &str) -> Result<RglSection, String> {
     if line.starts_with("<dice>:") {
         return dice_section(line);
     }
-    if line.starts_with("<wait>:") {
-        let rest = &line[7..];
+    if let Some(rest) = line.strip_prefix("<wait>:") {
         let time = py_int(rest).ok_or_else(|| format!("InvWaitArg: {}", rest))?;
         return Ok(RglSection::Wait {
             time: time.max(0) as u64,
@@ -1174,6 +1173,34 @@ pub fn export_rgl(statements: &[Statement]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// 只读原版对白结尾的带引号声音标记。正文、指定发言和同名媒体引用不参与路径替换。
+pub fn sound_paths(text: &str) -> Vec<crate::media::MediaPath<'_>> {
+    static_re!(
+        sound_file,
+        r#"\{\s*(?:'([^'{};]+)'|"([^"{};]+)")\s*(?:;[^{}]*)?\}"#
+    );
+    let mut paths = vec![];
+    for (i, raw) in text.trim_start_matches('\u{feff}').lines().enumerate() {
+        let line = raw.trim();
+        let Some(cap) = re_dialogue().captures(line) else {
+            continue;
+        };
+        let Some(tail) = cap.get(5) else { continue };
+        for c in sound_file().captures_iter(tail.as_str()) {
+            let value = c.get(1).or_else(|| c.get(2)).unwrap().as_str();
+            let start = value.as_ptr() as usize - text.as_ptr() as usize;
+            paths.push(crate::media::MediaPath {
+                line: i + 1,
+                name: cap.get(1).unwrap().as_str(),
+                field: "sound",
+                value,
+                span: start..start + value.len(),
+            });
+        }
+    }
+    paths
 }
 
 #[cfg(test)]
@@ -1440,32 +1467,4 @@ mod tests {
         );
         assert!(matches!(sec("乱写的行"), RglSection::Exception { .. }));
     }
-}
-
-/// 只读原版对白结尾的带引号声音标记。正文、指定发言和同名媒体引用不参与路径替换。
-pub fn sound_paths(text: &str) -> Vec<crate::media::MediaPath<'_>> {
-    static_re!(
-        sound_file,
-        r#"\{\s*(?:'([^'{};]+)'|"([^"{};]+)")\s*(?:;[^{}]*)?\}"#
-    );
-    let mut paths = vec![];
-    for (i, raw) in text.trim_start_matches('\u{feff}').lines().enumerate() {
-        let line = raw.trim();
-        let Some(cap) = re_dialogue().captures(line) else {
-            continue;
-        };
-        let Some(tail) = cap.get(5) else { continue };
-        for c in sound_file().captures_iter(tail.as_str()) {
-            let value = c.get(1).or_else(|| c.get(2)).unwrap().as_str();
-            let start = value.as_ptr() as usize - text.as_ptr() as usize;
-            paths.push(crate::media::MediaPath {
-                line: i + 1,
-                name: cap.get(1).unwrap().as_str(),
-                field: "sound",
-                value,
-                span: start..start + value.len(),
-            });
-        }
-    }
-    paths
 }

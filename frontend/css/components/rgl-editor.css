@@ -12,7 +12,7 @@ body[data-mode="normal"] .rgl-gutter {
   border-right: 1px solid var(--line-1);
   font-family: var(--font-mono);
   font-size: var(--fs-2);
-  line-height: 20px;
+  line-height: var(--rgl-lh, 20px);
   color: var(--fg-3);
 }
 
@@ -43,6 +43,11 @@ body[data-mode="normal"] .rgl-gutter .ln.preview {
   background: var(--accent-soft);
 }
 
+body[data-mode="normal"] .rgl-gutter .ln.flash {
+  color: var(--fg-on-accent);
+  background: var(--accent);
+}
+
 body[data-mode="normal"] .rgl-rail-sep {
   background: var(--line-1);
 }
@@ -54,6 +59,7 @@ body[data-mode="normal"] .rgl-findinfo {
 
 /* ---------- 2. 编辑区：高亮镜像 + 透明输入 ---------- */
 body[data-mode="normal"] .rgl-editor {
+  --rgl-lh: calc(var(--scriptSize, var(--fs-3)) + 7px);
   background: var(--bg-surface);
   border-top: 1px solid var(--line-1);
 }
@@ -67,14 +73,14 @@ body[data-mode="normal"] .rgl-area {
   color: transparent;
   font-family: var(--font-mono);
   font-size: var(--fs-3);
-  line-height: 20px;
+  line-height: var(--rgl-lh, 20px);
 }
 
 body[data-mode="normal"] .rgl-highlight, body[data-mode="normal"] .rgl-input {
   border: 0;
   font-family: var(--font-mono);
   font-size: var(--fs-3);
-  line-height: 20px;
+  line-height: var(--rgl-lh, 20px);
   letter-spacing: 0;
   tab-size: 2;
 }

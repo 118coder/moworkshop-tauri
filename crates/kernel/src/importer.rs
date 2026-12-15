@@ -277,8 +277,7 @@ pub fn to_rgl(lines: &[ChatLine]) -> String {
     for l in lines {
         let speaker = l
             .speaker
-            .replace(']', "")
-            .replace('[', "")
+            .replace([']', '['], "")
             .replace(',', "，");
         // 多行内容用 ^ 作为行内换行标记
         let text = literal(&l.text);

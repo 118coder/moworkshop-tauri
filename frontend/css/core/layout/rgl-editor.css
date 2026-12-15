@@ -71,7 +71,8 @@ body[data-mode="normal"] .rgl-editor + .rgl-findbar {
 body[data-mode="normal"] .rgl-editor {
   position: relative;
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 50px;
+  grid-template-columns: 44px minmax(0, 1fr) 68px;
+  --rgl-lh: calc(var(--scriptSize, var(--fs-3)) + 7px);
   height: 100%;
   min-height: 0;
 }
@@ -79,11 +80,17 @@ body[data-mode="normal"] .rgl-editor {
 body[data-mode="normal"] .rgl-gutter {
   overflow: hidden;
   user-select: none;
+  padding: 8px 0 24px;
+  box-sizing: border-box;
 }
 
 body[data-mode="normal"] .rgl-gutter .ln {
-  height: 20px;
+  height: var(--rgl-lh, 20px);
   padding: 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  box-sizing: border-box;
   text-align: right;
   cursor: pointer;
 }
@@ -128,7 +135,7 @@ body[data-mode="normal"] .rgl-rail button {
 
 body[data-mode="normal"] .rgl-rail button {
   height: 28px;
-  padding: 0;
+  padding: 0 4px;
   text-align: center;
   white-space: nowrap;
   overflow: hidden;

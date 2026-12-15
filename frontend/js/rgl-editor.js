@@ -7,7 +7,7 @@
   const root = typeof MW === 'undefined' ? null : MW;
   if (!root) return;
 
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const esc = root.esc;
 
   /* ============ 官方 Snippets 数据（GUI_Snippets.py:25-159 逐条移植，取 zh）
    * 第 4 个元素 'sep' 表示“这一项后面跟一条分隔线”（官方字典里的 sepN 键），
@@ -21,6 +21,10 @@
       ['移动媒体', '<move:>:', 6], ['清空聊天窗', '<clear>:', 8, 'sep'],
       ['血量动画', '<hitpoint>:(描述,10,10,5)', 14],
       ['骰子动画', '<dice>:(描述,100,50,75),(描述,100,50,25)', 10, 'sep'],
+      ['互动·双人交替', '<interactive>:mode=turn,weaken=dim', 32],
+      ['互动·主角模式', '<interactive>:mode=host,host=,major=left', 28],
+      ['互动·镜像翻转', '<interactive>:mirror,side=left,flip=1', 33],
+      ['互动·立绘退场', '<interactive>:clear', 19, 'sep'],
       ['注释', '# ', 2],
     ],
     set: [
@@ -263,7 +267,7 @@
   /* ============ 8 色高亮（官方 monokai 语义，映射为简洁皮肤 token） ============ */
   function highlightLine(line) {
     if (!line) return '&nbsp;';
-    const re = /(\{[^}]*\}|<[^<>]*>|〈[^〈〉]*〉|\[[^\]]*\]|#.*$)/g;
+    const re = /(\{[^}]*\}|<[^<>]*>|〈[^〈〉]*〉|\[[^\]]*\]|\\(?:S|D|Z|W|NW)\[[^\]]*\]|\\WS|#.*$)/g;
     let out = '', last = 0, m;
     while ((m = re.exec(line))) {
       out += esc(line.slice(last, m.index));
@@ -274,8 +278,9 @@
       else if (t.startsWith('<') || t.startsWith('〈')) {
         cls = /^<(set|move|table)/.test(t) ? 'g' : 'm';
         if (/black|white|cross|replace|w2w|l2l|all|run|NA|stop/.test(t)) cls = 'k';
-        if (/^<(?:particle|fx|camera|act|curtain|title|compose|video)\b|^〈(?:粒子|特效|镜头|动作|幕布|标题|演出|视频)/i.test(t)) cls='o';
-      } else if (t.startsWith('[')) cls = /^\[\/?(?:b|i|u|x|fs|fg|bg|a|p|n)(?:\]|:|=)/i.test(t)&&m.index>0?'r':'b';
+        if (/^<(?:particle|fx|camera|act|curtain|title|compose|video|interactive)\b|^〈(?:粒子|特效|镜头|动作|幕布|标题|演出|视频|互动)/i.test(t)) cls='o';
+      } else if (t.startsWith('[')) cls = /^\[\/?(?:b|i|u|x|fs|fg|bg|a|p|n|switch|切换)(?:\]|:|=)/i.test(t)&&m.index>0?'r':'b';
+      else if (t.startsWith('\\')) cls = 'r';
       out += `<span class="rgl-${cls}">${esc(t)}</span>`;
       last = re.lastIndex;
     }
@@ -904,6 +909,10 @@
     gutter.addEventListener('click', (e) => {
       const ln = e.target.closest('.ln'); if (ln) selectLine(+ln.dataset.line);
     });
+    gutter.addEventListener('dblclick', (e) => {
+      const ln = e.target.closest('.ln'); if (!ln) return;
+      showLinePreview(e, +ln.dataset.line);
+    });
     gutter.addEventListener('contextmenu', (e) => {
       const ln = e.target.closest('.ln'); if (!ln) return;
       e.preventDefault(); e.stopPropagation(); showLinePreview(e, +ln.dataset.line);
@@ -985,8 +994,11 @@
       },
       setLine: (n) => {
         activeLine = Math.max(0, Number(n) || 0); refresh();
+        const lh = gutter.querySelector('.ln')?.offsetHeight || 20;
         const pos = activeLine>1 ? input.value.split('\n').slice(0,activeLine-1).join('\n').length+1 : 0;
-        input.setSelectionRange(pos,pos); input.scrollTop=Math.max(0,(activeLine-5)*20);syncScroll();
+        input.setSelectionRange(pos,pos); input.scrollTop=Math.max(0,(activeLine-5)*lh);syncScroll();
+        const gl = gutter.querySelector(`.ln[data-line="${activeLine}"]`);
+        if (gl) { gl.classList.add('flash'); setTimeout(() => gl.classList.remove('flash'), 650); }
       },
       getLine: () => activeLine,
       destroy: () => { languageOff(); unsubscribe?.(); clearTimeout(histTimer); try { host.innerHTML = ''; } catch (e) {} },
@@ -996,6 +1008,14 @@
         if (e.key === 'Tab' && !mod && !e.altKey && !e.shiftKey) { e.preventDefault(); tryTab(); return true; }
         if (e.key === 'Escape') { closePopup(); return false; }
         if (mod && k === 'f') { e.preventDefault(); openFind(); return true; }
+        if (mod && k === 'g') {
+          e.preventDefault();
+          const total = input.value.split('\n').length;
+          const ans = window.prompt(`跳转到第几行（1 ~ ${total}）：`, String(activeLine || 1));
+          const target = Math.min(total, Math.max(1, parseInt(ans, 10) || 0));
+          if (ans !== null && target > 0) { editor.setLine(target); selectLine(target); input.focus(); }
+          return true;
+        }
         if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); moveLine(e.key === 'ArrowUp' ? -1 : 1); return true; }
         if (e.altKey && e.key === 'Enter') { if (splitLine()) { e.preventDefault(); return true; } return false; }
         return false;
