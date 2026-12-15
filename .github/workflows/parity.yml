@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 60
     env:
       MW_CLI: target/debug/moworkshop.exe
+      PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
 
