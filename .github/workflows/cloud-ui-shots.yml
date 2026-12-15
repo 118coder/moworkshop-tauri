@@ -1,0 +1,146 @@
+name: Cloud UI Shots (云端导出前端设计图)
+
+# 本地只改前端代码 → push / 手动触发 → 云端起服务、用 Edge 批量截图 → 产物作为 Artifacts 下载。
+# 不再占用本地硬盘（不用本机跑服务、Edge、截图缓存和图片归档）。
+on:
+  workflow_dispatch:
+    inputs:
+      skins:
+        description: '皮肤 id，逗号分隔（echo,macos,studio；留空=全部）'
+        default: 'echo,macos,studio'
+      themes:
+        description: '明暗，逗号分隔（light,dark）'
+        default: 'light,dark'
+      views:
+        description: '图册视图，逗号分隔；留空=全部 8 个视图'
+        default: ''
+      scale:
+        description: '截图尺寸（宽x高）'
+        default: '1600x900'
+      full_shots:
+        description: '附加导出完整 UI 截图（全模式/全弹窗/全按钮，约 31 张 × 皮肤 × 明暗）'
+        type: boolean
+        default: false
+      scenes:
+        description: '附加导出交互场景截图（提示/Toast/命令面板/右键菜单等）'
+        type: boolean
+        default: false
+  push:
+    branches: [tauri2]
+    paths:
+      - 'frontend/**'
+      - 'tools/ui_preview.py'
+      - 'tools/ui_snapshot.py'
+      - 'tools/ui_skin/ui_live.mjs'
+      - 'tools/ui_skin/ui_scene.py'
+      - '.github/workflows/cloud-ui-shots.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloud-ui-shots-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  shots:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: '.'
+
+      - name: Build server (release)
+        run: cargo build --release -p moworkshop-server
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 批量导出前端设计截图
+        shell: pwsh
+        env:
+          IN_SKINS: ${{ inputs.skins }}
+          IN_THEMES: ${{ inputs.themes }}
+          IN_VIEWS: ${{ inputs.views }}
+          IN_SCALE: ${{ inputs.scale }}
+          IN_FULL: ${{ inputs.full_shots }}
+          IN_SCENES: ${{ inputs.scenes }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $skins = if ($env:IN_SKINS) { $env:IN_SKINS } else { 'echo,macos,studio' }
+          $themes = if ($env:IN_THEMES) { $env:IN_THEMES } else { 'light,dark' }
+          $scale = if ($env:IN_SCALE) { $env:IN_SCALE } else { '1600x900' }
+          $root = (Get-Location).Path
+          $proj = Join-Path $root 'ui-cloud-projects'
+          New-Item -ItemType Directory -Force -Path $proj | Out-Null
+          $server = Start-Process -FilePath (Join-Path $root 'target/release/moworkshop-server.exe') `
+            -ArgumentList @('--port', '8799', '--frontend', (Join-Path $root 'frontend'), '--projects', $proj) `
+            -PassThru -WindowStyle Hidden
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 80; $i++) {
+              try {
+                $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8799/api/health' -TimeoutSec 2
+                if ($health.ok) { $ready = $true; break }
+              } catch { Start-Sleep -Milliseconds 400 }
+            }
+            if (-not $ready) { throw '云端预览服务未在 8799 端口就绪' }
+
+            # 1) 皮肤 × 明暗 × 关键视图的对照图册（index.html + styles.json + PNG）
+            $previewArgs = @('-X', 'utf8', '-B', 'tools/ui_preview.py', '--base', 'http://127.0.0.1:8799',
+                             '--out', 'ui-shots/gallery', '--skins', $skins, '--themes', $themes, '--scale', $scale)
+            if ($env:IN_VIEWS) { $previewArgs += @('--only', $env:IN_VIEWS) }
+            & python @previewArgs
+            if ($LASTEXITCODE -ne 0) { throw "ui_preview.py 失败（$LASTEXITCODE）" }
+
+            # 2) 全模式/弹窗/按钮截图
+            if ($env:IN_FULL -eq 'true') {
+              foreach ($skin in ($skins -split ',' | Where-Object { $_ })) {
+                foreach ($theme in ($themes -split ',' | Where-Object { $_ })) {
+                  $out = "ui-shots/full/$skin-$theme"
+                  & python -X utf8 -B tools/ui_snapshot.py --base http://127.0.0.1:8799 --out $out `
+                    --skin $skin --theme $theme --scale $scale
+                  if ($LASTEXITCODE -ne 0) { throw "ui_snapshot.py 失败（$skin/$theme）" }
+                }
+              }
+            }
+
+            # 3) 交互场景截图（提示气泡、Toast、命令面板、右键菜单等）
+            if ($env:IN_SCENES -eq 'true') {
+              foreach ($skin in ($skins -split ',' | Where-Object { $_ })) {
+                foreach ($theme in ($themes -split ',' | Where-Object { $_ })) {
+                  $out = "ui-shots/scenes/$skin-$theme"
+                  & python -X utf8 -B tools/ui_skin/ui_scene.py --base http://127.0.0.1:8799 --out $out `
+                    --skin $skin --theme $theme
+                  if ($LASTEXITCODE -ne 0) { throw "ui_scene.py 失败（$skin/$theme）" }
+                }
+              }
+            }
+
+            $pngs = @(Get-ChildItem -Path 'ui-shots' -Recurse -Filter '*.png' -File).Count
+            "### 云端前端设计图`n- 皮肤：$skins`n- 明暗：$themes`n- 尺寸：$scale`n- PNG：$pngs 张`n- 图册：``ui-shots/gallery/index.html``" |
+              Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            if ($pngs -eq 0) { throw '没有生成任何截图' }
+          } finally {
+            if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force }
+          }
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoWorkshop-UI-Shots-${{ github.run_number }}
+          path: ui-shots/**
+          retention-days: 7
+          if-no-files-found: warn
