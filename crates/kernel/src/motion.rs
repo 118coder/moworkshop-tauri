@@ -8,6 +8,8 @@
 //! 输出的 alpha/position 序列可直接驱动前端 Canvas 补间渲染。
 use crate::error::{EfError, EfResult};
 use crate::formulas;
+use crate::model::{MediaObject, Project};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AlphaMode {
@@ -256,6 +258,223 @@ pub fn build_frames(
         .collect())
 }
 
+/// 解析 `Name[r,c]` 下标引用。
+pub fn parse_subscript(s: &str) -> Option<(&str, i64, i64)> {
+    let s = s.trim();
+    let lb = s.find('[')?;
+    let rb = s.rfind(']')?;
+    if rb <= lb {
+        return None;
+    }
+    let name = s[..lb].trim().trim_start_matches('$');
+    let inner = s[lb + 1..rb].trim();
+    let (a, b) = inner.split_once(',')?;
+    let r = a.trim().parse::<i64>().ok()?;
+    let c = b.trim().parse::<i64>().ok()?;
+    Some((name, r, c))
+}
+
+/// 按 `PosGrid.make_grid()` 计算 `[i, j]` 像素坐标：`mgrid[x1:x2:(x2-x1)/x_step, y1:y2:(y2-y1)/y_step].astype(int)`。
+pub fn resolve_pos_grid(grid: &MediaObject, col_i: i64, row_j: i64) -> Option<(f64, f64)> {
+    let (x1, y1) = grid.pair("pos")?;
+    let (x2, y2) = grid.pair("end")?;
+    let x_step = grid.f("x_step").unwrap_or(1.0).max(1.0);
+    let y_step = grid.f("y_step").unwrap_or(1.0).max(1.0);
+    let max_i = (x_step as i64).saturating_sub(1).max(0);
+    let max_j = (y_step as i64).saturating_sub(1).max(0);
+    let i = col_i.clamp(0, max_i) as f64;
+    let j = row_j.clamp(0, max_j) as f64;
+    let x = (x1 + i * (x2 - x1) / x_step) as i64 as f64;
+    let y = (y1 + j * (y2 - y1) / y_step) as i64 as f64;
+    Some((x, y))
+}
+
+/// 解析 MediaObject 或 JSON 值中的坐标（支持 `[x,y]`、`$Pos`、`PosGrid[i,j]`、已 `<move>` 的 `FreePos`、`BezierCurve` 起点）。
+pub fn resolve_value_pos(
+    project: &Project,
+    val: &serde_json::Value,
+    moved: Option<&BTreeMap<String, (f64, f64)>>,
+) -> Option<(f64, f64)> {
+    match val {
+        serde_json::Value::Array(arr) => {
+            Some((arr.first()?.as_f64()?, arr.get(1)?.as_f64()?))
+        }
+        serde_json::Value::String(s) => {
+            if let Some((grid_name, r, c)) = parse_subscript(s) {
+                let g = project
+                    .media
+                    .iter()
+                    .find(|m| m.name == grid_name && m.media_type == "PosGrid")?;
+                return resolve_pos_grid(g, r, c);
+            }
+            let raw_name = s.trim().trim_start_matches('$');
+            if let Some(pt) = moved.and_then(|m| m.get(raw_name)) {
+                return Some(*pt);
+            }
+            let target = project.media.iter().find(|m| m.name == raw_name)?;
+            resolve_media_pos(project, target, moved)
+        }
+        _ => None,
+    }
+}
+
+/// 解析媒体对象（`Pos`/`FreePos`/subscript/`BezierCurve`）的位置坐标。
+pub fn resolve_media_pos(
+    project: &Project,
+    media: &MediaObject,
+    moved: Option<&BTreeMap<String, (f64, f64)>>,
+) -> Option<(f64, f64)> {
+    if let Some(pt) = moved.and_then(|m| m.get(&media.name)) {
+        return Some(*pt);
+    }
+    if media.s("type") == Some("subscript") {
+        if let (Some(obj), Some(idx)) = (
+            media.s("object"),
+            media.args.get("index").and_then(|v| v.as_array()),
+        ) {
+            let target = obj.trim_start_matches('$');
+            let r = idx.first()?.as_i64()?;
+            let c = idx.get(1)?.as_i64()?;
+            if let Some(g) = project
+                .media
+                .iter()
+                .find(|m| m.name == target && m.media_type == "PosGrid")
+            {
+                return resolve_pos_grid(g, r, c);
+            }
+        }
+    }
+    if let Some(pos) = media.pos() {
+        return Some(pos);
+    }
+    media
+        .args
+        .get("pos")
+        .or_else(|| media.args.get("position"))
+        .and_then(|v| resolve_value_pos(project, v, moved))
+}
+
+fn cubic_bezier_pt(
+    p0: (f64, f64),
+    p1: (f64, f64),
+    p2: (f64, f64),
+    p3: (f64, f64),
+    t: f64,
+) -> (i64, i64) {
+    let t = t.clamp(0.0, 1.0);
+    let u = 1.0 - t;
+    let b0 = u * u * u;
+    let b1 = 3.0 * t * u * u;
+    let b2 = 3.0 * t * t * u;
+    let b3 = t * t * t;
+    let x = b0 * p0.0 + b1 * p1.0 + b2 * p2.0 + b3 * p3.0;
+    let y = b0 * p0.1 + b1 * p1.1 + b2 * p2.1 + b3 * p3.1;
+    (x as i64, y as i64)
+}
+
+/// 按 `FreePos.BezierCurve.make_curve()` 计算完整逐帧坐标点表（起点 + 每段按 `frame_point` 和 `speed_formula` 采样）。
+pub fn evaluate_bezier_curve(
+    project: &Project,
+    curve: &MediaObject,
+    moved: Option<&BTreeMap<String, (f64, f64)>>,
+) -> Option<Vec<(i64, i64)>> {
+    if curve.media_type != "BezierCurve" {
+        return None;
+    }
+    let start = curve
+        .args
+        .get("pos")
+        .or_else(|| curve.args.get("position"))
+        .and_then(|v| resolve_value_pos(project, v, moved))?;
+    let raw_anchors = curve.args.get("anchor")?.as_array()?;
+    let wrapped_single;
+    let anchors: &[serde_json::Value] =
+        if raw_anchors.len() == 2 && raw_anchors[0].is_number() && raw_anchors[1].is_number() {
+            wrapped_single = [serde_json::Value::Array(raw_anchors.clone())];
+            &wrapped_single
+        } else {
+            raw_anchors.as_slice()
+        };
+    if anchors.is_empty() {
+        return Some(vec![(start.0 as i64, start.1 as i64)]);
+    }
+    let ctrl_l = curve
+        .args
+        .get("control_left")
+        .and_then(|v| v.as_array())
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let ctrl_r = curve
+        .args
+        .get("control_right")
+        .and_then(|v| v.as_array())
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let frame_pts = curve
+        .args
+        .get("frame_point")
+        .and_then(|v| v.as_array())
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+    let single_fm = curve
+        .args
+        .get("speed_formula")
+        .and_then(|v| v.as_str())
+        .map(|s| vec![serde_json::Value::String(s.to_string())]);
+    let speed_formulas = curve
+        .args
+        .get("speed_formula")
+        .and_then(|v| v.as_array())
+        .or(single_fm.as_ref())
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
+
+    let mut all_dots = vec![(start.0 as i64, start.1 as i64)];
+    let mut prev_anchor = start;
+    let mut prev_fp: i64 = 0;
+
+    for (i, a_val) in anchors.iter().enumerate() {
+        let p0 = prev_anchor;
+        let p3 = resolve_value_pos(project, a_val, moved)?;
+        let fallback_fp = frame_pts
+            .last()
+            .and_then(|v| v.as_i64())
+            .unwrap_or(30)
+            .max(1);
+        let fallback_fm = speed_formulas
+            .last()
+            .and_then(|v| v.as_str())
+            .unwrap_or("linear");
+
+        let (p1, p2, fp, formula) = match (
+            ctrl_l
+                .get(i)
+                .and_then(|v| resolve_value_pos(project, v, moved)),
+            ctrl_r
+                .get(i)
+                .and_then(|v| resolve_value_pos(project, v, moved)),
+            frame_pts.get(i).and_then(|v| v.as_i64()),
+            speed_formulas.get(i).and_then(|v| v.as_str()),
+        ) {
+            (Some(cl), Some(cr), Some(f), Some(fm)) => (
+                (p0.0 + cl.0, p0.1 + cl.1),
+                (p3.0 + cr.0, p3.1 + cr.1),
+                f,
+                fm,
+            ),
+            _ => (p0, p3, fallback_fp, fallback_fm),
+        };
+        let seg_len = if i == 0 { fp } else { fp - prev_fp }.max(1) as usize;
+        let ts = formulas::sequence(formula, 0.0, 1.0, seg_len + 1);
+        for &t in ts.iter().skip(1) {
+            all_dots.push(cubic_bezier_pt(p0, p1, p2, p3, t));
+        }
+        prev_anchor = p3;
+        prev_fp = fp;
+    }
+    Some(all_dots)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,5 +529,34 @@ mod tests {
         assert!(f.iter().all(|x| x.alpha >= 0.0 && x.alpha <= 100.0));
         // leap 中段应有负 dy（跳跃）
         assert!(f.iter().any(|x| x.dy < 0.0), "leap 未产生跳跃位移");
+    }
+
+    #[test]
+    fn pos_grid_and_bezier_curve_evaluate() {
+        use crate::model::{
+            CharacterTable, Config, Overrides, Project, ProjectMeta, ProjectSource,
+        };
+        let media = crate::media::parse_media_def(
+            "G = PosGrid(pos=(100,200),end=(500,600),x_step=4,y_step=2)\n\
+             C = BezierCurve(pos=(0,0),anchor=[(100,50)],control_left=[(20,0)],control_right=[(-20,0)],frame_point=[5],speed_formula='linear')\n\
+             F = FreePos(pos=G[2,1])",
+        )
+        .unwrap();
+        let p = Project {
+            meta: ProjectMeta::default(),
+            config: Config::default(),
+            media: media.clone(),
+            characters: CharacterTable::default(),
+            script: vec![],
+            source: ProjectSource::default(),
+            overrides: Overrides::default(),
+            portraits: std::collections::BTreeMap::new(),
+        };
+        assert_eq!(resolve_pos_grid(&media[0], 2, 1), Some((300.0, 400.0)));
+        assert_eq!(resolve_media_pos(&p, &media[2], None), Some((300.0, 400.0)));
+        let pts = evaluate_bezier_curve(&p, &media[1], None).unwrap();
+        assert_eq!(pts.len(), 6);
+        assert_eq!(pts.first(), Some(&(0, 0)));
+        assert_eq!(pts.last(), Some(&(100, 50)));
     }
 }

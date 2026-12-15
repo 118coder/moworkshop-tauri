@@ -35,6 +35,8 @@ pub struct TextSpan {
     pub fg: Option<String>,
     pub bg: Option<String>,
     pub font_size: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// 解析一个标记字符串，如 `[fg:#ff9999]` / `[/b]` / `[fs:30]` / `[a]`
@@ -210,6 +212,14 @@ pub fn extract_inline_events(text: &str) -> InlineEvents {
 /// 把富文本字符串切成带样式的片段序列。
 /// 支持嵌套与结束标记；`[a]` 清除全部样式，并自动剥离 `\S[...]` 等中途控制码。
 pub fn parse_rich(text: &str) -> Vec<TextSpan> {
+    parse_rich_with_glyphs(text, None)
+}
+
+/// 在 RichText 模式下同时解析 `[iconKey]` 内联图文替换（未映射时占位 `\u{3000}`）。
+pub fn parse_rich_with_glyphs(
+    text: &str,
+    glyphs: Option<&std::collections::BTreeMap<String, String>>,
+) -> Vec<TextSpan> {
     let clean = extract_inline_events(text).clean_raw;
     let mut spans: Vec<TextSpan> = vec![];
     let mut cur = TextSpan::default();
@@ -229,6 +239,35 @@ pub fn parse_rich(text: &str) -> Vec<TextSpan> {
                     apply_tag(&mut cur, &tag);
                     i = rel + 1;
                     continue;
+                }
+                if let Some(map) = glyphs {
+                    let inner = &tag_str[1..tag_str.len() - 1];
+                    match inner {
+                        "^" => {
+                            i = rel + 1;
+                            continue;
+                        }
+                        "p" | "n" | "r" | "#" => {
+                            buf.push('\n');
+                            i = rel + 1;
+                            continue;
+                        }
+                        _ if !inner.is_empty()
+                            && inner.chars().all(|c| c.is_alphanumeric() || c == '_') =>
+                        {
+                            if !buf.is_empty() {
+                                cur.text = std::mem::take(&mut buf);
+                                spans.push(cur.clone());
+                            }
+                            let mut icon_span = cur.clone();
+                            icon_span.text = "\u{3000}".into();
+                            icon_span.icon = Some(map.get(inner).cloned().unwrap_or_default());
+                            spans.push(icon_span);
+                            i = rel + 1;
+                            continue;
+                        }
+                        _ => {}
+                    }
                 }
             }
         }
@@ -338,5 +377,26 @@ mod tests {
         assert_eq!(ev.shakes[0].char_offset, 2);
         assert!((ev.shakes[0].amp - 12.0).abs() < 1e-6);
         assert_eq!(ev.shakes[0].dur, 16);
+    }
+
+    #[test]
+    fn glyph_substitution_converts_icon_keys() {
+        use std::collections::BTreeMap;
+        let mut glyphs = BTreeMap::new();
+        glyphs.insert("heart".to_string(), "@/icons/heart.png".to_string());
+        glyphs.insert("star".to_string(), "@/icons/star.png".to_string());
+        let spans = parse_rich_with_glyphs("HP[heart]+1[star][b]Go[/b]", Some(&glyphs));
+        let icons: Vec<_> = spans
+            .iter()
+            .filter_map(|s| s.icon.as_deref().map(|i| (s.text.as_str(), i)))
+            .collect();
+        assert_eq!(
+            icons,
+            vec![
+                ("\u{3000}", "@/icons/heart.png"),
+                ("\u{3000}", "@/icons/star.png"),
+            ]
+        );
+        assert!(spans.iter().any(|s| s.bold && s.text == "Go"));
     }
 }

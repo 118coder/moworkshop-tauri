@@ -50,33 +50,61 @@ fn read_meta(dir: &Path) -> Option<Value> {
     Some(meta)
 }
 
-/// 列出所有模板：内建 + 用户发布
-pub fn list(projects: &Path) -> Value {
-    let mut items = builtin(projects);
-    let dir = templates_dir(projects);
-    if let Ok(rd) = fs::read_dir(&dir) {
-        for e in rd.flatten() {
-            if !e.path().is_dir() {
-                continue;
-            }
-            if let Some(meta) = read_meta(&e.path()) {
-                let name = meta
-                    .get("name")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("未命名");
-                items.push(json!({
-                    "id": format!("user:{}", e.file_name().to_string_lossy()),
-                    "builtin": false,
-                    "meta": { "name": name,
-                        "author": meta.get("author").and_then(|v| v.as_str()).unwrap_or(""),
-                        "describe": meta.get("describe").and_then(|v| v.as_str()).unwrap_or(""),
-                        "cover": meta.get("cover").and_then(|v| v.as_str()).unwrap_or(""),
-                        "licence": meta.get("licence").and_then(|v| v.as_str()).unwrap_or("") }
-                }));
-            }
+fn scan_templates_dir(
+    dir: &Path,
+    prefix: &str,
+    items: &mut Vec<Value>,
+) {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return;
+    };
+    for e in rd.flatten() {
+        if !e.path().is_dir() {
+            continue;
         }
+        let dir_path = e.path();
+        let folder = e.file_name().to_string_lossy().to_string();
+        let meta = read_meta(&dir_path).or_else(|| {
+            let rgint_raw = fs::read_to_string(dir_path.join("main.rgint")).ok()?;
+            let v: Value = serde_json::from_str(&rgint_raw).ok()?;
+            v.get("meta").cloned()
+        });
+        let Some(meta) = meta else {
+            continue;
+        };
+        let name = meta
+            .get("name")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&folder);
+        items.push(json!({
+            "id": format!("{}:{}", prefix, folder),
+            "builtin": false,
+            "meta": {
+                "name": name,
+                "author": meta.get("author").and_then(|v| v.as_str()).unwrap_or(""),
+                "describe": meta.get("describe").and_then(|v| v.as_str()).unwrap_or(""),
+                "cover": meta.get("cover").and_then(|v| v.as_str()).unwrap_or(""),
+                "licence": meta.get("licence").and_then(|v| v.as_str()).unwrap_or("")
+            }
+        }));
+    }
+}
+
+/// 列出所有模板：内建 + 用户发布 + 可选扩展工坊目录（`workshop_path`）
+pub fn list_with_extra(projects: &Path, extra_dir: Option<&Path>) -> Value {
+    let mut items = builtin(projects);
+    scan_templates_dir(&templates_dir(projects), "user", &mut items);
+    if let Some(extra) = extra_dir.filter(|p| p.is_dir()) {
+        scan_templates_dir(extra, "ext", &mut items);
     }
     json!({ "ok": true, "templates": items })
+}
+
+/// 列出所有模板：内建 + 用户发布
+#[allow(dead_code)]
+pub fn list(projects: &Path) -> Value {
+    list_with_extra(projects, None)
 }
 
 /// 发布当前工程为模板
@@ -107,8 +135,46 @@ pub fn publish(
     Ok(json!({ "ok": true, "name": safe, "id": format!("user:{}", safe) }))
 }
 
-/// 读取模板内容（doc 给前端套用）
-pub fn apply(projects: &Path, id: &str) -> Result<Value, String> {
+/// 读取模板内容（支持 `workshop_path` 下的扩展 `.rgint` 或 `template.json` 模板目录）
+pub fn apply_with_extra(
+    projects: &Path,
+    id: &str,
+    extra_dir: Option<&Path>,
+) -> Result<Value, String> {
+    if let Some(safe) = id.strip_prefix("ext:") {
+        let base = extra_dir.ok_or_else(|| "未设置工坊目录 workshop_path".to_string())?;
+        if safe.contains(['/', '\\', ':', '.']) {
+            return Err("非法模板名称".into());
+        }
+        let tpl_dir = base.join(safe);
+        let tpl_json = tpl_dir.join("template.json");
+        if tpl_json.is_file() {
+            let v: Value = serde_json::from_str(
+                &fs::read_to_string(&tpl_json).map_err(|_| "模板不存在".to_string())?,
+            )
+            .map_err(|_| "模板内容损坏".to_string())?;
+            let doc = v.get("doc").ok_or_else(|| "模板缺少工程内容".to_string())?;
+            return Ok(json!({ "ok": true, "doc": doc }));
+        }
+        let rgint_path = tpl_dir.join("main.rgint");
+        let rgint_raw =
+            fs::read_to_string(&rgint_path).map_err(|_| "找不到扩展模板的 main.rgint".to_string())?;
+        let args = json!({
+            "name": safe,
+            "text": "KP：新故事开始了。\n",
+            "template": "rgint",
+            "rgint": rgint_raw,
+            "assetDir": tpl_dir.to_string_lossy(),
+        });
+        let (root_val, _) = moworkshop_kernel::smart::plan(&args)?;
+        let ep_raw = serde_json::to_string(&root_val).map_err(|e| e.to_string())?;
+        let res = moworkshop_kernel::rgpj::import_rgpj(
+            &ep_raw,
+            &rgint_path.to_string_lossy(),
+            None,
+        )?;
+        return Ok(json!({ "ok": true, "doc": res.doc }));
+    }
     if let Some(safe) = id.strip_prefix("user:") {
         let path = templates_dir(projects).join(safe).join("template.json");
         let v: Value =
@@ -131,6 +197,12 @@ pub fn apply(projects: &Path, id: &str) -> Result<Value, String> {
         return Ok(json!({ "ok": true, "doc": doc }));
     }
     Err("未知的模板".to_string())
+}
+
+/// 读取模板内容（doc 给前端套用）
+#[allow(dead_code)]
+pub fn apply(projects: &Path, id: &str) -> Result<Value, String> {
+    apply_with_extra(projects, id, None)
 }
 
 /// 删除用户模板

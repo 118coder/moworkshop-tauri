@@ -1,6 +1,8 @@
 //! 版面与资源解析：把媒体定义翻译成画布坐标。
 //! 这里只算「几何与语义」，字形测量交给前端 Canvas（同一套换行规则）。
 use crate::model::*;
+use crate::motion;
+use std::collections::BTreeMap;
 
 /// 角色辨识色（暗色舞台下仍可区分）
 pub const PALETTE: &[&str] = &[
@@ -47,6 +49,14 @@ pub struct BubbleGeom {
     pub line_distance: f64,
     pub header_font_size: f64,
     pub header_color: String,
+    pub is_dynamic: bool,
+    pub mt_end: Option<(f64, f64)>,
+    pub fill_mode: String,
+    pub fit_axis: String,
+    pub headers: Vec<BubbleHeaderSlot>,
+    pub main_hp_style: Option<HpLabelStyle>,
+    pub glyphs: BTreeMap<String, String>,
+    pub glyph_scale: f64,
 }
 
 /// ChatWindow 母窗的固定版面。消息本身仍由 `bubble_geom` 计算各自的子气泡样式。
@@ -101,6 +111,14 @@ pub fn default_bubble(tail: &str) -> BubbleGeom {
             line_distance: 1.2,
             header_font_size: 24.0,
             header_color: "#EDE7DA".into(),
+            is_dynamic: false,
+            mt_end: None,
+            fill_mode: String::new(),
+            fit_axis: String::new(),
+            headers: Vec::new(),
+            main_hp_style: None,
+            glyphs: BTreeMap::new(),
+            glyph_scale: 1.0,
         },
         "caption" => BubbleGeom {
             x: 250.0,
@@ -128,6 +146,14 @@ pub fn default_bubble(tail: &str) -> BubbleGeom {
             line_distance: 1.2,
             header_font_size: 24.0,
             header_color: "#EDE7DA".into(),
+            is_dynamic: false,
+            mt_end: None,
+            fill_mode: String::new(),
+            fit_axis: String::new(),
+            headers: Vec::new(),
+            main_hp_style: None,
+            glyphs: BTreeMap::new(),
+            glyph_scale: 1.0,
         },
         _ => BubbleGeom {
             x: 100.0,
@@ -155,6 +181,14 @@ pub fn default_bubble(tail: &str) -> BubbleGeom {
             line_distance: 1.2,
             header_font_size: 24.0,
             header_color: "#EDE7DA".into(),
+            is_dynamic: false,
+            mt_end: None,
+            fill_mode: String::new(),
+            fit_axis: String::new(),
+            headers: Vec::new(),
+            main_hp_style: None,
+            glyphs: BTreeMap::new(),
+            glyph_scale: 1.0,
         },
     }
 }
@@ -163,17 +197,174 @@ fn num_or(m: &MediaObject, keys: &[&str], fallback: f64) -> f64 {
     keys.iter().find_map(|k| m.f(k)).unwrap_or(fallback)
 }
 
+pub fn hp_label_style(m: &MediaObject) -> HpLabelStyle {
+    HpLabelStyle {
+        fg_path: m.s("fg_path").unwrap_or("").to_string(),
+        bg_path: m.s("bg_path").unwrap_or("").to_string(),
+        marker: m.s("marker").unwrap_or("A/B").to_string(),
+        align: m.s("align").unwrap_or("left").to_string(),
+        width: m.f("width").unwrap_or(0.0),
+        repeat: m.f("repeat").unwrap_or(2.0),
+        font_size: m.f("fontsize").or_else(|| m.f("font_size")).unwrap_or(40.0),
+        color: media_color(m).unwrap_or_else(|| "#FFFFFF".into()),
+    }
+}
+
+pub fn richtext_glyphs(m: &MediaObject) -> (BTreeMap<String, String>, f64) {
+    let mut map = BTreeMap::new();
+    let keys = string_list(m, "sub_key");
+    let icons = string_list(m, "sub_icon");
+    for (idx, k) in keys.into_iter().enumerate() {
+        if k.is_empty() {
+            continue;
+        }
+        let icon = icons.get(idx).cloned().unwrap_or_default();
+        map.insert(k, icon);
+    }
+    (map, m.f("scale").unwrap_or(1.0).max(0.05))
+}
+
+fn value_pair(v: &serde_json::Value) -> Option<(f64, f64)> {
+    let a = v.as_array()?;
+    Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?))
+}
+
+pub fn curve_for_media(
+    project: &Project,
+    media: &MediaObject,
+    start_frame: u64,
+    moved: Option<&BTreeMap<String, (f64, f64)>>,
+) -> Option<CurveTrack> {
+    let name = media.s("pos")?.trim_start_matches('$');
+    let curve = project
+        .media
+        .iter()
+        .find(|m| m.name == name && m.media_type == "BezierCurve")?;
+    let points = motion::evaluate_bezier_curve(project, curve, moved)?;
+    Some(CurveTrack {
+        start_frame,
+        points,
+    })
+}
+
+pub fn sprite_layers(
+    project: &Project,
+    media_name: &str,
+    moved: Option<&BTreeMap<String, (f64, f64)>>,
+) -> Vec<SpriteLayer> {
+    let Some(m) = project
+        .media
+        .iter()
+        .find(|m| m.name == media_name && m.media_type == "GroupedAnimation")
+    else {
+        return Vec::new();
+    };
+    let sub_names = string_list(m, "subanimation_list");
+    let sub_poses = m.args.get("subanimation_current_pos").and_then(|v| v.as_array());
+    let mut out = Vec::with_capacity(sub_names.len());
+    for (idx, name) in sub_names.iter().enumerate() {
+        if name.is_empty() || name == "None" {
+            continue;
+        }
+        let Some(sub_m) = project.media.iter().find(|x| x.name == *name) else {
+            continue;
+        };
+        if sub_m.media_type == "GroupedAnimation" {
+            for mut nested in sprite_layers(project, name, moved) {
+                if let Some(ov_pos) = sub_poses.and_then(|arr| arr.get(idx)).and_then(|v| {
+                    motion::resolve_value_pos(project, v, moved)
+                }) {
+                    nested.x += ov_pos.0;
+                    nested.y += ov_pos.1;
+                }
+                out.push(nested);
+            }
+            continue;
+        }
+        let (mut geom, key) = sprite_geom(project, name, 0);
+        if let Some((px, py)) = sub_poses
+            .and_then(|arr| arr.get(idx))
+            .and_then(|v| motion::resolve_value_pos(project, v, moved))
+        {
+            geom.x = px;
+            geom.y = py;
+        } else if let Some(mm) = moved.and_then(|mp| mp.get(name)) {
+            geom.x = mm.0;
+            geom.y = mm.1;
+        }
+        out.push(SpriteLayer {
+            name: name.clone(),
+            portrait: key,
+            x: geom.x,
+            y: geom.y,
+            scale: if geom.mode == "natural" {
+                geom.scale
+            } else if geom.height > 0.0 {
+                geom.height * geom.scale / 1000.0
+            } else {
+                geom.scale
+            },
+            fit: geom.mode,
+        });
+    }
+    out
+}
+
+/// 按 CharRow 解析单个或 Balloon 多列表 Header 槽位（`<table:...>` 修改字符表后由 runtime 调用）。
+pub fn resolve_bubble_headers(
+    project: &Project,
+    geom: &BubbleGeom,
+    row: Option<&CharRow>,
+    fallback_header: &str,
+) -> Vec<BubbleHeaderSlot> {
+    if geom.headers.is_empty() {
+        return Vec::new();
+    }
+    let parts: Vec<&str> = if fallback_header.contains('|') {
+        fallback_header.split('|').collect()
+    } else {
+        vec![]
+    };
+    geom.headers
+        .iter()
+        .enumerate()
+        .map(|(i, slot)| {
+            let mut s = slot.clone();
+            let text = if let Some(explicit) = parts.get(i) {
+                (*explicit).to_string()
+            } else if !slot.target.is_empty() {
+                if let Some(r) = row {
+                    r.get(&slot.target)
+                        .filter(|v| !v.is_empty() && *v != "NA")
+                        .map(str::to_string)
+                        .unwrap_or_else(|| {
+                            if i == 0 && parts.is_empty() {
+                                fallback_header.to_string()
+                            } else {
+                                String::new()
+                            }
+                        })
+                } else if i == 0 {
+                    fallback_header.to_string()
+                } else {
+                    String::new()
+                }
+            } else if i == 0 {
+                fallback_header.to_string()
+            } else {
+                String::new()
+            };
+            let _ = project;
+            s.text = text;
+            s
+        })
+        .collect()
+}
+
 // 角色表里的“聊天窗:子键”不是普通的媒体名。保留原名用于写回，
 // 只在计算几何时取对应子气泡和聊天窗的内容区原点。
 fn media_pos(project: &Project, media: &MediaObject) -> Option<(f64, f64)> {
-    media.pos().or_else(|| {
-        let name = media.s("pos")?.trim_start_matches('$');
-        project
-            .media
-            .iter()
-            .find(|m| m.name == name && matches!(m.media_type.as_str(), "Pos" | "FreePos"))?
-            .pos()
-    })
+    motion::resolve_media_pos(project, media, None)
 }
 pub fn bubble_source<'a>(
     project: &'a Project,
@@ -366,6 +557,12 @@ pub fn bubble_geom(
         g.text_x = x;
         g.text_y = y;
     }
+    if m.media_type == "DynamicBubble" {
+        g.is_dynamic = true;
+        g.mt_end = m.pair("mt_end");
+        g.fill_mode = m.s("fill_mode").unwrap_or("stretch").to_string();
+        g.fit_axis = m.s("fit_axis").unwrap_or("free").to_string();
+    }
     if let Some((x, y)) = m.pair("ht_pos") {
         g.header_x = x;
         g.header_y = y;
@@ -383,11 +580,91 @@ pub fn bubble_geom(
         if let Some(c) = media_color(t) {
             g.text_color = c;
         }
+        if t.media_type == "HPLabel" {
+            g.main_hp_style = Some(hp_label_style(t));
+        } else if t.media_type == "RichText" {
+            let (glyphs, gs) = richtext_glyphs(t);
+            g.glyphs = glyphs;
+            g.glyph_scale = gs;
+        }
     }
     if let Some(t) = m.s("Header_Text").and_then(|n| text_media(project, n)) {
         g.header_font_size = t.f("fontsize").unwrap_or(g.header_font_size);
         if let Some(c) = media_color(t) {
             g.header_color = c;
+        }
+        let ht_hp = (t.media_type == "HPLabel").then(|| hp_label_style(t));
+        let align = m.s("head_align").unwrap_or("left").to_string();
+        let target = m.s("ht_target").unwrap_or("Name").to_string();
+        let rot = m.f("ht_rotate").unwrap_or(0.0);
+        g.headers = vec![BubbleHeaderSlot {
+            text: String::new(),
+            x: g.header_x,
+            y: g.header_y,
+            rotate: rot,
+            align,
+            font_size: g.header_font_size,
+            color: g.header_color.clone(),
+            target,
+            hp_style: ht_hp,
+        }];
+    } else if m.media_type == "Balloon" || m.args.get("Header_Text").is_some_and(|v| v.is_array()) {
+        let header_refs = string_list(m, "Header_Text");
+        let ht_poses = m
+            .args
+            .get("ht_pos")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let ht_rotates = m
+            .args
+            .get("ht_rotate")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let ht_targets = string_list(m, "ht_target");
+        let head_aligns = string_list(m, "head_align");
+        for (i, href) in header_refs.iter().enumerate() {
+            if href.is_empty() || href == "None" {
+                continue;
+            }
+            let tm = text_media(project, href);
+            let (hx, hy) = ht_poses.get(i).and_then(value_pair).unwrap_or((0.0, 0.0));
+            let rot = ht_rotates.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let target = ht_targets
+                .get(i)
+                .filter(|s| !s.is_empty())
+                .cloned()
+                .unwrap_or_else(|| "Name".into());
+            let align = head_aligns
+                .get(i)
+                .filter(|s| !s.is_empty())
+                .cloned()
+                .unwrap_or_else(|| "left".into());
+            let fsize = tm
+                .and_then(|t| t.f("fontsize").or_else(|| t.f("font_size")))
+                .unwrap_or(g.header_font_size);
+            let color = tm
+                .and_then(media_color)
+                .unwrap_or_else(|| g.header_color.clone());
+            let hp_style = tm.and_then(|t| (t.media_type == "HPLabel").then(|| hp_label_style(t)));
+            if i == 0 {
+                g.header_x = hx;
+                g.header_y = hy;
+                g.header_font_size = fsize;
+                g.header_color = color.clone();
+            }
+            g.headers.push(BubbleHeaderSlot {
+                text: String::new(),
+                x: hx,
+                y: hy,
+                rotate: rot,
+                align,
+                font_size: fsize,
+                color,
+                target,
+                hp_style,
+            });
         }
     }
     if let Some((w, h)) = m.pair("size") {
@@ -431,9 +708,10 @@ fn text_media<'a>(project: &'a Project, name: &str) -> Option<&'a MediaObject> {
     let n = name.trim_start_matches('$');
     project.media.iter().find(|m| {
         m.name == n
-            && (m.media_type == "Text"
-                || m.media_type == "RichText"
-                || m.media_type == "StrokeText")
+            && matches!(
+                m.media_type.as_str(),
+                "Text" | "RichText" | "StrokeText" | "HPLabel"
+            )
     })
 }
 
@@ -495,7 +773,45 @@ pub fn sprite_geom(project: &Project, media_name: &str, slot: usize) -> (SpriteG
         .or_else(|| m.s("image"))
         .map(|s| s.strip_prefix("char:").unwrap_or(s).to_string())
         .unwrap_or_default();
+    if m.media_type == "GroupedAnimation" {
+        g.x = 0.0;
+        g.y = 0.0;
+        g.mode = "natural".into();
+        g.scale = 1.0;
+    }
     (g, key)
+}
+
+/// 若媒体是 `Sprite`，导出眨眼/口型音量同步元数据。
+pub fn sprite_anim_meta(
+    project: &Project,
+    media_name: &str,
+    voice_asset: &str,
+    voice_delay: u64,
+) -> Option<SpriteAnimMeta> {
+    let m = project
+        .media
+        .iter()
+        .find(|m| m.name == media_name && m.media_type == "Sprite")?;
+    Some(SpriteAnimMeta {
+        eye: m
+            .s("eyepath")
+            .or_else(|| m.s("eyedict"))
+            .filter(|s| !s.is_empty() && *s != "None")
+            .unwrap_or("")
+            .to_string(),
+        mouth: m
+            .s("mouthpath")
+            .or_else(|| m.s("mouthdict"))
+            .filter(|s| !s.is_empty() && *s != "None")
+            .unwrap_or("")
+            .to_string(),
+        tick: m.i("tick").unwrap_or(1).max(1) as u32,
+        blink_mean: m.f("blink_mean").unwrap_or(4.0).clamp(0.1, 30.0),
+        blink_std: m.f("blink_std").unwrap_or(1.0).clamp(0.0, 10.0),
+        voice_asset: voice_asset.to_string(),
+        voice_delay,
+    })
 }
 
 /// 角色 -> 立绘资源键。优先角色表差分，再退默认，再退前缀。

@@ -53,6 +53,18 @@ struct Task {
     cancel: AtomicBool,
 }
 impl Task {
+    fn log(&self, line: impl Into<String>) {
+        let mut v = self.status.lock().unwrap();
+        let entry = line.into();
+        if let Some(arr) = v["logs"].as_array_mut() {
+            if arr.len() >= 200 {
+                arr.remove(0);
+            }
+            arr.push(json!(entry));
+        } else {
+            v["logs"] = json!([entry]);
+        }
+    }
     fn update(&self, stage: &str, n: u64) {
         let mut v = self.status.lock().unwrap();
         v["phase"] = json!(stage);
@@ -93,6 +105,34 @@ struct Job {
     edge: PathBuf,
     task: Arc<Task>,
 }
+fn probe_nvenc(ffmpeg: &Path) -> bool {
+    static HAS_NVENC: OnceLock<bool> = OnceLock::new();
+    *HAS_NVENC.get_or_init(|| {
+        let Ok(out) = krender::media_command(ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=128x128:d=0.04",
+                "-frames:v",
+                "1",
+                "-c:v",
+                "h264_nvenc",
+                "-f",
+                "null",
+                "-",
+            ])
+            .output()
+        else {
+            return false;
+        };
+        out.status.success()
+    })
+}
+
 pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -> Result<Value> {
     let b = replay_build(doc, a)?;
     let tl = &b.timeline;
@@ -103,7 +143,16 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
         ));
     }
     let start = a["start"].as_u64().unwrap_or(0);
-    let png = a["format"] == "png";
+    let fmt = a["format"].as_str().unwrap_or("mp4");
+    let png = fmt == "png";
+    let mov = fmt == "mov";
+    let audio_only = fmt == "audio";
+    let alphaexp = fmt == "mp4" && a["alphaexp"] == true;
+    let hwaccels = a["hwaccels"] == true;
+    let audio_format = match a["audioFormat"].as_str().unwrap_or("mp3") {
+        "wav" => "wav",
+        _ => "mp3",
+    };
     let end = a["end"].as_u64().unwrap_or(if png {
         start.saturating_add(1)
     } else {
@@ -152,7 +201,44 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
     }
     dir.push("成片");
     let id = nonce();
-    let mut plan = json!({"ok":true,"phase":"预检","id":"","done":0,"terminal":true,"ready":missing.is_empty(),"missing":missing,"generated":false,"format":if png{"png"}else{"mp4"},"width":width,"height":height,"start":start,"end":end,"frames":end-start,"fps":fps,"seconds":(end-start)as f64/fps as f64,"audio":!png&&a["audio"]!=false,"srt":!png&&a["srt"]==true,"crf":a["crf"].as_u64().unwrap_or(18),"directory":dir,"path":"","subtitle":"","warnings":[],"message":""});
+    let use_audio = if audio_only {
+        true
+    } else {
+        !png && a["audio"] != false
+    };
+    let mut plan = json!({
+        "ok": true,
+        "phase": "预检",
+        "id": "",
+        "done": 0,
+        "terminal": true,
+        "ready": missing.is_empty(),
+        "missing": missing,
+        "generated": false,
+        "format": fmt,
+        "alpha": mov || alphaexp || png,
+        "alphaexp": alphaexp,
+        "hwaccels": hwaccels,
+        "audioOnly": audio_only,
+        "audioFormat": audio_format,
+        "width": width,
+        "height": height,
+        "start": start,
+        "end": end,
+        "frames": end - start,
+        "fps": fps,
+        "seconds": (end - start) as f64 / fps as f64,
+        "audio": use_audio,
+        "srt": !png && !audio_only && a["srt"] == true,
+        "crf": a["crf"].as_u64().unwrap_or(18),
+        "directory": dir,
+        "path": "",
+        "alphaPath": "",
+        "subtitle": "",
+        "warnings": [],
+        "logs": [],
+        "message": "",
+    });
     if a["generate"] != true {
         return Ok(plan);
     }
@@ -182,6 +268,14 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
     plan["id"] = json!(id);
     plan["terminal"] = json!(false);
     plan["phase"] = json!("准备画面");
+    plan["logs"] = json!([format!(
+        "\x1b[36m[VideoBegin]\x1b[0m format={} {}x{} @ {}fps frames={}",
+        fmt,
+        width,
+        height,
+        fps,
+        end - start
+    )]);
     let task = Arc::new(Task {
         status: Mutex::new(plan.clone()),
         cancel: AtomicBool::new(false),
@@ -202,7 +296,18 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
         rgpj: Mutex::new(None),
         started: Instant::now(),
     });
-    let payload=serde_json::to_vec(&json!({"doc":doc,"timeline":tl,"summary":kernel_summary(&b),"plan":plan,"biaSize":a["biaSize"],"heartGap":a["heartGap"]})).map_err(|e|e.to_string())?;
+    let payload = serde_json::to_vec(&json!({
+        "doc": doc,
+        "timeline": tl,
+        "summary": kernel_summary(&b),
+        "plan": plan,
+        "biaSize": a["biaSize"],
+        "heartGap": a["heartGap"],
+        "biaFont": a["biaFont"],
+        "heartPic": a["heartPic"],
+        "heartShape": a["heartShape"],
+    }))
+    .map_err(|e| e.to_string())?;
     {
         let mut all = jobs().lock().unwrap();
         if all
@@ -232,10 +337,11 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
         let mut v = task.status.lock().unwrap();
         v["terminal"] = json!(true);
         match result {
-            Ok((movie, srt, warn)) => {
+            Ok((movie, alpha_out, srt, warn)) => {
                 v["generated"] = json!(true);
                 v["phase"] = json!("完成");
                 v["path"] = json!(movie);
+                v["alphaPath"] = json!(alpha_out);
                 v["subtitle"] = json!(srt);
                 v["warnings"] = warn;
             }
@@ -284,13 +390,89 @@ impl Drop for Process {
 }
 impl Job {
     fn encoder(&self, dir: &Path, audio: bool) -> Result<Process> {
+        let fmt = self.plan["format"].as_str().unwrap_or("mp4");
+        let mov = fmt == "mov";
+        let audio_only = fmt == "audio";
+        let alphaexp = fmt == "mp4" && self.plan["alphaexp"] == true;
+        let use_nvenc = !mov && !audio_only && self.plan["hwaccels"] == true && probe_nvenc(&self.ffmpeg);
+        if !audio && !mov && !audio_only && self.plan["hwaccels"] == true && !use_nvenc {
+            self.task
+                .log("\x1b[33m[hwaccels]\x1b[0m h264_nvenc 不可用，已自动回退 libx264");
+        }
+        let v_codec = if use_nvenc { "h264_nvenc" } else { "libx264" };
         let mut cmd = krender::media_command(&self.ffmpeg);
-        cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-n"]);
-        if audio {
-            cmd.arg("-i").arg(dir.join("silent.mp4")).args([
+        cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]);
+        if audio_only {
+            let afmt = self.plan["audioFormat"].as_str().unwrap_or("mp3");
+            cmd.args(["-f", "f32le", "-ar", "48000", "-ac", "2", "-i", "pipe:0"]);
+            if afmt == "wav" {
+                cmd.args(["-c:a", "pcm_s16le"]).arg(dir.join("movie.wav"));
+            } else {
+                cmd.args(["-c:a", "libmp3lame", "-b:a", "256k"])
+                    .arg(dir.join("movie.mp3"));
+            }
+        } else if audio {
+            let silent = dir.join(if mov { "silent.mov" } else { "silent.mp4" });
+            cmd.arg("-i").arg(silent).args([
                 "-f", "f32le", "-ar", "48000", "-ac", "2", "-i", "pipe:0", "-map", "0:v:0", "-map",
-                "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                "1:a:0", "-c:v", "copy",
             ]);
+            if mov {
+                cmd.args(["-c:a", "pcm_s16le"]).arg(dir.join("movie.mov"));
+            } else {
+                cmd.args(["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"])
+                    .arg(dir.join("movie.mp4"));
+            }
+        } else if mov {
+            cmd.args([
+                "-f",
+                "image2pipe",
+                "-framerate",
+                &self.plan["fps"].to_string(),
+                "-vcodec",
+                "png",
+                "-i",
+                "pipe:0",
+                "-an",
+                "-c:v",
+                "prores_ks",
+                "-profile:v",
+                "4444",
+                "-pix_fmt",
+                "yuva444p10le",
+            ])
+            .arg(dir.join(if self.plan["audio"] == false {
+                "movie.mov"
+            } else {
+                "silent.mov"
+            }));
+        } else if alphaexp {
+            cmd.args([
+                "-f",
+                "image2pipe",
+                "-framerate",
+                &self.plan["fps"].to_string(),
+                "-vcodec",
+                "png",
+                "-i",
+                "pipe:0",
+                "-filter_complex",
+                "[0:v]split=2[rgb][a];[rgb]format=yuv420p[vrgb];[a]alphaextract,format=yuv420p[va]",
+                "-map",
+                "[vrgb]",
+                "-an",
+                "-c:v",
+                v_codec,
+                "-crf",
+                &self.plan["crf"].to_string(),
+            ]);
+            let finished = self.plan["audio"] == false;
+            if finished {
+                cmd.args(["-movflags", "+faststart"]);
+            }
+            cmd.arg(dir.join(if finished { "movie.mp4" } else { "silent.mp4" }))
+                .args(["-map", "[va]", "-an", "-c:v", v_codec, "-crf", &self.plan["crf"].to_string(), "-movflags", "+faststart"])
+                .arg(dir.join("alpha.mp4"));
         } else {
             cmd.args([
                 "-f",
@@ -303,23 +485,23 @@ impl Job {
                 "pipe:0",
                 "-an",
                 "-c:v",
-                "libx264",
+                v_codec,
                 "-pix_fmt",
                 "yuv420p",
-                "-preset",
-                "veryfast",
-                "-threads",
-                "4",
-                "-crf",
-                &self.plan["crf"].to_string(),
             ]);
+            if !use_nvenc {
+                cmd.args(["-preset", "veryfast", "-threads", "4", "-crf"]);
+            } else {
+                cmd.args(["-cq"]);
+            }
+            cmd.arg(self.plan["crf"].to_string());
+            let finished = self.plan["audio"] == false;
+            if finished {
+                cmd.args(["-movflags", "+faststart"]);
+            }
+            cmd.arg(dir.join(if finished { "movie.mp4" } else { "silent.mp4" }));
         }
-        let finished = audio || self.plan["audio"] == false;
-        if finished {
-            cmd.args(["-movflags", "+faststart"]);
-        }
-        cmd.arg(dir.join(if finished { "movie.mp4" } else { "silent.mp4" }))
-            .stdin(Stdio::piped())
+        cmd.stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(fs::File::create(dir.join("encoder.log")).map_err(err)?);
         Ok(Process(cmd.spawn().map_err(err)?))
@@ -344,10 +526,16 @@ impl Job {
         }
         Ok(())
     }
-    fn execute(&self) -> Result<(PathBuf, String, Value)> {
+    fn execute(&self) -> Result<(PathBuf, String, String, Value)> {
         let id = self.plan["id"].as_str().unwrap();
         let token = nonce();
-        let png = self.plan["format"] == "png";
+        let fmt = self.plan["format"].as_str().unwrap_or("mp4");
+        let png = fmt == "png";
+        let mov = fmt == "mov";
+        let audio_only = fmt == "audio";
+        let alphaexp = fmt == "mp4" && self.plan["alphaexp"] == true;
+        let is_png_stream = mov || alphaexp;
+        let audio_ext = self.plan["audioFormat"].as_str().unwrap_or("mp3");
         let audio = self.plan["audio"] == true;
         let frames = self.plan["frames"].as_u64().unwrap();
         let fps = self.plan["fps"].as_u64().unwrap();
@@ -383,7 +571,7 @@ impl Job {
                 .spawn()
                 .map_err(err)?,
         );
-        let mut proc = if png {
+        let mut proc = if png || audio_only {
             None
         } else {
             Some(self.encoder(dir, false)?)
@@ -453,11 +641,14 @@ impl Job {
                             .collect::<String>()
                     ))
                 }
-                "/mix" if n == frames && audio && !mixing => {
+                "/mix" if (n == frames || audio_only) && audio && !mixing => {
                     self.finish(&mut proc, dir)?;
                     proc = Some(self.encoder(dir, true)?);
                     mixing = true;
+                    n = frames;
                     self.task.update("混合声音", n);
+                    self.task
+                        .log("\x1b[32m[AudioMix]\x1b[0m 开始混录 48kHz 音频轨");
                 }
                 "/pcm" if mixing && bytes.len() % 8 == 0 => {
                     pcm += bytes.len() as u64 / 8;
@@ -472,10 +663,11 @@ impl Job {
                     }
                     self.finish(&mut proc, dir)?;
                     self.task.check()?;
+                    self.task.log("\x1b[32m[Done]\x1b[0m 编码封包完成");
                     let _ = send_bytes(&mut socket, "text/plain", b"ok");
                     break;
                 }
-                _ if kind.starts_with("/frames/") && !mixing => {
+                _ if kind.starts_with("/frames/") && !mixing && !audio_only => {
                     let count = kind[8..].parse::<u64>().map_err(|_| "帧批次格式错误")?;
                     if !(1..=16).contains(&count) || n + count > frames {
                         return Err("帧数异常".into());
@@ -485,6 +677,11 @@ impl Job {
                             return Err("不是有效 PNG".into());
                         }
                         fs::write(dir.join("movie.png"), bytes).map_err(err)?;
+                    } else if is_png_stream {
+                        if !bytes.starts_with(b"\x89PNG") {
+                            return Err("透明通道帧不是有效 PNG".into());
+                        }
+                        write_pipe(&mut proc, &bytes, dir)?;
                     } else {
                         if !bytes.starts_with(&[255, 216]) || !bytes.ends_with(&[255, 217]) {
                             return Err("画面不完整".into());
@@ -493,6 +690,14 @@ impl Job {
                     }
                     n += count;
                     self.task.update("绘制画面", n);
+                    if n == frames || n.is_multiple_of(fps.max(1) * 2) {
+                        self.task.log(format!(
+                            "\x1b[33m[Progress]\x1b[0m {}/{} 帧 ({:.0}%)",
+                            n,
+                            frames,
+                            (n as f64 / frames.max(1) as f64) * 100.0
+                        ));
+                    }
                 }
                 _ => return Err(format!("出片数据顺序错误：{kind}")),
             }
@@ -501,13 +706,37 @@ impl Job {
         }
         drop(browser);
         self.task.check()?;
-        let name = format!("{}-{}", if png { "单帧" } else { "成片" }, &id[..12]);
-        let out = self
-            .dir
-            .join(format!("{name}.{}", if png { "png" } else { "mp4" }));
-        let src = dir.join(if png { "movie.png" } else { "movie.mp4" });
+        let name = format!(
+            "{}-{}",
+            if png {
+                "单帧"
+            } else if audio_only {
+                "音频"
+            } else {
+                "成片"
+            },
+            &id[..12]
+        );
+        let ext = match fmt {
+            "png" => "png",
+            "mov" => "mov",
+            "audio" => audio_ext,
+            _ => "mp4",
+        };
+        let out = self.dir.join(format!("{name}.{ext}"));
+        let src = dir.join(format!("movie.{ext}"));
         if fs::metadata(&src).map_err(err)?.len() == 0 {
             return Err("生成了空文件".into());
+        }
+        let mut alpha_out = String::new();
+        if alphaexp {
+            let alpha_src = dir.join("alpha.mp4");
+            let alpha_dst = self.dir.join(format!("{name}.alpha.mp4"));
+            if fs::metadata(&alpha_src).is_ok_and(|m| m.len() > 0)
+                && fs::hard_link(&alpha_src, &alpha_dst).is_ok()
+            {
+                alpha_out = alpha_dst.to_string_lossy().into_owned();
+            }
         }
         let mut subtitle = String::new();
         if self.plan["srt"] == true {
@@ -520,9 +749,12 @@ impl Job {
             if !subtitle.is_empty() {
                 let _ = fs::remove_file(&subtitle);
             }
+            if !alpha_out.is_empty() {
+                let _ = fs::remove_file(&alpha_out);
+            }
             return Err(format!("无法发布成片（请用支持硬链接的本机磁盘）：{e}"));
         }
-        Ok((out, subtitle, warnings))
+        Ok((out, alpha_out, subtitle, warnings))
     }
 }
 fn codec_error(dir: &Path) -> String {
@@ -664,4 +896,118 @@ fn receive(
         bytes: body,
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tiny_rgba_png(w: u32, h: u32) -> Vec<u8> {
+        // 借助 ffmpeg 生成一张带透明通道的 tiny PNG，便于离线单测编码管道
+        let Some(ffmpeg) = krender::find_ffmpeg() else {
+            return Vec::new();
+        };
+        let out = krender::media_command(&ffmpeg)
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("color=c=0x0088FF@0.5:s={w}x{h}:d=0.04,format=rgba"),
+                "-frames:v",
+                "1",
+                "-f",
+                "image2",
+                "-vcodec",
+                "png",
+                "-",
+            ])
+            .output()
+            .unwrap();
+        out.stdout
+    }
+
+    #[test]
+    fn ffmpeg_encodes_prores_mov_alpha_mp4_and_audio_mix() {
+        let Some(ffmpeg) = krender::find_ffmpeg() else {
+            return;
+        };
+        let png = tiny_rgba_png(64, 64);
+        assert!(png.starts_with(b"\x89PNG"));
+        let root = std::env::temp_dir().join(format!("mw-movie-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+
+        let mk_job = |fmt: &str, extra: Value| -> Job {
+            let mut plan = json!({
+                "format": fmt,
+                "fps": 10,
+                "crf": 23,
+                "audio": false,
+                "alphaexp": extra.get("alphaexp").cloned().unwrap_or(json!(false)),
+                "hwaccels": false,
+                "audioFormat": extra.get("audioFormat").cloned().unwrap_or(json!("mp3")),
+            });
+            let _ = &mut plan;
+            let app = Arc::new(App {
+                frontend: root.clone(),
+                projects: root.clone(),
+                last: Default::default(),
+                current_root: Default::default(),
+                asset_roots: Default::default(),
+                source_files: Default::default(),
+                search_roots: vec![],
+                rgpj: Default::default(),
+                started: Instant::now(),
+            });
+            Job {
+                app,
+                payload: vec![],
+                plan: plan.clone(),
+                srt: String::new(),
+                dir: root.clone(),
+                ffmpeg: ffmpeg.clone(),
+                edge: PathBuf::from("msedge.exe"),
+                task: Arc::new(Task {
+                    status: Mutex::new(plan),
+                    cancel: AtomicBool::new(false),
+                }),
+            }
+        };
+
+        // 1. Alpha ProRes 4444 .mov
+        let dir_mov = root.join("mov");
+        fs::create_dir_all(&dir_mov).unwrap();
+        let jm = mk_job("mov", json!({}));
+        let mut pm = Some(jm.encoder(&dir_mov, false).unwrap());
+        write_pipe(&mut pm, &png, &dir_mov).unwrap();
+        write_pipe(&mut pm, &png, &dir_mov).unwrap();
+        jm.finish(&mut pm, &dir_mov).unwrap();
+        assert!(fs::metadata(dir_mov.join("movie.mov")).unwrap().len() > 100);
+
+        // 2. alphaexp 并行 .alpha.mp4 + movie.mp4
+        let dir_alp = root.join("alp");
+        fs::create_dir_all(&dir_alp).unwrap();
+        let ja = mk_job("mp4", json!({ "alphaexp": true }));
+        let mut pa = Some(ja.encoder(&dir_alp, false).unwrap());
+        write_pipe(&mut pa, &png, &dir_alp).unwrap();
+        write_pipe(&mut pa, &png, &dir_alp).unwrap();
+        ja.finish(&mut pa, &dir_alp).unwrap();
+        assert!(fs::metadata(dir_alp.join("movie.mp4")).unwrap().len() > 100);
+        assert!(fs::metadata(dir_alp.join("alpha.mp4")).unwrap().len() > 100);
+
+        // 3. 独立音轨 MP3
+        let dir_au = root.join("au");
+        fs::create_dir_all(&dir_au).unwrap();
+        let jau = mk_job("audio", json!({ "audioFormat": "mp3" }));
+        let mut pau = Some(jau.encoder(&dir_au, true).unwrap());
+        let pcm = vec![0u8; 4800 * 8];
+        write_pipe(&mut pau, &pcm, &dir_au).unwrap();
+        jau.finish(&mut pau, &dir_au).unwrap();
+        assert!(fs::metadata(dir_au.join("movie.mp3")).unwrap().len() > 100);
+
+        let _ = fs::remove_dir_all(root);
+    }
 }

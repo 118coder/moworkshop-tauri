@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+mod audio_ops;
 mod characters;
+mod dialog;
 mod dubbing;
 mod media_links;
 mod movie;
@@ -301,7 +303,7 @@ fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()> {
         };
         if (matches!(
             raw_path.split('?').next(),
-            Some("/api/movie" | "/api/media/relink")
+            Some("/api/movie" | "/api/media/relink" | "/api/dialog/pick" | "/api/audio/convert")
         ) || (matches!(
             v["params"]["name"].as_str(),
             Some(
@@ -925,7 +927,12 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
                 ),
                 "xml" | "premiere" => (
                     format!("{}.xml", safe_name(&b.project.meta.name)),
-                    kexport::export_premiere_xml(&b.project, &b.timeline),
+                    kexport::export_premiere_xml_with_options(
+                        &b.project,
+                        &b.timeline,
+                        b.project.source.root.as_deref(),
+                        req.get("forceSplitClip").and_then(|v| v.as_bool()).unwrap_or(false),
+                    ),
                     "application/xml; charset=utf-8",
                 ),
                 other => return json_err(400, "E_FORMAT", format!("不支持的导出格式：{}", other)),
@@ -1081,7 +1088,15 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
                 Err(e) => json_err(500, "E_PACK", format!("工程打包失败：{e}")),
             }
         }
-        "/api/workshop/list" => json_ok(workshop::list(&app.projects)),
+        "/api/workshop/list" => {
+            let extra = req
+                .get("workshopPath")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from);
+            json_ok(workshop::list_with_extra(&app.projects, extra.as_deref()))
+        }
         "/api/workshop/publish" => {
             let name = req.get("name").and_then(|v| v.as_str()).unwrap_or("");
             let doc: ProjectDoc =
@@ -1097,7 +1112,13 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
         }
         "/api/workshop/apply" => {
             let id = req.get("id").and_then(|v| v.as_str()).unwrap_or("");
-            match workshop::apply(&app.projects, id) {
+            let extra = req
+                .get("workshopPath")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from);
+            match workshop::apply_with_extra(&app.projects, id, extra.as_deref()) {
                 Ok(v) => json_ok(v),
                 Err(e) => json_err(404, "E_WORKSHOP", e),
             }
@@ -1611,6 +1632,89 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
                 json!({ "ok": b.diagnostics.errors.is_empty(), "summary": kernel_summary(&b), "diagnostics": b.diagnostics }),
             )
         }
+        "/api/audio/envelope" => {
+            let raw = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let fps = req.get("fps").and_then(|v| v.as_u64()).unwrap_or(30).max(1) as f64;
+            let tick = req.get("tick").and_then(|v| v.as_u64()).unwrap_or(1).max(1) as f64;
+            match asset_target(app, raw) {
+                Ok(canon) => match audio_ops::decode_audio_file(&canon) {
+                    Ok(pcm) => {
+                        let env = audio_ops::dbfs_envelope(&pcm, (fps / tick).max(1.0));
+                        let duration = pcm.mono.len() as f64 / pcm.sample_rate.max(1) as f64;
+                        json_ok(json!({ "ok": true, "envelope": env, "duration": duration, "fps": fps, "tick": tick }))
+                    }
+                    Err(e) => json_err(400, "E_AUDIO_DECODE", e),
+                },
+                Err((status, code, msg)) => json_err(status, code, msg),
+            }
+        }
+        "/api/audio/probe" => {
+            let raw = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            match asset_target(app, raw) {
+                Ok(canon) => match audio_ops::probe_audio_json(&canon) {
+                    Ok(v) => json_ok(v),
+                    Err(e) => json_err(400, "E_AUDIO_PROBE", e),
+                },
+                Err((status, code, msg)) => json_err(status, code, msg),
+            }
+        }
+        "/api/audio/convert" => {
+            let raw = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let fmt = req.get("format").and_then(|v| v.as_str()).unwrap_or("wav");
+            match asset_target(app, raw) {
+                Ok(canon) => match audio_ops::convert_audio_file(&canon, fmt) {
+                    Ok((dst, duration)) => {
+                        if let Some(c) = canonical(&dst) {
+                            if let Ok(mut sf) = app.source_files.lock() {
+                                sf.insert(c);
+                            }
+                        }
+                        let root_opt = app.current_root.lock().ok().and_then(|g| g.clone());
+                        let rel = root_opt
+                            .as_ref()
+                            .and_then(|r| dst.strip_prefix(r).ok())
+                            .map(|p| format!("@/{}", p.to_string_lossy().replace('\\', "/")))
+                            .unwrap_or_else(|| dst.to_string_lossy().replace('\\', "/"));
+                        json_ok(json!({
+                            "ok": true,
+                            "path": dst.to_string_lossy().replace('\\', "/"),
+                            "relativePath": rel,
+                            "duration": duration,
+                            "format": fmt,
+                        }))
+                    }
+                    Err(e) => json_err(400, "E_AUDIO_CONVERT", e),
+                },
+                Err((status, code, msg)) => json_err(status, code, msg),
+            }
+        }
+        "/api/asset/frames" => {
+            let raw = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            if has_wildcard(raw) {
+                match resolve_wildcard_files(app, raw) {
+                    Ok(files) => {
+                        let raw_paths: Vec<String> = files
+                            .iter()
+                            .map(|p| p.to_string_lossy().replace('\\', "/"))
+                            .collect();
+                        json_ok(json!({ "ok": true, "frames": raw_paths, "count": raw_paths.len() }))
+                    }
+                    Err(e) => json_err(400, "E_GLOB", e),
+                }
+            } else {
+                match asset_target(app, raw) {
+                    Ok(canon) => {
+                        let p = canon.to_string_lossy().replace('\\', "/");
+                        json_ok(json!({ "ok": true, "frames": [p], "count": 1 }))
+                    }
+                    Err((status, code, msg)) => json_err(status, code, msg),
+                }
+            }
+        }
+        "/api/dialog/pick" => match dialog::pick(&req) {
+            Ok(v) => json_ok(v),
+            Err(e) => json_err(500, "E_DIALOG", e),
+        },
         "/api/mcp" => json_ok(mcp_handle(req, app)),
         _ => json_err(404, "E_API_404", "未知接口"),
     }
@@ -1758,6 +1862,166 @@ fn asset_target(app: &App, raw: &str) -> Result<PathBuf, (u16, &'static str, Str
         ));
     }
     Ok(canon)
+}
+
+pub(crate) fn has_wildcard(s: &str) -> bool {
+    let fname = s.rsplit(['/', '\\']).next().unwrap_or(s);
+    fname.contains('*') || fname.contains('?') || (fname.contains('[') && fname.contains(']'))
+}
+
+pub(crate) fn wildcard_match(pattern: &str, candidate: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let c: Vec<char> = candidate.chars().collect();
+    fn go(p: &[char], c: &[char]) -> bool {
+        if p.is_empty() {
+            return c.is_empty();
+        }
+        match p[0] {
+            '*' => (0..=c.len()).any(|k| go(&p[1..], &c[k..])),
+            '?' => !c.is_empty() && go(&p[1..], &c[1..]),
+            '[' => {
+                if c.is_empty() {
+                    return false;
+                }
+                if let Some(end) = p[1..].iter().position(|&ch| ch == ']') {
+                    let cls = &p[1..1 + end];
+                    let ch = c[0];
+                    let (neg, body) = if cls.first() == Some(&'!') || cls.first() == Some(&'^') {
+                        (true, &cls[1..])
+                    } else {
+                        (false, cls)
+                    };
+                    let mut hit = false;
+                    let mut i = 0;
+                    while i < body.len() {
+                        if i + 2 < body.len() && body[i + 1] == '-' {
+                            if ch >= body[i] && ch <= body[i + 2] {
+                                hit = true;
+                            }
+                            i += 3;
+                        } else {
+                            if ch == body[i] {
+                                hit = true;
+                            }
+                            i += 1;
+                        }
+                    }
+                    let ok = if neg { !hit } else { hit };
+                    ok && go(&p[2 + end..], &c[1..])
+                } else {
+                    c[0] == '[' && go(&p[1..], &c[1..])
+                }
+            }
+            lit => !c.is_empty() && c[0].eq_ignore_ascii_case(&lit) && go(&p[1..], &c[1..]),
+        }
+    }
+    go(&p, &c)
+}
+
+fn nat_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let mut ai = a.chars().peekable();
+    let mut bi = b.chars().peekable();
+    while let (Some(&ac), Some(&bc)) = (ai.peek(), bi.peek()) {
+        if ac.is_ascii_digit() && bc.is_ascii_digit() {
+            let mut an = String::new();
+            while let Some(&d) = ai.peek() {
+                if d.is_ascii_digit() {
+                    an.push(ai.next().unwrap());
+                } else {
+                    break;
+                }
+            }
+            let mut bn = String::new();
+            while let Some(&d) = bi.peek() {
+                if d.is_ascii_digit() {
+                    bn.push(bi.next().unwrap());
+                } else {
+                    break;
+                }
+            }
+            let av: u64 = an.parse().unwrap_or(0);
+            let bv: u64 = bn.parse().unwrap_or(0);
+            match av.cmp(&bv).then_with(|| an.len().cmp(&bn.len())) {
+                std::cmp::Ordering::Equal => continue,
+                ord => return ord,
+            }
+        }
+        let ac = ai.next().unwrap().to_ascii_lowercase();
+        let bc = bi.next().unwrap().to_ascii_lowercase();
+        match ac.cmp(&bc) {
+            std::cmp::Ordering::Equal => continue,
+            ord => return ord,
+        }
+    }
+    a.len().cmp(&b.len())
+}
+
+pub(crate) fn resolve_wildcard_files(app: &App, raw: &str) -> Result<Vec<PathBuf>, String> {
+    let norm = raw.trim().trim_matches(['\'', '"']).replace('\\', "/");
+    let (dir_raw, pat) = norm
+        .rsplit_once('/')
+        .map(|(d, f)| (if d.is_empty() { "/" } else { d }, f))
+        .unwrap_or((".", norm.as_str()));
+    let roots: Vec<PathBuf> = app
+        .asset_roots
+        .lock()
+        .ok()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    if roots.is_empty() {
+        return Err("还没有打开带素材目录的工程".into());
+    }
+    let root = app
+        .current_root
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .unwrap_or_else(|| roots[0].clone());
+    let abs_dir = dir_raw.starts_with('/') || (dir_raw.len() >= 2 && dir_raw.as_bytes()[1] == b':');
+    let dir_path = if let Some(rest) = dir_raw.strip_prefix("@/") {
+        root.join(rest)
+    } else if dir_raw == "@" {
+        root.clone()
+    } else if let Some(rest) = dir_raw.strip_prefix("./") {
+        root.join(rest)
+    } else if dir_raw == "." {
+        root.clone()
+    } else if abs_dir {
+        PathBuf::from(dir_raw)
+    } else {
+        root.join(dir_raw)
+    };
+    let canon_dir = canonical(&dir_path).ok_or_else(|| format!("目录不存在：{}", dir_path.display()))?;
+    let allowed = roots
+        .iter()
+        .any(|r| canon_dir.starts_with(canonical(r).unwrap_or_else(|| r.clone())));
+    if !allowed {
+        return Err("目录不在已打开的工程权限内".into());
+    }
+    let mut matched = Vec::new();
+    let rd = fs::read_dir(&canon_dir).map_err(|e| format!("读取目录失败：{e}"))?;
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if wildcard_match(pat, &name) {
+            if let Some(c) = canonical(&p) {
+                matched.push(c);
+            }
+        }
+    }
+    matched.sort_by(|a, b| {
+        nat_cmp(
+            &a.file_name().unwrap_or_default().to_string_lossy(),
+            &b.file_name().unwrap_or_default().to_string_lossy(),
+        )
+    });
+    if let Ok(mut sf) = app.source_files.lock() {
+        sf.extend(matched.iter().cloned());
+    }
+    Ok(matched)
 }
 
 fn serve_asset(app: &App, raw: &str) -> (u16, &'static str, Vec<u8>) {

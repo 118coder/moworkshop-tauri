@@ -169,8 +169,16 @@ fn missing(app: &App, doc: &ProjectDoc) -> (usize, Vec<Link>, usize) {
         {
             continue;
         }
-        if !local(path) || file_kind(path).is_none() || path.contains(['*', '?']) {
+        if !local(path) || file_kind(path).is_none() {
             skipped += 1;
+            continue;
+        }
+        if has_wildcard(path) {
+            checked += 1;
+            if resolve_wildcard_files(app, path).is_ok_and(|list| !list.is_empty()) {
+                continue;
+            }
+            rows.push(item);
             continue;
         }
         checked += 1;

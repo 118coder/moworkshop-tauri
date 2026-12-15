@@ -20,12 +20,17 @@ fn settings_default() -> BTreeMap<String, String> {
         ("bg_method_default", "cross"),
         ("bg_dur_default", "30"),
         ("am_method_default", "cross"),
+        ("am_dur_default", "10"),
         ("bb_method_default", "cross"),
+        ("bb_dur_default", "10"),
         ("tx_method_default", "all"),
         ("tx_dur_default", "5"),
         ("speech_speed", "220"),
         ("asterisk_pause", "12"),
         ("secondary_alpha", "58"),
+        ("secondary_brightness", "100"),
+        ("inline_method_apply", "both"),
+        ("method_protocol", "none"),
         ("formula", "linear"),
     ] {
         s.insert(k.into(), v.into());
@@ -117,18 +122,53 @@ fn transition_for(
         };
     }
     let parsed = motion::parse_method_name(&name).unwrap_or_default();
-    let frames = method.and_then(|m| m.duration).unwrap_or_else(|| {
-        if name.contains("pass")
-            || name.contains("leap")
-            || name.contains("circular")
-            || name.contains("cross")
-            || name.contains("black")
-        {
-            24
-        } else {
-            1
-        }
-    });
+    let dur_key = match kind {
+        "bg" => "_set_bg_dur",
+        "am" => "_set_am_dur",
+        "bb" => "_set_bb_dur",
+        _ => "",
+    };
+    let dur_val_key = match kind {
+        "bg" => "bg_dur_default",
+        "am" => "am_dur_default",
+        "bb" => "bb_dur_default",
+        _ => "",
+    };
+    let explicit_default_dur = settings
+        .get(dur_key)
+        .filter(|v| v.as_str() == "1")
+        .and_then(|_| settings.get(dur_val_key))
+        .and_then(|v| v.parse::<u64>().ok());
+    let default_method_dur = match kind {
+        "bg" => settings.get("bg_method_default"),
+        "am" => settings.get("am_method_default"),
+        "bb" => settings.get("bb_method_default"),
+        _ => None,
+    }
+    .and_then(|raw| raw.trim().trim_start_matches('<').trim_end_matches('>').split_once('='))
+    .and_then(|(_, d)| d.trim().parse::<u64>().ok());
+    let frames = method
+        .and_then(|m| m.duration)
+        .or_else(|| if method.is_none() { default_method_dur } else { None })
+        .or_else(|| {
+            if name != "replace" {
+                explicit_default_dur
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| {
+            if name.contains("pass")
+                || name.contains("leap")
+                || name.contains("circular")
+                || name.contains("cross")
+                || name.contains("black")
+            {
+                24
+            } else {
+                1
+            }
+        });
     Transition {
         method: name,
         frames,
@@ -347,12 +387,157 @@ fn setting_text(value: &SettingValue) -> String {
             m.duration.map(|d| format!("={}", d)).unwrap_or_default()
         )
     } else {
-        value.as_text()
+        let raw = value.as_text();
+        raw.trim().trim_matches(['\'', '"']).to_string()
     }
 }
 
-fn sp_speed(
+fn dur_set_flag(target: &str) -> Option<&'static str> {
+    match target {
+        "bg_dur_default" => Some("_set_bg_dur"),
+        "am_dur_default" => Some("_set_am_dur"),
+        "bb_dur_default" => Some("_set_bb_dur"),
+        _ => None,
+    }
+}
+
+fn check_protocol_neighbor(project: &Project, idx: usize, forward: bool, protocol: &str) -> bool {
+    let target_idx = if forward {
+        idx.checked_add(1)
+    } else {
+        idx.checked_sub(1)
+    };
+    let Some(other_idx) = target_idx else {
+        return false;
+    };
+    let (Some(cur), Some(other)) = (project.script.get(idx), project.script.get(other_idx)) else {
+        return false;
+    };
+    let (
+        StatementKind::Dialog {
+            characters: cur_chars,
+            ..
+        },
+        StatementKind::Dialog {
+            characters: other_chars,
+            ..
+        },
+    ) = (&cur.kind, &other.kind)
+    else {
+        return false;
+    };
+    let (Some(a), Some(b)) = (cur_chars.first(), other_chars.first()) else {
+        return false;
+    };
+    let a_sub = a.subtype.as_deref().unwrap_or("default");
+    let b_sub = b.subtype.as_deref().unwrap_or("default");
+    let mut flag = 0u8;
+    if a.name == b.name {
+        flag += 2;
+    }
+    if a_sub == b_sub {
+        flag += 1;
+        if a_sub == "default" && a.name != b.name {
+            flag = 0;
+        }
+    }
+    match protocol {
+        "subtype" => matches!(flag, 1 | 3),
+        "charactor" => matches!(flag, 2 | 3),
+        "identical" => flag == 3,
+        _ => false,
+    }
+}
+
+fn protocol_method_override(
     project: &Project,
+    stmt_idx: usize,
+    kind: &str,
+    settings: &BTreeMap<String, String>,
+) -> Option<MethodSpec> {
+    let protocol = settings
+        .get("method_protocol")
+        .map(String::as_str)
+        .unwrap_or("none");
+    if !matches!(protocol, "charactor" | "subtype" | "identical") {
+        return None;
+    }
+    let mut flag = 0u8;
+    if check_protocol_neighbor(project, stmt_idx, false, protocol) {
+        flag += 2;
+    }
+    if check_protocol_neighbor(project, stmt_idx, true, protocol) {
+        flag += 1;
+    }
+    let default_key = match kind {
+        "bb" => "bb_method_default",
+        _ => "am_method_default",
+    };
+    let raw_def = settings
+        .get(default_key)
+        .map(String::as_str)
+        .unwrap_or("cross")
+        .trim()
+        .trim_start_matches('<')
+        .trim_end_matches('>');
+    let (base_name, base_dur) = match raw_def.split_once('=') {
+        Some((m, d)) => (m.trim(), d.trim().parse::<u64>().ok()),
+        None => (raw_def, None),
+    };
+    match flag {
+        3 => Some(MethodSpec {
+            method: "replace".into(),
+            duration: Some(0),
+        }),
+        2 => Some(MethodSpec {
+            method: format!("{}_out", base_name),
+            duration: base_dur,
+        }),
+        1 => Some(MethodSpec {
+            method: format!("{}_in", base_name),
+            duration: base_dur,
+        }),
+        _ => None,
+    }
+}
+
+fn split_group_targets(raw: &str) -> Option<Vec<String>> {
+    let t = raw.trim();
+    let inner = t.strip_prefix('(')?.strip_suffix(')')?;
+    let list: Vec<String> = inner
+        .split(',')
+        .map(|s| s.trim().trim_matches('\'').to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    (list.len() > 1).then_some(list)
+}
+
+fn voice_asset_from_sounds(project: &Project, sounds: &[SoundRef]) -> String {
+    for s in sounds {
+        if s.asterisk.is_none() {
+            continue;
+        }
+        let raw = s.name.trim().trim_matches(['\'', '"']);
+        if raw.is_empty() || raw.eq_ignore_ascii_case("NA") || raw.starts_with('*') {
+            continue;
+        }
+        if let Some(m) = project
+            .media
+            .iter()
+            .find(|m| m.name == raw && m.media_type == "Audio")
+        {
+            if let Some(fp) = m.s("filepath") {
+                return fp.to_string();
+            }
+        }
+        return raw.to_string();
+    }
+    String::new()
+}
+
+fn sp_speed_from(
+    project: &Project,
+    chars: &CharacterTable,
     name: &str,
     subtype: &str,
     settings: &BTreeMap<String, String>,
@@ -362,13 +547,21 @@ fn sp_speed(
     if project.meta.author == "回声工坊工程" {
         return num_setting(settings, "speech_speed", 220.0);
     }
-    project
-        .characters
+    chars
         .get_char(name, Some(subtype))
         .and_then(|r| r.get("SpeechRate"))
         .and_then(|s| s.parse::<f64>().ok())
         .filter(|v| *v > 0.0)
         .unwrap_or_else(|| num_setting(settings, "speech_speed", 220.0))
+}
+
+fn sp_speed(
+    project: &Project,
+    name: &str,
+    subtype: &str,
+    settings: &BTreeMap<String, String>,
+) -> f64 {
+    sp_speed_from(project, &project.characters, name, subtype, settings)
 }
 
 /// 一条指令自己的帧数（不含「隐藏」）。排时间和执行都只认这里，避免两处算得不一样。
@@ -704,6 +897,9 @@ fn plan(project: &Project, diag: &mut Diagnostics) -> Plan {
         }
         if !at.track.is_some_and(|t| muted_tracks.contains(&t)) {
             if let StatementKind::Set { target, value } = &stmt.kind {
+                if let Some(flag) = dur_set_flag(target) {
+                    settings.insert(flag.into(), "1".into());
+                }
                 settings.insert(target.clone(), setting_text(value));
             }
         }
@@ -884,8 +1080,12 @@ struct Sweep<'a> {
     diag: &'a mut Diagnostics,
     plan: Plan,
     settings: BTreeMap<String, String>,
-    /// 立绘被 <move> 改过的坐标，按媒体（Animation）名持久保存，后续台词重建立绘时沿用
+    /// 立绘/位置被 `<move>` 改过的坐标（含 FreePos），按媒体名持久保存
     moved: BTreeMap<String, (f64, f64)>,
+    /// 被 `<move>` 指定或绑定了 `BezierCurve` 的媒体轨迹
+    moved_curves: BTreeMap<String, CurveTrack>,
+    /// 运行期可变角色表副本（`<table:Name.Col>` / `<table:Name.Subtype.Col>` 动态改写）
+    runtime_chars: CharacterTable,
     scene: Scene,
     segments: Vec<Segment>,
     cues: Vec<Cue>,
@@ -1008,6 +1208,7 @@ impl<'a> Sweep<'a> {
             name_plate: false,
             caption: false,
             chat_history: Some(history),
+            ..Default::default()
         })
     }
 
@@ -1042,6 +1243,11 @@ impl<'a> Sweep<'a> {
             );
             return None;
         };
+        let spans = crate::richtext::parse_rich_with_glyphs(
+            text,
+            (!geom.glyphs.is_empty()).then_some(&geom.glyphs),
+        );
+        let headers = layout::resolve_bubble_headers(self.project, &geom, None, header);
         let message = BubbleState {
             persistent: false,
             start_frame: start,
@@ -1057,7 +1263,7 @@ impl<'a> Sweep<'a> {
             header_color: geom.header_color.clone(),
             header: header.to_string(),
             text: text.to_string(),
-            spans: crate::richtext::parse_rich(text),
+            spans,
             x: cw.content_x,
             y: cw.content_y,
             w: geom.w,
@@ -1076,6 +1282,15 @@ impl<'a> Sweep<'a> {
             name_plate: geom.name_plate,
             caption: geom.caption,
             chat_history: None,
+            is_dynamic: geom.is_dynamic,
+            mt_end: geom.mt_end,
+            fill_mode: geom.fill_mode,
+            fit_axis: geom.fit_axis,
+            headers,
+            main_hp_style: geom.main_hp_style,
+            glyphs: geom.glyphs,
+            glyph_scale: geom.glyph_scale,
+            curve_path: None,
         };
         let min_h = if geom.h > 0.0 {
             geom.h
@@ -1489,51 +1704,140 @@ impl<'a> Sweep<'a> {
                         // AmS / BbS 各自一个独立槽位，替换和关闭不影响当句人物。
                         self.scene.sprites.retain(|s| !s.persistent);
                         if target != "NA" {
-                            let media = self.project.media.iter().find(|m| m.name == *target);
-                            let (mut geom, key) =
-                                layout::sprite_geom(self.project, target, self.scene.sprites.len());
-                            if let Some((mx, my)) = self.moved.get(target) {
-                                geom.x = *mx;
-                                geom.y = *my;
-                            }
-                            if !self.assets.contains(&key) && !key.is_empty() {
-                                self.assets.push(key.clone());
-                            }
-                            if media.is_none() {
-                                self.diag.warn(
-                                    EfError::new(
-                                        "W_MEDIA_404",
-                                        format!("找不到立绘/物件「{}」，已用占位", target),
-                                    )
-                                    .at(line)
-                                    .hint("补媒体定义，或换一个已存在的名字"),
+                            if let Some(group) = split_group_targets(target) {
+                                let mut layers = Vec::with_capacity(group.len());
+                                let mut first_key = String::new();
+                                for gname in &group {
+                                    let (mut ggeom, gkey) = layout::sprite_geom(
+                                        self.project,
+                                        gname,
+                                        self.scene.sprites.len(),
+                                    );
+                                    if let Some((mx, my)) = self.moved.get(gname) {
+                                        ggeom.x = *mx;
+                                        ggeom.y = *my;
+                                    }
+                                    if first_key.is_empty() && !gkey.is_empty() {
+                                        first_key = gkey.clone();
+                                    }
+                                    if !self.assets.contains(&gkey) && !gkey.is_empty() {
+                                        self.assets.push(gkey.clone());
+                                    }
+                                    layers.push(SpriteLayer {
+                                        name: gname.clone(),
+                                        portrait: gkey,
+                                        x: ggeom.x,
+                                        y: ggeom.y,
+                                        scale: if ggeom.mode == "natural" {
+                                            ggeom.scale
+                                        } else if ggeom.height > 0.0 {
+                                            ggeom.height * ggeom.scale / 1000.0
+                                        } else {
+                                            1.0
+                                        },
+                                        fit: ggeom.mode,
+                                    });
+                                }
+                                let sp = SpriteState {
+                                    persistent: true,
+                                    name: target.clone(),
+                                    slot: self.scene.sprites.len(),
+                                    x: 0.0,
+                                    y: 0.0,
+                                    scale: 1.0,
+                                    fit: "natural".into(),
+                                    alpha: ov.alpha.map(|a| a as f64).unwrap_or(100.0),
+                                    brightness: 100.0,
+                                    primary: false,
+                                    portrait: first_key,
+                                    expression: "default".into(),
+                                    anchor: "top-left".into(),
+                                    color: layout::color_for(target),
+                                    layers,
+                                    ..Default::default()
+                                };
+                                self.scene.sprites.retain(|s| s.name != *target);
+                                self.scene.sprites.push(sp);
+                            } else {
+                                let media = self.project.media.iter().find(|m| m.name == *target);
+                                let (mut geom, key) = layout::sprite_geom(
+                                    self.project,
+                                    target,
+                                    self.scene.sprites.len(),
                                 );
+                                if let Some((mx, my)) = self.moved.get(target) {
+                                    geom.x = *mx;
+                                    geom.y = *my;
+                                }
+                                if !self.assets.contains(&key) && !key.is_empty() {
+                                    self.assets.push(key.clone());
+                                }
+                                if media.is_none() {
+                                    self.diag.warn(
+                                        EfError::new(
+                                            "W_MEDIA_404",
+                                            format!("找不到立绘/物件「{}」，已用占位", target),
+                                        )
+                                        .at(line)
+                                        .hint("补媒体定义，或换一个已存在的名字"),
+                                    );
+                                }
+                                let curve_path = self.moved_curves.get(target).cloned().or_else(|| {
+                                    media.and_then(|m| {
+                                        layout::curve_for_media(
+                                            self.project,
+                                            m,
+                                            start,
+                                            Some(&self.moved),
+                                        )
+                                    })
+                                });
+                                let layers =
+                                    layout::sprite_layers(self.project, target, Some(&self.moved));
+                                for l in &layers {
+                                    if !l.portrait.is_empty() && !self.assets.contains(&l.portrait) {
+                                        self.assets.push(l.portrait.clone());
+                                    }
+                                }
+                                let sprite_meta =
+                                    layout::sprite_anim_meta(self.project, target, "", 0);
+                                if let Some(ref sm) = sprite_meta {
+                                    for p in [&sm.eye, &sm.mouth] {
+                                        if !p.is_empty() && !self.assets.contains(p) {
+                                            self.assets.push(p.clone());
+                                        }
+                                    }
+                                }
+                                let sp = SpriteState {
+                                    persistent: true,
+                                    name: target.clone(),
+                                    slot: self.scene.sprites.len(),
+                                    x: geom.x,
+                                    y: geom.y,
+                                    scale: if geom.mode == "natural" {
+                                        geom.scale
+                                    } else if geom.height > 0.0 {
+                                        geom.height * geom.scale / 1000.0
+                                    } else {
+                                        1.0
+                                    },
+                                    fit: geom.mode.clone(),
+                                    alpha: ov.alpha.map(|a| a as f64).unwrap_or(100.0),
+                                    brightness: 100.0,
+                                    primary: false,
+                                    portrait: key,
+                                    expression: "default".into(),
+                                    anchor: geom.anchor,
+                                    color: layout::color_for(target),
+                                    mirror: false,
+                                    interactive: None,
+                                    sprite_meta,
+                                    curve_path,
+                                    layers,
+                                };
+                                self.scene.sprites.retain(|s| s.name != *target);
+                                self.scene.sprites.push(sp);
                             }
-                            let sp = SpriteState {
-                                persistent: true,
-                                name: target.clone(),
-                                slot: self.scene.sprites.len(),
-                                x: geom.x,
-                                y: geom.y,
-                                scale: if geom.mode == "natural" {
-                                    geom.scale
-                                } else if geom.height > 0.0 {
-                                    geom.height * geom.scale / 1000.0
-                                } else {
-                                    1.0
-                                },
-                                fit: geom.mode.clone(),
-                                alpha: ov.alpha.map(|a| a as f64).unwrap_or(100.0),
-                                primary: false,
-                                portrait: key,
-                                expression: "default".into(),
-                                anchor: geom.anchor,
-                                color: layout::color_for(target),
-                                mirror: false,
-                                interactive: None,
-                            };
-                            self.scene.sprites.retain(|s| s.name != *target);
-                            self.scene.sprites.push(sp);
                         }
                         self.pending = Some(transition_for(
                             self.project,
@@ -1622,6 +1926,35 @@ impl<'a> Sweep<'a> {
                                     &text,
                                     &effect,
                                 );
+                                let spans = crate::richtext::parse_rich_with_glyphs(
+                                    &text,
+                                    (!geom.glyphs.is_empty()).then_some(&geom.glyphs),
+                                );
+                                let headers = layout::resolve_bubble_headers(
+                                    self.project,
+                                    &geom,
+                                    None,
+                                    &raw_header,
+                                );
+                                let curve_path = self.moved_curves.get(target).cloned().or_else(|| {
+                                    self.project
+                                        .media
+                                        .iter()
+                                        .find(|m| m.name == *target)
+                                        .and_then(|m| {
+                                            layout::curve_for_media(
+                                                self.project,
+                                                m,
+                                                start,
+                                                Some(&self.moved),
+                                            )
+                                        })
+                                });
+                                let (bx, by) = self
+                                    .moved
+                                    .get(target)
+                                    .copied()
+                                    .unwrap_or((geom.x, geom.y));
                                 self.scene.bubbles.push(BubbleState {
                                     persistent: true,
                                     start_frame: start,
@@ -1637,9 +1970,9 @@ impl<'a> Sweep<'a> {
                                     line_distance: geom.line_distance,
                                     header_font_size: geom.header_font_size,
                                     header_color: geom.header_color.clone(),
-                                    spans: crate::richtext::parse_rich(&text),
-                                    x: geom.x,
-                                    y: geom.y,
+                                    spans,
+                                    x: bx,
+                                    y: by,
                                     w: geom.w,
                                     h: geom.h,
                                     font_size: geom.font_size,
@@ -1656,6 +1989,15 @@ impl<'a> Sweep<'a> {
                                     name_plate: geom.name_plate,
                                     caption: geom.caption,
                                     chat_history: None,
+                                    is_dynamic: geom.is_dynamic,
+                                    mt_end: geom.mt_end,
+                                    fill_mode: geom.fill_mode,
+                                    fit_axis: geom.fit_axis,
+                                    headers,
+                                    main_hp_style: geom.main_hp_style,
+                                    glyphs: geom.glyphs,
+                                    glyph_scale: geom.glyph_scale,
+                                    curve_path,
                                 });
                             }
                         }
@@ -1669,33 +2011,124 @@ impl<'a> Sweep<'a> {
                 }
             }
             StatementKind::Set { target, value } => {
-                let text_val = setting_text(value);
-                self.interactive.apply_set(target, &text_val);
-                self.settings.insert(target.clone(), text_val);
+                if target.eq_ignore_ascii_case("BGM") {
+                    self.diag.warn(
+                        EfError::new(
+                            "W_SET_BGM",
+                            "回声工坊不支持 <set:BGM>，请改用 <BGM>:音乐名",
+                        )
+                        .at(line),
+                    );
+                } else {
+                    let text_val = setting_text(value);
+                    self.interactive.apply_set(target, &text_val);
+                    if let Some(flag) = dur_set_flag(target) {
+                        self.settings.insert(flag.into(), "1".into());
+                    }
+                    self.settings.insert(target.clone(), text_val);
+                }
             }
             StatementKind::Move { target, expr } => {
-                if let Some((x, y)) = resolve_pos(self.project, expr) {
+                if let PosExpr::Name(raw) = expr {
+                    let cname = raw.trim_start_matches('$');
+                    if let Some(curve) = self
+                        .project
+                        .media
+                        .iter()
+                        .find(|m| m.name == cname && m.media_type == "BezierCurve")
+                    {
+                        if let Some(points) =
+                            motion::evaluate_bezier_curve(self.project, curve, Some(&self.moved))
+                        {
+                            if let Some(&(fx, fy)) = points.first() {
+                                self.moved.insert(target.clone(), (fx as f64, fy as f64));
+                            }
+                            let track = CurveTrack {
+                                start_frame: start,
+                                points,
+                            };
+                            self.moved_curves.insert(target.clone(), track.clone());
+                            for sp in self.scene.sprites.iter_mut() {
+                                if sp.name == *target {
+                                    sp.curve_path = Some(track.clone());
+                                }
+                            }
+                            for b in self.scene.bubbles.iter_mut() {
+                                if b.media == *target {
+                                    b.curve_path = Some(track.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+                if let Some((x, y)) = resolve_pos_with_moved(self.project, expr, &self.moved) {
                     self.moved.insert(target.clone(), (x, y));
                     let (_, key) = layout::sprite_geom(self.project, target, 0);
                     for sp in self.scene.sprites.iter_mut() {
                         if sp.name == *target || (!key.is_empty() && sp.portrait == key) {
                             sp.x = x;
                             sp.y = y;
+                            if !matches!(expr, PosExpr::Name(raw) if self.project.media.iter().any(|m| m.name == raw.trim_start_matches('$') && m.media_type == "BezierCurve"))
+                            {
+                                sp.curve_path = None;
+                            }
                         }
                     }
+                    for b in self.scene.bubbles.iter_mut() {
+                        if b.media == *target {
+                            b.x = x;
+                            b.y = y;
+                        }
+                    }
+                } else {
+                    self.diag.warn(
+                        EfError::new("W_MOVE_POS", format!("无法解析 <move:{target}> 的位置表达式"))
+                            .at(line),
+                    );
                 }
             }
             StatementKind::Table { target, value } => {
-                if target.ends_with(".Header") {
-                    let name = target.trim_end_matches(".Header");
-                    if let Some(b) = self
-                        .scene
-                        .bubbles
-                        .iter_mut()
-                        .rev()
-                        .find(|b| b.header == name || b.media == name)
-                    {
-                        b.header = value.clone();
+                let parts: Vec<&str> = target.split('.').collect();
+                let (name, subtype, col) = match parts.as_slice() {
+                    [n, c] => (*n, None, *c),
+                    [n, s, c] => (*n, Some(*s), *c),
+                    _ => {
+                        self.diag.warn(
+                            EfError::new(
+                                "W_TABLE_TARGET",
+                                format!("无法解析表格目标 <table:{target}>"),
+                            )
+                            .at(line),
+                        );
+                        return;
+                    }
+                };
+                let clean_val = value.trim().trim_matches(['\'', '"']).to_string();
+                let mut matched = false;
+                for row in &mut self.runtime_chars.rows {
+                    if row.name == name && subtype.is_none_or(|sub| row.subtype == sub) {
+                        row.fields.insert(col.to_string(), clean_val.clone());
+                        matched = true;
+                    }
+                }
+                if !matched {
+                    self.diag.warn(
+                        EfError::new(
+                            "W_TABLE_CHAR",
+                            format!("角色表里找不到 <table:{target}> 对应的角色或差分"),
+                        )
+                        .at(line),
+                    );
+                }
+                if col == "Header" {
+                    for b in self.scene.bubbles.iter_mut().rev() {
+                        if b.header == name || b.media == name {
+                            b.header = clean_val.clone();
+                            if let Some(first) = b.headers.first_mut() {
+                                first.text = clean_val.clone();
+                            }
+                            break;
+                        }
                     }
                 }
             }
@@ -1953,6 +2386,29 @@ impl<'a> Sweep<'a> {
             .or_else(|| effect_dur.parse::<u64>().ok())
             .unwrap_or_else(|| num_setting(&settings, "tx_dur_default", 5.0) as u64);
         let spans = crate::richtext::parse_rich(clean_text);
+        let runtime_chars = self.runtime_chars.clone();
+        let voice_asset = voice_asset_from_sounds(project, sounds);
+        let voice_delay = if voice_asset.is_empty() {
+            0
+        } else {
+            (num_setting(&settings, "asterisk_pause", 12.0) / 2.0) as u64
+        };
+        let inline_apply = settings
+            .get("inline_method_apply")
+            .map(String::as_str)
+            .unwrap_or("both");
+        let am_proto = protocol_method_override(project, i, "am", &settings);
+        let bb_proto = protocol_method_override(project, i, "bb", &settings);
+        let am_method_spec: Option<MethodSpec> = if matches!(inline_apply, "animation" | "both") {
+            inline_method.clone().or(am_proto)
+        } else {
+            am_proto
+        };
+        let bb_method_spec: Option<MethodSpec> = if matches!(inline_apply, "bubble" | "both") {
+            inline_method.clone().or(bb_proto)
+        } else {
+            bb_proto
+        };
 
         // 语义站位（# mw-pos:行 dist= pos=）：把「远/中/近 × 左/中左/中/中右/右」映射到设计基准坐标。
         // 先取出来再进循环，避免同时借用 self.plan 与 self.scene。
@@ -1971,7 +2427,7 @@ impl<'a> Sweep<'a> {
 
         for (idx, cr) in characters.iter().enumerate() {
             let subtype = cr.subtype.clone().unwrap_or_else(|| "default".into());
-            let row = project.characters.get_char(&cr.name, cr.subtype.as_deref());
+            let row = runtime_chars.get_char(&cr.name, cr.subtype.as_deref());
             if row.is_none() {
                 self.diag.error(
                     EfError::new(
@@ -2001,12 +2457,24 @@ impl<'a> Sweep<'a> {
                 } else {
                     num_setting(&settings, "secondary_alpha", 58.0)
                 });
+            let brightness = if primary {
+                100.0
+            } else {
+                num_setting(&settings, "secondary_brightness", 100.0)
+            };
             let color = layout::color_for(&cr.name);
             let (portrait, expr) = layout::portrait_for(project, &cr.name, &subtype);
             let binding = row
                 .and_then(|r| r.get("Animation"))
                 .map(str::trim)
                 .filter(|v| !v.is_empty());
+            let orig_binding = project
+                .characters
+                .get_char(&cr.name, cr.subtype.as_deref())
+                .and_then(|r| r.get("Animation"))
+                .map(str::trim)
+                .filter(|v| !v.is_empty());
+            let anim_overridden = binding != orig_binding;
             let animation = binding.unwrap_or("NA");
             if animation != "NA" {
                 let (mut geom, key) = layout::sprite_geom(project, animation, idx);
@@ -2047,6 +2515,34 @@ impl<'a> Sweep<'a> {
                         .hint("在媒体定义里补 Animation，或把角色表的 Animation 改成 NA"),
                     );
                 }
+                let curve_path = self.moved_curves.get(animation).cloned().or_else(|| {
+                    project
+                        .media
+                        .iter()
+                        .find(|m| m.name == animation)
+                        .and_then(|m| {
+                            layout::curve_for_media(project, m, stmt_start, Some(&self.moved))
+                        })
+                });
+                let layers = layout::sprite_layers(project, animation, Some(&self.moved));
+                for l in &layers {
+                    if !l.portrait.is_empty() && !self.assets.contains(&l.portrait) {
+                        self.assets.push(l.portrait.clone());
+                    }
+                }
+                let sprite_meta = layout::sprite_anim_meta(
+                    project,
+                    animation,
+                    if primary { &voice_asset } else { "" },
+                    if primary { voice_delay } else { 0 },
+                );
+                if let Some(ref sm) = sprite_meta {
+                    for p in [&sm.eye, &sm.mouth] {
+                        if !p.is_empty() && !self.assets.contains(p) {
+                            self.assets.push(p.clone());
+                        }
+                    }
+                }
                 let sp = SpriteState {
                     persistent: false,
                     name: cr.name.clone(),
@@ -2062,15 +2558,19 @@ impl<'a> Sweep<'a> {
                     },
                     fit: geom.mode.clone(),
                     alpha,
+                    brightness,
                     primary,
-                    portrait: if portrait.is_empty() {
-                        key.clone()
-                    } else {
+                    portrait: if !anim_overridden && !portrait.is_empty() {
                         portrait.clone()
+                    } else {
+                        key.clone()
                     },
                     expression: expr.clone(),
                     anchor: geom.anchor.clone(),
                     color: color.clone(),
+                    sprite_meta,
+                    curve_path,
+                    layers,
                     ..Default::default()
                 };
                 if let Some(prev) = built_sprites.iter_mut().find(|s| s.name == sp.name) {
@@ -2099,7 +2599,7 @@ impl<'a> Sweep<'a> {
             if primary && bubble_name != "NA" {
                 let speed = ov
                     .text_speed
-                    .unwrap_or_else(|| sp_speed(project, &cr.name, &subtype, &settings));
+                    .unwrap_or_else(|| sp_speed_from(project, &runtime_chars, &cr.name, &subtype, &settings));
                 if let Some((window, key)) = bubble_name
                     .split_once(':')
                     .filter(|(w, _)| layout::chat_window_geom(project, w).is_some())
@@ -2156,6 +2656,46 @@ impl<'a> Sweep<'a> {
                             .hint("在媒体定义里补 Bubble，或把角色表的 Bubble 改成 NA"),
                         );
                     }
+                    let bubble_spans = crate::richtext::parse_rich_with_glyphs(
+                        clean_text,
+                        (!geom.glyphs.is_empty()).then_some(&geom.glyphs),
+                    );
+                    let headers =
+                        layout::resolve_bubble_headers(project, &geom, row, &cr.name);
+                    let curve_path = self.moved_curves.get(&bubble_name).cloned().or_else(|| {
+                        layout::bubble_source(project, &bubble_name).and_then(|(m, _)| {
+                            layout::curve_for_media(project, m, stmt_start, Some(&self.moved))
+                        })
+                    });
+                    let (bx, by) = self
+                        .moved
+                        .get(&bubble_name)
+                        .copied()
+                        .unwrap_or((geom.x, geom.y));
+                    if !geom.image.is_empty() && !self.assets.contains(&geom.image) {
+                        self.assets.push(geom.image.clone());
+                    }
+                    for gpath in geom.glyphs.values() {
+                        if !gpath.is_empty() && !self.assets.contains(gpath) {
+                            self.assets.push(gpath.clone());
+                        }
+                    }
+                    if let Some(hp) = &geom.main_hp_style {
+                        for p in [&hp.fg_path, &hp.bg_path] {
+                            if !p.is_empty() && !self.assets.contains(p) {
+                                self.assets.push(p.clone());
+                            }
+                        }
+                    }
+                    for h in &headers {
+                        if let Some(hp) = &h.hp_style {
+                            for p in [&hp.fg_path, &hp.bg_path] {
+                                if !p.is_empty() && !self.assets.contains(p) {
+                                    self.assets.push(p.clone());
+                                }
+                            }
+                        }
+                    }
                     self.scene.bubbles.push(BubbleState {
                         persistent: false,
                         start_frame: self.plan.stmts[i].start,
@@ -2171,9 +2711,9 @@ impl<'a> Sweep<'a> {
                         line_distance: geom.line_distance,
                         header_font_size: geom.header_font_size,
                         header_color: geom.header_color.clone(),
-                        spans: spans.clone(),
-                        x: geom.x,
-                        y: geom.y,
+                        spans: bubble_spans,
+                        x: bx,
+                        y: by,
                         w: geom.w,
                         h: geom.h,
                         font_size: geom.font_size,
@@ -2190,6 +2730,15 @@ impl<'a> Sweep<'a> {
                         name_plate: geom.name_plate && !is_narration(&cr.name),
                         caption: geom.caption || is_narration(&cr.name),
                         chat_history: None,
+                        is_dynamic: geom.is_dynamic,
+                        mt_end: geom.mt_end,
+                        fill_mode: geom.fill_mode,
+                        fit_axis: geom.fit_axis,
+                        headers,
+                        main_hp_style: geom.main_hp_style,
+                        glyphs: geom.glyphs,
+                        glyph_scale: geom.glyph_scale,
+                        curve_path,
                     });
                 }
             }
@@ -2207,9 +2756,13 @@ impl<'a> Sweep<'a> {
         // 说话者气泡的台词速度写回（供前端逐字）
         for b in self.scene.bubbles.iter_mut().filter(|b| !b.persistent) {
             if let Some(sp) = speakers.iter().find(|s| s.name == b.header) {
-                b.speed =
-                    ov.text_speed
-                        .unwrap_or(sp_speed(project, &sp.name, &sp.subtype, &settings));
+                b.speed = ov.text_speed.unwrap_or(sp_speed_from(
+                    project,
+                    &runtime_chars,
+                    &sp.name,
+                    &sp.subtype,
+                    &settings,
+                ));
             }
         }
 
@@ -2288,7 +2841,7 @@ impl<'a> Sweep<'a> {
         let speed = ov.text_speed.unwrap_or_else(|| {
             speakers
                 .first()
-                .map(|s| sp_speed(project, &s.name, &s.subtype, &settings))
+                .map(|s| sp_speed_from(project, &runtime_chars, &s.name, &s.subtype, &settings))
                 .unwrap_or_else(|| num_setting(&settings, "speech_speed", 220.0))
         });
         for s in sounds {
@@ -2296,15 +2849,27 @@ impl<'a> Sweep<'a> {
                 self.scene.sfx.push(s.name.clone());
             }
         }
+        let dialogue_spans = self
+            .scene
+            .bubbles
+            .iter()
+            .rfind(|b| !b.persistent)
+            .map(|b| b.spans.clone())
+            .unwrap_or(spans);
         let dialogue = DialogueInfo {
             speakers,
             text: clean_text.to_string(),
-            spans,
+            spans: dialogue_spans,
             speed,
             sound: sounds.iter().map(|s| s.name.clone()).collect(),
         };
+        let (chosen_method, chosen_kind) = if inline_apply == "bubble" && am_method_spec.is_none() {
+            (bb_method_spec.as_ref(), "bb")
+        } else {
+            (am_method_spec.as_ref().or(bb_method_spec.as_ref()), "am")
+        };
         (
-            transition_for(project, inline_method.as_ref(), "am", &settings),
+            transition_for(project, chosen_method, chosen_kind, &settings),
             dialogue,
         )
     }
@@ -2416,6 +2981,8 @@ pub fn compile(project: &Project, diag: &mut Diagnostics) -> Timeline {
         plan,
         settings: settings_default(),
         moved: BTreeMap::new(),
+        moved_curves: BTreeMap::new(),
+        runtime_chars: project.characters.clone(),
         scene: Scene {
             style: project.meta.look.clone(),
             ..Default::default()
@@ -2578,33 +3145,51 @@ fn parse_relative_name(name: &str) -> (&str, f64, f64) {
     (name, 0.0, 0.0)
 }
 
-/// 把位置表达式求成绝对像素坐标（回声工坊语义：[x,y] 是绝对坐标，名字取其媒体定义的位置）。
-fn resolve_pos(project: &Project, e: &PosExpr) -> Option<(f64, f64)> {
+/// 把位置表达式求成绝对像素坐标（回声工坊语义：[x,y] 是绝对坐标，名字取其媒体定义的位置，
+/// `Grid[r,c]` 解析 PosGrid 网格，Arithmetic 递归求值，优先采用 runtime `<move>` 后的坐标）。
+fn resolve_pos_with_moved(
+    project: &Project,
+    e: &PosExpr,
+    moved: &BTreeMap<String, (f64, f64)>,
+) -> Option<(f64, f64)> {
     match e {
         PosExpr::Tuple(x, y) => Some((*x as f64, *y as f64)),
         PosExpr::Bracket(x, y) => Some((*x as f64, *y as f64)),
         PosExpr::Name(n) => {
-            // 回声工坊的 $ 前缀表示"取该角色的当前位置"：先去掉 $ 再查媒体定义位置。
-            // 常见形式：$符识 / $符识.right / $符识右边；方位后缀按偏移处理。
+            // 回声工坊的 $ 前缀表示"取该角色的当前位置"：先去掉 $ 再查媒体定义位置/runtime moved。
             let raw = n.trim_start_matches('$');
             let (base, dx, dy) = parse_relative_name(raw);
-            project
-                .media
-                .iter()
-                .find(|m| m.name == base || m.name.trim_start_matches('$') == base)
-                .and_then(|m| m.pos())
+            moved
+                .get(base)
+                .copied()
+                .or_else(|| {
+                    project
+                        .media
+                        .iter()
+                        .find(|m| m.name == base || m.name.trim_start_matches('$') == base)
+                        .and_then(|m| motion::resolve_media_pos(project, m, Some(moved)))
+                })
                 .map(|(x, y)| (x + dx, y + dy))
         }
-        PosExpr::Grid(..) => None,
+        PosExpr::Grid(name, r, c) => project
+            .media
+            .iter()
+            .find(|m| m.name == *name && m.media_type == "PosGrid")
+            .and_then(|g| motion::resolve_pos_grid(g, *r as i64, *c as i64)),
         PosExpr::Binary(a, op, b) => {
-            let (ax, ay) = resolve_pos(project, a)?;
-            let (bx, by) = resolve_pos(project, b)?;
+            let (ax, ay) = resolve_pos_with_moved(project, a, moved)?;
+            let (bx, by) = resolve_pos_with_moved(project, b, moved)?;
             Some(match op {
                 PosOp::Add => (ax + bx, ay + by),
                 PosOp::Sub => (ax - bx, ay - by),
             })
         }
     }
+}
+
+#[allow(dead_code)]
+fn resolve_pos(project: &Project, e: &PosExpr) -> Option<(f64, f64)> {
+    resolve_pos_with_moved(project, e, &BTreeMap::new())
 }
 
 #[cfg(test)]
@@ -3433,5 +4018,105 @@ mod tests {
         let (restored, n) = crate::export::restore_rgl(&echo_rgl);
         assert!(n >= 4);
         assert!(restored.contains("<interactive>:mode=turn"));
+    }
+
+    #[test]
+    fn echo_media_and_runtime_directives_work_together() {
+        let script = "<set:secondary_brightness>:65\n\
+<set:inline_method_apply>:'bubble'\n\
+<set:am_dur_default>:24\n\
+<set:bb_dur_default>:12\n\
+<move:FreeAnchor>:Grid[1,1]\n\
+[KP,Side]<black=18>:测试[dice]和HP{'@/voice/kp.wav';*20}\n\
+<table:Side.Animation>:'SideAlt'\n\
+<move:SideAlt>:Curve1\n\
+[Side]:换装并沿曲线移动\n";
+        let mut p = project_of(script);
+        p.media = crate::media::parse_media_def(
+            "Grid = PosGrid(pos=(100,100),end=(500,500),x_step=2,y_step=2)\n\
+             FreeAnchor = FreePos(pos=Grid[0,0])\n\
+             Curve1 = BezierCurve(pos=FreeAnchor,anchor=[(900,300)],control_left=[(100,0)],control_right=[(-100,0)],frame_point=[8],speed_formula='linear')\n\
+             KPSpr = Sprite(filepath='@/sp/kp.png',eyepath='@/sp/eye.png',mouthpath='@/sp/mouth.png',pos=(120,40),blink_mean=3.5,blink_std=1.2,tick=2)\n\
+             SubLayer = Animation(filepath='@/sp/sub.png',pos=(30,10))\n\
+             KPGrp = GroupedAnimation(subanimation_list=[KPSpr,SubLayer],subanimation_current_pos=[(0,0),(20,30)])\n\
+             SideSpr = Animation(filepath='@/sp/side.png',pos=(1100,80))\n\
+             SideAlt = Animation(filepath='@/sp/side_alt.png',pos=Curve1)\n\
+             Rt = RichText(fontsize=36,color=(255,255,255,255),sub_key=['dice'],sub_icon=['@/icons/dice.png'],scale=1.25)\n\
+             HpHead = HPLabel(fg_path='@/hp/fg.png',bg_path='@/hp/bg.png',marker='H',align='center',width=160,repeat=5,fontsize=24)\n\
+             DynBb = DynamicBubble(filepath='@/bb/9.png',Main_Text=Rt,Header_Text=HpHead,pos=(80,700),mt_pos=(40,40),mt_end=(320,160),ht_pos=(20,10),fill_mode='collage',fit_axis='vertical')\n\
+             BalloonBb = Balloon(filepath='@/bb/bal.png',Main_Text=Rt,Header_Text=[HpHead,None],ht_pos=[(15,8),(0,0)],ht_target=['HitPoint','Name'],head_align=['right','left'],pos=(80,700),mt_pos=(40,120))",
+        )
+        .unwrap();
+        p.characters = crate::media::parse_char_table_tsv(
+            "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\tHitPoint\n\
+             KP\tdefault\tKPGrp\tDynBb\t\t0\t0\t8/10\n\
+             Side\tdefault\tSideSpr\tBalloonBb\t\t0\t0\t5/10",
+        )
+        .unwrap();
+
+        let mut d = Diagnostics::default();
+        let tl = compile(&p, &mut d);
+        let seg_first = tl.segments.iter().find(|s| s.line == 6).unwrap();
+        let kp_sp = seg_first.scene.sprites.iter().find(|s| s.name == "KP").unwrap();
+        let side_sp = seg_first.scene.sprites.iter().find(|s| s.name == "Side").unwrap();
+        assert_eq!(kp_sp.layers.len(), 2, "GroupedAnimation 应展开 2 个子图层");
+        assert!(kp_sp.sprite_meta.as_ref().is_none(), "GroupedAnimation 外层非 Sprite");
+        assert!((side_sp.brightness - 65.0).abs() < 1e-6, "次要立绘应应用 secondary_brightness");
+        assert_eq!(seg_first.transition.method, "black");
+        assert_eq!(seg_first.transition.frames, 18);
+
+        let bb = &seg_first.scene.bubbles[0];
+        assert!(bb.is_dynamic);
+        assert_eq!(bb.fill_mode, "collage");
+        assert_eq!(bb.fit_axis, "vertical");
+        assert!(bb.spans.iter().any(|s| s.icon.as_deref() == Some("@/icons/dice.png")));
+        assert_eq!(bb.headers.len(), 1);
+        assert_eq!(bb.headers[0].text, "KP");
+
+        let seg_second = tl.segments.iter().find(|s| s.line == 9).unwrap();
+        let alt_sp = seg_second.scene.sprites.iter().find(|s| s.name == "Side").unwrap();
+        assert_eq!(alt_sp.portrait, "@/sp/side_alt.png", "<table:> 应在运行期改写 Animation");
+        assert!((alt_sp.x - 300.0).abs() < 1e-6, "FreeAnchor 被 <move> 到 Grid[1,1]=(300,300)");
+        assert!(alt_sp.curve_path.as_ref().is_some_and(|c| c.points.len() == 9));
+        let bal = &seg_second.scene.bubbles[0];
+        assert_eq!(bal.headers.len(), 1);
+        assert_eq!(bal.headers[0].text, "5/10");
+        assert!(bal.headers[0].hp_style.is_some());
+    }
+
+    #[test]
+    fn sprite_meta_and_method_protocol_work() {
+        let script = "<set:method_protocol>:'identical'\n\
+<set:am_method_default>:<black=14>\n\
+[KP]:第一句{'@/voice/a.wav';*20}\n\
+[KP]:第二句\n\
+[KP]:第三句\n";
+        let mut p = project_of(script);
+        p.media = crate::media::parse_media_def(
+            "KPSpr = Sprite(filepath='@/sp/kp.png',eyepath='@/sp/eye.png',mouthpath='@/sp/mouth.png',pos=(100,40),blink_mean=3.5,blink_std=1.2,tick=2)",
+        )
+        .unwrap();
+        p.characters = crate::media::parse_char_table_tsv(
+            "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n\
+             KP\tdefault\tKPSpr\tNA\t\t0\t0",
+        )
+        .unwrap();
+        let mut d = Diagnostics::default();
+        let tl = compile(&p, &mut d);
+        let seg1 = tl.segments.iter().find(|s| s.line == 3).unwrap();
+        let sp1 = seg1.scene.sprites.iter().find(|s| s.name == "KP").unwrap();
+        let sm = sp1.sprite_meta.as_ref().unwrap();
+        assert_eq!(sm.eye, "@/sp/eye.png");
+        assert_eq!(sm.mouth, "@/sp/mouth.png");
+        assert_eq!(sm.voice_asset, "@/voice/a.wav");
+        assert_eq!(seg1.transition.method, "black_in");
+        assert_eq!(seg1.transition.frames, 14);
+
+        let seg2 = tl.segments.iter().find(|s| s.line == 4).unwrap();
+        assert_eq!(seg2.transition.frames, 0, "前后同一角色应切换为 replace=0");
+
+        let seg3 = tl.segments.iter().find(|s| s.line == 5).unwrap();
+        assert_eq!(seg3.transition.method, "black_out");
+        assert_eq!(seg3.transition.frames, 14);
     }
 }
