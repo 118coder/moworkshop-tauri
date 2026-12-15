@@ -50,6 +50,8 @@ def main():
             "pydub": {"AudioSegment": _Any},
             "websocket": {"ABNF": _Any(), "WebSocketApp": _Any},
             "emoji": {"replace_emoji": lambda text, *a, **k: text},
+            "requests": {"get": lambda *a, **k: _Any(), "post": lambda *a, **k: _Any(),
+                         "request": lambda *a, **k: _Any(), "Session": _Any},
         }.items():
             sys.modules.setdefault(mod, types.SimpleNamespace(**attrs))
         azure = sys.modules.setdefault("azure", types.ModuleType("azure"))
