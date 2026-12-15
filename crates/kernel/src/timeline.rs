@@ -1248,6 +1248,7 @@ impl<'a> Sweep<'a> {
             (!geom.glyphs.is_empty()).then_some(&geom.glyphs),
         );
         let headers = layout::resolve_bubble_headers(self.project, &geom, None, header);
+        let transparent_bubble = geom.shape == "none";
         let message = BubbleState {
             persistent: false,
             start_frame: start,
@@ -1294,10 +1295,15 @@ impl<'a> Sweep<'a> {
             vertical_align: geom.vertical_align,
             line_num_est: geom.line_num_est,
         };
-        let min_h = if geom.h > 0.0 {
+        let est_h = (geom.font_size * geom.line_distance.max(1.2) * 1.25).max(48.0);
+        // 回声透明底气泡（filepath=None/'empty' 等）的 w/h 是整屏舞台 1920×1080，并不代表单条消息高度；
+        // 聊天窗历史容量按文字实际高度估算，否则整屏高度会把历史压缩成只剩 1 条。
+        let min_h = if transparent_bubble {
+            est_h
+        } else if geom.h > 0.0 {
             geom.h
         } else {
-            (geom.font_size * geom.line_distance.max(1.2) * 1.25).max(48.0)
+            est_h
         };
         let capacity = ((cw.content_h + cw.sub_distance) / (min_h + cw.sub_distance).max(1.0))
             .ceil()
@@ -3409,6 +3415,24 @@ mod tests {
             1,
             "早期快照仍是可独立跳帧的不可变历史"
         );
+    }
+
+    #[test]
+    fn transparent_echo_bubble_chat_history_not_limited_by_stage_size() {
+        // 回声透明底 DynamicBubble（filepath 缺省）的 w/h 是整屏 1920×1080，不能因此把聊天历史压成 1 条。
+        let script = "<bubble>:窗(\"白#主持\",\"第一句\")\n<bubble>:窗(\"白#主持\",\"第二句\")";
+        let mut p = project_of(script);
+        p.media = crate::media::parse_media_def(
+            "窗 = ChatWindow(sub_key=['白'],sub_Bubble=[$泡],pos=(0,0),sub_pos=(10,20),sub_end=(210,820))\n\
+             泡 = DynamicBubble(pos=(0,0),mt_pos=(10,10),ht_pos=(10,10))",
+        )
+        .unwrap();
+        let mut d = Diagnostics::default();
+        let tl = compile(&p, &mut d);
+        assert_eq!(tl.chat_windows.len(), 2);
+        assert_eq!(tl.chat_windows[0].messages.len(), 1);
+        assert_eq!(tl.chat_windows[1].messages.len(), 2);
+        assert_eq!(tl.chat_windows[1].messages[1].bubble.shape, "none");
     }
 
     #[test]
