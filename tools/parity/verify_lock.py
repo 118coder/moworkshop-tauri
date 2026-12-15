@@ -33,7 +33,8 @@ def digest():
     for rel, p in files:
         h.update(rel.encode("utf-8"))
         h.update(b"\0")
-        h.update(p.read_bytes())
+        # GitHub API/不同平台 checkout 会规范化 CRLF；锁按 LF 归一化后再哈希。
+        h.update(p.read_bytes().replace(b"\r\n", b"\n"))
         h.update(b"\0")
     return h.hexdigest(), len(files)
 
