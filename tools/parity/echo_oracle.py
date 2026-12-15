@@ -33,6 +33,7 @@ def main():
     case = json.loads(case_path.read_text(encoding="utf-8"))
     old = os.getcwd()
     os.environ["SDL_VIDEODRIVER"] = "dummy"
+    os.environ["SDL_AUDIODRIVER"] = "dummy"
     os.chdir(ECHO_ROOT)
     try:
         # 云端 runner 只需 parser 级语义；TTS/音频依赖用最小 stub 顶替，避免拉大安装包。
