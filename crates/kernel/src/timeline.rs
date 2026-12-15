@@ -1671,7 +1671,11 @@ impl<'a> Sweep<'a> {
                             self.scene.background = None;
                         } else {
                             let key = layout::background_key(self.project, target);
-                            if !self.assets.contains(&key) && !key.is_empty() {
+                            let builtin_bg = matches!(
+                                key.to_ascii_lowercase().as_str(),
+                                "empty" | "black" | "white" | "greenscreen" | "notetext" | "none" | "na"
+                            );
+                            if !builtin_bg && !self.assets.contains(&key) && !key.is_empty() {
                                 self.assets.push(key.clone());
                             }
                             if !self.project.media.iter().any(|m| m.name == *target) {
@@ -1684,6 +1688,14 @@ impl<'a> Sweep<'a> {
                                     .hint("检查背景名，或在媒体定义里补 Background"),
                                 );
                             }
+                            let bg_media = self.project.media.iter().find(|m| m.name == *target);
+                            let bg_pos = bg_media.and_then(|m| {
+                                motion::resolve_media_pos(self.project, m, Some(&self.moved))
+                            });
+                            let bg_scale = bg_media
+                                .and_then(|m| m.f("scale"))
+                                .map(|s| if s > 0.0 { s } else { 1.0 })
+                                .unwrap_or(1.0);
                             self.scene.background = Some(BackgroundState {
                                 name: target.clone(),
                                 key,
@@ -1691,6 +1703,8 @@ impl<'a> Sweep<'a> {
                                     .as_ref()
                                     .map(|m| m.method.clone())
                                     .unwrap_or_else(|| "cross".into()),
+                                pos: bg_pos,
+                                scale: bg_scale,
                             });
                         }
                         self.pending = self.pending_trans.take().or_else(|| {
@@ -4186,5 +4200,64 @@ mod tests {
         assert_eq!(dlg.headers[0].line_limit, 5);
         assert_eq!(dlg.headers[0].align, "center");
         assert!((dlg.line_num_est - 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn echo_empty_bubble_and_background_semantics_match_source() {
+        let script = "<background>:bg_pos\n[bubble]:empty_dlg(\"\", \"\")\n[莫卡]:测试台词\n";
+        let mut p = project_of(script);
+        p.media = crate::media::parse_media_def(
+            "bg_pos = Background(filepath='@/bg.png',scale=0.76,pos=(0,-200))\n\
+             透明背景 = Background(filepath='empty',scale=1.0,pos=(0,0))\n\
+             透明气泡 = Bubble(filepath='empty',Main_Text=$正文,Header_Text=None,pos=(0,0),mt_pos=(120,860),align='left',vertical_align='top')\n\
+             纯黑气泡 = Bubble(filepath='black',pos=(5,6))\n\
+             缺省气泡 = Bubble(pos=(1,2))\n\
+             空串气泡 = Bubble(filepath='',pos=(3,4))\n\
+             原生气泡 = Bubble(pos=(96,690),size=(820,318),font_size=34,line_limit=18,shape='round',tail='left',fill='#F6F0E2',text_color='#211D18',name_plate='true')\n\
+             正文 = Text(fontfile='@/f.ttf',fontsize=40,color=(255,255,255,255),line_limit=20)",
+        )
+        .unwrap();
+        p.characters = crate::media::parse_char_table_tsv(
+            "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n\
+             莫卡\tdefault\tNA\t透明气泡\t\t0\t0",
+        )
+        .unwrap();
+        let mut d = Diagnostics::default();
+        let tl = compile(&p, &mut d);
+        // 图片背景必须保留 pos/scale，供前端按回声规则左上角贴图。
+        let seg_bg = tl.segments.iter().find(|s| s.line == 1).unwrap();
+        let bg = seg_bg.scene.background.as_ref().unwrap();
+        assert_eq!(bg.key, "@/bg.png");
+        assert_eq!(bg.pos, Some((0.0, -200.0)));
+        assert!((bg.scale - 0.76).abs() < 1e-6);
+        assert!(tl.assets.contains(&"@/bg.png".to_string()));
+        // empty Bubble = 全屏 1920×1080 全透明底，无框、无图像，文本按 mt_pos 落位。
+        let seg = tl.segments.iter().find(|s| s.line == 3).unwrap();
+        let bub = &seg.scene.bubbles[0];
+        assert_eq!(bub.shape, "none");
+        assert!(bub.image.is_empty());
+        assert_eq!(bub.w, 1920.0);
+        assert_eq!(bub.h, 1080.0);
+        assert_eq!(bub.text_x, 120.0);
+        assert_eq!(bub.text_y, 860.0);
+        assert!((bub.line_distance - 1.5).abs() < 1e-6);
+        // 回声 Bubble 的内置色键全部视为透明空底，不能注册成资产文件。
+        let g_black = crate::layout::bubble_geom(&p, "纯黑气泡", "", "", "");
+        assert_eq!(g_black.shape, "none");
+        assert!(g_black.image.is_empty());
+        // Bubble() 缺省 filepath 与 filepath='' 在回声语义中同样是空图透明底。
+        let g_nofp = crate::layout::bubble_geom(&p, "缺省气泡", "", "", "");
+        assert_eq!(g_nofp.shape, "none");
+        assert!(g_nofp.image.is_empty());
+        assert_eq!((g_nofp.w, g_nofp.h), (1920.0, 1080.0));
+        let g_emptyfp = crate::layout::bubble_geom(&p, "空串气泡", "", "", "");
+        assert_eq!(g_emptyfp.shape, "none");
+        assert!(g_emptyfp.image.is_empty());
+        // 旧原生工程气泡（带 size/shape/fill 等原生参数）保留原生框与默认行距，不被 Echo 默认值覆盖。
+        let g_native = crate::layout::bubble_geom(&p, "原生气泡", "", "", "");
+        assert_eq!(g_native.shape, "round");
+        assert_eq!(g_native.w, 820.0);
+        assert!((g_native.line_distance - 1.2).abs() < 1e-6);
+        assert_eq!(crate::layout::background_key(&p, "透明背景"), "empty");
     }
 }

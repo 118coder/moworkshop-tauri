@@ -830,7 +830,9 @@
       S.episodes=eps;S.doc=r.doc;S.undo=[];S.redo=[];S.time=0;S.selection.line=0;
       S.tl=null;S.summary=r.summary||null;S.diags=r.diagnostics||{errors:[],warnings:[]};
       Object.assign(S.ui,{dirty,saveError:null,lastSaved:0,search:'',filterIssues:false});
-      MW.emit('project',{keepTabs});MW.Stage?.prepare();await compileNow();
+      MW.emit('project',{keepTabs});await compileNow();
+      // 编译完成后再预载/重画新工程的首帧素材；放在编译前会拿旧时间线预热导致首开立绘空白。
+      MW.Stage?.prepare?.();MW.Stage?.invalidate?.();MW.Stage?.draw?.(S.time);
       MW.emit('doc');MW.emit('history');MW.emit('save-state');
       if(!focus)await MW.setMode(S.mode);return r;
     }finally{replacing=false;}

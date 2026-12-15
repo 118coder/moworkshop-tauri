@@ -205,25 +205,62 @@
     g.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
   }
 
-  /* ---------------- 背景绘制 ---------------- */
-  function paintBg(g, key, t, pal, seg) {
-    key = String(key || 'void');
-    const k = key.replace(/^bg:/, '');
+  /* 回声透明底预览底图（canvas.png 棋盘格 + 标尺）。只在界面预览里显示，透明通道出片时绝不绘制。 */
+  let echoCheckerImg = null, echoCheckerWanted = false;
+  function echoChecker() {
+    if (!echoCheckerWanted) {
+      echoCheckerWanted = true;
+      echoCheckerImg = new Image();
+      echoCheckerImg.onload = () => { dirty = true; thumbCache.clear(); MW.emit('asset-loaded', echoCheckerImg.src); };
+      echoCheckerImg.src = 'assets/echo/canvas.png';
+    }
+    return echoCheckerImg && echoCheckerImg.complete && echoCheckerImg.naturalWidth > 0 ? echoCheckerImg : null;
+  }
+
+  /* ---------------- 背景绘制 ----------------
+   * 对齐回声工坊 Background（Medias.py:1656）：
+   * - 内置色键：black/white/greenscreen/notetext 为整屏纯色，empty 为全透明（不涂任何底色）；
+   * - 图片：按 Background 自身的 pos（左上角）与 scale（原图像素 × scale）直接贴图，不做 cover 裁切或额外暗角；
+   * - 程序化 `bg:street` 等仅用于摸工坊示例工程。 */
+  function paintBg(g, bg, t, pal, seg) {
+    const rawKey = typeof bg === 'string' ? bg : (bg && (bg.key || bg.name)) || 'void';
+    const k = String(rawKey || 'void').replace(/^bg:/, '');
+    const kl = k.trim().toLowerCase();
+    const pos = bg && typeof bg === 'object' && Array.isArray(bg.pos) ? bg.pos : null;
+    const bx = pos ? Number(pos[0]) || 0 : 0;
+    const by = pos ? Number(pos[1]) || 0 : 0;
+    const sc = bg && typeof bg === 'object' && Number(bg.scale) > 0 ? Number(bg.scale) : 1;
     g.save();
-    if (MW.isFilePath(k) || /\.(png|jpe?g|webp)$/i.test(k)) {
+    // 回声 Background(filepath='empty')：Surface(1920×1080) 填 (0,0,0,0)；界面预览铺 canvas.png 棋盘格，出片保持透明。
+    if (kl === 'empty' || kl === 'none' || kl === 'na' || kl === 'transparent') {
+      if (!offline) {
+        const ck = echoChecker();
+        if (ck) g.drawImage(ck, 0, 0, Math.min(W, ck.naturalWidth), Math.min(H, ck.naturalHeight), 0, 0, W, H);
+      }
+      g.restore();
+      return;
+    }
+    // 回声内置纯色（MediaObj.cmap）
+    const solid = {
+      black: '#000000',
+      white: '#ffffff',
+      greenscreen: 'rgb(0,177,64)',
+      notetext: 'rgb(118,185,0)',
+    }[kl];
+    if (solid) {
+      g.fillStyle = solid;
+      g.fillRect(bx, by, W, H);
+      g.restore();
+      return;
+    }
+    if (MW.isFilePath(k) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(k)) {
       const rec = getImage(k);
       if (rec && rec.ready) {
-        g.fillStyle = '#08090b'; g.fillRect(0, 0, W, H);
-        drawCover(g, rec.img);
-        // 让照片更好融入暗色画面
-        const vg = g.createRadialGradient(W / 2, H / 2, H * .3, W / 2, H / 2, H * .95);
-        vg.addColorStop(0, 'transparent'); vg.addColorStop(1, 'rgba(0,0,0,.42)');
-        g.fillStyle = vg; g.fillRect(0, 0, W, H);
-      } else {
-        g.fillStyle = '#0b0d10'; g.fillRect(0, 0, W, H);
-        g.font = '400 18px "PingFang SC",sans-serif'; g.fillStyle = 'rgba(237,231,218,.25)'; g.textAlign = 'center';
-        g.fillText(rec && rec.error ? '素材读取失败' : '正在读取背景…', W / 2, H / 2);
+        const iw = rec.img.naturalWidth || rec.img.width;
+        const ih = rec.img.naturalHeight || rec.img.height;
+        g.drawImage(rec.img, bx, by, iw * sc, ih * sc);
       }
+      // 素材尚未解码或缺失时不涂假底色，等 asset-loaded 触发重绘（透明/纯图与回声一致）。
       g.restore();
       return;
     }
@@ -232,8 +269,6 @@
       case 'hall': paintHall(g, t, pal); break;
       case 'study': paintStudy(g, t, pal); break;
       case 'window': paintWindow(g, t, pal); break;
-      case 'black': g.fillStyle = '#000'; g.fillRect(0, 0, W, H); break;
-      case 'white': g.fillStyle = '#e9e4d8'; g.fillRect(0, 0, W, H); break;
       default: paintVoid(g, t, pal, k); break;
     }
     g.restore();
@@ -982,7 +1017,8 @@
       return;
     }
     const imageMode = !!(b.image && !MW.isBuiltinMedia?.(b.image) && readyImg(getImage(b.image)));
-    const caption = b.caption && !imageMode;
+    // 透明底气泡(shape=none)绝不画旁白字幕渐变，只保留文本。
+    const caption = b.caption && !imageMode && b.shape !== 'none';
     const radius = caption ? 6 : b.shape === 'sharp' ? 3 : 18;
     const tailSize = 26;
     g.save();
@@ -1041,7 +1077,7 @@
 
     // 名字 / Balloon 多头文本 / HPLabel
     const headerSlots = Array.isArray(b.headers) && b.headers.length ? b.headers : null;
-    if (headerSlots && (imageMode || b.isDynamic || headerSlots.length > 1 || headerSlots[0]?.hpStyle)) {
+    if (headerSlots && (imageMode || b.isDynamic || b.shape === 'none' || headerSlots.length > 1 || headerSlots[0]?.hpStyle)) {
       for (const h of headerSlots) {
         if (!h.text && !h.hpStyle) continue;
         const hf = h.fontSize || b.headerFontSize || 42;
@@ -1904,23 +1940,23 @@
     if(rig){g.save();g.transform(rig.bz,0,0,rig.bz,rig.bx,rig.by);}
     const lens = scene.lens || {};
     const bgblur = Math.max(num(lens.bgblur, 0) > .01 ? num(lens.bgblur, 0) : 0, (rig?.bgBlur||0)/9);
-    const paint = (key, s) => {
+    const paint = (bg, s) => {
       if (bgblur > 0) {                                  // 背景虚化：背景单独画一层再模糊，立绘保持清楚
         aux();
         bgctx.setTransform(1, 0, 0, 1, 0, 0); bgctx.globalAlpha = 1; bgctx.clearRect(0, 0, HW, HH);
-        bgctx.save(); bgctx.scale(HW / W, HH / H); paintBg(bgctx, key, t, pal, s); bgctx.restore();
+        bgctx.save(); bgctx.scale(HW / W, HH / H); paintBg(bgctx, bg, t, pal, s); bgctx.restore();
         g.save(); g.filter = `blur(${(bgblur * 9).toFixed(1)}px)`; g.drawImage(bgbuf, 0, 0, W, H); g.filter = 'none'; g.restore();
-      } else paintBg(g, key, t, pal, s);
+      } else paintBg(g, bg, t, pal, s);
     };
 
     // 背景（转场叠化；透明通道出片且无背景时不涂黑底）
     if (prevScene && transP < 1 && prevScene.background && scene.background && prevScene.background.key !== scene.background.key) {
-      paint(prevScene.background.key, prevSeg);
+      paint(prevScene.background, prevSeg);
       g.globalAlpha = transP;
-      paint(scene.background.key, seg);
+      paint(scene.background, seg);
       g.globalAlpha = 1;
     } else if (scene.background) {
-      paint(scene.background.key, seg);
+      paint(scene.background, seg);
     } else if (!fx?.transparent) {
       g.fillStyle = '#050607'; g.fillRect(0, 0, W, H);
     }
@@ -1998,13 +2034,15 @@
     drawWeather(g, { rain: (scene.weather.rain || 0) * .6, snow: (scene.weather.snow || 0) * .5 }, t + 40, pal);
     g.restore();
 
-    // 暗角（透明通道出片无背景时保留纯透明外圈）
-    if (!(fx?.transparent && !scene.background && !(scene.vignette > 0))) {
+    // 暗角：仅在工程显式设置 vignette 时叠加；回声工坊默认没有暗角，透明底场景保持全透明。
+    const bgKeyNow = String(scene.background?.key || '').toLowerCase();
+    const transparentBg = !scene.background || ['empty', 'none', 'na', 'transparent'].includes(bgKeyNow);
+    if ((scene.vignette || 0) > 0 && !transparentBg) {
       const vg = g.createRadialGradient(W / 2, H / 2, H * .35, W / 2, H / 2, H * .9);
-      vg.addColorStop(0, 'transparent'); vg.addColorStop(1, `rgba(0,0,0,${(frame.mattes.length?0:.28) + (scene.vignette || 0) * .4})`);
+      vg.addColorStop(0, 'transparent'); vg.addColorStop(1, `rgba(0,0,0,${clamp((scene.vignette || 0) * .4, 0, .8)})`);
       g.fillStyle = vg; g.fillRect(0, 0, W, H);
     }
-    if (scene.dim > 0) { g.fillStyle = `rgba(0,0,0,${clamp(scene.dim, 0, .9)})`; g.fillRect(0, 0, W, H); }
+    if ((scene.dim || 0) > 0) { g.fillStyle = `rgba(0,0,0,${clamp(scene.dim, 0, .9)})`; g.fillRect(0, 0, W, H); }
 
     // 立绘前面的视频和粒子
     videoLayer(g, live, t, 'front');
@@ -2719,7 +2757,7 @@
     const t=(seg.stmtEnd??seg.end)-1;
     const rig=shot&&MW.Rig.frame(seg,t,liveCues(seg,t));
     if(rig){g.save();g.transform(rig.bz,0,0,rig.bz,rig.bx,rig.by);}
-    if (seg.scene.background) paintBg(g, seg.scene.background.key, 0, pal, seg);
+    if (seg.scene.background) paintBg(g, seg.scene.background, 0, pal, seg);
     else { g.fillStyle = '#07080a'; g.fillRect(0, 0, W, H); }
     if(rig){g.restore();g.save();g.transform(rig.z,0,0,rig.z,rig.tx,rig.ty);}
     const mattes=MW.FrameLayout.mattes(seg.scene),fixed=new DOMMatrix([w/W,0,0,h/H,0,0]);

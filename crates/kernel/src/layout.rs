@@ -546,13 +546,55 @@ pub fn bubble_geom(
     });
     let mut g = default_bubble(tail);
     g.media = media_name.to_string();
+    let echo_type = matches!(m.media_type.as_str(), "Bubble" | "Balloon" | "DynamicBubble");
+    let has_fp_key = m.args.contains_key("filepath") || m.args.contains_key("image");
+    // 旧原生工程气泡（带 size/shape/fill 等原生参数）沿用摸工坊原生框与行距；
+    // 回声风格气泡（Echo 导出，仅带 pos/Main_Text/Header_Text/align/line_distance 等）才套 Echo 默认值。
+    let native_style = ["size", "width", "height", "shape", "tail", "tail_side", "fill", "name_plate", "caption", "font_size", "fontsize", "line_limit"]
+        .iter()
+        .any(|k| m.args.contains_key(*k));
+    // 回声工坊气泡默认值（Medias.py: Bubble/Balloon 构造参数）：
+    // pos=(0,0)、mt_pos/ht_pos=(0,0)、align=left、vertical_align=top、line_distance=1.5、line_num_est=4，
+    // Main_Text 默认 Text(fontsize=40,line_limit=20,color=black)。
+    if echo_type && !native_style {
+        g.x = 0.0;
+        g.y = 0.0;
+        g.text_x = 0.0;
+        g.text_y = 0.0;
+        g.header_x = 0.0;
+        g.header_y = 0.0;
+        g.align = "left".into();
+        g.vertical_align = "top".into();
+        g.line_distance = 1.5;
+        g.line_num_est = 4.0;
+        g.font_size = 40.0;
+        g.line_limit = 20;
+        g.text_color = "#000000".into();
+        g.header_font_size = 40.0;
+        g.header_color = "#000000".into();
+    }
     if let Some((x, y)) = origin.or_else(|| media_pos(project, m)) {
         g.x = x;
         g.y = y;
     }
     let mut no_bubble_image = false;
-    if let Some(img) = m.s("filepath").or_else(|| m.s("image")) {
-        if img.eq_ignore_ascii_case("empty") || img.eq_ignore_ascii_case("notetext") {
+    let raw_fp = m.s("filepath").or_else(|| m.s("image"));
+    // 回声 MediaObj.__init__：filepath 缺省 / None -> 空图；但对摸工坊旧原生气泡（无 filepath 且带 size/shape/fill 等原生参数）保留原生绘制框。
+    if raw_fp.is_none() && echo_type && (has_fp_key || !native_style) {
+        no_bubble_image = true;
+        g.image = String::new();
+        g.shape = "none".into();
+        g.name_plate = false;
+        g.caption = false;
+    }
+    if let Some(img) = raw_fp {
+        // 回声 MediaObj.__init__：filepath 为 None / '' / 'None' / cmap 内置色键时均为空图。
+        // Bubble 对 empty/black/white/greenscreen/notetext 一律使用 1920×1080 全透明底，
+        // 只保留文本绘制（与 Background 的纯色填充不同）。
+        if matches!(
+            img.trim().to_ascii_lowercase().as_str(),
+            "" | "empty" | "black" | "white" | "greenscreen" | "notetext" | "none" | "na"
+        ) {
             no_bubble_image = true;
             g.image = String::new();
             g.shape = "none".into();
@@ -582,7 +624,9 @@ pub fn bubble_geom(
         g.header_x = x;
         g.header_y = y;
     }
-    g.line_distance = m.f("line_distance").unwrap_or(1.2);
+    if let Some(ld) = m.f("line_distance") {
+        g.line_distance = ld;
+    }
     if let Some(s) = m.s("vertical_align") {
         g.vertical_align = s.to_string();
     }
@@ -724,15 +768,13 @@ pub fn bubble_geom(
             .map(|v| v.as_bool().unwrap_or(v.as_str() == Some("true")))
             .unwrap_or(g.caption);
     }
-    if no_bubble_image && m.pair("size").is_none() && m.f("width").or_else(|| m.f("w")).is_none() {
+    if no_bubble_image && m.pair("size").is_none() && m.f("width").or(m.f("w")).is_none() {
+        // 回声 Bubble(filepath='empty' 等内置色键)：media = Surface(1920×1080, SRCALPHA) 全透明，
+        // scale 固定 1.0，size = 舞台尺寸；文本仍按 mt_pos/ht_pos 与 line_limit 落位。
         let stage_w = project.config.width.max(1) as f64;
         let stage_h = project.config.height.max(1) as f64;
-        g.w = if g.text_x > 0.0 && g.x + g.text_x < stage_w - 80.0 {
-            (stage_w - g.x - g.text_x).max(g.w)
-        } else {
-            (stage_w - g.x).max(400.0)
-        };
-        g.h = (stage_h - g.y).max(160.0);
+        g.w = stage_w;
+        g.h = stage_h;
     }
     g.effect = effect.to_string();
     let _ = text;

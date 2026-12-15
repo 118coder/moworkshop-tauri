@@ -942,7 +942,7 @@
 /* ============ 右键菜单 ============ */
 .ctx-menu {
   position: fixed;
-  z-index: 350;
+  z-index: 100000;
   min-width: 190px;
   padding: 5px;
 }

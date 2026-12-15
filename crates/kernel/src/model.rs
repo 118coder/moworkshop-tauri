@@ -647,6 +647,16 @@ pub struct BackgroundState {
     /// 资源键：bg:street / image:xxx / 空
     pub key: String,
     pub method: String,
+    /// 背景图在舞台上的左上角坐标（回声 Background.pos）
+    #[serde(default)]
+    pub pos: Option<(f64, f64)>,
+    /// 背景图缩放（回声 Background.scale，纯色/透明底固定为 1）
+    #[serde(default = "default_scale_one")]
+    pub scale: f64,
+}
+
+fn default_scale_one() -> f64 {
+    1.0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

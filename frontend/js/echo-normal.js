@@ -925,7 +925,7 @@
           <button data-act="settings" title="项目设置">${icon('settings')}</button>
           <button data-act="import" title="导入工程文件">${icon('import')}</button>
           <button data-act="export" title="导出工程文件">${icon('export')}</button>
-          <button data-act="exportScripts" title="导出媒体库/角色表/剧本三件套">${icon('download')}</button>
+          <button data-act="exportScripts" title="导出媒体库…（可自选媒体库/角色表/剧本/台词表）" aria-label="导出媒体库或自选内容">${icon('download')}</button>
           <button data-act="relocate" title="找回素材（素材重定位）" aria-label="找回素材">${icon('folder')}</button>
           <button data-act="closeProj" title="关闭工程（回专业模式）">${icon('close')}</button>
         </div>
@@ -1363,6 +1363,12 @@
     const sel = (S.multi.indexOf(m.name) >= 0 || (S.sel && S.sel.name === m.name)) ? 'sel' : '';
     let body;
     if (m.type === 'Background' && /^bg:/.test(path)) body = `<canvas data-en-bg="${esc(path)}" width="384" height="216"></canvas>`;
+    else if (m.type === 'Background' && ECHO_BG_SOLID[String(source || '').trim().toLowerCase()]) {
+      const col = ECHO_BG_SOLID[String(source).trim().toLowerCase()];
+      body = `<div class="card-bg-solid" style="width:100%;height:100%;background:${col}"></div>`;
+    } else if (m.type === 'Background' && ECHO_EMPTY_KEYS.has(String(source || '').trim().toLowerCase())) {
+      body = `<div class="card-bg-empty"><span>透明底</span></div>`;
+    }
     else if (/^prop:/.test(source)) body=`<canvas data-en-prop="${esc(source)}" width="384" height="216"></canvas>`;
     else if (isImg) body = spriteCompositeHTML(m, source, `loading="lazy" style="object-fit:${fit}" onerror="this.style.display='none'"`);
     else if (['Text', 'RichText', 'StrokeText', 'HPLabel'].includes(m.type)) {
@@ -1440,14 +1446,31 @@
     if (!obj) return [];
     const a = obj.args || {};
     const ty = obj.type;
+    const W = (MW.S.tl && MW.S.tl.width) || 1920;
+    const H = (MW.S.tl && MW.S.tl.height) || 1080;
     const out = [];
     const pos = vec(a.pos) || [0, 0];
     const add = (p) => [p[0] + pos[0], p[1] + pos[1]];
     const hasFrame = ['Animation', 'Sprite', 'Background', 'Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow'].includes(ty);
     if (hasFrame) {
-      const sc = Number(a.scale) || 1;
-      // 官方用媒体实际尺寸画外框；拿不到尺寸时退回 200×112，只影响外框大小
-      out.push({ id: 'g0', color: 'green', p1: pos, p2: [pos[0] + 200 * sc, pos[1] + 112 * sc], fields: ['pos', 'scale'], mode: 'posScale', base: pos.slice(), baseScale: sc });
+      let sc = Number(a.scale) || 1;
+      let iw = 200, ih = 112;
+      const frameSrc = String(a.filepath || a.image || '').trim();
+      const echoStageSized = ['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow', 'Background'].includes(ty)
+        && (!frameSrc || MW.isBuiltinMedia?.(frameSrc) || /^bg:/i.test(frameSrc));
+      if (echoStageSized) {
+        // 回声内置透明底/纯色 Bubble、Background：media = Surface(投影尺寸)，scale 固定 1。
+        iw = W; ih = H; sc = 1;
+      } else if (!frameSrc || MW.isBuiltinMedia?.(frameSrc)) {
+        // 回声 Animation(filepath=None/'empty') load_emtpy()：空图 Surface(0,0)，scale 固定 1。
+        iw = 0; ih = 0; sc = 1;
+      } else if (frameSrc && !MW.isBuiltinMedia?.(frameSrc)) {
+        // 对齐回声 get_pos()：绿点终点 = pos + 实际缩放后的媒体像素尺寸（原图尺寸 × scale）。
+        const rec = MW.Stage?.compositeTools?.getImage?.(frameSrc);
+        if (rec?.img?.naturalWidth) { iw = rec.img.naturalWidth; ih = rec.img.naturalHeight; }
+        else if (['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow', 'Background'].includes(ty)) { iw = 0; ih = 0; }
+      }
+      out.push({ id: 'g0', color: 'green', p1: pos, p2: [pos[0] + iw * sc, pos[1] + ih * sc], fields: ['pos', 'scale'], mode: 'posScale', base: pos.slice(), baseScale: sc });
     }
     // 官方 red 只属于 ChatWindow 的 am_left / am_right 竖线
     if (ty === 'ChatWindow') {
@@ -1574,24 +1597,116 @@
     if (!Array.isArray(c)) return fallback || 'rgba(0,0,0,1)';
     return `rgba(${c[0] || 0},${c[1] || 0},${c[2] || 0},${(c[3] == null ? 255 : c[3]) / 255})`;
   }
+  /* 回声内置色键（MediaObj.cmap） */
+  const ECHO_BG_SOLID = {
+    black: '#000000',
+    white: '#ffffff',
+    greenscreen: 'rgb(0,177,64)',
+    notetext: 'rgb(118,185,0)',
+  };
+  const ECHO_EMPTY_KEYS = new Set(['', 'empty', 'none', 'na', 'transparent']);
+  // 摸工坊旧原生工程气泡（带 size/shape/fill/name_plate 等原生参数）仍按原生框示意，不按回声透明底处理。
+  const NATIVE_BUBBLE_KEYS = ['size', 'width', 'height', 'shape', 'tail', 'tail_side', 'fill', 'name_plate', 'caption', 'font_size', 'fontsize', 'line_limit'];
+  function isNativeBubble(a) {
+    const args = a || {};
+    return NATIVE_BUBBLE_KEYS.some((k) => Object.prototype.hasOwnProperty.call(args, k));
+  }
+  function mediaRefObj(v) {
+    if (typeof v !== 'string') return null;
+    const n = v.trim().replace(/^\$/, '');
+    if (!n || n === 'None') return null;
+    return S.media.find((x) => x.name === n) || null;
+  }
+  function mediaRefArgs(v) {
+    const m = mediaRefObj(v);
+    return m ? (m.args || {}) : null;
+  }
+  function bubbleTextCSS(color, fs, ld, align, valign, rotate) {
+    const just = valign === 'center' ? 'center' : valign === 'bottom' ? 'flex-end' : 'flex-start';
+    return `color:${color};font-size:${fs}px;line-height:${fs * ld}px;text-align:${align};justify-content:${just};transform:rotate(${rotate || 0}deg)`;
+  }
+  /* 回声 Bubble.preview / test_maintext / test_header：透明底或整图底上叠测试文本 */
+  function bubbleTestTextHTML(obj) {
+    const a = obj.args || {};
+    let out = '';
+    const unit = Array.from('测试文本'); // Echo MediaObj.test_str
+    const mainObj = mediaRefObj(a.Main_Text);
+    if (mainObj) {
+      const main = mainObj.args || {};
+      const fs = Math.max(8, Number(main.fontsize != null ? main.fontsize : main.font_size) || 40);
+      const ll = Math.max(1, Number(main.line_limit) || 20);
+      const ld = Number(a.line_distance) > 0 ? Number(a.line_distance) : 1.5;
+      const est = Math.max(1, Number(a.line_num_est) || 4);
+      const mt = vec(a.mt_pos) || [0, 0];
+      // Echo test_maintext(lines = line_num_est - 1)，lines <= 0 时取 1。
+      const rawLines = Math.floor(est) - 1;
+      const lines = Math.max(1, rawLines);
+      let body = '';
+      for (let k = 0; k < lines; k++) {
+        let s;
+        if (mainObj.type === 'HPLabel') {
+          s = `${k + 5}/${lines + 5}`;
+        } else {
+          const cnt = Math.max(1, Math.floor(ll * (lines - k) / lines));
+          s = '';
+          for (let i = 0; i < cnt; i++) s += unit[i % unit.length];
+        }
+        body += `<div>${esc(s)}</div>`;
+      }
+      const boxH = fs * ld * est;
+      out += `<div class="cv-bubble-text" style="left:${mt[0]}px;top:${mt[1]}px;width:${fs * ll}px;height:${boxH}px;${bubbleTextCSS(rgbaOf(main.color, 'rgba(0,0,0,1)'), fs, ld, a.align || 'left', a.vertical_align || 'top', Number(a.mt_rotate) || 0)}">${body}</div>`;
+    }
+    const headRefs = Array.isArray(a.Header_Text) ? a.Header_Text : [a.Header_Text];
+    const htList = Array.isArray(a.ht_pos) && Array.isArray(a.ht_pos[0]) ? a.ht_pos : null;
+    const htRotList = Array.isArray(a.ht_rotate) ? a.ht_rotate : null;
+    headRefs.forEach((ref, i) => {
+      const headObj = mediaRefObj(ref);
+      if (!headObj) return;
+      const head = headObj.args || {};
+      const fs = Math.max(8, Number(head.fontsize != null ? head.fontsize : head.font_size) || 40);
+      const ll = Math.max(1, Number(head.line_limit) || 20);
+      const hp = (htList ? vec(htList[i]) : vec(a.ht_pos)) || [0, 0];
+      let htxt;
+      if (headObj.type === 'HPLabel') htxt = '5/10';
+      else {
+        for (let k = 0; k < ll; k++) htxt = (htxt || '') + unit[k % unit.length];
+      }
+      const ha = Array.isArray(a.head_align) ? (a.head_align[i] || 'left') : (a.head_align || 'left');
+      const hr = htRotList ? (Number(htRotList[i]) || 0) : (i === 0 ? Number(a.ht_rotate) || 0 : 0);
+      out += `<div class="cv-bubble-text" style="left:${hp[0]}px;top:${hp[1]}px;width:${fs * ll}px;height:${fs * 1.5}px;${bubbleTextCSS(rgbaOf(head.color, 'rgba(0,0,0,1)'), fs, 1.5, ha, 'top', hr)}"><div>${esc(htxt)}</div></div>`;
+    });
+    return out;
+  }
   function previewContent(obj) {
     if (!obj) return '';
     const a = obj.args || {};
     const ty = obj.type;
+    const W = (MW.S.tl && MW.S.tl.width) || 1920;
+    const H = (MW.S.tl && MW.S.tl.height) || 1080;
     const source = a.filepath || a.image || '';
+    const srcLow = String(source || '').trim().toLowerCase();
     if (ty === 'Background' && /^bg:/.test(source)) {
-      return `<canvas data-en-bg="${esc(source)}" width="${MW.S.tl?.width || 1920}" height="${MW.S.tl?.height || 1080}"></canvas>`;
+      return `<canvas data-en-bg="${esc(source)}" width="${W}" height="${H}"></canvas>`;
     }
     if (/^prop:/.test(source)) return `<canvas data-en-prop="${esc(source)}" width="320" height="260"></canvas>`;
+    if (ty === 'Background') {
+      if (ECHO_BG_SOLID[srcLow]) return `<div class="cv-demo-bgsolid" style="width:${W}px;height:${H}px;background:${ECHO_BG_SOLID[srcLow]}"></div>`;
+      if (!srcLow || ECHO_EMPTY_KEYS.has(srcLow)) return `<div class="cv-demo-bgempty" style="width:${W}px;height:${H}px"></div>`;
+    }
     const path = displayImage(source, !S.fixed && S.selDiff);
     if ((ty === 'Animation' || ty === 'Sprite') && (/^char:/.test(source) || /^(liu|cui)-[a-z]+$/.test(path) || isImagePath(path))) {
-      const height = Math.max(1, Number(a.height) || 1000);
-      return spriteCompositeHTML(obj, source, `height="${height}" draggable="false"`, !S.fixed && S.selDiff);
+      // 回声 Animation/Sprite：media = 原图像素 × scale，左上角贴在 pos，不能强加 1000px 高度。
+      // 兼容摸工坊旧原生媒体：显式 height + anchor='bottom' 时保留 height 属性与底部锚点。
+      const extra = a.height != null
+        ? `height="${Math.max(1, Number(a.height) || 1000)}" draggable="false"`
+        : 'draggable="false"';
+      if (/^char:/.test(source) || /^(liu|cui)-[a-z]+$/.test(path) || isImagePath(path)) return spriteCompositeHTML(obj, source, extra, !S.fixed && S.selDiff);
     }
     if (ty === 'GroupedAnimation') {
       const gHtml = spriteCompositeHTML(obj, '', 'draggable="false"');
       if (gHtml) return gHtml;
     }
+    if ((ty === 'Animation' || ty === 'Sprite') && (!srcLow || ECHO_EMPTY_KEYS.has(srcLow))) return '';
     const hasImg = isImagePath(path);
     if (['Text', 'RichText', 'StrokeText', 'HPLabel'].includes(ty)) {
       const size = Number(a.fontsize) || 40;
@@ -1600,7 +1715,18 @@
       const edge = ty === 'StrokeText' ? `-webkit-text-stroke:${Math.max(1, Number(a.edge_width) || 1)}px ${rgbaOf(a.edge_color, '#fff')};` : '';
       return `<div class="cv-demo-text" style="font-size:${size}px;color:${color};${edge}">${esc(txt)}</div>`;
     }
-    if (['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow'].includes(ty)) {
+    if (['Bubble', 'Balloon', 'DynamicBubble'].includes(ty)) {
+      if (hasImg) {
+        // 回声 Bubble.load_image 只缩放底图，mt_pos/ht_pos 与字号保持绝对像素（不随 scale 缩放）。
+        const sc = Math.max(0.001, Number(a.scale) || 1);
+        return `<div class="cv-bubble-preview" style="width:0;height:0">${MW.imgAttrs(path, '', `draggable="false" style="position:absolute;left:0;top:0;transform:scale(${sc});transform-origin:0 0"`)}${bubbleTestTextHTML(obj)}</div>`;
+      }
+      // 旧原生工程无图气泡：保留摸工坊原生示意框。
+      if (isNativeBubble(a)) return `<div class="cv-demo-bubble">测试气泡文本<br>Test Bubble</div>`;
+      // 回声 Bubble(filepath=None/'empty'/内置色键)：全透明 1920×1080 底，只绘制测试文本。
+      return `<div class="cv-bubble-preview cv-bubble-empty" style="width:${W}px;height:${H}px">${bubbleTestTextHTML(obj)}</div>`;
+    }
+    if (ty === 'ChatWindow') {
       if (hasImg) return MW.imgAttrs(path, '', 'draggable="false"');
       return `<div class="cv-demo-bubble">测试气泡文本<br>Test Bubble</div>`;
     }
@@ -1646,11 +1772,19 @@
     const scale = obj && obj.args.scale != null ? Number(obj.args.scale) : 1;
     const isText = obj && ['Text', 'RichText', 'StrokeText', 'HPLabel'].includes(obj.type);
     const isAbs = obj && ['Pos', 'FreePos', 'PosGrid', 'BezierCurve'].includes(obj.type);
-    const left = isText ? W / 2 : isAbs ? 0 : pos[0];
-    const top = isText ? H / 2 : isAbs ? 0 : pos[1];
-    const tf = isText ? 'translate(-50%,-50%) scale(' + scale + ')' : isAbs ? 'none' : 'scale(' + scale + ')';
+    const srcLow = String(obj?.args?.filepath || obj?.args?.image || '').trim().toLowerCase();
+    const isEchoEmptyBg = obj?.type === 'Background' && (!srcLow || ECHO_EMPTY_KEYS.has(srcLow) || !!ECHO_BG_SOLID[srcLow]);
+    // 回声 Background(empty/黑色/白色等) 固定 1920×1080、scale=1；普通背景按 pos/scale 排布。
+    const left = isText ? W / 2 : isAbs ? 0 : isEchoEmptyBg ? (Array.isArray(pos) ? pos[0] : 0) : pos[0];
+    const top = isText ? H / 2 : isAbs ? 0 : isEchoEmptyBg ? (Array.isArray(pos) ? pos[1] : 0) : pos[1];
+    const tf = isText ? 'translate(-50%,-50%) scale(' + scale + ')' : isAbs ? 'none' : `scale(${isEchoEmptyBg ? 1 : scale})`;
     const anchor = obj?.type === 'Animation' && obj.args.anchor === 'bottom' ? ' translate(-50%,-100%)' : '';
-    const box = obj ? `<div class="cv-obj ${isText ? 'textish' : ''}" style="left:${left}px;top:${top}px;transform:${tf}${anchor}">
+    // 回声透明底气泡：媒体尺寸就是舞台 1920×1080，scale 固定 1。
+    const isEchoEmptyBubble = obj && ['Bubble', 'Balloon', 'DynamicBubble'].includes(obj.type) && !isNativeBubble(obj.args) && !isImagePath(displayImage(obj.args.filepath || obj.args.image || '', !S.fixed && S.selDiff)) && !/^bg:/.test(String(obj.args.filepath || ''));
+    const isEchoBubbleImg = obj && ['Bubble', 'Balloon', 'DynamicBubble'].includes(obj.type) && !isNativeBubble(obj.args) && isImagePath(displayImage(obj.args.filepath || obj.args.image || '', !S.fixed && S.selDiff));
+    // 气泡预览：只缩放底图；文本覆盖层保持舞台像素坐标（与回声 Bubble.display 一致）
+    const bubbleBlankTf = (isEchoEmptyBubble || isEchoBubbleImg) ? 'none' : tf;
+    const box = obj ? `<div class="cv-obj ${isText ? 'textish' : ''} ${isEchoEmptyBubble ? 'bubble-empty' : ''}" style="left:${left}px;top:${top}px;transform:${bubbleBlankTf}${anchor}">
         ${previewContent(obj)}
         ${isAbs ? '' : '<i class="h tl"></i><i class="h tr"></i><i class="h bl"></i><i class="h br"></i>'}
       </div>` : '';
@@ -1667,11 +1801,9 @@
       }
     }
     return `<div class="en-canvas ${S.pickPos ? 'picking' : ''} ${S.canvasFull ? 'full' : ''}" id="enCanvas">
-      <div class="cv-ruler-x">${Array.from({ length: 19 }, (_, i) => `<i style="left:${(i / 18) * 100}%">${i || ''}</i>`).join('')}</div>
-      <div class="cv-ruler-y">${Array.from({ length: 11 }, (_, i) => `<i style="top:${(i / 10) * 100}%">${i || ''}</i>`).join('')}</div>
       <div class="cv-viewport" id="cvViewport">
         <div class="cv-inner" id="cvInner" style="width:${W}px;height:${H}px">
-          <div class="cv-grid" style="background-size:${W / 18}px ${H / 10}px"></div>
+          <div class="cv-grid"></div>
           ${bubbleBox}
           ${box}
           ${ipwHTML(obj)}
@@ -2278,6 +2410,32 @@
     if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
   }
 
+  function refreshCanvasOnly() {
+    if (!root) return;
+    const old = root.querySelector('#enCanvas');
+    if (!old) return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = canvasHTML();
+    const fresh = tmp.firstElementChild;
+    if (!fresh) return;
+    old.replaceWith(fresh);
+    MW.hydrateWildcardImgs?.(fresh);
+    fresh.querySelectorAll('canvas[data-en-prop]').forEach((cv) => {
+      try { MW.Stage.propThumb(cv, cv.dataset.enProp); } catch (e) { /* 单张缩略图失败不影响画布 */ }
+    });
+    fresh.querySelectorAll('canvas[data-en-bg]').forEach((cv) => {
+      try {
+        const frame = MW.Stage.backgroundThumb(cv.dataset.enBg, cv.width, cv.height);
+        cv.getContext('2d').drawImage(frame, 0, 0);
+      } catch (e) { /* 忽略 */ }
+    });
+    if (S.ipwSel) {
+      const dot = fresh.querySelector(`.ipw-dot[data-ipw="${String(S.ipwSel.id).replace(/"/g, '\\"')}"][data-p="${String(S.ipwSel.which).replace(/"/g, '\\"')}"]`);
+      if (dot) dot.classList.add('selected'); else S.ipwSel = null;
+    }
+    bindCanvas();
+  }
+
   function bindCanvas() {
     const cv = root.querySelector('#enCanvas');
     if (!cv) return;
@@ -2713,26 +2871,88 @@
     document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
+  const EXPORT_ITEMS = [
+    { id: 'media', label: '媒体库定义', hint: '.媒体库.txt' },
+    { id: 'chars', label: '角色配置表', hint: '.角色配置.tsv' },
+    { id: 'rgl-echo', label: '回声剧本', hint: '.回声.rgl' },
+    { id: 'csv', label: '台词表', hint: '.csv' },
+  ];
   /** 官方“导出脚本三件套”：媒体库.txt / 角色配置.tsv / 每个剧本.rgl
    *  走 Rust 内核的「解析→按原版规则导出」，保证导出内容=编译所见（不再直接吐原文）。
+   *  可选内容由用户在菜单中勾选。
    */
-  async function exportScripts() {
+  async function runExport(formats) {
     const doc = MW.S.doc;
     if (!doc) return MW.toast('没有打开工程', 'warn');
+    if (!formats.length) return MW.toast('请至少勾选一项要导出的内容', 'warn');
     try {
-      const [m, c, r] = await Promise.all([
-        MW.api.exportDoc(doc, 'media'),
-        MW.api.exportDoc(doc, 'chars'),
-        MW.api.exportDoc(doc, 'rgl-echo'),
-      ]);
-      downloadText(m.filename, m.content);
-      downloadText(c.filename, c.content);
-      downloadText(r.filename, r.content);
-      MW.toast('已导出媒体库 / 角色配置 / 剧本三个文件', 'ok', 2200);
+      const results = await Promise.all(formats.map((fmt) => MW.api.exportDoc(doc, fmt, false)));
+      results.forEach((r, i) => downloadText(r.filename || `${projName()}.${formats[i]}`, r.content));
+      MW.toast(`已导出 ${results.length} 个文件：${results.map((r) => r.filename).join('、')}`, 'ok', 2600);
     } catch (e) {
       MW.toast('导出失败：' + (e && e.message ? e.message : e), 'err', 4200);
     }
   }
+  function openExportMenu(anchor) {
+    document.querySelectorAll('.en-xmenu').forEach((x) => x.remove());
+    const host = document.createElement('div');
+    host.className = 'en-xmenu ctx-menu';
+    host.setAttribute('role', 'menu');
+    host.setAttribute('aria-label', '选择导出内容');
+    const picks = new Set(['media', 'chars', 'rgl-echo']);
+    host.innerHTML = `<div class="en-xmenu-head">选择要导出的内容</div>${EXPORT_ITEMS.map((it) => `<button type="button" class="ctx-item en-xitem ${picks.has(it.id) ? 'on' : ''}" role="menuitemcheckbox" aria-checked="${picks.has(it.id)}" data-efmt="${it.id}"><span class="en-xcheck" aria-hidden="true"></span><span class="en-xtitle">${esc(it.label)}</span><span class="en-xhint">${esc(it.hint)}</span></button>`).join('')}
+      <div class="ctx-sep"></div>
+      <div class="en-xmenu-foot"><button type="button" class="btn small ghost" data-eall>全选</button><button type="button" class="btn small primary" data-ego>导出所选 (${picks.size})</button></div>`;
+    document.body.appendChild(host);
+    const go = host.querySelector('[data-ego]');
+    const sync = () => {
+      host.querySelectorAll('[data-efmt]').forEach((b) => {
+        const on = picks.has(b.dataset.efmt);
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', String(on));
+      });
+      go.textContent = `导出所选 (${picks.size})`;
+      const all = host.querySelector('[data-eall]');
+      if (all) all.textContent = picks.size === EXPORT_ITEMS.length ? '全不选' : '全选';
+    };
+    const place = () => {
+      const a = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: 80, bottom: 80, top: 80 };
+      const r = host.getBoundingClientRect();
+      host.style.left = Math.max(8, Math.min(a.left, window.innerWidth - r.width - 8)) + 'px';
+      host.style.top = Math.max(8, Math.min(a.bottom + 4, window.innerHeight - r.height - 8)) + 'px';
+    };
+    place();
+    sync();
+    host.querySelectorAll('[data-efmt]').forEach((b) => {
+      b.onclick = (e) => { e.stopPropagation(); const id = b.dataset.efmt; if (picks.has(id)) picks.delete(id); else picks.add(id); sync(); };
+    });
+    host.querySelector('[data-eall]').onclick = (e) => {
+      e.stopPropagation();
+      if (picks.size === EXPORT_ITEMS.length) picks.clear(); else EXPORT_ITEMS.forEach((it) => picks.add(it.id));
+      sync();
+    };
+    const close = () => {
+      host.remove();
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', close);
+    };
+    const outside = (ev) => { if (ev.target && host.contains(ev.target)) return; close(); };
+    const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); close(); } };
+    go.onclick = async (e) => {
+      e.stopPropagation();
+      const picked = EXPORT_ITEMS.filter((it) => picks.has(it.id)).map((it) => it.id);
+      close();
+      await runExport(picked);
+    };
+    setTimeout(() => {
+      document.addEventListener('pointerdown', outside, true);
+      document.addEventListener('keydown', onKey, true);
+      window.addEventListener('resize', close);
+      go.focus();
+    }, 0);
+  }
+  function exportScripts() { openExportMenu(root.querySelector('[data-act="exportScripts"]')); }
 
   /** 文件路径选择：列出工程里已有的同类路径，也允许直接输入/粘贴绝对路径 */
   function openPathPicker(key) {
@@ -3611,6 +3831,8 @@
         S.lineSel=S.page=0;S.sel=S.selDiff=null;S.menu=null;
         if(MW.S.source?.episode)activateScript(MW.S.source.episode);
         syncMedia();ensureTab();
+        // 首次打开工程：立即用新 doc 重绘左树/卡片/角色，不等后续 compiled/doc 的延迟刷新
+        if (MW.S.mode === 'normal' && S.ready) requestAnimationFrame(() => { try { syncMedia(); render(); } catch (e) { console.error(e); } });
       });
       MW.on('mode', () => {
         clearTimeout(MW._normRenderTimer);
@@ -3626,6 +3848,17 @@
         clearTimeout(MW._normRenderTimer);
         MW._normRenderTimer = setTimeout(() => { try { render(); } catch (e) { console.error(e); } }, 120);
       });
+      MW.on('asset-loaded', MW.debounce(() => {
+        if (MW.S.mode !== 'normal' || !S.ready) return;
+        const tab = activeTab();
+        // 只局部刷新当前预览画布（IPW 绿点按原图尺寸重算），不重建卡片与剧本编辑器 DOM。
+        if (!tab || (tab.kind !== 'media' && tab.kind !== 'char')) return;
+        const obj = canvasTarget();
+        if (!obj) return;
+        if (['Animation', 'Sprite', 'Background', 'Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow', 'GroupedAnimation'].includes(obj.type)) {
+          try { refreshCanvasOnly(); } catch (e) { /* 忽略单次重绘异常 */ }
+        }
+      }, 120));
       MW.on('compiled', () => {
         if (MW.S.mode !== 'normal') return;
         syncMedia();

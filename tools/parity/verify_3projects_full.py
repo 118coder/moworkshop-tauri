@@ -152,6 +152,44 @@ def main():
                 assert folded_state is True, "Group fold click did not collapse [主文本]"
                 page.click('#echoNormal [data-gfold="主文本"]')
 
+                # 2b. Echo Normal media preview: natural-size × scale (parity with Echo), transparent bg, export menu, native context menu
+                page.locator('#echoNormal [data-open="media-Animation"]').click()
+                page.wait_for_timeout(200)
+                page.evaluate("() => { const S = MWEcho.state; S.sel = S.media.find(m => m.name === '东海_2_尴尬'); MWEcho.reload(); }")
+                page.wait_for_function("() => { const i = document.querySelector('#enCanvas .cv-obj img'); return i && i.complete && i.naturalWidth >= 4000; }", timeout=15000)
+                page.wait_for_timeout(250)
+                pv = page.evaluate("""() => {
+                    const img = document.querySelector('#enCanvas .cv-obj img');
+                    const r = img.getBoundingClientRect();
+                    const g = getComputedStyle(document.querySelector('#enCanvas .cv-grid'));
+                    const dot = document.querySelector('#enCanvas .ipw-dot[data-ipw="g0"][data-p="p2"]');
+                    return { nw: img.naturalWidth, nwH: img.naturalHeight, offsetH: img.offsetHeight, heightAttr: img.hasAttribute('height'),
+                        w: r.width, h: r.height, grid: g.backgroundImage, dotLeft: dot ? parseFloat(dot.style.left) : -1 };
+                }""")
+                assert pv["nw"] == 4000 and pv["nwH"] == 6000 and pv["offsetH"] == 6000 and not pv["heightAttr"], f"Animation preview img should keep natural size: {pv}"
+                assert pv["h"] > 100, f"Animation preview scale mismatch (expected Echo natural×scale): {pv}"
+                assert "canvas.png" in pv["grid"], f"Preview canvas not using Echo canvas.png: {pv['grid']}"
+                assert abs(pv["dotLeft"] - 1541) < 2, f"IPW green handle should use natural×scale (341+4000*0.3=1541): {pv}"
+                page.locator('#echoNormal [data-open="media-Background"]').click()
+                page.wait_for_timeout(200)
+                page.evaluate("() => { const S = MWEcho.state; S.sel = S.media.find(m => m.name === '透明背景'); MWEcho.reload(); }")
+                page.wait_for_timeout(250)
+                assert page.locator('#enCanvas .cv-demo-bgempty').count() == 1, "Background(filepath=empty) preview should be transparent stage"
+                page.locator('#echoNormal [data-act="exportScripts"]').click()
+                page.wait_for_timeout(200)
+                xm = page.evaluate("() => ({ n: document.querySelectorAll('.en-xmenu [data-efmt]').length, on: document.querySelectorAll('.en-xmenu .en-xitem.on').length, go: document.querySelector('.en-xmenu [data-ego]')?.textContent })")
+                assert xm["n"] == 4 and xm["on"] == 3 and "(3)" in (xm["go"] or ""), f"Export menu unexpected: {xm}"
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(100)
+                assert page.locator('.en-xmenu').count() == 0, "Export menu did not close on Escape"
+                page.locator('#cvViewport').click(button="right", position={"x": 120, "y": 100})
+                page.wait_for_timeout(150)
+                ctx_items = page.evaluate("() => [...document.querySelectorAll('#ctxRoot .ctx-menu .ctx-item')].map(b => b.textContent.trim())")
+                assert any("保存工程" in x for x in ctx_items), f"Native context menu missing on canvas: {ctx_items}"
+                assert not any(x in " ".join(ctx_items) for x in ("重新加载", "检查", "另存为", "Back", "Reload")), f"Browser menu leaked: {ctx_items}"
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(100)
+
                 # 3. Pro Mode: seek to line 354 and inspect rendered canvas pixels (banner + dialog text + speaker name!)
                 page.evaluate("() => { MW.setMode('pro'); MW.selectLine(354, { seek: true }); MW.Stage.draw(MW.S.time); }")
                 page.wait_for_timeout(600)

@@ -226,7 +226,11 @@
         Object.assign(b,{x:44,y:40,w:Math.max(230,48+columns*(fs+2)),h:clamp(26+count*fs*1.48,86,420),fontSize:fs,
           lineLimit:0,lineDistance:1.44,caption:true,align:'center',textColor:'#fff'});
       }
-      b.x=clamp(b.x||0,0,W-b.w);b.y=clamp(b.y||0,0,H-b.h);return b;
+      // 回声「透明底气泡」(Bubble filepath=empty, shape=none) 按原坐标绘制，不参与自动避让/夹紧。
+      if (b.shape !== 'none') {
+        b.x=clamp(b.x||0,0,W-b.w);b.y=clamp(b.y||0,0,H-b.h);
+      }
+      return b;
     }).sort((a,b)=>Number(!!a.persistent)-Number(!!b.persistent));
     const blocks=reserved.slice(),custom=!covered&&MW.DialogDesign?.current();
     if(custom&&seg.dialogue){const w=19.2*custom.宽度;blocks.push({x:(W-w)*custom.横向位置/100,y:Math.max(0,H-custom.高度-custom.离底),w,h:custom.高度});}
@@ -249,8 +253,9 @@
           b.x=x;break;
         }
       }
-      // 图片主框是用户的原始构图，不自动平移整张底图。
-      if(b.persistent||!b.image)place(b,blocks,heads,b.persistent?bodies:[]);
+      // 图片主框/透明底气泡是用户的原始构图，不自动平移整张底图。
+      if (b.shape === 'none') continue;
+      if (b.persistent||!b.image)place(b,blocks,heads,b.persistent?bodies:[]);
       const above=b.namePlate&&b.header&&!b.image?30:0;
       if(!(b.persistent&&b.w>=W-8&&b.h>=H-8))blocks.push({...b,y:b.y-above,h:b.h+above});
     }

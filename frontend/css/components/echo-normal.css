@@ -553,30 +553,35 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
   background: var(--line-2);
 }
 
-/* 画布视口：素白 + 轻微点阵 */
+/* 画布视口：与回声工坊 canvas.png 一致的透明棋盘底 + 标尺（1920×1080 取左上角） */
 .cv-viewport {
   background-color: var(--bg-surface);
-  background-image: radial-gradient(circle, var(--line-1) 1px, transparent 1px);
-  background-size: 8px 8px;
   box-shadow: 0 0 0 1px var(--line-2);
 }
 
 .cv-grid {
-  background-image: linear-gradient(to right, color-mix(in srgb, var(--accent) 10%, transparent) 1px, transparent 1px),
-                    linear-gradient(to bottom, color-mix(in srgb, var(--accent) 10%, transparent) 1px, transparent 1px);
+  background-image: url("../../assets/echo/canvas.png");
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  background-size: 1920px 1920px;
 }
 
-/* 对象框 */
-.cv-obj {
-  outline: 1px dashed var(--accent-line);
+[data-theme="dark"] .cv-grid {
+  filter: invert(1);
 }
+
+/* 对象框：回声预览只用 IPW 彩色点线，不画额外虚线框和四角柄 */
+.cv-obj {
+  outline: none;
+}
+.en-canvas .cv-obj .h { display: none; }
 
 .cv-obj.dragging {
   outline-color: var(--accent);
 }
 
 .cv-obj.textish {
-  outline-style: dotted;
+  outline: none;
 }
 
 .cv-obj .ph {
@@ -1371,4 +1376,31 @@ body[data-mode="normal"] .en-dlg .en-dlg-path-bad {
  #mwRelink .rel-origin>div{flex-wrap:wrap;gap:3px}
  #mwRelink textarea{flex-basis:45%}
 }
+}
+
+@layer components {
+/* 导出媒体库 · 自选内容弹出菜单（外观） */
+.card-bg-empty {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+  background-image: linear-gradient(45deg, var(--line-1) 25%, transparent 25%, transparent 75%, var(--line-1) 75%),
+                    linear-gradient(45deg, var(--line-1) 25%, transparent 25%, transparent 75%, var(--line-1) 75%);
+  background-size: 14px 14px;
+  background-position: 0 0, 7px 7px;
+}
+.en-xmenu-head { font-size: var(--fs-1); }
+.en-xhint { font-family: var(--font-mono); font-size: var(--fs-1); }
+.en-xmenu-head { color: var(--fg-3); }
+.en-xcheck { border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--bg-surface); }
+.en-xitem.on .en-xcheck { border-color: var(--accent); background: var(--accent); }
+.en-xitem.on .en-xcheck::before {
+  content: "";
+  width: 4px;
+  height: 7px;
+  border: solid var(--bg-surface);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+.en-xhint { color: var(--fg-3); }
+.en-xitem.on .en-xtitle { color: var(--accent-ink); font-weight: var(--fw-semibold); }
 }

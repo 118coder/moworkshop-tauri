@@ -31,6 +31,7 @@
       else if (!e.shiftKey && i === list.length - 1) { e.preventDefault(); list[0].focus(); }
     });
     window.addEventListener('resize', () => { if (MW.Stage) MW.Stage.resize(); });
+    installNativeContextMenu();
   }
 
   /** 弹窗里现在能聚焦的控件（隐藏的分页、禁用的、没有 tabindex 的不算） */
@@ -1424,18 +1425,169 @@
   /* ---------------- 右键菜单 / 命令面板 / 引导 ---------------- */
   function showContext(x, y, items) {
     const root = $('#ctxRoot');
-    root.innerHTML = `<div class="ctx-menu" style="left:${Math.min(x, window.innerWidth - 220)}px;top:${Math.min(y, window.innerHeight - items.length * 30 - 20)}px">
-      ${items.map((it, i) => it.sep ? '<div class="ctx-sep"></div>' : `<button class="ctx-item ${it.danger ? 'danger' : ''}" data-i="${i}"><svg><use href="#i-${it.icon || 'chevron-right'}"/></svg>${esc(it.label)}${it.kbd ? `<span class="k">${esc(it.kbd)}</span>` : ''}</button>`).join('')}
+    if (!root) return;
+    const list = (items || []).filter(Boolean);
+    if (!list.length) return;
+    root.innerHTML = `<div class="ctx-menu" style="left:0;top:0;visibility:hidden">
+      ${list.map((it, i) => it.sep ? '<div class="ctx-sep"></div>' : `<button class="ctx-item ${it.danger ? 'danger' : ''}" data-i="${i}"><svg><use href="#i-${it.icon || 'chevron-right'}"/></svg>${esc(it.label)}${it.kbd ? `<span class="k">${esc(it.kbd)}</span>` : ''}</button>`).join('')}
     </div>`;
-    const closeCtx = () => { root.innerHTML = ''; document.removeEventListener('click', closeCtx); };
-    setTimeout(() => document.addEventListener('click', closeCtx), 10);
-    root.querySelectorAll('[data-i]').forEach((b) => b.onclick = (e) => {
+    const menu = root.querySelector('.ctx-menu');
+    const rect = menu.getBoundingClientRect();
+    const left = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8));
+    const top = Math.max(8, Math.min(y, window.innerHeight - rect.height - 8));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+    menu.style.visibility = 'visible';
+    const closeCtx = () => {
+      root.innerHTML = '';
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('blur', closeCtx);
+      window.removeEventListener('resize', closeCtx);
+    };
+    const onDown = (ev) => { if (!menu.contains(ev.target)) closeCtx(); };
+    const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); closeCtx(); } };
+    setTimeout(() => {
+      document.addEventListener('pointerdown', onDown, true);
+      document.addEventListener('keydown', onKey, true);
+      window.addEventListener('blur', closeCtx);
+      window.addEventListener('resize', closeCtx);
+    }, 0);
+    menu.querySelectorAll('[data-i]').forEach((b) => b.onclick = (e) => {
       e.stopPropagation(); closeCtx();
-      const it = items[Number(b.dataset.i)];
+      const it = list[Number(b.dataset.i)];
       if (it && it.action) it.action();
     });
   }
   MW.showContext = showContext;
+
+  /* 原生级右键菜单：全应用禁用浏览器右键；已自定义菜单会先 preventDefault，不受影响 */
+  const TEXT_INPUT_TYPES = new Set(['text', 'search', 'url', 'tel', 'email', 'password', 'number', 'date', 'datetime-local', 'month', 'week', 'time']);
+  function fieldTarget(t) {
+    if (!t || !t.closest) return null;
+    const ta = t.closest('textarea');
+    if (ta && !ta.disabled) return ta;
+    const inp = t.closest('input');
+    if (inp && !inp.disabled) {
+      const type = String(inp.getAttribute('type') || 'text').toLowerCase();
+      if (TEXT_INPUT_TYPES.has(type)) return inp;
+    }
+    const ce = t.closest('[contenteditable="true"]');
+    return ce || null;
+  }
+  function fieldSelected(el) {
+    if (el.isContentEditable) return String(window.getSelection ? window.getSelection() : '');
+    const v = String(el.value || '');
+    if (el.selectionStart == null || el.selectionEnd == null) return v; // number/date 等不支持选区：整值处理
+    return v.slice(el.selectionStart, el.selectionEnd);
+  }
+  async function copyToClipboard(text, el) {
+    if (!text) return false;
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; } } catch (e) { /* 回退 execCommand */ }
+    try {
+      if (el && !el.isContentEditable && el.setSelectionRange) {
+        const a = el.selectionStart, b = el.selectionEnd;
+        try {
+          el.focus();
+          el.setSelectionRange(0, String(el.value || '').length);
+          const ok = document.execCommand('copy');
+          if (a != null && b != null) el.setSelectionRange(a, b);
+          return ok;
+        } catch (rangeErr) { /* number/date 等不支持 setSelectionRange */ }
+      }
+      return document.execCommand('copy');
+    } catch (e) { return false; }
+  }
+  async function cutFieldText(el) {
+    const sel = fieldSelected(el);
+    if (!sel) return;
+    const ok = await copyToClipboard(sel, el);
+    if (!ok) return MW.toast && MW.toast('复制失败，无法剪切', 'warn');
+    if (el.isContentEditable) { try { document.execCommand('delete'); } catch (e) {} el.dispatchEvent(new Event('input', { bubbles: true })); return; }
+    if (el.selectionStart == null || el.selectionEnd == null) {
+      el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); return;
+    }
+    const s = el.selectionStart;
+    const e = el.selectionEnd;
+    el.setRangeText('', s, e, 'start');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  async function pasteFieldText(el) {
+    let text = '';
+    try { if (navigator.clipboard && navigator.clipboard.readText) text = await navigator.clipboard.readText(); } catch (e) { /* 回退 */ }
+    if (!text) {
+      el.focus();
+      try { if (document.execCommand('paste')) { el.dispatchEvent(new Event('input', { bubbles: true })); return; } } catch (e) {}
+      if (MW.toast) MW.toast('无法读取剪贴板，请直接在输入框按 Ctrl+V', 'warn');
+      return;
+    }
+    if (el.isContentEditable) {
+      el.focus();
+      const sel = window.getSelection && window.getSelection();
+      if (sel && sel.rangeCount) {
+        const r = sel.getRangeAt(0); r.deleteContents();
+        const node = document.createTextNode(text); r.insertNode(node); r.setStartAfter(node); r.collapse(true); sel.removeAllRanges(); sel.addRange(r);
+      }
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+      return;
+    }
+    if (el.selectionStart == null || el.selectionEnd == null) {
+      el.value = String(el.value || '') + text;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.focus();
+      return;
+    }
+    const s = el.selectionStart;
+    const e = el.selectionEnd;
+    el.setRangeText(text, s, e, 'end');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.focus();
+  }
+  function installNativeContextMenu() {
+    if (window.__mwNativeCtx) return;
+    window.__mwNativeCtx = true;
+    document.addEventListener('contextmenu', (e) => {
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      const x = e.clientX, y = e.clientY;
+      const el = fieldTarget(e.target);
+      if (el) {
+        const editable = el.isContentEditable || (!el.readOnly && !el.disabled);
+        const hasSel = !!fieldSelected(el);
+        const items = [];
+        if (editable && hasSel) items.push({ label: '剪切', kbd: 'Ctrl+X', icon: 'eraser', action: () => cutFieldText(el) });
+        if (hasSel) items.push({ label: '复制', kbd: 'Ctrl+C', icon: 'copy', action: async () => { if (!(await copyToClipboard(fieldSelected(el), el))) MW.toast && MW.toast('复制失败', 'warn'); } });
+        if (editable) items.push({ label: '粘贴', kbd: 'Ctrl+V', icon: 'plus', action: () => pasteFieldText(el) });
+        if (items.length) items.push({ sep: true });
+        items.push({ label: '全选', kbd: 'Ctrl+A', icon: 'list-checks', action: () => {
+          if (el.isContentEditable) { el.focus(); try { document.execCommand('selectAll'); } catch (er) {} }
+          else { el.focus(); try { el.select(); } catch (er) {} }
+        } });
+        showContext(x, y, items);
+        return;
+      }
+      const pageSel = String(window.getSelection ? window.getSelection() : '');
+      const items = [];
+      if (pageSel.trim()) {
+        items.push({ label: '复制', kbd: 'Ctrl+C', icon: 'copy', action: async () => { if (!(await copyToClipboard(pageSel, null))) MW.toast && MW.toast('复制失败', 'warn'); } });
+        items.push({ sep: true });
+      }
+      const playing = !!(MW.S && MW.S.playing);
+      items.push({ label: playing ? '暂停' : '播放', kbd: 'Space', icon: playing ? 'pause' : 'play', action: () => MW.togglePlay && MW.togglePlay() });
+      if (MW.S && (MW.S.mode === 'pro' || MW.S.mode === 'avg')) {
+        items.push({ label: '上一句', kbd: '↑', icon: 'prev', action: () => MW.gotoSeg && MW.gotoSeg(-1) });
+        items.push({ label: '下一句', kbd: '↓', icon: 'next', action: () => MW.gotoSeg && MW.gotoSeg(1) });
+      }
+      items.push({ sep: true });
+      items.push({ label: '保存工程', kbd: 'Ctrl+S', icon: 'save', action: () => MW.saveProject && MW.saveProject() });
+      items.push({ label: '导出…', kbd: 'Ctrl+E', icon: 'export', action: () => MW.Dialogs && MW.Dialogs.openExport && MW.Dialogs.openExport() });
+      items.push({ sep: true });
+      items.push({ label: '重绘当前画面', icon: 'refresh', action: () => { if (MW.Stage) { MW.Stage.invalidate && MW.Stage.invalidate(); MW.Stage.draw && MW.S && MW.Stage.draw(MW.S.time); } } });
+      items.push({ label: '设置…', icon: 'settings', action: () => MW.Dialogs && MW.Dialogs.openSettings && MW.Dialogs.openSettings() });
+      showContext(x, y, items);
+    }, false);
+  }
+  MW.installNativeContextMenu = installNativeContextMenu;
 
   function openCmdk() {
     const actions = [

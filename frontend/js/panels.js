@@ -65,7 +65,11 @@
       renderLibrary();
       renderInspector();
     }));
-    MW.on('asset-loaded', MW.debounce(() => { renderLibrary(); }, 260));
+    // 素材解码完成只重绘画布缩略图；不要整块重写列表 DOM，否则所有 <img> 会被销毁重建，首开时角色/立绘会长时间空白
+    MW.on('asset-loaded', MW.debounce(() => {
+      if (MW.S.mode !== 'pro') return;
+      redrawLibCanvases();
+    }, 260));
     MW.on('command-language', renderInspector);
     MW.on('insp-tab', () => { MW.S.ui.inspTab = MW.S.ui.inspTab || 'content'; renderInspector(); });
 
@@ -146,12 +150,7 @@
     MW.hydrateWildcardImgs?.(body);
     body.scrollTop = body.dataset.scroll ? Number(body.dataset.scroll) : body.scrollTop;
     // 场景缩略图
-    $$('[data-bg-thumb]', body).forEach((cv) => {
-      const key = cv.dataset.bgThumb;
-      const thumb = MW.Stage.backgroundThumb(key, 160, 90);
-      cv.width = 160; cv.height = 90;
-      cv.getContext('2d').drawImage(thumb, 0, 0);
-    });
+    redrawLibCanvases(body);
     const foot = $('#libFoot');
     if (foot) {
       const src = MW.S.source;
@@ -159,6 +158,16 @@
         <button class="btn small ghost" data-act="open-rgpj">${src ? '换一集' : '打开工程'}</button>`;
     }
     body.dataset.scroll = body.scrollTop;
+  }
+  function redrawLibCanvases(body) {
+    const root = body || $('#libBody');
+    if (!root) return;
+    $$('[data-bg-thumb]', root).forEach((cv) => {
+      const key = cv.dataset.bgThumb;
+      const thumb = MW.Stage.backgroundThumb(key, 160, 90);
+      cv.width = 160; cv.height = 90;
+      cv.getContext('2d').drawImage(thumb, 0, 0);
+    });
   }
 
   function castHTML() {
