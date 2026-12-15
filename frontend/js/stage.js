@@ -432,14 +432,24 @@
     const natural = sp.fit === 'natural';
     const height = 1000 * (sp.scale || 1);
     const x = sp.x, y = sp.y;
+    const key = sp.portrait;
+    const img = key ? portraitImg(key, sp.color || pal.accent) : null;
+    const col = sp.color || pal.accent;
     g.save();
     g.globalAlpha = alpha;
     if (act) {
       if (act.flash > 0) g.filter = (g.filter==='none'?'':g.filter+' ')+`brightness(${(1 + act.flash * 2.5).toFixed(2)}) saturate(${(1 - act.flash).toFixed(2)})`;
     }
-    const key = sp.portrait;
-    const img = key ? portraitImg(key, sp.color || pal.accent) : null;
-    const col = sp.color || pal.accent;
+    if (sp.mirror) {
+      let cx = x;
+      if (natural) {
+        const iw = img ? (img.naturalWidth || img.width) : height * 0.7;
+        cx = x + iw * (sp.scale || 1) / 2;
+      }
+      g.translate(cx, 0);
+      g.scale(-1, 1);
+      g.translate(-cx, 0);
+    }
     if (img && natural) {
       const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
       const dw = iw * (sp.scale || 1), dh = ih * (sp.scale || 1);
@@ -689,6 +699,12 @@
     const tailSize = 26;
     g.save();
     g.globalAlpha = appear * (b.alpha == null ? 1 : b.alpha / 100);
+    for (const { c, p, lt } of liveCues(seg, t)) {
+      if (c.kind === 'act' && c.id === 'act.shake' && c.params?.box === '1') {
+        const amp = num(c.params.amp, 10) * (1 - p);
+        g.translate((seeded(lt, 41) - 0.5) * 2 * amp, (seeded(lt, 42) - 0.5) * 2 * amp);
+      }
+    }
     g.textBaseline = 'alphabetic';
 
     if (imageMode) {
@@ -1084,10 +1100,18 @@
     let a = null;
     for (const { c, p, lt } of live) {
       if (c.kind !== 'act') continue;
+      if (c.params?.box === '1') continue;
       if ((c.target || primaryName) !== name) continue;
       if (!a) a = { dx: 0, dy: 0, scale: 1, rot: 0, flash: 0, emo: null };
-      const k = c.params.preset, s = num(c.params.strength, 1), fade = 1 - p;
+      const k = c.params.preset || (c.id === 'act.shake' ? 'shake' : ''), s = num(c.params.strength, 1), fade = 1 - p;
       switch (k) {
+        case 'shake': {
+          const amp = num(c.params.amp, 12) * s * fade;
+          a.dx += (seeded(lt, 31) - .5) * 2 * amp;
+          a.dy += (seeded(lt, 32) - .5) * 1.4 * amp;
+          break;
+        }
+        case 'mirror': break;
         case 'jump': a.dy = -46 * s * Math.abs(Math.sin(p * Math.PI * 2)) * (1 - p * .3); break;          // 蹦两下
         case 'sway': a.dx = 26 * s * Math.sin(p * Math.PI * 4) * fade; a.rot = .035 * s * Math.sin(p * Math.PI * 4) * fade; break;
         case 'tremble': a.dx = (seeded(lt, 21) - .5) * 9 * s; a.dy = (seeded(lt, 22) - .5) * 6 * s; break;
@@ -1465,7 +1489,7 @@
   function frameAt(seg,t,live=liveCues(seg,t),held=null){
     const scene=seg.scene,cam=cameraAt(scene,live,t),speakers=seg.dialogue?.speakers||[];
     const primary=speakers[0]?.name||scene.sprites?.find(s=>s.primary)?.name;
-    const arranged=MW.FrameLayout.animate(scene,held,primary,live),mattes=MW.FrameLayout.mattes(scene);
+    const arranged=MW.FrameLayout.animate(scene,held,primary,live,t),mattes=MW.FrameLayout.mattes(scene);
     const rig=held?.view?held.view.rig:MW.Rig?.frame(seg,t,live,arranged);
     const t0=seg.stmtStart??seg.start,t1=seg.stmtEnd??seg.end;
     const age=clamp((t-t0)/Math.max(1,t1-t0),0,1),dir=scene.fxParams?.dir||'xy';
@@ -1564,16 +1588,22 @@
     paintMattes(g,frame.mattes,fixed,true,prevScene,transP);
     const speakers=seg.dialogue?.speakers||[];
     arranged.forEach((sp) => {
-      let alpha = sp.alpha;
-      if (prevScene && transP < 1) {
-        const inPrev = (prevScene.sprites || []).some((p) => p.name === sp.name && p.portrait === sp.portrait);
+      const iv = MW.FrameLayout.ivState ? MW.FrameLayout.ivState(sp, t) : { alphaMul: 1, dim: 1, blur: 0, portrait: sp.portrait };
+      let alpha = sp.alpha * iv.alphaMul;
+      const ivManages = !!(sp.interactive && (sp.interactive.enterDur > 0 || sp.interactive.role === 'exiting'));
+      if (!ivManages && prevScene && transP < 1) {
+        const inPrev = (prevScene.sprites || []).some((p) => p.name === sp.name && p.portrait === (iv.portrait || sp.portrait));
         if (!inPrev) alpha *= transP;
       }
-      const featured=speakers.length>1 && speakers.some(s=>s.name===sp.name) ? sp.name===primary : sp.primary;
+      const featured=sp.interactive ? sp.interactive.role==='active' : (speakers.length>1 && speakers.some(s=>s.name===sp.name) ? sp.name===primary : sp.primary);
       const soft=rig?.soften(sp.name);
       g.save();g.setTransform(g.getTransform().multiply(sp.local));
-      if(soft)g.filter=`blur(${soft.toFixed(1)}px)`;
-      drawSprite(g, { ...sp, alpha, primary:featured }, pal, t, seg.line, seg.line === MW.S.selection.line, sp.act);
+      const filters = [];
+      const totalBlur = (soft || 0) + (iv.blur || 0);
+      if (totalBlur > 0.05) filters.push(`blur(${totalBlur.toFixed(1)}px)`);
+      if (iv.dim < 0.995) filters.push(`brightness(${iv.dim.toFixed(3)})`);
+      if (filters.length) g.filter = filters.join(' ');
+      drawSprite(g, { ...sp, portrait: iv.portrait || sp.portrait, alpha, primary:featured }, pal, t, seg.line, seg.line === MW.S.selection.line, sp.act);
       g.restore();
     });
     for(const sp of arranged)if(sp.act?.emo){
@@ -2456,7 +2486,7 @@
     await MW.compileNow();
     MW.toast('气泡位置已更新');
   }
-  function escapeRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  const escapeRe = MW.escapeRe;
 
   /* ---------------- 声音：真实素材优先，演示音兜底 ---------------- */
   const Sound = (() => {

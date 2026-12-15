@@ -851,8 +851,8 @@
           <div class="settings-pane active" data-pane="general">
             <div class="setting-line"><div class="sl"><div class="t">自动保存</div><div class="d">改动后 1.6 秒写入 projects 目录</div></div><div class="sc"><div class="toggle ${localStorage.getItem('mw.autosave') !== 'off' ? 'on' : ''}" data-set="autosave"></div></div></div>
             <div class="setting-line"><div class="sl"><div class="t">工程名</div><div class="d">同时用于导出文件名</div></div><div class="sc"><input class="input" id="setName" value="${esc(MW.S.doc.meta.name)}"></div></div>
-            ${Object.entries(readingOptions).map(([key,[label,options]])=>`<label class="setting-line"><span class="sl">${label}</span><select class="select" data-reading="${key}">${Object.entries(options).sort(([a],[b])=>Number(b==='auto')-Number(a==='auto')).map(([v,t])=>`<option value="${v}" ${document.documentElement.dataset[key]===v?'selected':''}>${t}</option>`).join('')}</select></label>`).join('')}
-            <button class="btn small ghost" id="readingReset">恢复阅读设置</button>
+            ${Object.entries(readingOptions).map(([key,[label,options]])=>`<label class="setting-line"><span class="sl"><span class="t">${label}</span></span><span class="sc"><select class="select" data-reading="${key}">${Object.entries(options).sort(([a],[b])=>Number(b==='auto')-Number(a==='auto')).map(([v,t])=>`<option value="${v}" ${document.documentElement.dataset[key]===v?'selected':''}>${t}</option>`).join('')}</select></span></label>`).join('')}
+            <div class="setting-actions"><button class="btn small ghost" id="readingReset" type="button">恢复阅读设置</button></div>
             <div class="setting-line"><div class="sl"><div class="t">界面语言</div><div class="d">当前只有简体中文</div></div><div class="sc"><select class="select"><option>简体中文</option></select></div></div>
           </div>
           ${MW.Preferences.pane()}
@@ -864,10 +864,11 @@
                 <button data-v="auto"${themePref === 'auto' ? ' class="active"' : ''}>跟随系统</button>
               </div></div></div>
             <div class="skin-grid">${skinCardsHTML()}</div>
+            <div class="setting-actions"><button class="btn small" type="button" data-open-preview="1">打开 UI 样式预览与导出</button></div>
             <div class="form-note">换皮肤只改界面外观，不动工程和剧本，选择会自动记住。想做一套自己的皮肤，见 tools/ui_skin/换肤手册.md。</div>
           </div>
           <div class="settings-pane" data-pane="play">
-            <div class="setting-line"><div class="sl"><div class="t">本机配音</div><div class="d">按角色或星标生成录音，试听后再回填</div></div><button class="btn" id="setDub">打开配音台</button></div>
+            <div class="setting-line"><div class="sl"><div class="t">本机配音</div><div class="d">按角色或星标生成录音，试听后再回填</div></div><div class="sc"><button class="btn" id="setDub">打开配音台</button></div></div>
             <div class="setting-line"><div class="sl"><div class="t">默认音量</div><div class="d">BGM、语音与音效的总音量</div></div><div class="sc"><input type="range" id="setVol" min="0" max="1" step="0.05" value="${MW.S.volume}"></div></div>
             <div class="setting-line"><div class="sl"><div class="t">对白语音朗读（TTS）</div><div class="d">${MW.Sound.scriptSkipsSpeech() ? '本集不自动朗读，音乐、音效和已有配音照常播放。此开关只影响其他未限制的剧集。' : '有配音就播放原声，无配音时可使用系统语音。若某集只看文字，可在剧本第一行写 # [本集不自动朗读]。'}</div></div><div class="sc"><div class="toggle ${MW.S.tts ? 'on' : ''}" data-set="tts"></div></div></div>
             <div class="setting-line"><div class="sl"><div class="t">循环播放</div><div class="d">到片尾后从头再来</div></div><div class="sc"><div class="toggle ${MW.S.loop ? 'on' : ''}" data-set="loop"></div></div></div>
@@ -907,6 +908,7 @@
           <div class="settings-pane" data-pane="about">
             <div class="welcome-hero" style="padding:6px 0 0"><div class="mark"><svg><use href="#i-logo"/></svg></div>
               <h2>摸工坊</h2><p>跑团 Replay 工作台 · 0.3.0<br>Rust 内核 · 四种工作模式 · 兼容回声工坊 .rgl / .rgpj</p></div>
+            <div class="setting-actions" style="justify-content:center;margin-top:12px"><button class="btn small" type="button" data-open-preview="1">UI 样式预览与导出模式</button></div>
             <div class="form-note" style="text-align:center;margin-top:14px">剧本是唯一事实来源；界面只做覆盖层。<br>仅确认写回 .rgpj 时更新原文件，并先备份。</div>
           </div>
         </div>
@@ -929,6 +931,13 @@
           else if (k === 'tts') { MW.S.tts = !MW.S.tts; MW.pref('tts', MW.S.tts ? '1' : '0'); t.classList.toggle('on', MW.S.tts); if (!MW.S.tts && MW.StageSound) MW.StageSound.cancelSpeak(); MW.toast(MW.S.tts ? (MW.Sound.scriptSkipsSpeech() ? '已开启全局朗读，本集仍不自动朗读' : '已开启对白朗读') : '已关闭对白朗读'); }
           else if (k === 'subtitles') { MW.S.view.subtitles = !MW.S.view.subtitles; t.classList.toggle('on', MW.S.view.subtitles); MW.emit('view'); }
           else if (k === 'snap') { MW.S.ui.snap = !MW.S.ui.snap; MW.pref('snap', MW.S.ui.snap ? 'on' : 'off'); t.classList.toggle('on', MW.S.ui.snap); }
+        });
+        box.querySelectorAll('[data-open-preview]').forEach((btn) => {
+          btn.onclick = () => {
+            const st = window.MW.Skin ? MW.Skin.state() : { skin: 'echo', theme: 'light' };
+            const u = `${location.pathname}?gallery=1&skin=${encodeURIComponent(st.skin)}&theme=${encodeURIComponent(st.theme)}`;
+            window.open(u, '_blank', 'noopener');
+          };
         });
         box.querySelector('#setDub').onclick = () => MW.Dubbing.open();
         box.querySelector('#setVol').oninput = (e) => {

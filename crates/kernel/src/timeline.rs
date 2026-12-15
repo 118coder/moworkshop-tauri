@@ -102,18 +102,19 @@ fn transition_for(
     let name = method.map(|m| m.method.clone()).unwrap_or(default_method);
     if name == "replace" && method.is_none() {
         // 默认淡入淡出，让演示画面不生硬；显式 <replace> 仍然硬切
-        let mut t = Transition::default();
-        t.method = "cross".into();
-        t.frames = 18;
-        t.formula = settings
-            .get("formula")
-            .cloned()
-            .unwrap_or_else(|| "linear".into());
-        t.alpha_mode = "cross".into();
-        t.motion = "static".into();
-        t.scale = 0.3;
-        t.cut = "both".into();
-        return t;
+        return Transition {
+            method: "cross".into(),
+            frames: 18,
+            formula: settings
+                .get("formula")
+                .cloned()
+                .unwrap_or_else(|| "linear".into()),
+            alpha_mode: "cross".into(),
+            motion: "static".into(),
+            scale: 0.3,
+            cut: "both".into(),
+            ..Default::default()
+        };
     }
     let parsed = motion::parse_method_name(&name).unwrap_or_default();
     let frames = method.and_then(|m| m.duration).unwrap_or_else(|| {
@@ -770,8 +771,6 @@ fn plan(project: &Project, diag: &mut Diagnostics) -> Plan {
                 ),
             }
         };
-        let start = start;
-
         // 轨道：主线是 0；并行的指令放到第一条空着的轨道上（也可以用 track= 指定）
         let track = match at.track {
             Some(t) => {
@@ -923,6 +922,8 @@ struct Sweep<'a> {
     cur_trans: Option<(Transition, u64, u64, Option<usize>)>,
     /// 这一条指令执行时产生的转场
     pending: Option<Transition>,
+    /// 互动式对话 / 镜像 / 退场状态机
+    interactive: crate::interactive::PortraitManager,
 }
 
 impl<'a> Sweep<'a> {
@@ -1528,6 +1529,8 @@ impl<'a> Sweep<'a> {
                                 expression: "default".into(),
                                 anchor: geom.anchor,
                                 color: layout::color_for(target),
+                                mirror: false,
+                                interactive: None,
                             };
                             self.scene.sprites.retain(|s| s.name != *target);
                             self.scene.sprites.push(sp);
@@ -1666,7 +1669,9 @@ impl<'a> Sweep<'a> {
                 }
             }
             StatementKind::Set { target, value } => {
-                self.settings.insert(target.clone(), setting_text(value));
+                let text_val = setting_text(value);
+                self.interactive.apply_set(target, &text_val);
+                self.settings.insert(target.clone(), text_val);
             }
             StatementKind::Move { target, expr } => {
                 if let Some((x, y)) = resolve_pos(self.project, expr) {
@@ -1816,9 +1821,26 @@ impl<'a> Sweep<'a> {
                     {
                         self.stop_loops(start, Some(&target));
                     }
+                } else if name == "interactive" {
+                    let muted = self.plan.muted_tracks.contains(&st.track);
+                    if !muted {
+                        self.interactive
+                            .apply_directive(body, start, self.diag, line);
+                        self.interactive
+                            .sync_scene_sprites(start, &mut self.scene.sprites);
+                    }
                 } else {
                     let track = st.track;
                     let muted = self.plan.muted_tracks.contains(&track);
+                    if !muted
+                        && name == "act"
+                        && body.trim_start().to_ascii_lowercase().starts_with("mirror")
+                    {
+                        self.interactive
+                            .apply_directive(body, start, self.diag, line);
+                        self.interactive
+                            .sync_scene_sprites(start, &mut self.scene.sprites);
+                    }
                     // 小眼睛：静音轨的事件照常排进时间轴（时间占着），但画面/声音副作用要回退。
                     // 只有确实静音时才快照 scene，避免每条指令都整表克隆。
                     let before_scene = if muted {
@@ -1888,10 +1910,11 @@ impl<'a> Sweep<'a> {
         &mut self,
         i: usize,
         ov: &LineOverride,
-        _frames: u64,
+        frames: u64,
     ) -> (Transition, DialogueInfo) {
         let stmt = &self.project.script[i];
         let line = stmt.line;
+        let stmt_start = self.plan.stmts[i].start;
         let (characters, inline_method, text, text_effect, sounds) = match &stmt.kind {
             StatementKind::Dialog {
                 characters,
@@ -1902,11 +1925,15 @@ impl<'a> Sweep<'a> {
             } => (characters, inline_method, text, text_effect, sounds),
             _ => unreachable!(),
         };
+        let inline_ev = crate::richtext::extract_inline_events(text);
+        let clean_text = &inline_ev.clean_raw;
         let settings = self.settings.clone();
         let project = self.project;
         self.scene.bubbles.retain(|b| b.persistent);
         self.scene.sprites.retain(|s| s.persistent);
         let mut speakers: Vec<SpeakerInfo> = vec![];
+        let mut built_sprites: Vec<SpriteState> = vec![];
+        let mut built_explicit_pos = false;
         let raw_effect = settings
             .get("tx_method_default")
             .cloned()
@@ -1925,7 +1952,7 @@ impl<'a> Sweep<'a> {
             .and_then(|m| m.duration)
             .or_else(|| effect_dur.parse::<u64>().ok())
             .unwrap_or_else(|| num_setting(&settings, "tx_dur_default", 5.0) as u64);
-        let spans = crate::richtext::parse_rich(text);
+        let spans = crate::richtext::parse_rich(clean_text);
 
         // 语义站位（# mw-pos:行 dist= pos=）：把「远/中/近 × 左/中左/中/中右/右」映射到设计基准坐标。
         // 先取出来再进循环，避免同时借用 self.plan 与 self.scene。
@@ -1983,10 +2010,13 @@ impl<'a> Sweep<'a> {
             let animation = binding.unwrap_or("NA");
             if animation != "NA" {
                 let (mut geom, key) = layout::sprite_geom(project, animation, idx);
-                if let Some((mx, my)) = self.moved.get(animation) {
+                let user_moved = if let Some((mx, my)) = self.moved.get(animation) {
                     geom.x = *mx;
                     geom.y = *my;
-                }
+                    true
+                } else {
+                    false
+                };
                 // 站位格以脚底中心为落点。原图模式的坐标本来是左上角，不能直接套用脚底坐标。
                 if let Some((sx, sy, sscale)) = stage_pos.filter(|_| primary) {
                     if geom.mode == "natural" {
@@ -1999,6 +2029,9 @@ impl<'a> Sweep<'a> {
                     geom.x = sx;
                     // 放大时让画框裁掉腿而非头，保留 24 像素头顶余量。
                     geom.y = sy.max(geom.height * geom.scale + 24.0);
+                }
+                if idx == 0 && (user_moved || stage_pos.is_some()) {
+                    built_explicit_pos = true;
                 }
                 if project.media.iter().any(|m| m.name == animation) {
                     if !self.assets.contains(&key) && !key.is_empty() {
@@ -2014,15 +2047,10 @@ impl<'a> Sweep<'a> {
                         .hint("在媒体定义里补 Animation，或把角色表的 Animation 改成 NA"),
                     );
                 }
-                let existing = self
-                    .scene
-                    .sprites
-                    .iter()
-                    .position(|s| !s.persistent && s.name == cr.name);
                 let sp = SpriteState {
                     persistent: false,
                     name: cr.name.clone(),
-                    slot: existing.unwrap_or(idx),
+                    slot: idx,
                     x: geom.x,
                     y: geom.y,
                     scale: if geom.mode == "natural" {
@@ -2043,10 +2071,12 @@ impl<'a> Sweep<'a> {
                     expression: expr.clone(),
                     anchor: geom.anchor.clone(),
                     color: color.clone(),
+                    ..Default::default()
                 };
-                match existing {
-                    Some(e) => self.scene.sprites[e] = sp,
-                    None => self.scene.sprites.push(sp),
+                if let Some(prev) = built_sprites.iter_mut().find(|s| s.name == sp.name) {
+                    *prev = sp;
+                } else {
+                    built_sprites.push(sp);
                 }
             } else if row.is_some()
                 && binding.is_none()
@@ -2087,7 +2117,7 @@ impl<'a> Sweep<'a> {
                         window,
                         key,
                         &shown,
-                        text,
+                        clean_text,
                         &effect,
                         effect_frames,
                         speed,
@@ -2131,7 +2161,7 @@ impl<'a> Sweep<'a> {
                         start_frame: self.plan.stmts[i].start,
                         media: bubble_name.clone(),
                         header: cr.name.clone(),
-                        text: text.clone(),
+                        text: clean_text.to_string(),
                         image: geom.image.clone(),
                         image_scale: geom.image_scale,
                         text_x: geom.text_x,
@@ -2183,6 +2213,78 @@ impl<'a> Sweep<'a> {
             }
         }
 
+        let main_speaker_name = built_sprites
+            .first()
+            .map(|s| s.name.clone())
+            .or_else(|| speakers.first().map(|s| s.name.clone()))
+            .unwrap_or_default();
+        let resolved_switches = if !inline_ev.switches.is_empty() && !main_speaker_name.is_empty() {
+            crate::interactive::PortraitManager::resolve_switches(
+                project,
+                &main_speaker_name,
+                &inline_ev.switches,
+                crate::interactive::SwitchTiming {
+                    line,
+                    start: stmt_start,
+                    dur_frames: frames,
+                    visible_len: inline_ev.visible_len,
+                },
+                &mut self.assets,
+                self.diag,
+            )
+        } else {
+            vec![]
+        };
+
+        for sh in &inline_ev.shakes {
+            let rel = if inline_ev.visible_len == 0 || frames <= 1 {
+                0
+            } else {
+                ((sh.char_offset as u64).saturating_mul(frames)
+                    / (inline_ev.visible_len as u64).max(1))
+                .min(frames.saturating_sub(1))
+            };
+            let mut params = BTreeMap::new();
+            params.insert("amp".into(), format!("{}", sh.amp));
+            params.insert("box".into(), if sh.is_box { "1".into() } else { "0".into() });
+            self.cues.push(Cue {
+                id: "act.shake".into(),
+                line,
+                start: stmt_start + rel,
+                frames: sh.dur,
+                kind: "act".into(),
+                target: if sh.is_box {
+                    String::new()
+                } else {
+                    main_speaker_name.clone()
+                },
+                params,
+                ..Default::default()
+            });
+        }
+
+        if self.interactive.cfg.mode == crate::interactive::InteractiveMode::Normal {
+            for sp in built_sprites {
+                self.scene.sprites.push(sp);
+            }
+            self.interactive.apply_normal_mode(
+                stmt_start,
+                &mut self.scene.sprites,
+                &resolved_switches,
+            );
+        } else {
+            let speaker_sprite = built_sprites.into_iter().next();
+            let slot_sprites = self.interactive.build_turn_or_host_sprites(
+                stmt_start,
+                speaker_sprite,
+                built_explicit_pos,
+                resolved_switches,
+            );
+            for sp in slot_sprites {
+                self.scene.sprites.push(sp);
+            }
+        }
+
         let speed = ov.text_speed.unwrap_or_else(|| {
             speakers
                 .first()
@@ -2196,7 +2298,7 @@ impl<'a> Sweep<'a> {
         }
         let dialogue = DialogueInfo {
             speakers,
-            text: text.clone(),
+            text: clean_text.to_string(),
             spans,
             speed,
             sound: sounds.iter().map(|s| s.name.clone()).collect(),
@@ -2265,6 +2367,7 @@ fn label_of(stmt: &Statement) -> String {
                 "video" => "视频",
                 "at" => "定时",
                 "perf" => "演出段",
+                "interactive" => "互动",
                 _ => "扩展",
             };
             // 能对上效果目录的，用目录里的中文名
@@ -2340,6 +2443,7 @@ pub fn compile(project: &Project, diag: &mut Diagnostics) -> Timeline {
         pending_trans: None,
         cur_trans: None,
         pending: None,
+        interactive: crate::interactive::PortraitManager::default(),
     };
 
     // 按时间顺序执行；同一时刻按剧本顺序
@@ -3243,5 +3347,91 @@ mod tests {
         );
         let at_31 = tl.segment_at(31).unwrap();
         assert_eq!(at_31.scene.title, None, "标题自己的 30 帧走完才消失");
+    }
+
+    #[test]
+    fn interactive_turn_host_mirror_and_mid_switch() {
+        let mut p = project_of(
+            "<interactive>:mode=turn,weaken=dim,back=40,down=25,in_dur=12,out_dur=12,dist=50\n\
+             <interactive>:mirror,side=left,flip=1\n\
+             [甲.正常]:你好\\S[开心]\\D[1,4,2,10]世界！\n\
+             [乙.正常]:我来接话。\n\
+             [甲.正常]:我又回来说话了。\n\
+             <interactive>:mode=host,host=甲,major=right,weaken=blur\n\
+             [乙.正常]:客席发言。\n\
+             <interactive>:clear",
+        );
+        // 用字符表造两个带立绘的角色甲、乙（含甲.开心）
+        let chars_tsv = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n\
+                         甲\tdefault\tAnimA\tNA\tNA\t0\t0\n\
+                         甲\t正常\tAnimA\tNA\tNA\t0\t0\n\
+                         甲\t开心\tAnimAHappy\tNA\tNA\t0\t0\n\
+                         乙\tdefault\tAnimB\tNA\tNA\t0\t0\n\
+                         乙\t正常\tAnimB\tNA\tNA\t0\t0";
+        p.characters = crate::media::parse_char_table_tsv(chars_tsv).unwrap();
+        p.media = crate::media::parse_media_def(
+            "AnimA = Animation(filepath='@/a.png',pos=(0,0))\n\
+             AnimAHappy = Animation(filepath='@/a_happy.png',pos=(0,0))\n\
+             AnimB = Animation(filepath='@/b.png',pos=(0,0))",
+        )
+        .unwrap();
+
+        let mut d = Diagnostics::default();
+        let tl = compile(&p, &mut d);
+        assert!(d.errors.is_empty(), "errors={:?}", d.errors);
+
+        // 第 3 行：甲在左侧，开启镜像，含中途切立绘（AnimAHappy）与抖动 cue，文本干净无控制码
+        let st3 = stmt(&tl, 3);
+        let seg3 = tl.segment_at(st3.start).unwrap();
+        assert_eq!(
+            seg3.dialogue.as_ref().unwrap().text,
+            "你好世界！"
+        );
+        let sp_a = seg3.scene.sprites.iter().find(|s| s.name == "甲").unwrap();
+        assert!(sp_a.mirror, "左侧应镜像翻转");
+        let meta_a = sp_a.interactive.as_ref().unwrap();
+        assert_eq!(meta_a.side, "left");
+        assert_eq!(meta_a.role, "active");
+        assert_eq!(meta_a.switches.len(), 1);
+        assert_eq!(meta_a.switches[0].subtype, "开心");
+        assert_eq!(meta_a.switches[0].portrait, "@/a_happy.png");
+        assert!(meta_a.switches[0].frame > st3.start && meta_a.switches[0].frame < st3.end);
+        assert!(tl.assets.contains(&"@/a_happy.png".to_string()));
+        assert!(tl.cues.iter().any(|c| c.id == "act.shake" && c.target == "甲"));
+
+        // 第 4 行：乙在右侧激活，甲弱化为 inactive
+        let st4 = stmt(&tl, 4);
+        let seg4 = tl.segment_at(st4.start).unwrap();
+        let a4 = seg4.scene.sprites.iter().find(|s| s.name == "甲").unwrap();
+        let b4 = seg4.scene.sprites.iter().find(|s| s.name == "乙").unwrap();
+        assert_eq!(a4.interactive.as_ref().unwrap().role, "inactive");
+        assert_eq!(a4.interactive.as_ref().unwrap().weaken, "dim");
+        assert_eq!(b4.interactive.as_ref().unwrap().side, "right");
+        assert_eq!(b4.interactive.as_ref().unwrap().role, "active");
+        assert!(!b4.mirror);
+
+        // 第 5 行：甲留在左侧重新激活
+        let st5 = stmt(&tl, 5);
+        let seg5 = tl.segment_at(st5.start).unwrap();
+        let a5 = seg5.scene.sprites.iter().find(|s| s.name == "甲").unwrap();
+        assert_eq!(a5.interactive.as_ref().unwrap().side, "left");
+        assert_eq!(a5.interactive.as_ref().unwrap().role, "active");
+        assert!(!a5.interactive.as_ref().unwrap().was_active);
+
+        // 第 7 行：主机模式（甲在 major=right，乙在 opposite=left）
+        let st7 = stmt(&tl, 7);
+        let seg7 = tl.segment_at(st7.start).unwrap();
+        let a7 = seg7.scene.sprites.iter().find(|s| s.name == "甲").unwrap();
+        let b7 = seg7.scene.sprites.iter().find(|s| s.name == "乙").unwrap();
+        assert_eq!(a7.interactive.as_ref().unwrap().side, "right");
+        assert_eq!(a7.interactive.as_ref().unwrap().weaken, "blur");
+        assert_eq!(b7.interactive.as_ref().unwrap().side, "left");
+
+        // 回声兼容导出/导入无损还原
+        let echo_rgl = crate::export::export_echo_safe_rgl(&p);
+        assert!(echo_rgl.contains("# [摸工坊扩展] <interactive>:mode=turn"));
+        let (restored, n) = crate::export::restore_rgl(&echo_rgl);
+        assert!(n >= 4);
+        assert!(restored.contains("<interactive>:mode=turn"));
     }
 }

@@ -27,28 +27,28 @@
   --ease-out: cubic-bezier(.2, .8, .2, 1);
 
   /* ---------- 表面 ---------- */
-  --bg-app: #ffffff;        /* bg：窗口底色 */
-  --bg-surface: #f0f0f0;    /* light：容器 / 面板 */
-  --bg-sunken: #e6e6e6;     /* info：凹陷槽、次级区块 */
-  --bg-raised: #ffffff;     /* bg / inputbg：输入框、菜单、弹窗 */
-  --bg-rail: #555555;       /* success：导航栏 */
-  --fg-rail: #ffffffc7;
+  --bg-app: #f0f0f0;        /* rplgenlight light（#F0F0F0），列表与网格底色 */
+  --bg-surface: #f0f0f0;    /* 容器 / 主列表底色 */
+  --bg-sunken: #e6e6e6;     /* rplgenlight info（#E6E6E6）：凹陷槽、次级区块 */
+  --bg-raised: #ffffff;     /* rplgenlight bg / inputbg（#FFFFFF）：检查器、输入框、浮层 */
+  --bg-rail: #555555;       /* rplgenlight success / dark（#555555）：左侧导航栏 */
+  --fg-rail: #ffffff;       /* 纯白导航图标 */
   --fg-rail-active: #ffffff;
   --rail-hover: #ffffff24;
   --bg-inverse: #333333;    /* 预览标签底 / 终端底 */
   --fg-inverse: #eeeeee;
 
   /* ---------- 文字 ---------- */
-  --fg-1: #555555;          /* fg */
-  --fg-2: #606060;          /* 首页标题灰 */
-  --fg-3: #606060;
-  --fg-disabled: #919191;   /* secondary */
-  --fg-on-accent: #ffffff;  /* selectfg */
+  --fg-1: #555555;          /* rplgenlight fg（#555555） */
+  --fg-2: #555555;
+  --fg-3: #606060;          /* rplgenlight 副标题灰（#606060） */
+  --fg-disabled: #919191;   /* rplgenlight secondary（#919191） */
+  --fg-on-accent: #ffffff;
 
   /* ---------- 强调色 ---------- */
-  --accent: #158cba;        /* primary */
+  --accent: #158cba;        /* rplgenlight primary（#158CBA） */
   --accent-hover: color-mix(in srgb, var(--accent) 80%, #000);
-  --accent-press: #0e5f80;  /* 导出主题 button_press */
+  --accent-press: #0e5f80;  /* 导出主题 button_press（#0E5F80） */
   --accent-2: #5555cc;      /* 门户链接色 */
   --accent-ink: #0e5f80;
   --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--bg-surface));
@@ -58,10 +58,10 @@
   --ok: #1d7021;            /* 标签色 Green */
   --ok-soft: color-mix(in srgb, var(--ok) 12%, var(--bg-surface));
   --ok-ink: var(--ok);
-  --warn: #ff851b;          /* warning */
+  --warn: #ff851b;          /* rplgenlight warning（#FF851B） */
   --warn-soft: color-mix(in srgb, var(--warn) 13%, var(--bg-surface));
   --warn-ink: color-mix(in srgb, var(--warn) 55%, #000);
-  --danger: #ff4136;        /* danger */
+  --danger: #ff4136;        /* rplgenlight danger（#FF4136） */
   --danger-soft: color-mix(in srgb, var(--danger) 9%, var(--bg-surface));
   --danger-ink: #cc0000;    /* 删除菜单文字 / 异常色 */
   --info: #158cba;          /* primary */
@@ -100,7 +100,7 @@
   --shadow-3: 0 8px 28px #0000003d;
   --shadow-accent: none;
 
-  /* ---------- 本皮肤自己的色槽（都对应源码里的主题色）---------- */
+  /* ---------- 本皮肤自己的色槽（依据 GUI_theme.json 与无损截图校对）---------- */
   --ec-primary: #158cba;
   --ec-secondary: #919191;
   --ec-success: #555555;
@@ -119,13 +119,13 @@
   --ec-input-fg: #555555;
   --ec-ink-black: #000000;   /* 属性键文字色 */
 
-  /* 带白字的主操作 / 选中页签底色。
-     原色 #158cba 上白字只有 3.82，达不到 4.5；改用同一主题里的按下色 #0e5f80（7.08）。 */
+  /* 带白字的主色实心按钮：原 #158cba 上白字只有 3.82 → 采用导出主题 #0e5f80（6.88）过 4.5 门禁，
+     同时线条、图标栏、选中框与指示条保留纯正 #158cba。 */
   --ec-solid: #0e5f80;
-  --ec-solid-hover: color-mix(in srgb, var(--ec-solid) 82%, #000);
-  --ec-solid-press: color-mix(in srgb, var(--ec-solid) 66%, #000);
+  --ec-solid-hover: color-mix(in srgb, var(--ec-solid) 86%, #000);
+  --ec-solid-press: color-mix(in srgb, var(--ec-solid) 72%, #000);
 
-  /* 普通按钮：light 底 + fg 字 + border 描边；悬停 / 按下换成 active */
+  /* 普通按钮：#F0F0F0 底 + #555555 字 + 描边 */
   --ec-btn: #f0f0f0;
   --ec-btn-fg: #555555;
   --ec-btn-edge: var(--line-2);
@@ -160,30 +160,31 @@
   --ec-lbl-extend-bg: #cec195;               --ec-lbl-extend-fg: #000000;
   --ec-lbl-raw-bg: #8b4513;                  --ec-lbl-raw-fg: #ffffff;
 
-  /* 普通模式（回声工坊工作台）：跟明暗主题走，用的仍是两套回声工坊主题色。
-     这一组在暗色块里按 rplgendark 再写一遍。 */
-  --ec-n-bg: #ffffff;            /* bg：页面底 */
-  --ec-n-surface: #ffffff;       /* inputbg：卡片、输入框 */
-  --ec-n-light: #f0f0f0;         /* light：容器 */
-  --ec-n-border: #ced4da;        /* border */
-  --ec-n-fg: #555555;            /* fg */
-  --ec-n-fg-2: #606060;
-  --ec-n-fg-3: #606060;
-  --ec-n-accent: #158cba;        /* primary */
-  --ec-n-accent-ink: #0e5f80;
-  --ec-n-accent-soft: color-mix(in srgb, #158cba 14%, #f0f0f0);
-  --ec-n-accent-line: color-mix(in srgb, #158cba 40%, transparent);
-  --ec-n-solid: #0e5f80;
+  /* 普通模式（回声工坊工作台）：精确对齐 GUI_theme.json rplgenlight 与无损截图。 */
+  --ec-n-bg: #f0f0f0;            /* light：主列表/网格背景（#F0F0F0） */
+  --ec-n-surface: #ffffff;       /* bg / inputbg：检查器/卡片/输入框白底（#FFFFFF） */
+  --ec-n-light: #f0f0f0;         /* light（#F0F0F0） */
+  --ec-n-info: #e6e6e6;          /* info（#E6E6E6）：卡片默认头/次级槽 */
+  --ec-n-border: #ced4da;        /* border（#CED4DA） */
+  --ec-n-fg: #555555;            /* fg（#555555） */
+  --ec-n-fg-2: #555555;
+  --ec-n-fg-3: #606060;          /* 副标题灰（#606060） */
+  --ec-n-icon-muted: #606060;    /* 列表小图标：在 #F0F0F0 上满足可读 */
+  --ec-n-accent: #158cba;        /* primary（#158CBA）：工具条、图标点缀、组标题下划线 */
+  --ec-n-accent-ink: #0e5f80;    /* #FFFFFF / #F0F0F0 上的深青蓝文字（6.88:1） */
+  --ec-n-accent-soft: color-mix(in srgb, #158cba 12%, #ffffff);
+  --ec-n-accent-line: color-mix(in srgb, #158cba 42%, transparent);
+  --ec-n-solid: #0e5f80;         /* 带白字按钮与选中头（6.88:1 ≥ 4.5） */
   --ec-n-on-solid: #ffffff;
-  --ec-n-success: #555555;       /* 导航栏与页签条 */
-  --ec-n-warning: #ff851b;
-  --ec-n-headbar-bg: #ff851b;    /* 分组标题条：warning */
-  --ec-n-headbar-fg: #000000;    /* 白字只有 2.43 → 黑字（新增设计决策） */
-  --ec-n-hover: color-mix(in srgb, #e5e5e5 62%, transparent);
+  --ec-n-success: #555555;       /* success（#555555）：导航栏/页签条 */
+  --ec-n-warning: #ff851b;       /* warning（#FF851B） */
+  --ec-n-headbar-bg: #ff851b;    /* 分类标题栏亮橙色（#FF851B） */
+  --ec-n-headbar-fg: #000000;    /* #FF851B 上黑字 8.64:1（白字仅 2.43 不达标） */
+  --ec-n-hover: color-mix(in srgb, #e5e5e5 70%, transparent);
   --ec-n-press: #e5e5e5;
-  --ec-n-focus: color-mix(in srgb, #158cba 50%, transparent);
+  --ec-n-focus: color-mix(in srgb, #158cba 48%, transparent);
   --ec-n-ink-black: #000000;
-  --ec-n-rail-fg: #ffffffc7;
+  --ec-n-rail-fg: #ffffff;       /* 左侧导航纯白图标（#FFFFFF） */
   --ec-n-rail-hover: #ffffff24;
   --ec-n-head-bg: #51b858;       /* 角色表头 CharHead：绿底白字只有 2.52 → 黑字（新增设计决策） */
   --ec-n-head-fg: #000000;
@@ -347,10 +348,12 @@
   --ec-n-bg: #333333;
   --ec-n-surface: #3e3d40;
   --ec-n-light: #3e3d40;
-  --ec-n-border: #0f274d;
+  --ec-n-info: #262626;
+  --ec-n-border: #737980;
   --ec-n-fg: #eeeeee;
   --ec-n-fg-2: #cccccc;
   --ec-n-fg-3: #aaaaaa;
+  --ec-n-icon-muted: #aaaaaa;
   --ec-n-accent: #8352a4;
   --ec-n-accent-ink: color-mix(in srgb, #c188e9 80%, #fff);
   --ec-n-accent-soft: color-mix(in srgb, #8352a4 14%, #262626);

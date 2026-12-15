@@ -1,0 +1,12 @@
+{
+  "id": "macos",
+  "name": "macOS · 桌面质感",
+  "version": "1.0.0",
+  "author": "摸工坊",
+  "desc": "仿 macOS Sequoia / Final Cut Pro 桌面级界面风格：毛玻璃半透明顶栏、Finder 质感侧栏、系统强调蓝、大圆角胶囊分段控件与发丝分割线，提供浅色与深空灰双主题。",
+  "accent": "#0064d2",
+  "schemes": ["light", "dark"],
+  "default": false,
+  "enhance": false,
+  "entry": "skin.css"
+}

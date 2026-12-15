@@ -45,3 +45,9 @@ tools/parity/_rgpj_*.rgpj
 /UI参考用-禁止删除/
 /src-tauri/gen/
 **/.webview/
+
+# Python 字节码与临时 UI 审计目录
+__pycache__/
+*.pyc
+.ui-audit-tmp/
+.ui-a11y-shots/

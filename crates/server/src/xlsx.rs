@@ -290,16 +290,16 @@ pub fn xlsx_to_char_tsv(bytes: &[u8]) -> Result<String, String> {
     if let Some(h) = header {
         for (src, cell) in h.iter().enumerate() {
             let key = cell.trim().to_lowercase();
-            for i in 0..9 {
+            for (i, cell_slot) in map.iter_mut().enumerate() {
                 if aliases(i).iter().any(|a| *a == key) {
-                    map[i] = Some(src);
+                    *cell_slot = Some(src);
                 }
             }
         }
     } else {
         // 无表头：按顺序对位（标准九列）
-        for i in 0..9 {
-            map[i] = Some(i);
+        for (i, cell_slot) in map.iter_mut().enumerate() {
+            *cell_slot = Some(i);
         }
     }
     // Name 列必须有
@@ -313,9 +313,9 @@ pub fn xlsx_to_char_tsv(bytes: &[u8]) -> Result<String, String> {
     out.push('\n');
     for row in data_rows {
         let mut vals = Vec::with_capacity(9);
-        for i in 0..9 {
-            let v = map[i].and_then(|c| row.get(c)).cloned().unwrap_or_default();
-            let v = v.trim().replace('\t', " ").replace('\n', " ");
+        for (i, col) in map.iter().enumerate() {
+            let v = col.and_then(|c| row.get(c)).cloned().unwrap_or_default();
+            let v = v.trim().replace(['\t', '\n'], " ");
             let v = if v.is_empty() {
                 if i == 5 || i == 6 {
                     "0".to_string()

@@ -254,6 +254,10 @@
 }
 
 /* ============ 剧本坞（段落视图） ============ */
+body[data-mode="pro"] #scriptDock {
+  container: scriptSheet / inline-size;
+}
+
 .script-view {
   flex: 1 1 auto;
   min-height: 0;
@@ -352,8 +356,17 @@
   min-height: 16px;
 }
 
+.speaker {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .speaker .sub {
   margin-left: 4px;
+  white-space: nowrap;
 }
 
 .srow-top .meta {
@@ -361,10 +374,13 @@
   display: flex;
   align-items: center;
   gap: 5px;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .srow-top .tag {
   padding: 0 4px;
+  white-space: nowrap;
 }
 
 .srow-text {
@@ -396,6 +412,86 @@
 .srow-actions .icon-btn svg {
   width: 12px;
   height: 12px;
+}
+
+@container scriptSheet (max-width: 440px) {
+  #scriptDock .srow:not(.chapter) {
+    grid-template-columns: 26px 2px 26px minmax(0, 1fr);
+    column-gap: 6px;
+    padding-right: 8px;
+  }
+  #scriptDock .srow.chapter {
+    grid-template-columns: 26px minmax(0, 1fr);
+  }
+  #scriptDock .chapter-line {
+    padding-left: 6px;
+    gap: 4px;
+  }
+  #scriptDock .srow-avatar {
+    width: 26px;
+    height: 30px;
+  }
+  #scriptDock .srow-avatar .av {
+    width: 26px;
+    height: 30px;
+  }
+  #scriptDock .srow-actions {
+    position: absolute;
+    right: 4px;
+    top: 3px;
+    z-index: 2;
+    padding: 2px;
+    pointer-events: none;
+  }
+  #scriptDock .srow:is(:hover, :focus-within) .srow-actions {
+    pointer-events: auto;
+  }
+  #scriptDock .srow-top .meta {
+    gap: 3px;
+  }
+  #scriptDock :is(.srow-top, .cmd-line) {
+    gap: 5px;
+  }
+  #scriptDock .dock-head {
+    padding: 2px 6px;
+    gap: 3px;
+    justify-content: space-between;
+  }
+  #scriptDock :is(.dock-tools, .dock-tabs) {
+    gap: 1px;
+    flex: none;
+  }
+  #scriptDock :is(.dock-tools, .dock-tabs) button {
+    height: 26px;
+    padding: 0 5px;
+    white-space: nowrap;
+  }
+  #scriptDock .dock-tabs svg {
+    display: none;
+  }
+}
+
+@container scriptSheet (max-width: 350px) {
+  #scriptDock :is(.srow-top, .cmd-line) :is(.tag, .cmd-time) {
+    display: none;
+  }
+  #scriptDock .srow-top .sub {
+    margin-left: 2px;
+  }
+  #scriptDock :is(#addFxBtn, #addLineBtn) {
+    padding: 0 3px;
+    gap: 2px;
+  }
+  #scriptDock .dock-tabs button {
+    padding-inline: 4px;
+  }
+}
+
+@container scriptSheet (max-width: 277px) {
+  #scriptDock :is(#addFxBtn, #addLineBtn) svg,
+  #scriptDock .srow-top .meta {
+    display: none;
+  }
 }
 
 .srow.chapter {

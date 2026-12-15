@@ -25,7 +25,7 @@ pub struct StyleTag {
     pub closing: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct TextSpan {
     pub text: String,
     pub bold: bool,
@@ -35,21 +35,6 @@ pub struct TextSpan {
     pub fg: Option<String>,
     pub bg: Option<String>,
     pub font_size: Option<u32>,
-}
-
-impl Default for TextSpan {
-    fn default() -> Self {
-        Self {
-            text: String::new(),
-            bold: false,
-            italic: false,
-            underline: false,
-            strike: false,
-            fg: None,
-            bg: None,
-            font_size: None,
-        }
-    }
 }
 
 /// 解析一个标记字符串，如 `[fg:#ff9999]` / `[/b]` / `[fs:30]` / `[a]`
@@ -89,13 +74,147 @@ pub fn parse_tag(s: &str) -> Option<StyleTag> {
     })
 }
 
+/// 内联立绘中途切换（由 `\S[差分/立绘]` 或 `[switch:...]` 解析得到）
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InlineSwitch {
+    pub char_offset: usize,
+    pub target: String,
+}
+
+/// 内联震动控制（由 `\D[...]` 震立绘、`\Z[...]` 震对话框解析得到）
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InlineShake {
+    pub char_offset: usize,
+    pub is_box: bool,
+    pub amp: f64,
+    pub dur: u64,
+}
+
+/// 提取台词内嵌控制码（如 `\S[...]` / `\D[...]` / `\Z[...]` / `\W[...]` / `[switch:...]`）
+/// 后保留样式标记 `[b]`/`[fg:#...]` 的纯洁文本。
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct InlineEvents {
+    pub clean_raw: String,
+    pub visible_len: usize,
+    pub switches: Vec<InlineSwitch>,
+    pub shakes: Vec<InlineShake>,
+}
+
+fn parse_shake_args(raw: &str) -> (f64, u64) {
+    let nums: Vec<f64> = raw
+        .split([',', ';', '，'])
+        .filter_map(|p| p.trim().parse::<f64>().ok())
+        .collect();
+    // YAWMP 顺序为 [type, halfperiod, count, amp]；简写支持 [amp] 或 [amp, dur]
+    match nums.as_slice() {
+        [] => (10.0, 16),
+        [amp] => (amp.abs().clamp(2.0, 60.0), 16),
+        [amp, dur] => (amp.abs().clamp(2.0, 60.0), (*dur).clamp(4.0, 120.0) as u64),
+        [_, hp, cnt, amp, ..] => (
+            amp.abs().clamp(2.0, 60.0),
+            (2.0 * hp.abs().max(1.0) * cnt.abs().max(1.0)).clamp(4.0, 180.0) as u64,
+        ),
+        _ => (10.0, 16),
+    }
+}
+
+/// 抽取 YAWMP 控制转义符与 `[switch:...]`/`[切换:...]`，同时保留 `[b]` 等样式标记。
+pub fn extract_inline_events(text: &str) -> InlineEvents {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = InlineEvents::default();
+    let mut i = 0;
+    while i < chars.len() {
+        // 兼容 `\\S[...]` 或 `\S[...]`（含 D/Z/W/WS/NW）
+        if chars[i] == '\\' && i + 1 < chars.len() {
+            let mut j = i + 1;
+            if j < chars.len() && chars[j] == '\\' {
+                j += 1;
+            }
+            if j < chars.len() {
+                let code = chars[j].to_ascii_uppercase();
+                // \WS
+                if code == 'W' && j + 1 < chars.len() && chars[j + 1].eq_ignore_ascii_case(&'S') {
+                    i = j + 2;
+                    continue;
+                }
+                // \NW[n]
+                if code == 'N'
+                    && j + 2 < chars.len()
+                    && chars[j + 1].eq_ignore_ascii_case(&'W')
+                    && chars[j + 2] == '['
+                {
+                    if let Some(rel_end) = chars[j + 3..].iter().position(|&c| c == ']') {
+                        i = j + 3 + rel_end + 1;
+                        continue;
+                    }
+                }
+                // \S[...], \D[...], \Z[...], \W[...]
+                if matches!(code, 'S' | 'D' | 'Z' | 'W')
+                    && j + 1 < chars.len()
+                    && chars[j + 1] == '['
+                {
+                    if let Some(rel_end) = chars[j + 2..].iter().position(|&c| c == ']') {
+                        let arg: String = chars[j + 2..j + 2 + rel_end].iter().collect();
+                        match code {
+                            'S' => out.switches.push(InlineSwitch {
+                                char_offset: out.visible_len,
+                                target: arg.trim().to_string(),
+                            }),
+                            'D' | 'Z' => {
+                                let (amp, dur) = parse_shake_args(&arg);
+                                out.shakes.push(InlineShake {
+                                    char_offset: out.visible_len,
+                                    is_box: code == 'Z',
+                                    amp,
+                                    dur,
+                                });
+                            }
+                            _ => {}
+                        }
+                        i = j + 2 + rel_end + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        // [switch:xxx] / [切换:xxx] 以及原生样式标签（样式标签不计入可见字符偏移）
+        if chars[i] == '[' {
+            if let Some(rel_end) = chars[i + 1..].iter().position(|&c| c == ']') {
+                let raw_tag: String = chars[i..=i + 1 + rel_end].iter().collect();
+                let inner = &raw_tag[1..raw_tag.len() - 1];
+                if let Some((head, val)) = inner.split_once(':') {
+                    let h = head.trim().to_ascii_lowercase();
+                    if h == "switch" || h == "切换" {
+                        out.switches.push(InlineSwitch {
+                            char_offset: out.visible_len,
+                            target: val.trim().to_string(),
+                        });
+                        i = i + 1 + rel_end + 1;
+                        continue;
+                    }
+                }
+                if parse_tag(&raw_tag).is_some() {
+                    out.clean_raw.push_str(&raw_tag);
+                    i = i + 1 + rel_end + 1;
+                    continue;
+                }
+            }
+        }
+        out.clean_raw.push(chars[i]);
+        out.visible_len += 1;
+        i += 1;
+    }
+    out
+}
+
 /// 把富文本字符串切成带样式的片段序列。
-/// 支持嵌套与结束标记；`[a]` 清除全部样式。
+/// 支持嵌套与结束标记；`[a]` 清除全部样式，并自动剥离 `\S[...]` 等中途控制码。
 pub fn parse_rich(text: &str) -> Vec<TextSpan> {
+    let clean = extract_inline_events(text).clean_raw;
     let mut spans: Vec<TextSpan> = vec![];
     let mut cur = TextSpan::default();
     let mut buf = String::new();
-    let chars: Vec<char> = text.chars().collect();
+    let chars: Vec<char> = clean.chars().collect();
     let mut i = 0;
     while i < chars.len() {
         if chars[i] == '[' {
@@ -202,5 +321,22 @@ mod tests {
         // 真实示例里的用法
         let s = "[i]本项目[u]是[/a][b]回声工坊[/b]的[fg:#ff9999]基本示例视频[/fg]";
         assert_eq!(plain_text(s), "本项目是回声工坊的基本示例视频");
+    }
+
+    #[test]
+    fn extract_inline_controls_keeps_styles_and_offsets() {
+        let ev = extract_inline_events("[b]你好[/b]\\S[开心]\\D[1,4,2,12]世界[switch:惊讶]！\\W[10]");
+        assert_eq!(ev.clean_raw, "[b]你好[/b]世界！");
+        assert_eq!(ev.visible_len, 5);
+        assert_eq!(plain_text(&ev.clean_raw), "你好世界！");
+        assert_eq!(ev.switches.len(), 2);
+        assert_eq!(ev.switches[0].char_offset, 2);
+        assert_eq!(ev.switches[0].target, "开心");
+        assert_eq!(ev.switches[1].char_offset, 4);
+        assert_eq!(ev.switches[1].target, "惊讶");
+        assert_eq!(ev.shakes.len(), 1);
+        assert_eq!(ev.shakes[0].char_offset, 2);
+        assert!((ev.shakes[0].amp - 12.0).abs() < 1e-6);
+        assert_eq!(ev.shakes[0].dur, 16);
     }
 }

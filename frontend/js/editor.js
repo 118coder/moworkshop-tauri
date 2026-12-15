@@ -497,7 +497,7 @@
   }
 
   function tokenize(line) {
-    const re = /(\{[^}]*\}|<[^<>]*>|〈[^〈〉]*〉|\[[^\]]*\]|#.*$)/g;
+    const re = /(\{[^}]*\}|<[^<>]*>|〈[^〈〉]*〉|\[[^\]]*\]|\\(?:S|D|Z|W|NW)\[[^\]]*\]|\\WS|#.*$)/g;
     let out = '', last = 0, m;
     while ((m = re.exec(line))) {
       out += esc(line.slice(last, m.index));

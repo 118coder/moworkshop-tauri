@@ -30,12 +30,13 @@
 
 | 本皮肤 | 亮色 | 深色 | 出处 |
 |---|---|---|---|
-| `--bg-app` | `#ffffff` | `#333333` | 主题 `bg` |
+| `--bg-app` | `#f0f0f0` | `#333333` | 主题 `light` / `bg` |
 | `--bg-surface` | `#f0f0f0` | `#3e3d40` | 主题 `light` |
+| `--bg-raised` | `#ffffff` | `#333333` | 主题 `bg` / `inputbg` |
 | `--bg-sunken` | `#e6e6e6` | `#262626` | 主题 `info` |
 | `--bg-rail` | `#555555` | `#252426` | 主题 `success`（导航栏） |
 | `--fg-1` | `#555555` | `#eeeeee` | 主题 `fg` |
-| `--fg-2` | `#606060` | `#cccccc` | 首页标题灰 / 门户卡片标题 |
+| `--fg-2` | `#555555` | `#cccccc` | 主题 `fg` / 门户卡片标题 |
 | `--fg-3` | `#606060` | `#aaaaaa` | 同上 / Tooltip 文字 |
 | `--accent` | `#158cba` | `#8352a4` | 主题 `primary` |
 | `--accent-press` | `#0e5f80` | `#ad6cd9` | 导出主题 `button_press` |

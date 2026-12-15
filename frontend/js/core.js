@@ -25,9 +25,12 @@
     return sec >= 60 ? `${Math.floor(sec / 60)}分${(sec % 60).toFixed(0)}秒` : `${sec.toFixed(1)}s`;
   }
   function niceName(s) { return String(s || '').replace(/^bg:/, '').replace(/\.[a-z]+$/i, ''); }
+  const icon = (id, cls = '') => `<svg${cls ? ` class="${cls}"` : ''} aria-hidden="true"><use href="#i-${id}"/></svg>`;
+  const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
   MW.$ = $; MW.$$ = $$; MW.clamp = clamp; MW.esc = esc; MW.clone = clone;
   MW.uid = uid; MW.debounce = debounce; MW.fmtTime = fmtTime; MW.fmtDur = fmtDur; MW.niceName = niceName;
+  MW.icon = icon; MW.escapeRe = escapeRe;
 
   /* ---------------- 事件 ---------------- */
   const handlers = new Map();
@@ -440,8 +443,10 @@
 
   /* ---------------- 富文本 ---------------- */
   const TAG = /\[(\/?)(b|i|u|x|a|fg|bg|fs)(?::([^\]]*))?\]/g;
+  const IV_CTRL = /\\{1,2}(?:[SDZW]\[[^\]]*\]|NW\[[^\]]*\]|WS)|\[(?:switch|切换):[^\]]*\]/gi;
   /** 解析成 span 序列，用于行内渲染与气泡渲染 */
   function parseRich(text) {
+    text = String(text == null ? '' : text).replace(IV_CTRL, '');
     const spans = [];
     let cur = { text: '', bold: false, italic: false, underline: false, strike: false, fg: null, bg: null, fs: null };
     let last = 0; TAG.lastIndex = 0;

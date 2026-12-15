@@ -527,14 +527,36 @@
 .statusbar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   padding: 0 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  min-width: 0;
 }
 
 .statusbar .st {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.statusbar .st:first-child {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.statusbar #stStatus {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statusbar #swOrigin {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: min(28vw, 460px);
 }
 
 .statusbar .st svg {
@@ -545,10 +567,12 @@
 .statusbar .dot {
   width: 5px;
   height: 5px;
+  flex: 0 0 auto;
 }
 
 .statusbar .spacer {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 4px;
 }
 
     /* ---------- 专业模式：五段纵向预算（CSS Grid 与 JS 真重排共用同一份规则） ----------
@@ -832,6 +856,15 @@ body.focus-stage .stage-area {
   display: none;
 }
 .compile-state {
+  display: none;
+}
+.statusbar .hint {
+  display: none;
+}
+}
+
+@media (max-width: 1040px) {
+.statusbar .api {
   display: none;
 }
 }

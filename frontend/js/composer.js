@@ -1,9 +1,8 @@
 /* 演出台：独立草稿 → 存模板 / 插入或更新单个剧本实例。操作历史不与剧本混用。 */
 (function(MW){
   'use strict';
-  const E=MW.SceneEngine, {esc,clamp,S}=MW, A=MW.Stage.compositeTools;
+  const E=MW.SceneEngine, {esc,clamp,S,icon}=MW, A=MW.Stage.compositeTools;
   const root=document.getElementById('composer'), $=s=>root.querySelector(s);
-  const icon=id=>`<svg aria-hidden="true"><use href="#i-${id}"/></svg>`;
   const ico={场景:'image',角色:'user',常驻立绘:'pin',视频:'film',音效:'audio-lines',文字:'text',效果:'sparkle'};
   const btn=(act,label,id='',cls='',tip='')=>`<button type="button" data-cm="${act}" class="${cls}" title="${esc(tip||label)}" aria-label="${esc(label||tip)}">${id?icon(id):''}${label}</button>`;
   const opt=(v,label,cur)=>`<option value="${esc(v)}" ${String(v)===String(cur)?'selected':''}>${esc(label)}</option>`;

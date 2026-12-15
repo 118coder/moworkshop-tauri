@@ -16,7 +16,7 @@
     document.head.appendChild(st);
   }
 
-  if (q.get('gallery') !== '1' && q.get('shot') !== 'buttons') return;
+  if (q.get('gallery') !== '1' && q.get('preview') !== '1' && q.get('shot') !== 'buttons') return;
 
   /* ---------------- 小工具 ---------------- */
   const $ = (sel, root) => (root || document).querySelector(sel);
@@ -127,6 +127,225 @@
     },
   ];
 
+  function toHex(rgba) {
+    if (!rgba) return '';
+    const h = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0').toUpperCase();
+    const base = '#' + h(rgba[0]) + h(rgba[1]) + h(rgba[2]);
+    return rgba[3] >= 0.995 ? base : base + h(rgba[3] * 255);
+  }
+
+  const ECHO_REF_PALETTE = [
+    ['主强调色（GUI_theme primary）', '#158CBA', '--accent'],
+    ['带白字按钮实心蓝（button_press）', '#0E5F80', '--ec-n-solid'],
+    ['分类标题栏（GUI_theme warning）', '#FF851B', '--warn'],
+    ['左侧导航栏（GUI_theme success）', '#555555', '--bg-rail'],
+    ['主列表区域（GUI_theme light）', '#F0F0F0', '--bg-surface'],
+    ['检查器/卡片白底（GUI_theme bg）', '#FFFFFF', '--bg-raised'],
+    ['边框描边（GUI_theme border）', '#CED4DA', '--line-1'],
+  ];
+
+  function collectStyleSnapshot() {
+    const st = (window.MW && MW.Skin) ? MW.Skin.state() : { skin: document.documentElement.dataset.skin || 'echo', theme: document.documentElement.dataset.theme || 'light' };
+    const rootStyle = getComputedStyle(document.documentElement);
+    const echoEl = document.querySelector('#gEchoSpecHost #echoNormal');
+    const echoStyle = echoEl ? getComputedStyle(echoEl) : rootStyle;
+    const surfaceRaw = tokenColor('--bg-surface');
+    const surface = surfaceRaw ? over(surfaceRaw, [255, 255, 255, 1]) : [255, 255, 255, 1];
+    const tokens = {};
+    const tokenNames = new Set();
+    PALETTE_GROUPS.forEach((g) => g.items.forEach(([n]) => tokenNames.add(n)));
+    ['--bg-app', '--bg-raised', '--line-1', '--line-2', '--focus', '--fg-rail', '--ec-n-bg', '--ec-n-surface', '--ec-n-fg', '--ec-n-icon-muted', '--ec-n-solid', '--ec-n-on-solid', '--ec-n-headbar-bg', '--ec-n-headbar-fg', '--ec-n-success', '--font-ui', '--font-mono', '--r-1', '--r-2', '--r-3', '--r-4'].forEach((n) => tokenNames.add(n));
+    tokenNames.forEach((n) => {
+      const raw = (n.startsWith('--ec-n-') ? echoStyle : rootStyle).getPropertyValue(n).trim() || rootStyle.getPropertyValue(n).trim();
+      const rgba = parseColor(raw);
+      tokens[n] = {
+        raw,
+        rgb: rgba ? fmtColor(rgba) : null,
+        hex: rgba ? toHex(rgba) : null,
+        contrastOnSurface: rgba ? Number(contrast(over(rgba, surface), surface).toFixed(2)) : null,
+      };
+    });
+    const valEl = document.querySelector('#gEchoSpecHost .en-row .val');
+    const ln1 = document.querySelector('#gEchoSpecHost .rgl-gutter .ln[data-line="1"]');
+    const hl = document.querySelector('#gEchoSpecHost .rgl-highlight');
+    const rglGap = (ln1 && hl) ? Number((hl.getBoundingClientRect().top + parseFloat(getComputedStyle(hl).paddingTop) - ln1.getBoundingClientRect().top).toFixed(2)) : null;
+    return {
+      generatedAt: new Date().toISOString(),
+      skin: st.skin,
+      theme: st.theme,
+      viewportWidth: currentVp || 'full',
+      rglGutterAlignDiffPx: rglGap,
+      inspectorBoxBorder: valEl ? getComputedStyle(valEl).border : null,
+      inspectorBoxBg: valEl ? getComputedStyle(valEl).backgroundColor : null,
+      echoSevenColors: ECHO_REF_PALETTE.map(([label, targetHex, tok]) => ({
+        label, targetHex, token: tok, resolved: tokens[tok] || null,
+      })),
+      tokens,
+    };
+  }
+
+  function downloadBlob(filename, content, mime) {
+    const blob = content instanceof Blob ? content : new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 400);
+  }
+
+  function exportCssTokens() {
+    const snap = collectStyleSnapshot();
+    const lines = [
+      `/* 摸工坊 UI 样式导出 · skin=${snap.skin} theme=${snap.theme} · ${snap.generatedAt} */`,
+      ':root {',
+    ];
+    Object.entries(snap.tokens).forEach(([k, v]) => {
+      if (v.raw) lines.push(`  ${k}: ${v.hex || v.raw};${v.hex && v.raw !== v.hex ? ` /* ${v.raw} */` : ''}`);
+    });
+    lines.push('}');
+    downloadBlob(`moworkshop-ui-tokens-${snap.skin}-${snap.theme}.css`, lines.join('\n'), 'text/css;charset=utf-8');
+  }
+
+  function exportJsonSpec() {
+    const snap = collectStyleSnapshot();
+    downloadBlob(`moworkshop-ui-tokens-${snap.skin}-${snap.theme}.json`, JSON.stringify(snap, null, 2), 'application/json;charset=utf-8');
+  }
+
+  function exportSpecPng() {
+    const snap = collectStyleSnapshot();
+    const W = 1400;
+    const allTokens = Object.entries(snap.tokens).filter(([, v]) => v.hex);
+    const cols = 4;
+    const rows = Math.ceil(allTokens.length / cols);
+    const H = 370 + rows * 76 + 190;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d');
+    const bg = snap.tokens['--bg-app']?.hex || '#F2F2F2';
+    const surf = snap.tokens['--bg-raised']?.hex || '#FFFFFF';
+    const fg = snap.tokens['--fg-1']?.hex || '#4A4A4A';
+    const fgDim = snap.tokens['--fg-3']?.hex || '#606060';
+    const line = snap.tokens['--line-1']?.hex || '#CED4DA';
+    const accent = snap.tokens['--accent']?.hex || '#0088B9';
+
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+    // Header band
+    ctx.fillStyle = snap.tokens['--bg-rail']?.hex || '#4D4D4D';
+    ctx.fillRect(0, 0, W, 92);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '700 26px "Microsoft YaHei UI", sans-serif';
+    ctx.fillText(`摸工坊 UI 样式规范总览 · ${snap.skin.toUpperCase()} (${snap.theme})`, 40, 44);
+    ctx.font = '14px Consolas, monospace';
+    ctx.fillStyle = '#E6E6E6';
+    ctx.fillText(`RGL 行号对齐差: ${snap.rglGutterAlignDiffPx ?? 0}px  |  检查器方框边框: ${snap.inspectorBoxBorder || 'ok'}  |  ${snap.generatedAt}`, 40, 72);
+
+    // 7-Color Reference Strip
+    ctx.fillStyle = fg;
+    ctx.font = '700 18px "Microsoft YaHei UI", sans-serif';
+    ctx.fillText('回声工坊标准 7 色对照带', 40, 134);
+    const cw = (W - 80 - 6 * 12) / 7;
+    ECHO_REF_PALETTE.forEach(([label, hex, tok], i) => {
+      const x = 40 + i * (cw + 12), y = 152;
+      ctx.fillStyle = surf;
+      ctx.fillRect(x, y, cw, 118);
+      ctx.strokeStyle = line;
+      ctx.strokeRect(x, y, cw, 118);
+      ctx.fillStyle = hex;
+      ctx.fillRect(x + 8, y + 8, cw - 16, 48);
+      ctx.strokeRect(x + 8, y + 8, cw - 16, 48);
+      ctx.fillStyle = fg;
+      ctx.font = '600 12px "Microsoft YaHei UI", sans-serif';
+      ctx.fillText(label.slice(0, 12), x + 8, y + 76);
+      ctx.font = '12px Consolas, monospace';
+      ctx.fillStyle = accent;
+      ctx.fillText(`目标 ${hex}`, x + 8, y + 94);
+      ctx.fillStyle = fgDim;
+      ctx.fillText(`实测 ${snap.tokens[tok]?.hex || '-'}`, x + 8, y + 110);
+    });
+
+    // Inspector Box + Line Align Specimen Card
+    const sy = 290;
+    ctx.fillStyle = surf;
+    ctx.fillRect(40, sy, W - 80, 148);
+    ctx.strokeStyle = line;
+    ctx.strokeRect(40, sy, W - 80, 148);
+    ctx.fillStyle = accent;
+    ctx.font = '700 16px "Microsoft YaHei UI", sans-serif';
+    ctx.fillText('核心结构基准（检查器带框属性值 + 源码行号对齐）', 60, sy + 30);
+    // Framed Box specimen
+    ctx.fillStyle = fg;
+    ctx.font = '13px "Microsoft YaHei UI", sans-serif';
+    ctx.fillText('角色名', 60, sy + 68);
+    ctx.fillStyle = surf;
+    ctx.fillRect(140, sy + 48, 280, 28);
+    ctx.strokeStyle = line;
+    ctx.strokeRect(140, sy + 48, 280, 28);
+    ctx.fillStyle = fg;
+    ctx.font = '13px Consolas, monospace';
+    ctx.fillText('符识', 150, sy + 67);
+    ctx.fillStyle = accent;
+    ctx.fillRect(430, sy + 48, 66, 28);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText('重命名', 443, sy + 67);
+    ctx.fillStyle = '#FF851B';
+    ctx.fillRect(60, sy + 92, 436, 30);
+    ctx.fillStyle = '#000000';
+    ctx.font = '700 13px "Microsoft YaHei UI", sans-serif';
+    ctx.fillText('▼ 角色配置              总表   新增+', 74, sy + 112);
+
+    // RGL sample
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(560, sy + 48, 760, 76);
+    ctx.strokeStyle = line;
+    ctx.strokeRect(560, sy + 48, 760, 76);
+    ctx.fillStyle = fgDim;
+    ctx.font = '12px Consolas, monospace';
+    ctx.fillText('133', 574, sy + 72);
+    ctx.fillText('134', 574, sy + 94);
+    ctx.fillText('135', 574, sy + 116);
+    ctx.fillStyle = accent;
+    ctx.font = '13px Consolas, monospace';
+    ctx.fillText('[旁白,道菲]: 道菲很善解人意地挥挥手…', 616, sy + 72);
+    ctx.fillText('[史耐尔]: "确实，小姐您看起来不像是会为了钱发愁的。"', 616, sy + 94);
+    ctx.fillText('[旁白,史耐尔]: 吃完饭的史耐尔拿起手帕擦了擦嘴。', 616, sy + 116);
+
+    // Full Token Grid
+    const ty = 468;
+    ctx.fillStyle = fg;
+    ctx.font = '700 18px "Microsoft YaHei UI", sans-serif';
+    ctx.fillText(`全量计算 Token 色板（共 ${allTokens.length} 项）`, 40, ty);
+    const sw = (W - 80 - (cols - 1) * 12) / cols;
+    allTokens.forEach(([name, info], idx) => {
+      const col = idx % cols, row = Math.floor(idx / cols);
+      const x = 40 + col * (sw + 12), y = ty + 18 + row * 76;
+      ctx.fillStyle = surf;
+      ctx.fillRect(x, y, sw, 64);
+      ctx.strokeStyle = line;
+      ctx.strokeRect(x, y, sw, 64);
+      ctx.fillStyle = info.hex;
+      ctx.fillRect(x + 8, y + 8, 46, 48);
+      ctx.strokeRect(x + 8, y + 8, 46, 48);
+      ctx.fillStyle = fg;
+      ctx.font = '700 13px Consolas, monospace';
+      ctx.fillText(name, x + 64, y + 24);
+      ctx.font = '12px Consolas, monospace';
+      ctx.fillStyle = fgDim;
+      ctx.fillText(`${info.hex}  ${info.rgb || ''}`.slice(0, 32), x + 64, y + 42);
+      if (info.contrastOnSurface != null) {
+        ctx.fillText(`对比度 ${info.contrastOnSurface}`, x + 64, y + 57);
+      }
+    });
+
+    c.toBlob((blob) => {
+      if (blob) downloadBlob(`moworkshop-ui-spec-${snap.skin}-${snap.theme}.png`, blob, 'image/png');
+    }, 'image/png');
+  }
+
+  let currentVp = 'full';
+
   /* ---------------- 皮肤 / 明暗切换条 ---------------- */
   function renderBar() {
     const bar = $('#gSwitchbar');
@@ -147,6 +366,19 @@
           <button data-gtheme="dark" class="${st.themePref === 'dark' ? 'active' : ''}">暗</button>
           <button data-gtheme="auto" class="${st.themePref === 'auto' ? 'active' : ''}">跟随系统</button>
         </div>
+      </div>
+      <div class="g-switch-group">
+        <span class="g-switch-label">视口</span>
+        <div class="seg-mini" role="group" aria-label="视口宽度预设">
+          ${[['full', '全宽'], ['1600', '1600'], ['1280', '1280'], ['1100', '1100'], ['960', '960']].map(([v, t]) =>
+            `<button data-gvp="${v}" class="${currentVp === v ? 'active' : ''}">${t}</button>`).join('')}
+        </div>
+      </div>
+      <div class="g-export-group">
+        <button class="btn small primary" id="gExportPng" type="button">${icon('download')}导出规范图 PNG</button>
+        <button class="btn small" id="gExportCss" type="button">导出 CSS</button>
+        <button class="btn small" id="gExportJson" type="button">导出 JSON</button>
+        <a class="btn small ghost" href="./">返回工作台</a>
       </div>`;
   }
 
@@ -202,6 +434,66 @@
     </header>
 
     <div class="g-body">
+
+      <section class="g-sec" id="gEchoSpecHost">
+        <div class="g-sec-head">
+          <h2 class="g-sec-title">00 回声工坊基准标本 · 真实色板 / 方框 / 行号对齐实测</h2>
+          <p class="g-sec-desc">用应用真实 DOM 类名渲染导航栏（<code>#555555</code>）、工具栏（<code>#158CBA / #0E5F80</code>）、分类条（<code>#FF851B</code>）、列表（<code>#F0F0F0 / #555555</code>）、检查器方框与源码行号对齐框，供未来重构对照或一键导出。</p>
+        </div>
+        <div class="g-meta-bar">
+          <span class="badge g-status-pill" id="gRglDelta">行号对齐检测中…</span>
+          <span class="badge soft" id="gBoxMetric">方框样式检测中…</span>
+        </div>
+        <div class="g-echo-specimen" data-mode="normal">
+          <aside class="echo-rail">
+            <button class="rail-btn active" type="button" aria-label="素材">${icon('layers')}</button>
+            <button class="rail-btn" type="button" aria-label="代码">${icon('code')}</button>
+            <button class="rail-btn" type="button" aria-label="设置">${icon('settings')}</button>
+          </aside>
+          <div id="echoNormal">
+            <aside class="en-left">
+              <div class="en-left-tools">
+                <button type="button" aria-label="保存">${icon('save')}</button>
+                <button type="button" aria-label="设置">${icon('settings')}</button>
+                <button type="button" aria-label="导入">${icon('import')}</button>
+                <button type="button" aria-label="导出">${icon('export')}</button>
+              </div>
+              <div class="en-sec">
+                <div class="en-sec-head"><i>${icon('chevron-down')}</i>媒体库</div>
+                <div class="en-typelist">
+                  <button class="en-type" type="button">${icon('pin')}<span>位置</span><em>(Pos)</em><i class="c">3</i></button>
+                  <button class="en-type active" type="button">${icon('user')}<span>立绘</span><em>(Animation)</em><i class="c">52</i></button>
+                </div>
+              </div>
+              <div class="en-sec">
+                <div class="en-sec-head"><i>${icon('chevron-down')}</i>角色配置<button class="add" type="button">总表</button><button class="add" type="button">新增+</button></div>
+                <div class="en-chars">
+                  <button class="en-char" type="button"><span class="dot" style="--dot:#a690e0"></span><span class="nm">萨琪</span><i class="sub">7</i></button>
+                  <button class="en-char active" type="button"><span class="dot" style="--dot:#2fbfde"></span><span class="nm">符识</span><i class="sub">7</i></button>
+                </div>
+              </div>
+            </aside>
+            <div class="en-right-demo">
+              <div class="en-props">
+                <div class="en-group">
+                  <div class="en-group-head">角色</div>
+                  <div class="en-row"><label>角色名</label><div class="val" data-val-act="renameChar">符识</div><button class="mini" type="button">重命名</button></div>
+                  <div class="en-row"><label>语音 Voice</label><div class="val" data-val-act="voice">Azure::zh-CN-YunjieNeural</div><button class="mini" type="button">选择</button></div>
+                  <div class="en-row"><label>语速 SpeechRate</label><div class="val num" data-val-act="num:SpeechRate">0</div><button class="mini" type="button">数值</button></div>
+                </div>
+              </div>
+              <div class="rgl-editor">
+                <div class="rgl-gutter"><div class="ln" data-line="1">133</div><div class="ln active" data-line="2">134</div><div class="ln" data-line="3">135</div></div>
+                <div class="rgl-area">
+                  <pre class="rgl-highlight">[旁白,道菲]: 道菲很善解人意地挥挥手，对于积分换算…
+[史耐尔]: “确实，小姐您看起来不像是会为了钱发愁的样子。”
+[旁白,史耐尔]: 吃完饭的史耐尔拿起手帕擦了擦嘴。</pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <section class="g-sec">
         <div class="g-sec-head">
@@ -441,21 +733,54 @@
     document.body.appendChild(root);
     document.title = '摸工坊 · 活样式指南';
 
+    function updateSpecMetrics() {
+      const ln1 = $('#gEchoSpecHost .rgl-gutter .ln[data-line="1"]');
+      const hl = $('#gEchoSpecHost .rgl-highlight');
+      const rglEl = $('#gRglDelta');
+      if (ln1 && hl && rglEl) {
+        const diff = (hl.getBoundingClientRect().top + parseFloat(getComputedStyle(hl).paddingTop)) - ln1.getBoundingClientRect().top;
+        rglEl.textContent = `行号槽 vs 文本行顶差：${diff.toFixed(1)}px（0px = 严丝合缝）`;
+      }
+      const valEl = $('#gEchoSpecHost .en-row .val');
+      const boxEl = $('#gBoxMetric');
+      if (valEl && boxEl) {
+        const cs = getComputedStyle(valEl);
+        boxEl.textContent = `方框样式：${cs.borderWidth} ${cs.borderStyle} ${cs.borderColor} · 背景 ${cs.backgroundColor}`;
+      }
+    }
+
     renderBar();
     renderSub();
     renderPalette();
+    requestAnimationFrame(updateSpecMetrics);
 
     // 聚焦态：把示例输入框真的 focus 起来（截图里能看到聚焦光环）
     const focusDemo = $('[data-g-focus]', root);
     if (focusDemo) setTimeout(() => { try { focusDemo.focus({ preventScroll: true }); } catch (e) { focusDemo.focus(); } }, 120);
 
     root.addEventListener('click', async (e) => {
+      const vpBtn = e.target.closest('[data-gvp]');
+      if (vpBtn) {
+        currentVp = vpBtn.dataset.gvp;
+        const bodyEl = $('.g-body', root);
+        if (bodyEl) {
+          if (currentVp === 'full') delete bodyEl.dataset.vp;
+          else bodyEl.dataset.vp = currentVp;
+        }
+        renderBar();
+        requestAnimationFrame(updateSpecMetrics);
+        return;
+      }
+      if (e.target.closest('#gExportPng')) { exportSpecPng(); return; }
+      if (e.target.closest('#gExportCss')) { exportCssTokens(); return; }
+      if (e.target.closest('#gExportJson')) { exportJsonSpec(); return; }
       const skinBtn = e.target.closest('[data-gskin]');
       if (skinBtn && window.MW && MW.Skin) {
         await MW.Skin.use(skinBtn.dataset.gskin);
         renderBar();
         renderSub();
         renderPalette();
+        requestAnimationFrame(updateSpecMetrics);
         return;
       }
       const themeBtn = e.target.closest('[data-gtheme]');
@@ -463,7 +788,7 @@
         MW.Skin.setTheme(themeBtn.dataset.gtheme);
         renderBar();
         renderSub();
-        setTimeout(renderPalette, 0);
+        setTimeout(() => { renderPalette(); updateSpecMetrics(); }, 0);
         return;
       }
       if (e.target.closest('#gAuditBtn')) {
@@ -477,7 +802,7 @@
       MW.Skin.onChange(() => {
         renderBar();
         renderSub();
-        requestAnimationFrame(renderPalette);
+        requestAnimationFrame(() => { renderPalette(); updateSpecMetrics(); });
       });
     }
   }

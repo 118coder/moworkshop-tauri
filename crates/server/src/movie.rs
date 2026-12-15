@@ -124,7 +124,7 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
         return Err("输出宽度须为 160–3840 像素".into());
     }
     let height = (width * tl.height as u64 / tl.width.max(1) as u64 + 1) & !1;
-    if width % 2 != 0 || !(90..=3840).contains(&height) {
+    if !width.is_multiple_of(2) || !(90..=3840).contains(&height) {
         return Err("请使用 160–3840 的偶数宽度，高度必须在 90–3840 之间".into());
     }
     let edge = browser();

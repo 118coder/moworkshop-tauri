@@ -714,10 +714,10 @@ pub(super) fn mcp_handle(req: Value, app: &App) -> Value {
     let prompts = json!([{"name":"write_scene","description":"先查看角色和剧本，在会话副本中编写三分钟内的场景，再校验。"},{"name":"fix_all","description":"先读取诊断及相关行，逐条提出最小改动，确认后按版本更新并复查。"},{"name":"add_effects","description":"结合效果目录和当前段落增加演出，用 frame 核实起止帧。"}]);
     let result = match req["method"].as_str().unwrap() {
         "initialize" => {
-            let ver = match p["protocolVersion"].as_str() {
-                Some(v @ ("2024-11-05" | "2025-03-26" | "2025-06-18")) => v,
-                _ => "2025-11-25",
-            };
+            let ver = p["protocolVersion"]
+                .as_str()
+                .filter(|v| matches!(*v, "2024-11-05" | "2025-03-26" | "2025-06-18"))
+                .unwrap_or("2025-11-25");
             json!({"protocolVersion":ver,"capabilities":{"tools":{},"resources":{},"prompts":{}},"serverInfo":{"name":"moworkshop","version":APP_VERSION},"instructions":"先 tools/list，再 moworkshop_state 与 get_script。行从 1、帧从 0。写时带 ifRevision；校验后用 save_project 新建副本。无自动保存，不控制桌面。"})
         }
         "ping" => json!({}),

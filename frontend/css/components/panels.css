@@ -423,6 +423,21 @@
   opacity: 1;
 }
 
+@container scriptSheet (max-width: 440px) {
+  #scriptDock .srow-actions {
+    border-radius: var(--r-2);
+    border: 1px solid var(--line-1);
+    background: var(--bg-surface);
+    box-shadow: var(--shadow-1);
+  }
+  #scriptDock .srow:focus-within .srow-actions {
+    opacity: 1;
+  }
+  #scriptDock .srow-top .meta {
+    font-size: var(--fs-1);
+  }
+}
+
 /* ---------- 章节行：透明底，强调字重 ---------- */
 .srow.chapter {
   border-left: 0;

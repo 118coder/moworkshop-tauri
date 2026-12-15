@@ -89,12 +89,12 @@ def parse_file(path):
     return cssparse.parse(text)
 
 
-def walk(node, layers, path, rep, out):
-    """递归遍历：out(layer_stack, rule_or_decl_at)。同时做 A 层归位检查。"""
+def walk(node, layers, path, rep, out, reduced=False):
+    """递归遍历：out(layer_stack, rule_or_decl_at, reduced)。同时做 A 层归位检查。"""
     if isinstance(node, cssparse.Rule):
         if not layers:
             rep.err(path, "A 规则不在具名层里：%s" % " ".join(node.prelude.split())[:80])
-        out(layers, node)
+        out(layers, node, reduced)
         return
     if isinstance(node, cssparse.AtStmt):
         if node.raw.strip().startswith("@import") and "layer(" not in node.raw.replace(" ", ""):
@@ -107,16 +107,17 @@ def walk(node, layers, path, rep, out):
             if node.children is None:          # @layer a, b; 语句
                 return
             for c in node.children or []:
-                walk(c, layers + [name], path, rep, out)
+                walk(c, layers + [name], path, rep, out, reduced)
             for d in node.decls or []:
                 if not layers and name:
                     pass  # @layer x { decl } 少见，交给 B/C 判断
             return
         if node.name in ("media", "supports", "container", "scope", "document", "starting-style"):
+            next_reduced = reduced or (node.name == "media" and "prefers-reduced-motion" in (node.prelude or ""))
             for c in node.children or []:
-                walk(c, layers, path, rep, out)
+                walk(c, layers, path, rep, out, next_reduced)
             for d in node.decls or []:
-                out(layers, d)
+                out(layers, d, next_reduced)
             return
         # keyframes / font-face / property / counter-style：不检查
         return
@@ -132,7 +133,7 @@ def check_structure(rep):
     if not files:
         rep.err("css/core/layout", "找不到骨架层文件")
     for path in files:
-        def out(layers, item, path=path):
+        def out(layers, item, reduced=False, path=path):
             decls = item.decls if isinstance(item, cssparse.Rule) else [item]
             for d in decls:
                 p, v = d.prop.lower(), d.value
@@ -186,11 +187,11 @@ def check_components(rep, tokens):
                 allowed |= set(re.findall(r"setProperty\(\s*['\"](--[A-Za-z0-9_-]+)['\"]", open(enh, encoding="utf-8").read()))
         important = [0]
 
-        def out(layers, item, path=path, allowed=allowed, important=important):
+        def out(layers, item, reduced=False, path=path, allowed=allowed, important=important):
             decls = item.decls if isinstance(item, cssparse.Rule) else [item]
             for d in decls:
                 v = strip_urls(d.value)
-                if d.important:
+                if d.important and not reduced:
                     important[0] += 1
                 p = d.prop.lower()
                 is_color_prop = p in ("color", "background", "background-color", "border-color", "fill", "stroke", "outline-color", "box-shadow", "text-shadow", "caret-color", "scrollbar-color") or p.startswith("border-") and p.endswith("-color")
@@ -220,7 +221,7 @@ def check_layers_everywhere(rep):
             if path.endswith("reset.css") and "core" in path:
                 continue  # reset.css 只有层顺序语句
             for n in parse_file(path):
-                walk(n, [], rel(path), rep, lambda layers, item: None)
+                walk(n, [], rel(path), rep, lambda layers, item, reduced=False: None)
 
 
 def check_skins(rep):

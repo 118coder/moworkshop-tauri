@@ -30,8 +30,10 @@
 .insp-head .icon-btn { width: var(--ctl-h-sm); height: var(--ctl-h-sm); }
 
 /* 问题清单按钮：有问题时变成「图标 + 数字」的胶囊 */
-.problems-btn:not(.clean) { width: auto; padding: 0 8px 0 6px; display: inline-flex; align-items: center; gap: 3px; }
+.topbar .problems-btn:not(.clean),
+.problems-btn:not(.clean) { width: auto; padding: 0 8px 0 6px; display: inline-flex; align-items: center; gap: 4px; }
 .problems-btn .count { top: -3px; right: -5px; min-width: 15px; height: 15px; padding: 0 4px; z-index: 1; }
+.topbar .problems-btn:not(.clean) .count,
 .problems-btn:not(.clean) .count { position: static; min-width: 0; height: auto; padding: 0; }
 
 /* ============ 顶栏 ============ */
@@ -114,9 +116,9 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; }
 .tl-zoom input { width: 72px; }
 .tl-zoom .v { width: 28px; }
 /* 标尺（--ruler-h 高）：上半是章节条，下半是刻度数字 */
-.tl-ruler .chapter-span { top: 3px; height: 13px; padding: 0 6px; }
+.tl-ruler .chapter-span { top: 2px; height: 16px; padding: 0 6px; }
 .clip { top: 2px; bottom: 2px; }
-.tl-ruler .tick span { top: 13px; }
+.tl-ruler .tick span { top: 20px; }
 .insp-kind { flex: none; padding: 1px 6px; }
 
 /* ============ 走带 ============ */

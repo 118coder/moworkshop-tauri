@@ -33,7 +33,9 @@ button:not(:disabled),[role=button]:not([aria-disabled=true]),a[href],summary,se
 #app #modeSwitch button svg{width:16px;height:16px;color:var(--fg-3)}
 #app #modeSwitch button.active svg{color:var(--accent)}
 #app .top-actions{gap:2px}
-#app .top-actions .icon-btn,#app .top-actions .btn:not(.primary){width:30px;height:30px;border-radius:4px;color:var(--fg-2)}
+#app .top-actions .icon-btn,#app .top-actions .btn.icon{width:30px;height:30px;border-radius:4px;color:var(--fg-2)}
+#app .top-actions .problems-btn:not(.clean){width:auto;padding-inline:7px;gap:4px;border-radius:var(--r-pill)}
+#app .top-actions .btn:not(.primary):not(.icon){width:auto;height:30px;padding-inline:8px;gap:5px;border-radius:4px;color:var(--fg-2)}
 #app .top-actions .icon-btn:hover,#app .top-actions .btn:not(.primary):hover{background:var(--hover);color:var(--fg-1)}
 #app .top-actions .icon-btn.active{background:var(--accent-soft);color:var(--accent-ink)}
 #app #commandLanguage{height:28px;padding-inline:9px;border:1px solid var(--line-1);border-radius:4px;background:var(--bg-sunken);color:var(--fg-2);font-size:11px;font-weight:500}
@@ -180,6 +182,8 @@ body[data-mode=pro] .stage-topbar .stage-badge :is(span,b){color:var(--pr-stage-
 #echoNormal .en-row{border-bottom:1px solid color-mix(in srgb,var(--line-1) 82%,transparent)}
 #echoNormal .en-row>label{color:var(--fg-3)}
 #echoNormal .en-row .val{color:var(--fg-1)}
+#echoNormal .en-row .val:not(.plain){border:1px solid var(--pr-field-border);border-radius:var(--r-3);background-color:var(--pr-field-bg);padding-inline:8px}
+#echoNormal .en-row .val:not(.plain):hover{border-color:var(--pr-field-hover);background-color:var(--accent-soft)}
 #echoNormal .en-row .val.plain{color:var(--fg-2)}
 #echoNormal .cv-viewport{background-color:var(--bg-sunken);background-image:radial-gradient(circle,var(--line-1) 0.8px,transparent 0.9px);box-shadow:inset 0 0 0 1px var(--line-1)}
 #echoNormal .en-right .cv-ruler-x,#echoNormal .en-right .cv-ruler-y{background:var(--pr-panel-head)}

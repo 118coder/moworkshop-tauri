@@ -15,7 +15,7 @@ body[data-cm-page=rack] #composer #cmRack{display:grid;grid-column:1/-1;grid-tem
 #composer .cm-intro,#composer .cm-intro b{display:flex;align-items:center;gap:6px;justify-content:space-between}
 #composer .cm-intro{padding:10px 0 8px}
 #composer .cm-wide{width:100%;margin-top:9px;height:34px}
-#composer .cm-slot{height:52px;margin-bottom:3px;text-align:left}
+#composer .cm-slot{height:auto;min-height:52px;padding-block:6px;margin-bottom:3px;text-align:left}
 #composer .cm-guide{margin-top:14px}
 #cmRack>*{min-height:0;min-width:0;overflow:auto}
 #cmRack .cr-side,#cmRack #crDetails{padding:20px 16px}

@@ -37,7 +37,7 @@ static_re!(
 static_re!(re_float, r"^-?\d+(?:\.\d+)?$");
 static_re!(
     re_extension,
-    r"^<(fx|camera|weather|prop|title|particle|curtain|transition|act|video|at|perf|compose)>:(.+)$"
+    r"^<(fx|camera|weather|prop|title|particle|curtain|transition|act|video|at|perf|compose|interactive)>:(.+)$"
 );
 
 /// 解析 `<method>` 或 `<method=30>`。兼容 `default` 写法。
@@ -61,7 +61,7 @@ pub fn parse_sound(s: &str) -> EfResult<SoundRef> {
         .ok_or_else(|| EfError::new("E_SOUND", format!("无法解析音效框: {}", s)))?;
     let inner = caps.get(1).unwrap().as_str();
     let parts: Vec<&str> = inner.split(';').collect();
-    let name = parts.get(0).copied().unwrap_or("").trim().to_string();
+    let name = parts.first().copied().unwrap_or("").trim().to_string();
     let tail = parts.get(1).map(|s| s.trim()).unwrap_or("");
     let mut delay = None;
     let mut asterisk = None;
@@ -183,7 +183,7 @@ fn parse_pos_atom(s: &str) -> EfResult<PosExpr> {
     if let Some(inner) = s.strip_prefix('(').and_then(|x| x.strip_suffix(')')) {
         let nums: Vec<&str> = inner.split(',').map(|x| x.trim()).collect();
         let x = nums
-            .get(0)
+            .first()
             .and_then(|v| v.parse().ok())
             .ok_or_else(|| EfError::new("E_POS", "元组 x 非数字"))?;
         let y = nums
@@ -197,7 +197,7 @@ fn parse_pos_atom(s: &str) -> EfResult<PosExpr> {
         let inner = &s[1..s.len() - 1];
         let nums: Vec<&str> = inner.split(',').map(|x| x.trim()).collect();
         let x = nums
-            .get(0)
+            .first()
             .and_then(|v| v.parse().ok())
             .ok_or_else(|| EfError::new("E_POS", "坐标 x 非数字"))?;
         let y = nums
@@ -211,7 +211,7 @@ fn parse_pos_atom(s: &str) -> EfResult<PosExpr> {
         let inner = s[bracket + 1..].trim_end_matches(']').trim();
         let nums: Vec<&str> = inner.split(',').map(|x| x.trim()).collect();
         let r = nums
-            .get(0)
+            .first()
             .and_then(|v| v.parse().ok())
             .ok_or_else(|| EfError::new("E_POS", "下标行非数字"))?;
         let c = nums
@@ -300,7 +300,7 @@ fn parse_inline_bubble(s: &str, diag: &mut Diagnostics, line: usize) -> Option<I
     let s = s.trim();
     // 允许全角引号兼容
     // 只统一引号；不替换中文逗号（中文文本里逗号是正文内容，不能改）
-    let normalized = s.replace('“', "\"").replace('”', "\"");
+    let normalized = s.replace(['“', '”'], "\"");
     let caps = re_bubble_inline().captures(&normalized)?;
     let te = caps
         .get(4)
@@ -535,11 +535,10 @@ fn parse_line(t: &str, diag: &mut Diagnostics, line: usize) -> EfResult<Statemen
         } else {
             None
         };
-        let target = if bubble.is_some() {
-            bubble.as_ref().unwrap().name.clone()
-        } else {
-            target_raw.trim_matches('\'').to_string()
-        };
+        let target = bubble
+            .as_ref()
+            .map(|b| b.name.clone())
+            .unwrap_or_else(|| target_raw.trim_matches('\'').to_string());
         return Ok(StatementKind::Place {
             what,
             method,

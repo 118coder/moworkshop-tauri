@@ -278,7 +278,7 @@ mod tests {
         };
         let before = pack(&app, doc.clone()).unwrap();
         assert_eq!(before["rehearsal"]["passed"], false);
-        assert!(before["rehearsal"]["missing"].as_array().unwrap().len() >= 1);
+        assert!(!before["rehearsal"]["missing"].as_array().unwrap().is_empty());
         fs::write(root.0.join("海报.png"), b"test-media").unwrap();
         doc.media = doc.media.replace("D:/offline/", "@/");
         let after = pack(&app, doc).unwrap();

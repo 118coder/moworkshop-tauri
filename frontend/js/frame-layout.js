@@ -46,7 +46,8 @@
     let list=(scene.sprites||[]).filter(s=>s.alpha>0&&!isMatte(s));
     list=list.filter(s=>!s.persistent||!s.portrait||!list.some(t=>!t.persistent&&t.portrait===s.portrait));
     const items=list.map(source=>({...source,source,box:box(source)}));
-    if(items.some((a,i)=>items.slice(i+1).some(b=>overlap(a.box,b.box,22)))){
+    const hasInteractive = items.some((s) => s.interactive);
+    if(!hasInteractive && items.some((a,i)=>items.slice(i+1).some(b=>overlap(a.box,b.box,22)))){
       items.sort((a,b)=>a.box.x+a.box.w/2-b.box.x-b.box.w/2||a.slot-b.slot);
       const width=(W-48)/items.length;
       items.forEach((s,i)=>{
@@ -65,15 +66,50 @@
     const w=Math.abs(m.a)*b.w+Math.abs(m.c)*b.h,h=Math.abs(m.b)*b.w+Math.abs(m.d)*b.h;
     return {x:m.a*cx+m.c*cy+m.e-w/2,y:m.b*cx+m.d*cy+m.f-h/2,w,h};
   }
-  function motion(sp,act){
+  const easeOut = (k) => 1 - Math.pow(1 - clamp(k, 0, 1), 3);
+  const easeInOut = (k) => { const x = clamp(k, 0, 1); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+  function ivState(sp, t) {
+    const iv = sp && sp.interactive;
+    if (!iv || t == null) return { dx: 0, dy: 0, scale: 1, alphaMul: 1, dim: 1, blur: 0, portrait: sp?.portrait || '' };
+    const enterP = iv.enterDur > 0 ? easeOut((t - (iv.enterStart || 0)) / iv.enterDur) : 1;
+    const exitP = iv.exitDur > 0 && t >= (iv.exitStart || 0) ? easeInOut((t - iv.exitStart) / iv.exitDur) : 0;
+    const stateP = iv.stateDur > 0 ? easeOut((t - (iv.stateStart || 0)) / iv.stateDur) : 1;
+    const targetActive = iv.role === 'active' ? 1 : 0;
+    const fromActive = iv.wasActive ? 1 : 0;
+    const activeness = fromActive + (targetActive - fromActive) * stateP;
+    const deact = clamp(1 - activeness, 0, 1);
+    const dx = (1 - enterP) * (iv.enterDx || 0) + exitP * (iv.exitDx || 0) + deact * (iv.backDx || 0);
+    const dy = deact * (iv.downDy || 0);
+    let alphaMul = enterP * (1 - exitP);
+    const rate = clamp((iv.weakenRate ?? 65) / 100, 0, 1);
+    const dim = iv.weaken === 'dim' ? 1 - deact * 0.62 * rate : 1;
+    if (iv.weaken === 'opacity') alphaMul *= 1 - deact * 0.65 * rate;
+    const blur = iv.weaken === 'blur' ? deact * 8 * rate : 0;
+    let portrait = sp.portrait || '';
+    let scale = 1;
+    if (Array.isArray(iv.switches) && iv.switches.length) {
+      let swAt = -1;
+      for (const sw of iv.switches) {
+        if (t >= sw.frame && sw.portrait) { portrait = sw.portrait; swAt = sw.frame; }
+      }
+      if (swAt >= 0) {
+        const dt = t - swAt;
+        if (dt >= 0 && dt < 9) scale = 1 + 0.025 * Math.sin((dt / 9) * Math.PI);
+      }
+    }
+    return { dx, dy, scale, alphaMul, dim, blur, portrait };
+  }
+  function motion(sp,act,t){
     const matrix=new DOMMatrix();
-    if(!act)return matrix;
+    const iv=ivState(sp,t);
+    const dx=(act?.dx||0)+iv.dx, dy=(act?.dy||0)+iv.dy, sc=(act?.scale||1)*(iv.scale||1), rot=act?.rot||0;
+    if(!dx&&!dy&&!rot&&sc===1)return matrix;
     let x=sp.x,y=sp.y;
     if(sp.fit==='natural'){
       const img=sp.portrait&&MW.Stage.compositeTools.getImage(sp.portrait)?.img;
       x+=(img?.naturalWidth||700)*(sp.scale||1)/2;y+=(img?.naturalHeight||1300)*(sp.scale||1)/2;
     }
-    return matrix.translateSelf(x+act.dx,y+act.dy).rotateSelf(act.rot*180/Math.PI).scaleSelf(act.scale||1).translateSelf(-x,-y);
+    return matrix.translateSelf(x+dx,y+dy).rotateSelf(rot*180/Math.PI).scaleSelf(sc).translateSelf(-x,-y);
   }
   // 固定原始左右顺序；合并冲突区间求最小水平位移。只有总宽超出画布才等比缩小。
   // 不写回素材或关键帧，倒拖与跳帧可复算。自由叠放不参与这里的避让。
@@ -127,13 +163,14 @@
       s.head=project({...s.box,h:s.box.h*.32},local);
     }
   }
-  function animate(scene,drag,primary,live){
+  function animate(scene,drag,primary,live,t){
     const items=actors(scene,drag);
     for(const s of items){
       s.act=MW.Stage.compositeTools.actFor(s.name,live,primary);
-      s.local=motion(s,s.act);s.moving=project(s.box,s.local);
+      s.local=motion(s,s.act,t);s.moving=project(s.box,s.local);
     }
-    if(items.some(s=>s.act)||drag?.layout)separate(items);
+    const needSep = (items.some(s=>s.act)||drag?.layout) && !items.some(s=>s.interactive?.role==='exiting');
+    if(needSep)separate(items);
     if(primary)items.sort((a,b)=>Number(a.name===primary)-Number(b.name===primary));
     return items;
   }
@@ -219,5 +256,5 @@
     }
     return items;
   }
-  window.MW.FrameLayout={actors,mattes,isMatte,replay,bubbles,box,animate,project,bounds,separate,separateScreen,chatOf};
+  window.MW.FrameLayout={actors,mattes,isMatte,replay,bubbles,box,animate,project,bounds,separate,separateScreen,chatOf,ivState};
 })();

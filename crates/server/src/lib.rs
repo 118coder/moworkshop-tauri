@@ -299,7 +299,7 @@ fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()> {
                 )
             }
         };
-        if matches!(
+        if (matches!(
             raw_path.split('?').next(),
             Some("/api/movie" | "/api/media/relink")
         ) || (matches!(
@@ -310,15 +310,14 @@ fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()> {
                     | "moworkshop_smart_project"
                     | "moworkshop_project_library"
             )
-        ) && raw_path.starts_with("/api/mcp"))
+        ) && raw_path.starts_with("/api/mcp")))
+            && !check_origin()
         {
-            if !check_origin() {
-                return reply_json(
-                    &mut stream,
-                    403,
-                    json!({"ok":false,"error":{"code":"E_ORIGIN","message":"请从本机工作台发起操作"}}),
-                );
-            }
+            return reply_json(
+                &mut stream,
+                403,
+                json!({"ok":false,"error":{"code":"E_ORIGIN","message":"请从本机工作台发起操作"}}),
+            );
         }
         route_post(&raw_path, v, &app)
     } else {
@@ -775,11 +774,11 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
                 result["revision"] = json!(mcp::revision(&doc));
                 Ok(result)
             })();
-            return match result {
+            match result {
                 Ok(v) => json_ok(v),
                 Err(e) if e.starts_with("版本冲突") => json_err(409, "E_CONFLICT", e),
                 Err(e) => json_err(400, "E_RELINK", e),
-            };
+            }
         }
         "/api/movie" => {
             let result = (|| -> Result<Value, String> {
@@ -931,7 +930,7 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
                 ),
                 other => return json_err(400, "E_FORMAT", format!("不支持的导出格式：{}", other)),
             };
-            let bytes = content.as_bytes().len();
+            let bytes = content.len();
             json_ok(
                 json!({ "ok": true, "filename": filename, "content": content, "mime": mime, "bytes": bytes,
                 "diagnostics": b.diagnostics, "stats": b.timeline.stats }),
@@ -1645,7 +1644,7 @@ fn local_stamp() -> String {
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = (z - era * 146097) as i64;
+    let doe = z - era * 146097;
     let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
     let y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
@@ -1862,7 +1861,7 @@ fn detect_ffprobe() -> Option<PathBuf> {
         candidates.push(PathBuf::from(explicit));
     }
     if let Some(ffmpeg) = krender::find_ffmpeg() {
-        if ffmpeg != PathBuf::from("ffmpeg") {
+        if ffmpeg != Path::new("ffmpeg") {
             if let Some(dir) = ffmpeg.parent() {
                 candidates.push(dir.join(if cfg!(windows) {
                     "ffprobe.exe"
@@ -2001,7 +2000,7 @@ fn urlencode(s: &str) -> String {
     out
 }
 
-/// URL 百分号解码由原有 `url_decode` 提供
+// URL 百分号解码由原有 `url_decode` 提供
 
 fn list_projects(dir: &Path) -> Vec<Value> {
     let mut out = vec![];

@@ -2,14 +2,12 @@
 (function () {
   'use strict';
   const MW = window.MW;
-  const { clamp, esc, fmtTime } = MW;
+  const { clamp, esc, fmtTime, icon } = MW;
 
   let zoom = clamp(Number(localStorage.getItem('mw.tlZoom')) || 64, .001, 220);
   let rulerEl, lanesEl, gutterEl, contentEl, playheadEl, scrollEl;
   let dragging = null;
   let selectedClip = null;
-
-  const icon = (id, cls = '') => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
 
   /* ---------------- 轨道状态：小眼睛（停用）/ 锁 ----------------
    * 状态写进剧本注释行，跟回声扩展注释走同一套：# mw-track:2 mute=1 lock=0

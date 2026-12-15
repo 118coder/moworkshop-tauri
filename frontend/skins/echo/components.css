@@ -126,7 +126,7 @@ body[data-mode="avg"] #avgStudio .avg-tab.active { background: var(--ec-solid); 
 /* ---------- 输入框：白底（inputbg）+ border 描边，聚焦换 primary ---------- */
 .input, .select, .textarea,
 input[type="text"], input[type="number"], select {
-  background: var(--ec-input-bg);
+  background-color: var(--ec-input-bg);
   border-color: var(--line-2);
   border-radius: var(--r-3);
 }
@@ -137,7 +137,8 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--focus);
 }
-.input:disabled, .select:disabled, .textarea:disabled { background: var(--bg-sunken); color: var(--fg-disabled); }
+.input::disabled, .select::disabled, .textarea::disabled,
+.input:disabled, .select:disabled, .textarea:disabled { background-color: var(--bg-sunken); color: var(--fg-disabled); }
 
 /* ---------- 滚动条：secondary 圆头（secondary-round） ---------- */
 ::-webkit-scrollbar-thumb { background: var(--ec-secondary); background-clip: content-box; }
@@ -221,20 +222,43 @@ body[data-mode="normal"] #echoNormal {
   --danger-ink: var(--ec-n-danger-ink);
   --info-ink: var(--ec-n-info-ink);
 }
-/* 窄窗口：搜索框会被压得比内容还窄，蓝色「搜索」按钮就盖住了后面的「清除」。
-   让它至少和内容一样宽（工具条本来就是横向滚动的），宽窗口下尺寸不变。 */
-#echoNormal .en-search { min-width: max-content; }
-#echoNormal .en-card { background: var(--ec-n-surface); }
-#echoNormal .en-card .head { color: var(--ec-n-on-solid); }
+/* 自适应搜索条与工具栏：输入框随宽度收缩，避免在窄窗下裁切右侧控件 */
+#echoNormal .en-toolbar { height: auto; min-height: 34px; flex-wrap: wrap; gap: 5px 8px; padding: 4px 10px; }
+#echoNormal .en-search { min-width: min(100%, 140px); flex: 1 1 180px; }
+#echoNormal .en-search input { width: auto; min-width: 56px; flex: 1 1 90px; }
+#echoNormal .en-search button, #echoNormal .en-check { flex: 0 0 auto; white-space: nowrap; }
+.topbar #projectChip { flex: 0 1 auto; min-width: 58px; max-width: clamp(96px, 14vw, 220px); overflow: hidden; }
+.topbar #projectChip .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#echoNormal .en-card { background: var(--ec-n-surface); border-color: var(--ec-n-border); }
+#echoNormal .en-card .head { background: var(--ec-n-info); color: var(--ec-n-fg); }
+#echoNormal .en-card.sel .head { background: var(--ec-n-solid); color: var(--ec-n-on-solid); }
+#echoNormal .en-card.sel { border-color: var(--ec-n-accent); }
+#echoNormal :is(.en-left,.en-grid-wrap,.en-typelist,.en-chars,.en-eps) { background: var(--ec-n-bg); color: var(--ec-n-fg); }
+#echoNormal :is(.en-type,.en-char,.en-file,.en-cat,.en-type.active .c) { color: var(--ec-n-fg); }
+#echoNormal :is(.en-cat i,.en-cat svg,.en-type svg,.en-file svg,.en-char svg,.en-mini-search svg) { color: var(--ec-n-icon-muted, var(--ec-n-fg-3)); }
+#echoNormal .en-left-tools { background: var(--ec-n-accent); color: var(--ec-n-on-solid); }
+#echoNormal :is(.en-actions,.en-toolbar .primary,.en-row button:not(.val)) { background: var(--ec-n-solid); color: var(--ec-n-on-solid); }
+#echoNormal :is(.en-left-tools,.en-actions) button,
+#echoNormal :is(.en-left-tools,.en-actions) button svg { background: transparent; color: var(--ec-n-on-solid); transition: background-color var(--dur-fast) var(--ease-out); }
 #echoNormal .en-sec-head { background: var(--ec-n-headbar-bg); color: var(--ec-n-headbar-fg); }
-#echoNormal .en-sec-head .add { color: inherit; }
-#echoNormal .en-group-head { color: var(--ec-n-accent-ink); }
+#echoNormal .en-sec-head :is(i,i svg,.add) { color: inherit; }
+#echoNormal .en-props { background: var(--ec-n-surface); }
+#echoNormal .en-row :is(.val:not(.plain),input,select) { background: var(--ec-n-surface); border: 1px solid var(--ec-n-border); color: var(--ec-n-fg); }
+#echoNormal .en-row .val:not(.plain)[data-val-act]:hover,
+#echoNormal .en-row .val:not(.plain)[data-copy-val]:hover { border-color: var(--ec-n-accent); background: var(--ec-n-accent-soft); }
+#echoNormal .en-group-head { color: var(--ec-n-accent-ink); border-bottom: 1.5px solid var(--ec-n-accent); }
 /* 横幅是白 + 浅蓝的圆点底纹，标题用黑字才读得清 */
 #echoNormal .bn-name { color: var(--ec-n-ink-black); }
-/* 页签：未选中 = 导航色条上的白字；选中 = 实心主色 + 白字（Notebook primary） */
-#echoNormal .en-tab.active { background: var(--ec-n-solid); color: var(--ec-n-on-solid); }
+/* 页签：未选中 = 导航色条上的白字；选中 = 窗口白底 + 炭灰字 + 顶部主色线（对应无损截图） */
+#echoNormal .en-tabbar { background: var(--ec-n-success); }
+#echoNormal .en-tab { color: var(--ec-n-on-solid); }
+#echoNormal .en-tab:hover { background: var(--ec-n-rail-hover); color: var(--ec-n-on-solid); }
+#echoNormal .en-tab.active,
+#echoNormal .en-tab.active:hover { background: var(--ec-n-surface); color: var(--ec-n-fg); box-shadow: inset 0 2px 0 var(--ec-n-accent); }
 #echoNormal .en-tab .x,
 #echoNormal .en-tab-new { color: var(--ec-n-rail-fg); }
+#echoNormal .en-tab.active .x { color: var(--ec-n-fg-3); }
+#echoNormal .en-tab.active .x:hover { background: var(--ec-n-hover); color: var(--ec-n-fg); }
 #echoNormal .en-tab .x:hover { background: var(--ec-n-rail-hover); color: var(--ec-n-rail-fg); }
 
 /* 剧本编辑器：底 = text_bg，字 = text_fg，语法着色按源码里的脚本语义色 */
@@ -256,4 +280,11 @@ body[data-mode="normal"] #echoNormal .rgl-editor .rgl-gutter .ln.preview { color
 body[data-mode="normal"] #echoNormal .rgl-editor .rgl-r { color: var(--ec-n-code-exception); }
 /* 补全浮层的分组头：角色表头 CharHead */
 body[data-mode="normal"] .rgl-popup .rgl-head { background: var(--ec-n-head-bg); color: var(--ec-n-head-fg); }
+
+/* 窄窗口下顶栏保持舒展不拥挤 */
+@media (max-width: 1140px) {
+  .topbar { gap: 6px; padding-inline: 8px; }
+  .topbar .seg.mode-switch button { padding: 0 8px; }
+  .topbar .seg.mode-switch button svg { display: none; }
+}
 }

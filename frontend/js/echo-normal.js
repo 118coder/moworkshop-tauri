@@ -916,7 +916,7 @@
           <button data-act="closeProj" title="关闭工程（回专业模式）">${icon('close')}</button>
         </div>
 
-        <div class="en-sec">
+        <div class="en-sec${S.fold.media ? ' folded' : ''}">
           <div class="en-sec-head" data-fold="media"><i>${icon('chevron-down')}</i>媒体库</div>
           <div class="en-typelist" ${S.fold.media ? 'style="display:none"' : ''}>
             ${EDITORS.map((e) => {
@@ -929,7 +929,7 @@
           </div>
         </div>
 
-        <div class="en-sec">
+        <div class="en-sec${S.fold.chars ? ' folded' : ''}">
           <div class="en-sec-head" data-fold="chars"><i>${icon('chevron-down')}</i>角色配置
             <button class="add" data-act="allDiffs" title="跨角色筛选、框选和批量修改差分">总表${pickedDiffs.size?` · ${pickedDiffs.size}`:''}</button>
             <button class="add" data-act="newChar" title="新增角色">新增+</button></div>
@@ -950,7 +950,7 @@
           </div>
         </div>
 
-        <div class="en-sec">
+        <div class="en-sec${S.fold.eps ? ' folded' : ''}">
           <div class="en-sec-head" data-fold="eps"><i>${icon('chevron-down')}</i>剧本文件
             <button class="add" data-act="newEp" title="新增剧本">新增+</button></div>
           <div class="en-eps" ${S.fold.eps ? 'style="display:none"' : ''}>
@@ -1881,8 +1881,12 @@
   }
   function row(label, value, actions) {
     const acts = (actions || []).filter(Boolean).join('');
+    const m = acts.match(/data-edit="([^"]+)"/);
+    const attr = m
+      ? `data-val-act="${m[1]}" data-copy-val="${esc(value)}" title="${esc(value)}（点击修改 · Alt+点击复制）"`
+      : `data-copy-val="${esc(value)}" title="${esc(value)}（点击复制）"`;
     return `<div class="en-row"><label>${esc(label)}</label>
-      <div class="val" title="${esc(value)}">${esc(value)}</div>${acts}</div>`;
+      <div class="val" ${attr}>${esc(value)}</div>${acts}</div>`;
   }
   function btn(text, act) {
     return `<button class="mini" data-edit="${esc(act)}">${esc(text)}</button>`;
@@ -1890,7 +1894,7 @@
   function numRow(label, value, key, step) {
     const v = value == null ? '' : value;
     return `<div class="en-row"><label>${esc(label)}</label>
-      <div class="val num" title="${esc(v)}">${esc(v === '' ? '（未设置）' : v)}</div>
+      <div class="val num" data-val-act="num:${esc(key)}" data-copy-val="${esc(v)}" title="${esc(v)}（点击修改 · Alt+点击复制）">${esc(v === '' ? '（未设置）' : v)}</div>
       <span class="en-step">
         <button data-step="${esc(key)}" data-dir="1" data-by="${step}">▲</button>
         <button data-step="${esc(key)}" data-dir="-1" data-by="${step}">▼</button>
@@ -2086,6 +2090,15 @@
       rowEl.oncontextmenu = (e) => { e.preventDefault(); selectLine(Number(rowEl.dataset.line), rowEl); openLineMenu(e, Number(rowEl.dataset.line)); };
     });
     root.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => editAction(b.dataset.edit); });
+    root.querySelectorAll('.en-row .val[data-val-act], .en-row .val[data-copy-val]').forEach((vEl) => {
+      vEl.onclick = (e) => {
+        if ((e.altKey || !vEl.dataset.valAct) && vEl.dataset.copyVal !== undefined) {
+          copyText(vEl.dataset.copyVal);
+          return;
+        }
+        if (vEl.dataset.valAct) editAction(vEl.dataset.valAct);
+      };
+    });
     root.querySelectorAll('[data-set]').forEach((sel) => {
       sel.onchange = () => {
         const tC = activeTab();
@@ -2142,10 +2155,25 @@
     const search = root.querySelector('#enSearch');
     if (search) {
       search.oninput = () => { if (activeTab() && activeTab().kind === 'script') S.scriptQ = search.value; else S.q = search.value; render(); refocus('#enSearch'); };
-      search.onkeydown = (e) => { if (e.key === 'Enter') { render(); } };
+      search.onkeydown = (e) => {
+        if (e.key === 'Enter') render();
+        else if (e.key === 'Escape' && search.value) {
+          e.preventDefault(); e.stopPropagation();
+          if (activeTab() && activeTab().kind === 'script') S.scriptQ = ''; else S.q = '';
+          render(); refocus('#enSearch');
+        }
+      };
     }
     const cq = root.querySelector('#enCharQ');
-    if (cq) cq.oninput = () => { S.charQ = cq.value; render(); refocus('#enCharQ'); };
+    if (cq) {
+      cq.oninput = () => { S.charQ = cq.value; render(); refocus('#enCharQ'); };
+      cq.onkeydown = (e) => {
+        if (e.key === 'Escape' && cq.value) {
+          e.preventDefault(); e.stopPropagation();
+          S.charQ = ''; render(); refocus('#enCharQ');
+        }
+      };
+    }
     // 画布
     bindCanvas();
   }

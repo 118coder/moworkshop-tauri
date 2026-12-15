@@ -651,6 +651,36 @@ pub struct BackgroundState {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
+pub struct PortraitSwitch {
+    pub frame: u64,
+    pub subtype: String,
+    pub portrait: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct InteractiveSpriteMeta {
+    pub role: String,
+    pub side: String,
+    pub weaken: String,
+    pub weaken_rate: f64,
+    pub back_dx: f64,
+    pub down_dy: f64,
+    pub enter_start: u64,
+    pub enter_dur: u64,
+    pub enter_dx: f64,
+    pub state_start: u64,
+    pub state_dur: u64,
+    pub was_active: bool,
+    pub exit_start: u64,
+    pub exit_dur: u64,
+    pub exit_dx: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub switches: Vec<PortraitSwitch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct SpriteState {
     pub persistent: bool,
     pub name: String,
@@ -667,6 +697,10 @@ pub struct SpriteState {
     pub expression: String,
     pub anchor: String,
     pub color: String,
+    #[serde(default)]
+    pub mirror: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interactive: Option<InteractiveSpriteMeta>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

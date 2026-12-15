@@ -1,6 +1,6 @@
 /* 工作区尺寸：全宽多轨、故事与检查器、双列效果库。 */
 @layer structure {
-body[data-mode="normal"] #echoNormal { grid-template-columns:clamp(204px,20vw,380px) minmax(0,1fr) minmax(320px,37vw); grid-template-rows:minmax(0,1fr) 40px; }
+body[data-mode="normal"] #echoNormal { grid-template-columns:clamp(204px,20vw,380px) minmax(0,1fr) minmax(320px,37vw); grid-template-rows:minmax(0,1fr) auto; }
 #echoNormal .en-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 #echoNormal .en-card .body {aspect-ratio:1.05}
 #echoNormal .en-card .body canvas {width:100%;height:100%;object-fit:cover;display:block}
@@ -8,17 +8,24 @@ body[data-mode="normal"] #echoNormal { grid-template-columns:clamp(204px,20vw,38
 #workspace #inspector #inspBody .mw-video-fields label.field {display:flex;flex-direction:column;align-items:stretch}
 #echoNormal .en-card .head {justify-content:center;flex:none}
 #echoNormal .en-banner {height:clamp(96px,16vh,172px)}
-#echoNormal .en-sec-head {height:28px;justify-content:center;position:relative}
-#echoNormal .en-sec-head .add {position:absolute;right:6px}
+#echoNormal .en-sec-head {min-height:28px;height:auto;justify-content:flex-start;flex-wrap:wrap;gap:4px 5px;padding:3px 8px;position:relative;white-space:normal}
+#echoNormal .en-sec-head .add {position:static;flex:0 0 auto;white-space:nowrap;margin-left:auto}
+#echoNormal .en-sec-head .add + .add {margin-left:0}
+@container enLeft (min-width: 215px) {
+  #echoNormal .en-sec-head:not(:has(.add + .add)) {justify-content:center;flex-wrap:nowrap}
+  #echoNormal .en-sec-head:not(:has(.add + .add)) .add {position:absolute;right:6px;top:50%;transform:translateY(-50%);margin-left:0}
+}
 #echoNormal .en-left-tools {justify-content:space-evenly}
 #echoNormal .en-left-tools button {flex:1;min-width:0}
 #echoNormal .en-right {grid-row:1/3}
-#echoNormal .en-actions {grid-column:2;padding:0;overflow-x:auto;gap:0}
-#echoNormal .en-actions button {flex:1 0 auto;padding:0 9px;height:100%;white-space:nowrap}
+#echoNormal .en-actions {grid-column:2;min-height:40px;height:auto;padding:2px 6px;flex-wrap:wrap;gap:3px 4px}
+#echoNormal .en-actions button {flex:1 0 auto;min-height:32px;height:auto;padding:4px 9px;white-space:nowrap}
 #echoNormal .en-actions :is(.status,.sp,.en-newlabel) {display:none}
-#echoNormal .en-toolbar {overflow-x:auto;white-space:nowrap}
-#echoNormal .en-search {min-width:74px;flex:1}
-#echoNormal .en-canvas:not(.full) {height:clamp(220px,23vw,46vh)}
+#echoNormal .en-toolbar {height:auto;min-height:34px;flex-wrap:wrap;gap:5px 8px;padding:4px 8px;white-space:normal}
+#echoNormal .en-search {min-width:min(100%,140px);flex:1 1 180px}
+#echoNormal .en-search input {min-width:56px;flex:1 1 90px;width:auto}
+#echoNormal .en-search button {flex:0 0 auto;white-space:nowrap}
+#echoNormal .en-canvas:not(.full) {height:clamp(242px,24vw,46vh)}
 #echoNormal .en-grid-wrap {padding:6px}
 #echoNormal .en-card,.en-center,.en-right,.en-toolbar {min-width:0}
 body[data-mode="pro"]:not([data-focus="script"],[data-focus="stage"],[data-focus="timeline"]) #workspace {display:grid;grid-template-columns:clamp(252px,21vw,360px) minmax(0,1fr) clamp(276px,22vw,384px);grid-template-rows:36px minmax(0,1fr) 40px clamp(194px,29vh,378px);gap:1px;min-height:0}
@@ -70,10 +77,12 @@ body[data-mode="stage"] #perfStudio {grid-template-columns:clamp(308px,25vw,438p
 #perfLib .pf-item .txt {width:100%;min-width:0}
 #perfLib .pf-item .txt small {white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:4px}
 #perfLib .pf-item .ico {width:18px;height:18px}
-.mw-cast {display:grid;grid-template-columns:150px 1fr 28%;min-height:270px;gap:14px}
-.mw-cast nav,.mw-cast-grid {overflow:auto;max-height:42vh}
+.mw-cast {display:grid;grid-template-columns:minmax(120px,150px) minmax(0,1fr) minmax(180px,28%);min-height:270px;gap:14px}
+.mw-cast nav,.mw-cast-grid {overflow:auto;max-height:42vh;min-width:0}
 .mw-cast nav button {display:block;width:100%;margin-bottom:6px}
 .mw-cast-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));align-content:start;gap:8px}
+.mw-cast-grid button {min-width:0}
+@media(max-width:900px){.mw-cast{grid-template-columns:minmax(0,1fr)}}
 .mw-cast-grid img,.mw-cast-preview img {display:block;object-fit:contain;width:100%;height:108px}
 .mw-cast-preview img {height:34vh}
 .mw-cast-form {display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
@@ -81,7 +90,6 @@ body[data-mode="stage"] #perfStudio {grid-template-columns:clamp(308px,25vw,438p
 @media(max-width:1180px){
  body[data-mode="pro"] #transport .vol-wrap,body[data-mode="pro"] #frameTag,#perfLib .pf-group .n {display:none}
  body[data-mode="avg"]:not([data-avg-view="perf"]) #avgStudio:not(.perf-full){grid-template-columns:184px minmax(0,1fr) 318px}
- body[data-mode="stage"] #perfStudio{grid-template-columns:268px minmax(0,1fr) 288px}
 }
 }
 @layer structure {

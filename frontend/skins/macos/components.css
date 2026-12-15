@@ -1,0 +1,364 @@
+@layer skin {
+/* ============================================================
+   macOS 桌面质感皮肤（Sequoia / Final Cut Pro 风格 · 组件外观）
+   只改视觉、半透明层次与控件气质，不破坏核心布局尺寸与响应式约束。
+   ============================================================ */
+
+body {
+  font-family: var(--font-ui);
+  letter-spacing: -.005em;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- 左侧边栏：Apple Source List 质感 ---------- */
+.echo-rail {
+  background: var(--bg-rail);
+  border-right: 1px solid var(--line-1);
+}
+.echo-rail .rail-logo {
+  color: var(--accent-ink);
+}
+.echo-rail .rail-btn {
+  border-radius: var(--r-3);
+  color: var(--fg-rail);
+}
+.echo-rail .rail-btn:hover {
+  background: var(--rail-hover);
+  color: var(--fg-1);
+}
+.echo-rail .rail-btn.active {
+  background: var(--accent-soft);
+  color: var(--fg-rail-active);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+/* ---------- 顶栏与状态栏：半透明磨砂条 ---------- */
+.topbar {
+  background: var(--mac-chrome);
+  backdrop-filter: blur(20px) saturate(160%);
+  border-bottom: 1px solid var(--line-1);
+  box-shadow: inset 0 -1px 0 var(--line-1);
+}
+.topbar .brand-mark {
+  border-radius: var(--r-2);
+  background: linear-gradient(160deg, var(--accent-2), var(--accent));
+  color: var(--fg-on-accent);
+  box-shadow: var(--shadow-1);
+}
+.topbar .project-chip {
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-pill);
+}
+.topbar .project-chip:hover {
+  background: var(--bg-raised);
+  border-color: var(--line-2);
+}
+.statusbar {
+  background: var(--mac-chrome);
+  backdrop-filter: blur(16px);
+  border-top: 1px solid var(--line-1);
+}
+
+/* ---------- 分段控件：Apple 胶囊滑槽 + 浮起白片 ---------- */
+.seg, .seg-mini {
+  background: var(--bg-sunken);
+  border-radius: var(--r-pill);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .06), inset 0 0 0 1px var(--line-1);
+}
+.seg button, .seg-mini button {
+  border-radius: var(--r-pill);
+  color: var(--fg-2);
+}
+.seg button.active, .seg-mini button.active {
+  background: var(--mac-seg-active-bg);
+  color: var(--mac-seg-active-fg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .14), 0 0 0 .5px var(--line-1);
+}
+.seg button.active svg, .seg-mini button.active svg {
+  color: var(--accent-ink);
+}
+
+/* ---------- 按钮 / 开关 / 输入框：圆润微高光 ---------- */
+.btn {
+  border-radius: var(--r-3);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-2);
+  color: var(--fg-1);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, .04);
+}
+.btn:hover {
+  background: var(--bg-raised);
+  border-color: var(--fg-3);
+}
+.btn.primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--fg-on-accent);
+  box-shadow: inset 0 1px 0 var(--highlight), var(--shadow-accent);
+}
+.btn.primary:hover {
+  background: var(--accent-hover);
+}
+.btn.primary:active {
+  background: var(--accent-press);
+}
+.btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.btn.ghost:hover {
+  background: var(--hover);
+  border-color: var(--line-1);
+}
+.toggle.on {
+  background: var(--mac-switch-on);
+}
+.input, .select, .textarea,
+input[type="text"], input[type="number"], select {
+  border-radius: var(--r-2);
+  border-color: var(--line-2);
+  background: var(--bg-surface);
+}
+.input:focus, .select:focus, .textarea:focus,
+input[type="text"]:focus, input[type="number"]:focus, select:focus {
+  border-color: var(--accent-2);
+  box-shadow: 0 0 0 3px var(--focus);
+}
+
+/* ---------- 面板页签：温和胶囊激活 ---------- */
+.lib-tab, .dock-tab, .insp-tab {
+  border-radius: var(--r-2);
+}
+.lib-tab.active, .dock-tab.active, .insp-tab.active {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+/* ---------- 浮层 / 弹窗 / 菜单：Apple 毛玻璃层次 ---------- */
+.modal {
+  background: var(--mac-popover);
+  backdrop-filter: blur(26px) saturate(180%);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-5);
+  box-shadow: var(--shadow-3);
+}
+.modal-head {
+  background: transparent;
+  border-bottom: 1px solid var(--line-1);
+}
+.modal-foot {
+  background: var(--bg-sunken);
+  border-top: 1px solid var(--line-1);
+}
+.ctx-menu, .toast-root .toast, .cmdk-box, #mwRelink {
+  background: var(--mac-popover);
+  backdrop-filter: blur(22px) saturate(170%);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-4);
+  box-shadow: var(--shadow-2);
+}
+.msg.bot .avatar {
+  color: var(--accent-ink);
+}
+
+/* ---------- 工作区 / 时间轴 / AVG：柔和卡片圆角与清晰层次 ---------- */
+body[data-mode="pro"] #workspace {
+  background: var(--bg-app);
+  gap: 6px;
+  padding: 6px;
+}
+body[data-mode="pro"] #workspace > :is(#library, #inspector),
+body[data-mode="pro"] :is(#stageArea, #scriptDock, #timelineWrap, #transport, #proQuick) {
+  border-radius: var(--r-4);
+  border: 1px solid var(--line-1);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+}
+body[data-mode="pro"] #stageArea {
+  background: var(--bg-inverse);
+}
+body[data-mode="pro"] .clip:not(.thumbnail) {
+  border-radius: var(--r-2);
+}
+
+body[data-mode="avg"] #avgStudio > :is(#avgTree, #avgBlocks, #avgTimeline, #avgPreview, #avgInspector) {
+  border-radius: var(--r-4);
+  border: 1px solid var(--line-1);
+  box-shadow: var(--shadow-1);
+}
+body[data-mode="avg"] #avgBlocks .avg-blk {
+  border-radius: var(--r-3);
+  border: 1px solid var(--line-1);
+  background: var(--bg-surface);
+}
+body[data-mode="avg"] #avgBlocks .avg-blk.selected {
+  border-color: var(--accent-2);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px var(--accent-line);
+}
+body[data-mode="avg"] #avgBlocks .avg-tab.active {
+  background: var(--bg-raised);
+  color: var(--fg-1);
+  box-shadow: var(--shadow-1);
+}
+
+/* ---------- 普通模式（#echoNormal）自然融入 macOS 视觉体系 ---------- */
+:root[data-theme] body[data-mode="normal"] #echoNormal {
+  --echo-paper: var(--bg-app);
+  --echo-white: var(--bg-surface);
+  --echo-text: var(--fg-1);
+  --echo-muted: var(--line-1);
+  --echo-orange: var(--bg-sunken);
+  --echo-blue: var(--accent);
+  --echo-tab: var(--bg-sunken);
+  --echo-code: var(--mac-code-bg);
+  --echo-pink: var(--accent);
+  --echo-green: var(--ok-ink);
+  --echo-cyan: var(--accent-ink);
+  --echo-gold: var(--warn-ink);
+  --echo-comment: var(--fg-3);
+  --bg-app: var(--mac-bg-app);
+  --bg-surface: var(--mac-bg-surface);
+  --bg-sunken: var(--mac-bg-sunken);
+  --fg-1: var(--mac-fg-1);
+  --fg-2: var(--mac-fg-2);
+  --fg-3: var(--mac-fg-3);
+  --accent: var(--mac-accent);
+  --accent-ink: var(--mac-accent-ink);
+  --line-1: var(--mac-line-1);
+  --line-2: var(--mac-line-2);
+}
+#echoNormal .en-left {
+  background: var(--bg-rail);
+  border-right: 1px solid var(--line-1);
+  color: var(--fg-1);
+}
+#echoNormal .en-left-tools {
+  background: var(--bg-sunken);
+  border-bottom: 1px solid var(--line-1);
+}
+#echoNormal .en-left-tools button {
+  color: var(--fg-2);
+  border-radius: var(--r-2);
+}
+#echoNormal .en-left-tools button:hover {
+  background: var(--hover);
+  color: var(--fg-1);
+}
+#echoNormal .en-sec-head {
+  background: var(--bg-sunken);
+  color: var(--fg-2);
+  border-bottom: 1px solid var(--line-1);
+}
+#echoNormal .en-sec-head .add {
+  background: transparent;
+  color: var(--accent-ink);
+  border-radius: var(--r-2);
+}
+#echoNormal :is(.en-type, .en-char, .en-file, .en-ep) {
+  border-radius: var(--r-2);
+  border-left: 0;
+  color: var(--fg-2);
+}
+#echoNormal :is(.en-type, .en-file, .en-ep).active,
+#echoNormal .en-cgroup.active .en-char {
+  background: var(--bg-surface);
+  color: var(--accent-ink);
+  box-shadow: var(--shadow-1);
+}
+#echoNormal .en-type.active .c {
+  color: var(--fg-2);
+}
+#echoNormal .en-tabbar {
+  background: var(--bg-sunken);
+  border-bottom: 1px solid var(--line-1);
+}
+#echoNormal .en-tab {
+  color: var(--fg-2);
+}
+#echoNormal .en-tab.active {
+  background: var(--bg-surface);
+  color: var(--fg-1);
+  border-color: var(--line-1);
+  border-radius: var(--r-3);
+  box-shadow: var(--shadow-1);
+}
+#echoNormal .en-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-4);
+  box-shadow: var(--shadow-1);
+}
+#echoNormal .en-card .head {
+  background: var(--bg-sunken);
+  color: var(--fg-1);
+}
+#echoNormal .en-card.sel {
+  border-color: var(--accent-2);
+  box-shadow: 0 0 0 3px var(--focus);
+}
+#echoNormal .en-card.sel .head {
+  background: var(--accent);
+  color: var(--fg-on-accent);
+}
+#echoNormal .en-group-head {
+  color: var(--accent-ink);
+  border-bottom: 1px solid var(--line-1);
+}
+#echoNormal .en-row .val {
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-2);
+  color: var(--fg-1);
+}
+#echoNormal .en-row button:not(.val),
+#echoNormal .en-search button,
+#echoNormal .en-toolbar .primary {
+  background: var(--accent);
+  color: var(--fg-on-accent);
+  border-color: transparent;
+}
+#echoNormal .en-actions {
+  background: var(--mac-chrome);
+  border-top: 1px solid var(--line-1);
+}
+#echoNormal .en-actions button {
+  background: var(--bg-surface);
+  color: var(--fg-1);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-2);
+}
+#echoNormal .rgl-editor {
+  --bg-surface: var(--mac-code-bg);
+  --bg-sunken: #2d2f38;
+  --fg-1: var(--mac-code-fg);
+  --fg-3: #8e929e;
+}
+#echoNormal .rgl-editor .rgl-gutter .ln.active,
+#echoNormal .rgl-editor .rgl-gutter .ln.preview {
+  background: var(--bg-sunken);
+  color: var(--fg-1);
+}
+#echoNormal .rgl-editor .rgl-rail {
+  background: var(--bg-sunken);
+  border-left: 1px solid var(--line-1);
+}
+#echoNormal .rgl-editor .rgl-rail button {
+  border-radius: var(--r-2);
+  background: var(--bg-surface);
+  color: var(--fg-1);
+  border: 1px solid var(--line-2);
+}
+
+/* ---------- 演出台微调 ---------- */
+#composer .cm-tabs button.on,
+#avgWorkNav button.on,
+#perfLib .pf-group.active {
+  background: var(--accent);
+  color: var(--fg-on-accent);
+  border-radius: var(--r-2);
+}
+}
