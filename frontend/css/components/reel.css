@@ -41,7 +41,7 @@
 .reel-marks small{font-size:11px;color:var(--reel-secondary)}.reel-marks i{background:var(--sw-sun,var(--reel-highlight));width:6px;height:6px;transform:rotate(45deg)}
 @media(max-height:690px){.sw-reel .modal-head,.sw-reel .modal-foot,.reel-grid header{padding-block:8px}.reel-player{padding-block:7px 4px}.reel-marks{min-height:40px;padding-bottom:6px}}
 @media(max-width:1580px){.topbar:has(#swEpisodes:not([hidden])) #compileState{display:none}.topbar:has(#swReel:not([hidden])) #mcpBtn{display:none}}
-@media(max-width:1370px){.topbar:has(#swReel:not([hidden])) #compileState,.topbar:has(#swEpisodes:not([hidden])) :is(.brand,#aiBtn){display:none}.topbar #swEpisodes span{max-width:83px}}
+@media(max-width:1370px){.topbar:has(#swReel:not([hidden])) #compileState,.topbar:has(#swEpisodes:not([hidden])) #aiBtn{display:none}.topbar #swEpisodes span{max-width:83px}}
 @media(max-width:1220px){#swReel svg,#swEpisodes svg,.topbar:has(#swReel:not([hidden])) #historyBtn{display:none}.topbar:has(#swEpisodes:not([hidden])) #projectChip .name{max-width:75px}.topbar #swEpisodes span{max-width:70px}}
 @media(max-width:1020px){.topbar #swEpisodes span,.topbar:has(#swReel:not([hidden])) #swWork span{display:none}#swEpisodes svg{display:block}.topbar:has(#swEpisodes:not([hidden])) #projectChip .name{max-width:56px}#swReel,#swEpisodes{padding-inline:4px}.reel-grid{grid-template-columns:208px minmax(0,1fr)}}
 @media(max-width:760px){.reel-grid{grid-template-columns:155px minmax(0,1fr)}.reel-grid nav button{grid-template-columns:minmax(0,1fr)}.reel-grid nav button span,.reel-grid header small,.reel-player output,.sw-reel .reel-info{display:none}.reel-player{padding-inline:10px}.reel-grid aside label{margin:7px}.sw-reel .modal-foot .right{justify-content:flex-end}}

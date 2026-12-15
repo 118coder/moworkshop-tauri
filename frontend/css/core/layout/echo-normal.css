@@ -447,6 +447,26 @@ body[data-mode="normal"] .workspace {
   display: block;
 }
 
+.en-sprite-stack {
+  position: relative;
+  display: inline-block;
+  width: 100%;
+  height: 100%;
+}
+
+.cv-obj .en-sprite-stack {
+  width: auto;
+  height: auto;
+}
+
+.en-sprite-stack > img.overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .en-card .body .ph svg {
   width: 30px;
   height: 30px;
@@ -756,8 +776,13 @@ body[data-mode="normal"] .workspace {
   display: flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 0 4px;
+  width: 100%;
+  padding: 4px 0 5px;
   margin-bottom: 7px;
+  text-align: left;
+  cursor: pointer;
+  border-width: 0 0 1.5px 0;
+  border-style: solid;
 }
 
 .en-row {

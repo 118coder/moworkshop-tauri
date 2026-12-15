@@ -24,38 +24,19 @@
   z-index: 20;
 }
 
-.brand {
+.win-controls {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding-right: 4px;
+  gap: 2px;
+  flex: none;
+  margin-left: 2px;
+  padding-left: 6px;
+  border-left-width: 1px;
+  border-left-style: solid;
 }
 
-.brand-mark {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-}
-
-.brand-mark svg {
-  width: 19px;
-  height: 19px;
-}
-
-.brand-text {
-  display: flex;
-  flex-direction: column;
-}
-
-.brand-sub {
-  margin-top: 2px;
-}
-
-.brand-ver {
-  padding: 1px 4px;
-  margin-left: 1px;
-  align-self: flex-start;
+.win-controls[hidden] {
+  display: none;
 }
 
 .project-chip {
@@ -852,13 +833,50 @@ body.focus-stage .stage-area {
 }
 
 @media (max-width: 1280px) {
-.brand-sub {
-  display: none;
-}
 .compile-state {
   display: none;
 }
 .statusbar .hint {
+  display: none;
+}
+}
+
+@media (max-width: 1180px) {
+.topbar {
+  gap: 6px;
+  padding: 0 8px;
+}
+.topbar .project-chip {
+  min-width: 52px;
+  max-width: 132px;
+  padding: 0 7px;
+  gap: 5px;
+}
+.topbar .project-chip .fmt {
+  display: none;
+}
+.topbar .seg.mode-switch button svg {
+  display: none;
+}
+.topbar .top-actions {
+  gap: 2px;
+}
+.topbar .top-actions .sep {
+  margin: 0 2px;
+}
+}
+
+@media (max-width: 1000px) {
+.topbar .project-chip {
+  max-width: 88px;
+}
+.topbar #commandLanguage {
+  padding-inline: 6px;
+}
+.topbar #swWork span,
+.topbar #historyBtn,
+.topbar #aiBtn,
+.topbar #mcpBtn {
   display: none;
 }
 }

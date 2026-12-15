@@ -161,8 +161,10 @@ fn missing(app: &App, doc: &ProjectDoc) -> (usize, Vec<Link>, usize) {
         let path = item.value.as_str();
         if path.is_empty()
             || path.eq_ignore_ascii_case("none")
+            || path.eq_ignore_ascii_case("na")
             || path.starts_with('$')
-            || BUILTIN_MEDIA.contains(&path)
+            || BUILTIN_MEDIA.iter().any(|b| b.eq_ignore_ascii_case(path))
+            || crate::is_known_builtin_asset_path(path)
             || path.starts_with("@builtin/")
             || path.starts_with("data:")
             || path.starts_with("tone:")

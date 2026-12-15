@@ -44,6 +44,18 @@
     $('#codeInput').addEventListener('scroll', syncCodeScroll);
     $('#codeInput').addEventListener('focus', () => { codeBaseline = MW.historyDoc(); codeTouched = false; });
     $('#codeInput').addEventListener('blur', commitCodeBaseline);
+    $('#codeInput').addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      const ta = $('#codeInput');
+      const rect = ta.getBoundingClientRect();
+      const cs = getComputedStyle(ta);
+      const padTop = parseFloat(cs.paddingTop) || 12;
+      const lh = parseFloat(cs.lineHeight) || 20;
+      const total = ta.value.split('\n').length;
+      const line = clamp(Math.floor((e.clientY - rect.top + ta.scrollTop - padTop) / lh) + 1, 1, total);
+      MW.selectLine(line, { seek: true });
+      MW.Stage.showLinePreview?.(line, { x: e.clientX + 12, y: e.clientY + 12, pinned: true });
+    });
     for(const ev of ['compiled','doc'])MW.on(ev,()=>render({soft:false}));
     MW.on('selection', () => {
       if (!editing && MW.S.mode==='pro') {
@@ -390,6 +402,8 @@
     const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor;
     const idx = line || MW.S.selection.line || 0;
     MW.showContext(r.left, r.bottom || r.top, [
+      { label: '预览当帧画面', icon: 'eye', action: () => MW.Stage.showLinePreview?.(idx, { x: r.left + 14, y: (r.bottom || r.top) + 6, pinned: true }) },
+      { sep: true },
       { label: '在下方插入台词', icon: 'bubble', action: () => MW.insertLine(idx, '[崔允.冷淡]:新台词', '插入台词') },
       { label: '插入背景切换', icon: 'image', action: () => MW.insertLine(idx, '<background>:bg_study', '插入背景') },
       { label: '给这行加效果', icon: 'wand', action: () => (MW.Perf && MW.Perf.openAt ? MW.Perf.openAt(idx) : MW.Dialogs.openFxPalette(idx)) },

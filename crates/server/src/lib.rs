@@ -140,17 +140,28 @@ fn import_and_register(app: &App, path: &Path, episode: Option<&str>) -> Result<
         return Err("剧集不存在，请重新读取剧集".into());
     }
     let mut roots = rgpj::asset_roots(Path::new(&imported.root));
-    // 媒体里引用的绝对路径，把它们的父目录也纳入只读白名单（只针对本次打开的工程）
-    if let Ok(media) = moworkshop_kernel::media::parse_media_def(&imported.doc.media) {
-        for m in media {
-            if let Some(fp) = m.s("filepath").or_else(|| m.s("image")) {
-                if Path::new(fp).is_absolute() {
-                    if let Some(parent) = Path::new(fp).parent() {
-                        roots.push(parent.to_path_buf());
-                    }
+    // 媒体与剧本/角色立绘里引用的绝对路径，把它们的父目录也纳入只读白名单（只针对本次打开的工程）
+    let mut push_parent = |raw: &str| {
+        let clean_p = clean_user_path(raw);
+        let p = Path::new(&clean_p);
+        if p.is_absolute() {
+            if let Some(parent) = p.parent().filter(|d| d.parent().is_some()) {
+                let buf = parent.to_path_buf();
+                if !roots.contains(&buf) {
+                    roots.push(buf);
                 }
             }
         }
+    };
+    if let Ok(media) = moworkshop_kernel::media::parse_media_def(&imported.doc.media) {
+        for m in media {
+            if let Some(fp) = m.s("filepath").or_else(|| m.s("image")) {
+                push_parent(fp);
+            }
+        }
+    }
+    for link in media_links::collect(&imported.doc) {
+        push_parent(&link.value);
     }
     if let Ok(mut guard) = app.asset_roots.lock() {
         for r in roots {
@@ -1092,7 +1103,7 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
             let extra = req
                 .get("workshopPath")
                 .and_then(|v| v.as_str())
-                .map(str::trim)
+                .map(clean_user_path)
                 .filter(|s| !s.is_empty())
                 .map(PathBuf::from);
             json_ok(workshop::list_with_extra(&app.projects, extra.as_deref()))
@@ -1115,7 +1126,7 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
             let extra = req
                 .get("workshopPath")
                 .and_then(|v| v.as_str())
-                .map(str::trim)
+                .map(clean_user_path)
                 .filter(|s| !s.is_empty())
                 .map(PathBuf::from);
             match workshop::apply_with_extra(&app.projects, id, extra.as_deref()) {
@@ -1218,19 +1229,22 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
             json_ok(assistant(msg, &doc, line))
         }
         "/api/rgpj/open" => {
-            let path = req
-                .get("path")
-                .and_then(|v| v.as_str())
-                .map(PathBuf::from)
-                .or_else(|| {
-                    app.rgpj
-                        .lock()
-                        .ok()
-                        .and_then(|g| g.clone())
-                        .map(|s| PathBuf::from(s.source_path))
-                });
-            let Some(path) = path else {
-                return json_err(400, "E_NO_PATH", "请提供 .rgpj 的完整路径");
+            let path = match req.get("path").and_then(|v| v.as_str()) {
+                Some(raw) => match resolve_rgpj_path(raw) {
+                    Ok(Some(p)) => p,
+                    Ok(None) => return json_err(400, "E_NO_PATH", "请提供 .rgpj 的完整路径"),
+                    Err(e) => return json_err(400, "E_RGPJ", e),
+                },
+                None => match app
+                    .rgpj
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.clone())
+                    .map(|s| PathBuf::from(s.source_path))
+                {
+                    Some(p) => p,
+                    None => return json_err(400, "E_NO_PATH", "请提供 .rgpj 的完整路径"),
+                },
             };
             let ep = req.get("episode").and_then(|v| v.as_str());
             if req["inspectOnly"] == true {
@@ -1273,7 +1287,8 @@ fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<
             let src = req
                 .get("path")
                 .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
+                .map(clean_user_path)
+                .filter(|s| !s.is_empty())
                 .or_else(|| state.as_ref().map(|s| s.source_path.clone()))
                 .unwrap_or_default();
             if src.is_empty() {
@@ -1766,9 +1781,122 @@ fn media_roots(app: &App) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
+/// 清理用户输入或剪贴板复制的本机路径（去除空白、零宽/方向控制符及外层单双引号/中文弯引号）。
+pub(crate) fn clean_user_path(raw: &str) -> String {
+    fn trim_hidden(s: &str) -> &str {
+        s.trim().trim_matches(|c: char| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '\u{feff}' | '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{200e}' | '\u{200f}'
+                        | '\u{202a}'..='\u{202e}'
+                )
+        })
+    }
+    let mut cur = trim_hidden(raw);
+    loop {
+        let next = cur
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .or_else(|| cur.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+            .or_else(|| cur.strip_prefix('“').and_then(|s| s.strip_suffix('”')))
+            .or_else(|| cur.strip_prefix('‘').and_then(|s| s.strip_suffix('’')));
+        match next {
+            Some(inner) => cur = trim_hidden(inner),
+            None => break,
+        }
+    }
+    cur.trim_matches(|c| matches!(c, '"' | '“' | '”'))
+        .trim()
+        .to_string()
+}
+
+/// 解析用户传入的 `.rgpj` 路径；若指向包含唯一 `.rgpj` 的文件夹则自动定位该工程文件。
+fn resolve_rgpj_path(raw: &str) -> Result<Option<PathBuf>, String> {
+    let cleaned = clean_user_path(raw);
+    if cleaned.is_empty() {
+        return Ok(None);
+    }
+    let path = PathBuf::from(&cleaned);
+    if path.is_dir() {
+        let mut found = Vec::new();
+        if let Ok(rd) = fs::read_dir(&path) {
+            for ent in rd.flatten() {
+                let p = ent.path();
+                if p.is_file()
+                    && p.extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| e.eq_ignore_ascii_case("rgpj"))
+                {
+                    found.push(p);
+                }
+            }
+        }
+        return match found.len() {
+            1 => Ok(found.into_iter().next()),
+            0 => Err(format!("文件夹里未找到 .rgpj 工程文件：{}", path.display())),
+            n => Err(format!(
+                "该文件夹里有 {n} 个 .rgpj 文件，请选择具体的 .rgpj 工程文件"
+            )),
+        };
+    }
+    Ok(Some(path))
+}
+
+/// 回声工坊随软件自带的内置 `./assets/...` 资源白名单（含大字体默认值与音频节拍）。
+pub(crate) fn is_known_builtin_asset_path(raw: &str) -> bool {
+    let norm = clean_user_path(raw).replace('\\', "/").to_ascii_lowercase();
+    let rel = norm.strip_prefix("./").unwrap_or(&norm);
+    matches!(
+        rel,
+        "assets/icon.png"
+            | "assets/heart.png"
+            | "assets/heart_shape.png"
+            | "assets/cover.jpg"
+            | "assets/se_dice.wav"
+            | "assets/se_duck.ogg"
+            | "assets/se_duck.wav"
+            | "assets/se_toast.wav"
+            | "assets/beats/da.wav"
+            | "assets/beats/dang.wav"
+            | "assets/beats/ka.wav"
+            | "assets/beats/zi.wav"
+            | "assets/sourcehansanscn-regular.otf"
+            | "assets/sourcehanserifsc-heavy.otf"
+            | "assets/sarasa-mono-sc-regular.ttf"
+    )
+}
+
+/// 当工程目录里没有自备 `./assets/<rel>` 时，回落到摸工坊内置回声资产目录。
+fn echo_builtin_asset(frontend: &Path, raw: &str) -> Option<PathBuf> {
+    let norm = clean_user_path(raw).replace('\\', "/");
+    let rel = norm
+        .strip_prefix("./assets/")
+        .or_else(|| norm.strip_prefix("assets/"))?;
+    let rel_path = Path::new(rel);
+    if rel.is_empty()
+        || rel_path
+            .components()
+            .any(|c| !matches!(c, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    let assets_dir = canonical(&frontend.join("assets"))?;
+    for candidate in [assets_dir.join("echo").join(rel_path), assets_dir.join(rel_path)] {
+        if let Some(canon) = canonical(&candidate) {
+            if canon.is_file() && canon.starts_with(&assets_dir) {
+                return Some(canon);
+            }
+        }
+    }
+    None
+}
+
 /// 把素材地址（`@/相对`、`./相对`、绝对路径、或工程目录下的相对路径）解成磁盘上的真实路径，
 /// 并确认它在已打开工程的目录里。
 fn asset_target(app: &App, raw: &str) -> Result<PathBuf, (u16, &'static str, String)> {
+    let cleaned = clean_user_path(raw);
+    let raw = cleaned.as_str();
     // Saved takes have absolute RGL-compatible paths. Only expose files from this application's voice bank.
     let path = Path::new(raw);
     if path.is_absolute()
@@ -1819,6 +1947,9 @@ fn asset_target(app: &App, raw: &str) -> Result<PathBuf, (u16, &'static str, Str
                 return Ok(file);
             }
         }
+        if let Some(builtin) = echo_builtin_asset(&app.frontend, raw) {
+            return Ok(builtin);
+        }
         return Err((403, "E_NO_ROOT", "还没有打开过带素材的工程".into()));
     }
     // 相对路径按「最近打开的工程」算；没记录时退回第一个登记的目录
@@ -1840,28 +1971,39 @@ fn asset_target(app: &App, raw: &str) -> Result<PathBuf, (u16, &'static str, Str
         // 光写文件名的按工程目录算
         root.join(&p)
     };
-    let canon = canonical(&target).ok_or_else(|| {
-        (
-            404,
-            "E_ASSET_404",
-            format!("素材不存在：{}", target.display()),
-        )
-    })?;
-    let allowed = app
-        .source_files
-        .lock()
-        .is_ok_and(|files| files.contains(&canon))
-        || roots
-            .iter()
-            .any(|r| canon.starts_with(canonical(r).unwrap_or_else(|| r.clone())));
-    if !allowed {
-        return Err((
-            403,
-            "E_ASSET_DENIED",
-            "这个路径不在已打开的工程目录里".into(),
-        ));
+    let check_allowed = |canon: &PathBuf| {
+        app.source_files
+            .lock()
+            .is_ok_and(|files| files.contains(canon))
+            || roots
+                .iter()
+                .any(|r| canon.starts_with(canonical(r).unwrap_or_else(|| r.clone())))
+    };
+    match canonical(&target) {
+        Some(canon) if check_allowed(&canon) => Ok(canon),
+        Some(_) => {
+            if let Some(builtin) = echo_builtin_asset(&app.frontend, raw) {
+                Ok(builtin)
+            } else {
+                Err((
+                    403,
+                    "E_ASSET_DENIED",
+                    "这个路径不在已打开的工程目录里".into(),
+                ))
+            }
+        }
+        None => {
+            if let Some(builtin) = echo_builtin_asset(&app.frontend, raw) {
+                Ok(builtin)
+            } else {
+                Err((
+                    404,
+                    "E_ASSET_404",
+                    format!("素材不存在：{}", target.display()),
+                ))
+            }
+        }
     }
-    Ok(canon)
 }
 
 pub(crate) fn has_wildcard(s: &str) -> bool {
@@ -1957,7 +2099,7 @@ fn nat_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 pub(crate) fn resolve_wildcard_files(app: &App, raw: &str) -> Result<Vec<PathBuf>, String> {
-    let norm = raw.trim().trim_matches(['\'', '"']).replace('\\', "/");
+    let norm = clean_user_path(raw).replace('\\', "/");
     let (dir_raw, pat) = norm
         .rsplit_once('/')
         .map(|(d, f)| (if d.is_empty() { "/" } else { d }, f))
@@ -2480,3 +2622,90 @@ fn assistant(msg: &str, doc: &ProjectDoc, line: usize) -> Value {
 mod mcp;
 pub use mcp::Headless;
 use mcp::{mcp_handle, mcp_tools};
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn clean_user_path_strips_quotes_spaces_and_bidi_marks() {
+        assert_eq!(
+            clean_user_path(r#" "D:\跑团\朝夜之馆 2760367610\工程\朝夜之馆\朝夜之馆.rgpj" "#),
+            r"D:\跑团\朝夜之馆 2760367610\工程\朝夜之馆\朝夜之馆.rgpj"
+        );
+        assert_eq!(
+            clean_user_path("\u{202a}“D:\\跑团\\朝夜之馆 2760367610\\工程.rgpj”\u{feff}"),
+            r"D:\跑团\朝夜之馆 2760367610\工程.rgpj"
+        );
+        assert_eq!(
+            clean_user_path("  'D:/a b/c.rgpj'  "),
+            "D:/a b/c.rgpj"
+        );
+    }
+
+    #[test]
+    fn rgpj_open_endpoint_accepts_quoted_chinese_path_with_spaces() {
+        let base = std::env::temp_dir().join(format!("mw-rgpj-test-{}", std::process::id()));
+        let dir = base.join("跑团").join("朝夜之馆 2760367610").join("工程").join("朝夜之馆");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("朝夜之馆.rgpj");
+        let sample_rgpj = json!({
+            "config": {"Name": "朝夜之馆", "Width": 1920, "Height": 1080, "frame_rate": 30},
+            "media": {"static": {}},
+            "charactor": {"static": {}, "dynamic": {}},
+            "logfile": {"第一集": {"0": {"type": "wait", "time": 1.0}}}
+        });
+        fs::write(&file, serde_json::to_string(&sample_rgpj).unwrap()).unwrap();
+
+        let app = Arc::new(App {
+            frontend: base.clone(),
+            projects: base.clone(),
+            last: Mutex::new(None),
+            asset_roots: Mutex::new(Vec::new()),
+            source_files: Mutex::new(std::collections::HashSet::new()),
+            search_roots: Vec::new(),
+            current_root: Mutex::new(None),
+            rgpj: Mutex::new(None),
+            started: Instant::now(),
+        });
+        let quoted = format!("\"{}\"", file.display());
+        let (_st, _ct, body) = route_post("/api/rgpj/open", json!({"path": quoted, "inspectOnly": true}), &app);
+        let res: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(res["ok"], true, "{res}");
+        assert_eq!(res["episode"], "第一集");
+
+        // 目录路径也能自动解析其中唯一 .rgpj
+        let (_st2, _ct2, body2) = route_post("/api/rgpj/open", json!({"path": format!("\"{}\"", dir.display()), "inspectOnly": true}), &app);
+        let res2: Value = serde_json::from_slice(&body2).unwrap();
+        assert_eq!(res2["ok"], true, "{res2}");
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn builtin_echo_assets_resolve_and_are_not_missing_in_relink() {
+        let base = std::env::temp_dir().join(format!("mw-builtin-asset-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let frontend = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../frontend");
+        let mut doc = kproject::sample_doc();
+        doc.media = "主富文本 = RichText(sub_icon=['./assets/icon.png'])\n血条 = HPLabel(fg_path='./assets/heart.png',bg_path='./assets/heart_shape.png')".into();
+        let app = Arc::new(App {
+            frontend,
+            projects: base.clone(),
+            last: Mutex::new(Some(doc.clone())),
+            asset_roots: Mutex::new(vec![base.clone()]),
+            source_files: Mutex::new(std::collections::HashSet::new()),
+            search_roots: Vec::new(),
+            current_root: Mutex::new(Some(base.clone())),
+            rgpj: Mutex::new(None),
+            started: Instant::now(),
+        });
+        let resolved = asset_target(&app, "./assets/icon.png").expect("内置 ./assets/icon.png 应能解析");
+        assert!(resolved.is_file());
+        let chk = relink::check(&app);
+        assert_eq!(chk["missing"].as_array().map(|a| a.len()), Some(0), "不应把内置图标判成缺失：{chk}");
+        let _ = fs::remove_dir_all(&base);
+    }
+}

@@ -19,10 +19,12 @@
     const animation = row.animation?.trim();
     const bound = animation && animation !== 'NA' && Object.hasOwn(media, animation) ? media[animation] : '';
     const key = pmap[subtype || 'default'] || pmap.default || Object.values(pmap)[0] || bound || '';
+    const normKey = key && !MW.isBuiltinMedia?.(key) ? key.replace(/^char:/, '').replace(/^(liu|cui)$/, '$1-normal') : '';
     return {
       ...row,
       color: row.color || '#7FB3D5',
-      portraitPath: key ? MW.assetURL(key.replace(/^char:/,'').replace(/^(liu|cui)$/,'$1-normal')) : '',
+      portraitKey: normKey,
+      portraitPath: normKey && !MW.hasWildcard?.(normKey) ? MW.assetURL(normKey) : '',
       variants: rows.map((r) => r.subtype),
     };
   };
@@ -141,6 +143,7 @@
     else if (tab === 'style') html += styleHTML();
     else if (tab === 'layers') html += layersHTML();
     if(body._lastLibrary!==html){body.innerHTML=html;body._lastLibrary=html;}
+    MW.hydrateWildcardImgs?.(body);
     body.scrollTop = body.dataset.scroll ? Number(body.dataset.scroll) : body.scrollTop;
     // 场景缩略图
     $$('[data-bg-thumb]', body).forEach((cv) => {
@@ -165,9 +168,11 @@
       const info = MW.charInfo(name);
       const variants = MW.variantsOf(name);
       const done = !!info?.portraitPath;
-      const avatar = info && info.portraitPath
-        ? `<img src="${esc(info.portraitPath)}" loading="lazy" decoding="async" alt="" onerror="this.style.display='none'">`
-        : `<span class="ph">${esc(name.slice(0, 1))}</span>`;
+      const avatar = info?.portraitKey
+        ? MW.imgAttrs(info.portraitKey, '', 'loading="lazy" decoding="async" onerror="this.style.display=\'none\'"')
+        : info?.portraitPath
+          ? `<img src="${esc(info.portraitPath)}" loading="lazy" decoding="async" alt="" onerror="this.style.display='none'">`
+          : `<span class="ph">${esc(name.slice(0, 1))}</span>`;
       return `<div class="cast-card ${lastChar === name ? 'selected' : ''}" data-char="${esc(name)}">
         <div class="cast-face">${avatar}</div>
         <div class="cast-info">
@@ -194,9 +199,9 @@
     const list = bgs();
     const cards = list.map((name) => {
       const path = assetPath(name);
-      const real = MW.isFilePath(path) || /\.(png|jpe?g|webp)$/i.test(path);
+      const real = !MW.isBuiltinMedia?.(path) && (MW.isFilePath(path) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(path));
       const media = real
-        ? `<img src="${esc(MW.assetURL(path))}" loading="lazy" decoding="async" alt="" style="width:100%;height:100%;object-fit:cover">`
+        ? MW.imgAttrs(path, '', 'loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover"')
         : `<canvas data-bg-thumb="${esc(path)}" width="160" height="90"></canvas>`;
       return `<div class="asset-card" data-act="bg" data-name="${esc(name)}" title="${esc(name)}">
         <div class="asset-thumb">${media}</div>

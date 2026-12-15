@@ -27,10 +27,22 @@
   function niceName(s) { return String(s || '').replace(/^bg:/, '').replace(/\.[a-z]+$/i, ''); }
   const icon = (id, cls = '') => `<svg${cls ? ` class="${cls}"` : ''} aria-hidden="true"><use href="#i-${id}"/></svg>`;
   const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const cleanPath = (s) => {
+    const stripMarks = (v) => String(v == null ? '' : v)
+      .replace(/[\uFEFF\u200B-\u200F\u202A-\u202E]/g, '')
+      .trim();
+    let cur = stripMarks(s);
+    while (cur.length >= 2) {
+      const m = cur.match(/^(?:"(.*)"|'(.*)'|“(.*)”|‘(.*)’)$/s);
+      if (!m) break;
+      cur = stripMarks(m[1] ?? m[2] ?? m[3] ?? m[4] ?? '');
+    }
+    return cur.replace(/^["“”]+|["“”]+$/g, '').trim();
+  };
 
   MW.$ = $; MW.$$ = $$; MW.clamp = clamp; MW.esc = esc; MW.clone = clone;
   MW.uid = uid; MW.debounce = debounce; MW.fmtTime = fmtTime; MW.fmtDur = fmtDur; MW.niceName = niceName;
-  MW.icon = icon; MW.escapeRe = escapeRe;
+  MW.icon = icon; MW.escapeRe = escapeRe; MW.cleanPath = cleanPath;
 
   /* ---------------- 事件 ---------------- */
   const handlers = new Map();
@@ -201,23 +213,85 @@
     sample: () => request('/api/sample', undefined, 15000),
   });
 
-  /** 素材地址：绝对路径 / @/ 相对路径统一走本地只读通道；短键仍用演示素材 */
+  /** 回声内置逻辑关键字（非磁盘文件）；含通配符序列判断与首帧异步解析。 */
+  MW.BUILTIN_MEDIA = new Set(['black', 'white', 'greenscreen', 'notetext', 'empty', 'none', 'na']);
+  MW.isBuiltinMedia = (key) => {
+    const raw = String(key == null ? '' : key).trim();
+    if (!raw) return true;
+    if (/^prop:/i.test(raw)) return true;
+    return MW.BUILTIN_MEDIA.has(raw.toLowerCase());
+  };
+  MW.hasWildcard = (key) => {
+    const k = String(key || '').trim();
+    if (!k) return false;
+    const fname = k.split(/[\\/]/).pop() || k;
+    return fname.includes('*') || fname.includes('?') || (fname.includes('[') && fname.includes(']'));
+  };
+
+  const wcFirstFrameCache = new Map();
+  MW.firstFrameURL = async (key) => {
+    const raw = String(key || '').trim();
+    if (!raw || MW.isBuiltinMedia(raw)) return '';
+    if (!MW.hasWildcard(raw)) return MW.assetURL(raw);
+    const cacheKey = `${S.source?.path || ''}::${raw}`;
+    if (wcFirstFrameCache.has(cacheKey)) return wcFirstFrameCache.get(cacheKey);
+    const p = (async () => {
+      try {
+        const r = await API.assetFrames(raw);
+        const first = Array.isArray(r?.frames) && r.frames.length ? r.frames[0] : '';
+        return first ? MW.assetURL(first) : '';
+      } catch {
+        return '';
+      }
+    })();
+    wcFirstFrameCache.set(cacheKey, p);
+    return p;
+  };
+  MW.hydrateWildcardImgs = (root) => {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('img[data-wildcard-src]').forEach((img) => {
+      const raw = img.dataset.wildcardSrc;
+      if (!raw) return;
+      MW.firstFrameURL(raw).then((url) => {
+        if (url && img.isConnected && img.dataset.wildcardSrc === raw) {
+          img.style.display = '';
+          img.src = url;
+        }
+      });
+    });
+  };
+  MW.imgAttrs = (key, cls, extra = '') => {
+    const raw = String(key || '').trim();
+    if (!raw || MW.isBuiltinMedia(raw)) return '';
+    if (MW.hasWildcard(raw)) {
+      return `<img class="${cls || ''}" data-wildcard-src="${esc(raw)}" alt="" ${extra}>`;
+    }
+    return `<img class="${cls || ''}" src="${esc(MW.assetURL(raw))}" alt="" ${extra}>`;
+  };
+
+  /** 素材地址：绝对路径 / @/ / ./ 相对路径统一走本地只读通道；内置逻辑键返回空 */
   MW.assetURL = (key) => {
     if (!key) return '';
-    let k = String(key);
+    let k = String(key).trim();
+    if (!k || MW.isBuiltinMedia(k)) return '';
+    if (/^char:/i.test(k)) k = k.slice(5);
     // 「读取剧集」也会暂时让服务登记另一本工程，正在排练的 @/ 素材仍应来自当前工程。
     if(k.startsWith('@/') && S.source?.path){
       const file = S.source.path.replace(/\\/g,'/');
       if(file.includes('/'))k=file.slice(0,file.lastIndexOf('/')+1)+k.slice(2);
     }
     if (/^(https?:|data:|blob:)/i.test(k)) return k;
-    if (/^[A-Za-z]:[\\/]/.test(k) || k.startsWith('/') || k.startsWith('@/')) {
+    if (/^[A-Za-z]:[\\/]/.test(k) || k.startsWith('/') || k.startsWith('@/') || /^\.[\\/]/.test(k)) {
       return '/api/asset?path=' + encodeURIComponent(k.replace(/\\/g, '/'));
     }
-    if (/\.(png|jpe?g|webp|gif|wav|mp3|ogg|m4a|flac|aac|opus|mp4|webm|mov)$/i.test(k)) return '/api/asset?path=' + encodeURIComponent(k);
+    if (/\.(png|jpe?g|webp|gif|bmp|wav|mp3|ogg|m4a|flac|aac|opus|mp4|webm|mov)$/i.test(k)) return '/api/asset?path=' + encodeURIComponent(k.replace(/\\/g, '/'));
     return 'assets/portraits/' + k + '.png';
   };
-  MW.isFilePath = (key) => /^[A-Za-z]:[\\/]/.test(String(key || '')) || String(key || '').startsWith('@/');
+  MW.isFilePath = (key) => {
+    const k = String(key || '').trim();
+    if (!k || MW.isBuiltinMedia(k)) return false;
+    return /^[A-Za-z]:[\\/]/.test(k) || k.startsWith('@/') || /^\.[\\/]/.test(k);
+  };
 
   /* ---------------- 文档操作 ---------------- */
   // 时轴、卡片和检索经常在一次绘制里按行读上千次。按原文缓存；可写数组仍逐次复制。
@@ -240,6 +314,17 @@
       for(const s of S.tl.segments){const prev=byLine.get(s.line);if(!prev||(!prev.frames&&s.frames>0))byLine.set(s.line,s);}
     }
     return byLine.get(line)||null;
+  };
+  /** 找某一行最贴近的画面段：精确命中优先，空白/注释行回退到最近的上一条有效段，再退首段。 */
+  MW.segmentForScriptLine = line => {
+    const exact = MW.segmentOfLine(line);
+    if (exact && (exact.frames > 0 || exact.scene)) return exact;
+    const segs = S.tl?.segments || [];
+    let best = null;
+    for (const s of segs) {
+      if ((s.line || 0) <= line && (s.frames > 0 || !best)) best = s;
+    }
+    return best || segs[0] || null;
   };
   /** 某一行指令在时间轴上的起止（叠加在别的指令上的演出没有自己的画面段，也能查到） */
   MW.stmtOfLine = (line) => (S.tl && S.tl.stmts ? S.tl.stmts[line - 1] || null : null);

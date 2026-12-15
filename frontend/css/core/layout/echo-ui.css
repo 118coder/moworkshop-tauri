@@ -90,29 +90,6 @@ body::before {
   padding: 0 10px;
 }
 
-.topbar .brand {
-  gap: 6px;
-  padding-right: 2px;
-}
-
-.topbar .brand-mark {
-  width: 20px;
-  height: 20px;
-}
-
-.topbar .brand-mark svg {
-  width: 14px;
-  height: 14px;
-}
-
-.topbar .brand-text {
-  display: none;
-}
-
-.topbar .brand-ver {
-  display: none;
-}
-
 .topbar .project-chip {
   height: 22px;
   padding: 0 8px;

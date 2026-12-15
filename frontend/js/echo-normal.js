@@ -74,7 +74,7 @@
     tabs: [], active: '', sel: null, selDiff: null,
     filter: '', normalOnly: false, swapFrom: null,
     pickPos: false, pickKey: 'pos', lineSel: 0, page: 0,
-    charOpen: {}, fold: {}, menu: null, ready: false,
+    charOpen: {}, fold: {}, groupFold: {}, menu: null, ready: false,
     ipwSel: null, multi: [], attrClip: null, clipMedia: [], fixed: null, canvasFull: false,
   };
   let root = null;
@@ -781,6 +781,7 @@
     `;
     bind();
     bindAttrDialog();
+    MW.hydrateWildcardImgs?.(root);
     restoreScroll(sc);
     // 仅在显示层解析内置逻辑键，保留媒体定义原文，缩略图与舞台共用一套绘制。
     root.querySelectorAll('canvas[data-en-prop]').forEach(cv=>MW.Stage.propThumb(cv,cv.dataset.enProp));
@@ -1319,21 +1320,51 @@
   }
 
   function displayImage(path, selection) {
+    if (!path || MW.isBuiltinMedia?.(path)) return '';
     if (!/^char:/.test(path)) return path;
     const variant = selection && portraitOf(selection.name, selection.diff);
-    return variant && !/^char:/.test(variant) ? variant : path.slice(5).replace(/^(liu|cui)$/,'$1-normal');
+    return variant && !/^char:/.test(variant) ? variant : path.slice(5).replace(/^(liu|cui)$/, '$1-normal');
+  }
+  function isImagePath(p) {
+    const k = String(p || '').trim();
+    if (!k || MW.isBuiltinMedia?.(k)) return false;
+    return /\.(png|jpe?g|webp|gif|bmp)$/i.test(k);
+  }
+  function groupedPreviewPath(m) {
+    const subs = Array.isArray(m?.args?.subanimation_list) ? m.args.subanimation_list : [];
+    for (const sref of subs) {
+      const cname = String(sref || '').trim().replace(/^\$/, '');
+      if (!cname || cname === 'None') continue;
+      const sub = S.media.find((x) => x.name === cname);
+      if (sub) {
+        const p = displayImage(sub.args?.filepath || sub.args?.image || '');
+        if (p) return p;
+      }
+    }
+    return '';
+  }
+  function spriteCompositeHTML(m, path, extraAttrs = '', selection = null) {
+    const a = m?.args || {};
+    const base = path ? displayImage(path, selection) : (m?.type === 'GroupedAnimation' ? groupedPreviewPath(m) : '');
+    if (!base) return '';
+    const baseImg = MW.imgAttrs(base, '', extraAttrs);
+    if (m?.type !== 'Sprite') return baseImg;
+    const eye = a.eyepath && a.eyepath !== 'None' && !MW.isBuiltinMedia?.(a.eyepath) ? a.eyepath : '';
+    const mouth = a.mouthpath && a.mouthpath !== 'None' && !MW.isBuiltinMedia?.(a.mouthpath) ? a.mouthpath : '';
+    if (!eye && !mouth) return baseImg;
+    return `<div class="en-sprite-stack">${baseImg}${eye ? MW.imgAttrs(eye, 'overlay', 'draggable="false"') : ''}${mouth ? MW.imgAttrs(mouth, 'overlay', 'draggable="false"') : ''}</div>`;
   }
   function cardHTML(m, i, t) {
     const meta = TYPE_META[m.type] || { label: m.type, color: '#d4529c', icon: 'layers' };
     const source = m.args.filepath || m.args.image || '';
     const path = displayImage(source);
-    const isImg = /^char:/.test(source) || path && /\.(png|jpe?g|webp|gif|bmp)$/i.test(path);
+    const isImg = /^char:/.test(source) || isImagePath(path) || (m.type === 'GroupedAnimation' && !!groupedPreviewPath(m));
     const fit = m.type === 'Background' ? 'cover' : 'contain';
     const sel = (S.multi.indexOf(m.name) >= 0 || (S.sel && S.sel.name === m.name)) ? 'sel' : '';
     let body;
     if (m.type === 'Background' && /^bg:/.test(path)) body = `<canvas data-en-bg="${esc(path)}" width="384" height="216"></canvas>`;
     else if (/^prop:/.test(source)) body=`<canvas data-en-prop="${esc(source)}" width="384" height="216"></canvas>`;
-    else if (isImg) body = `<img loading="lazy" src="${esc(MW.assetURL(path))}" alt="" style="object-fit:${fit}" onerror="this.style.display='none'">`;
+    else if (isImg) body = spriteCompositeHTML(m, source, `loading="lazy" style="object-fit:${fit}" onerror="this.style.display='none'"`);
     else if (['Text', 'RichText', 'StrokeText', 'HPLabel'].includes(m.type)) {
       body = `<div class="card-text-preview" style="color:${rgbaOf(m.args.color, 'var(--fg-1)')}">测试文本 Aa 123</div>`;
     } else if (['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow'].includes(m.type)) {
@@ -1354,12 +1385,14 @@
   }
   function diffCardHTML(name, diff, i) {
     const am = animMediaOf(name, diff);
-    const p = displayImage(am?.args.filepath || portraitOf(name, diff), { name, diff });
+    const rawSource = am?.args?.filepath || portraitOf(name, diff) || '';
+    const p = displayImage(rawSource, { name, diff });
+    const composite = spriteCompositeHTML(am, rawSource, 'loading="lazy" onerror="this.style.display=\'none\'"', { name, diff });
     const selected=pickedDiffs.has(diffId(name,diff));
     const sel = selected || (!pickedDiffs.size && S.selDiff?.name===name && S.selDiff.diff===diff) ? 'sel' : '';
     return `<button class="en-card ${sel}" data-diffcard="${i}" aria-pressed="${selected}" title="Ctrl 加选 · Shift 连选 · Ctrl+A 全选本角色 · 总表可跨角色批改">${selected?'<span class="diff-tick">✓</span>':''}
       <div class="head en-card-head"><span class="en-card-kind" style="--kind:#d4529c"></span><span class="en-card-title">${esc(name)} ${i + 1} ${esc(diff)}</span></div>
-      <div class="body">${p ? `<img loading="lazy" src="${esc(MW.assetURL(p))}" alt="" onerror="this.style.display='none'">` : `<div class="ph">${icon('user')}</div>`}</div>
+      <div class="body">${composite || (p ? MW.imgAttrs(p, '', 'loading="lazy" onerror="this.style.display=\'none\'"') : `<div class="ph">${icon('user')}</div>`)}</div>
     </button>`;
   }
 
@@ -1551,11 +1584,15 @@
     }
     if (/^prop:/.test(source)) return `<canvas data-en-prop="${esc(source)}" width="320" height="260"></canvas>`;
     const path = displayImage(source, !S.fixed && S.selDiff);
-    if (ty === 'Animation' && (/^char:/.test(source) || /^(liu|cui)-[a-z]+$/.test(path))) {
+    if ((ty === 'Animation' || ty === 'Sprite') && (/^char:/.test(source) || /^(liu|cui)-[a-z]+$/.test(path) || isImagePath(path))) {
       const height = Math.max(1, Number(a.height) || 1000);
-      return `<img src="${esc(MW.assetURL(path))}" height="${height}" draggable="false" alt="">`;
+      return spriteCompositeHTML(obj, source, `height="${height}" draggable="false"`, !S.fixed && S.selDiff);
     }
-    const hasImg = path && /\.(png|jpe?g|webp|gif|bmp)$/i.test(path);
+    if (ty === 'GroupedAnimation') {
+      const gHtml = spriteCompositeHTML(obj, '', 'draggable="false"');
+      if (gHtml) return gHtml;
+    }
+    const hasImg = isImagePath(path);
     if (['Text', 'RichText', 'StrokeText', 'HPLabel'].includes(ty)) {
       const size = Number(a.fontsize) || 40;
       const txt = ty === 'HPLabel' ? (a.marker || 'A/B').replace('A', '5').replace('B', '10') : '测试文本 Aa 123';
@@ -1564,7 +1601,7 @@
       return `<div class="cv-demo-text" style="font-size:${size}px;color:${color};${edge}">${esc(txt)}</div>`;
     }
     if (['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow'].includes(ty)) {
-      if (hasImg) return `<img src="${esc(MW.assetURL(path))}" draggable="false" alt="">`;
+      if (hasImg) return MW.imgAttrs(path, '', 'draggable="false"');
       return `<div class="cv-demo-bubble">测试气泡文本<br>Test Bubble</div>`;
     }
     if (ty === 'PosGrid') {
@@ -1597,7 +1634,7 @@
     if (ty === 'Audio' || ty === 'BGM') {
       return `<div class="cv-demo-audio">${icon(ty === 'BGM' ? 'music' : 'volume')}<span>${esc(obj.name)}</span></div>`;
     }
-    if (hasImg) return `<img src="${esc(MW.assetURL(path))}" draggable="false" alt="">`;
+    if (hasImg) return MW.imgAttrs(path, '', 'draggable="false"');
     return `<div class="ph">${icon((TYPE_META[ty] || {}).icon || 'layers')}</div>`;
   }
   function canvasHTML() {
@@ -1687,8 +1724,9 @@
   function propsHTML(t) {
     if (t && t.kind === 'char') return diffPropsHTML(t);
     if (!S.sel) {
-      return `<div class="en-group"><div class="en-group-head">基本信息</div>
-        <div class="en-row"><label>提示</label><div class="val plain">从中间选一个材料</div></div></div>`;
+      return group('基本信息', [
+        '<div class="en-row"><label>提示</label><div class="val plain">从中间选一个材料</div></div>',
+      ]);
     }
     const m = S.sel;
     const a = m.args || {};
@@ -1724,78 +1762,94 @@
       return groups.join('');
     }
     if (['Text', 'StrokeText', 'RichText', 'HPLabel'].includes(ty)) {
-      const fontRows = [
+      groups.push(group('字体', [
         pathRow('字体路径', 'fontfile', a.fontfile),
         numRow('字号', a.fontsize, 'fontsize', 1),
         colorRow('颜色', 'color', a.color),
         numRow('单行字数', a.line_limit, 'line_limit', 1),
-      ];
+      ]));
       if (ty === 'StrokeText') {
-        fontRows.push(colorRow('描边颜色', 'edge_color', a.edge_color));
-        fontRows.push(numRow('描边宽度', a.edge_width, 'edge_width', 1));
-        fontRows.push(selectRow('投影方向', 'projection', a.projection || 'C', ['C', 'E', 'W', 'N', 'S', 'NE', 'NW', 'SE', 'SW']));
+        groups.push(group('描边', [
+          colorRow('描边颜色', 'edge_color', a.edge_color),
+          numRow('描边宽度', a.edge_width, 'edge_width', 1),
+          selectRow('投影方向', 'projection', a.projection || 'C', ['C', 'E', 'W', 'N', 'S', 'NE', 'NW', 'SE', 'SW']),
+        ]));
       }
       if (ty === 'RichText') {
-        fontRows.push(numRow('图标缩放', a.scale, 'scale', 0.1));
-        fontRows.push(listRow('图标键', 'sub_key', a.sub_key));
-        fontRows.push(listRow('图标文件', 'sub_icon', a.sub_icon));
+        groups.push(group('富文本图标', [
+          numRow('图标缩放', a.scale, 'scale', 0.1),
+          listRow('图标键', 'sub_key', a.sub_key),
+          listRow('图标文件', 'sub_icon', a.sub_icon),
+        ]));
       }
       if (ty === 'HPLabel') {
-        fontRows.push(row('标记格式', a.marker || 'A/B', [btn('输入', 'edit:marker')]));
-        fontRows.push(pathRow('前景图', 'fg_path', a.fg_path));
-        fontRows.push(pathRow('背景图', 'bg_path', a.bg_path));
-        fontRows.push(selectRow('对齐', 'align', a.align || 'left', ['left', 'center', 'right']));
-        fontRows.push(numRow('宽度', a.width, 'width', 1));
-        fontRows.push(numRow('重复', a.repeat, 'repeat', 1));
+        groups.push(group('血条', [
+          row('标记格式', a.marker || 'A/B', [btn('输入', 'edit:marker')]),
+          pathRow('前景图', 'fg_path', a.fg_path),
+          pathRow('背景图', 'bg_path', a.bg_path),
+          selectRow('对齐', 'align', a.align || 'left', ['left', 'center', 'right']),
+          numRow('宽度', a.width, 'width', 1),
+          numRow('重复', a.repeat, 'repeat', 1),
+        ]));
       }
-      groups.push(group('字体', fontRows));
       return groups.join('');
     }
     if (['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow'].includes(ty)) {
-      const b = [
-        pathRow('气泡图片', 'filepath', a.filepath),
+      const boxTitle = ty === 'ChatWindow' ? '聊天窗' : ty === 'Balloon' ? '气球' : ty === 'DynamicBubble' ? '动态气泡' : '气泡';
+      groups.push(group(boxTitle, [
+        pathRow('底图', 'filepath', a.filepath),
         numRow('缩放', a.scale, 'scale', 0.01),
-        posRow('底图位置', 'pos', a.pos),
-      ];
+        posRow('位置', 'pos', a.pos),
+      ]));
       if (ty !== 'ChatWindow') {
-        b.push(refRow('主文本', 'Main_Text', a.Main_Text, 'Text', true));
-        b.push(numRow('主文本行距', a.line_distance, 'line_distance', 0.1));
-        b.push(numRow('预估行数', a.line_num_est, 'line_num_est', 1));
-        if (ty === 'Balloon') {
-          b.push(listRow('头文本', 'Header_Text', a.Header_Text));
-          b.push(listRow('头文本位置', 'ht_pos', a.ht_pos));
-          b.push(listRow('头文本旋转', 'ht_rotate', a.ht_rotate));
-          b.push(listRow('头文本目标', 'ht_target', a.ht_target));
-          b.push(listRow('头文本对齐', 'head_align', a.head_align));
-        } else {
-          b.push(refRow('头文本', 'Header_Text', a.Header_Text, 'Text', true));
-          b.push(posRow('头文本位置', 'ht_pos', a.ht_pos));
-          b.push(numRow('头文本旋转', a.ht_rotate, 'ht_rotate', 1));
-          b.push(selectRow('头文本目标', 'ht_target', a.ht_target || 'Name', [{ v: 'Name', t: 'Name' }, { v: '显示名', t: '显示名' }]));
-          b.push(selectRow('头文本对齐', 'head_align', a.head_align || 'left', ['left', 'center', 'right']));
-        }
-        b.push(posRow('主文本位置', 'mt_pos', a.mt_pos));
+        const mainRows = [
+          refRow('字体', 'Main_Text', a.Main_Text, 'Text', true),
+          posRow('位置', 'mt_pos', a.mt_pos),
+        ];
         if (ty === 'DynamicBubble') {
-          b.push(posRow('主文本终点', 'mt_end', a.mt_end));
-          b.push(selectRow('填充方式', 'fill_mode', a.fill_mode || 'stretch', [{ v: 'stretch', t: '拉伸' }, { v: 'collage', t: '拼贴' }]));
-          b.push(selectRow('适配轴', 'fit_axis', a.fit_axis || 'free', [{ v: 'free', t: '自由' }, { v: 'vertical', t: '垂直' }, { v: 'horizontal', t: '水平' }]));
+          mainRows.push(posRow('终点', 'mt_end', a.mt_end));
+          mainRows.push(selectRow('填充方式', 'fill_mode', a.fill_mode || 'stretch', [{ v: 'stretch', t: '拉伸' }, { v: 'collage', t: '拼贴' }]));
+          mainRows.push(selectRow('适配轴', 'fit_axis', a.fit_axis || 'free', [{ v: 'free', t: '自由' }, { v: 'vertical', t: '垂直' }, { v: 'horizontal', t: '水平' }]));
         } else {
-          b.push(numRow('主文本旋转', a.mt_rotate, 'mt_rotate', 1));
+          mainRows.push(numRow('旋转', a.mt_rotate, 'mt_rotate', 1));
         }
-        b.push(selectRow('水平对齐', 'align', a.align || 'left', ['left', 'center', 'right']));
-        b.push(selectRow('垂直对齐', 'vertical_align', a.vertical_align || 'top', ['top', 'center', 'bottom']));
+        mainRows.push(selectRow('水平对齐', 'align', a.align || 'left', ['left', 'center', 'right']));
+        mainRows.push(selectRow('垂直对齐', 'vertical_align', a.vertical_align || 'top', ['top', 'center', 'bottom']));
+        mainRows.push(numRow('行距', a.line_distance, 'line_distance', 0.1));
+        mainRows.push(numRow('行数', a.line_num_est, 'line_num_est', 1));
+        groups.push(group('主文本', mainRows));
+
+        const headRows = ty === 'Balloon'
+          ? [
+              listRow('字体', 'Header_Text', a.Header_Text),
+              listRow('位置', 'ht_pos', a.ht_pos),
+              listRow('旋转', 'ht_rotate', a.ht_rotate),
+              listRow('目标', 'ht_target', a.ht_target),
+              listRow('对齐', 'head_align', a.head_align),
+            ]
+          : [
+              refRow('字体', 'Header_Text', a.Header_Text, 'Text', true),
+              posRow('位置', 'ht_pos', a.ht_pos),
+              numRow('旋转', a.ht_rotate, 'ht_rotate', 1),
+              selectRow('目标', 'ht_target', a.ht_target || 'Name', [{ v: 'Name', t: 'Name' }, { v: '显示名', t: '显示名' }]),
+              selectRow('对齐', 'head_align', a.head_align || 'left', ['left', 'center', 'right']),
+            ];
+        groups.push(group('头文本', headRows));
       } else {
-        b.push(listRow('子气泡键', 'sub_key', a.sub_key));
-        b.push(listRow('子气泡', 'sub_Bubble', a.sub_Bubble));
-        b.push(listRow('子立绘', 'sub_Anime', a.sub_Anime));
-        b.push(listRow('子对齐', 'sub_align', a.sub_align));
-        b.push(posRow('滚动起点', 'sub_pos', a.sub_pos));
-        b.push(posRow('滚动终点', 'sub_end', a.sub_end));
-        b.push(numRow('左边界', a.am_left, 'am_left', 1));
-        b.push(numRow('右边界', a.am_right, 'am_right', 1));
-        b.push(numRow('子项间距', a.sub_distance, 'sub_distance', 1));
+        groups.push(group('子气泡', [
+          listRow('子气泡键', 'sub_key', a.sub_key),
+          listRow('子气泡', 'sub_Bubble', a.sub_Bubble),
+          listRow('子立绘', 'sub_Anime', a.sub_Anime),
+          listRow('子对齐', 'sub_align', a.sub_align),
+        ]));
+        groups.push(group('滚动边界', [
+          posRow('滚动起点', 'sub_pos', a.sub_pos),
+          posRow('滚动终点', 'sub_end', a.sub_end),
+          numRow('左边界', a.am_left, 'am_left', 1),
+          numRow('右边界', a.am_right, 'am_right', 1),
+          numRow('子项间距', a.sub_distance, 'sub_distance', 1),
+        ]));
       }
-      groups.push(group(ty === 'ChatWindow' ? '聊天窗' : '气泡', b));
       return groups.join('');
     }
     if (ty === 'Background') {
@@ -1807,8 +1861,8 @@
       return groups.join('');
     }
     if (ty === 'GroupedAnimation') {
-      groups.push(group('组合立绘', [
-        posRow('整体位置', 'pos', a.pos),
+      groups.push(group('组合立绘', [posRow('整体位置', 'pos', a.pos)]));
+      groups.push(group('子立绘', [
         listRow('子立绘列表', 'subanimation_list', a.subanimation_list),
         listRow('子立绘坐标', 'subanimation_current_pos', a.subanimation_current_pos),
       ]));
@@ -1837,10 +1891,12 @@
     if (ty === 'Sprite') {
       groups.push(group('精灵', [
         pathRow('图片路径', 'filepath', a.filepath),
-        pathRow('眼睛图层', 'eyepath', a.eyepath),
-        pathRow('嘴部图层', 'mouthpath', a.mouthpath),
         numRow('缩放', a.scale, 'scale', 0.01),
         posRow('位置', 'pos', a.pos),
+      ]));
+      groups.push(group('眨眼与口型', [
+        pathRow('眼睛图层', 'eyepath', a.eyepath),
+        pathRow('嘴部图层', 'mouthpath', a.mouthpath),
         numRow('拍率', a.tick, 'tick', 1),
         numRow('眨眼均值', a.blink_mean, 'blink_mean', 0.1),
         numRow('眨眼方差', a.blink_std, 'blink_std', 0.1),
@@ -1908,7 +1964,8 @@
   }
 
   function group(title, rows) {
-    return `<div class="en-group"><div class="en-group-head">${esc(title)}</div>${rows.filter(Boolean).join('')}</div>`;
+    const folded = !!S.groupFold[title];
+    return `<div class="en-group${folded ? ' folded' : ''}"><button type="button" class="en-group-head" data-gfold="${esc(title)}" aria-expanded="${!folded}">${esc(title)}</button>${folded ? '' : rows.filter(Boolean).join('')}</div>`;
   }
   function row(label, value, actions) {
     const acts = (actions || []).filter(Boolean).join('');
@@ -2063,6 +2120,13 @@
       b.onclick = () => {
         const k = b.dataset.fold;
         S.fold[k] = !S.fold[k];
+        render();
+      };
+    });
+    root.querySelectorAll('[data-gfold]').forEach((b) => {
+      b.onclick = () => {
+        const k = b.dataset.gfold;
+        S.groupFold[k] = !S.groupFold[k];
         render();
       };
     });
@@ -2712,11 +2776,11 @@
           : '媒体文件 (*.png;*.jpg;*.webp;*.gif;*.mp4;*.webm)|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.mp4;*.webm|所有文件 (*.*)|*.*';
       try {
         const r = await MW.api.dialogPick({ kind: 'open', title: `选择 ${m.type} · ${key}`, filter });
-        if (!r.cancelled && r.path) host.querySelector('#enPathInput').value = r.path;
+        if (!r.cancelled && r.path) host.querySelector('#enPathInput').value = MW.cleanPath ? MW.cleanPath(r.path) : r.path;
       } catch (e) { MW.toast('未能调用系统选择器：' + e.message, 'warn'); }
     };
     host.querySelector('#enPathOk').onclick = async () => {
-      let v = host.querySelector('#enPathInput').value.trim();
+      let v = MW.cleanPath ? MW.cleanPath(host.querySelector('#enPathInput').value) : host.querySelector('#enPathInput').value.trim();
       close();
       if (!v || v === (m.args[key] || '')) return;
       if ((m.type === 'Audio' || m.type === 'BGM') && key === 'filepath' && /\.(mp3|m4a|flac|aac|opus)$/i.test(v)) {
@@ -2740,7 +2804,7 @@
   /* 素材找回：用当前内存稿做快照。查询和预览不改变工程，确认后整批只压一个撤销点。 */
   let relocateBusy = false;
   const relFields={portrait:'独立立绘',music_override:'单句音乐',video:'视频',texture:'粒子贴图',bgm:'背景音乐',layer:'演出素材',variant:'图层差分',layer_tex:'演出贴图',eye_path:'眼睛',mouth_path:'口型',font_file:'字体',filepath:'素材',fontfile:'字体',fg_path:'前景',bg_path:'底图',sub_icon:'行内图标',eyepath:'眼睛',mouthpath:'口型',image:'图片',sound:'剧本声音'};
-  const relPath=s=>s.trim().replace(/^"(.*)"$/,'$1').replace(/\\/g,'/');
+  const relPath=s=>(MW.cleanPath?MW.cleanPath(s):s.trim().replace(/^"(.*)"$/,'$1')).replace(/\\/g,'/');
   async function checkMediaMissing(){return (await MW.api.relink(MW.S.doc,{})).missing;}
   async function openRelocateDialog(preset,auto=false) {
     if(relocateBusy||!MW.S.doc||document.getElementById('mwRelink'))return;

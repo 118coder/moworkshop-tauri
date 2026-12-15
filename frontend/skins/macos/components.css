@@ -39,12 +39,6 @@ body {
   border-bottom: 1px solid var(--line-1);
   box-shadow: inset 0 -1px 0 var(--line-1);
 }
-.topbar .brand-mark {
-  border-radius: var(--r-2);
-  background: linear-gradient(160deg, var(--accent-2), var(--accent));
-  color: var(--fg-on-accent);
-  box-shadow: var(--shadow-1);
-}
 .topbar .project-chip {
   background: var(--bg-sunken);
   border: 1px solid var(--line-1);
@@ -53,6 +47,10 @@ body {
 .topbar .project-chip:hover {
   background: var(--bg-raised);
   border-color: var(--line-2);
+}
+.topbar .win-controls .win-close:hover {
+  background: var(--danger);
+  color: var(--fg-on-accent);
 }
 .statusbar {
   background: var(--mac-chrome);
@@ -306,7 +304,7 @@ body[data-mode="avg"] #avgBlocks .avg-tab.active {
 }
 #echoNormal .en-group-head {
   color: var(--accent-ink);
-  border-bottom: 1px solid var(--line-1);
+  border-bottom: 1.5px solid var(--accent);
 }
 #echoNormal .en-row .val {
   background: var(--bg-sunken);
@@ -360,5 +358,23 @@ body[data-mode="avg"] #avgBlocks .avg-tab.active {
   background: var(--accent);
   color: var(--fg-on-accent);
   border-radius: var(--r-2);
+}
+
+@media (max-width: 1180px) {
+  .topbar { gap: 6px; padding-inline: 8px; }
+  .topbar .project-chip { min-width: 52px; max-width: 130px; padding: 0 7px; }
+  .topbar .project-chip .fmt { display: none; }
+  .topbar .seg.mode-switch button { padding-inline: 8px; }
+  .topbar .seg.mode-switch button svg { display: none; }
+}
+@media (max-width: 1000px) {
+  .topbar { gap: 4px; padding-inline: 6px; }
+  .topbar .project-chip { max-width: 84px; }
+  .topbar .seg.mode-switch button { padding-inline: 7px; }
+  .topbar #swWork,
+  .topbar #historyBtn,
+  .topbar #aiBtn,
+  .topbar #mcpBtn,
+  .topbar .top-actions .sep { display: none; }
 }
 }

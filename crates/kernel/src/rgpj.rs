@@ -185,12 +185,33 @@ pub fn import_rgpj(
                 parts.push(format!("{}={}", k, lit));
             }
         }
-        if let Some(fp) = o.get("filepath").and_then(|v| v.as_str()) {
+        if ty == "GroupedAnimation" {
+            if let Some(sub) = o.get("subanimation_list").and_then(|v| v.as_array()) {
+                for item in sub {
+                    let name_ref = s(item);
+                    let clean_ref = name_ref.trim().trim_start_matches('$');
+                    if !clean_ref.is_empty() && clean_ref != "None" {
+                        filepaths.entry(name.clone()).or_insert_with(|| format!("@group:{}", clean_ref));
+                        break;
+                    }
+                }
+            }
+        } else if let Some(fp) = o.get("filepath").and_then(|v| v.as_str()) {
             if !fp.is_empty() && fp != "None" {
                 filepaths.insert(name.clone(), fp.to_string());
             }
         }
         media_lines.push(format!("{} = {}({})", name, ty, parts.join(",")));
+    }
+    let resolved_group_fps: BTreeMap<String, String> = filepaths
+        .iter()
+        .filter_map(|(k, v)| {
+            let target = v.strip_prefix("@group:")?;
+            filepaths.get(target).filter(|p| !p.starts_with("@group:")).map(|p| (k.clone(), p.clone()))
+        })
+        .collect();
+    for (k, v) in resolved_group_fps {
+        filepaths.insert(k, v);
     }
 
     // ---- 角色表 ----
@@ -589,8 +610,13 @@ pub fn import_rgpj(
 }
 
 fn is_image(p: &str) -> bool {
-    let l = p.to_lowercase();
-    l.ends_with(".png") || l.ends_with(".jpg") || l.ends_with(".jpeg") || l.ends_with(".webp")
+    let l = p.to_ascii_lowercase();
+    l.ends_with(".png")
+        || l.ends_with(".jpg")
+        || l.ends_with(".jpeg")
+        || l.ends_with(".webp")
+        || l.ends_with(".gif")
+        || l.ends_with(".bmp")
 }
 
 /// @/ 相对工程目录；绝对路径原样

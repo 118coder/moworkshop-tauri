@@ -713,18 +713,22 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
 }
 
 .en-group-head {
-  color: var(--fg-3);
-  font-size: var(--fs-1);
+  background: transparent;
+  color: var(--accent-ink);
+  font-size: var(--fs-2);
   font-weight: var(--fw-semibold);
   letter-spacing: normal;
-  border-bottom: 1px solid var(--line-1);
+  border-bottom: 1.5px solid var(--accent);
   box-shadow: none;
 }
 
 /* 功能性伪元素：展开箭头 */
 .en-group-head::before {
   content: "▾";
-  color: var(--fg-3);
+  color: var(--accent);
+}
+.en-group.folded > .en-group-head::before {
+  content: "▸";
 }
 
 .en-row label {

@@ -791,10 +791,10 @@
       document.body.appendChild(ctxMenu);
     }
     const CTX_ITEMS = [
-      ['全选', 'Ctrl+A', () => { input.focus(); input.select(); }], ['—'],
       ['复制', 'Ctrl+C', () => { input.focus(); document.execCommand('copy'); }],
       ['粘贴', 'Ctrl+V', async () => { try { const t = await navigator.clipboard.readText(); if (t) { snapshot(); const s = input.selectionStart, e = input.selectionEnd; input.value = input.value.slice(0, s) + t + input.value.slice(e); input.setSelectionRange(s + t.length, s + t.length); commit(); refresh(); } } catch (err) { root.toast && root.toast('浏览器不允许直接读取剪贴板，请按 Ctrl+V', 'warn'); } }],
-      ['剪切', 'Ctrl+X', () => { input.focus(); document.execCommand('cut'); setTimeout(() => { commit(); refresh(); }, 0); }], ['—'],
+      ['剪切', 'Ctrl+X', () => { input.focus(); document.execCommand('cut'); setTimeout(() => { commit(); refresh(); }, 0); }],
+      ['全选', 'Ctrl+A', () => { input.focus(); input.select(); }], ['—'],
       ['撤回', 'Ctrl+Z', () => applyHistory(-1)], ['重做', 'Ctrl+Y', () => applyHistory(1)], ['—'],
       ['上移', 'Alt+↑', () => moveLine(-1)], ['下移', 'Alt+↓', () => moveLine(1)],
       ['拆分', 'Alt+回车', () => splitLine()], ['—'],
@@ -802,41 +802,89 @@
       ['刷新', 'Ctrl+R', () => { load(); root.toast && root.toast('已从项目重新载入剧本'); }],
       ['查找替换', 'Ctrl+F', () => openFind()],
     ];
+    function lineAtMouseEvent(e) {
+      const lines = input.value.split('\n');
+      if (!e || typeof e.clientY !== 'number') return activeLine || 1;
+      const rect = input.getBoundingClientRect();
+      const cs = getComputedStyle(hl);
+      const padTop = parseFloat(cs.paddingTop) || 8;
+      const lh = parseFloat(cs.lineHeight) || 20;
+      const relY = e.clientY - rect.top + input.scrollTop - padTop;
+      return Math.max(1, Math.min(lines.length, Math.floor(relY / lh) + 1));
+    }
+    let ctxLine = 0, ctxRedrawRAF = 0;
+    function drawCtxPreview() {
+      if (ctxMenu.hidden || !ctxLine || !root.Stage?.resolveLineFrame) return;
+      const cv = ctxMenu.querySelector('canvas.lp-canvas');
+      if (!cv) return;
+      const info = root.Stage.resolveLineFrame(ctxLine);
+      root.Stage.renderFrame(cv, info.frame);
+    }
     function openCtx(e) {
       e.preventDefault();
-      ctxMenu.innerHTML = CTX_ITEMS.map((it) => it[0] === '—'
-        ? '<div class="rgl-sep"></div>'
-        : `<button data-ci="${CTX_ITEMS.indexOf(it)}">${esc(it[0])}<span>${esc(it[1])}</span></button>`).join('');
+      ctxLine = lineAtMouseEvent(e);
+      if (input.selectionStart === input.selectionEnd) {
+        setActive(ctxLine);
+      }
+      const info = root.Stage?.resolveLineFrame ? root.Stage.resolveLineFrame(ctxLine) : { seg: null, frame: 0, exact: false };
+      const fps = root.S?.tl?.fps || 30;
+      const timeMeta = info.seg
+        ? `${info.exact ? '' : `延续第 ${info.seg.line} 行 · `}帧 ${Math.round(info.frame)} · ${root.fmtTime ? root.fmtTime(info.frame, fps) : ''}`
+        : '暂无画面段';
+      ctxMenu.innerHTML = `
+        <div class="rgl-ctx-preview" role="button" tabindex="0" title="点击固定预览第 ${ctxLine} 行当帧画面">
+          <canvas class="lp-canvas" width="288" height="162"></canvas>
+          <div class="rgl-ctx-meta"><b>第 ${ctxLine} 行当帧画面</b><span>${esc(timeMeta)}</span></div>
+        </div>
+        <button data-ci="previewFrame">预览 / 定位到舞台<span>Alt+P</span></button>
+        <div class="rgl-sep"></div>
+        ${CTX_ITEMS.map((it) => it[0] === '—'
+          ? '<div class="rgl-sep"></div>'
+          : `<button data-ci="${CTX_ITEMS.indexOf(it)}">${esc(it[0])}<span>${esc(it[1])}</span></button>`).join('')}`;
       ctxMenu.hidden = false;
-      ctxMenu.style.left = Math.min(e.clientX, window.innerWidth - 240) + 'px';
-      ctxMenu.style.top = Math.min(e.clientY, window.innerHeight - 400) + 'px';
+      drawCtxPreview();
+      const mr = ctxMenu.getBoundingClientRect();
+      ctxMenu.style.left = Math.max(8, Math.min(e.clientX, window.innerWidth - mr.width - 8)) + 'px';
+      ctxMenu.style.top = Math.max(8, Math.min(e.clientY, window.innerHeight - mr.height - 8)) + 'px';
+      const triggerPreview = (ev) => {
+        ev.preventDefault();
+        const line = ctxLine || activeLine || 1;
+        ctxMenu.hidden = true;
+        showLinePreview(e, line, { pinned: true });
+      };
+      ctxMenu.querySelector('.rgl-ctx-preview').onclick = triggerPreview;
+      ctxMenu.querySelector('button[data-ci="previewFrame"]').onclick = triggerPreview;
       ctxMenu.querySelectorAll('button[data-ci]').forEach((b) => {
+        if (b.dataset.ci === 'previewFrame') return;
         b.onclick = (ev) => { ev.preventDefault(); const fn = CTX_ITEMS[+b.dataset.ci][2]; if (fn) fn(); ctxMenu.hidden = true; };
       });
     }
 
-    /* 行号右键预览（官方 GUI_CodeView.py:342-343,423-451） */
-    let linePreview = document.querySelector('#rglLinePreview');
-    if (!linePreview) {
-      linePreview = document.createElement('div');
-      linePreview.id = 'rglLinePreview'; linePreview.className = 'rgl-linepreview'; linePreview.hidden = true;
-      document.body.appendChild(linePreview);
-    }
+    /* 行号/剧本右键当帧画面预览（复用 MW.Stage.showLinePreview） */
     let previewLineNo = 0;
-    function showLinePreview(e, n) {
-      previewLineNo = n;
-      const lines = input.value.split('\n');
-      const text = lines[n - 1] || '';
-      linePreview.innerHTML = `<div class="lp-no">第 ${n} 行</div><pre>${esc(text) || '（空行）'}</pre>`;
-      linePreview.hidden = false;
-      const x = Math.min(e.clientX + 14, window.innerWidth - 420);
-      const y = Math.min(e.clientY + 12, window.innerHeight - 180);
-      linePreview.style.left = x + 'px'; linePreview.style.top = y + 'px';
-      gutter.querySelectorAll('.ln').forEach((g) => g.classList.toggle('preview', +g.dataset.line === n));
-    }
-    function hideLinePreview() {
-      linePreview.hidden = true;
+    let previewPinned = false;
+    function clearPreviewGutter() {
+      previewPinned = false;
+      previewLineNo = 0;
       gutter.querySelectorAll('.ln').forEach((g) => g.classList.remove('preview'));
+    }
+    function showLinePreview(e, n, opts = {}) {
+      previewLineNo = n;
+      previewPinned = opts.pinned !== false;
+      gutter.querySelectorAll('.ln').forEach((g) => g.classList.toggle('preview', +g.dataset.line === n));
+      if (root.Stage?.showLinePreview) {
+        root.Stage.showLinePreview(n, {
+          x: (e?.clientX ?? 220) + 14,
+          y: (e?.clientY ?? 120) + 12,
+          pinned: previewPinned,
+          onClose: clearPreviewGutter,
+        });
+      }
+    }
+    function hideLinePreview(force) {
+      if (previewPinned && !force) return;
+      root.Stage?.hideLinePreview?.();
+      clearPreviewGutter();
     }
 
     input.addEventListener('input', (e) => { if (!e.isComposing) { scheduleHistory(); commit(); } refresh(); updateActiveLine(); });
@@ -868,6 +916,12 @@
       if (e.altKey && e.key === 'Enter') { if (splitLine()) { e.preventDefault(); e.stopPropagation(); } return; }
       if (mod && String(e.key).toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); root.saveProject && root.saveProject(); return; }
       if (mod && String(e.key).toLowerCase() === 'r') { e.preventDefault(); e.stopPropagation(); load(); root.toast && root.toast('已从项目重新载入剧本'); return; }
+      if (e.altKey && String(e.key).toLowerCase() === 'p') {
+        e.preventDefault(); e.stopPropagation();
+        const r = input.getBoundingClientRect();
+        showLinePreview({ clientX: r.left + 40, clientY: r.top + 40 }, activeLine || 1, { pinned: true });
+        return;
+      }
       if (e.key === 'Decimal' || (e.key === '.' && e.location === 3)) { tryTab(); return; }
     });
     host.addEventListener('click', (e) => {
@@ -911,18 +965,18 @@
     });
     gutter.addEventListener('dblclick', (e) => {
       const ln = e.target.closest('.ln'); if (!ln) return;
-      showLinePreview(e, +ln.dataset.line);
+      showLinePreview(e, +ln.dataset.line, { pinned: true });
     });
     gutter.addEventListener('contextmenu', (e) => {
       const ln = e.target.closest('.ln'); if (!ln) return;
-      e.preventDefault(); e.stopPropagation(); showLinePreview(e, +ln.dataset.line);
+      e.preventDefault(); e.stopPropagation(); showLinePreview(e, +ln.dataset.line, { pinned: true });
     });
     gutter.addEventListener('mousemove', (e) => {
-      if (linePreview.hidden) return;
+      if (previewPinned) return;
       const ln = e.target.closest('.ln');
-      if (!ln || +ln.dataset.line !== previewLineNo) hideLinePreview();
+      if (!ln || +ln.dataset.line !== previewLineNo) hideLinePreview(false);
     });
-    gutter.addEventListener('mouseleave', hideLinePreview);
+    gutter.addEventListener('mouseleave', () => hideLinePreview(false));
 
     // 查找条键盘：Enter 下一个，Shift+Enter 全部替换，Esc 关闭
     // 查找条按钮统一在这里处理（旧版 echo-normal 里还有一份重复绑定，已移除）
@@ -1001,7 +1055,7 @@
         if (gl) { gl.classList.add('flash'); setTimeout(() => gl.classList.remove('flash'), 650); }
       },
       getLine: () => activeLine,
-      destroy: () => { languageOff(); unsubscribe?.(); clearTimeout(histTimer); try { host.innerHTML = ''; } catch (e) {} },
+      destroy: () => { languageOff(); unsubscribe?.(); assetOff?.(); clearTimeout(histTimer); cancelAnimationFrame(ctxRedrawRAF); hideLinePreview(true); try { host.innerHTML = ''; } catch (e) {} },
       handleKey: (e) => {
         const mod = e.ctrlKey || e.metaKey;
         const k = String(e.key || '').toLowerCase();
@@ -1027,6 +1081,11 @@
       root.CommandZh.switchInput(input,readOnly?String(opts.value):root.S.doc.rgl);
       hist=hist.map(v=>root.CommandZh.showScript(root.CommandZh.readScript(v)));
       lastSnap=hist[hpos]; refresh(); syncScroll();
+    });
+    const assetOff = root.on('asset-loaded', () => {
+      if (!ctxMenu.hidden && !ctxRedrawRAF) {
+        ctxRedrawRAF = requestAnimationFrame(() => { ctxRedrawRAF = 0; drawCtxPreview(); });
+      }
     });
     const unsubscribe = root.on('doc', () => { if (host.offsetParent && document.activeElement !== input && !readOnly) load(); });
     load();

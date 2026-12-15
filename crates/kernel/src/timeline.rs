@@ -501,15 +501,15 @@ fn protocol_method_override(
     }
 }
 
-fn split_group_targets(raw: &str) -> Option<Vec<String>> {
+fn parse_group_targets(raw: &str) -> Option<Vec<String>> {
     let t = raw.trim();
     let inner = t.strip_prefix('(')?.strip_suffix(')')?;
     let list: Vec<String> = inner
         .split(',')
-        .map(|s| s.trim().trim_matches('\'').to_string())
+        .map(|s| s.trim().trim_matches(['\'', '"']).to_string())
         .filter(|s| !s.is_empty())
         .collect();
-    (list.len() > 1).then_some(list)
+    (!list.is_empty()).then_some(list)
 }
 
 fn voice_asset_from_sounds(project: &Project, sounds: &[SoundRef]) -> String {
@@ -1291,6 +1291,8 @@ impl<'a> Sweep<'a> {
             glyphs: geom.glyphs,
             glyph_scale: geom.glyph_scale,
             curve_path: None,
+            vertical_align: geom.vertical_align,
+            line_num_est: geom.line_num_est,
         };
         let min_h = if geom.h > 0.0 {
             geom.h
@@ -1704,139 +1706,144 @@ impl<'a> Sweep<'a> {
                         // AmS / BbS 各自一个独立槽位，替换和关闭不影响当句人物。
                         self.scene.sprites.retain(|s| !s.persistent);
                         if target != "NA" {
-                            if let Some(group) = split_group_targets(target) {
-                                let mut layers = Vec::with_capacity(group.len());
-                                let mut first_key = String::new();
-                                for gname in &group {
-                                    let (mut ggeom, gkey) = layout::sprite_geom(
+                            match parse_group_targets(target) {
+                                Some(group) if group.len() > 1 => {
+                                    let mut layers = Vec::with_capacity(group.len());
+                                    let mut first_key = String::new();
+                                    for gname in &group {
+                                        let (mut ggeom, gkey) = layout::sprite_geom(
+                                            self.project,
+                                            gname,
+                                            self.scene.sprites.len(),
+                                        );
+                                        if let Some((mx, my)) = self.moved.get(gname) {
+                                            ggeom.x = *mx;
+                                            ggeom.y = *my;
+                                        }
+                                        if first_key.is_empty() && !gkey.is_empty() {
+                                            first_key = gkey.clone();
+                                        }
+                                        if !self.assets.contains(&gkey) && !gkey.is_empty() {
+                                            self.assets.push(gkey.clone());
+                                        }
+                                        layers.push(SpriteLayer {
+                                            name: gname.clone(),
+                                            portrait: gkey,
+                                            x: ggeom.x,
+                                            y: ggeom.y,
+                                            scale: if ggeom.mode == "natural" {
+                                                ggeom.scale
+                                            } else if ggeom.height > 0.0 {
+                                                ggeom.height * ggeom.scale / 1000.0
+                                            } else {
+                                                1.0
+                                            },
+                                            fit: ggeom.mode,
+                                        });
+                                    }
+                                    let sp = SpriteState {
+                                        persistent: true,
+                                        name: target.clone(),
+                                        slot: self.scene.sprites.len(),
+                                        x: 0.0,
+                                        y: 0.0,
+                                        scale: 1.0,
+                                        fit: "natural".into(),
+                                        alpha: ov.alpha.map(|a| a as f64).unwrap_or(100.0),
+                                        brightness: 100.0,
+                                        primary: false,
+                                        portrait: first_key,
+                                        expression: "default".into(),
+                                        anchor: "top-left".into(),
+                                        color: layout::color_for(target),
+                                        layers,
+                                        ..Default::default()
+                                    };
+                                    self.scene.sprites.retain(|s| s.name != *target);
+                                    self.scene.sprites.push(sp);
+                                }
+                                parsed => {
+                                    let unwrapped = parsed.and_then(|mut v| v.pop());
+                                    let single = unwrapped.as_ref().unwrap_or(target);
+                                    let media = self.project.media.iter().find(|m| m.name == *single);
+                                    let (mut geom, key) = layout::sprite_geom(
                                         self.project,
-                                        gname,
+                                        single,
                                         self.scene.sprites.len(),
                                     );
-                                    if let Some((mx, my)) = self.moved.get(gname) {
-                                        ggeom.x = *mx;
-                                        ggeom.y = *my;
+                                    if let Some((mx, my)) = self.moved.get(single) {
+                                        geom.x = *mx;
+                                        geom.y = *my;
                                     }
-                                    if first_key.is_empty() && !gkey.is_empty() {
-                                        first_key = gkey.clone();
+                                    if !self.assets.contains(&key) && !key.is_empty() {
+                                        self.assets.push(key.clone());
                                     }
-                                    if !self.assets.contains(&gkey) && !gkey.is_empty() {
-                                        self.assets.push(gkey.clone());
+                                    if media.is_none() {
+                                        self.diag.warn(
+                                            EfError::new(
+                                                "W_MEDIA_404",
+                                                format!("找不到立绘/物件「{}」，已用占位", single),
+                                            )
+                                            .at(line)
+                                            .hint("补媒体定义，或换一个已存在的名字"),
+                                        );
                                     }
-                                    layers.push(SpriteLayer {
-                                        name: gname.clone(),
-                                        portrait: gkey,
-                                        x: ggeom.x,
-                                        y: ggeom.y,
-                                        scale: if ggeom.mode == "natural" {
-                                            ggeom.scale
-                                        } else if ggeom.height > 0.0 {
-                                            ggeom.height * ggeom.scale / 1000.0
+                                    let curve_path = self.moved_curves.get(single).cloned().or_else(|| {
+                                        media.and_then(|m| {
+                                            layout::curve_for_media(
+                                                self.project,
+                                                m,
+                                                start,
+                                                Some(&self.moved),
+                                            )
+                                        })
+                                    });
+                                    let layers =
+                                        layout::sprite_layers(self.project, single, Some(&self.moved));
+                                    for l in &layers {
+                                        if !l.portrait.is_empty() && !self.assets.contains(&l.portrait) {
+                                            self.assets.push(l.portrait.clone());
+                                        }
+                                    }
+                                    let sprite_meta =
+                                        layout::sprite_anim_meta(self.project, single, "", 0);
+                                    if let Some(ref sm) = sprite_meta {
+                                        for p in [&sm.eye, &sm.mouth] {
+                                            if !p.is_empty() && !self.assets.contains(p) {
+                                                self.assets.push(p.clone());
+                                            }
+                                        }
+                                    }
+                                    let sp = SpriteState {
+                                        persistent: true,
+                                        name: single.clone(),
+                                        slot: self.scene.sprites.len(),
+                                        x: geom.x,
+                                        y: geom.y,
+                                        scale: if geom.mode == "natural" {
+                                            geom.scale
+                                        } else if geom.height > 0.0 {
+                                            geom.height * geom.scale / 1000.0
                                         } else {
                                             1.0
                                         },
-                                        fit: ggeom.mode,
-                                    });
+                                        fit: geom.mode.clone(),
+                                        alpha: ov.alpha.map(|a| a as f64).unwrap_or(100.0),
+                                        brightness: 100.0,
+                                        primary: false,
+                                        portrait: key,
+                                        expression: "default".into(),
+                                        anchor: geom.anchor,
+                                        color: layout::color_for(single),
+                                        mirror: false,
+                                        interactive: None,
+                                        sprite_meta,
+                                        curve_path,
+                                        layers,
+                                    };
+                                    self.scene.sprites.retain(|s| s.name != *single);
+                                    self.scene.sprites.push(sp);
                                 }
-                                let sp = SpriteState {
-                                    persistent: true,
-                                    name: target.clone(),
-                                    slot: self.scene.sprites.len(),
-                                    x: 0.0,
-                                    y: 0.0,
-                                    scale: 1.0,
-                                    fit: "natural".into(),
-                                    alpha: ov.alpha.map(|a| a as f64).unwrap_or(100.0),
-                                    brightness: 100.0,
-                                    primary: false,
-                                    portrait: first_key,
-                                    expression: "default".into(),
-                                    anchor: "top-left".into(),
-                                    color: layout::color_for(target),
-                                    layers,
-                                    ..Default::default()
-                                };
-                                self.scene.sprites.retain(|s| s.name != *target);
-                                self.scene.sprites.push(sp);
-                            } else {
-                                let media = self.project.media.iter().find(|m| m.name == *target);
-                                let (mut geom, key) = layout::sprite_geom(
-                                    self.project,
-                                    target,
-                                    self.scene.sprites.len(),
-                                );
-                                if let Some((mx, my)) = self.moved.get(target) {
-                                    geom.x = *mx;
-                                    geom.y = *my;
-                                }
-                                if !self.assets.contains(&key) && !key.is_empty() {
-                                    self.assets.push(key.clone());
-                                }
-                                if media.is_none() {
-                                    self.diag.warn(
-                                        EfError::new(
-                                            "W_MEDIA_404",
-                                            format!("找不到立绘/物件「{}」，已用占位", target),
-                                        )
-                                        .at(line)
-                                        .hint("补媒体定义，或换一个已存在的名字"),
-                                    );
-                                }
-                                let curve_path = self.moved_curves.get(target).cloned().or_else(|| {
-                                    media.and_then(|m| {
-                                        layout::curve_for_media(
-                                            self.project,
-                                            m,
-                                            start,
-                                            Some(&self.moved),
-                                        )
-                                    })
-                                });
-                                let layers =
-                                    layout::sprite_layers(self.project, target, Some(&self.moved));
-                                for l in &layers {
-                                    if !l.portrait.is_empty() && !self.assets.contains(&l.portrait) {
-                                        self.assets.push(l.portrait.clone());
-                                    }
-                                }
-                                let sprite_meta =
-                                    layout::sprite_anim_meta(self.project, target, "", 0);
-                                if let Some(ref sm) = sprite_meta {
-                                    for p in [&sm.eye, &sm.mouth] {
-                                        if !p.is_empty() && !self.assets.contains(p) {
-                                            self.assets.push(p.clone());
-                                        }
-                                    }
-                                }
-                                let sp = SpriteState {
-                                    persistent: true,
-                                    name: target.clone(),
-                                    slot: self.scene.sprites.len(),
-                                    x: geom.x,
-                                    y: geom.y,
-                                    scale: if geom.mode == "natural" {
-                                        geom.scale
-                                    } else if geom.height > 0.0 {
-                                        geom.height * geom.scale / 1000.0
-                                    } else {
-                                        1.0
-                                    },
-                                    fit: geom.mode.clone(),
-                                    alpha: ov.alpha.map(|a| a as f64).unwrap_or(100.0),
-                                    brightness: 100.0,
-                                    primary: false,
-                                    portrait: key,
-                                    expression: "default".into(),
-                                    anchor: geom.anchor,
-                                    color: layout::color_for(target),
-                                    mirror: false,
-                                    interactive: None,
-                                    sprite_meta,
-                                    curve_path,
-                                    layers,
-                                };
-                                self.scene.sprites.retain(|s| s.name != *target);
-                                self.scene.sprites.push(sp);
                             }
                         }
                         self.pending = Some(transition_for(
@@ -1998,6 +2005,8 @@ impl<'a> Sweep<'a> {
                                     glyphs: geom.glyphs,
                                     glyph_scale: geom.glyph_scale,
                                     curve_path,
+                                    vertical_align: geom.vertical_align,
+                                    line_num_est: geom.line_num_est,
                                 });
                             }
                         }
@@ -2739,6 +2748,8 @@ impl<'a> Sweep<'a> {
                         glyphs: geom.glyphs,
                         glyph_scale: geom.glyph_scale,
                         curve_path,
+                        vertical_align: geom.vertical_align,
+                        line_num_est: geom.line_num_est,
                     });
                 }
             }
@@ -4118,5 +4129,62 @@ mod tests {
         let seg3 = tl.segments.iter().find(|s| s.line == 5).unwrap();
         assert_eq!(seg3.transition.method, "black_out");
         assert_eq!(seg3.transition.frames, 14);
+    }
+
+    #[test]
+    fn single_paren_animation_and_empty_bubble_work() {
+        let script = "<animation>:(背景框2)\n[莫卡]:测试台词\n";
+        let mut p = project_of(script);
+        p.media = crate::media::parse_media_def(
+            "背景框2 = Animation(filepath='@/背景框2.png',pos=(0,0),scale=1.0)\n\
+             无框字幕 = Bubble(filepath='empty',pos=(0,0),mt_pos=(363,968),align='center')",
+        )
+        .unwrap();
+        p.characters = crate::media::parse_char_table_tsv(
+            "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n\
+             莫卡\tdefault\tNA\t无框字幕\t\t0\t0",
+        )
+        .unwrap();
+        let mut d = Diagnostics::default();
+        let tl = compile(&p, &mut d);
+        assert!(d.warnings.is_empty(), "意外告警：{:?}", d.warnings);
+        let seg = tl.segments.iter().find(|s| s.line == 2).unwrap();
+        let bg_sp = seg.scene.sprites.iter().find(|s| s.name == "背景框2").unwrap();
+        assert_eq!(bg_sp.portrait, "@/背景框2.png");
+        let bub = &seg.scene.bubbles[0];
+        assert!(bub.image.is_empty());
+        assert_eq!(bub.shape, "none");
+        assert!(bub.w > 1000.0 && bub.h > 100.0);
+    }
+
+    #[test]
+    fn bubble_header_line_limit_and_vertical_align_preserved() {
+        let script = "<bubble>:主界面(\"\", \"地点 · 休息室\")\n[冬海]:你好世界\n";
+        let mut p = project_of(script);
+        p.media = crate::media::parse_media_def(
+            "地点文本 = Text(fontfile='@/f.ttf',fontsize=30,color=(236,193,146,255),line_limit=25)\n\
+             头文本 = Text(fontfile='@/f.ttf',fontsize=45,color=(255,255,255,255),line_limit=5)\n\
+             主富文本 = RichText(fontfile='@/f.ttf',fontsize=30,color=(255,255,255,255),line_limit=45)\n\
+             主界面 = Bubble(filepath='@/ui.png',Main_Text=地点文本,Header_Text=None,pos=(0,0),mt_pos=(582,16),align='center',vertical_align='top',line_num_est=1,line_distance=1.4)\n\
+             气泡 = Bubble(filepath='@/bb.png',Main_Text=主富文本,Header_Text=头文本,pos=(16,789),mt_pos=(293,107),ht_pos=(855,21),align='left',head_align='center',vertical_align='top',line_num_est=3)",
+        )
+        .unwrap();
+        p.characters = crate::media::parse_char_table_tsv(
+            "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n\
+             冬海\tdefault\tNA\t气泡\t\t0\t0",
+        )
+        .unwrap();
+        let mut d = Diagnostics::default();
+        let tl = compile(&p, &mut d);
+        let seg = tl.segments.iter().find(|s| s.line == 2).unwrap();
+        let hud = seg.scene.bubbles.iter().find(|b| b.media == "主界面").unwrap();
+        assert_eq!(hud.vertical_align, "top");
+        assert!((hud.line_num_est - 1.0).abs() < 1e-6);
+        assert_eq!(hud.line_limit, 25);
+        let dlg = seg.scene.bubbles.iter().find(|b| b.media == "气泡").unwrap();
+        assert_eq!(dlg.headers.len(), 1);
+        assert_eq!(dlg.headers[0].line_limit, 5);
+        assert_eq!(dlg.headers[0].align, "center");
+        assert!((dlg.line_num_est - 3.0).abs() < 1e-6);
     }
 }

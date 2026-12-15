@@ -38,7 +38,7 @@ fn main() {
             let url = tauri::Url::parse(&format!("http://127.0.0.1:{port}/?desktop=1&tauri=1"))?;
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("摸工坊").inner_size(1480.0, 880.0).min_inner_size(900.0, 560.0)
-                .resizable(true).center().visible(!smoke).focused(!smoke)
+                .decorations(false).shadow(true).resizable(true).center().visible(!smoke).focused(!smoke)
                 .data_directory(data.join(".webview"))
                 .disable_drag_drop_handler() // 使用网页的拖入预告与 HTML5 文件队列
                 .on_navigation(move |url| url.scheme() == "http" && url.host_str() == Some("127.0.0.1") && url.port() == Some(port))
