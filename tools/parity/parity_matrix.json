@@ -1,0 +1,2554 @@
+{
+  "meta": {
+    "echo_manifest": "tools/parity/echo_manifest.json",
+    "ours_manifest": "tools/parity/ours_manifest.json"
+  },
+  "counts": {
+    "needs_test": 201,
+    "ok": 6,
+    "exception": 2
+  },
+  "rows": [
+    {
+      "echo_id": "media:Pos",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:75",
+        "crates/kernel/src/boardcast.rs:827",
+        "crates/kernel/src/boardcast.rs:828"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "media:FreePos",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:75",
+        "crates/kernel/src/boardcast.rs:641",
+        "crates/kernel/src/boardcast.rs:765"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "media:PosGrid",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:75",
+        "crates/kernel/src/boardcast.rs:800",
+        "crates/kernel/src/media.rs:64"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "media:BezierCurve",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:75",
+        "crates/kernel/src/boardcast.rs:313",
+        "crates/kernel/src/boardcast.rs:325"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "media:Text",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:80",
+        "crates/kernel/src/boardcast.rs:679",
+        "crates/kernel/src/boardcast.rs:695"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "media:StrokeText",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:80",
+        "crates/kernel/src/layout.rs:790",
+        "crates/kernel/src/media.rs:74"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "media:RichText",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:80",
+        "crates/kernel/src/layout.rs:650",
+        "crates/kernel/src/layout.rs:790"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "media:HPLabel",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:80",
+        "crates/kernel/src/layout.rs:648",
+        "crates/kernel/src/layout.rs:662"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "media:Bubble",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:bubble_geom",
+        "crates/kernel/src/model.rs:BubbleState",
+        "frontend/js/echo-normal.js:previewContent"
+      ],
+      "test_id": "crates/kernel/src/timeline.rs::echo_empty_bubble_and_background_semantics_match_source",
+      "status": "ok",
+      "note": ""
+    },
+    {
+      "echo_id": "media:Balloon",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:bubble_geom",
+        "crates/kernel/src/model.rs:BubbleHeaderSlot"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "media:DynamicBubble",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:bubble_geom",
+        "frontend/js/echo-normal.js:previewContent"
+      ],
+      "test_id": "crates/kernel/src/timeline.rs::transparent_echo_bubble_chat_history_not_limited_by_stage_size",
+      "status": "ok",
+      "note": ""
+    },
+    {
+      "echo_id": "media:ChatWindow",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:chat_window_geom",
+        "frontend/js/echo-normal.js:previewContent"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "media:Background",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/timeline.rs:Place_Background",
+        "frontend/js/stage.js:paintBg"
+      ],
+      "test_id": "crates/kernel/src/timeline.rs::echo_empty_bubble_and_background_semantics_match_source",
+      "status": "ok",
+      "note": ""
+    },
+    {
+      "echo_id": "media:Animation",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:sprite_geom",
+        "frontend/js/echo-normal.js:previewContent"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "media:Sprite",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:100",
+        "crates/kernel/src/boardcast.rs:315",
+        "crates/kernel/src/export.rs:1282"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "media:Audio",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:113",
+        "crates/kernel/src/boardcast.rs:749",
+        "crates/kernel/src/boardcast.rs:755"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "media:BGM",
+      "kind": "media",
+      "source": "ScriptParser.py:23",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:117",
+        "crates/kernel/src/boardcast.rs:529",
+        "crates/kernel/src/boardcast.rs:661"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:pos",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:74",
+        "crates/kernel/src/boardcast.rs:324",
+        "crates/kernel/src/boardcast.rs:641"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:end",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/echo_log.rs:79",
+        "crates/kernel/src/echo_log.rs:203",
+        "crates/kernel/src/export.rs:310"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:x_step",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/media.rs:64",
+        "crates/kernel/src/motion.rs:277",
+        "crates/kernel/src/motion.rs:281"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:y_step",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/media.rs:64",
+        "crates/kernel/src/motion.rs:277",
+        "crates/kernel/src/motion.rs:282"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:control_left",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/export.rs:1281",
+        "crates/kernel/src/media.rs:67",
+        "crates/kernel/src/motion.rs:403"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:control_right",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/export.rs:1281",
+        "crates/kernel/src/media.rs:68",
+        "crates/kernel/src/motion.rs:409"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:anchor",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:74",
+        "crates/kernel/src/boardcast.rs:325",
+        "crates/kernel/src/export.rs:681"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:frame_point",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/export.rs:1281",
+        "crates/kernel/src/media.rs:70",
+        "crates/kernel/src/motion.rs:375"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:speed_formula",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/export.rs:1281",
+        "crates/kernel/src/media.rs:71",
+        "crates/kernel/src/motion.rs:375"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:fontfile",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/media.rs:73",
+        "crates/kernel/src/media.rs:75",
+        "crates/kernel/src/media.rs:85"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:fontsize",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:679",
+        "crates/kernel/src/boardcast.rs:695",
+        "crates/kernel/src/boardcast.rs:801"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:color",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:217",
+        "crates/kernel/src/layout.rs:558",
+        "crates/kernel/src/layout.rs:674"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:line_limit",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:31",
+        "crates/kernel/src/layout.rs:96",
+        "crates/kernel/src/layout.rs:133"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:label_color",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/export.rs:464",
+        "crates/kernel/src/media.rs:73",
+        "crates/kernel/src/media.rs:82"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:edge_color",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/media.rs:79",
+        "frontend/js/echo-normal.js:236",
+        "frontend/js/echo-normal.js:602"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:edge_width",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/media.rs:80",
+        "frontend/js/echo-normal.js:236",
+        "frontend/js/echo-normal.js:602"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:projection",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/media.rs:81",
+        "frontend/js/composer.js:86",
+        "frontend/js/composer.js:89"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:scale",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:641",
+        "crates/kernel/src/boardcast.rs:679",
+        "crates/kernel/src/export.rs:447"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:sub_key",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:223",
+        "crates/kernel/src/layout.rs:391",
+        "crates/kernel/src/layout.rs:466"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:sub_icon",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:224",
+        "crates/kernel/src/media.rs:91",
+        "crates/kernel/src/media.rs:586"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:marker",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:212",
+        "crates/kernel/src/media.rs:98",
+        "crates/kernel/src/model.rs:752"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:fg_path",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:210",
+        "crates/kernel/src/media.rs:99",
+        "crates/kernel/src/media.rs:584"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:bg_path",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:211",
+        "crates/kernel/src/media.rs:100",
+        "crates/kernel/src/media.rs:585"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:align",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:34",
+        "crates/kernel/src/layout.rs:99",
+        "crates/kernel/src/layout.rs:136"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:width",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/export.rs:384",
+        "crates/kernel/src/export.rs:542",
+        "crates/kernel/src/export.rs:710"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:repeat",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:215",
+        "crates/kernel/src/media.rs:103",
+        "crates/kernel/src/model.rs:755"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:filepath",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:641",
+        "crates/kernel/src/boardcast.rs:661",
+        "crates/kernel/src/boardcast.rs:749"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:Main_Text",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:25",
+        "crates/kernel/src/boardcast.rs:79",
+        "crates/kernel/src/boardcast.rs:329"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:Header_Text",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:79",
+        "crates/kernel/src/boardcast.rs:330",
+        "crates/kernel/src/boardcast.rs:695"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:mt_pos",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/export.rs:1283",
+        "crates/kernel/src/layout.rs:557",
+        "crates/kernel/src/layout.rs:613"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:mt_rotate",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/media.rs:113",
+        "frontend/js/echo-normal.js:239",
+        "frontend/js/echo-normal.js:240"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:ht_pos",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:557",
+        "crates/kernel/src/layout.rs:623",
+        "crates/kernel/src/layout.rs:682"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:ht_rotate",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:665",
+        "crates/kernel/src/layout.rs:688",
+        "crates/kernel/src/media.rs:115"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:ht_target",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:7",
+        "crates/kernel/src/boardcast.rs:156",
+        "crates/kernel/src/boardcast.rs:158"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:vertical_align",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:60",
+        "crates/kernel/src/layout.rs:124",
+        "crates/kernel/src/layout.rs:161"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:head_align",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:663",
+        "crates/kernel/src/layout.rs:693",
+        "crates/kernel/src/media.rs:119"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:line_distance",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:49",
+        "crates/kernel/src/layout.rs:113",
+        "crates/kernel/src/layout.rs:150"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:line_num_est",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:61",
+        "crates/kernel/src/layout.rs:125",
+        "crates/kernel/src/layout.rs:162"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:mt_end",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/export.rs:1283",
+        "crates/kernel/src/layout.rs:53",
+        "crates/kernel/src/layout.rs:117"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:fill_mode",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/export.rs:1283",
+        "crates/kernel/src/layout.rs:54",
+        "crates/kernel/src/layout.rs:118"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:fit_axis",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/export.rs:1283",
+        "crates/kernel/src/layout.rs:55",
+        "crates/kernel/src/layout.rs:119"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:sub_Bubble",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:83",
+        "crates/kernel/src/boardcast.rs:334",
+        "crates/kernel/src/boardcast.rs:711"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:sub_Anime",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:99",
+        "crates/kernel/src/boardcast.rs:338",
+        "crates/kernel/src/boardcast.rs:803"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:sub_align",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:85",
+        "crates/kernel/src/layout.rs:469",
+        "crates/kernel/src/layout.rs:505"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:sub_pos",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:409",
+        "crates/kernel/src/layout.rs:441",
+        "crates/kernel/src/media.rs:147"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:sub_end",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:442",
+        "crates/kernel/src/media.rs:148",
+        "crates/kernel/src/timeline.rs:3266"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:am_left",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:79",
+        "crates/kernel/src/layout.rs:463",
+        "crates/kernel/src/media.rs:149"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:am_right",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:80",
+        "crates/kernel/src/layout.rs:464",
+        "crates/kernel/src/media.rs:150"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:sub_distance",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:81",
+        "crates/kernel/src/layout.rs:465",
+        "crates/kernel/src/media.rs:151"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:tick",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:641",
+        "crates/kernel/src/boardcast.rs:804",
+        "crates/kernel/src/layout.rs:886"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:loop",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:661",
+        "crates/kernel/src/media.rs:155",
+        "crates/kernel/src/media.rs:168"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:eyepath",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:875",
+        "crates/kernel/src/media.rs:158",
+        "crates/kernel/src/media.rs:582"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:mouthpath",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:881",
+        "crates/kernel/src/media.rs:159",
+        "crates/kernel/src/media.rs:583"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:blink_mean",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:887",
+        "crates/kernel/src/media.rs:163",
+        "crates/kernel/src/model.rs:718"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:blink_std",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:888",
+        "crates/kernel/src/media.rs:164",
+        "crates/kernel/src/model.rs:719"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "param:volume",
+      "kind": "param",
+      "source": "ScriptParser.py:type_keyword_position",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:661",
+        "crates/kernel/src/media.rs:167",
+        "crates/kernel/src/media.rs:168"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "cmd:blank",
+      "kind": "command",
+      "source": "ScriptParser.py:868",
+      "ours_refs": [
+        "crates/kernel/src/echo_log.rs:330",
+        "crates/kernel/src/media.rs:375",
+        "crates/kernel/src/model.rs:420"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "cmd:comment",
+      "kind": "command",
+      "source": "ScriptParser.py:871",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:191",
+        "crates/kernel/src/echo_log.rs:331",
+        "crates/kernel/src/media.rs:287"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "cmd:dialog",
+      "kind": "command",
+      "source": "ScriptParser.py:876",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:5",
+        "crates/kernel/src/boardcast.rs:112",
+        "crates/kernel/src/boardcast.rs:544"
+      ],
+      "test_id": "tools/parity/cases/parser_basic.json::statements",
+      "status": "ok",
+      "note": ""
+    },
+    {
+      "echo_id": "cmd:music",
+      "kind": "command",
+      "source": "ScriptParser.py:1036",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:116",
+        "crates/kernel/src/echo_log.rs:339",
+        "crates/kernel/src/export.rs:1036"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "cmd:clear",
+      "kind": "command",
+      "source": "ScriptParser.py:1040",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:91",
+        "crates/kernel/src/boardcast.rs:514",
+        "crates/kernel/src/boardcast.rs:713"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "cmd:hitpoint",
+      "kind": "command",
+      "source": "ScriptParser.py:1044",
+      "ours_refs": [
+        "crates/kernel/src/echo_log.rs:55",
+        "crates/kernel/src/echo_log.rs:305",
+        "crates/kernel/src/echo_log.rs:341"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "cmd:dice",
+      "kind": "command",
+      "source": "ScriptParser.py:1056",
+      "ours_refs": [
+        "crates/kernel/src/echo_log.rs:244",
+        "crates/kernel/src/echo_log.rs:342",
+        "crates/kernel/src/echo_log.rs:916"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "cmd:wait",
+      "kind": "command",
+      "source": "ScriptParser.py:1080",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:767",
+        "crates/kernel/src/boardcast.rs:777",
+        "crates/kernel/src/echo_log.rs:17"
+      ],
+      "test_id": "tools/parity/cases/parser_basic.json::statements",
+      "status": "ok",
+      "note": ""
+    },
+    {
+      "echo_id": "regex:RE_dialogue",
+      "kind": "regex",
+      "source": "Regexs.py:9",
+      "ours_refs": [
+        "crates/kernel/src/syntax.rs:parse_rgl"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "regex:RE_placeobj",
+      "kind": "regex",
+      "source": "Regexs.py:11",
+      "ours_refs": [
+        "crates/kernel/src/syntax.rs:parse_rgl"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "regex:RE_bubble",
+      "kind": "regex",
+      "source": "Regexs.py:12",
+      "ours_refs": [
+        "crates/kernel/src/syntax.rs:parse_rgl"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "regex:RE_setting",
+      "kind": "regex",
+      "source": "Regexs.py:13",
+      "ours_refs": [
+        "crates/kernel/src/syntax.rs:parse_rgl"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "regex:RE_characor",
+      "kind": "regex",
+      "source": "Regexs.py:15",
+      "ours_refs": [
+        "crates/kernel/src/syntax.rs:parse_rgl"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "regex:RE_modify",
+      "kind": "regex",
+      "source": "Regexs.py:17",
+      "ours_refs": [
+        "crates/kernel/src/motion.rs"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "regex:RE_sound",
+      "kind": "regex",
+      "source": "Regexs.py:19",
+      "ours_refs": [
+        "crates/kernel/src/syntax.rs:parse_rgl"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "regex:RE_sound_simple",
+      "kind": "regex",
+      "source": "Regexs.py:21",
+      "ours_refs": [
+        "crates/kernel/src/syntax.rs:parse_rgl"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "regex:RE_pos_exp",
+      "kind": "regex",
+      "source": "Regexs.py:23",
+      "ours_refs": [
+        "crates/kernel/src/formulas.rs"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "regex:RE_asterisk",
+      "kind": "regex",
+      "source": "Regexs.py:25",
+      "ours_refs": [],
+      "test_id": "",
+      "status": "exception",
+      "note": "Echo 星标音频/语音合成标记；摸工坊走配音工作台与 voice_plan，不属于基础复刻范围"
+    },
+    {
+      "echo_id": "regex:RE_hitpoint",
+      "kind": "regex",
+      "source": "Regexs.py:26",
+      "ours_refs": [],
+      "test_id": "",
+      "status": "exception",
+      "note": "Echo 血条语法；摸工坊已实现等价语义，但由 kernel 的 hitpoint 模块而非同名正则承载"
+    },
+    {
+      "echo_id": "regex:RE_dice",
+      "kind": "regex",
+      "source": "Regexs.py:27",
+      "ours_refs": [
+        "crates/kernel/src/syntax.rs:StatementKind::Dice"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "regex:RE_wait",
+      "kind": "regex",
+      "source": "Regexs.py:28",
+      "ours_refs": [
+        "crates/kernel/src/syntax.rs:StatementKind::Wait"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "regex:RE_mediadef",
+      "kind": "regex",
+      "source": "Regexs.py:30",
+      "ours_refs": [
+        "crates/kernel/src/model.rs:10",
+        "crates/kernel/src/model.rs:13",
+        "frontend/js/echo-normal.js:39"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "regex:RE_mediadef_args",
+      "kind": "regex",
+      "source": "Regexs.py:31",
+      "ours_refs": [
+        "crates/kernel/src/media.rs:type_keyword_position"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "regex:RE_subscript_def",
+      "kind": "regex",
+      "source": "Regexs.py:32",
+      "ours_refs": [
+        "crates/kernel/src/media.rs:parse_media_def"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "regex:RE_label",
+      "kind": "regex",
+      "source": "Regexs.py:34",
+      "ours_refs": [
+        "crates/kernel/src/richtext.rs"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "regex:RE_rich",
+      "kind": "regex",
+      "source": "Regexs.py:35",
+      "ours_refs": [
+        "crates/kernel/src/richtext.rs"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:MediaObj.__init__",
+      "kind": "method",
+      "source": "Medias.py:52",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:MediaObj.zoom",
+      "kind": "method",
+      "source": "Medias.py:62",
+      "ours_refs": [
+        "frontend/js/stage.js:paintBg"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:MediaObj.load_image",
+      "kind": "method",
+      "source": "Medias.py:72",
+      "ours_refs": [
+        "frontend/js/stage.js:getImage"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:MediaObj.PR_init",
+      "kind": "method",
+      "source": "Medias.py:80",
+      "ours_refs": [
+        "crates/kernel/src/export.rs"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:MediaObj.PR_center_arg",
+      "kind": "method",
+      "source": "Medias.py:93",
+      "ours_refs": [
+        "crates/kernel/src/export.rs"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:MediaObj.preview",
+      "kind": "method",
+      "source": "Medias.py:97",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:previewContent"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:MediaObj.convert",
+      "kind": "method",
+      "source": "Medias.py:100",
+      "ours_refs": [
+        "crates/server/src/dubbing.rs:332",
+        "crates/server/src/lib.rs:317",
+        "crates/server/src/lib.rs:1676"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:MediaObj.get_pos",
+      "kind": "method",
+      "source": "Medias.py:103",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:ipwDots"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:MediaObj.configure",
+      "kind": "method",
+      "source": "Medias.py:106",
+      "ours_refs": [
+        "frontend/js/avg-tools.js:206",
+        "frontend/js/avg-tools.js:298"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Text.__init__",
+      "kind": "method",
+      "source": "Medias.py:134",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Text.raw",
+      "kind": "method",
+      "source": "Medias.py:141",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:244",
+        "crates/kernel/src/echo_log.rs:1185",
+        "crates/kernel/src/echo_log.rs:1186"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Text.render",
+      "kind": "method",
+      "source": "Medias.py:144",
+      "ours_refs": [
+        "crates/kernel/src/export.rs:377",
+        "crates/kernel/src/lib.rs:16",
+        "crates/server/src/audio_ops.rs:5"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Text.draw",
+      "kind": "method",
+      "source": "Medias.py:150",
+      "ours_refs": [
+        "frontend/js/avg-studio.js:630",
+        "frontend/js/avg-studio.js:632",
+        "frontend/js/avg-studio.js:633"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Text.preview",
+      "kind": "method",
+      "source": "Medias.py:189",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:previewContent"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Text.configure",
+      "kind": "method",
+      "source": "Medias.py:199",
+      "ours_refs": [
+        "frontend/js/avg-tools.js:206",
+        "frontend/js/avg-tools.js:298"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:StrokeText.__init__",
+      "kind": "method",
+      "source": "Medias.py:212",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:StrokeText.render",
+      "kind": "method",
+      "source": "Medias.py:243",
+      "ours_refs": [
+        "crates/kernel/src/export.rs:377",
+        "crates/kernel/src/lib.rs:16",
+        "crates/server/src/audio_ops.rs:5"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:GlyphSubstitution.load_image",
+      "kind": "method",
+      "source": "Medias.py:272",
+      "ours_refs": [
+        "frontend/js/stage.js:getImage"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:GlyphSubstitution.blank",
+      "kind": "method",
+      "source": "Medias.py:277",
+      "ours_refs": [
+        "crates/kernel/src/echo_log.rs:330",
+        "crates/kernel/src/media.rs:375",
+        "crates/kernel/src/model.rs:420"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:RichText.__init__",
+      "kind": "method",
+      "source": "Medias.py:283",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:RichText.dictionarize",
+      "kind": "method",
+      "source": "Medias.py:301",
+      "ours_refs": [
+        "crates/kernel/src/richtext.rs"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:RichText.raw",
+      "kind": "method",
+      "source": "Medias.py:316",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:244",
+        "crates/kernel/src/echo_log.rs:1185",
+        "crates/kernel/src/echo_log.rs:1186"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:RichText.render",
+      "kind": "method",
+      "source": "Medias.py:346",
+      "ours_refs": [
+        "crates/kernel/src/export.rs:377",
+        "crates/kernel/src/lib.rs:16",
+        "crates/server/src/audio_ops.rs:5"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:RichText.renderline",
+      "kind": "method",
+      "source": "Medias.py:381",
+      "ours_refs": [
+        "crates/kernel/src/richtext.rs"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:RichText.draw",
+      "kind": "method",
+      "source": "Medias.py:391",
+      "ours_refs": [
+        "frontend/js/avg-studio.js:630",
+        "frontend/js/avg-studio.js:632",
+        "frontend/js/avg-studio.js:633"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:RichText.parse_richlabel",
+      "kind": "method",
+      "source": "Medias.py:463",
+      "ours_refs": [
+        "crates/kernel/src/richtext.rs"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:RichText.configure",
+      "kind": "method",
+      "source": "Medias.py:503",
+      "ours_refs": [
+        "frontend/js/avg-tools.js:206",
+        "frontend/js/avg-tools.js:298"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:HPLabel.__init__",
+      "kind": "method",
+      "source": "Medias.py:514",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:HPLabel.render",
+      "kind": "method",
+      "source": "Medias.py:539",
+      "ours_refs": [
+        "crates/kernel/src/export.rs:377",
+        "crates/kernel/src/lib.rs:16",
+        "crates/server/src/audio_ops.rs:5"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:HPLabel.preview",
+      "kind": "method",
+      "source": "Medias.py:613",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:previewContent"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:HPLabel.configure",
+      "kind": "method",
+      "source": "Medias.py:623",
+      "ours_refs": [
+        "frontend/js/avg-tools.js:206",
+        "frontend/js/avg-tools.js:298"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Bubble.__init__",
+      "kind": "method",
+      "source": "Medias.py:641",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Bubble.tx_effect",
+      "kind": "method",
+      "source": "Medias.py:714",
+      "ours_refs": [
+        "frontend/js/stage.js:drawBubble"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Bubble.recode",
+      "kind": "method",
+      "source": "Medias.py:721",
+      "ours_refs": [
+        "crates/server/src/audio_ops.rs"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Bubble.draw_maintext",
+      "kind": "method",
+      "source": "Medias.py:725",
+      "ours_refs": [
+        "frontend/js/stage.js:drawBubble",
+        "frontend/js/echo-normal.js:bubbleTestTextHTML"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Bubble.draw_headtext",
+      "kind": "method",
+      "source": "Medias.py:769",
+      "ours_refs": [
+        "frontend/js/stage.js:drawBubble",
+        "frontend/js/echo-normal.js:bubbleTestTextHTML"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Bubble.draw",
+      "kind": "method",
+      "source": "Medias.py:799",
+      "ours_refs": [
+        "frontend/js/avg-studio.js:630",
+        "frontend/js/avg-studio.js:632",
+        "frontend/js/avg-studio.js:633"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Bubble.display",
+      "kind": "method",
+      "source": "Medias.py:808",
+      "ours_refs": [
+        "frontend/js/stage.js:drawScene"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Bubble.export",
+      "kind": "method",
+      "source": "Medias.py:828",
+      "ours_refs": [
+        "crates/kernel/src/echo_log.rs:8",
+        "crates/kernel/src/echo_log.rs:13",
+        "crates/kernel/src/echo_log.rs:114"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Bubble.test_maintext",
+      "kind": "method",
+      "source": "Medias.py:888",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:bubbleTestTextHTML"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Bubble.test_header",
+      "kind": "method",
+      "source": "Medias.py:914",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:bubbleTestTextHTML"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Bubble.preview",
+      "kind": "method",
+      "source": "Medias.py:923",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:previewContent"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Bubble.convert",
+      "kind": "method",
+      "source": "Medias.py:930",
+      "ours_refs": [
+        "crates/server/src/dubbing.rs:332",
+        "crates/server/src/lib.rs:317",
+        "crates/server/src/lib.rs:1676"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Bubble.get_pos",
+      "kind": "method",
+      "source": "Medias.py:933",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:ipwDots"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Bubble.configure",
+      "kind": "method",
+      "source": "Medias.py:960",
+      "ours_refs": [
+        "frontend/js/avg-tools.js:206",
+        "frontend/js/avg-tools.js:298"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Balloon.__init__",
+      "kind": "method",
+      "source": "Medias.py:988",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Balloon.draw_headtext",
+      "kind": "method",
+      "source": "Medias.py:1028",
+      "ours_refs": [
+        "frontend/js/stage.js:drawBubble",
+        "frontend/js/echo-normal.js:bubbleTestTextHTML"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Balloon.test_header",
+      "kind": "method",
+      "source": "Medias.py:1064",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:bubbleTestTextHTML"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Balloon.get_pos",
+      "kind": "method",
+      "source": "Medias.py:1076",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:ipwDots"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Balloon.configure",
+      "kind": "method",
+      "source": "Medias.py:1087",
+      "ours_refs": [
+        "frontend/js/avg-tools.js:206",
+        "frontend/js/avg-tools.js:298"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Balloon.clear_configure",
+      "kind": "method",
+      "source": "Medias.py:1113",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:bubble_geom"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:DynamicBubble.__init__",
+      "kind": "method",
+      "source": "Medias.py:1123",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:DynamicBubble.clip_init",
+      "kind": "method",
+      "source": "Medias.py:1168",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:bubble_geom"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:DynamicBubble.draw",
+      "kind": "method",
+      "source": "Medias.py:1189",
+      "ours_refs": [
+        "frontend/js/avg-studio.js:630",
+        "frontend/js/avg-studio.js:632",
+        "frontend/js/avg-studio.js:633"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:DynamicBubble.export",
+      "kind": "method",
+      "source": "Medias.py:1277",
+      "ours_refs": [
+        "crates/kernel/src/echo_log.rs:8",
+        "crates/kernel/src/echo_log.rs:13",
+        "crates/kernel/src/echo_log.rs:114"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:DynamicBubble.convert",
+      "kind": "method",
+      "source": "Medias.py:1340",
+      "ours_refs": [
+        "crates/server/src/dubbing.rs:332",
+        "crates/server/src/lib.rs:317",
+        "crates/server/src/lib.rs:1676"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:DynamicBubble.preview",
+      "kind": "method",
+      "source": "Medias.py:1344",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:previewContent"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:DynamicBubble.get_pos",
+      "kind": "method",
+      "source": "Medias.py:1353",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:ipwDots"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:DynamicBubble.configure",
+      "kind": "method",
+      "source": "Medias.py:1380",
+      "ours_refs": [
+        "frontend/js/avg-tools.js:206",
+        "frontend/js/avg-tools.js:298"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:ChatWindow.__init__",
+      "kind": "method",
+      "source": "Medias.py:1390",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:ChatWindow.append",
+      "kind": "method",
+      "source": "Medias.py:1483",
+      "ours_refs": [
+        "frontend/js/atelier.js:146",
+        "frontend/js/avg-tools.js:117",
+        "frontend/js/casting.js:61"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:ChatWindow.clear",
+      "kind": "method",
+      "source": "Medias.py:1496",
+      "ours_refs": [
+        "crates/kernel/src/boardcast.rs:91",
+        "crates/kernel/src/boardcast.rs:514",
+        "crates/kernel/src/boardcast.rs:713"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:ChatWindow.UF_add_main_text",
+      "kind": "method",
+      "source": "Medias.py:1500",
+      "ours_refs": [
+        "crates/kernel/src/timeline.rs:append_chat"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:ChatWindow.UF_add_header_text",
+      "kind": "method",
+      "source": "Medias.py:1502",
+      "ours_refs": [
+        "crates/kernel/src/timeline.rs:append_chat"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:ChatWindow.draw",
+      "kind": "method",
+      "source": "Medias.py:1505",
+      "ours_refs": [
+        "frontend/js/avg-studio.js:630",
+        "frontend/js/avg-studio.js:632",
+        "frontend/js/avg-studio.js:633"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:ChatWindow.preview",
+      "kind": "method",
+      "source": "Medias.py:1563",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:previewContent"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:ChatWindow.get_pos",
+      "kind": "method",
+      "source": "Medias.py:1581",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:ipwDots"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:ChatWindow.configure",
+      "kind": "method",
+      "source": "Medias.py:1606",
+      "ours_refs": [
+        "frontend/js/avg-tools.js:206",
+        "frontend/js/avg-tools.js:298"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:ChatWindow.clear_configure",
+      "kind": "method",
+      "source": "Medias.py:1652",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:bubble_geom"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Background.__init__",
+      "kind": "method",
+      "source": "Medias.py:1657",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Background.PR_init",
+      "kind": "method",
+      "source": "Medias.py:1684",
+      "ours_refs": [
+        "crates/kernel/src/export.rs"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Background.display",
+      "kind": "method",
+      "source": "Medias.py:1696",
+      "ours_refs": [
+        "frontend/js/stage.js:drawScene"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Background.export",
+      "kind": "method",
+      "source": "Medias.py:1711",
+      "ours_refs": [
+        "crates/kernel/src/echo_log.rs:8",
+        "crates/kernel/src/echo_log.rs:13",
+        "crates/kernel/src/echo_log.rs:114"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Background.convert",
+      "kind": "method",
+      "source": "Medias.py:1743",
+      "ours_refs": [
+        "crates/server/src/dubbing.rs:332",
+        "crates/server/src/lib.rs:317",
+        "crates/server/src/lib.rs:1676"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Background.get_pos",
+      "kind": "method",
+      "source": "Medias.py:1745",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:ipwDots"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Background.configure",
+      "kind": "method",
+      "source": "Medias.py:1755",
+      "ours_refs": [
+        "frontend/js/avg-tools.js:206",
+        "frontend/js/avg-tools.js:298"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Animation.__init__",
+      "kind": "method",
+      "source": "Medias.py:1771",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Animation.load_emtpy",
+      "kind": "method",
+      "source": "Medias.py:1805",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:1465"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Animation.load_image",
+      "kind": "method",
+      "source": "Medias.py:1815",
+      "ours_refs": [
+        "frontend/js/stage.js:getImage"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Animation.display",
+      "kind": "method",
+      "source": "Medias.py:1829",
+      "ours_refs": [
+        "frontend/js/stage.js:drawScene"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Animation.export",
+      "kind": "method",
+      "source": "Medias.py:1848",
+      "ours_refs": [
+        "crates/kernel/src/echo_log.rs:8",
+        "crates/kernel/src/echo_log.rs:13",
+        "crates/kernel/src/echo_log.rs:114"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Animation.get_tick",
+      "kind": "method",
+      "source": "Medias.py:1881",
+      "ours_refs": [
+        "frontend/js/stage.js:sprite"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Animation.convert",
+      "kind": "method",
+      "source": "Medias.py:1890",
+      "ours_refs": [
+        "crates/server/src/dubbing.rs:332",
+        "crates/server/src/lib.rs:317",
+        "crates/server/src/lib.rs:1676"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Animation.get_pos",
+      "kind": "method",
+      "source": "Medias.py:1892",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:ipwDots"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Animation.configure",
+      "kind": "method",
+      "source": "Medias.py:1902",
+      "ours_refs": [
+        "frontend/js/avg-tools.js:206",
+        "frontend/js/avg-tools.js:298"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:BuiltInAnimation.__init__",
+      "kind": "method",
+      "source": "Medias.py:1914",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:BuiltInAnimation.PR_init",
+      "kind": "method",
+      "source": "Medias.py:1940",
+      "ours_refs": [
+        "crates/kernel/src/export.rs"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:BuiltInAnimation.configure",
+      "kind": "method",
+      "source": "Medias.py:1954",
+      "ours_refs": [
+        "frontend/js/avg-tools.js:206",
+        "frontend/js/avg-tools.js:298"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:GroupedAnimation.__init__",
+      "kind": "method",
+      "source": "Medias.py:1958",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:HitPoint.__init__",
+      "kind": "method",
+      "source": "Medias.py:2013",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Dice.__init__",
+      "kind": "method",
+      "source": "Medias.py:2153",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Dice.get_possible_digit",
+      "kind": "method",
+      "source": "Medias.py:2283",
+      "ours_refs": [
+        "crates/kernel/src/timeline.rs:dice"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Audio.__init__",
+      "kind": "method",
+      "source": "Medias.py:2305",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Audio.display",
+      "kind": "method",
+      "source": "Medias.py:2326",
+      "ours_refs": [
+        "frontend/js/stage.js:drawScene"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Audio.export",
+      "kind": "method",
+      "source": "Medias.py:2329",
+      "ours_refs": [
+        "crates/kernel/src/echo_log.rs:8",
+        "crates/kernel/src/echo_log.rs:13",
+        "crates/kernel/src/echo_log.rs:114"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Audio.recode",
+      "kind": "method",
+      "source": "Medias.py:2350",
+      "ours_refs": [
+        "crates/server/src/audio_ops.rs"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Audio.waveplot",
+      "kind": "method",
+      "source": "Medias.py:2357",
+      "ours_refs": [
+        "crates/server/src/audio_ops.rs"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Audio.dBFS",
+      "kind": "method",
+      "source": "Medias.py:2362",
+      "ours_refs": [
+        "crates/server/src/audio_ops.rs:496",
+        "crates/server/src/audio_ops.rs:642"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Audio.preview",
+      "kind": "method",
+      "source": "Medias.py:2376",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:previewContent"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:Audio.configure",
+      "kind": "method",
+      "source": "Medias.py:2379",
+      "ours_refs": [
+        "frontend/js/avg-tools.js:206",
+        "frontend/js/avg-tools.js:298"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:BGM.__init__",
+      "kind": "method",
+      "source": "Medias.py:2394",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:582",
+        "crates/kernel/src/layout.rs:591"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:BGM.display",
+      "kind": "method",
+      "source": "Medias.py:2403",
+      "ours_refs": [
+        "frontend/js/stage.js:drawScene"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:BGM.recode",
+      "kind": "method",
+      "source": "Medias.py:2413",
+      "ours_refs": [
+        "crates/server/src/audio_ops.rs"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:BGM.preview",
+      "kind": "method",
+      "source": "Medias.py:2430",
+      "ours_refs": [
+        "frontend/js/echo-normal.js:previewContent"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "method:BGM.configure",
+      "kind": "method",
+      "source": "Medias.py:2433",
+      "ours_refs": [
+        "frontend/js/avg-tools.js:206",
+        "frontend/js/avg-tools.js:298"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "cmap:black",
+      "kind": "cmap",
+      "source": "Medias.py:MediaObj.cmap",
+      "ours_refs": [
+        "crates/kernel/src/timeline.rs:background_key",
+        "frontend/js/stage.js:ECHO_BG_SOLID"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "cmap:white",
+      "kind": "cmap",
+      "source": "Medias.py:MediaObj.cmap",
+      "ours_refs": [
+        "crates/kernel/src/timeline.rs:background_key",
+        "frontend/js/stage.js:ECHO_BG_SOLID"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "cmap:greenscreen",
+      "kind": "cmap",
+      "source": "Medias.py:MediaObj.cmap",
+      "ours_refs": [
+        "crates/kernel/src/timeline.rs:background_key",
+        "frontend/js/stage.js:ECHO_BG_SOLID"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "cmap:notetext",
+      "kind": "cmap",
+      "source": "Medias.py:MediaObj.cmap",
+      "ours_refs": [
+        "crates/kernel/src/timeline.rs:background_key",
+        "frontend/js/stage.js:ECHO_BG_SOLID"
+      ],
+      "test_id": "",
+      "status": "needs_test",
+      "note": ""
+    },
+    {
+      "echo_id": "cmap:empty",
+      "kind": "cmap",
+      "source": "Medias.py:MediaObj.cmap",
+      "ours_refs": [
+        "crates/kernel/src/layout.rs:no_bubble_image",
+        "frontend/js/stage.js:paintBg"
+      ],
+      "test_id": "tools/parity/verify_3projects_full.py::2b_transparent_background",
+      "status": "ok",
+      "note": ""
+    }
+  ]
+}

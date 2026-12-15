@@ -1,0 +1,6 @@
+{
+  "items": {
+    "regex:RE_asterisk": "Echo 星标音频/语音合成标记；摸工坊走配音工作台与 voice_plan，不属于基础复刻范围",
+    "regex:RE_hitpoint": "Echo 血条语法；摸工坊已实现等价语义，但由 kernel 的 hitpoint 模块而非同名正则承载"
+  }
+}

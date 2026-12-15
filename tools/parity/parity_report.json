@@ -1,0 +1,40 @@
+{
+ "checks": [
+  {
+   "name": "原版直接解析 Rust 导出",
+   "ok": true,
+   "detail": "媒体数=127"
+  },
+  {
+   "name": "媒体实体数量一致",
+   "ok": true,
+   "detail": "python=93 rust=93"
+  },
+  {
+   "name": "媒体名称集合一致",
+   "ok": true,
+   "detail": "仅python=[] 仅rust=[]"
+  },
+  {
+   "name": "媒体字段逐项一致",
+   "ok": true,
+   "detail": "差异 0 处"
+  },
+  {
+   "name": "剧本条数一致",
+   "ok": true,
+   "detail": "python=300 rust=300"
+  },
+  {
+   "name": "角色表行数一致",
+   "ok": true,
+   "detail": "python(含表头)=57 rust=57"
+  },
+  {
+   "name": "更名广播逐用例一致（计数+三段文本）",
+   "ok": true,
+   "detail": "7/7"
+  }
+ ],
+ "diffs": []
+}

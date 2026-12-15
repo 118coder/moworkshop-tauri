@@ -1,0 +1,70 @@
+[
+ {
+  "type": "Pos",
+  "text": "新建Pos = Pos(100,100)"
+ },
+ {
+  "type": "FreePos",
+  "text": "新建FreePos = FreePos(100,100)"
+ },
+ {
+  "type": "PosGrid",
+  "text": "新建PosGrid = PosGrid(pos=(100,100),end=(300,300),x_step=2,y_step=2)"
+ },
+ {
+  "type": "BezierCurve",
+  "text": "新建BezierCurve = BezierCurve(pos=(100,100),control_left=[(100,100)],control_right=[(-100,-100)],anchor=[(400,400)],frame_point=(30),speed_formula=['linear'])"
+ },
+ {
+  "type": "Text",
+  "text": "新建Text = Text(fontfile='@/Text_sample.png',fontsize=40,color=(0,0,0,255),line_limit=20,label_color='Lavender')"
+ },
+ {
+  "type": "StrokeText",
+  "text": "新建StrokeText = StrokeText(fontfile='@/StrokeText_sample.png',fontsize=40,color=(0,0,0,255),line_limit=20,edge_color=(255,255,255,255),edge_width=1,projection='C',label_color='Lavender')"
+ },
+ {
+  "type": "RichText",
+  "text": "新建RichText = RichText(fontfile='@/RichText_sample.png',fontsize=40,color=(0,0,0,255),line_limit=20,scale=1,sub_key=['Key1'],sub_icon=['@/icon_sample.png'],label_color='Lavender')"
+ },
+ {
+  "type": "HPLabel",
+  "text": "新建HPLabel = HPLabel(fontfile='@/HPLabel_sample.png',fontsize=40,color=(0,0,0,255),marker='A/B',fg_path='@/bg_sample.png',bg_path='@/bg_sample.png',align='left',width=0,repeat=2,label_color='Lavender')"
+ },
+ {
+  "type": "Bubble",
+  "text": "新建Bubble = Bubble(filepath='@/Bubble_sample.png',scale=1,Main_Text=None,Header_Text=None,pos=(0,0),mt_pos=(100,100),mt_rotate=0,ht_pos=(0,0),ht_rotate=0,ht_target='Name',align='left',vertical_align='top',head_align='left',line_distance=1.5,line_num_est=4,label_color='Lavender')"
+ },
+ {
+  "type": "Balloon",
+  "text": "新建Balloon = Balloon(filepath='@/Balloon_sample.png',scale=1,Main_Text=None,Header_Text=[None],pos=(0,0),mt_pos=(100,100),mt_rotate=0,ht_pos=[(0,0)],ht_rotate=(0),ht_target=['Name'],align='left',vertical_align='top',head_align=['left'],line_distance=1.5,line_num_est=4,label_color='Lavender')"
+ },
+ {
+  "type": "DynamicBubble",
+  "text": "新建DynamicBubble = DynamicBubble(filepath='@/DynamicBubble_sample.png',scale=1,Main_Text=None,Header_Text=None,pos=(0,0),mt_pos=(100,100),mt_end=(200,200),ht_pos=(0,0),ht_target='Name',fill_mode='stretch',fit_axis='free',line_distance=1.5,label_color='Lavender')"
+ },
+ {
+  "type": "ChatWindow",
+  "text": "新建ChatWindow = ChatWindow(filepath='@/ChatWindow_sample.png',scale=1,sub_key=['Key1'],sub_Bubble=[None],sub_Anime=[None],sub_align=['left'],pos=(0,0),sub_pos=(100,100),sub_end=(200,200),am_left=50,am_right=250,sub_distance=0,label_color='Lavender')"
+ },
+ {
+  "type": "Background",
+  "text": "新建Background = Background(filepath='black',scale=1,pos=(0,0),label_color='Lavender')"
+ },
+ {
+  "type": "Animation",
+  "text": "新建Animation = Animation(filepath='@/Animation_sample.png',scale=1,pos=(100,100),tick=1,loop=True,label_color='Lavender')"
+ },
+ {
+  "type": "Sprite",
+  "text": "新建Sprite = Sprite(filepath='@/Sprite_sample.png',eyepath=None,mouthpath=None,scale=1,pos=(100,100),tick=1,blink_mean=4,blink_std=1,label_color='Lavender')"
+ },
+ {
+  "type": "Audio",
+  "text": "新建Audio = Audio(filepath='@/Audio_sample.png',volume=100,label_color='Caribbean')"
+ },
+ {
+  "type": "BGM",
+  "text": "新建BGM = BGM(filepath='@/BGM_sample.png',volume=100,loop=True,label_color='Caribbean')"
+ }
+]

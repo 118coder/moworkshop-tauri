@@ -1,0 +1,80 @@
+name: Parity (回声工坊复刻门禁)
+
+# 机器清单 + 覆盖矩阵 + Echo/摸工坊 parser 级差分。
+# 当前门禁：missing 或用例差异即失败；needs_test 仅计入统计报告，逐项补用例后切严格模式。
+on:
+  workflow_dispatch:
+  push:
+    branches: [tauri2]
+    paths:
+      - 'tools/parity/**'
+      - 'crates/**'
+      - 'frontend/**'
+      - 'docs/parity-matrix.md'
+      - '.github/workflows/parity.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      MW_CLI: target/debug/moworkshop.exe
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python deps for Echo parser
+        shell: pwsh
+        run: python -m pip install --disable-pip-version-check numpy pandas pygame
+
+      - name: Setup Rust (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: '.'
+
+      - name: Build CLI
+        run: cargo build -p moworkshop-cli
+
+      - name: Verify Echo source snapshot lock
+        shell: pwsh
+        run: python -B tools/parity/verify_lock.py
+
+      - name: Build manifests and matrix
+        shell: pwsh
+        run: |
+          python -B tools/parity/extract_manifest.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tools/parity/extract_ours.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tools/parity/generate_matrix.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tools/parity/check_matrix.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Run Echo vs moworkshop differential cases
+        shell: pwsh
+        run: python -B tools/parity/run_cases.py
+
+      - name: Upload parity reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MoWorkshop-Parity-${{ github.run_number }}
+          path: |
+            tools/parity/golden/**
+            tools/parity/parity_matrix.json
+            docs/parity-matrix.md
+          retention-days: 7
+          if-no-files-found: warn

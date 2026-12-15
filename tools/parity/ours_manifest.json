@@ -1,0 +1,625 @@
+{
+  "meta": {
+    "scan_globs": [
+      "crates/kernel/src/**/*.rs",
+      "crates/server/src/**/*.rs",
+      "frontend/js/*.js"
+    ]
+  },
+  "terms": {
+    "Animation": [
+      "crates/kernel/src/layout.rs:sprite_geom",
+      "frontend/js/echo-normal.js:previewContent"
+    ],
+    "Audio": [
+      "crates/kernel/src/boardcast.rs:113",
+      "crates/kernel/src/boardcast.rs:749",
+      "crates/kernel/src/boardcast.rs:755"
+    ],
+    "BGM": [
+      "crates/kernel/src/boardcast.rs:117",
+      "crates/kernel/src/boardcast.rs:529",
+      "crates/kernel/src/boardcast.rs:661"
+    ],
+    "Background": [
+      "crates/kernel/src/timeline.rs:Place_Background",
+      "frontend/js/stage.js:paintBg"
+    ],
+    "Balloon": [
+      "crates/kernel/src/layout.rs:bubble_geom",
+      "crates/kernel/src/model.rs:BubbleHeaderSlot"
+    ],
+    "BezierCurve": [
+      "crates/kernel/src/boardcast.rs:75",
+      "crates/kernel/src/boardcast.rs:313",
+      "crates/kernel/src/boardcast.rs:325"
+    ],
+    "Bubble": [
+      "crates/kernel/src/layout.rs:bubble_geom",
+      "crates/kernel/src/model.rs:BubbleState",
+      "frontend/js/echo-normal.js:previewContent"
+    ],
+    "BuiltInAnimation": [
+      "crates/kernel/src/boardcast.rs:120",
+      "crates/kernel/src/media.rs:175",
+      "crates/kernel/src/model.rs:14"
+    ],
+    "ChatWindow": [
+      "crates/kernel/src/layout.rs:chat_window_geom",
+      "frontend/js/echo-normal.js:previewContent"
+    ],
+    "Dice": [
+      "crates/kernel/src/echo_log.rs:312",
+      "crates/kernel/src/echo_log.rs:342",
+      "crates/kernel/src/echo_log.rs:853"
+    ],
+    "DynamicBubble": [
+      "crates/kernel/src/layout.rs:bubble_geom",
+      "frontend/js/echo-normal.js:previewContent"
+    ],
+    "FreePos": [
+      "crates/kernel/src/boardcast.rs:75",
+      "crates/kernel/src/boardcast.rs:641",
+      "crates/kernel/src/boardcast.rs:765"
+    ],
+    "GlyphSubstitution": [],
+    "GroupedAnimation": [
+      "crates/kernel/src/boardcast.rs:120",
+      "crates/kernel/src/layout.rs:266",
+      "crates/kernel/src/layout.rs:280"
+    ],
+    "HPLabel": [
+      "crates/kernel/src/boardcast.rs:80",
+      "crates/kernel/src/layout.rs:648",
+      "crates/kernel/src/layout.rs:662"
+    ],
+    "Header_Text": [
+      "crates/kernel/src/boardcast.rs:79",
+      "crates/kernel/src/boardcast.rs:330",
+      "crates/kernel/src/boardcast.rs:695"
+    ],
+    "HitPoint": [
+      "crates/kernel/src/echo_log.rs:306",
+      "crates/kernel/src/echo_log.rs:341",
+      "crates/kernel/src/echo_log.rs:860"
+    ],
+    "Main_Text": [
+      "crates/kernel/src/boardcast.rs:25",
+      "crates/kernel/src/boardcast.rs:79",
+      "crates/kernel/src/boardcast.rs:329"
+    ],
+    "MediaObj": [
+      "crates/kernel/src/layout.rs:582",
+      "crates/kernel/src/layout.rs:591",
+      "crates/server/src/lib.rs:1738"
+    ],
+    "PR_center_arg": [
+      "crates/kernel/src/export.rs"
+    ],
+    "PR_init": [
+      "crates/kernel/src/export.rs"
+    ],
+    "Pos": [
+      "crates/kernel/src/boardcast.rs:75",
+      "crates/kernel/src/boardcast.rs:827",
+      "crates/kernel/src/boardcast.rs:828"
+    ],
+    "PosGrid": [
+      "crates/kernel/src/boardcast.rs:75",
+      "crates/kernel/src/boardcast.rs:800",
+      "crates/kernel/src/media.rs:64"
+    ],
+    "RE_asterisk": [],
+    "RE_bubble": [
+      "crates/kernel/src/syntax.rs:parse_rgl"
+    ],
+    "RE_characor": [
+      "crates/kernel/src/syntax.rs:parse_rgl"
+    ],
+    "RE_dialogue": [
+      "crates/kernel/src/syntax.rs:parse_rgl"
+    ],
+    "RE_dice": [
+      "crates/kernel/src/syntax.rs:StatementKind::Dice"
+    ],
+    "RE_hitpoint": [],
+    "RE_label": [
+      "crates/kernel/src/richtext.rs"
+    ],
+    "RE_mediadef": [
+      "crates/kernel/src/model.rs:10",
+      "crates/kernel/src/model.rs:13",
+      "frontend/js/echo-normal.js:39"
+    ],
+    "RE_mediadef_args": [
+      "crates/kernel/src/media.rs:type_keyword_position"
+    ],
+    "RE_modify": [
+      "crates/kernel/src/motion.rs"
+    ],
+    "RE_placeobj": [
+      "crates/kernel/src/syntax.rs:parse_rgl"
+    ],
+    "RE_pos_exp": [
+      "crates/kernel/src/formulas.rs"
+    ],
+    "RE_rich": [
+      "crates/kernel/src/richtext.rs"
+    ],
+    "RE_setting": [
+      "crates/kernel/src/syntax.rs:parse_rgl"
+    ],
+    "RE_sound": [
+      "crates/kernel/src/syntax.rs:parse_rgl"
+    ],
+    "RE_sound_simple": [
+      "crates/kernel/src/syntax.rs:parse_rgl"
+    ],
+    "RE_subscript_def": [
+      "crates/kernel/src/media.rs:parse_media_def"
+    ],
+    "RE_wait": [
+      "crates/kernel/src/syntax.rs:StatementKind::Wait"
+    ],
+    "RichText": [
+      "crates/kernel/src/boardcast.rs:80",
+      "crates/kernel/src/layout.rs:650",
+      "crates/kernel/src/layout.rs:790"
+    ],
+    "Sprite": [
+      "crates/kernel/src/boardcast.rs:100",
+      "crates/kernel/src/boardcast.rs:315",
+      "crates/kernel/src/export.rs:1282"
+    ],
+    "StrokeText": [
+      "crates/kernel/src/boardcast.rs:80",
+      "crates/kernel/src/layout.rs:790",
+      "crates/kernel/src/media.rs:74"
+    ],
+    "Text": [
+      "crates/kernel/src/boardcast.rs:80",
+      "crates/kernel/src/boardcast.rs:679",
+      "crates/kernel/src/boardcast.rs:695"
+    ],
+    "UF_add_header_text": [
+      "crates/kernel/src/timeline.rs:append_chat"
+    ],
+    "UF_add_main_text": [
+      "crates/kernel/src/timeline.rs:append_chat"
+    ],
+    "__init__": [
+      "crates/kernel/src/layout.rs:582",
+      "crates/kernel/src/layout.rs:591"
+    ],
+    "align": [
+      "crates/kernel/src/layout.rs:34",
+      "crates/kernel/src/layout.rs:99",
+      "crates/kernel/src/layout.rs:136"
+    ],
+    "am_left": [
+      "crates/kernel/src/layout.rs:79",
+      "crates/kernel/src/layout.rs:463",
+      "crates/kernel/src/media.rs:149"
+    ],
+    "am_right": [
+      "crates/kernel/src/layout.rs:80",
+      "crates/kernel/src/layout.rs:464",
+      "crates/kernel/src/media.rs:150"
+    ],
+    "anchor": [
+      "crates/kernel/src/boardcast.rs:74",
+      "crates/kernel/src/boardcast.rs:325",
+      "crates/kernel/src/export.rs:681"
+    ],
+    "append": [
+      "frontend/js/atelier.js:146",
+      "frontend/js/avg-tools.js:117",
+      "frontend/js/casting.js:61"
+    ],
+    "bg_path": [
+      "crates/kernel/src/layout.rs:211",
+      "crates/kernel/src/media.rs:100",
+      "crates/kernel/src/media.rs:585"
+    ],
+    "black": [
+      "crates/kernel/src/timeline.rs:background_key",
+      "frontend/js/stage.js:ECHO_BG_SOLID"
+    ],
+    "blank": [
+      "crates/kernel/src/echo_log.rs:330",
+      "crates/kernel/src/media.rs:375",
+      "crates/kernel/src/model.rs:420"
+    ],
+    "blink_mean": [
+      "crates/kernel/src/layout.rs:887",
+      "crates/kernel/src/media.rs:163",
+      "crates/kernel/src/model.rs:718"
+    ],
+    "blink_std": [
+      "crates/kernel/src/layout.rs:888",
+      "crates/kernel/src/media.rs:164",
+      "crates/kernel/src/model.rs:719"
+    ],
+    "clear": [
+      "crates/kernel/src/boardcast.rs:91",
+      "crates/kernel/src/boardcast.rs:514",
+      "crates/kernel/src/boardcast.rs:713"
+    ],
+    "clear_configure": [
+      "crates/kernel/src/layout.rs:bubble_geom"
+    ],
+    "clip_init": [
+      "crates/kernel/src/layout.rs:bubble_geom"
+    ],
+    "color": [
+      "crates/kernel/src/layout.rs:217",
+      "crates/kernel/src/layout.rs:558",
+      "crates/kernel/src/layout.rs:674"
+    ],
+    "comment": [
+      "crates/kernel/src/boardcast.rs:191",
+      "crates/kernel/src/echo_log.rs:331",
+      "crates/kernel/src/media.rs:287"
+    ],
+    "configure": [
+      "frontend/js/avg-tools.js:206",
+      "frontend/js/avg-tools.js:298"
+    ],
+    "control_left": [
+      "crates/kernel/src/export.rs:1281",
+      "crates/kernel/src/media.rs:67",
+      "crates/kernel/src/motion.rs:403"
+    ],
+    "control_right": [
+      "crates/kernel/src/export.rs:1281",
+      "crates/kernel/src/media.rs:68",
+      "crates/kernel/src/motion.rs:409"
+    ],
+    "convert": [
+      "crates/server/src/dubbing.rs:332",
+      "crates/server/src/lib.rs:317",
+      "crates/server/src/lib.rs:1676"
+    ],
+    "dBFS": [
+      "crates/server/src/audio_ops.rs:496",
+      "crates/server/src/audio_ops.rs:642"
+    ],
+    "dialog": [
+      "crates/kernel/src/boardcast.rs:5",
+      "crates/kernel/src/boardcast.rs:112",
+      "crates/kernel/src/boardcast.rs:544"
+    ],
+    "dice": [
+      "crates/kernel/src/echo_log.rs:244",
+      "crates/kernel/src/echo_log.rs:342",
+      "crates/kernel/src/echo_log.rs:916"
+    ],
+    "dictionarize": [
+      "crates/kernel/src/richtext.rs"
+    ],
+    "display": [
+      "frontend/js/stage.js:drawScene"
+    ],
+    "draw": [
+      "frontend/js/avg-studio.js:630",
+      "frontend/js/avg-studio.js:632",
+      "frontend/js/avg-studio.js:633"
+    ],
+    "draw_headtext": [
+      "frontend/js/stage.js:drawBubble",
+      "frontend/js/echo-normal.js:bubbleTestTextHTML"
+    ],
+    "draw_maintext": [
+      "frontend/js/stage.js:drawBubble",
+      "frontend/js/echo-normal.js:bubbleTestTextHTML"
+    ],
+    "edge_color": [
+      "crates/kernel/src/media.rs:79",
+      "frontend/js/echo-normal.js:236",
+      "frontend/js/echo-normal.js:602"
+    ],
+    "edge_width": [
+      "crates/kernel/src/media.rs:80",
+      "frontend/js/echo-normal.js:236",
+      "frontend/js/echo-normal.js:602"
+    ],
+    "empty": [
+      "crates/kernel/src/layout.rs:no_bubble_image",
+      "frontend/js/stage.js:paintBg"
+    ],
+    "end": [
+      "crates/kernel/src/echo_log.rs:79",
+      "crates/kernel/src/echo_log.rs:203",
+      "crates/kernel/src/export.rs:310"
+    ],
+    "export": [
+      "crates/kernel/src/echo_log.rs:8",
+      "crates/kernel/src/echo_log.rs:13",
+      "crates/kernel/src/echo_log.rs:114"
+    ],
+    "eyepath": [
+      "crates/kernel/src/layout.rs:875",
+      "crates/kernel/src/media.rs:158",
+      "crates/kernel/src/media.rs:582"
+    ],
+    "fg_path": [
+      "crates/kernel/src/layout.rs:210",
+      "crates/kernel/src/media.rs:99",
+      "crates/kernel/src/media.rs:584"
+    ],
+    "filepath": [
+      "crates/kernel/src/boardcast.rs:641",
+      "crates/kernel/src/boardcast.rs:661",
+      "crates/kernel/src/boardcast.rs:749"
+    ],
+    "fill_mode": [
+      "crates/kernel/src/export.rs:1283",
+      "crates/kernel/src/layout.rs:54",
+      "crates/kernel/src/layout.rs:118"
+    ],
+    "fit_axis": [
+      "crates/kernel/src/export.rs:1283",
+      "crates/kernel/src/layout.rs:55",
+      "crates/kernel/src/layout.rs:119"
+    ],
+    "fontfile": [
+      "crates/kernel/src/media.rs:73",
+      "crates/kernel/src/media.rs:75",
+      "crates/kernel/src/media.rs:85"
+    ],
+    "fontsize": [
+      "crates/kernel/src/boardcast.rs:679",
+      "crates/kernel/src/boardcast.rs:695",
+      "crates/kernel/src/boardcast.rs:801"
+    ],
+    "frame_point": [
+      "crates/kernel/src/export.rs:1281",
+      "crates/kernel/src/media.rs:70",
+      "crates/kernel/src/motion.rs:375"
+    ],
+    "get_pos": [
+      "frontend/js/echo-normal.js:ipwDots"
+    ],
+    "get_possible_digit": [
+      "crates/kernel/src/timeline.rs:dice"
+    ],
+    "get_tick": [
+      "frontend/js/stage.js:sprite"
+    ],
+    "greenscreen": [
+      "crates/kernel/src/timeline.rs:background_key",
+      "frontend/js/stage.js:ECHO_BG_SOLID"
+    ],
+    "head_align": [
+      "crates/kernel/src/layout.rs:663",
+      "crates/kernel/src/layout.rs:693",
+      "crates/kernel/src/media.rs:119"
+    ],
+    "hitpoint": [
+      "crates/kernel/src/echo_log.rs:55",
+      "crates/kernel/src/echo_log.rs:305",
+      "crates/kernel/src/echo_log.rs:341"
+    ],
+    "ht_pos": [
+      "crates/kernel/src/layout.rs:557",
+      "crates/kernel/src/layout.rs:623",
+      "crates/kernel/src/layout.rs:682"
+    ],
+    "ht_rotate": [
+      "crates/kernel/src/layout.rs:665",
+      "crates/kernel/src/layout.rs:688",
+      "crates/kernel/src/media.rs:115"
+    ],
+    "ht_target": [
+      "crates/kernel/src/boardcast.rs:7",
+      "crates/kernel/src/boardcast.rs:156",
+      "crates/kernel/src/boardcast.rs:158"
+    ],
+    "label_color": [
+      "crates/kernel/src/export.rs:464",
+      "crates/kernel/src/media.rs:73",
+      "crates/kernel/src/media.rs:82"
+    ],
+    "line_distance": [
+      "crates/kernel/src/layout.rs:49",
+      "crates/kernel/src/layout.rs:113",
+      "crates/kernel/src/layout.rs:150"
+    ],
+    "line_limit": [
+      "crates/kernel/src/layout.rs:31",
+      "crates/kernel/src/layout.rs:96",
+      "crates/kernel/src/layout.rs:133"
+    ],
+    "line_num_est": [
+      "crates/kernel/src/layout.rs:61",
+      "crates/kernel/src/layout.rs:125",
+      "crates/kernel/src/layout.rs:162"
+    ],
+    "load_emtpy": [
+      "frontend/js/echo-normal.js:1465"
+    ],
+    "load_image": [
+      "frontend/js/stage.js:getImage"
+    ],
+    "loop": [
+      "crates/kernel/src/boardcast.rs:661",
+      "crates/kernel/src/media.rs:155",
+      "crates/kernel/src/media.rs:168"
+    ],
+    "marker": [
+      "crates/kernel/src/layout.rs:212",
+      "crates/kernel/src/media.rs:98",
+      "crates/kernel/src/model.rs:752"
+    ],
+    "mouthpath": [
+      "crates/kernel/src/layout.rs:881",
+      "crates/kernel/src/media.rs:159",
+      "crates/kernel/src/media.rs:583"
+    ],
+    "mt_end": [
+      "crates/kernel/src/export.rs:1283",
+      "crates/kernel/src/layout.rs:53",
+      "crates/kernel/src/layout.rs:117"
+    ],
+    "mt_pos": [
+      "crates/kernel/src/export.rs:1283",
+      "crates/kernel/src/layout.rs:557",
+      "crates/kernel/src/layout.rs:613"
+    ],
+    "mt_rotate": [
+      "crates/kernel/src/media.rs:113",
+      "frontend/js/echo-normal.js:239",
+      "frontend/js/echo-normal.js:240"
+    ],
+    "music": [
+      "crates/kernel/src/boardcast.rs:116",
+      "crates/kernel/src/echo_log.rs:339",
+      "crates/kernel/src/export.rs:1036"
+    ],
+    "notetext": [
+      "crates/kernel/src/timeline.rs:background_key",
+      "frontend/js/stage.js:ECHO_BG_SOLID"
+    ],
+    "parse_richlabel": [
+      "crates/kernel/src/richtext.rs"
+    ],
+    "pos": [
+      "crates/kernel/src/boardcast.rs:74",
+      "crates/kernel/src/boardcast.rs:324",
+      "crates/kernel/src/boardcast.rs:641"
+    ],
+    "preview": [
+      "frontend/js/echo-normal.js:previewContent"
+    ],
+    "projection": [
+      "crates/kernel/src/media.rs:81",
+      "frontend/js/composer.js:86",
+      "frontend/js/composer.js:89"
+    ],
+    "raw": [
+      "crates/kernel/src/boardcast.rs:244",
+      "crates/kernel/src/echo_log.rs:1185",
+      "crates/kernel/src/echo_log.rs:1186"
+    ],
+    "recode": [
+      "crates/server/src/audio_ops.rs"
+    ],
+    "render": [
+      "crates/kernel/src/export.rs:377",
+      "crates/kernel/src/lib.rs:16",
+      "crates/server/src/audio_ops.rs:5"
+    ],
+    "renderline": [
+      "crates/kernel/src/richtext.rs"
+    ],
+    "repeat": [
+      "crates/kernel/src/layout.rs:215",
+      "crates/kernel/src/media.rs:103",
+      "crates/kernel/src/model.rs:755"
+    ],
+    "scale": [
+      "crates/kernel/src/boardcast.rs:641",
+      "crates/kernel/src/boardcast.rs:679",
+      "crates/kernel/src/export.rs:447"
+    ],
+    "speed_formula": [
+      "crates/kernel/src/export.rs:1281",
+      "crates/kernel/src/media.rs:71",
+      "crates/kernel/src/motion.rs:375"
+    ],
+    "sub_Anime": [
+      "crates/kernel/src/boardcast.rs:99",
+      "crates/kernel/src/boardcast.rs:338",
+      "crates/kernel/src/boardcast.rs:803"
+    ],
+    "sub_Bubble": [
+      "crates/kernel/src/boardcast.rs:83",
+      "crates/kernel/src/boardcast.rs:334",
+      "crates/kernel/src/boardcast.rs:711"
+    ],
+    "sub_align": [
+      "crates/kernel/src/layout.rs:85",
+      "crates/kernel/src/layout.rs:469",
+      "crates/kernel/src/layout.rs:505"
+    ],
+    "sub_distance": [
+      "crates/kernel/src/layout.rs:81",
+      "crates/kernel/src/layout.rs:465",
+      "crates/kernel/src/media.rs:151"
+    ],
+    "sub_end": [
+      "crates/kernel/src/layout.rs:442",
+      "crates/kernel/src/media.rs:148",
+      "crates/kernel/src/timeline.rs:3266"
+    ],
+    "sub_icon": [
+      "crates/kernel/src/layout.rs:224",
+      "crates/kernel/src/media.rs:91",
+      "crates/kernel/src/media.rs:586"
+    ],
+    "sub_key": [
+      "crates/kernel/src/layout.rs:223",
+      "crates/kernel/src/layout.rs:391",
+      "crates/kernel/src/layout.rs:466"
+    ],
+    "sub_pos": [
+      "crates/kernel/src/layout.rs:409",
+      "crates/kernel/src/layout.rs:441",
+      "crates/kernel/src/media.rs:147"
+    ],
+    "test_header": [
+      "frontend/js/echo-normal.js:bubbleTestTextHTML"
+    ],
+    "test_maintext": [
+      "frontend/js/echo-normal.js:bubbleTestTextHTML"
+    ],
+    "tick": [
+      "crates/kernel/src/boardcast.rs:641",
+      "crates/kernel/src/boardcast.rs:804",
+      "crates/kernel/src/layout.rs:886"
+    ],
+    "tx_effect": [
+      "frontend/js/stage.js:drawBubble"
+    ],
+    "vertical_align": [
+      "crates/kernel/src/layout.rs:60",
+      "crates/kernel/src/layout.rs:124",
+      "crates/kernel/src/layout.rs:161"
+    ],
+    "volume": [
+      "crates/kernel/src/boardcast.rs:661",
+      "crates/kernel/src/media.rs:167",
+      "crates/kernel/src/media.rs:168"
+    ],
+    "wait": [
+      "crates/kernel/src/boardcast.rs:767",
+      "crates/kernel/src/boardcast.rs:777",
+      "crates/kernel/src/echo_log.rs:17"
+    ],
+    "waveplot": [
+      "crates/server/src/audio_ops.rs"
+    ],
+    "white": [
+      "crates/kernel/src/timeline.rs:background_key",
+      "frontend/js/stage.js:ECHO_BG_SOLID"
+    ],
+    "width": [
+      "crates/kernel/src/export.rs:384",
+      "crates/kernel/src/export.rs:542",
+      "crates/kernel/src/export.rs:710"
+    ],
+    "x_step": [
+      "crates/kernel/src/media.rs:64",
+      "crates/kernel/src/motion.rs:277",
+      "crates/kernel/src/motion.rs:281"
+    ],
+    "y_step": [
+      "crates/kernel/src/media.rs:64",
+      "crates/kernel/src/motion.rs:277",
+      "crates/kernel/src/motion.rs:282"
+    ],
+    "zoom": [
+      "frontend/js/stage.js:paintBg"
+    ]
+  }
+}

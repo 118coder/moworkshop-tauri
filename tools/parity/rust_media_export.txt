@@ -1,0 +1,127 @@
+# 由回声工坊 .rgpj 导入（参数保持原样）
+# Text
+主文本 = Text(color=(164,164,164,255),fontfile='D:/跑团/无限开拓地带/字体/SourceHanSerifSC-Medium.otf',fontsize=35,label_color='Lavender',line_limit=38)
+# Background
+列车疾驰 = Background(filepath='D:/跑团/无限开拓地带/BG场景/列车疾驰.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+# Animation
+参考图 = Animation(filepath='D:/跑团/无限开拓地带/参考图.png',label_color='Lavender',loop=true,pos=(0,0),scale=1.0,tick=1)
+# Background
+古风战舰悬崖 = Background(filepath='D:/跑团/无限开拓地带/BG场景/古风战舰悬崖.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+# Animation
+史耐尔_开心 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/史耐尔/史耐尔（开心）.png',label_color='Lavender',loop=true,pos=(349,120),scale=0.7,tick=1)
+史耐尔_思考 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/史耐尔/史耐尔（思考）.png',label_color='Lavender',loop=true,pos=(349,120),scale=0.7,tick=1)
+史耐尔_悲伤 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/史耐尔/史耐尔（悲伤）.png',label_color='Lavender',loop=true,pos=(349,120),scale=0.7,tick=1)
+史耐尔_惊讶 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/史耐尔/史耐尔（惊讶）.png',label_color='Lavender',loop=true,pos=(349,120),scale=0.7,tick=1)
+史耐尔_愤怒 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/史耐尔/史耐尔（愤怒）.png',label_color='Lavender',loop=true,pos=(349,120),scale=0.7,tick=1)
+史耐尔_正常 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/史耐尔/史耐尔（正常）.png',label_color='Lavender',loop=true,pos=(349,120),scale=0.7,tick=1)
+# Background
+后山修炼场 = Background(filepath='D:/跑团/无限开拓地带/BG场景/后山修炼场.jpg',label_color='Lavender',pos=(0,0),scale=1.41)
+后山修炼场_战斗 = Background(filepath='D:/跑团/无限开拓地带/BG场景/后山修炼场-战斗.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+# Text
+地点专用 = Text(color=(164,164,164,255),fontfile='D:/跑团/无限开拓地带/字体/SourceHanSerifSC-Medium.otf',fontsize=40,label_color='Lavender',line_limit=6)
+# Bubble
+地点气泡 = Bubble(Main_Text=地点专用,align='right',filepath='D:/跑团/无限开拓地带/地点框.png',head_align='left',ht_pos=(0,0),ht_rotate=0,ht_target='Name',label_color='Lavender',line_distance=1.5,line_num_est=1,mt_pos=(317,4),mt_rotate=0,pos=(1356,39),scale=1.0,vertical_align='top')
+# Background
+地狱办公室 = Background(filepath='D:/跑团/无限开拓地带/BG场景/地狱办公室.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+# Animation
+夜莲_思考 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/夜莲/夜莲（思考）.png',label_color='Lavender',loop=true,pos=(473,190),scale=0.55,tick=1)
+夜莲_悲伤 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/夜莲/夜莲（悲伤）.png',label_color='Lavender',loop=true,pos=(473,190),scale=0.55,tick=1)
+夜莲_惊讶 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/夜莲/夜莲（惊讶）.png',label_color='Lavender',loop=true,pos=(473,190),scale=0.55,tick=1)
+夜莲_愤怒 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/夜莲/夜莲（愤怒）.png',label_color='Lavender',loop=true,pos=(473,190),scale=0.55,tick=1)
+夜莲_正常 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/夜莲/夜莲（正常）.png',label_color='Lavender',loop=true,pos=(473,190),scale=0.55,tick=1)
+# Text
+头文本 = Text(color=(167,156,104,255),fontfile='D:/跑团/无限开拓地带/字体/SourceHanSerifSC-SemiBold.otf',fontsize=50,label_color='Lavender',line_limit=20)
+# Animation
+奥莉娅_开心 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/NPC立绘/奥莉娅/奥莉娅-开心.png',label_color='Lavender',loop=true,pos=(486,242),scale=0.55,tick=1)
+奥莉娅_悲伤 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/NPC立绘/奥莉娅/奥莉娅-悲伤.png',label_color='Lavender',loop=true,pos=(486,242),scale=0.55,tick=1)
+奥莉娅_愤怒 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/NPC立绘/奥莉娅/奥莉娅-愤怒.png',label_color='Lavender',loop=true,pos=(486,242),scale=0.55,tick=1)
+奥莉娅_正常 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/NPC立绘/奥莉娅/奥莉娅-正常.png',label_color='Lavender',loop=true,pos=(486,242),scale=0.55,tick=1)
+奥莉娅_闭眼沉思 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/NPC立绘/奥莉娅/奥莉娅-闭眼沉思.png',label_color='Lavender',loop=true,pos=(486,242),scale=0.55,tick=1)
+# Background
+孤儿院门口 = Background(filepath='D:/跑团/无限开拓地带/BG场景/孤儿院门口.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+# Bubble
+对话框 = Bubble(Header_Text=头文本,Main_Text=主文本,align='left',filepath='D:/跑团/无限开拓地带/对话框.png',head_align='left',ht_pos=(56,2),ht_rotate=0,ht_target='Name',label_color='Lavender',line_distance=1.2,line_num_est=3,mt_pos=(294,78),mt_rotate=0,pos=(0,827),scale=1.0,vertical_align='top')
+怪物专用对话框 = Bubble(Header_Text=头文本,Main_Text=主文本,align='left',filepath='D:/跑团/无限开拓地带/对话框.png',head_align='left',ht_pos=(56,2),ht_rotate=0,ht_target='显示名',label_color='Lavender',line_distance=1.2,line_num_est=3,mt_pos=(294,78),mt_rotate=0,pos=(0,827),scale=1.0,vertical_align='top')
+# Background
+悬崖_无蓝鸟 = Background(filepath='D:/跑团/无限开拓地带/BG场景/悬崖-无蓝鸟.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+悬崖与小蓝鸟 = Background(filepath='D:/跑团/无限开拓地带/BG场景/悬崖与小蓝鸟.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+# Animation
+暗角 = Animation(filepath='D:/跑团/无限开拓地带/暗角.png',label_color='Lavender',loop=true,pos=(0,0),scale=1.0,tick=1)
+# Background
+机场_外部 = Background(filepath='D:/跑团/无限开拓地带/BG场景/机场-外部.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+机场_早晨 = Background(filepath='D:/跑团/无限开拓地带/BG场景/机场-早晨.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+# Animation
+李峰_开心_ = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/李峰/李峰（开心）.png',label_color='Lavender',loop=true,pos=(362,150),scale=0.7,tick=1)
+李峰_思索_ = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/李峰/李峰（思索）.png',label_color='Lavender',loop=true,pos=(362,150),scale=0.7,tick=1)
+李峰_悲伤_ = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/李峰/李峰（悲伤）.png',label_color='Lavender',loop=true,pos=(362,150),scale=0.7,tick=1)
+李峰_惊讶_ = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/李峰/李峰（惊讶）.png',label_color='Lavender',loop=true,pos=(362,150),scale=0.7,tick=1)
+李峰_愤怒_ = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/李峰/李峰（愤怒）.png',label_color='Lavender',loop=true,pos=(362,150),scale=0.7,tick=1)
+李峰_正常_ = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/李峰/李峰- 正常.png',label_color='Lavender',loop=true,pos=(362,150),scale=0.7,tick=1)
+# Background
+李峰的出租屋 = Background(filepath='D:/跑团/无限开拓地带/BG场景/李峰的出租屋.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+# Audio
+桌上掷骰子的声音 = Audio(filepath='D:/跑团/音效/桌上掷骰子的声音.wav',label_color='Caribbean',volume=100)
+# Background
+游轮_儿童乐园 = Background(filepath='D:/跑团/无限开拓地带/BG场景/游轮-儿童乐园.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+游轮_厕所 = Background(filepath='D:/跑团/无限开拓地带/BG场景/游轮-厕所.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+游轮_外部 = Background(filepath='D:/跑团/无限开拓地带/BG场景/游轮-外部.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+游轮_赌场 = Background(filepath='D:/跑团/无限开拓地带/BG场景/游轮-赌场.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+游轮_里世界厕所 = Background(filepath='D:/跑团/无限开拓地带/BG场景/游轮-里世界厕所.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+# Animation
+独眼面具男_高清 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/怪物合集/独眼面具男-高清.png',label_color='Lavender',loop=true,pos=(268,65),scale=0.75,tick=1)
+符识_咬牙坚持 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/符识/符识（咬牙坚持）.png',label_color='Lavender',loop=true,pos=(388,121),scale=0.65,tick=1)
+符识_开心 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/符识/符识（开心）.png',label_color='Lavender',loop=true,pos=(388,121),scale=0.65,tick=1)
+符识_思考 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/符识/符识（思考）.png',label_color='Lavender',loop=true,pos=(388,121),scale=0.65,tick=1)
+符识_悲伤 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/符识/符识（悲伤）.png',label_color='Lavender',loop=true,pos=(388,121),scale=0.65,tick=1)
+符识_惊讶 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/符识/符识（惊讶）.png',label_color='Lavender',loop=true,pos=(388,121),scale=0.65,tick=1)
+符识_正常 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/符识/符识（正常）.png',label_color='Lavender',loop=true,pos=(388,121),scale=0.65,tick=1)
+符识_生气 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/符识/符识（生气）.png',label_color='Lavender',loop=true,pos=(388,121),scale=0.65,tick=1)
+# FreePos
+符识右边 = FreePos(988,121)
+符识左边 = FreePos(-88,126)
+符识还原坐标 = FreePos(388,121)
+# Background
+米色小镇 = Background(filepath='D:/跑团/无限开拓地带/BG场景/米色小镇.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+# BGM
+紅の修羅神 = BGM(filepath='G:\MUis\V.A. - 紅の修羅神.mp3',label_color='Caribbean',loop=true,volume=100)
+# Animation
+萨琪_咬牙坚持 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/萨奇/萨琪-咬牙坚持.png',label_color='Lavender',loop=true,pos=(465,186),scale=0.55,tick=1)
+萨琪_开心 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/萨奇/萨琪-开心.png',label_color='Lavender',loop=true,pos=(465,186),scale=0.55,tick=1)
+萨琪_悲伤 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/萨奇/萨琪-悲伤.png',label_color='Lavender',loop=true,pos=(465,186),scale=0.55,tick=1)
+萨琪_惊讶 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/萨奇/萨琪-惊讶.png',label_color='Lavender',loop=true,pos=(465,186),scale=0.55,tick=1)
+萨琪_愤怒 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/萨奇/萨琪-愤怒.png',label_color='Lavender',loop=true,pos=(465,186),scale=0.55,tick=1)
+萨琪_正常 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/萨奇/萨琪-正常.png',label_color='Lavender',loop=true,pos=(465,186),scale=0.55,tick=1)
+萨琪_沉思 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/萨奇/萨琪-沉思.png',label_color='Lavender',loop=true,pos=(465,186),scale=0.55,tick=1)
+# Background
+蒸汽现代_街道 = Background(filepath='D:/跑团/无限开拓地带/BG场景/蒸汽现代-街道.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+透明 = Background(filepath='empty',label_color='Lavender',pos=(0,0),scale=1.0)
+# Animation
+道菲_咬牙坚持_ = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/道菲/道菲（咬牙坚持）.png',label_color='Lavender',loop=true,pos=(373,112),scale=0.65,tick=1)
+道菲_开心_ = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/道菲/道菲（开心）.png',label_color='Lavender',loop=true,pos=(373,112),scale=0.65,tick=1)
+道菲_思考_ = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/道菲/道菲（思考）.png',label_color='Lavender',loop=true,pos=(373,112),scale=0.65,tick=1)
+道菲_悲伤_ = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/道菲/道菲（悲伤）.png',label_color='Lavender',loop=true,pos=(373,112),scale=0.65,tick=1)
+道菲_惊讶_ = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/道菲/道菲（惊讶）.png',label_color='Lavender',loop=true,pos=(373,112),scale=0.65,tick=1)
+道菲_正常_ = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/道菲/道菲（正常）.png',label_color='Lavender',loop=true,pos=(373,112),scale=0.65,tick=1)
+道菲_生气_ = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/道菲/道菲（生气）.png',label_color='Lavender',loop=true,pos=(373,112),scale=0.65,tick=1)
+# Background
+郊外树林 = Background(filepath='D:/跑团/无限开拓地带/BG场景/郊外树林.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+雷米大教堂 = Background(filepath='D:/跑团/无限开拓地带/BG场景/雷米大教堂.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+霓虹列车内部 = Background(filepath='D:/跑团/无限开拓地带/BG场景/霓虹列车内部.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+霓虹列车车厢 = Background(filepath='D:/跑团/无限开拓地带/BG场景/霓虹列车车厢.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+餐厅内部 = Background(filepath='D:/跑团/无限开拓地带/BG场景/餐厅内部.jpg',label_color='Lavender',pos=(0,0),scale=0.71)
+# Bubble
+骰子对话框 = Bubble(Header_Text=头文本,Main_Text=骰子文本,align='left',filepath='D:/跑团/无限开拓地带/对话框.png',head_align='left',ht_pos=(56,2),ht_rotate=0,ht_target='Name',label_color='Lavender',line_distance=1.2,line_num_est=3,mt_pos=(294,78),mt_rotate=0,pos=(0,827),scale=1.0,vertical_align='top')
+# Text
+骰子文本 = Text(color=(167,156,104,255),fontfile='D:/跑团/无限开拓地带/字体/SourceHanSerifSC-Medium.otf',fontsize=35,label_color='Lavender',line_limit=38)
+# BGM
+高田龍一_Beginning = BGM(filepath='@/convert/高田龍一 - Beginning.ogg',label_color='Caribbean',loop=true,volume=100)
+高田龍一_Break_Time = BGM(filepath='@/convert/高田龍一 - Break Time.ogg',label_color='Caribbean',loop=true,volume=100)
+高田龍一_Foreteller = BGM(filepath='@/convert/高田龍一 - Foreteller.ogg',label_color='Caribbean',loop=true,volume=100)
+高田龍一_Watchdog_Place = BGM(filepath='@/convert/高田龍一 - Watchdog Place.ogg',label_color='Caribbean',loop=true,volume=100)
+# Animation
+黎星夜_开心 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/黎星夜/黎星夜（开心）.png',label_color='Lavender',loop=true,pos=(428,210),scale=0.6,tick=1)
+黎星夜_思考 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/黎星夜/黎星夜（思考）.png',label_color='Lavender',loop=true,pos=(428,210),scale=0.6,tick=1)
+黎星夜_悲伤 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/黎星夜/黎星夜（悲伤）.png',label_color='Lavender',loop=true,pos=(428,210),scale=0.6,tick=1)
+黎星夜_惊讶 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/黎星夜/黎星夜（惊讶）.png',label_color='Lavender',loop=true,pos=(428,210),scale=0.6,tick=1)
+黎星夜_正常 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/黎星夜/黎星夜（正常）.png',label_color='Lavender',loop=true,pos=(428,210),scale=0.6,tick=1)
+黎星夜_生气 = Animation(filepath='D:/跑团/无限开拓地带/角色立绘-改/黎星夜/黎星夜（生气）.png',label_color='Lavender',loop=true,pos=(428,210),scale=0.6,tick=1)

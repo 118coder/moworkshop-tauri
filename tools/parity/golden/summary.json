@@ -1,0 +1,7 @@
+[
+  {
+    "case": "parser_basic",
+    "ok": true,
+    "report": "tools\\parity\\golden\\parser_basic.report.json"
+  }
+]

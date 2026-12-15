@@ -1,0 +1,12 @@
+{
+  "items": {
+    "media:Bubble": "crates/kernel/src/timeline.rs::echo_empty_bubble_and_background_semantics_match_source",
+    "media:Background": "crates/kernel/src/timeline.rs::echo_empty_bubble_and_background_semantics_match_source",
+    "media:DynamicBubble": "crates/kernel/src/timeline.rs::transparent_echo_bubble_chat_history_not_limited_by_stage_size",
+    "cmap:empty": "tools/parity/verify_3projects_full.py::2b_transparent_background",
+    "cmd:bubble": "tools/parity/verify_3projects_full.py::2b_echo_normal_preview",
+    "cmd:wait": "tools/parity/cases/parser_basic.json::statements",
+    "cmd:dialog": "tools/parity/cases/parser_basic.json::statements",
+    "cmd:background": "tools/parity/cases/parser_basic.json::statements"
+  }
+}

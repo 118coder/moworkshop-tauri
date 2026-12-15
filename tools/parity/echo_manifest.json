@@ -1,0 +1,2176 @@
+{
+  "meta": {
+    "source_root": "tools/parity/echo_snapshot/core",
+    "files": [
+      "Medias.py",
+      "ScriptParser.py",
+      "Regexs.py",
+      "Motion.py",
+      "Sprite.py",
+      "FreePos.py",
+      "ProjConfig.py",
+      "FilePaths.py",
+      "Utils.py",
+      "OutputType.py",
+      "UtilityImage.py",
+      "Boardcast.py",
+      "Exceptions.py",
+      "Formulas.py"
+    ]
+  },
+  "media_types": {
+    "Pos": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "pos"
+      ],
+      "defaults": [
+        [
+          100,
+          100
+        ]
+      ],
+      "path_params": [],
+      "class": "Pos"
+    },
+    "FreePos": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "pos"
+      ],
+      "defaults": [
+        [
+          100,
+          100
+        ]
+      ],
+      "path_params": [],
+      "class": "FreePos"
+    },
+    "PosGrid": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "pos",
+        "end",
+        "x_step",
+        "y_step"
+      ],
+      "defaults": [
+        [
+          100,
+          100
+        ],
+        [
+          300,
+          300
+        ],
+        2,
+        2
+      ],
+      "path_params": [],
+      "class": "PosGrid"
+    },
+    "BezierCurve": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "pos",
+        "control_left",
+        "control_right",
+        "anchor",
+        "frame_point",
+        "speed_formula"
+      ],
+      "defaults": [
+        [
+          100,
+          100
+        ],
+        [
+          [
+            100,
+            100
+          ]
+        ],
+        [
+          [
+            -100,
+            -100
+          ]
+        ],
+        [
+          [
+            400,
+            400
+          ]
+        ],
+        [
+          30
+        ],
+        [
+          "linear"
+        ]
+      ],
+      "path_params": [],
+      "class": "BezierCurve"
+    },
+    "Text": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "fontfile",
+        "fontsize",
+        "color",
+        "line_limit",
+        "label_color"
+      ],
+      "defaults": [
+        "./assets/SourceHanSansCN-Regular.otf",
+        40,
+        [
+          0,
+          0,
+          0,
+          255
+        ],
+        20,
+        "Lavender"
+      ],
+      "path_params": [
+        "fontfile"
+      ],
+      "class": "Text"
+    },
+    "StrokeText": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "fontfile",
+        "fontsize",
+        "color",
+        "line_limit",
+        "edge_color",
+        "edge_width",
+        "projection",
+        "label_color"
+      ],
+      "defaults": [
+        "./assets/SourceHanSansCN-Regular.otf",
+        40,
+        [
+          0,
+          0,
+          0,
+          255
+        ],
+        20,
+        [
+          255,
+          255,
+          255,
+          255
+        ],
+        1,
+        "C",
+        "Lavender"
+      ],
+      "path_params": [
+        "fontfile"
+      ],
+      "class": "StrokeText"
+    },
+    "RichText": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "fontfile",
+        "fontsize",
+        "color",
+        "line_limit",
+        "scale",
+        "sub_key",
+        "sub_icon",
+        "label_color"
+      ],
+      "defaults": [
+        "./assets/SourceHanSansCN-Regular.otf",
+        40,
+        [
+          0,
+          0,
+          0,
+          255
+        ],
+        20,
+        1.0,
+        [
+          "Key1"
+        ],
+        [
+          "./assets/icon.png"
+        ],
+        "Lavender"
+      ],
+      "path_params": [
+        "fontfile",
+        "sub_icon"
+      ],
+      "class": "RichText"
+    },
+    "HPLabel": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "fontfile",
+        "fontsize",
+        "color",
+        "marker",
+        "fg_path",
+        "bg_path",
+        "align",
+        "width",
+        "repeat",
+        "label_color"
+      ],
+      "defaults": [
+        "./assets/SourceHanSansCN-Regular.otf",
+        40,
+        [
+          0,
+          0,
+          0,
+          255
+        ],
+        "A/B",
+        "./assets/heart.png",
+        "./assets/heart_shape.png",
+        "left",
+        0,
+        2,
+        "Lavender"
+      ],
+      "path_params": [
+        "fontfile",
+        "fg_path",
+        "bg_path"
+      ],
+      "class": "HPLabel"
+    },
+    "Bubble": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "filepath",
+        "scale",
+        "Main_Text",
+        "Header_Text",
+        "pos",
+        "mt_pos",
+        "mt_rotate",
+        "ht_pos",
+        "ht_rotate",
+        "ht_target",
+        "align",
+        "vertical_align",
+        "head_align",
+        "line_distance",
+        "line_num_est",
+        "label_color"
+      ],
+      "defaults": [
+        null,
+        1.0,
+        {
+          "type": "Text"
+        },
+        null,
+        [
+          0,
+          0
+        ],
+        [
+          100,
+          100
+        ],
+        0,
+        [
+          0,
+          0
+        ],
+        0,
+        "Name",
+        "left",
+        "top",
+        "left",
+        1.5,
+        4,
+        "Lavender"
+      ],
+      "path_params": [
+        "filepath"
+      ],
+      "class": "Bubble"
+    },
+    "Balloon": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "filepath",
+        "scale",
+        "Main_Text",
+        "Header_Text",
+        "pos",
+        "mt_pos",
+        "mt_rotate",
+        "ht_pos",
+        "ht_rotate",
+        "ht_target",
+        "align",
+        "vertical_align",
+        "head_align",
+        "line_distance",
+        "line_num_est",
+        "label_color"
+      ],
+      "defaults": [
+        null,
+        1.0,
+        {
+          "type": "Text"
+        },
+        [
+          null
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          100,
+          100
+        ],
+        0,
+        [
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          0
+        ],
+        [
+          "Name"
+        ],
+        "left",
+        "top",
+        [
+          "left"
+        ],
+        1.5,
+        4,
+        "Lavender"
+      ],
+      "path_params": [
+        "filepath"
+      ],
+      "class": "Balloon"
+    },
+    "DynamicBubble": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "filepath",
+        "scale",
+        "Main_Text",
+        "Header_Text",
+        "pos",
+        "mt_pos",
+        "mt_end",
+        "ht_pos",
+        "ht_target",
+        "fill_mode",
+        "fit_axis",
+        "line_distance",
+        "label_color"
+      ],
+      "defaults": [
+        null,
+        1.0,
+        {
+          "type": "Text"
+        },
+        null,
+        [
+          0,
+          0
+        ],
+        [
+          100,
+          100
+        ],
+        [
+          200,
+          200
+        ],
+        [
+          0,
+          0
+        ],
+        "Name",
+        "stretch",
+        "free",
+        1.5,
+        "Lavender"
+      ],
+      "path_params": [
+        "filepath"
+      ],
+      "class": "DynamicBubble"
+    },
+    "ChatWindow": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "filepath",
+        "scale",
+        "sub_key",
+        "sub_Bubble",
+        "sub_Anime",
+        "sub_align",
+        "pos",
+        "sub_pos",
+        "sub_end",
+        "am_left",
+        "am_right",
+        "sub_distance",
+        "label_color"
+      ],
+      "defaults": [
+        null,
+        1.0,
+        [
+          "Key1"
+        ],
+        [
+          {
+            "type": "Bubble"
+          }
+        ],
+        [
+          null
+        ],
+        [
+          "left"
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          100,
+          100
+        ],
+        [
+          200,
+          200
+        ],
+        50,
+        250,
+        0,
+        "Lavender"
+      ],
+      "path_params": [
+        "filepath"
+      ],
+      "class": "ChatWindow"
+    },
+    "Background": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "filepath",
+        "scale",
+        "pos",
+        "label_color"
+      ],
+      "defaults": [
+        "black",
+        1.0,
+        [
+          0,
+          0
+        ],
+        "Lavender"
+      ],
+      "path_params": [
+        "filepath"
+      ],
+      "class": "Background"
+    },
+    "Animation": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "filepath",
+        "scale",
+        "pos",
+        "tick",
+        "loop",
+        "label_color"
+      ],
+      "defaults": [
+        "./assets/heart_shape.png",
+        1.0,
+        [
+          100,
+          100
+        ],
+        1,
+        true,
+        "Lavender"
+      ],
+      "path_params": [
+        "filepath"
+      ],
+      "class": "Animation"
+    },
+    "Sprite": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "filepath",
+        "eyepath",
+        "mouthpath",
+        "scale",
+        "pos",
+        "tick",
+        "blink_mean",
+        "blink_std",
+        "label_color"
+      ],
+      "defaults": [
+        "./assets/heart_shape.png",
+        null,
+        null,
+        1.0,
+        [
+          100,
+          100
+        ],
+        1,
+        4,
+        1,
+        "Lavender"
+      ],
+      "path_params": [
+        "filepath",
+        "eyepath",
+        "mouthpath"
+      ],
+      "class": "Sprite"
+    },
+    "Audio": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "filepath",
+        "volume",
+        "label_color"
+      ],
+      "defaults": [
+        "./assets/SE_duck.wav",
+        100,
+        "Caribbean"
+      ],
+      "path_params": [
+        "filepath"
+      ],
+      "class": "Audio"
+    },
+    "BGM": {
+      "source": "ScriptParser.py:23",
+      "params": [
+        "filepath",
+        "volume",
+        "loop",
+        "label_color"
+      ],
+      "defaults": [
+        "./assets/SE_duck.ogg",
+        100,
+        true,
+        "Caribbean"
+      ],
+      "path_params": [
+        "filepath"
+      ],
+      "class": "BGM"
+    }
+  },
+  "media_params": {
+    "pos": [
+      "Pos",
+      "FreePos",
+      "PosGrid",
+      "BezierCurve",
+      "Bubble",
+      "Balloon",
+      "DynamicBubble",
+      "ChatWindow",
+      "Background",
+      "Animation",
+      "Sprite"
+    ],
+    "end": [
+      "PosGrid"
+    ],
+    "x_step": [
+      "PosGrid"
+    ],
+    "y_step": [
+      "PosGrid"
+    ],
+    "control_left": [
+      "BezierCurve"
+    ],
+    "control_right": [
+      "BezierCurve"
+    ],
+    "anchor": [
+      "BezierCurve"
+    ],
+    "frame_point": [
+      "BezierCurve"
+    ],
+    "speed_formula": [
+      "BezierCurve"
+    ],
+    "fontfile": [
+      "Text",
+      "StrokeText",
+      "RichText",
+      "HPLabel"
+    ],
+    "fontsize": [
+      "Text",
+      "StrokeText",
+      "RichText",
+      "HPLabel"
+    ],
+    "color": [
+      "Text",
+      "StrokeText",
+      "RichText",
+      "HPLabel"
+    ],
+    "line_limit": [
+      "Text",
+      "StrokeText",
+      "RichText"
+    ],
+    "label_color": [
+      "Text",
+      "StrokeText",
+      "RichText",
+      "HPLabel",
+      "Bubble",
+      "Balloon",
+      "DynamicBubble",
+      "ChatWindow",
+      "Background",
+      "Animation",
+      "Sprite",
+      "Audio",
+      "BGM"
+    ],
+    "edge_color": [
+      "StrokeText"
+    ],
+    "edge_width": [
+      "StrokeText"
+    ],
+    "projection": [
+      "StrokeText"
+    ],
+    "scale": [
+      "RichText",
+      "Bubble",
+      "Balloon",
+      "DynamicBubble",
+      "ChatWindow",
+      "Background",
+      "Animation",
+      "Sprite"
+    ],
+    "sub_key": [
+      "RichText",
+      "ChatWindow"
+    ],
+    "sub_icon": [
+      "RichText"
+    ],
+    "marker": [
+      "HPLabel"
+    ],
+    "fg_path": [
+      "HPLabel"
+    ],
+    "bg_path": [
+      "HPLabel"
+    ],
+    "align": [
+      "HPLabel",
+      "Bubble",
+      "Balloon"
+    ],
+    "width": [
+      "HPLabel"
+    ],
+    "repeat": [
+      "HPLabel"
+    ],
+    "filepath": [
+      "Bubble",
+      "Balloon",
+      "DynamicBubble",
+      "ChatWindow",
+      "Background",
+      "Animation",
+      "Sprite",
+      "Audio",
+      "BGM"
+    ],
+    "Main_Text": [
+      "Bubble",
+      "Balloon",
+      "DynamicBubble"
+    ],
+    "Header_Text": [
+      "Bubble",
+      "Balloon",
+      "DynamicBubble"
+    ],
+    "mt_pos": [
+      "Bubble",
+      "Balloon",
+      "DynamicBubble"
+    ],
+    "mt_rotate": [
+      "Bubble",
+      "Balloon"
+    ],
+    "ht_pos": [
+      "Bubble",
+      "Balloon",
+      "DynamicBubble"
+    ],
+    "ht_rotate": [
+      "Bubble",
+      "Balloon"
+    ],
+    "ht_target": [
+      "Bubble",
+      "Balloon",
+      "DynamicBubble"
+    ],
+    "vertical_align": [
+      "Bubble",
+      "Balloon"
+    ],
+    "head_align": [
+      "Bubble",
+      "Balloon"
+    ],
+    "line_distance": [
+      "Bubble",
+      "Balloon",
+      "DynamicBubble"
+    ],
+    "line_num_est": [
+      "Bubble",
+      "Balloon"
+    ],
+    "mt_end": [
+      "DynamicBubble"
+    ],
+    "fill_mode": [
+      "DynamicBubble"
+    ],
+    "fit_axis": [
+      "DynamicBubble"
+    ],
+    "sub_Bubble": [
+      "ChatWindow"
+    ],
+    "sub_Anime": [
+      "ChatWindow"
+    ],
+    "sub_align": [
+      "ChatWindow"
+    ],
+    "sub_pos": [
+      "ChatWindow"
+    ],
+    "sub_end": [
+      "ChatWindow"
+    ],
+    "am_left": [
+      "ChatWindow"
+    ],
+    "am_right": [
+      "ChatWindow"
+    ],
+    "sub_distance": [
+      "ChatWindow"
+    ],
+    "tick": [
+      "Animation",
+      "Sprite"
+    ],
+    "loop": [
+      "Animation",
+      "BGM"
+    ],
+    "eyepath": [
+      "Sprite"
+    ],
+    "mouthpath": [
+      "Sprite"
+    ],
+    "blink_mean": [
+      "Sprite"
+    ],
+    "blink_std": [
+      "Sprite"
+    ],
+    "volume": [
+      "Audio",
+      "BGM"
+    ]
+  },
+  "commands": {
+    "blank": [
+      "ScriptParser.py:868"
+    ],
+    "comment": [
+      "ScriptParser.py:871"
+    ],
+    "dialog": [
+      "ScriptParser.py:876"
+    ],
+    "music": [
+      "ScriptParser.py:1036"
+    ],
+    "clear": [
+      "ScriptParser.py:1040"
+    ],
+    "hitpoint": [
+      "ScriptParser.py:1044"
+    ],
+    "dice": [
+      "ScriptParser.py:1056"
+    ],
+    "wait": [
+      "ScriptParser.py:1080"
+    ]
+  },
+  "regex": {
+    "RE_dialogue": {
+      "pattern": "<expr:re.compile('^\\\\[([\\\\ \\\\w\\\\.\\\\;\\\\(\\\\)\\\\,]+)\\\\](<[\\\\w\\\\=\\\\d]+>)?:(.+?)(<[\\\\w\\\\=\\\\d]+>)?({.+})?$')>",
+      "source": "Regexs.py:9"
+    },
+    "RE_placeobj": {
+      "pattern": "<expr:re.compile('^<(background|animation|bubble)>(<[\\\\w\\\\=]+>)?:(.+)$')>",
+      "source": "Regexs.py:11"
+    },
+    "RE_bubble": {
+      "pattern": "<expr:re.compile('(\\\\w+)\\\\(\"([^\\\\\"]*)\",\"([^\\\\\"]*)\",?(<(\\\\w+)=?(\\\\d+)?>)?\\\\)')>",
+      "source": "Regexs.py:12"
+    },
+    "RE_setting": {
+      "pattern": "<expr:re.compile('^<(set|move|table):([\\\\w\\\\ \\\\.]+)>:(.+)$')>",
+      "source": "Regexs.py:13"
+    },
+    "RE_characor": {
+      "pattern": "<expr:re.compile('([\\\\w\\\\ ]+)(\\\\(\\\\d*\\\\))?(\\\\.\\\\w+)?')>",
+      "source": "Regexs.py:15"
+    },
+    "RE_modify": {
+      "pattern": "<expr:re.compile('<(\\\\w+)(=\\\\d+)?>')>",
+      "source": "Regexs.py:17"
+    },
+    "RE_sound": {
+      "pattern": "<expr:re.compile('({.+?})')>",
+      "source": "Regexs.py:19"
+    },
+    "RE_sound_simple": {
+      "pattern": "<expr:re.compile('({[^*]+?})')>",
+      "source": "Regexs.py:21"
+    },
+    "RE_pos_exp": {
+      "pattern": "<expr:re.compile('^(\\\\w+|\\\\w+\\\\[[\\\\d\\\\,\\\\ ]+\\\\]|\\\\([\\\\d\\\\,\\\\ \\\\-]+\\\\))( *(\\\\+|\\\\-) *(\\\\w+|\\\\w+\\\\[[\\\\d\\\\,\\\\ ]+\\\\]|\\\\([\\\\d\\\\,\\\\ \\\\-]+\\\\)))?$')>",
+      "source": "Regexs.py:23"
+    },
+    "RE_asterisk": {
+      "pattern": "<expr:re.compile('(\\\\{([^\\\\{\\\\}]*?[;])?\\\\*([\\\\w\\\\ \\\\.\\\\,，。：？！“”]*)?\\\\})')>",
+      "source": "Regexs.py:25"
+    },
+    "RE_hitpoint": {
+      "pattern": "<expr:re.compile('<hitpoint>:\\\\((.+?),(\\\\d+),(\\\\d+),(\\\\d+)\\\\)')>",
+      "source": "Regexs.py:26"
+    },
+    "RE_dice": {
+      "pattern": "<expr:re.compile('\\\\((.+?),(\\\\d+),([\\\\d]+|NA),(\\\\d+)\\\\)')>",
+      "source": "Regexs.py:27"
+    },
+    "RE_wait": {
+      "pattern": "<expr:re.compile('^<wait>:(.+)$')>",
+      "source": "Regexs.py:28"
+    },
+    "RE_mediadef": {
+      "pattern": "<expr:re.compile('^(\\\\w+) *= *(Pos|FreePos|PosGrid|BezierCurve|Text|StrokeText|RichText|HPLabel|Bubble|Balloon|DynamicBubble|ChatWindow|Animation|Sprite|GroupedAnimation|BuiltInAnimation|Background|BGM|Audio)(\\\\(.*\\\\))')>",
+      "source": "Regexs.py:30"
+    },
+    "RE_mediadef_args": {
+      "pattern": "<expr:re.compile(\"(fontfile|fontsize|color|line_limit|marker|fg_path|bg_path|width|repeat|filepath|scale|Main_Text|Header_Text|pos|end|x_step|y_step|mt_pos|mt_rotate|mt_end|ht_pos|ht_rotate|ht_target|fill_mode|fit_axis|align|vertical_align|head_align|line_distance|line_num_est|tick|loop|volume|edge_color|edge_width|projection|sub_key|sub_Bubble|sub_Anime|sub_align|sub_pos|sub_end|sub_icon|am_left|am_right|sub_distance|control_left|control_right|anchor|frame_point|speed_formula|eyepath|mouthpath|blink_mean|blink_std|label_color)?\\\\ {0,4}=?\\\\ {0,4}(Text\\\\(\\\\)|Pos\\\\(\\\\)|'.*?'|\\\\[[^\\\\]]+\\\\]|\\\\w+\\\\[[\\\\d\\\\,]+\\\\]|[^,()]+|\\\\([-\\\\d,\\\\ ]+\\\\))\")>",
+      "source": "Regexs.py:31"
+    },
+    "RE_subscript_def": {
+      "pattern": "<expr:re.compile('^(\\\\w+) *= *(\\\\w+\\\\[.*\\\\])')>",
+      "source": "Regexs.py:32"
+    },
+    "RE_label": {
+      "pattern": "<expr:re.compile('(\\\\[/?[\\\\w\\\\^\\\\#]{1,}(?:\\\\:[\\\\w\\\\#]+)?\\\\])')>",
+      "source": "Regexs.py:34"
+    },
+    "RE_rich": {
+      "pattern": "<expr:re.compile('/?([biux]|bg|fg|fs|/a)(:[\\\\#\\\\da-fA-f]+)?')>",
+      "source": "Regexs.py:35"
+    }
+  },
+  "classes": {
+    "MediaObj": {
+      "source": "Medias.py:22",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "filepath": null,
+            "label_color": null
+          },
+          "source": "Medias.py:52"
+        },
+        "zoom": {
+          "signature": {
+            "self": null,
+            "media": null,
+            "scale": null
+          },
+          "source": "Medias.py:62"
+        },
+        "load_image": {
+          "signature": {
+            "self": null,
+            "scale": null
+          },
+          "source": "Medias.py:72"
+        },
+        "PR_init": {
+          "signature": {
+            "self": null,
+            "file_index": "None"
+          },
+          "source": "Medias.py:80"
+        },
+        "PR_center_arg": {
+          "signature": {
+            "self": null,
+            "obj_size": null,
+            "pygame_pos": null
+          },
+          "source": "Medias.py:93"
+        },
+        "preview": {
+          "signature": {
+            "self": null,
+            "surface": null
+          },
+          "source": "Medias.py:97"
+        },
+        "convert": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:100"
+        },
+        "get_pos": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:103"
+        },
+        "configure": {
+          "signature": {
+            "self": null,
+            "key": null,
+            "value": null,
+            "index": 0
+          },
+          "source": "Medias.py:106"
+        }
+      },
+      "attrs": {
+        "screen_size": [
+          1920,
+          1080
+        ],
+        "frame_rate": 30,
+        "output_path": ".",
+        "cmap": {
+          "black": [
+            0,
+            0,
+            0,
+            255
+          ],
+          "white": [
+            255,
+            255,
+            255,
+            255
+          ],
+          "greenscreen": [
+            0,
+            177,
+            64,
+            255
+          ],
+          "notetext": [
+            118,
+            185,
+            0,
+            255
+          ],
+          "empty": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "test_str": "测试文本",
+        "clip_tplt": "<expr:open('./assets/xml_templates/tplt_clip.xml', 'r', encoding='utf-8').read()>",
+        "audio_clip_tplt": "<expr:open('./assets/xml_templates/tplt_audio_clip.xml', 'r', encoding='utf-8').read()>"
+      }
+    },
+    "Text": {
+      "source": "Medias.py:130",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+            "fontsize": 40,
+            "color": [
+              0,
+              0,
+              0,
+              255
+            ],
+            "line_limit": 20,
+            "label_color": "Lavender"
+          },
+          "source": "Medias.py:134"
+        },
+        "raw": {
+          "signature": {
+            "self": null,
+            "tx": null
+          },
+          "source": "Medias.py:141"
+        },
+        "render": {
+          "signature": {
+            "self": null,
+            "tx": null
+          },
+          "source": "Medias.py:144"
+        },
+        "draw": {
+          "signature": {
+            "self": null,
+            "text": null
+          },
+          "source": "Medias.py:150"
+        },
+        "preview": {
+          "signature": {
+            "self": null,
+            "surface": null
+          },
+          "source": "Medias.py:189"
+        },
+        "configure": {
+          "signature": {
+            "self": null,
+            "key": null,
+            "value": null,
+            "index": 0
+          },
+          "source": "Medias.py:199"
+        }
+      },
+      "attrs": {
+        "SymbolAvoidStart": [
+          ",",
+          ".",
+          "?",
+          "!",
+          "，",
+          "。",
+          "？",
+          "！",
+          "、"
+        ],
+        "SymbolAvoidEnd": [
+          "<",
+          "(",
+          "[",
+          "《",
+          "（",
+          "【",
+          "“"
+        ]
+      }
+    },
+    "StrokeText": {
+      "source": "Medias.py:210",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+            "fontsize": 40,
+            "color": [
+              0,
+              0,
+              0,
+              255
+            ],
+            "line_limit": 20,
+            "edge_color": [
+              255,
+              255,
+              255,
+              255
+            ],
+            "edge_width": 1,
+            "projection": "C",
+            "label_color": "Lavender"
+          },
+          "source": "Medias.py:212"
+        },
+        "render": {
+          "signature": {
+            "self": null,
+            "tx": null
+          },
+          "source": "Medias.py:243"
+        }
+      },
+      "attrs": {}
+    },
+    "GlyphSubstitution": {
+      "source": "Medias.py:270",
+      "methods": {
+        "load_image": {
+          "signature": {
+            "self": null,
+            "path": null,
+            "scale": 1.0
+          },
+          "source": "Medias.py:272"
+        },
+        "blank": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:277"
+        }
+      },
+      "attrs": {}
+    },
+    "RichText": {
+      "source": "Medias.py:282",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+            "fontsize": 40,
+            "color": [
+              0,
+              0,
+              0,
+              255
+            ],
+            "line_limit": 20,
+            "scale": 1.0,
+            "sub_key": [
+              "Key1"
+            ],
+            "sub_icon": [
+              ""
+            ],
+            "label_color": "Lavender"
+          },
+          "source": "Medias.py:283"
+        },
+        "dictionarize": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:301"
+        },
+        "raw": {
+          "signature": {
+            "self": null,
+            "tx": null
+          },
+          "source": "Medias.py:316"
+        },
+        "render": {
+          "signature": {
+            "self": null,
+            "tx": null,
+            "riches": null
+          },
+          "source": "Medias.py:346"
+        },
+        "renderline": {
+          "signature": {
+            "self": null,
+            "list_of_cell": null
+          },
+          "source": "Medias.py:381"
+        },
+        "draw": {
+          "signature": {
+            "self": null,
+            "text": null
+          },
+          "source": "Medias.py:391"
+        },
+        "parse_richlabel": {
+          "signature": {
+            "self": null,
+            "richlabel": null
+          },
+          "source": "Medias.py:463"
+        },
+        "configure": {
+          "signature": {
+            "self": null,
+            "key": null,
+            "value": null,
+            "index": 0
+          },
+          "source": "Medias.py:503"
+        }
+      },
+      "attrs": {}
+    },
+    "HPLabel": {
+      "source": "Medias.py:513",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+            "fontsize": 40,
+            "color": [
+              0,
+              0,
+              0,
+              255
+            ],
+            "marker": "A/B",
+            "fg_path": "./assets/heart.png",
+            "bg_path": "./assets/heart_shape.png",
+            "align": "left",
+            "width": 0,
+            "repeat": 2,
+            "label_color": "Lavender"
+          },
+          "source": "Medias.py:514"
+        },
+        "render": {
+          "signature": {
+            "self": null,
+            "tx": null
+          },
+          "source": "Medias.py:539"
+        },
+        "preview": {
+          "signature": {
+            "self": null,
+            "surface": null
+          },
+          "source": "Medias.py:613"
+        },
+        "configure": {
+          "signature": {
+            "self": null,
+            "key": null,
+            "value": null,
+            "index": 0
+          },
+          "source": "Medias.py:623"
+        }
+      },
+      "attrs": {}
+    },
+    "Bubble": {
+      "source": "Medias.py:639",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "filepath": null,
+            "scale": 1.0,
+            "Main_Text": "<expr:Text()>",
+            "Header_Text": null,
+            "pos": [
+              0,
+              0
+            ],
+            "mt_pos": [
+              0,
+              0
+            ],
+            "mt_rotate": 0,
+            "ht_pos": [
+              0,
+              0
+            ],
+            "ht_rotate": 0,
+            "ht_target": "Name",
+            "align": "left",
+            "vertical_align": "top",
+            "head_align": "left",
+            "line_distance": 1.5,
+            "line_num_est": 4,
+            "label_color": "Lavender"
+          },
+          "source": "Medias.py:641"
+        },
+        "tx_effect": {
+          "signature": {
+            "self": null,
+            "main_text": null,
+            "effect": "<expr:np.nan>"
+          },
+          "source": "Medias.py:714"
+        },
+        "recode": {
+          "signature": {
+            "self": null,
+            "main_text": null,
+            "header_text": null
+          },
+          "source": "Medias.py:721"
+        },
+        "draw_maintext": {
+          "signature": {
+            "self": null,
+            "text": null,
+            "effect": null
+          },
+          "source": "Medias.py:725"
+        },
+        "draw_headtext": {
+          "signature": {
+            "self": null,
+            "header": null
+          },
+          "source": "Medias.py:769"
+        },
+        "draw": {
+          "signature": {
+            "self": null,
+            "text": null,
+            "header": "",
+            "effect": "<expr:np.nan>"
+          },
+          "source": "Medias.py:799"
+        },
+        "display": {
+          "signature": {
+            "self": null,
+            "surface": null,
+            "text": null,
+            "header": "",
+            "effect": "<expr:np.nan>",
+            "alpha": 100,
+            "center": "NA",
+            "adjust": "NA"
+          },
+          "source": "Medias.py:808"
+        },
+        "export": {
+          "signature": {
+            "self": null,
+            "begin": null,
+            "end": null,
+            "text": null,
+            "header": "",
+            "center": "NA"
+          },
+          "source": "Medias.py:828"
+        },
+        "test_maintext": {
+          "signature": {
+            "self": null,
+            "lines": 4
+          },
+          "source": "Medias.py:888"
+        },
+        "test_header": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:914"
+        },
+        "preview": {
+          "signature": {
+            "self": null,
+            "surface": null,
+            "key": null
+          },
+          "source": "Medias.py:923"
+        },
+        "convert": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:930"
+        },
+        "get_pos": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:933"
+        },
+        "configure": {
+          "signature": {
+            "self": null,
+            "key": null,
+            "value": null,
+            "index": 0
+          },
+          "source": "Medias.py:960"
+        }
+      },
+      "attrs": {}
+    },
+    "Balloon": {
+      "source": "Medias.py:987",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "filepath": null,
+            "scale": 1.0,
+            "Main_Text": "<expr:Text()>",
+            "Header_Text": [
+              null
+            ],
+            "pos": [
+              0,
+              0
+            ],
+            "mt_pos": [
+              0,
+              0
+            ],
+            "mt_rotate": 0,
+            "ht_pos": [
+              [
+                0,
+                0
+              ]
+            ],
+            "ht_rotate": [
+              0
+            ],
+            "ht_target": [
+              "Name"
+            ],
+            "align": "left",
+            "vertical_align": "top",
+            "head_align": [
+              "left"
+            ],
+            "line_distance": 1.5,
+            "line_num_est": 4,
+            "label_color": "Lavender"
+          },
+          "source": "Medias.py:988"
+        },
+        "draw_headtext": {
+          "signature": {
+            "self": null,
+            "header": null
+          },
+          "source": "Medias.py:1028"
+        },
+        "test_header": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:1064"
+        },
+        "get_pos": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:1076"
+        },
+        "configure": {
+          "signature": {
+            "self": null,
+            "key": null,
+            "value": null,
+            "index": 0
+          },
+          "source": "Medias.py:1087"
+        },
+        "clear_configure": {
+          "signature": {
+            "self": null,
+            "key": null
+          },
+          "source": "Medias.py:1113"
+        }
+      },
+      "attrs": {}
+    },
+    "DynamicBubble": {
+      "source": "Medias.py:1122",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "filepath": null,
+            "scale": 1.0,
+            "Main_Text": "<expr:Text()>",
+            "Header_Text": null,
+            "pos": [
+              0,
+              0
+            ],
+            "mt_pos": [
+              0,
+              0
+            ],
+            "mt_end": [
+              0,
+              0
+            ],
+            "ht_pos": [
+              0,
+              0
+            ],
+            "ht_target": "Name",
+            "fill_mode": "stretch",
+            "fit_axis": "free",
+            "line_distance": 1.5,
+            "label_color": "Lavender"
+          },
+          "source": "Medias.py:1123"
+        },
+        "clip_init": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:1168"
+        },
+        "draw": {
+          "signature": {
+            "self": null,
+            "text": null,
+            "header": "",
+            "effect": "<expr:np.nan>"
+          },
+          "source": "Medias.py:1189"
+        },
+        "export": {
+          "signature": {
+            "self": null,
+            "begin": null,
+            "end": null,
+            "text": null,
+            "header": "",
+            "center": "NA"
+          },
+          "source": "Medias.py:1277"
+        },
+        "convert": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:1340"
+        },
+        "preview": {
+          "signature": {
+            "self": null,
+            "surface": null,
+            "key": "#edit"
+          },
+          "source": "Medias.py:1344"
+        },
+        "get_pos": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:1353"
+        },
+        "configure": {
+          "signature": {
+            "self": null,
+            "key": null,
+            "value": null,
+            "index": 0
+          },
+          "source": "Medias.py:1380"
+        }
+      },
+      "attrs": {}
+    },
+    "ChatWindow": {
+      "source": "Medias.py:1389",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "filepath": null,
+            "scale": 1.0,
+            "sub_key": [
+              "Key1"
+            ],
+            "sub_Bubble": "<expr:[Bubble()]>",
+            "sub_Anime": [
+              null
+            ],
+            "sub_align": [
+              "left"
+            ],
+            "pos": [
+              0,
+              0
+            ],
+            "sub_pos": [
+              0,
+              0
+            ],
+            "sub_end": [
+              0,
+              0
+            ],
+            "am_left": 0,
+            "am_right": 0,
+            "sub_distance": 50,
+            "label_color": "Lavender"
+          },
+          "source": "Medias.py:1390"
+        },
+        "append": {
+          "signature": {
+            "self": null,
+            "text": null,
+            "header": null
+          },
+          "source": "Medias.py:1483"
+        },
+        "clear": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:1496"
+        },
+        "UF_add_main_text": {
+          "signature": {
+            "self": null,
+            "text": null
+          },
+          "source": "Medias.py:1500"
+        },
+        "UF_add_header_text": {
+          "signature": {
+            "self": null,
+            "header": null
+          },
+          "source": "Medias.py:1502"
+        },
+        "draw": {
+          "signature": {
+            "self": null,
+            "text": null,
+            "header": "",
+            "effect": "<expr:np.nan>"
+          },
+          "source": "Medias.py:1505"
+        },
+        "preview": {
+          "signature": {
+            "self": null,
+            "surface": null,
+            "key": null
+          },
+          "source": "Medias.py:1563"
+        },
+        "get_pos": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:1581"
+        },
+        "configure": {
+          "signature": {
+            "self": null,
+            "key": null,
+            "value": null,
+            "index": 0
+          },
+          "source": "Medias.py:1606"
+        },
+        "clear_configure": {
+          "signature": {
+            "self": null,
+            "key": null
+          },
+          "source": "Medias.py:1652"
+        }
+      },
+      "attrs": {}
+    },
+    "Background": {
+      "source": "Medias.py:1656",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "filepath": null,
+            "scale": 1.0,
+            "pos": [
+              0,
+              0
+            ],
+            "label_color": "Lavender"
+          },
+          "source": "Medias.py:1657"
+        },
+        "PR_init": {
+          "signature": {
+            "self": null,
+            "imgfile": null,
+            "file_index": "None"
+          },
+          "source": "Medias.py:1684"
+        },
+        "display": {
+          "signature": {
+            "self": null,
+            "surface": null,
+            "alpha": 100,
+            "center": "NA",
+            "adjust": "NA"
+          },
+          "source": "Medias.py:1696"
+        },
+        "export": {
+          "signature": {
+            "self": null,
+            "begin": null,
+            "end": null,
+            "center": "NA"
+          },
+          "source": "Medias.py:1711"
+        },
+        "convert": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:1743"
+        },
+        "get_pos": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:1745"
+        },
+        "configure": {
+          "signature": {
+            "self": null,
+            "key": null,
+            "value": null,
+            "index": 0
+          },
+          "source": "Medias.py:1755"
+        }
+      },
+      "attrs": {}
+    },
+    "Animation": {
+      "source": "Medias.py:1770",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "filepath": null,
+            "scale": 1.0,
+            "pos": [
+              0,
+              0
+            ],
+            "tick": 1,
+            "loop": true,
+            "label_color": "Lavender"
+          },
+          "source": "Medias.py:1771"
+        },
+        "load_emtpy": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:1805"
+        },
+        "load_image": {
+          "signature": {
+            "self": null,
+            "scale": null
+          },
+          "source": "Medias.py:1815"
+        },
+        "display": {
+          "signature": {
+            "self": null,
+            "surface": null,
+            "alpha": 100,
+            "center": "NA",
+            "adjust": "NA",
+            "frame": 0,
+            "bright": 100
+          },
+          "source": "Medias.py:1829"
+        },
+        "export": {
+          "signature": {
+            "self": null,
+            "begin": null,
+            "end": null,
+            "center": "NA"
+          },
+          "source": "Medias.py:1848"
+        },
+        "get_tick": {
+          "signature": {
+            "self": null,
+            "duration": null
+          },
+          "source": "Medias.py:1881"
+        },
+        "convert": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:1890"
+        },
+        "get_pos": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:1892"
+        },
+        "configure": {
+          "signature": {
+            "self": null,
+            "key": null,
+            "value": null,
+            "index": 0
+          },
+          "source": "Medias.py:1902"
+        }
+      },
+      "attrs": {}
+    },
+    "BuiltInAnimation": {
+      "source": "Medias.py:1910",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "media": null,
+            "pos": "<expr:Pos(0, 0)>",
+            "BIA_type": "BIA",
+            "label_color": "Mango"
+          },
+          "source": "Medias.py:1914"
+        },
+        "PR_init": {
+          "signature": {
+            "self": null,
+            "file_index": "None"
+          },
+          "source": "Medias.py:1940"
+        },
+        "configure": {
+          "signature": {
+            "self": null,
+            "key": null,
+            "value": null,
+            "index": 0
+          },
+          "source": "Medias.py:1954"
+        }
+      },
+      "attrs": {
+        "BIA_font": "./assets/SourceHanSerifSC-Heavy.otf",
+        "BIA_font_size": 0.0521
+      }
+    },
+    "GroupedAnimation": {
+      "source": "Medias.py:1957",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "subanimation_list": null,
+            "subanimation_current_pos": null,
+            "subanimation_name": null,
+            "label_color": "Mango"
+          },
+          "source": "Medias.py:1958"
+        }
+      },
+      "attrs": {}
+    },
+    "HitPoint": {
+      "source": "Medias.py:2009",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "describe": "",
+            "heart_max": 0,
+            "heart_begin": 0,
+            "heart_end": 0,
+            "layer": 0,
+            "label_color": "Mango"
+          },
+          "source": "Medias.py:2013"
+        }
+      },
+      "attrs": {
+        "heart_image": "./assets/heart.png",
+        "heart_shape": "./assets/heart_shape.png",
+        "heart_distance": 0.026
+      }
+    },
+    "Dice": {
+      "source": "Medias.py:2143",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "dice_set": {},
+            "layer": 0,
+            "label_color": "Mango"
+          },
+          "source": "Medias.py:2153"
+        },
+        "get_possible_digit": {
+          "signature": {
+            "self": null,
+            "dice_max": null
+          },
+          "source": "Medias.py:2283"
+        }
+      },
+      "attrs": {
+        "dice_cmap": {
+          "3": [
+            124,
+            191,
+            85,
+            255
+          ],
+          "1": [
+            94,
+            188,
+            235,
+            255
+          ],
+          "0": [
+            245,
+            192,
+            90,
+            255
+          ],
+          "2": [
+            233,
+            86,
+            85,
+            255
+          ],
+          "-1": [
+            255,
+            255,
+            255,
+            255
+          ]
+        },
+        "significant": 0.05,
+        "mode": "COC"
+      }
+    },
+    "Audio": {
+      "source": "Medias.py:2303",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "filepath": null,
+            "volume": 100,
+            "label_color": "Caribbean"
+          },
+          "source": "Medias.py:2305"
+        },
+        "display": {
+          "signature": {
+            "self": null,
+            "channel": null
+          },
+          "source": "Medias.py:2326"
+        },
+        "export": {
+          "signature": {
+            "self": null,
+            "begin": null
+          },
+          "source": "Medias.py:2329"
+        },
+        "recode": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:2350"
+        },
+        "waveplot": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:2357"
+        },
+        "dBFS": {
+          "signature": {
+            "self": null,
+            "samplerate": 30
+          },
+          "source": "Medias.py:2362"
+        },
+        "preview": {
+          "signature": {
+            "self": null,
+            "surface": null
+          },
+          "source": "Medias.py:2376"
+        },
+        "configure": {
+          "signature": {
+            "self": null,
+            "key": null,
+            "value": null,
+            "index": 0
+          },
+          "source": "Medias.py:2379"
+        }
+      },
+      "attrs": {}
+    },
+    "BGM": {
+      "source": "Medias.py:2393",
+      "methods": {
+        "__init__": {
+          "signature": {
+            "self": null,
+            "filepath": null,
+            "volume": 100,
+            "loop": true,
+            "label_color": "Caribbean"
+          },
+          "source": "Medias.py:2394"
+        },
+        "display": {
+          "signature": {
+            "self": null
+          },
+          "source": "Medias.py:2403"
+        },
+        "recode": {
+          "signature": {
+            "self": null,
+            "begin": null,
+            "end": null
+          },
+          "source": "Medias.py:2413"
+        },
+        "preview": {
+          "signature": {
+            "self": null,
+            "surface": null
+          },
+          "source": "Medias.py:2430"
+        },
+        "configure": {
+          "signature": {
+            "self": null,
+            "key": null,
+            "value": null,
+            "index": 0
+          },
+          "source": "Medias.py:2433"
+        }
+      },
+      "attrs": {}
+    }
+  },
+  "cmap": {
+    "black": [
+      0,
+      0,
+      0,
+      255
+    ],
+    "white": [
+      255,
+      255,
+      255,
+      255
+    ],
+    "greenscreen": [
+      0,
+      177,
+      64,
+      255
+    ],
+    "notetext": [
+      118,
+      185,
+      0,
+      255
+    ],
+    "empty": [
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "counts": {
+    "media_types": 17,
+    "media_params": 56,
+    "commands": 8,
+    "regex": 18,
+    "classes": 18,
+    "cmap": 5
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "case": "parser_basic",
+  "engine": "moworkshop-rust",
+  "statements": [
+    {
+      "index": 0,
+      "type": "wait"
+    },
+    {
+      "index": 1,
+      "type": "dialog"
+    },
+    {
+      "index": 2,
+      "type": "background"
+    },
+    {
+      "index": 3,
+      "type": "wait"
+    }
+  ],
+  "media": {},
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}
