@@ -123,7 +123,7 @@
     });
     return affected?{...doc,chars:lines.join('\n')}:doc;
   }
-  const exportRaw=(doc,format,compat)=>request('/api/export',{doc,format,compat:!!compat,...MW.Preferences.rules()},30000);
+  const exportRaw=(doc,format,compat,forceSplitClip)=>request('/api/export',{doc,format,compat:!!compat,forceSplitClip:!!forceSplitClip,...MW.Preferences.rules()},30000);
   async function compileForPreview(doc){
     // /compile 同时保存刷新页面时的快照，它始终只接收原稿。校时副本经只读接口取时间线。
     const adjusted=S.ui.previewDoc?doc:timingInput(doc);
@@ -131,10 +131,10 @@
     if(preview){r.timeline=JSON.parse(preview.content).timeline;r.summary.stats=r.timeline.stats;}
     return r;
   }
-  async function exportDoc(doc,format,compat){
+  async function exportDoc(doc,format,compat,forceSplitClip){
     const adjusted=/^(srt|csv|manifest|xml|premiere|json)$/.test(format)?timingInput(doc):doc;
-    if(adjusted===doc||format!=='json')return exportRaw(adjusted,format,compat);
-    const [source,proof]=await Promise.all([exportRaw(doc,format,compat),exportRaw(adjusted,format,compat)]);
+    if(adjusted===doc||format!=='json')return exportRaw(adjusted,format,compat,forceSplitClip);
+    const [source,proof]=await Promise.all([exportRaw(doc,format,compat,forceSplitClip),exportRaw(adjusted,format,compat,forceSplitClip)]);
     const obj=JSON.parse(source.content);obj.timeline=JSON.parse(proof.content).timeline;
     source.content=JSON.stringify(obj,null,2);source.bytes=new TextEncoder().encode(source.content).length;source.stats=obj.timeline.stats;
     return source;
@@ -156,9 +156,9 @@
     importEcho: (payload) => request('/api/import', { kind: 'echo', ...payload }, 20000),
     importLog: (text, format) => request('/api/import', { kind: 'log', text, format: format || 'auto' }, 20000),
     importXlsx: (b64) => request('/api/import', { kind: 'xlsx', data: b64 }, 30000),
-    workshopList: () => request('/api/workshop/list', {}, 15000),
+    workshopList: (workshopPath) => request('/api/workshop/list', { workshopPath: workshopPath ?? (MW.Preferences?.current?.workshopPath || '') }, 15000),
     workshopPublish: (name, doc, meta) => request('/api/workshop/publish', { name, doc, meta }, 20000),
-    workshopApply: (id) => request('/api/workshop/apply', { id }, 15000),
+    workshopApply: (id, workshopPath) => request('/api/workshop/apply', { id, workshopPath: workshopPath ?? (MW.Preferences?.current?.workshopPath || '') }, 15000),
     workshopDelete: (id) => request('/api/workshop/delete', { id }, 15000),
     remap: (oldRgl, newRgl, overrides) => request('/api/remap', { oldRgl, newRgl, overrides }, 15000),
     assistant: (message, doc, line) => request('/api/assistant', { message, doc, line }, 20000),
@@ -167,8 +167,22 @@
     rgpjSave: (doc, episode) => request('/api/rgpj/save', { doc, episode, path:S.source?.path||'',createOnly:!!S.source?.draft }, 60000),
     episodes: () => request('/api/episodes', undefined, 10000),
     movie: (action, data) => request('/api/movie', typeof data==='string' ? {action,id:data} : {
-      action, source:S.source?.path, options:{...data,doc:timingInput(S.doc),...MW.Preferences.rules(),biaSize:MW.Preferences.current.biaSize,heartGap:MW.Preferences.current.heartGap}
+      action, source:S.source?.path, options:{
+        ...data,
+        doc:timingInput(S.doc),
+        ...MW.Preferences.rules(),
+        biaSize:MW.Preferences.current.biaSize,
+        heartGap:MW.Preferences.current.heartGap,
+        biaFont:MW.Preferences.current.biaFont,
+        heartPic:MW.Preferences.current.heartPic,
+        heartShape:MW.Preferences.current.heartShape,
+      }
     }, 60000).then(r=>r.job),
+    audioEnvelope: (path, fps = 30, tick = 1) => request('/api/audio/envelope', { path, fps, tick }, 20000),
+    audioProbe: (path) => request('/api/audio/probe', { path }, 15000),
+    audioConvert: (path, format = 'wav') => request('/api/audio/convert', { path, format }, 60000),
+    assetFrames: (path) => request('/api/asset/frames', { path }, 15000),
+    dialogPick: (opts) => request('/api/dialog/pick', opts || {}, 120000),
     ffmpeg: () => request('/api/ffmpeg', undefined, 10000),
     media: () => request('/api/media', undefined, 15000),
     relink: (doc,options) => request('/api/media/relink', {doc,source:S.source?.path||S.mediaSource,options}, 90000),

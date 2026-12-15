@@ -9,6 +9,13 @@ fn re_def() -> &'static Regex {
     R.get_or_init(|| Regex::new(r"^([^=\s]+)\s*=\s*([A-Za-z]+)\((.*)\)$").unwrap())
 }
 
+fn re_subscript_def() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| {
+        Regex::new(r"^([^=\s]+)\s*=\s*([^\[\s=]+)\[\s*(-?\d+)\s*,\s*(-?\d+)\s*\]$").unwrap()
+    })
+}
+
 // 返回原文切片，重定位时可用同一套分词规则精确改写路径，不重排其他参数。
 fn parts(s: &str, sep: char) -> Vec<&str> {
     let mut out = vec![];
@@ -159,6 +166,13 @@ pub fn type_keyword_position(media_type: &str) -> &'static [&'static str] {
         ],
         "Audio" => &["filepath", "volume", "label_color"],
         "BGM" => &["filepath", "volume", "loop", "label_color"],
+        "GroupedAnimation" => &[
+            "subanimation_list",
+            "subanimation_current_pos",
+            "subanimation_name",
+            "label_color",
+        ],
+        "BuiltInAnimation" => &["filepath", "scale", "pos", "tick", "loop", "label_color"],
         _ => &[],
     }
 }
@@ -323,8 +337,27 @@ pub fn parse_media_def_with_diags(text: &str) -> (Vec<MediaObject>, Diagnostics)
                     args,
                 });
             }
-            None => diag
-                .error(EfError::new("E_MEDIA_DEF", format!("无法解析媒体定义: {}", t)).at(line_no)),
+            None => {
+                if let Some(sc) = re_subscript_def().captures(t) {
+                    let name = sc[1].to_string();
+                    let target = sc[2].trim_start_matches('$').to_string();
+                    if let (Ok(r), Ok(c)) = (sc[3].parse::<i64>(), sc[4].parse::<i64>()) {
+                        let mut args = serde_json::Map::new();
+                        args.insert("type".into(), serde_json::Value::String("subscript".into()));
+                        args.insert("object".into(), serde_json::Value::String(format!("${target}")));
+                        args.insert("index".into(), serde_json::json!([r, c]));
+                        out.push(MediaObject {
+                            name,
+                            media_type: "Pos".into(),
+                            args,
+                        });
+                        continue;
+                    }
+                }
+                diag.error(
+                    EfError::new("E_MEDIA_DEF", format!("无法解析媒体定义: {}", t)).at(line_no),
+                );
+            }
         }
     }
     (out, diag)
@@ -342,6 +375,14 @@ pub fn export_media_def(media: &[MediaObject]) -> String {
         if m.name.is_empty() && m.media_type == "blank" {
             lines.push(String::new());
             continue;
+        }
+        if m.s("type") == Some("subscript") {
+            if let (Some(obj), Some(idx)) = (m.s("object"), m.args.get("index").and_then(|v| v.as_array())) {
+                if let (Some(r), Some(c)) = (idx.first().and_then(|x| x.as_i64()), idx.get(1).and_then(|x| x.as_i64())) {
+                    lines.push(format!("{} = {}[{},{}]", m.name, obj.trim_start_matches('$'), r, c));
+                    continue;
+                }
+            }
         }
         let body = if m.media_type == "Pos" || m.media_type == "FreePos" {
             // 原版：Pos/FreePos 只输出位置参数，形如 FreePos(988,121)

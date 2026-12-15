@@ -393,28 +393,773 @@ pub fn export_manifest(
     serde_json::to_string_pretty(&obj).map_err(|e| EfError::new("E_JSON", e.to_string()))
 }
 
-/// Premiere/FCP7 导入用的基础 XML（每个段一条视频剪辑占位，音轨两条）
-pub fn export_premiere_xml(project: &Project, timeline: &Timeline) -> String {
-    let mut out = String::new();
-    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE xmeml>\n");
-    out.push_str(&format!(
-        "<xmeml version=\"4\"><sequence><name>{}</name><duration>{}</duration>",
-        esc(&project.meta.name),
-        timeline.total_frames
-    ));
-    out.push_str(&format!("<rate><timebase>{}</timebase><ntsc>FALSE</ntsc></rate><width>{}</width><height>{}</height>", timeline.fps, timeline.width, timeline.height));
-    out.push_str("<media><video>\n");
-    for (i, seg) in timeline.segments.iter().enumerate() {
-        if seg.frames == 0 {
-            continue;
+fn esc_attr(s: &str) -> String {
+    esc(s).replace('\'', "&apos;")
+}
+
+fn pr_pathurl(root: Option<&str>, raw: &str) -> String {
+    let trimmed = raw.trim().trim_matches(['\'', '"']);
+    if trimmed.is_empty() || trimmed == "NA" || trimmed == "None" || trimmed.starts_with("data:") {
+        return String::new();
+    }
+    let resolved = if let Some(rest) = trimmed.strip_prefix("@/") {
+        match root {
+            Some(r) if !r.is_empty() => format!("{}/{}", r.trim_end_matches(['/', '\\']), rest),
+            _ => rest.to_string(),
         }
-        out.push_str(&format!(
-            "<clipitem id=\"clip{}\"><name>{}</name><duration>{}</duration><start>{}</start><end>{}</end><in>0</in><out>{}</out></clipitem>\n",
-            i, esc(&seg.label), seg.frames, seg.start, seg.end, seg.frames.saturating_sub(1)
+    } else if let Some(rest) = trimmed.strip_prefix("@\\") {
+        match root {
+            Some(r) if !r.is_empty() => format!("{}/{}", r.trim_end_matches(['/', '\\']), rest),
+            _ => rest.to_string(),
+        }
+    } else {
+        let p = std::path::Path::new(trimmed);
+        if p.is_absolute() {
+            trimmed.to_string()
+        } else {
+            match root {
+                Some(r) if !r.is_empty() => format!("{}/{}", r.trim_end_matches(['/', '\\']), trimmed),
+                _ => trimmed.to_string(),
+            }
+        }
+    };
+    let mut norm = resolved.replace('\\', "/");
+    while norm.contains("//") {
+        norm = norm.replace("//", "/");
+    }
+    let bytes = norm.as_bytes();
+    let url = if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
+        let drive = bytes[0] as char;
+        format!("file://localhost/{}%3a{}", drive, &norm[2..])
+    } else if norm.starts_with('/') {
+        format!("file://localhost{}", norm)
+    } else {
+        format!("file://localhost/{}", norm)
+    };
+    esc_attr(&url)
+}
+
+fn pr_center_arg(
+    pos_x: f64,
+    pos_y: f64,
+    obj_w: f64,
+    obj_h: f64,
+    scale: f64,
+    screen_w: f64,
+    screen_h: f64,
+) -> (f64, f64) {
+    let w = obj_w.max(1.0);
+    let h = obj_h.max(1.0);
+    let sc = if scale.abs() < 1e-4 { 1.0 } else { scale };
+    let horiz = (pos_x + w / 2.0 - screen_w / 2.0) / w * sc;
+    let vert = (pos_y + h / 2.0 - screen_h / 2.0) / h * sc;
+    (horiz, vert)
+}
+
+fn media_label_color(project: &Project, name: &str, default_label: &str) -> String {
+    project
+        .media
+        .iter()
+        .find(|m| m.name == name)
+        .and_then(|m| m.s("label_color"))
+        .filter(|s| !s.is_empty())
+        .unwrap_or(default_label)
+        .to_string()
+}
+
+fn resolve_media_file(project: &Project, name: &str) -> String {
+    let key = name.trim().trim_matches(['\'', '"']);
+    if key.is_empty() || key == "NA" || key == "None" {
+        return String::new();
+    }
+    if let Some(m) = project.media.iter().find(|m| m.name == key) {
+        if let Some(fp) = m.s("filepath").or_else(|| m.s("image")) {
+            return fp.to_string();
+        }
+    }
+    key.to_string()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn xml_video_clip(
+    clip_id: &str,
+    file_id: &str,
+    name: &str,
+    filepath_url: &str,
+    fps: u64,
+    start: u64,
+    end: u64,
+    w: u64,
+    h: u64,
+    horiz: f64,
+    vert: f64,
+    scale_pct: f64,
+    alpha_pct: f64,
+    label: &str,
+    keyframes: &[(u64, f64, f64)],
+) -> String {
+    let dur = end.saturating_sub(start).max(1);
+    let fname = filepath_url
+        .rsplit('/')
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(name);
+    let mut kf_xml = String::new();
+    for (when, kh, kv) in keyframes {
+        kf_xml.push_str(&format!(
+            "\n\t\t\t\t\t\t\t\t\t\t<keyframe>\n\t\t\t\t\t\t\t\t\t\t\t<when>{}</when>\n\t\t\t\t\t\t\t\t\t\t\t<value><horiz>{:.5}</horiz><vert>{:.5}</vert></value>\n\t\t\t\t\t\t\t\t\t\t</keyframe>",
+            when, kh, kv
         ));
     }
-    out.push_str("</video></media></sequence></xmeml>\n");
+    let path_tag = if filepath_url.is_empty() {
+        String::new()
+    } else {
+        format!("\n\t\t\t\t\t\t\t\t<pathurl>{}</pathurl>", filepath_url)
+    };
+    let opacity_filter = if (alpha_pct - 100.0).abs() > 0.1 {
+        format!(
+            "\n\t\t\t\t\t\t\t<filter>\n\t\t\t\t\t\t\t\t<effect>\n\t\t\t\t\t\t\t\t\t<name>Opacity</name>\n\t\t\t\t\t\t\t\t\t<effectid>opacity</effectid>\n\t\t\t\t\t\t\t\t\t<effectcategory>motion</effectcategory>\n\t\t\t\t\t\t\t\t\t<effecttype>motion</effecttype>\n\t\t\t\t\t\t\t\t\t<mediatype>video</mediatype>\n\t\t\t\t\t\t\t\t\t<pproBypass>false</pproBypass>\n\t\t\t\t\t\t\t\t\t<parameter authoringApp=\"PremierePro\">\n\t\t\t\t\t\t\t\t\t\t<parameterid>opacity</parameterid>\n\t\t\t\t\t\t\t\t\t\t<name>Opacity</name>\n\t\t\t\t\t\t\t\t\t\t<valuemin>0</valuemin>\n\t\t\t\t\t\t\t\t\t\t<valuemax>100</valuemax>\n\t\t\t\t\t\t\t\t\t\t<value>{:.2}</value>\n\t\t\t\t\t\t\t\t\t</parameter>\n\t\t\t\t\t\t\t\t</effect>\n\t\t\t\t\t\t\t</filter>",
+            alpha_pct.clamp(0.0, 100.0)
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "\t\t\t\t\t\t<clipitem id=\"{clip_id}\" frameBlend=\"FALSE\">\n\
+\t\t\t\t\t\t\t<name>{clip_name}</name>\n\
+\t\t\t\t\t\t\t<duration>1080000</duration>\n\
+\t\t\t\t\t\t\t<enabled>TRUE</enabled>\n\
+\t\t\t\t\t\t\t<rate><timebase>{fps}</timebase><ntsc>FALSE</ntsc></rate>\n\
+\t\t\t\t\t\t\t<start>{start}</start>\n\
+\t\t\t\t\t\t\t<end>{end}</end>\n\
+\t\t\t\t\t\t\t<in>90000</in>\n\
+\t\t\t\t\t\t\t<out>{out}</out>\n\
+\t\t\t\t\t\t\t<pixelaspectratio>square</pixelaspectratio>\n\
+\t\t\t\t\t\t\t<anamorphic>FALSE</anamorphic>\n\
+\t\t\t\t\t\t\t<file id=\"{file_id}\">\n\
+\t\t\t\t\t\t\t\t<name>{fname}</name>{path_tag}\n\
+\t\t\t\t\t\t\t\t<rate><timebase>{fps}</timebase><ntsc>FALSE</ntsc></rate>\n\
+\t\t\t\t\t\t\t\t<media><video><duration>18000</duration><samplecharacteristics><rate><timebase>{fps}</timebase><ntsc>FALSE</ntsc></rate><width>{w}</width><height>{h}</height><anamorphic>FALSE</anamorphic><pixelaspectratio>square</pixelaspectratio><fielddominance>none</fielddominance></samplecharacteristics></video></media>\n\
+\t\t\t\t\t\t\t</file>\n\
+\t\t\t\t\t\t\t<filter>\n\
+\t\t\t\t\t\t\t\t<effect>\n\
+\t\t\t\t\t\t\t\t\t<name>Basic Motion</name>\n\
+\t\t\t\t\t\t\t\t\t<effectid>basic</effectid>\n\
+\t\t\t\t\t\t\t\t\t<effectcategory>motion</effectcategory>\n\
+\t\t\t\t\t\t\t\t\t<effecttype>motion</effecttype>\n\
+\t\t\t\t\t\t\t\t\t<mediatype>video</mediatype>\n\
+\t\t\t\t\t\t\t\t\t<pproBypass>false</pproBypass>\n\
+\t\t\t\t\t\t\t\t\t<parameter authoringApp=\"PremierePro\">\n\
+\t\t\t\t\t\t\t\t\t\t<parameterid>center</parameterid>\n\
+\t\t\t\t\t\t\t\t\t\t<name>Center</name>\n\
+\t\t\t\t\t\t\t\t\t\t<value><horiz>{horiz:.5}</horiz><vert>{vert:.5}</vert></value>{kf_xml}\n\
+\t\t\t\t\t\t\t\t\t</parameter>\n\
+\t\t\t\t\t\t\t\t\t<parameter authoringApp=\"PremierePro\">\n\
+\t\t\t\t\t\t\t\t\t\t<parameterid>scale</parameterid>\n\
+\t\t\t\t\t\t\t\t\t\t<name>Scale</name>\n\
+\t\t\t\t\t\t\t\t\t\t<valuemin>0</valuemin>\n\
+\t\t\t\t\t\t\t\t\t\t<valuemax>1000</valuemax>\n\
+\t\t\t\t\t\t\t\t\t\t<value>{scale_pct:.2}</value>\n\
+\t\t\t\t\t\t\t\t\t</parameter>\n\
+\t\t\t\t\t\t\t\t</effect>\n\
+\t\t\t\t\t\t\t</filter>{opacity_filter}\n\
+\t\t\t\t\t\t\t<labels><label2>{label}</label2></labels>\n\
+\t\t\t\t\t\t</clipitem>",
+        clip_id = esc_attr(clip_id),
+        clip_name = esc(name),
+        fps = fps,
+        start = start,
+        end = end,
+        out = 90000 + dur,
+        file_id = esc_attr(file_id),
+        fname = esc(fname),
+        path_tag = path_tag,
+        w = w.max(1),
+        h = h.max(1),
+        horiz = horiz,
+        vert = vert,
+        kf_xml = kf_xml,
+        scale_pct = scale_pct.clamp(0.0, 1000.0),
+        opacity_filter = opacity_filter,
+        label = esc(label),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn xml_audio_clip(
+    clip_id: &str,
+    file_id: &str,
+    name: &str,
+    filepath_url: &str,
+    fps: u64,
+    start: u64,
+    end: u64,
+    label: &str,
+) -> String {
+    let dur = end.saturating_sub(start).max(1);
+    let fname = filepath_url
+        .rsplit('/')
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(name);
+    let path_tag = if filepath_url.is_empty() {
+        String::new()
+    } else {
+        format!("\n\t\t\t\t\t\t\t\t<pathurl>{}</pathurl>", filepath_url)
+    };
+    format!(
+        "\t\t\t\t\t\t<clipitem id=\"{clip_id}\" premiereChannelType=\"Stereo\">\n\
+\t\t\t\t\t\t\t<name>{clip_name}</name>\n\
+\t\t\t\t\t\t\t<enabled>TRUE</enabled>\n\
+\t\t\t\t\t\t\t<duration>{dur}</duration>\n\
+\t\t\t\t\t\t\t<rate><timebase>{fps}</timebase><ntsc>FALSE</ntsc></rate>\n\
+\t\t\t\t\t\t\t<start>{start}</start>\n\
+\t\t\t\t\t\t\t<end>{end}</end>\n\
+\t\t\t\t\t\t\t<in>0</in>\n\
+\t\t\t\t\t\t\t<out>{dur}</out>\n\
+\t\t\t\t\t\t\t<file id=\"{file_id}\">\n\
+\t\t\t\t\t\t\t\t<name>{fname}</name>{path_tag}\n\
+\t\t\t\t\t\t\t\t<rate><timebase>{fps}</timebase><ntsc>FALSE</ntsc></rate>\n\
+\t\t\t\t\t\t\t\t<media><audio><duration>{dur}</duration><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics><channelcount>2</channelcount></audio></media>\n\
+\t\t\t\t\t\t\t</file>\n\
+\t\t\t\t\t\t\t<labels><label2>{label}</label2></labels>\n\
+\t\t\t\t\t\t</clipitem>",
+        clip_id = esc_attr(clip_id),
+        clip_name = esc(name),
+        dur = dur,
+        fps = fps,
+        start = start,
+        end = end,
+        file_id = esc_attr(file_id),
+        fname = esc(fname),
+        path_tag = path_tag,
+        label = esc(label),
+    )
+}
+
+fn wrap_video_track(targeted: bool, clips: &[String]) -> String {
+    format!(
+        "\t\t\t\t\t<track TL.SQTrackShy=\"0\" TL.SQTrackExpandedHeight=\"25\" TL.SQTrackExpanded=\"0\" MZ.TrackTargeted=\"{}\">\n{}\n\t\t\t\t\t\t<enabled>TRUE</enabled>\n\t\t\t\t\t\t<locked>FALSE</locked>\n\t\t\t\t\t</track>",
+        if targeted { "True" } else { "False" },
+        clips.join("\n")
+    )
+}
+
+fn wrap_audio_track(clips: &[String]) -> String {
+    format!(
+        "\t\t\t\t\t<track TL.SQTrackAudioKeyframeStyle=\"0\" TL.SQTrackAudioDisplayStyle=\"0\" TL.SQTrackShy=\"0\" TL.SQTrackCollapsedHeight=\"25\" TL.SQTrackExpanded=\"0\" MZ.TrackTargeted=\"1\" PannerCurrentValue=\"0.5\" PannerIsInverted=\"true\" PannerKeyframes=\"\" PannerStartKeyframe=\"-91445760000000000,0.5,0,0,0,0,0,0\" PannerName=\"Balance\" currentExplodedTrackIndex=\"0\" totalExplodedTrackCount=\"2\" premiereTrackType=\"Stereo\">\n{}\n\t\t\t\t\t\t<enabled>TRUE</enabled>\n\t\t\t\t\t\t<locked>FALSE</locked>\n\t\t\t\t\t\t<outputchannelindex>1</outputchannelindex>\n\t\t\t\t\t</track>",
+        clips.join("\n")
+    )
+}
+
+fn sprite_keyframes(
+    sp: &SpriteState,
+    clip_start: u64,
+    clip_end: u64,
+    obj_w: f64,
+    obj_h: f64,
+    sw: f64,
+    sh: f64,
+) -> Vec<(u64, f64, f64)> {
+    let Some(track) = &sp.curve_path else {
+        return Vec::new();
+    };
+    if track.points.len() <= 1 {
+        return Vec::new();
+    }
+    let span = clip_end.saturating_sub(clip_start).max(1);
+    let step = (track.points.len() / 8).max(1);
+    let mut out = Vec::new();
+    for (idx, (px, py)) in track.points.iter().enumerate() {
+        if idx % step != 0 && idx + 1 != track.points.len() {
+            continue;
+        }
+        let f = track.start_frame + idx as u64;
+        if f < clip_start || f > clip_end {
+            continue;
+        }
+        let tl_x = if sp.anchor == "bottom" {
+            *px as f64 - obj_w / 2.0
+        } else {
+            *px as f64
+        };
+        let tl_y = if sp.anchor == "bottom" {
+            *py as f64 - obj_h
+        } else {
+            *py as f64
+        };
+        let (h, v) = pr_center_arg(tl_x, tl_y, obj_w, obj_h, sp.scale, sw, sh);
+        out.push((90000 + (f - clip_start).min(span), h, v));
+    }
     out
+}
+
+/// Premiere Pro / FCP7 多轨 `xmeml version="4"` 导出（对齐回声工坊 `trpg_generator_xml`）。
+///
+/// 导出结构：
+/// - 视频轨：BG（背景）→ Am1..AmN / AmS（立绘+曲线关键帧）→ Bb / Bb_text / BbS / BbS_text（气泡底图与 Targeted 文字轨）；
+/// - 音频轨：BGM / SE / Voice（Stereo 48kHz）；
+/// - `force_split_clip` 为真时在每个剧本小节断点处切分背景/常驻剪辑，为假时合并连续相同条目。
+pub fn export_premiere_xml_with_options(
+    project: &Project,
+    timeline: &Timeline,
+    root: Option<&str>,
+    force_split_clip: bool,
+) -> String {
+    let fps = u64::from(timeline.fps.max(1));
+    let canvas_w = u64::from(timeline.width.max(1));
+    let canvas_h = u64::from(timeline.height.max(1));
+    let sw = canvas_w as f64;
+    let sh = canvas_h as f64;
+    let real_segs: Vec<&Segment> = timeline.segments.iter().filter(|s| s.frames > 0).collect();
+
+    let mut file_ids: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    let mut next_file_id = 1usize;
+    let mut file_id_for = |key: &str| -> String {
+        if let Some(id) = file_ids.get(key) {
+            return id.clone();
+        }
+        let id = format!("file_{}", next_file_id);
+        next_file_id += 1;
+        file_ids.insert(key.to_string(), id.clone());
+        id
+    };
+    let mut clip_counter = 1usize;
+    let mut next_clip_id = |prefix: &str| -> String {
+        let id = format!("{}_{}", prefix, clip_counter);
+        clip_counter += 1;
+        id
+    };
+
+    let mut video_tracks: Vec<String> = Vec::new();
+    let mut audio_tracks: Vec<String> = Vec::new();
+
+    // 1. 背景轨 BG
+    let mut bg_runs: Vec<(String, String, u64, u64)> = Vec::new();
+    for seg in &real_segs {
+        let Some(bg_state) = &seg.scene.background else {
+            continue;
+        };
+        let bg = bg_state.name.clone();
+        let bg_key = bg_state.key.clone();
+        if bg.is_empty() || bg == "black" || bg == "NA" {
+            continue;
+        }
+        if !force_split_clip {
+            if let Some(last) = bg_runs.last_mut() {
+                if last.0 == bg && last.1 == bg_key && last.3 == seg.start {
+                    last.3 = seg.end;
+                    continue;
+                }
+            }
+        }
+        bg_runs.push((bg, bg_key, seg.start, seg.end));
+    }
+    let mut bg_clips = Vec::new();
+    for (bg, bg_key, start, end) in bg_runs {
+        let raw_file = if !bg_key.is_empty() {
+            resolve_media_file(project, &bg_key)
+        } else {
+            resolve_media_file(project, &bg)
+        };
+        let url = pr_pathurl(root, &raw_file);
+        let fid = file_id_for(&format!("bg:{}:{}", bg, url));
+        let cid = next_clip_id("BG_clip");
+        let (h, v) = pr_center_arg(0.0, 0.0, sw, sh, 1.0, sw, sh);
+        let label = media_label_color(project, &bg, "Forest");
+        bg_clips.push(xml_video_clip(
+            &cid, &fid, &bg, &url, fps, start, end, canvas_w, canvas_h, h, v,
+            100.0, 100.0, &label, &[],
+        ));
+    }
+    if !bg_clips.is_empty() {
+        video_tracks.push(wrap_video_track(false, &bg_clips));
+    }
+
+    // 2. 角色立绘轨（动态槽位 Am1..N + 常驻 AmS）
+    let max_dyn_sprites = real_segs
+        .iter()
+        .map(|s| s.scene.sprites.iter().filter(|sp| !sp.persistent).count())
+        .max()
+        .unwrap_or(0);
+    for slot in 0..max_dyn_sprites {
+        let mut runs: Vec<(SpriteState, u64, u64)> = Vec::new();
+        for seg in &real_segs {
+            let Some(sp) = seg.scene.sprites.iter().filter(|s| !s.persistent).nth(slot) else {
+                continue;
+            };
+            if !force_split_clip {
+                if let Some((prev, _, prev_end)) = runs.last_mut() {
+                    if *prev_end == seg.start
+                        && prev.name == sp.name
+                        && prev.portrait == sp.portrait
+                        && prev.curve_path.is_none()
+                        && sp.curve_path.is_none()
+                        && (prev.x - sp.x).abs() < 0.5
+                        && (prev.y - sp.y).abs() < 0.5
+                    {
+                        *prev_end = seg.end;
+                        continue;
+                    }
+                }
+            }
+            runs.push((sp.clone(), seg.start, seg.end));
+        }
+        let mut clips = Vec::new();
+        for (sp, start, end) in runs {
+            let raw_file = if !sp.portrait.is_empty() {
+                resolve_media_file(project, &sp.portrait)
+            } else {
+                resolve_media_file(project, &sp.name)
+            };
+            let url = pr_pathurl(root, &raw_file);
+            let fid = file_id_for(&format!("am:{}:{}", sp.portrait, url));
+            let cid = next_clip_id("AM_clip");
+            let obj_w = (sw * 0.45 * sp.scale.max(0.2)).round();
+            let obj_h = (sh * 0.85 * sp.scale.max(0.2)).round();
+            let tl_x = if sp.anchor == "bottom" {
+                sp.x - obj_w / 2.0
+            } else {
+                sp.x
+            };
+            let tl_y = if sp.anchor == "bottom" {
+                sp.y - obj_h
+            } else {
+                sp.y
+            };
+            let (h, v) = pr_center_arg(tl_x, tl_y, obj_w, obj_h, sp.scale, sw, sh);
+            let kfs = sprite_keyframes(&sp, start, end, obj_w, obj_h, sw, sh);
+            let label = media_label_color(project, &sp.name, "Lavender");
+            let clip_name = if sp.expression.is_empty() || sp.expression == "default" {
+                sp.name.clone()
+            } else {
+                format!("{}.{}", sp.name, sp.expression)
+            };
+            clips.push(xml_video_clip(
+                &cid,
+                &fid,
+                &clip_name,
+                &url,
+                fps,
+                start,
+                end,
+                obj_w.max(1.0) as u64,
+                obj_h.max(1.0) as u64,
+                h,
+                v,
+                sp.scale * 100.0,
+                sp.alpha,
+                &label,
+                &kfs,
+            ));
+        }
+        if !clips.is_empty() {
+            video_tracks.push(wrap_video_track(false, &clips));
+        }
+    }
+
+    // 常驻立绘 AmS
+    let mut ams_clips = Vec::new();
+    let mut ams_runs: Vec<(SpriteState, u64, u64)> = Vec::new();
+    for seg in &real_segs {
+        for sp in seg.scene.sprites.iter().filter(|s| s.persistent) {
+            if !force_split_clip {
+                if let Some((prev, _, prev_end)) = ams_runs.last_mut() {
+                    if *prev_end == seg.start && prev.name == sp.name && prev.portrait == sp.portrait
+                    {
+                        *prev_end = seg.end;
+                        continue;
+                    }
+                }
+            }
+            ams_runs.push((sp.clone(), seg.start, seg.end));
+        }
+    }
+    for (sp, start, end) in ams_runs {
+        let url = pr_pathurl(root, &resolve_media_file(project, &sp.portrait));
+        let fid = file_id_for(&format!("ams:{}:{}", sp.name, url));
+        let cid = next_clip_id("AMS_clip");
+        let obj_w = (sw * 0.45 * sp.scale.max(0.2)).round();
+        let obj_h = (sh * 0.85 * sp.scale.max(0.2)).round();
+        let (h, v) = pr_center_arg(sp.x, sp.y, obj_w, obj_h, sp.scale, sw, sh);
+        let kfs = sprite_keyframes(&sp, start, end, obj_w, obj_h, sw, sh);
+        let label = media_label_color(project, &sp.name, "Mango");
+        ams_clips.push(xml_video_clip(
+            &cid,
+            &fid,
+            &sp.name,
+            &url,
+            fps,
+            start,
+            end,
+            obj_w.max(1.0) as u64,
+            obj_h.max(1.0) as u64,
+            h,
+            v,
+            sp.scale * 100.0,
+            sp.alpha,
+            &label,
+            &kfs,
+        ));
+    }
+    if !ams_clips.is_empty() {
+        video_tracks.push(wrap_video_track(false, &ams_clips));
+    }
+
+    // 3. 气泡底图轨 Bb 与目标文字轨 Bb_text (按回声工坊拆分成两轨)
+    for is_persistent in [false, true] {
+        let mut bb_runs: Vec<(BubbleState, u64, u64)> = Vec::new();
+        for seg in &real_segs {
+            for b in seg
+                .scene
+                .bubbles
+                .iter()
+                .filter(|b| b.persistent == is_persistent)
+            {
+                if !force_split_clip {
+                    if let Some((prev, _, prev_end)) = bb_runs.last_mut() {
+                        if *prev_end == seg.start
+                            && prev.media == b.media
+                            && prev.header == b.header
+                            && prev.text == b.text
+                        {
+                            *prev_end = seg.end;
+                            continue;
+                        }
+                    }
+                }
+                bb_runs.push((b.clone(), seg.start, seg.end));
+            }
+        }
+        let mut bb_bg_clips = Vec::new();
+        let mut bb_tx_clips = Vec::new();
+        for (b, start, end) in bb_runs {
+            let bw = if b.w > 0.0 { b.w } else { sw * 0.72 };
+            let bh = if b.h > 0.0 { b.h } else { sh * 0.24 };
+            let (bhz, bvt) = pr_center_arg(b.x, b.y, bw, bh, b.image_scale.max(1.0), sw, sh);
+            if !b.image.is_empty() {
+                let bb_url = pr_pathurl(root, &b.image);
+                let fid = file_id_for(&format!("bb:{}:{}", b.media, bb_url));
+                let cid = next_clip_id(if is_persistent { "BbS" } else { "Bb" });
+                let label = media_label_color(project, &b.media, "Caribbean");
+                bb_bg_clips.push(xml_video_clip(
+                    &cid,
+                    &fid,
+                    &b.media,
+                    &bb_url,
+                    fps,
+                    start,
+                    end,
+                    bw as u64,
+                    bh as u64,
+                    bhz,
+                    bvt,
+                    b.image_scale.max(1.0) * 100.0,
+                    b.alpha,
+                    &label,
+                    &[],
+                ));
+            }
+            let plain = crate::richtext::plain_text(&b.text);
+            let tx_name = if b.header.is_empty() {
+                plain.clone()
+            } else {
+                format!("[{}] {}", b.header, plain)
+            };
+            let tx_fid = file_id_for(&format!("tx:{}:{}:{}", b.media, b.header, plain));
+            let tx_cid = next_clip_id(if is_persistent { "BbS_tx" } else { "Bb_tx" });
+            let (thz, tvt) = pr_center_arg(
+                b.x + b.text_x,
+                b.y + b.text_y,
+                bw,
+                bh,
+                1.0,
+                sw,
+                sh,
+            );
+            let label = media_label_color(project, &b.media, "Iris");
+            bb_tx_clips.push(xml_video_clip(
+                &tx_cid,
+                &tx_fid,
+                &tx_name,
+                "",
+                fps,
+                start,
+                end,
+                bw as u64,
+                bh as u64,
+                thz,
+                tvt,
+                100.0,
+                b.alpha,
+                &label,
+                &[],
+            ));
+        }
+        if !bb_bg_clips.is_empty() {
+            video_tracks.push(wrap_video_track(false, &bb_bg_clips));
+        }
+        if !bb_tx_clips.is_empty() {
+            video_tracks.push(wrap_video_track(true, &bb_tx_clips));
+        }
+    }
+
+    if video_tracks.is_empty() {
+        let mut fallback = Vec::new();
+        for (i, seg) in real_segs.iter().enumerate() {
+            let cid = format!("clip{}", i);
+            let fid = format!("file_seg_{}", i);
+            fallback.push(xml_video_clip(
+                &cid,
+                &fid,
+                &seg.label,
+                "",
+                fps,
+                seg.start,
+                seg.end,
+                canvas_w,
+                canvas_h,
+                0.0,
+                0.0,
+                100.0,
+                100.0,
+                "Forest",
+                &[],
+            ));
+        }
+        video_tracks.push(wrap_video_track(false, &fallback));
+    }
+
+    // 4. 音频轨：BGM / SE / Voice
+    let mut bgm_runs: Vec<(String, u64, u64)> = Vec::new();
+    for seg in &real_segs {
+        let Some(bgm) = seg.scene.music.clone() else {
+            continue;
+        };
+        if bgm.is_empty() || bgm == "stop" || bgm == "NA" {
+            continue;
+        }
+        if let Some(last) = bgm_runs.last_mut() {
+            if last.0 == bgm && last.2 == seg.start {
+                last.2 = seg.end;
+                continue;
+            }
+        }
+        bgm_runs.push((bgm, seg.start, seg.end));
+    }
+    let bgm_clips: Vec<String> = bgm_runs
+        .into_iter()
+        .map(|(bgm, start, end)| {
+            let url = pr_pathurl(root, &resolve_media_file(project, &bgm));
+            let fid = file_id_for(&format!("bgm:{}:{}", bgm, url));
+            let cid = next_clip_id("BGM_clip");
+            xml_audio_clip(&cid, &fid, &bgm, &url, fps, start, end, "Green")
+        })
+        .collect();
+    if !bgm_clips.is_empty() {
+        audio_tracks.push(wrap_audio_track(&bgm_clips));
+    }
+
+    let mut se_clips = Vec::new();
+    let mut voice_clips = Vec::new();
+    let mut seen_audio: std::collections::BTreeSet<(u64, String)> = std::collections::BTreeSet::new();
+    for seg in &real_segs {
+        if let Some(d) = &seg.dialogue {
+            for snd in &d.sound {
+                let key = (seg.stmt_start, snd.clone());
+                if !seen_audio.insert(key) {
+                    continue;
+                }
+                let raw = resolve_media_file(project, snd);
+                let url = pr_pathurl(root, &raw);
+                let is_voice = raw.contains("voice")
+                    || raw.to_ascii_lowercase().ends_with(".wav")
+                    || snd.starts_with('@')
+                    || d.speakers.first().is_some_and(|_| snd.contains(&d.speakers[0].name));
+                let end = seg.stmt_end.max(seg.end);
+                if is_voice {
+                    let fid = file_id_for(&format!("voice:{}:{}", snd, url));
+                    let cid = next_clip_id("Voice_clip");
+                    voice_clips.push(xml_audio_clip(
+                        &cid,
+                        &fid,
+                        snd,
+                        &url,
+                        fps,
+                        seg.stmt_start,
+                        end,
+                        "Violet",
+                    ));
+                } else {
+                    let fid = file_id_for(&format!("se:{}:{}", snd, url));
+                    let cid = next_clip_id("SE_clip");
+                    se_clips.push(xml_audio_clip(
+                        &cid,
+                        &fid,
+                        snd,
+                        &url,
+                        fps,
+                        seg.stmt_start,
+                        end,
+                        "Yellow",
+                    ));
+                }
+            }
+        }
+        for sfx in &seg.scene.sfx {
+            let key = (seg.start, sfx.clone());
+            if !seen_audio.insert(key) {
+                continue;
+            }
+            let url = pr_pathurl(root, &resolve_media_file(project, sfx));
+            let fid = file_id_for(&format!("se:{}:{}", sfx, url));
+            let cid = next_clip_id("SE_clip");
+            se_clips.push(xml_audio_clip(
+                &cid, &fid, sfx, &url, fps, seg.start, seg.end, "Yellow",
+            ));
+        }
+    }
+    audio_tracks.push(wrap_audio_track(&se_clips));
+    audio_tracks.push(wrap_audio_track(&voice_clips));
+
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+<!DOCTYPE xmeml>\n\
+<xmeml version=\"4\">\n\
+\t<project>\n\
+\t\t<name>trpg_generator_xml</name>\n\
+\t\t<children>\n\
+\t\t\t<sequence id=\"sequence0\">\n\
+\t\t\t\t<duration>{dur}</duration>\n\
+\t\t\t\t<rate><timebase>{fps}</timebase><ntsc>FALSE</ntsc></rate>\n\
+\t\t\t\t<name>{seq}</name>\n\
+\t\t\t\t<media>\n\
+\t\t\t\t\t<video>\n\
+\t\t\t\t\t\t<format><samplecharacteristics><rate><timebase>{fps}</timebase><ntsc>FALSE</ntsc></rate><width>{w}</width><height>{h}</height><anamorphic>FALSE</anamorphic><pixelaspectratio>square</pixelaspectratio><fielddominance>none</fielddominance><colordepth>24</colordepth></samplecharacteristics></format>\n\
+{vtracks}\n\
+\t\t\t\t\t</video>\n\
+\t\t\t\t\t<audio>\n\
+\t\t\t\t\t\t<format><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics></format>\n\
+{atracks}\n\
+\t\t\t\t\t</audio>\n\
+\t\t\t\t</media>\n\
+\t\t\t</sequence>\n\
+\t\t</children>\n\
+\t</project>\n\
+</xmeml>\n",
+        dur = timeline.total_frames,
+        fps = fps,
+        seq = esc(&project.meta.name),
+        w = timeline.width,
+        h = timeline.height,
+        vtracks = video_tracks.join("\n"),
+        atracks = audio_tracks.join("\n"),
+    )
+}
+
+/// Premiere/FCP7 导入用 XML（默认非强制切分）。
+pub fn export_premiere_xml(project: &Project, timeline: &Timeline) -> String {
+    export_premiere_xml_with_options(project, timeline, project.source.root.as_deref(), false)
 }
 
 #[cfg(test)]
@@ -525,5 +1270,37 @@ mod tests {
             .find(|seg| seg.dialogue.is_some())
             .unwrap();
         assert!(srt.contains(&format!("--> {}\n第一句", stamp(first.stmt_end, tl.fps))));
+    }
+
+    #[test]
+    fn premiere_xml_multi_track_and_force_split() {
+        let mut p = project_of("#s 第一章\n<background>:BG_Street\n[KP]:第一句{'@/voice/v1.wav';*20}\n[KP]:第二句\n");
+        p.source.root = Some("C:\\Workshop\\Proj".into());
+        p.media = crate::media::parse_media_def(
+            "BG_Street = Background(filepath='@/bg/street.png',pos=(0,0))\n\
+             CurvePath = BezierCurve(pos=(100,200),anchor=[(700,400)],control_left=[(50,-40)],control_right=[(-50,-40)],frame_point=[10],speed_formula='linear')\n\
+             SprA = Sprite(filepath='@/sp/a.png',pos=CurvePath)\n\
+             BbMain = DynamicBubble(filepath='@/bb/dyn.png',pos=(100,800),mt_pos=(50,50),mt_end=(250,150),fill_mode='collage',fit_axis='vertical')",
+        )
+        .unwrap();
+        p.characters = crate::media::parse_char_table_tsv(
+            "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n\
+             KP\tdefault\tSprA\tBbMain\t\t0\t0",
+        )
+        .unwrap();
+        let mut d = Diagnostics::default();
+        let tl = crate::timeline::compile(&p, &mut d);
+        let merged = export_premiere_xml_with_options(&p, &tl, p.source.root.as_deref(), false);
+        assert!(merged.contains("<xmeml version=\"4\">"));
+        assert!(merged.contains("<name>trpg_generator_xml</name>"));
+        assert!(merged.contains("file://localhost/C%3a/Workshop/Proj/bg/street.png"));
+        assert!(merged.contains("MZ.TrackTargeted=\"True\""));
+        assert!(merged.contains("<effectid>basic</effectid>"));
+        assert!(merged.contains("<keyframe>"));
+        assert!(merged.contains("Voice_clip"));
+
+        let split = export_premiere_xml_with_options(&p, &tl, p.source.root.as_deref(), true);
+        assert!(split.matches("BG_clip_").count() >= merged.matches("BG_clip_").count());
+        assert!(split.matches("Bb_").count() > 2);
     }
 }

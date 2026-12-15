@@ -14,6 +14,60 @@
   let lastSeg = null, lastLine = -1;
   let drag = null, rigView = null;
   let thumbCache = new Map();
+  const wildcardCache = new Map(); // pattern -> { frames: string[], loading: Promise|null }
+  const voiceEnvCache = new Map(); // "asset|fps|tick" -> { env: number[], loading: Promise|null }
+
+  function wildcardFrames(key) {
+    if (!key || !/[*?[\]]/.test(String(key))) return null;
+    const k = String(key);
+    let rec = wildcardCache.get(k);
+    if (!rec) {
+      rec = { frames: [], loading: null };
+      wildcardCache.set(k, rec);
+      if (MW.api?.assetFrames) {
+        rec.loading = MW.api.assetFrames(k).then((r) => {
+          rec.frames = Array.isArray(r?.frames) ? r.frames : [];
+          rec.frames.forEach((f) => getImage(f));
+          dirty = true;
+        }).catch(() => { rec.frames = []; });
+      }
+    }
+    return rec;
+  }
+
+  function voiceEnvelope(asset, fps, tick) {
+    if (!asset) return null;
+    const key = `${asset}|${fps}|${tick}`;
+    let rec = voiceEnvCache.get(key);
+    if (!rec) {
+      rec = { env: null, loading: null };
+      voiceEnvCache.set(key, rec);
+      if (MW.api?.audioEnvelope) {
+        rec.loading = MW.api.audioEnvelope(asset, fps, tick).then((r) => {
+          rec.env = Array.isArray(r?.envelope) ? r.envelope : [];
+          dirty = true;
+        }).catch(() => { rec.env = []; });
+      }
+    }
+    return rec;
+  }
+
+  function resolveAnimAsset(key, tickIdx = 0) {
+    if (!key) return null;
+    const wc = wildcardFrames(key);
+    if (wc && wc.frames.length) {
+      const idx = clamp(Math.floor(tickIdx), 0, wc.frames.length - 1);
+      return getImage(wc.frames[idx]);
+    }
+    return getImage(key);
+  }
+
+  function curveOffsetAt(obj, t) {
+    const cp = obj?.curvePath;
+    if (!cp || !Array.isArray(cp.points) || !cp.points.length) return null;
+    const idx = clamp(Math.floor(t - (cp.startFrame || 0)), 0, cp.points.length - 1);
+    return cp.points[idx];
+  }
 
   const LOOKS = {
     ink:   { sky: ['#0a121c', '#1a232e'], ink: '#e9e3d6', dim: '#5e6b76', accent: '#7fb3d5', warm: '#e4b45f', paper: '#d9d4c7', bars: 0, grain: .18, mono: true },
@@ -30,11 +84,12 @@
   /* ---------------- 初始化 / 尺寸 ---------------- */
   function init() {
     canvas = MW.$('#stageCanvas');
-    ctx = canvas.getContext('2d', { alpha: false });
+    const alphaOpt = !!MW.S?.movieAlpha;
+    ctx = canvas.getContext('2d', { alpha: alphaOpt });
     shell = MW.$('#stageShell');
     frameEl = MW.$('#stageFrame');
     buf = makeCanvas(W, H);
-    bctx = buf.getContext('2d', { alpha: false });
+    bctx = buf.getContext('2d', { alpha: alphaOpt });
     new ResizeObserver(() => resize()).observe(frameEl);
     resize();
     bindStage();
@@ -69,16 +124,33 @@
     // 只预热当前帧用到的素材，避免几十张 4K 图同时解码把渲染进程撑爆
     const seg = MW.segAt(MW.S.time);
     if (!seg) return;
-    (seg.scene.sprites || []).forEach((sp) => { if (sp.portrait) getImage(sp.portrait); });
+    const fps = MW.S.tl?.fps || 30;
+    (seg.scene.sprites || []).forEach((sp) => {
+      if (sp.portrait) { wildcardFrames(sp.portrait); getImage(sp.portrait); }
+      if (sp.spriteMeta) {
+        if (sp.spriteMeta.eye) { wildcardFrames(sp.spriteMeta.eye); getImage(sp.spriteMeta.eye); }
+        if (sp.spriteMeta.mouth) { wildcardFrames(sp.spriteMeta.mouth); getImage(sp.spriteMeta.mouth); }
+        if (sp.spriteMeta.voiceAsset) voiceEnvelope(sp.spriteMeta.voiceAsset, fps, sp.spriteMeta.tick || 1);
+      }
+      (sp.layers || []).forEach((l) => { if (l.portrait) { wildcardFrames(l.portrait); getImage(l.portrait); } });
+    });
     const bg = seg.scene.background?.key;
     if (bg && (MW.isFilePath(bg) || /\.(png|jpe?g|gif|webp)$/i.test(bg))) getImage(bg);
     (seg.scene.bubbles || []).forEach((b) => {
       if (b.image) getImage(b.image);
+      Object.values(b.glyphs || {}).forEach((gp) => getImage(gp));
+      if (b.mainHpStyle?.fgPath) getImage(b.mainHpStyle.fgPath);
+      if (b.mainHpStyle?.bgPath) getImage(b.mainHpStyle.bgPath);
+      (b.headers || []).forEach((h) => {
+        if (h.hpStyle?.fgPath) getImage(h.hpStyle.fgPath);
+        if (h.hpStyle?.bgPath) getImage(h.hpStyle.bgPath);
+      });
       const cw=b.chatHistory==null?null:MW.S.tl?.chatWindows?.[b.chatHistory];
       if(!cw)return;
       if(cw.image)getImage(cw.image);
       (cw.messages||[]).forEach(m=>{
         if(m.bubble?.image)getImage(m.bubble.image);
+        Object.values(m.bubble?.glyphs || {}).forEach((gp) => getImage(gp));
         if(m.animation)getImage(m.animation);
       });
     });
@@ -426,30 +498,11 @@
     }
   }
 
-  /* ---------------- 立绘 ---------------- */
-  function drawSprite(g, sp, pal, t, primaryLine, isCurrent, act) {
-    const alpha = clamp(sp.alpha, 0, 100) / 100;
+  /* ---------------- Sprite 眨眼 / 嘴型 / 组合立绘 ---------------- */
+  function drawSpriteBitmap(g, sp, pal, img, x, y) {
     const natural = sp.fit === 'natural';
     const height = 1000 * (sp.scale || 1);
-    const x = sp.x, y = sp.y;
-    const key = sp.portrait;
-    const img = key ? portraitImg(key, sp.color || pal.accent) : null;
     const col = sp.color || pal.accent;
-    g.save();
-    g.globalAlpha = alpha;
-    if (act) {
-      if (act.flash > 0) g.filter = (g.filter==='none'?'':g.filter+' ')+`brightness(${(1 + act.flash * 2.5).toFixed(2)}) saturate(${(1 - act.flash).toFixed(2)})`;
-    }
-    if (sp.mirror) {
-      let cx = x;
-      if (natural) {
-        const iw = img ? (img.naturalWidth || img.width) : height * 0.7;
-        cx = x + iw * (sp.scale || 1) / 2;
-      }
-      g.translate(cx, 0);
-      g.scale(-1, 1);
-      g.translate(-cx, 0);
-    }
     if (img && natural) {
       const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
       const dw = iw * (sp.scale || 1), dh = ih * (sp.scale || 1);
@@ -461,7 +514,9 @@
       } else {
         g.drawImage(img, x, y, dw, dh);
       }
-    } else if (img) {
+      return true;
+    }
+    if (img) {
       const w = height * (img.width / img.height);
       if (sp.primary) {
         g.save();
@@ -472,7 +527,132 @@
       } else {
         g.drawImage(img, x - w / 2, y - height, w, height);
       }
-    } else {
+      return true;
+    }
+    return false;
+  }
+
+  function spriteBlinkTick(eyeLen, meanSec, stdSec, fps, localF, seedKey) {
+    if (eyeLen <= 1) return 0;
+    const loop = [];
+    for (let i = 1; i < eyeLen; i++) loop.push(i);
+    for (let i = eyeLen - 2; i >= 1; i--) loop.push(i);
+    if (!loop.length) return 0;
+    let cur = 0, seg = 0;
+    const f = Math.max(0, Math.floor(localF));
+    while (cur <= f + loop.length + 1) {
+      const u1 = Math.max(1e-6, seeded(seg * 17 + 1, seedKey.length + 11));
+      const u2 = seeded(seg * 31 + 7, seedKey.length + 23);
+      const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+      const gap = Math.max(loop.length, Math.round(meanSec * fps + stdSec * fps * z));
+      if (f < cur + gap) {
+        const rem = f - (cur + gap - loop.length);
+        return rem >= 0 && rem < loop.length ? loop[rem] : 0;
+      }
+      cur += gap;
+      seg++;
+    }
+    return 0;
+  }
+
+  function spriteMouthTick(mouthLen, meta, fps, relF) {
+    if (mouthLen <= 1) return 0;
+    if (!meta?.voiceAsset) return Math.floor(Math.max(0, relF)) % mouthLen;
+    const envRec = voiceEnvelope(meta.voiceAsset, fps, meta.tick || 1);
+    const db = envRec?.env;
+    if (!db || !db.length) return 0;
+    const idx = Math.floor(relF) - Math.floor(meta.voiceDelay || 0);
+    if (idx < 0 || idx >= db.length) return 0;
+    const sorted = [...db].sort((a, b) => a - b);
+    const q = (p) => sorted[clamp(Math.floor(p * (sorted.length - 1)), 0, sorted.length - 1)];
+    const curDb = db[idx];
+    for (let step = 0; step < mouthLen; step++) {
+      const frac = mouthLen === 1 ? 0.1 : 0.1 + (0.85 * step) / (mouthLen - 1);
+      if (curDb < q(frac)) return step;
+    }
+    return mouthLen - 1;
+  }
+
+  /* ---------------- 立绘 ---------------- */
+  function drawSprite(g, sp, pal, t, primaryLine, isCurrent, act, segStart = 0) {
+    const alpha = clamp(sp.alpha, 0, 100) / 100;
+    const natural = sp.fit === 'natural';
+    const height = 1000 * (sp.scale || 1);
+    let x = sp.x, y = sp.y;
+    const pt = curveOffsetAt(sp, t);
+    if (pt) { x = pt[0]; y = pt[1]; }
+    const col = sp.color || pal.accent;
+    g.save();
+    g.globalAlpha = alpha;
+    const fList = [];
+    if (g.filter && g.filter !== 'none') fList.push(g.filter);
+    if (sp.brightness != null && Math.abs(sp.brightness - 100) > 0.5) {
+      fList.push(`brightness(${(clamp(sp.brightness, 0, 300) / 100).toFixed(3)})`);
+    }
+    if (act && act.flash > 0) {
+      fList.push(`brightness(${(1 + act.flash * 2.5).toFixed(2)}) saturate(${(1 - act.flash).toFixed(2)})`);
+    }
+    if (fList.length) g.filter = fList.join(' ');
+
+    if (Array.isArray(sp.layers) && sp.layers.length) {
+      for (const layer of sp.layers) {
+        const subSp = {
+          ...sp,
+          name: layer.name || sp.name,
+          portrait: layer.portrait || '',
+          x: (pt ? pt[0] - sp.x : 0) + (layer.x || 0),
+          y: (pt ? pt[1] - sp.y : 0) + (layer.y || 0),
+          scale: layer.scale || 1,
+          fit: layer.fit || 'natural',
+          layers: null,
+          curvePath: null,
+        };
+        const subImg = subSp.portrait ? resolveAnimAsset(subSp.portrait, Math.floor(t))?.img : null;
+        if (subImg) drawSpriteBitmap(g, subSp, pal, subImg, subSp.x, subSp.y);
+      }
+      g.restore();
+      return;
+    }
+
+    const key = sp.portrait;
+    const wcMain = wildcardFrames(key);
+    const fps = MW.S.tl?.fps || 30;
+    const sm = sp.spriteMeta;
+    const tickDiv = Math.max(1, sm?.tick || 1);
+    const relF = Math.max(0, t - segStart);
+    const localStep = Math.floor(relF / tickDiv);
+    const wcEye = sm?.eye ? wildcardFrames(sm.eye) : null;
+    const wcMouth = sm?.mouth ? wildcardFrames(sm.mouth) : null;
+    const mainLen = Math.max(1, wcMain?.frames?.length || 1);
+    const tF = sm ? (localStep % mainLen) : (mainLen > 1 ? localStep % mainLen : 0);
+    const img = key ? resolveAnimAsset(key, tF)?.img : null;
+
+    if (sp.mirror) {
+      let cx = x;
+      if (natural) {
+        const iw = img ? (img.naturalWidth || img.width) : height * 0.7;
+        cx = x + iw * (sp.scale || 1) / 2;
+      }
+      g.translate(cx, 0);
+      g.scale(-1, 1);
+      g.translate(-cx, 0);
+    }
+    const drewMain = drawSpriteBitmap(g, sp, pal, img, x, y);
+    if (sm && (sm.eye || sm.mouth)) {
+      if (sm.eye) {
+        const eLen = Math.max(1, wcEye?.frames?.length || 1);
+        const eTick = spriteBlinkTick(eLen, sm.blinkMean || 4, sm.blinkStd || 1, fps, t, sp.name || key || 'eye');
+        const eyeImg = resolveAnimAsset(sm.eye, eTick)?.img;
+        if (eyeImg) drawSpriteBitmap(g, sp, pal, eyeImg, x, y);
+      }
+      if (sm.mouth) {
+        const mLen = Math.max(1, wcMouth?.frames?.length || 1);
+        const mTick = spriteMouthTick(mLen, sm, fps, relF);
+        const mouthImg = resolveAnimAsset(sm.mouth, mTick)?.img;
+        if (mouthImg) drawSpriteBitmap(g, sp, pal, mouthImg, x, y);
+      }
+    }
+    if (!drewMain) {
       // 无立绘：剪影占位（有真实尺寸时按真实尺寸）
       const iw = natural ? height*.7 : height * 0.46;
       const ih = natural ? height*1.3 : height;
@@ -506,11 +686,16 @@
   const CJK_START = /^[，。、！？；：」』】）〉》”’…—～,.!?;:)\]]/;
   function fontOf(size, bold = 600) { return `${bold} ${size}px ${FONT_STACK}`; }
 
-  function layoutText(g, spans, fontSize, maxW, maxChars) {
+  function layoutText(g, spans, fontSize, maxW, maxChars, glyphScale = 1) {
     const chars = [];
     spans.forEach((sp) => {
       const fs = sp.fs || fontSize;
       const bold = sp.bold ? 700 : 600;
+      if (sp.icon) {
+        const iw = fs * (glyphScale || 1);
+        chars.push({ ch: sp.text || '\u3000', w: iw + Math.min(2, fs * .04), style: sp, size: fs, bold, icon: sp.icon, iw });
+        return;
+      }
       for (const ch of sp.text) {
         g.font = fontOf(fs, bold);
         chars.push({ ch, w: g.measureText(ch).width+Math.min(2,fs*.04), style: sp, size: fs, bold });
@@ -573,6 +758,15 @@
       if (opts.shake) { ox += Math.sin(i * 1.7 + (opts.t || 0) * .4) * opts.shake; oy += Math.cos(i * 2.3 + (opts.t || 0) * .35) * opts.shake * .6; }
       g.save();
       g.globalAlpha *= alpha;
+      if (c.icon) {
+        const ic = portraitImg(c.icon);
+        const s = c.iw || c.size;
+        if (ic) g.drawImage(ic, x + ox, y + oy - s * 0.85, s, s);
+        else { g.font = fontOf(c.size, c.bold); g.fillStyle = opts.color || '#221E1A'; g.fillText('◆', x + ox, y + oy); }
+        g.restore();
+        x += c.w;
+        continue;
+      }
       g.font = fontOf(c.size, c.bold);
       if (opts.shadow) { g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 4; g.shadowOffsetY = 1; }
       if (c.style.bg) { g.fillStyle = c.style.bg; g.fillRect(x + ox - 1, y - c.size * .82 + oy, c.w + 2, c.size * 1.1); }
@@ -584,6 +778,78 @@
       x += c.w;
     }
     return x;
+  }
+
+  function parseHpRatio(text, marker) {
+    const m = /^([^/]+)\/(.+)$/.exec(String(text || '').trim());
+    if (!m) return null;
+    const d1 = parseFloat(m[1]), d2 = parseFloat(m[2]);
+    if (!Number.isFinite(d1) || !Number.isFinite(d2) || d2 <= 0) return null;
+    return { d1: clamp(d1, 0, d2), d2, text: marker === 'percent' ? Math.round((d1 / d2) * 100) + '%' : `${d1}/${d2}` };
+  }
+
+  function drawHpLabel(g, style, text, x, y, align = 'left') {
+    const ratio = parseHpRatio(text, style.marker);
+    if (!ratio) return false;
+    const repeat = style.repeat || 0;
+    const bgCnt = repeat > 0 ? Math.max(1, Math.round(ratio.d2 / repeat)) : 1;
+    const fgCnt = repeat > 0 ? clamp(ratio.d1 / repeat, 0, bgCnt) : clamp(ratio.d1 / ratio.d2, 0, 1);
+    const fgImg = style.fgPath ? portraitImg(style.fgPath) : null;
+    const bgImg = style.bgPath ? portraitImg(style.bgPath) : null;
+    const fs = style.fontSize || 28;
+    const tileW = bgImg ? (bgImg.naturalWidth || 32) : Math.max(18, fs * 0.9);
+    const tileH = bgImg ? (bgImg.naturalHeight || 32) : Math.max(18, fs * 0.9);
+    const barW = style.width > 0 ? style.width : tileW * bgCnt;
+    const sx = align === 'right' ? x - barW : align === 'center' ? x - barW / 2 : x;
+    g.save();
+    if (bgImg && fgImg) {
+      for (let i = 0; i < bgCnt; i++) g.drawImage(bgImg, sx + (barW / bgCnt) * i, y, barW / bgCnt, tileH);
+      g.save();
+      g.beginPath();
+      g.rect(sx, y, barW * (fgCnt / bgCnt), tileH);
+      g.clip();
+      for (let i = 0; i < bgCnt; i++) g.drawImage(fgImg, sx + (barW / bgCnt) * i, y, barW / bgCnt, tileH);
+      g.restore();
+    } else {
+      g.fillStyle = 'rgba(82,93,112,.7)';
+      g.beginPath(); g.roundRect(sx, y + tileH * 0.25, barW, tileH * 0.5, 4); g.fill();
+      g.fillStyle = style.color || '#6ed39a';
+      g.beginPath(); g.roundRect(sx, y + tileH * 0.25, barW * (fgCnt / bgCnt), tileH * 0.5, 4); g.fill();
+      g.font = `600 ${Math.round(fs * 0.7)}px ${FONT_STACK}`;
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(ratio.text, sx + barW / 2, y + tileH * 0.5);
+    }
+    g.restore();
+    return true;
+  }
+
+  function drawDynamicNineSlice(g, img, dx, dy, dw, dh, mtPos, mtEnd, fillMode) {
+    const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    if (!iw || !ih) return;
+    const x1 = clamp(mtPos[0], 1, iw - 2), y1 = clamp(mtPos[1], 1, ih - 2);
+    const x2 = clamp(mtEnd[0], x1 + 1, iw - 1), y2 = clamp(mtEnd[1], y1 + 1, ih - 1);
+    const rw = iw - x2, bh = ih - y2;
+    const cw = Math.max(1, dw - x1 - rw), ch = Math.max(1, dh - y1 - bh);
+    const sx = [0, x1, x2, iw], sy = [0, y1, y2, ih];
+    const dxs = [dx, dx + x1, dx + x1 + cw, dx + dw];
+    const dys = [dy, dy + y1, dy + y1 + ch, dy + dh];
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        const sw = sx[c + 1] - sx[c], sh = sy[r + 1] - sy[r];
+        const tw = dxs[c + 1] - dxs[c], th = dys[r + 1] - dys[r];
+        if (sw <= 0 || sh <= 0 || tw <= 0 || th <= 0) continue;
+        if (fillMode === 'collage' && (r === 1 || c === 1)) {
+          for (let py = 0; py < th; py += sh) {
+            for (let px = 0; px < tw; px += sw) {
+              const cw2 = Math.min(sw, tw - px), ch2 = Math.min(sh, th - py);
+              g.drawImage(img, sx[c], sy[r], cw2, ch2, dxs[c] + px, dys[r] + py, cw2, ch2);
+            }
+          }
+        } else {
+          g.drawImage(img, sx[c], sy[r], sw, sh, dxs[c], dys[r], tw, th);
+        }
+      }
+    }
   }
 
   function bubblePath(g, b, radius, tailSize) {
@@ -707,10 +973,18 @@
     }
     g.textBaseline = 'alphabetic';
 
+    const bCurve = curveOffsetAt(b, t);
+    const origBx = b.x, origBy = b.y;
+    if (bCurve) { b = { ...b, x: bCurve[0], y: bCurve[1] }; }
     if (imageMode) {
       const rec = getImage(b.image);
-      if (rec && rec.ready) g.drawImage(rec.img, b.x, b.y, b.w, b.h);
-      else {
+      if (rec && rec.ready) {
+        if (b.isDynamic && b.mtEnd) {
+          drawDynamicNineSlice(g, rec.img, b.x, b.y, b.w, b.h, [b.textX || 24, b.textY || 24], b.mtEnd, b.fillMode || 'stretch');
+        } else {
+          g.drawImage(rec.img, b.x, b.y, b.w, b.h);
+        }
+      } else {
         g.fillStyle = 'rgba(10,12,15,.72)';
         g.fillRect(b.x || 0, b.y || 0, b.w || W, b.h || 255);
         g.fillStyle = 'rgba(237,231,218,.3)'; g.font = '400 16px "PingFang SC",sans-serif'; g.textAlign = 'center';
@@ -737,17 +1011,32 @@
       g.strokeStyle = 'rgba(230,220,200,.9)'; g.lineWidth = 2; g.stroke();
     }
 
-    // 名字：整图气泡把名字写在图上的头文本位置；内置气泡用小黑牌
-    if (imageMode && b.header) {
+    // 名字 / Balloon 多头文本 / HPLabel
+    const headerSlots = Array.isArray(b.headers) && b.headers.length ? b.headers : null;
+    if (headerSlots && (imageMode || b.isDynamic || headerSlots.length > 1 || headerSlots[0]?.hpStyle)) {
+      for (const h of headerSlots) {
+        if (!h.text && !h.hpStyle) continue;
+        const hf = h.fontSize || b.headerFontSize || 42;
+        g.save();
+        g.translate(b.x + (h.x || 0), b.y + (h.y || 0));
+        if (h.rotate) g.rotate((h.rotate * Math.PI) / 180);
+        if (h.hpStyle && drawHpLabel(g, h.hpStyle, h.text, 0, 0, h.align || 'left')) {
+          g.restore();
+          continue;
+        }
+        g.font = `600 ${hf}px ${FONT_STACK}`;
+        g.fillStyle = h.color || b.headerColor || pal.warm;
+        g.textAlign = h.align || 'left';
+        g.fillText(h.text || '', 0, hf * 0.9, Math.max(1, b.w - (h.x || 0) - 12));
+        g.restore();
+      }
+    } else if (imageMode && b.header) {
       const hf = b.headerFontSize || 46;
       g.font = `600 ${hf}px ${FONT_STACK}`;
       g.fillStyle = b.headerColor || pal.warm;
       g.textAlign = 'left';
       const hx=clamp(b.headerX||0,10,Math.max(10,b.w-64));
       g.fillText(b.header,b.x+hx,b.y+Math.max(6,b.headerY||0)+hf*.9,Math.max(1,b.w-hx-12));
-      if (b.primaryName) {
-        // 显示名（角色表的自定义列）暂不覆盖
-      }
     } else if (b.namePlate && b.header) {
       g.font = '600 24px "Songti SC",serif';
       const nw = Math.min(b.w - 24, g.measureText(b.header).width + 34);
@@ -761,18 +1050,21 @@
       g.textBaseline = 'alphabetic';
     }
 
-    // 文本排版
+    // 文本排版 / HPLabel 主文本
     const fontSize = b.fontSize || 34;
     const margin=Math.min(b.w*.08, b.persistent?16:36), padY=Math.min(b.h*.12,b.persistent?9:20);
     let left=imageMode?clamp(b.textX||0,margin,b.w*.8):margin;
-    // 右对齐模板的正文起点可能只留几个字；优先保留内容，再向左借空间。
     if(b.align==='right')left=Math.min(left,Math.max(margin,b.w-margin-(Array.from(b.text).length+1)*fontSize));
     const innerW=Math.max(1,b.w-left-margin);
-    const top=imageMode?clamp(Math.max(b.textY||0,b.header?(b.headerY||0)+(b.headerFontSize||46)+12:0),padY,b.h*.7):padY;
+    const top=imageMode?clamp(Math.max(b.textY||0,(!headerSlots&&b.header)?(b.headerY||0)+(b.headerFontSize||46)+12:0),padY,b.h*.7):padY;
     const available=Math.max(1,b.h-top-padY);
+    if (b.mainHpStyle && drawHpLabel(g, b.mainHpStyle, b.text, b.x + left, b.y + top, b.align || 'left')) {
+      g.restore();
+      return;
+    }
     let scale=1,lines,heights,totalH;
     for(let pass=0;pass<6;pass++){
-      lines=layoutText(g,b.spans||[],fontSize,innerW/scale,b.lineLimit||0);
+      lines=layoutText(g,b.spans||[],fontSize,innerW/scale,b.lineLimit||0,b.glyphScale||1);
       heights=lines.map(l=>Math.max(fontSize,...l.chars.map(c=>c.size))*clamp(b.lineDistance||1.42,b.persistent?1.32:1.42,2.5));
       totalH=heights.reduce((a,b)=>a+b,0);
       const fit=Math.min(available/Math.max(1,totalH), innerW/Math.max(1,...lines.map(l=>l.width)));
@@ -826,7 +1118,9 @@
   }
   function replayText(g,text,x,y,width,size,color,align='left') {
     g.textAlign=align;g.textBaseline='middle';g.fillStyle=color;
-    g.font=`600 ${size}px "Microsoft YaHei UI",sans-serif`;
+    const bf=MW.Preferences?.current?.biaFont;
+    const family=bf?`"${bf.replace(/"/g,'')}",` :'';
+    g.font=`600 ${size}px ${family}"Microsoft YaHei UI",sans-serif`;
     let value=String(text);
     if(g.measureText(value).width>width && !/^\d/.test(value)){
       let out='';for(const c of value){if(g.measureText(out+c+'…').width>width)break;out+=c;}value=out+'…';
@@ -836,6 +1130,8 @@
   function drawReplay(g,scene,t,boxes) {
     const prefs=MW.Preferences.current, dice=scene.dice;
     const size=clamp(Math.round(prefs.biaSize*H),32,76);
+    const heartGlyph=prefs.heartShape==='outline'?'♡':'♥';
+    const customHeart=prefs.heartPic?portraitImg(prefs.heartPic):null;
     g.save();
     for(const box of boxes){
       const {x,y,w,h}=box;
@@ -865,9 +1161,16 @@
         if(count*gap<=w-160){
           for(let i=0;i<count;i++){
             const cx=x+28+(i+.5)*gap,fs=Math.min(gap*.94,40);
-            replayText(g,'♥',cx,cy,gap,fs,'#525d70','center');
-            g.save();g.beginPath();g.rect(cx-gap/2,cy-30,gap*clamp((value-2*i)/2,0,1),60);g.clip();
-            replayText(g,'♥',cx,cy,gap,fs,color,'center');g.restore();
+            if(customHeart){
+              const hs=fs;
+              g.save();g.globalAlpha=0.25;g.drawImage(customHeart,cx-hs/2,cy-hs/2,hs,hs);g.restore();
+              g.save();g.beginPath();g.rect(cx-gap/2,cy-30,gap*clamp((value-2*i)/2,0,1),60);g.clip();
+              g.drawImage(customHeart,cx-hs/2,cy-hs/2,hs,hs);g.restore();
+            }else{
+              replayText(g,heartGlyph,cx,cy,gap,fs,'#525d70','center');
+              g.save();g.beginPath();g.rect(cx-gap/2,cy-30,gap*clamp((value-2*i)/2,0,1),60);g.clip();
+              replayText(g,'♥',cx,cy,gap,fs,color,'center');g.restore();
+            }
           }
         }else{
           g.fillStyle='#525d70';g.fillRect(x+28,cy-6,w-160,12);g.fillStyle=color;g.fillRect(x+28,cy-6,(w-160)*ratio,12);
@@ -1564,7 +1867,7 @@
       } else paintBg(g, key, t, pal, s);
     };
 
-    // 背景（转场叠化）
+    // 背景（转场叠化；透明通道出片且无背景时不涂黑底）
     if (prevScene && transP < 1 && prevScene.background && scene.background && prevScene.background.key !== scene.background.key) {
       paint(prevScene.background.key, prevSeg);
       g.globalAlpha = transP;
@@ -1572,7 +1875,7 @@
       g.globalAlpha = 1;
     } else if (scene.background) {
       paint(scene.background.key, seg);
-    } else {
+    } else if (!fx?.transparent) {
       g.fillStyle = '#050607'; g.fillRect(0, 0, W, H);
     }
 
@@ -1603,7 +1906,7 @@
       if (totalBlur > 0.05) filters.push(`blur(${totalBlur.toFixed(1)}px)`);
       if (iv.dim < 0.995) filters.push(`brightness(${iv.dim.toFixed(3)})`);
       if (filters.length) g.filter = filters.join(' ');
-      drawSprite(g, { ...sp, portrait: iv.portrait || sp.portrait, alpha, primary:featured }, pal, t, seg.line, seg.line === MW.S.selection.line, sp.act);
+      drawSprite(g, { ...sp, portrait: iv.portrait || sp.portrait, alpha, primary:featured }, pal, t, seg.line, seg.line === MW.S.selection.line, sp.act, seg.stmtStart ?? seg.start);
       g.restore();
     });
     for(const sp of arranged)if(sp.act?.emo){
@@ -1635,10 +1938,12 @@
     drawWeather(g, { rain: (scene.weather.rain || 0) * .6, snow: (scene.weather.snow || 0) * .5 }, t + 40, pal);
     g.restore();
 
-    // 暗角
-    const vg = g.createRadialGradient(W / 2, H / 2, H * .35, W / 2, H / 2, H * .9);
-    vg.addColorStop(0, 'transparent'); vg.addColorStop(1, `rgba(0,0,0,${(frame.mattes.length?0:.28) + (scene.vignette || 0) * .4})`);
-    g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    // 暗角（透明通道出片无背景时保留纯透明外圈）
+    if (!(fx?.transparent && !scene.background && !(scene.vignette > 0))) {
+      const vg = g.createRadialGradient(W / 2, H / 2, H * .35, W / 2, H / 2, H * .9);
+      vg.addColorStop(0, 'transparent'); vg.addColorStop(1, `rgba(0,0,0,${(frame.mattes.length?0:.28) + (scene.vignette || 0) * .4})`);
+      g.fillStyle = vg; g.fillRect(0, 0, W, H);
+    }
     if (scene.dim > 0) { g.fillStyle = `rgba(0,0,0,${clamp(scene.dim, 0, .9)})`; g.fillRect(0, 0, W, H); }
 
     // 立绘前面的视频和粒子
@@ -1789,6 +2094,7 @@
 
   /** 画面滤镜里 CSS filter 做不了的那些：泛光、色差、颗粒、扫描线、光束、速度线、蒙层、黑边 */
   function drawLens(g, scene, t, seg, source=buf) {
+    if (!proofing && MW.Preferences?.current?.performanceMode) return;
     const lens = scene.lens || {};
     const on = lens.bloom || lens.ca || lens.film || lens.scan || lens.godray || lens.speed || lens.mask || lens.bars || lens.pixel;
     if (!on) return;
@@ -2107,30 +2413,33 @@
   }
 
   // 单帧校样：只在同步绘制期间借用舞台管线，不派发事件、切工程、保存或启动音频。
-  let proofing=false,suppressText=false;
-  function proof(dest,doc,timeline,t,withoutText=false){
+  let proofing=false,suppressText=false,transparentMode=false;
+  function proof(dest,doc,timeline,t,withoutText=false,opts={}){
     const S=MW.S,saved={doc:S.doc,tl:S.tl,time:S.time,playing:S.playing,view:S.view},savedCtx=ctx,oldSeg=lastSeg;
     try{
-      proofing=true;suppressText=withoutText;
+      proofing=true;suppressText=withoutText;transparentMode=!!opts.transparent;
       Object.assign(S,{doc,tl:timeline,time:t,playing:offline,view:{...S.view,grid:false,safe:false,subtitles:false}});
-      ctx=dest.getContext('2d');draw(t);
-    }finally{ctx=savedCtx;lastSeg=oldSeg;proofing=false;suppressText=false;Object.assign(S,saved);}
+      ctx=dest.getContext('2d',{alpha:transparentMode});draw(t);
+    }finally{ctx=savedCtx;lastSeg=oldSeg;proofing=false;suppressText=false;transparentMode=false;Object.assign(S,saved);}
   }
   function draw(t) {
     if (!ctx) return;
     const S = MW.S;
+    const isTransparent = transparentMode && proofing;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#050506'; ctx.fillRect(0, 0, W, H);
+    if (isTransparent) ctx.clearRect(0, 0, W, H);
+    else { ctx.fillStyle = '#050506'; ctx.fillRect(0, 0, W, H); }
     const seg = MW.segAt(t);
     if (!seg || !S.tl) {
-      // 空舞台
-      const pal = look();
-      paintVoid(ctx, t, pal, '');
-      ctx.font = '500 44px "Songti SC",serif'; ctx.fillStyle = 'rgba(237,231,218,.5)'; ctx.textAlign = 'center';
-      ctx.fillText('舞台就绪', W / 2, H / 2 - 10);
-      ctx.font = '400 18px "PingFang SC",sans-serif'; ctx.fillStyle = 'rgba(237,231,218,.28)';
-      ctx.fillText('在下方写第一句台词，画面会立刻出现', W / 2, H / 2 + 36);
+      if (!isTransparent) {
+        const pal = look();
+        paintVoid(ctx, t, pal, '');
+        ctx.font = '500 44px "Songti SC",serif'; ctx.fillStyle = 'rgba(237,231,218,.5)'; ctx.textAlign = 'center';
+        ctx.fillText('舞台就绪', W / 2, H / 2 - 10);
+        ctx.font = '400 18px "PingFang SC",sans-serif'; ctx.fillStyle = 'rgba(237,231,218,.28)';
+        ctx.fillText('在下方写第一句台词，画面会立刻出现', W / 2, H / 2 + 36);
+      }
       ctx.restore();
       updateBadges(null, t);
       releaseVideos();
@@ -2149,15 +2458,17 @@
 
     bctx.save();
     bctx.setTransform(1, 0, 0, 1, 0, 0);
-    bctx.fillStyle = '#050607'; bctx.fillRect(0, 0, W, H);
-    const frame=drawScene(bctx, scene, seg, t, pal, fancy ? null : (fromSeg ? fromSeg.scene : null), fromSeg, transP, { live });
+    if (isTransparent) bctx.clearRect(0, 0, W, H);
+    else { bctx.fillStyle = '#050607'; bctx.fillRect(0, 0, W, H); }
+    const frame=drawScene(bctx, scene, seg, t, pal, fancy ? null : (fromSeg ? fromSeg.scene : null), fromSeg, transP, { live, transparent: isTransparent });
     bctx.restore();
     if (fancy) {
       aux();
       actx.save();
       actx.setTransform(1, 0, 0, 1, 0, 0);
-      actx.fillStyle = '#050607'; actx.fillRect(0, 0, W, H);
-      drawScene(actx, fromSeg.scene, fromSeg, t, pal, null, null, 1, null);
+      if (isTransparent) actx.clearRect(0, 0, W, H);
+      else { actx.fillStyle = '#050607'; actx.fillRect(0, 0, W, H); }
+      drawScene(actx, fromSeg.scene, fromSeg, t, pal, null, null, 1, { transparent: isTransparent });
       actx.restore();
     }
 
@@ -2778,11 +3089,24 @@
     },
     prepare: preload,
     // 离线时不能使用预览的旧帧占位。素材解码、视频定位完成后才提交画面。
-    async movieFrame(dest,t){
+    async movieFrame(dest,t,opts={}){
       if(!offline)throw Error('仅供离线出片页');
       const S=MW.S;
+      const seg=MW.segAt(t);
+      const fps=S.tl?.fps||30;
+      const waits=[];
+      (seg?.scene?.sprites||[]).forEach(sp=>{
+        if(sp.portrait){const wc=wildcardFrames(sp.portrait);if(wc?.loading)waits.push(wc.loading);}
+        if(sp.spriteMeta){
+          if(sp.spriteMeta.eye){const wc=wildcardFrames(sp.spriteMeta.eye);if(wc?.loading)waits.push(wc.loading);}
+          if(sp.spriteMeta.mouth){const wc=wildcardFrames(sp.spriteMeta.mouth);if(wc?.loading)waits.push(wc.loading);}
+          if(sp.spriteMeta.voiceAsset){const env=voiceEnvelope(sp.spriteMeta.voiceAsset,fps,sp.spriteMeta.tick||1);if(env?.loading)waits.push(env.loading);}
+        }
+        (sp.layers||[]).forEach(l=>{if(l.portrait){const wc=wildcardFrames(l.portrait);if(wc?.loading)waits.push(wc.loading);}});
+      });
+      if(waits.length)await Promise.all(waits);
       for(let pass=0;pass<5;pass++){
-        frameImages.clear();proof(dest,S.doc,S.tl,t);
+        frameImages.clear();proof(dest,S.doc,S.tl,t,false,opts);
         const pending=[...frameImages].map(k=>imgCache.get(k)).filter(r=>r&&!r.ready);
         const bad=[...lastUsedVideos].find(r=>r.error||r.el.error);
         if(bad)throw Error('无法解码音视频：'+bad.src+' '+(bad.el.error?.message||''));

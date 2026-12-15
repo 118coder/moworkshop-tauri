@@ -483,6 +483,19 @@
     const doc = MW.S.doc;
     if (!doc || !newName || newName === oldName) return;
     if (S.media.some((m) => m.name === newName)) return MW.toast('已有同名素材：' + newName, 'warn');
+    const mode = MW.Preferences?.current?.renameBroadcast || 'ask';
+    const doBroadcast = mode === 'yes' || (mode === 'ask' && window.confirm(`是否将「${oldName}」→「${newName}」同步广播替换剧本、角色表和引用？\n选「取消」则仅更改媒体定义自身名称。`));
+    if (!doBroadcast) {
+      if (MW.mark) MW.mark('重命名媒体定义（不广播）');
+      const re = new RegExp(`^(\\s*)${oldName.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}(\\s*=)`, 'm');
+      doc.media = String(doc.media || '').replace(re, `$1${newName}$2`);
+      MW.S.ui.dirty = true;
+      syncMedia();
+      if (MW.compileNow) MW.compileNow();
+      if (MW.emit) MW.emit('doc');
+      MW.toast('已仅更新媒体定义名称（未广播引用）', 'ok');
+      return;
+    }
     const src = S.media.find((m) => m.name === oldName);
     const ty = src ? src.type : '';
     if (MW.mark) MW.mark('重命名素材并广播引用');
@@ -1793,7 +1806,25 @@
       ]));
       return groups.join('');
     }
-    if (ty === 'Animation' || ty === 'GroupedAnimation' || ty === 'BuiltInAnimation') {
+    if (ty === 'GroupedAnimation') {
+      groups.push(group('组合立绘', [
+        posRow('整体位置', 'pos', a.pos),
+        listRow('子立绘列表', 'subanimation_list', a.subanimation_list),
+        listRow('子立绘坐标', 'subanimation_current_pos', a.subanimation_current_pos),
+      ]));
+      return groups.join('');
+    }
+    if (ty === 'BuiltInAnimation') {
+      groups.push(group('内置动画', [
+        pathRow('动画资源/预设', 'filepath', a.filepath),
+        numRow('缩放', a.scale, 'scale', 0.01),
+        posRow('位置', 'pos', a.pos),
+        numRow('拍率', a.tick, 'tick', 1),
+        boolRow('循环播放', 'loop', a.loop !== false),
+      ]));
+      return groups.join('');
+    }
+    if (ty === 'Animation') {
       groups.push(group('立绘', [
         pathRow('图片路径', 'filepath', a.filepath),
         numRow('缩放', a.scale, 'scale', 0.01),
@@ -2657,10 +2688,13 @@
       <div class="attr-dlg" role="dialog" aria-label="选择文件路径" style="width:min(620px,92vw)">
         <div class="attr-head"><b>选择文件路径</b><span>${esc(m.type)} · ${esc(key)}</span><button data-close="1">×</button></div>
         <div class="en-dlg-pad">
-          <input class="input en-dlg-control en-dlg-mono-field en-path-input" id="enPathInput" value="${esc(m.args[key] || '')}" placeholder="输入或粘贴完整路径">
+          <div style="display:flex;gap:8px;align-items:center">
+            <input class="input en-dlg-control en-dlg-mono-field en-path-input" id="enPathInput" value="${esc(m.args[key] || '')}" placeholder="输入或粘贴完整路径（支持通配符 * 或 [0-9]）" style="flex:1">
+            <button type="button" class="btn small" id="enPathBrowse">从本机浏览…</button>
+          </div>
           <div class="en-dlg-list">
             ${known.length ? known.map((p) => `<button class="en-path-item en-dlg-path-item" data-path="${esc(p)}">${esc(p)}</button>`).join('')
-              : '<div class="en-dlg-empty">工程里还没有可参考的路径，请直接输入</div>'}
+              : '<div class="en-dlg-empty">工程里还没有可参考的路径，请直接输入或浏览本机文件</div>'}
           </div>
         </div>
         <div class="attr-foot"><span></span><span class="sp"></span>
@@ -2670,10 +2704,33 @@
     const close = () => host.remove();
     host.querySelectorAll('[data-close]').forEach((b) => b.onclick = close);
     host.querySelectorAll('[data-path]').forEach((b) => b.onclick = () => { host.querySelector('#enPathInput').value = b.dataset.path; });
-    host.querySelector('#enPathOk').onclick = () => {
-      const v = host.querySelector('#enPathInput').value.trim();
+    host.querySelector('#enPathBrowse').onclick = async () => {
+      const filter = key === 'fontfile'
+        ? '字体文件 (*.ttf;*.otf;*.ttc)|*.ttf;*.otf;*.ttc|所有文件 (*.*)|*.*'
+        : (m.type === 'Audio' || m.type === 'BGM')
+          ? '音频文件 (*.wav;*.ogg;*.mp3;*.flac;*.m4a)|*.wav;*.ogg;*.mp3;*.flac;*.m4a|所有文件 (*.*)|*.*'
+          : '媒体文件 (*.png;*.jpg;*.webp;*.gif;*.mp4;*.webm)|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.mp4;*.webm|所有文件 (*.*)|*.*';
+      try {
+        const r = await MW.api.dialogPick({ kind: 'open', title: `选择 ${m.type} · ${key}`, filter });
+        if (!r.cancelled && r.path) host.querySelector('#enPathInput').value = r.path;
+      } catch (e) { MW.toast('未能调用系统选择器：' + e.message, 'warn'); }
+    };
+    host.querySelector('#enPathOk').onclick = async () => {
+      let v = host.querySelector('#enPathInput').value.trim();
       close();
-      if (v !== (m.args[key] || '')) { patchMedia(m.name, { [key]: v }, '设置' + key); render(); }
+      if (!v || v === (m.args[key] || '')) return;
+      if ((m.type === 'Audio' || m.type === 'BGM') && key === 'filepath' && /\.(mp3|m4a|flac|aac|opus)$/i.test(v)) {
+        const mode = MW.Preferences?.current?.autoConvert || 'ask';
+        const doConv = mode === 'yes' || (mode === 'ask' && window.confirm('回声工坊推荐将有损音频转为 WAV/OGG 以确保波形分析与帧同步。\n是否立即用 FFmpeg 自动转换为 WAV？'));
+        if (doConv) {
+          try {
+            const cr = await MW.api.audioConvert(v, 'wav');
+            if (cr?.relativePath || cr?.path) { v = cr.relativePath || cr.path; MW.toast('已自动转换为 WAV：' + v, 'ok'); }
+          } catch (ce) { MW.toast('音频转换失败，仍保留原路径：' + ce.message, 'warn'); }
+        }
+      }
+      patchMedia(m.name, { [key]: v }, '设置' + key);
+      render();
     };
     const inp = host.querySelector('#enPathInput');
     inp.focus();
@@ -2700,7 +2757,7 @@
     }
     const focus=document.activeElement,host=document.createElement('dialog');host.id='mwRelink';host.setAttribute('aria-labelledby','relTitle');
     host.innerHTML=`<header><b id="relTitle">找回素材</b><span id="relStat"></span><button data-close title="关闭（Esc）" aria-label="关闭">${icon('close')}</button></header>
-      <div class="rel-search"><label for="relDirs">搜索范围<small>每行一个目录</small></label><textarea spellcheck="false" id="relDirs" rows="2" placeholder="粘贴文件夹路径，可一次搜索多个目录"></textarea><div><button id="relRoot">当前工程</button><button id="relSearch">${icon('search')}搜索目录</button></div></div>
+      <div class="rel-search"><label for="relDirs">搜索范围<small>每行一个目录</small></label><textarea spellcheck="false" id="relDirs" rows="2" placeholder="粘贴文件夹路径，可一次搜索多个目录"></textarea><div><button id="relPickDir">选择文件夹…</button><button id="relRoot">当前工程</button><button id="relSearch">${icon('search')}搜索目录</button></div></div>
       <div class="rel-tools"><select id="relFilter" aria-label="筛选状态"></select><input id="relQuery" type="search" aria-label="查找素材" placeholder="搜索素材、角色或路径"><button id="relUnique">选用唯一匹配</button><button id="relAll">全部脱机</button></div>
       <div id="relInfo" role="status"></div><div id="relRows" tabindex="-1"></div>
       <div class="rel-pages"><button id="relPrev">上一页</button><span></span><button id="relNext">下一页</button></div>
@@ -2786,6 +2843,12 @@
     host.oncancel=e=>{e.preventDefault();close();};host.onkeydown=e=>{e.stopPropagation();if(e.target===dirs&&e.ctrlKey&&e.key==='Enter'){e.preventDefault();execute('search');}};
     $('[data-close]').onclick=close;
     $('#relRoot').disabled=!plan.root;$('#relRoot').title=plan.root||'先打开工程';
+    $('#relPickDir')?.addEventListener('click',async()=>{
+      try{
+        const r=await MW.api.dialogPick({kind:'dir',title:'选择搜索素材的文件夹',initialDir:plan.root||''});
+        if(!r.cancelled&&r.path){const roots=searchScope();const p=relPath(r.path);if(!roots.includes(p))roots.push(p);dirs.value=roots.join('\n');dirs.dispatchEvent(new Event('input'));}
+      }catch(e){MW.toast('未能调用系统选择器：'+e.message,'warn');}
+    });
     $('#relRoot').onclick=()=>{const roots=searchScope();if(!roots.includes(plan.root))roots.push(plan.root);dirs.value=roots.join('\n');dirs.dispatchEvent(new Event('input'));};
     dirs.oninput=()=>{
       if(scope&&scope!==dirs.value){

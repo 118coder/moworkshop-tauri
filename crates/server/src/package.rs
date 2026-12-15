@@ -1,5 +1,8 @@
 //! 在副本上改写路径。彩排重新打开刚生成的 zip；解析时完全不访问当前工程的素材目录。
-use super::{asset_target, kernel_build, media_links, safe_name, urlencode, App, ProjectDoc};
+use super::{
+    asset_target, has_wildcard, kernel_build, media_links, resolve_wildcard_files, safe_name,
+    urlencode, wildcard_match, App, ProjectDoc,
+};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeSet, HashMap},
@@ -163,6 +166,30 @@ fn rehearse(zip: &Path, skipped: &[String]) -> Result<Value> {
     let mut missing = BTreeSet::from_iter(skipped.iter().cloned());
     let refs = dependencies(&copy);
     for src in &refs {
+        if has_wildcard(src) {
+            let pat_name = src.rsplit(['/', '\\']).next().unwrap_or(src);
+            let ok = src
+                .strip_prefix("@/media/")
+                .and_then(|s| Path::new(s).parent())
+                .map(|rel_dir| project.join("media").join(rel_dir))
+                .is_some_and(|dir| {
+                    dir.strip_prefix(&temp.0)
+                        .is_ok_and(|r| r.components().all(|x| matches!(x, Component::Normal(_))))
+                        && fs::read_dir(&dir).is_ok_and(|rd| {
+                            rd.flatten().any(|e| {
+                                e.metadata().is_ok_and(|m| m.is_file() && m.len() > 0)
+                                    && wildcard_match(
+                                        pat_name,
+                                        &e.file_name().to_string_lossy(),
+                                    )
+                            })
+                        })
+                });
+            if !ok {
+                missing.insert(src.clone());
+            }
+            continue;
+        }
         let file = internal(src).map(|p| temp.0.join(p)).or_else(|| {
             src.strip_prefix("@/media/")
                 .map(|s| project.join("media").join(s))
@@ -207,6 +234,42 @@ pub(super) fn pack(app: &App, mut doc: ProjectDoc) -> Result<Value> {
             }
         }
         for src in owners.keys().cloned() {
+            if has_wildcard(&src) {
+                let Ok(files) = resolve_wildcard_files(app, &src) else {
+                    skipped.push(src);
+                    continue;
+                };
+                if files.is_empty() {
+                    skipped.push(src);
+                    continue;
+                }
+                let seq_dir = format!("media/序列/{:04}", manifest.len() + 1);
+                let pat_name = src.rsplit(['/', '\\']).next().unwrap_or(&src);
+                map.insert(src.clone(), format!("@/{seq_dir}/{pat_name}"));
+                let mut total_bytes = 0u64;
+                for p in files {
+                    let Ok(mut file) = File::open(&p) else {
+                        continue;
+                    };
+                    if !file.metadata()?.is_file() || file.metadata()?.len() == 0 {
+                        continue;
+                    }
+                    let fname = p
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_string();
+                    let packed = format!("project/{seq_dir}/{fname}");
+                    output.start_file(&packed, storage)?;
+                    total_bytes += io::copy(&mut file, &mut output)?;
+                }
+                let names = owners
+                    .get(&src)
+                    .map(|v| v.iter().cloned().collect::<Vec<_>>())
+                    .unwrap_or_default();
+                manifest.push(json!({"name":names.join("、"),"packed":format!("project/{seq_dir}/{pat_name}"),"bytes":total_bytes}));
+                continue;
+            }
             let Ok(p) = asset_target(app, &src) else {
                 skipped.push(src);
                 continue;
@@ -287,5 +350,14 @@ mod tests {
             .unwrap()
             .flatten()
             .all(|e| !e.file_name().to_string_lossy().starts_with(".mw-check")));
+
+        // 通配符帧序列打包与彩排验证
+        let mut seq_doc = moworkshop_kernel::project::sample_doc();
+        seq_doc.rgl = "[KP]:通配符序列测试\n".into();
+        seq_doc.media = "AnimSeq = Animation(filepath='@/sp_[0-9].png')\n".into();
+        fs::write(root.0.join("sp_1.png"), b"f1").unwrap();
+        fs::write(root.0.join("sp_2.png"), b"f2").unwrap();
+        let seq_pack = pack(&app, seq_doc).unwrap();
+        assert_eq!(seq_pack["rehearsal"]["passed"], true, "{seq_pack}");
     }
 }

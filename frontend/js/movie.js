@@ -14,33 +14,40 @@
     }
   };
   try {
-    const {doc,timeline:tl,summary,plan:p,biaSize,heartGap}=await send('snapshot');
+    const {doc,timeline:tl,summary,plan:p,biaSize,heartGap,biaFont,heartPic,heartShape}=await send('snapshot');
     const {S,Stage,Sound}=MW, warnings=new Set(), clips=[], active=new WeakMap();
     const asset=MW.assetURL;
     MW.movieURL=url=>String(url).replace(/^\/api\/asset\?path=/,'/api/asset?key='+secret+'&path=');
     MW.assetURL=key=>MW.movieURL(asset(key));
-    Object.assign(S,{doc,tl,summary,time:p.start,sound:false,tts:false});
+    Object.assign(S,{doc,tl,summary,time:p.start,sound:false,tts:false,movieAlpha:!!p.alpha});
     if(biaSize)MW.Preferences.current.biaSize=biaSize;
     if(heartGap)MW.Preferences.current.heartGap=heartGap;
+    if(biaFont!=null)MW.Preferences.current.biaFont=biaFont;
+    if(heartPic!=null)MW.Preferences.current.heartPic=heartPic;
+    if(heartShape)MW.Preferences.current.heartShape=heartShape;
     Stage.init();await document.fonts.ready;
     const dest=document.createElement('canvas');dest.width=p.width;dest.height=p.height;
-    const surface=document.getElementById('stageCanvas'),g=dest.getContext('2d',{alpha:false});
+    const useAlpha=!!p.alpha;
+    const surface=document.getElementById('stageCanvas'),g=dest.getContext('2d',{alpha:useAlpha});
     g.imageSmoothingQuality='high';
-    const png=p.format==='png';
+    const png=p.format==='png'||p.format==='mov'||!!p.alphaexp;
     let batch=[];
-    for(let t=p.start;t<p.end;t++){
-      S.time=t;
-      const used=await Stage.movieFrame(surface,t);
-      for(const rec of used){
-        const a=rec.movieAudio,prev=active.get(rec);
-        if(!p.audio||!a?.volume)continue;
-        if(prev&&prev.end===t&&prev.rate===a.rate&&prev.volume===a.volume&&Math.abs(prev.elapsed+(t-prev.start)*a.rate/tl.fps-a.elapsed)<.001){prev.end++;continue;}
-        const clip={...a,start:t,end:t+1,video:!!rec.el.videoWidth};active.set(rec,clip);clips.push(clip);
+    if(!p.audioOnly){
+      for(let t=p.start;t<p.end;t++){
+        S.time=t;
+        const used=await Stage.movieFrame(surface,t,{transparent:useAlpha});
+        for(const rec of used){
+          const a=rec.movieAudio,prev=active.get(rec);
+          if(!p.audio||!a?.volume)continue;
+          if(prev&&prev.end===t&&prev.rate===a.rate&&prev.volume===a.volume&&Math.abs(prev.elapsed+(t-prev.start)*a.rate/tl.fps-a.elapsed)<.001){prev.end++;continue;}
+          const clip={...a,start:t,end:t+1,video:!!rec.el.videoWidth};active.set(rec,clip);clips.push(clip);
+        }
+        g.clearRect(0,0,p.width,p.height);
+        g.drawImage(surface,0,0,p.width,p.height);
+        const blob=await new Promise(resolve=>dest.toBlob(resolve,png?'image/png':'image/jpeg',.975));
+        if(!blob)throw Error('浏览器未返回画面');batch.push(blob);
+        if(batch.length>=8||t===p.end-1||batch.reduce((n,b)=>n+b.size,0)>24000000){await send('frames/'+batch.length,new Blob(batch));batch=[];}
       }
-      g.drawImage(surface,0,0,p.width,p.height);
-      const blob=await new Promise(resolve=>dest.toBlob(resolve,png?'image/png':'image/jpeg',.975));
-      if(!blob)throw Error('浏览器未返回画面');batch.push(blob);
-      if(batch.length>=8||t===p.end-1||batch.reduce((n,b)=>n+b.size,0)>24000000){await send('frames/'+batch.length,new Blob(batch));batch=[];}
     }
     if(p.audio){
       await send('mix');

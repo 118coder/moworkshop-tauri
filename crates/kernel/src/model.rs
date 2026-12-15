@@ -679,7 +679,86 @@ pub struct InteractiveSpriteMeta {
     pub switches: Vec<PortraitSwitch>,
 }
 
+fn default_bright() -> f64 {
+    100.0
+}
+fn is_default_bright(v: &f64) -> bool {
+    (*v - 100.0).abs() < 1e-6
+}
+fn default_one_f64() -> f64 {
+    1.0
+}
+fn is_default_one_f64(v: &f64) -> bool {
+    (*v - 1.0).abs() < 1e-6
+}
+
+/// Sprite 精灵立绘的眨眼与口型音量同步元数据。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SpriteAnimMeta {
+    pub eye: String,
+    pub mouth: String,
+    pub tick: u32,
+    pub blink_mean: f64,
+    pub blink_std: f64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub voice_asset: String,
+    #[serde(default)]
+    pub voice_delay: u64,
+}
+
+/// 贝塞尔曲线按帧预采样轨迹点。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CurveTrack {
+    pub start_frame: u64,
+    pub points: Vec<(i64, i64)>,
+}
+
+/// GroupedAnimation 或多立绘并置的子图层定义（按写入顺序从下往上叠画）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SpriteLayer {
+    pub name: String,
+    pub portrait: String,
+    pub x: f64,
+    pub y: f64,
+    pub scale: f64,
+    pub fit: String,
+}
+
+/// HPLabel 贴图样式参数（用于气泡主文本 / 头文本中的 `d1/d2` 图文血条）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HpLabelStyle {
+    pub fg_path: String,
+    pub bg_path: String,
+    pub marker: String,
+    pub align: String,
+    pub width: f64,
+    pub repeat: f64,
+    pub font_size: f64,
+    pub color: String,
+}
+
+/// Balloon 多头文本或普通气泡的单槽位头文本配置。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BubbleHeaderSlot {
+    pub text: String,
+    pub x: f64,
+    pub y: f64,
+    pub rotate: f64,
+    pub align: String,
+    pub font_size: f64,
+    pub color: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub target: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hp_style: Option<HpLabelStyle>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SpriteState {
     pub persistent: bool,
@@ -692,6 +771,9 @@ pub struct SpriteState {
     /// height = 按 1000 高度归一化，底部中心定位（摸工坊内置素材语义）
     pub fit: String,
     pub alpha: f64,
+    /// 百分比亮度（100 = 原图；由 `<set:secondary_brightness>` 控制次要立绘暗度）
+    #[serde(default = "default_bright", skip_serializing_if = "is_default_bright")]
+    pub brightness: f64,
     pub primary: bool,
     pub portrait: String,
     pub expression: String,
@@ -701,9 +783,41 @@ pub struct SpriteState {
     pub mirror: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interactive: Option<InteractiveSpriteMeta>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sprite_meta: Option<SpriteAnimMeta>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curve_path: Option<CurveTrack>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<SpriteLayer>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+impl Default for SpriteState {
+    fn default() -> Self {
+        Self {
+            persistent: false,
+            name: String::new(),
+            slot: 0,
+            x: 0.0,
+            y: 0.0,
+            scale: 1.0,
+            fit: String::new(),
+            alpha: 0.0,
+            brightness: 100.0,
+            primary: false,
+            portrait: String::new(),
+            expression: String::new(),
+            anchor: String::new(),
+            color: String::new(),
+            mirror: false,
+            interactive: None,
+            sprite_meta: None,
+            curve_path: None,
+            layers: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct BubbleState {
     pub persistent: bool,
@@ -745,6 +859,77 @@ pub struct BubbleState {
     /// 每个画面段只带这个编号，避免逐段复制整段聊天。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chat_history: Option<usize>,
+    /// DynamicBubble 九宫格拉伸/平铺参数
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_dynamic: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mt_end: Option<(f64, f64)>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fill_mode: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fit_axis: String,
+    /// Balloon 多头文本配置列表
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<BubbleHeaderSlot>,
+    /// Main_Text 为 HPLabel 时的图文血条配置
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main_hp_style: Option<HpLabelStyle>,
+    /// RichText 图文替换字典（key -> path）及缩放倍率
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub glyphs: BTreeMap<String, String>,
+    #[serde(default = "default_one_f64", skip_serializing_if = "is_default_one_f64")]
+    pub glyph_scale: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curve_path: Option<CurveTrack>,
+}
+
+impl Default for BubbleState {
+    fn default() -> Self {
+        Self {
+            persistent: false,
+            start_frame: 0,
+            media: String::new(),
+            image: String::new(),
+            image_scale: 1.0,
+            text_x: 0.0,
+            text_y: 0.0,
+            header_x: 0.0,
+            header_y: 0.0,
+            line_distance: 1.2,
+            header_font_size: 24.0,
+            header_color: String::new(),
+            header: String::new(),
+            text: String::new(),
+            spans: Vec::new(),
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+            font_size: 34.0,
+            line_limit: 0,
+            shape: String::new(),
+            tail: String::new(),
+            align: String::new(),
+            alpha: 100.0,
+            effect: String::new(),
+            effect_frames: 0,
+            speed: 220.0,
+            color: String::new(),
+            text_color: String::new(),
+            name_plate: false,
+            caption: false,
+            chat_history: None,
+            is_dynamic: false,
+            mt_end: None,
+            fill_mode: String::new(),
+            fit_axis: String::new(),
+            headers: Vec::new(),
+            main_hp_style: None,
+            glyphs: BTreeMap::new(),
+            glyph_scale: 1.0,
+            curve_path: None,
+        }
+    }
 }
 
 /// 聊天窗中的一条消息。子气泡仍复用 BubbleState 的完整几何与文本字段。

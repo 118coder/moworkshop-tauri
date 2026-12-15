@@ -19,7 +19,20 @@
     auto_periods:{echo:'Edit.auto_periods',label:'普通模式自动补句号',def:false,opts:bool},
     movieCrf:{echo:'Export.crf',label:'视频质量（越低越清晰）',def:18,integer:true},
     movieSrt:{echo:'Export.export_srt',label:'随视频生成同名字幕',def:false,opts:bool},
-    maskedSymbols:{echo:'Edit.masked_symbol',label:'朗读跳过的字符',def:''}
+    maskedSymbols:{echo:'Edit.masked_symbol',label:'朗读跳过的字符',def:''},
+    lang:{echo:'System.lang',label:'界面语言',def:'zh',opts:{zh:'简体中文',en:'English'}},
+    performanceMode:{echo:'System.performance_mode',label:'轻量性能模式',def:false,opts:bool},
+    workshopPath:{echo:'System.workshop_path',label:'创意工坊扩展目录',def:'',pathLike:true},
+    biaFont:{echo:'BIA.font',label:'检定 / 血条数字字体',def:''},
+    heartPic:{echo:'BIA.heart_pic',label:'自定义血条心形图',def:'',pathLike:true},
+    heartShape:{echo:'BIA.heart_shape',label:'心形图形',def:'solid',opts:{solid:'实心心形 ♥',outline:'轮廓心形 ♡'}},
+    importMode:{echo:'Edit.import_mode',label:'媒体导入方式',def:'link',opts:{copy:'复制到工程目录',link:'保留原路径链接'}},
+    autoConvert:{echo:'Edit.auto_convert',label:'非 WAV 音频自动转换',def:'ask',opts:{ask:'每次询问',yes:'自动转为 WAV',no:'保持原格式'}},
+    renameBroadcast:{echo:'Edit.rename_boardcast',label:'更名同步广播引用',def:'ask',opts:{ask:'每次询问',yes:'自动同步更新',no:'仅改当前定义'}},
+    asteriskImport:{echo:'Edit.asterisk_import',label:'星标文件导入自动计时',def:true,opts:bool},
+    hwaccels:{echo:'Export.hwaccels',label:'优先硬件加速编码 (NVENC)',def:false,opts:bool},
+    alphaexp:{echo:'Export.alphaexp',label:'MP4 同时导出透明蒙版轨 (.alpha.mp4)',def:false,opts:bool},
+    forceSplitClip:{echo:'Export.force_split_clip',label:'Premiere XML 在所有断句切分片段',def:false,opts:bool}
   };
   const keys=Object.keys(fields),controls=keys.slice(5), fonts={auto:'跟随皮肤'};
   for(let n=10;n<=24;n++)fonts[n]=n+' 像素';
@@ -30,7 +43,8 @@
     if(f.integer)return Number.isInteger(v)&&v>=0&&v<=51;
     if(f.range)return Number.isFinite(v)&&v>=f.range[0]/100&&v<=f.range[1]/100;
     if(f.opts)return Object.hasOwn(f.opts,v);
-    return Array.from(v).length<=128&&!/[\x00-\x1f\x7f]/.test(v);
+    const maxLen=f.pathLike?512:128;
+    return Array.from(v).length<=maxLen&&!/[\x00-\x1f\x7f]/.test(v);
   }
   const encode=v=>typeof v==='boolean'?v?'1':'0':String(v);
   const snapshot=()=>Object.fromEntries(keys.map(k=>[k,localStorage.getItem('mw.'+k)]));
@@ -66,21 +80,25 @@
   const display=(f,v)=>f.integer?String(v):f.opts?f.opts[v]:f.range?Number((v*100).toFixed(4))+'%':v||'不跳过';
   function control(k){
     const f=fields[k],id=`data-replay="${k}"`;
+    const ph=k==='workshopPath'?'外部 .rgint 模板目录（可选）':k==='heartPic'?'@/ 或本地 PNG 路径（留空用默认心形）':k==='biaFont'?'如 Source Han Sans CN / Microsoft YaHei UI':'例如：～★（逐字忽略）';
+    const pickBtn=k==='workshopPath'?`<button type="button" class="btn small" data-pick-pref="workshopPath" data-pick-kind="dir">浏览目录…</button>`:
+      k==='heartPic'?`<button type="button" class="btn small" data-pick-pref="heartPic" data-pick-kind="open">选图片…</button>`:'';
     const html=f.integer?`<input class="input" ${id} type="number" min="0" max="51" step="1">`:f.opts?`<select ${id} class="select">${Object.entries(f.opts).map(([v,label])=>`<option value="${v}">${label}</option>`).join('')}</select>`:
       f.range?`<span><input class="input" ${id} type="number" min="${f.range[0]}" max="${f.range[1]}" step="any"> %</span>`:
-      `<input class="input" ${id} placeholder="例如：～★（逐字忽略）" autocomplete="off">`;
+      `<span style="display:flex;gap:6px;align-items:center"><input class="input" ${id} placeholder="${ph}" autocomplete="off">${pickBtn}</span>`;
     return `<label class="pref-line"><span>${f.label}</span>${html}</label>`;
   }
   function pane(){return `<div class="settings-pane" data-pane="replay">
     <section class="pref-box"><b>从回声工坊迁移</b>
-      <p>选取 preference.json 或摸工坊偏好文件。只在本机读取，可逐项确认。不会导入密钥、路径或工程内容。</p>
+      <p>选取 preference.json 或摸工坊偏好文件。只在本机读取，可逐项确认。不会导入云端密钥。</p>
       <div class="pref-ops"><input hidden id="prefFile" type="file" accept="application/json,.json"><button class="btn primary" id="prefOpen">选择文件</button><button class="btn" id="prefExport">导出本机偏好</button><button class="btn" id="prefReset">恢复默认…</button><button disabled class="btn" id="prefUndo">撤销</button></div>
       <div role="status" id="prefStatus"></div><div id="prefChanges"></div>
     </section>
-    <h3>检定与血量</h3>${controls.slice(0,4).map(control).join('')}
-    <p class="form-note">剧本写几就出几。默认两端各 5%，百面骰的 1–5 和 96–100 标为大成功或大失败。每颗心代表 2 点，大数值自动换成血条。</p>
-    <h3>预览与输入</h3>${controls.slice(4).filter(k=>!k.startsWith("movie")).map(control).join('')}
-    <h3>离线出片</h3>${control("movieCrf")}${control("movieSrt")}
+    <h3>检定与血量 (BIA)</h3>${['diceMode','diceThreshold','biaSize','heartGap','biaFont','heartPic','heartShape'].map(control).join('')}
+    <p class="form-note">剧本写几就出几。默认两端各 5%，百面骰的 1–5 和 96–100 标为大成功或大失败。支持自定义字体、实心/空心或贴图血条。</p>
+    <h3>预览、语言与工坊</h3>${['lang','performanceMode','workshopPath','progress','showFps'].map(control).join('')}
+    <h3>编辑、导入与媒体处理</h3>${['auto_periods','importMode','autoConvert','renameBroadcast','asteriskImport','maskedSymbols'].map(control).join('')}
+    <h3>离线出片与 PR XML</h3>${['movieCrf','movieSrt','hwaccels','alphaexp','forceSplitClip'].map(control).join('')}
     <p class="form-note">跳过的字符只影响朗读与新配音，不删字幕。进度条和帧率不录入成片。</p>
   </div>`;}
   function mount(box,applyReading,download){
@@ -98,6 +116,8 @@
       for(const k of controls){const input=$(`[data-replay="${k}"]`);input.value=fields[k].range?Number((current[k]*100).toFixed(6)):current[k];}
       $('[data-replay="diceThreshold"]').disabled=current.diceMode==='ruleless';
       if(previous.diceMode!==current.diceMode||previous.diceThreshold!==current.diceThreshold)MW.compileNow();
+      document.documentElement.lang=current.lang==='en'?'en':'zh-CN';
+      document.body?.setAttribute('data-perf',current.performanceMode?'1':'0');
       MW.Stage.invalidate();MW.emit('tick');
     }
     function commit(next,base,revert=false){
@@ -129,9 +149,16 @@
     }
     for(const k of controls){const el=$(`[data-replay="${k}"]`),f=fields[k];el.onchange=()=>{
       const v=f.integer?el.valueAsNumber:f.range?el.valueAsNumber/100:f.opts===bool?el.value==='true':el.value;
-      if(!valid(f,v)){message(f.integer?'请输入 0 到 51 的整数。':f.range?`请输入 ${f.range[0]} 到 ${f.range[1]} 之间的百分数。`:'最多 128 个字符，不支持控制符。');sync();return;}
+      if(!valid(f,v)){message(f.integer?'请输入 0 到 51 的整数。':f.range?`请输入 ${f.range[0]} 到 ${f.range[1]} 之间的百分数。`:'字符长度超限或含不支持的控制符。');sync();return;}
       const base=snapshot();commit({...base,[k]:encode(v)},base);
     };}
+    box.querySelectorAll('[data-pick-pref]').forEach(btn=>btn.onclick=async()=>{
+      const k=btn.dataset.pickPref,kind=btn.dataset.pickKind||'dir';
+      try{
+        const r=await MW.api.dialogPick({kind,title:fields[k].label,initialDir:current[k]||'',filter:'图像文件 (*.png;*.jpg;*.webp;*.gif)|*.png;*.jpg;*.jpeg;*.webp;*.gif|所有文件 (*.*)|*.*'});
+        if(!r.cancelled&&r.path){const base=snapshot();commit({...base,[k]:encode(r.path)},base);}
+      }catch(e){MW.toast('未能调用系统选择器：'+e.message,'warn');}
+    });
     $('#prefOpen').onclick=()=>file.click();
     file.onchange=async()=>{
       const picked=file.files[0];file.value='';if(!picked)return;
@@ -145,5 +172,11 @@
     $('#prefExport').onclick=()=>download('摸工坊-偏好.json',JSON.stringify({format:'mw-preferences/1',settings:decode(snapshot())},null,2),'application/json');
     sync();
   }
-  MW.Preferences={pane,mount,reading,inspect,get current(){return current;},rules:()=>({diceMode:current.diceMode,diceThreshold:current.diceThreshold})};
+  function ttsKeys(){
+    try{return JSON.parse(localStorage.getItem('mw.ttsKeys')||'{}')||{};}catch{return {};}
+  }
+  function saveTtsKeys(obj){
+    try{localStorage.setItem('mw.ttsKeys',JSON.stringify(obj||{}));}catch{}
+  }
+  MW.Preferences={pane,mount,reading,inspect,ttsKeys,saveTtsKeys,get current(){return current;},rules:()=>({diceMode:current.diceMode,diceThreshold:current.diceThreshold})};
 })();
