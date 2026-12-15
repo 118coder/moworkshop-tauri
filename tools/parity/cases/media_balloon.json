@@ -1,0 +1,20 @@
+{
+  "id": "media_balloon",
+  "rgl": "[KP]:你好\n",
+  "media": "气 = Balloon(filepath='empty',pos=(50,60),ht_target=['Name','Subject'],ht_pos=[(0,0),(10,10)],head_align=['left','center'])\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs",
+    "statements"
+  ]
+}

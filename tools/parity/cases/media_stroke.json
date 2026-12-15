@@ -1,0 +1,20 @@
+{
+  "id": "media_stroke",
+  "rgl": "[KP]:你好\n",
+  "media": "描 = StrokeText(fontfile='./assets/SourceHanSansCN-Regular.otf',fontsize=40,color=(0,0,0,255),edge_color=(255,255,255,255),edge_width=2,projection=1)\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs",
+    "statements"
+  ]
+}

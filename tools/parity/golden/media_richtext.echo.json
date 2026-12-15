@@ -1,0 +1,46 @@
+{
+  "case": "media_richtext",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "富": {
+      "class": "RichText",
+      "filepath": "E:/网页小工具/摸工坊/tools/parity/echo_snapshot/assets/SourceHanSansCN-Regular.otf",
+      "scale": 1.0,
+      "size": 40,
+      "get_pos": {}
+    }
+  },
+  "media_defs": {
+    "富": {
+      "class": "RichText",
+      "args": {
+        "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+        "fontsize": 40,
+        "color": [
+          0,
+          0,
+          0,
+          255
+        ],
+        "line_limit": 20,
+        "sub_key": [
+          "KP"
+        ],
+        "sub_icon": [
+          "./assets/icon.png"
+        ]
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

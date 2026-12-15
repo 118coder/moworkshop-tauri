@@ -1,0 +1,128 @@
+{
+  "case": "cmd_place",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "background"
+    },
+    {
+      "index": 1,
+      "type": "animation"
+    },
+    {
+      "index": 2,
+      "type": "bubble"
+    },
+    {
+      "index": 3,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "立绘": {
+      "class": "Animation",
+      "filepath": null,
+      "scale": 1.0,
+      "size": [
+        0,
+        0
+      ],
+      "origin_size": [
+        0,
+        0
+      ],
+      "pos": "(0,0)",
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              0,
+              0
+            ]
+          }
+        }
+      }
+    },
+    "窗": {
+      "class": "Bubble",
+      "filepath": null,
+      "scale": 1.0,
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "pos": "(0,0)",
+      "mt_pos": [
+        0,
+        0
+      ],
+      "ht_pos": [
+        0,
+        0
+      ],
+      "line_distance": 1.5,
+      "line_num_est": 4,
+      "align": "left",
+      "vertical_align": "top",
+      "head_align": "left",
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              1920,
+              1080
+            ]
+          }
+        },
+        "blue": {
+          "b0": {
+            "mt_pos": [
+              0,
+              0
+            ],
+            "mt_end": [
+              800,
+              240.0
+            ]
+          }
+        }
+      }
+    }
+  },
+  "media_defs": {
+    "立绘": {
+      "class": "Animation",
+      "args": {
+        "filepath": "empty",
+        "pos": [
+          0,
+          0
+        ]
+      }
+    },
+    "窗": {
+      "class": "Bubble",
+      "args": {
+        "filepath": "empty"
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

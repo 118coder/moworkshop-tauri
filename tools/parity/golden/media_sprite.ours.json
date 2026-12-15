@@ -1,0 +1,51 @@
+{
+  "case": "media_sprite",
+  "engine": "moworkshop-rust",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "角": {
+      "class": "Sprite",
+      "args": {
+        "filepath": "./assets/icon.png",
+        "eyepath": "./assets/icon.png",
+        "mouthpath": "./assets/icon.png",
+        "scale": 1.0,
+        "pos": [
+          0,
+          0
+        ],
+        "tick": 1,
+        "blink_mean": 300,
+        "blink_std": 50
+      }
+    }
+  },
+  "media_defs": {
+    "角": {
+      "class": "Sprite",
+      "args": {
+        "filepath": "./assets/icon.png",
+        "eyepath": "./assets/icon.png",
+        "mouthpath": "./assets/icon.png",
+        "scale": 1.0,
+        "pos": [
+          0,
+          0
+        ],
+        "tick": 1,
+        "blink_mean": 300,
+        "blink_std": 50
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

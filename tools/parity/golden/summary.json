@@ -1,7 +1,152 @@
 [
   {
+    "case": "cmd_blank",
+    "ok": true,
+    "focus": "statements",
+    "report": "tools\\parity\\golden\\cmd_blank.report.json"
+  },
+  {
+    "case": "cmd_clear",
+    "ok": true,
+    "focus": "statements",
+    "report": "tools\\parity\\golden\\cmd_clear.report.json"
+  },
+  {
+    "case": "cmd_dice",
+    "ok": true,
+    "focus": "statements",
+    "report": "tools\\parity\\golden\\cmd_dice.report.json"
+  },
+  {
+    "case": "cmd_hitpoint",
+    "ok": true,
+    "focus": "statements",
+    "report": "tools\\parity\\golden\\cmd_hitpoint.report.json"
+  },
+  {
+    "case": "cmd_music",
+    "ok": true,
+    "focus": "statements",
+    "report": "tools\\parity\\golden\\cmd_music.report.json"
+  },
+  {
+    "case": "cmd_place",
+    "ok": true,
+    "focus": "statements",
+    "report": "tools\\parity\\golden\\cmd_place.report.json"
+  },
+  {
+    "case": "cmd_wait",
+    "ok": true,
+    "focus": "statements",
+    "report": "tools\\parity\\golden\\cmd_wait.report.json"
+  },
+  {
+    "case": "media_animation",
+    "ok": true,
+    "focus": "media_defs",
+    "report": "tools\\parity\\golden\\media_animation.report.json"
+  },
+  {
+    "case": "media_audio",
+    "ok": true,
+    "focus": "media_defs",
+    "report": "tools\\parity\\golden\\media_audio.report.json"
+  },
+  {
+    "case": "media_background",
+    "ok": true,
+    "focus": "media_defs,statements",
+    "report": "tools\\parity\\golden\\media_background.report.json"
+  },
+  {
+    "case": "media_balloon",
+    "ok": true,
+    "focus": "media_defs,statements",
+    "report": "tools\\parity\\golden\\media_balloon.report.json"
+  },
+  {
+    "case": "media_bezier",
+    "ok": true,
+    "focus": "media_defs,statements",
+    "report": "tools\\parity\\golden\\media_bezier.report.json"
+  },
+  {
+    "case": "media_bubble_cmap",
+    "ok": true,
+    "focus": "media_defs,statements",
+    "report": "tools\\parity\\golden\\media_bubble_cmap.report.json"
+  },
+  {
+    "case": "media_bubble_empty",
+    "ok": true,
+    "focus": "media_defs,statements",
+    "report": "tools\\parity\\golden\\media_bubble_empty.report.json"
+  },
+  {
+    "case": "media_bubble_textref",
+    "ok": true,
+    "focus": "media_defs",
+    "report": "tools\\parity\\golden\\media_bubble_textref.report.json"
+  },
+  {
+    "case": "media_chatwindow",
+    "ok": true,
+    "focus": "media_defs",
+    "report": "tools\\parity\\golden\\media_chatwindow.report.json"
+  },
+  {
+    "case": "media_dynbubble",
+    "ok": true,
+    "focus": "media_defs,statements",
+    "report": "tools\\parity\\golden\\media_dynbubble.report.json"
+  },
+  {
+    "case": "media_hplabel",
+    "ok": true,
+    "focus": "media_defs",
+    "report": "tools\\parity\\golden\\media_hplabel.report.json"
+  },
+  {
+    "case": "media_pos_fill",
+    "ok": true,
+    "focus": "media_defs",
+    "report": "tools\\parity\\golden\\media_pos_fill.report.json"
+  },
+  {
+    "case": "media_posgrid",
+    "ok": true,
+    "focus": "media_defs,statements",
+    "report": "tools\\parity\\golden\\media_posgrid.report.json"
+  },
+  {
+    "case": "media_richtext",
+    "ok": true,
+    "focus": "media_defs",
+    "report": "tools\\parity\\golden\\media_richtext.report.json"
+  },
+  {
+    "case": "media_sprite",
+    "ok": true,
+    "focus": "media_defs",
+    "report": "tools\\parity\\golden\\media_sprite.report.json"
+  },
+  {
+    "case": "media_stroke",
+    "ok": true,
+    "focus": "media_defs,statements",
+    "report": "tools\\parity\\golden\\media_stroke.report.json"
+  },
+  {
+    "case": "media_text_params",
+    "ok": true,
+    "focus": "media_defs,statements",
+    "report": "tools\\parity\\golden\\media_text_params.report.json"
+  },
+  {
     "case": "parser_basic",
     "ok": true,
+    "focus": "statements",
     "report": "tools\\parity\\golden\\parser_basic.report.json"
   }
 ]

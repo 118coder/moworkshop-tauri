@@ -11,7 +11,11 @@ import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ECHO_ROOT = Path(__file__).resolve().parent / "echo_snapshot"
+PARITY = Path(__file__).resolve().parent
+sys.path.insert(0, str(PARITY))
+from media_schema import parse_media_defs  # noqa: E402
+
+ECHO_ROOT = PARITY / "echo_snapshot"
 
 
 def plain(v):
@@ -102,11 +106,14 @@ def main():
                 pass
             media[name] = info
 
+        # 构造参数原值：用共享解析器从用例 media 文本取，和我方 list_media 同构。
+        media_defs = parse_media_defs(case.get("media", ""))
         payload = {
             "case": case["id"],
             "engine": "echo-studio-source",
             "statements": statements,
             "media": media,
+            "media_defs": media_defs,
             "config": {"width": config.Width, "height": config.Height, "fps": config.frame_rate},
         }
         out_path.parent.mkdir(parents=True, exist_ok=True)

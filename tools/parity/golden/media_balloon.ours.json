@@ -1,0 +1,75 @@
+{
+  "case": "media_balloon",
+  "engine": "moworkshop-rust",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "气": {
+      "class": "Balloon",
+      "args": {
+        "filepath": "empty",
+        "pos": [
+          50,
+          60
+        ],
+        "ht_target": [
+          "Name",
+          "Subject"
+        ],
+        "ht_pos": [
+          [
+            0,
+            0
+          ],
+          [
+            10,
+            10
+          ]
+        ],
+        "head_align": [
+          "left",
+          "center"
+        ]
+      }
+    }
+  },
+  "media_defs": {
+    "气": {
+      "class": "Balloon",
+      "args": {
+        "filepath": "empty",
+        "pos": [
+          50,
+          60
+        ],
+        "ht_target": [
+          "Name",
+          "Subject"
+        ],
+        "ht_pos": [
+          [
+            0,
+            0
+          ],
+          [
+            10,
+            10
+          ]
+        ],
+        "head_align": [
+          "left",
+          "center"
+        ]
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "case": "media_sprite",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "角": {
+      "class": "Sprite",
+      "filepath": "E:/网页小工具/摸工坊/tools/parity/echo_snapshot/assets/icon.png",
+      "scale": 1.0,
+      "size": [
+        456,
+        456
+      ],
+      "origin_size": [
+        456,
+        456
+      ],
+      "pos": "(0,0)",
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              456,
+              456
+            ]
+          }
+        }
+      }
+    }
+  },
+  "media_defs": {
+    "角": {
+      "class": "Sprite",
+      "args": {
+        "filepath": "./assets/icon.png",
+        "eyepath": "./assets/icon.png",
+        "mouthpath": "./assets/icon.png",
+        "scale": 1.0,
+        "pos": [
+          0,
+          0
+        ],
+        "tick": 1,
+        "blink_mean": 300,
+        "blink_std": 50
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

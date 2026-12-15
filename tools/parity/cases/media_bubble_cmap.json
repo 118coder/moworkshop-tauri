@@ -1,0 +1,20 @@
+{
+  "id": "media_bubble_cmap",
+  "rgl": "[KP]:你好\n",
+  "media": "黑泡 = Bubble(filepath='black')\n白泡 = Bubble(filepath='white')\n绿泡 = Bubble(filepath='greenscreen')\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs",
+    "statements"
+  ]
+}

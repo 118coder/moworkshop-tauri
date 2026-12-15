@@ -1,0 +1,196 @@
+{
+  "case": "media_bubble_cmap",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "黑泡": {
+      "class": "Bubble",
+      "filepath": null,
+      "scale": 1.0,
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "pos": "(0,0)",
+      "mt_pos": [
+        0,
+        0
+      ],
+      "ht_pos": [
+        0,
+        0
+      ],
+      "line_distance": 1.5,
+      "line_num_est": 4,
+      "align": "left",
+      "vertical_align": "top",
+      "head_align": "left",
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              1920,
+              1080
+            ]
+          }
+        },
+        "blue": {
+          "b0": {
+            "mt_pos": [
+              0,
+              0
+            ],
+            "mt_end": [
+              800,
+              240.0
+            ]
+          }
+        }
+      }
+    },
+    "白泡": {
+      "class": "Bubble",
+      "filepath": null,
+      "scale": 1.0,
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "pos": "(0,0)",
+      "mt_pos": [
+        0,
+        0
+      ],
+      "ht_pos": [
+        0,
+        0
+      ],
+      "line_distance": 1.5,
+      "line_num_est": 4,
+      "align": "left",
+      "vertical_align": "top",
+      "head_align": "left",
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              1920,
+              1080
+            ]
+          }
+        },
+        "blue": {
+          "b0": {
+            "mt_pos": [
+              0,
+              0
+            ],
+            "mt_end": [
+              800,
+              240.0
+            ]
+          }
+        }
+      }
+    },
+    "绿泡": {
+      "class": "Bubble",
+      "filepath": null,
+      "scale": 1.0,
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "pos": "(0,0)",
+      "mt_pos": [
+        0,
+        0
+      ],
+      "ht_pos": [
+        0,
+        0
+      ],
+      "line_distance": 1.5,
+      "line_num_est": 4,
+      "align": "left",
+      "vertical_align": "top",
+      "head_align": "left",
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              1920,
+              1080
+            ]
+          }
+        },
+        "blue": {
+          "b0": {
+            "mt_pos": [
+              0,
+              0
+            ],
+            "mt_end": [
+              800,
+              240.0
+            ]
+          }
+        }
+      }
+    }
+  },
+  "media_defs": {
+    "黑泡": {
+      "class": "Bubble",
+      "args": {
+        "filepath": "black"
+      }
+    },
+    "白泡": {
+      "class": "Bubble",
+      "args": {
+        "filepath": "white"
+      }
+    },
+    "绿泡": {
+      "class": "Bubble",
+      "args": {
+        "filepath": "greenscreen"
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "id": "media_bubble_textref",
+  "rgl": "[KP]:你好\n",
+  "media": "主 = Text(fontfile='./assets/SourceHanSansCN-Regular.otf',fontsize=40,line_limit=20)\n头 = Text(fontfile='./assets/SourceHanSansCN-Regular.otf',fontsize=30,line_limit=5)\n泡 = Bubble(filepath='empty',Main_Text=主,Header_Text=头)\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs"
+  ]
+}

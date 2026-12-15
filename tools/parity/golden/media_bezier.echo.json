@@ -1,0 +1,94 @@
+{
+  "case": "media_bezier",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "曲": {
+      "class": "BezierCurve",
+      "pos": "(100,100)",
+      "get_pos": {
+        "anchor": {
+          "a0": {
+            "pos": [
+              100,
+              100
+            ]
+          },
+          "a1": {
+            "pos": [
+              400,
+              400
+            ]
+          }
+        },
+        "control": {
+          "cl1": {
+            "anchor": [
+              100,
+              100
+            ],
+            "control": [
+              200,
+              200
+            ]
+          },
+          "cr1": {
+            "anchor": [
+              400,
+              400
+            ],
+            "control": [
+              300,
+              300
+            ]
+          }
+        }
+      }
+    }
+  },
+  "media_defs": {
+    "曲": {
+      "class": "BezierCurve",
+      "args": {
+        "pos": [
+          100,
+          100
+        ],
+        "control_left": [
+          [
+            100,
+            100
+          ]
+        ],
+        "control_right": [
+          [
+            -100,
+            -100
+          ]
+        ],
+        "anchor": [
+          [
+            400,
+            400
+          ]
+        ],
+        "frame_point": [
+          30
+        ],
+        "speed_formula": [
+          "linear"
+        ]
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

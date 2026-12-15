@@ -1,0 +1,19 @@
+{
+  "id": "cmd_place",
+  "rgl": "<background>:black\n<animation>:立绘\n<bubble>:窗\n[KP]:你好\n",
+  "media": "立绘 = Animation(filepath='empty',pos=(0,0))\n窗 = Bubble(filepath='empty')\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "statements"
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "id": "media_richtext",
+  "rgl": "[KP]:你好\n",
+  "media": "富 = RichText(fontfile='./assets/SourceHanSansCN-Regular.otf',fontsize=40,color=(0,0,0,255),line_limit=20,sub_key=['KP'],sub_icon=['./assets/icon.png'])\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs"
+  ]
+}

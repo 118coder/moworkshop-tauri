@@ -1,0 +1,20 @@
+{
+  "id": "media_text_params",
+  "rgl": "[KP]:你好\n",
+  "media": "主文 = Text(fontfile='./assets/SourceHanSansCN-Regular.otf',fontsize=35,color=(164,164,164,255),line_limit=38,label_color='Lavender')\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs",
+    "statements"
+  ]
+}

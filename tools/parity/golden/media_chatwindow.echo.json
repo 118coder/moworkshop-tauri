@@ -1,0 +1,211 @@
+{
+  "case": "media_chatwindow",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "泡": {
+      "class": "Bubble",
+      "filepath": null,
+      "scale": 1.0,
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "pos": "(0,0)",
+      "mt_pos": [
+        0,
+        0
+      ],
+      "ht_pos": [
+        0,
+        0
+      ],
+      "line_distance": 1.5,
+      "line_num_est": 4,
+      "align": "left",
+      "vertical_align": "top",
+      "head_align": "left",
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              1920,
+              1080
+            ]
+          }
+        },
+        "blue": {
+          "b0": {
+            "mt_pos": [
+              0,
+              0
+            ],
+            "mt_end": [
+              800,
+              240.0
+            ]
+          }
+        }
+      }
+    },
+    "立": {
+      "class": "Animation",
+      "filepath": "E:/网页小工具/摸工坊/tools/parity/echo_snapshot/assets/icon.png",
+      "scale": 1.0,
+      "size": [
+        456,
+        456
+      ],
+      "origin_size": [
+        456,
+        456
+      ],
+      "pos": "(0,0)",
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              456,
+              456
+            ]
+          }
+        }
+      }
+    },
+    "窗": {
+      "class": "ChatWindow",
+      "filepath": "E:/网页小工具/摸工坊/tools/parity/echo_snapshot/assets/icon.png",
+      "scale": 1.0,
+      "size": [
+        456,
+        456
+      ],
+      "origin_size": [
+        456,
+        456
+      ],
+      "pos": "(0,0)",
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              456,
+              456
+            ]
+          }
+        },
+        "purple": {
+          "p0": {
+            "sub_pos": [
+              10,
+              20
+            ],
+            "sub_end": [
+              210,
+              820
+            ]
+          }
+        },
+        "red": {
+          "r0": {
+            "am_left": [
+              [
+                0,
+                0
+              ],
+              0
+            ]
+          },
+          "r1": {
+            "am_right": [
+              [
+                100,
+                100
+              ],
+              0
+            ]
+          }
+        }
+      }
+    }
+  },
+  "media_defs": {
+    "窗": {
+      "class": "ChatWindow",
+      "args": {
+        "filepath": "./assets/icon.png",
+        "sub_key": [
+          "KP"
+        ],
+        "sub_Bubble": [
+          "泡"
+        ],
+        "sub_Anime": [
+          "立"
+        ],
+        "sub_align": [
+          "left"
+        ],
+        "pos": [
+          0,
+          0
+        ],
+        "sub_pos": [
+          10,
+          20
+        ],
+        "sub_end": [
+          210,
+          820
+        ],
+        "am_left": [
+          0,
+          0
+        ],
+        "am_right": [
+          100,
+          100
+        ],
+        "sub_distance": 30
+      }
+    },
+    "泡": {
+      "class": "Bubble",
+      "args": {
+        "filepath": "empty"
+      }
+    },
+    "立": {
+      "class": "Animation",
+      "args": {
+        "filepath": "./assets/icon.png"
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

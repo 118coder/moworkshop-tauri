@@ -1,0 +1,9 @@
+{
+  "echo": "E:\\网页小工具\\摸工坊\\tools\\parity\\golden\\media_pos_fill.echo.json",
+  "ours": "E:\\网页小工具\\摸工坊\\tools\\parity\\golden\\media_pos_fill.ours.json",
+  "focus": [
+    "media_defs"
+  ],
+  "diff_count": 0,
+  "differences": []
+}

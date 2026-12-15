@@ -1,0 +1,45 @@
+{
+  "case": "media_animation",
+  "engine": "moworkshop-rust",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "立": {
+      "class": "Animation",
+      "args": {
+        "filepath": "./assets/icon.png",
+        "scale": 0.5,
+        "pos": [
+          100,
+          200
+        ],
+        "tick": 2,
+        "loop": true
+      }
+    }
+  },
+  "media_defs": {
+    "立": {
+      "class": "Animation",
+      "args": {
+        "filepath": "./assets/icon.png",
+        "scale": 0.5,
+        "pos": [
+          100,
+          200
+        ],
+        "tick": 2,
+        "loop": true
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

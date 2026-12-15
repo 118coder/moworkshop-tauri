@@ -1,7 +1,7 @@
 name: Parity (回声工坊复刻门禁)
 
-# 机器清单 + 覆盖矩阵 + Echo/摸工坊 parser 级差分。
-# 当前门禁：missing 或用例差异即失败；needs_test 仅计入统计报告，逐项补用例后切严格模式。
+# 机器清单 + 覆盖矩阵 + Echo/摸工坊 强差分（媒体定义/参数/指令/语句）。
+# 严格门禁：missing 或 needs_test 或用例差异即失败；所有清单项须绑定真实用例或登记例外。
 on:
   workflow_dispatch:
   push:
@@ -12,6 +12,9 @@ on:
       - 'frontend/**'
       - 'docs/parity-matrix.md'
       - '.github/workflows/parity.yml'
+  # 夜间 fuzz：随机组合双端差分，新失败即红（验收标准第 4 条）。
+  schedule:
+    - cron: '18 16 * * *'   # UTC 16:18 = 北京时间 00:18
 
 permissions:
   contents: read
@@ -61,12 +64,17 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B tools/parity/generate_matrix.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B tools/parity/check_matrix.py
+          python -B tools/parity/check_matrix.py --strict
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Run Echo vs moworkshop differential cases
         shell: pwsh
         run: python -B tools/parity/run_cases.py
+
+      - name: Nightly fuzz (random parameter combinations)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: python -B tools/parity/fuzz.py --n 200 --seed 42
 
       - name: Upload parity reports
         if: always()
@@ -76,6 +84,7 @@ jobs:
           path: |
             tools/parity/golden/**
             tools/parity/parity_matrix.json
+            tools/parity/fuzz_failures.json
             docs/parity-matrix.md
           retention-days: 7
           if-no-files-found: warn

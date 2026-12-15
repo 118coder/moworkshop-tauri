@@ -1,0 +1,118 @@
+{
+  "case": "media_bubble_textref",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "主": {
+      "class": "Text",
+      "filepath": "E:/网页小工具/摸工坊/tools/parity/echo_snapshot/assets/SourceHanSansCN-Regular.otf",
+      "size": 40,
+      "get_pos": {}
+    },
+    "头": {
+      "class": "Text",
+      "filepath": "E:/网页小工具/摸工坊/tools/parity/echo_snapshot/assets/SourceHanSansCN-Regular.otf",
+      "size": 30,
+      "get_pos": {}
+    },
+    "泡": {
+      "class": "Bubble",
+      "filepath": null,
+      "scale": 1.0,
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "pos": "(0,0)",
+      "mt_pos": [
+        0,
+        0
+      ],
+      "ht_pos": [
+        0,
+        0
+      ],
+      "line_distance": 1.5,
+      "line_num_est": 4,
+      "align": "left",
+      "vertical_align": "top",
+      "head_align": "left",
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              1920,
+              1080
+            ]
+          }
+        },
+        "blue": {
+          "b0": {
+            "mt_pos": [
+              0,
+              0
+            ],
+            "mt_end": [
+              800,
+              240.0
+            ]
+          },
+          "b1": {
+            "ht_pos": [
+              0,
+              0
+            ],
+            "ht_end": [
+              150,
+              45.0
+            ]
+          }
+        }
+      }
+    }
+  },
+  "media_defs": {
+    "主": {
+      "class": "Text",
+      "args": {
+        "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+        "fontsize": 40,
+        "line_limit": 20
+      }
+    },
+    "头": {
+      "class": "Text",
+      "args": {
+        "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+        "fontsize": 30,
+        "line_limit": 5
+      }
+    },
+    "泡": {
+      "class": "Bubble",
+      "args": {
+        "filepath": "empty",
+        "Main_Text": "主",
+        "Header_Text": "头"
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

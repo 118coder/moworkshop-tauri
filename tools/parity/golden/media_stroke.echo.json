@@ -1,0 +1,46 @@
+{
+  "case": "media_stroke",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "描": {
+      "class": "StrokeText",
+      "filepath": "E:/网页小工具/摸工坊/tools/parity/echo_snapshot/assets/SourceHanSansCN-Regular.otf",
+      "size": 40,
+      "get_pos": {}
+    }
+  },
+  "media_defs": {
+    "描": {
+      "class": "StrokeText",
+      "args": {
+        "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+        "fontsize": 40,
+        "color": [
+          0,
+          0,
+          0,
+          255
+        ],
+        "edge_color": [
+          255,
+          255,
+          255,
+          255
+        ],
+        "edge_width": 2,
+        "projection": 1
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

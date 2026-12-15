@@ -1,0 +1,19 @@
+{
+  "id": "media_animation",
+  "rgl": "[KP]:你好\n",
+  "media": "立 = Animation(filepath='./assets/icon.png',scale=0.5,pos=(100,200),tick=2,loop=True)\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs"
+  ]
+}

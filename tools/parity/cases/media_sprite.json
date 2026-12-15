@@ -1,0 +1,19 @@
+{
+  "id": "media_sprite",
+  "rgl": "[KP]:你好\n",
+  "media": "角 = Sprite(filepath='./assets/icon.png',eyepath='./assets/icon.png',mouthpath='./assets/icon.png',scale=1.0,pos=(0,0),tick=1,blink_mean=300,blink_std=50)\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs"
+  ]
+}

@@ -1,0 +1,109 @@
+{
+  "case": "media_balloon",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "气": {
+      "class": "Balloon",
+      "filepath": null,
+      "scale": 1.0,
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "pos": "(50,60)",
+      "mt_pos": [
+        0,
+        0
+      ],
+      "ht_pos": [
+        [
+          0,
+          0
+        ],
+        [
+          10,
+          10
+        ]
+      ],
+      "line_distance": 1.5,
+      "line_num_est": 4,
+      "align": "left",
+      "vertical_align": "top",
+      "head_align": [
+        "left",
+        "center"
+      ],
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              50,
+              60
+            ],
+            "scale": [
+              1970,
+              1140
+            ]
+          }
+        },
+        "blue": {
+          "b0": {
+            "mt_pos": [
+              0,
+              0
+            ],
+            "mt_end": [
+              800,
+              240.0
+            ]
+          }
+        }
+      }
+    }
+  },
+  "media_defs": {
+    "气": {
+      "class": "Balloon",
+      "args": {
+        "filepath": "empty",
+        "pos": [
+          50,
+          60
+        ],
+        "ht_target": [
+          "Name",
+          "Subject"
+        ],
+        "ht_pos": [
+          [
+            0,
+            0
+          ],
+          [
+            10,
+            10
+          ]
+        ],
+        "head_align": [
+          "left",
+          "center"
+        ]
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

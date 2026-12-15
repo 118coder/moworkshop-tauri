@@ -1,0 +1,49 @@
+{
+  "case": "media_posgrid",
+  "engine": "moworkshop-rust",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "格": {
+      "class": "PosGrid",
+      "args": {
+        "pos": [
+          100,
+          100
+        ],
+        "end": [
+          300,
+          300
+        ],
+        "x_step": 2,
+        "y_step": 2
+      }
+    }
+  },
+  "media_defs": {
+    "格": {
+      "class": "PosGrid",
+      "args": {
+        "pos": [
+          100,
+          100
+        ],
+        "end": [
+          300,
+          300
+        ],
+        "x_step": 2,
+        "y_step": 2
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

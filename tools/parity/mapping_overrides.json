@@ -29,6 +29,7 @@
   "RE_sound_simple": ["crates/kernel/src/syntax.rs:parse_rgl"],
   "RE_pos_exp": ["crates/kernel/src/formulas.rs"],
   "RE_dice": ["crates/kernel/src/syntax.rs:StatementKind::Dice"],
+  "RE_hitpoint": ["crates/kernel/src/syntax.rs:re_hitpoint"],
   "RE_wait": ["crates/kernel/src/syntax.rs:StatementKind::Wait"],
   "RE_mediadef_args": ["crates/kernel/src/media.rs:type_keyword_position"],
   "RE_subscript_def": ["crates/kernel/src/media.rs:parse_media_def"],

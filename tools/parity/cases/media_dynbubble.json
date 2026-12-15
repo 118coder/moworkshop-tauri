@@ -1,0 +1,20 @@
+{
+  "id": "media_dynbubble",
+  "rgl": "[KP]:你好\n",
+  "media": "动泡 = DynamicBubble(filepath='empty',pos=(0,0),mt_pos=(10,10),mt_end=(800,360))\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs",
+    "statements"
+  ]
+}

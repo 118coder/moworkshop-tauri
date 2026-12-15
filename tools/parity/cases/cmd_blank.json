@@ -1,0 +1,19 @@
+{
+  "id": "cmd_blank",
+  "rgl": "\n# 注释行\n[KP]:你好\n",
+  "media": "",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "statements"
+  ]
+}

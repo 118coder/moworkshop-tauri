@@ -1,0 +1,20 @@
+{
+  "id": "media_background",
+  "rgl": "[KP]:你好\n",
+  "media": "黑 = Background(filepath='black')\n白 = Background(filepath='white')\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs",
+    "statements"
+  ]
+}

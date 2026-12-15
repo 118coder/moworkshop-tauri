@@ -1,0 +1,60 @@
+{
+  "case": "media_animation",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "立": {
+      "class": "Animation",
+      "filepath": "E:/网页小工具/摸工坊/tools/parity/echo_snapshot/assets/icon.png",
+      "scale": 0.5,
+      "size": [
+        228,
+        228
+      ],
+      "origin_size": [
+        456,
+        456
+      ],
+      "pos": "(100,200)",
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              100,
+              200
+            ],
+            "scale": [
+              328,
+              428
+            ]
+          }
+        }
+      }
+    }
+  },
+  "media_defs": {
+    "立": {
+      "class": "Animation",
+      "args": {
+        "filepath": "./assets/icon.png",
+        "scale": 0.5,
+        "pos": [
+          100,
+          200
+        ],
+        "tick": 2,
+        "loop": true
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

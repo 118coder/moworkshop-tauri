@@ -1,0 +1,59 @@
+{
+  "case": "media_richtext",
+  "engine": "moworkshop-rust",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "富": {
+      "class": "RichText",
+      "args": {
+        "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+        "fontsize": 40,
+        "color": [
+          0,
+          0,
+          0,
+          255
+        ],
+        "line_limit": 20,
+        "sub_key": [
+          "KP"
+        ],
+        "sub_icon": [
+          "./assets/icon.png"
+        ]
+      }
+    }
+  },
+  "media_defs": {
+    "富": {
+      "class": "RichText",
+      "args": {
+        "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+        "fontsize": 40,
+        "color": [
+          0,
+          0,
+          0,
+          255
+        ],
+        "line_limit": 20,
+        "sub_key": [
+          "KP"
+        ],
+        "sub_icon": [
+          "./assets/icon.png"
+        ]
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

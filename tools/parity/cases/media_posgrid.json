@@ -1,0 +1,20 @@
+{
+  "id": "media_posgrid",
+  "rgl": "[KP]:你好\n",
+  "media": "格 = PosGrid(pos=(100,100),end=(300,300),x_step=2,y_step=2)\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs",
+    "statements"
+  ]
+}

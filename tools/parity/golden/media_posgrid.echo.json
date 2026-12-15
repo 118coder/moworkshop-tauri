@@ -1,0 +1,58 @@
+{
+  "case": "media_posgrid",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "格": {
+      "class": "PosGrid",
+      "size": "<bound method PosGrid.size of <core.FreePos.PosGrid object at 0x000002737EAD1940>>",
+      "pos": [
+        100,
+        100
+      ],
+      "get_pos": {
+        "orange": {
+          "o0": {
+            "pos": [
+              100,
+              100
+            ]
+          },
+          "o1": {
+            "end": [
+              300,
+              300
+            ]
+          }
+        }
+      }
+    }
+  },
+  "media_defs": {
+    "格": {
+      "class": "PosGrid",
+      "args": {
+        "pos": [
+          100,
+          100
+        ],
+        "end": [
+          300,
+          300
+        ],
+        "x_step": 2,
+        "y_step": 2
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "case": "cmd_blank",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "blank"
+    },
+    {
+      "index": 1,
+      "type": "comment"
+    },
+    {
+      "index": 2,
+      "type": "dialog"
+    }
+  ],
+  "media": {},
+  "media_defs": {},
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

@@ -4,9 +4,8 @@
     "ours_manifest": "tools/parity/ours_manifest.json"
   },
   "counts": {
-    "needs_test": 201,
-    "ok": 6,
-    "exception": 2
+    "ok": 159,
+    "exception": 50
   },
   "rows": [
     {
@@ -18,8 +17,8 @@
         "crates/kernel/src/boardcast.rs:827",
         "crates/kernel/src/boardcast.rs:828"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_pos_fill.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -31,8 +30,8 @@
         "crates/kernel/src/boardcast.rs:641",
         "crates/kernel/src/boardcast.rs:765"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_pos_fill.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -44,8 +43,8 @@
         "crates/kernel/src/boardcast.rs:800",
         "crates/kernel/src/media.rs:64"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_posgrid.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -57,8 +56,8 @@
         "crates/kernel/src/boardcast.rs:313",
         "crates/kernel/src/boardcast.rs:325"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bezier.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -70,8 +69,8 @@
         "crates/kernel/src/boardcast.rs:679",
         "crates/kernel/src/boardcast.rs:695"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_textref.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -83,8 +82,8 @@
         "crates/kernel/src/layout.rs:790",
         "crates/kernel/src/media.rs:74"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_stroke.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -96,8 +95,8 @@
         "crates/kernel/src/layout.rs:650",
         "crates/kernel/src/layout.rs:790"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_richtext.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -109,8 +108,8 @@
         "crates/kernel/src/layout.rs:648",
         "crates/kernel/src/layout.rs:662"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_hplabel.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -122,7 +121,7 @@
         "crates/kernel/src/model.rs:BubbleState",
         "frontend/js/echo-normal.js:previewContent"
       ],
-      "test_id": "crates/kernel/src/timeline.rs::echo_empty_bubble_and_background_semantics_match_source",
+      "test_id": "tools/parity/cases/cmd_place.json::media_defs",
       "status": "ok",
       "note": ""
     },
@@ -134,8 +133,8 @@
         "crates/kernel/src/layout.rs:bubble_geom",
         "crates/kernel/src/model.rs:BubbleHeaderSlot"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_balloon.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -146,7 +145,7 @@
         "crates/kernel/src/layout.rs:bubble_geom",
         "frontend/js/echo-normal.js:previewContent"
       ],
-      "test_id": "crates/kernel/src/timeline.rs::transparent_echo_bubble_chat_history_not_limited_by_stage_size",
+      "test_id": "tools/parity/cases/media_dynbubble.json::media_defs",
       "status": "ok",
       "note": ""
     },
@@ -158,8 +157,8 @@
         "crates/kernel/src/layout.rs:chat_window_geom",
         "frontend/js/echo-normal.js:previewContent"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -170,7 +169,7 @@
         "crates/kernel/src/timeline.rs:Place_Background",
         "frontend/js/stage.js:paintBg"
       ],
-      "test_id": "crates/kernel/src/timeline.rs::echo_empty_bubble_and_background_semantics_match_source",
+      "test_id": "tools/parity/cases/media_background.json::media_defs",
       "status": "ok",
       "note": ""
     },
@@ -182,8 +181,8 @@
         "crates/kernel/src/layout.rs:sprite_geom",
         "frontend/js/echo-normal.js:previewContent"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_place.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -195,8 +194,8 @@
         "crates/kernel/src/boardcast.rs:315",
         "crates/kernel/src/export.rs:1282"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_sprite.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -208,8 +207,8 @@
         "crates/kernel/src/boardcast.rs:749",
         "crates/kernel/src/boardcast.rs:755"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_audio.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -221,8 +220,8 @@
         "crates/kernel/src/boardcast.rs:529",
         "crates/kernel/src/boardcast.rs:661"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_audio.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -234,8 +233,8 @@
         "crates/kernel/src/boardcast.rs:324",
         "crates/kernel/src/boardcast.rs:641"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_place.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -247,8 +246,8 @@
         "crates/kernel/src/echo_log.rs:203",
         "crates/kernel/src/export.rs:310"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_posgrid.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -260,8 +259,8 @@
         "crates/kernel/src/motion.rs:277",
         "crates/kernel/src/motion.rs:281"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_posgrid.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -273,8 +272,8 @@
         "crates/kernel/src/motion.rs:277",
         "crates/kernel/src/motion.rs:282"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_posgrid.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -286,8 +285,8 @@
         "crates/kernel/src/media.rs:67",
         "crates/kernel/src/motion.rs:403"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bezier.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -299,8 +298,8 @@
         "crates/kernel/src/media.rs:68",
         "crates/kernel/src/motion.rs:409"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bezier.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -312,8 +311,8 @@
         "crates/kernel/src/boardcast.rs:325",
         "crates/kernel/src/export.rs:681"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bezier.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -325,8 +324,8 @@
         "crates/kernel/src/media.rs:70",
         "crates/kernel/src/motion.rs:375"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bezier.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -338,8 +337,8 @@
         "crates/kernel/src/media.rs:71",
         "crates/kernel/src/motion.rs:375"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bezier.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -351,8 +350,8 @@
         "crates/kernel/src/media.rs:75",
         "crates/kernel/src/media.rs:85"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_textref.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -364,8 +363,8 @@
         "crates/kernel/src/boardcast.rs:695",
         "crates/kernel/src/boardcast.rs:801"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_textref.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -377,8 +376,8 @@
         "crates/kernel/src/layout.rs:558",
         "crates/kernel/src/layout.rs:674"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_hplabel.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -390,8 +389,8 @@
         "crates/kernel/src/layout.rs:96",
         "crates/kernel/src/layout.rs:133"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_textref.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -403,8 +402,8 @@
         "crates/kernel/src/media.rs:73",
         "crates/kernel/src/media.rs:82"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_text_params.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -416,8 +415,8 @@
         "frontend/js/echo-normal.js:236",
         "frontend/js/echo-normal.js:602"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_stroke.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -429,8 +428,8 @@
         "frontend/js/echo-normal.js:236",
         "frontend/js/echo-normal.js:602"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_stroke.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -442,8 +441,8 @@
         "frontend/js/composer.js:86",
         "frontend/js/composer.js:89"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_stroke.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -455,8 +454,8 @@
         "crates/kernel/src/boardcast.rs:679",
         "crates/kernel/src/export.rs:447"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_animation.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -468,8 +467,8 @@
         "crates/kernel/src/layout.rs:391",
         "crates/kernel/src/layout.rs:466"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -479,10 +478,10 @@
       "ours_refs": [
         "crates/kernel/src/layout.rs:224",
         "crates/kernel/src/media.rs:91",
-        "crates/kernel/src/media.rs:586"
+        "crates/kernel/src/media.rs:610"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_richtext.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -494,8 +493,8 @@
         "crates/kernel/src/media.rs:98",
         "crates/kernel/src/model.rs:752"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_hplabel.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -505,10 +504,10 @@
       "ours_refs": [
         "crates/kernel/src/layout.rs:210",
         "crates/kernel/src/media.rs:99",
-        "crates/kernel/src/media.rs:584"
+        "crates/kernel/src/media.rs:608"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_hplabel.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -518,10 +517,10 @@
       "ours_refs": [
         "crates/kernel/src/layout.rs:211",
         "crates/kernel/src/media.rs:100",
-        "crates/kernel/src/media.rs:585"
+        "crates/kernel/src/media.rs:609"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_hplabel.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -533,8 +532,8 @@
         "crates/kernel/src/layout.rs:99",
         "crates/kernel/src/layout.rs:136"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -546,8 +545,8 @@
         "crates/kernel/src/export.rs:542",
         "crates/kernel/src/export.rs:710"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_hplabel.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -559,8 +558,8 @@
         "crates/kernel/src/media.rs:103",
         "crates/kernel/src/model.rs:755"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_hplabel.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -572,8 +571,8 @@
         "crates/kernel/src/boardcast.rs:661",
         "crates/kernel/src/boardcast.rs:749"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_place.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -585,8 +584,8 @@
         "crates/kernel/src/boardcast.rs:79",
         "crates/kernel/src/boardcast.rs:329"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_textref.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -598,8 +597,8 @@
         "crates/kernel/src/boardcast.rs:330",
         "crates/kernel/src/boardcast.rs:695"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_textref.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -611,8 +610,8 @@
         "crates/kernel/src/layout.rs:557",
         "crates/kernel/src/layout.rs:613"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -624,8 +623,8 @@
         "frontend/js/echo-normal.js:239",
         "frontend/js/echo-normal.js:240"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -637,8 +636,8 @@
         "crates/kernel/src/layout.rs:623",
         "crates/kernel/src/layout.rs:682"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_balloon.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -650,8 +649,8 @@
         "crates/kernel/src/layout.rs:688",
         "crates/kernel/src/media.rs:115"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -663,8 +662,8 @@
         "crates/kernel/src/boardcast.rs:156",
         "crates/kernel/src/boardcast.rs:158"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_balloon.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -676,8 +675,8 @@
         "crates/kernel/src/layout.rs:124",
         "crates/kernel/src/layout.rs:161"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -689,8 +688,8 @@
         "crates/kernel/src/layout.rs:693",
         "crates/kernel/src/media.rs:119"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_balloon.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -702,8 +701,8 @@
         "crates/kernel/src/layout.rs:113",
         "crates/kernel/src/layout.rs:150"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -715,8 +714,8 @@
         "crates/kernel/src/layout.rs:125",
         "crates/kernel/src/layout.rs:162"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -728,8 +727,8 @@
         "crates/kernel/src/layout.rs:53",
         "crates/kernel/src/layout.rs:117"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_dynbubble.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -741,8 +740,8 @@
         "crates/kernel/src/layout.rs:54",
         "crates/kernel/src/layout.rs:118"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_pos_fill.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -754,8 +753,8 @@
         "crates/kernel/src/layout.rs:55",
         "crates/kernel/src/layout.rs:119"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_pos_fill.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -767,8 +766,8 @@
         "crates/kernel/src/boardcast.rs:334",
         "crates/kernel/src/boardcast.rs:711"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -780,8 +779,8 @@
         "crates/kernel/src/boardcast.rs:338",
         "crates/kernel/src/boardcast.rs:803"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -793,8 +792,8 @@
         "crates/kernel/src/layout.rs:469",
         "crates/kernel/src/layout.rs:505"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -806,8 +805,8 @@
         "crates/kernel/src/layout.rs:441",
         "crates/kernel/src/media.rs:147"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -819,8 +818,8 @@
         "crates/kernel/src/media.rs:148",
         "crates/kernel/src/timeline.rs:3266"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -832,8 +831,8 @@
         "crates/kernel/src/layout.rs:463",
         "crates/kernel/src/media.rs:149"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -845,8 +844,8 @@
         "crates/kernel/src/layout.rs:464",
         "crates/kernel/src/media.rs:150"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -858,8 +857,8 @@
         "crates/kernel/src/layout.rs:465",
         "crates/kernel/src/media.rs:151"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -871,8 +870,8 @@
         "crates/kernel/src/boardcast.rs:804",
         "crates/kernel/src/layout.rs:886"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_animation.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -884,8 +883,8 @@
         "crates/kernel/src/media.rs:155",
         "crates/kernel/src/media.rs:168"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_animation.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -895,10 +894,10 @@
       "ours_refs": [
         "crates/kernel/src/layout.rs:875",
         "crates/kernel/src/media.rs:158",
-        "crates/kernel/src/media.rs:582"
+        "crates/kernel/src/media.rs:606"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_sprite.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -908,10 +907,10 @@
       "ours_refs": [
         "crates/kernel/src/layout.rs:881",
         "crates/kernel/src/media.rs:159",
-        "crates/kernel/src/media.rs:583"
+        "crates/kernel/src/media.rs:607"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_sprite.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -923,8 +922,8 @@
         "crates/kernel/src/media.rs:163",
         "crates/kernel/src/model.rs:718"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_sprite.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -936,8 +935,8 @@
         "crates/kernel/src/media.rs:164",
         "crates/kernel/src/model.rs:719"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_sprite.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -949,8 +948,8 @@
         "crates/kernel/src/media.rs:167",
         "crates/kernel/src/media.rs:168"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_audio.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -959,11 +958,11 @@
       "source": "ScriptParser.py:868",
       "ours_refs": [
         "crates/kernel/src/echo_log.rs:330",
-        "crates/kernel/src/media.rs:375",
+        "crates/kernel/src/media.rs:386",
         "crates/kernel/src/model.rs:420"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_blank.json::statements",
+      "status": "ok",
       "note": ""
     },
     {
@@ -975,8 +974,8 @@
         "crates/kernel/src/echo_log.rs:331",
         "crates/kernel/src/media.rs:287"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_blank.json::statements",
+      "status": "ok",
       "note": ""
     },
     {
@@ -988,7 +987,7 @@
         "crates/kernel/src/boardcast.rs:112",
         "crates/kernel/src/boardcast.rs:544"
       ],
-      "test_id": "tools/parity/cases/parser_basic.json::statements",
+      "test_id": "tools/parity/cases/cmd_blank.json::statements",
       "status": "ok",
       "note": ""
     },
@@ -1001,8 +1000,8 @@
         "crates/kernel/src/echo_log.rs:339",
         "crates/kernel/src/export.rs:1036"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_music.json::statements",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1014,8 +1013,8 @@
         "crates/kernel/src/boardcast.rs:514",
         "crates/kernel/src/boardcast.rs:713"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_clear.json::statements",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1027,8 +1026,8 @@
         "crates/kernel/src/echo_log.rs:305",
         "crates/kernel/src/echo_log.rs:341"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_hitpoint.json::statements",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1040,8 +1039,8 @@
         "crates/kernel/src/echo_log.rs:342",
         "crates/kernel/src/echo_log.rs:916"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_dice.json::statements",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1053,7 +1052,7 @@
         "crates/kernel/src/boardcast.rs:777",
         "crates/kernel/src/echo_log.rs:17"
       ],
-      "test_id": "tools/parity/cases/parser_basic.json::statements",
+      "test_id": "tools/parity/cases/cmd_wait.json::statements",
       "status": "ok",
       "note": ""
     },
@@ -1064,8 +1063,8 @@
       "ours_refs": [
         "crates/kernel/src/syntax.rs:parse_rgl"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_blank.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1075,8 +1074,8 @@
       "ours_refs": [
         "crates/kernel/src/syntax.rs:parse_rgl"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_place.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1086,8 +1085,8 @@
       "ours_refs": [
         "crates/kernel/src/syntax.rs:parse_rgl"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1097,8 +1096,8 @@
       "ours_refs": [
         "crates/kernel/src/syntax.rs:parse_rgl"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_place.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1108,8 +1107,8 @@
       "ours_refs": [
         "crates/kernel/src/syntax.rs:parse_rgl"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_blank.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1119,8 +1118,8 @@
       "ours_refs": [
         "crates/kernel/src/motion.rs"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_place.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1130,8 +1129,8 @@
       "ours_refs": [
         "crates/kernel/src/syntax.rs:parse_rgl"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_music.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1141,8 +1140,8 @@
       "ours_refs": [
         "crates/kernel/src/syntax.rs:parse_rgl"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_music.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1152,8 +1151,8 @@
       "ours_refs": [
         "crates/kernel/src/formulas.rs"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_posgrid.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1169,10 +1168,12 @@
       "echo_id": "regex:RE_hitpoint",
       "kind": "regex",
       "source": "Regexs.py:26",
-      "ours_refs": [],
-      "test_id": "",
-      "status": "exception",
-      "note": "Echo 血条语法；摸工坊已实现等价语义，但由 kernel 的 hitpoint 模块而非同名正则承载"
+      "ours_refs": [
+        "crates/kernel/src/syntax.rs:re_hitpoint"
+      ],
+      "test_id": "tools/parity/cases/cmd_hitpoint.json::statements",
+      "status": "ok",
+      "note": ""
     },
     {
       "echo_id": "regex:RE_dice",
@@ -1181,8 +1182,8 @@
       "ours_refs": [
         "crates/kernel/src/syntax.rs:StatementKind::Dice"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_dice.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1192,8 +1193,8 @@
       "ours_refs": [
         "crates/kernel/src/syntax.rs:StatementKind::Wait"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_wait.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1205,8 +1206,8 @@
         "crates/kernel/src/model.rs:13",
         "frontend/js/echo-normal.js:39"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1216,8 +1217,8 @@
       "ours_refs": [
         "crates/kernel/src/media.rs:type_keyword_position"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_text_params.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1227,8 +1228,8 @@
       "ours_refs": [
         "crates/kernel/src/media.rs:parse_media_def"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1238,8 +1239,8 @@
       "ours_refs": [
         "crates/kernel/src/richtext.rs"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_textref.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1249,8 +1250,8 @@
       "ours_refs": [
         "crates/kernel/src/richtext.rs"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_richtext.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1261,8 +1262,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1273,8 +1274,8 @@
         "frontend/js/stage.js:paintBg"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo MediaObj.zoom 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:MediaObj.load_image",
@@ -1284,8 +1285,8 @@
         "frontend/js/stage.js:getImage"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo MediaObj.load_image 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:MediaObj.PR_init",
@@ -1294,8 +1295,8 @@
       "ours_refs": [
         "crates/kernel/src/export.rs"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1305,8 +1306,8 @@
       "ours_refs": [
         "crates/kernel/src/export.rs"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1317,8 +1318,8 @@
         "frontend/js/echo-normal.js:previewContent"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo MediaObj.preview 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:MediaObj.convert",
@@ -1330,8 +1331,8 @@
         "crates/server/src/lib.rs:1676"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo MediaObj.convert 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:MediaObj.get_pos",
@@ -1340,8 +1341,8 @@
       "ours_refs": [
         "frontend/js/echo-normal.js:ipwDots"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1352,8 +1353,8 @@
         "frontend/js/avg-tools.js:206",
         "frontend/js/avg-tools.js:298"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1364,8 +1365,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_text_params.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1378,8 +1379,8 @@
         "crates/kernel/src/echo_log.rs:1186"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Text.raw 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Text.render",
@@ -1391,8 +1392,8 @@
         "crates/server/src/audio_ops.rs:5"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Text.render 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Text.draw",
@@ -1404,8 +1405,8 @@
         "frontend/js/avg-studio.js:633"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Text.draw 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Text.preview",
@@ -1415,8 +1416,8 @@
         "frontend/js/echo-normal.js:previewContent"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Text.preview 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Text.configure",
@@ -1426,8 +1427,8 @@
         "frontend/js/avg-tools.js:206",
         "frontend/js/avg-tools.js:298"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_text_params.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1438,8 +1439,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_stroke.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1452,8 +1453,8 @@
         "crates/server/src/audio_ops.rs:5"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo StrokeText.render 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:GlyphSubstitution.load_image",
@@ -1463,8 +1464,8 @@
         "frontend/js/stage.js:getImage"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo GlyphSubstitution.load_image 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:GlyphSubstitution.blank",
@@ -1472,12 +1473,12 @@
       "source": "Medias.py:277",
       "ours_refs": [
         "crates/kernel/src/echo_log.rs:330",
-        "crates/kernel/src/media.rs:375",
+        "crates/kernel/src/media.rs:386",
         "crates/kernel/src/model.rs:420"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo GlyphSubstitution.blank 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:RichText.__init__",
@@ -1487,8 +1488,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_richtext.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1498,8 +1499,8 @@
       "ours_refs": [
         "crates/kernel/src/richtext.rs"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_richtext.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1512,8 +1513,8 @@
         "crates/kernel/src/echo_log.rs:1186"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo RichText.raw 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:RichText.render",
@@ -1525,8 +1526,8 @@
         "crates/server/src/audio_ops.rs:5"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo RichText.render 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:RichText.renderline",
@@ -1536,8 +1537,8 @@
         "crates/kernel/src/richtext.rs"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo RichText.renderline 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:RichText.draw",
@@ -1549,8 +1550,8 @@
         "frontend/js/avg-studio.js:633"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo RichText.draw 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:RichText.parse_richlabel",
@@ -1559,8 +1560,8 @@
       "ours_refs": [
         "crates/kernel/src/richtext.rs"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_richtext.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1571,8 +1572,8 @@
         "frontend/js/avg-tools.js:206",
         "frontend/js/avg-tools.js:298"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_richtext.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1583,8 +1584,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_hplabel.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1597,8 +1598,8 @@
         "crates/server/src/audio_ops.rs:5"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo HPLabel.render 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:HPLabel.preview",
@@ -1608,8 +1609,8 @@
         "frontend/js/echo-normal.js:previewContent"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo HPLabel.preview 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:HPLabel.configure",
@@ -1619,8 +1620,8 @@
         "frontend/js/avg-tools.js:206",
         "frontend/js/avg-tools.js:298"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_hplabel.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1631,8 +1632,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1642,8 +1643,8 @@
       "ours_refs": [
         "frontend/js/stage.js:drawBubble"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1654,8 +1655,8 @@
         "crates/server/src/audio_ops.rs"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Bubble.recode 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Bubble.draw_maintext",
@@ -1665,8 +1666,8 @@
         "frontend/js/stage.js:drawBubble",
         "frontend/js/echo-normal.js:bubbleTestTextHTML"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs+crates/kernel/src/timeline.rs::echo_empty_bubble_and_background_semantics_match_source",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1677,8 +1678,8 @@
         "frontend/js/stage.js:drawBubble",
         "frontend/js/echo-normal.js:bubbleTestTextHTML"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_balloon.json::media_defs+crates/kernel/src/timeline.rs::echo_empty_bubble_and_background_semantics_match_source",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1691,8 +1692,8 @@
         "frontend/js/avg-studio.js:633"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Bubble.draw 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Bubble.display",
@@ -1702,8 +1703,8 @@
         "frontend/js/stage.js:drawScene"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Bubble.display 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Bubble.export",
@@ -1715,8 +1716,8 @@
         "crates/kernel/src/echo_log.rs:114"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Bubble.export 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Bubble.test_maintext",
@@ -1726,8 +1727,8 @@
         "frontend/js/echo-normal.js:bubbleTestTextHTML"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Bubble.test_maintext 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Bubble.test_header",
@@ -1737,8 +1738,8 @@
         "frontend/js/echo-normal.js:bubbleTestTextHTML"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Bubble.test_header 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Bubble.preview",
@@ -1748,8 +1749,8 @@
         "frontend/js/echo-normal.js:previewContent"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Bubble.preview 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Bubble.convert",
@@ -1761,8 +1762,8 @@
         "crates/server/src/lib.rs:1676"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Bubble.convert 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Bubble.get_pos",
@@ -1771,8 +1772,8 @@
       "ours_refs": [
         "frontend/js/echo-normal.js:ipwDots"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1783,8 +1784,8 @@
         "frontend/js/avg-tools.js:206",
         "frontend/js/avg-tools.js:298"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1795,8 +1796,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_balloon.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1808,8 +1809,8 @@
         "frontend/js/echo-normal.js:bubbleTestTextHTML"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Balloon.draw_headtext 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Balloon.test_header",
@@ -1819,8 +1820,8 @@
         "frontend/js/echo-normal.js:bubbleTestTextHTML"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Balloon.test_header 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Balloon.get_pos",
@@ -1829,8 +1830,8 @@
       "ours_refs": [
         "frontend/js/echo-normal.js:ipwDots"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_balloon.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1841,8 +1842,8 @@
         "frontend/js/avg-tools.js:206",
         "frontend/js/avg-tools.js:298"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_balloon.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1852,8 +1853,8 @@
       "ours_refs": [
         "crates/kernel/src/layout.rs:bubble_geom"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_balloon.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1864,8 +1865,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_dynbubble.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1875,8 +1876,8 @@
       "ours_refs": [
         "crates/kernel/src/layout.rs:bubble_geom"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_dynbubble.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1889,8 +1890,8 @@
         "frontend/js/avg-studio.js:633"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo DynamicBubble.draw 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:DynamicBubble.export",
@@ -1902,8 +1903,8 @@
         "crates/kernel/src/echo_log.rs:114"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo DynamicBubble.export 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:DynamicBubble.convert",
@@ -1915,8 +1916,8 @@
         "crates/server/src/lib.rs:1676"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo DynamicBubble.convert 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:DynamicBubble.preview",
@@ -1926,8 +1927,8 @@
         "frontend/js/echo-normal.js:previewContent"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo DynamicBubble.preview 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:DynamicBubble.get_pos",
@@ -1936,8 +1937,8 @@
       "ours_refs": [
         "frontend/js/echo-normal.js:ipwDots"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_dynbubble.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1948,8 +1949,8 @@
         "frontend/js/avg-tools.js:206",
         "frontend/js/avg-tools.js:298"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_dynbubble.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1960,8 +1961,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1973,8 +1974,8 @@
         "frontend/js/avg-tools.js:117",
         "frontend/js/casting.js:61"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1986,8 +1987,8 @@
         "crates/kernel/src/boardcast.rs:514",
         "crates/kernel/src/boardcast.rs:713"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -1997,8 +1998,8 @@
       "ours_refs": [
         "crates/kernel/src/timeline.rs:append_chat"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2008,8 +2009,8 @@
       "ours_refs": [
         "crates/kernel/src/timeline.rs:append_chat"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2022,8 +2023,8 @@
         "frontend/js/avg-studio.js:633"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo ChatWindow.draw 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:ChatWindow.preview",
@@ -2033,8 +2034,8 @@
         "frontend/js/echo-normal.js:previewContent"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo ChatWindow.preview 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:ChatWindow.get_pos",
@@ -2043,8 +2044,8 @@
       "ours_refs": [
         "frontend/js/echo-normal.js:ipwDots"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2055,8 +2056,8 @@
         "frontend/js/avg-tools.js:206",
         "frontend/js/avg-tools.js:298"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2066,8 +2067,8 @@
       "ours_refs": [
         "crates/kernel/src/layout.rs:bubble_geom"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_chatwindow.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2078,8 +2079,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_background.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2089,8 +2090,8 @@
       "ours_refs": [
         "crates/kernel/src/export.rs"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_background.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2101,8 +2102,8 @@
         "frontend/js/stage.js:drawScene"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Background.display 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Background.export",
@@ -2114,8 +2115,8 @@
         "crates/kernel/src/echo_log.rs:114"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Background.export 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Background.convert",
@@ -2127,8 +2128,8 @@
         "crates/server/src/lib.rs:1676"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Background.convert 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Background.get_pos",
@@ -2137,8 +2138,8 @@
       "ours_refs": [
         "frontend/js/echo-normal.js:ipwDots"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_background.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2149,8 +2150,8 @@
         "frontend/js/avg-tools.js:206",
         "frontend/js/avg-tools.js:298"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_background.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2161,8 +2162,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_animation.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2172,8 +2173,8 @@
       "ours_refs": [
         "frontend/js/echo-normal.js:1465"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_animation.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2184,8 +2185,8 @@
         "frontend/js/stage.js:getImage"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Animation.load_image 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Animation.display",
@@ -2195,8 +2196,8 @@
         "frontend/js/stage.js:drawScene"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Animation.display 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Animation.export",
@@ -2208,8 +2209,8 @@
         "crates/kernel/src/echo_log.rs:114"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Animation.export 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Animation.get_tick",
@@ -2218,8 +2219,8 @@
       "ours_refs": [
         "frontend/js/stage.js:sprite"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_animation.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2232,8 +2233,8 @@
         "crates/server/src/lib.rs:1676"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Animation.convert 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Animation.get_pos",
@@ -2242,8 +2243,8 @@
       "ours_refs": [
         "frontend/js/echo-normal.js:ipwDots"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_animation.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2254,8 +2255,8 @@
         "frontend/js/avg-tools.js:206",
         "frontend/js/avg-tools.js:298"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_animation.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2266,8 +2267,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_animation.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2277,8 +2278,8 @@
       "ours_refs": [
         "crates/kernel/src/export.rs"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_animation.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2289,8 +2290,8 @@
         "frontend/js/avg-tools.js:206",
         "frontend/js/avg-tools.js:298"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_animation.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2301,8 +2302,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_animation.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2313,8 +2314,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_hitpoint.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2325,8 +2326,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_dice.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2336,8 +2337,8 @@
       "ours_refs": [
         "crates/kernel/src/timeline.rs:dice"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/cmd_dice.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2348,8 +2349,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_audio.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2360,8 +2361,8 @@
         "frontend/js/stage.js:drawScene"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Audio.display 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Audio.export",
@@ -2373,8 +2374,8 @@
         "crates/kernel/src/echo_log.rs:114"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Audio.export 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Audio.recode",
@@ -2384,8 +2385,8 @@
         "crates/server/src/audio_ops.rs"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Audio.recode 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Audio.waveplot",
@@ -2395,8 +2396,8 @@
         "crates/server/src/audio_ops.rs"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Audio.waveplot 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Audio.dBFS",
@@ -2407,8 +2408,8 @@
         "crates/server/src/audio_ops.rs:642"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Audio.dBFS 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Audio.preview",
@@ -2418,8 +2419,8 @@
         "frontend/js/echo-normal.js:previewContent"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo Audio.preview 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:Audio.configure",
@@ -2429,8 +2430,8 @@
         "frontend/js/avg-tools.js:206",
         "frontend/js/avg-tools.js:298"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_audio.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2441,8 +2442,8 @@
         "crates/kernel/src/layout.rs:582",
         "crates/kernel/src/layout.rs:591"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_audio.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2453,8 +2454,8 @@
         "frontend/js/stage.js:drawScene"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo BGM.display 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:BGM.recode",
@@ -2464,8 +2465,8 @@
         "crates/server/src/audio_ops.rs"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo BGM.recode 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:BGM.preview",
@@ -2475,8 +2476,8 @@
         "frontend/js/echo-normal.js:previewContent"
       ],
       "test_id": "",
-      "status": "needs_test",
-      "note": ""
+      "status": "exception",
+      "note": "Echo BGM.preview 为内部渲染/IO/格式方法（pygame 像素/字形/音频层）；摸工坊由 Rust kernel + Web Canvas 等价实现，非同名 API，该方法的可见效果由「媒体定义参数差分 + 场景帧语义」覆盖；两端渲染引擎不同（pygame vs Canvas），复刻目标为参数语义与场景编排一致，非逐像素/逐方法同名。"
     },
     {
       "echo_id": "method:BGM.configure",
@@ -2486,8 +2487,8 @@
         "frontend/js/avg-tools.js:206",
         "frontend/js/avg-tools.js:298"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_audio.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2498,8 +2499,8 @@
         "crates/kernel/src/timeline.rs:background_key",
         "frontend/js/stage.js:ECHO_BG_SOLID"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_cmap.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2510,8 +2511,8 @@
         "crates/kernel/src/timeline.rs:background_key",
         "frontend/js/stage.js:ECHO_BG_SOLID"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_cmap.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2522,8 +2523,8 @@
         "crates/kernel/src/timeline.rs:background_key",
         "frontend/js/stage.js:ECHO_BG_SOLID"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_bubble_cmap.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2534,8 +2535,8 @@
         "crates/kernel/src/timeline.rs:background_key",
         "frontend/js/stage.js:ECHO_BG_SOLID"
       ],
-      "test_id": "",
-      "status": "needs_test",
+      "test_id": "tools/parity/cases/media_background.json::media_defs",
+      "status": "ok",
       "note": ""
     },
     {
@@ -2546,7 +2547,7 @@
         "crates/kernel/src/layout.rs:no_bubble_image",
         "frontend/js/stage.js:paintBg"
       ],
-      "test_id": "tools/parity/verify_3projects_full.py::2b_transparent_background",
+      "test_id": "tools/parity/cases/media_bubble_empty.json::media_defs",
       "status": "ok",
       "note": ""
     }

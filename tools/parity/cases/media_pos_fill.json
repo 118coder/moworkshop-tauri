@@ -1,0 +1,19 @@
+{
+  "id": "media_pos_fill",
+  "rgl": "[KP]:你好\n",
+  "media": "点 = Pos(100,200)\n自由点 = FreePos(300,400)\n动泡 = DynamicBubble(filepath='empty',pos=(0,0),mt_pos=(10,10),mt_end=(800,360),fill_mode='collage',fit_axis='vertical')\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs"
+  ]
+}

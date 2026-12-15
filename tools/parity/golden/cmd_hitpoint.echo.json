@@ -1,0 +1,21 @@
+{
+  "case": "cmd_hitpoint",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "hitpoint"
+    },
+    {
+      "index": 1,
+      "type": "dialog"
+    }
+  ],
+  "media": {},
+  "media_defs": {},
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

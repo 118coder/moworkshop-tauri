@@ -1,0 +1,55 @@
+{
+  "case": "media_dynbubble",
+  "engine": "moworkshop-rust",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "动泡": {
+      "class": "DynamicBubble",
+      "args": {
+        "filepath": "empty",
+        "pos": [
+          0,
+          0
+        ],
+        "mt_pos": [
+          10,
+          10
+        ],
+        "mt_end": [
+          800,
+          360
+        ]
+      }
+    }
+  },
+  "media_defs": {
+    "动泡": {
+      "class": "DynamicBubble",
+      "args": {
+        "filepath": "empty",
+        "pos": [
+          0,
+          0
+        ],
+        "mt_pos": [
+          10,
+          10
+        ],
+        "mt_end": [
+          800,
+          360
+        ]
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

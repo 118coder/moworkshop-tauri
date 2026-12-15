@@ -1,0 +1,44 @@
+{
+  "case": "media_audio",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "音": {
+      "class": "Audio",
+      "filepath": "E:/网页小工具/摸工坊/tools/parity/echo_snapshot/assets/SE_duck.wav",
+      "get_pos": {}
+    },
+    "乐": {
+      "class": "BGM",
+      "filepath": "E:/网页小工具/摸工坊/tools/parity/echo_snapshot/assets/SE_duck.wav",
+      "get_pos": {}
+    }
+  },
+  "media_defs": {
+    "音": {
+      "class": "Audio",
+      "args": {
+        "filepath": "./assets/SE_duck.wav",
+        "volume": 80
+      }
+    },
+    "乐": {
+      "class": "BGM",
+      "args": {
+        "filepath": "./assets/SE_duck.wav",
+        "volume": 60,
+        "loop": true
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

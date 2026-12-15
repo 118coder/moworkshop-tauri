@@ -30,22 +30,24 @@ def main():
     summary = []
     failed = 0
     for case in CASES:
-        cid = json.loads(case.read_text(encoding="utf-8"))["id"]
+        case_data = json.loads(case.read_text(encoding="utf-8"))
+        cid = case_data["id"]
+        focus = ",".join(case_data.get("focus", ["media_defs", "statements"]))
         echo_out = GOLDEN / (cid + ".echo.json")
         ours_out = GOLDEN / (cid + ".ours.json")
         report = GOLDEN / (cid + ".report.json")
-        print("==", cid)
+        print("==", cid, "focus", focus)
         print(run([PY, "-B", str(PARITY / "echo_oracle.py"), str(case), str(echo_out)]))
         print(run([PY, "-B", str(PARITY / "ours_oracle.py"), str(case), str(ours_out)]))
         p = subprocess.run(
             [PY, "-B", str(PARITY / "parity_diff.py"), str(echo_out), str(ours_out),
-             "--focus", "statements", "--report", str(report)],
+             "--focus", focus, "--report", str(report)],
             cwd=ROOT, text=True, encoding="utf-8", capture_output=True)
         print(p.stdout.strip())
         if p.returncode:
             print(p.stderr[-1000:])
             failed += 1
-        summary.append({"case": cid, "ok": p.returncode == 0, "report": str(report.relative_to(ROOT))})
+        summary.append({"case": cid, "ok": p.returncode == 0, "focus": focus, "report": str(report.relative_to(ROOT))})
     (GOLDEN / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"\n用例 {len(summary)} 个，失败 {failed} 个")
     raise SystemExit(1 if failed else 0)

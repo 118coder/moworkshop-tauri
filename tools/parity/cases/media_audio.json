@@ -1,0 +1,19 @@
+{
+  "id": "media_audio",
+  "rgl": "[KP]:你好\n",
+  "media": "音 = Audio(filepath='./assets/SE_duck.wav',volume=80)\n乐 = BGM(filepath='./assets/SE_duck.wav',volume=60,loop=True)\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs"
+  ]
+}

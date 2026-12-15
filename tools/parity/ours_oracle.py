@@ -12,6 +12,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+PARITY = Path(__file__).resolve().parent
+sys.path.insert(0, str(PARITY))
+from media_schema import from_list_media  # noqa: E402
+
 CLI = Path(os.environ.get("MW_CLI", r"C:\Users\12290\.cargo-target-mw\debug\moworkshop.exe"))
 TMP = ROOT / ".build-tmp"
 
@@ -44,11 +48,25 @@ def main():
     statements = []
     for s in tl.get("segments", []):
         statements.append({"index": int(s.get("line", 0)) - 1, "type": echo_type(s)})
+
+    # 媒体定义：用 CLI 的 list_media 工具读回解析后的媒体参数，
+    # 与 Echo 端 md.Medias 的构造参数做同构比对（厘米级复刻核心锚点）。
+    media_defs = {}
+    try:
+        lm_raw = subprocess.check_output(
+            [str(CLI), "call", "list_media", "--project", str(inp), "--args", "{}"],
+            cwd=ROOT, text=True, encoding="utf-8", stderr=subprocess.DEVNULL)
+        lm = json.loads(lm_raw)
+        media_defs = from_list_media(lm.get("media", []))
+    except Exception as exc:  # 工具不可用时降级为空，差分会显式报缺失
+        media_defs = {"__error__": str(exc)}
+
     payload = {
         "case": case["id"],
         "engine": "moworkshop-rust",
         "statements": statements,
-        "media": {},
+        "media": media_defs,
+        "media_defs": media_defs,
         "config": {"width": tl.get("width"), "height": tl.get("height"), "fps": tl.get("fps")},
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)

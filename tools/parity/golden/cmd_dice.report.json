@@ -1,0 +1,9 @@
+{
+  "echo": "E:\\网页小工具\\摸工坊\\tools\\parity\\golden\\cmd_dice.echo.json",
+  "ours": "E:\\网页小工具\\摸工坊\\tools\\parity\\golden\\cmd_dice.ours.json",
+  "focus": [
+    "statements"
+  ],
+  "diff_count": 0,
+  "differences": []
+}

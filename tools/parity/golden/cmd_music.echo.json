@@ -1,0 +1,21 @@
+{
+  "case": "cmd_music",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "music"
+    },
+    {
+      "index": 1,
+      "type": "dialog"
+    }
+  ],
+  "media": {},
+  "media_defs": {},
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

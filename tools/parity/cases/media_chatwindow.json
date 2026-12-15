@@ -1,0 +1,19 @@
+{
+  "id": "media_chatwindow",
+  "rgl": "[KP]:你好\n",
+  "media": "窗 = ChatWindow(filepath='./assets/icon.png',sub_key=['KP'],sub_Bubble=[泡],sub_Anime=[立],sub_align=['left'],pos=(0,0),sub_pos=(10,20),sub_end=(210,820),am_left=(0,0),am_right=(100,100),sub_distance=30)\n泡 = Bubble(filepath='empty')\n立 = Animation(filepath='./assets/icon.png')\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs"
+  ]
+}

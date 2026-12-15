@@ -1,0 +1,20 @@
+{
+  "id": "media_bubble_empty",
+  "rgl": "[KP]:你好\n",
+  "media": "泡 = Bubble(filepath='empty',pos=(100,200),scale=2,mt_pos=(10,20),ht_pos=(30,40),align='center',vertical_align='bottom',head_align='right',line_distance=1.8,line_num_est=5,mt_rotate=15,ht_rotate=-10)\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs",
+    "statements"
+  ]
+}

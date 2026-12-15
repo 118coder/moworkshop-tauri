@@ -1,0 +1,43 @@
+{
+  "case": "media_background",
+  "engine": "moworkshop-rust",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "黑": {
+      "class": "Background",
+      "args": {
+        "filepath": "black"
+      }
+    },
+    "白": {
+      "class": "Background",
+      "args": {
+        "filepath": "white"
+      }
+    }
+  },
+  "media_defs": {
+    "黑": {
+      "class": "Background",
+      "args": {
+        "filepath": "black"
+      }
+    },
+    "白": {
+      "class": "Background",
+      "args": {
+        "filepath": "white"
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

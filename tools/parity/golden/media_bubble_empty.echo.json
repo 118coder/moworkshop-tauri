@@ -1,0 +1,98 @@
+{
+  "case": "media_bubble_empty",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "泡": {
+      "class": "Bubble",
+      "filepath": null,
+      "scale": 1.0,
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "pos": "(100,200)",
+      "mt_pos": [
+        10,
+        20
+      ],
+      "ht_pos": [
+        30,
+        40
+      ],
+      "line_distance": 1.8,
+      "line_num_est": 5,
+      "align": "center",
+      "vertical_align": "bottom",
+      "head_align": "right",
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              100,
+              200
+            ],
+            "scale": [
+              2020,
+              1280
+            ]
+          }
+        },
+        "blue": {
+          "b0": {
+            "mt_pos": [
+              10,
+              20
+            ],
+            "mt_end": [
+              810,
+              380.0
+            ]
+          }
+        }
+      }
+    }
+  },
+  "media_defs": {
+    "泡": {
+      "class": "Bubble",
+      "args": {
+        "filepath": "empty",
+        "pos": [
+          100,
+          200
+        ],
+        "scale": 2,
+        "mt_pos": [
+          10,
+          20
+        ],
+        "ht_pos": [
+          30,
+          40
+        ],
+        "align": "center",
+        "vertical_align": "bottom",
+        "head_align": "right",
+        "line_distance": 1.8,
+        "line_num_est": 5,
+        "mt_rotate": 15,
+        "ht_rotate": -10
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

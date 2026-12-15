@@ -1,0 +1,20 @@
+{
+  "id": "media_bezier",
+  "rgl": "[KP]:你好\n",
+  "media": "曲 = BezierCurve(pos=(100,100),control_left=[(100,100)],control_right=[(-100,-100)],anchor=[(400,400)],frame_point=(30),speed_formula=['linear'])\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs",
+    "statements"
+  ]
+}

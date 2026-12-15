@@ -1,0 +1,57 @@
+{
+  "case": "media_hplabel",
+  "engine": "moworkshop-rust",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "血": {
+      "class": "HPLabel",
+      "args": {
+        "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+        "fontsize": 30,
+        "color": [
+          255,
+          0,
+          0,
+          255
+        ],
+        "marker": "./assets/icon.png",
+        "fg_path": "./assets/icon.png",
+        "bg_path": "./assets/icon.png",
+        "align": "center",
+        "width": 200,
+        "repeat": 5
+      }
+    }
+  },
+  "media_defs": {
+    "血": {
+      "class": "HPLabel",
+      "args": {
+        "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+        "fontsize": 30,
+        "color": [
+          255,
+          0,
+          0,
+          255
+        ],
+        "marker": "./assets/icon.png",
+        "fg_path": "./assets/icon.png",
+        "bg_path": "./assets/icon.png",
+        "align": "center",
+        "width": 200,
+        "repeat": 5
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

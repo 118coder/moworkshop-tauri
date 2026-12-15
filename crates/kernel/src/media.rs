@@ -331,6 +331,17 @@ pub fn parse_media_def_with_diags(text: &str) -> (Vec<MediaObject>, Diagnostics)
                 if is_pos_type && !pos_items.is_empty() {
                     args.insert("pos".into(), serde_json::Value::Array(pos_items));
                 }
+                // 回声工坊语义：scale<=0 非法（MediaObj.zoom 抛 InvScale）。
+                // 摸工坊为兼容旧工程在渲染层静默兜底到 0.05，这里补一条告警提示用户，
+                // 使「识别非法 scale」这一 Echo 语义在诊断层可见，同时不阻断旧工程。
+                if let Some(sc) = args.get("scale").and_then(|v| v.as_f64()) {
+                    if sc <= 0.0 {
+                        diag.warn(EfError::new(
+                            "W_ECHO_SCALE",
+                            format!("媒体 {} 的 scale={} 不符合回声工坊规范（须 > 0）；预览将按最小倍率处理", name, sc),
+                        ).at(line_no));
+                    }
+                }
                 out.push(MediaObject {
                     name,
                     media_type,
@@ -509,6 +520,19 @@ pub fn export_char_table_tsv(t: &CharacterTable) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn echo_invalid_scale_is_warned_not_silently_ignored() {
+        // 回声工坊 MediaObj.zoom 对 scale<=0 抛 InvScale；摸工坊在诊断层复刻「识别非法」语义。
+        let text = "正常 = Background(filepath='black',scale=1)\n\
+                    非法零 = Background(filepath='black',scale=0)\n\
+                    非法负 = Animation(filepath='@/a.png',scale=-0.5)\n";
+        let (objs, diag) = parse_media_def_with_diags(text);
+        assert_eq!(objs.len(), 3);
+        let codes: Vec<String> = diag.warnings.iter().map(|w| w.code.clone()).collect();
+        assert_eq!(codes.iter().filter(|c| c.as_str() == "W_ECHO_SCALE").count(), 2,
+                   "scale=0 和 scale=-0.5 都应有 Echo 非法倍率告警: {:?}", codes);
+    }
 
     #[test]
     fn parse_sample_media() {

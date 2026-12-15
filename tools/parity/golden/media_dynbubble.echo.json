@@ -1,0 +1,90 @@
+{
+  "case": "media_dynbubble",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "动泡": {
+      "class": "DynamicBubble",
+      "filepath": null,
+      "scale": 1.0,
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "pos": "(0,0)",
+      "mt_pos": [
+        10,
+        10
+      ],
+      "ht_pos": [
+        0,
+        0
+      ],
+      "line_distance": 1.5,
+      "line_num_est": 4,
+      "align": "left",
+      "vertical_align": "top",
+      "head_align": "left",
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              1920,
+              1080
+            ]
+          }
+        },
+        "magenta": {
+          "m0": {
+            "mt_pos": [
+              10,
+              10
+            ],
+            "mt_end": [
+              800,
+              360
+            ]
+          }
+        }
+      }
+    }
+  },
+  "media_defs": {
+    "动泡": {
+      "class": "DynamicBubble",
+      "args": {
+        "filepath": "empty",
+        "pos": [
+          0,
+          0
+        ],
+        "mt_pos": [
+          10,
+          10
+        ],
+        "mt_end": [
+          800,
+          360
+        ]
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

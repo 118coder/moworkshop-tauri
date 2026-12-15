@@ -1,0 +1,19 @@
+{
+  "id": "media_hplabel",
+  "rgl": "[KP]:你好\n",
+  "media": "血 = HPLabel(fontfile='./assets/SourceHanSansCN-Regular.otf',fontsize=30,color=(255,0,0,255),marker='./assets/icon.png',fg_path='./assets/icon.png',bg_path='./assets/icon.png',align='center',width=200,repeat=5)\n",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "media_defs"
+  ]
+}

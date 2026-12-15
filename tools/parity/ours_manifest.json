@@ -91,7 +91,7 @@
     "MediaObj": [
       "crates/kernel/src/layout.rs:582",
       "crates/kernel/src/layout.rs:591",
-      "crates/server/src/lib.rs:1738"
+      "crates/kernel/src/media.rs:334"
     ],
     "PR_center_arg": [
       "crates/kernel/src/export.rs"
@@ -122,7 +122,9 @@
     "RE_dice": [
       "crates/kernel/src/syntax.rs:StatementKind::Dice"
     ],
-    "RE_hitpoint": [],
+    "RE_hitpoint": [
+      "crates/kernel/src/syntax.rs:re_hitpoint"
+    ],
     "RE_label": [
       "crates/kernel/src/richtext.rs"
     ],
@@ -219,7 +221,7 @@
     "bg_path": [
       "crates/kernel/src/layout.rs:211",
       "crates/kernel/src/media.rs:100",
-      "crates/kernel/src/media.rs:585"
+      "crates/kernel/src/media.rs:609"
     ],
     "black": [
       "crates/kernel/src/timeline.rs:background_key",
@@ -227,7 +229,7 @@
     ],
     "blank": [
       "crates/kernel/src/echo_log.rs:330",
-      "crates/kernel/src/media.rs:375",
+      "crates/kernel/src/media.rs:386",
       "crates/kernel/src/model.rs:420"
     ],
     "blink_mean": [
@@ -340,12 +342,12 @@
     "eyepath": [
       "crates/kernel/src/layout.rs:875",
       "crates/kernel/src/media.rs:158",
-      "crates/kernel/src/media.rs:582"
+      "crates/kernel/src/media.rs:606"
     ],
     "fg_path": [
       "crates/kernel/src/layout.rs:210",
       "crates/kernel/src/media.rs:99",
-      "crates/kernel/src/media.rs:584"
+      "crates/kernel/src/media.rs:608"
     ],
     "filepath": [
       "crates/kernel/src/boardcast.rs:641",
@@ -454,7 +456,7 @@
     "mouthpath": [
       "crates/kernel/src/layout.rs:881",
       "crates/kernel/src/media.rs:159",
-      "crates/kernel/src/media.rs:583"
+      "crates/kernel/src/media.rs:607"
     ],
     "mt_end": [
       "crates/kernel/src/export.rs:1283",
@@ -555,7 +557,7 @@
     "sub_icon": [
       "crates/kernel/src/layout.rs:224",
       "crates/kernel/src/media.rs:91",
-      "crates/kernel/src/media.rs:586"
+      "crates/kernel/src/media.rs:610"
     ],
     "sub_key": [
       "crates/kernel/src/layout.rs:223",

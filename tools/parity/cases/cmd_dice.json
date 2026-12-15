@@ -1,0 +1,19 @@
+{
+  "id": "cmd_dice",
+  "rgl": "<dice>:(攻击,6,NA,1)\n[KP]:你好\n",
+  "media": "",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "statements"
+  ]
+}

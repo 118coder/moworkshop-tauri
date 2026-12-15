@@ -4235,6 +4235,7 @@ mod tests {
              透明背景 = Background(filepath='empty',scale=1.0,pos=(0,0))\n\
              透明气泡 = Bubble(filepath='empty',Main_Text=$正文,Header_Text=None,pos=(0,0),mt_pos=(120,860),align='left',vertical_align='top')\n\
              纯黑气泡 = Bubble(filepath='black',pos=(5,6))\n\
+             放大空泡 = Bubble(filepath='empty',scale=2,pos=(0,0))\n\
              缺省气泡 = Bubble(pos=(1,2))\n\
              空串气泡 = Bubble(filepath='',pos=(3,4))\n\
              原生气泡 = Bubble(pos=(96,690),size=(820,318),font_size=34,line_limit=18,shape='round',tail='left',fill='#F6F0E2',text_color='#211D18',name_plate='true')\n\
@@ -4269,6 +4270,11 @@ mod tests {
         let g_black = crate::layout::bubble_geom(&p, "纯黑气泡", "", "", "");
         assert_eq!(g_black.shape, "none");
         assert!(g_black.image.is_empty());
+        // 回声 Bubble(filepath='empty',scale=2)：空图分支强制 scale=1.0，
+        // 尺寸仍是舞台 1920×1080，绝不随 scale 放大（Medias.py:668）。
+        let g_scaled_empty = crate::layout::bubble_geom(&p, "放大空泡", "", "", "");
+        assert_eq!(g_scaled_empty.shape, "none");
+        assert_eq!((g_scaled_empty.w, g_scaled_empty.h), (1920.0, 1080.0));
         // Bubble() 缺省 filepath 与 filepath='' 在回声语义中同样是空图透明底。
         let g_nofp = crate::layout::bubble_geom(&p, "缺省气泡", "", "", "");
         assert_eq!(g_nofp.shape, "none");

@@ -1,0 +1,19 @@
+{
+  "id": "cmd_hitpoint",
+  "rgl": "<hitpoint>:(KP,10,8,5)\n[KP]:你好\n",
+  "media": "",
+  "chars": [
+    {
+      "Name": "KP",
+      "Subtype": "default",
+      "Animation": "NA",
+      "Bubble": "NA",
+      "Voice": "NA",
+      "SpeechRate": 0,
+      "PitchRate": 0
+    }
+  ],
+  "focus": [
+    "statements"
+  ]
+}
