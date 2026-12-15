@@ -33,7 +33,7 @@ jobs:
 
       - name: Install Python deps for Echo parser
         shell: pwsh
-        run: python -m pip install --disable-pip-version-check numpy pandas pygame
+        run: python -m pip install --disable-pip-version-check numpy pandas pygame pillow
 
       - name: Setup Rust (MSVC)
         uses: dtolnay/rust-toolchain@stable
