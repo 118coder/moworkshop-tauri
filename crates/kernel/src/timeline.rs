@@ -4412,6 +4412,25 @@ mod tests {
     }
 
     #[test]
+    fn persistent_location_bubble_keeps_media_pos() {
+        // 常驻地点条坐标必须由媒体 pos 原样带出：前端据此绘制，任何按帧重排
+        // 都会造成「位置乱飘 / 与编辑器设定不一致」。这里锁定内核真值不动。
+        let mut p = project_of("[旁白]:测试\n");
+        p.media = crate::media::parse_media_def(
+            "地点字 = Text(fontfile='',fontsize=34,color=(255,255,255,255),line_limit=8)\n\
+             地点框 = Bubble(filepath='@/地点框.png',Main_Text=$地点字,pos=(1557,44),scale=1.0)\n\
+             对白 = Bubble(filepath='empty',Main_Text=$地点字,pos=(100,800))\n",
+        )
+        .unwrap();
+        let geom = crate::layout::bubble_geom(&p, "地点框", "", "上午·北海道神宫", "");
+        assert_eq!((geom.x, geom.y), (1557.0, 44.0), "常驻地点条坐标被内核改写");
+        // 说话气泡与常驻气泡各有独立 pos，互不影响
+        let dlg = crate::layout::bubble_geom(&p, "对白", "旁白", "测试", "");
+        assert_eq!((dlg.x, dlg.y), (100.0, 800.0));
+        assert_ne!((dlg.x, dlg.y), (geom.x, geom.y));
+    }
+
+    #[test]
     fn bubble_carries_custom_fontfile_from_text_media() {
         // 玩家在 Text 媒体填的 fontfile 必须带出到 bubble，前端才能用 FontFace 渲染自定义字体。
         let mut p = project_of("[旁白]:测试\n");

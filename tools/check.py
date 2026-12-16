@@ -204,6 +204,7 @@ def main():
 
     run_step("皮肤登记表检查", [sys.executable, "-B", str(TOOLS_SKIN / "skin_registry.py"), "--check"], env=env)
     run_step("CSS 契约与皮肤钩子严格检查", [sys.executable, "-B", str(TOOLS_SKIN / "skin_lint.py"), "--strict", "--warn-as-error"], env=env)
+    run_step("语义契约门禁（内核真值↔前端消费点）", [sys.executable, "-B", str(ROOT / "tools" / "contract_review.py")], env=env)
     print("\n==> 前端 JS 语法检查")
     check_js_syntax()
 

@@ -1373,8 +1373,8 @@
     if (!base) return '';
     const baseImg = MW.imgAttrs(base, '', extraAttrs);
     if (m?.type !== 'Sprite') return baseImg;
-    const eye = a.eyepath && a.eyepath !== 'None' && !MW.isBuiltinMedia?.(a.eyepath) ? a.eyepath : '';
-    const mouth = a.mouthpath && a.mouthpath !== 'None' && !MW.isBuiltinMedia?.(a.mouthpath) ? a.mouthpath : '';
+    // 分层图规则统一走 MW.spriteFaceSpec（与内核 sprite_anim_meta 对齐）。
+    const { eye, mouth } = MW.spriteFaceSpec(a);
     if (!eye && !mouth) return baseImg;
     return `<div class="en-sprite-stack">${baseImg}${eye ? MW.imgAttrs(eye, 'overlay', 'draggable="false"') : ''}${mouth ? MW.imgAttrs(mouth, 'overlay', 'draggable="false"') : ''}</div>`;
   }
@@ -1752,7 +1752,8 @@
       const edge = ty === 'StrokeText' ? `-webkit-text-stroke:${Math.max(1, Number(a.edge_width) || 1)}px ${rgbaOf(a.edge_color, '#fff')};` : '';
       // 用工程里填的 fontfile（与舞台绘制同一套 FontFace 加载）而非系统 --font-ui，
       // 保证媒体检查器预览字形与预览播放一致；字体就绪后由 asset-loaded 重绘。
-      const family = MW.Stage?.fontFamily?.(a.fontfile) || '';
+      // 字段优先级对齐内核 bubble_geom：fontfile → font_file。
+      const family = MW.Stage?.fontFamily?.(a.fontfile || a.font_file) || '';
       return `<div class="cv-demo-text" style="font-size:${size}px;color:${color};${family ? 'font-family:' + family + ';' : ''}${edge}">${esc(txt)}</div>`;
     }
     if (['Bubble', 'Balloon', 'DynamicBubble'].includes(ty)) {

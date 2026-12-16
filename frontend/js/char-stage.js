@@ -82,15 +82,16 @@
         const info=MW.charInfo(name,v);
         const anim=info?.animation;
         const def=(anim && anim!=='NA') ? defMap[anim] : null;
-        const a=def?.args||{};
-        const usable=(k)=>k && k!=='None' && k!=='NA' && !MW.isBuiltinMedia?.(k);
-        const body=a.filepath || a.image || info?.portraitKey || MW.S.summary?.mediaAssets?.[anim] || '';
-        const eye=usable(a.eyepath) ? a.eyepath : '';
-        const mouth=usable(a.mouthpath) ? a.mouthpath : '';
+        // 分层图规则统一走 MW.spriteFaceSpec（与内核 sprite_anim_meta/sprite_geom 对齐），
+        // 不再在本页重复写 usable 判定：差分表情来自 Sprite 的 eye/mouth 叠层。
+        const spec=MW.spriteFaceSpec(def?.args || {});
+        const body=spec.body || info?.portraitKey || MW.S.summary?.mediaAssets?.[anim] || '';
+        const eye=spec.eye, mouth=spec.mouth;
         const bodyImg=(body && !MW.isBuiltinMedia?.(body))
           ? MW.imgAttrs(body,'',`alt="${esc(v)}"`)
           : (info?.portraitPath ? `<img src="${esc(info.portraitPath)}" alt="${esc(v)}">` : '');
-        const layers=(eye||mouth) && bodyImg
+        const layered=spec.layered && bodyImg;
+        const layers=layered
           ? `${bodyImg}${eye?MW.imgAttrs(eye,'overlay eye','draggable="false"'):''}${mouth?MW.imgAttrs(mouth,'overlay mouth','draggable="false"'):''}`
           : '';
         if (layers) return { html:`<span class="mw-face">${layers}</span>`, hasFace:true, anim, body, eye, mouth };

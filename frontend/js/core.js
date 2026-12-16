@@ -945,6 +945,26 @@
   } catch (e) { /* file:// 下可能不可用 */ }
   MW.pref = (k, v) => { try { localStorage.setItem('mw.' + k, v); } catch (e) {} };
 
+  /* ---------------- 精灵分层语义（唯一规则源） ----------------
+   * 回声工坊 Sprite 的 body/eye/mouth 三层资源键。规则与内核
+   * layout::sprite_anim_meta / sprite_geom 对齐：非空、非 None/NA、非内置逻辑键。
+   * 角色表情页、媒体预览等所有需要「差分真实表情」的入口都读这里，
+   * 避免每处各写一遍 usable 判定导致不一致。
+   */
+  const FACE_NULL = new Set(['none', 'na', 'null']);
+  const faceKey = (v) => {
+    if (v == null) return '';
+    const s = String(v).trim();
+    if (!s || MW.isBuiltinMedia(s) || FACE_NULL.has(s.toLowerCase())) return '';
+    return s;
+  };
+  MW.spriteFaceSpec = (args = {}) => {
+    const body = faceKey(args.filepath) || faceKey(args.image) || '';
+    const eye = faceKey(args.eyepath) || faceKey(args.eyedict) || '';
+    const mouth = faceKey(args.mouthpath) || faceKey(args.mouthdict) || '';
+    return { body, eye, mouth, layered: !!(body && (eye || mouth)) };
+  };
+
   /* 引擎是否就绪 */
   MW.ensureReady = async () => {
     if (S.doc) return true;
