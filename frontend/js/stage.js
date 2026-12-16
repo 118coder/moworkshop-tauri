@@ -3219,6 +3219,9 @@
 
   MW.Stage = {
     init, resize, draw, renderThumb,proof,liveCues,visibleBubbles,frameAt,hitTest,
+    /** 返回可放进 font 样式的字体族栈：工程里填的 fontfile 经 FontFace 动态加载。
+     *  普通模式媒体预览据此显示工程真实自定义字体，避免与舞台预览字体不一致。 */
+    fontFamily: customFontFamily,
     /** 回声工坊 Sprite 眨眼时序（只读语义探针）：eyeLen 帧序列 + 正态间隔，供 parity 验收。 */
     blinkTick: (eyeLen, meanSec, stdSec, fps, localF, seedKey) =>
       spriteBlinkTick(eyeLen, meanSec, stdSec, fps, localF, seedKey),

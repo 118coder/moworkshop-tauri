@@ -1750,7 +1750,10 @@
       const txt = ty === 'HPLabel' ? (a.marker || 'A/B').replace('A', '5').replace('B', '10') : '测试文本 Aa 123';
       const color = rgbaOf(a.color, 'rgba(0,0,0,1)');
       const edge = ty === 'StrokeText' ? `-webkit-text-stroke:${Math.max(1, Number(a.edge_width) || 1)}px ${rgbaOf(a.edge_color, '#fff')};` : '';
-      return `<div class="cv-demo-text" style="font-size:${size}px;color:${color};${edge}">${esc(txt)}</div>`;
+      // 用工程里填的 fontfile（与舞台绘制同一套 FontFace 加载）而非系统 --font-ui，
+      // 保证媒体检查器预览字形与预览播放一致；字体就绪后由 asset-loaded 重绘。
+      const family = MW.Stage?.fontFamily?.(a.fontfile) || '';
+      return `<div class="cv-demo-text" style="font-size:${size}px;color:${color};${family ? 'font-family:' + family + ';' : ''}${edge}">${esc(txt)}</div>`;
     }
     if (['Bubble', 'Balloon', 'DynamicBubble'].includes(ty)) {
       if (hasImg) {
@@ -3970,7 +3973,8 @@
         if (!tab || (tab.kind !== 'media' && tab.kind !== 'char')) return;
         const obj = canvasTarget();
         if (!obj) return;
-        if (['Animation', 'Sprite', 'Background', 'Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow', 'GroupedAnimation'].includes(obj.type)) {
+        if (['Animation', 'Sprite', 'Background', 'Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow', 'GroupedAnimation',
+             'Text', 'RichText', 'StrokeText', 'HPLabel'].includes(obj.type)) {
           try { refreshCanvasOnly(); } catch (e) { /* 忽略单次重绘异常 */ }
         }
       }, 120));

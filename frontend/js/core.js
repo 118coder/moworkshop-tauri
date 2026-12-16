@@ -356,7 +356,9 @@
     if (/^[A-Za-z]:[\\/]/.test(k) || k.startsWith('/') || k.startsWith('@/') || /^\.[\\/]/.test(k)) {
       return '/api/asset?path=' + encodeURIComponent(k.replace(/\\/g, '/'));
     }
-    if (/\.(png|jpe?g|webp|gif|bmp|wav|mp3|ogg|m4a|flac|aac|opus|mp4|webm|mov)$/i.test(k)) return '/api/asset?path=' + encodeURIComponent(k.replace(/\\/g, '/'));
+    // 字体文件同样是可读素材：相对路径的 .otf/.ttf(.woff2) 必须走本地素材通道，
+    // 否则会被误拼成 assets/portraits/*.png 导致 FontFace 加载失败、预览字体不一致。
+    if (/\.(png|jpe?g|webp|gif|bmp|wav|mp3|ogg|m4a|flac|aac|opus|mp4|webm|mov|otf|ttf|woff2?)$/i.test(k)) return '/api/asset?path=' + encodeURIComponent(k.replace(/\\/g, '/'));
     return 'assets/portraits/' + k + '.png';
   };
   MW.isFilePath = (key) => {

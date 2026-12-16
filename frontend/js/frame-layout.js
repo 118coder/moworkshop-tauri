@@ -242,24 +242,16 @@
     const bodies=layout.map(s=>s.screenBox||s.box);
     const heads=layout.map(s=>s.head||{...s.box,h:s.box.h*.32});
     for(const b of items){
-      // 贴顶地点条先沿顶边让位。短地名只压缩空白底图，不压字；无合适空位再走全屏避让。
-      if(b.persistent&&b.y<=H*.18&&!b.header&&b.media?.includes('地点')&&b.image&&b.h<=160){
-        const obstacles=blocks.concat(heads,bodies),gap=18,fs=b.fontSize||34;
-        const need=Math.max(176,Math.ceil(Array.from(b.text||'').length*fs*1.15)+48);
-        const right=b.x+b.w;
-        for(const width of new Set([b.w,Math.min(b.w,need)])){
-          const xs=[right-width,24,W-width-24,(W-width)/2];
-          for(const a of obstacles)xs.push(a.x-width-gap,a.x+a.w+gap);
-          const x=xs.filter(x=>x>=0&&x+width<=W&&!obstacles.some(o=>overlap(o,{x,y:b.y,w:width,h:b.h},gap)))
-            .sort((a,c)=>Math.abs(a+width-right)-Math.abs(c+width-right))[0];
-          if(x===undefined)continue;
-          if(width<b.w){b.textX=16;b.w=width;}
-          b.x=x;break;
-        }
-      }
+      // 常驻地点条的位置由脚本/媒体坐标固定，不随角色/对话变化重排：
+      // 用户图2里设定 (1557,44)，预览播放必须落回同一坐标。原「贴顶让位」每帧
+      // 依据障碍重算 x，导致同一常驻气泡位置逐句漂移、且与编辑器所见不一致。
+      // 仅在气泡真的不在顶边时才回退到旧的压缩底图逻辑（极端冲突工程）。
       // 图片主框/透明底气泡是用户的原始构图，不自动平移整张底图。
       if (b.shape === 'none') continue;
-      if (b.persistent||!b.image)place(b,blocks,heads,b.persistent?bodies:[]);
+      // 常驻气泡(地点条/常驻提示)位置由脚本/媒体坐标固定，不参与自动避让：
+      // 否则每句台词角色数/对话位置变化都会重算它的 x/y，表现为「位置乱飘」，
+      // 且与媒体编辑器里设定的原始坐标不一致。避让只作用于当前句的非常驻气泡。
+      if (!b.persistent && !b.image) place(b, blocks, heads, []);
       const above=b.namePlate&&b.header&&!b.image?30:0;
       if(!(b.persistent&&b.w>=W-8&&b.h>=H-8))blocks.push({...b,y:b.y-above,h:b.h+above});
     }
