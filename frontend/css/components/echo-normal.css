@@ -1337,6 +1337,8 @@ body[data-mode="normal"] .en-dlg .en-dlg-path-bad {
 }
 
 @layer components {
+/* 回声工坊品牌局部变量（与 studios.css 的 tokens 层同值，供本文件组件引用） */
+body[data-mode="normal"] {--echo-blue:#1488af;--echo-white:#fff;--echo-tab:#545454;--echo-green:#46ad68}
 #echoNormal [data-diffcard] {position:relative}
 #echoNormal .diff-tick {position:absolute;right:7px;bottom:7px;z-index:2;display:grid;place-items:center;width:21px;height:21px;background:var(--accent);color:var(--fg-on-accent);font-weight:bold}
 #echoNormal .en-sec-head:has([data-act="allDiffs"]) {height:auto;min-height:30px;flex-wrap:wrap;row-gap:4px;padding-block:4px}
@@ -1421,4 +1423,37 @@ body[data-mode="normal"] .en-dlg .en-dlg-path-bad {
 }
 .en-xhint { color: var(--fg-3); }
 .en-xitem.on .en-xtitle { color: var(--accent-ink); font-weight: var(--fw-semibold); }
+
+/* 选择音源（对齐回声工坊 GUI_VoiceChooser） */
+.en-vc-services { display: flex; gap: 0; padding: 0 10px; border-bottom: 1px solid var(--line-1); }
+.en-vc-services button { border: 0; border-radius: 0; padding: 5px 12px; background: var(--echo-tab); color: var(--echo-white); font-size: var(--fs-2); }
+.en-vc-services button.on { background: var(--echo-blue); color: var(--echo-white); }
+.en-vc-services button:is(:hover, :focus-visible) { filter: brightness(1.08); }
+.en-vc-pad { padding: 10px 12px 4px; min-height: 156px; }
+.en-vc-tab > div { margin-bottom: 8px; }
+.en-vc-tab label { display: inline-flex; align-items: center; gap: 6px; width: 74px; flex: none; }
+.en-vc-voice { display: flex; align-items: center; gap: 8px; }
+.en-vc-voice > label { width: auto; }
+.en-vc-voice select { min-width: 210px; }
+.en-vc-key { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--fg-3); }
+.en-vc-tab input[type="range"] { flex: 1 1 auto; min-width: 90px; max-width: 240px; }
+.en-vc-num { width: 74px; flex: none; }
+.en-vc-preview { margin: 6px 12px; border: 1px solid var(--line-1); border-radius: var(--r-2); padding: 6px 10px 10px; }
+.en-vc-preview legend { padding: 0 4px; font-size: var(--fs-1); color: var(--fg-2); }
+.en-vc-preview textarea { width: 100%; resize: vertical; font-size: var(--fs-2); line-height: 1.5; }
+.en-vc-notice { padding: 0 12px 6px; min-height: 16px; }
+.en-vc-foot { display: flex; gap: 8px; }
+.en-vc-foot button { flex: 1 1 0; margin: 0; }
+
+/* 角色差分卡片（对齐回声工坊角色表：绿色标题条 + 信息行） */
+.en-diff-card .en-diff-head { background: var(--echo-green); color: var(--echo-white); border: 0; }
+.en-diff-card .en-card-title { color: var(--echo-white); font-size: var(--fs-2); font-weight: var(--fw-semibold); }
+.en-diff-body { display: flex; gap: 8px; align-items: flex-start; padding: 6px; }
+.en-diff-thumb { flex: 0 0 72px; width: 72px; min-width: 0; }
+.en-diff-thumb img { display: block; width: 100%; height: auto; object-fit: contain; }
+.en-diff-thumb .ph { display: grid; place-items: center; height: 72px; }
+.en-diff-info { flex: 1 1 auto; min-width: 0; }
+.en-diff-row { display: flex; gap: 4px; align-items: baseline; margin-bottom: 3px; font-size: var(--fs-1); line-height: 1.35; }
+.en-diff-k { color: var(--fg-3); flex: none; }
+.en-diff-v { color: var(--fg-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
 }

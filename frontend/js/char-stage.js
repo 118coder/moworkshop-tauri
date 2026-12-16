@@ -83,13 +83,18 @@
         const anim=info?.animation;
         const def=(anim && anim!=='NA') ? defMap[anim] : null;
         const a=def?.args||{};
+        const usable=(k)=>k && k!=='None' && k!=='NA' && !MW.isBuiltinMedia?.(k);
         const body=a.filepath || a.image || info?.portraitKey || MW.S.summary?.mediaAssets?.[anim] || '';
-        const eye=(a.eyepath && a.eyepath!=='None' && !MW.isBuiltinMedia?.(a.eyepath)) ? a.eyepath : '';
+        const eye=usable(a.eyepath) ? a.eyepath : '';
+        const mouth=usable(a.mouthpath) ? a.mouthpath : '';
         const bodyImg=(body && !MW.isBuiltinMedia?.(body))
           ? MW.imgAttrs(body,'',`alt="${esc(v)}"`)
           : (info?.portraitPath ? `<img src="${esc(info.portraitPath)}" alt="${esc(v)}">` : '');
-        if (eye && bodyImg) return { html:`<span class="mw-face">${bodyImg}${MW.imgAttrs(eye,'overlay','draggable="false"')}</span>`, hasFace:true, anim, body, eye };
-        return { html:bodyImg || '<span>无立绘</span>', hasFace:false, anim, body, eye:'' };
+        const layers=(eye||mouth) && bodyImg
+          ? `${bodyImg}${eye?MW.imgAttrs(eye,'overlay eye','draggable="false"'):''}${mouth?MW.imgAttrs(mouth,'overlay mouth','draggable="false"'):''}`
+          : '';
+        if (layers) return { html:`<span class="mw-face">${layers}</span>`, hasFace:true, anim, body, eye, mouth };
+        return { html:bodyImg || '<span>无立绘</span>', hasFace:false, anim, body, eye:'', mouth:'' };
       };
       const image=(v)=>faceOf(v).html;
       MW.Dialogs.open({title:'角色与表情', size:'wide',sub:`第 ${line} 行 · 选中表情后可预览，点「应用」才会改台词。`,body:`

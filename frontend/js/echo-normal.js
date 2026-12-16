@@ -1420,9 +1420,22 @@
     const composite = spriteCompositeHTML(am, rawSource, 'loading="lazy" onerror="this.style.display=\'none\'"', { name, diff });
     const selected=pickedDiffs.has(diffId(name,diff));
     const sel = selected || (!pickedDiffs.size && S.selDiff?.name===name && S.selDiff.diff===diff) ? 'sel' : '';
-    return `<button class="en-card ${sel}" data-diffcard="${i}" aria-pressed="${selected}" title="Ctrl 加选 · Shift 连选 · Ctrl+A 全选本角色 · 总表可跨角色批改">${selected?'<span class="diff-tick">✓</span>':''}
-      <div class="head en-card-head"><span class="en-card-kind" style="--kind:#d4529c"></span><span class="en-card-title">${esc(name)} ${i + 1} ${esc(diff)}</span></div>
-      <div class="body">${composite || (p ? MW.imgAttrs(p, '', 'loading="lazy" onerror="this.style.display=\'none\'"') : `<div class="ph">${icon('user')}</div>`)}</div>
+    // 对齐回声工坊角色表：绿色标题条 + 立绘/气泡/语音信息行，左侧保留差分缩略图
+    const anim = charField(name, diff, 'Animation') || 'NA';
+    const bubble = charField(name, diff, 'Bubble') || 'NA';
+    const voice = charField(name, diff, 'Voice') || 'NA';
+    const rate = charField(name, diff, 'SpeechRate') || '0';
+    const voiceShown = voice === 'NA' ? 'NA' : `${voice}|${rate}`;
+    return `<button class="en-card en-diff-card ${sel}" data-diffcard="${i}" aria-pressed="${selected}" title="Ctrl 加选 · Shift 连选 · Ctrl+A 全选本角色 · 总表可跨角色批改">${selected?'<span class="diff-tick">✓</span>':''}
+      <div class="head en-card-head en-diff-head"><span class="en-card-title">${esc(name)}.${esc(diff)}</span></div>
+      <div class="en-diff-body">
+        <div class="en-diff-thumb">${composite || (p ? MW.imgAttrs(p, '', 'loading="lazy" onerror="this.style.display=\'none\'"') : `<div class="ph">${icon('user')}</div>`)}</div>
+        <div class="en-diff-info">
+          <div class="en-diff-row"><span class="en-diff-k">立绘:</span><span class="en-diff-v" title="${esc(anim)}">${esc(anim)}</span></div>
+          <div class="en-diff-row"><span class="en-diff-k">气泡:</span><span class="en-diff-v" title="${esc(bubble)}">${esc(bubble)}</span></div>
+          <div class="en-diff-row"><span class="en-diff-k">语音:</span><span class="en-diff-v" title="${esc(voiceShown)}">${esc(voiceShown)}</span></div>
+        </div>
+      </div>
     </button>`;
   }
 
@@ -3211,81 +3224,148 @@
     openRelocateDialog(null,true);
   }
 
-  /** 官方语音选择器（GUI_VoiceChooser）：Voice 字段 = Engine::speaker[:style:degree:roleplay] */
+  /** 官方语音选择器（对齐回声工坊 GUI_VoiceChooser）：Voice = Engine::speaker[:style:degree:roleplay] */
   function openVoiceChooser(name, subtype) {
     const cur = charField(name, subtype, 'Voice') || 'NA';
     const parts = cur === 'NA' ? ['Aliyun', ''] : (cur.indexOf('::') >= 0 ? cur.split('::') : ['Aliyun', cur]);
     const engine = parts[0] || 'Aliyun';
     const rest = (parts[1] || '').split(':');
-    const speaker = engine==='System'?cur.slice('System::'.length):rest[0] || '';
-    const style = rest[1] || 'Default';
+    let speaker = engine === 'System' ? cur.slice('System::'.length) : rest[0] || '';
+    const style = rest[1] || 'general';
     const degree = rest[2] || '1.0';
     const roleplay = rest[3] || 'Default';
+    const rate = parseInt(charField(name, subtype, 'SpeechRate'), 10) || 0;
+    const pitch = parseInt(charField(name, subtype, 'PitchRate'), 10) || 0;
+    const LIB = window.MW?.voiceLib || {};
+    const SERVICES = [
+      ['Aliyun', '阿里云'], ['Azure', '微软Azure'], ['Tencent', '腾讯云'],
+      ['Beats', '节奏音'], ['System', '系统'],
+    ];
+    const voicesOf = (svc) => {
+      const list = (LIB[svc] || []).slice();
+      // 与 Echo 一致：中文优先，其次 multi，再其它；同组内保持原始顺序
+      list.sort((a, b) => {
+        const rank = (l) => l === 'zh' ? 1 : l === 'multi' ? 2 : 3;
+        return rank(a.lang) - rank(b.lang);
+      });
+      return list;
+    };
     const host = document.createElement('div');
     host.className = 'en-dlg';
     host.style.cssText = 'position:fixed;inset:0;z-index:9500;pointer-events:auto';
+    // 系统声音（本机 speechSynthesis）
+    const synth = window.speechSynthesis;
+    const sysVoices = () => (synth?.getVoices?.() || []).map(v => ({ service:'System', voice:v.name, desc:v.name, lang:v.lang, styles:'', roles:'' }));
+    const tabHTML = SERVICES.map(([svc, label]) => {
+      const list = svc === 'System' ? sysVoices() : voicesOf(svc);
+      const opts = list.map(v => `<option value="${esc(v.voice)}" ${v.voice === speaker ? 'selected' : ''}>${esc(v.desc)}</option>`).join('');
+      const noRate = svc === 'Beats' || svc === 'System';   // 节奏音/系统禁用语速语调
+      const noPitch = svc === 'System' || svc === 'Beats' || svc === 'Tencent';
+      const rateVal = noRate ? 0 : rate, pitchVal = noPitch ? 0 : pitch;
+      const azure = svc === 'Azure' ? `
+        <div class="en-dlg-field"><label>风格<select class="select en-dlg-control" data-vc-style><option>general</option>${(list.find(v=>v.voice===speaker)?.styles||'').split(',').filter(Boolean).map(s=>`<option ${s===style?'selected':''}>${esc(s)}</option>`).join('')}</select></label></div>
+        <div class="en-dlg-field"><label>强度<input class="input en-dlg-control" type="number" step="0.1" min="0.1" max="2" data-vc-degree value="${esc(degree)}"></label></div>
+        <div class="en-dlg-field"><label>扮演<select class="select en-dlg-control" data-vc-role><option>Default</option>${(list.find(v=>v.voice===speaker)?.roles||'').split(',').filter(Boolean).map(s=>`<option ${s===roleplay?'selected':''}>${esc(s)}</option>`).join('')}</select></label></div>` : '';
+      return `<div class="en-vc-tab" data-vc-tab="${svc}" style="display:${svc === engine ? '' : 'none'}">
+        <div class="en-dlg-field en-vc-voice"><label>音源名：<select class="select en-dlg-control" data-vc-voice>${opts}</select></label><span class="en-vc-key" data-vc-key>${esc(speaker)}</span></div>
+        ${azure}
+        <div class="en-dlg-field"><label>语速：<input type="range" min="-500" max="500" step="10" value="${rateVal}" data-vc-rate ${noRate?'disabled':''}></label><input class="input en-dlg-control en-vc-num" type="number" min="-500" max="500" step="10" value="${rateVal}" data-vc-rate-num ${noRate?'disabled':''}></div>
+        <div class="en-dlg-field"><label>语调：<input type="range" min="-500" max="500" step="10" value="${pitchVal}" data-vc-pitch ${noPitch?'disabled':''}></label><input class="input en-dlg-control en-vc-num" type="number" min="-500" max="500" step="10" value="${pitchVal}" data-vc-pitch-num ${noPitch?'disabled':''}></div>
+      </div>`;
+    }).join('');
     host.innerHTML = `<div class="attr-mask" data-close="1"></div>
-      <div class="attr-dlg" role="dialog" aria-label="语音选择" style="width:min(560px,92vw)">
-        <div class="attr-head"><b>语音选择</b><span>${esc(name)} · ${esc(subtype)}</span><button data-close="1">×</button></div>
-        <div class="en-dlg-form en-dlg-pad">
-          <label class="en-dlg-field">引擎
-            <select class="select en-dlg-control" id="vcEngine">
-              ${['Aliyun', 'Azure', 'Tencent', 'Beats', 'System'].map((e) => `<option ${e === engine ? 'selected' : ''}>${e}</option>`).join('')}
-            </select></label>
-          <label class="en-dlg-field">音源 / 角色
-            <input class="input en-dlg-control en-dlg-mono-field" id="vcSpeaker" value="${esc(speaker)}" placeholder="例如 zh-CN-XiaoxiaoNeural / zhimi_emo"></label>
-          <div id="vcAzure" class="en-dlg-azure" style="display:${engine === 'Azure' ? 'grid' : 'none'}">
-            <label class="en-dlg-field">风格<input class="input en-dlg-control" id="vcStyle" value="${esc(style)}"></label>
-            <label class="en-dlg-field">程度<input class="input en-dlg-control" id="vcDegree" value="${esc(degree)}"></label>
-            <label class="en-dlg-field">角色扮演<input class="input en-dlg-control" id="vcRoleplay" value="${esc(roleplay)}"></label>
-          </div>
-          <datalist id="vcLocalVoices"></datalist>
-          <label class="en-dlg-field">试听内容<input id="vcSample" class="input en-dlg-control" maxlength="160" value="这场雨停了，我们就出发。"></label>
-          <div class="tiny" id="vcNotice"></div>
-        </div>
-        <div class="attr-foot"><button id="vcPlay">系统试听</button><button id="vcCopy">复制参数</button><span class="sp"></span>
-          <button data-close="1">取消</button><button id="vcClear">清除语音</button><button class="primary" id="vcOk">确定</button></div>
+      <div class="attr-dlg en-vc-dlg" role="dialog" aria-label="选择音源" style="width:min(560px,92vw)">
+        <div class="attr-head"><b>选择音源</b><span>${esc(name)} · ${esc(subtype)}</span><button data-close="1">×</button></div>
+        <div class="en-vc-services">${SERVICES.map(([svc, label]) => `<button data-vc-svc="${svc}" class="${svc === engine ? 'on' : ''}">${label}</button>`).join('')}</div>
+        <div class="en-vc-pad">${tabHTML}</div>
+        <fieldset class="en-vc-preview"><legend>测试文本</legend><textarea class="input" data-vc-sample rows="5" placeholder="在这里输入你想要合成的文本！">在这里输入你想要合成的文本！</textarea></fieldset>
+        <div class="tiny en-vc-notice" data-vc-notice></div>
+        <div class="attr-foot en-vc-foot"><button data-vc-ok class="primary">确定</button><button data-vc-play>试听</button><button data-vc-save>保存</button><button data-vc-copy>复制</button></div>
       </div>`;
     document.body.appendChild(host);
-    const synth=window.speechSynthesis, eng=host.querySelector('#vcEngine'), input=host.querySelector('#vcSpeaker'), notice=host.querySelector('#vcNotice');
-    let played=false;
-    const voices=()=>synth?.getVoices?.()||[];
-    const refresh=()=>{
-      const local=eng.value==='System';
-      host.querySelector('#vcAzure').style.display=eng.value==='Azure'?'grid':'none';
-      if(local)input.setAttribute('list','vcLocalVoices');else input.removeAttribute('list');
-      host.querySelector('#vcLocalVoices').innerHTML=voices().map(v=>`<option value="${esc(v.name)}">${esc(v.lang)}</option>`).join('');
-      input.placeholder=local?'从系统已安装的声音里选择':'例如 zh-CN-XiaoxiaoNeural / zhimi_emo';
-      notice.textContent=local?'这里只试听，生成录音请打开配音台。':'此引擎只保存参数；试听使用系统默认语音，不连接外部配音服务。';
+    const notice = host.querySelector('[data-vc-notice]');
+    let played = false, svc = engine;
+    const tab = (s) => host.querySelector(`[data-vc-tab="${s}"]`);
+    const sel = (s) => tab(s)?.querySelector('[data-vc-voice]');
+    const key = (s) => tab(s)?.querySelector('[data-vc-key]');
+    const clickSvc = (s) => {
+      svc = s;
+      host.querySelectorAll('[data-vc-svc]').forEach(b => b.classList.toggle('on', b.dataset.vcSvc === s));
+      host.querySelectorAll('[data-vc-tab]').forEach(p => p.style.display = p.dataset.vcTab === s ? '' : 'none');
+      notice.textContent = s === 'System' ? '系统音源：试听用本机语音；不连接外部服务。'
+        : s === 'Beats' ? '节奏音：用音效名（SE-音效）或节奏音；语速语调固定。'
+        : '此引擎只保存参数；试听使用系统默认语音，不连接外部配音服务。';
     };
-    const close = () => {synth?.removeEventListener?.('voiceschanged',refresh);if(played)MW.Sound.cancelSpeak();host.remove();};
-    host.querySelectorAll('[data-close]').forEach((b) => b.onclick = close);
-    synth?.addEventListener?.('voiceschanged',refresh);eng.onchange=refresh;refresh();
-    host.querySelector('#vcPlay').onclick=()=>{
-      const local=eng.value==='System', voice=input.value.trim(),text=host.querySelector('#vcSample').value.trim();
-      if(!text)return notice.textContent='请先填写试听内容。';
-      if(local&&voice&&!voices().some(v=>v.name===voice||v.voiceURI===voice))return notice.textContent='系统没有这个声音，请在音源列表重新选择。';
-      if(!MW.S.sound||!MW.S.volume)return notice.textContent='请先打开声音并调高音量。';
-      if(MW.S.playing)MW.pause();
-      played=!!MW.Sound.speak(text,name,charField(name,subtype,'SpeechRate'),charField(name,subtype,'PitchRate'),local?voice:'',true);
-      notice.textContent=played?'试听已提交 · '+(local&&voice?voice:'系统默认语音')+'，不会写入剧本。':'系统语音不可用，请检查本机语音设置。';
-    };
+    host.querySelectorAll('[data-vc-svc]').forEach(b => b.onclick = () => clickSvc(b.dataset.vcSvc));
+    // 音源下拉 → 显示 key + 刷新 Azure 风格/扮演
+    host.querySelectorAll('[data-vc-voice]').forEach(s => s.onchange = () => {
+      const s0 = s.closest('[data-vc-tab]').dataset.vcTab;
+      key(s0).textContent = s.value;
+      if (s0 === 'Azure') {
+        const v = voicesOf('Azure').find(x => x.voice === s.value);
+        const st = tab('Azure').querySelector('[data-vc-style]'), ro = tab('Azure').querySelector('[data-vc-role]');
+        st.innerHTML = '<option>general</option>' + (v?.styles||'').split(',').filter(Boolean).map(x=>`<option>${esc(x)}</option>`).join('');
+        ro.innerHTML = '<option>Default</option>' + (v?.roles||'').split(',').filter(Boolean).map(x=>`<option>${esc(x)}</option>`).join('');
+      }
+    });
+    // 滑块 ↔ 数字框同步
+    [['rate','rate-num'], ['pitch','pitch-num']].forEach(([a, b]) => {
+      host.querySelectorAll(`[data-vc-${a}]`).forEach(r => r.oninput = () => {
+        const t = r.closest('[data-vc-tab]');
+        const n = t.querySelector(`[data-vc-${b}]`); if (n) n.value = r.value;
+      });
+      host.querySelectorAll(`[data-vc-${b}]`).forEach(n => n.onchange = () => {
+        const t = n.closest('[data-vc-tab]');
+        const r = t.querySelector(`[data-vc-${a}]`); if (r) r.value = n.value;
+      });
+    });
     const build = () => {
-      const eng = host.querySelector('#vcEngine').value;
-      const sp = host.querySelector('#vcSpeaker').value.trim();
-      if (!sp) return '';
-      if (eng === 'Azure') return `Azure::${sp}:${host.querySelector('#vcStyle').value.trim() || 'Default'}:${host.querySelector('#vcDegree').value.trim() || '1.0'}:${host.querySelector('#vcRoleplay').value.trim() || 'Default'}`;
-      return `${eng}::${sp}`;
+      const v = sel(svc)?.value?.trim() || '';
+      if (!v) return '';
+      const rr = parseInt(tab(svc)?.querySelector('[data-vc-rate-num]')?.value, 10) || 0;
+      const pp = parseInt(tab(svc)?.querySelector('[data-vc-pitch-num]')?.value, 10) || 0;
+      // 写入角色表的 SpeechRate/PitchRate
+      setCharCell(name, subtype, 'SpeechRate', String(rr));
+      setCharCell(name, subtype, 'PitchRate', String(pp));
+      if (svc === 'Azure') {
+        const st = tab('Azure').querySelector('[data-vc-style]').value || 'general';
+        const dg = tab('Azure').querySelector('[data-vc-degree]').value || '1.0';
+        const rp = tab('Azure').querySelector('[data-vc-role]').value || 'Default';
+        return `Azure::${v}:${st}:${dg}:${rp}`;
+      }
+      return `${svc}::${v}`;
     };
-    host.querySelector('#vcOk').onclick = () => {
-      const v = build();
-      if (!v) return MW.toast('音源不能为空', 'warn');
-      setCharCell(name, subtype, 'Voice', v);
-      close(); render();
-      MW.toast('语音已写入角色表', 'ok', 1500);
+    const close = () => { synth?.removeEventListener?.('voiceschanged', clickSvc); if (played) MW.Sound.cancelSpeak(); host.remove(); };
+    host.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    synth?.addEventListener?.('voiceschanged', () => { // 系统声音异步到达时刷新「系统」标签
+      const s = tab('System'); if (!s) return;
+      const list = sysVoices(), box = s.querySelector('[data-vc-voice]');
+      box.innerHTML = list.map(v => `<option value="${esc(v.voice)}">${esc(v.desc)}</option>`).join('');
+      if (list.length) { box.value = list[0].voice; key('System').textContent = list[0].voice; }
+    });
+    clickSvc(engine);
+    host.querySelector('[data-vc-ok]').onclick = () => {
+      const v = build(); if (!v) return MW.toast('音源不能为空', 'warn');
+      setCharCell(name, subtype, 'Voice', v); close(); render(); MW.toast('语音已写入角色表', 'ok', 1500);
     };
-    host.querySelector('#vcClear').onclick = () => { setCharCell(name, subtype, 'Voice', 'NA'); close(); render(); };
-    host.querySelector('#vcCopy').onclick = () => copyText(build() || cur);
+    host.querySelector('[data-vc-copy]').onclick = () => {
+      const v = build() || cur;
+      copyText(v + '\t' + (tab(svc)?.querySelector('[data-vc-rate-num]')?.value || 0) + '\t' + (tab(svc)?.querySelector('[data-vc-pitch-num]')?.value || 0));
+    };
+    host.querySelector('[data-vc-play]').onclick = () => {
+      const text = host.querySelector('[data-vc-sample]').value.trim();
+      if (!text) return notice.textContent = '请先填写试听内容。';
+      if (!MW.S.sound || !MW.S.volume) return notice.textContent = '请先打开声音并调高音量。';
+      if (MW.S.playing) MW.pause();
+      const local = svc === 'System', voice = local ? sel('System')?.value : '';
+      played = !!MW.Sound.speak(text, name, parseInt(tab(svc)?.querySelector('[data-vc-rate-num]')?.value, 10) || 0, 0, local ? voice : '', true);
+      notice.textContent = played ? '试听已提交 · ' + (local && voice ? voice : '系统默认语音') + '，不会写入剧本。' : '系统语音不可用，请检查本机语音设置。';
+    };
+    host.querySelector('[data-vc-save]').onclick = () => {
+      const text = host.querySelector('[data-vc-sample]').value.trim();
+      if (!text) return notice.textContent = '请先填写试听内容。';
+      notice.textContent = '保存功能：请用「复制」取得参数，在配音台生成录音文件。';
+    };
   }
 
   function validCharName(s) {
@@ -3942,6 +4022,8 @@
       batchAdd: batchAdd,
       checkMedia: () => checkMediaMissing(),
       relocate: (preset) => openRelocateDialog(preset),
+      openTab: (t) => openTab(t),
+      openVoice: (name, subtype) => openVoiceChooser(name, subtype),
     },
   };
 })();
