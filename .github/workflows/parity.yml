@@ -17,7 +17,12 @@ on:
     - cron: '18 16 * * *'   # UTC 16:18 = 北京时间 00:18
 
 permissions:
-  contents: read
+  contents: write   # GITHUB_TOKEN 需写权限把每日 fuzz 台账提交回仓库
+
+# 同一分支的 parity run 串行，避免并发 run 同时写 fuzz_ledger.json 互相覆盖。
+concurrency:
+  group: parity-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   parity:
@@ -111,6 +116,23 @@ jobs:
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: python -B tools/parity/fuzz.py --n 200 --seed 42
+
+      - name: Persist fuzz ledger back to repo (self-contained, no local machine)
+        if: success() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        shell: pwsh
+        run: |
+          python -B tools/parity/ci_ledger.py
+          if ($LASTEXITCODE) { throw 'ci_ledger failed' }
+          git config user.name "parity-bot"
+          git config user.email "parity-bot@users.noreply.github.com"
+          git add tools/parity/fuzz_ledger.json
+          if (-not (git diff --cached --quiet)) {
+            $day = (python -c "import json;print(json.load(open('tools/parity/fuzz_failures.json',encoding='utf-8'))['date'])")
+            git commit -m "chore(parity): fuzz 台账 $day （CI 自动持久化）"
+            git push origin HEAD:tauri2
+          } else {
+            Write-Host "台账无变化，跳过提交"
+          }
 
       - name: Upload parity reports
         if: always()
