@@ -860,7 +860,9 @@
     const item=insertMenu?.cols[ci]?.items[ri];
     if (!item) return;
     const anchor = blockByLine(S.selection.line) || blockOf(A.anchor || A.preview.blockId);
-    const anchorLine = anchor ? anchor.line : (S.doc.rgl || '').split('\n').length - 1;
+    // 无锚点（未按行选中、刚进 AVG 等）时插到开头，绝不回退到末行——
+    // 否则「在开头加指令」会被插到剧本末尾并跳过去。
+    const anchorLine = anchor ? anchor.line : 0;
     if (item.act==='exp' || item.act==='pos') {
       closeMenus();if (!anchor?.parsed.speakers?.length) return MW.toast('先点一句对白','warn');
       if(item.act==='exp')MW.CharStage.openCharStudio(anchor.parsed.speakers[0].name);

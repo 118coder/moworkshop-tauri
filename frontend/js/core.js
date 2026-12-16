@@ -548,7 +548,9 @@
   MW.insertLine = (afterLine, text, label = '插入') => {
     let at = afterLine, inserted;
     const arr = lines();
-    if (!at || at <= 0) at = arr.length;
+    // 0 = 插到开头（见 panels.js 插背景到最前）；仅「未指定」才回退末尾。
+    // 旧写法 !at 把 0 当末尾，导致「在开头插入」跳到结尾。
+    if (at == null || !Number.isFinite(Number(at))) at = arr.length;
     // 默认插到结尾注释 #e 之前
     return mutateScript((a) => {
       let idx = clamp(at, 0, a.length);
