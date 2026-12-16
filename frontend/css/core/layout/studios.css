@@ -85,6 +85,12 @@ body[data-mode="stage"] #perfStudio {grid-template-columns:clamp(308px,25vw,438p
 @media(max-width:900px){.mw-cast{grid-template-columns:minmax(0,1fr)}}
 .mw-cast-grid img,.mw-cast-preview img {display:block;object-fit:contain;width:100%;height:108px}
 .mw-cast-preview img {height:34vh}
+/* 表情差分：身体 filepath + 眼睛 eyepath 精确叠加，显示真实表情 */
+.mw-face {position:relative;display:block;width:100%}
+.mw-face > img:not(.overlay) {width:100%}
+.mw-face > img.overlay {position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.mw-cast-grid .mw-face > img {height:108px}
+.mw-cast-preview .mw-face > img {height:34vh}
 .mw-cast-form {display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
 .mw-cast-form :is(input,select) {min-width:90px;flex:1}
 @media(max-width:1180px){
