@@ -10,6 +10,7 @@
 import argparse
 import datetime
 import json
+import os
 import random
 import subprocess
 import sys
@@ -106,34 +107,40 @@ def main():
         ran += 1
         if pd.returncode:
             failures.append({"case": case, "reason": "diff", "differences": pd.stdout[-600:]})
+    today = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date().isoformat()
     out = PARITY / "fuzz_failures.json"
-    out.write_text(json.dumps({"n": args.n, "ran": ran, "seed": args.seed,
-                               "failures": failures}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    out.write_text(json.dumps({"date": today, "n": args.n, "ran": ran, "seed": args.seed,
+                               "failures": failures}, ensure_ascii=False, indent=2) + "\n",
+                   encoding="utf-8")
 
     # 7 天无新失败验收：每次运行追加一条带日期的台账记录，去重同一天只保留最新。
-    # 不依赖 GitHub schedule（实测从未触发）；每次 push 也跑，确保持续积累。
+    # 本地直接写台账；CI runner 上不写（写了也不会回仓库），改由每日 automation
+    # 从 artifact 读 fuzz_failures.json 并合并进仓库台账，确保跨天真正持久化。
+    in_ci = os.environ.get("CI", "").lower() in ("true", "1")
     ledger_path = PARITY / "fuzz_ledger.json"
-    today = datetime.date.today().isoformat()
-    ledger = []
-    if ledger_path.is_file():
-        try:
-            ledger = json.loads(ledger_path.read_text(encoding="utf-8")).get("runs", [])
-        except Exception:
-            ledger = []
-    ledger = [r for r in ledger if r.get("date") != today]
-    ledger.append({"date": today, "seed": args.seed, "n": args.n, "ran": ran,
-                   "failures": len(failures), "ok": not failures})
-    ledger.sort(key=lambda r: r["date"])
-    distinct_ok_days = sorted({r["date"] for r in ledger if r["ok"]})
-    ledger_path.write_text(json.dumps({
-        "runs": ledger,
-        "consecutive_ok_days": len(consecutive_ok_streak(distinct_ok_days)),
-        "ok_days": distinct_ok_days,
-        "note": "每天至少一次 fuzz 全绿即记一天；连续 7 天满足验收第 4 条。",
-    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    distinct_ok_days = []
+    if not in_ci:
+        ledger = []
+        if ledger_path.is_file():
+            try:
+                ledger = json.loads(ledger_path.read_text(encoding="utf-8")).get("runs", [])
+            except Exception:
+                ledger = []
+        ledger = [r for r in ledger if r.get("date") != today]
+        ledger.append({"date": today, "seed": args.seed, "n": args.n, "ran": ran,
+                       "failures": len(failures), "ok": not failures})
+        ledger.sort(key=lambda r: r["date"])
+        distinct_ok_days = sorted({r["date"] for r in ledger if r["ok"]})
+        ledger_path.write_text(json.dumps({
+            "runs": ledger,
+            "consecutive_ok_days": len(consecutive_ok_streak(distinct_ok_days)),
+            "ok_days": distinct_ok_days,
+            "note": "每天至少一次 fuzz 全绿即记一天；连续 7 天满足验收第 4 条。",
+        }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    print(f"fuzz 生成 {args.n} 组，有效 {ran} 组，失败 {len(failures)} 组")
-    print(f"连续全绿天数：{len(distinct_ok_days)}")
+    print(f"fuzz 生成 {args.n} 组，有效 {ran} 组，失败 {len(failures)} 组 ({today})")
+    if distinct_ok_days:
+        print(f"连续全绿天数：{len(consecutive_ok_streak(distinct_ok_days))}")
     for f in failures[:5]:
         print("  失败:", f["case"]["id"], f["reason"])
     # 清理临时目录（不留缓存）
