@@ -62,7 +62,7 @@ jobs:
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python -B tools/release_update.py --artifacts-dir artifacts --notes "自动构建发行包"
+        run: python -B tools/release_update.py --artifacts-dir artifacts --notes "Automated build"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

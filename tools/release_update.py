@@ -22,6 +22,13 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+# Windows CI 控制台默认 cp1252，print 中文会抛 charmap 编码错误。
+try:
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.stderr.reconfigure(encoding='utf-8')
+except Exception:
+    pass
+
 REPO = '118coder/moworkshop-tauri'
 API = 'https://api.github.com'
 UPLOADS = 'https://uploads.github.com'
