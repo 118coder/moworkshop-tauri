@@ -12,10 +12,10 @@ use tauri_plugin_dialog::DialogExt;
 /// `kind`: image | audio | font | any；`multiple`: 是否多选。
 #[tauri::command]
 async fn pick_files(app: tauri::AppHandle, kind: String, multiple: bool) -> Vec<String> {
-    use tauri_plugin_dialog::FileDialogBuilder;
-    let mut d = app.dialog().file();
-    let mut b: FileDialogBuilder = d.begin();
-    b = b.title(match kind.as_str() {
+    // app.dialog().file() 本身就是 FileDialogBuilder，无需 begin()。
+    // 官方推荐：在 #[tauri::command] async fn 里用 blocking_* 版本（运行于阻塞线程池）。
+    let mut b = app.dialog().file();
+    b = b.set_title(match kind.as_str() {
         "image" => "选择图片",
         "audio" => "选择音频",
         "font" => "选择字体",
@@ -27,12 +27,14 @@ async fn pick_files(app: tauri::AppHandle, kind: String, multiple: bool) -> Vec<
         "font" => b.add_filter("字体", &["ttf", "otf"]),
         _ => b,
     };
-    let picked = if multiple { b.pick_files().await } else { b.pick_file().await };
-    picked.unwrap_or_default()
-        .into_iter()
-        .filter_map(|p| p.into_path().ok())
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect()
+    let paths: Vec<PathBuf> = if multiple {
+        b.blocking_pick_files().unwrap_or_default()
+            .into_iter().filter_map(|p| p.into_path().ok()).collect()
+    } else {
+        b.blocking_pick_file()
+            .and_then(|p| p.into_path().ok()).into_iter().collect()
+    };
+    paths.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
 }
 
 /// 检查是否有新版本（只读，不下载）。
