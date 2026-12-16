@@ -10,7 +10,7 @@
   "media": {
     "格": {
       "class": "PosGrid",
-      "size": "<bound method PosGrid.size of <core.FreePos.PosGrid object at 0x000001FBAC6C6C00>>",
+      "size": "<bound method PosGrid.size of <core.FreePos.PosGrid object at 0x0000017AB4C56A80>>",
       "pos": [
         100,
         100

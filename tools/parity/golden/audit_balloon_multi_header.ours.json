@@ -1,0 +1,250 @@
+{
+  "case": "audit_balloon_multi_header",
+  "engine": "moworkshop-rust",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "头1": {
+      "class": "Text",
+      "args": {
+        "fontsize": 30,
+        "line_limit": 8
+      }
+    },
+    "头2": {
+      "class": "Text",
+      "args": {
+        "fontsize": 24,
+        "line_limit": 6
+      }
+    },
+    "主": {
+      "class": "Text",
+      "args": {
+        "fontsize": 40,
+        "line_limit": 12
+      }
+    },
+    "气": {
+      "class": "Balloon",
+      "args": {
+        "filepath": "empty",
+        "Main_Text": "主",
+        "Header_Text": [
+          "头1",
+          "头2"
+        ],
+        "pos": [
+          50,
+          60
+        ],
+        "mt_pos": [
+          11,
+          22
+        ],
+        "ht_pos": [
+          [
+            100,
+            110
+          ],
+          [
+            200,
+            210
+          ]
+        ],
+        "line_distance": 1.8,
+        "line_num_est": 5
+      }
+    }
+  },
+  "media_defs": {
+    "头1": {
+      "class": "Text",
+      "args": {
+        "fontsize": 30,
+        "line_limit": 8
+      }
+    },
+    "头2": {
+      "class": "Text",
+      "args": {
+        "fontsize": 24,
+        "line_limit": 6
+      }
+    },
+    "主": {
+      "class": "Text",
+      "args": {
+        "fontsize": 40,
+        "line_limit": 12
+      }
+    },
+    "气": {
+      "class": "Balloon",
+      "args": {
+        "filepath": "empty",
+        "Main_Text": "主",
+        "Header_Text": [
+          "头1",
+          "头2"
+        ],
+        "pos": [
+          50,
+          60
+        ],
+        "mt_pos": [
+          11,
+          22
+        ],
+        "ht_pos": [
+          [
+            100,
+            110
+          ],
+          [
+            200,
+            210
+          ]
+        ],
+        "line_distance": 1.8,
+        "line_num_est": 5
+      }
+    }
+  },
+  "media_defs_raw": {
+    "头1": {
+      "class": "Text",
+      "args": {
+        "fontsize": 30,
+        "line_limit": 8
+      }
+    },
+    "头2": {
+      "class": "Text",
+      "args": {
+        "fontsize": 24,
+        "line_limit": 6
+      }
+    },
+    "主": {
+      "class": "Text",
+      "args": {
+        "fontsize": 40,
+        "line_limit": 12
+      }
+    },
+    "气": {
+      "class": "Balloon",
+      "args": {
+        "filepath": "empty",
+        "Main_Text": "$主",
+        "Header_Text": [
+          "$头1",
+          "$头2"
+        ],
+        "pos": [
+          50,
+          60
+        ],
+        "mt_pos": [
+          11,
+          22
+        ],
+        "ht_pos": [
+          [
+            100,
+            110
+          ],
+          [
+            200,
+            210
+          ]
+        ],
+        "line_distance": 1.8,
+        "line_num_est": 5
+      }
+    }
+  },
+  "media_semantics": {
+    "主": {
+      "class": "Text"
+    },
+    "头1": {
+      "class": "Text"
+    },
+    "头2": {
+      "class": "Text"
+    },
+    "气": {
+      "class": "Balloon",
+      "scale": 1.0,
+      "pos": [
+        50.0,
+        60.0
+      ],
+      "size": [
+        1920.0,
+        1080.0
+      ],
+      "origin_size": [
+        1920.0,
+        1080.0
+      ],
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              50.0,
+              60.0
+            ],
+            "scale": [
+              1970.0,
+              1140.0
+            ]
+          }
+        },
+        "blue": {
+          "b0": {
+            "mt_pos": [
+              11.0,
+              22.0
+            ],
+            "mt_end": [
+              491.0,
+              382.0
+            ]
+          },
+          "b1": {
+            "ht_pos": [
+              100.0,
+              110.0
+            ],
+            "ht_end": [
+              340.0,
+              155.0
+            ]
+          },
+          "b2": {
+            "ht_pos": [
+              200.0,
+              210.0
+            ],
+            "ht_end": [
+              344.0,
+              246.0
+            ]
+          }
+        }
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

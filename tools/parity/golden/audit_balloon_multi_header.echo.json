@@ -1,0 +1,244 @@
+{
+  "case": "audit_balloon_multi_header",
+  "engine": "echo-studio-source",
+  "statements": [
+    {
+      "index": 0,
+      "type": "dialog"
+    }
+  ],
+  "media": {
+    "头1": {
+      "class": "Text",
+      "filepath": "E:/网页小工具/摸工坊/tools/parity/echo_snapshot/assets/SourceHanSansCN-Regular.otf",
+      "size": 30,
+      "get_pos": {}
+    },
+    "头2": {
+      "class": "Text",
+      "filepath": "E:/网页小工具/摸工坊/tools/parity/echo_snapshot/assets/SourceHanSansCN-Regular.otf",
+      "size": 24,
+      "get_pos": {}
+    },
+    "主": {
+      "class": "Text",
+      "filepath": "E:/网页小工具/摸工坊/tools/parity/echo_snapshot/assets/SourceHanSansCN-Regular.otf",
+      "size": 40,
+      "get_pos": {}
+    },
+    "气": {
+      "class": "Balloon",
+      "filepath": null,
+      "scale": 1.0,
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "pos": "(50,60)",
+      "mt_pos": [
+        11,
+        22
+      ],
+      "ht_pos": [
+        [
+          100,
+          110
+        ],
+        [
+          200,
+          210
+        ]
+      ],
+      "line_distance": 1.8,
+      "line_num_est": 5,
+      "align": "left",
+      "vertical_align": "top",
+      "head_align": [
+        "left",
+        "left"
+      ],
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              50,
+              60
+            ],
+            "scale": [
+              1970,
+              1140
+            ]
+          }
+        },
+        "blue": {
+          "b0": {
+            "mt_pos": [
+              11,
+              22
+            ],
+            "mt_end": [
+              491,
+              382.0
+            ]
+          },
+          "b1": {
+            "ht_pos": [
+              100,
+              110
+            ],
+            "ht_end": [
+              340,
+              155.0
+            ]
+          },
+          "b2": {
+            "ht_pos": [
+              200,
+              210
+            ],
+            "ht_end": [
+              344,
+              246.0
+            ]
+          }
+        }
+      }
+    }
+  },
+  "media_defs": {
+    "头1": {
+      "class": "Text",
+      "args": {
+        "fontsize": 30,
+        "line_limit": 8
+      }
+    },
+    "头2": {
+      "class": "Text",
+      "args": {
+        "fontsize": 24,
+        "line_limit": 6
+      }
+    },
+    "主": {
+      "class": "Text",
+      "args": {
+        "fontsize": 40,
+        "line_limit": 12
+      }
+    },
+    "气": {
+      "class": "Balloon",
+      "args": {
+        "filepath": "empty",
+        "Main_Text": "主",
+        "Header_Text": [
+          "头1",
+          "头2"
+        ],
+        "pos": [
+          50,
+          60
+        ],
+        "mt_pos": [
+          11,
+          22
+        ],
+        "ht_pos": [
+          [
+            100,
+            110
+          ],
+          [
+            200,
+            210
+          ]
+        ],
+        "line_distance": 1.8,
+        "line_num_est": 5
+      }
+    }
+  },
+  "media_semantics": {
+    "头1": {
+      "class": "Text"
+    },
+    "头2": {
+      "class": "Text"
+    },
+    "主": {
+      "class": "Text"
+    },
+    "气": {
+      "class": "Balloon",
+      "scale": 1.0,
+      "pos": [
+        50.0,
+        60.0
+      ],
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              50,
+              60
+            ],
+            "scale": [
+              1970,
+              1140
+            ]
+          }
+        },
+        "blue": {
+          "b0": {
+            "mt_pos": [
+              11,
+              22
+            ],
+            "mt_end": [
+              491,
+              382.0
+            ]
+          },
+          "b1": {
+            "ht_pos": [
+              100,
+              110
+            ],
+            "ht_end": [
+              340,
+              155.0
+            ]
+          },
+          "b2": {
+            "ht_pos": [
+              200,
+              210
+            ],
+            "ht_end": [
+              344,
+              246.0
+            ]
+          }
+        }
+      }
+    }
+  },
+  "config": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  }
+}

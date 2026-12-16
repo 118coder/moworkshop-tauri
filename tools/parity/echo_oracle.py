@@ -130,6 +130,7 @@ def main():
             # 我方内核快照导出 green.g0（绿点右下角）；blue.b0/b1 是主/头文本锚点，
             # 完整保存在 media 字段供审计，语义快照层只比 green 保持同构。
             green = gp.get("green", {}) if isinstance(gp, dict) else {}
+            blue = gp.get("blue", {}) if isinstance(gp, dict) else {}
             # 色键/空图 Bubble 的 obj.pos 是 None，但 get_pos.g0.pos 是真实实例化位置；
             # 与摸工坊内核快照统一取 g0.pos 作为 pos 锚点。
             g0 = green.get("g0", {}) if isinstance(green, dict) else {}
@@ -148,7 +149,7 @@ def main():
                 "pos": pos_pair,
                 "size": info.get("size"),
                 "origin_size": info.get("origin_size"),
-                "get_pos": {"green": green} if green else {},
+                "get_pos": ({"green": green} if green else {}) | ({"blue": blue} if blue else {}),
             }
             # 内核对 Bubble/DynamicBubble 导出 line_distance / mt_pos / ht_pos（默认值 0/1.5）。
             # Echo 的这三个字段是标量或 (x,y) 元组；Balloon 的 ht_pos 是列表，已因 cls 不在集合中被跳过。

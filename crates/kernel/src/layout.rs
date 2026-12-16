@@ -1056,14 +1056,65 @@ pub fn media_semantics_snapshot_with_sizes(
             info["size"] = json!(null);
             info["origin_size"] = json!(null);
         }
-        // get_pos：Echo g0 = pos + size（绿点右下角）。
+        // get_pos：Echo g0 = pos + size（绿点右下角）；blue.b0/b1.. 为文本锚点。
+        let mut gp = json!({});
         if let (Some((px, py)), Some(sz)) = (pos, size) {
-            info["get_pos"] = json!({
-                "green": {"g0": {"pos": [px, py], "scale": [px + sz[0], py + sz[1]]}}
-            });
-        } else {
-            info["get_pos"] = json!({});
+            gp["green"] = json!({"g0": {"pos": [px, py], "scale": [px + sz[0], py + sz[1]]}});
         }
+        // 气泡蓝锚点，严格对齐 Medias.py 三类 get_pos：
+        // - Bubble: b0 = Main_Text 矩形（默认 Text(40,20)、mt_pos=(0,0)，总有）；b1 = 单个 Header_Text 矩形。
+        // - Balloon: b0 + b1..bn（Header_Text 为列表，每个真实 Text 头一个）。
+        // - DynamicBubble: 无 b0（主文本锚点走 magenta.m0）；仅 b1 = 单个 Header_Text 矩形。
+        // b0: mt_pos → [mt_pos.x + line_limit*fs, mt_pos.y + line_distance*fs*line_num_est]
+        // bN: ht_pos[i] → [ht_pos[i].x + line_limit*fs, ht_pos[i].y + fs*1.5]；ht_pos 缺省 (0,0)。
+        if matches!(m.media_type.as_str(), "Bubble" | "Balloon" | "DynamicBubble") {
+            let mut blue = serde_json::Map::new();
+            if m.media_type != "DynamicBubble" {
+                let mt = m.args.get("mt_pos").and_then(value_pair).unwrap_or((0.0, 0.0));
+                let (fs, ll) = m.s("Main_Text")
+                    .and_then(|r| text_media(project, r))
+                    .map(|t| (
+                        t.f("fontsize").or_else(|| t.f("font_size")).unwrap_or(40.0),
+                        t.i("line_limit").unwrap_or(20) as f64,
+                    ))
+                    .unwrap_or((40.0, 20.0));
+                let ld = m.f("line_distance").unwrap_or(1.5);
+                let lne = m.f("line_num_est").unwrap_or(4.0);
+                blue.insert("b0".into(), json!({
+                    "mt_pos": [mt.0, mt.1],
+                    "mt_end": [mt.0 + ll * fs, mt.1 + ld * fs * lne],
+                }));
+            }
+            // Header 锚点：Balloon 取列表，Bubble/DynamicBubble 取单个引用。
+            let refs: Vec<String> = if m.media_type == "Balloon" {
+                string_list(m, "Header_Text")
+            } else {
+                m.s("Header_Text").into_iter().map(String::from).collect()
+            };
+            let hts: Vec<(f64, f64)> = if m.media_type == "Balloon" {
+                m.args.get("ht_pos").and_then(|v| v.as_array())
+                    .map(|a| a.iter().map(|x| value_pair(x).unwrap_or((0.0, 0.0))).collect())
+                    .unwrap_or_default()
+            } else {
+                vec![m.args.get("ht_pos").and_then(value_pair).unwrap_or((0.0, 0.0))]
+            };
+            for (i, &(hx, hy)) in hts.iter().enumerate() {
+                if let Some(href) = refs.get(i) {
+                    if let Some(t) = text_media(project, href) {
+                        let fs = t.f("fontsize").or_else(|| t.f("font_size")).unwrap_or(40.0);
+                        let ll = t.i("line_limit").unwrap_or(20) as f64;
+                        blue.insert(format!("b{}", i + 1), json!({
+                            "ht_pos": [hx, hy],
+                            "ht_end": [hx + ll * fs, hy + fs * 1.5],
+                        }));
+                    }
+                }
+            }
+            if !blue.is_empty() {
+                gp["blue"] = json!(blue);
+            }
+        }
+        info["get_pos"] = gp;
         // 气泡排版语义：line_distance / mt_pos（Balloon 的 ht_pos 是列表，此处只取单值气泡）。
         if matches!(m.media_type.as_str(), "Bubble" | "DynamicBubble") {
             info["line_distance"] = json!(m.f("line_distance").unwrap_or(1.5));

@@ -1,0 +1,7 @@
+{
+  "id": "audit_balloon_multi_header",
+  "rgl": "[KP]:你好\n",
+  "media": "头1 = Text(fontsize=30,line_limit=8)\n头2 = Text(fontsize=24,line_limit=6)\n主 = Text(fontsize=40,line_limit=12)\n气 = Balloon(filepath='empty',Main_Text=主,Header_Text=[头1,头2],pos=(50,60),mt_pos=(11,22),ht_pos=[(100,110),(200,210)],line_distance=1.8,line_num_est=5)\n",
+  "chars": [{"Name":"KP","Subtype":"default","Animation":"NA","Bubble":"NA","Voice":"NA","SpeechRate":0,"PitchRate":0}],
+  "focus": ["media_defs","statements","media_semantics"]
+}

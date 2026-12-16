@@ -1,5 +1,11 @@
 [
   {
+    "case": "audit_balloon_multi_header",
+    "ok": true,
+    "focus": "media_defs,statements,media_semantics",
+    "report": "tools\\parity\\golden\\audit_balloon_multi_header.report.json"
+  },
+  {
     "case": "cmd_blank",
     "ok": true,
     "focus": "statements",

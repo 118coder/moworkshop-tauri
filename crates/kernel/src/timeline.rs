@@ -4333,4 +4333,37 @@ mod tests {
         assert!((g_native.line_distance - 1.2).abs() < 1e-6);
         assert_eq!(crate::layout::background_key(&p, "透明背景"), "empty");
     }
+
+    #[test]
+    fn echo_bubble_blue_anchors_match_source_rules() {
+        // 绑定 Echo Medias.py: Bubble.get_pos / Balloon.get_pos / DynamicBubble.get_pos。
+        // F1 审计缺口：blue.b0/b1..bn 曾完全未进语义快照，这里固化三类锚点规则防回归。
+        let mut p = project_of("[旁白]:测试\n");
+        p.media = crate::media::parse_media_def(
+            "主 = Text(fontsize=40,line_limit=12)\n\
+             头1 = Text(fontsize=30,line_limit=8)\n\
+             头2 = Text(fontsize=24,line_limit=6)\n\
+             普 = Bubble(filepath='empty',Main_Text=$主,Header_Text=$头1,mt_pos=(11,22),ht_pos=(100,110),line_distance=1.8,line_num_est=5)\n\
+             多 = Balloon(filepath='empty',Main_Text=$主,Header_Text=[$头1,$头2],mt_pos=(11,22),ht_pos=[(100,110),(200,210)],line_distance=1.8,line_num_est=5)\n\
+             动 = DynamicBubble(filepath='empty',Main_Text=$主,Header_Text=$头1,mt_pos=(11,22),mt_end=(30,40),ht_pos=(100,110),line_distance=1.8,line_num_est=5)\n",
+        )
+        .unwrap();
+        let snap = crate::layout::media_semantics_snapshot(&p);
+
+        // Bubble: b0 = [11+12*40, 22+1.8*40*5] = [491,382]; b1 = [100+8*30,110+30*1.5]=[340,155]
+        let b = &snap["普"]["get_pos"]["blue"];
+        assert_eq!(b["b0"]["mt_end"], serde_json::json!([491.0, 382.0]));
+        assert_eq!(b["b1"]["ht_end"], serde_json::json!([340.0, 155.0]));
+
+        // Balloon: b0 + 两个头锚点；b2 = [200+6*24,210+24*1.5]=[344,246]
+        let ba = &snap["多"]["get_pos"]["blue"];
+        assert_eq!(ba["b0"]["mt_end"], serde_json::json!([491.0, 382.0]));
+        assert_eq!(ba["b1"]["ht_end"], serde_json::json!([340.0, 155.0]));
+        assert_eq!(ba["b2"]["ht_end"], serde_json::json!([344.0, 246.0]));
+
+        // DynamicBubble: 无 b0（主文本锚点走 magenta.m0），只有 b1。
+        let dy = &snap["动"]["get_pos"]["blue"];
+        assert!(dy.get("b0").is_none(), "DynamicBubble 不得导出 b0");
+        assert_eq!(dy["b1"]["ht_end"], serde_json::json!([340.0, 155.0]));
+    }
 }
