@@ -611,7 +611,9 @@
 
   function spriteMouthTick(mouthLen, meta, fps, relF) {
     if (mouthLen <= 1) return 0;
-    if (!meta?.voiceAsset) return Math.floor(Math.max(0, relF)) % mouthLen;
+    // 回声工坊 Sprite.get_tick（core/Sprite.py:54）：audio is None 时口型常驻帧 0。
+    // 没有语音就绝不循环张嘴——否则同屏次要角色会「跟着一起说话」。
+    if (!meta?.voiceAsset) return 0;
     const envRec = voiceEnvelope(meta.voiceAsset, fps, meta.tick || 1);
     const db = envRec?.env;
     if (!db || !db.length) return 0;
@@ -701,7 +703,12 @@
       }
       if (sm.mouth) {
         const mLen = Math.max(1, wcMouth?.frames?.length || 1);
-        const mTick = spriteMouthTick(mLen, sm, fps, relF);
+        // 回声工坊原生规则（core/ScriptParser.py:1706）：精灵立绘仅 char_set 首个角色、
+        // 且该行带星标语音时才由 audio 驱动口型；其余角色口型常驻帧 0（闭嘴沉默）。
+        // sp.primary 已由 featured 判定为「对话中的说话角色」，非说话角色一律不张嘴。
+        const mTick = (sp.primary && sm.voiceAsset)
+          ? spriteMouthTick(mLen, sm, fps, relF)
+          : 0;
         const mouthImg = resolveAnimAsset(sm.mouth, mTick);
         if (mouthImg) drawSpriteBitmap(g, sp, pal, mouthImg, x, y);
       }
@@ -3185,6 +3192,10 @@
     /** 回声工坊 Sprite 眨眼时序（只读语义探针）：eyeLen 帧序列 + 正态间隔，供 parity 验收。 */
     blinkTick: (eyeLen, meanSec, stdSec, fps, localF, seedKey) =>
       spriteBlinkTick(eyeLen, meanSec, stdSec, fps, localF, seedKey),
+    /** 回声工坊 Sprite 口型时序（只读语义探针）：
+     *  无语音或非说话角色口型恒帧 0（core/Sprite.py:54）；供 parity 验证「仅首个角色说话」。 */
+    mouthTick: (mouthLen, meta, fps, relF) =>
+      spriteMouthTick(mouthLen, meta, fps, relF),
     /** 把任意时间点 t 的完整 1920×1080 场景缩放到目标 canvas（供右键剧本预览等无副作用复用） */
     renderFrame(dest, t, opts = {}) {
       if (!dest || !MW.S.doc || !MW.S.tl) return false;

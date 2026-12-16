@@ -4366,4 +4366,45 @@ mod tests {
         assert!(dy.get("b0").is_none(), "DynamicBubble 不得导出 b0");
         assert_eq!(dy["b1"]["ht_end"], serde_json::json!([340.0, 155.0]));
     }
+
+    /// 回声工坊原生规则（core/ScriptParser.py:1706）：精灵立绘仅 char_set 首个角色、
+    /// 且该行带星标语音时才由 audio 驱动口型；同屏次要角色口型常驻帧 0（闭嘴沉默）。
+    /// 内核必须保证只有 primary 拿到 voice_asset，前端据此驱动嘴型。
+    #[test]
+    fn echo_only_first_sprite_speaks_when_two_characters() {
+        let script = "[店长,莫卡]:两人同屏{'@/voice/lead.wav';*20}\n";
+        let mut p = project_of(script);
+        p.media = crate::media::parse_media_def(
+            "店立 = Sprite(filepath='@/sp/lead.png',eyepath='@/sp/eye.png',mouthpath='@/sp/mouth.png',pos=(100,40))\n\
+             莫立 = Sprite(filepath='@/sp/second.png',eyepath='@/sp/eye.png',mouthpath='@/sp/mouth.png',pos=(900,40))",
+        )
+        .unwrap();
+        p.characters = crate::media::parse_char_table_tsv(
+            "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n\
+             店长\tdefault\t店立\tNA\t\t0\t0\n\
+             莫卡\tdefault\t莫立\tNA\t\t0\t0",
+        )
+        .unwrap();
+        let mut d = Diagnostics::default();
+        let tl = compile(&p, &mut d);
+        let seg = tl.segments.iter().find(|s| s.line == 1 && s.kind == "dialog").unwrap();
+        let lead = seg.scene.sprites.iter().find(|s| s.name == "店长").unwrap();
+        let second = seg.scene.sprites.iter().find(|s| s.name == "莫卡").unwrap();
+
+        // 说话人列表保留两人（供陪衬立绘/高亮用），但只有第一个是 primary。
+        let speakers: Vec<&str> = seg.dialogue.as_ref().unwrap().speakers.iter()
+            .map(|s| s.name.as_str()).collect();
+        assert_eq!(speakers, vec!["店长", "莫卡"]);
+        assert!(lead.primary, "第一个角色必须是说话角色");
+        assert!(!second.primary, "第二个角色必须是陪衬，不得说话");
+
+        // 口型资源两人都有（都画立绘），但语音只给第一个角色。
+        assert_eq!(lead.sprite_meta.as_ref().unwrap().mouth, "@/sp/mouth.png");
+        assert_eq!(second.sprite_meta.as_ref().unwrap().mouth, "@/sp/mouth.png");
+        assert_eq!(lead.sprite_meta.as_ref().unwrap().voice_asset, "@/voice/lead.wav",
+            "说话角色应带语音以驱动口型");
+        assert_eq!(second.sprite_meta.as_ref().unwrap().voice_asset, "",
+            "次要角色绝不能带语音，否则前端会让它张嘴说话");
+        assert_eq!(second.sprite_meta.as_ref().unwrap().voice_delay, 0);
+    }
 }
