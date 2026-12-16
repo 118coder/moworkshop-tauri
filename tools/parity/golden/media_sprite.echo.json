@@ -55,6 +55,38 @@
       }
     }
   },
+  "media_semantics": {
+    "角": {
+      "class": "Sprite",
+      "scale": 1.0,
+      "pos": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        456,
+        456
+      ],
+      "origin_size": [
+        456,
+        456
+      ],
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              456,
+              456
+            ]
+          }
+        }
+      }
+    }
+  },
   "config": {
     "width": 1920,
     "height": 1080,

@@ -4227,6 +4227,49 @@ mod tests {
     }
 
     #[test]
+    fn echo_media_semantics_snapshot_matches_echo_instance_rules() {
+        // 与 tools/parity/echo_oracle.py 的 media 字段同构：Echo 自身实例化后的真实语义。
+        let mut p = project_of("[旁白]:测试\n");
+        p.media = crate::media::parse_media_def(
+            "空泡 = Bubble(filepath='empty',scale=2,pos=(100,200),mt_pos=(10,20))\n\
+             空背景 = Background(filepath='black')\n\
+             空立绘 = Animation(filepath='empty',pos=(5,6))\n",
+        )
+        .unwrap();
+        let mut sizes = BTreeMap::new();
+        sizes.insert("真实立绘".to_string(), (456.0, 456.0));
+        p.media.push(crate::model::MediaObject {
+            name: "真实立绘".into(),
+            media_type: "Animation".into(),
+            args: serde_json::json!({"filepath": "@/a.png", "scale": 0.5, "pos": [10, 20]})
+                .as_object()
+                .unwrap()
+                .clone(),
+        });
+        let snap = crate::layout::media_semantics_snapshot_with_sizes(&p, &sizes);
+
+        let bubble = &snap["空泡"];
+        assert_eq!(bubble["class"], "Bubble");
+        assert_eq!(bubble["scale"], 1.0, "empty 气泡强制 scale=1.0");
+        assert_eq!(bubble["size"], serde_json::json!([1920.0, 1080.0]));
+        assert_eq!(bubble["get_pos"]["green"]["g0"]["scale"], serde_json::json!([2020.0, 1280.0]));
+        assert_eq!(bubble["mt_pos"], serde_json::json!([10.0, 20.0]));
+
+        let bg = &snap["空背景"];
+        assert_eq!(bg["scale"], 1.0);
+        assert_eq!(bg["get_pos"]["green"]["g0"]["pos"], serde_json::json!([0.0, 0.0]));
+
+        // Animation(filepath='empty') 走 load_emtpy()，造 0×0 空图（不是舞台尺寸）。
+        let anim_empty = &snap["空立绘"];
+        assert_eq!(anim_empty["size"], serde_json::json!([0.0, 0.0]));
+
+        // 真实图片：size = 原图 × scale（Echo MediaObj.zoom），g0 = pos + size。
+        let anim = &snap["真实立绘"];
+        assert_eq!(anim["size"], serde_json::json!([228.0, 228.0]));
+        assert_eq!(anim["get_pos"]["green"]["g0"]["scale"], serde_json::json!([238.0, 248.0]));
+    }
+
+    #[test]
     fn echo_empty_bubble_and_background_semantics_match_source() {
         let script = "<background>:bg_pos\n[bubble]:empty_dlg(\"\", \"\")\n[莫卡]:测试台词\n";
         let mut p = project_of(script);

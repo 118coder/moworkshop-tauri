@@ -2,7 +2,7 @@
 //! 前端是独立静态站点，通过 JSON API 与内核通信（前后端分离，可直接换成 Tauri 壳）。
 use moworkshop_kernel::{
     boardcast as kboardcast, build as kernel_build, catalog as kernel_catalog, export as kexport,
-    importer, media as kmedia, model::*, perf, project as kproject, render as krender, rgpj,
+    importer, layout as klayout, media as kmedia, model::*, perf, project as kproject, render as krender, rgpj,
     summary as kernel_summary, syntax,
 };
 use serde_json::{json, Value};

@@ -71,6 +71,33 @@ jobs:
         shell: pwsh
         run: python -B tools/parity/run_cases.py
 
+      - name: Sprite blink semantics (P2c structured assertion)
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check playwright
+          python -m playwright install msedge
+          cargo build --release -p moworkshop-server
+          $root = (Get-Location).Path
+          $proj = Join-Path $root 'ui-parity-projects'
+          New-Item -ItemType Directory -Force -Path $proj | Out-Null
+          $server = Start-Process -FilePath (Join-Path $root 'target/release/moworkshop-server.exe') `
+            -ArgumentList @('--port','8796','--frontend',(Join-Path $root 'frontend'),'--projects',$proj) `
+            -PassThru -WindowStyle Hidden
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 80; $i++) {
+              try {
+                $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8796/api/health' -TimeoutSec 2
+                if ($health.ok) { $ready = $true; break }
+              } catch { Start-Sleep -Milliseconds 400 }
+            }
+            if (-not $ready) { throw 'parity server not ready on 8796' }
+            python -B tools/parity/ui_blink.py --base http://127.0.0.1:8796
+            if ($LASTEXITCODE) { throw 'Sprite blink parity failed' }
+          } finally {
+            if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force }
+          }
+
       - name: Nightly fuzz (random parameter combinations)
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         shell: pwsh

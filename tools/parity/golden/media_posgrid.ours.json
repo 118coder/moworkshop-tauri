@@ -41,6 +41,11 @@
       }
     }
   },
+  "media_semantics": {
+    "格": {
+      "class": "PosGrid"
+    }
+  },
   "config": {
     "width": 1920,
     "height": 1080,

@@ -49,6 +49,11 @@
       }
     }
   },
+  "media_semantics": {
+    "血": {
+      "class": "HPLabel"
+    }
+  },
   "config": {
     "width": 1920,
     "height": 1080,

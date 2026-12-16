@@ -90,6 +90,47 @@
       }
     }
   },
+  "media_semantics": {
+    "泡": {
+      "class": "Bubble",
+      "scale": 1.0,
+      "pos": [
+        100.0,
+        200.0
+      ],
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              100,
+              200
+            ],
+            "scale": [
+              2020,
+              1280
+            ]
+          }
+        }
+      },
+      "line_distance": 1.8,
+      "mt_pos": [
+        10,
+        20
+      ],
+      "ht_pos": [
+        30,
+        40
+      ]
+    }
+  },
   "config": {
     "width": 1920,
     "height": 1080,

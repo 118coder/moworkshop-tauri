@@ -41,6 +41,11 @@
       }
     }
   },
+  "media_semantics": {
+    "主文": {
+      "class": "Text"
+    }
+  },
   "config": {
     "width": 1920,
     "height": 1080,

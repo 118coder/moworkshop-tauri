@@ -91,7 +91,7 @@
     "MediaObj": [
       "crates/kernel/src/layout.rs:582",
       "crates/kernel/src/layout.rs:591",
-      "crates/kernel/src/media.rs:334"
+      "crates/kernel/src/layout.rs:955"
     ],
     "PR_center_arg": [
       "crates/kernel/src/export.rs"
@@ -261,7 +261,7 @@
     "comment": [
       "crates/kernel/src/boardcast.rs:191",
       "crates/kernel/src/echo_log.rs:331",
-      "crates/kernel/src/media.rs:287"
+      "crates/kernel/src/layout.rs:1006"
     ],
     "configure": [
       "frontend/js/avg-tools.js:206",
@@ -438,7 +438,9 @@
       "crates/kernel/src/layout.rs:162"
     ],
     "load_emtpy": [
-      "frontend/js/echo-normal.js:1465"
+      "crates/kernel/src/layout.rs:969",
+      "crates/kernel/src/layout.rs:1026",
+      "crates/kernel/src/layout.rs:1032"
     ],
     "load_image": [
       "frontend/js/stage.js:getImage"

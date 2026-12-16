@@ -3182,6 +3182,9 @@
 
   MW.Stage = {
     init, resize, draw, renderThumb,proof,liveCues,visibleBubbles,frameAt,hitTest,
+    /** 回声工坊 Sprite 眨眼时序（只读语义探针）：eyeLen 帧序列 + 正态间隔，供 parity 验收。 */
+    blinkTick: (eyeLen, meanSec, stdSec, fps, localF, seedKey) =>
+      spriteBlinkTick(eyeLen, meanSec, stdSec, fps, localF, seedKey),
     /** 把任意时间点 t 的完整 1920×1080 场景缩放到目标 canvas（供右键剧本预览等无副作用复用） */
     renderFrame(dest, t, opts = {}) {
       if (!dest || !MW.S.doc || !MW.S.tl) return false;

@@ -38,6 +38,11 @@
       }
     }
   },
+  "media_semantics": {
+    "描": {
+      "class": "StrokeText"
+    }
+  },
   "config": {
     "width": 1920,
     "height": 1080,

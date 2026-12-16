@@ -940,3 +940,139 @@ pub fn wave_amount(v: &str) -> f64 {
         other => other.parse::<f64>().unwrap_or(1.0),
     }
 }
+
+/// 回声工坊媒体实例语义快照（外部 oracle 对齐用）。
+///
+/// 与 tools/parity/echo_oracle.py 导出的 media 字段同构：
+/// 每个媒体给出 class / filepath / scale / size / origin_size / pos / line_distance / get_pos。
+/// 这是厘米级复刻的核心锚点：Echo 自身执行媒体定义后实例化的真实语义，
+/// 与摸工坊内核按 Echo 规则算出的语义在这里逐字段对齐。
+///
+/// 说明：
+/// - 内置色键（empty/black/white/greenscreen/notetext/none）与缺省 filepath，
+///   Echo 统一造 1920×1080 全透明/纯色 Surface 且强制 scale=1.0；必须精确对齐。
+/// - 图片类的 origin_size / size 需要解码像素，内核不解码，导出 null 由差分白名单忽略。
+/// - get_pos.g0.scale = pos + size（Echo MediaObj.get_pos 语义），仅当 size 可得时给出。
+const ECHO_COLOR_KEYS: &[&str] = &["empty", "black", "white", "greenscreen", "notetext", "none", "na"];
+
+fn echo_is_color_key(m: &MediaObject) -> bool {
+    let fp = m
+        .s("filepath")
+        .or_else(|| m.s("image"))
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    fp.is_empty() || ECHO_COLOR_KEYS.contains(&fp.as_str())
+}
+
+/// 是否像 Echo 那样造整屏 Surface（空图/内置色键，且媒体类是底图类）。
+/// 注意：Animation/Sprite 的 filepath='empty' 走 load_emtpy()，造 0×0 空图，不属于整屏 Surface。
+fn echo_stage_surface(m: &MediaObject) -> bool {
+    matches!(
+        m.media_type.as_str(),
+        "Bubble" | "Balloon" | "DynamicBubble" | "ChatWindow" | "Background"
+    ) && echo_is_color_key(m)
+}
+
+/// filepath 是空图/色键（含 Animation/Sprite 的 empty → 0×0）。
+fn echo_empty_file(m: &MediaObject) -> bool {
+    echo_is_color_key(m)
+}
+
+/// 哪些媒体类参与几何语义快照比对。其余类（Text/Pos/Bezier/Audio/HPLabel/RichText…）
+/// 的 size/scale 是类特有语义（如 Text.size=字号），与图片几何无关，统一跳过避免伪差异。
+fn echo_geometry_media(m: &MediaObject) -> bool {
+    matches!(
+        m.media_type.as_str(),
+        "Bubble" | "Balloon" | "DynamicBubble" | "ChatWindow" | "Background" | "Animation" | "Sprite"
+    )
+}
+
+pub fn media_semantics_snapshot(project: &Project) -> BTreeMap<String, serde_json::Value> {
+    media_semantics_snapshot_with_sizes(project, &BTreeMap::new())
+}
+
+/// 与 media_semantics_snapshot 相同，但对图片类接受外部传入的客观像素尺寸
+/// （key=媒体名，value=(原图宽, 原图高)）。尺寸读取是纯事实，缩放/几何规则仍由本函数
+/// 按回声工坊语义计算，供 parity oracle 做真正的外部语义差分。
+pub fn media_semantics_snapshot_with_sizes(
+    project: &Project,
+    image_sizes: &BTreeMap<String, (f64, f64)>,
+) -> BTreeMap<String, serde_json::Value> {
+    use serde_json::json;
+    let mut out = BTreeMap::new();
+    let (stage_w, stage_h) = (project.config.width as f64, project.config.height as f64);
+    for m in &project.media {
+        if m.media_type == "comment" {
+            continue;
+        }
+        // 非几何类（Text/Pos/Bezier/Audio/HPLabel/RichText…）的 size/scale 是类特有语义
+        // （如 Text.size=字号、Pos 无 scale），与图片/底图几何无关；语义快照只记 class，
+        // 避免把不同含义的字段强行对齐产生伪差异。
+        if !echo_geometry_media(m) {
+            out.insert(m.name.clone(), json!({"class": m.media_type}));
+            continue;
+        }
+        let is_surface = echo_stage_surface(m);
+        let is_empty = echo_empty_file(m);
+        // Echo 媒体类构造默认 pos=(0,0)（Medias.py），不是 None。
+        let mut pos = media_pos(project, m);
+        if pos.is_none() {
+            pos = Some((0.0, 0.0));
+        }
+        let pos_json = pos.map(|(x, y)| json!([x, y]));
+
+        let scale = if is_empty {
+            1.0 // Echo 空图分支（含 Animation.load_emtpy）强制 scale=1.0
+        } else {
+            m.f("scale").unwrap_or(1.0).max(0.05)
+        };
+        // size / origin_size：
+        // - 整屏 Surface（Bubble/Background/... 空图）：投影尺寸 1920×1080
+        // - Animation/Sprite 空图：load_emtpy() 造 0×0
+        // - 真实图片：size = 原图 × scale（Echo MediaObj.zoom）
+        let (size, origin_size): (Option<[f64; 2]>, Option<[f64; 2]>) = if is_surface {
+            (Some([stage_w, stage_h]), Some([stage_w, stage_h]))
+        } else if is_empty {
+            (Some([0.0, 0.0]), Some([0.0, 0.0]))
+        } else if let Some(&(ow, oh)) = image_sizes.get(&m.name) {
+            (
+                Some([(ow * scale).floor(), (oh * scale).floor()]),
+                Some([ow, oh]),
+            )
+        } else {
+            (None, None)
+        };
+
+        let mut info = json!({
+            "class": m.media_type,
+            "scale": scale,
+            "pos": pos_json,
+        });
+        if let Some(sz) = size {
+            info["size"] = json!([sz[0], sz[1]]);
+            info["origin_size"] = json!([origin_size.unwrap()[0], origin_size.unwrap()[1]]);
+        } else {
+            info["size"] = json!(null);
+            info["origin_size"] = json!(null);
+        }
+        // get_pos：Echo g0 = pos + size（绿点右下角）。
+        if let (Some((px, py)), Some(sz)) = (pos, size) {
+            info["get_pos"] = json!({
+                "green": {"g0": {"pos": [px, py], "scale": [px + sz[0], py + sz[1]]}}
+            });
+        } else {
+            info["get_pos"] = json!({});
+        }
+        // 气泡排版语义：line_distance / mt_pos（Balloon 的 ht_pos 是列表，此处只取单值气泡）。
+        if matches!(m.media_type.as_str(), "Bubble" | "DynamicBubble") {
+            info["line_distance"] = json!(m.f("line_distance").unwrap_or(1.5));
+            for key in ["mt_pos", "ht_pos"] {
+                let v = m.args.get(key).and_then(value_pair).unwrap_or((0.0, 0.0));
+                info[key] = json!([v.0, v.1]);
+            }
+        }
+        out.insert(m.name.clone(), info);
+    }
+    out
+}

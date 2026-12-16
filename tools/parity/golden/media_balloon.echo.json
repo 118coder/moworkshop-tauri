@@ -101,6 +101,38 @@
       }
     }
   },
+  "media_semantics": {
+    "气": {
+      "class": "Balloon",
+      "scale": 1.0,
+      "pos": [
+        50.0,
+        60.0
+      ],
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              50,
+              60
+            ],
+            "scale": [
+              1970,
+              1140
+            ]
+          }
+        }
+      }
+    }
+  },
   "config": {
     "width": 1920,
     "height": 1080,

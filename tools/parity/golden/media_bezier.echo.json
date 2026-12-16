@@ -86,6 +86,11 @@
       }
     }
   },
+  "media_semantics": {
+    "曲": {
+      "class": "BezierCurve"
+    }
+  },
   "config": {
     "width": 1920,
     "height": 1080,

@@ -41,6 +41,14 @@
       }
     }
   },
+  "media_semantics": {
+    "乐": {
+      "class": "BGM"
+    },
+    "音": {
+      "class": "Audio"
+    }
+  },
   "config": {
     "width": 1920,
     "height": 1080,

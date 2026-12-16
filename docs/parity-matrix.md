@@ -82,7 +82,7 @@
 | param:blink_std | param | ScriptParser.py:type_keyword_position | crates/kernel/src/layout.rs:888<br>crates/kernel/src/media.rs:164<br>crates/kernel/src/model.rs:719 | tools/parity/cases/media_sprite.json::media_defs | ok |
 | param:volume | param | ScriptParser.py:type_keyword_position | crates/kernel/src/boardcast.rs:661<br>crates/kernel/src/media.rs:167<br>crates/kernel/src/media.rs:168 | tools/parity/cases/media_audio.json::media_defs | ok |
 | cmd:blank | command | ScriptParser.py:868 | crates/kernel/src/echo_log.rs:330<br>crates/kernel/src/media.rs:386<br>crates/kernel/src/model.rs:420 | tools/parity/cases/cmd_blank.json::statements | ok |
-| cmd:comment | command | ScriptParser.py:871 | crates/kernel/src/boardcast.rs:191<br>crates/kernel/src/echo_log.rs:331<br>crates/kernel/src/media.rs:287 | tools/parity/cases/cmd_blank.json::statements | ok |
+| cmd:comment | command | ScriptParser.py:871 | crates/kernel/src/boardcast.rs:191<br>crates/kernel/src/echo_log.rs:331<br>crates/kernel/src/layout.rs:1006 | tools/parity/cases/cmd_blank.json::statements | ok |
 | cmd:dialog | command | ScriptParser.py:876 | crates/kernel/src/boardcast.rs:5<br>crates/kernel/src/boardcast.rs:112<br>crates/kernel/src/boardcast.rs:544 | tools/parity/cases/cmd_blank.json::statements | ok |
 | cmd:music | command | ScriptParser.py:1036 | crates/kernel/src/boardcast.rs:116<br>crates/kernel/src/echo_log.rs:339<br>crates/kernel/src/export.rs:1036 | tools/parity/cases/cmd_music.json::statements | ok |
 | cmd:clear | command | ScriptParser.py:1040 | crates/kernel/src/boardcast.rs:91<br>crates/kernel/src/boardcast.rs:514<br>crates/kernel/src/boardcast.rs:713 | tools/parity/cases/cmd_clear.json::statements | ok |
@@ -184,7 +184,7 @@
 | method:Background.get_pos | method | Medias.py:1745 | frontend/js/echo-normal.js:ipwDots | tools/parity/cases/media_background.json::media_defs | ok |
 | method:Background.configure | method | Medias.py:1755 | frontend/js/avg-tools.js:206<br>frontend/js/avg-tools.js:298 | tools/parity/cases/media_background.json::media_defs | ok |
 | method:Animation.__init__ | method | Medias.py:1771 | crates/kernel/src/layout.rs:582<br>crates/kernel/src/layout.rs:591 | tools/parity/cases/media_animation.json::media_defs | ok |
-| method:Animation.load_emtpy | method | Medias.py:1805 | frontend/js/echo-normal.js:1465 | tools/parity/cases/media_animation.json::media_defs | ok |
+| method:Animation.load_emtpy | method | Medias.py:1805 | crates/kernel/src/layout.rs:969<br>crates/kernel/src/layout.rs:1026<br>crates/kernel/src/layout.rs:1032 | tools/parity/cases/media_animation.json::media_defs | ok |
 | method:Animation.load_image | method | Medias.py:1815 | frontend/js/stage.js:getImage | - | exception |
 | method:Animation.display | method | Medias.py:1829 | frontend/js/stage.js:drawScene | - | exception |
 | method:Animation.export | method | Medias.py:1848 | crates/kernel/src/echo_log.rs:8<br>crates/kernel/src/echo_log.rs:13<br>crates/kernel/src/echo_log.rs:114 | - | exception |

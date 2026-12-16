@@ -188,6 +188,125 @@
       }
     }
   },
+  "media_semantics": {
+    "黑泡": {
+      "class": "Bubble",
+      "scale": 1.0,
+      "pos": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              1920,
+              1080
+            ]
+          }
+        }
+      },
+      "line_distance": 1.5,
+      "mt_pos": [
+        0,
+        0
+      ],
+      "ht_pos": [
+        0,
+        0
+      ]
+    },
+    "白泡": {
+      "class": "Bubble",
+      "scale": 1.0,
+      "pos": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              1920,
+              1080
+            ]
+          }
+        }
+      },
+      "line_distance": 1.5,
+      "mt_pos": [
+        0,
+        0
+      ],
+      "ht_pos": [
+        0,
+        0
+      ]
+    },
+    "绿泡": {
+      "class": "Bubble",
+      "scale": 1.0,
+      "pos": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              1920,
+              1080
+            ]
+          }
+        }
+      },
+      "line_distance": 1.5,
+      "mt_pos": [
+        0,
+        0
+      ],
+      "ht_pos": [
+        0,
+        0
+      ]
+    }
+  },
   "config": {
     "width": 1920,
     "height": 1080,

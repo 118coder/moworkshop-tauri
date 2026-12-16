@@ -160,6 +160,14 @@ fn schema() -> Vec<Value> {
         add(name, desc, json!({}), &[], fields, false);
     }
     add(
+        "moworkshop_media_semantics",
+        "回声工坊实例语义快照：归一化后的 class/scale/size/pos/get_pos（复刻差分用）",
+        json!({"imageSizes":{"type":"object","description":"可选：各媒体原图像素 {名:[w,h]}；不传则图片类 size 为 null"}}),
+        &[],
+        "media:object",
+        false,
+    );
+    add(
         "moworkshop_insert_line",
         "在 afterLine 后插入一行；0 插到开头，省略则追加。",
         json!({"text":text,"afterLine":{"type":"integer","minimum":0}}),
@@ -655,6 +663,23 @@ fn run(app: &App, name: &str, args: &Value, write: bool) -> Result<Value, String
                 }
                 "moworkshop_list_characters" => json!({"characters":b.project.characters.rows}),
                 "moworkshop_list_media" => json!({"media":b.project.media}),
+                "moworkshop_media_semantics" => {
+                    let mut sizes: std::collections::BTreeMap<String, (f64, f64)> =
+                        std::collections::BTreeMap::new();
+                    if let Some(obj) = args["imageSizes"].as_object() {
+                        for (k, v) in obj {
+                            if let Some(pair) = v.as_array() {
+                                if let (Some(w), Some(h)) = (
+                                    pair.first().and_then(|x| x.as_f64()),
+                                    pair.get(1).and_then(|x| x.as_f64()),
+                                ) {
+                                    sizes.insert(k.clone(), (w, h));
+                                }
+                            }
+                        }
+                    }
+                    json!({"media":klayout::media_semantics_snapshot_with_sizes(&b.project, &sizes)})
+                }
                 "moworkshop_list_diagnostics" => json!({"diagnostics":b.diagnostics}),
                 "moworkshop_export" => {
                     let fmt = args["format"].as_str().unwrap();

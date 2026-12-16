@@ -55,6 +55,77 @@
       }
     }
   },
+  "media_semantics": {
+    "窗": {
+      "class": "Bubble",
+      "scale": 1.0,
+      "pos": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        1920.0,
+        1080.0
+      ],
+      "origin_size": [
+        1920.0,
+        1080.0
+      ],
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1920.0,
+              1080.0
+            ]
+          }
+        }
+      },
+      "line_distance": 1.5,
+      "mt_pos": [
+        0.0,
+        0.0
+      ],
+      "ht_pos": [
+        0.0,
+        0.0
+      ]
+    },
+    "立绘": {
+      "class": "Animation",
+      "scale": 1.0,
+      "pos": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        0.0,
+        0.0
+      ],
+      "origin_size": [
+        0.0,
+        0.0
+      ],
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0.0,
+              0.0
+            ],
+            "scale": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      }
+    }
+  },
   "config": {
     "width": 1920,
     "height": 1080,

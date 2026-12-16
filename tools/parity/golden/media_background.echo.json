@@ -79,6 +79,68 @@
       }
     }
   },
+  "media_semantics": {
+    "黑": {
+      "class": "Background",
+      "scale": 1.0,
+      "pos": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              1920,
+              1080
+            ]
+          }
+        }
+      }
+    },
+    "白": {
+      "class": "Background",
+      "scale": 1.0,
+      "pos": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        1920,
+        1080
+      ],
+      "origin_size": [
+        1920,
+        1080
+      ],
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              0,
+              0
+            ],
+            "scale": [
+              1920,
+              1080
+            ]
+          }
+        }
+      }
+    }
+  },
   "config": {
     "width": 1920,
     "height": 1080,

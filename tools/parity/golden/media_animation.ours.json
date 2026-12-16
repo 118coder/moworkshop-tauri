@@ -37,6 +37,38 @@
       }
     }
   },
+  "media_semantics": {
+    "立": {
+      "class": "Animation",
+      "scale": 0.5,
+      "pos": [
+        100.0,
+        200.0
+      ],
+      "size": [
+        228.0,
+        228.0
+      ],
+      "origin_size": [
+        456.0,
+        456.0
+      ],
+      "get_pos": {
+        "green": {
+          "g0": {
+            "pos": [
+              100.0,
+              200.0
+            ],
+            "scale": [
+              328.0,
+              428.0
+            ]
+          }
+        }
+      }
+    }
+  },
   "config": {
     "width": 1920,
     "height": 1080,
