@@ -846,6 +846,8 @@
 <div id="auxRoot"></div>
 
 <script src="js/core.js"></script>
+<!-- 浏览器外壳拦截：尽早挂上，挡掉刷新/开发者工具/拖文件导航；业务快捷键靠 defaultPrevented 让路 -->
+<script src="js/native-chrome.js"></script>
 <script src="js/command-zh.js"></script>
 <script src="js/frame-layout.js"></script>
 <script src="js/stage.js"></script>
