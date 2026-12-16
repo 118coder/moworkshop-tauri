@@ -2,9 +2,9 @@
   "runs": [
     {
       "date": "2026-12-16",
-      "seed": 42,
-      "n": 200,
-      "ran": 143,
+      "seed": 7,
+      "n": 60,
+      "ran": 38,
       "failures": 0,
       "ok": true
     }
