@@ -4,9 +4,35 @@
 use std::{net::TcpListener, path::PathBuf};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
+mod updater;
+
+/// 检查是否有新版本（只读，不下载）。
+#[tauri::command]
+fn update_check() -> updater::UpdateInfo { updater::check() }
+
+/// 下载当前版本更新并准备自替换；返回后前端应提示即将重启，由宿主退出触发更新器。
+#[tauri::command]
+fn update_install() -> Result<String, String> { updater::install() }
+
+/// 退出应用（更新器脚本在进程退出后完成替换与重启）。
+#[tauri::command]
+async fn update_quit(app: tauri::AppHandle) { app.exit(0); }
+
+/// 当前产品版本 / 运行形态。
+#[tauri::command]
+fn update_state() -> serde_json::Value {
+    serde_json::json!({
+        "version": updater::current_version(),
+        "installKind": updater::detect_install_kind(),
+    })
+}
+
 fn main() {
     let smoke = std::env::args().any(|a| a == "--self-check");
+    // 上次更新的临时目录：新版本启动后清理，避免长期占盘。
+    updater::cleanup();
     let result = tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![update_check, update_install, update_quit, update_state])
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if let Some(win) = app.get_webview_window("main") {
                 if !args.iter().any(|a| a == "--self-check") && win.is_visible().unwrap_or(false) {

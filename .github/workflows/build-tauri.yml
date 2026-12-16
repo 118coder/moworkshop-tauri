@@ -58,6 +58,12 @@ jobs:
           Copy-Item -Recurse -Force "frontend" "artifacts/frontend"
           Get-ChildItem artifacts | Select-Object Name,Length
 
+      - name: Publish GitHub Release + update manifest
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python -B tools/release_update.py --artifacts-dir artifacts --notes "自动构建发行包"
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:

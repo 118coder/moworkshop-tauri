@@ -942,8 +942,10 @@
           </div>
           <div class="settings-pane" data-pane="about">
             <div class="welcome-hero" style="padding:6px 0 0"><div class="mark"><svg><use href="#i-logo"/></svg></div>
-              <h2>摸工坊</h2><p>跑团 Replay 工作台 · 0.3.0<br>Rust 内核 · 四种工作模式 · 兼容回声工坊 .rgl / .rgpj</p></div>
-            <div class="setting-actions" style="justify-content:center;margin-top:12px"><button class="btn small" type="button" data-open-preview="1">UI 样式预览与导出模式</button></div>
+              <h2>摸工坊</h2><p>跑团 Replay 工作台 · ${esc(MW.PRODUCT_VERSION)}<br>Rust 内核 · 四种工作模式 · 兼容回声工坊 .rgl / .rgpj</p></div>
+            <div class="setting-actions" style="justify-content:center;margin-top:12px"><button class="btn small" type="button" data-open-preview="1">UI 样式预览与导出模式</button>
+              <button class="btn small primary" type="button" id="aboutCheckUpdate">检查更新</button></div>
+            <div class="form-note" id="aboutUpdateState" style="text-align:center;margin-top:8px">当前版本 ${esc(MW.PRODUCT_VERSION)}</div>
             <div class="form-note" style="text-align:center;margin-top:14px">剧本是唯一事实来源；界面只做覆盖层。<br>仅确认写回 .rgpj 时更新原文件，并先备份。</div>
           </div>
         </div>
@@ -974,6 +976,9 @@
             window.open(u, '_blank', 'noopener');
           };
         });
+        // 关于页：手动检查更新（走 MW.Updater，与启动静默检查同一入口）
+        const cu = box.querySelector('#aboutCheckUpdate');
+        if (cu) cu.onclick = () => { if (window.MW.Updater) MW.Updater.check({ manual: true }); };
         box.querySelector('#setDub').onclick = () => MW.Dubbing.open();
         box.querySelector('#setVol').oninput = (e) => {
           MW.S.volume = Number(e.target.value);
@@ -1685,7 +1690,7 @@
     open({
       title: '关于摸工坊', eyebrow: 'About', size: 'narrow',
       body: `<div class="welcome-hero"><div class="mark"><svg><use href="#i-logo"/></svg></div><h2>摸工坊</h2>
-        <p>跑团 Replay 工作台 · 0.3.0<br>Rust 内核 + 独立前端 · 兼容回声工坊</p></div>
+        <p>跑团 Replay 工作台 · ${esc(MW.PRODUCT_VERSION)}<br>Rust 内核 + 独立前端 · 兼容回声工坊</p></div>
         <div class="form-note" style="text-align:center;margin-top:12px">剧本是唯一事实来源；界面只做覆盖层。<br>仅确认写回 .rgpj 时更新原文件，并先备份。</div>`,
     });
   }

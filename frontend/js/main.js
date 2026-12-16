@@ -272,6 +272,10 @@
       fatal(e);
     }
     if (new URLSearchParams(location.search).get('selftest') === '1') setTimeout(selftest, 1800);
+    // 桌面版启动后静默检查更新：发现新版本弹非模态小浮窗（可稍后），失败静默。
+    if (isDesktop && window.MW.Updater && !/[?&](?:shot|freeze|audit|selftest)(?:=|&|$)/.test(location.search)) {
+      setTimeout(() => { MW.Updater.check({ manual: false }).catch(() => {}); }, 4000);
+    }
   }
 
   function fatal(e) {

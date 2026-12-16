@@ -3,6 +3,9 @@
   'use strict';
   const MW = (window.MW = window.MW || {});
 
+  // 产品对外版本（检查更新 / 关于页统一读这里）。规则：无特意标注时每次发布只 +0.0.1。
+  MW.PRODUCT_VERSION = '0.0.1';
+
   /* ---------------- 工具 ---------------- */
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
