@@ -122,7 +122,7 @@
           ctx.drawImage(back,0,0,360,202);ctx.save();ctx.scale(360/1920,360/1920);ctx.translate(0,-419);paint(ctx,{...v,离底:28,高度:376,字号:65,名字大小:59,上下内距:65},{text:'此刻，风也停了。',speakers:[{name:'小晴'}]});ctx.restore();
           b.onclick=()=>{draft=v;preset=name;menu();fields();preview();};
         }
-        for(const b of nav.querySelectorAll('[data-dremove]'))b.onclick=()=>{const n=+b.dataset.dremove;if(!confirm('删除本机样式「'+saved[n].name+'」？已应用的工程不受影响。'))return;saved.splice(n,1);H.save('dialog.saved',saved);menu();};
+        for(const b of nav.querySelectorAll('[data-dremove]'))b.onclick=async()=>{const n=+b.dataset.dremove;if(!await MW.native.confirm('删除本机样式「'+saved[n].name+'」？已应用的工程不受影响。','删除样式'))return;saved.splice(n,1);H.save('dialog.saved',saved);menu();};
       }
       function check(message=''){valid=!message;q('#swTypeProblem').textContent=message;q('#swTypeApply').disabled=q('#swStyleSave').disabled=!valid;}
       function fields(){check();q('header').innerHTML=Object.keys(tabs).map(k=>`<button class="${choice===k?'on':''}">${k}</button>`).join('');

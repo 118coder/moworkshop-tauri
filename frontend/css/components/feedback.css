@@ -34,6 +34,10 @@
   color: var(--fg-1);
   box-shadow: var(--shadow-2);
   animation: popIn var(--dur) var(--ease-out);
+  /* 菜单项过多时自身滚动，绝不超出视口被截断 */
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .ctx-item {
   border-radius: var(--r-2);
@@ -106,9 +110,23 @@
 .tour-tip .tf .dots i { border-radius: 50%; background: var(--line-2); }
 .tour-tip .tf .dots i.on { background: var(--accent); }
 
+/* ---------- 原生 UI 对话框（替代浏览器 confirm/prompt/alert） ---------- */
+.native-dialog { position: fixed; inset: 0; z-index: 100001; display: grid; place-items: center; padding: 24px; }
+.native-dialog .nd-mask { position: absolute; inset: 0; background: var(--scrim); backdrop-filter: blur(3px); }
+.native-dialog .nd-box {
+  position: relative; width: min(440px, 100%);
+  border-radius: var(--r-5); border: 1px solid var(--line-1);
+  background: var(--bg-raised); color: var(--fg-1); box-shadow: var(--shadow-3);
+  padding: 20px 22px 16px; animation: popIn var(--dur) var(--ease-out);
+}
+.native-dialog .nd-title { font-size: var(--fs-4); font-weight: var(--fw-semibold); color: var(--fg-1); margin-bottom: 10px; }
+.native-dialog .nd-msg { font-size: var(--fs-2); color: var(--fg-2); line-height: 1.7; overflow-wrap: anywhere; }
+.native-dialog .nd-input { width: 100%; margin-top: 14px; }
+.native-dialog .nd-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+
 /* ---------- 检查更新：非模态小浮窗（右下角） ---------- */
 .update-root {
-  position: fixed; right: 20px; bottom: 20px; z-index: var(--z-toast, 9000);
+  position: fixed; right: 20px; bottom: 20px; z-index: 9000;
   pointer-events: none;
 }
 .update-card {

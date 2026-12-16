@@ -40,8 +40,8 @@
       };
       el('Text').value=seed;el('Format').value=format;
       for(const event of ['input','change'])form.addEventListener(event,e=>{if(e.target!==el('File'))invalidate();});
-      el('Example').onclick=()=>{
-        if(el('Text').value.trim()&&!confirm('替换输入框里的文字？不会改动当前工程。'))return;
+      el('Example').onclick=async()=>{
+        if(el('Text').value.trim()&&!await MW.native.confirm('替换输入框里的文字？不会改动当前工程。','替换文字'))return;
         invalidate();el('Name').value||='末班渡船';el('Format').value='auto';el('Size').value=3;
         el('Text').value='渡口的钟停了整整一年。\n阿澄：渡船还会回来吗？\n小满：你听，雾里有铃声。\n阿澄：可我没看见船。\n小满：往水里看。\n水下亮起了一排窗户。';
       };
@@ -52,7 +52,7 @@
       };
       const load=async file=>{
         if(!file||busy||form.disabled)return;
-        if(el('Text').value.trim()&&!confirm('用文件替换输入框里的文字？'))return;
+        if(el('Text').value.trim()&&!await MW.native.confirm('用文件替换输入框里的文字？','替换文字'))return;
         invalidate();const n=rev;
         try{const s=await read(file,4194304);if(!current(n))return;
           el('Text').value=s;el('Name').value||=file.name.replace(/\.[^.]+$/,'').slice(0,80);say('已读取 '+file.name);
@@ -76,7 +76,7 @@
       async function run(generate){
         if(busy)return;
         const n=rev,opening=result?.generated;
-        if(opening&&!MW.confirmReplace())return;
+        if(opening&&!await MW.confirmReplace())return;
         busy=true;check.disabled=save.disabled=true;form.disabled=true;
         try{
           if(opening){

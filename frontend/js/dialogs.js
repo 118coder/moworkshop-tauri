@@ -41,7 +41,7 @@
   }
 
   /** 官方未保存守卫：打开/切换/新建/删工程前先确认丢弃改动 */
-  function confirmDiscard() { return MW.confirmReplace(); }
+  async function confirmDiscard() { return await MW.confirmReplace(); }
 
   function open(opts) {
     if(exportingMovie)return MW.toast('请等出片结束，或先停止出片','warn');
@@ -157,7 +157,7 @@
         pathEl.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();box.querySelector('#rgpjList').click();}};
         const list = async (ep) => {
           const path=pathValue();if(!path){pathEl.focus();return MW.toast('请先粘贴 .rgpj 工程路径','warn');}
-          if (!confirmDiscard()) return;
+          if (!await confirmDiscard()) return;
           err.hidden = true;
           try {
             const r = await MW.replaceProject(()=>MW.api.rgpjOpen(path,ep||null),{source:true});
@@ -213,7 +213,7 @@
           try {
             const src=MW.S.source;
             if(row.dataset.ep===src?.episode){close();if(MW.S.mode==='normal')window.MWEcho.openScript();return;}
-            if(!confirmDiscard())return;
+            if(!await confirmDiscard())return;
             const tab=window.MWEcho?.state.tabs.find(t=>t.kind==='script'&&t.ep===src?.episode);
             if(tab)tab.rgl=MW.S.doc.rgl;
             const r=await MW.replaceProject(()=>MW.api.rgpjOpen(MW.S.source.path,row.dataset.ep),{source:true,keepTabs:true});
@@ -582,7 +582,7 @@
               return;
             }
             if (fmt === 'rgpj') {
-              if(MW.S.source?.path&&!window.confirm(`写回原工程的「${MW.S.source.episode}」和共用素材表？\n${MW.S.source.path}\n写入前会备份。只想分享文本请改选「剧本（回声工坊）」。`)){prog.hidden=true;return;}
+              if(MW.S.source?.path&&!await MW.native.confirm(`写回原工程的「${MW.S.source.episode}」和共用素材表？\n${MW.S.source.path}\n写入前会备份。只想分享文本请改选「剧本（回声工坊）」。`)){prog.hidden=true;return;}
               set(30, '整理工程结构');
               try {
                 const r = await MW.api.rgpjSave(MW.S.doc, (MW.S.source && MW.S.source.episode) || '');
@@ -1349,7 +1349,7 @@
           const fps = Math.round(Number(box.querySelector('#npFps').value));
           if (!(w > 0 && w % 2 === 0 && h > 0 && h % 2 === 0)) return MW.toast('画布宽高必须是正偶数', 'warn');
           if (!(fps >= 1 && fps <= 120)) return MW.toast('帧率范围 1-120', 'warn');
-          if (!confirmDiscard()) return;
+          if (!await confirmDiscard()) return;
           const doc = {
             meta: { name, author: box.querySelector('#npAuthor').value.trim(), cover: box.querySelector('#npCover').value.trim(), describe: '新建空白工程', licence: '', look: 'ink' },
             config: { width: w, height: h, frameRate: fps, zorder: box.querySelector('#npZ').value.split(',').map((s) => s.trim()).filter(Boolean) },
@@ -1400,7 +1400,7 @@
           const key=name.replace(/[^\p{L}\p{N}_·.\-]/gu,'-').replace(/^-+|-+$/g,'').slice(0,64);
           const old=MW.S.doc.meta.name;
           if(!key||/^\.+$/.test(key))return MW.toast('请换一个工程名','warn');
-          if((copy||name!==old)&&projects.some(p=>p.name.toLowerCase()===key.toLowerCase())&&!window.confirm('本机已有同名工程「'+key+'」。确定要覆盖该副本吗？'))return;
+          if((copy||name!==old)&&projects.some(p=>p.name.toLowerCase()===key.toLowerCase())&&!await MW.native.confirm('本机已有同名工程「'+key+'」。确定要覆盖该副本吗？'))return;
           try{
             MW.S.doc.meta.name=name;
             const result=await MW.saveProject(false,(copy||old!==name)?name:'');if(!result){MW.S.doc.meta.name=old;return;}
@@ -1408,7 +1408,7 @@
           }catch{MW.S.doc.meta.name=old;}
         };
         box.querySelector('#projSave').onclick=()=>saveAs(box.querySelector('#projName').value);
-        box.querySelector('#projSaveAs').onclick=()=>saveAs(prompt('另存为工程名',MW.S.doc.meta.name+' 副本'),true);
+        box.querySelector('#projSaveAs').onclick=async()=>saveAs(await MW.native.prompt('另存为工程名',MW.S.doc.meta.name+' 副本','另存为工程'),true);
         box.querySelector('#projNew').onclick = () => { close(); openNewProject(); };
         box.querySelector('#projSample').onclick = async () => {
           return MW.Atelier.practiceStart();
@@ -1418,7 +1418,7 @@
         });
         box.querySelectorAll('[data-del]').forEach((btn) => btn.onclick = async (e) => {
           e.stopPropagation();
-          if(!window.confirm('确认删除本机工程「'+btn.dataset.del+'」？这不会删除原 .rgpj，但本地工程无法撤销。'))return;
+          if(!await MW.native.confirm('确认删除本机工程「'+btn.dataset.del+'」？这不会删除原 .rgpj，但本地工程无法撤销。'))return;
           try{await MW.api.deleteProject(btn.dataset.del);close();openProject();MW.toast('已删除');}catch(err){MW.toast('未能删除：'+err.message,'err');}
         });
         box.querySelector('#projEpisodes')?.addEventListener('click',()=>{close();openEpisodes();});
@@ -1437,12 +1437,20 @@
       ${list.map((it, i) => it.sep ? '<div class="ctx-sep"></div>' : `<button class="ctx-item ${it.danger ? 'danger' : ''}" data-i="${i}"><svg><use href="#i-${it.icon || 'chevron-right'}"/></svg>${esc(it.label)}${it.kbd ? `<span class="k">${esc(it.kbd)}</span>` : ''}</button>`).join('')}
     </div>`;
     const menu = root.querySelector('.ctx-menu');
-    const rect = menu.getBoundingClientRect();
-    const left = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8));
-    const top = Math.max(8, Math.min(y, window.innerHeight - rect.height - 8));
-    menu.style.left = left + 'px';
-    menu.style.top = top + 'px';
+    // 用 offsetWidth/Height（不受 popIn 缩放动画影响）测量真实尺寸，
+    // 否则 getBoundingClientRect 拿到动画中的缩放值会算错边界、在底部被截断。
+    const place = () => {
+      const w = menu.offsetWidth, h = menu.offsetHeight;
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const left = Math.max(8, Math.min(x, vw - w - 8));
+      const top = Math.max(8, Math.min(y, vh - h - 8));
+      menu.style.left = left + 'px';
+      menu.style.top = top + 'px';
+    };
     menu.style.visibility = 'visible';
+    place();
+    // 字体/图标可能在首帧后改变高度，下一帧再校正一次，保证底部不越界。
+    requestAnimationFrame(place);
     const closeCtx = () => {
       root.innerHTML = '';
       document.removeEventListener('pointerdown', onDown, true);
@@ -1744,13 +1752,13 @@
         box.querySelectorAll('[data-ws]').forEach((b) => b.onclick = async (e) => {
           e.stopPropagation();
           const id = b.dataset.id;
-          if (!confirm(`确定${b.dataset.ws === 'apply' ? '套用这个模板（会替换当前剧本/媒体/角色表）' : '删除这个模板'}？`)) return;
+          if (!await MW.native.confirm(`确定${b.dataset.ws === 'apply' ? '套用这个模板（会替换当前剧本/媒体/角色表）' : '删除这个模板'}？`, '工作区模板')) return;
           try {
             if (b.dataset.ws === 'del') {
               await MW.api.workshopDelete(id);
               MW.toast('模板已删除', 'ok'); close(); openWorkshop();
             } else {
-              if(!confirmDiscard()||!await MW.replaceProject(()=>MW.api.workshopApply(id),{dirty:true}))return;
+              if(!await confirmDiscard()||!await MW.replaceProject(()=>MW.api.workshopApply(id),{dirty:true}))return;
               close();
               MW.toast('已套用模板', 'ok');
             }

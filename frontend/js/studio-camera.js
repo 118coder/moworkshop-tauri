@@ -136,14 +136,14 @@
         function fill(){for(const f of fields){const k=f.dataset.rig;f.value=s[k];if(f.tagName==='SELECT'&&!f.value){f.add(new Option(s[k],s[k]));f.value=s[k];}if(limits[k])f.nextElementSibling.textContent=s[k]+({景别:'×',秒数:'s',虚化:'px'}[k]||'%');}}
         function savedMenu(){q('#rigSaved').innerHTML='<option value="">我的机位 · 选择套用</option>'+slots.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join('');q('#rigDrop').disabled=true;}
         function save(){H.save('rig.library',slots);savedMenu();}
-        q('#rigSave').onclick=()=>{
+        q('#rigSave').onclick=async()=>{
           const name=q('#rigName').value.trim();if(!name)return q('#rigName').focus();
           const i=slots.findIndex(x=>x.name===name);if(i<0&&slots.length>=32)return MW.toast('最多保存 32 个机位，请先移除一个','warn');
-          if(i>=0&&!confirm('覆盖已有机位「'+name+'」？'))return;
+          if(i>=0&&!await MW.native.confirm('覆盖已有机位「'+name+'」？','覆盖机位'))return;
           slots.splice(i<0?slots.length:i,i<0?0:1,{name,shot:{...s}});save();q('#rigName').value='';MW.toast('已保存机位，未修改剧本');
         };
         q('#rigSaved').onchange=e=>{const id=e.target.value;q('#rigDrop').disabled=!id;if(!id)return;s=normalize({...slots[+id].shot,切入帧:s.切入帧});fill();replay();};
-        q('#rigDrop').onclick=()=>{const id=q('#rigSaved').value;if(id&&confirm('仅移除本机预设，已应用的剧本不变。继续吗？')){slots.splice(+id,1);save();}};
+        q('#rigDrop').onclick=async()=>{const id=q('#rigSaved').value;if(id&&await MW.native.confirm('仅移除本机预设，已应用的剧本不变。继续吗？','移除机位')){slots.splice(+id,1);save();}};
         fields.forEach(f=>f.oninput=()=>{stop();const k=f.dataset.rig;s[k]=limits[k]?Number(f.value):f.value;fill();if(at<=s.切入帧)at=end;paint();});
         box.querySelectorAll('[data-rig-preset]').forEach(b=>b.onclick=()=>{const p=presets[b.dataset.rigPreset];s=normalize({...p,拍摄:p.拍摄||(s.拍摄===full?auto:s.拍摄),保持:s.保持,切入帧:s.切入帧});fill();replay();});
         q('#rigCut').onclick=()=>{stop();s.切入帧=at;paint();};

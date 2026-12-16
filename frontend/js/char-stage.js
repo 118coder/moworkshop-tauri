@@ -82,8 +82,12 @@
       };
       MW.Dialogs.open({title:'角色与表情', size:'wide',sub:`第 ${line} 行 · 选中表情后可预览，点「应用」才会改台词。`,body:`
         <div class="mw-cast"><nav><input class="input" id="swActorSearch" aria-label="搜索角色" placeholder="姓名 / 拼音首字母">${chars.map(c=>`<button class="btn ${c.name===name?'on':''}" data-cs-char="${esc(c.name)}">${esc(c.name)} · ${c.variants.length}</button>`).join('')}</nav>
-        <div class="mw-cast-grid">${variants.map(v=>`<button class="${v===variant?'on':''}" data-cs-exp="${esc(v)}">${image(v)}${esc(v==='default'?'默认':v)}</button>`).join('')}</div>
-        <div class="mw-cast-preview">${image(variant)}<b>${esc(name)} · ${esc(variant)}</b></div></div>
+        <div class="mw-cast-grid">${variants.map(v=>{
+          const info=MW.charInfo(name,v);
+          const bound=info?.portraitKey || MW.S.summary?.mediaAssets?.[info?.animation] || '';
+          return `<button class="${v===variant?'on':''}" data-cs-exp="${esc(v)}" title="${esc(v==='default'?'默认':v)}${bound?' · 已绑定立绘 '+esc(bound):' · 未绑定独立立绘（沿用默认）'}">${image(v)}<span class="cs-exp-label">${esc(v==='default'?'默认':v)}</span>${bound?'':'<span class="cs-exp-badge" style="display:block;font-size:10px;color:var(--warn-ink);line-height:1.2">沿用默认</span>'}</button>`;
+        }).join('')}</div>
+        <div class="mw-cast-preview">${image(variant)}<b>${esc(name)} · ${esc(variant==='default'?'默认':variant)}</b>${(() => { const ci=MW.charInfo(name,variant); const bd=ci?.portraitKey || MW.S.summary?.mediaAssets?.[ci?.animation] || ''; return bd ? `<small style="display:block;text-align:center;color:var(--fg-3);font-size:11px">立绘：${esc(bd)}</small>` : '<small style="display:block;text-align:center;color:var(--warn-ink);font-size:11px">该差分未绑定独立立绘，正沿用默认立绘</small>'; })()}</div></div>
         <form class="mw-cast-form"><select class="select" aria-label="添加类型" id="csKind"><option value="exp">添加表情</option><option value="char">添加角色</option></select>
         <input id="csName" class="input" required maxlength="48" placeholder="输入名称" aria-label="名称">
         <select id="csArt" class="select" aria-label="绑定立绘"><option value="">沿用默认立绘</option>${assets.map(a=>`<option>${esc(a)}</option>`).join('')}<option value="NA">无立绘</option></select>

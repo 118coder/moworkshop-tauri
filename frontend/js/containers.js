@@ -58,7 +58,7 @@
       $('.cr-side').scrollTop=sideScroll;$('#crDetails').scrollTop=detailsScroll;
     }
     function reset(id){focus=id;q='';group=state='全部';gridScroll=0;}
-    function command(cmd,arg){
+    async function command(cmd,arg){
       const l=all().find(l=>l.id===focus);
       gridScroll=$('#crGrid')?.scrollTop||0;
       switch(cmd){
@@ -72,7 +72,7 @@
         }
         case 'rackUpload':if(l&&!l.lock)upload(l);return;
         case 'rackCopy':if(l)reset(clone(l).id);break;
-        case 'rackDelete':if(l&&confirm(`从模板中删除「${l.name}」、它的关键帧和关联效果？只想暂时不用，请取消勾选。`))remove(l);break;
+        case 'rackDelete':if(l&&await MW.native.confirm(`从模板中删除「${l.name}」、它的关键帧和关联效果？只想暂时不用，请取消勾选。`, '删除模板'))remove(l);break;
         case 'rackEdit':if(l&&!l.off){open('edit');select(l);}return;
         case 'rackGo':open('edit');return;
       }

@@ -60,7 +60,7 @@
   };
   /* 官方 NewElementCommand 的按钮表（GUI_TableStruct_ZH.py:3558-3668） */
   const NEW_BUTTONS = {
-    Pos: [{ t: 'Pos', n: '位置' }, { t: 'FreePos', n: '自由位置' }, { t: 'PosGrid', n: '点网格' }, { t: 'BezierCurve', n: '贝塞尔曲线' }],
+    Pos: [{ t: 'Pos', n: '固定点' }, { t: 'FreePos', n: '自由点' }, { t: 'PosGrid', n: '点网格' }, { t: 'BezierCurve', n: '曲线' }],
     Text: [{ t: 'Text', n: '字体' }, { t: 'StrokeText', n: '描边字体' }, { t: 'RichText', n: '富文本' }, { t: 'HPLabel', n: '血条标签' }],
     Bubble: [{ t: 'Bubble', n: '气泡' }, { t: 'Balloon', n: '气球' }, { t: 'DynamicBubble', n: '动态气泡' }, { t: 'ChatWindow', n: '聊天窗' }],
     Animation: [{ t: 'Animation', n: '立绘' }, { t: 'Sprite', n: '精灵' }],
@@ -308,6 +308,30 @@
     if (MW.emit) MW.emit('doc');
     return made.name;
   }
+  /** 从系统文件选择框返回的绝对路径导入为媒体定义（链接到原文件，与回声工坊一致）。 */
+  function importMediaPaths(type, paths) {
+    const doc = MW.S.doc;
+    if (!doc || !paths?.length) return;
+    const label = (TYPE_META[type] || {}).label || type;
+    const used = new Set(S.media.map((m) => m.name));
+    const made = paths.map((path) => {
+      let name = fileStem(path);
+      const base = name;
+      for (let i = 2; used.has(name); i++) name = base + '_' + i;
+      used.add(name);
+      return makeMediaLine(type, name, path);
+    }).filter(Boolean);
+    if (!made.length) return;
+    if (MW.mark) MW.mark('导入' + label);
+    doc.media = [String(doc.media || '').trimEnd(), ...made.map((m) => m.text)].filter(Boolean).join('\n');
+    MW.S.ui.dirty = true;
+    syncMedia();
+    S.sel = S.media.find((m) => m.name === made.at(-1).name) || S.sel;
+    if (MW.emit) MW.emit('doc');
+    if (MW.compileNow) MW.compileNow();
+    render();
+    MW.toast(`已导入 ${made.length} 个${label}素材`, 'ok', 1800);
+  }
   function fileStem(path) {
     const base = String(path || '').replace(/\\/g, '/').split('/').pop() || '';
     const stem = base.replace(/\.[a-z0-9]+$/i, '') || '素材';
@@ -484,7 +508,7 @@
     if (!doc || !newName || newName === oldName) return;
     if (S.media.some((m) => m.name === newName)) return MW.toast('已有同名素材：' + newName, 'warn');
     const mode = MW.Preferences?.current?.renameBroadcast || 'ask';
-    const doBroadcast = mode === 'yes' || (mode === 'ask' && window.confirm(`是否将「${oldName}」→「${newName}」同步广播替换剧本、角色表和引用？\n选「取消」则仅更改媒体定义自身名称。`));
+    const doBroadcast = mode === 'yes' || (mode === 'ask' && await MW.native.confirm(`是否将「${oldName}」→「${newName}」同步广播替换剧本、角色表和引用？\n选「取消」则仅更改媒体定义自身名称。`, '重命名广播'));
     if (!doBroadcast) {
       if (MW.mark) MW.mark('重命名媒体定义（不广播）');
       const re = new RegExp(`^(\\s*)${oldName.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}(\\s*=)`, 'm');
@@ -1292,7 +1316,7 @@
       input.onkeydown=e=>{if(!e.isComposing&&e.key==='Enter')create.click();};
       create.onclick=async()=>{
         const ep=input.value.trim();if(!ep||MW.S.episodes?.includes(ep)||ep===src?.episode||/[\r\n\t]/.test(ep))return MW.toast('请使用未占用的剧集名','warn');
-        if(owner!==MW.S.doc||!MW.confirmReplace())return;
+        if(owner!==MW.S.doc||!await MW.confirmReplace())return;
         const doc=structuredClone(owner);doc.rgl='#s '+ep+'\n';doc.overrides.lines={};if(!src?.path)doc.meta.name=ep;
         create.disabled=true;
         try{const r=await MW.replaceProject(()=>({doc,episode:ep,sourcePath:src?.path,episodes:[...(MW.S.episodes||[]),ep]}),{dirty:true,source:!!src?.path});if(!r)return;
@@ -2142,7 +2166,7 @@
     return `<footer class="en-actions en-newbar">
       ${t.type!=='Pos'&&list.length?`<button data-batch-media="${list[0].t}" title="批量新增${esc(list[0].n)}。右键其他类型可切换。">多选导入</button>`:'<span class="en-newlabel">新增</span>'}
       ${list.map((v) => `<button class="variant" data-newmedia="${v.t}" data-name="${esc(v.n)}"
-        title="左键新增一个「${esc(v.n)}」；右键从文件批量新增">${esc(v.n)}</button>`).join('')}
+        title="左键选择本机文件导入；右键从文件批量新增">${icon((TYPE_META[v.t] || {}).icon || 'plus')}${esc(v.n)}</button>`).join('')}
       <span class="sp"></span>
       ${S.sel ? `<button data-act="deleteMedia" title="删除选中材料（Delete）">删除</button>
       <button data-act="dupMedia" title="复制一份选中材料">副本</button>` : ''}
@@ -2360,8 +2384,19 @@
     });
     root.querySelectorAll('[data-batch-media]').forEach(b=>b.onclick=()=>batchAdd(b.dataset.batchMedia));
     root.querySelectorAll('[data-newmedia]').forEach((b) => {
-      b.onclick = () => {
-        const nm = addMedia(b.dataset.newmedia);
+      b.onclick = async () => {
+        const type = b.dataset.newmedia;
+        const meta = TYPE_META[type] || {};
+        // 文件类素材：弹系统资源管理器选择本机文件并导入（回声工坊原生交互）。
+        // 位置类（Pos/Grid/Curve）没有文件，仍走新建默认对象。
+        const hasFile = (MEDIA_DEFAULTS[type] || []).some(([k]) => ['filepath', 'fontfile'].includes(k));
+        if (hasFile && MW.native?.isNative?.()) {
+          const kind = meta.editor === 'Text' ? 'font' : (type === 'Audio' || type === 'BGM' ? 'audio' : 'image');
+          const paths = await MW.native.pickFiles(kind, true);
+          if (!paths.length) return;
+          return importMediaPaths(type, paths);
+        }
+        const nm = addMedia(type);
         if (!nm) return;
         const made = S.media.find((m) => m.name === nm);
         if (made) S.sel = made;
@@ -2587,7 +2622,7 @@
   function lineOrOne() { return (MW.S.selection && MW.S.selection.line) || 1; }
 
   /* ---------------- 动作 ---------------- */
-  function act(name) {
+  async function act(name) {
     const t = activeTab();
     switch (name) {
       case 'save': MW.saveProject(); break;
@@ -2597,7 +2632,7 @@
       case 'exportScripts': exportScripts(); break;
       case 'relocate': openRelocateDialog(); break;
       case 'closeProj': {
-        if (MW.S.ui.dirty && !window.confirm('工程还有未保存的改动，确定关闭并回到专业模式？')) break;
+        if (MW.S.ui.dirty && !await MW.native.confirm('工程还有未保存的改动，确定关闭并回到专业模式？', '关闭工程')) break;
         MW.setMode('pro');
         break;
       }
@@ -2605,7 +2640,7 @@
       case 'reload': load(); break;
       case 'newTab': pickNewTab(); break;
       case 'newChar': {
-        const v = window.prompt('新角色名', '新角色');
+        const v = await MW.native.prompt('新角色名', '新角色', '新增角色');
         if (!v) break;
         if (charGroups().some((g) => g.name === v)) return MW.toast('同名角色已存在', 'warn');
         if (!validCharName(v)) return MW.toast('名字只能用文字/数字/空格/下划线/连字符/点', 'warn');
@@ -2637,7 +2672,7 @@
       case 'deleteMedia': {
         const m = S.sel;
         if (!m) return MW.toast('先选一个材料', 'warn');
-        if (!window.confirm(`删除素材「${m.name}」？\n引用它的剧本行不会被自动改写。`)) return;
+        if (!await MW.native.confirm(`删除素材「${m.name}」？\n引用它的剧本行不会被自动改写。`, '删除素材')) return;
         if (deleteMedia(m.name)) {
           S.sel = null;
           render();
@@ -2671,7 +2706,7 @@
         if (!t || t.kind !== 'char') return;
         const d = S.selDiff ? S.selDiff.diff : 'default';
         if (d === 'default') return MW.toast('默认差分不能删除', 'warn');
-        if (!window.confirm(`删除差分「${t.name}.${d}」？台词引用不会自动删除。`)) return;
+        if (!await MW.native.confirm(`删除差分「${t.name}.${d}」？台词引用不会自动删除。`, '删除差分')) return;
         if (deleteCharOrDiff(t.name, d, false)) {
           S.selDiff = { name: t.name, diff: diffsOf(t.name)[0] || 'default' };
           S.sel = animMediaOf(t.name, S.selDiff.diff);
@@ -2682,7 +2717,7 @@
       }
       case 'delChar': {
         if (!t || t.kind !== 'char') return;
-        if (!window.confirm(`删除整个角色「${t.name}」及其全部差分？台词引用不会自动删除。`)) return;
+        if (!await MW.native.confirm(`删除整个角色「${t.name}」及其全部差分？台词引用不会自动删除。`, '删除角色')) return;
         if (deleteCharOrDiff(t.name, null, true)) {
           S.tabs = S.tabs.filter((x) => x.id !== 'char-' + t.name);
           S.active = S.tabs.length ? S.tabs[S.tabs.length - 1].id : '';
@@ -3005,7 +3040,7 @@
       if (!v || v === (m.args[key] || '')) return;
       if ((m.type === 'Audio' || m.type === 'BGM') && key === 'filepath' && /\.(mp3|m4a|flac|aac|opus)$/i.test(v)) {
         const mode = MW.Preferences?.current?.autoConvert || 'ask';
-        const doConv = mode === 'yes' || (mode === 'ask' && window.confirm('回声工坊推荐将有损音频转为 WAV/OGG 以确保波形分析与帧同步。\n是否立即用 FFmpeg 自动转换为 WAV？'));
+        const doConv = mode === 'yes' || (mode === 'ask' && await MW.native.confirm('回声工坊推荐将有损音频转为 WAV/OGG 以确保波形分析与帧同步。\n是否立即用 FFmpeg 自动转换为 WAV？', '音频转换'));
         if (doConv) {
           try {
             const cr = await MW.api.audioConvert(v, 'wav');
@@ -3257,7 +3292,7 @@
     return /^[\w\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af][\w\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af .\-]*$/.test(String(s || '').trim());
   }
   async function renameChar(name) {
-    const v = window.prompt('新的角色名（会同步更新台词与角色表引用）', name);
+    const v = await MW.native.prompt('新的角色名（会同步更新台词与角色表引用）', name, '重命名角色');
     if (!v || v === name) return;
     if (!validCharName(v)) return MW.toast('名字只能用文字/数字/空格/下划线/连字符/点', 'warn');
     const lines = charTableLines();
@@ -3292,7 +3327,7 @@
     MW.toast('角色已重命名，台词引用已同步', 'ok', 1800);
   }
   async function renameDiff(name, old) {
-    const v = window.prompt('新的差分名（会同步更新台词）', old);
+    const v = await MW.native.prompt('新的差分名（会同步更新台词）', old, '重命名差分');
     if (!v || v === old) return;
     if (!validCharName(v)) return MW.toast('差分名只能用文字/数字/空格/下划线/连字符/点', 'warn');
     if (diffsOf(name).indexOf(v) >= 0) return MW.toast('这个差分名已存在', 'warn');
@@ -3323,7 +3358,7 @@
     MW.toast('差分已重命名，台词引用已同步', 'ok', 1800);
   }
 
-  function editAction(a) {
+  async function editAction(a) {
     const m = S.sel;
     const t = activeTab();
     if (a.indexOf('help:') === 0) {
@@ -3334,7 +3369,7 @@
       if (!m) return;
       const key = a.slice(9);
       const cur = m.args[key];
-      const v = window.prompt(`编辑「${key}」列表（JSON 数组，例如 [\"left\"] 或 [[100,100]]）`, JSON.stringify(cur == null ? [] : cur));
+      const v = await MW.native.prompt(`编辑「${key}」列表（JSON 数组，例如 [\"left\"] 或 [[100,100]]）`, JSON.stringify(cur == null ? [] : cur));
       if (v == null) return;
       try {
         const parsed = JSON.parse(v);
@@ -3357,10 +3392,10 @@
       inp.value = '#' + cur.slice(0, 3).map((x) => Number(x).toString(16).padStart(2, '0')).join('');
       inp.style.cssText = 'position:fixed;left:-100px;top:0';
       document.body.appendChild(inp);
-      inp.addEventListener('input', () => {
+      inp.addEventListener('input', async () => {
         const hex = inp.value.replace('#', '');
         const rgb = [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
-        const al = window.prompt('透明度 0-255', String(cur[3] == null ? 255 : cur[3]));
+        const al = await MW.native.prompt('透明度 0-255', String(cur[3] == null ? 255 : cur[3]));
         if (al == null) { inp.remove(); return; }
         patchMedia(m.name, { [key]: rgb.concat([Math.max(0, Math.min(255, Number(al) || 0))]) }, '设置颜色');
         inp.remove();
@@ -3374,14 +3409,14 @@
       const tc = activeTab();
       if (tc && tc.kind === 'char' && ['SpeechRate', 'PitchRate'].includes(key)) {
         const d = S.selDiff ? S.selDiff.diff : 'default';
-        const v0 = window.prompt('输入 ' + key + ' 的数值（-500 ~ 500）', charField(tc.name, d, key) || '0');
+        const v0 = await MW.native.prompt('输入 ' + key + ' 的数值（-500 ~ 500）', charField(tc.name, d, key) || '0');
         if (v0 == null) return;
         const n0 = Math.max(-500, Math.min(500, Number(v0)));
         if (isNaN(n0)) return MW.toast('请输入数字', 'warn');
         setCharCell(tc.name, d, key, String(n0));
         return render();
       }
-      const v = window.prompt('输入 ' + key + ' 的数值', m && m.args[key] != null ? m.args[key] : '');
+      const v = await MW.native.prompt('输入 ' + key + ' 的数值', m && m.args[key] != null ? m.args[key] : '');
       if (v == null) return;
       const n = Number(v);
       if (isNaN(n)) return MW.toast('请输入数字', 'warn');
@@ -3392,7 +3427,7 @@
       if (!tc || tc.kind !== 'char') return;
       const key = a.slice(8);
       const d = S.selDiff ? S.selDiff.diff : 'default';
-      const v = window.prompt('自定义列「' + key + '」的值', charField(tc.name, d, key) || '');
+      const v = await MW.native.prompt('自定义列「' + key + '」的值', charField(tc.name, d, key) || '');
       if (v == null) return;
       setCharCell(tc.name, d, key, v);
       return render();
@@ -3405,27 +3440,27 @@
     switch (a) {
       case 'edit:marker': {
         if (!m) return;
-        const v = window.prompt('标记格式（A/B 会被替换为当前/最大值）', m.args.marker || 'A/B');
+        const v = await MW.native.prompt('标记格式（A/B 会被替换为当前/最大值）', m.args.marker || 'A/B');
         if (v != null && v !== '') patchMedia(m.name, { marker: v }, '设置标记格式');
         break;
       }
       case 'rename': {
         if (!m && !(t && t.kind === 'char')) return;
         const old = m ? m.name : '';
-        const v = window.prompt('新的媒体名（会同步更新剧本与角色表引用）', old);
+        const v = await MW.native.prompt('新的媒体名（会同步更新剧本与角色表引用）', old);
         if (v && v !== old) void renameMedia(old, v);
         break;
       }
       case 'pickLabelColor': {
         if (!m) return;
-        const v = window.prompt('标色名（如 Lavender / 薰衣草粉）', m.args.label_color || 'Lavender');
+        const v = await MW.native.prompt('标色名（如 Lavender / 薰衣草粉）', m.args.label_color || 'Lavender');
         if (v) patchMedia(m.name, { label_color: v }, '设置标色');
         break;
       }
       case 'browsePath': case 'browseFont': {
         if (!m) return;
         const key = a === 'browseFont' ? 'fontfile' : 'filepath';
-        const v = window.prompt('输入完整路径', m.args[key] || '');
+        const v = await MW.native.prompt('输入完整路径', m.args[key] || '');
         if (v) patchMedia(m.name, { [key]: v }, '设置路径');
         break;
       }
@@ -3437,7 +3472,7 @@
       }
       case 'pickColor': {
         if (!m) return;
-        const v = window.prompt('颜色，格式 r,g,b,a', Array.isArray(m.args.color) ? m.args.color.join(',') : '255,255,255,255');
+        const v = await MW.native.prompt('颜色，格式 r,g,b,a', Array.isArray(m.args.color) ? m.args.color.join(',') : '255,255,255,255');
         if (!v) return;
         const arr = v.split(',').map((x) => Number(x.trim())).filter((n) => !isNaN(n));
         if (arr.length) patchMedia(m.name, { color: arr }, '设置颜色');
@@ -3447,19 +3482,19 @@
         if (!m) return;
         const fonts = S.media.filter((x) => ['Text', 'RichText', 'StrokeText'].indexOf(x.type) >= 0).map((x) => x.name);
         if (!fonts.length) return MW.toast('工程里还没有字体材料', 'warn');
-        const v = window.prompt('绑定字体材料：\n' + fonts.slice(0, 20).join('\n'), m.args.font || fonts[0]);
+        const v = await MW.native.prompt('绑定字体材料：\n' + fonts.slice(0, 20).join('\n'), m.args.font || fonts[0]);
         if (v) patchMedia(m.name, { font: v }, '绑定字体');
         break;
       }
       case 'pickTextPos': {
-        const v = window.prompt('文本位置，格式 x,y', Array.isArray(m.args.textpos) ? m.args.textpos.join(',') : '0,0');
+        const v = await MW.native.prompt('文本位置，格式 x,y', Array.isArray(m.args.textpos) ? m.args.textpos.join(',') : '0,0');
         if (!v) return;
         const arr = v.split(',').map((x) => Number(x.trim())).filter((n) => !isNaN(n));
         if (arr.length === 2) patchMedia(m.name, { textpos: arr }, '设置文本位置');
         break;
       }
       case 'pickAlign': {
-        const v = window.prompt('水平对齐：居中对齐 / 左对齐 / 右对齐', m.args.align || '居中对齐');
+        const v = await MW.native.prompt('水平对齐：居中对齐 / 左对齐 / 右对齐', m.args.align || '居中对齐');
         if (v) patchMedia(m.name, { align: v }, '设置对齐');
         break;
       }
@@ -3495,7 +3530,7 @@
         if (!t || t.kind !== 'char') return;
         const d = S.selDiff ? S.selDiff.diff : 'default';
         if (d === 'default') return MW.toast('默认差分不能删除', 'warn');
-        if (!window.confirm(`删除差分「${t.name}.${d}」？台词引用不会自动删除。`)) return;
+        if (!await MW.native.confirm(`删除差分「${t.name}.${d}」？台词引用不会自动删除。`, '删除差分')) return;
         if (deleteCharOrDiff(t.name, d, false)) {
           S.selDiff = { name: t.name, diff: diffsOf(t.name)[0] || 'default' };
           S.sel = animMediaOf(t.name, S.selDiff.diff);
@@ -3506,7 +3541,7 @@
       }
       case 'delChar': {
         if (!t || t.kind !== 'char') return;
-        if (!window.confirm(`删除整个角色「${t.name}」及其全部差分？台词引用不会自动删除。`)) return;
+        if (!await MW.native.confirm(`删除整个角色「${t.name}」及其全部差分？台词引用不会自动删除。`, '删除角色')) return;
         if (deleteCharOrDiff(t.name, null, true)) {
           S.tabs = S.tabs.filter((x) => x.id !== 'char-' + t.name);
           S.active = S.tabs.length ? S.tabs[S.tabs.length - 1].id : '';
@@ -3519,21 +3554,21 @@
       case 'pickDiff': {
         if (!t || t.kind !== 'char') return;
         const ds = diffsOf(t.name);
-        const v = window.prompt('选择差分：\n' + ds.join('\n'), S.selDiff ? S.selDiff.diff : ds[0]);
+        const v = await MW.native.prompt('选择差分：\n' + ds.join('\n'), S.selDiff ? S.selDiff.diff : ds[0]);
         if (v && ds.indexOf(v) >= 0) { S.selDiff = { name: t.name, diff: v }; S.sel = animMediaOf(t.name, v); render(); }
         break;
       }
       case 'browseDiff': {
         if (!t || t.kind !== 'char') return;
         const d = S.selDiff ? S.selDiff.diff : (diffsOf(t.name)[0] || 'default');
-        const v = window.prompt('该差分的立绘路径', portraitOf(t.name, d) || '');
+        const v = await MW.native.prompt('该差分的立绘路径', portraitOf(t.name, d) || '');
         if (v) { MW.setPortrait && MW.setPortrait(t.name, d, v); render(); }
         break;
       }
       case 'pickDiffMedia': {
         if (!t || t.kind !== 'char') return;
         const d = S.selDiff ? S.selDiff.diff : (diffsOf(t.name)[0] || 'default');
-        const v = window.prompt('这个差分对应哪个立绘材料名？', (animMediaOf(t.name, d) || {}).name || '');
+        const v = await MW.native.prompt('这个差分对应哪个立绘材料名？', (animMediaOf(t.name, d) || {}).name || '');
         if (!v) return;
         MW.setPortrait && MW.setPortrait(t.name, d, v);
         render();
@@ -3641,7 +3676,7 @@
       render();
       return;
     }
-    if(!MW.confirmReplace())return;
+    if(!await MW.confirmReplace())return;
     MW.toast('正在切换到 ' + ep + ' …', 'ok', 1500);
     // 切集前把当前集页签的内容存成快照（多页签并存，读旧集不乱）
     if (cur && MW.S.doc) {
@@ -3665,7 +3700,7 @@
   }
 
   /* ---------------- 键盘 ---------------- */
-  function onKey(e) {
+  async function onKey(e) {
     if (!root || MW.S.mode !== 'normal') return;
     if(document.querySelector('#modalRoot.open'))return;
     const t0 = activeTab();
@@ -3720,7 +3755,7 @@
     const t = activeTab();
     if (e.key === 'Delete' && t && t.kind === 'media' && S.sel) {
       e.preventDefault();
-      if (window.confirm(`删除素材「${S.sel.name}」？`)) {
+      if (await MW.native.confirm(`删除素材「${S.sel.name}」？`)) {
         const nm = S.sel.name;
         if (deleteMedia(nm)) { S.sel = null; render(); MW.toast(`已删除「${nm}」`, 'ok', 1500); }
       }

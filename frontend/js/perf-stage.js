@@ -854,7 +854,7 @@
     const rm = e.target.closest('[data-pf-del]');
     if (rm) {
       const it = item(rm.dataset.pfDel);
-      if (it && window.confirm(`删除「${it.name}」？`)) {
+      if (it && await MW.native.confirm(`删除「${it.name}」？`)) {
         try { const r = await MW.api.perfDelete(it.id); CAT.items = (r.items || []).filter(i=>i.kind!=='template'); renderMine(); renderLib(); } catch (err) { MW.toast('删除失败：' + err.message, 'err'); }
       }
       return;

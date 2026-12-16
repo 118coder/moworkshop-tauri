@@ -576,13 +576,13 @@
       paint(items);
     }
     function closePopup() { popup.hidden = true; }
-    function runAct(act) {
+    async function runAct(act) {
       closePopup();
       if (act === 'customAb') {
-        const v = window.prompt('自定义切换效果名（插入 <名字=>）', '');
+        const v = await MW.native.prompt('自定义切换效果名（插入 <名字=>）', '', '自定义效果');
         if (v) insert('<' + v + '=>', v.length + 2);
       } else if (act === 'importSE' || act === 'importBGM') {
-        const v = window.prompt(act === 'importBGM' ? '背景音乐文件完整路径' : '音效文件完整路径（插入 {路径}）', '');
+        const v = await MW.native.prompt(act === 'importBGM' ? '背景音乐文件完整路径' : '音效文件完整路径（插入 {路径}）', '', '音效路径');
         if (v) insert(act === 'importBGM' ? v : '{' + v + '}', act === 'importBGM' ? v.length : v.length + 2);
       } else if (act === 'colorPicker') {
         const inp = document.createElement('input'); inp.type = 'color'; inp.value = '#ffffff';
@@ -1065,9 +1065,11 @@
         if (mod && k === 'g') {
           e.preventDefault();
           const total = input.value.split('\n').length;
-          const ans = window.prompt(`跳转到第几行（1 ~ ${total}）：`, String(activeLine || 1));
-          const target = Math.min(total, Math.max(1, parseInt(ans, 10) || 0));
-          if (ans !== null && target > 0) { editor.setLine(target); selectLine(target); input.focus(); }
+          MW.native.prompt(`跳转到第几行（1 ~ ${total}）：`, String(activeLine || 1), '跳转行').then((ans) => {
+            if (ans == null) return;
+            const target = Math.min(total, Math.max(1, parseInt(ans, 10) || 0));
+            if (target > 0) { editor.setLine(target); selectLine(target); input.focus(); }
+          });
           return true;
         }
         if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); moveLine(e.key === 'ArrowUp' ? -1 : 1); return true; }

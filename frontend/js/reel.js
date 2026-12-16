@@ -44,7 +44,7 @@
     const stale = () => S.doc !== owner || MW.getLine(line) !== expected;
     if (stale()) return MW.toast('原行已变，请重新打开镜头本', 'warn');
     const edit = target === 'edit' || (target === 'search' && S.mode === 'stage' && isShot(expected));
-    if (edit && C.unsaved && !C.linkedLine && !confirm('还有独立草稿未保存。切到这一镜后可立即撤销找回，建议先取消并保存模板。继续切换吗？')) return;
+    if (edit && C.unsaved && !C.linkedLine && !await MW.native.confirm('还有独立草稿未保存。切到这一镜后可立即撤销找回，建议先取消并保存模板。继续切换吗？')) return;
     D.close();
     MW.pause();
     if (C.active) C.exit();

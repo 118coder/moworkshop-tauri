@@ -6,6 +6,35 @@ use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 mod updater;
 
+use tauri_plugin_dialog::DialogExt;
+
+/// 弹出系统原生文件选择框（资源管理器），返回选中的绝对路径。
+/// `kind`: image | audio | font | any；`multiple`: 是否多选。
+#[tauri::command]
+async fn pick_files(app: tauri::AppHandle, kind: String, multiple: bool) -> Vec<String> {
+    use tauri_plugin_dialog::FileDialogBuilder;
+    let mut d = app.dialog().file();
+    let mut b: FileDialogBuilder = d.begin();
+    b = b.title(match kind.as_str() {
+        "image" => "选择图片",
+        "audio" => "选择音频",
+        "font" => "选择字体",
+        _ => "选择文件",
+    });
+    b = match kind.as_str() {
+        "image" => b.add_filter("图片", &["png", "jpg", "jpeg", "webp", "gif", "bmp"]),
+        "audio" => b.add_filter("音频", &["wav", "ogg", "mp3", "m4a", "flac"]),
+        "font" => b.add_filter("字体", &["ttf", "otf"]),
+        _ => b,
+    };
+    let picked = if multiple { b.pick_files().await } else { b.pick_file().await };
+    picked.unwrap_or_default()
+        .into_iter()
+        .filter_map(|p| p.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect()
+}
+
 /// 检查是否有新版本（只读，不下载）。
 #[tauri::command]
 fn update_check() -> updater::UpdateInfo { updater::check() }
@@ -32,7 +61,8 @@ fn main() {
     // 上次更新的临时目录：新版本启动后清理，避免长期占盘。
     updater::cleanup();
     let result = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![update_check, update_install, update_quit, update_state])
+        .invoke_handler(tauri::generate_handler![update_check, update_install, update_quit, update_state, pick_files])
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if let Some(win) = app.get_webview_window("main") {
                 if !args.iter().any(|a| a == "--self-check") && win.is_visible().unwrap_or(false) {

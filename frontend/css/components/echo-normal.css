@@ -852,6 +852,24 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
   letter-spacing: normal;
 }
 
+/* 回声工坊原生：底部新增按钮为蓝色实心 + 白色图标文字，整条等分铺满 */
+.en-actions.en-newbar button.variant {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg-on-accent);
+  flex: 1 1 auto;
+  justify-content: center;
+  min-height: 44px;
+  font-size: var(--fs-3);
+  font-weight: var(--fw-semibold);
+}
+.en-actions.en-newbar button.variant svg { width: 18px; height: 18px; color: var(--fg-on-accent); }
+.en-actions.en-newbar button.variant:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--fg-on-accent);
+}
+
 .en-actions button.variant.on {
   background: var(--accent-soft);
   border-color: var(--accent-line);

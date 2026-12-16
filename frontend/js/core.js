@@ -6,6 +6,75 @@
   // 产品对外版本（检查更新 / 关于页统一读这里）。规则：无特意标注时每次发布只 +0.0.1。
   MW.PRODUCT_VERSION = '0.0.1';
 
+  /* ---------------- 原生 UI 对话框（替代浏览器 confirm/prompt/alert） ----------------
+   * 浏览器原生弹窗在 Tauri 里会带 "127.0.0.1:端口 显示" 的浏览器标题，不是应用原生窗口。
+   * 这里用应用自己的 DOM 弹窗，返回 Promise，调用方 await 即可。
+   */
+  const nativeDialog = (() => {
+    let root = null;
+    function host() {
+      if (!root) { root = document.createElement('div'); root.id = 'nativeDialogRoot'; document.body.appendChild(root); }
+      return root;
+    }
+    let openCount = 0;
+    function show({ title = '摸工坊', message = '', defaultValue = null, kind = 'confirm' }) {
+      return new Promise((resolve) => {
+        const root = host();
+        const promptMode = kind === 'prompt';
+        let done = false;
+        const finish = (value) => {
+          if (done) return; done = true; openCount = Math.max(0, openCount - 1);
+          root.innerHTML = '';
+          document.removeEventListener('keydown', onKey, true);
+          resolve(value);
+        };
+        root.innerHTML = `<div class="native-dialog" role="alertdialog" aria-modal="true" aria-label="${esc(title)}">
+          <div class="nd-mask"></div>
+          <div class="nd-box">
+            <div class="nd-title">${esc(title)}</div>
+            <div class="nd-msg">${esc(message).replace(/\n/g, '<br>')}</div>
+            ${promptMode ? `<input class="input nd-input" id="ndInput" value="${esc(defaultValue == null ? '' : defaultValue)}">` : ''}
+            <div class="nd-foot">
+              ${promptMode ? '<button class="btn ghost" data-r="0">取消</button>' : '<button class="btn ghost" data-r="0">取消</button>'}
+              <button class="btn primary" data-r="1">确定</button>
+            </div>
+          </div>
+        </div>`;
+        openCount++;
+        const box = root.querySelector('.nd-box');
+        box.querySelectorAll('[data-r]').forEach((b) => b.onclick = () => {
+          const ok = b.dataset.r === '1';
+          if (!ok) return finish(promptMode ? null : false);
+          if (promptMode) { const v = root.querySelector('#ndInput').value; finish(v); }
+          else finish(true);
+        });
+        const onKey = (e) => {
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(promptMode ? null : false); }
+          else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation();
+            if (promptMode) finish(root.querySelector('#ndInput').value); else finish(true); }
+        };
+        document.addEventListener('keydown', onKey, true);
+        setTimeout(() => { const el = promptMode ? root.querySelector('#ndInput') : root.querySelector('.btn.primary'); if (el) { el.focus(); if (el.select) el.select(); } }, 40);
+      });
+    }
+    const hasTauri = () => !!(window.__TAURI_INVOKE__ || window.__TAURI__?.core?.invoke);
+    const invoke = (cmd, args) => window.__TAURI_INVOKE__
+      ? window.__TAURI_INVOKE__(cmd, args || {})
+      : window.__TAURI__.core.invoke(cmd, args || {});
+    return {
+      confirm: (message, title) => show({ message, title: title || '确认', kind: 'confirm' }),
+      prompt: (message, defaultValue, title) => show({ message, defaultValue, title: title || '输入', kind: 'prompt' }),
+      alert: (message, title) => show({ message, title: title || '提示', kind: 'confirm' }).then(() => undefined),
+      /** 系统原生文件选择（资源管理器）。Tauri 下弹原生框；浏览器下降级为 input。返回路径数组。 */
+      pickFiles: (kind = 'any', multiple = true) => {
+        if (!hasTauri()) return Promise.resolve([]);
+        return invoke('pick_files', { kind, multiple }).catch(() => []);
+      },
+      isNative: hasTauri,
+    };
+  })();
+  MW.native = nativeDialog;
+
   /* ---------------- 工具 ---------------- */
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -808,10 +877,10 @@
     } finally { S.ui.saving = false; MW.emit('save-state'); }
   };
   // 切工程不是普通编辑。不能从上一本撤销回来，也不能借服务端上一次探测的路径写回。
-  MW.confirmReplace = () => {
+  MW.confirmReplace = async () => {
     if(MW.Atelier?.practicing){MW.Atelier.finish();return false;}
     const what=[S.ui.dirty?'工程改动':'',MW.Composer?.unsaved?'演出草稿或候场内容':''].filter(Boolean);
-    return !what.length || window.confirm(what.join('、')+'还未保存。继续会丢弃这些改动。要继续吗？');
+    return !what.length || await MW.native.confirm(what.join('、')+'还未保存。继续会丢弃这些改动。要继续吗？', '未保存改动');
   };
   let replacing=false;
   MW.replaceProject = async (load,{dirty=false,source=false,focus,keepTabs=false}={}) => {
@@ -842,7 +911,7 @@
   };
   MW.loadProject = async (name) => {
     try {
-      if(!MW.confirmReplace())return;
+      if(!await MW.confirmReplace())return;
       const r=await MW.replaceProject(()=>API.load(name));
       if(r)MW.toast(`已打开「${r.doc.meta.name || name}」`);
     } catch (e) { MW.toast('打开失败：' + e.message, 'err'); }

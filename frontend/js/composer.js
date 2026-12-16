@@ -557,7 +557,7 @@
       case 'cast':return cast.wizard(adapted(templates[i].line),true);
       case 'open':case 'reuse':return replace(adapted(templates[i].line),cmd==='open'?templates[i].id:'');
       case 'delete':{
-        const item=templates[i];if(!confirm(`删除模板「${item.name}」？已插入剧本的演出不受影响。`))return;
+        const item=templates[i];if(!await MW.native.confirm(`删除模板「${item.name}」？已插入剧本的演出不受影响。`))return;
         const r=await MW.api.perfDelete(item.id);templates=r.items.filter(x=>x.kind==='template');if(selectedTemplate===item.id)selectedTemplate='';render();return;
       }
       case 'save':case 'saveAs':return MW.Atelier.practicing?MW.Atelier.finish():save(cmd==='saveAs');
