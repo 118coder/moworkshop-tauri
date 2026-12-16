@@ -121,18 +121,29 @@ jobs:
         if: success() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         shell: pwsh
         run: |
-          python -B tools/parity/ci_ledger.py
-          if ($LASTEXITCODE) { throw 'ci_ledger failed' }
           git config user.name "parity-bot"
           git config user.email "parity-bot@users.noreply.github.com"
-          git add tools/parity/fuzz_ledger.json
-          if (-not (git diff --cached --quiet)) {
-            $day = (python -c "import json;print(json.load(open('tools/parity/fuzz_failures.json',encoding='utf-8'))['date'])")
+          $day = (python -c "import json;print(json.load(open('tools/parity/fuzz_failures.json',encoding='utf-8'))['date'])")
+          # 最多试 3 次：非快进被拒时拉远端最新台账、重新合并（ci_ledger 幂等）、再提交。
+          $ok = $false
+          for ($try = 1; $try -le 3; $try++) {
+            git fetch origin tauri2
+            # 以远端为基线重放：ci_ledger 按日期去重，重跑不会产生重复记录。
+            git reset --hard origin/tauri2
+            python -B tools/parity/ci_ledger.py
+            if ($LASTEXITCODE) { throw 'ci_ledger failed' }
+            git add tools/parity/fuzz_ledger.json
+            if (git diff --cached --quiet) {
+              Write-Host "台账已由先前 run 更新，无需重复提交"
+              $ok = $true
+              break
+            }
             git commit -m "chore(parity): fuzz 台账 $day （CI 自动持久化）"
             git push origin HEAD:tauri2
-          } else {
-            Write-Host "台账无变化，跳过提交"
+            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+            Write-Host "push 冲突，第 $try 次重试"
           }
+          if (-not $ok) { throw 'fuzz 台账持久化失败（3 次重试均被拒）' }
 
       - name: Upload parity reports
         if: always()
