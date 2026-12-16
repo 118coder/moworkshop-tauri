@@ -63,6 +63,34 @@
       }
     }
   },
+  "media_defs_raw": {
+    "泡": {
+      "class": "Bubble",
+      "args": {
+        "filepath": "empty",
+        "pos": [
+          100,
+          200
+        ],
+        "scale": 2,
+        "mt_pos": [
+          10,
+          20
+        ],
+        "ht_pos": [
+          30,
+          40
+        ],
+        "align": "center",
+        "vertical_align": "bottom",
+        "head_align": "right",
+        "line_distance": 1.8,
+        "line_num_est": 5,
+        "mt_rotate": 15,
+        "ht_rotate": -10
+      }
+    }
+  },
   "media_semantics": {
     "泡": {
       "class": "Bubble",

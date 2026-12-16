@@ -41,6 +41,23 @@
       }
     }
   },
+  "media_defs_raw": {
+    "主文": {
+      "class": "Text",
+      "args": {
+        "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+        "fontsize": 35,
+        "color": [
+          164,
+          164,
+          164,
+          255
+        ],
+        "line_limit": 38,
+        "label_color": "Lavender"
+      }
+    }
+  },
   "media_semantics": {
     "主文": {
       "class": "Text"

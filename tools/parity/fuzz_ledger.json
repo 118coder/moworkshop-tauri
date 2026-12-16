@@ -1,0 +1,17 @@
+{
+  "runs": [
+    {
+      "date": "2026-12-16",
+      "seed": 7,
+      "n": 60,
+      "ran": 38,
+      "failures": 0,
+      "ok": true
+    }
+  ],
+  "consecutive_ok_days": 1,
+  "ok_days": [
+    "2026-12-16"
+  ],
+  "note": "每天至少一次 fuzz 全绿即记一天；连续 7 天满足验收第 4 条。"
+}

@@ -41,6 +41,23 @@
       }
     }
   },
+  "media_defs_raw": {
+    "格": {
+      "class": "PosGrid",
+      "args": {
+        "pos": [
+          100,
+          100
+        ],
+        "end": [
+          300,
+          300
+        ],
+        "x_step": 2,
+        "y_step": 2
+      }
+    }
+  },
   "media_semantics": {
     "格": {
       "class": "PosGrid"

@@ -37,6 +37,21 @@
       }
     }
   },
+  "media_defs_raw": {
+    "立": {
+      "class": "Animation",
+      "args": {
+        "filepath": "./assets/icon.png",
+        "scale": 0.5,
+        "pos": [
+          100,
+          200
+        ],
+        "tick": 2,
+        "loop": true
+      }
+    }
+  },
   "media_semantics": {
     "立": {
       "class": "Animation",

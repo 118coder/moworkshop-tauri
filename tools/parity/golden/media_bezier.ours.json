@@ -77,6 +77,41 @@
       }
     }
   },
+  "media_defs_raw": {
+    "曲": {
+      "class": "BezierCurve",
+      "args": {
+        "pos": [
+          100,
+          100
+        ],
+        "control_left": [
+          [
+            100,
+            100
+          ]
+        ],
+        "control_right": [
+          [
+            -100,
+            -100
+          ]
+        ],
+        "anchor": [
+          [
+            400,
+            400
+          ]
+        ],
+        "frame_point": [
+          30
+        ],
+        "speed_formula": [
+          "linear"
+        ]
+      }
+    }
+  },
   "media_semantics": {
     "曲": {
       "class": "BezierCurve"

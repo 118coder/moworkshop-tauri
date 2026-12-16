@@ -35,6 +35,20 @@
       }
     }
   },
+  "media_defs_raw": {
+    "黑": {
+      "class": "Background",
+      "args": {
+        "filepath": "black"
+      }
+    },
+    "白": {
+      "class": "Background",
+      "args": {
+        "filepath": "white"
+      }
+    }
+  },
   "media_semantics": {
     "白": {
       "class": "Background",

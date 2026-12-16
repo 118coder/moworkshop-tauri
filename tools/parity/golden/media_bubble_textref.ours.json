@@ -59,6 +59,32 @@
       }
     }
   },
+  "media_defs_raw": {
+    "主": {
+      "class": "Text",
+      "args": {
+        "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+        "fontsize": 40,
+        "line_limit": 20
+      }
+    },
+    "头": {
+      "class": "Text",
+      "args": {
+        "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+        "fontsize": 30,
+        "line_limit": 5
+      }
+    },
+    "泡": {
+      "class": "Bubble",
+      "args": {
+        "filepath": "empty",
+        "Main_Text": "$主",
+        "Header_Text": "$头"
+      }
+    }
+  },
   "media_semantics": {
     "主": {
       "class": "Text"

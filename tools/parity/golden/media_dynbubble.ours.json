@@ -47,6 +47,26 @@
       }
     }
   },
+  "media_defs_raw": {
+    "动泡": {
+      "class": "DynamicBubble",
+      "args": {
+        "filepath": "empty",
+        "pos": [
+          0,
+          0
+        ],
+        "mt_pos": [
+          10,
+          10
+        ],
+        "mt_end": [
+          800,
+          360
+        ]
+      }
+    }
+  },
   "media_semantics": {
     "动泡": {
       "class": "DynamicBubble",

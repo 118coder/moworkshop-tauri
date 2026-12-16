@@ -87,6 +87,46 @@
       }
     }
   },
+  "media_defs_raw": {
+    "点": {
+      "class": "Pos",
+      "args": {
+        "pos": [
+          100,
+          200
+        ]
+      }
+    },
+    "自由点": {
+      "class": "FreePos",
+      "args": {
+        "pos": [
+          300,
+          400
+        ]
+      }
+    },
+    "动泡": {
+      "class": "DynamicBubble",
+      "args": {
+        "filepath": "empty",
+        "pos": [
+          0,
+          0
+        ],
+        "mt_pos": [
+          10,
+          10
+        ],
+        "mt_end": [
+          800,
+          360
+        ],
+        "fill_mode": "collage",
+        "fit_axis": "vertical"
+      }
+    }
+  },
   "media_semantics": {
     "动泡": {
       "class": "DynamicBubble",

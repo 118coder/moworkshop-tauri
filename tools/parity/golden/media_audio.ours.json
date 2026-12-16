@@ -41,6 +41,23 @@
       }
     }
   },
+  "media_defs_raw": {
+    "音": {
+      "class": "Audio",
+      "args": {
+        "filepath": "./assets/SE_duck.wav",
+        "volume": 80
+      }
+    },
+    "乐": {
+      "class": "BGM",
+      "args": {
+        "filepath": "./assets/SE_duck.wav",
+        "volume": 60,
+        "loop": true
+      }
+    }
+  },
   "media_semantics": {
     "乐": {
       "class": "BGM"

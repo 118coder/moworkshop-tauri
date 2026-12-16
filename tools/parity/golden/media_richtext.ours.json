@@ -51,6 +51,28 @@
       }
     }
   },
+  "media_defs_raw": {
+    "富": {
+      "class": "RichText",
+      "args": {
+        "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+        "fontsize": 40,
+        "color": [
+          0,
+          0,
+          0,
+          255
+        ],
+        "line_limit": 20,
+        "sub_key": [
+          "KP"
+        ],
+        "sub_icon": [
+          "./assets/icon.png"
+        ]
+      }
+    }
+  },
   "media_semantics": {
     "富": {
       "class": "RichText"

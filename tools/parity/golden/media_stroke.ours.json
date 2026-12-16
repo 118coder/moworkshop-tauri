@@ -53,6 +53,29 @@
       }
     }
   },
+  "media_defs_raw": {
+    "描": {
+      "class": "StrokeText",
+      "args": {
+        "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+        "fontsize": 40,
+        "color": [
+          0,
+          0,
+          0,
+          255
+        ],
+        "edge_color": [
+          255,
+          255,
+          255,
+          255
+        ],
+        "edge_width": 2,
+        "projection": 1
+      }
+    }
+  },
   "media_semantics": {
     "描": {
       "class": "StrokeText"

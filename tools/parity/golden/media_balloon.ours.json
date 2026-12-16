@@ -67,6 +67,36 @@
       }
     }
   },
+  "media_defs_raw": {
+    "气": {
+      "class": "Balloon",
+      "args": {
+        "filepath": "empty",
+        "pos": [
+          50,
+          60
+        ],
+        "ht_target": [
+          "Name",
+          "Subject"
+        ],
+        "ht_pos": [
+          [
+            0,
+            0
+          ],
+          [
+            10,
+            10
+          ]
+        ],
+        "head_align": [
+          "left",
+          "center"
+        ]
+      }
+    }
+  },
   "media_semantics": {
     "气": {
       "class": "Balloon",

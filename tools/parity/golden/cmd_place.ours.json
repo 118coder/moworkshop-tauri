@@ -55,6 +55,24 @@
       }
     }
   },
+  "media_defs_raw": {
+    "立绘": {
+      "class": "Animation",
+      "args": {
+        "filepath": "empty",
+        "pos": [
+          0,
+          0
+        ]
+      }
+    },
+    "窗": {
+      "class": "Bubble",
+      "args": {
+        "filepath": "empty"
+      }
+    }
+  },
   "media_semantics": {
     "窗": {
       "class": "Bubble",

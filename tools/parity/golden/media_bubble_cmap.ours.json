@@ -47,6 +47,26 @@
       }
     }
   },
+  "media_defs_raw": {
+    "黑泡": {
+      "class": "Bubble",
+      "args": {
+        "filepath": "black"
+      }
+    },
+    "白泡": {
+      "class": "Bubble",
+      "args": {
+        "filepath": "white"
+      }
+    },
+    "绿泡": {
+      "class": "Bubble",
+      "args": {
+        "filepath": "greenscreen"
+      }
+    }
+  },
   "media_semantics": {
     "白泡": {
       "class": "Bubble",

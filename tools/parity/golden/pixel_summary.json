@@ -1,0 +1,233 @@
+{
+  "scenario": "echo-pygame-renderer / both-compiled-params",
+  "threshold": 0.005,
+  "total": 25,
+  "failed": 0,
+  "cases": [
+    {
+      "case": "cmd_blank",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 0,
+      "drawn_ours": 0
+    },
+    {
+      "case": "cmd_clear",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 0,
+      "drawn_ours": 0
+    },
+    {
+      "case": "cmd_dice",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 0,
+      "drawn_ours": 0
+    },
+    {
+      "case": "cmd_hitpoint",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 0,
+      "drawn_ours": 0
+    },
+    {
+      "case": "cmd_music",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 0,
+      "drawn_ours": 0
+    },
+    {
+      "case": "cmd_place",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 2,
+      "drawn_ours": 2
+    },
+    {
+      "case": "cmd_wait",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 0,
+      "drawn_ours": 0
+    },
+    {
+      "case": "media_animation",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 1,
+      "drawn_ours": 1
+    },
+    {
+      "case": "media_audio",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 2,
+      "drawn_ours": 2
+    },
+    {
+      "case": "media_background",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 2,
+      "drawn_ours": 2
+    },
+    {
+      "case": "media_balloon",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 1,
+      "drawn_ours": 1
+    },
+    {
+      "case": "media_bezier",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 1,
+      "drawn_ours": 1
+    },
+    {
+      "case": "media_bubble_cmap",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 3,
+      "drawn_ours": 3
+    },
+    {
+      "case": "media_bubble_empty",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 1,
+      "drawn_ours": 1
+    },
+    {
+      "case": "media_bubble_textref",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 3,
+      "drawn_ours": 3
+    },
+    {
+      "case": "media_chatwindow",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 2,
+      "drawn_ours": 2
+    },
+    {
+      "case": "media_dynbubble",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 1,
+      "drawn_ours": 1
+    },
+    {
+      "case": "media_hplabel",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 1,
+      "drawn_ours": 1
+    },
+    {
+      "case": "media_pos_fill",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 3,
+      "drawn_ours": 3
+    },
+    {
+      "case": "media_posgrid",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 1,
+      "drawn_ours": 1
+    },
+    {
+      "case": "media_richtext",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 1,
+      "drawn_ours": 1
+    },
+    {
+      "case": "media_sprite",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 1,
+      "drawn_ours": 1
+    },
+    {
+      "case": "media_stroke",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 1,
+      "drawn_ours": 1
+    },
+    {
+      "case": "media_text_params",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 1,
+      "drawn_ours": 1
+    },
+    {
+      "case": "parser_basic",
+      "ok": true,
+      "ratio": 0.0,
+      "diff_pixels": 0,
+      "threshold": 0.005,
+      "drawn_echo": 0,
+      "drawn_ours": 0
+    }
+  ]
+}

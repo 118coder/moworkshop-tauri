@@ -49,6 +49,27 @@
       }
     }
   },
+  "media_defs_raw": {
+    "血": {
+      "class": "HPLabel",
+      "args": {
+        "fontfile": "./assets/SourceHanSansCN-Regular.otf",
+        "fontsize": 30,
+        "color": [
+          255,
+          0,
+          0,
+          255
+        ],
+        "marker": "./assets/icon.png",
+        "fg_path": "./assets/icon.png",
+        "bg_path": "./assets/icon.png",
+        "align": "center",
+        "width": 200,
+        "repeat": 5
+      }
+    }
+  },
   "media_semantics": {
     "血": {
       "class": "HPLabel"

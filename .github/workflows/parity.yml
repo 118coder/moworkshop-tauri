@@ -71,6 +71,10 @@ jobs:
         shell: pwsh
         run: python -B tools/parity/run_cases.py
 
+      - name: Keyframe pixel diff (Echo pygame renderer, threshold 0.5%)
+        shell: pwsh
+        run: python -B tools/parity/run_keyframes.py
+
       - name: Sprite blink semantics (P2c structured assertion)
         shell: pwsh
         run: |
@@ -98,7 +102,12 @@ jobs:
             if ($server -and -not $server.HasExited) { Stop-Process -Id $server.Id -Force }
           }
 
-      - name: Nightly fuzz (random parameter combinations)
+      - name: Fuzz - push smoke (accumulate daily no-failure ledger)
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        shell: pwsh
+        run: python -B tools/parity/fuzz.py --n 60 --seed 7
+
+      - name: Fuzz - nightly full (random parameter combinations)
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: python -B tools/parity/fuzz.py --n 200 --seed 42
@@ -112,6 +121,9 @@ jobs:
             tools/parity/golden/**
             tools/parity/parity_matrix.json
             tools/parity/fuzz_failures.json
+            tools/parity/fuzz_ledger.json
+            tools/parity/golden/pixel_summary.json
+            tools/parity/golden/*.png
             docs/parity-matrix.md
           retention-days: 7
           if-no-files-found: warn

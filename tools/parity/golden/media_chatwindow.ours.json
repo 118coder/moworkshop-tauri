@@ -113,6 +113,59 @@
       }
     }
   },
+  "media_defs_raw": {
+    "窗": {
+      "class": "ChatWindow",
+      "args": {
+        "filepath": "./assets/icon.png",
+        "sub_key": [
+          "KP"
+        ],
+        "sub_Bubble": [
+          "$泡"
+        ],
+        "sub_Anime": [
+          "$立"
+        ],
+        "sub_align": [
+          "left"
+        ],
+        "pos": [
+          0,
+          0
+        ],
+        "sub_pos": [
+          10,
+          20
+        ],
+        "sub_end": [
+          210,
+          820
+        ],
+        "am_left": [
+          0,
+          0
+        ],
+        "am_right": [
+          100,
+          100
+        ],
+        "sub_distance": 30
+      }
+    },
+    "泡": {
+      "class": "Bubble",
+      "args": {
+        "filepath": "empty"
+      }
+    },
+    "立": {
+      "class": "Animation",
+      "args": {
+        "filepath": "./assets/icon.png"
+      }
+    }
+  },
   "media_semantics": {
     "泡": {
       "class": "Bubble",

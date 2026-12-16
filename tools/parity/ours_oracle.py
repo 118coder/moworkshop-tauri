@@ -94,12 +94,28 @@ def main():
     except Exception as exc:
         media_semantics = {"__error__": str(exc)}
 
+    # 保留 $ 引用前缀的原始 media 定义：差分用归一化 media_defs（两端同构），
+    # 关键帧反向渲染用 media_defs_raw（对象引用不能丢，否则 Bubble/Main_Text
+    # 等引用参数会被降级成普通字符串，渲染出的媒体数量就对不上）。
+    media_defs_raw = {}
+    try:
+        for m in json.loads(subprocess.check_output(
+                [str(CLI), "call", "list_media", "--project", str(inp), "--args", "{}"],
+                cwd=ROOT, text=True, encoding="utf-8", stderr=subprocess.DEVNULL)).get("media", []):
+            media_defs_raw[m["name"]] = {
+                "class": m.get("type", ""),
+                "args": {k: v for k, v in (m.get("args") or {}).items()},
+            }
+    except Exception:
+        media_defs_raw = media_defs
+
     payload = {
         "case": case["id"],
         "engine": "moworkshop-rust",
         "statements": statements,
         "media": media_defs,
         "media_defs": media_defs,
+        "media_defs_raw": media_defs_raw,
         "media_semantics": media_semantics,
         "config": {"width": tl.get("width"), "height": tl.get("height"), "fps": tl.get("fps")},
     }
