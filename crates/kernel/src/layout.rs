@@ -28,6 +28,8 @@ pub struct BubbleGeom {
     pub w: f64,
     pub h: f64,
     pub font_size: f64,
+    /// 主文本自定义字体文件（Main_Text 的 fontfile）
+    pub font: String,
     pub line_limit: usize,
     pub shape: String,
     pub tail: String,
@@ -93,6 +95,7 @@ pub fn default_bubble(tail: &str) -> BubbleGeom {
             w: 810.0,
             h: 300.0,
             font_size: 34.0,
+            font: String::new(),
             line_limit: 18,
             shape: "round".into(),
             tail: "right".into(),
@@ -130,6 +133,7 @@ pub fn default_bubble(tail: &str) -> BubbleGeom {
             w: 1420.0,
             h: 226.0,
             font_size: 32.0,
+            font: String::new(),
             line_limit: 32,
             shape: "caption".into(),
             tail: "none".into(),
@@ -167,6 +171,7 @@ pub fn default_bubble(tail: &str) -> BubbleGeom {
             w: 810.0,
             h: 300.0,
             font_size: 34.0,
+            font: String::new(),
             line_limit: 18,
             shape: "round".into(),
             tail: "left".into(),
@@ -641,6 +646,12 @@ pub fn bubble_geom(
             .f("fontsize")
             .or_else(|| t.f("font_size"))
             .unwrap_or(g.font_size);
+        // 主文本自定义字体（回声工坊 Text.fontfile）
+        if let Some(ff) = t.s("fontfile").or_else(|| t.s("font_file")) {
+            if !ff.is_empty() && !ff.eq_ignore_ascii_case("None") {
+                g.font = ff.to_string();
+            }
+        }
         g.line_limit = t.i("line_limit").unwrap_or(g.line_limit as i64) as usize;
         if let Some(c) = media_color(t) {
             g.text_color = c;
@@ -655,6 +666,9 @@ pub fn bubble_geom(
     }
     if let Some(t) = m.s("Header_Text").and_then(|n| text_media(project, n)) {
         g.header_font_size = t.f("fontsize").unwrap_or(g.header_font_size);
+        let h_font = t.s("fontfile").or_else(|| t.s("font_file"))
+            .filter(|ff| !ff.is_empty() && !ff.eq_ignore_ascii_case("None"))
+            .unwrap_or("").to_string();
         let h_limit = t.i("line_limit").unwrap_or(0).max(0) as usize;
         if let Some(c) = media_color(t) {
             g.header_color = c;
@@ -673,6 +687,7 @@ pub fn bubble_geom(
             line_limit: h_limit,
             color: g.header_color.clone(),
             target,
+            font: h_font.clone(),
             hp_style: ht_hp,
         }];
     } else if m.media_type == "Balloon" || m.args.get("Header_Text").is_some_and(|v| v.is_array()) {
@@ -716,6 +731,9 @@ pub fn bubble_geom(
                 .and_then(media_color)
                 .unwrap_or_else(|| g.header_color.clone());
             let hp_style = tm.and_then(|t| (t.media_type == "HPLabel").then(|| hp_label_style(t)));
+            let h_font = tm.and_then(|t| t.s("fontfile").or_else(|| t.s("font_file")))
+                .filter(|ff| !ff.is_empty() && !ff.eq_ignore_ascii_case("None"))
+                .unwrap_or("").to_string();
             if i == 0 {
                 g.header_x = hx;
                 g.header_y = hy;
@@ -732,6 +750,7 @@ pub fn bubble_geom(
                 line_limit: h_limit,
                 color,
                 target,
+                font: h_font,
                 hp_style,
             });
         }

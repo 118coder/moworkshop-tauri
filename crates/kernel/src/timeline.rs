@@ -1254,6 +1254,7 @@ impl<'a> Sweep<'a> {
             start_frame: start,
             media: geom.media.clone(),
             image: geom.image.clone(),
+            font: geom.font.clone(),
             image_scale: geom.image_scale,
             text_x: geom.text_x,
             text_y: geom.text_y,
@@ -1989,6 +1990,7 @@ impl<'a> Sweep<'a> {
                                     header: raw_header,
                                     text: text.clone(),
                                     image: geom.image.clone(),
+                                    font: geom.font.clone(),
                                     image_scale: geom.image_scale,
                                     text_x: geom.text_x,
                                     text_y: geom.text_y,
@@ -2732,6 +2734,7 @@ impl<'a> Sweep<'a> {
                         header: cr.name.clone(),
                         text: clean_text.to_string(),
                         image: geom.image.clone(),
+                        font: geom.font.clone(),
                         image_scale: geom.image_scale,
                         text_x: geom.text_x,
                         text_y: geom.text_y,
@@ -4406,5 +4409,21 @@ mod tests {
         assert_eq!(second.sprite_meta.as_ref().unwrap().voice_asset, "",
             "次要角色绝不能带语音，否则前端会让它张嘴说话");
         assert_eq!(second.sprite_meta.as_ref().unwrap().voice_delay, 0);
+    }
+
+    #[test]
+    fn bubble_carries_custom_fontfile_from_text_media() {
+        // 玩家在 Text 媒体填的 fontfile 必须带出到 bubble，前端才能用 FontFace 渲染自定义字体。
+        let mut p = project_of("[旁白]:测试\n");
+        p.media = crate::media::parse_media_def(
+            "主字 = Text(fontfile='D:/f/main.otf',fontsize=40,color=(0,0,0,255),line_limit=20)\n\
+             头字 = Text(fontfile='D:/f/head.otf',fontsize=30,color=(255,255,255,255),line_limit=8)\n\
+             气泡 = Bubble(filepath='empty',Main_Text=$主字,Header_Text=$头字,pos=(100,200))\n",
+        )
+        .unwrap();
+        let geom = crate::layout::bubble_geom(&p, "气泡", "旁白", "测试", "");
+        assert_eq!(geom.font, "D:/f/main.otf", "主文本自定义字体未带出");
+        assert_eq!(geom.headers.len(), 1);
+        assert_eq!(geom.headers[0].font, "D:/f/head.otf", "头文本自定义字体未带出");
     }
 }

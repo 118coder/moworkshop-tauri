@@ -743,22 +743,48 @@
   }
 
   /* ---------------- 气泡 ---------------- */
-  const FONT_STACK = '"Songti SC","Noto Serif SC","Source Han Serif SC","SimSun",serif';
+  // 对齐回声工坊：Text 默认 SourceHanSansCN-Regular（思源黑体），非宋体。
+  // @font-face "Source Han Sans CN" 由 skins/echo/fonts.css 注册（随默认皮肤加载）。
+  const FONT_STACK = '"Source Han Sans CN","Noto Sans SC","Microsoft YaHei",sans-serif';
   const CJK_START = /^[，。、！？；：」』】）〉》”’…—～,.!?;:)\]]/;
-  function fontOf(size, bold = 600) { return `${bold} ${size}px ${FONT_STACK}`; }
+  // 玩家在 Text 媒体里填的自定义 fontfile（Main_Text/Header_Text）经内核带出到 b.font / h.font。
+  // 用 FontFace 动态加载，加载完成 emit asset-loaded 触发重绘；返回可放进 g.font 的字体族栈。
+  const _customFonts = new Map(); // path -> { family, url, state }
+  function customFontFamily(path) {
+    if (!path || MW.isBuiltinMedia?.(path)) return FONT_STACK;
+    const key = String(path);
+    let rec = _customFonts.get(key);
+    if (!rec) {
+      let hash = 0; for (let i = 0; i < key.length; i++) hash = ((hash * 33) ^ key.charCodeAt(i)) >>> 0;
+      const family = 'mwFont' + hash.toString(36);
+      const url = MW.assetURL(key);
+      rec = { family, url, state: url ? 'loading' : 'none' };
+      _customFonts.set(key, rec);
+      if (url && typeof FontFace !== 'undefined') {
+        try {
+          const ff = new FontFace(family, `url("${url}")`);
+          ff.load().then((loaded) => {
+            document.fonts.add(loaded); rec.state = 'ready'; dirty = true; MW.emit('asset-loaded', url);
+          }).catch(() => { rec.state = 'failed'; });
+        } catch { rec.state = 'failed'; }
+      }
+    }
+    return rec.state === 'ready' ? `"${rec.family}",${FONT_STACK}` : FONT_STACK;
+  }
+  function fontOf(size, bold = 400, family) { return `${bold} ${size}px ${family || FONT_STACK}`; }
 
-  function layoutText(g, spans, fontSize, maxW, maxChars, glyphScale = 1) {
+  function layoutText(g, spans, fontSize, maxW, maxChars, glyphScale = 1, family) {
     const chars = [];
     spans.forEach((sp) => {
       const fs = sp.fs || fontSize;
-      const bold = sp.bold ? 700 : 600;
+      const bold = sp.bold ? 700 : 400;
       if (sp.icon) {
         const iw = fs * (glyphScale || 1);
         chars.push({ ch: sp.text || '\u3000', w: iw + Math.min(2, fs * .04), style: sp, size: fs, bold, icon: sp.icon, iw });
         return;
       }
       for (const ch of sp.text) {
-        g.font = fontOf(fs, bold);
+        g.font = fontOf(fs, bold, family);
         chars.push({ ch, w: g.measureText(ch).width+Math.min(2,fs*.04), style: sp, size: fs, bold });
       }
     });
@@ -823,12 +849,12 @@
         const ic = portraitImg(c.icon);
         const s = c.iw || c.size;
         if (ic) g.drawImage(ic, x + ox, y + oy - s * 0.85, s, s);
-        else { g.font = fontOf(c.size, c.bold); g.fillStyle = opts.color || '#221E1A'; g.fillText('◆', x + ox, y + oy); }
+        else { g.font = fontOf(c.size, c.bold, opts.family); g.fillStyle = opts.color || '#221E1A'; g.fillText('◆', x + ox, y + oy); }
         g.restore();
         x += c.w;
         continue;
       }
-      g.font = fontOf(c.size, c.bold);
+      g.font = fontOf(c.size, c.bold, opts.family);
       if (opts.shadow) {
         if (renderScale >= 1) { g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 4; g.shadowOffsetY = 1; }
         else if (!c.style.bg) { g.fillStyle = 'rgba(0,0,0,.5)'; g.fillText(c.ch, x + ox + 1.5, y + oy + 1.5); }
@@ -879,7 +905,7 @@
       g.beginPath(); g.roundRect(sx, y + tileH * 0.25, barW, tileH * 0.5, 4); g.fill();
       g.fillStyle = style.color || '#6ed39a';
       g.beginPath(); g.roundRect(sx, y + tileH * 0.25, barW * (fgCnt / bgCnt), tileH * 0.5, 4); g.fill();
-      g.font = `600 ${Math.round(fs * 0.7)}px ${FONT_STACK}`;
+      g.font = `400 ${Math.round(fs * 0.7)}px ${FONT_STACK}`;
       g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(ratio.text, sx + barW / 2, y + tileH * 0.5);
     }
@@ -1018,7 +1044,10 @@
     const isCurrent = !b.persistent && seg.line === MW.S.selection.line;
     const start=b.startFrame??seg.stmtStart??seg.start;
     const p = b.persistent||stillLine(seg,t)?1:clamp((t-start)/Math.max(1, seg.transition.frames||12),0,1);
-    const appear = MW.S.view.quality === 'preview' ? p : 1;
+    // 互动对话里切角色时每句都是新气泡，淡入会造成「对话框狂切/闪烁」。
+    // 互动段禁用气泡淡入，气泡稳定显示；是否更换气泡由剧本/玩家决定，不由淡入动画干扰。
+    const hasInteractive = !!(seg.scene?.sprites||[]).some((s)=>s.interactive);
+    const appear = (MW.S.view.quality === 'preview' && !hasInteractive) ? p : 1;
     if(b.chatHistory!=null&&(MW.S.tl?.chatWindows?.[b.chatHistory]||b.chatData)){
       drawChatWindow(g,b,seg,pal,t,appear);
       return;
@@ -1095,7 +1124,7 @@
           g.restore();
           continue;
         }
-        g.font = `600 ${hf}px ${FONT_STACK}`;
+        g.font = `400 ${hf}px ${customFontFamily(h.font || b.font)}`;
         g.fillStyle = h.color || b.headerColor || pal.warm;
         const ha = h.align || 'left';
         g.textAlign = ha;
@@ -1106,7 +1135,7 @@
       }
     } else if (imageMode && b.header) {
       const hf = b.headerFontSize || 46;
-      g.font = `600 ${hf}px ${FONT_STACK}`;
+      g.font = `400 ${hf}px ${customFontFamily(b.font)}`;
       g.fillStyle = b.headerColor || pal.warm;
       g.textAlign = 'left';
       const hx=clamp(b.headerX||0,10,Math.max(10,b.w-64));
@@ -1145,7 +1174,7 @@
     const minLd = customMargins ? 1.0 : (b.persistent ? 1.32 : 1.42);
     let scale = 1, lines, heights, totalH;
     for (let pass = 0; pass < 6; pass++) {
-      lines = layoutText(g, b.spans || [], fontSize, innerW / scale, b.lineLimit || 0, b.glyphScale || 1);
+      lines = layoutText(g, b.spans || [], fontSize, innerW / scale, b.lineLimit || 0, b.glyphScale || 1, customFontFamily(b.font));
       heights = lines.map(l => Math.max(fontSize, ...l.chars.map(c => c.size)) * clamp(b.lineDistance || (customMargins ? 1.2 : 1.42), minLd, 2.5));
       totalH = heights.reduce((a, b) => a + b, 0);
       const fit = Math.min(available / Math.max(1, totalH), innerW / Math.max(1, ...lines.map(l => l.width)));
@@ -1180,6 +1209,7 @@
       const x=(innerW/scale-l.width)*(align==='right'?1:align==='center'?.5:0);
       drawRichChars(g,l,x,ty+heights[li]*.72,revealed,before,{
         color: b.textColor || '#221E1A',
+        family: customFontFamily(b.font),
         emerge: b.effect === 'emerge' ? p : 0,
         shake: b.effect === 'shake' ? 1.2 : 0,
         shadow: imageMode,
@@ -2673,7 +2703,7 @@
     if (!text) return;
     g.save();
     const size = 40;
-    g.font = `600 ${size}px ${FONT_STACK}`;
+    g.font = `400 ${size}px ${FONT_STACK}`;
     const maxW = W - 300;
     const lines = layoutText(g, MW.parseRich(seg.dialogue.text), size, maxW, 34);
     const lh = Math.round(size * 1.5);

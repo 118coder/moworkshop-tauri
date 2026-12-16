@@ -772,6 +772,9 @@ pub struct BubbleHeaderSlot {
     pub color: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub target: String,
+    /// 头文本自定义字体文件（来自 Header_Text 的 fontfile）
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub font: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hp_style: Option<HpLabelStyle>,
 }
@@ -903,11 +906,15 @@ pub struct BubbleState {
     pub vertical_align: String,
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub line_num_est: f64,
+    /// 主文本自定义字体文件（来自 Main_Text 的 fontfile）
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub font: String,
 }
 
 impl Default for BubbleState {
     fn default() -> Self {
         Self {
+            font: String::new(),
             persistent: false,
             start_frame: 0,
             media: String::new(),

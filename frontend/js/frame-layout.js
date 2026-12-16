@@ -47,10 +47,13 @@
     list=list.filter(s=>!s.persistent||!s.portrait||!list.some(t=>!t.persistent&&t.portrait===s.portrait));
     const items=list.map(source=>({...source,source,box:box(source)}));
     const hasInteractive = items.some((s) => s.interactive);
-    if(!hasInteractive && items.some((a,i)=>items.slice(i+1).some(b=>overlap(a.box,b.box,22)))){
-      items.sort((a,b)=>a.box.x+a.box.w/2-b.box.x-b.box.w/2||a.slot-b.slot);
-      const width=(W-48)/items.length;
-      items.forEach((s,i)=>{
+    // 常驻立绘位置由脚本 <animation> 固定，不参与角色避让：否则每句角色数/重叠变化
+    // 都会重算它的 x/y/scale，表现为「位置乱飘」。避让只作用于非常驻角色。
+    const movers=items.filter((s)=>!s.persistent);
+    if(!hasInteractive && movers.length>1 && movers.some((a,i)=>movers.slice(i+1).some(b=>overlap(a.box,b.box,22)))){
+      movers.sort((a,b)=>a.box.x+a.box.w/2-b.box.x-b.box.w/2||a.slot-b.slot);
+      const width=(W-48)/movers.length;
+      movers.forEach((s,i)=>{
         const b=s.box,k=Math.min(1,Math.max(1,width-32)/b.w,(H-40)/b.h),h=k*b.h;
         const x=24+width*(i+.5)-b.w*k/2,y=clamp(b.y+b.h-h,20,Math.max(20,H-h));
         s.x=x+(s.x-b.x)*k;s.y=y+(s.y-b.y)*k;s.scale=(s.scale||1)*k;s.box={x,y,w:b.w*k,h};
@@ -170,7 +173,8 @@
       s.local=motion(s,s.act,t);s.moving=project(s.box,s.local);
     }
     const needSep = (items.some(s=>s.act)||drag?.layout) && !items.some(s=>s.interactive?.role==='exiting');
-    if(needSep)separate(items);
+    // 常驻立绘不参与二次分离，位置只由脚本决定，避免随其它角色动作漂移。
+    if(needSep)separate(items.filter((s)=>!s.persistent));
     if(primary)items.sort((a,b)=>Number(a.name===primary)-Number(b.name===primary));
     return items;
   }
