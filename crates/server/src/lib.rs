@@ -2226,12 +2226,68 @@ fn presets_path(app: &App) -> PathBuf {
     app.projects.join(".moworkshop").join("presets.json")
 }
 
+fn builtin_presets() -> Vec<Value> {
+    vec![
+        json!({
+            "id": "interactive-duo-scene-20261217",
+            "kind": "template",
+            "name": "互动双人对话·左右轮换",
+            "description": "双角色左右槽位，可自由换人、调位置和动作。配合互动指令模板使用。",
+            "line": r#"<compose>:互动双人对话·左右轮换|150|{"版本":1,"帧率":30,"图层":[{"编号":1,"名称":"互动场景背景","类型":"场景","素材":"bg:hall","入点":0,"出点":150,"关键帧":[[0,960,540,100,0,100,"保持"]]},{"编号":2,"名称":"互动左侧角色槽","类型":"角色","素材":"liu-normal","入点":0,"出点":150,"关键帧":[[0,460,600,84,0,100,"保持"]]},{"编号":3,"名称":"互动右侧角色槽","类型":"角色","素材":"cui-normal","入点":0,"出点":150,"关键帧":[[0,1460,600,84,0,100,"保持"]]}]}"#,
+            "builtin": true
+        }),
+        json!({
+            "id": "interactive-duo-turn-20261217",
+            "kind": "command",
+            "name": "互动双人·交替发言",
+            "description": "双人左右轮流发言；未发言角色压暗并后退。可修改弱化方式、退后距离和下沉距离。",
+            "lines": ["<interactive>:mode=turn,weaken=dim,back=45,down=30"],
+            "builtin": true
+        }),
+        json!({
+            "id": "interactive-duo-host-20261217",
+            "kind": "command",
+            "name": "互动双人·主角固定",
+            "description": "主角固定在主侧，其他角色轮换客席。请把 host=主角改成角色表里的真实名字；major 可选 left/right。",
+            "lines": ["<interactive>:mode=host,host=主角,major=left,weaken=dim"],
+            "builtin": true
+        }),
+        json!({
+            "id": "interactive-duo-mirror-20261217",
+            "kind": "command",
+            "name": "互动双人·左侧镜像",
+            "description": "翻转左侧立绘朝向；可将 side 改成 right 或 both。",
+            "lines": ["<interactive>:mirror,side=left,flip=1"],
+            "builtin": true
+        }),
+        json!({
+            "id": "interactive-duo-clear-20261217",
+            "kind": "command",
+            "name": "互动双人·退出并清场",
+            "description": "结束互动状态，让互动立绘退场。",
+            "lines": ["<interactive>:clear"],
+            "builtin": true
+        }),
+    ]
+}
+
 fn load_presets(app: &App) -> Vec<Value> {
     let text = fs::read_to_string(presets_path(app)).unwrap_or_default();
-    serde_json::from_str::<Value>(&text)
+    let stored = serde_json::from_str::<Value>(&text)
         .ok()
         .and_then(|v| v.get("items").and_then(|i| i.as_array()).cloned())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let mut items = builtin_presets();
+    for mut item in stored {
+        let id = item.get("id").and_then(Value::as_str);
+        if let Some(existing) = items.iter_mut().find(|x| x.get("id").and_then(Value::as_str) == id) {
+            item["builtin"] = Value::Bool(true);
+            *existing = item;
+        } else {
+            items.push(item);
+        }
+    }
+    items
 }
 
 fn save_presets(app: &App, items: &[Value]) -> Result<(), String> {
@@ -2627,6 +2683,24 @@ use mcp::{mcp_handle, mcp_tools};
 mod path_tests {
     use super::*;
 
+    #[test]
+    fn bundled_interactive_duo_presets_are_usable() {
+        let items = builtin_presets();
+        assert_eq!(items.len(), 5);
+        assert_eq!(items.iter().filter(|i| i["kind"] == "template").count(), 1);
+        assert_eq!(items.iter().filter(|i| i["kind"] == "command").count(), 4);
+        assert!(items.iter().all(|i| i["builtin"] == true));
+
+        let template = items.iter().find(|i| i["kind"] == "template").unwrap();
+        let line = template["line"].as_str().unwrap();
+        let body = line.strip_prefix("<compose>:").unwrap();
+        assert!(perf::composition(body).is_some(), "invalid bundled scene template");
+
+        for command in items.iter().filter(|i| i["kind"] == "command") {
+            let line = command["lines"][0].as_str().unwrap();
+            assert!(!perf::parse_line(line).is_null(), "invalid bundled command: {line}");
+        }
+    }
     #[test]
     fn clean_user_path_strips_quotes_spaces_and_bidi_marks() {
         assert_eq!(

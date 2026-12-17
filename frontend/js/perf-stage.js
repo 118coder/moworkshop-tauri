@@ -532,7 +532,8 @@
         if (!def) return MW.toast('这个预设对应的效果已经不在目录里了', 'warn');
         const line = await render(def, item.params || {});
         if (line) lines = [line];
-      } else lines = item.lines || [];
+      } else if (item.line) lines = [item.line];
+      else lines = item.lines || [];
     }
     if (lines && lines.length) return insert(lines, `演出台：${name}`);
   }
@@ -602,9 +603,9 @@
     if (!mineEl || !CAT) return;
     const presets = CAT.items.filter((i) => i.kind !== 'command'), cmds = CAT.items.filter((i) => i.kind === 'command');
     const card = (i, kind) => `<div class="pf-card"><div class="pf-card-name" title="${esc(MW.CommandZh.showScript(kind === 'command' ? (i.lines || []).join('\n') : i.line || ''))}"><b>${esc(i.name)}</b><small>${kind === 'command' ? `${(i.lines || []).length} 行指令` : esc((byId.get(i.effectId) || {}).name || '预设')}</small></div>
-      <div class="ops"><button class="btn small ghost" data-pf-use="${esc(i.id)}">用</button>${kind !== 'command' ? '<button class="btn small ghost" data-pf-tune="' + esc(i.id) + '" title="调参数后再存">调</button>' : ''}
+      <div class="ops"><button class="btn small ghost" data-pf-use="${esc(i.id)}">用</button>${kind !== 'command' && kind !== 'template' ? '<button class="btn small ghost" data-pf-tune="' + esc(i.id) + '" title="调参数后再存">调</button>' : ''}
       <button class="icon-btn" data-pf-share="${esc(i.id)}" data-tip="分享码" aria-label="分享码">${svgIn('command')}</button>
-      <button class="icon-btn" data-pf-del="${esc(i.id)}" data-tip="删除" aria-label="删除">${svgIn('trash')}</button></div></div>`;
+      ${i.builtin ? '' : `<button class="icon-btn" data-pf-del="${esc(i.id)}" data-tip="删除" aria-label="删除">${svgIn('trash')}</button>`}</div></div>`;
     mineEl.innerHTML = `<div class="pf-head"><b>我的预设</b><span class="pf-count">${presets.length}</span><b class="pf-gap">我的指令</b><span class="pf-count">${cmds.length}</span>
         <span class="sp"></span><button class="btn small ghost" data-pf-act="import">${svgIn('import')}导入分享码</button><button class="btn small ghost" data-pf-act="export-all" ${CAT.items.length ? '' : 'disabled'}>${svgIn('external')}导出全部</button></div>
       <div class="pf-mine-body">${presets.map((i) => card(i, 'preset')).join('') + cmds.map((i) => card(i, 'command')).join('') || '<div class="pf-empty">在参数面板里点「存为预设」或「存为指令」，常用的效果就会出现在这里，一点就能用。</div>'}</div>`;
