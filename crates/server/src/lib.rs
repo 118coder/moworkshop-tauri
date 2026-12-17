@@ -2698,7 +2698,7 @@ mod path_tests {
 
         for command in items.iter().filter(|i| i["kind"] == "command") {
             let line = command["lines"][0].as_str().unwrap();
-            assert!(!perf::parse_line(line).is_null(), "invalid bundled command: {line}");
+            assert!(perf::parse_line(line).is_some(), "invalid bundled command: {line}");
         }
     }
     #[test]
