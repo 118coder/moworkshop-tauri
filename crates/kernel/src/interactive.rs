@@ -139,6 +139,32 @@ impl WeakenType {
     }
 }
 
+/// 同场席位制：
+/// - `Single`（同场单席制）＝老互动模式：左右两席，每句只把第一个有立绘的说话者排到座位上，沿用老规则。
+/// - `Double`（同场双席制）＝多座位互动：N 座位、同句多个有立绘的说话者一起入座、开场规则。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeatSystem {
+    Single,
+    Double,
+}
+
+impl SeatSystem {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "single" | "one" | "单席" | "单席制" | "同场单席制" | "old" | "老" => Some(Self::Single),
+            "double" | "two" | "双席" | "双席制" | "同场双席制" | "new" | "新" => Some(Self::Double),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Single => "single",
+            Self::Double => "double",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct InteractiveConfig {
     pub mode: InteractiveMode,
@@ -157,6 +183,8 @@ pub struct InteractiveConfig {
     pub dist: f64,
     /// 交替模式的座位数：2 是双人，3 及以上是多人交替。主角模式固定两座（主侧 + 对侧）。
     pub seats: usize,
+    /// 同场单席制（老互动模式，默认）/ 同场双席制（多座位新互动模式）。
+    pub seat_system: SeatSystem,
 }
 
 impl Default for InteractiveConfig {
@@ -177,6 +205,7 @@ impl Default for InteractiveConfig {
             out_dur: 15,
             dist: 64.0,
             seats: 2,
+            seat_system: SeatSystem::Single,
         }
     }
 }
@@ -198,6 +227,8 @@ struct SlotOccupant {
     exit_dur: u64,
     /// 最近一次发言的帧。满座时这个数最小的让位。
     last_spoke: u64,
+    /// 保留入座时的原位置（首次进入互动/已在场/剧本显式摆放）：之后再开口也不吸到座位锚点。
+    keep_pos: bool,
 }
 
 impl SlotOccupant {
@@ -274,8 +305,8 @@ pub struct PortraitManager {
     last_active: Option<usize>,
     /// 还没开场时按普通模式站在场上的立绘；开场时据此判断谁已经在了。
     stage: Vec<SpriteState>,
-    /// 座位对应的布局（模式、座位数、主侧）。布局变了才重新摆位，不动用户显式摆放的坐标。
-    layout: Option<(InteractiveMode, usize, Side)>,
+    /// 座位对应的布局（模式、座位数、主侧、同场席位制）。布局变了才重新摆位，不动用户显式摆放的坐标。
+    layout: Option<(InteractiveMode, usize, Side, SeatSystem)>,
 }
 
 fn parse_bool_flag(s: &str) -> Option<bool> {
@@ -347,6 +378,12 @@ impl PortraitManager {
                 }
                 true
             }
+            "seat_system" | "same_seat" | "interactive_seats" => {
+                if let Some(s) = SeatSystem::parse(val) {
+                    self.cfg.seat_system = s;
+                }
+                true
+            }
             _ => false,
         }
     }
@@ -359,28 +396,79 @@ impl PortraitManager {
         line: usize,
     ) {
         let p = parse_body(body);
-        let kind = p.kind.trim().to_ascii_lowercase();
+        let raw_kind = p.kind.trim();
+        let (base_raw, action_raw) = match raw_kind.split_once(':') {
+            Some((a, b)) => (a.trim(), Some(b.trim())),
+            None => (raw_kind, None),
+        };
+        let kind = base_raw.to_ascii_lowercase();
+        let action = action_raw.unwrap_or("").trim().to_ascii_lowercase();
 
-        // 若写法是 <interactive>:mode=turn,... 则 p.legacy=true，kind="mode" 且参数已在 params 里
-        if let Some(m) = p.get("mode").and_then(InteractiveMode::parse) {
+        // <interactive:settings>:single / double（显示为 <互动:设置>:同场单席制 / 同场双席制）：
+        // 只切换同场席位制，不改变当前互动模式；默认同场单席制（老互动模式）。
+        if !p.legacy && matches!(kind.as_str(), "settings" | "设置" | "set") {
+            let token = ["same", "seat_system", "seat", "value"]
+                .iter()
+                .find_map(|k| p.get(k))
+                .map(str::to_string)
+                .or_else(|| {
+                    p.params
+                        .keys()
+                        .find(|k| SeatSystem::parse(k).is_some())
+                        .cloned()
+                })
+                .or_else(|| {
+                    if SeatSystem::parse(&action).is_some() {
+                        Some(action.clone())
+                    } else {
+                        None
+                    }
+                });
+            match token.as_deref().and_then(SeatSystem::parse) {
+                Some(system) => {
+                    if self.cfg.seat_system != system {
+                        self.cfg.seat_system = system;
+                        self.reshape(frame);
+                    }
+                }
+                None => diag.warn(
+                    EfError::new(
+                        "W_INTERACTIVE",
+                        "互动设置需要写 同场单席制 或 同场双席制（single / double）",
+                    )
+                    .at(line),
+                ),
+            }
+            return;
+        }
+
+        // 新语法：<interactive:turn>:on / :off / <interactive:turn:settings>:参数。
+        // 旧写法 <interactive>:mode=turn,... 与 <interactive:turn>:major=left 继续兼容。
+        let mut mode_cmd: Option<InteractiveMode> = p.get("mode").and_then(InteractiveMode::parse);
+        let mut set_seats: Option<usize> = None;
+        if !p.legacy {
+            if let Some(seats) = parse_turn_seats(&kind) {
+                mode_cmd = Some(InteractiveMode::Turn);
+                set_seats = Some(seats);
+            } else if let Some(m) = InteractiveMode::parse(&kind) {
+                mode_cmd = Some(m);
+            }
+            let off = action == "off"
+                || action == "关"
+                || p.get("off").is_some()
+                || p.get("关").is_some();
+            if off {
+                mode_cmd = Some(InteractiveMode::Normal);
+            }
+        }
+        if let Some(m) = mode_cmd {
             if self.cfg.mode != InteractiveMode::Normal && m == InteractiveMode::Normal {
                 self.exit_all(frame);
             }
             self.cfg.mode = m;
-        } else if !p.legacy {
-            if let Some(m) = InteractiveMode::parse(&kind) {
-                if self.cfg.mode != InteractiveMode::Normal && m == InteractiveMode::Normal {
-                    self.exit_all(frame);
-                }
-                self.cfg.mode = m;
-            }
         }
-        // <interactive:turn3> … <interactive:turn10>：多人交替，座位数写在子命令里；单写 turn 仍是双人。
-        if !p.legacy {
-            if let Some(seats) = parse_turn_seats(&kind) {
-                self.cfg.mode = InteractiveMode::Turn;
-                self.cfg.seats = seats;
-            }
+        if let Some(seats) = set_seats {
+            self.cfg.seats = seats;
         }
 
         if let Some(h) = p.get("host").map(str::trim).filter(|s| !s.is_empty()) {
@@ -423,7 +511,7 @@ impl PortraitManager {
         if let Some(b) = p.get("mirror_right").and_then(parse_bool_flag) {
             self.cfg.mirror_right = b;
         }
-        // 布局（模式 / 座位数 / 主侧）变了才重新摆位；主角模式再把主角挪回主侧。
+        // 布局（模式 / 座位数 / 主侧 / 同场席位制）变了才重新摆位；主角模式再把主角挪回主侧。
         self.reshape(frame);
         if self.cfg.mode == InteractiveMode::Host {
             self.align_host_slot();
@@ -484,6 +572,7 @@ impl PortraitManager {
             }
             _ => {
                 if !p.legacy
+                    && action != "settings"
                     && InteractiveMode::parse(&kind).is_none()
                     && parse_turn_seats(&kind).is_none()
                     && !kind.is_empty()
@@ -492,7 +581,7 @@ impl PortraitManager {
                     diag.warn(
                         EfError::new(
                             "W_INTERACTIVE",
-                            format!("未知互动对话指令「{}」，支持 turn / turn3…turn10 / host / off / mirror / clear", kind),
+                            format!("未知互动对话指令「{}」，支持 turn / turn3…turn10 / host / off / mirror / clear / settings", kind),
                         )
                         .at(line),
                     );
@@ -525,16 +614,25 @@ impl PortraitManager {
         }
     }
 
-    /// 当前模式的座位数：主角模式固定两座，其余按设置（双人到十人）。
+    /// 当前模式的座位数：单席制（老互动模式）和主角模式固定两座，双席制其余按设置（双人到十人）。
     fn seat_count(&self) -> usize {
-        if self.cfg.mode == InteractiveMode::Host {
+        if self.cfg.seat_system == SeatSystem::Single || self.cfg.mode == InteractiveMode::Host {
             2
         } else {
             self.cfg.seats.clamp(2, MAX_INTERACTIVE_SEATS)
         }
     }
 
-    /// 按当前布局补齐或收减座位。只有布局（模式、座位数、主侧）变了才给在座者重新摆位，
+    /// 单席制（老互动模式）的座位固定为左/右两席，不随主侧翻转；双席制按主侧朝向排座。
+    fn effective_major(&self) -> Side {
+        if self.cfg.seat_system == SeatSystem::Single {
+            Side::Left
+        } else {
+            self.cfg.major_side
+        }
+    }
+
+    /// 按当前布局补齐或收减座位。只有布局（模式、座位数、主侧、同场席位制）变了才给在座者重新摆位，
     /// 不然剧本用 <move> 显式摆放过的坐标会被每条互动指令冲掉。
     fn reshape(&mut self, frame: u64) {
         let n = self.seat_count();
@@ -548,7 +646,12 @@ impl PortraitManager {
             }
         }
         self.seats.resize(n, None);
-        let key = (self.cfg.mode, n, self.cfg.major_side);
+        let key = (
+            self.cfg.mode,
+            n,
+            self.effective_major(),
+            self.cfg.seat_system,
+        );
         if self.layout != Some(key) {
             self.reseat_all();
             self.layout = Some(key);
@@ -559,26 +662,59 @@ impl PortraitManager {
     fn reseat_all(&mut self) {
         let n = self.seats.len();
         for i in 0..n {
-            let natural = self.seats[i]
+            let Some((keep, natural)) = self.seats[i]
                 .as_ref()
-                .is_some_and(|o| o.sprite.fit == "natural");
-            let Some(x) = self.seats[i]
-                .as_ref()
-                .map(|_| self.anchor_x(i, n, natural))
+                .map(|o| (o.keep_pos, o.sprite.fit == "natural"))
             else {
                 continue;
             };
-            let sign = self.seat_sign(i, n);
-            let Some(occ) = self.seats[i].as_mut() else {
+            if keep {
+                // 已经在场/原位置入座的角色不跟着座位重排；只更新座位号，保持位置和朝向。
+                if let Some(occ) = self.seats[i].as_mut() {
+                    occ.seat = i;
+                }
                 continue;
-            };
-            occ.seat = i;
-            occ.sign = sign;
-            occ.sprite.x = x;
-            if !natural {
-                occ.sprite.y = 1080.0;
-                occ.sprite.anchor = "bottom".into();
             }
+            let x = self.anchor_x(i, n, natural);
+            let sign = self.seat_sign(i, n);
+            if let Some(occ) = self.seats[i].as_mut() {
+                occ.seat = i;
+                occ.sign = sign;
+                occ.sprite.x = x;
+                if !natural {
+                    occ.sprite.y = 1080.0;
+                    occ.sprite.anchor = "bottom".into();
+                }
+            }
+        }
+    }
+
+    /// 离 sp 当前 x 最近的空座位（按当前布局的座位锚点算）；没有空位返回 None。
+    fn nearest_free_seat(&self, x: f64, natural: bool) -> Option<usize> {
+        let n = self.seats.len();
+        (0..n)
+            .filter(|i| self.seats[*i].is_none())
+            .min_by(|a, b| {
+                let da = (self.anchor_x(*a, n, natural) - x).abs();
+                let db = (self.anchor_x(*b, n, natural) - x).abs();
+                da.partial_cmp(&db)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                    .then(a.cmp(b))
+            })
+    }
+
+    /// 首次进入互动时给第一位有立绘的角色选座位：双席制按当前预设位置最近的锚点，
+    /// 主角模式仍按主角主侧/来客对侧的固定逻辑（位置本身保留，不拉锚点）。
+    fn preserved_seat(&mut self, sp: &SpriteState) -> usize {
+        if self.cfg.mode == InteractiveMode::Host {
+            if self.cfg.host.is_empty() {
+                self.cfg.host = sp.name.clone();
+            }
+            return if sp.name == self.cfg.host { 0 } else { 1 };
+        }
+        match self.nearest_free_seat(sp.x, sp.fit == "natural") {
+            Some(i) => i,
+            None => self.target_seat(&sp.name),
         }
     }
 
@@ -590,7 +726,7 @@ impl PortraitManager {
         );
         let t = if n <= 1 { 0.0 } else { seat as f64 / (n - 1) as f64 };
         let x = a + (b - a) * t;
-        if self.cfg.major_side == Side::Left {
+        if self.effective_major() == Side::Left {
             x
         } else {
             a + b - x
@@ -606,7 +742,7 @@ impl PortraitManager {
         } else {
             seat as f64 / (n - 1) as f64
         };
-        let t = if self.cfg.major_side == Side::Left {
+        let t = if self.effective_major() == Side::Left {
             t
         } else {
             1.0 - t
@@ -699,7 +835,18 @@ impl PortraitManager {
             exit_start: None,
             exit_dur: 0,
             last_spoke: if active { frame } else { 0 },
+            keep_pos: fixed,
         });
+    }
+
+    /// 把已经在场/保留原位置的角色放进座位：不吸到锚点、不播入场滑入、不做弱化过渡。
+    fn place_kept(&mut self, seat: usize, sp: SpriteState, active: bool, frame: u64) {
+        self.place(seat, sp, active, true, true, frame);
+        if let Some(occ) = self.seats[seat].as_mut() {
+            occ.state_dur = 0;
+            occ.was_active = active;
+            occ.keep_pos = true;
+        }
     }
 
     /// 切到主角模式或调整 major 方位时，若主角已在对侧座位上，和对侧的人对调回主侧。
@@ -707,11 +854,20 @@ impl PortraitManager {
         if self.cfg.host.is_empty() || self.seats.len() < 2 {
             return;
         }
-        let host_is_guest = self.seats[1]
+        // 双席制 0 号座位就是主侧；单席制固定左/右两席，主角按 major 方向占左或右。
+        let host_seat = if self.cfg.seat_system == SeatSystem::Single
+            && self.cfg.major_side == Side::Right
+        {
+            1
+        } else {
+            0
+        };
+        let guest_seat = 1 - host_seat;
+        let host_is_guest = self.seats[guest_seat]
             .as_ref()
             .is_some_and(|s| s.sprite.name == self.cfg.host);
         if host_is_guest {
-            self.seats.swap(0, 1);
+            self.seats.swap(host_seat, guest_seat);
             self.reseat_all();
         }
     }
@@ -907,7 +1063,19 @@ impl PortraitManager {
         out
     }
 
+    fn attach_switches(sp: &mut SpriteState, switches: &[PortraitSwitch]) {
+        if let Some(meta) = sp.interactive.as_mut() {
+            meta.switches = switches.to_vec();
+        } else if !switches.is_empty() {
+            sp.interactive = Some(InteractiveSpriteMeta {
+                switches: switches.to_vec(),
+                ..Default::default()
+            });
+        }
+    }
+
     /// 把这一句的说话者安置到座位上。不判断该不该开场（由 arrange_dialog 负责），已有调用和测试沿用。
+    /// 单席制（老互动模式）走老的两席规则；双席制走多座位规则。
     pub fn build_turn_or_host_sprites(
         &mut self,
         frame: u64,
@@ -917,105 +1085,16 @@ impl PortraitManager {
     ) -> Vec<SpriteState> {
         self.prune_exited(frame);
         self.reshape(frame);
-        self.seat_speaker(frame, speaker_sprite, has_explicit_pos, switches)
-    }
-
-    /// 互动模式下一句台词的立绘编排，返回要放进画面的立绘。
-    ///
-    /// 还没开场（场上没有互动座位上的角色）时：
-    /// - 与没有立绘的说话者同句（如「[旁白,小明]」）→ 不调用互动排位，立绘按普通模式站在预设位置；
-    /// - 这一句之后场上有两个及以上有立绘的角色（同句两人，或新角色登场时场上已站着另一位）→ 就地开场；
-    /// - 其余情况同样按普通模式原位显示。
-    ///
-    /// 已开场后沿用座位逻辑；场上原有的其他角色和同句里其余有立绘的说话者，有空位就入座候场。
-    pub fn arrange_dialog(
-        &mut self,
-        frame: u64,
-        sprites: Vec<SpriteState>,
-        mixed: bool,
-        has_explicit_pos: bool,
-        switches: Vec<PortraitSwitch>,
-    ) -> Vec<SpriteState> {
-        self.prune_exited(frame);
-        self.reshape(frame);
-        let names: Vec<String> = sprites.iter().map(|s| s.name.clone()).collect();
-        let carried: Vec<SpriteState> = self
-            .stage
-            .iter()
-            .filter(|s| !names.contains(&s.name))
-            .cloned()
-            .collect();
-        let engaging = !self.seats.iter().any(Option::is_some);
-        if engaging {
-            let together = names.len() >= 2 || !carried.is_empty();
-            if mixed || names.is_empty() || !together {
-                // 不开场：按普通模式原位显示，并记住场上都有谁。
-                self.stage = sprites.clone();
-                let mut out = sprites;
-                self.apply_normal_mode(frame, &mut out, &switches);
-                return out;
-            }
-        }
-        self.stage.clear();
-        let mut rest = sprites.into_iter();
-        let first = rest.next();
-        if engaging && !carried.is_empty() {
-            // 开场时场上已经有人的，先让他们入座：第一个人靠主侧，其余挑离他最远的空位。
-            // 之后开口的人会去另一侧，原来站在主侧的人不会因为换人说话就被挪走。
-            self.last_active = Some(0);
-            for (k, sp) in carried.iter().cloned().enumerate() {
-                if self.occupant_at(&sp.name).is_some() {
-                    continue;
-                }
-                let seat = self
-                    .host_seat_for(&sp.name)
-                    .or_else(|| if k == 0 { Some(0) } else { self.pick_free_seat() });
-                if let Some(i) = seat.filter(|i| self.seats[*i].is_none()) {
-                    self.place(i, sp, false, false, true, frame);
-                }
-            }
-            self.seat_speaker(frame, first, has_explicit_pos, switches);
-            for sp in rest {
-                if self.occupant_at(&sp.name).is_some() {
-                    continue;
-                }
-                let seat = self.host_seat_for(&sp.name).or_else(|| self.pick_free_seat());
-                if let Some(i) = seat.filter(|i| self.seats[*i].is_none()) {
-                    self.place(i, sp, false, false, false, frame);
-                }
-            }
-            return self.collect_sprites();
-        }
-        self.seat_speaker(frame, first, has_explicit_pos, switches);
-        // 场上原有的其他角色（本来就在，不重播入场）和同句里其余有立绘的说话者（新入场），有空位就入座候场。
-        let extras = carried
-            .iter()
-            .cloned()
-            .map(|sp| (sp, true))
-            .chain(rest.map(|sp| (sp, false)));
-        for (sp, settling) in extras {
-            if self.occupant_at(&sp.name).is_some() {
-                continue;
-            }
-            // 主角模式只有两个位：主角回主侧，其余都算来客；交替模式挑离说话者最远的空位。
-            let seat = self.host_seat_for(&sp.name).or_else(|| self.pick_free_seat());
-            if let Some(i) = seat.filter(|i| self.seats[*i].is_none()) {
-                self.place(i, sp, false, false, settling, frame);
-            }
-        }
-        self.collect_sprites()
-    }
-
-    /// 主角模式的固定座位：主角 0、来客 1。交替模式不限定，由调用方挑空位。
-    fn host_seat_for(&self, name: &str) -> Option<usize> {
-        if self.cfg.mode == InteractiveMode::Host {
-            Some(if name == self.cfg.host { 0 } else { 1 })
+        if self.cfg.seat_system == SeatSystem::Single {
+            self.arrange_single_at(frame, speaker_sprite, has_explicit_pos, switches)
         } else {
-            None
+            self.seat_speaker(frame, speaker_sprite, has_explicit_pos, switches)
         }
     }
 
-    fn seat_speaker(
+    /// 同场单席制（老互动模式）的一句编排：固定左/右两席，本句只把第一个有立绘的说话者排入座位；
+    /// 已在左/右席的人留在原席，新角色去上一次发言的对侧，首次开口去主侧（主角模式主角去主侧）。
+    fn arrange_single_at(
         &mut self,
         frame: u64,
         speaker: Option<SpriteState>,
@@ -1023,18 +1102,26 @@ impl PortraitManager {
         switches: Vec<PortraitSwitch>,
     ) -> Vec<SpriteState> {
         if let Some(mut sp) = speaker {
-            if let Some(meta) = sp.interactive.as_mut() {
-                meta.switches = switches.clone();
-            } else if !switches.is_empty() {
-                sp.interactive = Some(InteractiveSpriteMeta {
-                    switches: switches.clone(),
-                    ..Default::default()
-                });
-            }
-
+            Self::attach_switches(&mut sp, &switches);
             let name = sp.name.clone();
-            let target = self.target_seat(&name);
-            // 其他座位退后待命（弱化方式是「退场」时直接滑出）
+            let major_seat = if self.cfg.major_side == Side::Left { 0 } else { 1 };
+            let target = if self.cfg.mode == InteractiveMode::Host {
+                if self.cfg.host.is_empty() {
+                    self.cfg.host = name.clone();
+                }
+                if name == self.cfg.host {
+                    major_seat
+                } else {
+                    1 - major_seat
+                }
+            } else if let Some(i) = self.occupant_at(&name) {
+                i
+            } else if let Some(prev) = self.last_active {
+                if prev == 0 { 1 } else { 0 }
+            } else {
+                major_seat
+            };
+            // 另一侧退后待命（弱化方式是「退场」时滑出）；老互动模式本句只动另一侧。
             for i in 0..self.seats.len() {
                 if i != target {
                     self.deactivate_seat(i, frame);
@@ -1048,12 +1135,7 @@ impl PortraitManager {
                     sp.anchor = "bottom".into();
                 }
             }
-            let sign = if has_explicit_pos {
-                sign_of(sp.x)
-            } else {
-                self.seat_sign(target, self.seats.len())
-            };
-
+            let sign = self.seat_sign(target, self.seats.len());
             if self.seats[target]
                 .as_ref()
                 .is_some_and(|s| s.sprite.name == name)
@@ -1075,14 +1157,261 @@ impl PortraitManager {
                     occ.last_spoke = frame;
                 }
             } else {
-                // 原先这个座位如果是别的角色，平滑滑出退场；清空同角色正在退场的残影
                 self.exiting.retain(|s| s.sprite.name != name);
                 self.exit_seat(target, frame);
                 self.place(target, sp, true, has_explicit_pos, false, frame);
+                if let Some(occ) = self.seats[target].as_mut() {
+                    occ.sign = sign;
+                }
             }
             self.last_active = Some(target);
         } else {
-            // 这一句没有带立绘的说话者（纯旁白）：当前场上的立绘保持但全部柔和退后待命
+            for i in 0..self.seats.len() {
+                self.deactivate_seat(i, frame);
+            }
+        }
+        self.collect_sprites()
+    }
+
+    /// 互动模式下一句台词的立绘编排，返回要放进画面的立绘。
+    ///
+    /// 还没开场（场上没有互动座位上的角色）时：
+    /// - 没有立绘的说话者（旁白等）直接屏蔽：不占座位、也不阻断开场；只有同样没有立绘的角色时保持普通模式；
+    /// - 这一句之后场上有两个及以上有立绘的角色（同句两人，或新角色登场时场上已站着另一位）→ 就地开场，
+    ///   即使这一句还带着旁白也不影响；
+    /// - 其余情况（只有一个有立绘的角色）按普通模式原位显示。
+    ///
+    /// 已开场后沿用座位逻辑；场上原有的其他角色和同句里其余有立绘的说话者，有空位就入座候场。
+    pub fn arrange_dialog(
+        &mut self,
+        frame: u64,
+        sprites: Vec<SpriteState>,
+        _mixed: bool,
+        has_explicit_pos: bool,
+        switches: Vec<PortraitSwitch>,
+    ) -> Vec<SpriteState> {
+        self.prune_exited(frame);
+        self.reshape(frame);
+        if self.cfg.seat_system == SeatSystem::Single {
+            // 同场单席制（老互动模式，默认）：老规则只把本句第一个有立绘的说话者排进左右两席，
+            // 与没有立绘的旁白同句也照常开场；不使用双席制的开场/候场规则。
+            self.stage.clear();
+            return self.arrange_single_at(
+                frame,
+                sprites.into_iter().next(),
+                has_explicit_pos,
+                switches,
+            );
+        }
+        let names: Vec<String> = sprites.iter().map(|s| s.name.clone()).collect();
+        let carried: Vec<SpriteState> = self
+            .stage
+            .iter()
+            .filter(|s| !names.contains(&s.name))
+            .cloned()
+            .collect();
+        let engaging = !self.seats.iter().any(Option::is_some);
+        if engaging {
+            // 屏蔽没有立绘的说话者后，本句一个带立绘的角色都没有：仍按普通模式，不算开场。
+            if sprites.is_empty() {
+                self.stage = sprites.clone();
+                let mut out = sprites;
+                self.apply_normal_mode(frame, &mut out, &switches);
+                return out;
+            }
+            self.stage.clear();
+            // 已经在场上的角色保留当前位置入座候场，不整体重排。
+            for sp in carried.iter().cloned() {
+                if self.occupant_at(&sp.name).is_some() {
+                    continue;
+                }
+                let natural = sp.fit == "natural";
+                let seat = self
+                    .host_seat_for(&sp.name)
+                    .or_else(|| self.nearest_free_seat(sp.x, natural));
+                if let Some(i) = seat.filter(|i| self.seats[*i].is_none()) {
+                    self.place_kept(i, sp, false, frame);
+                }
+            }
+            let mut rest = sprites.into_iter();
+            if let Some(sp) = rest.next() {
+                // 一个角色也能开场：本句第一位有立绘角色保留普通模式的预设位置，作为第一席。
+                let seat = self.preserved_seat(&sp);
+                self.seat_speaker_at(
+                    frame,
+                    Some(sp),
+                    has_explicit_pos,
+                    switches,
+                    true,
+                    Some(seat),
+                );
+            }
+            // 同句其余有立绘角色：新加入的按座位锚点入座候场；已经有座位的原地更新。
+            for sp in rest {
+                if self.occupant_at(&sp.name).is_some() {
+                    continue;
+                }
+                let seat = self.host_seat_for(&sp.name).or_else(|| self.pick_free_seat());
+                if let Some(i) = seat.filter(|i| self.seats[*i].is_none()) {
+                    self.place(i, sp, false, false, false, frame);
+                }
+            }
+            return self.collect_sprites();
+        }
+        self.stage.clear();
+        let mut rest = sprites.into_iter();
+        let first = rest.next();
+        self.seat_speaker(frame, first, has_explicit_pos, switches);
+        // 场上原有的其他角色（本来就在，保留位置）和同句里其余有立绘的说话者（新入场），有空位就入座候场。
+        let extras = carried
+            .iter()
+            .cloned()
+            .map(|sp| (sp, true))
+            .chain(rest.map(|sp| (sp, false)));
+        for (sp, settling) in extras {
+            if self.occupant_at(&sp.name).is_some() {
+                continue;
+            }
+            // 主角模式只有两个位：主角回主侧，其余都算来客；交替模式挑离说话者最远的空位。
+            let seat = self.host_seat_for(&sp.name).or_else(|| self.pick_free_seat());
+            if let Some(i) = seat.filter(|i| self.seats[*i].is_none()) {
+                if settling {
+                    self.place_kept(i, sp, false, frame);
+                } else {
+                    self.place(i, sp, false, false, false, frame);
+                }
+            }
+        }
+        self.collect_sprites()
+    }
+
+    /// 主角模式的固定座位：主角 0、来客 1。交替模式不限定，由调用方挑空位。
+    fn host_seat_for(&self, name: &str) -> Option<usize> {
+        if self.cfg.mode == InteractiveMode::Host {
+            Some(if name == self.cfg.host { 0 } else { 1 })
+        } else {
+            None
+        }
+    }
+
+    fn seat_speaker(
+        &mut self,
+        frame: u64,
+        speaker: Option<SpriteState>,
+        has_explicit_pos: bool,
+        switches: Vec<PortraitSwitch>,
+    ) -> Vec<SpriteState> {
+        self.seat_speaker_at(frame, speaker, has_explicit_pos, switches, false, None)
+    }
+
+    fn seat_speaker_at(
+        &mut self,
+        frame: u64,
+        speaker: Option<SpriteState>,
+        has_explicit_pos: bool,
+        switches: Vec<PortraitSwitch>,
+        preserve_pos: bool,
+        seat_override: Option<usize>,
+    ) -> Vec<SpriteState> {
+        if let Some(mut sp) = speaker {
+            Self::attach_switches(&mut sp, &switches);
+
+            let name = sp.name.clone();
+            let target = seat_override
+                .filter(|i| *i < self.seats.len())
+                .unwrap_or_else(|| self.target_seat(&name));
+            // 其他座位退后待命（弱化方式是「退场」时直接滑出）
+            for i in 0..self.seats.len() {
+                if i != target {
+                    self.deactivate_seat(i, frame);
+                }
+            }
+            let same_name = self.seats[target]
+                .as_ref()
+                .filter(|s| s.sprite.name == name)
+                .map(|s| (s.keep_pos, s.sign, s.sprite.x, s.sprite.y, s.sprite.anchor.clone()));
+            let keep_existing = same_name.as_ref().is_some_and(|(keep, ..)| *keep);
+            let keep = preserve_pos || keep_existing;
+            let natural = sp.fit == "natural";
+            if !has_explicit_pos {
+                if keep_existing && !preserve_pos {
+                    // 原来就保留原位置的角色再次开口：位置保持不动，只更新立绘/差分。
+                    if let Some((_, _, x, y, anchor)) = same_name.as_ref() {
+                        sp.x = *x;
+                        sp.y = *y;
+                        sp.anchor = anchor.clone();
+                    }
+                } else if !keep {
+                    sp.x = self.anchor_x(target, self.seats.len(), natural);
+                    if !natural {
+                        sp.y = 1080.0;
+                        sp.anchor = "bottom".into();
+                    }
+                }
+            }
+            let sign = if has_explicit_pos || preserve_pos {
+                let s = sign_of(sp.x);
+                if s != 0.0 {
+                    s
+                } else {
+                    self.seat_sign(target, self.seats.len())
+                }
+            } else if keep_existing {
+                same_name
+                    .as_ref()
+                    .map(|(_, s, ..)| *s)
+                    .unwrap_or_else(|| self.seat_sign(target, self.seats.len()))
+            } else {
+                self.seat_sign(target, self.seats.len())
+            };
+
+            if same_name.is_some() {
+                let dur = self.cfg.dur;
+                if let Some(occ) = self.seats[target].as_mut() {
+                    let was_active = occ.active;
+                    occ.sign = sign;
+                    occ.sprite = sp;
+                    occ.keep_pos = occ.keep_pos || preserve_pos || has_explicit_pos;
+                    occ.was_active = was_active;
+                    occ.active = true;
+                    if !was_active {
+                        occ.state_start = frame;
+                        occ.state_dur = dur;
+                    } else {
+                        occ.state_dur = 0;
+                    }
+                    occ.exit_start = None;
+                    occ.last_spoke = frame;
+                }
+            } else {
+                // 原先这个座位如果是别的角色，平滑滑出退场；清空同角色正在退场的残影
+                self.exiting.retain(|s| s.sprite.name != name);
+                self.exit_seat(target, frame);
+                self.place(
+                    target,
+                    sp,
+                    true,
+                    has_explicit_pos || preserve_pos,
+                    false,
+                    frame,
+                );
+                if let Some(occ) = self.seats[target].as_mut() {
+                    occ.sign = sign;
+                    if preserve_pos {
+                        // 首次开场保留原位置：不滑入、不先退后再回来，直接作为第一席高亮。
+                        occ.keep_pos = true;
+                        occ.enter_dur = 0;
+                        occ.state_dur = 0;
+                        occ.was_active = true;
+                        occ.last_spoke = frame;
+                    } else if has_explicit_pos {
+                        occ.keep_pos = true;
+                    }
+                }
+            }
+            self.last_active = Some(target);
+        } else {
+            // 这一句没有带立绘的说话者（纯旁白）：当前场上的立绘保持位置但全部柔和退后待命
             for i in 0..self.seats.len() {
                 self.deactivate_seat(i, frame);
             }
@@ -1141,6 +1470,7 @@ mod tests {
     #[test]
     fn turn_mode_alternates_and_reuses_slots() {
         let mut pm = PortraitManager::default();
+        assert_eq!(pm.cfg.seat_system, SeatSystem::Single, "默认同场单席制（老互动模式）");
         let mut diag = Diagnostics::default();
         pm.apply_directive("mode=turn,weaken=dim,back=40,down=25", 0, &mut diag, 1);
 
@@ -1226,80 +1556,94 @@ mod tests {
         s
     }
 
-#[test]
-    fn mixed_line_waits_until_two_portraits_are_on_stage() {
+    #[test]
+    fn double_single_portrait_opens_and_keeps_original_position() {
         let mut pm = PortraitManager::default();
         let mut diag = Diagnostics::default();
-        pm.apply_directive("turn,weaken=dim", 0, &mut diag, 1);
+        pm.apply_directive("settings,double", 0, &mut diag, 1);
+        pm.apply_directive("turn,weaken=dim", 0, &mut diag, 2);
 
-        // [旁白,小明]：与没有立绘的旁白同句 → 不调用互动排位，小明留在预设位置
+        // [旁白,小明]：旁白无立绘被屏蔽；只有一个有立绘角色也能开场，且保留普通模式预设位置 1200（不吸到 460/1460）。
         let out = pm.arrange_dialog(10, vec![sprite_at("小明", 1200.0)], true, false, vec![]);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].x, 1200.0);
-        assert!(out[0].interactive.is_none());
+        let iv = out[0].interactive.as_ref().unwrap();
+        assert_eq!(iv.role, "active");
+        assert_eq!(iv.side, "right");
+        assert_eq!(iv.enter_dur, 0, "保留原位置的角色不播入场滑入");
 
-        // [小明,小红]：两个人同时出现 → 直接开场，说话者在主侧前排，另一位在对侧候场
+        // [小红] 首次出现：新角色按座位锚点去另一侧（460），小明退后待命但仍留在 1200。
+        let out = pm.arrange_dialog(100, vec![sprite_at("小红", 700.0)], false, false, vec![]);
+        assert_eq!(out.len(), 2);
+        let ming = out.iter().find(|s| s.name == "小明").unwrap();
+        let hong = out.iter().find(|s| s.name == "小红").unwrap();
+        assert_eq!(hong.x, 460.0);
+        assert!(hong.primary);
+        assert_eq!(hong.interactive.as_ref().unwrap().role, "active");
+        assert_eq!(ming.x, 1200.0);
+        let miv = ming.interactive.as_ref().unwrap();
+        assert_eq!(miv.role, "inactive");
+        assert_eq!(miv.state_dur, 15, "发言权交接的退后过渡");
+
+        // 小明再次开口：仍在原位置 1200 激活，不被吸回锚点。
+        let out = pm.arrange_dialog(170, vec![sprite_at("小明", 1200.0)], false, false, vec![]);
+        let ming = out.iter().find(|s| s.name == "小明").unwrap();
+        let hong = out.iter().find(|s| s.name == "小红").unwrap();
+        assert_eq!(ming.x, 1200.0);
+        assert_eq!(ming.interactive.as_ref().unwrap().role, "active");
+        assert_eq!(hong.x, 460.0);
+        assert_eq!(hong.interactive.as_ref().unwrap().role, "inactive");
+
+        // 纯旁白句：无图说话者不参与，原来的座位/位置保持，只是全部退后待命。
+        let out = pm.arrange_dialog(230, vec![], true, false, vec![]);
+        assert_eq!(out.len(), 2);
+        assert!(out.iter().all(|s| s.interactive.as_ref().unwrap().role == "inactive"));
+        assert_eq!(out.iter().find(|s| s.name == "小明").unwrap().x, 1200.0);
+    }
+
+    #[test]
+    fn double_mixed_line_ignores_narrator_and_seats_second_portrait() {
+        let mut pm = PortraitManager::default();
+        let mut diag = Diagnostics::default();
+        pm.apply_directive("settings,double", 0, &mut diag, 1);
+        pm.apply_directive("turn3,weaken=none", 0, &mut diag, 2);
+
+        // [旁白,甲,乙]：旁白被屏蔽；甲保留原位 438 当第一席，乙按第二席锚点 1460 候场。
         let out = pm.arrange_dialog(
-            100,
-            vec![sprite_at("小明", 1200.0), sprite_at("小红", 700.0)],
-            false,
+            10,
+            vec![sprite_at("甲", 438.0), sprite_at("乙", 1500.0)],
+            true,
             false,
             vec![],
         );
         assert_eq!(out.len(), 2);
-        let ming = out.iter().find(|s| s.name == "小明").unwrap();
-        let hong = out.iter().find(|s| s.name == "小红").unwrap();
-        assert_eq!(ming.x, 460.0);
-        assert!(ming.primary);
-        assert_eq!(ming.interactive.as_ref().unwrap().role, "active");
-        assert_eq!(hong.x, 1460.0);
-        assert!(!hong.primary);
-        assert_eq!(hong.interactive.as_ref().unwrap().role, "inactive");
-    }
+        let jia = out.iter().find(|s| s.name == "甲").unwrap();
+        let yi = out.iter().find(|s| s.name == "乙").unwrap();
+        assert_eq!(jia.x, 438.0);
+        assert!(jia.primary);
+        assert_eq!(jia.interactive.as_ref().unwrap().role, "active");
+        assert_eq!(jia.interactive.as_ref().unwrap().side, "left");
+        assert_eq!(yi.x, 1460.0);
+        assert!(!yi.primary);
+        assert_eq!(yi.interactive.as_ref().unwrap().role, "inactive");
+        assert_eq!(yi.interactive.as_ref().unwrap().side, "right");
 
-    #[test]
-    fn new_speaker_engages_with_someone_already_on_stage() {
-        let mut pm = PortraitManager::default();
-        let mut diag = Diagnostics::default();
-        pm.apply_directive("turn,weaken=dim", 0, &mut diag, 1);
-        // 只有一个有立绘的角色：照常站在预设位置，不开场
-        let out = pm.arrange_dialog(10, vec![sprite_at("小明", 1200.0)], false, false, vec![]);
-        assert!(out[0].interactive.is_none());
-
-        // 小红第一次开口：场上已经有小明 → 两人就位。
-        // 小明本来就在主侧，留在原方位退后待命；小红去另一侧前排。
-        let out = pm.arrange_dialog(100, vec![sprite_at("小红", 700.0)], false, false, vec![]);
-        assert_eq!(out.len(), 2);
-        let hong = out.iter().find(|s| s.name == "小红").unwrap();
-        let ming = out.iter().find(|s| s.name == "小明").unwrap();
-        assert!(hong.primary);
-        assert_eq!(hong.x, 1460.0);
-        assert_eq!(ming.x, 460.0);
-        let iv = ming.interactive.as_ref().unwrap();
-        assert_eq!(iv.role, "inactive");
-        assert_eq!(iv.enter_dur, 0, "本来就在场上的人不重播入场");
-        assert_eq!(iv.state_dur, 15, "补一段从前排退后待命的过渡");
-    }
-
-    #[test]
-    fn mixed_line_stays_normal_even_with_someone_on_stage() {
-        let mut pm = PortraitManager::default();
-        let mut diag = Diagnostics::default();
-        pm.apply_directive("turn", 0, &mut diag, 1);
-        pm.arrange_dialog(10, vec![sprite_at("小明", 1200.0)], false, false, vec![]);
-        // [旁白,小红]：虽然小明在场，但这一句有无立绘的说话者 → 仍按普通模式
-        let out = pm.arrange_dialog(100, vec![sprite_at("小红", 700.0)], true, false, vec![]);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].name, "小红");
-        assert_eq!(out[0].x, 700.0);
-        assert!(out[0].interactive.is_none());
+        // 下一句 [旁白,乙]：乙在原席位激活，甲保留 438 退后待命。
+        let out = pm.arrange_dialog(100, vec![sprite_at("乙", 1500.0)], true, false, vec![]);
+        let jia2 = out.iter().find(|s| s.name == "甲").unwrap();
+        let yi2 = out.iter().find(|s| s.name == "乙").unwrap();
+        assert_eq!(yi2.x, 1460.0);
+        assert!(yi2.primary);
+        assert_eq!(jia2.x, 438.0);
+        assert_eq!(jia2.interactive.as_ref().unwrap().role, "inactive");
     }
 
     #[test]
     fn three_seat_turn_spreads_then_replaces_the_quietest() {
         let mut pm = PortraitManager::default();
         let mut diag = Diagnostics::default();
-        pm.apply_directive("turn3,weaken=none", 0, &mut diag, 1);
+        pm.apply_directive("settings,double", 0, &mut diag, 1);
+        pm.apply_directive("turn3,weaken=none", 0, &mut diag, 2);
         assert_eq!(pm.cfg.seats, 3);
         let seat = |pm: &mut PortraitManager, frame: u64, name: &str| {
             let out = pm.build_turn_or_host_sprites(frame, Some(mk_sprite(name)), false, vec![]);
@@ -1351,10 +1695,67 @@ mod tests {
     }
 
     #[test]
+    fn new_friendly_syntax_and_seat_system_switch() {
+        let mut pm = PortraitManager::default();
+        let mut diag = Diagnostics::default();
+        assert_eq!(pm.cfg.seat_system, SeatSystem::Single);
+        // 新语法：<interactive:turn>:on / off / settings
+        pm.apply_directive("turn,off", 0, &mut diag, 1);
+        assert_eq!(pm.cfg.mode, InteractiveMode::Normal);
+        assert!(diag.warnings.is_empty(), "warnings={:?}", diag.warnings);
+        pm.apply_directive("turn,on", 0, &mut diag, 2);
+        assert_eq!(pm.cfg.mode, InteractiveMode::Turn);
+        assert_eq!(pm.cfg.seats, 2);
+        pm.apply_directive("turn:settings,weaken=blur,rate=80", 0, &mut diag, 3);
+        assert_eq!(pm.cfg.mode, InteractiveMode::Turn);
+        assert_eq!(pm.cfg.seats, 2);
+        assert_eq!(pm.cfg.weaken, WeakenType::Blur);
+        assert_eq!(pm.cfg.rate, 80.0);
+        pm.apply_directive("turn3:settings,major=right", 0, &mut diag, 4);
+        assert_eq!(pm.cfg.seats, 3);
+        assert_eq!(pm.cfg.major_side, Side::Right);
+        pm.apply_directive("host:settings,host=甲,major=left", 0, &mut diag, 5);
+        assert_eq!(pm.cfg.mode, InteractiveMode::Host);
+        assert_eq!(pm.cfg.host, "甲");
+        assert_eq!(pm.cfg.major_side, Side::Left);
+        pm.apply_directive("settings,double", 0, &mut diag, 6);
+        assert_eq!(pm.cfg.seat_system, SeatSystem::Double);
+        pm.apply_directive("settings,single", 0, &mut diag, 7);
+        assert_eq!(pm.cfg.seat_system, SeatSystem::Single);
+        pm.apply_directive("turn,off", 0, &mut diag, 8);
+        assert_eq!(pm.cfg.mode, InteractiveMode::Normal);
+        assert!(diag.warnings.is_empty(), "warnings={:?}", diag.warnings);
+        // 不认识的设置值给出提醒
+        pm.apply_directive("settings,nope", 0, &mut diag, 9);
+        assert_eq!(diag.warnings.len(), 1);
+    }
+
+    #[test]
+    fn single_seat_old_mode_engages_with_narration_and_character() {
+        let mut pm = PortraitManager::default();
+        let mut diag = Diagnostics::default();
+        // 默认同场单席制（老互动模式）：[旁白,小明] 只有小明有立绘，照老规矩进入左侧席位。
+        pm.apply_directive("turn,on", 0, &mut diag, 1);
+        let out = pm.arrange_dialog(10, vec![mk_sprite("小明")], true, false, vec![]);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].x, 460.0);
+        assert_eq!(out[0].interactive.as_ref().unwrap().role, "active");
+        // 下一句小红开口：新角色去另一侧，小明退后待命。
+        let out = pm.arrange_dialog(70, vec![mk_sprite("小红")], false, false, vec![]);
+        let ming = out.iter().find(|s| s.name == "小明").unwrap();
+        let hong = out.iter().find(|s| s.name == "小红").unwrap();
+        assert_eq!(ming.x, 460.0);
+        assert_eq!(ming.interactive.as_ref().unwrap().role, "inactive");
+        assert_eq!(hong.x, 1460.0);
+        assert_eq!(hong.interactive.as_ref().unwrap().role, "active");
+    }
+
+    #[test]
     fn major_side_right_mirrors_the_seat_order() {
         let mut pm = PortraitManager::default();
         let mut diag = Diagnostics::default();
-        pm.apply_directive("turn3,major=right", 0, &mut diag, 1);
+        pm.apply_directive("settings,double", 0, &mut diag, 1);
+        pm.apply_directive("turn3,major=right", 0, &mut diag, 2);
         let first = pm.build_turn_or_host_sprites(0, Some(mk_sprite("甲")), false, vec![]);
         assert_eq!(first[0].x, 1460.0, "主侧在右时，0 号座位在最右");
         let both = pm.build_turn_or_host_sprites(30, Some(mk_sprite("乙")), false, vec![]);

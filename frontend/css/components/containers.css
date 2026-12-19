@@ -41,8 +41,13 @@
 #cmRack .cr-picker-list button:hover{border-color:var(--accent-line);background:var(--accent-soft)}
 #cmRack .cr-sys-preview canvas{background:var(--bg-sunken);border-radius:var(--r-3)}
 #cmRack .cr-sys-speaker button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-line)}
-#cmRack .cr-sys-params>label{color:var(--fg-2);font-size:var(--fs-2)}
-#cmRack .cr-sys-line{border-radius:var(--r-3);background:var(--bg-sunken);color:var(--fg-2);font-size:var(--fs-2)}
+#cmRack .cr-sys-section{background:var(--bg-app);border:1px solid var(--line-1);border-radius:var(--r-4)}
+#cmRack .cr-sys-section-head h4{color:var(--fg-3);font-size:var(--fs-2);font-weight:600}
+#cmRack .cr-sys-section-head small{color:var(--fg-3);font-size:var(--fs-2)}
+#cmRack .cr-sys-name>span,#cmRack .cr-sys-params>label,#cmRack .cr-sys-extra label>span{color:var(--fg-2);font-size:var(--fs-2)}
+#cmRack .cr-sys-doc{color:var(--fg-2);font-size:var(--fs-2)}
+#cmRack .cr-sys-hint{color:var(--fg-3);font-size:var(--fs-2)}
+#cmRack .cr-sys-line{border:1px solid var(--line-1);border-radius:var(--r-3);background:var(--bg-surface);color:var(--fg-1);font-size:var(--fs-2)}
 #cmRack .cr-sys-state{color:var(--fg-3);font-size:var(--fs-2)}#cmRack .cr-sys-state.adjusted{color:var(--accent-ink)}
 #cmRack .cr-sys-note{color:var(--fg-3);font-size:var(--fs-2)}
 #cmRack .cr-sys-more button{border:1px dashed var(--line-2);border-radius:var(--r-3);color:var(--fg-2);font-size:var(--fs-2)}

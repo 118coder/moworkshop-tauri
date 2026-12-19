@@ -928,9 +928,10 @@
     }
 
     #[test]
-    fn interactive_waits_for_two_portraits_then_seats_three() {
+    fn interactive_double_single_portrait_starts_then_seats_three() {
         let mut p = project_of(
-            "<interactive>:turn3,weaken=none\n\
+            "<interactive:settings>:double\n\
+             <interactive:turn3>:on,weaken=none\n\
              [旁白,甲]:混合句\n\
              [甲]:独自一句\n\
              [甲,乙]:两人同句\n\
@@ -945,9 +946,9 @@
         )
         .unwrap();
         p.media = crate::media::parse_media_def(
-            "AnimA = Animation(filepath='@/a.png',pos=(0,0))\n\
-             AnimB = Animation(filepath='@/b.png',pos=(0,0))\n\
-             AnimC = Animation(filepath='@/c.png',pos=(0,0))",
+            "AnimA = Animation(filepath='@/a.png',pos=(438,1080),height=1010,anchor='bottom')\n\
+             AnimB = Animation(filepath='@/b.png',pos=(1500,1080),height=1010,anchor='bottom')\n\
+             AnimC = Animation(filepath='@/c.png',pos=(1200,1080),height=1010,anchor='bottom')",
         )
         .unwrap();
         let mut d = Diagnostics::default();
@@ -966,13 +967,75 @@
                 .as_ref()
                 .map(|m| (m.role.clone(), m.side.clone()))
         };
-        assert_eq!(role(2, "甲"), None, "与没有立绘的旁白同句：不进互动排位");
-        assert_eq!(role(3, "甲"), None, "只有一个有立绘的角色：照常站在预设位置");
-        assert_eq!(role(4, "甲"), Some(("active".into(), "left".into())), "同句两人直接开场");
-        assert_eq!(role(4, "乙"), Some(("inactive".into(), "right".into())), "第二人同时入座候场");
-        assert_eq!(role(5, "丙"), Some(("active".into(), "center".into())), "第三人补中间的空位");
-        assert_eq!(role(5, "甲"), Some(("inactive".into(), "left".into())));
-        assert_eq!(role(5, "乙"), Some(("inactive".into(), "right".into())));
+        // [旁白,甲]：旁白无立绘被屏蔽；只有甲一个也开场，保留预设位置（x=438，左侧）。
+        assert_eq!(role(3, "甲"), Some(("active".into(), "left".into())), "单个有立绘角色也能开场");
+        assert_eq!(role(4, "甲"), Some(("active".into(), "left".into())), "第一席留在原位");
+        // [甲,乙]：乙新加入按锚点去右侧候场，甲保留原席位。
+        assert_eq!(role(5, "甲"), Some(("active".into(), "left".into())));
+        assert_eq!(role(5, "乙"), Some(("inactive".into(), "right".into())), "第二位按座位锚点入座");
+        // [丙]：第三人补中间的空位。
+        assert_eq!(role(6, "丙"), Some(("active".into(), "center".into())));
+        assert_eq!(role(6, "甲"), Some(("inactive".into(), "left".into())));
+        assert_eq!(role(6, "乙"), Some(("inactive".into(), "right".into())));
+        // 第一席保留普通模式预设位置 x=438（不吸到 460 锚点）。
+        let seg3 = tl.segment_at(stmt(&tl, 3).start).unwrap();
+        assert_eq!(
+            seg3.scene.sprites.iter().find(|s| s.name == "甲").unwrap().x,
+            438.0
+        );
+    }
+
+    #[test]
+    fn interactive_new_syntax_on_off_settings_and_default_single() {
+        let mut p = project_of(
+            "<interactive:turn>:on\n\
+             [旁白,甲]:默认单席制下旁白加角色也能开场\n\
+             [乙]:换人\n\
+             <interactive:turn>:off\n\
+             [甲]:关掉后回普通模式\n\
+             <interactive:settings>:double\n\
+             <interactive:turn:settings>:weaken=blur,major=right\n\
+             [甲,乙]:双席制同句两人",
+        );
+        p.characters = crate::media::parse_char_table_tsv(
+            "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n\
+             旁白\tdefault\tNA\tNA\tNA\t0\t0\n\
+             甲\tdefault\tAnimA\tNA\tNA\t0\t0\n\
+             乙\tdefault\tAnimB\tNA\tNA\t0\t0",
+        )
+        .unwrap();
+        p.media = crate::media::parse_media_def(
+            "AnimA = Animation(filepath='@/a.png',pos=(438,1080),height=1010,anchor='bottom')\n\
+             AnimB = Animation(filepath='@/b.png',pos=(1500,1080),height=1010,anchor='bottom')",
+        )
+        .unwrap();
+        let mut d = Diagnostics::default();
+        let tl = compile(&p, &mut d);
+        assert!(d.errors.is_empty(), "errors={:?}", d.errors);
+        let meta = |line: usize, name: &str| {
+            let seg = tl.segment_at(stmt(&tl, line).start).unwrap();
+            seg.scene
+                .sprites
+                .iter()
+                .find(|s| s.name == name)
+                .and_then(|s| s.interactive.as_ref())
+                .map(|m| (m.role.clone(), m.side.clone(), m.weaken.clone()))
+        };
+        // 默认同场单席制：老互动模式，旁白没立绘被忽略，甲照常进左侧席位。
+        assert_eq!(
+            meta(2, "甲"),
+            Some(("active".into(), "left".into(), "dim".into())),
+            "默认单席制下 [旁白,甲] 也能开场"
+        );
+        assert_eq!(meta(3, "甲"), Some(("inactive".into(), "left".into(), "dim".into())));
+        assert_eq!(meta(3, "乙"), Some(("active".into(), "right".into(), "dim".into())));
+        // <interactive:turn>:off 关闭互动，回到普通模式。
+        assert_eq!(meta(5, "甲"), None, "关掉互动后不再带互动座位");
+        // 切到同场双席制后，同句两人一起入座：甲保留原位（438 左侧）为第一席；乙按锚点去右侧候场。
+        let last = meta(8, "甲").expect("双席制同句两人应入座");
+        assert_eq!(last, ("active".into(), "left".into(), "blur".into()));
+        let yi = meta(8, "乙").expect("乙应在候场席位");
+        assert_eq!(yi, ("inactive".into(), "right".into(), "blur".into()));
     }
 
     #[test]

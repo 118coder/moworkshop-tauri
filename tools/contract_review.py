@@ -400,10 +400,10 @@ ok("多人交替内核：turn3…turn10、N 座位、开场规则与同句多人
    and "pub fn arrange_dialog" in kernel_interactive and "fn seat_sign" in kernel_interactive
    and "fn pick_free_seat" in kernel_interactive and "fn host_seat_for" in kernel_interactive
    and "arrange_dialog(" in kernel_dialog and "let mixed =" in kernel_dialog
-   and "mixed_line_waits_until_two_portraits_are_on_stage" in kernel_interactive
-   and "new_speaker_engages_with_someone_already_on_stage" in kernel_interactive
+   and "double_single_portrait_opens_and_keeps_original_position" in kernel_interactive
+   and "double_mixed_line_ignores_narrator_and_seats_second_portrait" in kernel_interactive
    and "three_seat_turn_spreads_then_replaces_the_quietest" in kernel_interactive
-   and "interactive_waits_for_two_portraits_then_seats_three" in kernel_tests)
+   and "interactive_double_single_portrait_starts_then_seats_three" in kernel_tests)
 ok("多人交替映射：三人～十人交替五语言词条、首位站位与面板一致",
    all(x in cmd_langs for x in ("'三人交替'", "'十人交替'", "'首位站位'"))
    and "turn10:'十人交替'" in cmd_zh and "const turnKeys" in cmd_zh
@@ -437,6 +437,31 @@ ok("预览不把 BGM 从头重播：按 BGM 生效帧对齐偏移、循环取模
    and "seekBgm(bgmAudio,bgmOffsetAt(music,frame))" in stage_js
    and "audio = new Audio(url)" in stage_js
    and "test_bgm_preview_alignment" in read(ROOT / "tools" / "test_editor_fixes.py"))
+
+# ---- 契约 15：互动新语法（开/关/设置）、同场单/双席制（默认单席制）与系统容器附加指令 ----
+ok("互动新语法：开/关/设置、<互动:设置>:同场单/双席制、默认单席制（老互动模式）",
+   all(x in kernel_interactive for x in ("pub enum SeatSystem", "pub seat_system: SeatSystem",
+                                         "seat_system: SeatSystem::Single", "fn arrange_single_at(",
+                                         "parse_turn_seats(&kind)", "matches!(kind.as_str(), \"settings\" | \"设置\" | \"set\")"))
+   and "seat_system == SeatSystem::Single" in kernel_interactive
+   and all(x in kernel_interactive for x in ("fn preserved_seat(", "fn place_kept(", "fn nearest_free_seat(",
+                                             "keep_pos: bool", "preserve_pos: bool"))
+   and 'r"^<interactive:([A-Za-z][A-Za-z0-9_-]*)(?::([A-Za-z][A-Za-z0-9_-]*))?>(?::(.*))?$"' in read(RS / "syntax.rs")
+   and all(x in cmd_zh for x in ("interactiveActionKey", "interactiveTarget", "const ivAction = dict({on:'开', off:'关'})",
+                                  "double:'同场双席制'", "single:'同场单席制'", "settings:'设置'"))
+   and all(x in cmd_langs for x in ("'同场双席制'", "'同场单席制'", "'关'"))
+   and all(x in rgl_editor for x in ("case 'interactive_actions':", "case 'interactive_system':",
+                                      "['同场单席制', 'single']", "['同场双席制', 'double']",
+                                      "cpos: 0, force: true", "interactive:${ctx.mode}:settings>:"))
+   and "默认同场单席制" in panels_js and "<interactive:settings>:" in panels_js
+   and "interactive_new_syntax_on_off_settings_and_default_single" in kernel_tests)
+ok("系统容器附加指令不自带冲突：过滤系统同名参数、还原默认保留、面板分区排版",
+   all(x in panels_js for x in ("function cleanExtra(", "extra: true", "extraOf:", "paramsOf"))
+   and "extra: true" in panels_js and "cleanExtra(extra, blocked" in panels_js
+   and all(x in containers_js for x in ("data-sys-extra", "l.panel.lineOf(l.p,l.extra||'')", "extra:hit.extra||''"))
+   and all(x in layout_css for x in (".cr-sys-section", ".cr-sys-section-head", ".cr-sys-extra", ".cr-sys-output"))
+   and all(x in comp_css for x in (".cr-sys-section{background:", ".cr-sys-section-head h4{", ".cr-sys-extra"))
+   and "附加指令" in read(ROOT / "tools" / "test_system_containers.py"))
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

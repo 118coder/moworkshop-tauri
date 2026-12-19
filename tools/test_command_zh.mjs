@@ -126,6 +126,20 @@ for (const [code, third] of [
     assert.ok(!/[：，〈〉]/.test(shown), code + ' 多人交替显示应保持英文符号：' + shown);
   }
 }
+// ---- 新用户语法：开/关/设置 与同场单席制/双席制 ----
+z.setLanguage('zh-CN',{emit:false});
+const ivNew=[
+  ['<interactive:turn>:on','<互动:双人交替>:开'],
+  ['<interactive:turn>:off','<互动:双人交替>:关'],
+  ['<interactive:turn3>:on','<互动:三人交替>:开'],
+  ['<interactive:host>:on','<互动:主角模式>:开'],
+  ['<interactive:turn:settings>:major=left,weaken=dim','<互动:双人交替:设置>:首位站位=左,弱化=变暗'],
+  ['<interactive:host:settings>:host=甲,major=right','<互动:主角模式:设置>:主角=甲,主角侧=右'],
+  ['<interactive:settings>:single','<互动:设置>:同场单席制'],
+  ['<interactive:settings>:double','<互动:设置>:同场双席制'],
+];
+for(const [line,zh] of ivNew){assert.equal(z.show(line),zh);assert.equal(z.read(zh),line);}
+assert.equal(z.read('<互动:设置>:同场双席制'),'<interactive:settings>:double');
 z.setLanguage('raw',{emit:false});
 assert.equal(z.show('<interactive:turn6>:'),'<interactive:turn6>:');
 const punct=['<background>:snow','<set:speech_speed>:220','<interactive:host>:host=甲,major=left'].join(String.fromCharCode(10));
@@ -136,7 +150,7 @@ for(const code of ['zh-CN','zh-TW','ja','ko']) {
   assert.equal(z.read(sh),punct,code+' ASCII 标点回译');
 }
 z.setLanguage('zh-CN',{emit:false});
-const allLines=[...coverage,...examples,...lines,...doc.rgl.split(String.fromCharCode(10)),'<set:inline_method_apply>:animation','<interactive>:mode=turn,weaken=dim,host=KP,rate=2,dur=10','<interactive:host>:host=甲,major=left','<interactive:off>:','<interactive:mirror>:side=left,flip=1','<interactive:clear>:'];
+const allLines=[...coverage,...examples,...lines,...doc.rgl.split(String.fromCharCode(10)),...ivNew.map(x=>x[0]),'<set:inline_method_apply>:animation','<interactive>:mode=turn,weaken=dim,host=KP,rate=2,dur=10','<interactive:host>:host=甲,major=left','<interactive:off>:','<interactive:mirror>:side=left,flip=1','<interactive:clear>:'];
 for(const code of ['zh-CN','zh-TW','ja','ko','raw']) {
   z.setLanguage(code,{emit:false});
   let n=0;

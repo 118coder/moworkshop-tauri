@@ -23,6 +23,7 @@ SERVER = default_server(ROOT)
 FRONT = default_frontend(ROOT)
 
 DIRECTIVE = '<interactive:turn3>:weaken=none'
+MODESET = '<interactive:settings>:double'
 W2W = '[柳在宽]:这一句话很长很长要在右键预览里完整显示出来<w2w=5>'
 MIXED, ALONE, PAIR, THIRD = '[KP,柳在宽]:混合句', '[柳在宽]:独自一句', '[柳在宽,崔允]:两人同句', '[第三位]:第三人'
 
@@ -51,7 +52,7 @@ def sprites_at(page, line):
     return page.evaluate("""(n)=>{
       const st=MW.stmtOfLine(n); const seg=st && MW.segAt(st.start);
       return ((seg && seg.scene && seg.scene.sprites)||[]).filter(s=>!s.persistent).map(s=>({
-        name:s.name, primary:!!s.primary, role:s.interactive?s.interactive.role:null, side:s.interactive?s.interactive.side:null}));
+        name:s.name, primary:!!s.primary, role:s.interactive?s.interactive.role:null, side:s.interactive?s.interactive.side:null, x:Math.round(s.x)}));
     }""", line)
 
 
@@ -149,6 +150,9 @@ def test(page, url):
     }""")
     page.wait_for_function("()=>MW.S.summary && (MW.S.summary.characters||[]).some(c=>c.name==='第三位')")
 
+    # 同场双席制是新的多座位模式；默认是同场单席制（老互动模式），这里显式切到双席制再验证开场规则。
+    append_before_end(page, [MODESET])
+    page.wait_for_function("()=>MW.S.tl && MW.S.tl.segments.some(s=>s.raw.includes('interactive:settings'))")
     first = append_before_end(page, [DIRECTIVE, W2W, MIXED, ALONE, PAIR, THIRD])
     l_dir, l_w2w, l_mix, l_alone, l_pair, l_third = range(first, first + 6)
     wait_segment(page, '混合句')
@@ -186,23 +190,28 @@ def test(page, url):
     assert abs(now - round(info['start'])) <= 1, f"在舞台定位应落在句首 {info['start']}，实际 {now}"
     print(f'PASS 右键预览整句帧 {round(info["frame"])}（逐字 {info["chars"]} 字放完）→ 定位句首帧 {round(info["start"])}')
 
-    # ---- 2. 互动模式开场规则 ----
+    # ---- 2. 双席制新开场规则：无图角色屏蔽；单个有立绘角色也能开场并保留原位置；第二位入座，第三人补中座 ----
+    w2w = sprites_at(page, l_w2w)
+    assert [(s['name'], s['role']) for s in w2w] == [('柳在宽', 'active')], f'单个有立绘角色也应开场：{w2w}'
+    assert abs(w2w[0]['x'] - 438) <= 1, f'第一位应保留普通模式预设位置 438，不该被拉到 460：{w2w}'
     mix = sprites_at(page, l_mix)
-    assert [(s['name'], s['role']) for s in mix] == [('柳在宽', None)], f'与旁白同句不应进入互动排位：{mix}'
+    assert [(s['name'], s['role']) for s in mix] == [('柳在宽', 'active')], f'旁白无立绘被屏蔽，不占座也不影响柳在宽：{mix}'
+    assert mix[0]['side'] == 'left', mix
     alone = sprites_at(page, l_alone)
-    assert [(s['name'], s['role']) for s in alone] == [('柳在宽', None)], f'单独一人不应开场：{alone}'
+    assert [(s['name'], s['role']) for s in alone] == [('柳在宽', 'active')], f'独自一句仍保持第一席：{alone}'
     pair = sprites_at(page, l_pair)
     by = {s['name']: s for s in pair}
     assert set(by) == {'柳在宽', '崔允'} and len(pair) == 2, pair
     assert by['柳在宽']['role'] == 'active' and by['柳在宽']['primary'] and by['柳在宽']['side'] == 'left', by
+    assert abs(by['柳在宽']['x'] - 438) <= 1, f'已入座的第一席再开口仍在原位置：{by}'
     assert by['崔允']['role'] == 'inactive' and not by['崔允']['primary'] and by['崔允']['side'] == 'right', by
     third = sprites_at(page, l_third)
     bt = {s['name']: s for s in third}
     assert set(bt) == {'柳在宽', '崔允', '第三位'} and len(third) == 3, third
     assert bt['第三位']['role'] == 'active' and bt['第三位']['side'] == 'center', bt
-    assert bt['柳在宽']['role'] == 'inactive' and bt['柳在宽']['side'] == 'left', bt
+    assert bt['柳在宽']['role'] == 'inactive' and bt['柳在宽']['side'] == 'left' and abs(bt['柳在宽']['x'] - 438) <= 1, bt
     assert bt['崔允']['role'] == 'inactive' and bt['崔允']['side'] == 'right', bt
-    print('PASS 互动开场规则：混合句与单人句不进排位，两人同句开场，第三人补中座')
+    print('PASS 双席制新规则：无图角色屏蔽、单人开场保留原位、第二位入座、第三人补中座')
 
     # ---- 3. 系统容器：互动面板 ----
     open_rack(page)
@@ -215,13 +224,19 @@ def test(page, url):
     groups = page.locator('#crGrid .cr-picker section>b').all_text_contents()
     assert any('互动' in g for g in groups) and any('声音' in g for g in groups) and any('画面滤镜' in g for g in groups), groups
     picks = page.locator('#crGrid .cr-picker-list button').all_text_contents()
-    for want in ['主角模式设置与预览', '双人交替设置与预览', '三人交替设置与预览', '四人交替设置与预览', '五人交替设置与预览']:
+    for want in ['互动席位制', '主角模式设置与预览', '双人交替设置与预览', '三人交替设置与预览', '四人交替设置与预览', '五人交替设置与预览']:
         assert any(want in t for t in picks), (want, picks[:12])
     page.locator('#crGrid .cr-picker-list button').filter(has_text='三人交替设置与预览').click()
     page.wait_for_selector('#crDetails [data-sys-canvas]')
-    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:三人交替>:'")
+    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:三人交替>:开'")
     assert sys_text(page, '#crDetails [data-sys-state]') == '系统默认值'
     assert page.locator('#crDetails .cr-sys-reset').is_disabled()
+    # 面板排版：分区结构 + 宽下拉框不再缩成一小条
+    assert page.locator('#crDetails .cr-sys-section').count() >= 3
+    assert page.locator('#crDetails .cr-sys-name input').count() == 1
+    sel_wh = page.evaluate("()=>{const e=document.querySelector('#crDetails [data-sys=\"major\"]');if(!e)return null;const r=e.getBoundingClientRect();return {w:Math.round(r.width),h:Math.round(r.height)};}")
+    if sel_wh:
+        assert sel_wh['w'] > 120 and sel_wh['h'] >= 30, sel_wh
     # 示意预览在跑：几帧后画布不是空的
     page.wait_for_function("""()=>{const c=document.querySelector('#crDetails [data-sys-canvas]');if(!c)return false;const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=400)if(d[i]+d[i+1]+d[i+2]>30)n++;return n>40;}""")
     anchors = page.evaluate("()=>[0,1,2].map(i=>Math.round(MW.InteractivePreview.anchor(i,3,'left')))")
@@ -230,16 +245,16 @@ def test(page, url):
 
     page.select_option('#crDetails [data-sys="weaken"]', 'blur')
     page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-state]').textContent.startsWith('已调整 1 项')")
-    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:三人交替>:弱化=模糊'")
+    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:三人交替:设置>:弱化=模糊'")
     assert not page.locator('#crDetails .cr-sys-reset').is_disabled()
     page.fill('#crDetails [data-sys="back"]', '60')
     page.locator('#crDetails [data-sys="back"]').blur()
     page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-state]').textContent.startsWith('已调整 2 项')")
-    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:三人交替>:弱化=模糊,后退距离=60'")
+    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:三人交替:设置>:弱化=模糊,后退距离=60'")
 
     page.locator('#crDetails .cr-sys-reset').click()
     page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-state]').textContent==='系统默认值'")
-    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:三人交替>:'")
+    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:三人交替>:开'")
     assert page.locator('#crDetails .cr-sys-reset').is_disabled()
     assert page.input_value('#crDetails [data-sys="weaken"]') == 'dim'
     assert page.input_value('#crDetails [data-sys="back"]') == '45'
@@ -249,12 +264,12 @@ def test(page, url):
     page.select_option('#crDetails [data-sys="weaken"]', 'blur')
     page.wait_for_timeout(80)
     page.select_option('#crDetails [data-sys="major"]', 'right')
-    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:三人交替>:首位站位=右,弱化=模糊'")
+    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:三人交替:设置>:首位站位=右,弱化=模糊'")
     target = l_third + 2
     page.evaluate("(n)=>MW.selectLine(n,{seek:false})", target)
     before = page.evaluate("MW.lines().length")
     write_and_wait(page, target + 1)
-    assert page.evaluate("MW.getLine(%d)==='<interactive:turn3>:major=right,weaken=blur'" % (target + 1))
+    assert page.evaluate("MW.getLine(%d)==='<interactive:turn3:settings>:major=right,weaken=blur'" % (target + 1))
     assert page.evaluate("MW.lines().length") == before + 1, '写入应新插入一行'
     assert page.locator('#cmRack .cr-card').filter(has_text='三人交替设置与预览').count() == 1, '自动绑定不应重复出一张卡'
     # 原地写回
@@ -262,7 +277,7 @@ def test(page, url):
     page.locator('#crDetails [data-sys="rate"]').blur()
     page.wait_for_timeout(150)
     write_and_wait(page, target + 1)
-    assert page.evaluate("MW.getLine(%d)==='<interactive:turn3>:major=right,weaken=blur,rate=45'" % (target + 1))
+    assert page.evaluate("MW.getLine(%d)==='<interactive:turn3:settings>:major=right,weaken=blur,rate=45'" % (target + 1))
     assert page.evaluate("MW.lines().length") == before + 1, '写回应原地替换，不新增行'
     page.wait_for_function("(n)=>MW.S.tl && MW.S.tl.segments.some(s=>s.line===n && s.frames>0)", arg=target + 1)
     bad = page.evaluate("(n)=>(MW.S.diags.errors||[]).concat(MW.S.diags.warnings||[]).filter(e=>e.line===n).map(e=>e.code||e.message)", target + 1)
@@ -279,13 +294,30 @@ def test(page, url):
     assert '三人交替设置与预览' in auto.text_content() and '已调整' in auto.text_content(), auto.text_content()
     auto.locator('button').first.click()
     page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-state]').textContent.startsWith('已调整 1 项')")
-    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:三人交替>:弱化=保持'")
+    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:三人交替:设置>:弱化=保持'")
     # 选回普通台词行：自动带出的那张收起
     page.evaluate("(n)=>MW.selectLine(n,{seek:false})", l_alone)
     page.evaluate("async()=>{await MW.Composer.run('rackGroup:系统');}")
     page.wait_for_function("()=>![...document.querySelectorAll('#cmRack .cr-card')].some(c=>c.textContent.includes('来自剧本'))")
     assert sum('三人交替设置与预览' in c for c in page.locator('#cmRack .cr-card').all_text_contents()) == 1
     print('PASS 选中系统指令行自动带出面板（参数随行），选回台词后收起')
+
+    # ---- 3b. 自定义附加指令：系统参数优先、同名附加项被忽略、还原默认保留 ----
+    add_system(page, '双人交替设置与预览')
+    page.wait_for_selector('#crDetails [data-sys-extra]')
+    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:双人交替>:开'")
+    page.fill('#crDetails [data-sys-extra]', 'custom=1,major=left,首位站位=左')
+    page.locator('#crDetails [data-sys-extra]').blur()
+    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:双人交替:设置>:custom=1'")
+    assert '自定义附加' in sys_text(page, '#crDetails [data-sys-state]')
+    page.select_option('#crDetails [data-sys="major"]', 'right')
+    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:双人交替:设置>:首位站位=右,custom=1'")
+    page.select_option('#crDetails [data-sys="weaken"]', 'blur')
+    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:双人交替:设置>:首位站位=右,弱化=模糊,custom=1'")
+    page.locator('#crDetails .cr-sys-reset').click()
+    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:双人交替:设置>:custom=1'")
+    assert page.input_value('#crDetails [data-sys-extra]') == 'custom=1,major=left,首位站位=左', '还原默认不应清掉附加指令'
+    print('PASS 系统容器自定义附加指令：系统参数优先、同名附加忽略、还原默认保留')
 
     # ---- 4. 声音：全局变声（预设联动）、节奏音 ----
     add_system(page, '全局变声')
@@ -338,6 +370,16 @@ def test(page, url):
     page.evaluate("(n)=>MW.selectLine(n,{seek:false})", target + 1)
     write_and_wait(page, target + 2, '<fx>:film')
     print('PASS 目录自动面板：老电影参数、还原默认、写入剧本')
+
+    # ---- 6. 互动席位制面板：同场单席制（默认）/ 同场双席制 ----
+    add_system(page, '互动席位制')
+    page.wait_for_selector('#crDetails [data-sys="system"]')
+    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:设置>:同场单席制'")
+    assert page.input_value('#crDetails [data-sys="system"]') == 'single'
+    page.select_option('#crDetails [data-sys="system"]', 'double')
+    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent==='<互动:设置>:同场双席制'")
+    assert page.evaluate("()=>MW.SystemPanels.changedKeys(MW.SystemPanels.get('interactive.settings'),{system:'double'}).join(',')") == 'system'
+    print('PASS 互动席位制面板：默认同场单席制、可切同场双席制')
 
     assert not errors, f'页面脚本报错：{errors}'
     print('全部通过')

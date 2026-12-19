@@ -77,8 +77,9 @@
   const flags = dict({true:'真',false:'假',yes:'启用',no:'禁用',on:'开启',off:'关闭',wait:'等待'});
   const common = {at:'开始时间',hold:'持续帧数',track:'轨道',dur:'时长',frames:'帧数',bg:'后台播放'};
   const turnNames={turn:'双人交替',turn3:'三人交替',turn4:'四人交替',turn5:'五人交替',turn6:'六人交替',turn7:'七人交替',turn8:'八人交替',turn9:'九人交替',turn10:'十人交替'};
-  const interactiveCommandKey = dict({...turnNames,host:'主角模式',mirror:'镜像翻转',clear:'立绘退场',off:'退出互动模式',normal:'退出互动模式'});
-  const interactiveKinds = {...turnNames,host:'主角模式',normal:'普通',interactive:'互动',mirror:'镜像翻转',flip:'翻转',clear:'立绘退场',exit:'退场',off:'退出互动模式'};
+  const interactiveCommandKey = dict({...turnNames,host:'主角模式',mirror:'镜像翻转',clear:'立绘退场',off:'退出互动模式',normal:'退出互动模式',settings:'设置'});
+  const interactiveActionKey = dict({settings:'设置'});
+  const interactiveKinds = {...turnNames,host:'主角模式',normal:'普通',interactive:'互动',mirror:'镜像翻转',flip:'翻转',clear:'立绘退场',exit:'退场',off:'退出互动模式',double:'同场双席制',single:'同场单席制'};
   const interactiveKeys = {mode:'模式',host:'主角',major:'主角侧',weaken:'弱化',rate:'弱化速度',dur:'切换时长',back:'后退距离',down:'下沉距离',
     in_dur:'入场时长',out_dur:'退场时长',dist:'滑入距离',mirror_left:'左侧镜像',mirror_right:'右侧镜像',target:'目标',side:'方位',flip:'翻转'};
   const interactiveOptions = new Map([
@@ -91,6 +92,13 @@
   ]);
   // 交替模式没有“主角”，major 显示成“首位站位”；主角模式仍叫“主角侧”。
   const turnKeys = dict({...interactiveKeys, major:'首位站位'});
+  const ivAction = dict({on:'开', off:'关'});
+  // 互动子命令可以带第二段（只有设置：<interactive:turn:settings> ↔ <互动:双人交替:设置>）。
+  const interactiveTarget = (text, read) => {
+    const parts = String(text == null ? '' : text).split(read ? /[:：]/ : /:/);
+    return parts.map((part, i) => i === 0 ? interactiveCommandKey(part, read) : interactiveActionKey(part, read)).join(':');
+  };
+  const IV_TURN_NAMES = /^(?:双人|三人|四人|五人|六人|七人|八人|九人|十人)交替$/;
   const kinds = new Map(), defs = new Map(), names = new Map();
   const templateNames=new Map(), templateIds=new Map(), templateFields=new Map();
   const videoFields={key:dict({in:'素材入点',volume:'音量',loop:'循环',rate:'播放速度',key:'超级键',keycolor:'抠像颜色',tolerance:'抠像容差',softness:'抠像柔边',spill:'溢色抑制'}),options:new Map([['loop',dict({0:'不循环',1:'循环'})],['key',dict({none:'不抠像',green:'绿幕',blue:'蓝幕',custom:'自定义颜色'})]])};
@@ -201,8 +209,20 @@
     if (tag==='prop') return trimmed(body,s=>clear(s,read));
     if (tag==='interactive') {
       // 归一化写法 <interactive:子命令>:参数：子命令是交替类的，major 显示成“首位站位”。
+      // 新语法：<interactive:turn>:on / :off ↔ <互动:双人交替>:开 / 关；
+      // <interactive:turn:settings>:major=left ↔ <互动:双人交替:设置>:首位站位=左；
+      // <interactive:settings>:double / single ↔ <互动:设置>:同场双席制 / 同场单席制。
       const sub = target ?? body.split(/[,，|=＝]/,1)[0].trim();
-      const turnLike = /^(?:turn\d*|on|interactive)$/i.test(sub) || /^(?:双人|三人|四人|五人|六人|七人|八人|九人|十人)交替$/.test(sub);
+      const base = String(sub).split(/[:：]/)[0];
+      const baseLower = base.toLowerCase();
+      const turnLike = /^(?:turn\d*|on|interactive)$/i.test(baseLower) || IV_TURN_NAMES.test(base);
+      const modeLike = turnLike || /^host$|^主角模式$/.test(baseLower) || /^host$|^主角模式$/.test(base);
+      const word = String(body || '').trim();
+      const act = ivAction(word, true);
+      if (modeLike && (act === 'on' || act === 'off' || /^(?:on|off)$/i.test(word))) {
+        const key = act === 'on' || act === 'off' ? act : word.toLowerCase();
+        return read ? key : ivAction(key);
+      }
       return params(tag, body, read, turnLike ? turnKeys : null);
     }
     return params(tag,body,read);
@@ -215,8 +235,16 @@
     const m = s.match(/^(\s*)[<〈《＜]([^:：<>〈〉《》＜＞]+)(?:[:：]([^>〉》＞]*))?[>〉》＞]([<〈][^>〉]*[>〉])?[:：]([\s\S]*)$/);
     if (m) {
       const tag=read?tagName(m[2],true):m[2];
+      if (tag==='interactive') {
+        const hasSub=m[3]!=null;
+        const rawSub=hasSub?m[3]:'';
+        const target=read?interactiveTarget(rawSub,true):rawSub;
+        const shown=read?target:interactiveTarget(rawSub,false);
+        const arg=hasSub?':'+shown:'';
+        return m[1]+(read?'<interactive'+arg+'>':'<'+tagName('interactive')+arg+'>')+methodToken(m[4]||'',read)+':'+bodyOf('interactive',m[5],read,target);
+      }
       if (tagName(tag)===tag) return s;
-      const nameMap=tag==='set' ? setting : tag==='interactive' ? interactiveCommandKey : null;
+      const nameMap=tag==='set' ? setting : null;
       const target=read && nameMap ? nameMap(m[3],true) : m[3];
       const arg=target==null?'':':'+(nameMap && !read ? nameMap(target) : target);
       return m[1]+(read?'<'+tag+arg+'>':'<'+tagName(tag)+arg+'>')+methodToken(m[4]||'',read)+':'+bodyOf(tag,m[5],read,target);

@@ -40,27 +40,100 @@
     }
     return out;
   }
-  // 只写与系统默认值不同的参数：一行「<interactive:turn3>:」就是全部默认。
-  function directive(cmd, params, values) {
-    const kept = params.filter((p) => str(values[p.key]) !== '' && str(values[p.key]) !== str(p.default));
-    return `<interactive:${cmd}>:` + kept.map((p) => `${p.key}=${values[p.key]}`).join(',');
+  function parseIv(line) {
+    const m = /^<interactive(?::([\w-]+))?(?::([\w-]+))?>:(.*)$/i.exec(String(line || '').trim());
+    if (!m) return null;
+    return { base: (m[1] || '').toLowerCase(), action: (m[2] || '').toLowerCase(), body: m[3].trim() };
+  }
+  const splitList = (text) => String(text || '').split(/[,，]/).map((s) => s.trim()).filter(Boolean);
+  const splitSpace = (text) => String(text || '').match(/"(?:[^"\\]|\\.)*"|\S+/g) || [];
+  // 附加参数/指令：系统自带的参数优先，同名的自定义项会被剔除，避免和系统参数冲突。
+  function cleanExtra(extra, blocked, { sep = ',', requireEquals = false } = {}) {
+    const block = new Set(blocked);
+    const tokens = sep === ',' ? splitList(extra) : splitSpace(extra);
+    return tokens.filter((tok) => {
+      if (requireEquals && !/[=＝]/.test(tok)) return false;
+      const key = tok.split(/[=＝]/)[0].trim();
+      return key && !block.has(key) && !block.has(key.toLowerCase());
+    }).join(sep);
+  }
+  function extraFromTokens(text, blocked, sep = ',') {
+    const block = new Set(blocked);
+    const tokens = sep === ',' ? splitList(text) : splitSpace(text);
+    return tokens.filter((tok) => {
+      const key = tok.split(/[=＝]/)[0].trim();
+      return key && !block.has(key) && !block.has(key.toLowerCase());
+    }).join(sep);
+  }
+
+  // 互动总设置：<互动:设置>:同场单席制 / 同场双席制。默认同场单席制（老互动模式）。
+  function seatSetting() {
+    const params = [pick('system', '同场席位制', 'single', [['single', '同场单席制（老互动模式，默认）'], ['double', '同场双席制（多座位新互动模式）']], '默认同场单席制；切换后对之后的互动生效')];
+    return {
+      id: 'interactive.settings', group: 'interactive',
+      name: '互动席位制',
+      doc: '同场单席制＝老互动模式（左右两席，每句只排第一个有立绘的说话者）；同场双席制＝无图角色屏蔽、有一个有立绘角色就能开场、第一位保留预设位置、新角色按座位锚点入座（N 人交替）。默认同场单席制。',
+      params,
+      defaults: () => fromEntries(params),
+      lineOf: (v) => `<interactive:settings>:${v.system === 'double' ? 'double' : 'single'}`,
+      paramsOf: async (line) => {
+        const p = parseIv(line);
+        if (!p || p.base !== 'settings' || p.action) return null;
+        const b = p.body.toLowerCase();
+        if (b === 'double' || b.includes('double') || b.includes('双席')) return { system: 'double' };
+        if (b === 'single' || b.includes('single') || b.includes('单席')) return { system: 'single' };
+        return null;
+      },
+    };
   }
 
   function interactive(host, seats) {
     const cmd = host ? 'host' : seats === 2 ? 'turn' : 'turn' + seats;
     const params = host ? [HOST(), ...IV(true)] : IV(false);
+    const keys = params.map((p) => p.key);
+    const reserved = ['on', 'off', 'double', 'single', 'mode', 'settings', 'set'];
+    // 附加参数里写中文参数名也按系统参数处理（不与系统自带冲突）。
+    const blocked = [...keys, ...reserved, '首位站位', '主角侧', '主角角色', '主角', '模式',
+      '弱化', '弱化速度', '切换时长', '后退距离', '下沉距离', '入场时长', '退场时长', '滑入距离'];
     return {
-      id: 'interactive.' + cmd, group: 'interactive', preview: { host, seats },
+      id: 'interactive.' + cmd, group: 'interactive', preview: { host, seats }, extra: true,
       name: (host ? '主角模式' : seatsName(seats) + '交替') + '设置与预览',
-      doc: host
-        ? '主角常驻主侧，其他角色在对侧轮换。开场条件与交替模式相同：场上凑齐两个有立绘的角色才开始排位。'
-        : `${seatsName(seats)}各有固定座位：说话的人在前排高亮，其余退后待命；满座时最久没发言的人让位。`,
+      doc: (host
+        ? '主角常驻主侧，其他角色在对侧轮换。'
+        : `${seatsName(seats)}各有固定座位：说话的人在前排高亮，其余退后待命；满座时最久没发言的人让位。`)
+        + '同场单席制（默认）走老互动两席规则；同场双席制：无图说话者不占座，有立绘即可开场，第一位保留预设位置，新加入按座位锚点。',
       params,
       defaults: () => fromEntries(params),
-      lineOf: (values) => directive(cmd, params, values),
+      // 新用户语法：<互动:双人交替>:开 / :关 / <互动:双人交替:设置>:首位站位=左,…
+      lineOf: (values, extra = '') => {
+        const kept = params.filter((p) => str(values[p.key]) !== '' && str(values[p.key]) !== str(p.default))
+          .map((p) => `${p.key}=${values[p.key]}`);
+        const custom = cleanExtra(extra, blocked);
+        if (custom) kept.push(custom);
+        return kept.length ? `<interactive:${cmd}:settings>:${kept.join(',')}` : `<interactive:${cmd}>:on`;
+      },
       paramsOf: async (line) => {
-        const m = /^<interactive:([\w-]+)>:(.*)$/.exec(String(line).trim());
-        return m && m[1].toLowerCase() === cmd ? { ...fromEntries(params), ...pairs(m[2]) } : null;
+        const p = parseIv(line);
+        if (!p) return null;
+        const defaults = fromEntries(params);
+        if (!p.base) {
+          const kv = pairs(p.body);
+          if ((kv.mode || '').toLowerCase() !== cmd) return null;
+          delete kv.mode;
+          return { ...defaults, ...kv };
+        }
+        if (p.base !== cmd) return null;
+        if (p.action && p.action !== 'settings') return null;
+        if (!p.action && /^(?:off|关)$/i.test(p.body)) return null;
+        if (!p.action && /^(?:on|开|)$/i.test(p.body)) return defaults;
+        return { ...defaults, ...pairs(p.body) };
+      },
+      extraOf: (line) => {
+        const p = parseIv(line);
+        if (!p || p.base !== cmd) return '';
+        if (p.action && p.action !== 'settings') return '';
+        if (!p.action && /^(?:on|off|开|关|)$/i.test(p.body)) return '';
+        return extraFromTokens(p.body, blocked);
       },
     };
   }
@@ -80,8 +153,9 @@
     ];
     // 系统预设值 = 当前变声自带的那一组（强度、音高、回声），句数不限。
     const preset = (name) => magic().presets[name] || [90, 0, 8, ''];
+    const blocked = ['强度', '音高', '回声', '句数'];
     return {
-      id: 'sound.voice', group: 'sound',
+      id: 'sound.voice', group: 'sound', extra: true,
       name: '全局变声', doc: '从下一句起，不分角色地改变对白录音。系统预设值就是各个变声自带的强度、音高与回声。',
       params,
       defaults: (values) => {
@@ -95,8 +169,11 @@
         const [mix, pitch, echo] = preset(values.name);
         return { mix, pitch, echo };
       },
-      lineOf: (v) => `<全局:音效魔术=${v.name === '关闭' ? '关闭'
-        : `${magic().quote(v.name)} 强度=${v.mix} 音高=${v.pitch} 回声=${v.echo}${+v.count ? ` 句数=${v.count}` : ''}`}>`,
+      lineOf: (v, extra = '') => {
+        const custom = cleanExtra(extra, blocked, { sep: ' ' });
+        return `<全局:音效魔术=${v.name === '关闭' ? '关闭'
+          : `${magic().quote(v.name)} 强度=${v.mix} 音高=${v.pitch} 回声=${v.echo}${+v.count ? ` 句数=${v.count}` : ''}`}${custom ? ' ' + custom : ''}>`;
+      },
       paramsOf: async (line) => {
         const m = GLOBAL('音效魔术').exec(String(line).trim());
         if (!m) return null;
@@ -104,6 +181,10 @@
         // 组合预设与自定义预设由音效魔术面板管理，这里不拆开改写。
         if (!rule || rule.preset) return null;
         return { name: rule.name === '原声' ? '关闭' : rule.name, mix: rule.mix, pitch: rule.pitch, echo: rule.echo, count: rule.count || 0 };
+      },
+      extraOf: (line) => {
+        const m = GLOBAL('音效魔术').exec(String(line).trim());
+        return m ? extraFromTokens(splitSpace(m[1]).slice(1).join(' '), blocked, ' ') : '';
       },
     };
   }
@@ -119,8 +200,9 @@
       num('volume', '音量', 62, 0, 100, 1, '0 到 100'),
       pick('mode', '模式', '空白', [['替换', '替换（盖住原对白）'], ['叠加', '叠加（保留原对白）'], ['空白', '空白（只补没录音的句子）']], ''),
     ];
+    const blocked = ['每', '首', '间距', '音高', '音量', '模式', '句数'];
     return {
-      id: 'sound.beat', group: 'sound',
+      id: 'sound.beat', group: 'sound', extra: true,
       name: '节奏音', doc: '按有效对白的句序触发一段程序合成的节奏声。系统预设值是不改变原对白的「空白」模式。',
       params,
       defaults: () => ({ ...fromEntries(params), first: 1 }),
@@ -131,14 +213,21 @@
         const wasSame = !prev || +prev.first === +prev.every;
         return { first: Math.min(wasSame ? every : Math.max(1, +values.first || 1), every) };
       },
-      lineOf: (v) => `<全局:节奏音=${v.name === '关闭' ? '关闭'
-        : `${magic().quote(v.name)} 每=${v.every} 首=${v.first} 间距=${v.gap} 音高=${v.tone} 音量=${v.volume} 模式=${v.mode}`}>`,
+      lineOf: (v, extra = '') => {
+        const custom = cleanExtra(extra, blocked, { sep: ' ' });
+        return `<全局:节奏音=${v.name === '关闭' ? '关闭'
+          : `${magic().quote(v.name)} 每=${v.every} 首=${v.first} 间距=${v.gap} 音高=${v.tone} 音量=${v.volume} 模式=${v.mode}`}${custom ? ' ' + custom : ''}>`;
+      },
       paramsOf: async (line) => {
         const m = GLOBAL('节奏音').exec(String(line).trim());
         if (!m) return null;
         const [rule] = magic().resolve('节奏音', m[1]);
         if (!rule || rule.preset) return null;
         return { name: rule.name, every: rule.every, first: rule.first, gap: rule.gap, tone: rule.tone, volume: rule.volume, mode: rule.mode };
+      },
+      extraOf: (line) => {
+        const m = GLOBAL('节奏音').exec(String(line).trim());
+        return m ? extraFromTokens(splitSpace(m[1]).slice(1).join(' '), blocked, ' ') : '';
       },
     };
   }
@@ -152,15 +241,25 @@
       ? pick(p.key, p.name, str(p.default), p.options.map((o) => [str(o.value), o.label]), p.doc)
       : { key: p.key, name: p.name, type: TYPE[p.type] || 'number', default: str(p.default ?? ''), min: p.min, max: p.max, step: p.step, doc: p.doc || '' }));
     const defaults = () => fromEntries(params);
+    const keys = params.map((p) => p.key);
     return {
-      id: 'catalog:' + e.id, group: e.group, effectId: e.id, params,
+      id: 'catalog:' + e.id, group: e.group, effectId: e.id, params, extra: true,
       name: e.name, doc: e.doc || '',
       defaults,
-      // 指令行的写法只在内核里有一份，生成与解析都交给服务端。
-      lineOf: async (values) => (await MW.api.perfRender(e.id, values)).line,
+      // 指令行的写法只在内核里有一份，生成与解析都交给服务端；自定义附加参数以 key=值 追加在后面。
+      lineOf: async (values, extra = '') => {
+        const line = (await MW.api.perfRender(e.id, values)).line;
+        const custom = cleanExtra(extra, keys, { requireEquals: true });
+        return custom ? `${line},${custom}` : line;
+      },
       paramsOf: async (line) => {
         const item = (await MW.api.perfParse([String(line)])).items?.[0];
         return item && item.id === e.id ? { ...defaults(), ...(item.params || {}) } : null;
+      },
+      extraOf: (line) => {
+        const raw = String(line || '').trim();
+        const idx = raw.indexOf(':');
+        return idx < 0 ? '' : extraFromTokens(raw.slice(idx + 1), keys).split(',').filter((tok) => /[=＝]/.test(tok)).join(',');
       },
     };
   }
@@ -175,7 +274,7 @@
   };
   const groupOf = (id) => ({ ...GROUPS[id], id, name: GROUPS[id]?.name || id, icon: GROUPS[id]?.icon || 'sliders-horizontal' });
 
-  const BASE = [interactive(true, 2), ...Array.from({ length: MAX_SEATS - 1 }, (_, i) => interactive(false, i + 2)), voice(), beat()];
+  const BASE = [seatSetting(), interactive(true, 2), ...Array.from({ length: MAX_SEATS - 1 }, (_, i) => interactive(false, i + 2)), voice(), beat()];
   function list() { return BASE.concat(catalogPanels); }
 
   MW.SystemPanels = {
@@ -200,14 +299,14 @@
       for (const panel of list()) {
         if (panel.effectId) continue;
         const values = await settle(panel.paramsOf);
-        if (values) return { panel, values, raw };
+        if (values) return { panel, values, raw, extra: panel.extraOf ? panel.extraOf(raw) : '' };
       }
       // 效果目录里的项：先解析一次拿到目录编号，再只问对应的面板，不为每一项各发一次请求。
       if (!MW.api?.perfParse) return null;
       const item = (await MW.api.perfParse([raw]).catch(() => null))?.items?.[0];
       const panel = item?.id && list().find((p) => p.effectId === item.id);
       if (!panel) return null;
-      return { panel, values: { ...panel.defaults(), ...(item.params || {}) }, raw };
+      return { panel, values: { ...panel.defaults(), ...(item.params || {}) }, raw, extra: panel.extraOf ? panel.extraOf(raw) : '' };
     },
   };
 })(window.MW);
