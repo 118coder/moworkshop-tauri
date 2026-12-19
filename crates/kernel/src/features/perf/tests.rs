@@ -386,3 +386,64 @@ fn line_timing_tells_whether_the_story_waits() {
         assert!(!e["frames"].is_null(), "{} 没给出占时", e["id"]);
     }
 }
+
+#[test]
+fn fx_scoped_target_only_affects_background_flag() {
+    let line = "<fx:shake=background>:strength=16,dur=24";
+    let p = parse_line(line).unwrap();
+    assert_eq!(p["tag"], "fx");
+    assert_eq!(p["kind"], "shake");
+    assert_eq!(p["params"]["target"], "background");
+    assert_eq!(p["params"]["strength"], "16");
+    assert_eq!(p["frames"], 24);
+    assert_eq!(line_timing(line), Some((24, true)));
+
+    let project = empty_project();
+    let ctx = Ctx {
+        project: &project,
+        line: 1,
+        start: 0,
+        frames: 24,
+        rel: 0,
+        block_len: 0,
+        block_loop: false,
+    };
+    let mut scene = Scene::default();
+    let mut cues = vec![];
+    let mut open = vec![];
+    let mut diag = Diagnostics::default();
+    apply(
+        "fx",
+        "shake,target=background,strength=16,dur=24",
+        &ctx,
+        &mut scene,
+        &mut open,
+        &mut cues,
+        &mut diag,
+    );
+    assert!((scene.shake - 16.0).abs() < 1e-9);
+    assert_eq!(
+        scene.fx_params.get("target").map(String::as_str),
+        Some("background")
+    );
+    let mut scene2 = Scene::default();
+    apply(
+        "fx",
+        "shake,strength=16,dur=24",
+        &ctx,
+        &mut scene2,
+        &mut open,
+        &mut cues,
+        &mut diag,
+    );
+    assert_eq!(scene2.fx_params.get("target"), None);
+
+    let stmts = crate::syntax::parse_rgl(line).unwrap();
+    match &stmts[0].kind {
+        StatementKind::Extension { name, body } => {
+            assert_eq!(name, "fx");
+            assert_eq!(body, "shake,target=background,strength=16,dur=24");
+        }
+        other => panic!("不是扩展指令：{other:?}"),
+    }
+}

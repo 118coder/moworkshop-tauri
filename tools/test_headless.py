@@ -123,6 +123,8 @@ def repeat():
   tool(82,'compile',doc={'rgl':'','config':{'frameRate':0}}),
   tool(70,'batch_characters',rows=list(range(2,2003)),field='身份',value='乘客'),
   tool(97,'media_semantics',imageSizes={'肖像':[300,200]}),
+  tool(98,'export',format='xml',tracks=['bg']),
+  tool(99,'export',format='xml',tracks=[]),
   tool(96,'frame',frame=0,doc={
     'rgl':'<bubble>:窗("白#主持","第一句")\n<bubble>:窗("白#主持","第二句")',
     'media':"窗 = ChatWindow(sub_key=['白'],sub_Bubble=[$泡],pos=(0,0),sub_pos=(10,20),sub_end=(210,820))\n泡 = DynamicBubble(pos=(0,0),mt_pos=(10,10),ht_pos=(10,10))"
@@ -134,7 +136,7 @@ def repeat():
  for req in requests:
   if req['method']!='tools/call':continue
   i=req['id'];name=req['params']['name'];resp=r[i]
-  if i in (31,32,33,34,35,39,46,52,53,57,58,69,70,75,76,81,82,84,88,91):assert resp['error']['code']==-32602;continue
+  if i in (31,32,33,34,35,39,46,52,53,57,58,69,70,75,76,81,82,84,88,91,99):assert resp['error']['code']==-32602;continue
   assert 'result' in resp,(name,resp)
   v=resp['result']
   if i in (25,28,29,30,38,45,47,48,49,59,60,61,62,63,66,85,86,87,92,93):assert v['isError'] and v['_meta']['code'];continue
@@ -182,6 +184,10 @@ def repeat():
  saved_copy=json.loads(Path(tmp,'copies/copy.emprojects').read_text('utf8'))
  assert saved_copy.get('format')=='emprojects' and saved_copy['doc']==data[23]['doc'] and not Path(tmp,'copies/copy').exists()
  assert json.loads(run('call','state','--project','copies/copy.emprojects'))['revision']==data[23]['revision']
+ full_xml=run('export','source.json','--format','xml')
+ bg_xml=run('export','source.json','--format','xml','--tracks','bg')
+ assert 'BbS1_tx_' in full_xml and 'BbS1_tx_' not in bg_xml and '<track TL.SQTrackAudio' not in bg_xml
+ assert 'BbS1_tx_' not in data[98]['content'] and '<track TL.SQTrackAudio' not in data[98]['content']
  run('export','source.json','--format','no',code=2);run('validate','missing',code=2)
  print('tools',len(covered),'responses',len(rows),'requests incl. notification + parse error',len(requests)+1,'saved and reopened; errors and revision guards OK')
  # 临时工程和出片预检目录需要规范化（同时在 text 和 structuredContent 中）。

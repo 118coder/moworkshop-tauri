@@ -392,6 +392,10 @@ body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-input {
   font-size: var(--fs-2);
 }
 
+body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-raw {
+  font-family: var(--font-mono);
+}
+
 body[data-mode="avg"] #avgBlocks .avg-blk-text.selected {
   background: var(--accent-soft);
   border-left-color: var(--accent);

@@ -117,7 +117,7 @@ E:\网页小工具\摸工坊\
 
 ## 七、重要边界（当前版本）
 
-- **`.rgpj` 默认只读**：普通保存只写入 `projects/<名>.emprojects` 单文件（JSON：`format:"emprojects"`、`version:1`、`doc`；旧版 `projects/<名>/` 文件夹仍可打开）；只有显式调用 `/api/rgpj/save` 才写回原路径，写前备份到同级 `backup`，`createOnly` 防覆盖同名剧集。写回前请自行确认路径或使用副本。
+- **`.rgpj` 默认只读**：打开旧 `.rgpj` 后普通保存只写入 `projects/<工程名>.emprojects` 单个完整工程（`format:"emprojects"`、`version:1`、`episode`、`episodes`、`docs`（全部剧集）、`doc`（当前集）；旧版单文档/`projects/<名>/` 文件夹仍可打开），不会按集拆成多份，也不覆盖原 `.rgpj`；只有显式调用 `/api/rgpj/save` 才写回原路径，写前备份到同级 `backup`，`createOnly` 防覆盖同名剧集。
 - **原工程素材只读**：不复制、不改名、不移动；打包/另存副本按需处理引用，素材找回只写副本。
 - **离线出片已完整实现**：`/api/movie` + `moworkshop render` 支持整集/选段长片渲染、MP4 黑白蒙版（按图层/逐槽位，默认不画背景；界面已用它替代透明 MOV，`format=mov` 仅留兼容）与 MP4 透明 Alpha 轨（`.alpha.mp4`）；需要本机 Edge/Chrome 与带 libx264/AAC 的 FFmpeg（可用 `MW_BROWSER` / `MW_FFMPEG` 指定）。
 - **容量限制**：同屏 10 角色、常驻立绘 8、常驻气泡 8。

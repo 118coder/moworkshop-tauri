@@ -190,7 +190,7 @@
   }
 
   function beat() {
-    const names = () => magic().beats.filter((n) => n !== '关闭');
+    const names = () => (magic().beatNames ? magic().beatNames() : magic().beats.filter((n) => n !== '关闭'));
     const params = [
       pick('name', '节奏音', '哒哒哒', names().map((n) => [n, n]).concat([['关闭', '关闭']]), ''),
       num('every', '每几句', 1, 1, 999, 1, '每隔多少句有效对白响一次'),

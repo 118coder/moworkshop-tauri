@@ -35,6 +35,7 @@
     };
     return (word, read = false) => { if (cachedLang !== lang) build(); return (read ? reverse : forward).get(word) ?? word; };
   };
+  const fxTargets = dict({background:'背景'});
   const tagName = dict({cine:'光影卷',compose:'演出模板',interactive:'互动',particle:'粒子', fx:'特效', camera:'镜头', act:'立绘动作', transition:'转场', curtain:'幕布',
     title:'标题', video:'视频', at:'定时', perf:'演出段', weather:'天气', prop:'道具', background:'背景', animation:'立绘',
     bubble:'气泡', BGM:'背景音乐', bgm:'配乐', set:'设置', table:'角色表', move:'移动', clear:'清空聊天窗',
@@ -149,18 +150,18 @@
     }
     return out+convert(s.slice(start),index);
   }
-  function params(tag, body, read, keys) {
+  function params(tag, body, read, keys, forcedKind) {
     const kindWord = kinds.get(tag);
     if (!kindWord) return body;
     const first = body.split(/[,，|=＝]/,1)[0].trim();
-    const legacyForm = /^[^,，|=＝]*[=＝]/.test(body);
-    const kind = tag==='title'||tag==='at' ? '' : kindWord(first,true);
+    const legacyForm = !forcedKind && /^[^,，|=＝]*[=＝]/.test(body);
+    const kind = forcedKind || (tag==='title'||tag==='at' ? '' : kindWord(first,true));
     const def = defs.get(tag+':'+(tag==='perf'&&kind==='begin'?'start':kind)) || defs.get(tag+':');
     const keyWord = keys || def?.key || baseKey;
     return fields(body,read,(part,i)=>trimmed(part,token=>{
       const eq=token.search(read?/[=＝]/:/=/);
       if (eq<0) {
-        if (i===0 && tag!=='title' && tag!=='at' || kind==='stop') return kindWord(token,read);
+        if (!forcedKind && (i===0 && tag!=='title' && tag!=='at' || kind==='stop')) return kindWord(token,read);
         return keyWord(token,read);
       }
       const left=token.slice(0,eq), right=token.slice(eq+1);
@@ -199,6 +200,7 @@
   }
   function bodyOf(tag, body, read, target) {
     if(tag==='compose')return templateBody(body,read);
+    if(tag==='fx' && target)return params(tag,body,read,null,target);
     if (tag==='title') return body.split('|').map((s,i)=>i?params(tag,s,read):s).join('|');
     if (tag==='set') {
       if (/_method_default$/.test(target)) return trimmed(body,s=>methodToken(s,read));
@@ -242,6 +244,23 @@
         const shown=read?target:interactiveTarget(rawSub,false);
         const arg=hasSub?':'+shown:'';
         return m[1]+(read?'<interactive'+arg+'>':'<'+tagName('interactive')+arg+'>')+methodToken(m[4]||'',read)+':'+bodyOf('interactive',m[5],read,target);
+      }
+      if (tag==='fx' && m[3] != null && m[3].trim() !== '') {
+        const kw=kinds.get('fx');
+        const sub=m[3].trim();
+        const parts=sub.split(read?/[=＝]/:/([=＝])/);
+        const rawParts=sub.split(/[=＝]/,2);
+        const kindInput=rawParts[0].trim(),targetInput=(rawParts[1]||'').trim();
+        const kindRaw=read?(kw?kw(kindInput,true):kindInput):kindInput;
+        const kindShown=kw?kw(kindInput,false):kindInput;
+        if(read){
+          const target=targetInput?fxTargets(targetInput,true):'';
+          const head='<fx:'+kindRaw+(target?'='+target:'')+'>';
+          return m[1]+head+methodToken(m[4]||'',read)+':'+bodyOf('fx',m[5],read,kindRaw);
+        }
+        const target=targetInput?fxTargets(targetInput,false):'';
+        const head='<'+tagName('fx')+':'+kindShown+(target?'='+target:'')+'>';
+        return m[1]+head+methodToken(m[4]||'',read)+':'+bodyOf('fx',m[5],read,kindRaw);
       }
       if (tagName(tag)===tag) return s;
       const nameMap=tag==='set' ? setting : null;

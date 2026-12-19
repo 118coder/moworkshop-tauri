@@ -9,7 +9,7 @@
     const i=line-1;
     return i&&/^\s*<at>:/i.test(lines[i-1])?i-1:i;
   }
-  function open(from=S.selection.line,to=from,editor,picked){
+  function open(from=S.selection.line,to=from,editor,picked,opts={}){
     if(!S.doc||S.ui.previewDoc||MW.Atelier?.practicing||(S.avg?.debug&&S.mode==='avg'))return MW.toast('请先回到可编辑的剧本','warn');
     const doc=S.doc,text=doc.rgl,lines=text.split('\n');
     const dialogue=[];
@@ -23,6 +23,17 @@
     const active=M.rules().get(line)||{};
     let fx=active.fx||M.parse('# 音效魔术:原声');
     let beat=active.beat||M.parse('# 节奏音:关闭');
+    let presetFx=false,presetBeat=false;
+    if(opts && opts.beatName && M.beatAssetName(opts.beatName)){
+      const base=beat.name==='关闭'?{every:3,first:3,gap:102,tone:0,volume:62,mode:'替换'}:beat;
+      const first=Math.max(1,Math.min(base.first||3,Math.max(1,available)));
+      const preset=M.parse(`# 节奏音:${M.quote(opts.beatName)} 每=${base.every||3} 首=${first} 间距=${base.gap??102} 音高=${base.tone??0} 音量=${base.volume??62} 模式=${base.mode==='空白'?'替换':base.mode}`);
+      if(preset){beat=preset;presetBeat=true;}
+    }
+    if(opts && opts.fxName){
+      const preset=M.parse('# 音效魔术:'+opts.fxName);
+      if(preset){fx=preset;presetFx=true;}
+    }
     const count=selected>1?selected:1;
     const cards=[...defs.keys(),...M.combos.keys()].map(name=>{
       const [f,b]=M.resolve('音效魔术',name,defs);
@@ -30,8 +41,8 @@
     }).join('');
     const assets=S.summary?.mediaByType?.Audio||[];
     const choices=M.beats.map(n=>[n,n]);
-    for(const n of assets)choices.push(['音效/'+n,'素材 · '+n]);
-    if(!choices.some(([n])=>n===beat.name))choices.push([beat.name,beat.name+'（未绑定）']);
+    for(const n of assets)if(!choices.some(([v])=>v===n))choices.push([n,'素材 · '+n]);
+    if(!choices.some(([n])=>n===beat.name))choices.push([beat.name,beat.name.startsWith('音效/')?'素材 · '+beat.name.slice(3):beat.name+'（未绑定）']);
     const sentence=MW.parseLine(lines[line-1]);
     const sample=MW.plain(sentence.text).slice(0,76),speaker=sentence.speakers[0]?.name||'旁白';
     if(S.playing)MW.pause();
@@ -49,7 +60,7 @@
         <section id="sm-fx"><h3>对白变声 <button class="btn small ghost" id="sm-reset">恢复预设</button></h3>
           <div class="sm-presets sm-voices" role="group" aria-label="变声预设">${names.map(n=>`<button type="button" data-sm-name="${n}" title="${M.presets[n][3]}" aria-pressed="false">${n}</button>`).join('')}</div>
         </section>
-        <details id="sm-tune"><summary>调音与节奏 <span id="sm-current"></span></summary>
+        <details id="sm-tune" ${opts?.beatName?'open':''}><summary>调音与节奏 <span id="sm-current"></span></summary>
         <div class="sm-columns">
           <section id="sm-voice"><h3>变声参数</h3>
             ${slider('mix','强度',0,100,'%')}${slider('pitch','音高',-12,12,' 半音')}${slider('echo','回声',0,90,'%')}
@@ -74,7 +85,7 @@
       onClose(){closed=true;clearTimeout(timer);MW.Sound.stopAudition();},
       mount(box){
         const el=id=>box.querySelector('#sm-'+id),val=id=>el(id).value;
-        let editFx=false,editBeat=false,editRange=false,combo='';
+        let editFx=presetFx,editBeat=presetBeat,editRange=false,combo='';
         if(sparse){
           el('range').replaceChildren(new Option('仅所选卡片','count'));
           el('range').disabled=el('count').disabled=true;
@@ -84,6 +95,7 @@
           if(n)el('count').value=n;
         }
         setCount(count);
+        if(presetBeat&&!sparse)setCount(0);
         function setFx(r){
           fx=r;
           for(const b of box.querySelectorAll('[data-sm-name]'))b.setAttribute('aria-pressed',String(b.dataset.smName===fx.name));
@@ -122,7 +134,7 @@
           el('summary').textContent=sparse?'按剧本顺序计数，跳过未选对白':`本集最多覆盖 ${Math.min(available,n||available)} 句对白`;
           fx=M.parse(`# 音效魔术:${fx.name} 强度=${val('mix')} 音高=${val('pitch')} 回声=${val('echo')} 句数=${n}`);
           beat=M.parse(`# 节奏音:${M.quote(val('name'))} 每=${val('every')} 首=${val('first')} 音高=${val('tone')} 间距=${val('gap')} 音量=${val('volume')} 模式=${val('mode')} 句数=${n}`);
-          const off=beat.name==='关闭',asset=beat.name.startsWith('音效/');
+          const off=beat.name==='关闭',asset=!!M.beatAssetName(beat.name);
           for(const id of ['mode','first','every','tone','gap','volume'])el(id).disabled=off||asset&&id==='gap';
           el('first').max=beat.every;
           for(const o of box.querySelectorAll('.sm-slider output'))o.textContent=o.previousElementSibling.value+o.dataset.unit;

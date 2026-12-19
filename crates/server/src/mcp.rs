@@ -211,7 +211,7 @@ fn schema() -> Vec<Value> {
     add(
         "moworkshop_export",
         "仅返回内容。rgl-echo 注释不兼容语法，用 restore_script 还原。",
-        json!({"format":{"type":"string","enum":["rgl","rgl-echo","srt","csv","json","manifest","xml"]},"compat":{"type":"boolean","description":"旧式 RGL 规范化，不等于 rgl-echo"},"forceSplitClip":{"type":"boolean","default":false,"description":"Premiere XML 是否在所有小节断点强制切分图层"}}),
+        json!({"format":{"type":"string","enum":["rgl","rgl-echo","srt","csv","json","manifest","xml"]},"compat":{"type":"boolean","description":"旧式 RGL 规范化，不等于 rgl-echo"},"forceSplitClip":{"type":"boolean","default":false,"description":"Premiere XML 是否在所有小节断点强制切分图层"},"tracks":{"type":"array","items":{"type":"string","enum":["bg","am","ams","bb","bb_tx","bgm","se","voice"]},"minItems":1,"description":"Premiere XML 只导出勾选的轨道分组；省略=全部"}}),
         &["format"],
         "format:string content:string",
         false,
@@ -705,12 +705,29 @@ fn run(app: &App, name: &str, args: &Value, write: bool) -> Result<Value, String
                         ),
                         "csv" => kexport::export_transcript_csv(tl),
                         "srt" => kexport::export_srt(tl),
-                        "xml" => kexport::export_premiere_xml_with_options(
-                            &b.project,
-                            tl,
-                            b.project.source.root.as_deref(),
-                            args["forceSplitClip"] == true,
-                        ),
+                        "xml" => {
+                            let tracks = match args.get("tracks") {
+                                None | Some(Value::Null) => kexport::PremiereTracks::all(),
+                                Some(_) => {
+                                    let keys: Vec<String> = args["tracks"]
+                                        .as_array()
+                                        .map(|arr| {
+                                            arr.iter()
+                                                .filter_map(|v| v.as_str().map(str::to_string))
+                                                .collect()
+                                        })
+                                        .unwrap_or_default();
+                                    kexport::PremiereTracks::from_keys(&keys)?
+                                }
+                            };
+                            kexport::export_premiere_xml_with_tracks(
+                                &b.project,
+                                tl,
+                                b.project.source.root.as_deref(),
+                                args["forceSplitClip"] == true,
+                                &tracks,
+                            )
+                        }
                         "manifest" => kexport::export_manifest(&doc, &b.project, tl)
                             .map_err(|e| e.to_string())?,
                         "json" => kexport::export_project_json(&doc, &b.project, tl)

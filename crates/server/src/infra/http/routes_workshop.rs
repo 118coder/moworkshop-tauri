@@ -2,7 +2,7 @@
 use super::super::super::*;
 
 pub(crate) fn owns(path: &str) -> bool {
-    matches!(path, "/api/workshop/list" | "/api/workshop/publish" | "/api/workshop/apply" | "/api/workshop/delete" | "/api/import" | "/api/remap" | "/api/assistant" | "/api/rgpj/open" | "/api/rgpj/save" | "/api/rename")
+    matches!(path, "/api/workshop/list" | "/api/workshop/publish" | "/api/workshop/apply" | "/api/workshop/delete" | "/api/import" | "/api/remap" | "/api/assistant" | "/api/rgpj/open" | "/api/rgpj/save" | "/api/rgpj/episodes" | "/api/rename")
 }
 
 pub(crate) fn handle(
@@ -265,6 +265,131 @@ pub(crate) fn handle(
                 "episode": episode,
                 "bytes": text.len(),
                 "episodes": state.map(|s| s.episodes).unwrap_or_default(),
+            }))
+        },
+        "/api/rgpj/episodes" => {
+            // 剧本文件列表：调整显示顺序 / 删除整集；改原 .rgpj 前先备份，写入临时文件后原子替换。
+            let action = req.get("action").and_then(|v| v.as_str()).unwrap_or("");
+            if !matches!(action, "reorder" | "delete") {
+                return json_err(400, "E_ARGS", "action 仅支持 reorder / delete");
+            }
+            let state = app.rgpj.lock().ok().and_then(|g| g.clone());
+            let src = req
+                .get("path")
+                .and_then(|v| v.as_str())
+                .map(clean_user_path)
+                .filter(|s| !s.is_empty())
+                .or_else(|| state.as_ref().map(|s| s.source_path.clone()))
+                .unwrap_or_default();
+            if src.is_empty() {
+                return json_err(400, "E_NO_RGPJ", "当前工程不是从 .rgpj 打开的，没有可修改的剧本文件");
+            }
+            let path = PathBuf::from(&src);
+            if !path.is_file() {
+                return json_err(404, "E_RGPJ_404", format!("原 .rgpj 不存在：{}", src));
+            }
+            let base_text = match fs::read_to_string(&path) {
+                Ok(t) => t,
+                Err(e) => return json_err(500, "E_IO", format!("读原工程失败：{}", e)),
+            };
+            let requested_episode = req
+                .get("episode")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let (text, episodes, removed) = match action {
+                "reorder" => {
+                    let order: Vec<String> = req
+                        .get("order")
+                        .and_then(|v| v.as_array())
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|v| v.as_str().map(str::to_string))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if order.is_empty() {
+                        return json_err(400, "E_ARGS", "缺少 order 剧集顺序");
+                    }
+                    match rgpj::reorder_episodes(&base_text, &order) {
+                        Ok((text, episodes)) => (text, episodes, false),
+                        Err(e) => return json_err(400, "E_RGPJ", e),
+                    }
+                }
+                _ => {
+                    if requested_episode.is_empty() {
+                        return json_err(400, "E_ARGS", "缺少 episode 剧集名");
+                    }
+                    match rgpj::delete_episode(&base_text, &requested_episode) {
+                        Ok((text, episodes, removed)) => (text, episodes, removed),
+                        Err(e) => {
+                            let code = if e.contains("至少保留") {
+                                "E_EPISODE"
+                            } else {
+                                "E_RGPJ"
+                            };
+                            return json_err(400, code, e);
+                        }
+                    }
+                }
+            };
+            let changed = text != base_text;
+            let mut backup = String::new();
+            if changed {
+                let name = rgpj::parse_rgpj_value(&base_text)
+                    .ok()
+                    .and_then(|v| {
+                        v.pointer("/config/Name")
+                            .and_then(|x| x.as_str())
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_else(|| {
+                        path.file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("工程")
+                            .to_string()
+                    });
+                let stamp = local_stamp();
+                let backup_path = match rgpj::backup_rgpj(&path, &name, &stamp) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        return json_err(
+                            500,
+                            "E_BACKUP",
+                            format!("备份失败，已中止修改：{}", e),
+                        )
+                    }
+                };
+                let tmp = path.with_extension("rgpj.tmp");
+                if let Err(e) = fs::write(&tmp, text.as_bytes()) {
+                    let _ = fs::remove_file(&tmp);
+                    return json_err(500, "E_IO", format!("写临时文件失败：{}", e));
+                }
+                if let Err(e) = fs::rename(&tmp, &path) {
+                    let _ = fs::remove_file(&tmp);
+                    return json_err(500, "E_IO", format!("替换原工程失败：{}", e));
+                }
+                backup = backup_path.to_string_lossy().to_string();
+                if let Ok(mut guard) = app.rgpj.lock() {
+                    if let Some(st) = guard.as_mut() {
+                        st.episodes = episodes.clone();
+                        if action == "delete"
+                            && st.episode == requested_episode
+                            && !episodes.contains(&st.episode)
+                        {
+                            st.episode = episodes.first().cloned().unwrap_or_default();
+                        }
+                    }
+                }
+            }
+            json_ok(json!({
+                "ok": true,
+                "path": path.to_string_lossy(),
+                "backup": backup,
+                "episodes": episodes,
+                "changed": changed,
+                "removed": removed,
+                "episode": requested_episode,
             }))
         },
         "/api/rename" => {

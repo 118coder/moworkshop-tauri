@@ -553,7 +553,15 @@ def test_builtin_audio_and_normal_keys(page):
         ev("()=>{MW.setMode('pro');MW.seekFrame(MW.segmentOfLine(6).start);MW.play()}")
         page.wait_for_timeout(550);ev('MW.pause()')
         assert not bad,bad
-        ev("()=>{window.__resetPlay=HTMLMediaElement.prototype.play;window.__plays=[];HTMLMediaElement.prototype.play=function(){window.__plays.push(this.src||this.currentSrc||'');return Promise.resolve()}}")
+        ev("""()=>{
+          window.__resetPlay=HTMLMediaElement.prototype.play;
+          window.__resetPause=HTMLMediaElement.prototype.pause;
+          window.__resetPaused=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'paused');
+          Object.defineProperty(HTMLMediaElement.prototype,'paused',{configurable:true,get(){return this.__mwPaused!==false;}});
+          HTMLMediaElement.prototype.play=function(){this.__mwPaused=false;window.__plays.push(this.src||this.currentSrc||'');return Promise.resolve();};
+          HTMLMediaElement.prototype.pause=function(){this.__mwPaused=true;window.__pauses++;};
+          window.__plays=[];window.__pauses=0;
+        }""")
         ev("async()=>{await MW.setMode('normal');await MWEcho.reload();await MWEcho.openScript()}")
         page.wait_for_selector('#rglInput:not([readonly])');page.wait_for_timeout(150)
         ev("()=>{document.activeElement?.blur?.();MW.pause();MW.seekFrame(100)}")
@@ -563,16 +571,29 @@ def test_builtin_audio_and_normal_keys(page):
         page.keyboard.press('ArrowLeft');page.keyboard.press('Home');page.wait_for_timeout(100)
         assert ev('MW.S.time')==t
         ev("MWEcho.open({id:'media-Audio',kind:'media',type:'Audio'})");page.wait_for_timeout(200)
+        audio_before = ev('MW.lines()')
         page.locator('#echoNormal .en-card').filter(has_text='音效_门').first.dblclick();page.wait_for_timeout(250)
         assert any(x.startswith('blob:') for x in ev('window.__plays'))
+        assert ev('MW.lines()') == audio_before, '双击媒体库音频只试听，不应往剧本插入任何行'
+        plays1 = ev('window.__plays.length')
+        page.locator('#echoNormal .en-card').filter(has_text='音效_门').first.dblclick();page.wait_for_timeout(250)
+        assert ev('window.__plays.length') == plays1 and ev('window.__pauses') >= 1, '再次双击应停止当前所有播放，不再叠加播放'
+        assert ev('MW.lines()') == audio_before, '停止预览不应改动剧本'
+        page.locator('#echoNormal .en-card').filter(has_text='音乐_雪夜').first.dblclick();page.wait_for_timeout(250)
+        assert ev('window.__plays.length') == plays1 + 1 and any(x.startswith('blob:') for x in ev('window.__plays')), '双击 BGM 卡片应预览播放'
+        assert ev('MW.lines()') == audio_before, '双击媒体库 BGM 只预览，不应往剧本插入任何行'
+        page.locator('#echoNormal .en-card').filter(has_text='音乐_雪夜').first.dblclick();page.wait_for_timeout(250)
+        assert ev('window.__plays.length') == plays1 + 1 and ev('window.__pauses') >= 2, 'BGM 再次双击也应停止当前所有播放'
+        assert ev('MW.lines()') == audio_before
         assert not bad,bad
-        ev("()=>{HTMLMediaElement.prototype.play=window.__resetPlay;MW.S.view.grid=false;MW.clearFocus();MW.setMode('avg')}");page.wait_for_timeout(250)
+        ev("()=>{HTMLMediaElement.prototype.play=window.__resetPlay;HTMLMediaElement.prototype.pause=window.__resetPause;if(window.__resetPaused)Object.defineProperty(HTMLMediaElement.prototype,'paused',window.__resetPaused);MW.S.view.grid=false;MW.clearFocus();MW.setMode('avg')}");page.wait_for_timeout(250)
         ev("document.activeElement?.blur?.()")
         page.keyboard.press('f');page.keyboard.press('g');page.wait_for_timeout(120)
         assert not ev("document.body.dataset.focus||''") and not ev('MW.S.view.grid')
     finally:
+        ev("()=>{if(window.__resetPlay)HTMLMediaElement.prototype.play=window.__resetPlay;if(window.__resetPause)HTMLMediaElement.prototype.pause=window.__resetPause;if(window.__resetPaused)Object.defineProperty(HTMLMediaElement.prototype,'paused',window.__resetPaused);}")
         page.remove_listener('response',handler)
-    print('PASS builtin audio blob preview/playback + normal keyboard guards',flush=True)
+    print('PASS builtin audio blob preview/playback + double-click stop + normal keyboard guards',flush=True)
 
 
 def test_default_diff_rename_guard(page):
@@ -758,14 +779,14 @@ def test_follow_playback(page):
     page.wait_for_timeout(120)
     assert ev("()=>!document.querySelector('#scriptList .srow.follow-current')") is True
 
-    # AVG 模式：同一份按钮状态；跨片段播放自动切页签；关闭后不自动切页签也不滚动。
+    # AVG 模式：试播走右侧预览、只播当前选择的本段；跟随播放按本段高亮滚动，不自动切页签。
     lines2 = [f'[柳在宽]:第一段第 {i} 句。' for i in range(1, 13)]
     lines2.append('<background>:bg:street')
     lines2 += [f'[柳在宽]:第二段第 {i} 句。' for i in range(1, 13)]
     fresh(page, rgl='\n'.join(lines2))
     ev("""async()=>{
       MW.pause(); MW.S.speed=10; MW.FollowPlay.set(true);
-      MW.selectLine(1,{seek:true});
+      MW.selectLine(5,{seek:true});
       await MW.setMode('avg');
       MW.AVG.enter();
     }""")
@@ -775,21 +796,41 @@ def test_follow_playback(page):
         page.wait_for_timeout(180)
     ev("()=>{const l=document.querySelector('#avgBlocks .avg-block-list');if(l)l.scrollTop=0;}")
     page.wait_for_timeout(100)
-    avg_btn = ev("""()=>{const b=document.querySelector('#avgFollowBtn');return b?{pressed:b.getAttribute('aria-pressed'),text:b.textContent}:null;}""")
-    assert avg_btn and avg_btn['pressed'] == 'true' and '剧本跟随播放' in avg_btn['text'], avg_btn
+    avg_btn = ev("""()=>{const b=document.querySelector('#avgFollowBtn'),pb=document.querySelector('#avgPreviewPlay');
+      return {pressed:b?.getAttribute('aria-pressed'),text:b?.textContent,preview:pb?.textContent,pvVisible:!!(pb&&pb.getBoundingClientRect().width)};}""")
+    assert avg_btn['pressed'] == 'true' and '剧本跟随播放' in avg_btn['text'], avg_btn
+    assert avg_btn['pvVisible'] and '试播' in avg_btn['preview'], avg_btn
+    tab1 = ev("()=>MW.AVG.state.activeTabId")
+    assert tab1, '进入 AVG 应有当前本段页签'
 
-    ev("()=>MW.play()")
-    page.wait_for_function("()=>{const s=MW.segAt(MW.S.time);return MW.S.playing&&s&&s.line>=7;}", timeout=15000)
-    snap_avg = """()=>{const s=MW.segAt(MW.S.time),list=document.querySelector('#avgBlocks .avg-block-list'),
-        row=document.querySelector('#avgBlocks [data-blk].follow-current'),b=document.querySelector('#avgFollowBtn');
+    # 点击「试播」：即使当前选中的是段中间第 5 张卡，也从本段段首开始播整段；右侧预览播放，到段尾自动停，不切到第二段。
+    ev("()=>document.querySelector('#avgPreviewPlay').click()")
+    first_after_click = ev("()=>({line:MW.segAt(MW.S.time)?.line||0,time:MW.S.time,playing:MW.S.playing})")
+    assert first_after_click['playing'] and first_after_click['line'] <= 3, f'试播应从本段段首开始而不是当前选中的第 5 张卡：{first_after_click}'
+    page.wait_for_function("()=>{const s=MW.segAt(MW.S.time);return MW.S.playing&&s&&s.line>=4;}", timeout=15000)
+    av = ev("""()=>{const s=MW.segAt(MW.S.time),list=document.querySelector('#avgBlocks .avg-block-list'),
+        row=document.querySelector('#avgBlocks [data-blk].follow-current'),b=document.querySelector('#avgFollowBtn'),pb=document.querySelector('#avgPreviewPlay');
       return {line:s&&s.line,follow:row?Number(row.dataset.line):0,top:list?list.scrollTop:-1,
-        tab:MW.AVG.state.activeTabId,pressed:b&&b.getAttribute('aria-pressed'),
-        proPressed:document.querySelector('#scriptFollowBtn')?.getAttribute('aria-pressed')};}"""
-    a1 = ev(snap_avg)
-    assert a1['follow'] == a1['line'] and a1['line'] >= 7, a1
-    assert a1['top'] > 40, f'AVG 播放推进后卡片列表应跟着滚动：{a1}'
-    assert a1['pressed'] == 'true' and a1['proPressed'] == 'true', a1
+        tab:MW.AVG.state.activeTabId,view:document.body.dataset.avgView,debug:MW.AVG.state.debug,full:MW.AVG.state.perfFullscreen,
+        pressed:b&&b.getAttribute('aria-pressed'),proPressed:document.querySelector('#scriptFollowBtn')?.getAttribute('aria-pressed'),
+        pvText:pb?.textContent,pvPressed:pb?.getAttribute('aria-pressed'),pvW:document.querySelector('#avgMirror')?.getBoundingClientRect().width||0};}""")
+    assert av['view'] == 'script' and not av['debug'] and not av['full'], f'试播不应进入调试或全屏：{av}'
+    assert av['follow'] == av['line'] and av['line'] >= 4, av
+    assert av['top'] > 0, f'AVG 本段试播时卡片列表应跟随滚动：{av}'
+    assert av['tab'] == tab1, f'试播应留在当前本段：{av}'
+    assert av['pressed'] == 'true' and av['proPressed'] == 'true', av
+    assert '暂停' in av['pvText'] and av['pvPressed'] == 'true' and av['pvW'] > 0, av
+    page.wait_for_function("()=>!MW.S.playing", timeout=15000)
+    stop1 = ev("""()=>{const s=MW.segAt(MW.S.time),pb=document.querySelector('#avgPreviewPlay');
+      return {line:s?.line||0,tab:MW.AVG.state.activeTabId,pvText:pb?.textContent,pvPressed:pb?.getAttribute('aria-pressed'),
+        follow:!!document.querySelector('#avgBlocks [data-blk].follow-current')};}""")
+    assert 1 <= stop1['line'] <= 12, f'本段试播应停在第一段内：{stop1}'
+    assert stop1['tab'] == tab1, f'本段试播不应自动切到第二段：{stop1}'
+    assert '试播' in stop1['pvText'] and stop1['pvPressed'] == 'false' and not stop1['follow'], stop1
 
+    # 关闭跟随播放：本段内播放推进但不高亮、不滚动；重新开启立刻追到当前句。
+    ev("()=>document.querySelector('#avgPreviewPlay').click()")
+    page.wait_for_function("()=>{const s=MW.segAt(MW.S.time);return MW.S.playing&&s&&s.line>=3;}", timeout=10000)
     ev("()=>document.querySelector('#avgFollowBtn').click()")
     aoff = ev("""()=>{const l=document.querySelector('#avgBlocks .avg-block-list'),b=document.querySelector('#avgFollowBtn');
       return {pressed:b.getAttribute('aria-pressed'),stored:localStorage.getItem('mw.followPlay'),
@@ -798,13 +839,11 @@ def test_follow_playback(page):
         proPressed:document.querySelector('#scriptFollowBtn')?.getAttribute('aria-pressed')};}""")
     assert aoff['pressed'] == 'false' and aoff['stored'] == '0' and not aoff['follow'], aoff
     assert aoff['proPressed'] == 'false', aoff
-    page.wait_for_function("(l0)=>{const s=MW.segAt(MW.S.time);return MW.S.playing&&s&&s.line>=Math.max(l0+3,15);}", arg=aoff['line'], timeout=12000)
-    aoff2 = ev(snap_avg)
-    assert aoff2['follow'] == 0 and aoff2['line'] >= max(aoff['line'] + 3, 15), aoff2
+    page.wait_for_function("(l0)=>{const s=MW.segAt(MW.S.time);return MW.S.playing&&s&&s.line>=l0+3;}", arg=aoff['line'], timeout=12000)
+    aoff2 = ev("""()=>{const s=MW.segAt(MW.S.time),l=document.querySelector('#avgBlocks .avg-block-list');
+      return {line:s?.line||0,follow:!!document.querySelector('#avgBlocks [data-blk].follow-current'),top:l.scrollTop,tab:MW.AVG.state.activeTabId};}""")
+    assert not aoff2['follow'] and aoff2['line'] >= aoff['line'] + 3, aoff2
     assert abs(aoff2['top'] - aoff['top']) <= 2, f'AVG 关闭跟随后不应自动滚动：{aoff} -> {aoff2}'
-    assert aoff2['tab'] == aoff['tab'], f'AVG 关闭跟随后不应自动切片段页签：{aoff} -> {aoff2}'
-
-    # 重新开启：立刻切到当前句所在片段，高亮并滚动到当前卡片。
     ev("()=>document.querySelector('#avgFollowBtn').click()")
     page.wait_for_function("()=>{const s=MW.segAt(MW.S.time),row=document.querySelector('#avgBlocks [data-blk].follow-current');return MW.S.playing&&s&&row&&Number(row.dataset.line)===s.line;}", timeout=8000)
     aon = ev("""()=>{const s=MW.segAt(MW.S.time),list=document.querySelector('#avgBlocks .avg-block-list'),
@@ -815,13 +854,133 @@ def test_follow_playback(page):
         proPressed:document.querySelector('#scriptFollowBtn')?.getAttribute('aria-pressed'),
         visible:!!(lr&&rr&&rr.top>=lr.top-2&&rr.bottom<=lr.bottom+2)};}""")
     assert aon['pressed'] == 'true' and aon['proPressed'] == 'true' and aon['follow'] == aon['line'], aon
-    assert aon['tab'] != aoff['tab'], f'重新开启跟随后应切到当前句所在片段：{aoff} -> {aon}'
-    assert aon['visible'], f'跟随的卡片应滚进可视区：{aon}'
+    assert aon['tab'] == tab1 and aon['visible'], aon
     ev("()=>MW.pause()")
     page.wait_for_timeout(120)
     assert ev("()=>!document.querySelector('#avgBlocks [data-blk].follow-current')") is True
+
+    # 切到第二段（页签/树）后试播：只从第二段开头播，停在第二段结尾。
+    ev("""()=>{const fr=[...document.querySelectorAll('#avgTree .avg-fr')].find(el=>el.textContent.includes('雪夜街道'));
+      if(fr)fr.click();}""")
+    page.wait_for_timeout(250)
+    tab2 = ev("()=>MW.AVG.state.activeTabId")
+    assert tab2 and tab2 != tab1, (tab1, tab2)
+    ev("()=>document.querySelector('#avgPreviewPlay').click()")
+    page.wait_for_function("()=>MW.S.playing", timeout=8000)
+    start2 = ev("()=>({line:MW.segAt(MW.S.time)?.line||0,tab:MW.AVG.state.activeTabId})")
+    assert start2['line'] >= 13 and start2['tab'] == tab2, f'试播应从当前本段的开头开始：{start2}'
+    page.wait_for_function("()=>!MW.S.playing", timeout=15000)
+    stop2 = ev("()=>({line:MW.segAt(MW.S.time)?.line||0,tab:MW.AVG.state.activeTabId})")
+    assert 13 <= stop2['line'] <= 25 and stop2['tab'] == tab2, f'第二段试播应停在本段内：{stop2}'
     ev("()=>{MW.FollowPlay.set(true);}")
-    print('PASS 剧本跟随播放：专业/AVG 卡片高亮推进滚动、按钮开关与状态同步、AVG 跨片段页签跟随', flush=True)
+    print('PASS 剧本跟随播放：专业滚动/开关；AVG 试播走右侧预览、只播当前本段并跟随滚动不切页签', flush=True)
+
+
+def test_avg_source_gap_drag_toolbar(page):
+    """AVG：源码视图直接改对应剧本行、卡片间隔右键插入台词/演出、拖入转场不切碎片段、工具条小三点不截断。"""
+    ev = page.evaluate
+    lines = ['<background>:bg:street', '[柳在宽]:第一句', '[柳在宽]:第二句', '[柳在宽]:第三句', '[柳在宽]:第四句', '[柳在宽]:第五句']
+    fresh(page, rgl='\n'.join(lines))
+    ev("async()=>{MW.pause();MW.FollowPlay.set(true);await MW.setMode('avg');MW.AVG.enter();}")
+    page.wait_for_selector('#avgBlocks .avg-blk')
+    ev("()=>{try{MW.Dialogs.close();MW.Atelier?.finish?.();}catch{}}")
+
+    # 1) 源码视图 = 对应剧本 RGL 原文，可直接编辑写回
+    ev("()=>document.querySelector('#avgBlocks [data-view=\"text\"]').click()")
+    page.wait_for_selector('#avgBlocks [data-avg-raw="1"]')
+    src = ev("()=>[...document.querySelectorAll('#avgBlocks [data-avg-raw]')].map(i=>i.value)")
+    assert len(src) == 6 and 'bg:street' in src[0] and '第一句' in src[1] and src[1].startswith('[柳在宽]'), src
+    inp = page.locator('#avgBlocks [data-avg-raw="1"]')
+    inp.fill(inp.input_value().replace('bg:street', 'bg:hall'))
+    inp.press('Enter')
+    page.wait_for_function("()=>MW.getLine(1)==='<background>:bg:hall'", timeout=8000)
+    page.wait_for_timeout(250)
+    inp2 = page.locator('#avgBlocks [data-avg-raw="2"]')
+    inp2.fill('[崔]:改后的第一句')
+    inp2.press('Enter')
+    page.wait_for_function("()=>MW.getLine(2)==='[崔]:改后的第一句'", timeout=8000)
+    page.wait_for_timeout(250)
+    assert ev("()=>MW.S.doc.rgl.split('\\n')[0]") == '<background>:bg:hall', '源码修改应写回第 1 行真实剧本'
+    assert ev("()=>MW.S.doc.rgl.split('\\n')[1]") == '[崔]:改后的第一句', '源码修改应写回第 2 行真实剧本'
+
+    # 2) 卡片间隔右键：出现插入台词 / 背景 / 演出菜单
+    ev("()=>document.querySelector('#avgBlocks [data-view=\"card\"]').click()")
+    page.wait_for_selector('#avgBlocks .avg-blk')
+    page.wait_for_timeout(180)
+    def gap_xy(a, b):
+        return ev("""([a,b])=>{const list=document.querySelector('#avgBlocks .avg-block-list');
+          const ca=list.querySelector(`[data-blk][data-line="${a}"]`), cb=list.querySelector(`[data-blk][data-line="${b}"]`);
+          const ra=ca.getBoundingClientRect(), rb=cb.getBoundingClientRect();
+          return {x:ra.left+80, y:(ra.bottom+rb.top)/2};}""", [a, b])
+    xy = gap_xy(2, 3)
+    page.mouse.click(xy['x'], xy['y'], button='right')
+    page.wait_for_selector('#ctxRoot .ctx-menu .ctx-item')
+    labels = [t.strip() for t in page.locator('#ctxRoot .ctx-item').all_inner_texts()]
+    assert any('插入台词' in t for t in labels) and any('插入背景' in t for t in labels) and any('插入演出' in t for t in labels), labels
+    page.locator('#ctxRoot .ctx-item').filter(has_text='在此处插入台词').click()
+    page.wait_for_function("()=>MW.lines().length===7", timeout=8000)
+    page.wait_for_timeout(300)
+    assert ev("()=>MW.getLine(3)") == '[崔]:新台词', ev("()=>MW.lines()")
+    xy = gap_xy(3, 4)
+    page.mouse.click(xy['x'], xy['y'], button='right')
+    page.wait_for_selector('#ctxRoot .ctx-menu .ctx-item')
+    page.locator('#ctxRoot .ctx-item').filter(has_text='插入演出').click()
+    page.wait_for_selector('#avgInsertMenu')
+    page.locator('#avgInsertSearch').fill('闪白')
+    page.wait_for_timeout(120)
+    page.locator('#avgInsertMenu button[data-col]').filter(has_text='闪白').first.click()
+    page.wait_for_function("()=>MW.lines().length===8", timeout=8000)
+    page.wait_for_timeout(300)
+    assert '<fx>:flash' in ev("()=>MW.getLine(4)"), ev("()=>MW.lines()")
+
+    # 3) 拖入转场：插入到鼠标所在间隔，不把后文切到新片段，更不会跑到段尾
+    fresh(page, rgl='\n'.join(['<background>:bg:street', '[柳在宽]:第一句', '[柳在宽]:第二句', '[柳在宽]:第三句']))
+    ev("async()=>{MW.pause();await MW.setMode('avg');MW.AVG.enter();}")
+    page.wait_for_selector('#avgBlocks .avg-blk')
+    page.wait_for_timeout(200)
+    tab_before = ev("()=>MW.AVG.state.activeTabId")
+    dragged = ev("""async ()=>{
+      const list=document.querySelector('#avgBlocks .avg-block-list'), cards=[...list.querySelectorAll('[data-blk]')];
+      const card=cards.find(c=>c.dataset.line==='3'), r=card.getBoundingClientRect();
+      const bridge=document.querySelector('#swStrip [data-bridge="transition"]'), dt=new DataTransfer();
+      const x=r.left+80, y=r.top+4;
+      bridge.dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:dt,clientX:x,clientY:y}));
+      card.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:dt,clientX:x,clientY:y}));
+      await new Promise(res=>setTimeout(res,80));
+      const gap=document.querySelector('.sw-gap');
+      const gapText=gap?gap.textContent.trim():null;
+      (gap||card).dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt,clientX:x,clientY:y}));
+      await new Promise(res=>setTimeout(res,1000));
+      return {gapText,lines:MW.lines(),tab:MW.AVG.state.activeTabId,tabs:document.querySelectorAll('#avgBlocks .avg-tab').length,
+        cards:document.querySelectorAll('#avgBlocks [data-blk]').length,sel:MW.S.selection.line};
+    }""")
+    assert dragged['gapText'] and '第 3 行' in dragged['gapText'], dragged
+    assert dragged['lines'][0] == '<background>:bg:street' and dragged['lines'][1] == '[柳在宽]:第一句', dragged['lines']
+    assert dragged['lines'][2].startswith('<transition>:') and dragged['lines'][3] == '<background>:bg:street', dragged['lines']
+    assert dragged['lines'][4] == '[柳在宽]:第二句' and len(dragged['lines']) == 6, dragged['lines']
+    assert dragged['tab'] == tab_before and dragged['tabs'] == 1, f'拖入同景转场不应切出新片段页签：{dragged}'
+    assert dragged['cards'] == 6, f'后文卡片应留在当前片段（不应只剩前几张）：{dragged}'
+
+    # 4) 工具条小三点不被截断（窄宽度换行而不是横向裁切），跟随播放按钮可见
+    page.set_viewport_size({'width': 900, 'height': 800})
+    page.wait_for_timeout(250)
+    tb = ev("""()=>{const bar=document.querySelector('#avgBlocks .avg-toolbar');
+      const more=document.querySelector('#swMore summary'), follow=document.querySelector('#avgFollowBtn');
+      const br=bar.getBoundingClientRect(), mr=more?.getBoundingClientRect(), fr=follow?.getBoundingClientRect();
+      return {sw:bar.scrollWidth,cw:bar.clientWidth,barRight:br.right,barBottom:br.bottom,
+        more:mr?{l:mr.left,r:mr.right,t:mr.top,b:mr.bottom,w:mr.width,h:mr.height}:null,
+        follow:fr?{w:fr.width,h:fr.height,r:fr.right}:null};}""")
+    assert tb['sw'] <= tb['cw'] + 1, f'工具条不应横向溢出裁切：{tb}'
+    assert tb['more'] and tb['more']['w'] > 8 and tb['more']['h'] > 8, tb
+    assert tb['more']['l'] >= tb['barRight'] - 9999 and tb['more']['r'] <= tb['barRight'] + 1, f'小三点按钮不应被右侧截断：{tb}'
+    assert tb['follow'] and tb['follow']['w'] > 40 and tb['follow']['r'] <= tb['barRight'] + 1, f'跟随播放按钮应可见：{tb}'
+    page.locator('#swMore summary').click()
+    page.wait_for_timeout(120)
+    pop = ev("()=>{const d=document.querySelector('#swMore[open]>div')?.getBoundingClientRect();return d?{w:d.width,h:d.height,r:d.right,b:d.bottom}:null;}")
+    assert pop and pop['w'] > 60 and pop['h'] > 40 and pop['r'] <= 901 and pop['b'] <= 801, f'更多菜单不应被裁切：{pop}'
+    page.keyboard.press('Escape')
+    page.set_viewport_size({'width': 1440, 'height': 900})
+    print('PASS AVG：源码编辑写回剧本、间隔右键插入台词/演出、拖入转场不切碎片段/不跑到段尾、小三点不截断', flush=True)
 
 
 def test_emprojects_save(page):
@@ -881,6 +1040,92 @@ def test_emprojects_save(page):
     print('PASS 本机工程保存为 .emprojects 单文件：保存/列表/弹窗显示/重开/旧版文件夹兼容/删除', flush=True)
 
 
+def test_episode_script_menu(page):
+    """左侧剧本文件右键：上移/下移/删除，顺序写回 .rgpj，删除当前集自动切换，并备份原工程。"""
+    ev = page.evaluate
+    fresh(page)
+    content = ev("async()=>{const r=await MW.api.exportDoc(MW.S.doc,'rgpj',false);return r.content;}")
+    obj = json.loads(content)
+    entry = obj['logfile']['剧本']
+    obj['logfile'] = {'第二集': entry, '第三集': entry, '第一集': entry}
+    path = TMP / '剧本顺序测试.rgpj'
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=4), encoding='utf-8')
+    try:
+        opened = ev("""async(path)=>{const r=await MW.replaceProject(()=>MW.api.rgpjOpen(path,'第一集'),{source:true});
+          return r?{episode:r.episode,episodes:MW.S.episodes}:null;}""", str(path))
+        assert opened and opened['episode'] == '第一集' and opened['episodes'] == ['第一集', '第三集', '第二集'], opened
+        ev("async()=>{await MW.setMode('normal');await MWEcho.reload();await MWEcho.openScript()}")
+        page.wait_for_selector('#echoNormal .en-file[data-script-file]')
+
+        def rows():
+            return ev("()=>[...document.querySelectorAll('#echoNormal .en-file[data-script-file]')].map(b=>b.dataset.scriptFile)")
+
+        def menu_for(ep):
+            page.locator('#echoNormal .en-file[data-script-file]').filter(has_text=ep).first.click(button='right')
+            page.wait_for_selector('#ctxRoot .ctx-menu')
+            text = page.locator('#ctxRoot .ctx-menu').inner_text()
+            assert '上移' in text and '下移' in text and '删除' in text and '保存工程' in text, text
+            return page.locator('#ctxRoot .ctx-menu')
+
+        # 第三集（索引1）上移
+        menu = menu_for('第三集')
+        page.locator('#ctxRoot .ctx-item').filter(has_text='上移').click()
+        page.wait_for_function("()=>[...document.querySelectorAll('#echoNormal .en-file[data-script-file]')].map(b=>b.dataset.scriptFile).join('|')==='第三集|第一集|第二集'")
+        for _ in range(40):
+            disk = json.loads(path.read_text(encoding='utf-8'))
+            if disk.get('_moworkshop', {}).get('episodeOrder') == ['第三集', '第一集', '第二集']:
+                break
+            time.sleep(.1)
+        assert disk.get('_moworkshop', {}).get('episodeOrder') == ['第三集', '第一集', '第二集'], disk.get('_moworkshop')
+
+        # 首项上移禁用、末项下移禁用
+        page.locator('#echoNormal .en-file[data-script-file]').filter(has_text='第三集').first.click(button='right')
+        page.wait_for_selector('#ctxRoot .ctx-menu')
+        up_dis = page.locator('#ctxRoot .ctx-item').filter(has_text='上移').is_disabled()
+        page.keyboard.press('Escape')
+        assert up_dis
+        page.locator('#echoNormal .en-file[data-script-file]').filter(has_text='第二集').first.click(button='right')
+        page.wait_for_selector('#ctxRoot .ctx-menu')
+        down_dis = page.locator('#ctxRoot .ctx-item').filter(has_text='下移').is_disabled()
+        page.keyboard.press('Escape')
+        assert down_dis
+
+        # 删除非当前剧本 第三集（需确认）
+        menu_for('第三集')
+        page.locator('#ctxRoot .ctx-item').filter(has_text='删除').click()
+        page.wait_for_selector('#nativeDialogRoot [data-r="1"]')
+        page.click('#nativeDialogRoot [data-r="1"]')
+        page.wait_for_function("()=>[...document.querySelectorAll('#echoNormal .en-file[data-script-file]')].map(b=>b.dataset.scriptFile).join('|')==='第一集|第二集'")
+        disk = json.loads(path.read_text(encoding='utf-8'))
+        assert '第三集' not in disk['logfile'] and set(disk['logfile']) == {'第一集', '第二集'}, disk.get('logfile')
+        assert disk.get('_moworkshop', {}).get('episodeOrder') == ['第一集', '第二集'], disk.get('_moworkshop')
+        backups = list((path.parent / 'backup').glob('*.rgpj'))
+        assert backups, '删除前应创建 .rgpj 备份'
+
+        # 删除当前剧本 第一集：自动切到剩余剧本 第二集
+        menu_for('第一集')
+        page.locator('#ctxRoot .ctx-item').filter(has_text='删除').click()
+        page.wait_for_selector('#nativeDialogRoot [data-r="1"]')
+        page.click('#nativeDialogRoot [data-r="1"]')
+        page.wait_for_function("()=>MW.S.episodes.join('|')==='第二集'")
+        page.wait_for_function("()=>MW.S.source && MW.S.source.episode==='第二集'")
+        assert rows() == ['第二集']
+        disk = json.loads(path.read_text(encoding='utf-8'))
+        assert set(disk['logfile']) == {'第二集'}
+        # 只剩一集时删除按钮禁用
+        page.locator('#echoNormal .en-file[data-script-file]').first.click(button='right')
+        page.wait_for_selector('#ctxRoot .ctx-menu')
+        assert page.locator('#ctxRoot .ctx-item').filter(has_text='删除').is_disabled()
+        page.keyboard.press('Escape')
+        print('PASS 剧本文件右键：上移/下移/删除，顺序与删除写回 .rgpj，当前集删除后自动切换并备份', flush=True)
+    finally:
+        path.unlink(missing_ok=True)
+        if (path.parent / 'backup').is_dir():
+            for f in (path.parent / 'backup').glob('*'):
+                if '剧本顺序测试' in f.name:
+                    f.unlink(missing_ok=True)
+
+
 def test_interactive_slide_transition(page):
     """互动模式开启/关闭：普通站位 -> 座位、座位 -> 普通站位都带滑动过渡，不是硬切。"""
     ev = page.evaluate
@@ -929,6 +1174,304 @@ def test_interactive_slide_transition(page):
     print('PASS 互动模式开关滑动过渡：普通站位->座位 / 座位->普通站位，起止偏移正确', flush=True)
 
 
+def test_complete_emprojects_bundle(page):
+    """打开旧 .rgpj 后保存：生成一个包含全部剧集的 .emprojects，不覆盖原 .rgpj，不拆成多份。"""
+    ev = page.evaluate
+    fresh(page)
+    title = '完整工程测试'
+    merged = ev("""async(title)=>{
+      const base=MW.S.doc, out={};
+      for(const ep of ['第一集','第二集','第三集']){
+        const d=structuredClone(base);
+        d.meta={...d.meta,name:title};
+        d.rgl='[A]:'+ep+'的内容。';
+        const res=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({doc:d,format:'rgpj',episode:ep})});
+        const j=await res.json(); if(!j.ok) throw Error(j.error?.message||'export failed');
+        out[ep]=JSON.parse(j.content);
+      }
+      const all=out['第一集'];
+      all.config={...all.config,Name:title};
+      all.logfile={'第一集':out['第一集'].logfile['第一集'],'第二集':out['第二集'].logfile['第二集'],'第三集':out['第三集'].logfile['第三集']};
+      return JSON.stringify(all);
+    }""", title)
+    path = TMP / '完整工程测试.rgpj'
+    path.write_text(merged, encoding='utf-8')
+    original_bytes = path.read_bytes()
+    try:
+        opened = ev("""async(path)=>{const r=await MW.replaceProject(()=>MW.api.rgpjOpen(path,'第一集'),{source:true});
+          return {episode:r.episode,episodes:MW.S.episodes,title:MW.S.doc.meta.name};}""", str(path))
+        assert opened['episode'] == '第一集' and opened['title'] == title, opened
+        # 保存：本地只生成一个完整工程的 .emprojects
+        saved = ev("""async()=>{const r=await MW.saveProject(false);return {r,lb:MW.S.localBundle,eps:MW.S.episodes,src:MW.S.source};}""")
+        assert saved['r'].get('bundle') is True, saved['r']
+        assert saved['eps'] == opened['episodes'], saved
+        assert saved['lb'] and saved['lb']['episodes'] == saved['eps'], saved
+        proj_dir = Path(ev('MW.S.server.projectsDir'))
+        bundle_file = proj_dir / (title + '.emprojects')
+        assert bundle_file.is_file(), list(proj_dir.glob('*.emprojects'))
+        assert path.read_bytes() == original_bytes, '普通保存不应覆盖或改写原 .rgpj'
+        assert not list(proj_dir.glob(title + '·*.emprojects')), '不应再生成分期 .emprojects'
+        env = json.loads(bundle_file.read_text(encoding='utf-8'))
+        assert env.get('format') == 'emprojects' and env.get('version') == 1, env.keys()
+        assert env.get('episode') == '第一集' and env.get('episodes') == saved['eps'], (env.get('episode'), env.get('episodes'))
+        assert set(env.get('docs', {})) == {'第一集', '第二集', '第三集'}, env.get('docs', {}).keys()
+        for ep in ('第一集', '第二集', '第三集'):
+            assert ep + '的内容' in env['docs'][ep]['rgl'], (ep, env['docs'][ep]['rgl'])
+
+        # 重新打开本地完整工程：不依赖原 .rgpj 也能切换全部剧本
+        path.unlink()
+        loaded = ev("""async(name)=>{await MW.loadProject(name);
+          return {src:MW.S.source,eps:MW.S.episodes,lb:MW.S.localBundle,ep:MW.currentEpisode(),rgl:MW.S.doc.rgl};}""", title)
+        assert loaded['src'] is None and loaded['eps'] == saved['eps'] and loaded['ep'], loaded
+        assert loaded['lb'] and '第一集' in loaded['rgl'], loaded
+        switched = ev("""async()=>{await MWEcho.openEpisode('第二集');
+          await new Promise(r=>setTimeout(r,200));
+          return {ep:MW.currentEpisode(),rgl:MW.S.doc.rgl,eps:MW.S.episodes,src:MW.S.source};}""")
+        assert switched['ep'] == '第二集' and '第二集的内容' in switched['rgl'], switched
+        assert switched['eps'] == saved['eps'] and switched['src'] is None, switched
+        # 本地完整工程的右键顺序/删除也写回同一个 .emprojects
+        reordered = ev("""async()=>{const r=await MW.api.projectEpisodes('reorder',{order:['第三集','第一集','第二集']});
+          return r;}""")
+        assert reordered['episodes'] == ['第三集', '第一集', '第二集'], reordered
+        deleted = ev("""async()=>{const r=await MW.api.projectEpisodes('delete',{episode:'第三集'});return r;}""")
+        assert deleted.get('removed') and deleted['episodes'] == ['第一集', '第二集'], deleted
+        env = json.loads(bundle_file.read_text(encoding='utf-8'))
+        assert set(env['docs']) == {'第一集', '第二集'} and env['episodes'] == ['第一集', '第二集'], env
+        print('PASS 完整工程 .emprojects：旧 .rgpj 保存为单文件全剧集、不覆盖原稿、重开可切换/排序/删除', flush=True)
+    finally:
+        path.unlink(missing_ok=True)
+        bundle = TMP / '完整工程测试.emprojects'
+        bundle.unlink(missing_ok=True)
+
+
+def test_fx_target_and_tab(page):
+    """<特效:震屏=背景> 语法、只震背景标记、中文显示回译与连续 Tab 补全。"""
+    import re
+    ev = page.evaluate
+    info = ev("""()=>({shown:MW.CommandZh.show('<fx:shake=background>:strength=16,dur=24'),
+      read:MW.CommandZh.read('<特效:震屏=背景>:力度=16,时长=24'),
+      plain:MW.CommandZh.show('<fx>:shake,strength=16,dur=24')})""")
+    assert info['shown'] == '<特效:震屏=背景>:力度=16,时长=24', info
+    assert info['read'] == '<fx:shake=background>:strength=16,dur=24', info
+    assert info['plain'] == '<特效>:震屏,力度=16,时长=24', info
+    fresh(page, rgl='<fx:shake=background>:strength=16,dur=24\n[柳在宽]:震一下。\n<fx>:shake,strength=16,dur=24\n[柳在宽]:再震一下。')
+    compiled = ev("""()=>MW.S.tl.segments.filter(s=>s.scene&&s.scene.shake>0).map(s=>({
+      line:s.line,shake:s.scene.shake,target:s.scene.fxParams?.target||''}))""")
+    assert compiled and compiled[0]['target'] == 'background' and compiled[0]['shake'] == 16, compiled
+    assert any(c['target'] == '' and c['shake'] == 16 for c in compiled), compiled
+
+    ev("async()=>{await MW.setMode('normal');await MWEcho.reload();await MWEcho.openScript()}")
+    page.wait_for_selector('#rglInput:not([readonly])')
+    ev("()=>{const t=document.querySelector('#rglInput');t.focus();t.setSelectionRange(t.value.length,t.value.length)}")
+    page.keyboard.press('Enter')
+
+    def choose(text):
+        page.wait_for_selector('#rglPopup:not([hidden])')
+        btn = page.locator('#rglPopup button').filter(has_text=re.compile(r'^\s*' + re.escape(text) + r'\s*$')).first
+        assert btn.count(), (text, page.locator('#rglPopup').inner_text())
+        btn.click(); page.wait_for_timeout(90)
+
+    page.keyboard.press('Tab'); choose('特效（可选目标）')
+    page.keyboard.press('Tab'); choose('震屏')
+    page.keyboard.press('Tab'); choose('只震背景')
+    page.keyboard.press('Tab'); choose('力度=')
+    page.keyboard.press('Tab'); choose('16')
+    page.keyboard.press('Tab'); choose('，时长=')
+    page.keyboard.press('Tab'); choose('24')
+    page.keyboard.press('Escape')
+    last = ev("()=>document.querySelector('#rglInput').value.split(String.fromCharCode(10)).at(-1)")
+    assert last == '<特效:震屏=背景>:力度=16,时长=24', last
+    assert ev("()=>MW.CommandZh.read(document.querySelector('#rglInput').value.split(String.fromCharCode(10)).at(-1))") == '<fx:shake=background>:strength=16,dur=24'
+    print('PASS 特效目标语法：<特效:震屏=背景> 中文/原文互译、仅背景标记、连续 Tab 补全', flush=True)
+
+
+def test_xml_track_selection(page):
+    """PR 工程 XML 可按轨道分组导出：后端过滤正确，导出弹窗提交勾选轨道，空选阻止。"""
+    ev = page.evaluate
+    rgl = '\n'.join([
+        '<animation>:S1',
+        '<bubble>:B1("","")',
+        '<background>:BG_Street',
+        '<BGM>:M',
+        "[A]:第一句{'@/voice/v1.wav';*20}{SE1}",
+    ])
+    media = "\n".join([
+        "BG_Street = Background(filepath='@/bg/street.png',pos=(0,0))",
+        "S1 = Animation(filepath='@/sp/s1.png',pos=(50,0))",
+        "B1 = Bubble(filepath='@/bb/pb.png',pos=(1450,40),mt_pos=(10,10))",
+        "AAnim = Animation(filepath='@/sp/a.png',pos=(300,100))",
+        "Bub = DynamicBubble(filepath='@/bb/dyn.png',pos=(100,800),mt_pos=(50,50),mt_end=(250,150))",
+        "M = BGM(filepath='@/audio/bgm.mp3',loop=True)",
+        "SE1 = Audio(filepath='@/audio/se.wav')",
+    ])
+    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\nA\tdefault\tAAnim\tBub\t\t0\t0"
+    fresh(page, rgl=rgl, media=media, chars=chars)
+    info = ev("""async()=>{
+      const d=MW.S.doc;
+      const all=await MW.api.exportDoc(d,'xml',false,false);
+      const bg=await MW.api.exportDoc(d,'xml',false,false,['bg']);
+      const bgm=await MW.api.exportDoc(d,'xml',false,false,['bgm']);
+      const err=async(tracks)=>{try{await MW.api.exportDoc(d,'xml',false,false,tracks);return '';}
+        catch(e){return String(e?.payload?.error?.code||e?.message||e);}};
+      return {all:all.content,bg:bg.content,bgm:bgm.content,
+        emptyErr:await err([]),unknownErr:await err(['bg','nope'])};
+    }""")
+    for needle in ['BG_clip_', 'AM_clip_', 'AmS1_clip_', 'Bb_clip_', 'Bb_tx_', 'BbS1_clip_',
+                   'BGM_clip_', 'SE_clip_', 'Voice_clip_']:
+        assert needle in info['all'], f'全选应包含轨道片段 {needle}'
+    assert 'BG_clip_' in info['bg']
+    for needle in ['AM_clip_', 'AmS1_clip_', 'Bb_clip_', 'Bb_tx_', 'BbS1_clip_', 'BGM_clip_', 'SE_clip_', 'Voice_clip_']:
+        assert needle not in info['bg'], f'只选背景时不应出现 {needle}'
+    assert '<track TL.SQTrackShy="0"' not in info['bg'] or info['bg'].count('<track TL.SQTrackShy="0"') == 1
+    assert 'BGM_clip_' in info['bgm'] and 'SE_clip_' not in info['bgm'] and 'Voice_clip_' not in info['bgm']
+    assert info['emptyErr'] == 'E_TRACKS', info['emptyErr']
+    assert info['unknownErr'] == 'E_TRACKS', info['unknownErr']
+
+    ev("()=>MW.Dialogs.openExport('xml')")
+    page.wait_for_selector('#expXmlOpts:not([hidden])')
+    opts = ev("""()=>({
+      count:document.querySelectorAll('#expXmlOpts [data-exp-track]').length,
+      allOn:[...document.querySelectorAll('#expXmlOpts [data-exp-track]')].every(x=>x.checked),
+      keys:[...document.querySelectorAll('#expXmlOpts [data-exp-track]')].map(x=>x.dataset.expTrack),
+      text:document.querySelector('#expXmlOpts').innerText
+    })""")
+    assert opts['count'] == 8 and opts['allOn'], opts
+    assert opts['keys'] == ['bg', 'am', 'ams', 'bb', 'bb_tx', 'bgm', 'se', 'voice'], opts
+    for label in ['背景轨', '动态立绘', '常驻立绘', '气泡底图', '气泡文字', 'BGM', '音效', '配音']:
+        assert label in opts['text'], (label, opts['text'])
+
+    ev("""()=>{
+      window.__exp=[];
+      window.__origExport=MW.api.exportDoc;
+      MW.api.exportDoc=async(...args)=>{
+        window.__exp.push(args.slice(0,5).map((x,i)=>i===0?'<doc>':x));
+        return {filename:'test.xml',content:'<xmeml/>',mime:'application/xml; charset=utf-8',bytes:8};
+      };
+    }""")
+    try:
+        page.locator('#expXmlOpts [data-exp-track-act="none"]').click()
+        assert not ev("[...document.querySelectorAll('#expXmlOpts [data-exp-track]')].some(x=>x.checked)")
+        page.locator('#expRun').click(); page.wait_for_timeout(180)
+        assert ev('window.__exp.length') == 0, '未勾选任何轨道时不应发起导出'
+        assert ev("document.querySelector('#expProgress').hidden") is True
+        page.locator('#expXmlOpts [data-exp-track="bg"]').check()
+        page.locator('#expRun').click()
+        page.wait_for_function('()=>window.__exp.length===1', timeout=5000)
+        call = ev('window.__exp[0]')
+        assert call[1] == 'xml' and call[4] == ['bg'], call
+        ev("()=>MW.Dialogs.close()")
+    finally:
+        ev("()=>{if(window.__origExport)MW.api.exportDoc=window.__origExport;}")
+    print('PASS PR 工程 XML 轨道选择：后端按轨道过滤 + 弹窗勾选/清空校验/只提交选中轨道', flush=True)
+
+
+def test_sound_magician_audio_library(page):
+    """媒体库底部按钮清理 + 音效魔术师入口/音频属性下拉 + 音效库节奏音 + 一路 Tab。"""
+    import re
+    ev = page.evaluate
+    rgl = '\n'.join(['[A]:第一句。', '[A]:第二句。', '[A]:第三句。', ''])
+    media = "\n".join([
+        "A = Animation()",
+        "KK_Clock = Audio(filepath='@/audio/kk.wav',volume=100)",
+        "提示 = Audio(filepath='@/audio/tip.wav',volume=100)",
+    ])
+    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\nA\tdefault\tA\tNA\tNA\t0\t0"
+    fresh(page, rgl=rgl, media=media, chars=chars)
+    ev("async()=>{await MW.setMode('normal');await MWEcho.reload();await MWEcho.openScript()}")
+    page.wait_for_selector('#rglInput:not([readonly])')
+
+    # 立绘/气泡/字体/背景页：底部不再有“多选导入 / 删除 / 副本”，保留新建立绘等类型按钮
+    for tab, kind, sample in [
+        ('media-Animation', 'Animation', '立绘'),
+        ('media-Bubble', 'Bubble', '气泡'),
+        ('media-Text', 'Text', '字体'),
+        ('media-Background', 'Background', '背景'),
+    ]:
+        ev("async(id)=>{MWEcho.open({id,kind:'media',type:id.slice(6)});}", tab)
+        page.wait_for_timeout(80)
+        foot = ev("""()=>({text:document.querySelector('#echoNormal footer.en-actions')?.innerText||'',
+          buttons:[...document.querySelectorAll('#echoNormal footer.en-actions button')].map(b=>b.textContent.trim()),
+          old:!!document.querySelector('#echoNormal footer.en-actions [data-batch-media],#echoNormal footer.en-actions [data-act=deleteMedia],#echoNormal footer.en-actions [data-act=dupMedia]')})""")
+        assert not foot['old'], (tab, foot)
+        assert '多选导入' not in foot['text'] and '删除' not in foot['text'] and '副本' not in foot['text'], (tab, foot)
+        assert any(sample in b for b in foot['buttons']), (tab, foot)
+
+    # 音频页：底部只留“音效魔术师”，删除旧按钮
+    ev("MWEcho.open({id:'media-Audio',kind:'media',type:'Audio'})")
+    page.wait_for_timeout(120)
+    page.locator('#echoNormal .en-card').filter(has_text='KK_Clock').first.click()
+    page.wait_for_timeout(120)
+    foot = ev("""()=>({text:document.querySelector('#echoNormal footer.en-actions')?.innerText||'',
+      buttons:[...document.querySelectorAll('#echoNormal footer.en-actions button')].map(b=>b.textContent.trim()),
+      hasMagic:!!document.querySelector('#echoNormal footer.en-actions [data-act=openSoundStudio]'),
+      old:!!document.querySelector('#echoNormal footer.en-actions [data-batch-media],#echoNormal footer.en-actions [data-newmedia],#echoNormal footer.en-actions [data-act=deleteMedia],#echoNormal footer.en-actions [data-act=dupMedia]')})""")
+    assert foot['hasMagic'] and not foot['old'] and foot['buttons'] == ['音效魔术师'], foot
+
+    # 音频属性：新增音效魔术师下拉与打开按钮
+    props = ev("""()=>({mode:document.querySelector('#enProps [data-audio-magic=mode]')?.value||'',
+      btn:!!document.querySelector('#enProps [data-act=openAudioMagic]'),
+      text:document.querySelector('#enProps')?.innerText||''})""")
+    assert props['mode'] == 'beat' and props['btn'], props
+    assert '音效魔术师' in props['text'] and '定义为节奏音' in props['text'] and '作为音效魔术' in props['text'], props
+    page.select_option('#enProps [data-audio-magic="mode"]', 'magic')
+    page.wait_for_timeout(100)
+    assert page.locator('#enProps [data-audio-magic="fx"]').is_visible()
+    page.select_option('#enProps [data-audio-magic="fx"]', '牛头人')
+    page.wait_for_timeout(80)
+
+    # 打开音效魔术师：本段音频已作为节奏音预选，变声预设一并带进来
+    page.click('#enProps [data-act="openAudioMagic"]')
+    page.wait_for_selector('.sm-studio')
+    sm = ev("""()=>({name:document.querySelector('#sm-name')?.value||'',
+      mode:document.querySelector('#sm-mode')?.value||'', every:document.querySelector('#sm-every')?.value||'',
+      first:document.querySelector('#sm-first')?.value||'', tune:!!document.querySelector('#sm-tune')?.open,
+      fx:[...document.querySelectorAll('[data-sm-name]')].find(b=>b.getAttribute('aria-pressed')==='true')?.dataset.smName||'',
+      code:document.querySelector('#sm-code')?.textContent||'', note:document.querySelector('#sm-note')?.innerText||''})""")
+    assert sm['name'] == 'KK_Clock' and sm['mode'] == '替换' and sm['every'] == '3' and sm['first'] == '3', sm
+    assert sm['tune'] and sm['fx'] == '牛头人', sm
+    assert 'KK_Clock' in sm['code'] and '牛头人' in sm['code'], sm
+    page.click('#sm-apply'); idle(page)
+    applied = ev("""()=>{const r=MW.SoundMagic.rules().get(3);return {rgl:MW.S.doc.rgl,
+      beat:r?.beat?.name,fx:r?.fx?.name,asset:MW.SoundMagic.beatAssetName(r?.beat?.name)}}""")
+    assert '节奏音=KK_Clock' in applied['rgl'] and '音效魔术=牛头人' in applied['rgl'], applied
+    assert (applied['beat'], applied['fx'], applied['asset']) == ('KK_Clock', '牛头人', 'KK_Clock'), applied
+    ev('MW.undo()'); idle(page)
+
+    # 不加“音效/”前缀也能识别音效库素材，并进入节奏音候选与音效库一致
+    lib = ev("""()=>{const m=MW.SoundMagic,p=m.parse('# 节奏音:KK_Clock 每=3 首=3 模式=替换'),
+      seg=MW.segmentOfLine(2),tr=p?m.arrange(seg,[],{beat:p,ordinal:3}):[];
+      return {ok:!!p,name:p?.name,names:m.beatNames(),asset:m.beatAssetName('KK_Clock'),
+        track:tr.find(x=>x.magic)?.name||'',generated:tr.find(x=>x.magic)?m.generated(tr.find(x=>x.magic).magic):null,
+        legacy:!!m.parse('# 节奏音:音效/KK_Clock')};}""")
+    assert lib['ok'] and lib['name'] == 'KK_Clock' and lib['asset'] == 'KK_Clock' and lib['legacy'], lib
+    assert 'KK_Clock' in lib['names'] and '提示' in lib['names'] and lib['track'] == 'KK_Clock' and lib['generated'] is False, lib
+
+    # 剧本编辑器一路 Tab：节奏音 → 音效库素材 → 每= → 3 → 首= → 3 → 模式= → 替换
+    ev("async()=>{await MW.setMode('normal');await MWEcho.reload();await MWEcho.openScript()}")
+    page.wait_for_selector('#rglInput:not([readonly])')
+    ev("()=>{const t=document.querySelector('#rglInput');t.focus();t.setSelectionRange(t.value.length,t.value.length)}")
+
+    def choose(text):
+        page.wait_for_selector('#rglPopup:not([hidden])')
+        btn = page.locator('#rglPopup button').filter(has_text=re.compile(r'^\s*' + re.escape(text) + r'\s*$')).first
+        assert btn.count(), (text, page.locator('#rglPopup').inner_text())
+        btn.click(); page.wait_for_timeout(90)
+
+    page.keyboard.press('Tab'); choose('节奏音')
+    page.keyboard.press('Tab'); choose('KK_Clock')
+    page.keyboard.press('Tab'); choose('每=')
+    page.keyboard.press('Tab'); choose('3')
+    page.keyboard.press('Tab'); choose('首=')
+    page.keyboard.press('Tab'); choose('3')
+    page.keyboard.press('Tab'); choose('模式=')
+    page.keyboard.press('Tab'); choose('替换')
+    page.keyboard.press('Escape')
+    last = ev("()=>document.querySelector('#rglInput').value.split(String.fromCharCode(10)).at(-1)")
+    assert last == '<全局:节奏音=KK_Clock 每=3 首=3 模式=替换>', last
+    print('PASS 音效魔术师：媒体库按钮清理 + 音频属性下拉/入口 + 音效库节奏音 + 一路 Tab', flush=True)
+
+
 def run():
     with tempfile.TemporaryDirectory(prefix='fixes-', dir=TMP) as projects:
         proc, url = start_server(projects)
@@ -956,7 +1499,13 @@ def run():
                 test_default_diff_rename_guard(page)
                 test_bgm_preview_alignment(page)
                 test_follow_playback(page)
+                test_avg_source_gap_drag_toolbar(page)
+                test_sound_magician_audio_library(page)
                 test_emprojects_save(page)
+                test_episode_script_menu(page)
+                test_complete_emprojects_bundle(page)
+                test_fx_target_and_tab(page)
+                test_xml_track_selection(page)
                 test_interactive_slide_transition(page)
                 assert not errors, errors
                 browser.close()

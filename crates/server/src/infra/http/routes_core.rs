@@ -173,18 +173,46 @@ pub(crate) fn handle(
                     kexport::export_manifest(&doc, &b.project, &b.timeline).unwrap_or_default(),
                     "application/json; charset=utf-8",
                 ),
-                "xml" | "premiere" => (
-                    format!("{}.xml", safe_name(&b.project.meta.name)),
-                    kexport::export_premiere_xml_with_options(
-                        &b.project,
-                        &b.timeline,
-                        b.project.source.root.as_deref(),
-                        req.get("forceSplitClip")
-                            .and_then(|v| v.as_bool())
-                            .unwrap_or(false),
-                    ),
-                    "application/xml; charset=utf-8",
-                ),
+                "xml" | "premiere" => {
+                    let tracks = match req.get("tracks") {
+                        None | Some(Value::Null) => kexport::PremiereTracks::all(),
+                        Some(Value::Array(items)) => {
+                            let mut keys = Vec::with_capacity(items.len());
+                            for item in items {
+                                match item.as_str() {
+                                    Some(s) => keys.push(s.to_string()),
+                                    None => {
+                                        return json_err(
+                                            400,
+                                            "E_TRACKS",
+                                            "tracks 只能包含轨道名".to_string(),
+                                        )
+                                    }
+                                }
+                            }
+                            match kexport::PremiereTracks::from_keys(&keys) {
+                                Ok(sel) => sel,
+                                Err(e) => return json_err(400, "E_TRACKS", e),
+                            }
+                        }
+                        Some(_) => {
+                            return json_err(400, "E_TRACKS", "tracks 必须是轨道数组".to_string())
+                        }
+                    };
+                    (
+                        format!("{}.xml", safe_name(&b.project.meta.name)),
+                        kexport::export_premiere_xml_with_tracks(
+                            &b.project,
+                            &b.timeline,
+                            b.project.source.root.as_deref(),
+                            req.get("forceSplitClip")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false),
+                            &tracks,
+                        ),
+                        "application/xml; charset=utf-8",
+                    )
+                }
                 other => return json_err(400, "E_FORMAT", format!("不支持的导出格式：{}", other)),
             };
             let bytes = content.len();

@@ -10,7 +10,17 @@
   };
   const beats=['关闭','森林语','泡泡语','低声咕哝','哒哒哒','木鱼','机械键盘','像素跳音','风铃','电报码','水滴'];
   const bound=(n,lo,hi,fallback)=>Number.isFinite(+n)&&n!==''?Math.min(hi,Math.max(lo,Math.round(+n))):fallback;
-  const isAsset=name=>/^音效\/.+/.test(name);
+  const isAssetKey=name=>/^音效\/.+/.test(name);
+  const audioLibrary=()=>Array.isArray(MW.S?.summary?.mediaByType?.Audio)?MW.S.summary.mediaByType.Audio:[];
+  // 节奏音可以直接引用音效库里的 Audio 素材名，也兼容旧的「音效/素材名」写法。
+  function beatAssetName(name){
+    const key=String(name??'');
+    if(isAssetKey(key))return key.slice(3);
+    return !beats.includes(key)&&audioLibrary().includes(key)?key:'';
+  }
+  function beatNames(){
+    return [...new Set([...beats.filter(n=>n!=='关闭'),...audioLibrary()])];
+  }
   function parse(raw){
     const match=/^\s*#\s*(音效魔术|节奏音)\s*[:：]\s*("(?:[^"\\]|\\.)*"|[^\s,，"]+)(.*)$/u.exec(raw);
     if(!match)return null;
@@ -26,7 +36,7 @@
       const [mix,pitch,echo]=presets[name];
       return {kind,name,count,mix:bound(opts.强度,0,100,mix),pitch:bound(opts.音高,-12,12,pitch),echo:bound(opts.回声,0,90,echo)};
     }
-    if(!beats.includes(key)&&!isAsset(key))return null;
+    if(!beats.includes(key)&&!isAssetKey(key)&&!audioLibrary().includes(key))return null;
     const every=bound(opts.每,1,999,1);
     return {kind,name:key,count,every,first:bound(opts.首,1,every,every),gap:bound(opts.间距,45,380,102),
       volume:bound(opts.音量,0,100,62),tone:bound(opts.音高,-12,12,0),mode:['替换','叠加','空白'].includes(opts.模式)?opts.模式:'空白'};
@@ -59,7 +69,7 @@
     if(globalTag.test(raw)||defTag.test(raw))return '# '+raw.trim();
     return split(raw)?.clean??raw;
   }
-  const validName=name=>/^[\p{L}\p{N}_-]{1,24}$/u.test(name)&&!Object.hasOwn(presets,name)&&!combos.has(name)&&!['机械人',...beats].includes(name);
+  const validName=name=>/^[\p{L}\p{N}_-]{1,24}$/u.test(name)&&!Object.hasOwn(presets,name)&&!combos.has(name)&&!['机械人',...beats,...audioLibrary()].includes(name);
   function bundle(value){
     const [voice,rhythm]=value.split(/\s+节奏音\s*[=＝]\s*/u);
     const fx=parse('# 音效魔术:'+voice),beat=rhythm?parse('# 节奏音:'+rhythm):null;
@@ -202,7 +212,7 @@
       // 间隔中的静句也要阻止自动朗读补位，保留环境音和普通 SE。
       tracks.noSpeech=true;
       if(hit(beat,ordinal)&&beat.volume){
-        const asset=isAsset(beat.name),name=asset?beat.name.slice(3):beat.name;
+        const assetName=beatAssetName(beat.name),asset=!!assetName,name=asset?assetName:beat.name;
         const text=MW.plain(MW.dialogueText(seg.dialogue).text);
         const binding=asset&&MW.S.summary?.mediaAssets?.[name];
         const builtin=/^sfx:(door|paper|thunder)$/.test(binding)?binding:null;
@@ -406,7 +416,7 @@
     return result;
   }
   MW.builtinAudioURL=builtinAudioURL;
-  MW.SoundMagic={presets,beats,parse,quote,format,hit,plan,rules,arrange,generated,render,rate,builtinAudioURL,
+  MW.SoundMagic={presets,beats,beatNames,beatAssetName,isAssetKey,parse,quote,format,hit,plan,rules,arrange,generated,render,rate,builtinAudioURL,
     warnings(){rules();return cachedWarnings;},
     short,split,visual,writeInline,compatible,restore,definitions,definition,validName,combos,resolve,directives};
 })(window.MW);

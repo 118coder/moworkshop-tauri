@@ -28,7 +28,7 @@
 | GET | `/api/bootstrap` | 首屏一次性数据：`{doc, catalog, diagnostics, summary, server, projects, source, episodes}` |
 | GET | `/api/catalog` | 效果 / 风格 / 能力 / 快捷键目录 |
 | GET | `/api/projects` | 工程库列表 `{projects:[{name,title,updated,hasScript,format,file}], rgpj:[...]}`；单文件 `format:"emprojects"`，旧文件夹 `format:"legacy"` |
-| GET | `/api/project/load?name=` | 读取 `projects/<name>.emprojects`（兼容旧 `projects/<name>/project.json`），返回 `{doc, name, mediaSource}` |
+| GET | `/api/project/load?name=&episode=` | 读取 `projects/<name>.emprojects`（兼容旧 `projects/<name>/project.json`）；完整工程按 `episode` 取指定集，返回 `{doc, name, mediaSource, episode, episodes, bundle}` |
 | GET | `/api/episodes` | 当前 `.rgpj` 的全部剧集名与当前集：`{episodes, current}` |
 | GET | `/api/asset?path=` | 读取素材字节（只读白名单校验；支持 `@/` 相对工程目录，支持 Range/HEAD） |
 | GET | `/api/media` | 当前工程的全部媒体对象（类型/参数），普通模式素材库使用 |
@@ -78,6 +78,8 @@
 
 > 导出 → 视频：整集、选段、当前画面是独立选项；10 秒快速录制（MP4/WebM）仅作预览。离线出片统一走 `/api/movie`，详见第 8 节。
 
+特效指令支持目标语法：`<fx:shake=background>:strength=16,dur=24`（中文显示 `<特效:震屏=背景>:力度=16,时长=24`），当前用于只让背景震动；省略 `=background` 时仍为整屏震动 `<fx>:shake,strength=16,dur=24`。
+
 视频指令 `<video>:mode,src,...` 的循环与超级键参数（内核 `perf` 目录提供默认值，前端舞台/出片按同一套逻辑处理）：
 
 - `loop=1|0`：循环播放（背景视频默认开，整屏/画中画可按需设置）。
@@ -88,12 +90,15 @@
 
 | 方法 | 路径 | 请求 | 说明 |
 |---|---|---|---|
-| POST | `/api/project/save` | `{ name, doc, mediaSource? }` | 写入单文件 `projects\<name>.emprojects`（JSON `{format:"emprojects",version:1,doc}`），返回 `{path, name}`；`mediaSource` 用于异目录另存时保持相对资源 |
+| POST | `/api/project/save` | `{ name, doc, mediaSource?, episode?, episodes?, originPath? }` | 写入单文件 `projects\<name>.emprojects`；带 `episode/episodes/originPath` 时写完整多集封套 `{format:"emprojects",version:1,episode,episodes,docs,doc}`（`docs` 为全部剧集 ProjectDoc，从只读 `originPath` 的 `.rgpj` 补齐），不覆盖原 `.rgpj`；返回 `{path,name,episode,episodes,bundle?}` |
+| POST | `/api/project/episodes` | `{ name, action:"reorder"|"delete", order?, episode? }` | 对本地完整 `.emprojects` 调整 `episodes` 顺序或删除整集（至少保留一集），返回 `{name, episodes, changed, removed}` |
 | POST | `/api/project/delete` | `{ name }` | 删除 `projects\<name>.emprojects`，同时清理同名旧版文件夹工程 |
 | POST | `/api/project/pack` | `{ doc? }` | 工程 + 引用素材按类型归类打包成 zip；返回 `{path, files, bytes, skipped, downloadUrl}` |
 | POST | `/api/rgpj/open` | `{ path?, episode?, inspectOnly? }` | 打开/切换回声工程剧集；正常返回 `{doc, summary, diagnostics, episodes, episode, sourcePath}`；`inspectOnly:true` 只返回 `{episodes, episode, sourcePath}` |
 
 直接写回是独立的 `POST /api/rgpj/save`：`{doc,path?,episode?,createOnly?}`。写入本集及共享配置、角色和素材表，返回 `{path, backup, episode, bytes, episodes}`；先备份到同级 `backup`，备份失败中止。新增时请使用 `createOnly:true`；同名返回 409 `E_EPISODE_EXISTS`。只有明确允许写入时才能调用；不写源稿请使用新副本。
+
+剧本文件排序/删除用 `POST /api/rgpj/episodes`：`{action:"reorder"|"delete", path?, order?, episode?}`。顺序写入 `_moworkshop.episodeOrder`（只读打开 `.rgpj` 时下次仍按该顺序列出），删除会先备份到 `backup` 再移除该集，至少保留一集（`400 E_EPISODE`）。普通保存（`/api/project/save`）不会改写 `.rgpj`。
 
 ## 4. AI 助手
 
