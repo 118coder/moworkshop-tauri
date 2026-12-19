@@ -5,7 +5,7 @@
 素材箱选中不直接改稿 + 时间轴右键替换；时间轴选中定位稳定；Ctrl+K 裁切 / Delete 删除；
 视频超级键（绿幕/自定义抠像 + 循环）与默认回声工坊主题；预览从不从头重播 BGM（按时间轴偏移、复用 <audio>）。
 """
-import os, socket, subprocess, tempfile, time
+import json, os, socket, subprocess, tempfile, time
 from pathlib import Path
 from urllib.request import urlopen
 from playwright.sync_api import sync_playwright
@@ -706,6 +706,229 @@ def test_bgm_preview_alignment(page):
     print('PASS 预览 BGM 对齐：按时间轴不从头重播、复用 <audio>、换曲/停下/跳转正确', flush=True)
 
 
+def test_follow_playback(page):
+    """剧本跟随播放：专业/AVG 播放时当前卡片高亮并随进度滚动；【剧本跟随播放】按钮可开关且两种模式同步。"""
+    ev = page.evaluate
+    lines = [f'[柳在宽]:第 {i} 句跟随播放测试。' for i in range(1, 41)]
+    fresh(page, rgl='\n'.join(lines))
+    ev("""async()=>{
+      MW.pause(); MW.S.speed=10;
+      await MW.setMode('pro');
+      MW.Editor.setMode('script');
+      MW.FollowPlay.set(true);
+      MW.selectLine(1,{seek:true});
+    }""")
+    page.wait_for_selector('#scriptFollowBtn')
+    ev("()=>{document.querySelector('#scriptList').scrollTop=0;}")
+    page.wait_for_timeout(100)
+    st = ev("""()=>({pressed:document.querySelector('#scriptFollowBtn').getAttribute('aria-pressed'),
+      top:document.querySelector('#scriptList').scrollTop})""")
+    assert st['pressed'] == 'true', st
+    assert st['top'] == 0, st
+
+    ev("()=>MW.play()")
+    page.wait_for_function("()=>{const s=MW.segAt(MW.S.time);return MW.S.playing&&s&&s.line>=10;}", timeout=15000)
+    snap_pro = """()=>{const s=MW.segAt(MW.S.time),row=document.querySelector('#scriptList .srow.follow-current'),l=document.querySelector('#scriptList'),b=document.querySelector('#scriptFollowBtn');
+      return {line:s&&s.line,follow:row?Number(row.dataset.line):0,top:l.scrollTop,pressed:b&&b.getAttribute('aria-pressed')};}"""
+    p1 = ev(snap_pro)
+    assert p1['follow'] == p1['line'] and p1['line'] >= 10, p1
+    assert p1['top'] > 80, f'专业模式播放推进后剧本列表应跟着滚动：{p1}'
+    page.wait_for_function("(l0)=>{const s=MW.segAt(MW.S.time);return MW.S.playing&&s&&s.line>=l0+5;}", arg=p1['line'], timeout=15000)
+    p2 = ev(snap_pro)
+    assert p2['follow'] == p2['line'], p2
+    assert p2['top'] > p1['top'] + 40, f'专业模式剧本列表应随播放持续推进：{p1} -> {p2}'
+
+    # 点【剧本跟随播放】关闭：高亮消失、列表不再自动滚动；再点恢复。
+    ev("()=>document.querySelector('#scriptFollowBtn').click()")
+    off = ev("""()=>{const s=MW.segAt(MW.S.time),l=document.querySelector('#scriptList'),b=document.querySelector('#scriptFollowBtn');
+      return {pressed:b.getAttribute('aria-pressed'),stored:localStorage.getItem('mw.followPlay'),
+        follow:!!document.querySelector('#scriptList .srow.follow-current'),top:l.scrollTop,line:s&&s.line};}""")
+    assert off['pressed'] == 'false' and off['stored'] == '0' and not off['follow'], off
+    page.wait_for_function("(l0)=>{const s=MW.segAt(MW.S.time);return MW.S.playing&&s&&s.line>=l0+4;}", arg=off['line'], timeout=15000)
+    off2 = ev(snap_pro)
+    assert off2['follow'] == 0 and off2['line'] >= off['line'] + 4, off2
+    assert abs(off2['top'] - off['top']) <= 2, f'关闭跟随后剧本列表不应自动滚动：{off} -> {off2}'
+
+    ev("()=>document.querySelector('#scriptFollowBtn').click()")
+    page.wait_for_function("()=>{const s=MW.segAt(MW.S.time),row=document.querySelector('#scriptList .srow.follow-current');return MW.S.playing&&s&&row&&Number(row.dataset.line)===s.line;}", timeout=8000)
+    on = ev(snap_pro)
+    assert on['pressed'] == 'true' and on['follow'] == on['line'], on
+    assert on['top'] > off2['top'] + 10, f'重新开启跟随后应立刻追到当前句：{off2} -> {on}'
+    ev("()=>MW.pause()")
+    page.wait_for_timeout(120)
+    assert ev("()=>!document.querySelector('#scriptList .srow.follow-current')") is True
+
+    # AVG 模式：同一份按钮状态；跨片段播放自动切页签；关闭后不自动切页签也不滚动。
+    lines2 = [f'[柳在宽]:第一段第 {i} 句。' for i in range(1, 13)]
+    lines2.append('<background>:bg:street')
+    lines2 += [f'[柳在宽]:第二段第 {i} 句。' for i in range(1, 13)]
+    fresh(page, rgl='\n'.join(lines2))
+    ev("""async()=>{
+      MW.pause(); MW.S.speed=10; MW.FollowPlay.set(true);
+      MW.selectLine(1,{seek:true});
+      await MW.setMode('avg');
+      MW.AVG.enter();
+    }""")
+    page.wait_for_selector('#avgBlocks .avg-blk')
+    if not ev("()=>MW.AVG.state.view==='card'"):
+        ev("""()=>{const b=document.querySelector('#avgBlocks [data-view="card"]');if(b)b.click();}""")
+        page.wait_for_timeout(180)
+    ev("()=>{const l=document.querySelector('#avgBlocks .avg-block-list');if(l)l.scrollTop=0;}")
+    page.wait_for_timeout(100)
+    avg_btn = ev("""()=>{const b=document.querySelector('#avgFollowBtn');return b?{pressed:b.getAttribute('aria-pressed'),text:b.textContent}:null;}""")
+    assert avg_btn and avg_btn['pressed'] == 'true' and '剧本跟随播放' in avg_btn['text'], avg_btn
+
+    ev("()=>MW.play()")
+    page.wait_for_function("()=>{const s=MW.segAt(MW.S.time);return MW.S.playing&&s&&s.line>=7;}", timeout=15000)
+    snap_avg = """()=>{const s=MW.segAt(MW.S.time),list=document.querySelector('#avgBlocks .avg-block-list'),
+        row=document.querySelector('#avgBlocks [data-blk].follow-current'),b=document.querySelector('#avgFollowBtn');
+      return {line:s&&s.line,follow:row?Number(row.dataset.line):0,top:list?list.scrollTop:-1,
+        tab:MW.AVG.state.activeTabId,pressed:b&&b.getAttribute('aria-pressed'),
+        proPressed:document.querySelector('#scriptFollowBtn')?.getAttribute('aria-pressed')};}"""
+    a1 = ev(snap_avg)
+    assert a1['follow'] == a1['line'] and a1['line'] >= 7, a1
+    assert a1['top'] > 40, f'AVG 播放推进后卡片列表应跟着滚动：{a1}'
+    assert a1['pressed'] == 'true' and a1['proPressed'] == 'true', a1
+
+    ev("()=>document.querySelector('#avgFollowBtn').click()")
+    aoff = ev("""()=>{const l=document.querySelector('#avgBlocks .avg-block-list'),b=document.querySelector('#avgFollowBtn');
+      return {pressed:b.getAttribute('aria-pressed'),stored:localStorage.getItem('mw.followPlay'),
+        follow:!!document.querySelector('#avgBlocks [data-blk].follow-current'),top:l.scrollTop,
+        line:MW.segAt(MW.S.time)?.line,tab:MW.AVG.state.activeTabId,
+        proPressed:document.querySelector('#scriptFollowBtn')?.getAttribute('aria-pressed')};}""")
+    assert aoff['pressed'] == 'false' and aoff['stored'] == '0' and not aoff['follow'], aoff
+    assert aoff['proPressed'] == 'false', aoff
+    page.wait_for_function("(l0)=>{const s=MW.segAt(MW.S.time);return MW.S.playing&&s&&s.line>=Math.max(l0+3,15);}", arg=aoff['line'], timeout=12000)
+    aoff2 = ev(snap_avg)
+    assert aoff2['follow'] == 0 and aoff2['line'] >= max(aoff['line'] + 3, 15), aoff2
+    assert abs(aoff2['top'] - aoff['top']) <= 2, f'AVG 关闭跟随后不应自动滚动：{aoff} -> {aoff2}'
+    assert aoff2['tab'] == aoff['tab'], f'AVG 关闭跟随后不应自动切片段页签：{aoff} -> {aoff2}'
+
+    # 重新开启：立刻切到当前句所在片段，高亮并滚动到当前卡片。
+    ev("()=>document.querySelector('#avgFollowBtn').click()")
+    page.wait_for_function("()=>{const s=MW.segAt(MW.S.time),row=document.querySelector('#avgBlocks [data-blk].follow-current');return MW.S.playing&&s&&row&&Number(row.dataset.line)===s.line;}", timeout=8000)
+    aon = ev("""()=>{const s=MW.segAt(MW.S.time),list=document.querySelector('#avgBlocks .avg-block-list'),
+        row=document.querySelector('#avgBlocks [data-blk].follow-current'),b=document.querySelector('#avgFollowBtn');
+      const lr=list?.getBoundingClientRect(),rr=row?.getBoundingClientRect();
+      return {line:s&&s.line,follow:row?Number(row.dataset.line):0,top:list?list.scrollTop:-1,
+        tab:MW.AVG.state.activeTabId,pressed:b&&b.getAttribute('aria-pressed'),
+        proPressed:document.querySelector('#scriptFollowBtn')?.getAttribute('aria-pressed'),
+        visible:!!(lr&&rr&&rr.top>=lr.top-2&&rr.bottom<=lr.bottom+2)};}""")
+    assert aon['pressed'] == 'true' and aon['proPressed'] == 'true' and aon['follow'] == aon['line'], aon
+    assert aon['tab'] != aoff['tab'], f'重新开启跟随后应切到当前句所在片段：{aoff} -> {aon}'
+    assert aon['visible'], f'跟随的卡片应滚进可视区：{aon}'
+    ev("()=>MW.pause()")
+    page.wait_for_timeout(120)
+    assert ev("()=>!document.querySelector('#avgBlocks [data-blk].follow-current')") is True
+    ev("()=>{MW.FollowPlay.set(true);}")
+    print('PASS 剧本跟随播放：专业/AVG 卡片高亮推进滚动、按钮开关与状态同步、AVG 跨片段页签跟随', flush=True)
+
+
+def test_emprojects_save(page):
+    """本机保存改为 projects/<名>.emprojects 单文件：列表/打开/弹窗/旧版文件夹兼容/删除。"""
+    ev = page.evaluate
+    fresh(page, rgl='[柳在宽]:单文件工程测试。\n[柳在宽]:第二句。')
+    info = ev("""async()=>{
+      const title='单文件工程测试';
+      MW.S.doc.meta.name=title;
+      const r=await MW.saveProject(false,title);
+      const list=await MW.api.projects();
+      const loaded=await MW.api.load(r.name);
+      return {path:r.path,name:r.name,dir:MW.S.server.projectsDir,items:list.projects,
+        loadedRgl:loaded.doc.rgl,mediaSource:loaded.mediaSource};
+    }""")
+    proj_dir = Path(info['dir']).resolve()
+    file = Path(info['path']).resolve()
+    assert file.is_file() and file.name.endswith('.emprojects'), info
+    assert file.parent == proj_dir, (file, proj_dir)
+    assert not (proj_dir / info['name']).exists(), f'不应再生成同名工程文件夹：{info}'
+    env = json.loads(file.read_text(encoding='utf-8'))
+    assert env.get('format') == 'emprojects' and env.get('version') == 1, env.keys()
+    assert '[柳在宽]:单文件工程测试。' in env['doc']['rgl'], env['doc']['rgl'][:80]
+    row = next(p for p in info['items'] if p['name'] == info['name'])
+    assert row.get('format') == 'emprojects' and row.get('file') == info['name'] + '.emprojects', row
+    assert row.get('title') == '单文件工程测试' and row.get('hasScript') is True, row
+    assert info['loadedRgl'].startswith('[柳在宽]:单文件工程测试。'), info
+
+    # 工程弹窗里显示 .emprojects 文件名
+    ev("()=>MW.Dialogs.openProject()")
+    page.wait_for_selector('#modalRoot .project-row')
+    meta = page.locator('#modalRoot .project-row .pr-meta').first.inner_text()
+    assert '.emprojects' in meta, meta
+    ev("()=>{try{MW.Dialogs.close();}catch{}}")
+
+    # 通过服务和页面重新打开单文件工程
+    opened = ev("""async(name)=>{const r=await MW.replaceProject(()=>MW.api.load(name));return r?r.doc.rgl:null;}""", info['name'])
+    assert opened and opened.startswith('[柳在宽]:单文件工程测试。'), opened
+    page.wait_for_function('()=>!MW.S.ui.compileBusy', timeout=12000)
+
+    # 旧版文件夹工程仍可列出和打开（project.json + script.rgl）
+    legacy = proj_dir / '旧版文件夹工程'
+    legacy.mkdir()
+    (legacy / 'project.json').write_text(json.dumps(env['doc'], ensure_ascii=False), encoding='utf-8')
+    (legacy / 'script.rgl').write_text(env['doc']['rgl'], encoding='utf-8')
+    legacy_info = ev("""async()=>{const list=await MW.api.projects();const r=await MW.api.load('旧版文件夹工程');
+      return {items:list.projects,rgl:r.doc.rgl};}""")
+    lrow = next(p for p in legacy_info['items'] if p['name'] == '旧版文件夹工程')
+    assert lrow.get('format') == 'legacy' and lrow.get('file') == '旧版文件夹工程', lrow
+    assert legacy_info['rgl'].startswith('[柳在宽]:单文件工程测试。'), legacy_info
+
+    # 删除：单文件工程消失；旧版文件夹也能删除
+    left = ev("""async(names)=>{for(const n of names)await MW.api.deleteProject(n);
+      const list=await MW.api.projects();return list.projects.map(p=>p.name);}""", [info['name'], '旧版文件夹工程'])
+    assert info['name'] not in left and '旧版文件夹工程' not in left, left
+    assert not file.exists() and not legacy.exists(), (file, legacy)
+    print('PASS 本机工程保存为 .emprojects 单文件：保存/列表/弹窗显示/重开/旧版文件夹兼容/删除', flush=True)
+
+
+def test_interactive_slide_transition(page):
+    """互动模式开启/关闭：普通站位 -> 座位、座位 -> 普通站位都带滑动过渡，不是硬切。"""
+    ev = page.evaluate
+    lines = [
+        '[柳在宽]:普通站位',
+        '<interactive:turn>:on',
+        '[柳在宽]:进入互动',
+        '<interactive:turn>:off',
+        '[柳在宽]:回到普通',
+    ]
+    media = "liu = Animation(filepath='char:liu',pos=(120,1080),height=1010,scale=1.0,anchor='bottom')"
+    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tliu\tNA\tNA\t0\t0"
+    fresh(page, rgl='\n'.join(lines), media=media, chars=chars)
+    ev("async()=>{await MW.setMode('pro');}")
+    info = ev("""()=>{
+      const pick=(line)=>{
+        const seg=MW.segmentOfLine(line), st=MW.stmtOfLine(line);
+        const sp=seg&&seg.scene&&seg.scene.sprites&&seg.scene.sprites.find(x=>x.name==='柳在宽');
+        return sp?{line,start:st?st.start:seg.start,x:sp.x,slide:sp.slide||null,
+          interactive:!!sp.interactive,enterDur:sp.interactive?sp.interactive.enterDur:0}:null;
+      };
+      const normal=pick(1), opening=pick(3), closing=pick(5);
+      const at=(obj,t)=>{const s=MW.FrameLayout.slideState({slide:obj},t);return {dx:s.dx,dy:s.dy};};
+      return {normal, opening, closing, hasSlideState:typeof MW.FrameLayout.slideState==='function',
+        openStart:opening&&opening.slide?at(opening.slide,opening.slide.start):null,
+        openMid:opening&&opening.slide?at(opening.slide,opening.slide.start+opening.slide.dur/2):null,
+        openEnd:opening&&opening.slide?at(opening.slide,opening.slide.start+opening.slide.dur):null,
+        backStart:closing&&closing.slide?at(closing.slide,closing.slide.start):null,
+        backEnd:closing&&closing.slide?at(closing.slide,closing.slide.start+closing.slide.dur):null};
+    }""")
+    assert info['hasSlideState'], info
+    assert info['normal'] and info['normal']['slide'] is None and info['normal']['interactive'] is False, info['normal']
+    op = info['opening']; assert op and op['interactive'] and abs(op['x'] - 460.0) < 0.01, op
+    sl = op['slide']; assert sl and sl['start'] == op['start'] and sl['dur'] == 15, op
+    assert abs(sl['dx'] - (120.0 - 460.0)) < 0.01 and abs(sl['dy']) < 0.01, sl
+    assert op['enterDur'] == 0, f'滑向座位时不应叠加画外滑入淡入：{op}'
+    assert abs(info['openStart']['dx'] - (120.0 - 460.0)) < 0.01, info['openStart']
+    assert abs(info['openMid']['dx'] + 170.0) < 0.01, info['openMid']
+    assert abs(info['openEnd']['dx']) < 0.01, info['openEnd']
+
+    cl = info['closing']; assert cl and cl['interactive'] is False and abs(cl['x'] - 120.0) < 0.01, cl
+    bk = cl['slide']; assert bk and bk['start'] == cl['start'] and bk['dur'] == 15, cl
+    assert abs(bk['dx'] - (460.0 - 120.0)) < 0.01 and abs(bk['dy']) < 0.01, bk
+    assert abs(info['backStart']['dx'] - (460.0 - 120.0)) < 0.01, info['backStart']
+    assert abs(info['backEnd']['dx']) < 0.01, info['backEnd']
+    print('PASS 互动模式开关滑动过渡：普通站位->座位 / 座位->普通站位，起止偏移正确', flush=True)
+
+
 def run():
     with tempfile.TemporaryDirectory(prefix='fixes-', dir=TMP) as projects:
         proc, url = start_server(projects)
@@ -732,6 +955,9 @@ def run():
                 test_builtin_audio_and_normal_keys(page)
                 test_default_diff_rename_guard(page)
                 test_bgm_preview_alignment(page)
+                test_follow_playback(page)
+                test_emprojects_save(page)
+                test_interactive_slide_transition(page)
                 assert not errors, errors
                 browser.close()
         finally:

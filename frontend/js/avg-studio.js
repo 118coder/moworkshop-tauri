@@ -138,6 +138,7 @@
   let mirrorRAF = 0, renderRAF = 0, paintedBlocks=[];
   let avgLogs = [];
   let built = false, cardView=null, revealBlock=false;
+  let followLineNo = 0, pendingFollow = 0;
   // 只滚动目标所在的窗格。浏览器 scrollIntoView 还会带动外层工作区。
   function revealIn(box,row,horizontal=false){
     if(!row||!box)return;
@@ -289,6 +290,60 @@
     return !!(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable) && el.closest && el.closest('#avgStudio'));
   }
 
+  /* ---------------- 剧本跟随播放（AVG 卡片） ---------------- */
+  function followEnabled() { return MW.FollowPlay?.on !== false; }
+  function avgFollowReady() {
+    return S.mode==='avg' && followEnabled() && MW.S.playing && !A.debug && !A.perfFullscreen &&
+      !searchText && (A.view==='card'||A.view==='text') && !isTypingInAvg();
+  }
+  function followBtnHTML() {
+    const on = followEnabled();
+    return `<button id="avgFollowBtn" class="follow-play" data-follow-play aria-pressed="${on}" title="${on ? '剧本卡片跟着播放位置自动滚动；点一下可关闭，方便自由滚动修改' : '已关闭剧本跟随播放；点一下重新开启，播放时卡片会跟着推进'}">剧本跟随播放</button>`;
+  }
+  function syncAvgFollowBtn() {
+    const btn = blocksEl && blocksEl.querySelector('#avgFollowBtn'); if (!btn) return;
+    const on = followEnabled();
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.classList.toggle('active', on);
+    btn.title = on
+      ? '剧本卡片跟着播放位置自动滚动；点一下可关闭，方便自由滚动修改'
+      : '已关闭剧本跟随播放；点一下重新开启，播放时卡片会跟着推进';
+  }
+  function paintAvgFollow() {
+    const line = MW.S.playing && followEnabled() && S.mode==='avg' && !A.debug && !A.perfFullscreen ? followLineNo : 0;
+    $$('[data-blk]', blocksEl).forEach(el => el.classList.toggle('follow-current', !!line && Number(el.dataset.line) === line));
+  }
+  function scrollFollowAvg(list, row) {
+    if (!list || !row || !list.clientHeight) return;
+    const a = list.getBoundingClientRect(), b = row.getBoundingClientRect();
+    const target = list.scrollTop + (b.top - a.top) - Math.max(0, (a.height - b.height) * 0.32);
+    list.scrollTop = Math.max(0, Math.min(list.scrollHeight - list.clientHeight, target));
+  }
+  function followPlayback(line) {
+    line = Number(line) || 0;
+    if (!line || !avgFollowReady()) return;
+    const b = blockByLine(line);
+    if (!b || (chapterOf(b.chapterId) || {}).disabled) return;
+    const tab = A.openTabs.find(t => t.id === A.activeTabId);
+    const inTab = tab && (tab.kind === 'chapter' ? tab.id === b.chapterId : tab.id === b.fragmentId);
+    if (!inTab) {
+      followLine(b);
+      pendingFollow = b.id; revealBlock = false; followLineNo = line;
+      renderSoon();
+      return;
+    }
+    const list = $('.avg-block-list', blocksEl);
+    const row = list && list.querySelector(`[data-blk="${b.id}"]`);
+    if (!row) {
+      pendingFollow = b.id; revealBlock = false; followLineNo = line;
+      renderSoon();
+      return;
+    }
+    pendingFollow = 0; followLineNo = line;
+    scrollFollowAvg(list, row);
+    paintAvgFollow();
+  }
+
   /* ---------------- 左栏：剧本树 ---------------- */
   function renderTree() {
     const q = searchText.toLowerCase(), lastY=treeEl.querySelector('.avg-tree')?.scrollTop||0;
@@ -405,6 +460,7 @@
       : `<div class="avg-empty" style="padding:6px">点左侧剧本 / 片段打开页签</div>`;
     blocksEl.innerHTML = `<div class="avg-toolbar">
         <div class="avg-viewseg" role="group" aria-label="卡片视图">${VIEWS.slice(0,2).map((v) => `<button data-view="${v.id}" class="${A.view === v.id ? 'active' : ''}" aria-pressed="${A.view === v.id}">${v.name}</button>`).join('')}</div>
+        ${followBtnHTML()}
         <span class="sp"></span>
         ${continuous ? '<button data-avg-act="cont-exit">结束连写</button>' : '<button id="swCompose" title="选择人物，一次写多句">写对白</button>'}
         <button data-avg-act="insert" data-avg-write="1" title="Tab · 插入卡片">＋ 插入</button>
@@ -426,7 +482,18 @@
       if(row)list.scrollTop+=row.getBoundingClientRect().top-list.getBoundingClientRect().top-offset;
     }
     if(revealBlock||(!same&&!searchText))revealIn(list,$('[data-blk].selected',list));
+    if(pendingFollow&&avgFollowReady()){
+      const fr=list.querySelector(`[data-blk="${pendingFollow}"]`);
+      if(fr)scrollFollowAvg(list,fr);
+    }
+    pendingFollow=0;
+    if(avgFollowReady()&&followLineNo){
+      const b=blockByLine(followLineNo), fr=b&&list.querySelector(`[data-blk="${b.id}"]`);
+      if(fr)scrollFollowAvg(list,fr);
+    }
     paintedBlocks=blocks;cardView=key;revealBlock=false;
+    syncAvgFollowBtn();
+    paintAvgFollow();
   }
 
   /* ---------------- 中栏：卡片四视图 ---------------- */
@@ -1139,6 +1206,7 @@
     blocksEl.addEventListener('wheel',()=>{revealBlock=false;},{passive:true});
     blocksEl.addEventListener('click', (e) => {
       if(e.target.id==='avgDebugMirror')return MW.togglePlay();
+      if(e.target.closest('#avgFollowBtn'))return MW.FollowPlay?.toggle();
       const cardAct = e.target.closest('[data-avg-card-act]');
       if (cardAct) {
         e.preventDefault(); e.stopPropagation();
@@ -1295,8 +1363,32 @@
       if (S.ui) S.ui.pendingScriptReveal = ep || ((S.source && S.source.episode) || '');
       if (S.mode === 'avg') renderSoon();
     });
-    MW.on('mode', () => renderSoon());
-    document.addEventListener('keydown', (e) => { if (S.mode === 'avg' && e.altKey && String(e.key).toLowerCase() === 'v') {} });
+    MW.on('playhead-line', seg => {
+      if (S.mode !== 'avg' || !seg) return;
+      followPlayback(seg.line);
+    });
+    MW.on('playing', () => {
+      syncAvgFollowBtn();
+      if (avgFollowReady()) {
+        const line = MW.FollowPlay?.line() || 0;
+        if (line) followPlayback(line);
+      } else if (!S.playing) paintAvgFollow();
+    });
+    MW.on('follow-play', () => {
+      syncAvgFollowBtn();
+      if (S.mode !== 'avg') return;
+      if (avgFollowReady()) {
+        const line = MW.FollowPlay?.line() || 0;
+        if (line) followPlayback(line);
+      } else paintAvgFollow();
+    });
+    MW.on('mode', () => {
+      renderSoon(); syncAvgFollowBtn();
+      if (S.mode === 'avg' && MW.S.playing && followEnabled() && !A.debug && !A.perfFullscreen && !searchText && (A.view==='card'||A.view==='text')) {
+        const line = MW.FollowPlay?.line() || 0, b = line && blockByLine(line);
+        if (b) { followLineNo = line; followLine(b); }
+      } else paintAvgFollow();
+    });
   }
 
   /* ---------------- init / public ---------------- */

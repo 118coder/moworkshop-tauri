@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 use crate::error::EfError;
 use crate::layout;
-use crate::model::{InteractiveSpriteMeta, PortraitSwitch, Project, SpriteState};
+use crate::model::{InteractiveSpriteMeta, PortraitSwitch, Project, SpriteSlide, SpriteState};
 use crate::perf::parse_body;
 use crate::richtext::InlineSwitch;
 use crate::Diagnostics;
@@ -307,6 +307,12 @@ pub struct PortraitManager {
     stage: Vec<SpriteState>,
     /// 座位对应的布局（模式、座位数、主侧、同场席位制）。布局变了才重新摆位，不动用户显式摆放的坐标。
     layout: Option<(InteractiveMode, usize, Side, SeatSystem)>,
+    /// 进入互动前普通模式里各角色的位置（name -> x, y），供首次入座时滑向座位。
+    open_from: BTreeMap<String, (f64, f64)>,
+    /// 关闭互动时座位上各角色的位置（name -> x, y），供回到普通模式时滑回原位。
+    return_from: BTreeMap<String, (f64, f64)>,
+    /// 刚从普通模式切到互动模式，等待下一次 sync_scene_sprites 捕获普通站位。
+    opening: bool,
 }
 
 fn parse_bool_flag(s: &str) -> Option<bool> {
@@ -444,6 +450,7 @@ impl PortraitManager {
 
         // 新语法：<interactive:turn>:on / :off / <interactive:turn:settings>:参数。
         // 旧写法 <interactive>:mode=turn,... 与 <interactive:turn>:major=left 继续兼容。
+        let old_mode = self.cfg.mode;
         let mut mode_cmd: Option<InteractiveMode> = p.get("mode").and_then(InteractiveMode::parse);
         let mut set_seats: Option<usize> = None;
         if !p.legacy {
@@ -462,9 +469,6 @@ impl PortraitManager {
             }
         }
         if let Some(m) = mode_cmd {
-            if self.cfg.mode != InteractiveMode::Normal && m == InteractiveMode::Normal {
-                self.exit_all(frame);
-            }
             self.cfg.mode = m;
         }
         if let Some(seats) = set_seats {
@@ -510,6 +514,17 @@ impl PortraitManager {
         }
         if let Some(b) = p.get("mirror_right").and_then(parse_bool_flag) {
             self.cfg.mirror_right = b;
+        }
+        // 普通模式 <-> 互动模式切换：记录切换前后的站位，下一步用滑动过渡而不是硬切。
+        let new_mode = self.cfg.mode;
+        if old_mode != new_mode {
+            if old_mode == InteractiveMode::Normal {
+                self.opening = true;
+                self.open_from.clear();
+                self.return_from.clear();
+            } else if new_mode == InteractiveMode::Normal {
+                self.begin_return(frame);
+            }
         }
         // 布局（模式 / 座位数 / 主侧 / 同场席位制）变了才重新摆位；主角模式再把主角挪回主侧。
         self.reshape(frame);
@@ -872,6 +887,84 @@ impl PortraitManager {
         }
     }
 
+    fn ease_out(k: f64) -> f64 {
+        let k = k.clamp(0.0, 1.0);
+        1.0 - (1.0 - k).powi(3)
+    }
+
+    /// 座位上角色在当前帧的可见位置（含入场滑入/未发言后退下沉偏移），用于关闭互动时原地出发滑回。
+    fn occupant_visual_pos(&self, occ: &SlotOccupant, frame: u64) -> (f64, f64) {
+        let mut dx = 0.0;
+        let mut dy = 0.0;
+        if occ.enter_dur > 0 {
+            let k = frame.saturating_sub(occ.enter_start) as f64 / occ.enter_dur as f64;
+            dx += (1.0 - Self::ease_out(k)) * occ.sign * self.cfg.dist;
+        }
+        let state_p = if occ.state_dur > 0 {
+            Self::ease_out(frame.saturating_sub(occ.state_start) as f64 / occ.state_dur as f64)
+        } else {
+            1.0
+        };
+        let target = if occ.active { 1.0 } else { 0.0 };
+        let from = if occ.was_active { 1.0 } else { 0.0 };
+        let activeness = from + (target - from) * state_p;
+        let deact = (1.0 - activeness).clamp(0.0, 1.0);
+        dx += deact * occ.sign * self.cfg.back;
+        dy += deact * self.cfg.down;
+        (occ.sprite.x + dx, occ.sprite.y + dy)
+    }
+
+    /// 关闭互动模式：记下座位上角色当前所在位置，清空座位；下一次普通对白据此从座位滑回普通站位。
+    fn begin_return(&mut self, frame: u64) {
+        self.return_from.clear();
+        for occ in self.seats.iter().flatten() {
+            self.return_from
+                .insert(occ.sprite.name.clone(), self.occupant_visual_pos(occ, frame));
+        }
+        self.seats.clear();
+        self.exiting.clear();
+        self.stage.clear();
+        self.last_active = None;
+        self.open_from.clear();
+        self.opening = false;
+    }
+
+    /// 首次进入互动时，把刚在普通模式里看到的立绘位置接到座位上：滑过去，而不是原地硬切。
+    fn apply_open_slide(&mut self, frame: u64, sprites: &mut [SpriteState]) {
+        if self.open_from.is_empty() {
+            return;
+        }
+        let dur = self.cfg.in_dur;
+        let mut used = false;
+        for sp in sprites.iter_mut() {
+            if sp.interactive.is_none() {
+                continue;
+            }
+            used = true;
+            let Some(&(sx, sy)) = self.open_from.get(&sp.name) else {
+                continue;
+            };
+            let dx = sx - sp.x;
+            let dy = sy - sp.y;
+            if dur > 0 && (dx.abs() > 0.01 || dy.abs() > 0.01) {
+                sp.slide = Some(SpriteSlide {
+                    start: frame,
+                    dur,
+                    dx,
+                    dy,
+                });
+                // 已有普通模式的可见立绘：只做位置滑动，不再叠默认的从画外滑入/淡入。
+                if let Some(meta) = sp.interactive.as_mut() {
+                    meta.enter_dur = 0;
+                    meta.enter_dx = 0.0;
+                }
+            }
+        }
+        if used {
+            self.open_from.clear();
+        }
+    }
+
     fn collect_sprites(&self) -> Vec<SpriteState> {
         let mut out = Vec::new();
         for occ in &self.exiting {
@@ -888,6 +981,15 @@ impl PortraitManager {
 
     /// 让 <interactive> 指令（如 clear / mirror）在非对话行上也能立刻刷新 scene.sprites
     pub fn sync_scene_sprites(&mut self, frame: u64, sprites: &mut Vec<SpriteState>) {
+        if self.opening {
+            self.open_from.clear();
+            for sp in sprites.iter().filter(|s| !s.persistent && s.alpha > 0.0) {
+                self.open_from
+                    .entry(sp.name.clone())
+                    .or_insert((sp.x, sp.y));
+            }
+            self.opening = false;
+        }
         self.prune_exited(frame);
         self.reshape(frame);
         let has_slots = self.seats.iter().any(Option::is_some) || !self.exiting.is_empty();
@@ -1202,7 +1304,9 @@ impl PortraitManager {
             for sp in it {
                 self.refresh_occupant_expression(sp);
             }
-            return self.collect_sprites();
+            let mut out = self.collect_sprites();
+            self.apply_open_slide(frame, &mut out);
+            return out;
         }
         let names: Vec<String> = sprites.iter().map(|s| s.name.clone()).collect();
         let carried: Vec<SpriteState> = self
@@ -1258,7 +1362,9 @@ impl PortraitManager {
                     self.place(i, sp, false, false, false, frame);
                 }
             }
-            return self.collect_sprites();
+            let mut out = self.collect_sprites();
+            self.apply_open_slide(frame, &mut out);
+            return out;
         }
         self.stage.clear();
         let mut rest = sprites.into_iter();
@@ -1288,7 +1394,9 @@ impl PortraitManager {
                 self.place(i, sp, false, false, false, frame);
             }
         }
-        self.collect_sprites()
+        let mut out = self.collect_sprites();
+        self.apply_open_slide(frame, &mut out);
+        out
     }
 
     /// 主角模式的固定座位：主角 0、来客 1。交替模式不限定，由调用方挑空位。
@@ -1463,9 +1571,24 @@ impl PortraitManager {
 
     pub fn apply_normal_mode(&mut self, frame: u64, sprites: &mut Vec<SpriteState>, switches: &[PortraitSwitch]) {
         self.prune_exited(frame);
+        let return_dur = self.cfg.out_dur;
+        let mut returned = false;
         let mut attached = false;
         for sp in sprites.iter_mut() {
             if !sp.persistent {
+                if let Some(&(fx, fy)) = self.return_from.get(&sp.name) {
+                    returned = true;
+                    let dx = fx - sp.x;
+                    let dy = fy - sp.y;
+                    if return_dur > 0 && (dx.abs() > 0.01 || dy.abs() > 0.01) {
+                        sp.slide = Some(SpriteSlide {
+                            start: frame,
+                            dur: return_dur,
+                            dx,
+                            dy,
+                        });
+                    }
+                }
                 sp.mirror = self.is_mirrored(&sp.name, None, sp.x);
                 if sp.primary && !switches.is_empty() && !attached {
                     sp.interactive = Some(InteractiveSpriteMeta {
@@ -1480,6 +1603,9 @@ impl PortraitManager {
             } else if self.cfg.mirror_chars.contains_key(&sp.name) {
                 sp.mirror = self.is_mirrored(&sp.name, None, sp.x);
             }
+        }
+        if returned {
+            self.return_from.clear();
         }
         // 若刚切回 normal 模式，仍在退场动画中的互动立绘补完最后一程退场帧
         for occ in &self.exiting {
@@ -1947,4 +2073,42 @@ mod tests {
         assert_eq!(yi.x, 460.0, "离主侧最远的空位是另一端");
     }
 
+    #[test]
+    fn open_and_close_slides_between_normal_positions_and_seats() {
+        let mut pm = PortraitManager::default();
+        let mut diag = Diagnostics::default();
+        // 普通模式里甲站在 x=120；打开互动后单席制左侧座位锚点是 460。
+        let mut normal = vec![mk_sprite("甲")];
+        normal[0].x = 120.0;
+        pm.apply_directive("turn,on", 100, &mut diag, 1);
+        pm.sync_scene_sprites(100, &mut normal);
+        let mut speaker = mk_sprite("甲");
+        speaker.x = 120.0;
+        let out = pm.arrange_dialog(110, vec![speaker], false, false, vec![]);
+        let a = out.iter().find(|s| s.name == "甲").unwrap();
+        assert_eq!(a.x, 460.0);
+        let slide = a.slide.as_ref().expect("进入互动应有滑动过渡");
+        assert_eq!((slide.start, slide.dur), (110, 15));
+        assert!((slide.dx - (120.0 - 460.0)).abs() < 0.01, "{slide:?}");
+        assert_eq!(a.interactive.as_ref().unwrap().enter_dur, 0, "滑动过渡不应叠加画外滑入");
+        assert!(diag.warnings.is_empty(), "warnings={:?}", diag.warnings);
+
+        // 关闭互动：记录座位位置并清空座位；下一句普通对白滑回原来的 x=120。
+        pm.apply_directive("turn,off", 200, &mut diag, 2);
+        assert!(!pm.seats.iter().any(Option::is_some), "关闭后不应保留座位");
+        let mut back = vec![mk_sprite("甲")];
+        back[0].x = 120.0;
+        pm.apply_normal_mode(210, &mut back, &[]);
+        assert!(back[0].interactive.is_none(), "普通模式不应带互动元数据");
+        let slide_back = back[0].slide.as_ref().expect("关闭互动应有回位滑动");
+        assert_eq!((slide_back.start, slide_back.dur), (210, 15));
+        assert!((slide_back.dx - (460.0 - 120.0)).abs() < 0.01, "{slide_back:?}");
+
+        // 没打开过互动（没有普通站位可记录）时，关闭不会凭空产生滑动。
+        let mut pm2 = PortraitManager::default();
+        pm2.apply_directive("turn,on", 0, &mut diag, 3);
+        let _ = pm2.arrange_dialog(10, vec![mk_sprite("乙")], false, false, vec![]);
+        pm2.apply_directive("turn,off", 50, &mut diag, 4);
+        assert!(pm2.seats.iter().all(Option::is_none));
+    }
 }

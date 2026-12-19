@@ -1164,6 +1164,25 @@
   } catch (e) { /* file:// 下可能不可用 */ }
   MW.pref = (k, v) => { try { localStorage.setItem('mw.' + k, v); } catch (e) {} };
 
+  /* ---------------- 剧本跟随播放（专业/AVG 共用） ----------------
+   * 默认开启：播放时剧本列表/卡片跟着播放头滚动并高亮当前行；
+   * 顶部【剧本跟随播放】按钮可随时关闭，方便玩家自由滚动、修改别的行。 */
+  try { S.ui.followPlay = localStorage.getItem('mw.followPlay') !== '0'; } catch (e) { S.ui.followPlay = true; }
+  MW.FollowPlay = {
+    get on() { return S.ui.followPlay !== false; },
+    set(v) {
+      S.ui.followPlay = !!v;
+      try { localStorage.setItem('mw.followPlay', S.ui.followPlay ? '1' : '0'); } catch (e) {}
+      MW.emit('follow-play', { on: S.ui.followPlay });
+    },
+    toggle() { MW.FollowPlay.set(!MW.FollowPlay.on); },
+    line() {
+      if (!S.tl) return 0;
+      const seg = MW.segAt(S.time);
+      return seg ? seg.line : 0;
+    },
+  };
+
   /* ---------------- 精灵分层语义（唯一规则源） ----------------
    * 回声工坊 Sprite 的 body/eye/mouth 三层资源键。规则与内核
    * layout::sprite_anim_meta / sprite_geom 对齐：非空、非 None/NA、非内置逻辑键。

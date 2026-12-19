@@ -1547,7 +1547,7 @@
     try { const r = await MW.api.projects(); projects = r.projects || []; books=r.rgpj||[]; } catch (e) { MW.toast(e.message,'warn'); }
     open({
       title: MW.Home.active?'打开项目':'工程', eyebrow: 'Project', size: 'wide',
-      sub: '保存到本地 projects 目录；打开不会写回 .rgpj；仅导出回声工程并确认时写回。',
+      sub: '保存为本地 projects 目录下的 .emprojects 单文件；打开不会写回 .rgpj；仅导出回声工程并确认时写回。',
       body: `<div class="form-grid">
         <div class="field"><label>工程名</label><input class="input" id="projName" value="${esc(MW.S.doc?.meta.name||'')}"></div>
         <div class="field"><label>操作</label><div class="row gap-6"><button class="btn small ghost" id="projSave">保存</button><button class="btn small ghost" id="projSaveAs">另存为</button><button class="btn small ghost" id="projNew">新建工程</button><button class="btn small ghost" id="projSample">练习稿</button></div></div>
@@ -1556,7 +1556,7 @@
       <div class="project-list smart-books">${books.map(p=>`<button class="btn ghost" data-book="${esc(p.path)}"><span>${esc(p.file)}</span>选择剧集</button>`).join('')}</div>`:''}
       <div class="section-label">本地工程<span class="line"></span></div>
       <div class="project-list">${projects.map((p) => `<div class="project-row" data-name="${esc(p.name)}">
-        <div class="pr-cover"></div><div><div class="pr-name">${esc(p.title)}</div><div class="pr-meta">${esc(p.name)} · ${p.updated ? new Date(p.updated * 1000).toLocaleDateString() : ''}</div></div>
+        <div class="pr-cover"></div><div><div class="pr-name">${esc(p.title)}</div><div class="pr-meta">${esc(p.file || p.name)}${p.format === 'legacy' ? ' · 旧版文件夹' : ''} · ${p.updated ? new Date(p.updated * 1000).toLocaleDateString() : ''}</div></div>
         <button class="btn small ghost pr-open">打开</button><button class="icon-btn" data-del="${esc(p.name)}"><svg><use href="#i-trash"/></svg></button></div>`).join('') || '<div class="empty">还没有保存过工程</div>'}</div>`,
       footer: `<button class="btn small ghost" id="projOpenRgpj"><svg><use href="#i-folder"/></svg>打开 .rgpj</button>${MW.S.source?.episode?'<button class="btn small" id="projEpisodes">切换剧集 · '+esc(MW.S.source.episode)+'</button>':''}<div class="right"><button class="btn ghost" data-close="1">关闭</button></div>`,
       mount(box) {

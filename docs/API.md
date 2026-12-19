@@ -27,8 +27,8 @@
 | GET | `/api/health` | 存活检查：`{app, ok, uptimeSec, version}` |
 | GET | `/api/bootstrap` | 首屏一次性数据：`{doc, catalog, diagnostics, summary, server, projects, source, episodes}` |
 | GET | `/api/catalog` | 效果 / 风格 / 能力 / 快捷键目录 |
-| GET | `/api/projects` | 工程库列表 `{projects:[{name,title,updated,hasScript}], rgpj:[...]}` |
-| GET | `/api/project/load?name=` | 读取已保存工程，返回 `{doc, name, mediaSource}` |
+| GET | `/api/projects` | 工程库列表 `{projects:[{name,title,updated,hasScript,format,file}], rgpj:[...]}`；单文件 `format:"emprojects"`，旧文件夹 `format:"legacy"` |
+| GET | `/api/project/load?name=` | 读取 `projects/<name>.emprojects`（兼容旧 `projects/<name>/project.json`），返回 `{doc, name, mediaSource}` |
 | GET | `/api/episodes` | 当前 `.rgpj` 的全部剧集名与当前集：`{episodes, current}` |
 | GET | `/api/asset?path=` | 读取素材字节（只读白名单校验；支持 `@/` 相对工程目录，支持 Range/HEAD） |
 | GET | `/api/media` | 当前工程的全部媒体对象（类型/参数），普通模式素材库使用 |
@@ -88,8 +88,8 @@
 
 | 方法 | 路径 | 请求 | 说明 |
 |---|---|---|---|
-| POST | `/api/project/save` | `{ name, doc, mediaSource? }` | 写入 `projects\<name>\`，返回 `{path, name}`；`mediaSource` 用于异目录另存时保持相对资源 |
-| POST | `/api/project/delete` | `{ name }` | 删除工程目录 |
+| POST | `/api/project/save` | `{ name, doc, mediaSource? }` | 写入单文件 `projects\<name>.emprojects`（JSON `{format:"emprojects",version:1,doc}`），返回 `{path, name}`；`mediaSource` 用于异目录另存时保持相对资源 |
+| POST | `/api/project/delete` | `{ name }` | 删除 `projects\<name>.emprojects`，同时清理同名旧版文件夹工程 |
 | POST | `/api/project/pack` | `{ doc? }` | 工程 + 引用素材按类型归类打包成 zip；返回 `{path, files, bytes, skipped, downloadUrl}` |
 | POST | `/api/rgpj/open` | `{ path?, episode?, inspectOnly? }` | 打开/切换回声工程剧集；正常返回 `{doc, summary, diagnostics, episodes, episode, sourcePath}`；`inspectOnly:true` 只返回 `{episodes, episode, sourcePath}` |
 

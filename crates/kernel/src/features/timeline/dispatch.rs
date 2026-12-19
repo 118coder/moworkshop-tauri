@@ -411,6 +411,7 @@ impl<'a> Sweep<'a> {
                                             color: layout::color_for(single),
                                             mirror: false,
                                             interactive: None,
+                                            slide: None,
                                             sprite_meta,
                                             curve_path,
                                             layers,

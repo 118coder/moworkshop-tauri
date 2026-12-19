@@ -190,7 +190,7 @@ frontend/index.html
   - `rgl` / `rgl-echo`：剧本导出，回声不支持的扩展行以 `# [摸工坊扩展] ...` 注释保留，可 `restore_doc_script` 还原；
   - `srt` / `csv` / `json`（`.mow.json`）/ `manifest` / `xml`（Premiere XML，按 `config.zorder` 逐层发轨）；
   - `rgpj`：仅返回内容，不写盘（真正的写回走 `/api/rgpj/save`）。
-- 保存：`MW.saveProject()` → `/api/project/save` → `save_project(dir, name, doc)`（`safe_name`，只写 `projects/`）；另存副本时若素材来源变化会走 `relink::linked_copy`。自动保存仅在有 `dirty`、非练习/示例预览时触发（`core.js` `MW.autosave`）。
+- 保存：`MW.saveProject()` → `/api/project/save` → `save_project(dir, name, doc)`（`safe_name`，只写 `projects/`），落盘为单文件 `projects/<name>.emprojects`（`{format:"emprojects",version:1,doc}`）；旧版 `projects/<name>/project.json` 文件夹仍可列出/读取，同名时优先单文件，删除时一并清理。另存副本时若素材来源目录变化会走 `relink::linked_copy`。自动保存仅在有 `dirty`、非练习/示例预览时触发（`core.js` `MW.autosave`）。
 - `.rgpj` 打开：`/api/rgpj/open` → `import_and_register`（`rgpj::import_rgpj` + 登记 `asset_roots`/`source_files`/`current_root`/`rgpj` 状态）。
 - `.rgpj` 写回：`/api/rgpj/save` 先读原文件、检查 `createOnly`、用 `rgpj::export_rgpj` 合并当前集与全局字段、`backup_rgpj` 备份，再写 `.tmp` 并重命名覆盖；备份失败即中止。
 
@@ -238,7 +238,7 @@ dialogs.js 导出成片 / MCP render / CLI render
    - 默认 zorder：`BG2,BG1,Am3,Am2,Am1,AmS,Bb,BbS`（`crates/kernel/src/domain/layers.rs` 的 `ECHO_DEFAULT_ZORDER`，由 `model.rs` 重导出）。
    - 动态立绘 `Am1`…`Am10`；一行台词最多 10 个角色（`MAX_DYNAMIC_CHARACTERS`，超过报 `E_CHAR_MAX`；原版回声仅 3 个并报 `2muchChara`，摸工坊扩展到 `Am4`…`Am10`）；常驻立绘 `AmS`/`AmS1`…`AmS8`（第 9 个报错）；气泡 `Bb`/`BbS`/`BbS1`…`BbS8`（第 9 个报错）。
    - `Config::normalized()`/`normalize_zorder()` 把缺失/空 zorder 补回声默认；`effective_zorder()` 展开旧别名并补齐 `Am4`…`Am10`；编译末尾 `assign_scene_layers()` 给每个 `SpriteState`/`BubbleState` 写入 `layer`；前端 `MW.EchoOrder` 优先读 `layer`；Premiere XML 按 `effective_zorder` 发轨。
-   - 保存/导入 `.rgpj`/`project.json` 时不得丢失自定义顺序或写出空数组。
+   - 保存/导入 `.emprojects`/`.rgpj`/旧 `project.json` 时不得丢失自定义顺序或写出空数组。
 4. **工程坐标契约**：
    - 工程画布逻辑像素为 1920×1080（`Config.width/height` 亦可配置，渲染按逻辑坐标）；鼠标/显示尺寸、DPR、窗口缩放只用于换算，绝不写回工程坐标。
    - 坐标换算唯一入口 `MW.Rules`（`fit`、`fromClient`、`localPoint`、`fixedBubble`、`textOrigin`）→ `frame-layout.js` 的 `MW.Coordinates`；原生与 WASM 实现必须一致。

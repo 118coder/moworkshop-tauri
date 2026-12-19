@@ -7,6 +7,7 @@
   let editing = null;
   let codeBaseline = null;
   let codeTouched = false;
+  let followLineNo = 0;
 
   const ICO = {
     background: 'image', animation: 'user', bubble: 'bubble', music: 'music',
@@ -39,6 +40,7 @@
       w.hidden = !w.hidden;
       if (!w.hidden) $('#scriptSearch').focus();
     });
+    $('#scriptFollowBtn')?.addEventListener('click', () => MW.FollowPlay?.toggle());
     $$('.dock-tab').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.dock)));
     $('#codeInput').addEventListener('input', onCodeInput);
     $('#codeInput').addEventListener('compositionend', onCodeInput);
@@ -75,7 +77,27 @@
       if (MW.S.ui.dock==='code' && MW.S.doc) MW.CommandZh.switchInput($('#codeInput'), MW.S.doc.rgl);
       render({soft:false});
     });
-    MW.on('mode', () => render({soft:false,jump:page?.selected!==MW.S.selection.line?MW.S.selection.line:0}));
+    MW.on('mode', () => {
+      render({soft:false,jump:page?.selected!==MW.S.selection.line?MW.S.selection.line:0});
+      syncFollowBtn();
+      if (MW.S.mode==='pro' && MW.S.playing && MW.S.ui.dock==='script') followToLine(MW.FollowPlay?.line());
+      else paintFollow();
+    });
+    MW.on('playhead-line', seg => {
+      if (!seg || MW.S.mode!=='pro' || MW.S.ui.dock!=='script') return;
+      followToLine(seg.line);
+    });
+    MW.on('playing', () => {
+      syncFollowBtn();
+      if (MW.S.playing && MW.S.mode==='pro' && MW.S.ui.dock==='script') followToLine(MW.FollowPlay?.line());
+      else paintFollow();
+    });
+    MW.on('follow-play', () => {
+      syncFollowBtn();
+      if (MW.S.playing && MW.S.mode==='pro' && MW.S.ui.dock==='script' && MW.FollowPlay?.on) followToLine(MW.FollowPlay.line());
+      else paintFollow();
+    });
+    syncFollowBtn();
     render({ soft: false });
   }
 
@@ -85,7 +107,12 @@
     $('#scriptView').hidden = mode !== 'script';
     $('#codeView').hidden = mode !== 'code';
     if (mode === 'code') renderCode();
-    else render({ soft: false });
+    else {
+      render({ soft: false });
+      if (MW.S.mode==='pro' && MW.S.playing && MW.FollowPlay?.on) followToLine(MW.FollowPlay.line());
+      else paintFollow();
+    }
+    syncFollowBtn();
     MW.Stage.resize();
   }
 
@@ -137,6 +164,7 @@
     el.outerHTML=cardHTML(row);
     const card=list.children[index-lo+1];
     card.classList.toggle('selected',line===MW.S.selection.line);
+    card.classList.toggle('follow-current', MW.S.playing && (MW.FollowPlay?.on!==false) && followLineNo===line);
     const height=card.getBoundingClientRect().height+(parseFloat(getComputedStyle(card).marginBottom)||0);
     if(height>0&&height!==row.height){
       const delta=height-row.height;row.height=height;
@@ -637,6 +665,40 @@
     if(page)page.selected=MW.S.selection.line;
     const line = MW.S.selection.line;
     $$('#scriptList .srow').forEach((el) => el.classList.toggle('selected', Number(el.dataset.line) === line));
+    paintFollow();
+  }
+
+  /* ---------------- 剧本跟随播放（专业模式） ---------------- */
+  function followEnabled() { return MW.FollowPlay?.on !== false; }
+  function syncFollowBtn() {
+    const btn = $('#scriptFollowBtn'); if (!btn) return;
+    const on = followEnabled();
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.classList.toggle('active', on);
+    btn.title = on
+      ? '剧本卡片跟着播放位置自动滚动；点一下可关闭，方便自由滚动修改'
+      : '已关闭剧本跟随播放；点一下重新开启，播放时卡片会跟着推进';
+  }
+  function paintFollow() {
+    const line = MW.S.playing && followEnabled() ? followLineNo : 0;
+    $$('#scriptList .srow').forEach(el => el.classList.toggle('follow-current', !!line && Number(el.dataset.line) === line));
+  }
+  // 播放推进时把当前台词卡稳定托在视口约三分之一处，像提词器一样逐句滚动；编辑中/筛选不到就跳过。
+  function followToLine(line) {
+    line = Number(line) || 0;
+    if (!line || !page || editing || !followEnabled() || !MW.S.playing || MW.S.mode !== 'pro' || MW.S.ui.dock !== 'script') return;
+    if (!page.rows.some(r => r.line === line)) return;
+    followLineNo = line;
+    drawPage(line);
+    const list = $('#scriptList');
+    if (!list || !list.clientHeight) { paintFollow(); return; }
+    const row = list.querySelector(`.srow[data-line="${line}"]`);
+    if (row) {
+      const r = row.getBoundingClientRect(), v = list.getBoundingClientRect();
+      const target = list.scrollTop + (r.top - v.top) - Math.max(0, (v.height - r.height) * 0.32);
+      list.scrollTop = clamp(target, 0, Math.max(0, list.scrollHeight - list.clientHeight));
+    }
+    paintFollow();
   }
 
   /** 统一定位剧本行：AVG/演出台切到专业模式卡片视图；普通模式打开剧本；专业模式确保剧本坞可见并滚动选中 */

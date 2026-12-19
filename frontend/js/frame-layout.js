@@ -113,10 +113,17 @@
     }
     return { dx, dy, scale, alphaMul, dim, blur, portrait };
   }
+  // 立绘位置过渡：从 (x+dx, y+dy) 用 dur 帧缓动滑到 (x, y)（互动开/关时普通站位<->座位）。
+  function slideState(sp,t){
+    const s=sp&&sp.slide;
+    if(!s||!(s.dur>0)||t==null)return {dx:0,dy:0};
+    const p=easeInOut((t-(s.start||0))/s.dur);
+    return {dx:(1-p)*(s.dx||0),dy:(1-p)*(s.dy||0)};
+  }
   function motion(sp,act,t){
     const matrix=new DOMMatrix();
-    const iv=ivState(sp,t);
-    const dx=(act?.dx||0)+iv.dx, dy=(act?.dy||0)+iv.dy, sc=(act?.scale||1)*(iv.scale||1), rot=act?.rot||0;
+    const iv=ivState(sp,t), sl=slideState(sp,t);
+    const dx=(act?.dx||0)+iv.dx+sl.dx, dy=(act?.dy||0)+iv.dy+sl.dy, sc=(act?.scale||1)*(iv.scale||1), rot=act?.rot||0;
     if(!dx&&!dy&&!rot&&sc===1)return matrix;
     let x=sp.x,y=sp.y;
     if(sp.fit==='natural'){
@@ -263,5 +270,5 @@
     }
     return items;
   }
-  window.MW.FrameLayout={actors,mattes,isMatte,replay,bubbles,box,animate,project,bounds,separate,separateScreen,chatOf,ivState};
+  window.MW.FrameLayout={actors,mattes,isMatte,replay,bubbles,box,animate,project,bounds,separate,separateScreen,chatOf,ivState,slideState};
 })();

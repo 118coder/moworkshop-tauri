@@ -572,10 +572,7 @@ fn run(app: &App, name: &str, args: &Value, write: bool) -> Result<Value, String
             } else {
                 doc.clone()
             };
-            fs::create_dir_all(&app.projects).map_err(|e| e.to_string())?;
-            fs::create_dir(app.projects.join(safe_name(name)))
-                .map_err(|e| format!("无法新建副本，请换名：{e}"))?;
-            json!({"path":save_project(&app.projects,name,&copy)?})
+            json!({"path":create_project(&app.projects, name, &copy)?})
         }
         _ if write => {
             if text.contains(['\r', '\n']) {

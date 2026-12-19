@@ -45,6 +45,18 @@
     30% { box-shadow: 0 0 0 4px var(--focus), var(--shadow-2); }
   }
 
+  /* 播放推进到的当前卡片：与手动选中区分，选中改别处时仍保持可见 */
+  .mw-card.follow-current {
+    background: color-mix(in srgb, var(--accent-soft) 48%, var(--bg-surface));
+    border-color: var(--accent-line);
+    box-shadow: 0 0 0 2px var(--focus), var(--shadow-1);
+  }
+  .mw-card.follow-current.selected {
+    background: color-mix(in srgb, var(--accent-soft) 80%, var(--bg-surface));
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--focus), var(--shadow-2);
+  }
+
   /* 分类色：Block 种类 → --kind-*（--k 供卡片色条 / 徽标读取） */
   .mw-card.kind-dialog { --k: var(--kind-dialog); }
   .mw-card.kind-narration { --k: var(--kind-narration); }
