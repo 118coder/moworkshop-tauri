@@ -375,5 +375,60 @@ ok("Tab 选项卡归一化：互动/全局变声/节奏音为二级菜单，含�
    and "互动·双人交替" not in rgl_editor and "全局变声 · 机器人" not in rgl_editor
    and "节奏音 · 森林语" not in rgl_editor)
 
+# ---- 契约 13：本轮 · 预览整句、多人互动、系统容器 ----
+stage_js = read(JS / "stage.js")
+kernel_dialog = read(ROOT / "crates" / "kernel" / "src" / "features" / "timeline" / "dialog.rs")
+kernel_tests = read(ROOT / "crates" / "kernel" / "src" / "features" / "timeline" / "tests.rs")
+panels_js = read(JS / "domain" / "system-panels.js")
+containers_js = read(JS / "containers.js")
+preview_js = read(JS / "features" / "stage" / "interactive-preview.js")
+index_html = read(ROOT / "frontend" / "index.html")
+layout_css = read(ROOT / "frontend" / "css" / "core" / "layout" / "containers.css")
+comp_css = read(ROOT / "frontend" / "css" / "components" / "containers.css")
+ok("右键预览取整句显示完的帧，定位与播放回到句首",
+   "function bubbleFullFrame" in stage_js and "bubbleFullFrame(b, seg)" in stage_js
+   and "整句预览帧" in stage_js and "句首帧" in stage_js
+   and "MW.seekFrame?.(info.start ?? info.frame)" in stage_js
+   and "整句画面" in rgl_editor)
+ok("互动指令一路 Tab：键 → 值 → 下一个键",
+   all(x in rgl_editor for x in ("case 'interactive_params':", "case 'interactive_value':",
+                                 "case 'interactive_next':", "function ivKeys(", "function ivValues("))
+   and "const IV_TURNS" in rgl_editor and "['三人交替', 'turn3']" in rgl_editor
+   and "['五人交替', 'turn5']" in rgl_editor)
+ok("多人交替内核：turn3…turn10、N 座位、开场规则与同句多人入座",
+   "MAX_INTERACTIVE_SEATS" in kernel_interactive and "pub fn parse_turn_seats" in kernel_interactive
+   and "pub fn arrange_dialog" in kernel_interactive and "fn seat_sign" in kernel_interactive
+   and "fn pick_free_seat" in kernel_interactive and "fn host_seat_for" in kernel_interactive
+   and "arrange_dialog(" in kernel_dialog and "let mixed =" in kernel_dialog
+   and "mixed_line_waits_until_two_portraits_are_on_stage" in kernel_interactive
+   and "new_speaker_engages_with_someone_already_on_stage" in kernel_interactive
+   and "three_seat_turn_spreads_then_replaces_the_quietest" in kernel_interactive
+   and "interactive_waits_for_two_portraits_then_seats_three" in kernel_tests)
+ok("多人交替映射：三人～十人交替五语言词条、首位站位与面板一致",
+   all(x in cmd_langs for x in ("'三人交替'", "'十人交替'", "'首位站位'"))
+   and "turn10:'十人交替'" in cmd_zh and "const turnKeys" in cmd_zh
+   and "turnLike ? turnKeys : null" in cmd_zh)
+ok("互动面板默认值与内核 InteractiveConfig::default() 一致",
+   all(x in kernel_interactive for x in ("rate: 65.0,", "dur: 15,", "back: 45.0,", "down: 30.0,",
+                                         "in_dur: 15,", "out_dur: 15,", "dist: 64.0,", "seats: 2,"))
+   and all(x in panels_js for x in ("'rate', '弱化幅度', 65", "'dur', '切换时长', 15", "'back', '后退距离', 45",
+                                    "'down', '下沉距离', 30", "'in_dur', '入场时长', 15", "'out_dur', '退场时长', 15",
+                                    "'dist', '滑入距离', 64", "MAX_SEATS = 10")))
+ok("系统容器：系统分类、面板、示意预览、还原默认与写入剧本",
+   all(x in containers_js for x in ("'rackAdd:'+SYS", "function sysDetails", "sysReset", "sysWrite",
+                                    "cr-sys-reset", "还原默认", "写入剧本", "来自剧本"))
+   and all(x in panels_js for x in ("'interactive.' + cmd", "id: 'sound.voice'", "id: 'sound.beat'",
+                                    "e.timing === 'persist'", "defaultsOf", "changedKeys", "describe", "match:"))
+   and "MW.FrameLayout.ivState" in preview_js and "MW.InteractivePreview = { create" in preview_js
+   and "js/domain/system-panels.js" in index_html and "js/features/stage/interactive-preview.js" in index_html
+   and index_html.index("js/domain/system-panels.js") < index_html.index("js/containers.js")
+   and "cr-sys-params" in layout_css and "cr-sys-line" in comp_css
+   and (ROOT / "tools" / "test_system_containers.py").is_file())
+
+ok("首页最近项目按工程归并：.rgpj 一行、本地副本并入、纯本地工程各集合并",
+   all(x in read(JS / "project-home.js") for x in ("function slotName(", "function slotParts(", "function rows(",
+                                                    "?.base===slot.base", "rows,slotName,slotParts"))
+   and "首页最近项目按工程归并" in read(ROOT / "tools" / "test_system_containers.py"))
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

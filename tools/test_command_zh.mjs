@@ -106,6 +106,28 @@ for(const [code,expected] of [
   assert.equal(z.show('<interactive:off>:'),expected,code+' 退出互动模式映射');
   assert.equal(z.read(expected),'<interactive:off>:',code+' 退出互动模式回译');
 }
+// ---- 多人交替：三人到十人，五种语言都要能显示并原样回译 ----
+z.setLanguage('zh-CN',{emit:false});
+assert.equal(z.show('<interactive:turn3>:weaken=blur,back=60'),'<互动:三人交替>:弱化=模糊,后退距离=60');
+assert.equal(z.read('<互动:三人交替>:弱化=模糊,后退距离=60'),'<interactive:turn3>:weaken=blur,back=60');
+assert.equal(z.show('<interactive:turn10>:'),'<互动:十人交替>:');
+assert.equal(z.show('<interactive:turn3>:major=right'),'<互动:三人交替>:首位站位=右');
+assert.equal(z.read('<互动:三人交替>:首位站位=右'),'<interactive:turn3>:major=right');
+for (const [code, third] of [
+  ['zh-CN','<互动:三人交替>:'], ['zh-TW','<互動:三人交替>:'], ['ja','<インタラクティブ:三人交互>:'], ['ko','<인터랙티브:3인 교대>:'],
+]) {
+  z.setLanguage(code,{emit:false});
+  assert.equal(z.show('<interactive:turn3>:'), third, code + ' 三人交替映射');
+  assert.equal(z.read(third), '<interactive:turn3>:', code + ' 三人交替回译');
+  for (let n = 3; n <= 10; n++) {
+    const line = `<interactive:turn${n}>:major=right`;
+    const shown = z.show(line);
+    assert.equal(z.read(shown), line, code + ` turn${n} 回译失败：` + shown);
+    assert.ok(!/[：，〈〉]/.test(shown), code + ' 多人交替显示应保持英文符号：' + shown);
+  }
+}
+z.setLanguage('raw',{emit:false});
+assert.equal(z.show('<interactive:turn6>:'),'<interactive:turn6>:');
 const punct=['<background>:snow','<set:speech_speed>:220','<interactive:host>:host=甲,major=left'].join(String.fromCharCode(10));
 for(const code of ['zh-CN','zh-TW','ja','ko']) {
   z.setLanguage(code,{emit:false});

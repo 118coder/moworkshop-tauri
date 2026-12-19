@@ -1,0 +1,181 @@
+/* 互动面板的示意预览：用示例立绘摆出 N 个座位，按当前参数演示「谁在说话、其余怎么退后」。
+ * 位移、透明、变暗、模糊全部取自舞台同一条公式 MW.FrameLayout.ivState；座位锚点、朝向和
+ * 发言权交接的状态迁移与内核 interactive.rs 保持一致，所以预览里看到的就是正式演出的样子。 */
+(function (MW) {
+  'use strict';
+  const W = 1920, H = 1080, MID = 960;
+  const CN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+  // 工程里一个角色都没有时的示例立绘（程序内置的四张）。
+  const SAMPLES = ['liu-normal', 'cui-normal', 'liu-angry', 'cui-cold'];
+  const PERIOD = 84; // 每隔多少帧换一个人说话，约 2.8 秒
+  const images = new Map();
+
+  // 与内核 anchor_x / seat_sign 相同：从主侧一端均匀排到另一侧，主侧在右时整体镜像。
+  function anchor(seat, n, major) {
+    const x = 460 + 1000 * (n <= 1 ? 0 : seat / (n - 1));
+    return major === 'right' ? 1920 - x : x;
+  }
+  function sign(seat, n, major) {
+    let t = n <= 1 ? 0.5 : seat / (n - 1);
+    if (major === 'right') t = 1 - t;
+    return Math.abs(t - 0.5) < 1e-9 ? 0 : t < 0.5 ? -1 : 1;
+  }
+  // 优先用工程里角色的默认立绘，不够时用内置示例补齐。
+  function portraits(count) {
+    const summary = MW.S?.summary || {};
+    const mine = (summary.characters || [])
+      .map((c) => c.portraits?.default || c.portraits?.[c.subtype] || summary.mediaAssets?.[c.animation])
+      .filter((k) => k && k !== 'NA');
+    const unique = mine.filter((k, i) => mine.indexOf(k) === i);
+    return Array.from({ length: count }, (_, i) => unique[i] || SAMPLES[i % SAMPLES.length]);
+  }
+  function image(key, redraw) {
+    let rec = images.get(key);
+    if (!rec) {
+      const img = new Image();
+      rec = { img, ready: false };
+      img.onload = () => { rec.ready = true; redraw(); };
+      img.onerror = () => { rec.failed = true; };
+      img.src = MW.assetURL(key.replace(/^char:/, ''));
+      images.set(key, rec);
+    }
+    return rec;
+  }
+
+  function create(canvas, spec) {
+    const host = !!spec.host, count = Math.max(1, spec.seats || 2);
+    const keys = portraits(count), fps = () => MW.S?.tl?.fps || 30;
+    let params = {}, speaker = 0, epoch = 0, time = 0, last = 0, raf = 0, running = false;
+    const state = keys.map((portrait, i) => ({
+      portrait, role: i === 0 ? 'active' : 'inactive', wasActive: false,
+      stateStart: 0, stateDur: 0, enterStart: 0, enterDur: 15, exitStart: 0, exitDur: 0,
+    }));
+    const major = () => (params.major === 'right' ? 'right' : 'left');
+    const num = (key, fallback) => (Number.isFinite(+params[key]) ? +params[key] : fallback);
+
+    function meta(i) {
+      const s = state[i], sg = sign(i, count, major());
+      return {
+        role: s.role, wasActive: s.wasActive, weaken: params.weaken || 'dim', weakenRate: num('rate', 65),
+        backDx: sg * num('back', 45), downDy: num('down', 30),
+        enterStart: s.enterStart, enterDur: s.enterDur, enterDx: sg * num('dist', 64),
+        stateStart: s.stateStart, stateDur: s.stateDur,
+        exitStart: s.exitStart, exitDur: s.exitDur, exitDx: sg * num('dist', 64), switches: [],
+      };
+    }
+    // 换人说话：状态迁移与内核 seat_speaker 一致（退场式弱化时先滑出，再开口时重新滑入）。
+    function handOver(next, t) {
+      const dur = num('dur', 15), inDur = num('in_dur', 15), outDur = num('out_dur', 15);
+      state.forEach((s, i) => {
+        if (i === next) {
+          const wasActive = s.role === 'active', wasOut = s.role === 'exiting';
+          if (wasOut) { s.enterStart = t; s.enterDur = inDur; }
+          s.role = 'active';
+          if (!wasActive) { s.stateStart = t; s.stateDur = dur; } else s.stateDur = 0;
+          s.wasActive = !wasOut && s.wasActive;
+          s.exitStart = 0; s.exitDur = 0;
+        } else if (s.role === 'active') {
+          if (params.weaken === 'exit') { s.role = 'exiting'; s.exitStart = t; s.exitDur = Math.max(1, outDur); }
+          else { s.role = 'inactive'; s.wasActive = true; s.stateStart = t; s.stateDur = dur; }
+        }
+      });
+      speaker = next;
+    }
+
+    function paint(g) {
+      const grad = g.createLinearGradient(0, 0, 0, H);
+      grad.addColorStop(0, '#1f2a37');
+      grad.addColorStop(1, '#0d1117');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, W, H);
+      g.fillStyle = 'rgba(237,231,218,.06)';
+      g.fillRect(0, H - 150, W, 150);
+      g.strokeStyle = 'rgba(237,231,218,.14)';
+      g.setLineDash([10, 12]);
+      g.beginPath();
+      g.moveTo(MID, 0);
+      g.lineTo(MID, H);
+      g.stroke();
+      g.setLineDash([]);
+    }
+    function drawSeat(g, i, t) {
+      const sp = { portrait: keys[i], x: anchor(i, count, major()), interactive: meta(i) };
+      const st = MW.FrameLayout.ivState(sp, t);
+      const name = host ? (i === 0 ? '主角' : '来客') : '座位' + (CN[count] || count);
+      const x = sp.x + st.dx, y = H + st.dy;
+      if (st.alphaMul > 0.01) {
+        const rec = image(keys[i], draw), img = rec.ready ? rec.img : null;
+        const h = 860, w = img ? img.naturalWidth * h / img.naturalHeight : 360;
+        g.save();
+        g.globalAlpha = st.alphaMul;
+        g.filter = `brightness(${st.dim})${st.blur > 0.2 ? ` blur(${st.blur}px)` : ''}`;
+        if (img) g.drawImage(img, x - w / 2, y - h, w, h);
+        else {
+          g.fillStyle = 'rgba(237,231,218,.16)';
+          g.beginPath();
+          g.roundRect(x - w / 2 + 24, y - h, w - 48, h - 10, 22);
+          g.fill();
+        }
+        g.restore();
+      }
+      g.save();
+      g.globalAlpha = Math.max(0.3, Math.min(1, st.alphaMul));
+      g.font = '600 30px "PingFang SC","Microsoft YaHei",sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = i === speaker ? '#ffe08a' : 'rgba(237,231,218,.6)';
+      g.fillText(name + (i === speaker ? ' · 说话' : ''), sp.x, H - 36);
+      g.restore();
+    }
+    function draw(t) {
+      const g = canvas.getContext('2d');
+      if (!g) return;
+      const k = canvas.width / W;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, canvas.width, canvas.height);
+      g.save();
+      g.scale(k, k);
+      paint(g);
+      // 说话的人最后画，站在最前面。
+      for (const i of state.map((_, i) => i).sort((a, b) => Number(a === speaker) - Number(b === speaker))) drawSeat(g, i, t);
+      g.restore();
+    }
+    function frame(now) {
+      if (!running) return;
+      const dt = last ? Math.min(64, now - last) : 0;
+      last = now;
+      time += (dt * fps()) / 1000;
+      if (count > 1 && time - epoch >= PERIOD) {
+        epoch = time;
+        handOver(host ? (speaker === 0 ? 1 : 0) : (speaker + 1) % count, time);
+      }
+      draw(time);
+      raf = requestAnimationFrame(frame);
+    }
+    return {
+      set(next) {
+        params = next || {};
+        if (!running) draw(time);
+      },
+      // 直接看某个人说话时的样子
+      jump(i) {
+        epoch = time;
+        handOver(Math.max(0, Math.min(count - 1, +i || 0)), time);
+        if (!running) draw(time);
+      },
+      start() {
+        if (running || !canvas) return;
+        running = true;
+        last = 0;
+        raf = requestAnimationFrame(frame);
+      },
+      stop() {
+        running = false;
+        cancelAnimationFrame(raf);
+      },
+      get speaker() { return speaker; },
+    };
+  }
+
+  MW.InteractivePreview = { create, anchor, sign, portraits };
+})(window.MW);

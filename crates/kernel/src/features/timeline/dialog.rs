@@ -473,14 +473,18 @@ impl<'a> Sweep<'a> {
                 &resolved_switches,
             );
         } else {
-            let speaker_sprite = built_sprites.into_iter().next();
-            let slot_sprites = self.interactive.build_turn_or_host_sprites(
+            // 这一句里有人没有立绘（如「[旁白,小明]」）时，互动模式不在这一句开场，见 arrange_dialog。
+            let mixed = characters
+                .iter()
+                .any(|cr| !built_sprites.iter().any(|s| s.name == cr.name));
+            let arranged = self.interactive.arrange_dialog(
                 stmt_start,
-                speaker_sprite,
+                built_sprites,
+                mixed,
                 built_explicit_pos,
                 resolved_switches,
             );
-            for sp in slot_sprites {
+            for sp in arranged {
                 self.scene.sprites.push(sp);
             }
         }

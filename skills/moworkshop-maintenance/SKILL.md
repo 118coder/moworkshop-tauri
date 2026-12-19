@@ -307,6 +307,15 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 - 专项入口为 `tools/test_editor_fixes.py` 内的 `test_viewport_stability`、`test_sound_magic`、`test_sound_headers`，`tools/test_movie.py` 内的 `check_sound_magic`，Rust 用 `sound_headers_keep_dialogue_and_line_numbers`。新版本云端须在同一提交重建程序与 WASM，直接用原稿验证新 CLI。详见[声音和滚动交接](../../交接文档/交接文档-20261219-音效魔术与滚动.md)。
 
 
+### 2026-12-19 · 预览整句、多人互动座位与系统容器
+
+- **右键预览整句**：`stage.js` 的 `resolveLineFrame` 用 `bubbleFullFrame` 算出「逐字/逐行放完」的那一帧（不早于原来的行内位置，不超过句尾），返回 `{frame, start}`；`showLinePreview` 用 `frame` 画、标题写「句首帧 / 整句预览帧」，按钮跳转和播放一律用 `start`。
+- **互动一路 Tab**：`rgl-editor.js` 的 `contextOf` 增加 `interactive_value`（停在 `键=`）与 `interactive_next`（填完一个值后给剩余键，带前导逗号）；`ivKeys/ivValues` 是唯一的键表与值表，数值参数第一项是系统默认值。
+- **多人互动**：内核 `interactive.rs` 从左右两槽改为 N 座位（`turn`＝双人，`turn3`…`turn10`，`MAX_INTERACTIVE_SEATS=10`；主角模式固定两座）。座位从主侧均匀排到另一侧（锚点 460…1460），`seat_sign` 按座位序号判断朝向（原图模式的中座锚点不在 960，不要按坐标判方向）。新角色坐离最近发言者最远的空位，满座时最久没发言的让位。**开场规则**（`arrange_dialog`）：没有座位上的角色时，与无立绘者同句（`[KP,角色]`）或只凑得出一个有立绘角色 → 不进排位、按普通模式原样站预设位置；两人同场（同句两个有立绘者，或新角色开口时场上已有另一位）才开场；已开场后同句其余有立绘者直接入座候场，不再被丢掉。
+- **系统容器**：容器设置新增「系统容器」分类，面板定义在 `domain/system-panels.js`（`MW.SystemPanels`），示意预览在 `features/stage/interactive-preview.js`（复用 `MW.FrameLayout.ivState`）。系统容器不进时间轴、不进 `<compose>` 模板数据，对应剧本里一行系统指令：互动面板（主角模式、双人～十人交替，含示意图与「说话者」切换）、声音面板（全局变声带预设联动、节奏音）、效果目录里 `timing==='persist'` 的项自动生成面板（画面滤镜/氛围/持续镜头/粒子天气）。面板有「还原默认」（互动的默认值与内核 `InteractiveConfig::default` 一致，由 `contract_review.py` 对照）和「写入剧本 / 写回第 N 行」；选中剧本里的系统指令行会自动带出绑定该行的面板（卡片标「来自剧本」），选走即收起。
+- 相关契约：`contract_review.py` 契约 13；浏览器回归 `tools/test_system_containers.py`；`docs/指令语言映射表.md` 在交替模式下把 `major` 显示为「首位站位」（主角模式仍为「主角侧」）。
+- **首页最近项目按工程归并**：`project-home.js` 的 `rows()` 一个工程一行——`.rgpj` 按规范化路径一行（记「上次打开的集」用于续开）；本地存档副本名「标题·集名·哈希」（与 `core.js::localSlot` 同一 FNV 算法）对得上来源工程就并入、不另起一行；纯本地工程的各集存档按标题合并。`remember` 写入时同样归并。
+
 ### 5.1 图层 / 槽位真值（Echo 基准）
 
 - 默认 zorder：`BG2, BG1, Am3, Am2, Am1, AmS, Bb, BbS`（`crates/kernel/src/domain/layers.rs` `ECHO_DEFAULT_ZORDER`，`model.rs` 重导出）。`Config::default()`/`parse_doc`/`rgpj.rs`/server 保存读取都归一：空/缺失补回声默认，显式自定义顺序原样保留，不写空数组。

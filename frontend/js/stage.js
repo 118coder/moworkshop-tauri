@@ -2711,6 +2711,24 @@
       ctx=dest.getContext('2d',{alpha:transparentMode});draw(t);
     }finally{ctx=savedCtx;renderScale=oldScale;lastSeg=oldSeg;proofing=false;suppressText=false;transparentMode=false;activeLayers=savedLayers;Object.assign(S,saved);}
   }
+  // 右键预览要看到整句：算出这句气泡的文字全部露出来的最早帧。
+  // 逐字 / 逐行按「每字帧数」累加，全部显示等效果帧；排版行数取真实的 bubblePlan，量不了时退回字数。
+  let measureCtx = null;
+  function bubbleFullFrame(b, seg) {
+    const start = b.startFrame ?? seg.stmtStart ?? seg.start;
+    const effect = b.effect || '';
+    if (!(effect === 'all' || effect.startsWith('w2w') || effect === 'l2l')) return start;
+    const step = Math.max(1, (b.effectFrames == null ? 5 : b.effectFrames) || 5);
+    let shown = 0;
+    if (!measureCtx) measureCtx = makeCanvas(W, H).getContext('2d');
+    try {
+      const lines = bubblePlan(measureCtx, b).lines;
+      shown = effect === 'l2l' ? lines.length : lines.reduce((n, l) => n + l.chars.length, 0);
+    } catch (err) {
+      shown = effect === 'l2l' ? String(b.text || '').split('\n').length : Array.from(MW.plain(b.text || '')).length;
+    }
+    return start + (b.effectDelay || 0) + Math.max(1, shown) * step;
+  }
   // 只在以下条件都成立时才沿用像素。时间仍逐帧推进；动画、镜头、演出、
   // 动图、转场或依赖未知时绝不猜测。逐字/逐行只沿用至下一个显字边界。
   function staticUntil(frame, seg, t) {
@@ -3864,8 +3882,18 @@
       const s0 = seg.stmtStart ?? seg.start ?? 0;
       const s1 = seg.stmtEnd ?? seg.end ?? s0;
       const span = Math.max(0, s1 - s0);
-      const frame = span > 0.2 ? Math.min(s1 - 0.05, s0 + Math.min(18, span * 0.6)) : s0;
-      return { seg, frame, exact: seg.line === n };
+      const mid = span > 0.2 ? s0 + Math.min(18, span * 0.6) : s0;
+      // frame：这句气泡文字全部露出来之后的一帧（不早于原来的行内位置，不超过句尾），预览用它。
+      // start：句首帧，跳转和播放都从这里开始，不能停在预览那一帧。
+      let full = -Infinity;
+      for (const b of seg.scene?.bubbles || []) {
+        if (!b.persistent && b.chatHistory == null && b.text) full = Math.max(full, bubbleFullFrame(b, seg));
+      }
+      const cap = Math.max(s0, s1 - 1 / (MW.S.tl?.fps || 30));
+      const frame = Number.isFinite(full)
+        ? Math.min(cap, Math.max(Math.min(mid, cap), full + 1))
+        : Math.min(s1 - 0.05, mid);
+      return { seg, frame, start: s0, exact: seg.line === n };
     },
     showLinePreview(lineNo, opts = {}) {
       let box = document.querySelector('#rglLinePreview');
@@ -3901,10 +3929,10 @@
       const fps = MW.S.tl?.fps || 30;
       const text = MW.getLine ? MW.getLine(n) : '';
       const metaText = info.seg
-        ? `${info.exact ? '' : `延续第 ${info.seg.line} 行 · `}帧 ${Math.round(info.frame)} · ${fmtTime(info.frame, fps)}`
+        ? `${info.exact ? '' : `延续第 ${info.seg.line} 行 · `}句首帧 ${Math.round(info.start)} · 整句预览帧 ${Math.round(info.frame)} · ${fmtTime(info.frame, fps)}`
         : '暂无画面段';
       const pinned = opts.pinned !== false;
-      box._previewState = { lineNo: n, frame: info.frame, pinned, onClose: opts.onClose || null };
+      box._previewState = { lineNo: n, frame: info.frame, start: info.start, pinned, onClose: opts.onClose || null };
       box.classList.toggle('pinned', pinned);
       box.innerHTML = `
         <div class="lp-head">
@@ -3933,7 +3961,8 @@
           MW.Stage.hideLinePreview();
           if (MW.S.mode === 'normal' && MW.setMode) await MW.setMode('pro');
           MW.selectLine?.(n, { seek: false });
-          if (info.seg) MW.seekFrame?.(info.frame);
+          // 定位与播放都从句首开始；预览那一帧只是为了看清整句。
+          if (info.seg) MW.seekFrame?.(info.start ?? info.frame);
           if (act === 'play') MW.play?.();
         };
       });
