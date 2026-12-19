@@ -7,7 +7,7 @@
 - **用 `py -3 -B` 启动 Python**（`-B` 避免生成 `__pycache__`；本机 `python` 可能不是同一个解释器或不可用）。
 - **构建时设置纯 ASCII 的 `CARGO_TARGET_DIR`**（例如 `E:\moworkshop-build\target`），避免中文路径下 MinGW `ld` 链接失败；`tools/check.py` 未设置时会自动探测 `~/.cargo-target-mw` / `%LOCALAPPDATA%\moworkshop-target`。
 - **`MW_TEST_SERVER` 必须指向当前版本**，例如：
-  - 最新便携版：`E:/网页小工具/摸工坊/bin/摸工坊-模块化架构-20261218/moworkshop-server.exe`
+  - 最新便携版：`E:/网页小工具/摸工坊/bin/摸工坊-预览整句与BGM对齐-20261219/moworkshop-server.exe`
   - 或 `tools/check.py --build-server` 刚生成的 `bin/moworkshop-server.exe`
   - 不要指向已删除的旧 `bin/摸工坊-*` 目录或旧版 exe。
 - **`MW_TEST_FRONTEND`** 默认与服务端配套：`tools/release_paths.py` 会选 `bin/` 下最新的 `摸工坊-*` 目录（必须同时含 `moworkshop-server.exe` 与 `frontend/`，按目录日期 → `build-manifest.json` 的 `cloudRun` → mtime → 名称确定性排序）；环境变量优先级最高。未设置且无发布目录时，前端回退仓库 `frontend/`。

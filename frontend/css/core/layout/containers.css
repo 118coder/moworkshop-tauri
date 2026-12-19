@@ -68,14 +68,26 @@ body[data-cm-page=rack] #composer #cmRack{display:grid;grid-column:1/-1;grid-tem
 #cmRack .cr-sys-preview canvas{width:100%;aspect-ratio:16/9;display:block}
 #cmRack .cr-sys-speaker{display:flex;flex-wrap:wrap;gap:6px}
 #cmRack .cr-sys-speaker button{min-width:34px;height:30px;padding-inline:8px;justify-content:center}
-#cmRack .cr-sys-params{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin:0;padding:2px 0 0;border:0;min-width:0}
-#cmRack .cr-sys-params>label{display:grid;gap:5px;min-width:0}
+#cmRack #crDetails{gap:12px}
+#cmRack .cr-sys-section{display:grid;gap:10px;min-width:0;padding:13px 13px 12px}
+#cmRack .cr-sys-section-head{display:flex;align-items:baseline;gap:8px;min-width:0}
+#cmRack .cr-sys-section-head h4{margin:0;flex:none}
+#cmRack .cr-sys-section-head small{flex:none}
+#cmRack .cr-sys-section-head [data-sys-state]{margin-left:auto;min-width:0;text-align:right;overflow-wrap:anywhere}
+#cmRack .cr-sys-basic{display:grid;gap:8px}
+#cmRack .cr-sys-name{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0}
+#cmRack .cr-sys-params{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0;padding:0;border:0;min-width:0}
+#cmRack .cr-sys-params>label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;min-width:0;align-content:start}
 #cmRack .cr-sys-params>label.wide{grid-column:1/-1}
-#cmRack .cr-sys-params>label>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#cmRack .cr-sys-params :is(input,select){width:100%;height:34px;min-width:0;box-sizing:border-box}
+#cmRack .cr-sys-params>label>span{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cmRack .cr-sys-params :is(input,select){display:block;width:100%;height:36px;min-width:0;box-sizing:border-box}
 #cmRack .cr-sys-params input[type=color]{padding:3px}
-#cmRack .cr-sys-doc,#cmRack .cr-sys-note,#cmRack .cr-sys-state{margin:0}
-#cmRack .cr-sys-line{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px}
+#cmRack .cr-sys-extra label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;min-width:0}
+#cmRack .cr-sys-extra label>span{display:block}
+#cmRack .cr-sys-extra input{display:block;width:100%;height:36px;min-width:0;box-sizing:border-box}
+#cmRack .cr-sys-output{display:grid;gap:8px}
+#cmRack .cr-sys-doc,#cmRack .cr-sys-note,#cmRack .cr-sys-hint,#cmRack .cr-sys-state{margin:0}
+#cmRack .cr-sys-line{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:11px 12px}
 #cmRack .cr-sys-ops{display:flex;flex-wrap:wrap;gap:8px}
 #cmRack .cr-sys-ops button{flex:1 1 140px;height:38px;padding-inline:12px}
 #cmRack .cr-sys-more{margin:0}

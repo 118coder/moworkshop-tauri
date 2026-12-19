@@ -71,12 +71,24 @@
       return `<div class="cr-prophead"><b>系统设置</b><span class="grow"></span>${btn('rackCopy','','copy','','复制这个容器')}${btn('rackDelete','','trash','','移除容器')}</div>
         ${spec?`<div class="cr-sys-preview"><canvas width="640" height="360" data-sys-canvas aria-label="互动座位示意预览"></canvas>
           <div class="cr-sys-speaker" role="group" aria-label="预览里让谁说话">${Array.from({length:seats},(_,i)=>`<button type="button" data-cm="sysSpeaker:${l.id}:${i}" aria-pressed="${i===previewSpeaker}" title="看${spec.host?(i===0?'主角':'来客'):'座位 '+(i+1)}说话时的样子">${i+1}</button>`).join('')}</div></div>`:''}
-        <label>名称<input id="crName" value="${esc(l.name)}" maxlength="54"></label>
-        <p class="cr-sys-doc">${esc(l.panel.doc)}</p>
-        <fieldset class="cr-sys-params">${l.panel.params.map(p=>sysField(l,p)).join('')}</fieldset>
-        <p class="cr-sys-state" data-sys-state></p>
-        <code class="cr-sys-line" data-sys-line></code>
-        <p class="cr-sys-note">${l.line?`绑定第 ${l.line} 行，写入会原地替换这一行。`:'写入位置：剧本当前选中行之后。'}系统容器不占时间轴，也不随模板保存。</p>
+        <section class="cr-sys-section cr-sys-basic">
+          <label class="cr-sys-name"><span>名称</span><input id="crName" value="${esc(l.name)}" maxlength="54"></label>
+          <p class="cr-sys-doc">${esc(l.panel.doc)}</p>
+        </section>
+        <section class="cr-sys-section">
+          <div class="cr-sys-section-head"><h4>参数</h4><small>${l.panel.params.length} 项</small></div>
+          <fieldset class="cr-sys-params">${l.panel.params.map(p=>sysField(l,p)).join('')}</fieldset>
+        </section>
+        ${l.panel.extra?`<section class="cr-sys-section cr-sys-extra">
+          <div class="cr-sys-section-head"><h4>自定义附加指令</h4><small>可选</small></div>
+          <label class="wide"><span>附加参数</span><input data-sys-extra value="${esc(l.extra||'')}" placeholder="例如 key=值，多个用逗号分隔" title="原样跟在系统指令后面；和系统自带参数同名时以系统参数为准"></label>
+          <p class="cr-sys-hint">系统参数优先，同名的附加项会被忽略；「还原默认」不会清掉这里。</p>
+        </section>`:''}
+        <section class="cr-sys-section cr-sys-output">
+          <div class="cr-sys-section-head"><h4>将写入的指令</h4><span class="cr-sys-state" data-sys-state></span></div>
+          <code class="cr-sys-line" data-sys-line></code>
+          <p class="cr-sys-note">${l.line?`绑定第 ${l.line} 行，写入会原地替换这一行。`:'写入位置：剧本当前选中行之后。'}系统容器不占时间轴，也不随模板保存。</p>
+        </section>
         <div class="cr-sys-ops">
           <button type="button" class="cr-sys-reset" data-cm="sysReset:${l.id}" title="把全部参数恢复成系统预设值">${icon('refresh')}还原默认</button>
           ${btn('sysWrite:'+l.id,l.line?`写回第 ${l.line} 行`:'写入剧本','send','primary',l.line?'原地替换剧本里的这一行':'在剧本当前选中行之后写入这一行系统指令')}
@@ -87,19 +99,20 @@
     // 参数改动后原地刷新：状态、指令预览、还原按钮和示意预览，不重建整块面板（输入框不丢焦点）。
     function updateSys(l){
       if(!SP()||!l)return;
-      const changed=SP().changedKeys(l.panel,l.p),box=$('#crDetails'),st=box?.querySelector('[data-sys-state]');
+      const changed=SP().changedKeys(l.panel,l.p),extra=String(l.extra||'').trim(),box=$('#crDetails'),st=box?.querySelector('[data-sys-state]');
       if(!st)return;
-      st.textContent=changed.length?`已调整 ${changed.length} 项：${changed.map(k=>l.panel.params.find(p=>p.key===k)?.name||k).join('、')}`:'系统默认值';st.classList.toggle('adjusted',changed.length>0);
+      st.textContent=(changed.length?`已调整 ${changed.length} 项：${changed.map(k=>l.panel.params.find(p=>p.key===k)?.name||k).join('、')}`:'系统默认值')+(extra?'（另含自定义附加）':'');
+      st.classList.toggle('adjusted',changed.length>0||!!extra);
       box.querySelector('.cr-sys-reset')?.toggleAttribute('disabled',!changed.length);
       const card=$(`[data-container="${l.id}"]`);
       if(card)card.querySelector('button>small').textContent=label(l);
       const gen=++lineGen,code=box.querySelector('[data-sys-line]');
-      Promise.resolve().then(()=>l.panel.lineOf(l.p)).then(line=>{if(gen===lineGen&&code?.isConnected)code.textContent=MW.CommandZh.show(line);}).catch(()=>{});
+      Promise.resolve().then(()=>l.panel.lineOf(l.p,l.extra||'')).then(line=>{if(gen===lineGen&&code?.isConnected)code.textContent=MW.CommandZh.show(line);}).catch(()=>{});
       live?.set(l.p);
     }
     async function write(l){
       if(!l)return;
-      const line=await l.panel.lineOf(l.p),lines=MW.lines?MW.lines():MW.S.doc.rgl.split('\n');
+      const line=await l.panel.lineOf(l.p,l.extra||''),lines=MW.lines?MW.lines():MW.S.doc.rgl.split('\n');
       if(l.line&&MW.getLine(l.line)===l.raw){
         await MW.mutateScript(a=>{a[l.line-1]=line;return a;},`更新系统设置：${l.name}`,{select:l.line});
         l.raw=line;MW.toast(`已更新第 ${l.line} 行`,'ok');
@@ -123,7 +136,7 @@
         const hit=await SP().match(raw).catch(()=>null);
         if(gen!==bindGen)return;
         if(hit&&!systems.some(s=>s.panel.id===hit.panel.id&&s.line===line)){
-          const made={id:SYS_ID+(++seq),type:SYS,panel:hit.panel,name:hit.panel.name,p:hit.values,line,raw:hit.raw,auto:true};
+          const made={id:SYS_ID+(++seq),type:SYS,panel:hit.panel,name:hit.panel.name,p:hit.values,extra:hit.extra||'',line,raw:hit.raw,auto:true};
           systems.push(made);focus=made.id;
         }
       }
@@ -213,7 +226,7 @@
         case 'sysBack':picking=null;break;
         case 'sysPick':{
           const panel=SP().get(arg);if(!panel)break;
-          const made={id:SYS_ID+(++seq),type:SYS,panel,name:panel.name,p:SP().defaultsOf(panel),line:0,raw:'',auto:false};
+          const made={id:SYS_ID+(++seq),type:SYS,panel,name:panel.name,p:SP().defaultsOf(panel),extra:'',line:0,raw:'',auto:false};
           systems.push(made);reset(made.id);MW.toast(`已添加「${panel.name}」，调整后点「写入剧本」`);break;
         }
         case 'sysReset':{const s=find(arg);if(s){s.p=SP().defaultsOf(s.panel,s.p);MW.toast('已恢复系统预设值');}break;}
@@ -260,6 +273,7 @@
       const el=e.target;if(!el.closest('#cmRack'))return;
       const l=all().find(x=>x.id===(el.dataset.use?+el.dataset.use:focus));if(!l)return;
       gridScroll=$('#crGrid')?.scrollTop||0;focus=l.id;
+      if(el.hasAttribute('data-sys-extra')&&isSys(l)){l.extra=el.value.trim();updateSys(l);return;}
       if(el.dataset.sys){
         // 改一个参数：数值按范围收拢；带联动（换变声带预设值、每几句变了首次跟着收）的一起处理。
         const param=l.panel.params.find(p=>p.key===el.dataset.sys);

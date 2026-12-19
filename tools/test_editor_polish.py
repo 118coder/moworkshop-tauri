@@ -286,12 +286,12 @@ def test(page, url, mock_ai):
     page.keyboard.press('Tab')
     page.wait_for_selector('#rglPopup:not([hidden])')
     sub = page.locator('#rglPopup button').all_text_contents()
-    assert sub == ['双人交替', '三人交替', '四人交替', '五人交替', '主角模式', '镜像翻转', '立绘退场', '退出互动模式'], sub
+    assert sub == ['双人交替', '三人交替', '四人交替', '五人交替', '主角模式', '镜像翻转', '立绘退场', '互动设置', '退出互动模式'], sub
     page.locator('#rglPopup button').filter(has_text='主角模式').click()
     page.wait_for_timeout(150)
-    last = page.evaluate("()=>document.querySelector('#rglInput').value.split(String.fromCharCode(10)).at(-1)")
+    last_line = "()=>document.querySelector('#rglInput').value.split(String.fromCharCode(10)).at(-1)"
+    last = page.evaluate(last_line)
     assert last == '<互动:主角模式>:', last
-    # 一路 Tab：键 → 值 → 下一个键 → 值 …… 只按 Tab 和回车写出完整的一句互动指令
     def tab_menu():
         page.keyboard.press('Tab')
         page.wait_for_selector('#rglPopup:not([hidden])')
@@ -299,6 +299,13 @@ def test(page, url, mock_ai):
     def pick(text):
         page.locator('#rglPopup button').filter(has_text=text).first.click()
         page.wait_for_timeout(150)
+    # 新语法：子命令后先选 开 / 关 / 设置…
+    actions = tab_menu()
+    assert actions == ['开', '关', '设置…'], actions
+    pick('设置…')
+    last = page.evaluate(last_line)
+    assert last == '<互动:主角模式:设置>:', last
+    # 设置里一路 Tab：键 → 值 → 下一个键 → 值 …… 只按 Tab 和回车写出完整的一句互动指令
     params = tab_menu()
     assert params[:3] == ['主角角色=', '主角侧=', '弱化='], params
     pick('主角角色=')
@@ -314,11 +321,43 @@ def test(page, url, mock_ai):
     pick('，弱化速度=')
     assert tab_menu()[0] == '65（默认）'
     pick('65（默认）')
-    last = page.evaluate("()=>document.querySelector('#rglInput').value.split(String.fromCharCode(10)).at(-1)")
-    assert last == f'<互动:主角模式>:主角={values[0]},主角侧=右,弱化速度=65', last
+    last = page.evaluate(last_line)
+    assert last == f'<互动:主角模式:设置>:主角={values[0]},主角侧=右,弱化速度=65', last
     # 回译成内核写法后能被内核接受
     raw = page.evaluate("()=>MW.CommandZh.read(document.querySelector('#rglInput').value.split(String.fromCharCode(10)).at(-1))")
-    assert raw == f'<interactive:host>:host={values[0]},major=right,rate=65', raw
+    assert raw == f'<interactive:host:settings>:host={values[0]},major=right,rate=65', raw
+    # 快捷开 / 关：<互动:双人交替>:开 ↔ <interactive:turn>:on
+    page.keyboard.press('Enter')
+    page.keyboard.press('Tab')
+    page.wait_for_selector('#rglPopup:not([hidden])')
+    page.locator('#rglPopup button').filter(has_text='互动').first.click()
+    page.wait_for_timeout(100)
+    page.keyboard.press('Tab')
+    page.wait_for_selector('#rglPopup:not([hidden])')
+    page.locator('#rglPopup button').filter(has_text='双人交替').click()
+    page.wait_for_timeout(150)
+    assert tab_menu() == ['开', '关', '设置…']
+    pick('开')
+    last = page.evaluate(last_line)
+    assert last == '<互动:双人交替>:开', last
+    assert page.evaluate("()=>MW.CommandZh.read(document.querySelector('#rglInput').value.split(String.fromCharCode(10)).at(-1))") == '<interactive:turn>:on'
+    # 互动设置：<互动:设置>:同场单席制 / 同场双席制
+    page.keyboard.press('Enter')
+    page.keyboard.press('Tab')
+    page.wait_for_selector('#rglPopup:not([hidden])')
+    page.locator('#rglPopup button').filter(has_text='互动').first.click()
+    page.wait_for_timeout(100)
+    page.keyboard.press('Tab')
+    page.wait_for_selector('#rglPopup:not([hidden])')
+    page.locator('#rglPopup button').filter(has_text='互动设置').click()
+    page.wait_for_timeout(150)
+    last = page.evaluate(last_line)
+    assert last == '<互动:设置>:', last
+    assert tab_menu() == ['同场单席制', '同场双席制']
+    pick('同场双席制')
+    last = page.evaluate(last_line)
+    assert last == '<互动:设置>:同场双席制', last
+    assert page.evaluate("()=>MW.CommandZh.read(document.querySelector('#rglInput').value.split(String.fromCharCode(10)).at(-1))") == '<interactive:settings>:double'
     # 退出互动模式指令可插入为完整标签（此刻补全菜单已随点选关闭，直接回车换行）
     page.keyboard.press('Enter')
     page.keyboard.press('Tab')
@@ -329,7 +368,7 @@ def test(page, url, mock_ai):
     page.wait_for_selector('#rglPopup:not([hidden])')
     page.locator('#rglPopup button').filter(has_text='退出互动模式').click()
     page.wait_for_timeout(150)
-    last = page.evaluate("()=>document.querySelector('#rglInput').value.split(String.fromCharCode(10)).at(-1)")
+    last = page.evaluate(last_line)
     assert last == '<互动:退出互动模式>:', last
     # 节奏音选项卡：选择森林语完整写入
     page.keyboard.press('Enter')

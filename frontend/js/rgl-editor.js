@@ -162,15 +162,30 @@
     if (up === '<set:' && D.slice(0, 2) === '>:') return { type: 'set' };
     if (up === '<interactive:' && D.slice(0, 2) === '>:') return { type: 'interactive' };
     {
-      // 互动参数一路 Tab：刚选完子命令 → 键名菜单；停在「键=」→ 值菜单；填完一个值 → 下一个键名菜单。
-      const im = up.match(/^<interactive:([\w-]+)>:(.*)$/);
+      // 互动新语法：<interactive:turn>: 先选 开/关/设置；<interactive:turn:settings>: 走 键→值→下一个键。
+      // 旧写法 <interactive:turn>:major=... 仍可直接 Tab；<interactive:settings>: 选同场单/双席制。
+      const im = up.match(/^<interactive:([\w-]+)(?::([\w-]+))?>:(.*)$/);
       if (im && D === '') {
-        const mode = im[1].toLowerCase(), rest = im[2];
-        if (rest === '') return { type: 'interactive_params', mode };
-        const pieces = rest.split(','), last = pieces[pieces.length - 1], eq = last.indexOf('=');
-        if (eq < 0) return null;  // 正在手打键名，不打扰
-        if (eq === last.length - 1) return { type: 'interactive_value', mode, key: last.slice(0, eq) };
-        return { type: 'interactive_next', mode, used: pieces.map((x) => x.split('=')[0]) };
+        const mode = im[1].toLowerCase(), action = (im[2] || '').toLowerCase(), rest = im[3];
+        if (mode === 'settings') {
+          if (action || rest) return null;
+          return { type: 'interactive_system', mode };
+        }
+        const paramsCtx = (m) => {
+          if (rest === '') return { type: 'interactive_params', mode: m };
+          const pieces = rest.split(','), last = pieces[pieces.length - 1], eq = last.indexOf('=');
+          if (eq < 0) return null;  // 正在手打键名，不打扰
+          if (eq === last.length - 1) return { type: 'interactive_value', mode: m, key: last.slice(0, eq) };
+          return { type: 'interactive_next', mode: m, used: pieces.map((x) => x.split('=')[0]) };
+        };
+        if (!action) {
+          if (rest === '') {
+            if (['mirror', 'flip', 'clear', 'exit', 'off', 'normal'].includes(mode)) return { type: 'interactive_params', mode };
+            return { type: 'interactive_actions', mode };
+          }
+          return paramsCtx(mode);
+        }
+        if (action === 'settings') return paramsCtx(mode);
       }
     }
     if (up === '<全局:音效魔术=' && D === '>') return { type: 'sound_fx' };
@@ -246,8 +261,18 @@
         { label: '主角模式', snippet: 'host', cpos: 6 },
         { label: '镜像翻转', snippet: 'mirror', cpos: 8 },
         { label: '立绘退场', snippet: 'clear', cpos: 7 },
+        { label: '互动设置', snippet: 'settings', cpos: 10 },
         { label: '退出互动模式', snippet: 'off', cpos: 5 },
       ]);
+      // 选完互动子命令后：开 / 关 / 设置（设置会把整行改成 <interactive:子命令:settings>:）。
+      case 'interactive_actions':
+        return [
+          { label: '开', snippet: 'on', cpos: 2 },
+          { label: '关', snippet: 'off', cpos: 3 },
+          { label: '设置…', snippet: `<interactive:${ctx.mode}:settings>:`, cpos: 0, force: true },
+        ];
+      case 'interactive_system':
+        return [['同场单席制', 'single'], ['同场双席制', 'double']].map(([label, snippet]) => ({ label, snippet, cpos: snippet.length }));
       // 三步都只给「键=」：选完再按 Tab 出值，填完值再按 Tab 出下一个键，直到写完整句。
       case 'interactive_params':
         return ivKeys(ctx.mode).map(([name, key]) => ({ label: name + '=', snippet: key + '=', cpos: key.length + 1 }));

@@ -41,7 +41,7 @@ static_re!(
 );
 static_re!(
     re_interactive_cmd,
-    r"^<interactive:([A-Za-z][A-Za-z0-9_-]*)>(?::(.*))?$"
+    r"^<interactive:([A-Za-z][A-Za-z0-9_-]*)(?::([A-Za-z][A-Za-z0-9_-]*))?>(?::(.*))?$"
 );
 
 /// 解析 `<method>` 或 `<method=30>`。兼容 `default` 写法。
@@ -533,13 +533,22 @@ fn parse_line(t: &str, diag: &mut Diagnostics, line: usize) -> EfResult<Statemen
         });
     }
     // 互动指令归一化写法：<interactive:host>:host=甲,major=left；旧写法 <interactive>:mode=host,... 继续兼容。
+    // 新语法：<interactive:turn>:on / <interactive:turn>:off / <interactive:turn:settings>:major=left / <interactive:settings>:double
     if let Some(c) = re_interactive_cmd().captures(t) {
         let sub = c.get(1).unwrap().as_str().trim();
-        let rest = c.get(2).map(|m| m.as_str().trim()).unwrap_or("");
+        let action = c
+            .get(2)
+            .map(|m| m.as_str().trim())
+            .filter(|s| !s.is_empty());
+        let rest = c.get(3).map(|m| m.as_str().trim()).unwrap_or("");
+        let head = match action {
+            Some(a) => format!("{sub}:{a}"),
+            None => sub.to_string(),
+        };
         let body = if rest.is_empty() {
-            sub.to_string()
+            head
         } else {
-            format!("{sub},{rest}")
+            format!("{head},{rest}")
         };
         return Ok(StatementKind::Extension {
             name: "interactive".to_string(),
@@ -794,6 +803,12 @@ mod tests {
     fn interactive_named_subcommand_syntax() {
         for (line, want) in [
             ("<interactive:turn>:weaken=dim", "turn,weaken=dim"),
+            ("<interactive:turn>:on", "turn,on"),
+            ("<interactive:turn>:off", "turn,off"),
+            ("<interactive:turn:settings>:major=left,weaken=dim", "turn:settings,major=left,weaken=dim"),
+            ("<interactive:host:settings>:host=甲,major=right", "host:settings,host=甲,major=right"),
+            ("<interactive:settings>:single", "settings,single"),
+            ("<interactive:settings>:double", "settings,double"),
             ("<interactive:host>:host=甲,major=left", "host,host=甲,major=left"),
             ("<interactive:mirror>:side=left,flip=1", "mirror,side=left,flip=1"),
             ("<interactive:clear>:", "clear"),
