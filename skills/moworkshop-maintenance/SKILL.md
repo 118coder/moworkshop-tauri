@@ -315,6 +315,7 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 - **系统容器**：容器设置新增「系统容器」分类，面板定义在 `domain/system-panels.js`（`MW.SystemPanels`），示意预览在 `features/stage/interactive-preview.js`（复用 `MW.FrameLayout.ivState`）。系统容器不进时间轴、不进 `<compose>` 模板数据，对应剧本里一行系统指令：互动面板（主角模式、双人～十人交替，含示意图与「说话者」切换）、声音面板（全局变声带预设联动、节奏音）、效果目录里 `timing==='persist'` 的项自动生成面板（画面滤镜/氛围/持续镜头/粒子天气）。面板有「还原默认」（互动的默认值与内核 `InteractiveConfig::default` 一致，由 `contract_review.py` 对照）和「写入剧本 / 写回第 N 行」；选中剧本里的系统指令行会自动带出绑定该行的面板（卡片标「来自剧本」），选走即收起。
 - 相关契约：`contract_review.py` 契约 13；浏览器回归 `tools/test_system_containers.py`；`docs/指令语言映射表.md` 在交替模式下把 `major` 显示为「首位站位」（主角模式仍为「主角侧」）。
 - **首页最近项目按工程归并**：`project-home.js` 的 `rows()` 一个工程一行——`.rgpj` 按规范化路径一行（记「上次打开的集」用于续开）；本地存档副本名「标题·集名·哈希」（与 `core.js::localSlot` 同一 FNV 算法）对得上来源工程就并入、不另起一行；纯本地工程的各集存档按标题合并。`remember` 写入时同样归并。
+- **预览 BGM 不从头重播**：`stage.js` 的 `Sound` 常驻复用 `bgmAudio`（`bgmSrc` 记录当前地址）；`startBgm` 用 `bgmRunStart`/`bgmOffsetAt` 按 `tl.audio` 的 bgm 生效帧算出当前时间点应在的偏移（循环曲 `% duration`，`seekBgm` 在元数据未到时等 `loadedmetadata` 再取模），同一地址只 seek 不新建 `<audio>`；播放中 `jumped` 跳到同一首曲子另一段时同元素 seek；`setPlaying` 恢复只在 `currentBgm && seg.scene.music===currentBgm` 时 `play()`，避免 `<BGM>:stop` 后的静音段把缓存曲播起来；切工程 `releaseBgm()` 释放。回归：`tools/test_editor_fixes.py::test_bgm_preview_alignment`，契约 14。
 
 ### 5.1 图层 / 槽位真值（Echo 基准）
 

@@ -3367,7 +3367,8 @@
   /* ---------------- 声音：真实素材优先，演示音兜底 ---------------- */
   const Sound = (() => {
     let ac = null, master = null, bgmNodes = [], currentBgm = null, currentUrl = '';
-    let bgmAudio = null;
+    // bgmAudio 常驻复用（同一 URL 不重新 new Audio，避免每次预览重新加载/解码）；bgmSrc 记录它对应的地址。
+    let bgmAudio = null, bgmSrc = '';
     let voices = [];
     let current=null, delayed=[], lastFrame=-1, playbackRate=1;
     const playingRate=()=>clamp(Number(MW.S.speed)||1,.25,4);
@@ -3424,10 +3425,72 @@
       if (master) master.gain.value = v * 0.55;
       if (bgmAudio) bgmAudio.volume = clamp(v * 0.9, 0, 1);
     }
+    // 同一首 BGM 在时间轴上从哪一帧开始生效：内核把 <BGM> 的生效帧写进 tl.audio 的 bgm 事件；
+    // 同名连续重设算同一段（与连续播放、离线出片一致）。只在开始/跳转 BGM 时计算，不进逐帧热路径。
+    let bgmRuns = null, bgmRunsTl = null, bgmRunFallback = false;
+    function bgmRunStart(name, frame) {
+      const tl = MW.S.tl;
+      if (!tl) return frame;
+      if (bgmRunsTl !== tl) {
+        bgmRunsTl = tl; bgmRuns = []; bgmRunFallback = !Array.isArray(tl.audio) || !tl.audio.length;
+        if (!bgmRunFallback) {
+          let last = '';
+          for (const ev of tl.audio) {
+            if (ev.kind !== 'bgm' || ev.name === last) continue;
+            bgmRuns.push({ name: ev.name, frame: ev.frame }); last = ev.name;
+          }
+          if (!bgmRuns.length) bgmRunFallback = true;
+        }
+      }
+      if (!bgmRunFallback) {
+        for (let i = bgmRuns.length - 1; i >= 0; i--) {
+          const run = bgmRuns[i];
+          if (run.frame > frame) continue;
+          if (run.name === name) return run.frame;
+          break;
+        }
+      }
+      // 旧产物没有 tl.audio、或该变化不是 <BGM> 语句触发的（如行内覆盖 music）：从当前段往回找 scene.music 连续相同的起点。
+      const seg = MW.segAt(frame), segs = tl.segments || [];
+      if (seg && seg.scene && seg.scene.music === name) {
+        let start = seg.start;
+        for (let i = segs.indexOf(seg) - 1; i >= 0; i--) {
+          const s = segs[i];
+          if (!(s.frames > 0)) continue;
+          if (s.scene?.music !== name) break;
+          start = s.start;
+        }
+        return start;
+      }
+      return frame;
+    }
+    // 当前播放位置对应的 BGM 偏移（秒）。循环曲由 seekBgm 对总长取模。
+    function bgmOffsetAt(name, frame) {
+      const fps = Number(MW.S.tl?.fps) || 30;
+      return Math.max(0, (Number(frame) - bgmRunStart(name, frame)) / fps);
+    }
+    function seekBgm(audio, seconds) {
+      // 元数据未到时先记下「默认起始位置」，加载完再按真实时长取模；连续的定位只让最后一次生效。
+      const token = audio.__bgmSeek = (audio.__bgmSeek || 0) + 1;
+      const apply = () => {
+        if (audio.__bgmSeek !== token) return;
+        const d = audio.duration;
+        const at = Number.isFinite(d) && d > 0 ? seconds % d : seconds;
+        if (!Number.isFinite(at) || at < 0) return;
+        if (Math.abs((Number(audio.currentTime) || 0) - at) > 0.001) { try { audio.currentTime = at; } catch (e) {} }
+      };
+      apply();
+      if (!(audio.readyState >= 1 && Number.isFinite(audio.duration))) audio.addEventListener('loadedmetadata', apply, { once: true });
+    }
     function stopBgm() {
-      if (bgmAudio) { try { bgmAudio.pause(); } catch (e) {} bgmAudio = null; }
+      if (bgmAudio) { try { bgmAudio.pause(); } catch (e) {} }
       bgmNodes.forEach((n) => { try { n.stop ? n.stop() : n.disconnect(); } catch (e) {} });
       bgmNodes = []; currentBgm = null; currentUrl = '';
+    }
+    function releaseBgm() {
+      stopBgm();
+      if (bgmAudio) { try { bgmAudio.pause(); bgmAudio.removeAttribute('src'); bgmAudio.load(); } catch (e) {} }
+      bgmAudio = null; bgmSrc = '';
     }
     function startBgm(name) {
       stopBgm();
@@ -3436,12 +3499,20 @@
       const url = assetURLFor(name);
       if (url) {
         currentUrl = url;
-        bgmAudio = new Audio(url);
-        bgmAudio.loop = true;bgmAudio.playbackRate=playingRate();
-        bgmAudio.crossOrigin = 'anonymous';
-        bgmAudio.volume = clamp(MW.S.volume * 0.9, 0, 1);
-        routeElement(bgmAudio);
-        if (MW.S.playing && MW.S.sound) bgmAudio.play().catch(() => {});
+        // 同一地址直接复用现有 <audio> 并定位到时间轴对应偏移，不重新创建/加载。
+        let audio = bgmAudio && bgmSrc === url ? bgmAudio : null;
+        if (!audio) {
+          if (bgmAudio) { try { bgmAudio.pause(); bgmAudio.removeAttribute('src'); bgmAudio.load(); } catch (e) {} }
+          audio = new Audio(url);
+          audio.crossOrigin = 'anonymous';
+          bgmSrc = url;
+          routeElement(audio);
+        }
+        bgmAudio = audio;
+        audio.loop = true;audio.playbackRate=playingRate();
+        audio.volume = clamp(MW.S.volume * 0.9, 0, 1);
+        seekBgm(audio, bgmOffsetAt(name, MW.S.time));
+        if (MW.S.playing && MW.S.sound) audio.play().catch(() => {});
         return;
       }
       if(MW.echoCast())return;  // 真实工程未找到音乐时不凭空添加嗡鸣。
@@ -3688,6 +3759,7 @@
       const frame=S.time,fps=S.tl?.fps||30,start=seg.stmtStart??seg.start;
       const jumped=lastFrame>=0&&(frame<lastFrame-.1||frame-lastFrame>Math.max(6,fps*.24*playingRate()));
       const changed=!current||current.start!==start||current.doc!==S.doc||current.raw!==seg.raw||jumped;
+      const music=seg.scene.music;
       if(changed||current.tl!==S.tl||current.line!==seg.line){
         // 画面参数触发重编译时，正在播放的声音仍按原位置继续。
         const next=tracks(seg),signature=JSON.stringify([fps,seg.stmtEnd||seg.end,!!next.noSpeech,next]);
@@ -3697,9 +3769,10 @@
           if(S.tts&&seg.dialogue&&!next.noSpeech&&!scriptSkipsSpeech()&&!next.some(x=>x.voice&&trackURL(x)))speakDialogue(seg.dialogue);
         }
         current={line:seg.line,start,doc:S.doc,raw:seg.raw,tl:S.tl,signature,resumeMagic:!reset&&current.resumeMagic};
-        const music=seg.scene.music;
         if(music!==currentBgm){if(music)startBgm(music);else stopBgm();}
       }
+      // 播放中跳到同一首曲子的别处：同一元素 seek 到新位置对应的偏移，不重建也不从头播。
+      if(jumped&&music&&music===currentBgm&&bgmAudio)seekBgm(bgmAudio,bgmOffsetAt(music,frame));
       if(current.resumeMagic||playbackRate!==playingRate()){
         stopMagic();current.resumeMagic=false;
         delayed=delayed.filter(c=>!c.magic).concat(tracks(seg).filter(c=>c.magic));
@@ -3733,14 +3806,14 @@
         if(currentUtter)try{window.speechSynthesis.resume();}catch{cancelSpeak();}
         for(const a of voices)if(a.paused&&!a.ended)a.play().catch(()=>{});
         if(seg?.scene.music&&!currentBgm)startBgm(seg.scene.music);
-        else if(bgmAudio?.paused)bgmAudio.play().catch(()=>{});
+        else if(currentBgm&&seg?.scene.music===currentBgm&&bgmAudio?.paused)bgmAudio.play().catch(()=>{});
       }
       onSegment(seg);
     }
     function restart(){
       current=null;lastFrame=-1;stopVoices();stopBgm();
     }
-    MW.on('project', restart);
+    MW.on('project', () => { restart(); releaseBgm(); });
     MW.on('doc', () => { if (currentUtter && scriptSkipsSpeech()) cancelSpeak(); });
     return { tracks, trackURL, originalTracks, auditionVoice, stopAudition, assetURLFor, routeElement, unlock, setVolume, startBgm, stopBgm, onSegment, ensure, setPlaying, restart, sfx, audioStream, speak, speakDialogue, cancelSpeak, scriptSkipsSpeech };
   })();

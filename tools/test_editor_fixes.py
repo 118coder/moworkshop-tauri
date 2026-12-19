@@ -3,7 +3,7 @@
 
 覆盖：AVG 方括号原文显示编辑、时长文案、源码标签、剧本列表；专业模式剧本区 AVG 卡片样式；
 素材箱选中不直接改稿 + 时间轴右键替换；时间轴选中定位稳定；Ctrl+K 裁切 / Delete 删除；
-视频超级键（绿幕/自定义抠像 + 循环）与默认回声工坊主题。
+视频超级键（绿幕/自定义抠像 + 循环）与默认回声工坊主题；预览从不从头重播 BGM（按时间轴偏移、复用 <audio>）。
 """
 import os, socket, subprocess, tempfile, time
 from pathlib import Path
@@ -575,6 +575,117 @@ def test_builtin_audio_and_normal_keys(page):
     print('PASS builtin audio blob preview/playback + normal keyboard guards',flush=True)
 
 
+def test_bgm_preview_alignment(page):
+    """预览从任意句开始：BGM 按时间轴上的生效帧对齐偏移（循环取模），同一首复用同一个 <audio>，不从 0 秒重播。"""
+    ev = page.evaluate
+    rgl = '\n'.join([
+        '<background>:bg:street',
+        '<BGM>:音乐_雪夜',
+        '[柳在宽]:第一句测试台词。',
+        '[柳在宽]:第二句测试台词。',
+        '<BGM>:音乐_弦乐',
+        '[柳在宽]:第三句测试台词。',
+        '[柳在宽]:第四句测试台词。',
+        '<BGM>:stop',
+        '[柳在宽]:第五句测试台词。',
+        '<BGM>:音乐_雪夜',
+        '[柳在宽]:第六句测试台词。',
+        '[柳在宽]:第七句测试台词。',
+        '<wait>:60',
+    ])
+    fresh(page, rgl=rgl)
+    ev("async()=>{await MW.setMode('pro');}")
+    info = ev("""()=>{
+      const tl=MW.S.tl;
+      if(!window.__origAudio)window.__origAudio=window.Audio;
+      window.__bgmAudios=[];
+      window.Audio=function(src){const a=new window.__origAudio(src);a.__src=String(src||'');window.__bgmAudios.push(a);return a;};
+      window.Audio.prototype=window.__origAudio.prototype;
+      return {fps:tl.fps,
+        segs:tl.segments.map(s=>({line:s.line,start:s.start,end:s.end,frames:s.frames,music:s.scene.music})),
+        audio:(tl.audio||[]).map(a=>({k:a.kind,n:a.name,f:a.frame,l:a.line}))};
+    }""")
+    fps, segs, audio = info['fps'], info['segs'], info['audio']
+    # 与舞台同口径的 BGM 段落起点：内核 bgm 生效帧；同名连续重设算同一段。
+    runs = []
+    for a in audio:
+        if a['k'] != 'bgm' or (runs and runs[-1]['n'] == a['n']):
+            continue
+        runs.append(a)
+    def seg_of(line):
+        return next(s for s in segs if s['line'] == line and s['frames'] > 0)
+    def run_base(line):
+        s = seg_of(line)
+        base = None
+        for r in runs:
+            if r['f'] <= s['start'] and r['n'] == s['music']:
+                base = r['f']
+        return base if base is not None else s['start']
+    def snap():
+        return ev("""()=>{const a=window.__bgmAudios.at(-1);return a?{t:a.currentTime,dur:a.duration,paused:a.paused,n:window.__bgmAudios.length,time:MW.S.time,playing:MW.S.playing}:null;}""")
+    def aligned(line, st, tol=0.6):
+        dur = st['dur']
+        exp = ((st['time'] - run_base(line)) / fps) % dur
+        diff = abs(st['t'] - exp)
+        diff = min(diff, dur - diff)
+        assert diff < tol, f'第 {line} 行 BGM 应对齐时间轴 {exp:.2f}s（不从 0 秒重播），实际 {st["t"]:.2f}s · {st}'
+    def play_line(line):
+        ev("(n)=>{MW.pause();MW.selectLine(n,{seek:true});MW.S.sound=true;}", line)
+        page.wait_for_timeout(80)
+        ev("MW.play()")
+        page.wait_for_function("()=>{const a=window.__bgmAudios.at(-1);return !!a && !a.paused && Number.isFinite(a.duration) && a.duration>0;}")
+        page.wait_for_timeout(160)
+        return snap()
+    try:
+        # 同一首 BGM：第 3 行句首 0 秒，第 4 行在 3 秒处；不重新创建 <audio>，也不从 0 播。
+        st = play_line(3)
+        assert st['n'] == 1, st
+        aligned(3, st)
+        st = play_line(4)
+        assert st['n'] == 1, f'同一首 BGM 应复用已有 <audio>，不应新建：{st}'
+        aligned(4, st)
+        assert st['t'] > 2.0, f'第 4 行应从约 3 秒处继续，实际 {st["t"]:.2f}s'
+        # 换曲（第 6 行生效）：新曲按自己的生效帧对齐（第 6 行 0 秒、第 7 行 3 秒）。
+        st = play_line(6)
+        assert st['n'] == 2, st
+        aligned(6, st)
+        st = play_line(7)
+        assert st['n'] == 2, st
+        aligned(7, st)
+        # <BGM>:stop 之后的句子没有播放中的 BGM。
+        ev("(n)=>{MW.pause();MW.selectLine(n,{seek:true});MW.S.sound=true;}", 9)
+        page.wait_for_timeout(80)
+        ev("MW.play()")
+        page.wait_for_timeout(350)
+        assert ev("window.__bgmAudios.every(a=>a.paused)") is True, snap()
+        # 静音段暂停后原地继续：不能把停止前缓存的 <audio> 重新播起来。
+        ev("MW.pause()")
+        page.wait_for_timeout(60)
+        ev("MW.play()")
+        page.wait_for_timeout(300)
+        assert ev("window.__bgmAudios.every(a=>a.paused)") is True, f'静音段继续播放不应恢复旧 BGM：{snap()}'
+        # 同名曲子停下后再起（第 11 行）：新的一段从 0 秒开始，第 12 行在 3 秒处。
+        st = play_line(11)
+        assert st['n'] == 3, st
+        aligned(11, st)
+        st = play_line(12)
+        assert st['n'] == 3, st
+        assert st['t'] > 2.0, st
+        aligned(12, st)
+        # 播放中直接跳到同一首曲子的另一段（第 3 行 → 第 12 行）：不新建、不中断，对齐到第 12 行所在的段。
+        st = play_line(3)
+        assert st['n'] == 3, st
+        page.evaluate("()=>MW.selectLine(12,{seek:true})")
+        page.wait_for_timeout(350)
+        st = snap()
+        assert st['playing'] is True and st['n'] == 3, st
+        aligned(12, st, tol=0.8)
+        assert st['t'] > 2.0, f'播放中跳转后音乐应定位到新段约 3 秒处，实际 {st["t"]:.2f}s'
+    finally:
+        ev("()=>{MW.pause();if(window.__origAudio){window.Audio=window.__origAudio;delete window.__origAudio;}delete window.__bgmAudios;}")
+    print('PASS 预览 BGM 对齐：按时间轴不从头重播、复用 <audio>、换曲/停下/跳转正确', flush=True)
+
+
 def run():
     with tempfile.TemporaryDirectory(prefix='fixes-', dir=TMP) as projects:
         proc, url = start_server(projects)
@@ -599,6 +710,7 @@ def run():
                 test_sound_magic(page)
                 test_sound_headers(page)
                 test_builtin_audio_and_normal_keys(page)
+                test_bgm_preview_alignment(page)
                 assert not errors, errors
                 browser.close()
         finally:
