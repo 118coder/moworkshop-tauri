@@ -1,0 +1,82 @@
+# 模块：布局 / 富文本 / 运动与演出规则（kernel-layout-richtext-motion）
+
+## 职责
+
+这一组模块负责「把媒体与剧本语义翻译为几何、样式、运动和互动状态」的纯计算。像素测量与绘制仍由浏览器 Canvas 完成。
+
+| 模块 | 职责 |
+|---|---|
+| `crates/kernel/src/layout.rs` | 角色辨识色、默认气泡几何、文字/描边样式（`HpLabelStyle`）、富文本图标字形、曲线路径、精灵分层与几何（`sprite_layers`/`sprite_geom`/`sprite_anim_meta`）、气泡/聊天窗几何（`ChatWindowGeom`/`bubble_geom`/`chat_message_geom`）、背景键/立绘映射（`portrait_for`/`background_key`）、位置/坐标解析（Echo 语义截断、单参 `Pos(100)`→`(100,100)`、嵌套 Pos 对象、`resolve_pos_grid_echo`）、气泡头文本手动换行、媒体语义快照（`media_semantics_snapshot*`） |
+| `crates/kernel/src/richtext.rs` | 富文本标记解析（`[b]/[i]/[u]/[x]/[fg:#hex]/[bg:#hex]/[fs:N]/[a]` 及行内事件/图标字形），输出 `TextSpan` 序列供前端渲染；`extract_inline_events`、`parse_rich_with_glyphs`、`echo_spans`、`plain_text`/`echo_plain_text`；对齐 Echo 的字符数折行/手动换行辅助 `echo_text_lines`（`^`/`#`、标点避让、`line_limit=0` 安全）与 `echo_rich_lines`（样式跨行、图标占 1 单元、`[p]/[n]/[r]/[#]`） |
+| `crates/kernel/src/motion.rs` | 演出效果解析与逐帧计算：`AlphaMode`（replace/delay/cross/black）、`MotionMode`（static/pass/leap/circular/shake*）、方向、缩放、cut、缓动序列（`ramp`）、`alpha_sequence`/`position_sequence`/`build_frames`、PosGrid/Bezier/位置解析（`resolve_pos_grid`/`resolve_value_pos`/`resolve_media_pos`/`evaluate_bezier_curve`）、`parse_method_name`；Echo 同名交叉溶解助手 `cross_check`/`cross_mark`/`cross_alpha`/`cross_motion`（`->` 前半旧→新、`<-` 后半新←旧） |
+| `crates/kernel/src/formulas.rs` | 7 种缓动曲线（`linear`/`quadratic`/`quadraticR`/`sigmoid`/`right`/`left`/`sincurve`）及 `sequence`，值域保证 `[0,1]`，`dur=0` 不 panic |
+| `crates/kernel/src/interactive.rs` | 互动式对话演出状态机（移植 RMVA YAWMP v5.1.0）：镜像翻转、Turn/Host 模式、角色交替进场/退场、未发言方 dim/opacity/blur/exit 弱化、台词内 `\S[差分]`/`[switch:...]` 中途切换；`InteractiveState` 同步场景精灵 |
+| `crates/kernel/src/perf.rs` | 演出效果唯一目录与解析/生成/排期（54 行门面）：`EffectDef`/`ParamDef`/`GroupDef`、`catalog_json`、`parse_body`/`parse_any`/`parse_line`/`render_line`、`class`、`parse_at`、`parse_perf_mark`、`apply`/`apply_fx`/`apply_camera`、`composition`（`<compose>` 模板）、`builtin_commands` 等；实现拆到 `features/perf/{catalog,catalog_build,parse,mark,render,apply,apply_fx,apply_camera,tests}.rs`，公共路径与测试路径不变 |
+| `crates/kernel/src/rules.rs`（合作边界） | `textStyle`（描边宽度/偏移/字体）、`richText`（带图标字形解析）、模板 `decode`/`encode`/`pose`/`flipState`/`frame`/`retime*`、坐标操作 `fit`/`fromClient`/`localPoint`/`fixedBubble`/`textOrigin` |
+
+## 入口文件
+
+- 几何：`crates/kernel/src/layout.rs`（`bubble_geom`、`sprite_geom`、`chat_window_geom`、`resolve_pos` 等）。
+- 富文本：`crates/kernel/src/richtext.rs`；共享输出 `rules.rs::dispatch("richText")`。
+- 运动/互动：`crates/kernel/src/motion.rs`、`interactive.rs`、`formulas.rs`。
+- 演出目录/行生成：`crates/kernel/src/perf.rs`（门面）+ `crates/kernel/src/features/perf/*`；服务端 `/api/perf/*` 直接封装：`crates/server/src/lib.rs` 的 `/api/perf/catalog`、`/api/perf/render`、`/api/perf/parse`。
+- 前端消费：`frontend/js/stage.js`（绘制/动画/命中）、`frontend/js/echo-order.js`（层序）、`frontend/js/frame-layout.js`（坐标/自动站位/交互矩阵）、`frontend/js/scene-engine.js`（模板/关键帧/翻转）、`frontend/js/perf-stage.js`、`composer.js`、`optics.js`、`cine.js`、`film-color.js`。
+
+## 依赖
+
+- `layout.rs` → `model`、`motion`（用于曲线/位置）。
+- `motion.rs` → `error`、`formulas`、`model`。
+- `richtext.rs` → `serde` 仅用于派生（可独立解析）。
+- `interactive.rs` → `error`、`layout`、`model`、`perf::parse_body`、`richtext::InlineSwitch`。
+- `perf.rs` → `error`、`model`、`layout`、`richtext`、`interactive`、`formulas`（间接）。
+- `rules.rs` → `richtext`、`layout`、`model`（共享 revision 覆盖这些文件）。
+- 均不依赖 `server` 或浏览器 API；`rules.rs` 可编到 WASM（`crates/rules-wasm`）。
+
+## 边界与不变量
+
+1. **几何与字形测量分离**：`layout.rs` 只算「几何与语义」（当前无独立 Rust 单测，主要靠前端契约/浏览器回归锁定）；实际字体加载、字形宽度/换行测量由前端 Canvas 完成，但必须共用同一换行规则（`stage.js` 的 `layoutText`/`measureBubbleText`）。修改气泡/文本布局时要同时核对前端测量与 `layout.rs` 的几何常量。
+2. **坐标约定**：工程画布为逻辑像素（默认 1920×1080）。`layout` 输出的位置、气泡几何、聊天窗区域是工程坐标；显示缩放/DPR/窗口尺寸只能通过 `MW.Rules` 的 `fit`/`fromClient`/`localPoint` 等换算，不得写回工程。
+3. **固定与自动布局**：回声原图的左上/负坐标/重叠属于构图；`frame-layout.js` 只在可见区域相撞时对当前帧做分区，不修改媒体/关键帧。常驻立绘位置由脚本 `<animation>` 固定，不参与角色避让（`frame-layout.js` 注释与契约测试）。
+4. **富文本输出协议**：`TextSpan`/`richText` 输出包含文本与 `bold/italic/underline/strike/fg/bg/fs/icon` 等字段；前端 `core.js` 的 `parseRich`/`richHTML` 与舞台绘制消费同一语义；`rules.rs::richText` 先去除行内事件并处理图标字形。新增标签必须同步 `richtext.rs`、`core.js`、`stage.js`、`contract_review.py`。**未知方括号原文保留**：`parse_rich_with_glyphs` 只有 `[内容]` 命中图标字形映射表时才替换为图标，像 `[xxx,xxx]` 这类普通方括号文本按原样输出，避免 AVG/剧本编辑时显示空白（测试 `unknown_square_bracket_text_is_not_swallowed_by_glyph_map`）。
+5. **运动序列对齐回声**：`motion.rs` 的关键字组合语义严格对齐 `Motion.py`（alpha/motion/direction/scale/cut）；`formulas.rs` 与 `Formulas.py` 对齐；修改默认值或边界（如 dur=0、越界 clamp）要更新 Rust 单测与 parity 用例。
+6. **演出目录唯一来源**：效果有哪些、分组、参数、默认值、剧本行生成/解析、占帧/是否等待都在 `perf.rs`；前端 `perf-stage.js` 只读 `/api/perf/catalog`、`/api/perf/render`、`/api/perf/parse`，不自己写死效果清单（`perf.rs` 文件头与 `perf-stage.js` 文件头）。
+7. **演出模板 v1**：`<compose>:名称|帧数|JSON` 的编解码/求值由 `scene-engine.js` + `rules.rs` 负责；未知字段必须原样保留；版本不符/未知效果给诊断；帧坐标整数、区间左闭右开；分组/容器关系有环检测（`validateGroups`）；翻转轨道 x/y 独立且按时间离散切换。
+8. **文字样式真值**：`rules.rs::textStyle` 的 `strokeWidth`、`strokeColor`、`dx/dy`、`projection` 由 Rust 统一计算；前端 `stage.js`/`echo-normal.js` 不得各自重算偏移（`contract_review.py` 契约 1/2 等）。
+9. **互动演出状态**：`interactive.rs` 仅在对话/互动指令影响下更新精灵状态（入场/退场/激活/弱化/中途切换），不修改原文；前端 `frame-layout.js` 的 `ivState`/`motion` 必须按同一帧与开关顺序渲染。
+
+## 测试与验证
+
+```bash
+CARGO_TARGET_DIR=/tmp/mw-target cargo test -p moworkshop-kernel --lib
+
+# 重点测试名（可在对应文件 #[cfg(test)] 中查看）
+cargo test -p moworkshop-kernel --lib geometry_zero_and_negative
+cargo test -p moworkshop-kernel --lib parse_keyword_combos
+cargo test -p moworkshop-kernel --lib frames_match_echo_motion_semantics
+cargo test -p moworkshop-kernel --lib parse_simple_tags
+cargo test -p moworkshop-kernel --lib catalog_is_consistent
+cargo test -p moworkshop-kernel --lib turn_mode_alternates_and_reuses_slots
+# 其余：rules::tests、layout（无独立单测，走契约/浏览器回归）、motion::tests、formulas::tests、richtext::tests、perf::tests、interactive::tests
+
+# 共享规则 + 前端契约（需先构建/已有 WASM；修改共享 Rust 后先 py -3 tools/build_rules.py）
+node tools/test_kernel_rules.mjs
+node tools/test_scene_roundtrip.mjs
+node tools/test_scene_flip.mjs
+node tools/test_coordinate_contract.mjs
+
+py -3 -B tools/contract_review.py
+py -3 -B tools/test_richtext_rules_ui.py        # 真实浏览器：富文本/描边/对齐（需 MW_TEST_SERVER）
+py -3 -B tools/test_scene_ui.py                # 演出台翻转等（需 MW_TEST_SERVER）
+py -3 -B tools/test_stage_coordinates.py       # 预览边界/气泡坐标（需 MW_TEST_SERVER/FRONTEND）
+```
+
+`tools/test_kernel_rules.mjs` 会断言 `catalog.revision` 等于 `rules.rs`/`richtext.rs`/`layout.rs`/`model.rs` 的源码哈希，因此共享规则改动后未重建 WASM 会直接失败。
+
+## 扩展点
+
+- **新增效果/演出指令**：在 `features/perf/catalog_build.rs` 的 `build()` 定义 `EffectDef`/参数，补 `features/perf/render.rs`/`parse.rs`/`apply*.rs` 分支；`features/perf/tests.rs`（测试路径仍为 `perf::tests`）、`tools/parity`、`docs/API.md` 同步；前端 `perf-stage.js` 只通过目录渲染，通常无需改逻辑。
+- **新增缓动/运动模式**：`formulas.rs`（同步 `tests`）、`motion.rs`（`parse_method_name`/序列/`parse_subscript`）；如涉及共享模板求值，同时在 `rules.rs` 的缓动表/`ease_named` 增加并重建 WASM。
+- **新增富文本标签/行内事件**：`richtext.rs` + `core.js` + `stage.js` + `rules.rs`（`richText` 输出字段），补 `test_kernel_rules.mjs` 与浏览器回归。
+- **新增互动演出能力**：`interactive.rs` 状态机 + `timeline.rs` 调用点 + `frame-layout.js`/`stage.js` 渲染；保留 YAWMP 语义注释与契约断言。
+- **坐标/气泡几何调整**：优先修改 `rules.rs` 的坐标操作或 `layout.rs` 常量，并在 `frame-layout.js` 通过 `MW.Coordinates` 消费；同步 `tools/test_coordinate_contract.mjs` 与 `test_stage_coordinates.py`。
+- **领域层扩展**：`crates/kernel/src/domain/` 已落地（当前为 `layers.rs`）；布局/富文本/运动属于纯领域，后续可继续迁入 `domain/` 并由现文件重导出；改动后仍需重建 WASM 并跑契约测试。

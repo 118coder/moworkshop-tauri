@@ -1,105 +1,138 @@
 # 摸工坊 MoWorkshop
 
-跑团 / TRPG Replay 视频制作工作台。前后端分离：Rust 内核负责解析、编译、导出，纯静态前端通过 HTTP API 做所见即所得编辑与实时预览；同一内核同时支撑 HTTP 服务、CLI 与 MCP。
+跑团 / TRPG Replay 视频制作工作台。技术栈：**Rust workspace + 原生静态前端 + Tauri 2 桌面宿主**；同一内核同时支撑本地 HTTP 服务、CLI、MCP 与离线出片。
 
-- 版本：0.4.0（Tauri2 桌面版）
 - 许可：GPL-3.0-or-later
-- 兼容：回声工坊 `.rgpj`（只读导入）、`.rgl` 剧本语法、MediaDef / CharTable
+- 兼容：回声工坊 `.rgpj`（只读导入；显式写回才改原文件）、`.rgl` 剧本语法、MediaDef / CharTable
+- 版本：以 `Cargo.toml` 与 `/api/health` 为准；发布目录中的 `摸工坊.exe` 为云端 MSVC 构建的 Tauri 2 桌面宿主
 
 ## 一、它能做什么
 
-1. **直接打开回声工坊工程**：读取 `D:\...\xxx .rgpj`，自动导入 media / 角色表 / 全部剧集，并还原背景、立绘、整图对话框、气泡、语音、BGM、音效、移动与镜头。
-2. **四种编辑模式**
-   - 简易：四步引导 + 大舞台，适合第一次做视频的人。
-   - 普通：舞台 + 台词卡 + 时间轴，接近回声工坊的工作流（交互 1:1 复刻，皮肤为简洁白/单一蓝）。
-   - 专业：多轨道时间轴 + 细参数检查器，可精调每一条台词（走带紧贴舞台、时间轴钉底、三态专注）。
-   - AVG：章节 → Fragment → Block 的剧本工作台（参考 LetsGal Studio），含四视图、五列 Tab 插入、演出时间轴与调试运行。
-   - 快捷键 `1/2/3/4` 切换四档；切模式保留选中行、时间帧与预览状态。
+1. **直接打开回声工坊工程**：读取 `.rgpj`，导入 media / 角色表 / 全部剧集，并还原背景、立绘、整图对话框、气泡、语音、BGM、音效、移动与镜头。
+2. **四种工作模式**（快捷键 `1/2/3/4`，切换时保留选中行、时间帧与预览状态）
+   - **普通**：回声工坊风格工作台（舞台 + 台词卡 + 时间轴 + 媒体/角色/剧本页签）。
+   - **专业**：多轨道时间轴 + 细参数检查器 + 专业画布编辑（坐标可视化、吸附、多选组合变换、图层锁定、副屏工作区）。
+   - **AVG**：章节 → Fragment → Block 剧本工作台，含多视图、Tab 插入、演出时间轴与调试运行。
+   - **演出台**：图层时间轴、关键帧、演出模板/演出段与实时预览。
 3. **所见即所得**：改台词、换立绘、拖气泡、调时长，舞台与时间轴实时刷新。
-4. **演出效果**：天气（雨/雪/雾/尘）、镜头（推近/平移/震屏）、调色、暗角、闪白、故障、骰子、血量、标题、道具、字幕烧录。
-5. **导出**：真正 MP4（内置 ffmpeg 转 H.264 + AAC，含声音）、WebM、RGL（可回灌回声工坊）、SRT、CSV 台词表、工程 JSON、渲染清单、Premiere XML。默认开声，BGM/语音/音效都能听到。
-6. **AI 与自动化**：中文 AI 助手（“这里加暴雨”直接改剧本），14 个 MCP 工具，可被任意 AI 客户端调用；CLI 支持校验/编译/导出/MCP 转发。
+4. **演出效果**：天气、镜头（推近/平移/震屏）、调色、暗角、闪白、故障、骰子与血量、标题、道具、字幕、转场与图层顺序。
+5. **容量上限**：同屏最多 **10 个角色**（`Am1`–`Am10`）；**常驻立绘 / 常驻气泡各最多 8 个**同时在线（`AmS1`–`AmS8`、`BbS1`–`BbS8`）。超出分别报 `E_CHAR_MAX` / `E_AMS_MAX` / `E_BBS_MAX`。
+6. **离线出片与导出**：
+   - 整集或选段长片：**MP4**（H.264 + AAC，混入配音/音效/音乐）、**MP4 黑白蒙版**（按图层/逐槽位导出白色剪影，体积远小于 ProRes 4444 MOV，界面已用它替代透明 MOV；旧 CLI/API 的 `format=mov` 仅留兼容）、**PNG 单帧**、独立音频（MP3/WAV）、外置 **SRT**；黑白蒙版与透明 Alpha 轨支持组级/逐槽位勾选，背景默认不勾选。
+   - 文档导出：RGL（可回灌回声工坊）、回声安全版 RGL、RGPJ、媒体库/角色表、SRT、CSV 台词表、工程 JSON、渲染清单、Premiere XML。
+   - 另有 10 秒快速录制（MP4/WebM）作为预览，不是长片方案。
+7. **AI 与自动化**：中文 AI 助手；**31 个 MCP 工具**（以最新 `moworkshop.exe tools` 实际输出为准）；CLI 支持校验/编译/导出/离线出片/素材找回/智能建项/MCP 转发。
 
 ## 二、运行
 
 ### 方式 A：桌面版（推荐，双击即用）
 
-双击：
+解压整个发布目录后双击：
 
 ```
-E:\网页小工具\摸工坊\bin\摸工坊.exe
+E:\网页小工具\摸工坊\bin\摸工坊-模块化架构-20261218\摸工坊.exe
 ```
 
-会直接在**独立窗口**里打开摸工坊（无浏览器地址栏、无标签页），内核在同一个 exe 进程内启动。
-窗口关闭后程序退出。首次启动会自动载入 `D:\跑团\无限开拓地带\工程\无限开拓地带 .rgpj`。
-
-> **桌面版已升级为 Tauri 2**（源码在 `E:\网页小工具\摸工坊\src-tauri\`），用 Tauri 自带的 WebView2 渲染，安装包（MSI/NSIS）由云端 GitHub Actions 编译。旧的「Edge 应用窗口」版（`bin\摸工坊.exe`）仍可用作过渡。界面采用回声工坊浅色风格皮肤。
+- `bin\摸工坊-模块化架构-20261218\` 是当前最新便携版；`bin\摸工坊-编辑器增强-20261218\` 是同轮编辑器增强功能发布目录（若本地清理时已删除，以 `摸工坊-模块化架构-20261218` 为准，后者构建更新且已包含编辑器增强能力）。
+- 桌面宿主为 **Tauri 2**（源码在 `src-tauri/`），运行时读取同目录的 `frontend/`，需要系统安装 WebView2；请勿单独移动 exe。关闭窗口即退出。
+- 旧的“Rust 服务 + 系统 Edge 应用窗口”入口（`crates/desktop` / `bin\摸工坊.exe`）仅作兼容过渡。
 
 ### 方式 B：开发/调试（浏览器模式）
 
+使用最新发布目录里的服务（或自行构建后的 `bin\moworkshop-server.exe`），不要混用旧版服务与新版前端：
+
 ```bat
-:: 启动服务并自动打开回声工坊工程（下面示例用 8799 端口，可自行改）
-"E:\网页小工具\摸工坊\bin\moworkshop-server.exe" --port 8799 ^
+:: 启动服务并自动打开工程（端口可自行改）
+"E:\网页小工具\摸工坊\bin\摸工坊-模块化架构-20261218\moworkshop-server.exe" --port 8799 ^
   --open "D:\跑团\无限开拓地带\工程\无限开拓地带 .rgpj" ^
-  --frontend "E:\网页小工具\摸工坊\frontend" ^
+  --frontend "E:\网页小工具\摸工坊\bin\摸工坊-模块化架构-20261218\frontend" ^
   --projects "E:\网页小工具\摸工坊\projects"
 ```
 
-浏览器打开 `http://127.0.0.1:8799/` 即可。
+浏览器打开 `http://127.0.0.1:8799/` 即可。测试脚本默认也会用 `tools/release_paths.py` 自动选最新的 `bin/摸工坊-*` 发布目录（`MW_TEST_SERVER` / `MW_TEST_FRONTEND` 可覆盖）。
 
-## 三、从源码构建
+## 三、从源码构建与校验
 
 ```bat
+:: 路径含中文时，先指定纯 ASCII 的 Cargo 目标目录
 set CARGO_TARGET_DIR=E:\moworkshop-build\target
-cargo build --release -p moworkshop-desktop -p moworkshop-server -p moworkshop-cli
+
+:: 原生服务 + CLI + 兼容入口（根 workspace）
+cargo build --release -p moworkshop-server -p moworkshop-cli -p moworkshop-desktop
+
+:: 浏览器共享规则 WASM（写入 frontend/assets/moworkshop-rules.wasm）
+py -3 tools/build_rules.py
+
+:: Tauri 2 桌面宿主（独立 workspace，需 MSVC/Windows 工具链；本机 GNU 工具链请走云端构建）
+cargo build --release --manifest-path src-tauri\Cargo.toml
 ```
 
-产物：
-- `E:\moworkshop-build\target\release\moworkshop-desktop.exe`（桌面版）
-- `E:\moworkshop-build\target\release\moworkshop-server.exe`
-- `E:\moworkshop-build\target\release\moworkshop.exe`
+- 根 workspace 产物：`%CARGO_TARGET_DIR%\release\moworkshop-server.exe`、`moworkshop.exe`、`moworkshop-desktop.exe`。
+- 桌面安装包（MSI/NSIS/绿色版）由 GitHub Actions 云端 MSVC 编译，流程见 [docs/云端流程.md](docs/云端流程.md)。
+- 快速静态门禁：`py -3 -B tools/check.py --no-clippy --no-tests`；完整门禁：`py -3 tools/check.py`；实时浏览器回归：`py -3 tools/check.py --live`。
 
 ## 四、CLI
 
 ```bat
-moworkshop.exe serve  [目录] [--port 8787] [--frontend ...] [--projects ...] [--open 工程.rgpj]
-moworkshop.exe validate <工程目录|project.json>
-moworkshop.exe compile  <工程> [--out timeline.json]
-moworkshop.exe export   <工程> --format rgl|srt|csv|manifest|json|xml [--compat] [--out 文件]
-moworkshop.exe import-log <日志.txt> [--out script.rgl]
-moworkshop.exe new      <工程名> [--dir 父目录]
-moworkshop.exe mcp      [--url http://127.0.0.1:8787]   # stdio 转发到服务的 MCP
-moworkshop.exe catalog
+moworkshop.exe serve  [目录] [--port 8787] [--frontend 前端] [--projects 工程目录] [--open 工程.rgpj]
+moworkshop.exe validate <工程> [--episode 集名] [--json]
+moworkshop.exe compile  <工程> [--episode 集名] [--out timeline.json]
+moworkshop.exe export   <工程> --format rgl|rgl-echo|srt|csv|json|manifest|xml [--compat] [--out 文件]
+moworkshop.exe render   <工程> [--episode 集名] [--projects 输出根目录] [--args JSON或@文件]
+                          :: 默认预检；传 generate:true 才出片（format: mp4|matte|mov|audio|png）
+moworkshop.exe relink   <工程> [--media-root 素材目录] [--args JSON或@文件] [--copy 新副本名]
+moworkshop.exe smart    <UTF-8 稿件> --projects 目录 --args '{"name":"试映"}' [--template-file main.rgint]
+moworkshop.exe state | call <工具名> | tools | mcp [--project 工程] [--episode 集名] [--projects 副本目录]
+moworkshop.exe episodes <工程.rgpj> | catalog | new <名称> | import-log <文件>
 ```
+
+`tools` 返回可机器读取的工具契约、字段类型、枚举与上下限；行号从 1 起、帧从 0 起、时间区间含起点不含终点。完整说明见 [docs/API.md](docs/API.md)。
 
 ## 五、MCP
 
-- HTTP 端点：`POST http://127.0.0.1:8799/api/mcp`（JSON-RPC 2.0）
-- stdio 接入：`moworkshop.exe mcp --url http://127.0.0.1:8799`
-- 工具（14 个）：`moworkshop_get_project / get_script / compile / validate / list_characters / list_media / list_diagnostics / insert_line / replace_line / delete_line / set_override / add_fx / export / save_project`
+- HTTP 入口：`POST http://127.0.0.1:<port>/api/mcp`（JSON-RPC 2.0）；工具清单：`GET /api/mcp/tools`。
+- 默认 stdio：`moworkshop.exe mcp [--project 工程] [--episode 集名] [--projects 副本目录]`；接入已有服务：`moworkshop.exe mcp --url http://127.0.0.1:8799`。
+- 当前 **31 个工具**（以 `moworkshop.exe tools` / `tools/list` 为准）：状态与读取、单行编辑与覆盖层、编译校验、配音计划与合成、离线出片、素材找回、角色总表批改、智能建项与工程库、`moworkshop_media_semantics` 等。工具分组与参数示例见 [docs/API.md](docs/API.md) 第 6 节。
 
 ## 六、目录结构
 
 ```
 E:\网页小工具\摸工坊\
-├─ bin\                   发布用 exe
+├─ bin\                   发布产物（最新便携版在 bin\摸工坊-模块化架构-20261218\）
 ├─ crates\
-│  ├─ kernel\             解析 / 编译 / 导出 / .rgpj 导入（moworkshop-kernel）
-│  ├─ server\             HTTP 服务 + MCP + AI 助手（moworkshop-server）
-│  └─ cli\                命令行（moworkshop）
-├─ frontend\              纯静态前端（index.html + css + js）
-├─ projects\              摸工坊自己的工程库（保存目标）
-├─ docs\                  接口与设计补充文档
+│  ├─ kernel\             解析 / 编译 / 时间轴 / 导出 / .rgpj 导入（moworkshop-kernel）
+│  ├─ server\             HTTP API + MCP + 离线出片 + 助手（moworkshop-server）
+│  ├─ cli\                命令行（moworkshop）
+│  ├─ desktop\            旧桌面兼容入口（moworkshop-desktop）
+│  └─ rules-wasm\         浏览器共享规则 WASM（与原生 rules 同源）
+├─ src-tauri\             Tauri 2 桌面宿主（独立 workspace）
+├─ frontend\              纯静态原生前端（index.html / movie.html / css / js，无打包器）
+├─ tests\frontend\        前端纯领域 Node 回归
+├─ tools\                 校验门禁 / 无头浏览器回归 / 发布与云端脚本
+├─ skills\                维护技能源（moworkshop-maintenance，可镜像到 ~/.agents/skills）
+├─ docs\                  文档入口（README / API / architecture / FILE_MAP / testing / modules）
+├─ projects\              摸工坊工程库（默认保存目标）
 └─ 回声工坊源码参考\       只读参考，不修改
 ```
 
 ## 七、重要边界（当前版本）
 
-- `.rgpj` 为**只读导入**：不会回写原工程；保存只写入 `E:\网页小工具\摸工坊\projects\`。
-- 原工程素材只读，不复制、不改名、不移动。
-- 视频导出：浏览器录制固定 10 秒画面 + 声音（WebM），由内置 ffmpeg 转成真正 MP4（H.264 + AAC，含 BGM/语音/音效）。录制时长当前**硬编码 10 秒**，导出弹窗没有时长选项。**完整长片渲染仍未实现**：`/api/frame-manifest` + `/api/encode` 后端框架已备，但前端 Canvas 批量出帧落盘未做，正式出片请用渲染清单 + 外部剪辑。
-- 桌面版：**主推 Tauri 2**（`src-tauri\`，云端 GitHub Actions MSVC 编译 MSI/NSIS/绿色版，运行时读外部 `frontend` 目录）；旧的「Rust 服务 + 系统 Edge 应用窗口」版（`bin\摸工坊.exe`）仍可用作过渡。本机 GNU 工具链编不了 Tauri（`dlltool` 坑），不要本地硬编，走云端。
-- 前后端仍然完全分离，浏览器模式可直接调试。
-- `.rgpj` 的 `<move>` 已支持绝对坐标 `[x,y]`（含负数）并在后续台词中保持，直到再次移动。
+- **`.rgpj` 默认只读**：普通保存只写入 `projects/`；只有显式调用 `/api/rgpj/save` 才写回原路径，写前备份到同级 `backup`，`createOnly` 防覆盖同名剧集。写回前请自行确认路径或使用副本。
+- **原工程素材只读**：不复制、不改名、不移动；打包/另存副本按需处理引用，素材找回只写副本。
+- **离线出片已完整实现**：`/api/movie` + `moworkshop render` 支持整集/选段长片渲染、MP4 黑白蒙版（按图层/逐槽位，默认不画背景；界面已用它替代透明 MOV，`format=mov` 仅留兼容）与 MP4 透明 Alpha 轨（`.alpha.mp4`）；需要本机 Edge/Chrome 与带 libx264/AAC 的 FFmpeg（可用 `MW_BROWSER` / `MW_FFMPEG` 指定）。
+- **容量限制**：同屏 10 角色、常驻立绘 8、常驻气泡 8。
+- **桌面版**：主推 Tauri 2（`src-tauri\`，云端 MSVC 构建 MSI/NSIS/绿色版，运行时读外部 `frontend` 目录）；本机 GNU 工具链编不了 Tauri，不要本地硬编。
+- **前后端完全分离**：浏览器模式可直接调试；工具默认路径由 `tools/release_paths.py` 统一解析。
+- `.rgpj` 的 `<move>` 支持绝对坐标 `[x,y]`（含负数）并在后续台词中保持，直到再次移动。
 
-详细接口见 `docs\API.md`；交接与验收记录见 `E:\网页小工具\交接文档-20261210-摸工坊-实现.md`。
+## 八、文档与维护入口
+
+- 文档索引：[docs/README.md](docs/README.md)
+- 接口参考：[docs/API.md](docs/API.md)
+- 架构与分层：[docs/architecture.md](docs/architecture.md)
+- 文件维护地图：[docs/FILE_MAP.md](docs/FILE_MAP.md)
+- 测试地图：[docs/testing.md](docs/testing.md)
+- 模块文档：[docs/modules/](docs/modules/)
+- 长期维护技能：[skills/moworkshop-maintenance/SKILL.md](skills/moworkshop-maintenance/SKILL.md)
+- 工具速查：[tools/README.md](tools/README.md)
+- 历史交接与验收记录：`交接文档/`

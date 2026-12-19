@@ -1,0 +1,515 @@
+# 摸工坊 · 文件维护地图（FILE_MAP）
+
+> 本文件回答「某个文件在哪一层、做什么、依赖谁、改它要注意什么」。逐文件维护，改动/新增/移动源码后请同步更新对应行。
+>
+> **口径与排除**：覆盖仓库中的应用源码、配置、测试、工具脚本与文档；排除以下非源码/生成/私有内容：`bin/`、`.build-tmp/`、`.git/`、`.ui-*-profile/`、`target/`、`node_modules/`、`交接文档/`、`内部测试/`、`references/`、`UI参考用-禁止删除/`、`回声工坊源码参考/`、`对话演出插件参考/`、`皮肤归档/`、`examples/`、`frontend/assets/`（图片/音频/字体/`moworkshop-rules.wasm` 产物；WASM 由 `tools/build_rules.py` 生成）、`tools/parity/cases/`、`tools/parity/golden/`、`tools/parity/echo_snapshot/`（参考快照与基准数据）、`src-tauri/icons/`（图标二进制）、`tools/__pycache__/`。`frontend/skins/echo/fonts/SourceHanSansCN-Regular.otf` 为二进制字体，仅在皮肤章节说明。
+>
+> **统计（最终）**：扫描范围内共 **365** 个源码/配置/测试/脚本/文档/维护技能文件（含本文件与 `skills/` 维护技能包；不含 1 个皮肤字体二进制 `frontend/skins/echo/fonts/SourceHanSansCN-Regular.otf`）；分组计数见文末「统计」。两路重构已全部完成并集成，最终模块位置与文件清单见下节。
+>
+> 列说明：**层/类别** = 入口/控制器（entry/controller）、功能（feature）、领域（domain）、基础设施（infra）、共享（shared）、测试（test）、配置/构建（config）、脚本（script）、文档（docs）、数据（data）；**关键依赖** 只列主要模块/对象；**备注** 记已知耦合、限制或 TODO。
+
+## 本轮新增模块最终位置（已落地）
+
+以下两路重构的目标目录与**最终文件清单**（全部已落地并集成，旧入口路径保留）。
+
+| 目录 | 职责 | 最终文件 | 状态/备注 |
+|---|---|---|---|
+| `crates/kernel/src/domain/` | 纯领域规则（不依赖 serde/HTTP/渲染设施），旧模块重导出保持路径兼容 | `mod.rs`、`layers.rs` | **已落地 2 个文件**；`layers.rs` 由 `model.rs` `pub use` 重导出，旧公共路径保持 |
+| `crates/kernel/src/features/timeline/` | 时间轴功能子模块（排期、放置、气泡、效果、调度、对白、测试） | `plan.rs`、`place.rs`、`bubbles.rs`、`effects.rs`、`dispatch.rs`、`dialog.rs`、`tests.rs` | **已落地 7 个文件**；由 `timeline.rs` 通过 `#[path = "features/timeline/xxx.rs"] mod xxx;` 挂载；`timeline.rs` 由约 5.3k 行降到约 1.3k 行；`sequence.rs` 仍通过 `#[path = "sequence.rs"]` 挂载 |
+| `crates/kernel/src/features/perf/` | 演出目录功能子模块（效果目录/解析/生成/应用/测试） | `catalog.rs`、`catalog_build.rs`、`parse.rs`、`mark.rs`、`render.rs`、`apply.rs`、`apply_fx.rs`、`apply_camera.rs`、`tests.rs` | **已落地 9 个文件**；由 54 行 `perf.rs` 门面通过 `#[path = "features/perf/xxx.rs"]` 挂载（原 4303 行）；公共 API 与 `perf::tests` 路径不变 |
+| `crates/server/src/infra/` | 服务端基础设施适配（HTTP 路由组拆分等） | `mod.rs`、`http/mod.rs`、`http/get.rs`、`http/routes_core.rs`、`http/routes_workshop.rs`、`http/routes_perf.rs` | **已落地 6 个文件**；`lib.rs` 由约 2.75k 行降到约 1.6k 行，只保留启动/分发与共享工具，`route_get`/`route_post` 委托路由组 `owns`/`handle`；`routes_*` 依赖 `super::super::super::*` 的 `pub(crate)` 辅助 |
+| `frontend/js/shared/` | 最小共享层：无框架纯工具/协议 | `utils.js`（`MW.Shared`） | **已落地 1 个文件**；必须最先加载（`index.html`/`movie.html` 首脚本）；测于 `tests/frontend/test_frontend_domain.mjs` |
+| `frontend/js/infra/` | 浏览器基础设施适配（HTTP/WASM/存储/原生桥接） | `http.js`（`MW.Infra.createHttp`） | **已落地 1 个文件**；`core.js` 的 `MW.api` 复用；写保护 guard 由控制器注入 |
+| `frontend/js/domain/` | 前端纯领域规则/编解码/数学（不依赖 DOM/状态） | `media-codec.js`、`stage-math.js`、`canvas-fit.js` | **已落地 3 个文件**；对应 `MW.MediaCodec`、`MW.StageDomain`、`MW.CanvasFit`；均有 `tests/frontend/test_frontend_domain.mjs` 用例 |
+| `frontend/js/features/echo-normal/` | 普通模式功能模块（控制器 `echo-normal.js` 保留入口） | `ipw-geometry.js`、`media-ops.js`、`char-ops.js` | **已落地 3 个文件**；工厂函数注入 `MW/S/回调`，由 `echo-normal.js` 调用；`index.html` 已按依赖顺序在 `echo-normal.js` 前加载 |
+| `frontend/js/features/stage/` | 舞台功能模块（控制器 `stage.js` 保留入口） | `background-painters.js`、`bubble-geometry.js` | **已落地 2 个文件**；工厂函数注入 `W/H/seeded` 等，由 `stage.js` 调用；`index.html`/`movie.html` 已按依赖顺序加载 |
+| `tests/frontend/` | 前端纯领域测试（新增） | `test_frontend_domain.mjs` | **已落地 1 个文件**（6 个纯领域用例）；被 `tools/check.py` 与 `.github/workflows/codex-windows.yml`（语义契约/图层顺序前）运行；已加入 `tools/cloud_branch.py` 云构建上传清单 |
+
+> 说明：上表文件同时会出现在后面的完整分组表中（便于按目录查找）；若后续新增/改名文件，请同步「最终文件」列与对应分组行。需求中提到的 `frontend/js/features/...` 与 `crates/kernel/src/{domain,features/timeline}/` 是目标位置，**不是**额外的新技术栈；所有模块仍是原生 JS + Rust。旧入口路径（`timeline.rs`、`model.rs`、`server/lib.rs`、`echo-normal.js`、`stage.js`、`core.js` 等）全部保留。
+
+## 一、Rust 核心：`crates/kernel/src/`
+
+| 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
+|---|---|---|---|---|
+| `crates/kernel/src/lib.rs` | 入口/门面（shared） | 导出 kernel 公共模块；`Build { project, timeline, diagnostics }`、`build(doc)`、`summary(build)`、`catalog()` | 全部 kernel 模块、serde_json | 内核公共路径契约；`catalog` 给前端下拉/效果/快捷键静态目录 |
+| `crates/kernel/src/model.rs` | domain | 数据模型：`ProjectDoc`/`Project`/`Config`/`Overrides`/`MediaObject`/`CharacterTable`/`Statement`/`Timeline`（含 `audio`）/`Segment`（含 `am_transition`/`bb_transition`/`placement_am`/`placement_bb`/`am_cross`/`bb_cross`/`audio`）/`Scene`/`PlacementTransition`/`CrossTransition`/`AudioEvent` 等；重导出 `domain::layers` | serde、serde_json（preserve_order）、domain/layers | 剧本是唯一事实来源；两套媒体类型名单勿混用；zorder 归一；新字段 serde default 兼容旧 JSON；`model.rs` 参与共享规则 revision |
+| `crates/kernel/src/error.rs` | shared | 统一诊断/错误：`EfError {code,message,line,hint}`、`Diagnostics {errors,warnings}`、`EfResult` | serde、std::fmt | 带行号供前端标红；不要用 panic 代替可恢复错误 |
+| `crates/kernel/src/domain/mod.rs` | domain | 领域层模块声明（已落地） | std | 新增领域文件在此声明 |
+| `crates/kernel/src/domain/layers.rs` | domain | 纯图层规则：`ECHO_DEFAULT_ZORDER`、槽位上限（10/8/8）、槽位解析、`normalize_zorder`、`effective_zorder` | std | **本轮新增**；不依赖 serde；由 `model.rs` 重导出；前端 `EchoOrder`/XML 导出共用语义 |
+| `crates/kernel/src/syntax.rs` | domain | `.rgl` 语法解析：对话/命令/方法/音效/位置表达式/语法糖展开；角色数上限校验 | model、error、regex | 8 个单测；一行最多 10 角色（超出报 `E_CHAR_MAX`）；语法糖 `@say/@bg/@wait/@bgm` |
+| `crates/kernel/src/media.rs` | domain | 媒体定义 `.txt` 与角色表 `.tsv` 解析/导出、类型默认、媒体路径扫描；嵌套实例/单参 `Pos`/PosGrid 校验、重复/未定义/参数顺序警告 | model、error、regex | 单测覆盖嵌套实例/PosGrid/重复/未定义/默认值；保留参数顺序与字面量类型；ID 变化会影响 `media_links`/更名 |
+| `crates/kernel/src/project.rs` | domain | 文档装配 `parse_doc`、`compile_doc`、`remap_overrides`、`sample_doc`、`troubleshooting_doc` | syntax、media、model、timeline | 编译入口协调者；行改动后按内容迁移覆盖层 |
+| `crates/kernel/src/echo_log.rs` | feature（解析/兼容） | 回声 `RplGenLog` 逐字段保真解析与逐字符还原 `export_rgl`；`sound_paths` 等 | model、regex | 8 个单测；与 Python 原版已知差异见文件头（Class 实例化/table 单段/浮点/错误码/语法糖） |
+| `crates/kernel/src/boardcast.rs` | feature（兼容） | 更名广播：`rename_media`/`rename_character`/`rename_subtype`/`rename_target` | model、media、syntax、echo_log | 11 个单测；改动引用处计数对齐 Python；媒体文本会规范化 |
+| `crates/kernel/src/importer.rs` | feature（导入） | 聊天记录/对白稿格式识别与转 RGL/角色表（QQ/SD/FVTT/RGLoid 等）；`remove_emojis`/`clean_speech`、Rendered 姓名身份、RGLoid 名字清理、角色表频次排序与默认值 | error、regex | 单测覆盖 emoji/Rendered/RGLoid/多行 `#`/角色表；只提取文本不执行粘贴内容 |
+| `crates/kernel/src/snippets.rs` | feature（编辑器辅助） | TAE 文本联想：`context_of` 上下文判定与菜单数据 | std、error | 7 个矩阵测试在 `tests/snippets_context.rs`；唯一实现勿复制 |
+| `crates/kernel/src/formulas.rs` | domain | 7 种缓动曲线（`linear`/`quadratic`/`quadraticR`/`sigmoid`/`right`/`left`/`sincurve`）与序列 | std | 4 个单测；值域 `[0,1]`，`dur=0` 安全 |
+| `crates/kernel/src/motion.rs` | domain | 演出效果解析/逐帧计算：alpha/motion/direction/scale/cut、缓动序列、PosGrid/Bezier/位置求值；交叉溶解助手 `cross_check`/`cross_mark`/`cross_alpha`/`cross_motion` | error、formulas、model | 单测含 `cross_methods_match_echo_motion_semantics`；严格对齐回声 `Motion.py`；改默认值需同步帧数断言 |
+| `crates/kernel/src/richtext.rs` | domain | 富文本标记解析（b/i/u/x/fg/bg/fs/a、行内事件、图标字形）输出 `TextSpan`；仅命中图标映射才替换方括号，未知 `[xxx,xxx]` 原样保留；Echo 字符折行/手动换行 `echo_text_lines`、`echo_rich_lines` | serde | 单测覆盖 Kinsoku/手动换行/样式跨行/图标计数/未知方括号保留/`line_limit=0`；被 `rules.rs` revision 覆盖；改标签需同步前端 `core.js`/`stage.js` |
+| `crates/kernel/src/layout.rs` | domain | 版面/资源解析：气泡/聊天窗/精灵几何、文本/描边样式、曲线、坐标（Pos 截断/单参/嵌套对象/PosGrid Echo 语义）与媒体语义快照、头文本换行 | model、motion | 含文本/几何/PosGrid 相关测试；字形测量交给前端 Canvas |
+| `crates/kernel/src/interactive.rs` | feature（演出） | 互动式对话演出状态机（YAWMP）：Turn/Host、镜像翻转、进退场、弱化、中途切差分 | error、layout、model、perf、richtext | 4 个单测；精灵状态同步供 `timeline.rs` 使用 |
+| `crates/kernel/src/perf.rs` | feature（演出目录门面） | 演出效果唯一目录/参数/解析/生成/排期公共门面：重导出 `catalog_json`、`parse_*`、`render_line`、`apply*`、`composition`、`builtin_commands` | model、layout、richtext、interactive、formulas、features/perf/* | 54 行门面；实现拆到 `features/perf/*`；公共 API 与测试路径 `perf::tests` 不变；前端演出台/模板/时间轴只读它 |
+| `crates/kernel/src/features/perf/catalog.rs` | feature（perf 子模块） | 目录类型 `OptionDef`/`ParamDef`/`EffectDef`/`GroupDef`、查找/默认值 API、`catalog_json`、`builtin_commands` | `super::*` | **本轮新增**；从 perf.rs 拆出 |
+| `crates/kernel/src/features/perf/catalog_build.rs` | feature（perf 子模块） | `MODES` 与唯一效果数据表 `build()`（参数/默认值/分组/行生成定义）；视频参数追加超级键 `key/keycolor/tolerance/softness/spill` | `super::*` | **本轮新增**；新增效果先改这里 |
+| `crates/kernel/src/features/perf/parse.rs` | feature（perf 子模块） | `Perf`、body/video/title 行解析、`raw_frames`、`Class`/`class` | `super::*` | **本轮新增** |
+| `crates/kernel/src/features/perf/mark.rs` | feature（perf 子模块） | `<at>` 与 `<perf>` 标记解析 | `super::*` | **本轮新增** |
+| `crates/kernel/src/features/perf/render.rs` | feature（perf 子模块） | `render_line`、`composition`、`parse_line`、`line_timing`、`default_timing` | `super::*` | **本轮新增** |
+| `crates/kernel/src/features/perf/apply.rs` | feature（perf 子模块） | `Ctx`/`Open`、`apply` 调度、cue/camera/filter 公共辅助、视频路径解析 | `super::*` | **本轮新增** |
+| `crates/kernel/src/features/perf/apply_fx.rs` | feature（perf 子模块） | `<fx>` 编译辅助 | `super::*` | **本轮新增** |
+| `crates/kernel/src/features/perf/apply_camera.rs` | feature（perf 子模块） | `<camera>` 编译辅助 | `super::*` | **本轮新增** |
+| `crates/kernel/src/features/perf/tests.rs` | test | 演出目录/解析/应用内核回归测试（原 `perf::tests`） | `super::*` | **本轮新增**；测试路径保持 `perf::tests` |
+| `crates/kernel/src/timeline.rs` | feature（编译主干） | 时间轴编排：`Sweep`、`compile`、`assign_scene_layers`、`validate`、音频事件生成/交叉溶解后处理/放置转场后处理、共享状态/收尾辅助；背景/音乐行显式 `hold`/`duration` 可作为固定时长片段占位 | model、layout、motion、perf、features/timeline/*、sequence | 约 1.5k 行；通过 `#[path]` 挂载子模块；公共签名 `compile` 不变；`explicit_hold_gives_background_and_music_a_timed_clip` |
+| `crates/kernel/src/features/timeline/plan.rs` | feature（timeline 子模块） | 排期：`plan`、`stmt_frames`、默认方法/时长、`# mw-track:`/`# mw-pos:` 标记、语义站位、`<at>`/`<perf>` 并行 | 由 `timeline.rs` `#[path]` 挂载，`super::*` | **本轮新增**；从 `timeline.rs` 拆出 |
+| `crates/kernel/src/features/timeline/place.rs` | feature（timeline 子模块） | 常驻立绘槽位分配、位置表达式（相对名/网格/四则/运行时 move）求值 | `super::*` | **本轮新增** |
+| `crates/kernel/src/features/timeline/bubbles.rs` | feature（timeline 子模块） | 气泡/聊天窗：历史快照、消息追加、常驻气泡槽位与替换 | `super::*` | **本轮新增**；聊天窗语义契约见 `timeline` 测试 |
+| `crates/kernel/src/features/timeline/effects.rs` | feature（timeline 子模块） | 现场效果：天气/滤镜/道具/镜头的场景写入、一次性效果归属收尾 | `super::*` | **本轮新增** |
+| `crates/kernel/src/features/timeline/dispatch.rs` | feature（timeline 子模块） | 指令执行调度：`execute`/`run` 改写舞台状态并记录 Cue；放置事件记录（`PlacementTransition`）、BGM 入队与占时段弹出；常驻立绘分组替换先清除被移出/重叠成员再复用槽位 | `super::*` | **本轮新增**；有 `replacing_group_persistent_animation_drops_removed_members` 回归 |
+| `crates/kernel/src/features/timeline/dialog.rs` | feature（timeline 子模块） | 对白执行：说话/陪衬立绘、气泡与逐字参数、句级淡入 Cue；独立 Am/Bb 转场、`AudioEvent`（SE/Voice 延迟/分类/星标） | `super::*` | **本轮新增** |
+| `crates/kernel/src/features/timeline/tests.rs` | test | 时间轴内核回归测试集（从 `timeline.rs` 拆出） | `super::*` | **本轮新增**；含层序/槽位/聊天窗/排期/回声对齐/独立转场/延迟放置/交叉溶解/BGM 队列/音频延迟测试 |
+| `crates/kernel/src/sequence.rs` | feature（timeline 子模块） | `# mw-sequence:` 序列头解析、natural/fit/markers 同步、轨道重叠/帧率映射、`<global>` 轨道 cue | `timeline.rs` 通过 `#[path = "sequence.rs"] mod sequence;` 引入 | 2 个单测；行号指回原稿；单作品最多 256 序列 |
+| `crates/kernel/src/rules.rs` | domain/shared | 原生+WASM 共享规则 JSON 协议：catalog/revision、textStyle、richText、decode/encode、ease、pose、flipState、frame、validateGroups、setKey/retime*、坐标操作 | serde_json、richtext、layout、model | 5 个单测；`revision()` 哈希 `rules/richtext/layout/model.rs`；**改后必须重建 WASM** |
+| `crates/kernel/src/export.rs` | feature（导出） | 导出：RGL/echo-safe、SRT、CSV、工程 JSON、manifest、Premiere XML（按 effective_zorder 发轨） | model、syntax、error | 10 个单测；`xml` 是剪辑点清单；扩展行注释与恢复 |
+| `crates/kernel/src/rgpj.rs` | feature（回声兼容） | `.rgpj` 导入/导出/备份/结构转换/资源根：`import_rgpj`、`export_rgpj`、`backup_rgpj`、`asset_roots` 等 | model、echo_log、media、serde_json | 9 个单测；默认只读，写回显式；保留其它剧集 |
+| `crates/kernel/src/render.rs` | feature/infra（边界例外） | 视频导出命令编排：`find_ffmpeg`、`media_command`、`build_encode_command`、`encode`、`frame_manifest` | model、error、std::process | 3 个单测；含 I/O 与 ffmpeg 查找，架构上属历史例外（见 architecture §7） |
+| `crates/kernel/src/smart.rs` | feature（智能建项） | 智能建项纯数据规划：模板/格式/分集/目标路径方案（不写盘） | importer、project、rgpj | 与 server `smart.rs`（输出/独占写入）成对；测试见 `tools/test_smart.py` |
+
+## 二、Rust 测试：`crates/kernel/tests/`
+
+| 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
+|---|---|---|---|---|
+| `crates/kernel/tests/boardcast_parity.rs` | test | 更名广播 golden/原版口径验收（media/chars/rgl 三段） | kernel::boardcast/media/syntax、`tools/parity/golden.json` | **硬编码 `E:/网页小工具/摸工坊/...` 与私有工程路径**，仅授权本机；CI 不跑 |
+| `crates/kernel/tests/echo_rgl_parity.rs` | test | RGL 解析/导出的 Python 原版逐字段/逐字符 parity | kernel::syntax/echo_log、golden | 同上，硬编码绝对路径与 golden；仅本机 |
+| `crates/kernel/tests/snippets_context.rs` | test | TAE 上下文 32 例矩阵（对齐 `parse_up_down_stream`） | kernel::snippets | 可移植；CI 显式运行 |
+
+## 三、Rust 服务：`crates/server/src/` 与 Cargo 配置
+
+| 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
+|---|---|---|---|---|
+| `crates/server/Cargo.toml` | config | `moworkshop-server` 包配置；kernel、serde/json(raw_value)、base64、zip、Windows Media/Speech API | — | 依赖 `moworkshop-kernel` 路径 |
+| `crates/server/src/lib.rs` | 入口/控制器（兼共享工具） | 本地 HTTP 服务启动（`run`/`run_with_open`/`run_on`）、`App` 状态、请求解析、路由分发、路径白名单/资产服务、项目保存加载、编译/导出/MCP 入口、`replay_build`、规则式助手、`Headless` 导出 | kernel 公共 API、serde/json、std::net、infra/http | 路由实现已拆到 `infra/http/*`；仍含大量共享 `pub(crate)` 辅助供模块 `use super::*`；4 个单测 |
+| `crates/server/src/main.rs` | 入口 | 独立 `moworkshop-server.exe`：解析 `--port/--frontend/--projects/--open`；单参双击显示 MessageBox 启停服务 | `moworkshop_server`、std | 与 Tauri 共享 `run_on` |
+| `crates/server/src/infra/mod.rs` | infra | 基础设施层模块声明 | — | **本轮新增** |
+| `crates/server/src/infra/http/mod.rs` | infra | HTTP 适配层声明 GET/POST 路由组 | — | **本轮新增** |
+| `crates/server/src/infra/http/get.rs` | 入口/控制器（路由组） | GET 路由：health/bootstrap/catalog/projects/load/sample/media/check/scan/export/asset/frames/episodes/perf catalog/videos/ffmpeg/pack download/静态前端 | `super::super::super::*`（lib 辅助与 App） | **本轮新增**；从 `lib.rs` 拆出；`pub(crate) fn route_get` |
+| `crates/server/src/infra/http/routes_core.rs` | 入口/控制器（路由组） | POST 核心路由：media/relink、movie、rules、compile、export、frame-manifest、encode、video-to-mp4、project/pack | `super::super::super::*` | **本轮新增**；`owns(path)` + `handle(path, req, app, t0)` |
+| `crates/server/src/infra/http/routes_perf.rs` | 入口/控制器（路由组） | POST 演出/音频/工程路由：perf render/parse/save/delete/probe、snippets、project save/delete、fix、audio envelope/probe/convert、asset/frames、dialog/pick、mcp | `super::super::super::*` | **本轮新增**；JSON-RPC `/api/mcp` 走 `mcp_handle` |
+| `crates/server/src/infra/http/routes_workshop.rs` | 入口/控制器（路由组） | POST 工坊/工程路由：workshop list/publish/apply/delete、import、remap、assistant、rgpj open/save、rename | `super::super::super::*` | **本轮新增**；rgpj 写回备份/createOnly 在此 |
+| `crates/server/src/mcp.rs` | feature/infra（接口层） | HTTP `/api/mcp` 与 CLI stdio 共用 JSON-RPC 状态机；`mcp_tools()` 31 工具 schema/描述/输出；`Headless(App)` 快照、`revision`/`ifRevision`、参数校验、`mcp_handle` | kernel、lib 的 App/safe_name 等 | 写工具校验版本；只读不写缓存；`render` 含 `matte` 与逐槽位 `layers` schema |
+| `crates/server/src/audio_ops.rs` | infra | 纯 Rust 音频/密码学/HTTP：SHA1/SHA256/HMAC、Tencent TC3/Aliyun token/Azure SSML、WAV 解析/编码、解码、dBFS 包络、silence slicer、Beats 合成、FFmpeg 转换/探测 | kernel::render、base64、std::process | 4 个单测；零额外 Cargo 依赖的离线实现 |
+| `crates/server/src/dubbing.rs` | feature/infra | 配音：Windows SAPI 语音（MTA worker）、云端 Azure/Aliyun/Tencent BYOK、`catalog`/`directory`/`plan`/`take_with_client`/`take` | lib、audio_ops、richtext::plain_text、voice_catalog.tsv、windows crate | 2 个单测；只改台词尾部音效/时轴；单句/星标/既有录音保护；密钥不落盘 |
+| `crates/server/src/voice_catalog.tsv` | data | 内置音源目录表（service/Voice/描述/语言/style/role） | 被 `dubbing.rs` `include_str!` | 更新需与 `frontend/js/voices.js` 数据保持一致 |
+| `crates/server/src/characters.rs` | feature/infra | 角色表物理行号查询/批量预览与提交（保留表头、空行、自定义列、同步立绘映射） | lib（json/kmedia/ProjectDoc） | MCP `character_rows`/`batch_characters`；全部行成功才更新会话 |
+| `crates/server/src/media_links.rs` | feature | 文件引用索引：把媒体表、剧本声音、音乐、视频、贴图、演出图层、立绘等引用定位到原字符串范围，供精确替换 | kernel::echo_log、serde_json raw_value | 供 `relink`/组合操作使用；不做全局替换/重排模板 |
+| `crates/server/src/movie.rs` | feature/infra | 离线成片：临时回环端口 + 一次性 `X-Movie` secret、无头 Edge/Chrome、`movie.html` 帧/PCM 协议、ffmpeg 编码（H.264/AAC、PNG、MP4 黑白蒙版 `matte` yuv420p、旧兼容 MOV、Alpha、纯音频）、`layers` 组级+逐槽位（`am1..10`/`ams1..8`/`bbs1..8`）、任务状态/取消、成功才发布 | lib、kernel::render、std::process/thread | 2 个单测；透明/蒙版默认 `bg=false`；无逐帧落盘/全片 base64 |
+| `crates/server/src/package.rs` | feature/infra | 工程打包 zip：在副本上改写路径、每类素材归类、重开校验、返回路径/文件/字节/跳过项 | lib 辅助、zip、kernel | 2 个单测；下载走 `GET /api/pack/download`；不访问原目录 |
+| `crates/server/src/relink.rs` | feature/infra | 素材找回：索引缺失文件名、目录扫描候选（上限）、`run` 预览/应用、`linked_copy`、`check`/`legacy_scan` | lib、media_links | 不猜文件/不改磁盘原件；应用需 `ifRevision`/`choices` |
+| `crates/server/src/smart.rs` | feature/infra | 智能建项服务端：文件名校验、目录内独占新建多集 `.rgpj`、`files` 列表 | lib、kernel::smart | 与 kernel `smart.rs` 成对；不覆盖；测试 `tools/test_smart.py` |
+| `crates/server/src/video_store.rs` | infra | 本地素材库：流式上传视频/贴图/媒体到 `projects/.moworkshop/{videos,textures,media}`、按名解析 | lib、std::net/fs | 媒体流式上传不缓冲整文件；不自动改工程 |
+| `crates/server/src/workshop.rs` | feature | 创意工坊模板包：列表/发布/套用/删除；模板存 `projects/.moworkshop/templates/`；meta 兼容回声 `main.rgint` | kernel::model、lib | 3 个单测；内置预设 + 用户模板；套用替换当前 doc |
+| `crates/server/src/xlsx.rs` | infra | `.xlsx` 角色表 → 回声九列 TSV（zip + 最小 XML 扫描；中英文列别名；缺列补 `NA`/0） | zip crate | 3 个单测；不引入额外 XML 依赖 |
+| `crates/server/src/dialog.rs` | infra | 本机原生文件/目录选择框（Windows Forms STA PowerShell；单引号转义；仅同源 POST `/api/dialog/pick`） | serde_json、std::process | 3 个单测；不接收任意 shell 片段 |
+| `crates/cli/Cargo.toml` | config | `moworkshop` CLI 包；依赖 kernel、server、serde/json | — | 二进制名 `moworkshop` |
+| `crates/cli/src/main.rs` | 入口/控制器 | CLI 参数解析/命令分发：serve/tools/call/state/validate/compile/export/render/relink/smart/episodes/mcp/catalog/new/import-log；经 `Headless` 调工具；`load()` 支持 rgpj/rgl/project.json/目录 | kernel、server::Headless、std::net/io | 只管文件与传输，不复制业务逻辑；`validate` 失败退出 1、参数/执行失败 2 |
+| `crates/desktop/Cargo.toml` | config | 兼容入口包 `moworkshop-desktop`；依赖 server（历史保留） | — | 实际 main 只用 std/Windows API |
+| `crates/desktop/src/main.rs` | 入口（兼容） | 查找同目录 `moworkshop-app.exe`/`摸工坊.exe` 并转发参数；找不到提示 MessageBox | std、Windows user32 | 旧命令名兼容；不启动外部浏览器/巡检 |
+| `crates/rules-wasm/Cargo.toml` | config | `moworkshop-rules-wasm` cdylib；依赖 kernel + serde_json | — | wasm32 target 构建 |
+| `crates/rules-wasm/src/lib.rs` | infra/adapter | C ABI：`rules_alloc`/`rules_free`/`rules_call`（8MB 限制）/`rules_ease`；转发 kernel::rules::dispatch | kernel::rules、serde_json | 无生成绑定/无网络；产物 `frontend/assets/moworkshop-rules.wasm`；改共享 Rust 后重建 |
+| `crates/kernel/Cargo.toml` | config | kernel 库配置（`moworkshop_kernel`）；serde/json/regex/thiserror | — | 纯领域库依赖最小化 |
+| `Cargo.toml` | config | 根 workspace：members kernel/server/cli/desktop/rules-wasm；workspace 依赖/版本/许可证/release profile | — | `serde_json` 必须开 `preserve_order`；版本 0.3.0 与产品版本 0.0.1 不同步（待统一） |
+| `Cargo.lock` | config | 根 workspace 依赖锁 | — | 构建/CI 用 `--locked` 时需一致 |
+
+## 四、桌面宿主（Tauri 2）与 CI
+
+| 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
+|---|---|---|---|---|
+| `src-tauri/Cargo.toml` | config | 独立 workspace `moworkshop-app`；Tauri 2 + single-instance/dialog 插件、reqwest(rustls)/zip/sha2/hex、依赖 server | — | 独立 workspace 避开本机 GNU dlltool 问题；云端 MSVC 构建 |
+| `src-tauri/Cargo.lock` | config | Tauri 应用依赖锁 | — | 与根 workspace 分开 |
+| `src-tauri/build.rs` | config | Tauri build script（上下文/资源生成） | tauri-build | — |
+| `src-tauri/tauri.conf.json` | config | 产品名 MoWorkshop、identifier、`frontendDist: ../frontend`、bundle NSIS/MSI、资源 `../frontend/`、`withGlobalTauri: true` | — | 窗口列表为空，由 Rust 创建；CSP null |
+| `src-tauri/capabilities/default.json` | config | Tauri 2 权限能力配置 | Tauri ACL | 控制前端可调用命令/插件权限 |
+| `src-tauri/gen/schemas/acl-manifests.json` | config（生成） | Tauri 生成的 ACL 清单 schema | — | 文件头通常由 Tauri 生成，勿手改；升级 Tauri 时刷新 |
+| `src-tauri/gen/schemas/capabilities.json` | config（生成） | Tauri 生成的能力 schema | — | 同上 |
+| `src-tauri/gen/schemas/desktop-schema.json` | config（生成） | Tauri 桌面端配置 schema | — | 同上 |
+| `src-tauri/gen/schemas/windows-schema.json` | config（生成） | Tauri Windows 配置 schema | — | 同上 |
+| `src-tauri/src/main.rs` | 入口/控制器 | 桌面宿主：`pick_files`、`update_*` 命令；找 frontend、准备数据目录、绑定 `18786`/随机端口、启动 `server::run_on`、无边框 WebView、原生导航限制、`--self-check` 无窗自检 | tauri、moworkshop-server、updater | 唯一桌面宿主；关闭窗口即进程退出；`--self-check` 等 `MW_UI_READY` |
+| `src-tauri/src/updater.rs` | infra | 更新检查/下载/校验 sha256/自替换（绿色版 PowerShell 更新器或 NSIS 静默安装）/清理临时目录/安装形态探测 | reqwest、zip、sha2、hex、std::process | 更新源 `118coder/moworkshop-tauri` Releases；不强制，由前端决定 |
+| `.github/workflows/ci.yml` | config（CI） | 快速门禁：WASM 构建、workspace build、headless/smart/relink、kernel lib 测试、server release 构建；前端脚本语法 + 模板回归 | — | 上传 `MoWorkshop-Server` |
+| `.github/workflows/codex-windows.yml` | config（CI） | 晴窗 Windows 单窗版：递归 JS 语法、workspace lib/bins 测试、snippets、WASM、release server/cli/tauri、`test_richtext_rules_ui.py`、纯领域、`contract_review.py` + 图层顺序/编辑器增强/UX/修复/第二轮回归（含 `test_editor_round8.py`）、`ci_windows.py` 打包上传 | — | 主要发布流水线；MSVC；已加入第二轮卡片/层级时间轴回归 |
+| `.github/workflows/build-tauri.yml` | config（CI） | Tauri 2 MSI/NSIS + 绿色版 + frontend 收集；`release_update.py` 发布 Release/manifest | — | 触发于 src-tauri/crates/frontend 变更或手动 |
+| `.github/workflows/cloud-ui-shots.yml` | config（CI） | 云端起服务导出皮肤×明暗×视图图册/完整 UI/交互场景截图并上传 Artifact | — | 本地不跑截图省盘 |
+| `.github/workflows/parity.yml` | config（CI） | 回声 parity：源码锁校验、清单/矩阵门禁、用例差分、关键帧像素、眨眼语义、fuzz 与台账持久化 | — | 依赖原版回声源码/快照与 Python 依赖；夜间 fuzz |
+
+## 五、根目录说明与数据
+
+| 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
+|---|---|---|---|---|
+| `.gitignore` | config | 忽略构建产物/临时/隐私/交接/参考等 | — | 提交前确认新增产物是否应忽略 |
+| `README.md` | docs | 用户向简介、能力、运行/构建/CLI/MCP、目录与重要边界 | — | 版本写 0.4.0，与 Cargo/产品版本不一致（见 architecture §7） |
+| `DESIGN.md` | docs | 视觉设计规范（界面/配色/组件/皮肤依据） | — | 与 `echo-workshop-ui` 技能参考同源 |
+| `摸工坊统一可编辑演出系统完整实施方案-20261217.md` | docs | 统一可编辑演出系统阶段方案（背景资料） | — | 历史/规划文档，不是当前验收唯一依据 |
+| `projects/.moworkshop/presets.json` | data | 演出台用户预设/指令默认存储位置（示例/共享预设） | — | 运行时由 `/api/perf/save|delete` 读写；不含私人工程 |
+
+## 六、前端入口与脚本：`frontend/`
+
+### 6.1 HTML 入口
+
+| 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
+|---|---|---|---|---|
+| `frontend/index.html` | 入口/控制器 | 主页面 DOM 骨架、内联 SVG 图标、CSS 加载顺序（reset→tokens→skin→structure→components）、脚本按依赖顺序加载 | 全部 CSS/JS/skins | 新 JS 必须按依赖插入；`data-skin` link 必须在 `skins/index.js` 前；`?desktop=1&tauri=1` 标识桌面 |
+| `frontend/movie.html` | 入口（离线出片） | 出片隔离页面：仅 `#stageCanvas` + 绘制所需脚本（shared/utils、infra/http、core、echo-order、kernel-rules、frame-layout、domain/stage-math、features/stage/*、stage、preferences、film-color、lens-pixels、optics、cine、scene-engine、containers、dialog-design、studio-camera、movie） | 上述脚本、`#mwMovie` 标识 | 不加载编辑器/自动保存；脚本顺序需与 `index.html` 兼容 |
+
+### 6.2 前端 JS：顶层入口/功能/基础设施（`frontend/js/*.js`）
+
+| 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
+|---|---|---|---|---|
+| `frontend/js/main.js` | 入口/控制器 | 启动 `boot()`：加载 `MW.Rules`、初始化各模块、拉 bootstrap/perfCatalog、首页/工程进入与首编译；`MW.setMode`、快捷键、URL 参数、自检 `selftest`、无边框窗口/拖拽/缩放、a11y 开关、布局调度 | 所有 `MW.*` 模块、`MW.api` | 启动顺序/事件耦合中心；改启动流程需同步 `ui_test.py` |
+| `frontend/js/core.js` | 入口/共享（核心） | `MW.S` 状态、`MW.api`（HTTP/写保护）、事件总线 `MW.on/emit`、工具函数、原生 DOM 对话框 `MW.native`、行表/文档事务、撤销/重做、覆盖层、诊断/修复、`compileNow`/`scheduleCompile`、选中/播放、`saveProject`/`autosave`/`replaceProject`、Toast/偏好、富文本展示辅助、素材 URL/通配首帧 | `MW.Shared`、`MW.Infra.createHttp`、`MW.EchoOrder`/`MW.Atelier`/`MW.Composer`/`MW.Perf`（运行时） | 约 1.1k 行，所有模块依赖；已抽出 `shared/utils.js` 与 `infra/http.js`；保留 `MW.S`/事务/保存等入口；禁止绕过事务改 `S.doc` |
+| `frontend/js/preferences.js` | infra/shared | 首选项白名单键读写、回声值映射（`movieCrf` 默认 24、`importMode` add/replace、`alphaexp` 键 `Export.alpha_export` 兼容旧别名）、`MW.Preferences.rules()` 提供编译偏好参数、设置页 GPU 说明 | localStorage、`MW` | 不把用户文件/本机其它设置交给后端；对齐测试 `tools/test_parity_text_prefs.py` |
+| `frontend/js/echo-order.js` | domain | 图层顺序/槽位唯一前端规则：`DEFAULT_ZORDER`、`MAX_*`、`list/effective/ensure/previewLayers/stagePhases/spriteLayer/bubbleLayer` | 无（独立 IIFE） | 与 `crates/kernel/src/domain/layers.rs` 语义必须一致；`contract_review.py`/`test_echo_layer_order.py` 锁定 |
+| `frontend/js/kernel-rules.js` | infra/adapter | 浏览器 WASM 规则适配：加载 `assets/moworkshop-rules.wasm`、`rules_alloc/call/free`、revision 校验（`/api/rules` 或传入 snapshot revision）、`MW.Rules = {init, call, apply, types, curves, blends, ease, ready}` | WASM、fetch、`/api/rules` | 修改共享 Rust 后必须重建 WASM；API 失败时启动中止 |
+| `frontend/js/frame-layout.js` | domain/feature | 坐标/版面：`MW.Coordinates`（fit/fromClient/localPoint/fixedBubble/textOrigin 委托 Rules）、图片可见边界/遮罩、自动站位、投影/旋转命中、交互矩阵 `ivState`/`motion`、`MW.FrameLayout` | `MW.Rules`、`MW.Stage.compositeTools` | 不修改媒体/关键帧；唯一坐标换算入口；测试 `test_coordinate_contract.mjs` |
+| `frontend/js/stage.js` | 入口/控制器（渲染） | 舞台 Canvas 2D 渲染与播放：`MW.Stage`（draw/proof/renderFrame/movieFrame/thumb/hitTest/line preview/文本测量/字体）、`MW.StageSound`、透明层过滤 `layerAllowedFor`（组级+逐槽位）、图层槽位消费、独立 Am/Bb 转场、放置延时转场、交叉溶解混合、视频超级键 `keyedVideo`（绿/蓝/自定义背景抠像+溢色抑制）、`Sound.tracks` 消费 `seg.audio`、缓存/预加载 | `MW.EchoOrder`、`MW.FrameLayout`、`MW.SceneEngine`、`MW.StageDomain`、`MW.Features.Stage.*`、`MW.StagePro` | 约 3.5k 行；预览=出片共用；已抽 `domain/stage-math.js`、`features/stage/background-painters.js`、`features/stage/bubble-geometry.js`，其余绘制/命中逻辑仍在控制器 |
+| `frontend/js/stage-pro.js` | feature | 专业画布编辑辅助：坐标可视化、构图检查、吸附、多选/组合变换、锁定、副屏浮动工作区；`MW.StagePro` | `MW.Stage`、`MW.FrameLayout`、`MW.Dialogs` | 检查器只读，用户主动操作才写回；覆盖层不进入导出 |
+| `frontend/js/scene-engine.js` | domain/feature | 演出模板 v1 引擎：`decode/encode/pose/flipState/setFlipKey/trimFlipKeys/validateGroups/retimeRegion/retime/framePlan/render/playCue/...`；`MW.SceneEngine` | `MW.Rules`、`MW.Stage.compositeTools`、`MW.Containers` | 未知字段保守往返；帧整数/区间左闭右开；测试 `test_scene_roundtrip/flip.mjs` |
+| `frontend/js/echo-normal.js` | 入口/控制器（普通模式） | 回声普通模式工作台：媒体库/角色配置/剧本页/画布/属性面板/IPW/变体条、项目卡、导入/重定位/属性对话框；画布右键「适配画布大小」(contain)、「填充画布大小」(cover)、「恢复适配前位置」（会话态 `S.fitRestore`，撤销/切工程清空）；`window.MWEcho` + `debug` | `MW.*`、`MW.MediaCodec`、`MW.CanvasFit`、`MW.Features.EchoNormal.*`、`MW.RGLEditor`、`MW.Stage` | 约 3.6k 行；媒体/角色/IPW 操作正在抽到 features；状态 `S` 为模块内局部（非 `MW.S`） |
+| `frontend/js/rgl-editor.js` | feature/入口（编辑器） | 普通模式源码编辑器：行号/高亮镜像、TAE 联想 `MW.api.snippets`、右键菜单、诊断标红、行内预览、中文指令显示/还原；`MW.RGLEditor` | `MW.api`、`MW.CommandZh`、`MW.Stage`、`MW.on` | 值/菜单对齐原版 `GUI_Snippets`/`CodeView`；`rgl-editor.css` 分开结构/视觉 |
+| `frontend/js/char-stage.js` | feature | 角色表情管理与语义站位：`MW.PosState`（`# mw-pos:` 解析/写入）、`MW.CharStage`（缩略网格、`posSectionHTML`、`openCharStudio`） | `MW.S`、`MW.Dialogs`、`MW.Stage` | 站位注释跨模式/导出/导入同步 |
+| `frontend/js/diff-batch.js` | feature | 角色总表/单角色批改弹窗：`labels/kinds`、行解析/校验、一次事务提交 | `MW.S`、`MW.esc`、`MW.toast` | 行号只对弹窗打开时快照有效；与 server `characters.rs` 校验对齐 |
+| `frontend/js/dubbing.js` | feature/infra UI | 配音台：System/Beats/Azure/Aliyun/Tencent BYOK 音源，走 MCP `voice_plan`/`synthesize`，确认后一次回填 | `MW.api.mcp`、`MW.S`、`MW.Dialogs`、`MW.voiceLib` | 预检不落盘；仅普通台词尾部音效 |
+| `frontend/js/voices.js` | data | 内置音源库 `MW.voiceLib`（283 条，按 service 分组：Aliyun/Azure/Beats/Tencent） | 无 | 与 `crates/server/src/voice_catalog.tsv` 同步维护；数据量大（单行数组） |
+| `frontend/js/command-zh.js` | shared/domain | 可编辑中文指令视图：`show/read/install/bind/switchInput/showScript/readScript`；仅替换语法位置 | 无 | 提交回内核语法；被 `rgl-editor.js`/`main.js`/`dialogs.js` 使用；测试 `test_command_zh.mjs` |
+| `frontend/js/film-color.js` | domain/data | 晴窗调色表：18 种预设 recipes 生成 3D LUT/颜色变换 | `clamp` 等 | 纯数据/函数；`lens-pixels.js`/`stage.js` 消费 |
+| `frontend/js/optics.js` | domain/feature | 镜头与后期预设：动态镜头、调色材质、光线流体；相对时间+固定种子，可回放/倒拖 | `clamp` | 只生成参数/校样；不影响工程镜头状态（除非写入演出指令） |
+| `frontend/js/cine.js` | domain/data | 光影卷：光影/分镜/文字演出预设组（窗格流光/雨窗散景等），相对帧确定性噪声 | `clamp` | 与 `optics.js` 并列的预设来源；画布/试样共用函数 |
+| `frontend/js/lens-pixels.js` | infra | WebGL2 像素通道（grade/lut/distort/sharpen/heat/ripple/crt/outline/halftone/dither/grain）+ 2D 回退；离屏上下文按尺寸复用 | WebGL2、Canvas | 显卡不可用不阻断；不改变工程/导出结果 |
+| `frontend/js/perf-stage.js` | 入口/控制器（舞台模式） | 演出台：效果库/预览/参数/插入/试用/存预设；`MW.Perf`；所有效果规则来自 `/api/perf/*` | `MW.api.perf*`、`MW.Stage`、`MW.Composer`、`MW.EchoOrder` | 不写死效果清单；确认后才是真实剧本行 |
+| `frontend/js/composer.js` | 入口/控制器（演出模板） | 演出台模板编辑：独立草稿、图层/容器/关键帧、存模板、插入/更新 `<compose>`；`MW.Composer` | `MW.SceneEngine`、`MW.Stage.compositeTools`、`MW.Containers`、`MW.Stage` | 独立撤销历史；未应用不写 `S.doc`；`unsaved` 参与切工程守卫 |
+| `frontend/js/containers.js` | feature | 容器/候场设置：`MW.Containers.enabled/isSlot` 等，上场/候场移动同一 ID 不复制关键帧 | `MW.SceneEngine`? 纯数据操作 | 供 `composer.js`/`stage.js` 使用 |
+| `frontend/js/motion-tools.js` | feature | 动作编辑器非破坏性工具：候选时间/曲线/冲突比较在副本，确认一次历史；`MW.MotionTools.create` | `MW.SceneEngine`、`MW.Dialogs`、`MW.Stage.compositeTools` | 只改目标图层，不改其他角色/轨道 |
+| `frontend/js/casting.js` | feature | 容器素材操作：换角/导入素材只调图片在容器内偏移，不改轨道；`MW.Casting = {create, store, measure}` | `MW.Stage.compositeTools`、`MW.Dialogs`、`MW.Atelier` | 确认时一次提交 |
+| `frontend/js/reel.js` | feature | 镜头本：只读剧本 `<compose>` 实例，独立画布/播放头，确认跳转才改选中行；`MW.Reel` | `MW.Composer`、`MW.SceneEngine`、`MW.Dialogs` | 逐句定位片段/分镜 |
+| `frontend/js/studio-camera.js` | feature（AVG） | AVG 二维机位校样：拍摄对象/景别/构图/推进/虚化/运镜/保持；保存为可忽略注释 | `MW.AVG`、`MW.Dialogs`、`MW.Atelier` | 校样不改剧本；仅 AVG 模式 |
+| `frontend/js/avg-studio.js` | 入口/控制器（AVG 模式） | AVG 剧本工作台：章节（界面称“剧本”）→Fragment→Block；多剧本列表与普通模式选中联动展开；四视图（卡片/源码/RenPy/JSON，共享 `MW.ScriptCard`/`.mw-card`，未知方括号原文可编辑，多角色名中文逗号）/五列 Tab 插入/检查器（角色字段规范中文逗号、保存转 ASCII）/右键“定位剧本位置”/调试运行/镜像预览；**已移除底部演出时间轴面板**；`MW.AVG` | `MW.S.doc/tl/segments`、`MW.Dialogs`、`MW.Stage`、`MW.selectLine` | 卡片绑定真实剧本行；写操作走同一事务；约 1.4k 行 |
+| `frontend/js/avg-tools.js` | feature（AVG） | AVG 写作辅助与单帧校样：中文拼音排序/角色初筛、试排/排查/预览临时画布、共用事务 | `MW.AVG`、`MW.Dialogs`、`MW.Stage`、`MW.Atelier` | 写操作同一剧本事务；临时画布不改稿 |
+| `frontend/js/atelier.js` | feature/UI | 晴窗各工作区共用操作：练习副本/目的向导/确认写入/操作撤销 Toast/重做；`Atelier` | `MW.S`、`MW.Dialogs`、`MW.api` | 练习态 (`practicing`) 阻止写回原工程 |
+| `frontend/js/workbench.js` | feature | 拼桌：二叉分栏树 + 浮动页组，只调现有面板盒子/比例；`MW.Workbench` | `MW.Stage`、`MW.Timeline`、`MW.Composer` | 不搬走监听器/编辑器；保存布局只记面板标识与比例 |
+| `frontend/js/skin.js` | infra | 皮肤运行时 `MW.Skin`：切换皮肤/明暗/跟随系统、增强器 mount/cleanup（`skins/<id>/enhance.js`） | `window.MOW_SKINS`、`localStorage` | 不碰业务 JS；样式注入在 `@layer skin` |
+| `frontend/js/gpu-mode.js` | infra | GPU 加速模式：首帧 `html[data-gpu]`、renderer 探测、localStorage `mw.gpuMode` 开关、回退 | DOM/WebGL、localStorage | 只影响合成方式，不改工程/坐标/导出 |
+| `frontend/js/native-chrome.js` | infra | 桌面/浏览器外壳拦截：刷新/DevTools/缩放/打印/F11/拖文件导航；让 `defaultPrevented` 业务优先 | DOM 事件、`location.search`、Tauri 检测 | 不重复拦截右键菜单/confirm/文件框（各自模块负责）；测试 `test_native_chrome.mjs` |
+| `frontend/js/updater.js` | infra | Tauri 更新浮窗：`update_check/update_install/update_quit/update_state`；浏览器静默跳过 | `window.__TAURI__`/`invoke`、`MW.PRODUCT_VERSION` | 非模态浮窗，不强制更新 |
+| `frontend/js/ai-remote.js` | infra | 可配置 OpenAI 兼容 AI 接口：localStorage 存 BaseURL/模型/Key，返回 `{reply,edits}` 补丁；失败回退 `/api/assistant` | fetch、localStorage | 密钥仅本机；调用方可选 |
+| `frontend/js/project-home.js` | feature/入口 | 首页/最近工程入口：`MW.Home.shouldStart/show/enter/remember`；清除历史不删项目/源工程/媒体 | `MW.S`、`MW.api`、`MW.Composer` | 首页显隐由 `body[data-home]`/CSS 控制 |
+| `frontend/js/global-search.js` | feature | 全局搜索 Ctrl/⌘+K：章节/片段/台词/指令/资源收集、分组/命中高亮、源码/正文、点击定位真实剧本行 | `MW.S`、`MW.line`/`segment`、`MW.Dialogs`? | 所有模式共用；AVG 跟随选中 |
+| `frontend/js/video-library.js` | feature | 共享视频库：上传（`/api/perf/upload-video`）/刷新/列表/插入；列表项可拖入时间轴（payload video）；`MW.VideoLibrary` | `MW.api`、`MW.Timeline.openAddVideo`、`MW.LibraryDrop` | 导入只存素材，选择“插入”或拖入才改剧本 |
+| `frontend/js/sequences.js` | feature | 总剪辑台/作品轨道：解析/编辑 `# mw-sequence:` 与 `# mw-global:` 注释，预览后一次撤销；`MW.Sequences` | `MW.Dialogs`、`MW.Timeline`、`MW.mutateScript` | 序列头之间仍是普通剧本，行号指回原稿 |
+| `frontend/js/dialog-design.js` | feature | 对话框设计器：校验 `# mw-dialog:` 中文数值/枚举并生成/编辑注释；`MW.Dialogs` 打开 | `MW.S`、`MW.Dialogs`、`MW.Atelier`、`MW.Stage`/`scene-engine` | 不执行样式字符串/用户代码；字体枚举安全映射 |
+| `frontend/js/smart-project.js` | feature | 智能建项弹窗：格式识别/分集/角色分配/模板，生成独立工程后再询问打开；`Dialogs.openSmart` | `MW.Dialogs`、`MW.api`、`MW.Atelier` | 输入与当前工程隔离；生成不切稿 |
+| `frontend/js/panels.js` | 入口/控制器（面板） | 素材库 + 检查器：单击素材只选中（`libPick`/`selectLibAsset`）不直接改稿，显式双击/按钮、时间轴右键替换或拖拽（draggable + `application/x-mw-asset`）才写入；视频检查器含超级键/循环参数 `setVideoParams`；图层槽位徽标 `Am1…Am10`/`AmS1…AmS8`/`BbS1…BbS8`/`Bb`（`data-layer-slot`）、`MW.Panels = {init, renderLibrary, renderInspector}` | `MW.S`、`MW.api`、`MW.Stage`、`MW.Dialogs` | 面板 DOM 由 `main.js` reorder；编辑走 core 事务 |
+| `frontend/js/editor.js` | 入口/控制器（剧本坞） | 剧本坞：段落视图（虚拟化卡片、共享 `MW.ScriptCard`/`.mw-card` AVG 风格类型徽标/彩色左轨/行号、多角色名“旁白，山崎”、筛选/问题、拖拽/行操作、右键“定位剧本位置”）+ 源码视图（textarea/高亮镜像/行号/滚动同步）；`MW.Editor`/`MW.locateScriptLine` | `MW.S`、`MW.getLine`/`segment`、`MW.markdown?` 无 | 滚动定位/跨模式跳行；段落高度估算与二分定位 |
+| `frontend/js/timeline.js` | 入口/控制器（时间轴） | 时间轴：标尺/轨道/片段/播放头/吸附/视窗裁剪；专业模式层级树（根“剧本 · 名称”+特殊层/普通立绘层/气泡/常驻立绘层/音效层/音乐层，普通收起可点击展开，全轨道全展开；三普通层及槽位按 `EchoOrder.effective`/zorder 动态排序）；素材箱拖入（bg/cast/bubble/bgm/sfx/video，默认 3 秒=90f，写 `<at>:hold`/override/视频 dur 并同步剧本）；PR 式左右边缘裁剪（主线补 `<wait>` 保持后续起点）；轨道静音锁定、拖拽改 `<at>`/轨道、加视频、序列进入；右键替换片段；选中稳定定位；`Ctrl+K` 裁切、`Delete` 删除；`MW.Timeline` | `MW.S.tl`、`MW.EchoOrder`、`MW.LibraryDrop`、`MW.Sequences`、`MW.Perf`、`MW.api.perfRender` | 不重算时间，只消费内核 Timeline；写回用剧本事务/`<at>`/override；新增测试 `test_editor_round8.py` |
+| `frontend/js/dialogs.js` | 入口/控制器（全局 UI） | 所有模态弹窗与浮层：视频超级键弹窗 `openSuperKey`（抠像/循环）、打开回声/剧集、导入、导出（含录屏/离线出片；视频格式 MP4 / MP4 黑白蒙版，无 MOV 选项；蒙版/Alpha 组级+逐槽位勾选、背景默认不勾、父组取消禁用槽位）、问题、历史、设置（外观/皮肤/AI/MCP/路径）、立绘/媒体/角色表/效果库、AI/MCP、工程管理、右键菜单、命令面板、引导、创意工坊；`MW.Dialogs`/`showContext`/`installNativeContextMenu` | 全模块 `MW.*`、`MW.api`、`MW.Skin`、`MW.Preferences`、`MW.Skin`/`Updater` | 约 1.8k 行；统一焦点陷阱/恢复/守卫；导出/出片 UI 在此；拆分目标之一 |
+| `frontend/js/echo-shell.js` | 入口/UI 胶水 | 左侧图标栏点击委托/模式高亮、专业快捷条 `initQuickbar`（只调内核目录） | DOM、`MW.setMode`、`MW.Perf`? | 不碰核心逻辑 |
+| `frontend/js/ui-gallery.js` | 调试/样式指南 | 活样式指南 `?gallery=1`/`?shot=buttons`：用真实类名/DOM 展示控件、皮肤/明暗联动、`freeze=1` 关动画供截图 | CSS/皮肤、`MW.Skin` | 只调试/截图用；不影响正常页面 |
+| `frontend/js/ui-audit.js` | 调试/测试 | 运行时审计 `?audit=1`：对比度/字号/裁切/横向溢出，结果写 `#auditOut`；`&probe=` 调试 | DOM、Canvas?、`getComputedStyle` | 平时不运行；由 `tools/ui_skin/ui_audit.py` 取走 |
+| `frontend/js/movie.js` | 入口（离线出片） | 隔离子页面逻辑：校验 `#secret`、`/snapshot` → `MW.Rules.init(...,{revision})`、逐帧 `Stage.movieFrame` 批次 `/frames/N`、MP4 黑白蒙版（透明渲染后白底+`destination-in` 取 alpha、铺黑底烘成黑白剪影）、音频 OfflineAudioContext 混音 `/mix`/`/pcm`、`/done`/`/failed` | `MW.Stage`、`MW.StageSound`、`MW.Preferences`、`MW.Rules` | 不启动编辑器/自动保存/实时播放；只改内存快照；替换 `assetURL` 加 secret |
+
+### 6.3 前端 JS：本轮新增子目录模块（已落地）
+
+| 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
+|---|---|---|---|---|
+| `frontend/js/shared/utils.js` | shared | 最小纯工具：`MW.Shared = {clamp, roundTo, finiteNumber}` | `window.MW` | **本轮新增**；必须最先加载（`index.html`/`movie.html` 首脚本） |
+| `frontend/js/shared/script-card.js` | shared | 剧本卡片唯一共享实现：`MW.ScriptCard = {KIND_LABEL, speakerNames, speakerLabel, speakerField, normalizeSpeakers, kindOf, model, headerHTML}`；多角色名中文逗号、kind/时长/头部模板 | `window.MW`、`parseLine`/`CommandZh` | **本轮新增**；专业 `editor.js` 与 AVG `avg-studio.js` 共用；`index.html` 在 core 前加载 |
+| `frontend/js/infra/http.js` | infra | HTTP 传输适配工厂 `MW.Infra.createHttp({baseURL, guard})`：AbortController 超时、JSON envelope 解析/错误；`core.js` 的 `MW.api` 复用 | `fetch`、`AbortController` | **本轮新增**；写保护 guard 由 `core.js` 注入 |
+| `frontend/js/domain/stage-math.js` | domain | 纯舞台数学：缓动/调色镜头滤镜字符串/眨眼口型时序/确定性随机/数值辅助；`MW.StageDomain` | `MW.Shared` | **本轮新增**；从 `stage.js` 抽出 |
+| `frontend/js/domain/media-codec.js` | domain | 媒体定义文本解析/序列化：`MEDIA_DEFAULTS`、`splitTop`、`parseVal`、`mediaArgs`、`splitArgs`、`parseMediaText`、`groupMedia`、`ser`、`argRange`、`patchMediaText`；`MW.MediaCodec` | `MW.Shared` | **本轮新增**；从 `echo-normal.js` 抽出；需与内核 `media.rs` 对齐 |
+| `frontend/js/domain/canvas-fit.js` | domain | 媒体预览适配画布纯数学：`contain`、`cover`、`heightAnchor`、`usesHeightAnchor`；`MW.CanvasFit` | `MW.Shared` | **本轮新增**；对应 PR “set to frame size”/AE “fit to comp”；`cover` 铺满居中（允许负坐标裁切） |
+| `frontend/js/features/echo-normal/media-ops.js` | feature（echo-normal） | 媒体表命名/创建/CRUD/排序：`createMediaOps(ctx)`；状态、codec、渲染/提交回调注入 | 注入 `{MW,S,TYPE_META,codec,syncMedia,render,activeTab,mediaOf}` | **本轮新增**；状态在控制器，操作逻辑抽出 |
+| `frontend/js/features/echo-normal/char-ops.js` | feature（echo-normal） | 角色表 TSV 行查找/编辑/增删：`createCharOps(ctx)` | 注入 `{MW,S,charsRows}` | **本轮新增**；保留表头/空行/自定义列语义 |
+| `frontend/js/features/echo-normal/ipw-geometry.js` | feature（echo-normal） | IPW 交互点几何/命中/补丁数学：`createIPW(ctx)`（`vec/ipwDots/ipwBoxCornerPatch/ipwBoxCorner/ipwPatch`） | 注入 `{viewport,isBuiltinMedia,getImage,localPoint}` | **本轮新增**；无 DOM 变更，视口/坐标注入 |
+| `frontend/js/features/stage/background-painters.js` | feature（stage） | 程序化舞台背景/天气粒子/确定性噪声：`createBackgroundPainters(ctx)`（paintStreet/Hall/Study/Window/Void/drawWeather） | 注入 `{width,height,seeded}` | **本轮新增**；从 `stage.js` 抽出 |
+| `frontend/js/features/stage/bubble-geometry.js` | feature（stage） | 气泡 Canvas 路径几何（圆角矩形+镜像尾巴）：`createBubbleGeometry(ctx)` → `bubblePath` | 注入 `{width}` | **本轮新增**；从 `stage.js` 抽出 |
+| `frontend/js/features/timeline/library-drop.js` | feature（timeline） | 素材箱→时间轴纯逻辑：`MW.LibraryDrop = {ASSET_MIME, normalizePick, assetLabel, lineForPick, appendSfxToLine, defaultDurationFrames, durationWritePlan, isAssetDrag, readAssetDrag}`；默认 3 秒（30fps=90f）、类型→剧本行/时长写回计划 | `window.MW`（仅回退读 `S.ui.dragAsset`） | **本轮新增**；`index.html` 在 video-library/timeline 前加载；测试 `test_editor_round8.py` |
+
+### 6.3.1 前端纯领域测试：`tests/frontend/`
+
+| 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
+|---|---|---|---|---|
+| `tests/frontend/test_frontend_domain.mjs` | test | 6 个纯领域用例：`MW.Shared` 工具、`MediaCodec` tokenizer/parseVal/ser/parseMediaText/patchMediaText、`CanvasFit` contain/height-anchor、`StageDomain` 缓动/滤镜/眨眼口型 | Node 内置 `assert/fs/vm`、`frontend/js/shared/utils.js`、`domain/media-codec.js`、`domain/canvas-fit.js`、`domain/stage-math.js` | **本轮新增**；纯 Node（vm + 假 `window`，无 DOM/服务/浏览器）；`node tests/frontend/test_frontend_domain.mjs`；`tools/check.py` 默认运行；`codex-windows.yml` 在语义契约/图层顺序前运行；`tools/cloud_branch.py` 上传清单已含 |
+
+### 6.4 前端样式：`frontend/css/`（层序由 `core/reset.css` 声明）
+
+| 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
+|---|---|---|---|---|
+| `frontend/css/core/reset.css` | shared/结构 | 声明全站唯一 `@layer avgFallback, tokens, structure, components, skin;` 与元素默认值 | — | 必须排在所有 CSS 之前；改层序会影响全站优先级 |
+| `frontend/css/core/tokens.css` | shared/tokens | 契约 token 默认值（颜色/字号/圆角/阴影/间距） | — | 皮肤只覆盖部分；必填 token 由 `skin_lint.py` 检查 |
+| `frontend/css/core/layout/base.css` | structure | 全局骨架/元素默认位置尺寸 | tokens | 只许结构属性，禁止视觉字面量（`skin_lint`） |
+| `frontend/css/core/layout/shell.css` | structure | 应用外壳（顶栏/状态栏/面板头/走带/快捷条）布局 | tokens | 视觉在 `components/shell.css` |
+| `frontend/css/core/layout/budget.css` | structure | 各区域纵横预算（专业中间五段高度、轨高、窄窗面板宽等） | tokens | 数值读 token；换肤调密度只改 token |
+| `frontend/css/core/layout/stage.css` | structure | 舞台预览区位置/尺寸 | tokens | 视觉在 `components/stage.css` |
+| `frontend/css/core/layout/timeline.css` | structure | 时间轴标尺/轨道/片段布局 | tokens | 视觉在 `components/timeline.css` |
+| `frontend/css/core/layout/panels.css` | structure | 素材库/剧本坞/检查器布局 | tokens | 视觉在 `components/panels.css` |
+| `frontend/css/core/layout/dialogs.css` | structure | 模态弹窗外壳/内容结构布局 | tokens | 视觉在 `components/modal.css`+`dialogs.css` |
+| `frontend/css/core/layout/echo-ui.css` | structure | 通用回声风格工作区骨架（从旧 echo-ui 拆出） | tokens | 历史拆层产物；改时保持契约 |
+| `frontend/css/core/layout/echo-normal.css` | structure | 普通模式（左侧/中间/右侧/底栏）布局 | tokens | 视觉在 `components/echo-normal.css`；与旧皮肤兼容 |
+| `frontend/css/core/layout/ui-buttons.css` | structure | 基础按钮/控件结构尺寸 | tokens | 从旧 ui-buttons 拆出 |
+| `frontend/css/core/layout/skin-normal.css` | structure | 普通模式皮肤相关结构微调 | tokens | 从旧 skin-normal 拆出 |
+| `frontend/css/core/layout/avg-studio.css` | structure | AVG 工作台五块面板布局 | tokens | 视觉在 `components/avg-studio.css` |
+| `frontend/css/core/layout/perf-stage.css` | structure | 演出台四块面板布局 | tokens | 视觉在 `components/perf-stage.css` |
+| `frontend/css/core/layout/rgl-editor.css` | structure | 普通模式源码编辑器布局（行号/高亮/弹层/IPW） | tokens | 视觉在 `components/rgl-editor.css` |
+| `frontend/css/core/layout/controls.css` | structure | 共享控件尺寸与排布（按钮/输入/滑块/开关/分段/页签等） | tokens | 必须排在其它骨架之后；后续骨架勿改控件结构 |
+| `frontend/css/core/layout/studios.css` | structure | 工作区尺寸（全宽多轨/故事与检查器/双列效果库等，**新增**） | tokens | 与 `components/studios.css` 配合；普通模式网格 |
+| `frontend/css/core/layout/composer.css` | structure | 演出台模板编辑面板布局（**新增**） | tokens | 视觉在 `components/composer.css` |
+| `frontend/css/core/layout/containers.css` | structure | 容器/候场条与 AVG 工作导航布局（**新增**） | tokens | 视觉在 `components/containers.css` |
+| `frontend/css/components/base.css` | components | 页面基底/排版/滚动条/聚焦环/小零件视觉 | tokens | 只用 token，不写死颜色 |
+| `frontend/css/components/buttons.css` | components | 文字按钮/图标按钮/播放键/图标栏按钮视觉五态 | tokens | 键盘聚焦环；皮肤可覆盖 `@layer skin` |
+| `frontend/css/components/inputs.css` | components | 输入框/下拉/多行/滑块/开关/表单字段视觉 | tokens | — |
+| `frontend/css/components/seg.css` | components | 分段控件与面板页签视觉 | tokens | — |
+| `frontend/css/components/tip.css` | components | `[data-tip]` 纯 CSS 提示（350ms 悬停） | tokens | opacity 默认/显示同层 |
+| `frontend/css/components/feedback.css` | components | Toast/右键菜单/命令面板/新手引导气泡视觉 | tokens | 浮层统一阴影/线 |
+| `frontend/css/components/modal.css` | components | 模态壳（遮罩/标题/内容/底栏）视觉 | tokens | 内容块在 `dialogs.css` |
+| `frontend/css/components/shell.css` | components | 应用外壳视觉（顶栏/状态/面板头/走带/快捷条） | tokens | 三模式共用 |
+| `frontend/css/components/workspace.css` | components | 工作区面板外壳视觉（库/舞台/剧本坞/时间轴/检查器） | tokens | 位置尺寸在 layout |
+| `frontend/css/components/stage.css` | components | 舞台预览区视觉（顶条/壳/角标/工具条/提示/空态） | tokens | — |
+| `frontend/css/components/stage-pro.css` | components | 专业画布编辑辅助覆盖层视觉（坐标卡/参考线/框选/提示，**新增**） | tokens | 覆盖层不进入导出 |
+| `frontend/css/components/gpu-mode.css` | components | GPU 合成层规则（`html[data-gpu="1"]`，**新增**） | tokens | 仅排障关闭；不改布局/数据 |
+| `frontend/css/components/timeline.css` | components | 时间轴视觉（标尺/轨道/片段/播放头/吸附线/空态） | tokens | — |
+| `frontend/css/components/panels.css` | components | 面板内容视觉（素材库/剧本坞/检查器/源码视图） | tokens | — |
+| `frontend/css/components/dialogs.css` | components | 弹窗内部内容块（页签/设置/导出卡/进度/问题/历史/AI/MCP 等） | tokens | 外壳在 `modal.css` |
+| `frontend/css/components/echo-normal.css` | components | 普通模式工作台视觉（卡片/左侧/画布属性/IPW 等） | tokens | 共享控件不在此重写 |
+| `frontend/css/components/avg-studio.css` | components | AVG 剧本工作台视觉（已删演出时间轴样式） | tokens | 位置尺寸在 layout |
+| `frontend/css/components/script-card.css` | components | 剧本卡片共享视觉 `.mw-card`（共享圆角/边框/左轨/hover/selected/定位高亮），AVG `.avg-blk` 与专业 `.srow` 共用 | tokens | **本轮新增**；不写死颜色；`index.html` 在 avg-studio.css 后加载 |
+| `frontend/css/components/perf-stage.css` | components | 演出台四块面板视觉 | tokens | — |
+| `frontend/css/components/rgl-editor.css` | components | 源码编辑器视觉（行号/高亮/动作条/联想/查找/IPW） | tokens | 位置尺寸在 layout |
+| `frontend/css/components/gallery.css` | components | 活样式指南页面框架（`g-*` 类） | tokens | 只服务 `?gallery=1`/`?shot=buttons` |
+| `frontend/css/components/studios.css` | components | 普通模式/工作区外观与 token 覆盖（**新增**） | tokens | 含 `@layer tokens` 的 normal 配色和 `@layer components` 视觉 |
+| `frontend/css/components/composer.css` | components | 演出台模板编辑器视觉（**新增**） | tokens | — |
+| `frontend/css/components/containers.css` | components | 容器/候场与 AVG 导航视觉（**新增**） | tokens | — |
+| `frontend/css/components/atelier.css` | components | 晴窗工作区入口/练习/目标向导/撤销提示视觉 | tokens | — |
+| `frontend/css/components/smart-project.css` | components | 智能建项弹窗视觉 | tokens | — |
+| `frontend/css/components/avg-tools.css` | components | AVG 写作台/校样视觉 | tokens | — |
+| `frontend/css/components/studio-camera.css` | components | AVG 机位校样弹窗视觉 | tokens | 窄窗单列 |
+| `frontend/css/components/workbench.css` | components | 拼桌菜单/组件与皮肤局部 | tokens | 含少量 `@layer skin` 规则 |
+| `frontend/css/components/reel.css` | components | 镜头本按钮/弹窗视觉 | tokens | — |
+| `frontend/css/components/workspace-views.css` | components | 首页/工作区视图显隐与布局（**新增**） | tokens | `body[data-home]` 隐藏工作区；含 structure/skin 小段 |
+
+### 6.5 皮肤包：`frontend/skins/`
+
+| 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
+|---|---|---|---|---|
+| `frontend/skins/index.js` | shared（生成） | 皮肤登记表 `window.MOW_SKINS`（default + skins 元数据） | 由 `tools/ui_skin/skin_registry.py` 生成 | **不要手改**；必须排在 `<link data-skin>` 之后；`--check` 校验是否过期 |
+| `frontend/skins/README.md` | docs | 皮肤包制作说明（tokens/组件/增强器/约定/校验） | — | 新增皮肤按此流程 |
+| `frontend/skins/_template/skin.json` | config/模板 | 新皮肤元数据模板（id/name/schemes/entry 等） | — | 复制 `_template/` 改名（id 与目录一致） |
+| `frontend/skins/_template/skin.css` | 模板 | 皮肤入口模板（只 import tokens/components） | — | `components` 默认注释 |
+| `frontend/skins/_template/tokens.css` | 模板 | 皮肤 token 模板（亮/暗必填项） | — | 参考 `css/core/tokens.css` 注释 |
+| `frontend/skins/echo/skin.json` | config | 回声工坊皮肤元数据（id echo、light/dark、default true、enhance false） | — | 默认皮肤 |
+| `frontend/skins/echo/skin.css` | 皮肤入口 | import `fonts.css` → `tokens.css` → `components.css` | — | 顺序影响层内覆盖 |
+| `frontend/skins/echo/fonts.css` | 皮肤 | 思源黑体 @font-face（本机优先，否则附带字体）与等宽回退 | 字体 otf | 字体族在 tokens `--font-ui`/`--font-mono` 引用 |
+| `frontend/skins/echo/tokens.css` | 皮肤 tokens | 回声工坊浅/深两套色值（取自原版 GUI_theme.json）与契约 token 映射 | — | 出处/新增决策/对比度见同目录 README |
+| `frontend/skins/echo/components.css` | 皮肤 components（`@layer skin`） | 回声视觉层（导航栏/控件/普通模式细节等） | tokens | 只改外观，不动尺寸；唯一例外见 README |
+| `frontend/skins/echo/README.md` | docs | 回声皮肤来源/文件/设计决策/验收说明 | — | 色值溯源参考 |
+| `frontend/skins/echo/fonts/SourceHanSansCN-Regular.otf` | 资源（二进制） | 思源黑体 CN Regular 字体（SIL OFL 1.1） | — | 二进制字体，未计入源码统计；许可证随附 |
+| `frontend/skins/macos/skin.json` | config | macOS 皮肤元数据（light/dark、enhance false） | — | — |
+| `frontend/skins/macos/skin.css` | 皮肤入口 | import `tokens.css` → `components.css` | — | — |
+| `frontend/skins/macos/tokens.css` | 皮肤 tokens | macOS 浅/深色 token 表（Apple 灰/深空灰/强调蓝） | — | WCAG AA 校验注释 |
+| `frontend/skins/macos/components.css` | 皮肤 components（`@layer skin`） | 毛玻璃/圆角/控件/侧栏等视觉 | tokens | 只改视觉/半透明层次 |
+| `frontend/skins/macos/README.md` | docs | macOS 皮肤设计特点/文件/维护说明 | — | — |
+| `frontend/skins/studio/skin.json` | config | 剪辑台（PR/AE）皮肤元数据（enhance true、light/dark） | — | 唯一启用 enhance 的皮肤 |
+| `frontend/skins/studio/skin.css` | 皮肤入口 | import `tokens.css` → `parts/daybreak.css` → `parts/cutroom.css` → `components.css` | — | 合并旧晴窗/暗房组件层以保证 AVG/演出台布局 |
+| `frontend/skins/studio/tokens.css` | 皮肤 tokens | PR/AE 色板与旧别名 `--cut-*`/`--sw-*` | — | 近黑分隔/实心灰按钮/近方角 |
+| `frontend/skins/studio/components.css` | 皮肤 components（`@layer skin`） | 剪辑台视觉/密度/焦点/滚动条/控件 | tokens | — |
+| `frontend/skins/studio/parts/daybreak.css` | 皮肤（历史层） | 旧「晴窗」组件层合并（含 AVG/演出台网格，避免改布局） | tokens | 历史兼容，改时注意与 `components.css` 顺序 |
+| `frontend/skins/studio/parts/cutroom.css` | 皮肤（历史层） | 旧「暗房」组件层补充（焦点线/时间轴片段色标等） | tokens | 历史兼容 |
+| `frontend/skins/studio/enhance.js` | 皮肤脚本（infra/UI） | `MW.Skin.define` 增强器：studio 提示浮层（悬停延迟/键盘聚焦立即/不抢焦点） | `MW.Skin`、DOM | mount 返回清理函数；只在 `enhance:true` 皮肤加载 |
+
+## 七、工具脚本：`tools/`
+
+### 7.1 顶层脚本与辅助（`tools/*.py`、`tools/*.mjs`、`tools/README.md`）
+
+| 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
+|---|---|---|---|---|
+| `tools/check.py` | script（门禁入口） | 全栈统一检查：ASCII `CARGO_TARGET_DIR`/PATH 探测；皮肤登记/契约 lint/50 项语义契约/发布目录定位/模板·翻转·坐标·规则测试/前端纯领域回归/递归 JS 语法（`frontend/js/**/*.js`）/clippy/workspace lib 测试；`--live` 起临时服务跑无头回归与全皮肤审计；`--build-server` 编译同步 `bin/` | Python 标准库、cargo、node、sys.executable、`release_paths` | **首选门禁**；`--live` 未指定时经 `release_paths.default_server()` 选最新发布目录（或 `MW_TEST_SERVER`） |
+| `tools/release_paths.py` | script（辅助） | 发布目录定位：`release_candidates`/`latest_release_dir`/`default_server`/`default_frontend`；优先级 `MW_TEST_SERVER`/`MW_TEST_FRONTEND` > 最新 `bin/摸工坊-*`（需服务+frontend）> 仓库 `frontend/`；按日期→`cloudRun`→mtime→名称排序 | Python | **本轮新增**；浏览器/服务回归共用；可单独运行查看解析结果 |
+| `tools/test_release_paths.py` | script（测试） | `release_paths.py` 回归：排序/过滤/环境变量优先级/错误提示 | Python 临时目录 | **本轮新增**；`check.py` 与云端 workflow 运行 |
+| `tools/sync_skill.py` | script（维护） | 维护技能同步：`skills/moworkshop-maintenance/` ↔ 用户技能目录（`--check` 只校验，否则安全替换） | Python | **本轮新增**；改技能包后运行并 `--check` |
+| `tools/README.md` | docs | 无头测试/截图工具速查（前置服务、ui_test/ui_snapshot/URL 参数） | — | 部分命令写 `python`，本机用 `py -3`；细节以 `docs/testing.md` 为准 |
+| `tools/build_rules.py` | script（构建） | 构建共享规则 WASM：`cargo build --offline --locked --release --target wasm32-unknown-unknown -p moworkshop-rules-wasm` → 复制产物到 `frontend/assets/moworkshop-rules.wasm` | cargo、wasm32 target | `--online` 供 CI 安装依赖；`--target-dir` 默认 `E:/mw-build/rules-target`；共享 Rust 改动后必须运行 |
+| `tools/rules_harness.mjs` | script（测试辅助） | Node 测试用：加载 `frontend/js/kernel-rules.js` + WASM 到 `MW`，提供 `installRules(MW)` | node:fs/vm、WASM | 被 `.mjs` 规则测试 import；非测试本身 |
+| `tools/contract_review.py` | script（契约门禁） | 静态语义契约（当前 50 项）：内核真值字段存在 + 前端消费点走统一入口（字体/精灵分层/语音/常驻坐标/字体路径/行身份淡入/zorder 槽位/MP4 黑白蒙版与 MOV 界面移除/逐槽位过滤/UX/时间轴默认） | Python、读 JS/RS 源码 | 改共享规则/前端消费点时同步；不替代浏览器回归 |
+| `tools/audit_features.py` | script（审计） | 生成源码索引覆盖清单（不宣称 parity；不扫描用户工程） | Python、读源码 | 辅助分析，不是验收门禁 |
+| `tools/ci_windows.py` | script（CI/打包） | 用已有 Windows 产物：隔离服务自检（`test_command_zh.mjs`/`script_roundtrip.py`）、桌面 `--self-check`（`MW_UI_READY | windows=1 | port=...`）、创建全新便携目录；不编译/不推送 | Python、已有 exe、Node | `--app/--server/--dest` 需显式或默认 `src-tauri/target/release/...`/`target/release/...`；不覆盖现有目录 |
+| `tools/cloud.py` | script（云端） | 本地触发 GitHub Actions：`status`/`shots`（可选 `--full --scenes`）/`build`/`watch`/`download`；只发 API 请求 | Python urllib、GITHUB_TOKEN/GH_TOKEN 或 git remote 凭据 | 不在本地编译/截图；工作流见 `docs/云端流程.md` |
+| `tools/cloud_branch.py` | script（云端） | 晴窗 Windows 云构建分支准备：默认列范围；`--publish` 用已有 GitHub 凭据建分支；不读私有资料/不写当前工作树；`--only` 限定补传范围、`--message` 写提交说明、`--branch-prefix` 换分支前缀；上传清单含 `.gitignore`、`README.md`、`skills/**/*.md`、`docs/**/*.md`、前端纯领域测试、`release_paths.py`、`test_editor_ux.py`、`test_editor_fixes.py`、`test_editor_round8.py`、`test_release_paths.py`、`sync_skill.py` | Python、git/gh | 不接受口令参数；谨慎发布；云构建会带上测试/发布路径工具 |
+| `tools/publish_cloud_portable.py` | script（CI 临时） | CI 内便携包 Git 传输交付（REST 配额耗尽时临时方案）；读 `GITHUB_SHA/REPOSITORY/TOKEN`、zip 打包/推送 | Python、环境变量、git | 仅 CI 内部使用；非本地开发工具 |
+| `tools/release_update.py` | script（发布） | 构建后发布 GitHub Release + `update-manifest.json`：读 tauri 版本、打绿色版 zip、算 sha256、创建/更新 tag | Python、GITHUB_TOKEN | 由 `build-tauri.yml` 调用；与 `src-tauri/src/updater.rs` 清单格式配套 |
+| `tools/make_scene_impact.py` | script（素材生成） | 用 Pillow/ffmpeg 生成模板自带原创黑底冲击光环 `frontend/assets/impact.webm` | Pillow、ffmpeg | 非测试；不依赖外部素材 |
+| `tools/script_roundtrip.py` | script（服务回归） | 只读服务：剧本扩展行/标记注释/行号/回声兼容双向往返；`--check-echo` 调本机原版解析函数 | Python 标准库、运行中服务、可选回声源码 | 不写工程；勿用 `python -O`；`--port` |
+| `tools/test_headless.py` | script（测试） | 无头 CLI/MCP 契约：31 工具/99 请求、确定性输出、错误码、`ifRevision`、导出/写回/智能建项/重找/配音预检等 | Python、`moworkshop.exe` | 在临时目录运行；无浏览器/HTTP/网络；CI 用 |
+| `tools/test_movie.py` | script（测试） | 离线出片回归：选段帧数/音轨/字幕/组合曝光/MP4 黑白蒙版图层与逐槽位过滤（默认黑底/槽位单选/仅背景/全关/缺省背景关闭）/异常保护 | Python、CLI+frontend、ffmpeg、Edge/Chrome | 临时目录自制素材；零窗口；需 ffmpeg/Edge |
+| `tools/test_relink.py` | script（测试） | 素材找回回归：缺失检测/候选/应用/副本保存/不猜不改原件 | Python、CLI | 临时目录；无需窗口/网络 |
+| `tools/test_smart.py` | script（测试） | 智能建项回归：预览/planId/多集/并发/不覆盖/格式识别 | Python、CLI | 无浏览器/桌面/HTTP；临时目录 |
+| `tools/test_dubbing.py` | script（测试） | 本机语音/Beats/云端 mock 合成 WAV、切片/音量/回填 | Python、CLI、Windows 语音包（中/英） | 无浏览器/服务/网络 |
+| `tools/test_rgpj_copy.py` | script（测试） | `.rgpj` 写回/备份/同名保护（只在临时副本上） | Python、server exe、HTTP | 绝不拿输入工程做写回测试 |
+| `tools/test_command_zh.mjs` | script（测试） | 中文指令视图 ↔ 内核语法转换回归（VM 加载 `command-zh.js`，调 `/api/perf/catalog`、`/api/sample`） | Node、运行中服务端口 | `node tools/test_command_zh.mjs <port>`；不保存工程 |
+| `tools/test_chat_window.mjs` | script（测试） | ChatWindow 真实画布验收（官方 film_memory + 自建右对齐头像窗） | Node、服务（脚本自起/临时工程）、本机 Edge | 直接找 `msedge.exe`；不依赖固定 8787（看脚本参数） |
+| `tools/test_scene_roundtrip.mjs` | script（测试） | 演出模板 v1 未知字段/未来字段往返保留 | Node、WASM、`scene-engine.js` | 纯 Node；`check.py` 运行 |
+| `tools/test_scene_flip.mjs` | script（测试） | 模板翻转轨道（x/y 独立、离散切换） | Node、WASM、`scene-engine.js` | 纯 Node；`check.py` 运行 |
+| `tools/test_coordinate_contract.mjs` | script（测试） | 坐标 `fit`/`fromClient` 10000 随机往返 + 边界 | Node、WASM、`frame-layout.js`、`rules_harness.mjs` | 纯 Node；`check.py` 运行 |
+| `tools/test_kernel_rules.mjs` | script（测试） | 共享规则 WASM 全面断言：revision 源码哈希、textStyle、richText、模板 decode/encode、retime、分组环、翻转、坐标 | Node、WASM、`rules_harness.mjs` | 修改共享 Rust 未重建 WASM 会失败 |
+| `tools/test_bubble_font.mjs` | script（测试） | 常驻气泡位置 + 媒体预览字体源码级断言 | Node、读源文件 | 纯 Node；检查关键分支字符串 |
+| `tools/test_insert_anchor.mjs` | script（测试） | 剧本插入锚点回归（开头插入不跳末尾） | Node、读 `core.js`/`avg-studio.js` | 纯 Node；源码断言 |
+| `tools/test_native_chrome.mjs` | script（测试） | `native-chrome.js` 行为（桌面/浏览器/让路/拖文件） | Node `vm`、读源 | 纯 Node；无浏览器 |
+| `tools/test_stage_coordinates.py` | script（测试） | 预览边界/气泡坐标/演出台右键（DPR 1/1.25/2） | Python、Playwright+msedge、`MW_TEST_SERVER/FRONTEND` | 默认经 `release_paths` 选最新发布目录；`check.py --live` 自动跑 |
+| `tools/test_stage_editing.py` | script（测试） | 专业画布编辑：坐标可视化/构图/吸附/多选组合/锁定/副屏 | Python、Playwright+msedge、`MW_TEST_*` | 隔离临时工程；默认经 `release_paths` |
+| `tools/test_free_workspace.py` | script（测试） | 自由工作区画布位置/拖动/布局 | Python、Playwright+msedge、`MW_TEST_SERVER`、`MW_TEST_FRONTEND`、可选 `MW_TEST_DOC/OUT` | 默认经 `release_paths`；隔离临时工程 |
+| `tools/test_drag_gpu.py` | script（测试） | 拖拽视觉（浮签/落点/标签/分隔线/浮窗/舞台实时坐标）+ GPU 开关默认 | Python、Playwright+msedge、`MW_TEST_*` | 临时工程；不改文档断言 |
+| `tools/test_echo_layer_order.py` | script（测试） | 普通模式角色预览层序 + 舞台/缩略图逐槽位绘制（zorder/Am/AmS/Bb/BbS、自定义顺序、缺层不画） | Python、Playwright+msedge、`MW_TEST_SERVER/FRONTEND` | 需含最新 `assign_scene_layers`/`EchoOrder` 的服务端；CI `codex-windows.yml` |
+| `tools/test_editor_enhancements.py` | script（测试） | 编辑器增强：矩形框+四角手柄、适配画布、无 MOV 选项的 MP4 黑白蒙版/Alpha 图层勾选与逐槽位禁用、10 角色/8 常驻槽位 | Python、Playwright+msedge、`MW_TEST_*` | CI 运行；默认经 `release_paths`；需最新服务端 |
+| `tools/test_editor_ux.py` | script（测试） | 编辑器 UX：填充画布/恢复适配前位置/撤销清空；槽位徽标；时间轴图层隐藏/聚焦/持久化 | Python、Playwright+msedge、`MW_TEST_*` | **本轮新增**；CI 运行；默认经 `release_paths` |
+| `tools/test_editor_fixes.py` | script（测试） | 编辑器修复回归：AVG 方括号/源码标签/剧本列表/时长文案、专业模式剧本卡片与默认回声工坊主题、素材箱选中不改稿+时间轴右键替换、时间轴定位稳定/Ctrl+K/Delete、背景视频裁切、超级键抠像与循环 | Python、Playwright+msedge、`MW_TEST_*` | **本轮新增**；已加入 CI 与云构建上传清单；默认经 `release_paths`，需新服务端与工作区前端 |
+| `tools/test_editor_round8.py` | script（测试） | 第二轮回归：默认主题跟随系统、共享卡片/多角色“旁白，山崎”/右键定位、AVG 下方面板移除、层级轨道展开/全轨道/zorder 排序联动、裁剪删除同步、素材拖入默认 3 秒+左右边缘裁剪 | Python、Playwright+msedge、`MW_TEST_*` | **本轮新增**；已加入 CI 与云构建上传清单；含新旧内核背景/音乐时长验证 |
+| `tools/test_parity_text_prefs.py` | script（测试） | Echo 文本/媒体/偏好对齐：偏好默认值/迁移/旧别名/非法值回退 + Node VM 运行 `preferences.js` | Python、Node、本机 `回声工坊源码参考/` | **本轮新增**；本机对齐验收，不依赖用户工程 |
+| `tools/test_workspace_views.py` | script（测试） | 工作区视图切换回归 | Python、Playwright+msedge、`MW_TEST_*` | 隔离服务/临时工程 |
+| `tools/test_richtext_rules_ui.py` | script（测试） | 共享规则/文字外观/输入对齐真实浏览器回归 | Python、Playwright+msedge、`MW_TEST_SERVER`（必填）、`MW_TEST_FRONTEND`、`MW_TEST_OUT` | 默认截图输出到 `交接文档/验收截图-...`，建议改临时目录 |
+| `tools/test_scene_ui.py` | script（测试） | 演出台翻转轨道真实浏览器回归 | Python、Playwright+msedge、`MW_TEST_*` | 自起临时服务/工程；不复写用户工程 |
+| `tools/ui_test.py` | script（测试/无头） | 调本机 Edge `--headless=new --dump-dom` 打开 `?selftest=1`，解析 20 项自检（bootstrap/timeline/editor/clips/inspector/library/stage/控件/模式/选中/网格/更名/导出/无 JS 错误） | Python、Edge、运行中服务（`--base` 默认 8787）、`.ui-test-profile` | 退出码 0/1/2；`--json`/`--selftest-param`；会被 `check.py --live` 调用 |
+| `tools/ui_snapshot.py` | script（截图） | 批量 UI 截图（全模式/弹窗/按钮，约 31–32 张 × 皮肤/明暗） | Python、Edge headless、运行中服务 | `--only/--out/--scale/--skin/--theme`；CI cloud-ui 使用 |
+| `tools/ui_preview.py` | script（截图） | 皮肤 × 明暗 × 关键视图对照图册（index.html/styles.json/PNG，含计算样式） | Python、Edge、服务、`skin_registry` | `--skins/--themes/--only/--out`；CI cloud-ui 使用 |
+
+### 7.2 工具辅助目录
+
+| 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
+|---|---|---|---|---|
+| `tools/fixtures/easing_contract.json` | 测试数据 | 历史阶段缓动实现基准（`p` 采样点 + 各曲线期望值） | — | 供缓存/规则对照使用；勿随意改数值 |
+| `tools/msvc-sdk-path/Cargo.toml` | config（本机辅助） | 独立包 `vswhom`（`publish=false`），供本机缺 CRT 头文件时用 `cargo --config` 选择 SDK 根路径 | — | 非 workspace 成员；解决 Windows SDK 查找 |
+| `tools/msvc-sdk-path/src/lib.rs` | script/辅助 | `VsFindResult::search()`：从 `WindowsSdkDir`/`WindowsSDKVersion` 找 `Lib/.../um/x64/kernel32.lib` 与 `rc.exe` | std::env | 仅本机构建辅助，不进入运行产物 |
+| `tools/ui_skin/skin_registry.py` | script（门禁/生成） | 扫 `frontend/skins/*/skin.json` 生成 `frontend/skins/index.js`；`--check` 校验登记表过期/皮肤包合规 | Python | 新皮肤/改 skin.json 后必跑；CI `check.py` 首步 |
+| `tools/ui_skin/skin_lint.py` | script（门禁） | 样式契约检查六项（层归位/结构纯净/组件纯净/皮肤 token 齐全/迁移收尾/皮肤钩子）；`--strict`/`--warn-as-error` | Python、`cssparse.py` | `check.py` 用严格模式；改 CSS/皮肤必跑 |
+| `tools/ui_skin/cssparse.py` | script（库） | 极简 CSS 解析器（规则/嵌套 @ 规则/注释，纯标准库），供 lint/拆层工具 | Python 标准库 | 仅工具内部使用 |
+| `tools/ui_skin/css_split.py` | script（留档） | 一次性旧 CSS 拆层工具（structure/legacy 拆分，留档备查） | Python、cssparse | 非日常；不要随意重跑 |
+| `tools/ui_skin/css_move_layout_vars.py` | script（留档） | 一次性迁移：移除旧视觉层中布局预算自定义属性（已手写进 budget.css） | Python、cssparse | 留档；非日常 |
+| `tools/ui_skin/shot_diff.py` | script（辅助） | 截图像素比对（需 Pillow）；`--a/--b/--out/--top` | Python、Pillow | 改样式前后对比 |
+| `tools/ui_skin/ui_audit.py` | script（测试） | 无头 Edge 打开 `?audit=1`，汇总 `ui-audit.js` 结果（对比度/字号/裁切/溢出）；`--live` 起临时服务并指定皮肤/主题 | Python、Edge、服务/`--live` | `check.py --live` 全皮肤运行；`--audit-skin` 单独运行 |
+| `tools/ui_skin/ui_a11y.py` | script（测试） | 键盘/动效/窄屏自检（modal-trap/toggle-keys/reduce-motion 等） | Python、Edge、服务 | `check.py --live` 调用 |
+| `tools/ui_skin/ui_scene.py` | script（截图） | 交互场景拍照：滑翔提示/Toast/命令面板/右键菜单/空状态等 | Python、Edge、服务 | `--only/--theme/--skin/--js/--out` |
+| `tools/ui_skin/ui_live.mjs` | script（截图） | CDP 按真实时间驱动 Edge 截图（动画结束态/超时排查） | Node、Edge | 调试用；非默认门禁 |
+| `tools/ui_skin/ui_stage.mjs` | script（截图） | 给剧本+帧列表生成舞台效果拼图（多帧拼图；只改内存剧本） | Node、Edge、服务 | 调演出效果时用；不保存 |
+| `tools/ui_skin/REGION_GUIDE.md` | docs | UI 区域划分/样式归属指南 | — | 与 css 分层配套 |
+| `tools/ui_skin/换肤手册.md` | docs | 换肤/皮肤开发流程手册 | — | 与 `frontend/skins/README.md` 配合 |
+
+### 7.3 Parity 套件（`tools/parity/`）
+
+| 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
+|---|---|---|---|---|
+| `tools/parity/check_matrix.py` | script（门禁） | 覆盖矩阵门禁：默认拒绝 missing；`--strict` 连 needs_test 也拒 | parity_matrix.json、例外登记 | CI parity.yml |
+| `tools/parity/ci_ledger.py` | script（CI） | 把当天 fuzz 结果合并进 `fuzz_ledger.json`（按日期去重、连续全绿天数）；输出 CHANGED 供 workflow 提交 | fuzz_failures.json、git | 由 parity.yml 调用 |
+| `tools/parity/compare.py` | script（验收） | Rust ↔ Python 原版对比：产出可被原版解析、字段级差异、剧本/角色计数（7 项） | 运行中服务/`--base`、golden.json、回声源码 | 需 `py -3`/原版参考；本地授权 |
+| `tools/parity/e2e_rgpj.py` | script（验收） | 端到端 `.rgpj`：导出→打开→改名→写回（含备份）→原版 Python 再载入 | 运行中服务、回声源码、Node? | 需先启动服务；只在副本上 |
+| `tools/parity/echo_oracle.py` | script（基准） | 用回声自身 parser 解析用例，导出结构化 JSON（oracle） | 回声源码/依赖 | 与 ours_oracle/parity_diff 配套 |
+| `tools/parity/ours_oracle.py` | script（基准） | 把用例喂给摸工坊 CLI compile，归一成 Echo 同构 JSON | CLI、回声? | 与 echo_oracle 配套 |
+| `tools/parity/extract_manifest.py` | script（生成） | 从回声源码 AST 抽机器清单（媒体类型/参数/默认值/指令/正则/类方法）→ `echo_manifest.json` | 回声源码、Python | CI parity.yml |
+| `tools/parity/extract_ours.py` | script（生成） | 扫描本仓源码生成 `ours_manifest.json`（与 Echo 清单对齐） | 本仓源码 | CI parity.yml |
+| `tools/parity/generate_matrix.py` | script（生成） | 合并 Echo/我方清单与例外登记，生成 `docs/parity-matrix.md` 与 `parity_matrix.json` | manifest、exceptions | CI parity.yml |
+| `tools/parity/golden.py` | script（基准） | 回声 Python 原版 → 规范化 JSON 黄金基准（`golden.json`）；记录媒体格式规范化差异 | 回声源码、numpy/pandas? | 迁移验收 ground truth；需原版参考 |
+| `tools/parity/keyframe.py` | script（渲染） | 用 Echo 原生 pygame 渲染媒体定义到 PNG（关键帧像素比对用） | pygame、回声源码 | 需显示/库依赖 |
+| `tools/parity/media_schema.py` | script（库） | 共享媒体定义归一化 schema（媒体文本 ↔ `{name:{class,args}}`），逐参数比对锚点 | Python | 被 compare/parity_diff/oracle 复用 |
+| `tools/parity/parity_diff.py` | script（验收） | 结构化差分：比较 Echo oracle 与摸工坊 oracle 指定字段并写 report | Python | — |
+| `tools/parity/merge_fuzz_ledger.py` | script（辅助） | 从 GitHub Actions 最新 parity artifact 读回 fuzz 结果合并进台账 | GitHub API/token、fuzz_ledger | 本地自动化用；CI 用 ci_ledger |
+| `tools/parity/refresh_snapshot.py` | script（维护） | 从工作区完整 Echo 源码刷新可入库 `echo_snapshot/` 并可同步写版本锁 | 回声源码、Python | CI 用 `verify_lock.py` 校验 |
+| `tools/parity/roundtrip_rgpj.py` | script（验收） | 拿原版 `.rgpj` 原文件“打开→立即写回”，原版 Python 逐段比较 mediadef/chartab/logfile/config | 回声源码、服务/CLI | 最强不丢语义证据；只操作副本/显式路径 |
+| `tools/parity/run_cases.py` | script（验收） | 批量跑 Echo ↔ 摸工坊结构化差分用例（`cases/*.json`） | CLI、回声源码、golden | CI parity.yml |
+| `tools/parity/run_keyframes.py` | script（验收） | 批量关键帧像素差分（25 用例出图 + Pillow 比对，阈值 0.5%） | pygame/Pillow、回声源码 | CI parity.yml |
+| `tools/parity/tae_probe.py` | script（探针） | 用 AST 抽出原版 `RGLSnippets.parse_up_down_stream` 并回放，生成上下文期望 | 回声源码 | 供 `snippets_context.rs` 期望来源注释 |
+| `tools/parity/ui_blink.py` | script（验收） | Sprite 眨眼/口型时序语义验收（Playwright + 服务 8796 等） | Playwright/Edge、运行中服务 | CI parity.yml |
+| `tools/parity/verify_3projects_full.py` | script（验收） | 三工程完整页面/画布/加载验收（Edge/服务） | Playwright?/Edge、服务 | 本地授权环境 |
+| `tools/parity/verify_lock.py` | script（门禁） | 锁定回声源码参考版本：计算/校验全量源码与资源哈希（`echo_source.lock`） | 回声源码、Python | CI parity.yml 首步 |
+| `tools/parity/verify_rgpj.py` | script（验收） | 用原版 Python 打开 Rust 导出的 `.rgpj` 并重导三件套，与 golden 逐字符比对 | 回声源码、CLI/服务 | `.rgpj` 写回可信验收 |
+| `tools/parity/fuzz.py` | script（测试） | 随机合法参数组合双端差分（默认 200 组；失败写 `fuzz_failures.json`）；CI 夜间跑 | CLI、回声源码/依赖 | CI push 60/夜间 200 |
+| `tools/parity/gen_new_media.js` | script（辅助） | 生成新媒体测试用例（Node） | Node | 辅助数据生成 |
+| `tools/parity/golden.json` | 测试数据 | 黄金基准（broadcast/parser/media/rgl 等），被 Rust/Parity 测试引用 | — | 大文件；修改需对应原版重跑 |
+| `tools/parity/echo_manifest.json` | 数据 | 从回声源码抽取的机器清单（媒体/指令/方法等） | 由 `extract_manifest.py` 生成 | CI 生成/对比 |
+| `tools/parity/ours_manifest.json` | 数据 | 我方能力清单（与 Echo 对齐） | 由 `extract_ours.py` 生成 | CI 生成/对比 |
+| `tools/parity/parity_matrix.json` | 数据 | 覆盖矩阵机器版（含条目/测试映射/状态） | 由 `generate_matrix.py` 生成 | 对应 `docs/parity-matrix.md` |
+| `tools/parity/parity_report.json` | 数据 | 最近一次 parity 报告/汇总 | 由脚本生成 | 查看/归档用 |
+| `tools/parity/mapping_overrides.json` | 数据 | Echo ↔ 摸工坊名称/映射覆盖表 | 被生成矩阵使用 | 改映射需同步文档/矩阵 |
+| `tools/parity/parity_exceptions.json` | 数据 | parity 已知例外登记（与 `docs/parity-exceptions.md` 对应） | 被 `generate_matrix/check_matrix` 读取 | 新增例外需说明理由/测试 |
+| `tools/parity/test_map.json` | 数据 | 清单项 → 测试用例/断言映射（矩阵门禁依据） | 被 `check_matrix` 读取 | 新功能需补映射 |
+| `tools/parity/new_media_lines.json` | 数据 | 新增媒体类型/参数的测试用例行 | 辅助生成 | — |
+| `tools/parity/fuzz_failures.json` | 数据 | 最近一次 fuzz 失败摘要（date/seed/n/failures） | 由 fuzz 写入、ci_ledger 合并 | 新失败需转回归用例 |
+| `tools/parity/fuzz_ledger.json` | 数据 | fuzz 连续全绿台账（按日期） | 由 ci_ledger 维护 | parity.yml 自动提交 |
+| `tools/parity/echo_source.lock` | 数据 | 回声源码参考版本锁（哈希清单） | 由 `verify_lock.py --write` 生成 | CI 校验；勿手改 |
+| `tools/parity/rust_media_export.txt` | 数据/样例 | Rust 媒体导出文本样例（审计/对比参考） | — | 辅助文件 |
+| `tools/parity/cases/`、`tools/parity/golden/`、`tools/parity/echo_snapshot/` | 数据（目录） | 差分用例 JSON（约 25 个）、各用例三份 golden 报告、可入库回声源码/素材快照 | — | 数量多且由工具生成/刷新，按组管理；不逐文件列出 |
+
+## 八、文档：`docs/`
+
+| 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
+|---|---|---|---|---|
+| `docs/README.md` | docs | 文档索引：定位/运行/构建/测试/分层映射/现有文档/维护约定 | — | 本轮新建 |
+| `docs/architecture.md` | docs | 轻量六边形 + feature-first 架构：分层、依赖规则、数据流、关键不变量、当前偏离 | — | 本轮新建；架构变更同步 |
+| `docs/adr/0001-layered-feature-first.md` | docs | ADR：在现有 Rust workspace + 无打包器 JS 上落地分层/feature-first 的决策与取舍 | — | 本轮新建 |
+| `docs/FILE_MAP.md` | docs | 本文件：逐文件维护地图 + 本轮新增模块最终位置（已落地） | — | 本轮新建；持续维护 |
+| `docs/testing.md` | docs | 测试地图：工具职责、命令、环境变量、本地坑、聚焦/全量 | — | 本轮新建 |
+| `docs/modules/kernel-timeline.md` | docs | 时间轴模块职责/入口/依赖/不变量/测试/扩展点 | — | 本轮新建 |
+| `docs/modules/kernel-domain.md` | docs | 领域模型/语法/媒体/共享规则模块文档 | — | 本轮新建 |
+| `docs/modules/kernel-layout-richtext-motion.md` | docs | 布局/富文本/运动/互动/演出目录模块文档 | — | 本轮新建 |
+| `docs/modules/export-echo.md` | docs | 导出/`.rgpj`/更名/parity 模块文档 | — | 本轮新建 |
+| `docs/modules/server-infra.md` | docs | 服务端与基础设施适配模块文档 | — | 本轮新建 |
+| `docs/modules/frontend-echo-normal.md` | docs | 普通模式前端模块文档 | — | 本轮新建 |
+| `docs/modules/frontend-stage.md` | docs | 舞台/专业画布/模板/演出台/出片模块文档 | — | 本轮新建 |
+| `docs/modules/frontend-editor-timeline-dialogs.md` | docs | 剧本坞/时间轴/弹窗/外壳模块文档 | — | 本轮新建 |
+| `docs/modules/entrypoints-cli-desktop.md` | docs | CLI/桌面/兼容入口模块文档 | — | 本轮新建 |
+| `docs/modules/testing.md` | docs | 模块维度测试策略与组合 | — | 本轮新建 |
+| `docs/API.md` | docs | HTTP API、CLI、MCP/JSON-RPC 接口参考 | — | 既有；新增路由/工具以其与源码为准 |
+| `docs/STATUS.md` | docs | 历史阶段记录（文件头注明历史） | — | 不作为当前验收结论 |
+| `docs/parity-matrix.md` | docs | 回声复刻覆盖矩阵（生成文档） | `generate_matrix.py` | 改 parity 清单后自动生成 |
+| `docs/parity-exceptions.md` | docs | parity 已知例外说明 | `parity_exceptions.json` | 新增例外需登记 |
+| `docs/parity-semantic-audit.md` | docs | parity 语义审计记录 | — | 历史审计 |
+| `docs/云端流程.md` | docs | GitHub Actions 云端截图/构建/下载流程 | `tools/cloud.py` | 本地不占盘方案 |
+| `docs/回声工坊完整复刻与迭代提速策划案.md` | docs | 迭代策划背景 | — | 规划参考 |
+
+### 维护技能包：`skills/moworkshop-maintenance/`
+
+> 长期维护手册 / 交接历史 / 排障技能；已镜像到用户技能目录 `C:\Users\12290\.agents\skills\moworkshop-maintenance\` 供后续会话自动加载。仓库内为 canonical 副本；镜像里的仓库相对链接不可解析，查仓库文件时以本目录或绝对路径为准。
+
+| 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
+|---|---|---|---|---|
+| `skills/moworkshop-maintenance/SKILL.md` | skill（维护手册入口） | 长期维护技能入口：一页速览、任务路由、硬规则、命令速查、常见故障、参考索引；YAML `name/description` 触发 | 本文件、`docs/architecture.md`、`docs/testing.md`、`references/*.md` | 2026-12-18 新增；用户技能目录有镜像；改后同步镜像 |
+| `skills/moworkshop-maintenance/references/architecture-and-files.md` | skill（参考） | 架构分层、目录/HTML 脚本顺序/共享真值/数据流、新代码落点 | `docs/architecture.md`、`docs/FILE_MAP.md` | 维护入口参考 |
+| `skills/moworkshop-maintenance/references/domain-rules-and-invariants.md` | skill（参考） | 领域规则与不变量：zorder/槽位、语法/计时/媒体/气泡/导出/透明层/编辑器增强/演出系统/限制错误码 | 领域文档、最新交接 | 改规则前必读 |
+| `skills/moworkshop-maintenance/references/development-testing-release.md` | skill（参考） | 本地环境坑、测试矩阵、`check.py`、WASM 构建、云端 Windows 构建/下载/成品核验、发布清单 | `docs/testing.md`、`docs/云端流程.md` | 发版与测试操作手册 |
+| `skills/moworkshop-maintenance/references/history-and-decisions.md` | skill（参考） | 2026-12-07→12-18 时间线、取代关系、关键决策、经验教训 | 交接文档 | 查历史取舍与过期说法 |
+| `skills/moworkshop-maintenance/references/handoff-index.md` | skill（参考） | 全部 142 个交接 `.md`/`.txt` 文档索引（顶层 77 + 子目录 65）与主题摘要/链接 | `交接文档/` | 全量交接导航；新增交接后同步 |
+| `skills/moworkshop-maintenance/references/troubleshooting.md` | skill（参考） | 按症状分诊的故障排查树（WASM/构建/测试/云端/图层/字体/出片/数据/皮肤/Git） | 历史事故与门禁 | 排障时先看 |
+
+## 九、样例与项目数据（非源码，按组说明）
+
+| 路径/组 | 类别 | 说明 |
+|---|---|---|
+| `projects/雪夜旧宅/project.json`、`projects/无限开拓地带/project.json`、`projects/无限开拓地带-·-第三集/project.json`、各 `media.txt` | 数据 | 内置/示例工程数据，供首屏示例、测试与服务演示；`boardcast_parity`/`echo_rgl_parity` 直接引用 `无限开拓地带-·-第三集`（路径耦合风险）；`projects/.moworkshop/presets.json` 见「根目录说明与数据」 |
+| `examples/` | 目录 | 空/示例占位，不计入源码统计 |
+| `frontend/assets/` | 资源（排除） | 图片/音频/字体/`moworkshop-rules.wasm` 等；WASM 由 `tools/build_rules.py` 生成，修改共享 Rust 后必须刷新 |
+| `bin/`、`交接文档/`、`内部测试/`、`references/`、`UI参考用-禁止删除/`、`回声工坊源码参考/`、`对话演出插件参考/`、`皮肤归档/`、`.build-tmp/`、`.ui-*-profile/` | 排除 | 发布产物/交接资料/参考/归档/测试缓存，不逐个登记 |
+
+## 十、统计与校验
+
+| 分组 | 文件数（不含二进制/排除项） | 说明 |
+|---|---|---|
+| Rust `crates/**`（Cargo 配置 + src + tests） | 74 | kernel 41 src + 3 tests + Cargo；server 22 src + Cargo；cli 1 + Cargo；desktop 1 + Cargo；rules-wasm 1 src + Cargo |
+| `frontend/js` | 62 | 50 顶层入口/功能/基础设施 + 12 子目录模块（shared/domain/infra/features） |
+| `frontend/css` | 51 | 2 core + 18 core/layout + 31 components |
+| `frontend/skins` | 23 | 皮肤登记/模板/3 套皮肤；不含二进制字体 |
+| `frontend/*.html` | 2 | `index.html`、`movie.html` |
+| `src-tauri` | 11 | 源/配置 7 + `gen/schemas` 4 个生成 schema |
+| `.github/workflows` | 5 | CI / Tauri / 云端截图 / 单窗版 / parity |
+| `tools/**` | 101 | 顶层脚本+README 47、ui_skin 13、parity 脚本/JS 25、fixture 1、msvc 辅助 2、parity 数据/清单 13 |
+| `tests/frontend` | 1 | `test_frontend_domain.mjs`（6 个纯领域用例；本轮新增测试） |
+| `docs/**` | 22 | 本轮新增 15（含本文件）+ 仓库原有 7 |
+| `skills/moworkshop-maintenance` | 7 | `SKILL.md` + `references/*.md` ×6（维护技能包；镜像到用户技能目录，不重复统计） |
+| 根目录配置/说明/数据 | 6 | .gitignore/Cargo.toml/Cargo.lock/README/DESIGN/方案 |
+| **合计** | **365** | 校验时对当前工作区逐一比对，**0 缺失** |
+
+维护建议：
+
+1. 变更文件职责/依赖时更新该行；新增/删除文件后在该目录分组加/删一行，并同步「本轮新增模块最终位置（已落地）」与文末统计。
+2. 仅工具生成的数据（`tools/parity/{cases,golden,echo_snapshot}`、`frontend/assets/*`、`src-tauri/gen/schemas/*`、`.build-tmp`、profile）保持按组说明，不逐文件维护。
+3. 若后续新增/改名文件（例如在 `frontend/js/shared/`、`frontend/js/domain/`、`frontend/js/features/echo-normal/`、`frontend/js/features/stage/`、`frontend/js/infra/`、`crates/kernel/src/domain/`、`crates/kernel/src/features/timeline/`、`crates/server/src/infra/` 内），更新上方「最终文件」列与对应分组表，并同步 `docs/architecture.md`；纯领域前端用例加入 `tests/frontend/test_frontend_domain.mjs`，同时确认 `tools/check.py` 与 `.github/workflows/codex-windows.yml`、`tools/cloud_branch.py` 的上传清单保持一致。

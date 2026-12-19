@@ -1,0 +1,111 @@
+# 模块：导出与回声兼容（export-echo）
+
+## 职责
+
+负责把工程导出为各种交付格式，并保持与回声工坊（RplGen Studio）的数据兼容：
+
+- **剧本/工程导出**（`crates/kernel/src/export.rs`）：
+  - `export_rgl` / `export_doc_script` / `export_script_text`：`.rgl` 文本导出；`compat=true` 时把回声不识别的扩展行写成 `# [摸工坊扩展] 原行` 注释，重新导入自动还原（`restore_doc_script`/`restore_rgl`）；
+  - `export_echo_safe_rgl`：只保留回声可识别语句；
+  - `export_srt`：按时间轴生成字幕（`Timeline`）；
+  - `export_transcript_csv`：台词表 CSV；
+  - `export_project_json` / `export_manifest`：工程 JSON（`.mow.json`）与渲染清单；
+  - `export_premiere_xml_with_options` / `export_premiere_xml`：Premiere XML 剪辑清单（视频轨按 `effective_zorder` 逐层发轨：动态立绘 `Am1`–`Am10`、常驻立绘 `AmS1`–`AmS8` 每槽独立轨、常驻气泡 `BbS1`–`BbS8` 每槽独立轨，支持 `forceSplitClip` 等选项）。
+- **离线出片**（`crates/server/src/movie.rs` + `crates/kernel/src/render.rs`）：
+  - `/api/movie` / `moworkshop render` 支持整集/选段：`format` 为 `mp4`（H.264 + AAC）、`matte`（MP4 黑白蒙版，按图层/逐槽位白剪影）、`mov`（ProRes 4444 透明）、`audio`（MP3/WAV）、`png`（单帧）；`mp4` 可加 `alphaexp` 同时导出 `.alpha.mp4`，可选 `srt`、`layers`（组级 `bg/am/ams/bb/bbs/subtitle/fx` 与逐槽位 `am1..am10/ams1..ams8/bbs1..bbs8`）。透明/蒙版导出默认 `bg=false`，不透明 MP4 默认全部绘制；具体选项以界面为准。
+- **回声工程 `.rgpj` 往返**（`crates/kernel/src/rgpj.rs`）：
+  - `import_rgpj`：读取 JSON（`config`/`mediadef`/`chartab`/`logfile` 多集）→ `ProjectDoc` + 剧集列表/当前集/源路径/根目录；素材仍按原绝对路径引用，原文件不修改；
+  - `export_rgpj(doc, base, episode)`：合并当前集与全局 `config`/`mediadef`/`chartab`，保留其它剧集原样；
+  - `parse_rgpj_value`、`backup_rgpj`（写回前备份到同级 `backup`）、`media_struct`/`chars_struct`/`log_struct`/`config_struct`（结构转换供 parity/导出使用）、`asset_roots`/`resolve_path`。
+- **回声日志逐字段保真**（`crates/kernel/src/echo_log.rs`）：`RglSection` 解析与逐字符 `export_rgl`，用于 parity 黄金基准与 `.rgpj` 回写。
+- **更名广播**（`crates/kernel/src/boardcast.rs`）：`rename_media`/`rename_character`/`rename_subtype`/`rename_target` 定向更新 `media`/`chars`/`rgl` 中对素材/角色/差分/气泡目标的引用，返回与 Python 原版对应的计数。
+- **服务端入口**（`crates/server/src/infra/http/`，按职责拆分；`lib.rs` 只保留启动/分发）：
+  - `routes_core.rs`：`POST /api/export`（`format`: `rgl`/`rgl-echo`（别名 `rgl-safe`）/`rgpj`/`media`/`chars`/`srt`/`csv`/`json`/`manifest`/`xml`（别名 `premiere`）；可选 `compat`/`episode`/`forceSplitClip`）、`POST /api/movie`（离线出片，`action`: `plan`/`start`/`status`/`cancel`，`options` 同 `moworkshop_render` 且必须含 `doc`）、`POST /api/compile`、`POST /api/project/pack` 等；
+  - `routes_workshop.rs`：`POST /api/rgpj/open`（打开/切换剧集，返回 `doc`/`summary`/`diagnostics`/`episodes`/`episode`/`sourcePath`）、`POST /api/rgpj/save`（显式写回，先备份到同级 `backup`，`createOnly` 防覆盖同名剧集，返回 `path`/`backup` 等）、`POST /api/rename`、`POST /api/import`（回声三件套/日志/xlsx）、`POST /api/remap`；
+  - `get.rs`：`GET /api/media/export`（解析后规范媒体文本）、`GET /api/bootstrap`、`GET /api/media` 等读取接口。
+- **Parity 工具链**（`tools/parity/`）：见 `docs/testing.md` 与 `tools/parity/*.py` 文件注释。
+
+## 入口文件
+
+| 文件 | 说明 |
+|---|---|
+| `crates/kernel/src/export.rs` | 各导出格式的权威实现 |
+| `crates/kernel/src/rgpj.rs` | `.rgpj` 导入/导出/备份/结构转换 |
+| `crates/kernel/src/echo_log.rs` | 回声日志结构保真与还原 |
+| `crates/kernel/src/boardcast.rs` | 更名广播 |
+| `crates/kernel/src/media.rs` | 媒体定义/角色表的规范化导出（`export_media_def`/`export_char_table_tsv`） |
+| `crates/kernel/src/render.rs` | 逐帧清单/ffmpeg 编码命令（与离线成片配合，见 `server-infra.md`） |
+| `crates/server/src/movie.rs` | 离线出片任务：无头浏览器出帧、混音、MP4/MP4 黑白蒙版/旧兼容 MOV/PNG/音频编码与发布 |
+| `crates/server/src/infra/http/routes_core.rs` | HTTP 导出/离线出片/编译/打包路由 |
+| `crates/server/src/infra/http/routes_workshop.rs` | HTTP `.rgpj` 打开/写回、导入、重命名、助手路由 |
+| `crates/server/src/infra/http/get.rs` | HTTP 读取路由（含 `/api/media/export`、`/api/bootstrap`） |
+| `crates/cli/src/main.rs` | `export`/`render`/`import-log`/`episodes`/`validate`/`compile` 等无窗口入口 |
+| `frontend/js/dialogs.js`、`core.js`、`movie.js`、`frontend/movie.html` | 导出弹窗、`MW.api.exportDoc` / `MW.api.movie`、离线出片隔离页面与录制/Movie 发起 |
+
+## 依赖
+
+- `export.rs` → `model`、`syntax`（方法/音效字符串化）、`error`；不直接依赖服务端/文件系统（XML/字幕均返回字符串）。
+- `rgpj.rs` → `model`、`echo_log`、`media`、`serde_json`。
+- `echo_log.rs` → `model`（`Statement`/`StatementKind`/方法/音效/位置类型）、`regex`。
+- `boardcast.rs` → `model`、`media`、`syntax`、`echo_log`（引用扫描/改写）。
+- 服务端导出路由依赖 `project::compile_doc`（需要时间轴的格式）与 `export`/`rgpj`/`media` 函数。
+- 前端导出 UI 依赖 `MW.api.exportDoc` / `MW.api.movie` / `MW.api.rgpjOpen` / `MW.api.rgpjSave`。
+
+## 边界与不变量
+
+1. **`.rgpj` 默认只读，写回显式**：`import_rgpj` 不改原文件；普通保存只写入 `projects/`；只有 `/api/rgpj/save` 会写回原路径，且先 `backup_rgpj` 备份（备份失败中止），再写 `.tmp` 后重命名。`createOnly:true` 时若磁盘已有同名剧集返回 409 `E_EPISODE_EXISTS`。
+2. **保留其它剧集与未知结构**：`export_rgpj(doc, Some(base), episode)` 只替换当前集 logfile 与全局 config/mediadef/chartab，其它集保持原值；`base` 缺失字段时按默认生成。`Config` 的 `zorder` 归一为回声默认，不写空数组。
+3. **扩展行双向转换**：普通导出保留扩展行原文；回声格式（`rgl-echo` / `export_doc_script(..., true)`）把扩展行变成 `# [摸工坊扩展] 原行` 注释；重新导入/`restore_doc_script` 还原为真实指令并恢复行内设置（`lineSettings`/`Overrides`），行号保持稳定。
+4. **格式语义**：
+   - `rgl` / `rgl-echo` / `rgpj` 只回内容，不写盘；
+   - `media`/`chars` 导出是「解析后再规范导出」，保证与工程真实语义一致（媒体格式会规范化，见 `boardcast.rs` 说明与 parity 记录）；
+   - `srt`/`csv`/`json`/`manifest`/`xml` 基于 `Timeline`/`Project` 生成；`xml` 是剪辑点清单，不是完整 PR 工程；
+   - Premiere XML 视频轨按 `normalize_zorder(config.zorder)` / `effective_zorder()` 发轨：旧默认 zorder `BG2,BG1,Am3,Am2,Am1,AmS,Bb,BbS` 自动展开为 `BG2,BG1,Am10…Am4,Am3,Am2,Am1,AmS1…AmS8,Bb,BbS1…BbS8`；动态立绘 `Am1`–`Am10`，常驻立绘 `AmS1`–`AmS8` 每槽独立视频轨，常驻气泡 `BbS1`–`BbS8` 每槽独立底图/文字轨；`zorder` 未显式写出的扩展槽位按 `effective_zorder` 补齐。互动模式重排需处理。
+5. **更名广播一致性**：`rename_*` 同时改 `media`/`chars`/`rgl` 三段，返回计数与 Python 原版口径一致；前端不得本地全局字符串替换。
+6. **回声默认值已对齐**：当前默认值见 `crates/kernel/src/timeline.rs::settings_default` 与 `crates/kernel/src/model.rs::GlobalOverride::default`——`bg/am/bb_method_default = replace=0`、`tx_method_default = all=0`、`bg/am/bb_dur_default = 10`、`tx_dur_default = 5`、`asterisk_pause = 20`、`secondary_alpha = 60`、`secondary_brightness = 100`、`speech_speed = 220`、`inline_method_apply = both`、`formula = linear`、`auto_hold = 0`（回声无额外句末停留，保持逐帧对齐）。旧文档中的 `cross=18 / asterisk_pause=12 / secondary_alpha=58` 已废弃，不再作为当前默认值。
+7. **路径与安全**：导出文件名经 `safe_name`；`/api/asset` 白名单与 `asset_roots` 限制读取；`.rgpj` 写回路径来自当前打开工程（或显式传入并由服务端校验/必须存在），不允许任意路径覆盖用户文件；跨站写/出片请求校验 `Origin`（`403 E_ORIGIN`）。
+8. **编码**：文本导出 UTF-8；`.rgpj` 是 JSON；CSV 注意 BOM/引号/换行转义由 `export_transcript_csv` 决定；XML 使用 `esc_attr` 转义。
+9. **离线出片格式**：`/api/movie` 与 `moworkshop render` 的 `format` 为 `mp4`（默认，H.264 + AAC）/`matte`（MP4 黑白蒙版，界面默认替代大体积透明 MOV；选中图层输出白色剪影、其余黑色，H.264/yuv420p）/`mov`（ProRes 4444 透明，仅留 CLI/API 兼容，界面无此选项）/`audio`/`png`；`mp4` 可加 `alphaexp` 输出 `.alpha.mp4`；`layers` 支持组级与逐槽位开关（`am1..am10`、`ams1..ams8`、`bbs1..bbs8`），`mov`/`matte`/`alphaexp` 默认 `bg=false`，不透明 MP4 默认全部绘制。`movie.js` 将选中图层 alpha 烘成黑底白剪影；输出在工程库「成片」子目录，不写回工程。
+
+## 测试与验证
+
+Rust 单测/集成：
+
+```bash
+CARGO_TARGET_DIR=/tmp/mw-target cargo test -p moworkshop-kernel --lib
+cargo test -p moworkshop-kernel --test echo_rgl_parity   # 本机 golden，依赖绝对路径
+cargo test -p moworkshop-kernel --test boardcast_parity   # 本机 golden，依赖绝对路径
+```
+
+- `export.rs` 单测：`premiere_xml_multi_track_and_force_split`（含自定义 zorder 轨序断言）等。
+- `rgpj.rs` 单测：`native_position_refs_remain_executable`、`native_timing_and_portraits_survive_rgpj_roundtrip`、`line_identity_and_fade_survive_rgpj_roundtrip`、`extension_lines_become_marked_comments_and_come_back`、`export_merges_other_episodes` 等。
+- `echo_log.rs` / `boardcast.rs` / `media.rs` 单测覆盖字段保真、更名广播各分支、媒体规范化。
+
+端到端回归（需要已启动服务/可执行文件；未指定时会自动选最新 `bin/摸工坊-*` 发布目录，也可用 `MW_TEST_SERVER`/`MW_TEST_FRONTEND` 覆盖）：
+
+```bash
+py -3 -B tools/test_headless.py <moworkshop.exe>       # 无头 CLI/MCP 契约（31 tools），含导出与写回保护
+py -3 -B tools/script_roundtrip.py --port 8787        # 剧本双向互转（服务需启动）
+py -3 -B tools/test_rgpj_copy.py <moworkshop-server.exe> # 在临时副本上测备份/写回
+py -3 -B tools/test_movie.py <moworkshop.exe>          # 离线出片回归（MP4/MP4 黑白蒙版/音频/SRT/逐槽位过滤等）
+py -3 -B tools/test_echo_layer_order.py                # 图层顺序与 10 角色/8 常驻槽位
+py -3 -B tools/test_editor_enhancements.py             # 画布适配与 MP4 黑白蒙版/Alpha 图层勾选、逐槽位
+py -3 -B tools/test_editor_ux.py                       # 填充/恢复适配、时间轴图层控制、槽位徽标
+py -3 -B tools/test_release_paths.py                   # 默认发布目录定位规则
+py -3 -B tools/test_command_zh.mjs 8787               # 中文指令视图 ↔ 内核语法
+py -3 -B tools/parity/compare.py --base http://127.0.0.1:8787 --golden tools/parity/golden.json
+py -3 -B tools/parity/verify_rgpj.py --rgpj <rust导出.rgpj>
+py -3 -B tools/parity/roundtrip_rgpj.py --rgpj <原版工程.rgpj> --episode <集名>
+py -3 -B tools/parity/run_cases.py                    # Echo ↔ 摸工坊结构化差分
+py -3 -B tools/parity/run_keyframes.py                # 关键帧像素差分（需原版 pygame 等）
+```
+
+注意：`tools/parity` 大部分脚本需要本机 `回声工坊源码参考/`（或 `tools/parity/echo_snapshot`）及 Python 依赖（numpy/pandas/pygame/pillow 等），运行前看 `tools/parity/*.py` 文件头与 `docs/testing.md`。
+
+## 扩展点
+
+- **新增导出格式**：`export.rs` 加 `export_*`，服务端 `/api/export` `match format`（`crates/server/src/infra/http/routes_core.rs`）与 `docs/API.md`、MCP `export` schema（`crates/server/src/mcp.rs`）、`core.js` `exportDoc` 白名单同步；加 Rust/前端测试。新增离线出片格式时同步 `crates/server/src/movie.rs`、`moworkshop_render` schema、`frontend/js/dialogs.js`/`movie.js`/`movie.html` 与 `tests`。
+- **新增 `.rgpj` 字段/回声能力**：`rgpj.rs` 的 `import_rgpj`/`export_rgpj`/`config_struct` 与 `echo_log.rs` 结构映射同步；先写往返测试，再改解析；同步 `tools/parity` 用例与 golden。
+- **新增更名对象类型**：`boardcast.rs` 加函数/分支，服务端 `/api/rename` `match kind`，前端调用点（`echo-normal.js`/`rgl-editor.js` 等）同步；补广播计数测试。
+- **新增扩展指令标记**：`syntax.rs`/`export.rs` 的 `echo_ok`/标记逻辑；确保 `restore_doc_script` 往返行号稳定。
+- **Parity 对拍**：新增 `tools/parity/cases/*.json` 与 `golden` 更新；参考 `tools/parity/README` 注释和 `tools/parity/check_matrix.py` 门禁要求。
