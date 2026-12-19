@@ -631,9 +631,10 @@
     });
   }
   async function action(a){
-    const [cmd,arg]=a.split(':'),i=+arg,l=doc.layers.find(x=>x.id===i)||current();
+    // 只按第一个冒号切分：后面的参数里允许再带冒号（如 sysSpeaker:编号:座位）。
+    const cut=a.indexOf(':'),cmd=cut<0?a:a.slice(0,cut),arg=cut<0?'':a.slice(cut+1),i=+arg,l=doc.layers.find(x=>x.id===i)||current();
     if(motion.command(cmd))return;
-    if(cmd.startsWith('rack'))return rack.command(cmd,arg);
+    if(cmd.startsWith('rack')||cmd.startsWith('sys'))return rack.command(cmd,arg);
     switch(cmd){
       case 'page':return openPage(arg);
       case 'quick':return quick();
@@ -850,6 +851,8 @@
       const [catalog,v]=await Promise.all([MW.api.perfCatalog(),MW.api.perfVideos().catch(()=>({}))]);
       if(request!==generation||!active)return;
       cat=MW.Cine.extend(catalog);defs.clear();for(const f of cat.effects)defs.set(f.id,f);
+      // 效果目录里「一直生效」的项会自动成为容器设置里的系统容器面板。
+      MW.SystemPanels?.setCatalog(cat);
       templates=cat.items.filter(i=>i.kind==='template');videos=v.videos||[];
       const at=S.selection.line, here=MW.getLine(at);
       if(instance)follow();

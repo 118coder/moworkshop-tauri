@@ -286,17 +286,40 @@ def test(page, url, mock_ai):
     page.keyboard.press('Tab')
     page.wait_for_selector('#rglPopup:not([hidden])')
     sub = page.locator('#rglPopup button').all_text_contents()
-    assert sub == ['双人交替', '主角模式', '镜像翻转', '立绘退场', '退出互动模式'], sub
+    assert sub == ['双人交替', '三人交替', '四人交替', '五人交替', '主角模式', '镜像翻转', '立绘退场', '退出互动模式'], sub
     page.locator('#rglPopup button').filter(has_text='主角模式').click()
     page.wait_for_timeout(150)
     last = page.evaluate("()=>document.querySelector('#rglInput').value.split(String.fromCharCode(10)).at(-1)")
     assert last == '<互动:主角模式>:', last
-    page.keyboard.press('Tab')
-    page.wait_for_selector('#rglPopup:not([hidden])')
-    params = page.locator('#rglPopup button').all_text_contents()
-    assert '主角角色=' in params and '主角侧=左' in params, params[:5]
-    page.keyboard.press('Escape')
-    # 退出互动模式指令可插入为完整标签
+    # 一路 Tab：键 → 值 → 下一个键 → 值 …… 只按 Tab 和回车写出完整的一句互动指令
+    def tab_menu():
+        page.keyboard.press('Tab')
+        page.wait_for_selector('#rglPopup:not([hidden])')
+        return page.locator('#rglPopup button').all_text_contents()
+    def pick(text):
+        page.locator('#rglPopup button').filter(has_text=text).first.click()
+        page.wait_for_timeout(150)
+    params = tab_menu()
+    assert params[:3] == ['主角角色=', '主角侧=', '弱化='], params
+    pick('主角角色=')
+    values = tab_menu()
+    assert values and '旁白' not in values, values
+    pick(values[0])
+    nxt = tab_menu()
+    assert '，主角侧=' in nxt and '，主角角色=' not in nxt, nxt
+    pick('，主角侧=')
+    assert tab_menu() == ['左', '右']
+    pick('右')
+    nxt = tab_menu()
+    pick('，弱化速度=')
+    assert tab_menu()[0] == '65（默认）'
+    pick('65（默认）')
+    last = page.evaluate("()=>document.querySelector('#rglInput').value.split(String.fromCharCode(10)).at(-1)")
+    assert last == f'<互动:主角模式>:主角={values[0]},主角侧=右,弱化速度=65', last
+    # 回译成内核写法后能被内核接受
+    raw = page.evaluate("()=>MW.CommandZh.read(document.querySelector('#rglInput').value.split(String.fromCharCode(10)).at(-1))")
+    assert raw == f'<interactive:host>:host={values[0]},major=right,rate=65', raw
+    # 退出互动模式指令可插入为完整标签（此刻补全菜单已随点选关闭，直接回车换行）
     page.keyboard.press('Enter')
     page.keyboard.press('Tab')
     page.wait_for_selector('#rglPopup:not([hidden])')

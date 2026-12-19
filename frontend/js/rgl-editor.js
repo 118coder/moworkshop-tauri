@@ -161,7 +161,18 @@
     if (up === '<clear>:' && D === '') return { type: 'chatwindow' };
     if (up === '<set:' && D.slice(0, 2) === '>:') return { type: 'set' };
     if (up === '<interactive:' && D.slice(0, 2) === '>:') return { type: 'interactive' };
-    { const im = up.match(/^<interactive:([\w-]+)>:$/); if (im && D === '') return { type: 'interactive_params', mode: im[1].toLowerCase() }; }
+    {
+      // 互动参数一路 Tab：刚选完子命令 → 键名菜单；停在「键=」→ 值菜单；填完一个值 → 下一个键名菜单。
+      const im = up.match(/^<interactive:([\w-]+)>:(.*)$/);
+      if (im && D === '') {
+        const mode = im[1].toLowerCase(), rest = im[2];
+        if (rest === '') return { type: 'interactive_params', mode };
+        const pieces = rest.split(','), last = pieces[pieces.length - 1], eq = last.indexOf('=');
+        if (eq < 0) return null;  // 正在手打键名，不打扰
+        if (eq === last.length - 1) return { type: 'interactive_value', mode, key: last.slice(0, eq) };
+        return { type: 'interactive_next', mode, used: pieces.map((x) => x.split('=')[0]) };
+      }
+    }
     if (up === '<全局:音效魔术=' && D === '>') return { type: 'sound_fx' };
     if (up === '<全局:节奏音=' && D === '>') return { type: 'sound_beat' };
     if (NR('^<set:(@G@+)>:$').test(up) && D === '') {
@@ -193,6 +204,32 @@
     return null;
   }
 
+  /* ============ 互动指令：键 → 值 → 下一个键，一路 Tab 写出整句 ============ */
+  // Tab 二级菜单里的交替人数；六人以上内核同样支持（turn6 … turn10），可从演出台的系统容器写入。
+  const IV_TURNS = [['双人交替', 'turn'], ['三人交替', 'turn3'], ['四人交替', 'turn4'], ['五人交替', 'turn5']];
+  // 数值参数的候选：第一项是系统默认值，后两档是常用值。
+  const IV_NUM = { rate: [65, 45, 85], dur: [15, 8, 24], back: [45, 25, 70], down: [30, 15, 50], in_dur: [15, 8, 24], out_dur: [15, 8, 24], dist: [64, 40, 100] };
+  // 每种互动指令能接的参数 [显示名, 内核键名]，顺序即菜单顺序。
+  function ivKeys(mode) {
+    if (mode === 'mirror') return [['方位', 'side'], ['翻转', 'flip'], ['目标角色', 'target']];
+    if (mode === 'clear' || mode === 'exit') return [['目标角色', 'target'], ['方位', 'side']];
+    if (mode === 'off' || mode === 'normal') return [];
+    return (mode === 'host' ? [['主角角色', 'host']] : []).concat([
+      [mode === 'host' ? '主角侧' : '首位站位', 'major'], ['弱化', 'weaken'], ['弱化速度', 'rate'], ['切换时长', 'dur'],
+      ['后退距离', 'back'], ['下沉距离', 'down'], ['入场时长', 'in_dur'], ['退场时长', 'out_dur'], ['滑入距离', 'dist'],
+    ]);
+  }
+  // 某个参数能填的值 [显示名, 内核值]：枚举给全部选项，数值给默认值和常用值，角色给角色表里的名字。
+  function ivValues(key) {
+    if (key === 'host' || key === 'target') return charNames().filter((n) => !['旁白', 'KP', 'Narrator'].includes(n)).map((n) => [n, n]);
+    if (key === 'major') return [['左', 'left'], ['右', 'right']];
+    if (key === 'side') return [['左', 'left'], ['右', 'right'], ['双侧', 'both']];
+    if (key === 'weaken') return [['变暗', 'dim'], ['半透明', 'opacity'], ['模糊', 'blur'], ['退场', 'exit'], ['保持', 'none']];
+    if (key === 'flip') return [['开启', '1'], ['关闭', '0'], ['切换', 'toggle']];
+    if (key === 'mirror_left' || key === 'mirror_right') return [['开启', '1'], ['关闭', '0']];
+    return (IV_NUM[key] || []).map((v, i) => [String(v) + (i === 0 ? '（默认）' : ''), String(v)]);
+  }
+
   /* ============ 菜单项构建（对齐官方 init_snippets_options / bulid_menu_from_dict） ============ */
   function menuItems(ctx) {
     const fixed = (key) => (S[key] || []).map((it) => ({ label: it[0], snippet: it[1], cpos: it[2], sep: it[3] === 'sep' }));
@@ -205,33 +242,20 @@
         return [...(ctx.visual?menuItems({type:'ab_met'}):[]),head('仅本句'),...names.map(name=>({label:'音效魔术 · '+name,snippet:`<音效魔术=${name}>`}))];
       }
       case 'set': return fixed('set');
-      case 'interactive': return [
-        { label: '双人交替', snippet: 'turn', cpos: 6 },
+      case 'interactive': return IV_TURNS.map(([label, snippet]) => ({ label, snippet, cpos: snippet.length + 2 })).concat([
         { label: '主角模式', snippet: 'host', cpos: 6 },
         { label: '镜像翻转', snippet: 'mirror', cpos: 8 },
         { label: '立绘退场', snippet: 'clear', cpos: 7 },
         { label: '退出互动模式', snippet: 'off', cpos: 5 },
-      ];
-      case 'interactive_params': {
-        const m = ctx.mode;
-        const p = (label, snippet) => ({ label, snippet, cpos: snippet.length });
-        if (m === 'mirror') return [
-          p('方位=左', 'side=left'), p('方位=右', 'side=right'),
-          p('翻转=开启', 'flip=1'), p('翻转=关闭', 'flip=0'), p('目标角色=', 'target='),
-        ];
-        if (m === 'clear' || m === 'exit') return [
-          p('目标角色=', 'target='), p('方位=左', 'side=left'), p('方位=右', 'side=right'),
-        ];
-        if (m === 'off' || m === 'normal') return [];
-        return [
-          p('主角角色=', 'host='), p('主角侧=左', 'major=left'), p('主角侧=右', 'major=right'),
-          p('弱化=变暗', 'weaken=dim'), p('弱化=半透明', 'weaken=opacity'), p('弱化=模糊', 'weaken=blur'),
-          p('弱化=退场', 'weaken=exit'), p('弱化=保持', 'weaken=none'),
-          p('弱化速度=', 'rate=65'), p('切换时长=', 'dur=15'), p('后退距离=', 'back=45'),
-          p('下沉距离=', 'down=30'), p('入场时长=', 'in_dur=15'), p('退场时长=', 'out_dur=15'),
-          p('滑入距离=', 'dist=64'),
-        ];
-      }
+      ]);
+      // 三步都只给「键=」：选完再按 Tab 出值，填完值再按 Tab 出下一个键，直到写完整句。
+      case 'interactive_params':
+        return ivKeys(ctx.mode).map(([name, key]) => ({ label: name + '=', snippet: key + '=', cpos: key.length + 1 }));
+      case 'interactive_value':
+        return ivValues(ctx.key).map(([label, value]) => ({ label, snippet: value, cpos: value.length }));
+      case 'interactive_next':
+        return ivKeys(ctx.mode).filter(([, key]) => !ctx.used.includes(key))
+          .map(([name, key]) => ({ label: '，' + name + '=', snippet: ',' + key + '=', cpos: key.length + 2 }));
       case 'sound_fx': {
         const presets = Object.keys(root.SoundMagic?.presets || {}).filter((n) => n !== '原声');
         return presets.map((n) => ({ label: n, snippet: n, cpos: n.length + 1 }))
@@ -879,12 +903,12 @@
       const info = root.Stage?.resolveLineFrame ? root.Stage.resolveLineFrame(ctxLine) : { seg: null, frame: 0, exact: false };
       const fps = root.S?.tl?.fps || 30;
       const timeMeta = info.seg
-        ? `${info.exact ? '' : `延续第 ${info.seg.line} 行 · `}帧 ${Math.round(info.frame)} · ${root.fmtTime ? root.fmtTime(info.frame, fps) : ''}`
+        ? `${info.exact ? '' : `延续第 ${info.seg.line} 行 · `}句首帧 ${Math.round(info.start ?? info.frame)} · 整句预览帧 ${Math.round(info.frame)} · ${root.fmtTime ? root.fmtTime(info.frame, fps) : ''}`
         : '暂无画面段';
       ctxMenu.innerHTML = `
-        <div class="rgl-ctx-preview" role="button" tabindex="0" title="点击固定预览第 ${ctxLine} 行当帧画面">
+        <div class="rgl-ctx-preview" role="button" tabindex="0" title="点击固定预览第 ${ctxLine} 行的整句画面（定位时从句首开始）">
           <canvas class="lp-canvas" width="288" height="162"></canvas>
-          <div class="rgl-ctx-meta"><b>第 ${ctxLine} 行当帧画面</b><span>${esc(timeMeta)}</span></div>
+          <div class="rgl-ctx-meta"><b>第 ${ctxLine} 行整句画面</b><span>${esc(timeMeta)}</span></div>
         </div>
         <button data-ci="previewFrame">预览 / 定位到舞台<span>Alt+P</span></button>
         <div class="rgl-sep"></div>

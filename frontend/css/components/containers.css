@@ -33,4 +33,17 @@
 #cmRack .cr-check:has(:checked){background:var(--accent-soft);color:var(--accent-ink)}
 #cmRack .cr-art.large{border-radius:var(--r-3)}
 #cmRack .cr-empty{color:var(--fg-2)}#cmRack .cr-empty b{color:var(--fg-1);font-size:16px}
+#cmRack .cr-totals-sys{background:var(--bg-sunken);color:var(--fg-1)}
+#cmRack .cr-art[data-kind=系统]{background:linear-gradient(135deg,var(--accent-2-soft),var(--bg-sunken)),var(--bg-surface);color:var(--accent-ink)}
+#cmRack .cr-picker h3 b{font-size:var(--fs-3)}#cmRack .cr-picker h3 small{color:var(--fg-3);font-size:var(--fs-2)}
+#cmRack .cr-picker section>b{font-size:var(--fs-3)}#cmRack .cr-picker section>p{margin:4px 0 0;color:var(--fg-3);font-size:var(--fs-2)}
+#cmRack .cr-picker-list button{background:var(--bg-surface);border:1px solid var(--line-1);border-radius:var(--r-3);font-size:var(--fs-2)}
+#cmRack .cr-picker-list button:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+#cmRack .cr-sys-preview canvas{background:var(--bg-sunken);border-radius:var(--r-3)}
+#cmRack .cr-sys-speaker button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-line)}
+#cmRack .cr-sys-params>label{color:var(--fg-2);font-size:var(--fs-2)}
+#cmRack .cr-sys-line{border-radius:var(--r-3);background:var(--bg-sunken);color:var(--fg-2);font-size:var(--fs-2)}
+#cmRack .cr-sys-state{color:var(--fg-3);font-size:var(--fs-2)}#cmRack .cr-sys-state.adjusted{color:var(--accent-ink)}
+#cmRack .cr-sys-note{color:var(--fg-3);font-size:var(--fs-2)}
+#cmRack .cr-sys-more button{border:1px dashed var(--line-2);border-radius:var(--r-3);color:var(--fg-2);font-size:var(--fs-2)}
 }

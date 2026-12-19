@@ -54,4 +54,30 @@ body[data-cm-page=rack] #composer #cmRack{display:grid;grid-column:1/-1;grid-tem
 #cmRack .cr-empty svg{height:34px;width:34px}
 @media(max-width:1250px){#composer .cm-mode button{padding-inline:7px}#composer .cm-mode button svg{display:none}#composer #cmDuration{width:58px}#composer .cm-duration{margin:0}#cmRack #crGrid{grid-template-columns:repeat(auto-fill,minmax(158px,1fr))}}
 @media(max-width:1100px){#composer #cmHead button svg,#avgWorkNav span,#cmRack .cr-footer span:first-child{display:none}#composer #cmHead{gap:4px;padding:0 7px}#composer .cm-mode{margin-right:0}#cmRack .cr-side,#cmRack #crDetails{padding:15px 10px}}
+#cmRack .cr-totals-sys{margin-top:8px}
+#cmRack .cr-art[data-kind=系统] svg{width:38px;height:38px}
+#cmRack .cr-picker{grid-column:1/-1;padding:8px 4px 30px;min-width:0}
+#cmRack .cr-picker h3{display:flex;align-items:center;gap:12px;margin:0 0 6px}
+#cmRack .cr-picker h3 b{flex:none}#cmRack .cr-picker h3 small{flex:1;min-width:0}
+#cmRack .cr-picker section{margin-top:22px}
+#cmRack .cr-picker section>b{display:flex;align-items:center;gap:8px}
+#cmRack .cr-picker section>b svg{width:18px;height:18px}
+#cmRack .cr-picker-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:8px;margin-top:10px}
+#cmRack .cr-picker-list button{display:flex;align-items:center;justify-content:flex-start;gap:8px;height:40px;padding-inline:12px;text-align:left}
+#cmRack .cr-sys-preview{display:grid;gap:8px}
+#cmRack .cr-sys-preview canvas{width:100%;aspect-ratio:16/9;display:block}
+#cmRack .cr-sys-speaker{display:flex;flex-wrap:wrap;gap:6px}
+#cmRack .cr-sys-speaker button{min-width:34px;height:30px;padding-inline:8px;justify-content:center}
+#cmRack .cr-sys-params{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin:0;padding:2px 0 0;border:0;min-width:0}
+#cmRack .cr-sys-params>label{display:grid;gap:5px;min-width:0}
+#cmRack .cr-sys-params>label.wide{grid-column:1/-1}
+#cmRack .cr-sys-params>label>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cmRack .cr-sys-params :is(input,select){width:100%;height:34px;min-width:0;box-sizing:border-box}
+#cmRack .cr-sys-params input[type=color]{padding:3px}
+#cmRack .cr-sys-doc,#cmRack .cr-sys-note,#cmRack .cr-sys-state{margin:0}
+#cmRack .cr-sys-line{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px}
+#cmRack .cr-sys-ops{display:flex;flex-wrap:wrap;gap:8px}
+#cmRack .cr-sys-ops button{flex:1 1 140px;height:38px;padding-inline:12px}
+#cmRack .cr-sys-more{margin:0}
+#cmRack .cr-sys-more button{width:100%;height:36px;justify-content:flex-start;padding-inline:12px}
 }

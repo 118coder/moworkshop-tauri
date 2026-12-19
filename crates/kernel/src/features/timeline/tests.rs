@@ -928,6 +928,54 @@
     }
 
     #[test]
+    fn interactive_waits_for_two_portraits_then_seats_three() {
+        let mut p = project_of(
+            "<interactive>:turn3,weaken=none\n\
+             [旁白,甲]:混合句\n\
+             [甲]:独自一句\n\
+             [甲,乙]:两人同句\n\
+             [丙]:第三人开口",
+        );
+        p.characters = crate::media::parse_char_table_tsv(
+            "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n\
+             旁白\tdefault\tNA\tNA\tNA\t0\t0\n\
+             甲\tdefault\tAnimA\tNA\tNA\t0\t0\n\
+             乙\tdefault\tAnimB\tNA\tNA\t0\t0\n\
+             丙\tdefault\tAnimC\tNA\tNA\t0\t0",
+        )
+        .unwrap();
+        p.media = crate::media::parse_media_def(
+            "AnimA = Animation(filepath='@/a.png',pos=(0,0))\n\
+             AnimB = Animation(filepath='@/b.png',pos=(0,0))\n\
+             AnimC = Animation(filepath='@/c.png',pos=(0,0))",
+        )
+        .unwrap();
+        let mut d = Diagnostics::default();
+        let tl = compile(&p, &mut d);
+        assert!(d.errors.is_empty(), "errors={:?}", d.errors);
+
+        let role = |line: usize, name: &str| {
+            let seg = tl.segment_at(stmt(&tl, line).start).unwrap();
+            let sp = seg
+                .scene
+                .sprites
+                .iter()
+                .find(|s| s.name == name)
+                .expect(name);
+            sp.interactive
+                .as_ref()
+                .map(|m| (m.role.clone(), m.side.clone()))
+        };
+        assert_eq!(role(2, "甲"), None, "与没有立绘的旁白同句：不进互动排位");
+        assert_eq!(role(3, "甲"), None, "只有一个有立绘的角色：照常站在预设位置");
+        assert_eq!(role(4, "甲"), Some(("active".into(), "left".into())), "同句两人直接开场");
+        assert_eq!(role(4, "乙"), Some(("inactive".into(), "right".into())), "第二人同时入座候场");
+        assert_eq!(role(5, "丙"), Some(("active".into(), "center".into())), "第三人补中间的空位");
+        assert_eq!(role(5, "甲"), Some(("inactive".into(), "left".into())));
+        assert_eq!(role(5, "乙"), Some(("inactive".into(), "right".into())));
+    }
+
+    #[test]
     fn echo_media_and_runtime_directives_work_together() {
         let script = "<set:secondary_brightness>:65\n\
 <set:inline_method_apply>:'bubble'\n\
