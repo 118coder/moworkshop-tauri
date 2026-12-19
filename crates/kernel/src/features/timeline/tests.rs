@@ -1039,6 +1039,48 @@
     }
 
     #[test]
+    fn interactive_keeps_last_expression_and_switches_on_next_mention() {
+        let mut p = project_of(
+            "<interactive:settings>:double\n\
+             <interactive:turn3>:on,weaken=none\n\
+             [小红.开心]:先以开心入座\n\
+             [小明,小红.生气]:同句里小红切到生气\n\
+             [小明]:只有小明说话\n\
+             [小明,小红]:小红不写表情回到 default",
+        );
+        p.characters = crate::media::parse_char_table_tsv(
+            "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n\
+             小红\tdefault\tAnimB\tNA\tNA\t0\t0\n\
+             小红\t开心\tAnimB\tNA\tNA\t0\t0\n\
+             小红\t生气\tAnimB\tNA\tNA\t0\t0\n\
+             小明\tdefault\tAnimA\tNA\tNA\t0\t0",
+        )
+        .unwrap();
+        p.media = crate::media::parse_media_def(
+            "AnimA = Animation(filepath='@/a.png',pos=(438,1080),height=1010,anchor='bottom')\n\
+             AnimB = Animation(filepath='@/b.png',pos=(1500,1080),height=1010,anchor='bottom')",
+        )
+        .unwrap();
+        let mut d = Diagnostics::default();
+        let tl = compile(&p, &mut d);
+        assert!(d.errors.is_empty(), "errors={:?}", d.errors);
+        let hong = |line: usize| {
+            let seg = tl.segment_at(stmt(&tl, line).start).unwrap();
+            let sp = seg
+                .scene
+                .sprites
+                .iter()
+                .find(|s| s.name == "小红")
+                .expect("小红");
+            (sp.expression.clone(), sp.x)
+        };
+        assert_eq!(hong(3), ("开心".into(), 1500.0), "第一次入座保留原位置与表情");
+        assert_eq!(hong(4), ("生气".into(), 1500.0), "同句非主发言也要同步表情");
+        assert_eq!(hong(5), ("生气".into(), 1500.0), "没提到小红时保留上次表情");
+        assert_eq!(hong(6), ("default".into(), 1500.0), "下一次不写表情回到 default 初始立绘");
+    }
+
+    #[test]
     fn echo_media_and_runtime_directives_work_together() {
         let script = "<set:secondary_brightness>:65\n\
 <set:inline_method_apply>:'bubble'\n\

@@ -575,6 +575,26 @@ def test_builtin_audio_and_normal_keys(page):
     print('PASS builtin audio blob preview/playback + normal keyboard guards',flush=True)
 
 
+def test_default_diff_rename_guard(page):
+    """立绘设置里 default 是初始立绘，不能重命名差分（按钮禁用 + 入口守卫 + 服务端拒绝）。"""
+    ev = page.evaluate
+    ev("async()=>{await MW.setMode('normal');await MWEcho.reload();MWEcho.open({id:'char-柳在宽',kind:'char',name:'柳在宽'});}")
+    page.wait_for_selector('#echoNormal [data-diffcard]')
+    card = page.locator('#echoNormal [data-diffcard]').filter(has_text='柳在宽.default').first
+    if card.count():
+        card.click(); page.wait_for_timeout(180)
+    info = ev("""()=>{
+      const rows=[...document.querySelectorAll('#echoNormal .en-row')];
+      const row=rows.find(r=>r.querySelector('label')?.textContent==='差分');
+      const b=row && [...row.querySelectorAll('button')].find(x=>x.textContent.includes('重命名'));
+      return b ? {disabled:!!b.disabled, title:b.title||'', edit:b.getAttribute('data-edit')} : null;
+    }""")
+    assert info and info['disabled'] and 'default' in info['title'] and not info['edit'], info
+    r = ev("""async()=>{try{const doc=MW.S.doc;const out=await MW.api.rename(doc,'subtype','default','改名',{charName:'柳在宽'});return {ok:true,out};}catch(e){return {ok:false,msg:String(e&&e.message||e)};}}""")
+    assert not r['ok'] and ('default' in r['msg'] or 'E_DEFAULT_SUBTYPE' in r['msg']), r
+    print('PASS 立绘设置：default 初始立绘不可重命名（按钮禁用、入口守卫、服务端拒绝）', flush=True)
+
+
 def test_bgm_preview_alignment(page):
     """预览从任意句开始：BGM 按时间轴上的生效帧对齐偏移（循环取模），同一首复用同一个 <audio>，不从 0 秒重播。"""
     ev = page.evaluate
@@ -710,6 +730,7 @@ def run():
                 test_sound_magic(page)
                 test_sound_headers(page)
                 test_builtin_audio_and_normal_keys(page)
+                test_default_diff_rename_guard(page)
                 test_bgm_preview_alignment(page)
                 assert not errors, errors
                 browser.close()

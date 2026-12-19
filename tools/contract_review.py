@@ -462,6 +462,17 @@ ok("系统容器附加指令不自带冲突：过滤系统同名参数、还原�
    and all(x in layout_css for x in (".cr-sys-section", ".cr-sys-section-head", ".cr-sys-extra", ".cr-sys-output"))
    and all(x in comp_css for x in (".cr-sys-section{background:", ".cr-sys-section-head h4{", ".cr-sys-extra"))
    and "附加指令" in read(ROOT / "tools" / "test_system_containers.py"))
+ok("互动保留上次表情并在同句同步非主发言表情；default 初始立绘不可重命名",
+   all(x in kernel_interactive for x in ("fn refresh_occupant_expression(", "self.refresh_occupant_expression(sp)",
+                                         "occ.sprite = next;"))
+   and "double_keeps_last_expression_and_updates_seated_secondary_speaker" in kernel_interactive
+   and "single_updates_seated_opponent_expression_without_extra_seat" in kernel_interactive
+   and "interactive_keeps_last_expression_and_switches_on_next_mention" in kernel_tests
+   and "if (old === 'default') return MW.toast('default 是初始立绘，不能重命名'" in echo
+   and "default 是初始立绘名，不能占用" in echo
+   and "d === 'default' ? '<button class=\"mini\" disabled" in echo
+   and "E_DEFAULT_SUBTYPE" in read(ROOT / "crates" / "server" / "src" / "infra" / "http" / "routes_workshop.rs")
+   and "test_default_diff_rename_guard" in read(ROOT / "tools" / "test_editor_fixes.py"))
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
