@@ -8,6 +8,7 @@ impl Headless {
             frontend: PathBuf::new(),
             projects,
             last: Mutex::new(doc),
+            preview: Default::default(),
             asset_roots: Mutex::new(vec![]),
             source_files: Default::default(),
             search_roots: vec![],
@@ -244,8 +245,25 @@ fn schema() -> Vec<Value> {
     let mask = json!({"type":"string","maxLength":128,"description":"按字符跳过的符号，只影响朗读，不改字幕。预检和生成请传相同值。"});
     add("moworkshop_voice_plan","分页检查配音：items 给出行号、说话人、差分、正文、音源、星标与跳过原因。quiet 表示整集禁止自动配音。nextLine 为 0 时结束。",json!({"doc":doc,"maskedSymbols":mask,"line":line,"limit":{"type":"integer","minimum":1,"maximum":1000,"default":200}}),&[],"items:array totalLines:integer nextLine:integer quiet:boolean",false);
     add("moworkshop_synthesize","先 voice_plan 和 voices。默认只预检，不落盘。generate:true 会在本机工程库生成 WAV；apply:true 另将配音和时长写入当前快照，不覆盖源文件或已有配音。支持 System:: / Beats:: / Azure:: / Aliyun:: / Tencent:: 引擎。",json!({"doc":doc,"maskedSymbols":mask,"line":line,"generate":{"type":"boolean","default":false},"apply":{"type":"boolean","default":false,"description":"仅当 generate:true 且无 doc 时可回填"},"voice":{"type":"string","description":"省略沿用角色，auto 按语言，或 Beats::/Azure::/Aliyun::/Tencent::/System:: 音源名"},"rate":{"type":"number","minimum":0.5,"maximum":2,"description":"语速倍率，省略沿用差分"},"pitch":{"type":"number","minimum":0.5,"maximum":2,"description":"音调倍率，省略沿用差分"},"balanceDb":{"type":"number","minimum":-40,"maximum":40,"description":"音量平衡偏移（dB）"},"trimSilence":{"type":"boolean","default":true,"description":"裁去首尾静音"},"ttsKeys":{"type":"object","description":"BYOK 云端语音凭证（仅当次请求内存使用，不落盘）"}}),&["line"],"line:integer speaker:string text:string voice:string rate:number pitch:number path:string seconds:number replacement:string applied:boolean generated:boolean",true);
-    add("moworkshop_render", "离线出片。默认仅检查帧范围、工程和环境，不解码素材。generate:true 同步在工程库/成片新建 PNG、MP4、透明通道 MOV 或纯音轨；不写工程。先 state 取帧数，传 start（含）和 end（不含），省略即整集。需本机 Edge/Chrome 与 FFmpeg。",
-        json!({"doc":doc,"format":{"type":"string","enum":["mp4","mov","audio","png"],"default":"mp4"},"audioFormat":{"type":"string","enum":["mp3","wav"],"default":"mp3"},"hwaccels":{"type":"boolean","default":false},"alphaexp":{"type":"boolean","default":false},"start":{"type":"integer","minimum":0,"description":"含起始帧，默认 0"},"end":{"type":"integer","minimum":1,"description":"不含结束帧，PNG 不传或传 start+1"},"width":{"type":"integer","minimum":160,"maximum":3840,"description":"偶数，等比输出，默认工程宽度"},"audio":{"type":"boolean","default":true},"srt":{"type":"boolean","default":false,"description":"同名前挂字幕，按选段从零计时"},"crf":{"type":"integer","minimum":0,"maximum":51,"default":18,"description":"质量参数，数值越小越清晰"},"generate":{"type":"boolean","default":false},"biaSize":{"type":"number","minimum":0.03,"maximum":0.07},"heartGap":{"type":"number","minimum":0.0085,"maximum":0.031},"biaFont":{"type":"string"},"heartPic":{"type":"string"},"heartShape":{"type":"string","enum":["solid","outline"]}}),&[],
+    let mut layer_props = serde_json::Map::new();
+    for key in ["bg", "am", "ams", "bb", "bbs", "subtitle", "fx"] {
+        layer_props.insert(key.to_string(), json!({"type":"boolean"}));
+    }
+    for i in 1..=10 {
+        layer_props.insert(format!("am{i}"), json!({"type":"boolean"}));
+    }
+    for i in 1..=8 {
+        layer_props.insert(format!("ams{i}"), json!({"type":"boolean"}));
+        layer_props.insert(format!("bbs{i}"), json!({"type":"boolean"}));
+    }
+    let layers_schema = json!({
+        "type":"object",
+        "description":"蒙版/透明导出按图层与逐槽位开关（组级 bg/am/ams/bb/bbs/subtitle/fx；逐槽位 am1..am10 / ams1..ams8 / bbs1..bbs8）；缺省全部导出，透明/蒙版格式默认 bg=false",
+        "properties": layer_props,
+        "additionalProperties": false
+    });
+    add("moworkshop_render", "离线出片。默认仅检查帧范围、工程和环境，不解码素材。generate:true 同步在工程库/成片新建 PNG、MP4、MP4 黑白蒙版（按图层/逐槽位）、透明通道 MOV 或纯音轨；不写工程。先 state 取帧数，传 start（含）和 end（不含），省略即整集。需本机 Edge/Chrome 与 FFmpeg。",
+        json!({"doc":doc,"format":{"type":"string","enum":["mp4","matte","mov","audio","png"],"default":"mp4"},"audioFormat":{"type":"string","enum":["mp3","wav"],"default":"mp3"},"hwaccels":{"type":"boolean","default":false},"alphaexp":{"type":"boolean","default":false},"layers":layers_schema,"start":{"type":"integer","minimum":0,"description":"含起始帧，默认 0"},"end":{"type":"integer","minimum":1,"description":"不含结束帧，PNG 不传或传 start+1"},"width":{"type":"integer","minimum":160,"maximum":3840,"description":"偶数，等比输出，默认工程宽度"},"audio":{"type":"boolean","default":true},"srt":{"type":"boolean","default":false,"description":"同名前挂字幕，按选段从零计时"},"crf":{"type":"integer","minimum":0,"maximum":51,"default":18,"description":"质量参数，数值越小越清晰"},"generate":{"type":"boolean","default":false},"biaSize":{"type":"number","minimum":0.03,"maximum":0.07},"heartGap":{"type":"number","minimum":0.0085,"maximum":0.031},"biaFont":{"type":"string"},"heartPic":{"type":"string"},"heartShape":{"type":"string","enum":["solid","outline"]}}),&[],
         "ready:boolean missing:array generated:boolean path:string alphaPath:string subtitle:string format:string start:integer end:integer frames:integer fps:integer width:integer height:integer audio:boolean srt:boolean crf:integer warnings:array logs:array directory:string phase:string seconds:number done:integer terminal:boolean id:string message:string",true);
     add("moworkshop_relink_media","找回媒体表、台词声音、音乐、视频、贴图、演出图层和独立立绘；line=0 是非剧本映射。空参数只检查；directories 按文件名查候选，missing 的 group 对应 candidates 的键。多候选不猜。预览后再带原目录、所选 choices、ifRevision 和 apply:true 更新会话，最后 save_project 另存。只检查路径，不验证解码。",
         json!({"directories":{"type":"array","maxItems":16,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":2048},"description":"@/ 表示当前工程，也可用工程下或 --media-root 授权下的绝对目录。默认不搜索。"},
@@ -541,8 +559,8 @@ fn run(app: &App, name: &str, args: &Value, write: bool) -> Result<Value, String
             json!({"text":doc.rgl.split('\n').skip(line-1).take(args["limit"].as_u64().unwrap_or(count as u64) as usize).collect::<Vec<_>>().join("\n"),"line":line,"total":count})
         }
         "moworkshop_restore_script" => {
-            let (s, n) = kexport::restore_rgl(text);
-            json!({"text":s,"restored":n})
+            let (s, n, settings) = kexport::restore_doc_script(text)?;
+            json!({"text":s,"restored":n,"lineSettings":settings})
         }
         "moworkshop_save_project" => {
             let name = args["name"].as_str().unwrap().trim();
@@ -684,10 +702,10 @@ fn run(app: &App, name: &str, args: &Value, write: bool) -> Result<Value, String
                 "moworkshop_export" => {
                     let fmt = args["format"].as_str().unwrap();
                     let content = match fmt {
-                        "rgl" if args["compat"] == true => kexport::export_rgl(&b.project, true),
-                        "rgl" | "rgl-echo" => {
-                            kexport::export_script_text(&doc.rgl, fmt == "rgl-echo")
-                        }
+                        "rgl" | "rgl-echo" => kexport::export_doc_script(
+                            &doc,
+                            fmt == "rgl-echo" || args["compat"] == true,
+                        ),
                         "csv" => kexport::export_transcript_csv(tl),
                         "srt" => kexport::export_srt(tl),
                         "xml" => kexport::export_premiere_xml_with_options(

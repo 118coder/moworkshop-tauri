@@ -1,0 +1,46 @@
+/* 摸工坊 · GPU 加速模式（默认全程开启）
+   不只是拖拽：应用外壳的主要面板、各模式画布（监看 / AVG 镜像 / 演出台预览 / 演出修改画布）、
+   滚动区与弹窗内容全程走独立合成层，由显卡合成；打字、滚动、切面板、播放、拖动都不牵动整页重绘。
+   关闭（html[data-gpu="0"]，仅用于排障）或环境不支持时下面规则不生效，退回普通合成；
+   只影响合成方式，不改变画面内容、坐标、工程数据与导出结果。 */
+@layer components {
+  html[data-gpu="1"] #stageCanvas,
+  html[data-gpu="1"] #stageProOverlay,
+  html[data-gpu="1"] #avgMirror,
+  html[data-gpu="1"] #avgDebugMirror,
+  html[data-gpu="1"] #pfMirror,
+  html[data-gpu="1"] #cmCanvas,
+  html[data-gpu="1"] #library,
+  html[data-gpu="1"] #inspector,
+  html[data-gpu="1"] #stageArea,
+  html[data-gpu="1"] #scriptDock,
+  html[data-gpu="1"] #timelineWrap,
+  html[data-gpu="1"] #transport,
+  html[data-gpu="1"] #avgBlocks,
+  html[data-gpu="1"] .wb-head,
+  html[data-gpu="1"] .wb-frame {
+    transform: translateZ(0);
+    backface-visibility: hidden;
+    will-change: transform;
+  }
+  /* 长列表与编辑区：交给合成线程滚动，滚轮不再等主线程重排 */
+  html[data-gpu="1"] #libBody,
+  html[data-gpu="1"] #codeInput,
+  html[data-gpu="1"] #tlScroll,
+  html[data-gpu="1"] .panel-scroll,
+  html[data-gpu="1"] .settings-panes {
+    will-change: scroll-position;
+  }
+  /* 拖拽浮层：全程只走 transform / opacity，已在各自样式里声明，这里防止被其它规则覆盖 */
+  html[data-gpu="1"] .wb-ghost,
+  html[data-gpu="1"] .wb-hint,
+  html[data-gpu="1"] .wb-measure,
+  html[data-gpu="1"] .wb-size {
+    will-change: transform, opacity;
+  }
+  /* 拖动期间暂停非必要过渡，优先保证跟手 */
+  html[data-gpu="1"] body[data-wb-drag] .wb-head,
+  html[data-gpu="1"] body[data-wb-drag] .wb-divider::after {
+    transition: none;
+  }
+}

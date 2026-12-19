@@ -14,8 +14,9 @@
 //! - 浮点数导出用 Rust 最短往返表示，与原版 `str(float)` 在科学计数法区间（|x|<1e-4）可能不同；
 //! - `Exception.info` 是简短错误码（如 `2muchChara`），原版是带 ANSI 颜色的本地化提示（含行号）；
 //!   `type` / `content` 与原版一致；
-//! - 摸工坊语法糖（`@say` / `@bg` / `@wait` / `@bgm`）按展开后的行解析，原版会报 `UnrecLine`。
-use crate::model::Statement;
+//! - 摸工坊语法糖（`@say` / `@bg` / `@wait` / `@bgm`）按展开后的行解析，原版会报 `UnrecLine`；
+//! - `charactor_parser` 单行角色上限按摸工坊扩展放宽到 10（原版 3）。
+use crate::model::{Statement, MAX_DYNAMIC_CHARACTERS};
 use regex::Regex;
 use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Serialize, Serializer};
@@ -354,14 +355,15 @@ fn g<'a>(c: &regex::Captures<'a>, i: usize) -> &'a str {
     c.get(i).map(|m| m.as_str()).unwrap_or("")
 }
 
-/// 原版 `charactor_parser`：`[角色1,角色2.差分]` 的内部内容 -> 有序字典
+/// `charactor_parser`：`[角色1,角色2.差分]` 的内部内容 -> 有序字典。
+/// 摸工坊把同屏上限从原版 3 人放宽到 10 人（Am1…Am10），超过仍报 `2muchChara`。
 fn charactor_parser(cr: &str) -> Result<RglMap<RglCharactor>, String> {
     let all: Vec<regex::Captures> = re_characor().captures_iter(cr).collect();
-    if all.len() > 3 {
+    if all.len() > MAX_DYNAMIC_CHARACTERS {
         return Err("2muchChara".to_string());
     }
     let mut out = Vec::new();
-    for (k, c) in all.iter().take(3).enumerate() {
+    for (k, c) in all.iter().take(MAX_DYNAMIC_CHARACTERS).enumerate() {
         let name = g(c, 1).to_string();
         let alpha_raw = g(c, 2);
         let sub_raw = if g(c, 3).is_empty() {
@@ -1181,10 +1183,15 @@ pub fn sound_paths(text: &str) -> Vec<crate::media::MediaPath<'_>> {
         sound_file,
         r#"\{\s*(?:'([^'{};]+)'|"([^"{};]+)")\s*(?:;[^{}]*)?\}"#
     );
+    // 引用必须借用原文，不能从去掉音效头的临时字符串计算路径位置。
+    static_re!(sound_dialogue, r"^\[([ \w.;(),]+)\]((?:<[^<>]+>)*)\\?[:：](.+?)(<[\w=\d]+>)?(\{.+?\})?$");
     let mut paths = vec![];
     for (i, raw) in text.trim_start_matches('\u{feff}').lines().enumerate() {
         let line = raw.trim();
-        let Some(cap) = re_dialogue().captures(line) else {
+        let Some(cap) = re_dialogue().captures(line).or_else(|| {
+            crate::syntax::sound_header(line)?;
+            sound_dialogue().captures(line)
+        }) else {
             continue;
         };
         let Some(tail) = cap.get(5) else { continue };

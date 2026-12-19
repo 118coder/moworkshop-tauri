@@ -332,6 +332,7 @@ mod tests {
             frontend: root.0.clone(),
             projects: root.0.clone(),
             last: Default::default(),
+            preview: Default::default(),
             current_root: std::sync::Mutex::new(Some(root.0.clone())),
             asset_roots: std::sync::Mutex::new(vec![root.0.clone()]),
             source_files: Default::default(),

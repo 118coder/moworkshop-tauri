@@ -1,4 +1,42 @@
+@layer skin {
+body[data-workbench=pro] #app .topbar #swWork{display:inline-flex}
+body[data-workbench=pro] #workspace #transport .vol-wrap{display:flex}
+}
 @layer components {
+#wbMenu .wb-parts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 4px;padding:14px 0;margin:10px 0;border-block:1px solid var(--line-1)}
+#wbMenu .wb-parts label{display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer}
+#wbMenu .wb-parts input{accent-color:var(--accent)}
+body[data-workbench=pro] #app #workspace{position:relative;display:block;min-height:0;overflow:hidden;padding:0}
+body[data-workbench=pro] #app #workspace .center{display:contents}
+body[data-workbench=pro] #workspace .wb-head{border-radius:3px 3px 0 0;box-shadow:none}
+body[data-workbench=pro] #workspace .wb-divider::after{background:var(--fg-3);opacity:.65}
+body[data-workbench=pro] #workspace .wb-divider:is(:hover,:focus-visible)::after{background:var(--accent);opacity:1}
+body[data-workbench=pro] #app #workspace :is(#tlResizer,#dockResizer,#inspFold,#dockToggle){display:none}
+body[data-workbench=pro] #workspace #scriptDock{container:scriptSheet / inline-size}
+body[data-workbench=pro] #workspace #scriptDock .dock-head{flex-wrap:wrap;height:auto;padding:3px 5px;gap:3px;overflow:visible}
+body[data-workbench=pro] #workspace #scriptDock .srow-top{flex-wrap:wrap;row-gap:2px}
+body[data-workbench=pro] #workspace #scriptDock .cmd-line{min-width:0;flex-wrap:wrap;height:auto;row-gap:3px}
+body[data-workbench=pro] #workspace #scriptDock .cmd-arg{white-space:normal;overflow-wrap:anywhere}
+body[data-workbench=pro] #workspace #stageArea{container:monitor / inline-size;overflow:hidden;padding:6px}
+body[data-workbench=pro] #workspace #fitChip{flex:none;white-space:nowrap;cursor:pointer;width:auto}
+body[data-workbench=pro] #workspace #transport{container:playback / inline-size;padding:2px 6px;gap:4px;flex-wrap:wrap;align-content:center;overflow:visible}
+body[data-workbench=pro] #workspace #transport>*{flex:none;white-space:nowrap}
+body[data-workbench=pro] #workspace #transport .play-btn{height:32px;width:32px}
+body[data-workbench=pro] #workspace #transport .time-display{min-width:0;font-size:12px;gap:2px}
+body[data-workbench=pro] #workspace #transport .transport-right{gap:3px}
+body[data-workbench=pro] #workspace #transport .vol{width:60px}
+body[data-workbench=pro] #workspace #transport .icon-btn{width:26px;height:26px}
+@container monitor (max-width:570px){#stageArea .stage-badge{display:none}#stageArea .stage-topbar{padding:0 4px;gap:4px}}
+@container monitor (max-width:420px){#stageArea .scene-crumb{display:none}#stageArea .stage-tools{margin-inline:auto}}
+@container playback (max-width:690px){#workspace #transport .frame-tag{display:none}#workspace #transport #qualitySeg button{padding:0 5px}}
+@container playback (max-width:650px){#workspace #transport .vol{display:none}}
+@container playback (max-width:574px){body[data-workbench=pro] #workspace #transport .transport-right{flex-basis:100%;justify-content:center}#workspace #transport .vol{display:block}}
+@container playback (max-width:329px){#workspace #transport :is(#timeTotal,.sep){display:none}}
+@container scriptSheet (max-width:440px){
+  #workspace #scriptDock .srow:not(:hover,:focus-within) .srow-actions{opacity:0}
+  #workspace #scriptDock .srow:is(:hover,:focus-within) :is(.srow-top,.cmd-line,.chapter-line){padding-right:78px}
+  #workspace #scriptDock .srow-top .meta{white-space:normal}
+}
 #swWork{display:inline-flex;flex:none;align-items:center;gap:5px;font-size:12px;font-weight:550;padding-inline:8px;border:1px solid transparent;background:transparent;color:var(--fg-2);box-shadow:none}
 #swWork svg{width:17px;height:17px}#swWork:is(:hover,[aria-expanded=true],[aria-pressed=true]){color:var(--accent-ink);background:var(--accent-soft)}
 #wbMenu{position:fixed;z-index:170;width:min(375px,96vw);max-height:calc(100dvh - var(--top-h) - 24px);overflow:auto;padding:16px 17px;border-radius:var(--r-4);border:1px solid var(--line-1);background:var(--bg-surface);box-shadow:var(--shadow-2);font-size:13px;color:var(--fg-1)}
@@ -25,10 +63,46 @@ body[data-workbench] .wb-chrome .wb-head button:hover{background:var(--accent-so
 .wb-frame [data-wb-edge^=n]{top:-4px}.wb-frame [data-wb-edge^=s]{bottom:-4px}.wb-frame [data-wb-edge$=w]{left:-4px}.wb-frame [data-wb-edge$=e]{right:-4px}
 .wb-frame :is([data-wb-edge=nw],[data-wb-edge=se],[data-wb-edge=sw],[data-wb-edge=ne]){width:14px;height:14px;cursor:nwse-resize}.wb-frame :is([data-wb-edge=sw],[data-wb-edge=ne]){cursor:nesw-resize}
 .wb-frame [data-wb-edge=se]{border-right:3px solid var(--accent);border-bottom:3px solid var(--accent);border-radius:0 0 7px 0;right:0;bottom:0}
-body[data-workbench] .wb-chrome .wb-hint{z-index:70;pointer-events:none;align-items:center;justify-content:center;color:var(--accent-ink);background:color-mix(in srgb,var(--accent-soft) 84%,transparent);border:2px solid var(--accent);border-radius:var(--r-3);font-weight:700;font-size:15px;box-shadow:var(--shadow-1)}body[data-workbench] .wb-chrome .wb-hint[hidden]{display:none}
-body[data-wb-drag]{cursor:grabbing;user-select:none}
+body[data-workbench] .wb-chrome .wb-hint{left:0;top:0;z-index:70;pointer-events:none;align-items:flex-start;justify-content:flex-start;padding:36px 8px 8px;color:var(--accent-ink);background:color-mix(in srgb,var(--accent) 15%,transparent);border:2px solid var(--accent);border-radius:10px;box-shadow:var(--shadow-2);transition:transform .12s cubic-bezier(.2,.7,.2,1),width .12s cubic-bezier(.2,.7,.2,1),height .12s cubic-bezier(.2,.7,.2,1),opacity .12s ease;will-change:transform,opacity}
+body[data-workbench] .wb-chrome .wb-hint[hidden]{display:none}
+body[data-workbench] .wb-chrome .wb-hint-tag{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:5px 11px;border-radius:999px;background:var(--accent);color:var(--fg-on-accent);font-size:12.5px;font-weight:700;line-height:1.2;white-space:nowrap;box-shadow:var(--shadow-1)}
+.wb-hint-tag svg{width:14px;height:14px;flex:none;display:block}
+body[data-workbench] .wb-chrome .wb-hint.float{background:color-mix(in srgb,var(--accent) 8%,transparent);border-style:dashed;box-shadow:none}
+body[data-workbench] .wb-chrome .wb-hint.reorder{background:var(--accent);border:0;border-radius:3px;padding:0;box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 26%,transparent);transition:none}
+body[data-workbench] .wb-chrome .wb-hint.reorder .wb-hint-tag{position:absolute;left:0;top:calc(100% + 6px);max-width:none;height:24px;padding:0 9px;font-size:11.5px}
+body[data-workbench] .wb-chrome .wb-hint.reorder.flip .wb-hint-tag{left:auto;right:0}
+/* 拖动时跟随光标的浮签：只走 transform / opacity，由显卡合成 */
+.wb-ghost{position:absolute;left:0;top:0;z-index:80;display:inline-flex;align-items:center;gap:7px;max-width:280px;padding:4px 9px 4px 6px;border-radius:10px;background:color-mix(in srgb,var(--bg-surface) 92%,var(--accent) 8%);border:1px solid var(--accent-line);box-shadow:var(--shadow-2);color:var(--fg-1);font:600 12.5px/1.25 "Microsoft YaHei UI",sans-serif;pointer-events:none;white-space:nowrap;will-change:transform,opacity;animation:wb-ghost-in .14s ease-out both}
+.wb-ghost-main{display:inline-flex;align-items:center;gap:4px;min-width:0}
+.wb-ghost-main b{font-weight:650;overflow:hidden;text-overflow:ellipsis}
+.wb-ghost .wb-grip{flex:0 0 8px;height:13px;margin:0;opacity:.6}
+.wb-ghost-act{display:none;flex:none;align-items:center;justify-content:center;min-width:0}
+.wb-ghost-act:empty{display:none}
+.wb-ghost-act svg{width:12px;height:12px;flex:none;display:block}
+.wb-ghost.has-dest .wb-ghost-act{display:inline-flex;width:19px;height:19px;border-radius:50%;background:var(--accent);color:var(--fg-on-accent)}
+.wb-ghost.has-dest .wb-ghost-act svg{width:12px;height:12px}
+/* 拖动反馈：源面板降调、目标面板描边、分隔线/浮窗高亮 */
+body[data-workbench] .wb-chrome .wb-head.is-dragging{border-bottom-color:var(--accent)}
+body[data-workbench] .wb-chrome .wb-head.is-dragging button.is-dragged{opacity:.42;background:var(--accent-soft);box-shadow:none}
+body[data-workbench] .wb-chrome .wb-head.is-drop{box-shadow:inset 0 0 0 2px var(--accent)}
+.wb-chrome .wb-divider.is-active{z-index:9}
+.wb-divider.x.is-active::after{background:var(--accent);opacity:1;width:3px;height:100%}
+.wb-divider.y.is-active::after{background:var(--accent);opacity:1;width:100%;height:3px}
+.wb-chrome .wb-frame.is-active{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent),var(--shadow-2)}
+/* 调整尺寸与分栏时的实时数值提示 */
+.wb-size,.wb-measure{position:absolute;left:0;top:0;z-index:75;pointer-events:none;padding:3px 8px;border-radius:7px;background:var(--bg-inverse);color:var(--fg-inverse);font:650 11px/1.35 ui-monospace,"Cascadia Mono",Consolas,monospace;font-variant-numeric:tabular-nums;white-space:nowrap;box-shadow:var(--shadow-1);will-change:transform;animation:wb-ghost-in .12s ease-out both}
+@keyframes wb-ghost-in{from{opacity:0;scale:.94}to{opacity:1;scale:1}}
+body[data-wb-drag]{user-select:none}
+body[data-wb-drag=tab],body[data-wb-drag=move]{cursor:grabbing}
+body[data-wb-drag=cut-x],body[data-wb-drag=ew]{cursor:col-resize}
+body[data-wb-drag=cut-y],body[data-wb-drag=ns]{cursor:row-resize}
+body[data-wb-drag=nwse]{cursor:nwse-resize}
+body[data-wb-drag=nesw]{cursor:nesw-resize}
+@media (prefers-reduced-motion:reduce){
+  body[data-workbench] .wb-chrome .wb-hint,.wb-ghost,.wb-size,.wb-measure{transition:none;animation:none}
+}
 body[data-workbench=pro] :is(#dockResizer,#tlResizer,#inspFold,#dockToggle,#proQuick [data-pro=dock],#proQuick [data-pro=insp]),body[data-workbench=edit] #cmResize{display:none}
-body[data-workbench] #composer .cm-player,body[data-workbench] #composer .cm-tabs,body[data-workbench] #avgBlocks .avg-tabs,body[data-workbench] #avgStudio .avg-tl-head{overflow-x:auto;white-space:nowrap;flex:none}
+body[data-workbench] #composer .cm-player,body[data-workbench] #composer .cm-tabs,body[data-workbench] #avgBlocks .avg-tabs
 body[data-workbench] #avgBlocks .avg-toolbar{flex-wrap:wrap;flex-basis:auto;min-height:39px;height:auto;padding:6px;gap:5px}
 body[data-workbench] #composer .cm-sheet{min-width:460px}
 body[data-workbench=normal] #echoNormal .en-actions{overflow-x:auto;min-width:0;white-space:nowrap}body[data-workbench=normal] #echoNormal .en-canvas:not(.full){max-height:57%}

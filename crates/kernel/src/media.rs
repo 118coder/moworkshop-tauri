@@ -178,7 +178,12 @@ pub fn type_keyword_position(media_type: &str) -> &'static [&'static str] {
 }
 
 /// 原版 `MediaDef.value_parser`：数字 / 引号字符串 / 列表 / 实例 / 裸名引用 / 常量。
-fn parse_value(s: &str) -> serde_json::Value {
+fn parse_value_with(
+    s: &str,
+    diag: &mut Diagnostics,
+    line: usize,
+    depth: u8,
+) -> serde_json::Value {
     let s = s.trim();
     if s.is_empty() {
         return serde_json::Value::Null;
@@ -197,15 +202,16 @@ fn parse_value(s: &str) -> serde_json::Value {
         let inner = &s[1..s.len() - 1];
         let arr: Vec<serde_json::Value> = split_top_level(inner, ',')
             .iter()
-            .map(|x| parse_value(x))
+            .map(|x| parse_value_with(x, diag, line, depth + 1))
             .collect();
         return serde_json::Value::Array(arr);
     }
-    if s.ends_with("()") && s.contains("Text") {
-        return serde_json::Value::Object(serde_json::Map::from_iter([(
-            "type".into(),
-            serde_json::Value::String("Text".into()),
-        )]));
+    // 嵌套实例化：Class(...)；原版 value_parser 第 4 条，支持 Pos/FreePos 与任意媒体类。
+    if let Some((class, inner)) = instance_syntax(s) {
+        if depth < 16 {
+            return parse_instance(class, inner, diag, line, depth + 1);
+        }
+        return serde_json::Value::String(s.to_string());
     }
     if let Ok(n) = s.parse::<i64>() {
         return serde_json::Value::Number(n.into());
@@ -223,6 +229,114 @@ fn parse_value(s: &str) -> serde_json::Value {
         return serde_json::Value::String(format!("${}", s));
     }
     serde_json::Value::String(s.to_string())
+}
+
+/// `Name(...)` 形式的嵌套实例化表达式；`Name` 必须是原版允许的标识符。
+fn instance_syntax(s: &str) -> Option<(&str, &str)> {
+    if !s.ends_with(')') {
+        return None;
+    }
+    let open = s.find('(')?;
+    let name = &s[..open];
+    let mut chars = name.chars();
+    let first = chars.next()?;
+    if !(first.is_ascii_alphabetic() || first == '_')
+        || !chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    Some((name, &s[open + 1..s.len() - 1]))
+}
+
+/// 解析实参列表（位置参数按 `type_keyword_position` 映射，关键字参数保持书写顺序）。
+fn parse_args_body(
+    media_type: &str,
+    body: &str,
+    diag: &mut Diagnostics,
+    line: usize,
+    depth: u8,
+) -> serde_json::Map<String, serde_json::Value> {
+    let mut args = serde_json::Map::new();
+    let is_pos_type = media_type == "Pos" || media_type == "FreePos";
+    let keywords = type_keyword_position(media_type);
+    let mut pos_items: Vec<serde_json::Value> = vec![];
+    let mut positional = 0usize;
+    let mut allow_positional = true;
+    for part in split_top_level(body, ',') {
+        if part.is_empty() {
+            continue;
+        }
+        if let Some((key, val)) = keyword(&part) {
+            allow_positional = false;
+            args.insert(key.to_owned(), parse_value_with(val, diag, line, depth));
+        } else if is_pos_type {
+            // Pos/FreePos：原版走特殊分支，位置参数收进 pos 数组
+            pos_items.push(parse_value_with(&part, diag, line, depth));
+        } else {
+            if !allow_positional {
+                diag.warn(
+                    EfError::new(
+                        "W_MEDIA_POS_ORDER",
+                        format!(
+                            "媒体类型 {} 的位置参数不能出现在关键字参数之后（回声工坊会判 BadPosArg）",
+                            media_type
+                        ),
+                    )
+                    .at(line),
+                );
+            }
+            // 其他类型：位置参数按 type_keyword_position 顺序映射成正式关键字
+            let key = match keywords.get(positional) {
+                Some(k) => (*k).to_string(),
+                None => {
+                    diag.warn(
+                        EfError::new(
+                            "W_MEDIA_ARG",
+                            format!(
+                                "媒体类型 {} 的位置参数过多（第 {} 个）",
+                                media_type,
+                                positional + 1
+                            ),
+                        )
+                        .at(line),
+                    );
+                    format!("${}", positional)
+                }
+            };
+            args.insert(key, parse_value_with(&part, diag, line, depth));
+            positional += 1;
+        }
+    }
+    if is_pos_type && (!pos_items.is_empty() || !args.contains_key("pos")) {
+        args.insert("pos".into(), serde_json::Value::Array(pos_items));
+    }
+    args
+}
+
+/// 嵌套实例化：`Pos(100)` / `Text(fontsize=30)` -> 与 Echo `instance_parser` 同构的
+/// `{"type": <Class>, ...}` 对象；`Pos`/`FreePos` 把位置参数收集为 `pos` 数组。
+fn parse_instance(
+    class: &str,
+    inner: &str,
+    diag: &mut Diagnostics,
+    line: usize,
+    depth: u8,
+) -> serde_json::Value {
+    if !SUPPORTED_MEDIA_TYPES.contains(&class) {
+        diag.warn(
+            EfError::new("W_MEDIA_TYPE", format!("未识别的媒体类型 {}", class)).at(line),
+        );
+    }
+    let args = parse_args_body(class, inner, diag, line, depth);
+    let mut obj = serde_json::Map::new();
+    obj.insert(
+        "type".into(),
+        serde_json::Value::String(class.to_string()),
+    );
+    for (k, v) in args {
+        obj.insert(k, v);
+    }
+    serde_json::Value::Object(obj)
 }
 
 /// 原版 `MediaDef.value_export`：引用去 `$`、布尔大写、字符串加引号、纯数值用圆括号。
@@ -256,12 +370,108 @@ fn value_to_string(v: &serde_json::Value) -> String {
             }
         }
         serde_json::Value::Object(o) => {
-            if o.get("type").and_then(|x| x.as_str()) == Some("Text") {
-                "Text()".into()
-            } else {
-                serde_json::to_string(o).unwrap_or_default()
+            let kind = o.get("type").and_then(|x| x.as_str()).unwrap_or("");
+            if kind == "subscript" {
+                let name = o
+                    .get("object")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .trim_start_matches('$');
+                let idx = o
+                    .get("index")
+                    .and_then(|x| x.as_array())
+                    .map(|a| a.iter().map(value_to_string).collect::<Vec<_>>().join(","))
+                    .unwrap_or_default();
+                return format!("{}[{}]", name, idx);
+            }
+            if kind == "Pos" || kind == "FreePos" {
+                // 原版 instance_export：Pos(list_export(pos, is_tuple=True))
+                let body = match o.get("pos") {
+                    Some(serde_json::Value::Array(a)) => {
+                        let items: Vec<_> = a.iter().map(value_to_string).collect();
+                        if a.iter().all(|x| x.is_number()) {
+                            format!("({})", items.join(","))
+                        } else {
+                            format!("[{}]", items.join(","))
+                        }
+                    }
+                    Some(v) => value_to_string(v),
+                    None => String::new(),
+                };
+                return format!("{}{}", kind, body);
+            }
+            let args = o
+                .iter()
+                .filter(|(k, _)| k.as_str() != "type")
+                .map(|(k, v)| format!("{}={}", k, value_to_string(v)))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!("{}({})", kind, args)
+        }
+    }
+}
+
+fn collect_refs(v: &serde_json::Value, out: &mut std::collections::BTreeSet<String>) {
+    match v {
+        serde_json::Value::String(s) => {
+            if let Some(rest) = s.strip_prefix('$') {
+                if !rest.is_empty() {
+                    out.insert(rest.to_string());
+                }
             }
         }
+        serde_json::Value::Array(a) => {
+            for x in a {
+                collect_refs(x, out);
+            }
+        }
+        serde_json::Value::Object(o) => {
+            for (k, x) in o {
+                if k != "type" {
+                    collect_refs(x, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn validate_pos_grid(m: &MediaObject, diag: &mut Diagnostics, line: usize) {
+    let pos = m.args.get("pos").and_then(echo_pair);
+    let end = m.args.get("end").and_then(echo_pair);
+    let mut problems = vec![];
+    match (pos, end) {
+        (None, _) => problems.push("pos 必须是坐标对".to_string()),
+        (_, None) => problems.push("end 必须是坐标对".to_string()),
+        (Some((x1, y1)), Some((x2, y2))) if x1 >= x2 || y1 >= y2 => {
+            problems.push("需满足 pos.x < end.x 且 pos.y < end.y".to_string())
+        }
+        _ => {}
+    }
+    for key in ["x_step", "y_step"] {
+        match m.f(key) {
+            Some(v) if v.is_finite() && v > 0.0 => {}
+            Some(v) => problems.push(format!("{}={} 必须大于 0", key, v)),
+            None => problems.push(format!("缺少 {}", key)),
+        }
+    }
+    if !problems.is_empty() {
+        diag.warn(
+            EfError::new(
+                "W_POSGRID",
+                format!("PosGrid「{}」参数不符合回声工坊规范：{}", m.name, problems.join("；")),
+            )
+            .at(line),
+        );
+    }
+}
+
+fn echo_pair(v: &serde_json::Value) -> Option<(f64, f64)> {
+    let a = v.as_array()?;
+    match (a.first().and_then(|x| x.as_f64()), a.get(1).and_then(|x| x.as_f64())) {
+        (Some(x), Some(y)) => Some((x, y)),
+        (Some(x), None) => Some((x, x)),
+        _ => None,
     }
 }
 
@@ -274,8 +484,40 @@ pub fn parse_media_def(text: &str) -> EfResult<Vec<MediaObject>> {
     }
 }
 
+fn push_media_def(
+    out: &mut Vec<MediaObject>,
+    lines: &mut Vec<usize>,
+    obj: MediaObject,
+    diag: &mut Diagnostics,
+    line_no: usize,
+) {
+    if obj.media_type != "comment" {
+        if let Some(i) = out
+            .iter()
+            .position(|m| m.name == obj.name && m.media_type != "comment")
+        {
+            diag.warn(
+                EfError::new(
+                    "W_MEDIA_DUP",
+                    format!(
+                        "媒体「{}」重复定义，按回声工坊语义后者覆盖前者",
+                        obj.name
+                    ),
+                )
+                .at(line_no),
+            );
+            out[i] = obj;
+            lines[i] = line_no;
+            return;
+        }
+    }
+    out.push(obj);
+    lines.push(line_no);
+}
+
 pub fn parse_media_def_with_diags(text: &str) -> (Vec<MediaObject>, Diagnostics) {
     let mut out = vec![];
+    let mut obj_lines: Vec<usize> = vec![];
     let mut diag = Diagnostics::default();
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     for (idx, line) in text.lines().enumerate() {
@@ -286,11 +528,17 @@ pub fn parse_media_def_with_diags(text: &str) -> (Vec<MediaObject>, Diagnostics)
         }
         // 注释行：原版 MediaDef.struct 保留 `type='comment'` 条目以维持行序
         if t.starts_with('#') {
-            out.push(MediaObject {
-                name: t.to_string(),
-                media_type: "comment".to_string(),
-                args: serde_json::Map::new(),
-            });
+            push_media_def(
+                &mut out,
+                &mut obj_lines,
+                MediaObject {
+                    name: t.to_string(),
+                    media_type: "comment".to_string(),
+                    args: serde_json::Map::new(),
+                },
+                &mut diag,
+                line_no,
+            );
             continue;
         }
         match re_def().captures(t) {
@@ -304,33 +552,7 @@ pub fn parse_media_def_with_diags(text: &str) -> (Vec<MediaObject>, Diagnostics)
                     );
                 }
                 let body = c.get(3).unwrap().as_str();
-                let mut args = serde_json::Map::new();
-                let is_pos_type = media_type == "Pos" || media_type == "FreePos";
-                let mut pos_items: Vec<serde_json::Value> = vec![];
-                let mut positional = 0usize;
-                let keywords = type_keyword_position(&media_type);
-                for part in split_top_level(body, ',') {
-                    if part.is_empty() {
-                        continue;
-                    }
-                    if let Some((key, val)) = keyword(&part) {
-                        args.insert(key.to_owned(), parse_value(val));
-                    } else if is_pos_type {
-                        // Pos/FreePos：原版走特殊分支，位置参数收进 pos 数组
-                        pos_items.push(parse_value(&part));
-                    } else {
-                        // 其他类型：位置参数按 type_keyword_position 顺序映射成正式关键字
-                        let key = keywords
-                            .get(positional)
-                            .map(|s| s.to_string())
-                            .unwrap_or_else(|| format!("${}", positional));
-                        args.insert(key, parse_value(&part));
-                        positional += 1;
-                    }
-                }
-                if is_pos_type && !pos_items.is_empty() {
-                    args.insert("pos".into(), serde_json::Value::Array(pos_items));
-                }
+                let args = parse_args_body(&media_type, body, &mut diag, line_no, 0);
                 // 回声工坊语义：scale<=0 非法（MediaObj.zoom 抛 InvScale）。
                 // 摸工坊为兼容旧工程在渲染层静默兜底到 0.05，这里补一条告警提示用户，
                 // 使「识别非法 scale」这一 Echo 语义在诊断层可见，同时不阻断旧工程。
@@ -342,11 +564,17 @@ pub fn parse_media_def_with_diags(text: &str) -> (Vec<MediaObject>, Diagnostics)
                         ).at(line_no));
                     }
                 }
-                out.push(MediaObject {
-                    name,
-                    media_type,
-                    args,
-                });
+                push_media_def(
+                    &mut out,
+                    &mut obj_lines,
+                    MediaObject {
+                        name,
+                        media_type,
+                        args,
+                    },
+                    &mut diag,
+                    line_no,
+                );
             }
             None => {
                 if let Some(sc) = re_subscript_def().captures(t) {
@@ -357,16 +585,50 @@ pub fn parse_media_def_with_diags(text: &str) -> (Vec<MediaObject>, Diagnostics)
                         args.insert("type".into(), serde_json::Value::String("subscript".into()));
                         args.insert("object".into(), serde_json::Value::String(format!("${target}")));
                         args.insert("index".into(), serde_json::json!([r, c]));
-                        out.push(MediaObject {
-                            name,
-                            media_type: "Pos".into(),
-                            args,
-                        });
+                        push_media_def(
+                            &mut out,
+                            &mut obj_lines,
+                            MediaObject {
+                                name,
+                                media_type: "Pos".into(),
+                                args,
+                            },
+                            &mut diag,
+                            line_no,
+                        );
                         continue;
                     }
                 }
                 diag.error(
                     EfError::new("E_MEDIA_DEF", format!("无法解析媒体定义: {}", t)).at(line_no),
+                );
+            }
+        }
+    }
+    // 语义校验：PosGrid 参数合法性、未定义的媒体引用（回声工坊执行期报 UndefName）。
+    let names: std::collections::BTreeSet<&str> = out
+        .iter()
+        .filter(|m| m.media_type != "comment")
+        .map(|m| m.name.as_str())
+        .collect();
+    for (i, m) in out.iter().enumerate() {
+        let line_no = obj_lines.get(i).copied().unwrap_or(1);
+        if m.media_type == "PosGrid" {
+            validate_pos_grid(m, &mut diag, line_no);
+        }
+        let mut refs = std::collections::BTreeSet::new();
+        for v in m.args.values() {
+            collect_refs(v, &mut refs);
+        }
+        for r in refs {
+            if !names.contains(r.as_str()) {
+                diag.warn(
+                    EfError::new(
+                        "W_MEDIA_UNDEF",
+                        format!("媒体「{}」引用了未定义的媒体「{}」", m.name, r),
+                    )
+                    .at(line_no)
+                    .hint("检查媒体名拼写，或补上对应媒体定义"),
                 );
             }
         }
@@ -565,6 +827,88 @@ mod tests {
             Some("果汁")
         );
         assert!(export_char_table_tsv(&t).starts_with("Name\tSubtype"));
+    }
+
+    #[test]
+    fn duplicate_media_definition_overwrites_previous_like_echo_dict() {
+        let text = "主 = Text(fontsize=20)\n\
+                    副 = Animation(filepath='a.png')\n\
+                    主 = Text(fontsize=40)\n";
+        let (objs, diag) = parse_media_def_with_diags(text);
+        assert_eq!(objs.len(), 2, "重复名按 Echo dict 覆盖而不是保留两份");
+        assert_eq!(objs[0].name, "主");
+        assert_eq!(objs[0].f("fontsize"), Some(40.0), "后定义覆盖前定义");
+        assert_eq!(objs[1].name, "副", "覆盖保留首次出现的位置");
+        assert!(diag.warnings.iter().any(|w| w.code == "W_MEDIA_DUP"));
+    }
+
+    #[test]
+    fn nested_media_instances_parse_and_export_like_echo() {
+        let text = "主 = Text(fontsize=30)\n\
+                    泡 = Bubble(Main_Text=Text(fontsize=42,color=(1,2,3,255)),pos=Pos(100),Header_Text=None)\n";
+        let (objs, diag) = parse_media_def_with_diags(text);
+        assert!(
+            !diag.errors.iter().any(|e| e.code == "E_MEDIA_DEF"),
+            "{:?}",
+            diag.errors
+        );
+        let bubble = &objs[1];
+        let main = bubble.args.get("Main_Text").unwrap();
+        assert_eq!(main["type"], "Text");
+        assert_eq!(main["fontsize"], 42);
+        assert_eq!(main["color"], serde_json::json!([1, 2, 3, 255]));
+        let pos = bubble.args.get("pos").unwrap();
+        assert_eq!(pos["type"], "Pos");
+        assert_eq!(pos["pos"], serde_json::json!([100]));
+        let out = export_media_def(&objs);
+        assert!(
+            out.contains("Main_Text=Text(fontsize=42,color=(1,2,3,255))"),
+            "{}",
+            out
+        );
+        assert!(out.contains("pos=Pos(100)"), "{}", out);
+        assert_eq!(parse_media_def(&out).unwrap(), objs, "嵌套实例导出可往返");
+        // 关键字参数之后再出现位置参数要告警（Echo BadPosArg）。
+        let (_, diag) = parse_media_def_with_diags("泡 = Bubble(filepath='empty',100)\n");
+        assert!(diag.warnings.iter().any(|w| w.code == "W_MEDIA_POS_ORDER"));
+    }
+
+    #[test]
+    fn undefined_media_reference_is_reported() {
+        let text = "泡 = Bubble(filepath='empty',Main_Text=不存在的文本,pos=(0,0))\n\
+                    好 = Animation(filepath='a.png',pos=(1,2))\n";
+        let (objs, diag) = parse_media_def_with_diags(text);
+        assert_eq!(objs.len(), 2);
+        let missing: Vec<_> = diag
+            .warnings
+            .iter()
+            .filter(|w| w.code == "W_MEDIA_UNDEF")
+            .collect();
+        assert_eq!(missing.len(), 1, "{:?}", diag.warnings);
+        assert!(missing[0].message.contains("不存在的文本"));
+        // 已定义或前/后向引用都不告警。
+        let ok = "泡 = Bubble(filepath='empty',Main_Text=主,pos=位置)\n\
+                  位置 = Pos(10,20)\n\
+                  主 = Text(fontsize=20)\n";
+        let (_, diag) = parse_media_def_with_diags(ok);
+        assert!(!diag.warnings.iter().any(|w| w.code == "W_MEDIA_UNDEF"));
+    }
+
+    #[test]
+    fn pos_single_arg_and_posgrid_validation_diagnostics() {
+        let text = "点 = Pos(100)\n\
+                    格 = PosGrid(pos=(100,100),end=(300,300),x_step=2,y_step=2)\n\
+                    坏格 = PosGrid(pos=(300,300),end=(100,100),x_step=0,y_step=-1)\n\
+                    缺格 = PosGrid(pos=(1,2),end=(3,4))\n";
+        let (objs, diag) = parse_media_def_with_diags(text);
+        assert_eq!(objs[0].args.get("pos").unwrap(), &serde_json::json!([100]));
+        let grid_warnings: Vec<_> = diag
+            .warnings
+            .iter()
+            .filter(|w| w.code == "W_POSGRID")
+            .collect();
+        assert_eq!(grid_warnings.len(), 2, "{:?}", diag.warnings);
+        assert_eq!(export_media_def(&objs[0..1]), "点 = Pos(100)");
     }
 }
 

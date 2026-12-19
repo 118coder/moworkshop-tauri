@@ -2,6 +2,15 @@
 (() => {
   const masks = new WeakMap(), edgeMasks = new WeakSet(), W=1920,H=1080;
   const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
+  // 工程像素与实际显示内容矩形间的唯一换算。不修改媒体或关键帧。
+  const finite=(n,fallback=0)=>Number.isFinite(Number(n))?Number(n):fallback;
+  const rules=(op,args)=>window.MW.Rules.call(op,args);
+  const fit=(width,height,w=W,h=H,zoom=1)=>rules('fit',{width,height,w,h,zoom});
+  const fromClient=(rect,x,y,w=W,h=H)=>rules('fromClient',{rect:{left:rect.left,top:rect.top,width:rect.width,height:rect.height},x,y,w,h});
+  const localPoint=(point,origin=[0,0])=>rules('localPoint',{point,origin});
+  const fixedBubble=({persistent,image,shape,chatHistory})=>rules('fixedBubble',{bubble:{persistent,image,shape,chatHistory}});
+  const textOrigin=bubble=>rules('textOrigin',{bubble:{textX:bubble.textX,textY:bubble.textY}});
+  window.MW.Coordinates=Object.freeze({fit,fromClient,localPoint,fixedBubble,textOrigin});
   function bounds(img){
     if(!img)return [0,0,1,1];
     if(masks.has(img))return masks.get(img);
@@ -42,6 +51,8 @@
     bounds(img);return edgeMasks.has(img);
   }
   function mattes(scene){return (scene.sprites||[]).filter(s=>s.alpha>0&&isMatte(s));}
+  // 回声原图的左上角、负坐标和重叠都属于构图，不是自动站位的建议值。
+  const autoPlace=s=>!s.persistent&&s.fit!=='natural'&&!s.curvePath;
   function actors(scene,drag){
     let list=(scene.sprites||[]).filter(s=>s.alpha>0&&!isMatte(s));
     list=list.filter(s=>!s.persistent||!s.portrait||!list.some(t=>!t.persistent&&t.portrait===s.portrait));
@@ -49,7 +60,7 @@
     const hasInteractive = items.some((s) => s.interactive);
     // 常驻立绘位置由脚本 <animation> 固定，不参与角色避让：否则每句角色数/重叠变化
     // 都会重算它的 x/y/scale，表现为「位置乱飘」。避让只作用于非常驻角色。
-    const movers=items.filter((s)=>!s.persistent);
+    const movers=items.filter(autoPlace);
     if(!hasInteractive && movers.length>1 && movers.some((a,i)=>movers.slice(i+1).some(b=>overlap(a.box,b.box,22)))){
       movers.sort((a,b)=>a.box.x+a.box.w/2-b.box.x-b.box.w/2||a.slot-b.slot);
       const width=(W-48)/movers.length;
@@ -151,6 +162,7 @@
   // 透明模板和主舞台各有镜头。只在屏幕边界真的相交时联排，
   // 通过逆镜头还原各自绘制坐标；生成的布局不会写回位置或关键帧。
   function separateScreen(items){
+    items=items.filter(autoPlace);
     if(items.length<2||!items.some((a,i)=>items.slice(i+1).some(b=>overlap(a.screenBox,b.screenBox,0))))return;
     const projected=[];
     for(const s of items){
@@ -174,7 +186,7 @@
     }
     const needSep = (items.some(s=>s.act)||drag?.layout) && !items.some(s=>s.interactive?.role==='exiting');
     // 常驻立绘不参与二次分离，位置只由脚本决定，避免随其它角色动作漂移。
-    if(needSep)separate(items.filter((s)=>!s.persistent));
+    if(needSep)separate(items.filter(autoPlace));
     if(primary)items.sort((a,b)=>Number(a.name===primary)-Number(b.name===primary));
     return items;
   }
@@ -222,18 +234,12 @@
         b.x=chat.x;b.y=chat.y;b.w=chat.w;b.h=chat.h;
       }
       const img=b.image&&MW.Stage.compositeTools.getImage(b.image)?.img;
-      b.w=Math.min(W,img?.naturalWidth*(b.imageScale||1)||b.w||W);b.h=Math.min(H,img?.naturalHeight*(b.imageScale||1)||b.h||240);
-      if(b.persistent&&!img?.naturalWidth&&(!b.header||b.media?.includes('地点'))){
-        const fs=clamp(b.fontSize||34,28,44), lines=String(b.text||'').split('\n').map(l=>Array.from(l).length);
-        const columns=clamp(Math.max(...lines),5,Math.floor(760/(fs+2)));
-        const count=lines.reduce((n,l)=>n+Math.max(1,Math.ceil(l/columns)),0);
-        Object.assign(b,{x:44,y:40,w:Math.max(230,48+columns*(fs+2)),h:clamp(26+count*fs*1.48,86,420),fontSize:fs,
-          lineLimit:0,lineDistance:1.44,caption:true,align:'center',textColor:'#fff'});
-      }
-      // 回声「透明底气泡」(Bubble filepath=empty, shape=none) 按原坐标绘制，不参与自动避让/夹紧。
-      if (b.shape !== 'none') {
-        b.x=clamp(b.x||0,0,W-b.w);b.y=clamp(b.y||0,0,H-b.h);
-      }
+      const fixed=fixedBubble(b);
+      const width=img?.naturalWidth*(b.imageScale??1)||b.w||W;
+      const height=img?.naturalHeight*(b.imageScale??1)||b.h||240;
+      // 超出舞台仅裁切，不缩图、夹紧坐标，或依据名字改写常驻条。
+      b.w=fixed?width:Math.min(W,width);b.h=fixed?height:Math.min(H,height);
+      if(!fixed){b.x=clamp(b.x??0,0,W-b.w);b.y=clamp(b.y??0,0,H-b.h);}
       return b;
     }).sort((a,b)=>Number(!!a.persistent)-Number(!!b.persistent));
     const blocks=reserved.slice(),custom=!covered&&MW.DialogDesign?.current();

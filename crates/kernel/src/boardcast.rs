@@ -161,7 +161,8 @@ pub fn rename_target(doc: &mut ProjectDoc, old: &str, new: &str) -> RenameCounts
     if old.is_empty() || old == new {
         return counts;
     }
-    counts.mediadef += rewrite_media(doc, |media| handle_target(media, old, new));
+    // Echo Boardcast.py:73-82：rename_custom 把 ht_target 修改计入 logfile 桶。
+    counts.logfile += rewrite_media(doc, |media| handle_target(media, old, new));
     normalize_all(doc);
     counts
 }
@@ -739,7 +740,7 @@ mod tests {
         assert!(d.rgl.contains("[史耐尔2,史耐尔2.喜悦]:A"));
 
         let c = rename_target(&mut d, "史耐尔", "史耐尔9");
-        assert_eq!(c.mediadef, 1);
+        assert_eq!(c.logfile, 1);
         assert!(d.media.contains("ht_target=史耐尔9"));
     }
 
@@ -835,7 +836,7 @@ B\tdefault\tNA\t框\n";
         }
         // ht_target 也走 media，单独验一次
         let mut d = doc(media, chars, rgl);
-        assert_eq!(rename_target(&mut d, "主", "正文源"), counts(1, 0, 0));
+        assert_eq!(rename_target(&mut d, "主", "正文源"), counts(0, 0, 1));
         assert!(d.media.contains("ht_target=正文源"));
     }
 }

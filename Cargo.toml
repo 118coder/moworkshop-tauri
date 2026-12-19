@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/kernel", "crates/server", "crates/cli", "crates/desktop"]
+members = ["crates/kernel", "crates/server", "crates/cli", "crates/desktop", "crates/rules-wasm"]
 
 [workspace.package]
 version = "0.3.0"

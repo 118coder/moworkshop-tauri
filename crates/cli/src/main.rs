@@ -320,8 +320,10 @@ fn load(path: &Path, episode: Option<&str>) -> Result<ProjectDoc, String> {
                     .or_else(|_| read(path.with_file_name(b)))
                     .unwrap_or_default()
             };
+            let (rgl, _, settings) = export::restore_doc_script(&s)?;
             Ok(ProjectDoc {
-                rgl: export::restore_rgl(&s).0,
+                rgl,
+                overrides: settings.unwrap_or_default(),
                 chars: sibling("characters.tsv", "CharTable.tsv"),
                 media: sibling("media.txt", "MediaDef.txt"),
                 ..Default::default()

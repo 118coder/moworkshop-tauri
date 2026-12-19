@@ -25,6 +25,7 @@
     $('#scriptList').addEventListener('click', onListClick);
     $('#scriptList').addEventListener('dblclick', onListDblClick);
     $('#scriptList').addEventListener('contextmenu', onListContext);
+    $('#lineConflictBanner').addEventListener('click', onLineConflictAction);
     $('#scriptSearch').addEventListener('input', (e) => { MW.S.ui.search = e.target.value; render({ soft: false }); });
     $('#filterToggle').addEventListener('click', () => {
       MW.S.ui.filterIssues = !MW.S.ui.filterIssues;
@@ -56,22 +57,25 @@
       MW.selectLine(line, { seek: true });
       MW.Stage.showLinePreview?.(line, { x: e.clientX + 12, y: e.clientY + 12, pinned: true });
     });
-    for(const ev of ['compiled','doc'])MW.on(ev,()=>render({soft:false}));
-    MW.on('selection', () => {
-      if (!editing && MW.S.mode==='pro') {
-        drawPage(MW.S.selection.line);markSelected();
-        const el = $(`#scriptList .srow[data-line="${MW.S.selection.line}"]`);
-        if (el) {
-          const r = el.getBoundingClientRect(), lr = $('#scriptList').getBoundingClientRect();
-          if (r.top < lr.top + 4 || r.bottom > lr.bottom - 4) el.scrollIntoView({ block: 'nearest' });
-        }
+    for(const ev of ['compiled','doc','line-conflicts'])MW.on(ev,change=>{
+      if(change?.willCompile||change?.kind==='appearance')return;
+      if(change?.kind==='text'&&MW.S.mode==='pro'&&!editing){
+        if(MW.S.ui.dock==='code'&&document.activeElement===$('#codeInput'))return;
+        if(MW.S.ui.dock==='script'&&updateDialogueCard(change))return;
       }
+      render({soft:false});
+    });
+    MW.on('project',()=>{page=null;});
+    MW.on('selection',event=>{
+      if(editing||MW.S.mode!=='pro'||MW.S.ui.dock!=='script')return;
+      if(event?.reveal && MW.S.selection.line)revealLine(MW.S.selection.line);
+      markSelected();
     });
     MW.on('command-language', () => {
       if (MW.S.ui.dock==='code' && MW.S.doc) MW.CommandZh.switchInput($('#codeInput'), MW.S.doc.rgl);
       render({soft:false});
     });
-    MW.on('mode', () => render({soft:false,jump:MW.S.selection.line}));
+    MW.on('mode', () => render({soft:false,jump:page?.selected!==MW.S.selection.line?MW.S.selection.line:0}));
     render({ soft: false });
   }
 
@@ -102,20 +106,58 @@
     }
     return Math.min(lo, Math.max(0, sums.length - 2));
   }
-  function drawPage(jumpLine=0) {
+  // 列表只为即将上屏的卡片运行富文本解析。滚动进来时读取最新时间、诊断和覆盖层。
+  function cardHTML(row){
+    return row.html??=rowHTML(row.line,row.raw,MW.parseLine(row.raw),MW.diagFor(row.line));
+  }
+  // 行数、演员和诊断不变时，不销毁附近的卡片、头像或滚动锚点。
+  // 时长改变只平移后文时间标签；屏幕外的模板等再次滚到时再生成。
+  function updateDialogueCard(change){
+    if(!page||page.doc!==MW.S.doc||page.q||page.onlyIssues||page.lo<0)return false;
+    const {rows,list,lo,hi}=page,line=change.segments[0].line,index=line-1,row=rows[index];
+    if(row?.line!==line)return false;
+    row.raw=MW.getLine(line);row.html=null;
+    if(change.shift){
+      for(let i=index+1;i<rows.length;i++)rows[i].html=null;
+      const fps=MW.S.tl.fps;
+      if(index<hi)for(const label of list.querySelectorAll('.mw-card-time')){
+        const n=Number(label.closest('.srow').dataset.line);
+        if(n<=line)continue;
+        const s=MW.S.tl.segments[n-1];
+        if(s?.line!==n)return false;
+        const time=MW.fmtTime(s.start,fps)+(s.frames?' · '+(s.frames/fps).toFixed(1)+'s':'');
+        if(label.textContent!==time)label.textContent=time;
+      }
+      updateCount(rows.length);
+    }
+    page.html=null;
+    if(index<lo||index>=hi)return true;
+    const el=list.querySelector(`.srow[data-line="${line}"]`);
+    if(!el)return false;
+    el.outerHTML=cardHTML(row);
+    const card=list.children[index-lo+1];
+    card.classList.toggle('selected',line===MW.S.selection.line);
+    const height=card.getBoundingClientRect().height+(parseFloat(getComputedStyle(card).marginBottom)||0);
+    if(height>0&&height!==row.height){
+      const delta=height-row.height;row.height=height;
+      for(let i=index+1;i<page.sums.length;i++)page.sums[i]+=delta;
+    }
+    return true;
+  }
+  function drawPage(jumpLine=0,anchorTop) {
     if (!page || editing || MW.S.mode!=='pro' || MW.S.ui.dock==='code') return;
     const {list,rows,sums}=page, n=rows.length;
     const jump=jumpLine ? rows.findIndex(row=>row.line===jumpLine) : -1;
     if (jump>=page.lo && jump<page.hi) return;
-    const top=list.scrollTop, height=list.clientHeight, bottom=top+height;
-    const pinEnd=jump<0 && top>0 && bottom>=list.scrollHeight-2;
+    const top=anchorTop??list.scrollTop, height=list.clientHeight, bottom=top+height;
+    const pinEnd=jump<0 && list.scrollTop>0 && list.scrollTop+height>=list.scrollHeight-2;
     const current=jump>=0 ? jump : rowAt(sums,top);
     const visibleEnd=rowAt(sums,bottom);
     if (jump<0 && page.lo>=0 && (current>=page.lo+5||!page.lo) && (visibleEnd<page.hi-5||page.hi===n)) return;
     const chunk=Math.max(16,Math.ceil(height/26));
     const lo=n>100?clamp(current-chunk,0,Math.max(0,n-3*chunk)):0, hi=n>100?Math.min(n,lo+3*chunk):n;
     page.lo=lo; page.hi=hi;
-    const center=rows.slice(lo,hi).map(row=>row.html).join('');
+    const center=rows.slice(lo,hi).map(cardHTML).join('');
     if (!n) { list.innerHTML='<div class="empty"><strong>没有匹配的行</strong>换个关键词，或关掉「只看问题」</div>'; return; }
     if (center!==page.html) {
       const pad='<div data-pad aria-hidden="true"></div>';
@@ -123,7 +165,11 @@
       page.html=center;
     }
     const cards=list.querySelectorAll('.srow');
-    cards.forEach((el,i)=>{const h=el.getBoundingClientRect().height;if(h>0)rows[lo+i].height=h;});
+    cards.forEach((el,i)=>{
+      const cs=getComputedStyle(el);
+      const h=el.getBoundingClientRect().height+(parseFloat(cs.marginBottom)||0);
+      if(h>0)rows[lo+i].height=h;
+    });
     page.sums=offsets(rows);
     list.firstElementChild.style.height=page.sums[lo]+'px';
     list.lastElementChild.style.height=(page.sums[n]-page.sums[hi])+'px';
@@ -133,7 +179,31 @@
     else list.scrollTop=page.sums[current]+(top-sums[current]);
     markSelected();
   }
+  function updateLineConflictBanner() {
+    const banner=$('#lineConflictBanner');if(!banner)return;
+    const conflicts=MW.lineIdentityConflicts?.()||[];
+    banner.hidden=!conflicts.length;
+    if(!conflicts.length){banner.innerHTML='';return;}
+    const lines=String(MW.S.doc?.rgl||'').split('\n');
+    banner.innerHTML=`<div class="line-conflict-head"><strong>对白身份需要确认（${conflicts.length}）</strong><span>重复文本发生增删，无法判断原覆盖属性应跟随哪一句；请选择绑定目标，或撤销文本编辑。</span></div>`+
+      conflicts.map(c=>{
+        const candidates=[];
+        lines.forEach((raw,i)=>{if(raw===c.raw&&MW.parseLine(raw).type==='dialog')candidates.push(i+1);});
+        const ov=c.overrideData||{},detail=[ov.fade?.frames?`立绘淡入 ${ov.fade.frames} 帧`:null,ov.duration?`时长 ${ov.duration} 帧`:null,ov.fx?.length?`${ov.fx.length} 个效果`:null,ov.note?'有备注':null].filter(Boolean).join(' · ')||'行覆盖属性';
+        return `<div class="line-conflict-row" data-conflict="${esc(c.id)}"><div class="line-conflict-info"><b>原第 ${Number(c.sourceLine)} 行 · ${esc(detail)}</b><code>${esc(c.raw)}</code></div><select class="select" data-conflict-target aria-label="选择对白绑定目标">${candidates.map(n=>`<option value="${n}">第 ${n} 行（相同对白）</option>`).join('')}</select><button class="btn small" data-conflict-action="bind" data-id="${esc(c.id)}" ${candidates.length?'':'disabled'}>恢复</button><button class="btn small ghost" data-conflict-action="discard" data-id="${esc(c.id)}">丢弃</button></div>`;
+      }).join('');
+  }
+  function onLineConflictAction(e){
+    const button=e.target.closest('[data-conflict-action]');if(!button)return;
+    const id=button.dataset.id;
+    if(button.dataset.conflictAction==='bind'){
+      const row=button.closest('[data-conflict]'),line=Number(row?.querySelector('[data-conflict-target]')?.value);
+      if(line)MW.resolveLineIdentityConflict(id,line);
+    }else if(button.dataset.conflictAction==='discard')MW.discardLineIdentityConflict(id);
+  }
+
   function render(opts = {}) {
+    updateLineConflictBanner();
     if(MW.S.mode!=='pro'||editing)return;
     if (MW.S.ui.dock === 'code') { renderCode(); return; }
     const list = $('#scriptList');
@@ -145,28 +215,35 @@
     const rows = [];
     rawLines.forEach((raw, i) => {
       const line = i + 1;
-      const parsed = MW.parseLine(raw);
-      const diag = MW.diagFor(line);
-      if (!diagSoft(diag) && onlyIssues) return;
+      if (onlyIssues&&!diagSoft(MW.diagFor(line))) return;
       if (q) {
+        const parsed=MW.parseLine(raw);
         const hay = (raw + ' ' + MW.CommandZh.chinese(raw) + ' ' + (parsed.text || '') + ' ' + (parsed.title || '')).toLowerCase();
         if (!hay.includes(q)) return;
       }
-      const height=parsed.type==='dialog'?64:parsed.type==='blank'?28:parsed.chapter?42:36;
-      rows.push({line,height,html:rowHTML(line,raw,parsed,diag)});
+      const height=/^\s*\[/.test(raw)?96:!raw.trim()?30:/^\s*#s(?:\s|$)/.test(raw)?42:62;
+      rows.push({line,height,raw,html:null});
     });
-    const same=page&&page.list===list&&page.q===q&&page.onlyIssues===onlyIssues&&page.doc===MW.S.doc;
-    if(same)rows.forEach((row,i)=>{const old=page.rows[i];if(old?.html===row.html)row.height=old.height;});
-    page={list,rows,q,onlyIssues,doc:MW.S.doc,sums:offsets(rows),lo:-1,hi:-1,html:same?page.html:null};
+    const same=page&&page.list===list&&page.q===q&&page.onlyIssues===onlyIssues;
+    let anchorTop;
+    if(same){
+      const top=list.scrollTop,old=page.rows,i=rowAt(page.sums,top);
+      const j=top>0&&!opts.jump?MW.rowAnchor(old,rows,i):-1;
+      rows.forEach((row,k)=>{const prev=old[k+(j<0?0:i-j)];if(prev?.raw===row.raw)row.height=prev.height;});
+      if(j>=0)anchorTop=top-page.sums[i]+offsets(rows)[j];
+    }
+    page={list,rows,q,onlyIssues,selected:MW.S.selection.line,doc:MW.S.doc,sums:offsets(rows),lo:-1,hi:-1,html:same?page.html:null};
     if(!same)list.scrollTop=0;
-    drawPage(opts.jump||(!same&&!q&&!onlyIssues?MW.S.selection.line:0));
+    drawPage(opts.jump||(!same&&!q&&!onlyIssues?MW.S.selection.line:0),anchorTop);
+    updateCount(rawLines.length);
+    markSelected();
+  }
+  function updateCount(count){
     const c = $('#scriptCount');
     if (c) {
       const st = MW.S.summary ? MW.S.summary.stats : null;
-      c.textContent = st ? `${st.lines} 行 · ${st.dialogueCount} 句台词 · ${MW.fmtTime(st.totalFrames, MW.S.tl ? MW.S.tl.fps : 30)}` : `${rawLines.length} 行`;
+      c.textContent = st ? `${st.lines} 行 · ${st.dialogueCount} 句台词 · ${MW.fmtTime(st.totalFrames, MW.S.tl ? MW.S.tl.fps : 30)}` : `${count} 行`;
     }
-    markSelected();
-
   }
 
   function diagSoft(d) { return !!(d.errors.length || d.warnings.length); }
@@ -175,10 +252,11 @@
     const ov = MW.getOv(line);
     const seg = MW.stmtOfLine(line) || MW.segmentOfLine(line);
     const hasErr = diag.errors.length > 0, hasWarn = diag.warnings.length > 0;
-    const cls = ['srow', parsed.type === 'dialog' ? 'dialog-row' : '', hasErr ? 'has-error' : hasWarn ? 'has-warn' : '', ov.hidden ? 'dimmed' : ''].filter(Boolean).join(' ');
+    const stateCls = [hasErr ? 'has-error' : hasWarn ? 'has-warn' : '', ov.hidden ? 'dimmed' : ''].filter(Boolean).join(' ');
     const diagHTML = [...diag.errors.map((e) => diagRow(e, line, parsed, true)), ...diag.warnings.map((e) => diagRow(e, line, parsed, false))].join('');
     if (parsed.type === 'blank') {
-      return `<div class="${cls} blank" data-line="${line}"><div class="srow-gutter">${line}</div><div class="srow-rail"></div><div></div><div></div><div></div></div>`;
+      const cls = ['srow', 'blank', stateCls].filter(Boolean).join(' ');
+      return `<div class="${cls}" data-line="${line}"><div class="srow-gutter">${line}</div><div class="srow-rail"></div><div></div><div></div><div></div></div>`;
     }
     if (parsed.type === 'comment' && parsed.chapter) {
       const chIdx = MW.S.tl && MW.S.tl.chapters ? MW.S.tl.chapters.findIndex((c) => c.line === line) : -1;
@@ -192,17 +270,11 @@
         <div class="srow-actions">${rowActions(line)}</div>
       </div>`;
     }
-    if (parsed.type === 'comment') {
-      return `<div class="${cls} cmd" data-line="${line}">
-        <div class="srow-gutter">${line}</div>
-        <div class="srow-rail"></div>
-        <div class="cmd-icon"><svg><use href="#i-note"/></svg></div>
-        <div class="srow-main"><div class="cmd-line"><span class="cmd-arg">${esc(parsed.text)}</span></div>${diagHTML}</div>
-        <div class="srow-actions">${rowActions(line)}</div>
-      </div>`;
-    }
-    if (parsed.type === 'dialog') return dialogRow(line, raw, parsed, diag, ov, seg, cls, diagHTML);
-    return commandRow(line, raw, parsed, diag, ov, cls, diagHTML, seg);
+    const m = MW.ScriptCard.model({ line, raw, parsed, seg, ov });
+    const cls = ['srow', 'mw-card', `kind-${m.kind}`, parsed.type === 'dialog' ? 'dialog-row' : 'cmd', stateCls].filter(Boolean).join(' ');
+    if (parsed.type === 'comment') return commentRow(line, raw, parsed, diag, ov, seg, cls, diagHTML, m);
+    if (parsed.type === 'dialog') return dialogRow(line, raw, parsed, diag, ov, seg, cls, diagHTML, m);
+    return commandRow(line, raw, parsed, diag, ov, cls, diagHTML, m);
   }
 
   function rowActions(line) {
@@ -211,69 +283,85 @@
       <button class="icon-btn" data-act="more" data-line="${line}" title="更多"><svg><use href="#i-more"/></svg></button>`;
   }
 
-  function dialogRow(line, raw, p, diag, ov, seg, cls, diagHTML) {
-    const first = p.speakers[0] || { name: '旁白', subtype: 'default' };
+  function dialogRow(line, raw, p, diag, ov, seg, cls, diagHTML, m) {
+    m = m || MW.ScriptCard.model({ line, raw, parsed: p, seg, ov });
+    const first = m.first || { name: '旁白', subtype: 'default' };
     const ch = MW.charInfo(first.name, first.subtype);
     const portrait = ch && ch.portraitPath;
-    const color = ch ? ch.color : 'var(--kind-narration)';
-    const time = seg ? `${MW.fmtTime(seg.start, MW.S.tl.fps)} · ${(seg.frames / (MW.S.tl.fps || 30)).toFixed(1)}s` : '';
+    const fps = m.fps || 30;
+    const time = seg && m.start != null ? `${MW.fmtTime(m.start, fps)} · ${((m.frames || 0) / fps).toFixed(1)}s` : '';
     const tags = [];
     if (p.method) tags.push(`<span class="tag">${esc(MW.CommandZh.method(p.method))}</span>`);
     if (p.effect) tags.push(`<span class="tag">${esc(MW.CommandZh.method(p.effect))}</span>`);
-    if (p.sounds.length) tags.push(`<span class="tag">🔊 ${esc(p.sounds.length)}</span>`);
-    if (ov.duration) tags.push(`<span class="tag">时长 ${(ov.duration / (MW.S.tl.fps || 30)).toFixed(1)}s</span>`);
+    if (p.sounds && p.sounds.length) tags.push(`<span class="tag">🔊 ${esc(p.sounds.length)}</span>`);
+    if (ov.duration) tags.push(`<span class="tag">时长 ${(ov.duration / fps).toFixed(1)}s</span>`);
     if (ov.hidden) tags.push(`<span class="tag">已隐藏</span>`);
-    const others = p.speakers.slice(1).map((s) => esc(s.name)).join('、');
+    if (Number(ov.fade?.frames) > 0) tags.push(`<span class="tag" title="仅本句说话角色淡入">立绘淡入 ${Math.round(Number(ov.fade.frames))}帧</span>`);
     const avatar = portrait
       ? `<div class="av"><img src="${esc(portrait)}" alt="" loading="lazy" decoding="async"></div>`
-      : `<div class="av"><span class="ph">${esc(first.name.slice(0, 1))}</span></div>`;
-    return `<div class="${cls}" data-line="${line}" style="--rail:${color}">
+      : `<div class="av"><span class="ph">${esc((m.speaker || '旁').slice(0, 1))}</span></div>`;
+    const header = MW.ScriptCard.headerHTML(m, {
+      headClass: 'srow-top',
+      sub: first.subtype && first.subtype !== 'default' ? first.subtype : '',
+      tags,
+      time,
+    });
+    return `<div class="${cls}" data-line="${line}">
       <div class="srow-gutter">${line}</div>
       <div class="srow-rail"></div>
       <div class="srow-avatar">${avatar}</div>
       <div class="srow-main">
-        <div class="srow-top">
-          <span class="speaker" style="--sp:${color}">${esc(first.name)}<span class="sub">${first.subtype && first.subtype !== 'default' ? esc(first.subtype) : ''}</span></span>
-          ${others ? `<span class="sub">+ ${others}</span>` : ''}
-          <span class="meta">${tags.join('')}<span>${time}</span></span>
-        </div>
-        <div class="srow-text" data-edit="${line}">${MW.richHTML(p.text).replace(/\^/g, '<br>')}</div>
+        ${header}
+        <div class="srow-text" data-edit="${line}">${MW.richHTML(m.text).replace(/\^/g, '<br>')}</div>
         ${diagHTML}
       </div>
       <div class="srow-actions">${rowActions(line)}</div>
     </div>`;
   }
 
-  function commandRow(line, raw, p, diag, ov, cls, diagHTML, seg) {
-    let name = '', arg = '', icon = ICO[p.type] || 'settings';
-    if (p.type === 'place') {
-      name = p.what === 'background' ? '切换背景' : p.what === 'animation' ? '放置立绘' : '放置气泡';
-      arg = p.target; icon = ICO[p.what];
-    } else if (p.type === 'command') {
-      const map = { set: '设置', move: '移动', table: '表格', BGM: '音乐', bgm: '音乐', clear: '清除', wait: '等待' };
-      name = map[p.cmd] || MW.CommandZh.tag(p.cmd);
-      const body = p.cmd==='compose'?p.body.split('|',1)[0]:MW.CommandZh.body(p.cmd,p.body,p.target);
-      arg = p.target ? `${MW.CommandZh.target(p.cmd,p.target)} = ${body}` : body;
-      icon = ICO[p.cmd] || 'settings';
-    } else if (p.type === 'fx') {
-      const map = { fx: '特效', camera: '镜头', weather: '天气', prop: '道具', title: '标题' };
-      name = map[p.kind] || p.kind; arg = MW.CommandZh.body(p.kind,p.body); icon = ICO[p.kind] || 'wand';
-    } else if (p.type === 'dice') { name = '骰子检定'; arg = p.body.replace(/[()]/g, ' ').trim(); icon = 'dice'; }
-    else if (p.type === 'hitpoint') { name = '血量变化'; arg = p.body; icon = 'heart'; }
-    else if (p.type === 'raw') { name = '未识别'; arg = p.text; icon = 'warning'; }
-    const time = seg ? MW.fmtTime(seg.start, MW.S.tl.fps) : '';
-    return `<div class="${cls} cmd" data-line="${line}">
+  function commentRow(line, raw, p, diag, ov, seg, cls, diagHTML, m) {
+    m = m || MW.ScriptCard.model({ line, raw, parsed: p, seg, ov });
+    const time = m.start != null && m.frames > 0 ? `${MW.fmtTime(m.start, m.fps)} · ${(m.frames / m.fps).toFixed(1)}s` : '';
+    const header = MW.ScriptCard.headerHTML(m, {
+      headClass: 'cmd-line',
+      titleClass: 'cmd-name',
+      arg: m.arg,
+      time,
+    });
+    return `<div class="${cls}" data-line="${line}">
+      <div class="srow-gutter">${line}</div>
+      <div class="srow-rail"></div>
+      <div class="cmd-icon"><svg><use href="#i-note"/></svg></div>
+      <div class="srow-main">
+        ${header}
+        ${diagHTML}
+      </div>
+      <div class="srow-actions">${rowActions(line)}</div>
+    </div>`;
+  }
+
+  function commandRow(line, raw, p, diag, ov, cls, diagHTML, m) {
+    m = m || MW.ScriptCard.model({ line, raw, parsed: p, ov });
+    const icon = m.icon || 'settings';
+    const fps = m.fps || 30;
+    const tags = [];
+    if (p.method) tags.push(`<span class="tag">${esc(MW.CommandZh.method(p.method))}</span>`);
+    if (ov.hidden) tags.push('<span class="tag">已隐藏</span>');
+    if (ov.duration) tags.push(`<span class="tag" title="手动时长">时长 ${(ov.duration / fps).toFixed(1)}s</span>`);
+    const time = m.start != null ? `${MW.fmtTime(m.start, fps)}${m.frames > 0 ? ` · ${(m.frames / fps).toFixed(1)}s` : ''}` : '';
+    const header = MW.ScriptCard.headerHTML(m, {
+      headClass: 'cmd-line',
+      titleClass: 'cmd-name',
+      arg: m.arg,
+      tags,
+      time,
+    });
+    return `<div class="${cls}" data-line="${line}">
       <div class="srow-gutter">${line}</div>
       <div class="srow-rail"></div>
       <div class="cmd-icon"><svg><use href="#i-${icon}"/></svg></div>
       <div class="srow-main">
-        <div class="cmd-line">
-          <span class="cmd-name">${esc(name)}</span>
-          <span class="cmd-arg">${esc(arg)}</span>
-          ${p.method ? `<span class="tag">${esc(MW.CommandZh.method(p.method))}</span>` : ''}
-          ${ov.hidden ? '<span class="tag">已隐藏</span>' : ''}
-          <span class="meta cmd-time">${time}</span>
-        </div>
+        ${header}
         ${diagHTML}
       </div>
       <div class="srow-actions">${rowActions(line)}</div>
@@ -330,7 +418,7 @@
     ta.style.cssText = 'width:100%;min-height:52px;resize:vertical;';
     ta.title = 'Enter 保存，Esc 取消，Shift+Enter 换行（写入 ^）';
     el.replaceWith(ta);
-    ta.focus();
+    ta.focus({preventScroll:true});
     ta.setSelectionRange(ta.value.length, ta.value.length);
     const done = (save) => {
       if (!editing) return;
@@ -403,6 +491,7 @@
     const idx = line || MW.S.selection.line || 0;
     MW.showContext(r.left, r.bottom || r.top, [
       { label: '预览当帧画面', icon: 'eye', action: () => MW.Stage.showLinePreview?.(idx, { x: r.left + 14, y: (r.bottom || r.top) + 6, pinned: true }) },
+      { label: '定位剧本位置', icon: 'crosshair', action: () => MW.locateScriptLine(idx) },
       { sep: true },
       { label: '在下方插入台词', icon: 'bubble', action: () => MW.insertLine(idx, '[崔允.冷淡]:新台词', '插入台词') },
       { label: '插入背景切换', icon: 'image', action: () => MW.insertLine(idx, '<background>:bg_study', '插入背景') },
@@ -422,6 +511,7 @@
     MW.showContext(window.innerWidth / 2 - 110, 180, [
       { label: '台词', icon: 'bubble', action: () => MW.insertLine(at, '[崔允.冷淡]:新台词', '插入台词') },
       { label: '旁白', icon: 'text', action: () => MW.insertLine(at, '[旁白]:新旁白', '插入旁白') },
+      { label: 'AVG 分段', icon: 'book', action: () => MW.insertLine(at, '# mw-fragment', '插入 AVG 分段') },
       { label: '背景切换', icon: 'image', action: () => MW.insertLine(at, '<background>:bg_study', '插入背景') },
       { label: '天气', icon: 'weather', action: () => MW.insertLine(at, '<weather>:rain=heavy', '插入天气') },
       { label: '镜头', icon: 'camera', action: () => MW.insertLine(at, '<camera>:push=1.12', '插入镜头') },
@@ -463,7 +553,7 @@
   function renderCode() {
     const ta = $('#codeInput');
     if (!ta || !MW.S.doc) return;
-    if (document.activeElement !== ta) MW.CommandZh.load(ta,MW.S.doc.rgl);
+    if (document.activeElement !== ta) MW.CommandZh.switchInput(ta,MW.S.doc.rgl);
     paintCode();
     syncCodeScroll();
   }
@@ -475,7 +565,7 @@
     MW.commitSource($('#codeInput'));
     MW.S.ui.dirty = true;
     paintCode();
-    MW.scheduleCompile(260);
+    MW.scheduleCompile();
   }
 
   function commitCodeBaseline() {
@@ -491,6 +581,7 @@
     codeTouched = false;
   }
 
+  let paintedCode=[];
   function paintCode() {
     const ta = $('#codeInput');
     if (!ta) return;
@@ -498,16 +589,26 @@
     const dmap = new Map();
     (MW.S.diags.errors || []).forEach((e) => { if (e.line) { const a = dmap.get(e.line) || { e: 0, w: 0 }; a.e++; dmap.set(e.line, a); } });
     (MW.S.diags.warnings || []).forEach((e) => { if (e.line) { const a = dmap.get(e.line) || { e: 0, w: 0 }; a.w++; dmap.set(e.line, a); } });
-    let html = '', gutter = '';
-    lines.forEach((line, i) => {
-      const n = i + 1;
-      const d = dmap.get(n);
-      const cls = d && d.e ? 'errline' : d && d.w ? 'warnline' : '';
-      html += `<span class="${cls}">${tokenize(line)}</span>\n`;
-      gutter += `<div class="ln ${d && d.e ? 'err' : d && d.w ? 'warn' : ''}">${n}</div>`;
+    const hl=$('#codeHighlight'),gutter=$('#codeGutter');
+    const same=hl.childElementCount===lines.length&&gutter.childElementCount===lines.length&&paintedCode.length===lines.length;
+    let h='',g='';
+    lines.forEach((line,i)=>{
+      const n=i+1,d=dmap.get(n),cls=d?.e?'err':d?.w?'warn':'';
+      const old=paintedCode[i];
+      if(same&&old?.line===line&&old.cls===cls)return;
+      const name=cls?cls+'line':'';
+      if(same){
+        const el=hl.children[i];
+        if(old?.line!==line)el.innerHTML=tokenize(line);
+        el.className=name;gutter.children[i].className='ln '+cls;
+      }else{
+        h+=`<span class="${name}">${tokenize(line)}</span>\n`;
+        g+=`<div class="ln ${cls}">${n}</div>`;
+      }
+      paintedCode[i]={line,cls};
     });
-    $('#codeHighlight').innerHTML = html;
-    $('#codeGutter').innerHTML = gutter;
+    paintedCode.length=lines.length;
+    if(!same){hl.innerHTML=h;gutter.innerHTML=g;}
   }
 
   function tokenize(line) {
@@ -533,17 +634,66 @@
   }
 
   function markSelected() {
+    if(page)page.selected=MW.S.selection.line;
     const line = MW.S.selection.line;
     $$('#scriptList .srow').forEach((el) => el.classList.toggle('selected', Number(el.dataset.line) === line));
   }
 
+  /** 统一定位剧本行：AVG/演出台切到专业模式卡片视图；普通模式打开剧本；专业模式确保剧本坞可见并滚动选中 */
+  async function locateScriptLine(line) {
+    const target = Number(line) || (MW.S.selection && MW.S.selection.line) || 0;
+    if (!target || !MW.S.doc) return false;
+    const mode = MW.S.mode;
+    if (mode === 'normal') {
+      try { if (window.MWEcho && typeof window.MWEcho.openScript === 'function') await window.MWEcho.openScript(); } catch (e) {}
+      MW.selectLine(target, { seek: true });
+      const ed = MW._normEditor;
+      if (ed && typeof ed.setLine === 'function') { try { ed.setLine(target); } catch (e) {} }
+      const row = document.querySelector(`#echoNormal .sl[data-line="${target}"]`);
+      if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return true;
+    }
+    if (mode !== 'pro') {
+      try { await MW.setMode('pro'); } catch (e) {}
+    }
+    if (MW.S.mode !== 'pro') return false;
+    try { if (typeof MW.clearFocus === 'function') MW.clearFocus(); } catch (e) {}
+    if (MW.Workbench && MW.Workbench.key === 'pro' && typeof MW.Workbench.reveal === 'function') {
+      try { MW.Workbench.reveal('lines'); } catch (e) {}
+    }
+    try { if (typeof MW.setDockCollapsed === 'function') MW.setDockCollapsed(false); } catch (e) {}
+    if (MW.S.ui && (MW.S.ui.search || MW.S.ui.filterIssues)) {
+      MW.S.ui.search = '';
+      MW.S.ui.filterIssues = false;
+      const search = $('#scriptSearch'); if (search) search.value = '';
+      const filter = $('#filterToggle'); if (filter) filter.classList.remove('active');
+    }
+    if (MW.Editor && typeof MW.Editor.setMode === 'function' && MW.S.ui && MW.S.ui.dock !== 'script') {
+      MW.Editor.setMode('script');
+    }
+    MW.selectLine(target, { seek: true });
+    if (MW.Editor && typeof MW.Editor.scrollToLine === 'function') MW.Editor.scrollToLine(target);
+    const row = document.querySelector(`#scriptList .srow[data-line="${target}"]`);
+    if (row) {
+      row.classList.add('locate-flash');
+      setTimeout(() => { if (row.isConnected) row.classList.remove('locate-flash'); }, 1200);
+    }
+    return true;
+  }
+  MW.locateScriptLine = locateScriptLine;
+
+  function revealLine(line){
+    drawPage(line);
+    const list=$('#scriptList'),row=list.querySelector(`.srow[data-line="${line}"]`);
+    if(!row||!list.clientHeight)return;
+    const r=row.getBoundingClientRect(),v=list.getBoundingClientRect();
+    if(r.top<v.top)list.scrollTop+=r.top-v.top;
+    else if(r.bottom>v.bottom)list.scrollTop+=Math.min(r.top-v.top,r.bottom-v.bottom);
+  }
   MW.Editor = {
     init, render, setMode,
-    scrollToLine: (line) => {
-      drawPage(line);
-      const el = $(`#scriptList .srow[data-line="${line}"]`);
-      if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    },
+    locateLine: locateScriptLine,
+    scrollToLine: revealLine,
     get mode() { return MW.S.ui.dock; },
   };
 })();

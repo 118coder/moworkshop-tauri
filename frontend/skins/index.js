@@ -6,14 +6,14 @@
 window.MOW_SKINS = {
   default: "echo",
   skins: [
-    { id: "echo", name: "回声工坊 · RplGen 风格", accent: "#158cba", schemes: ["light", "dark"], enhance: false, desc: "按回声工坊（RplGen Studio）源码里的主题色、媒体标签色、脚本语义色和 ttkbootstrap 控件习惯做的外观：浅灰容器 + 白底输入框、蓝色主操作、深灰导航栏带蓝色选中竖条、实心色块标签。界面字体为思源黑体。", entry: "skin.css", preview: {"app": "#f0f0f0", "surface": "#f0f0f0", "accent": "#158cba", "ink": "#555555"} },
+    { id: "echo", name: "回声工坊主题", accent: "#158cba", schemes: ["light", "dark"], enhance: false, desc: "回声工坊（RplGen Studio）源码风格的桌面主题：浅灰容器 + 白底输入框、蓝色主操作、深灰导航栏带蓝色选中竖条、实心色块标签。界面字体为思源黑体。默认主题。", entry: "skin.css", preview: {"app": "#f0f0f0", "surface": "#f0f0f0", "accent": "#158cba", "ink": "#555555"} },
     { id: "macos", name: "macOS · 桌面质感", accent: "#0064d2", schemes: ["light", "dark"], enhance: false, desc: "仿 macOS Sequoia / Final Cut Pro 桌面级界面风格：毛玻璃半透明顶栏、Finder 质感侧栏、系统强调蓝、大圆角胶囊分段控件与发丝分割线，提供浅色与深空灰双主题。", entry: "skin.css", preview: {"app": "#f2f2f6", "surface": "#ffffff", "accent": "#0064d2", "ink": "#1d1d1f"} },
     { id: "studio", name: "剪辑台 · PR/AE 风格", accent: "#1473e6", schemes: ["light", "dark"], enhance: true, desc: "对标 Premiere Pro / After Effects 的工作台外观：黑色分隔线、实心灰按钮、近乎方角、无多余阴影。面向专业、AVG 与演出台，普通模式只换视觉。", entry: "skin.css", preview: {"app": "#d4d4d4", "surface": "#e9e9e9", "accent": "#1473e6", "ink": "#1f1f1f"} }
   ]
 };
 
 /* 启动引导：在首帧画出来之前，把皮肤和明暗挂到 <html> 上，并把皮肤样式表指到对应文件夹。
-   优先级：网址参数 ?skin= &theme=  >  上次的选择  >  默认皮肤 / 深色 */
+   优先级：网址参数 ?skin= &theme=  >  上次的选择  >  默认皮肤 / 跟随系统 */
 (function () {
   var reg = window.MOW_SKINS;
   if (!reg) return;
@@ -24,7 +24,7 @@ window.MOW_SKINS = {
   (reg.skins || []).forEach(function (s) { byId[s.id] = s; });
   var id = (q && q.get('skin')) || saved('mw.skin') || reg.default;
   if (!byId[id]) id = reg.default;
-  var pref = (q && q.get('theme')) || saved('mw.theme') || 'dark';
+  var pref = (q && q.get('theme')) || saved('mw.theme') || 'auto';
   if (pref !== 'auto' && pref !== 'light' && pref !== 'dark') pref = 'auto';
   var schemes = (byId[id] && byId[id].schemes) || ['light'];
   var resolved = pref === 'auto'

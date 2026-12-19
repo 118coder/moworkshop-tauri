@@ -94,3 +94,13 @@ body[data-mode=stage][data-composer='1'] #perfStudio{display:none}
 #composer .cm-bottom .cm-tools{min-height:39px}
 @media(max-width:1300px){#composer .cm-types svg{width:16px;height:16px}#composer .cm-types button{padding-inline:5px;gap:2px 4px}}
 }
+
+@layer structure {
+#composer button.cm-flip-dot{position:absolute;top:75%;padding:0;width:10px;height:10px;transform:translate(-50%,-50%);z-index:2}
+}
+
+@layer structure {
+#cmControls .cm-stack .cm-line { flex-wrap:wrap; gap:4px }
+#cmControls .cm-stack-row { display:grid; grid-template-columns:minmax(0,1fr) repeat(5,auto); gap:2px; margin-block:4px }
+#cmControls .cm-stack-row button { min-width:0; padding-inline:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+}

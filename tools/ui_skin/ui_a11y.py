@@ -231,6 +231,9 @@ def run(args, name, query, state=STATE, keys="", tab_to="", setup="", wait=300, 
             cmd += ["--theme", args.theme]
         if reduce:
             cmd += ["--reduce-motion"]
+        elif name == "motion-normal":
+            # Windows 构建机有时默认关闭动画；对照组必须显式打开，不能让两组都测 reduce。
+            cmd += ["--normal-motion"]
         if size:
             cmd += ["--width", size.split("x")[0], "--height", size.split("x")[1]]
         if ring_shot:
@@ -450,6 +453,9 @@ def check_motion(args, rep, only):
         return
     rep.info("正常模式下检测到 %d 处样式动画 / 过渡、%d 处脚本动画（说明检测是有效的）" %
              (normal["movingTotal"], len(normal["waapi"])))
+    if normal["reduce"]:
+        rep.fail(name, "对照组未进入正常动画模式")
+        return
     if not normal["movingTotal"] and not normal["waapi"]:
         rep.fail(name, "正常模式下也没检测到任何动画——检测本身可能坏了，别当成通过")
         return

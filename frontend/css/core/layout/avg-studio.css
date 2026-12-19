@@ -15,7 +15,7 @@
   z-index: 60;
   display: none;
   grid-template-columns: 240px minmax(0, 1fr) 304px;
-  grid-template-rows: minmax(0, 1fr) 236px;
+  grid-template-rows: minmax(0, 1fr);
   gap: 0;
 }
 
@@ -35,7 +35,7 @@ body[data-mode="normal"] #avgStudio, body[data-mode="pro"] #avgStudio {
 
 body[data-mode="avg"] #avgTree {
   grid-column: 1;
-  grid-row: 1 / 3;
+  grid-row: 1;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -61,14 +61,6 @@ body[data-mode="avg"] #avgInspector {
   grid-row: 1;
   align-self: end;
   height: 60%;
-}
-
-body[data-mode="avg"] #avgTimeline {
-  grid-column: 2 / 4;
-  grid-row: 2;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
 }
 
 /* 高级/基础布局：右栏宽度不同，预览上 40% / 检查器下 60% */
@@ -123,7 +115,7 @@ body[data-avg-view="debug"] .avg-debug-console pre {
 }
 
 /* ---------- 1. 通用按钮 / 输入：Outlined 24–28px ---------- */
-#avgStudio .avg-head button, #avgStudio .avg-toolbar button, #avgStudio .avg-tl-head button, #avgStudio .avg-prev-sub button, #avgStudio .avg-insp-ops button, #avgStudio .avg-insert button {
+#avgStudio .avg-head button, #avgStudio .avg-toolbar button, #avgStudio .avg-prev-sub button, #avgStudio .avg-insp-ops button, #avgStudio .avg-insert button {
   height: 24px;
   padding: 0 8px;
 }
@@ -584,127 +576,6 @@ body[data-mode="avg"] #avgInspector::after {
   padding: 8px 12px;
 }
 
-/* ---------- 5. 底轴：与主时间轴同尺度 34 / 28 / 104 ---------- */
-body[data-mode="avg"] #avgTimeline .avg-tl-head {
-  height: 32px;
-  min-height: 32px;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 10px;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-tl-head .sp {
-  flex: 1 1 auto;
-}
-
-/* 官方演出段三视图切换（分段控件） */
-body[data-mode="avg"] #avgTimeline .avg-tlviews {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-tlviews button {
-  height: 22px;
-  padding: 0 8px;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-tl-main {
-  flex: 1 1 auto;
-  height: auto;
-  min-height: 0;
-  overflow: hidden;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-tl-body {
-  display: flex;
-  height: 100%;
-  min-height: 0;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-tl-gutter {
-  width: var(--avg-gutter);
-  flex: 0 0 var(--avg-gutter);
-  overflow: hidden;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-tl-ruler-sp {
-  height: var(--avg-ruler-h);
-  flex: 0 0 var(--avg-ruler-h);
-}
-
-body[data-mode="avg"] #avgTimeline .avg-tl-gutter > div:not(.avg-tl-ruler-sp) {
-  height: var(--avg-lane-h);
-  flex: 0 0 var(--avg-lane-h);
-  display: flex;
-  align-items: center;
-  padding: 0 8px;
-  white-space: nowrap;
-  overflow: hidden;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-tl-scroll {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: auto;
-  position: relative;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-tl-content {
-  position: relative;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-tl-ruler {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  cursor: pointer;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-tick {
-  position: absolute;
-  top: 0;
-  height: 100%;
-  padding-left: 4px;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-lane:empty::after {
-  display: grid;
-  place-items: center;
-  height: 100%;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-clip {
-  position: absolute;
-  height: 24px;
-  top: auto;
-  display: flex;
-  align-items: center;
-  padding: 0 6px;
-  overflow: hidden;
-  white-space: nowrap;
-  cursor: grab;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-playhead {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  z-index: 8;
-  pointer-events: none;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-playhead::before {
-  position: absolute;
-  top: 0;
-  left: -5px;
-  width: 11px;
-  height: 9px;
-}
-
 /* ---------- 6. 横幅 / 空态 ---------- */
 #avgStudio .avg-banner {
   display: flex;
@@ -730,72 +601,10 @@ body[data-mode="avg"] #avgTimeline .avg-playhead::before {
   padding: 0 12px;
 }
 
-/* ---------- 6b. 官方演出段视图：提词本 / 台本轨道 ---------- */
-body[data-mode="avg"] #avgTimeline .avg-tl-cue {
-  height: 100%;
-  overflow-y: auto;
-  padding: 4px 0;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-cue-row {
-  display: grid;
-  grid-template-columns: 58px 44px minmax(0, 1fr) 60px;
-  align-items: center;
-  gap: 8px;
-  height: 26px;
-  padding: 0 10px;
-  cursor: pointer;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-cue-row .cue-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-cue-row .cue-density {
-  text-align: right;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-tl-script {
-  height: 100%;
-  overflow-y: auto;
-  padding: 4px 0;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-script-lane {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-height: 30px;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-script-head {
-  width: var(--avg-gutter);
-  flex: 0 0 var(--avg-gutter);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  height: 100%;
-  overflow: hidden;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-script-clips {
-  position: relative;
-  flex: 1 1 auto;
-  height: 28px;
-  overflow: hidden;
-}
-
-body[data-mode="avg"] #avgTimeline .avg-script-clips .avg-clip {
-  top: 2px !important;
-}
-
 @media (max-width: 1400px) {
 body[data-mode="avg"] #avgStudio {
   grid-template-columns: 216px minmax(0, 1fr) 264px;
-  grid-template-rows: minmax(0, 1fr) 216px;
+  grid-template-rows: minmax(0, 1fr);
 }
 body[data-mode="avg"] #avgBlocks .avg-block-list {
   padding: 12px 16px 24px;
@@ -807,4 +616,9 @@ body[data-mode="avg"] #avgBlocks .avg-block-list {
   grid-column: 1 / -1;
 }
 
+
+body[data-mode="avg"] #avgBlocks .avg-blk .hd { padding-right: 72px; }
+body[data-mode="avg"] #avgBlocks .avg-blk .avg-card-actions { position: absolute; right: 6px; top: 5px; z-index: 3; display: flex; align-items: center; gap: 1px; padding: 2px; }
+body[data-mode="avg"] #avgBlocks .avg-blk .avg-card-actions .icon-btn { width: 22px; height: 22px; }
+body[data-mode="avg"] #avgBlocks .avg-blk .avg-card-actions .icon-btn svg { width: 12px; height: 12px; }
 }

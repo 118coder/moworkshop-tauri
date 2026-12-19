@@ -385,7 +385,7 @@
         ${def ? `<div class="seg seg-mini pf-seg" role="group" aria-label="参数多少"><button data-pf-simple="1" class="${P.simple ? 'active' : ''}" aria-pressed="${P.simple}">简单</button><button data-pf-simple="0" class="${P.simple ? '' : 'active'}" aria-pressed="${!P.simple}">详细</button></div>` : ''}
         ${rows || (def ? '<div class="pf-empty">这条指令没有可调的参数。</div>' : '<div class="pf-empty">这不是效果目录里的指令，只能改原文。</div>')}
         ${placeHTML}
-        <div class="pf-sec"><div class="pf-sec-title">${MW.CommandZh.enabled?'中文指令':'指令原文'}</div>
+        <div class="pf-sec"><div class="pf-sec-title">${(MW.CommandLanguages?.LANGS?.[MW.CommandZh.language?.()]?.short)||(MW.CommandZh.enabled?'中文指令':'指令原文')}</div>
           <input type="text" class="input pf-raw" id="pfRaw" value="${esc(MW.CommandZh.show(c.text))}" spellcheck="false" aria-label="编辑演出指令"><div class="pf-note" id="pfNote" hidden></div></div>
         <datalist id="pfVideoList">${(P.videos || []).map((v) => `<option value="${esc(v.path)}">${esc(v.name)}${v.mb != null ? ` · ${v.mb} MB` : ''}</option>`).join('')}</datalist>
         <div class="pf-actions">
@@ -532,8 +532,7 @@
         if (!def) return MW.toast('这个预设对应的效果已经不在目录里了', 'warn');
         const line = await render(def, item.params || {});
         if (line) lines = [line];
-      } else if (item.line) lines = [item.line];
-      else lines = item.lines || [];
+      } else lines = item.lines || [];
     }
     if (lines && lines.length) return insert(lines, `演出台：${name}`);
   }
@@ -603,9 +602,9 @@
     if (!mineEl || !CAT) return;
     const presets = CAT.items.filter((i) => i.kind !== 'command'), cmds = CAT.items.filter((i) => i.kind === 'command');
     const card = (i, kind) => `<div class="pf-card"><div class="pf-card-name" title="${esc(MW.CommandZh.showScript(kind === 'command' ? (i.lines || []).join('\n') : i.line || ''))}"><b>${esc(i.name)}</b><small>${kind === 'command' ? `${(i.lines || []).length} 行指令` : esc((byId.get(i.effectId) || {}).name || '预设')}</small></div>
-      <div class="ops"><button class="btn small ghost" data-pf-use="${esc(i.id)}">用</button>${kind !== 'command' && kind !== 'template' ? '<button class="btn small ghost" data-pf-tune="' + esc(i.id) + '" title="调参数后再存">调</button>' : ''}
+      <div class="ops"><button class="btn small ghost" data-pf-use="${esc(i.id)}">用</button>${kind !== 'command' ? '<button class="btn small ghost" data-pf-tune="' + esc(i.id) + '" title="调参数后再存">调</button>' : ''}
       <button class="icon-btn" data-pf-share="${esc(i.id)}" data-tip="分享码" aria-label="分享码">${svgIn('command')}</button>
-      ${i.builtin ? '' : `<button class="icon-btn" data-pf-del="${esc(i.id)}" data-tip="删除" aria-label="删除">${svgIn('trash')}</button>`}</div></div>`;
+      <button class="icon-btn" data-pf-del="${esc(i.id)}" data-tip="删除" aria-label="删除">${svgIn('trash')}</button></div></div>`;
     mineEl.innerHTML = `<div class="pf-head"><b>我的预设</b><span class="pf-count">${presets.length}</span><b class="pf-gap">我的指令</b><span class="pf-count">${cmds.length}</span>
         <span class="sp"></span><button class="btn small ghost" data-pf-act="import">${svgIn('import')}导入分享码</button><button class="btn small ghost" data-pf-act="export-all" ${CAT.items.length ? '' : 'disabled'}>${svgIn('external')}导出全部</button></div>
       <div class="pf-mine-body">${presets.map((i) => card(i, 'preset')).join('') + cmds.map((i) => card(i, 'command')).join('') || '<div class="pf-empty">在参数面板里点「存为预设」或「存为指令」，常用的效果就会出现在这里，一点就能用。</div>'}</div>`;
@@ -929,24 +928,13 @@
   }
   /** 专业模式快捷演出条：内置指令 + 我的预设 / 指令，数据都来自内核 */
   async function renderQuickbar() {
-    const bar = $('#proQuick');
+    const bar = $('#libEffects');
     if (!bar) return;
     let cat = CAT;
     if (!cat) { try { cat = await ensureCatalog(); } catch (e) { return; } }
-    let box = $('.pro-quick-items', bar);
-    if (!box) {
-      box = document.createElement('span');
-      box.className = 'pro-quick-items';
-      bar.insertBefore(box, bar.firstChild);
-      const hint = document.createElement('span');
-      hint.className = 'qhint'; hint.textContent = '插到当前台词旁边 · 更多效果在「演出台」里';
-      const sep = document.createElement('span'); sep.className = 'divider';
-      bar.appendChild(sep); bar.appendChild(hint);
-    }
-    const glyph=id=>`<svg aria-hidden="true"><use href="#i-${id}"/></svg>`;
+    const box=bar;
     const one=(c,kind)=>`<button data-pf-quick="${kind}:${esc(c.id)}" title="${esc(c.doc||c.name)}">${esc(c.name)}</button>`;
-    box.innerHTML=`<button data-open-fx>${glyph('search')}全部效果</button><button data-open-rack>${glyph('boxes')}容器设置</button>`+
-      cat.commands.slice(0,4).map(c=>one(c,'cmd')).join('');
+    box.innerHTML='<button class="btn small" data-open-fx>浏览全部效果与指令</button>';
     let dlg=document.getElementById('proEffects');
     if(!dlg){
       dlg=document.createElement('dialog');dlg.id='proEffects';dlg.setAttribute('aria-labelledby','proFxTitle');document.body.append(dlg);
@@ -961,7 +949,6 @@
     }
     box.onclick=async e=>{
       const b=e.target.closest('button');if(!b)return;
-      if(b.hasAttribute('data-open-rack')){await MW.setMode('avg');document.querySelector('[data-studio-page="rack"]').click();return;}
       if(b.dataset.pfQuick)return insert(b);
       const groups=[['常用组合','cmd',cat.commands],['我的预设与指令','mine',cat.items],...cat.groups.map(g=>[g.name,'fx',cat.effects.filter(c=>c.group===g.id)])];
       dlg.innerHTML=`<section><header><b id="proFxTitle">插入演出</b><span>选中后加到当前台词旁 · 可撤销</span><button aria-label="关闭">关闭</button></header>

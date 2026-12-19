@@ -31,8 +31,6 @@ body[data-mode="pro"] #stageArea,body[data-mode="stage"] .pf-stage {background:v
 body[data-mode="pro"] :is(.stage-topbar,#transport,#proQuick,#timelineWrap,#scriptDock) {background:var(--bg-surface)}
 body[data-mode="pro"] .clip {border-radius:var(--r-1);font-size:var(--fs-2)}
 body[data-mode="pro"] .lane-label {font-weight:var(--fw-medium)}
-body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk {border-radius:var(--r-2);background:var(--bg-surface);box-shadow:none}
-body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk.selected {background:var(--accent-soft);outline:1px solid var(--accent);box-shadow:none}
 body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk .blk-text {background:transparent;border-color:transparent;color:var(--fg-1);font-size:var(--fs-3)}
 body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk .blk-text:focus {background:var(--bg-surface);border-color:var(--accent)}
 body[data-mode="avg"] #avgStudio #avgBlocks .avg-block-list,#perfLib .pf-list {background:var(--bg-app)}
@@ -49,8 +47,6 @@ body[data-mode="avg"] #avgStudio #avgBlocks .avg-block-list,#perfLib .pf-list {b
 
 @layer components { #proQuick .pro-tool {font-size:0} }
 @layer components {
-#echoNormal .rgl-editor .rgl-rail button {color:var(--echo-white);background:var(--echo-blue);border-color:var(--echo-blue)}
-#echoNormal .rgl-editor .rgl-rail button:hover {color:var(--echo-cyan);background:var(--echo-tab)}
 #inspBody .mw-video-fields {border:none}
 #inspBody .mw-video-fields label {font-size:var(--fs-2);color:var(--fg-2)}
 }

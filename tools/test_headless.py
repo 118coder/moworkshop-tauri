@@ -14,7 +14,7 @@ def repeat():
  tools=json.loads(run('tools'))['tools'];schema={v['name']:v for v in tools};assert len(schema)==len(tools)
  doc={'rgl':'<bubble>:地点气泡("","清晨")\n[甲]:早\n# mw-pos:2 dist=near pos=left\n# 机位:2 {}\n[乙]:好\n<bubble>:NA\n<particle>:snow_m,amount=0.5,dur=60','chars':'Name\tSubtype\tAnimation\tBubble\n甲\tdefault\tA\tB\n乙\tdefault\tC\tB','media':'A = Animation()\nB = Bubble()\nC = Animation()'}
  doc['chars']='Name\tSubtype\tAnimation\tBubble\tSpeechRate\t身份\r\n甲\tdefault\tA\tB\t0\t店员\r\n\r\n乙\tdefault\tC\tB\t0\t店员\r\n乙\t笑\tC\tB\t0\t店员\r\n'
- doc['media']+="\n肖像 = Animation(filepath='liu')"
+ doc['media']+="\n肖像 = Animation(filepath='liu',pos=(41,29),scale=0.5)"
  Path(tmp,'source.json').write_text(json.dumps({'doc':doc}),'utf8')
  assert json.loads(run('call','get_script','--project','source.json'))['text']==doc['rgl']
  snap=json.loads(run('state','source.json'))
@@ -122,6 +122,7 @@ def repeat():
   tool(93,'relink_media',directories=['@/'],ifRevision='expired'),
   tool(82,'compile',doc={'rgl':'','config':{'frameRate':0}}),
   tool(70,'batch_characters',rows=list(range(2,2003)),field='身份',value='乘客'),
+  tool(97,'media_semantics',imageSizes={'肖像':[300,200]}),
   tool(96,'frame',frame=0,doc={
     'rgl':'<bubble>:窗("白#主持","第一句")\n<bubble>:窗("白#主持","第二句")',
     'media':"窗 = ChatWindow(sub_key=['白'],sub_Bubble=[$泡],pos=(0,0),sub_pos=(10,20),sub_end=(210,820))\n泡 = DynamicBubble(pos=(0,0),mt_pos=(10,10),ht_pos=(10,10))"
@@ -134,6 +135,7 @@ def repeat():
   if req['method']!='tools/call':continue
   i=req['id'];name=req['params']['name'];resp=r[i]
   if i in (31,32,33,34,35,39,46,52,53,57,58,69,70,75,76,81,82,84,88,91):assert resp['error']['code']==-32602;continue
+  assert 'result' in resp,(name,resp)
   v=resp['result']
   if i in (25,28,29,30,38,45,47,48,49,59,60,61,62,63,66,85,86,87,92,93):assert v['isError'] and v['_meta']['code'];continue
   assert not v['isError'],v;d=data[i]=v['structuredContent'];out=schema[name]['outputSchema'];covered.add(name)
@@ -167,7 +169,10 @@ def repeat():
  assert json.loads(run('call','character_rows','--project','copies/cast-copy','--args','{"query":"肖像"}'))['items'][1]['row']==4
  assert data[50]['nextLine']==data[51]['matches'][0]['line']==2 and data[7]['totalLines']==7 and not data[7]['quiet']
  assert data[43]['nextLine']==4 and len(data[43]['items'])==1 and data[44]['text']=='早' and not data[44]['generated'] and not data[44]['path']
- assert covered==schema.keys();assert data[7]==snap and data[8]['text']=='[甲]:早' and len(data[12]['stmts'])==2
+ geometry=data[97]['media']['肖像']
+ assert geometry['class']=='Animation' and geometry['pos']==[41,29] and geometry['size']==[150,100] and geometry['scale']==0.5,geometry
+ assert covered==schema.keys(),set(schema)-covered
+ assert data[7]==snap and data[8]['text']=='[甲]:早' and len(data[12]['stmts'])==2
  assert data[11]['segment']['scene']['bubbles'][0]['persistent'];assert data[20]['doc']['overrides']['lines']['3']['alpha']==0 and '机位:3' in data[20]['doc']['rgl'] and 'mw-pos:3' in data[20]['doc']['rgl']
  assert len(data[96]['chatWindows'])==2 and [len(x['messages']) for x in data[96]['chatWindows']]==[1,2]
  assert data[96]['segment']['scene']['bubbles'][0]['chatHistory']==0

@@ -1,0 +1,403 @@
+//! 时间轴排期能力：给每条剧本指令定起点、时长与轨道。
+//!
+//! 负责解析编辑器注释标记（轨道静音/语义站位）、语义站位坐标映射，
+//! 以及普通指令串行与 `<perf>` 演出段并行的排时间规则。
+use super::*;
+
+/// 从注释里读摸工坊编辑器的轨道状态与站位标记。
+/// 注释在 parse 阶段已被识别为 Comment，text 是去掉 `#` 后的内容。
+/// - `# mw-track:2 mute=1 lock=0`
+/// - `# mw-pos:3 dist=near pos=cright`
+fn read_editor_marks(
+    project: &Project,
+) -> (
+    std::collections::BTreeSet<u32>,
+    std::collections::BTreeMap<u32, (String, String)>,
+) {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut muted = BTreeSet::new();
+    let mut positions = BTreeMap::new();
+    for stmt in &project.script {
+        let text = match &stmt.kind {
+            StatementKind::Comment { text, .. } => text.as_str(),
+            _ => continue,
+        };
+        let t = text.trim();
+        if let Some(rest) = t.strip_prefix("mw-track:") {
+            let n = rest
+                .split(|c: char| !c.is_ascii_digit())
+                .next()
+                .unwrap_or("");
+            if let Ok(track) = n.parse::<u32>() {
+                if rest.split_whitespace().any(|kv| kv == "mute=1") {
+                    muted.insert(track);
+                }
+            }
+        } else if let Some(rest) = t.strip_prefix("mw-pos:") {
+            let n = rest
+                .split(|c: char| !c.is_ascii_digit())
+                .next()
+                .unwrap_or("");
+            if let Ok(line) = n.parse::<u32>() {
+                let mut dist = String::new();
+                let mut pos = String::new();
+                for kv in rest.split_whitespace() {
+                    if let Some(v) = kv.strip_prefix("dist=") {
+                        dist = v.trim_matches(',').to_string();
+                    }
+                    if let Some(v) = kv.strip_prefix("pos=") {
+                        pos = v.trim_matches(',').to_string();
+                    }
+                }
+                if !dist.is_empty() && dist != "-" || !pos.is_empty() && pos != "-" {
+                    positions.insert(line, (dist, pos));
+                }
+            }
+        }
+    }
+    (muted, positions)
+}
+
+/// 语义站位 -> 1920×1080 设计基准的画面坐标 (x, y) 与高度倍率。
+/// 距离（远/中/近）缩放立绘，位置（左/中左/中/中右/右）横向排布。
+pub(crate) fn stage_position(dist: &str, pos: &str) -> (f64, f64, f64) {
+    let x = match pos {
+        "left" => 360.0,
+        "cleft" => 680.0,
+        "center" => 960.0,
+        "cright" => 1240.0,
+        "right" => 1560.0,
+        _ => 960.0,
+    };
+    let (y, scale) = match dist {
+        "far" => (980.0, 0.72),
+        "mid" => (1040.0, 1.0),
+        "near" => (1080.0, 1.38),
+        _ => (1080.0, 1.0),
+    };
+    (x, y, scale)
+}
+
+fn ext_of(stmt: &Statement) -> Option<(&str, &str)> {
+    match &stmt.kind {
+        StatementKind::Extension { name, body } => Some((name.as_str(), body.as_str())),
+        _ => None,
+    }
+}
+
+/// 给每条指令定起点、时长和轨道。
+///
+/// - 普通指令一句接一句（和最早的版本完全一样）。
+/// - 粒子、立绘小动作、背景视频：叠在后面的指令上，不占时间。
+/// - `<at>:N`：下一句从「上一条占时间的指令」开头算 N 帧后开始，也不占时间。
+/// - 演出段（`<perf>:start` … `<perf>:end`）：段内指令从段头算时间，`<at>:N` 是固定的开始时间，
+///   没写就自动接在上一条占时间的指令后面；整段播完主线才继续（后台循环段除外）。
+pub(crate) fn plan(project: &Project, script: &[Statement], diag: &mut Diagnostics) -> Plan {
+    let mut settings = settings_default();
+    let n = script.len();
+    let mut blocks: Vec<Block> = vec![];
+    let mut max_track = 0u32;
+    let (muted_tracks, positions) = read_editor_marks(project);
+
+    let mut cursor: u64 = 0; // 主线走到哪
+    let mut anchor: u64 = 0; // 上一条占时间指令的起点（段外 `<at>` 的基准）
+    let mut last_start: u64 = 0; // 上一条占画面的指令的起点（注释、<at> 这些不占时间的行挂在它附近）
+    let mut pending_at: Option<perf::AtDirective> = None;
+    // 当前演出段
+    let mut blk: Option<usize> = None;
+    let mut blk_len: u64 = 0; // 段内最晚的结束时刻（相对段头）
+    let mut blk_cursor: u64 = 0; // 段内「自动」的指令接在哪里
+    let mut lanes: Vec<u64> = vec![]; // 每条轨道上一条指令的结束时刻，给并行的指令自动分道
+    let mut pending_tr: Option<u64> = None; // <transition> 留给下一次换背景的转场时长
+
+    let mut stmts: Vec<StmtTime> = Vec::with_capacity(n);
+    for (stmt_idx, stmt) in script.iter().enumerate() {
+        let ov = project
+            .overrides
+            .lines
+            .get(&stmt.line.to_string())
+            .cloned()
+            .unwrap_or_default();
+        let ext = ext_of(stmt);
+        let mut st = StmtTime {
+            line: stmt.line,
+            block: blk.map(|b| b as u32),
+            ..Default::default()
+        };
+
+        // 演出段标记：只管排时间，自己不占时间
+        if let Some(("perf", body)) = ext {
+            if let Some(mark) = perf::parse_perf_mark(body) {
+                st.start = cursor.max(last_start);
+                st.end = st.start;
+                match mark {
+                    perf::PerfMark::Start {
+                        name,
+                        background,
+                        wait_click,
+                        must_watch,
+                    } => {
+                        if blk.is_some() {
+                            diag.error(
+                                EfError::new(
+                                    "E_PERF_NESTED",
+                                    "演出段不能嵌套：上一段还没结束，又开了新的一段",
+                                )
+                                .at(stmt.line)
+                                .hint("先在这之前加一行 <perf>:end，或删掉多余的开始标记"),
+                            );
+                        } else {
+                            blocks.push(Block {
+                                name,
+                                start: cursor,
+                                end: cursor,
+                                first_line: stmt.line,
+                                last_line: stmt.line,
+                                stmts: 0,
+                                background,
+                                period: 0,
+                                wait_click,
+                                must_watch,
+                                tracks: 0,
+                            });
+                            blk = Some(blocks.len() - 1);
+                            blk_len = 0;
+                            blk_cursor = 0;
+                            lanes.clear();
+                        }
+                    }
+                    perf::PerfMark::End => {
+                        if let Some(b) = blk.take() {
+                            blocks[b].end = blocks[b].start + blk_len;
+                            blocks[b].period = blk_len.max(1);
+                            blocks[b].last_line = stmt.line;
+                            st.start = blocks[b].end;
+                            st.end = st.start;
+                            if !blocks[b].background {
+                                cursor = blocks[b].end;
+                                anchor = blocks[b].start;
+                            }
+                        } else {
+                            diag.warn(
+                                EfError::new(
+                                    "W_PERF_END",
+                                    "这个「演出结束」前面没有对应的演出段开头",
+                                )
+                                .at(stmt.line)
+                                .hint("删掉这一行，或在它前面加 <perf>:start"),
+                            );
+                        }
+                    }
+                    perf::PerfMark::Stop { .. } => {}
+                }
+                stmts.push(st);
+                continue;
+            }
+        }
+        // <at>：记下给下一句的排时间信息；连写几行时后写的算数
+        if let Some(("at", body)) = ext {
+            let a = perf::parse_at(body);
+            let p = pending_at.get_or_insert_with(perf::AtDirective::default);
+            if a.start.is_some() {
+                p.start = a.start;
+            }
+            if a.hold.is_some() {
+                p.hold = a.hold;
+            }
+            if a.track.is_some() {
+                p.track = a.track;
+            }
+            st.start = cursor.max(last_start);
+            st.end = st.start;
+            stmts.push(st);
+            continue;
+        }
+        // 空行和注释不占时间，也不吃掉前面留给下一句的 <at>
+        if matches!(
+            stmt.kind,
+            StatementKind::Blank | StatementKind::Comment { .. }
+        ) {
+            st.start = cursor.max(last_start);
+            st.end = st.start;
+            stmts.push(st);
+            continue;
+        }
+
+        let mut at = pending_at.take().unwrap_or_default();
+        if let Some((name, body)) = ext {
+            let a = perf::inline_at(name, &perf::parse_any(name, body));
+            if a.start.is_some() {
+                at.start = a.start;
+            }
+            if a.hold.is_some() {
+                at.hold = a.hold;
+            }
+            if a.track.is_some() {
+                at.track = a.track;
+            }
+        }
+        if !at.track.is_some_and(|t| muted_tracks.contains(&t)) {
+            if let StatementKind::Set { target, value } = &stmt.kind {
+                if let Some(flag) = dur_set_flag(target) {
+                    settings.insert(flag.into(), "1".into());
+                }
+                settings.insert(target.clone(), setting_text(value));
+            }
+        }
+
+        let in_block = blk.is_some();
+        let mut frames = if ov.hidden {
+            0
+        } else {
+            stmt_frames(project, stmt_idx, stmt, &ov, &settings, at.hold, in_block)
+        };
+        // 换背景的那一句按 <transition> 指定的转场时长来（手动时长仍然优先）
+        if let StatementKind::Place {
+            what: PlaceKind::Background,
+            ..
+        } = &stmt.kind
+        {
+            if let Some(f) = pending_tr.take() {
+                frames = at.hold.or(ov.duration).unwrap_or(f.max(1));
+            }
+        }
+        if let Some(("transition", body)) = ext {
+            if !at.track.is_some_and(|t| muted_tracks.contains(&t)) {
+                pending_tr = Some(perf::parse_any("transition", body).num("frames", 24.0) as u64);
+            }
+        }
+        let frames = frames;
+        let class = ext.map(|(name, body)| perf::class(name, body));
+        let explicit_dur = ov.duration.is_some()
+            || at.hold.is_some()
+            || ext
+                .map(|(name, body)| perf::parse_any(name, body).has_dur())
+                .unwrap_or(false);
+        // 演出段里哪些指令会让后面的指令等它：台词、换背景、幕布、有过程的镜头
+        let blocking = match &stmt.kind {
+            StatementKind::Dialog { .. }
+            | StatementKind::Place { .. }
+            | StatementKind::HitPoint { .. }
+            | StatementKind::Dice { .. } => true,
+            StatementKind::Extension { name, .. } => match class {
+                Some(perf::Class::Timed) => {
+                    matches!(name.as_str(), "curtain" | "camera" | "compose")
+                }
+                _ => false,
+            },
+            _ => false,
+        };
+        let (start, advances) = if let Some(b) = blk {
+            let base = blocks[b].start;
+            (
+                base + at.start.unwrap_or(blk_cursor),
+                blocking && frames > 0,
+            )
+        } else {
+            match at.start {
+                Some(off) => (anchor + off, false),
+                None => (
+                    cursor,
+                    match class {
+                        Some(perf::Class::Overlay) => false,
+                        Some(perf::Class::Persist) => explicit_dur,
+                        _ => frames > 0,
+                    },
+                ),
+            }
+        };
+        // 轨道：主线是 0；并行的指令放到第一条空着的轨道上（也可以用 track= 指定）
+        let track = match at.track {
+            Some(t) => {
+                let t = t.min(64);
+                if t > 0 {
+                    let slot = t as usize - 1;
+                    if lanes.len() <= slot {
+                        lanes.resize(slot + 1, 0);
+                    }
+                    lanes[slot] = lanes[slot].max(start + frames);
+                }
+                t
+            }
+            None if advances && !in_block => 0,
+            None => {
+                let slot = match lanes.iter().position(|e| *e <= start) {
+                    Some(s) => s,
+                    None => {
+                        lanes.push(start);
+                        lanes.len() - 1
+                    }
+                };
+                lanes[slot] = start + frames;
+                slot as u32 + 1
+            }
+        };
+
+        if let Some(b) = blk {
+            let base = blocks[b].start;
+            if advances {
+                blk_cursor = blk_cursor.max(start - base + frames);
+            }
+            if frames > 0 {
+                blk_len = blk_len.max(start - base + frames);
+            }
+            blocks[b].stmts += 1;
+            blocks[b].tracks = blocks[b].tracks.max(track);
+            if blocks[b].background && blocking {
+                diag.warn(
+                    EfError::new(
+                        "W_PERF_LOOP_STATE",
+                        "后台循环的演出段里，台词、换背景、幕布和镜头只播一轮",
+                    )
+                    .at(stmt.line)
+                    .hint("后台循环只放粒子、视频、浮动文字这类不改变剧情画面的指令"),
+                );
+            }
+        } else if advances {
+            cursor = start + frames;
+            anchor = start;
+        }
+        max_track = max_track.max(track);
+        st.start = start;
+        st.end = start + frames;
+        st.frames = frames;
+        st.track = track;
+        st.fixed = at.start.is_some();
+        st.advances = advances;
+        last_start = start;
+        stmts.push(st);
+    }
+
+    // 不占时间的行（注释、<at>、演出段标记）在时间轴上不晚于它的下一条指令：
+    // 注释贴着它下面那句，<at> 贴着它管的那句
+    let mut cap = u64::MAX;
+    for st in stmts.iter_mut().rev() {
+        if st.frames == 0 {
+            st.start = st.start.min(cap);
+            st.end = st.start;
+        } else {
+            cap = st.start;
+        }
+    }
+
+    if let Some(b) = blk {
+        diag.warn(
+            EfError::new(
+                "W_PERF_OPEN",
+                format!("演出段「{}」缺少结束标记", blocks[b].name),
+            )
+            .at(blocks[b].first_line)
+            .hint("在这一段的最后加一行 <perf>:end"),
+        );
+        blocks[b].end = blocks[b].start + blk_len;
+        blocks[b].period = blk_len.max(1);
+    }
+    Plan {
+        time_maps: BTreeMap::new(),
+        stmts,
+        blocks,
+        max_track,
+        muted_tracks,
+        positions,
+    }
+}

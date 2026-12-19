@@ -95,3 +95,10 @@ input[type="range"]::-moz-range-thumb { border: 0; border-radius: 50%; backgroun
 .field .val.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-1); }
 
 }
+
+@layer components {
+/* Editable property values use the same left alignment for text and numbers. */
+.en-row :is(.val,input:not([type=range]):not([type=color]),select,textarea),.insp-body :is(input,select,textarea){text-align:left;}
+.en-row .val{justify-content:flex-start;}
+
+}

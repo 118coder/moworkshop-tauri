@@ -11,20 +11,19 @@
 
   /* ---------------- 常量 ---------------- */
   const EMPTY = {
-    chapter: '还没有章节。在剧本里写一行 #s 章节名，或先导入一本剧本。',
-    fragment: '这一章还没有片段。场景切换（<background>）会自动分出新的片段。',
+    chapter: '还没有剧本。在剧本里写一行 #s 剧本名，或先导入一本剧本。',
+    fragment: '这个剧本还没有片段。场景切换（<background>）会自动分出新的片段。',
     block: '没有可编辑的卡片。写一句台词，或点「插入卡片」。',
     unselected: '未选中卡片 · 点一张卡片开始编辑，检查结果与舞台预览会同步过来。',
     preview: '预览未就绪：先选中一个有画面的卡片，右侧会复用舞台画面。',
     perf: '还没有演出轨道。给镜头 / 特效写一行指令，演出轨就会出现。',
-    search: '没有匹配的章节、片段或卡片。换个关键词试试。',
+    search: '没有匹配的剧本、片段或卡片。换个关键词试试。',
     reference: '引用来源：本卡片没有引用素材。插入 <background> / 语音后这里会显示出处。',
     resource: '持续资源：本段没有持续播放的 BGM 或效果音。',
     console: '调试控制台还没有日志。进入调试后，选一句台词即可看到变量与资源快照。',
-    timeline: '时间轴是空的。写入第一句台词后，这里会长出六轨演出带。',
   };
   const VIEWS = [
-    { id: 'card', name: '卡片' }, { id: 'text', name: '纯文本' }, { id: 'renpy', name: "Ren'Py" }, { id: 'json', name: 'JSON' },
+    { id: 'card', name: '卡片' }, { id: 'text', name: '源码' }, { id: 'renpy', name: "Ren'Py" }, { id: 'json', name: 'JSON' },
   ];
   // 按 AVG Engine 官方《卡片总览》的 7 大分类重建。
   // 每项 name 与官方卡片名称一致；text 用摸工坊内核真实支持的 RGL 语法承载，
@@ -38,7 +37,7 @@
       { name: '旁白', hint: '无角色的叙述（KP）', text: (s) => `[KP]:${s || '在这里写旁白'}` },
       { name: '连续对话', hint: '换行沿用同一角色，空行回车退出', text: () => '', continuous: true },
       { name: '注释', hint: '仅作者可见，不参与演出', text: () => '# 新注释' },
-      { name: '章节标记', hint: 'AVG 的章节从这里开始', text: () => '#s 新章节' },
+      { name: '剧本标记', hint: 'AVG 的剧本从这里开始', text: () => '#s 新剧本' },
     ] },
     { key: 'char', name: '角色立绘', items: [
       { name: '显示立绘', hint: '让角色登场 / 换差分', text: (media) => `<animation>:${media}`, needsAnimation: true },
@@ -83,7 +82,7 @@
       { name: '血量', hint: '角色、上限、起点、终点', text: () => `<hitpoint>:(${firstCast()},100,45,17)` },
     ] },
     { key: 'ui', name: '界面平台', items: [
-      { name: '标题卡', hint: '章节标题演出', text: () => '<title>:第一章 · 抵达' },
+      { name: '标题卡', hint: '剧本标题演出', text: () => '<title>:第一幕 · 抵达' },
       { name: '眨眼', hint: '闭眼再睁开', text: () => '<curtain>:blink' },
       { name: '转场·圆形', hint: '下一张背景从圆撑开', text: () => '<transition>:iris,frames=30' },
     ] },
@@ -104,19 +103,18 @@
     }
     return '角色名';
   }
-  const KIND_LABEL = { dialog: '对白', narration: '旁白', scene: '场景', perf: '演出', logic: '逻辑', note: '备注', extend: '扩展', raw: '原文' };
+  const KIND_LABEL = MW.ScriptCard.KIND_LABEL;
 
   /* ---------------- 状态 ---------------- */
   function freshState() {
-    let view = 'card', layout = 'advanced', tlView = 'free';
+    let view = 'card', layout = 'advanced';
     try {
       const v = localStorage.getItem('mw.avgView'); if (VIEWS.some((x) => x.id === v)) view = v;
       const l = localStorage.getItem('mw.avgLayout'); if (l === 'basic' || l === 'advanced') layout = l;
-      const t = localStorage.getItem('mw.avgTlView'); if (['free', 'cue', 'script'].includes(t)) tlView = t;
     } catch (e) {}
     return {
       chapterId: '', fragmentId: '', openTabs: [], activeTabId: '', selected: [], anchor: 0,
-      view, layout, tlView, debug: false, perfFullscreen: false,
+      view, layout, debug: false, perfFullscreen: false,
       preview: { frame: 0, blockId: '', playing: false, inherit: true, zoom: 1 },
       restoredFragment: false,
     };
@@ -124,21 +122,30 @@
   if (!S.avg) S.avg = freshState();
   const A = S.avg;
   MW.on('project',()=>{
-    clearTimeout(syncTimer);cancelAnimationFrame(renderRAF);cancelAnimationFrame(timelineRAF);renderRAF=timelineRAF=0;searchText='';continuous=null;
-    clipboard=[];clipboardProps=null;timelineMemo=null;wheelLeft=null;disabledChapters.clear();Object.assign(A,freshState());
+    paintedBlocks=[];cancelAnimationFrame(renderRAF);renderRAF=0;searchText='';continuous=null;
+    cardView=null;revealBlock=false;clipboard=[];clipboardProps=null;disabledChapters.clear();Object.assign(A,freshState());
   });
 
-  let root, treeEl, blocksEl, previewEl, inspectorEl, timelineEl;
+  let root, treeEl, blocksEl, previewEl, inspectorEl;
   let chapters = [], fragments = [], blocks = [];
+  let explicitChapters = false;
   let disabledChapters = new Set();
   let treeCollapsed = false;
   let searchText = '';
   let menu = null, insertMenu = null, clipboard = [], clipboardProps = null;
   let continuous = null;
   let debugSnapshot = null, perfSnapshot = null;
-  let mirrorRAF = 0, syncTimer = null, renderRAF = 0, timelineRAF = 0;
+  let mirrorRAF = 0, renderRAF = 0, paintedBlocks=[];
   let avgLogs = [];
-  let built = false;
+  let built = false, cardView=null, revealBlock=false;
+  // 只滚动目标所在的窗格。浏览器 scrollIntoView 还会带动外层工作区。
+  function revealIn(box,row,horizontal=false){
+    if(!row||!box)return;
+    const a=box.getBoundingClientRect(),b=row.getBoundingClientRect();
+    if(horizontal)box.scrollLeft+=b.left<a.left?b.left-a.left:Math.max(0,b.right-a.right);
+    else if(b.bottom<=a.top||b.top>=a.bottom)box.scrollTop+=b.top-a.top-Math.max(0,(a.height-b.height)*.35);
+    else if(b.height<=a.height)box.scrollTop+=b.top<a.top?b.top-a.top:Math.max(0,b.bottom-a.bottom);
+  }
   let shortcutsAdded = false;
 
   /** 让全局「?」快捷键表也能查到 AVG 新增键位 */
@@ -146,7 +153,7 @@
     if (shortcutsAdded || !S.catalog) return;
     if (!Array.isArray(S.catalog.shortcuts)) S.catalog.shortcuts = [];
     [
-      ['3', 'AVG 模式 · 章节 → 片段 → 卡片'], ['4', '演出台 · 挑效果、调参数、存预设'],
+      ['3', 'AVG 模式 · 剧本 → 片段 → 卡片'], ['4', '演出台 · 挑效果、调参数、存预设'],
       ['F5', 'AVG 进入 / 退出调试'], ['Shift+F5', 'AVG 模拟游玩'],
       ['Ctrl+F / Ctrl+P', 'AVG 顶部搜索'],
       ['Alt+V', 'AVG 循环四视图'], ['Alt+L', 'AVG 切换高级/基础布局'],
@@ -165,88 +172,79 @@
     treeCollapsed = localStorage.getItem('mw.avgTreeCollapsed') === '1';
   } catch (e) {}
 
-  /* ---------------- 模型：真实剧本 → 章节 / 片段 / 卡片 ---------------- */
+  /* ---------------- 模型：真实剧本 → 剧本 / 片段 / 卡片 ---------------- */
   function buildModel() {
     const rgl = ((S.doc && S.doc.rgl) || '').split('\n');
     const times = (S.tl && S.tl.stmts) || [];
-    const segs = rgl.map((raw, i) => ({ ...times[i], raw, line:i+1, kind:MW.parseLine(raw).type })).filter(s=>!/^\s*#\s*(?:机位:|mw-(?:pos:|track:|dialog:|fragment\b))/i.test(s.raw));
+    const segs = rgl.map((raw, i) => ({ ...times[i], raw, line:i+1, kind:MW.parseLine(raw).type })).filter(s=>!/^\s*[<〈]AVG分段[>〉](?:[:：].*)?\s*$/i.test(s.raw)&&!/^\s*#\s*(?:机位:|mw-(?:pos:|track:|dialog:|fragment\b))/i.test(s.raw));
     const ep = (S.source && S.source.episode) || (S.doc && S.doc.meta && S.doc.meta.name) || '当前工程';
 
-    // 章节：优先剧本里的 #s 行，其次 timeline.chapters，最后退化成单章（用 episodes 命名）
+    // 剧本：优先剧本里的 #s 行，其次 timeline.chapters，最后退化成单个剧本（用 episodes 命名）
     chapters = [];
+    explicitChapters = false;
     rgl.forEach((line, i) => {
       const p = MW.parseLine(line);
       if (p.type === 'comment' && p.chapter) {
         const id = 'ch-' + (i + 1);
-        chapters.push({ id, line: i + 1, start: i + 1, end: rgl.length, title: p.title || `章节 ${chapters.length + 1}`, episode: ep, disabled: disabledChapters.has(id) });
+        explicitChapters = true;
+        chapters.push({ id, line: i + 1, start: i + 1, end: rgl.length, title: p.title || `剧本 ${chapters.length + 1}`, episode: ep, disabled: disabledChapters.has(id) });
       }
     });
     if (chapters.length && chapters[0].start>1) chapters[0].start=1;
     if (chapters.length) chapters.forEach((c, i) => { if (i < chapters.length - 1) c.end = chapters[i + 1].line - 1; });
     else {
       const tcs = (S.tl && S.tl.chapters) || [];
-      if (tcs.length) chapters = tcs.map((c, i) => ({ id: 'ch-' + (i + 1), line: c.line || 1, start: c.line || 1, end: rgl.length, title: c.title || `章节 ${i + 1}`, episode: ep, disabled: false }));
+      if (tcs.length) chapters = tcs.map((c, i) => ({ id: 'ch-' + (i + 1), line: c.line || 1, start: i ? c.line || 1 : 1, end: tcs[i+1] ? tcs[i+1].line-1 : rgl.length, title: c.title || `剧本 ${i + 1}`, episode: ep, disabled: false }));
       else chapters = [{ id: 'ch-current', line: 1, start: 1, end: rgl.length, title: ep, episode: ep, disabled: false }];
     }
 
-    // 片段：按 <background> 场景切换切分；没有场景就每 12 行一段
+    // #s 保留为上级剧本。每次切背景都新起一段，不按字数或行数切分。
+    // 连续分段标记和紧随其后的背景合并，手动标题优先；开头的注释随首段。
     fragments = [];
-    chapters.forEach((ch) => {
-      let fStart = ch.start, fTitle = '开场', idx = 1;
-      const push = (end, title) => {
-        if (end >= fStart) fragments.push({ id: `fr-${ch.id}-${fStart}`, chapterId: ch.id, title: title || `片段 ${idx}`, start: fStart, end });
+    for (const ch of chapters) {
+      let start=ch.start, title='', count=0, content=false, manual=false;
+      const push=end=>{
+        count++;
+        fragments.push({id:`fr-${ch.id}-${start}`,chapterId:ch.id,
+          title:title || (count===1?'开场':`片段 ${count}`),start,end});
       };
-      let since = 0;
-      for (let n = ch.start; n <= ch.end; n++) {
-        const raw = (rgl[n - 1] || '').trim();
-        if (/^#\s*(?:机位:|mw-(?:pos:|track:|dialog:))/i.test(raw)) continue;
-        since++;
-        const marker=raw.match(/^#\s*mw-fragment\s+(.+)/);
-        if (marker) { push(n-1,fTitle); fStart=n; since=0;idx++;fTitle=marker[1]; }
-        else if (/^<background>/i.test(raw) && n > fStart) {
-          push(n - 1, fTitle); fStart = n; since = 0; idx++;
-          const p = MW.parseLine(raw);
-          fTitle = String(MW.AvgTools.sceneTitle(p.target) || '场景').slice(0, 16);
-        } else if (since >= 12 && n > fStart) {
-          push(n - 1, fTitle); fStart = n; since = 0; idx++; fTitle = `片段 ${idx}`;
+      for(let n=ch.start;n<=ch.end;n++){
+        const raw=(rgl[n-1]||'').trim();
+        if(!raw)continue;
+        const line=/^[〈<＜《]/.test(raw)?MW.CommandZh.read(raw):raw;
+        const marker=line.match(/^#\s*mw-fragment(?:\s+(.*))?$/i);
+        const scene=/^<background>(?:<[^>]*>)?:/i.test(line);
+        if(marker || scene){
+          if(content){push(n-1);start=n;title='';manual=false;content=false;}
+          if(marker){manual=true;title=marker[1]||title;continue;}
+          if(!manual || !title)title=String(MW.AvgTools.sceneTitle(MW.parseLine(line).target)||'场景').slice(0,24);
         }
+        if(!scene && !line.startsWith('#'))content=true;
       }
-      push(ch.end, fTitle);
-    });
+      if(content || !count)push(ch.end);
+      else fragments.at(-1).end=ch.end;
+    }
+    // 重新分段后清理失效的标签页，避免仍在查看一段不存在的旧片段。
+    const entries=new Map([...chapters,...fragments].map(f=>[f.id,f]));
+    A.openTabs=A.openTabs.filter(tab=>entries.has(tab.id));
+    for(const tab of A.openTabs)tab.title=entries.get(tab.id).title;
+    if(!entries.has(A.activeTabId))A.activeTabId='';
+    if(!entries.has(A.fragmentId))A.fragmentId='';
 
-    // 卡片：一条真实 segment = 一张卡，类型由原始语法决定
+    // 卡片：一条真实 segment = 一张卡，种类 / 标题 / 角色统一走 MW.ScriptCard
     blocks = segs.map((seg) => {
       const raw = String(seg.raw || '');
       const p = MW.parseLine(raw);
-      let kind = 'extend', title = seg.label || '片段', speaker = '', text = '';
-      if (p.type === 'dialog') {
-        // 回声把陪衬立绘也写在方括号里，实际念这一句的是第一位。
-        speaker = p.speakers?.[0]?.name||'';
-        kind = /^(?:旁白|narrator|KP)$/i.test(speaker) ? 'narration' : 'dialog';
-        title = speaker || '对白'; text = p.text || '';
-      } else if (/^<(background|bubble)>/i.test(raw)) {
-        kind = 'scene'; title = p.what === 'background' ? '场景' : '气泡'; text = p.target || '';
-      } else if (p.cmd==='compose') {
-        kind='perf'; title='演出模板'; text=p.body.split('|',1)[0];
-      } else if (p.cmd?.toLowerCase()==='bgm') {
-        kind='perf'; title='背景音乐'; text=p.body;
-      } else if (/^<(fx|camera|weather|animation|act|title|curtain|transition|particle|video|perf|at)>/i.test(raw)) {
-        kind = 'perf'; title = ({ fx: '特效', camera: '镜头', weather: '天气', animation: '动画', act:'立绘动作', title:'标题', curtain:'幕布', transition:'转场', particle:'粒子', video:'视频', perf:'演出段', at:'排程' })[p.kind || (raw.match(/^<(\w+)/) || [])[1]] || '演出'; text = p.body || '';
-      } else if (/^<(set|dice|hitpoint|table|move|title|prop|clear|wait)(?:>|:)/i.test(raw)) {
-        kind = 'logic'; title = MW.CommandZh.tag(p.cmd || (raw.match(/^<(\w+)/) || [])[1] || '逻辑'); text = p.body || '';
-      } else if (seg.kind === 'comment' || p.type === 'comment') {
-        kind = 'note'; title = '备注'; text = p.text || '';
-      } else if (p.type === 'command' && /^(at|perf|particle|transition|curtain|video)$/i.test(p.cmd)) {
-        kind = 'perf'; title = '演出'; text = raw;
-      } else if (!raw.trim()) {
-        kind = 'note'; title = '空行'; text = '';
-      }
+      const m = MW.ScriptCard.model({ line: seg.line, raw, parsed: p, seg, ov: MW.getOv(seg.line), label: seg.label || '' });
       const ch = chapters.find((c) => seg.line >= c.start && seg.line <= c.end) || chapters[0];
       const fr = fragments.find((f) => f.chapterId === (ch && ch.id) && seg.line >= f.start && seg.line <= f.end);
       return {
-        id: 'blk-' + seg.line, line: seg.line, kind, title, speaker, text, raw,
+        id: 'blk-' + seg.line, line: seg.line,
+        kind: m.kind, kindLabel: m.kindLabel, title: m.title,
+        speaker: m.speaker, speakerLabel: m.speakerLabel, speakers: m.speakers, names: m.names,
+        text: m.text, arg: m.arg, icon: m.icon, raw,
         start: seg.start || 0, frames: seg.frames || 0, note: seg.note || '',
-        chapterId: ch ? ch.id : '', fragmentId: fr ? fr.id : '', parsed: p,
+        chapterId: ch ? ch.id : '', fragmentId: fr ? fr.id : '', parsed: p, model: m,
       };
     });
   }
@@ -255,10 +253,15 @@
   function fragmentOf(id) { return fragments.find((f) => f.id === id) || null; }
   function blockOf(id) { return blocks.find((b) => b.id === id) || null; }
   function blockByLine(line) { return blocks.find((b) => b.line === line) || null; }
+  function blockSearchText(b) {
+    const names = Array.isArray(b.names) ? b.names : [];
+    return [b.title, b.speakerLabel || '', b.speaker || '', ...names, ...names.map((n) => MW.AvgTools.initials(n)),
+      MW.CommandZh.chinese(b.raw), b.raw, fragmentOf(b.fragmentId)?.title || '', chapterOf(b.chapterId)?.title || ''].join(' ');
+  }
   function visibleBlocks() {
     const tab = A.openTabs.find((t) => t.id === A.activeTabId);
     let list = blocks;
-    if(searchText) return blocks.filter(b=>(b.title+MW.CommandZh.chinese(b.raw)+b.raw+MW.AvgTools.initials(b.speaker)+fragmentOf(b.fragmentId)?.title+chapterOf(b.chapterId)?.title).toLowerCase().includes(searchText.toLowerCase()));
+    if(searchText) return blocks.filter(b=>blockSearchText(b).toLowerCase().includes(searchText.toLowerCase()));
     if (tab && tab.kind === 'fragment') list = list.filter((b) => b.fragmentId === tab.id);
     else if (tab && tab.kind === 'chapter') list = list.filter((b) => b.chapterId === tab.id);
     else if (A.fragmentId) list = list.filter((b) => b.fragmentId === A.fragmentId);
@@ -272,12 +275,12 @@
     document.body.dataset.avgView = A.perfFullscreen ? 'perf' : A.debug ? 'debug' : 'script';
     document.body.dataset.avgLayout = A.layout;
     if (S.mode !== 'avg') return;
-    if (A.debug) renderDebugPanes(); else { renderTree(); renderTabs(); }
-    renderInspector(); renderTimeline(); renderPreviewChrome();
-    if(!A.debug && !A.perfFullscreen) $('.avg-blk.selected',blocksEl)?.scrollIntoView({block:'nearest'});
+    // 合帧期间用户可能已经点进正文，不能再拆掉正在输入的控件。
+    const typing=isTypingInAvg();
+    if (A.debug) renderDebugPanes(); else if(!typing){ renderTree(); renderTabs(); }
+    if(!typing)renderInspector();
+    renderPreviewChrome(); updatePreviewTime();
     updateDebugChrome();
-    if (timelineRAF) cancelAnimationFrame(timelineRAF);
-    timelineRAF = requestAnimationFrame(() => { timelineRAF = 0; tickTimeline(); });
   }
   const renderSoon = () => { if (renderRAF) return; renderRAF = requestAnimationFrame(() => { renderRAF = 0; render(); }); };
 
@@ -286,44 +289,70 @@
     return !!(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable) && el.closest && el.closest('#avgStudio'));
   }
 
-  /* ---------------- 左栏：章节树 ---------------- */
+  /* ---------------- 左栏：剧本树 ---------------- */
   function renderTree() {
     const q = searchText.toLowerCase(), lastY=treeEl.querySelector('.avg-tree')?.scrollTop||0;
     const hits=new Set(),counts=new Map();
     for (const b of blocks){
       counts.set(b.fragmentId,(counts.get(b.fragmentId)||0)+1);
-      if(q && (b.title+MW.CommandZh.chinese(b.raw)+b.raw+MW.AvgTools.initials(b.speaker)).toLowerCase().includes(q))hits.add(b.fragmentId);
+      if(q && blockSearchText(b).toLowerCase().includes(q))hits.add(b.fragmentId);
     }
-    const data = chapters.filter((c) => !q || c.title.toLowerCase().includes(q) || fragments.some((f) => f.chapterId === c.id && (hits.has(f.id)||f.title.toLowerCase().includes(q))));
-    const rows = data.map((ch) => {
-      const frs = fragments.filter((f) => f.chapterId === ch.id && (!q || hits.has(f.id) || f.title.toLowerCase().includes(q) || ch.title.toLowerCase().includes(q)));
-      const expanded = !treeCollapsed || (q && frs.length);
-      const selChapter = A.activeTabId === ch.id;
-      return `<div class="avg-item avg-ch ${ch.disabled ? 'disabled' : ''} ${selChapter ? 'selected' : ''}" role="treeitem" aria-expanded="${expanded ? 'true' : 'false'}" aria-selected="${selChapter ? 'true' : 'false'}" data-ch="${esc(ch.id)}" tabindex="0" title="${esc(ch.episode)}">
+    const epName = (S.source && S.source.episode) || (S.doc && S.doc.meta && S.doc.meta.name) || '当前剧本';
+    const episodeList = [...new Set([...(S.episodes || []), epName])].filter(Boolean);
+    const reveal = S.ui && S.ui.pendingScriptReveal;
+    if (reveal) treeCollapsed = false;
+    const fragRow = (f, ch) => `<div class="avg-item avg-fr ${A.activeTabId === f.id ? 'selected' : ''}" role="treeitem" data-fr="${esc(f.id)}" data-ch="${esc(ch.id)}" tabindex="0" aria-selected="${A.activeTabId === f.id ? 'true' : 'false'}" title="第 ${f.start}–${f.end} 行">
+        <span class="avg-caret">·</span>${esc(f.title)}<span class="sub">${counts.get(f.id)||0} 条</span></div>`;
+    let rows = '';
+    if (!explicitChapters && episodeList.length > 1) {
+      // 多剧本工程：顶层列出全部剧本；当前剧本展开显示片段，其它剧本点击切换。
+      const list = episodeList.filter(name => !q || name === epName || name.toLowerCase().includes(q));
+      rows = list.map(name => {
+        const current = name === epName;
+        const ch = chapters[0] || { id: 'ch-current', title: epName, episode: epName };
+        const frs = current ? fragments.filter(f => !q || hits.has(f.id) || f.title.toLowerCase().includes(q) || name.toLowerCase().includes(q)) : [];
+        const expanded = current && (!treeCollapsed || (q && frs.length));
+        const selected = current && (A.activeTabId === ch.id || frs.some(f => f.id === A.activeTabId));
+        return `<div class="avg-item avg-ch ${selected ? 'selected' : ''}" role="treeitem" aria-expanded="${expanded ? 'true' : 'false'}" aria-selected="${selected ? 'true' : 'false'}" data-script="${esc(name)}" tabindex="0" title="${esc(name)}${current ? '' : ' · 点击切换剧本'}">
+          <span class="avg-caret">${expanded ? '▾' : '▸'}</span><b>${esc(name)}</b><span class="sub">${current ? frs.length + ' 段' : '切换'}</span>
+        </div>` + (expanded ? frs.map(f => fragRow(f, ch)).join('') : '');
+      }).join('');
+    } else {
+      const data = chapters.filter((c) => !q || c.title.toLowerCase().includes(q) || c.episode.toLowerCase().includes(q) || fragments.some((f) => f.chapterId === c.id && (hits.has(f.id)||f.title.toLowerCase().includes(q))));
+      rows = data.map((ch) => {
+        const frs = fragments.filter((f) => f.chapterId === ch.id && (!q || hits.has(f.id) || f.title.toLowerCase().includes(q) || ch.title.toLowerCase().includes(q)));
+        const expanded = !treeCollapsed || (q && frs.length);
+        const selChapter = A.activeTabId === ch.id;
+        return `<div class="avg-item avg-ch ${ch.disabled ? 'disabled' : ''} ${selChapter ? 'selected' : ''}" role="treeitem" aria-expanded="${expanded ? 'true' : 'false'}" aria-selected="${selChapter ? 'true' : 'false'}" data-ch="${esc(ch.id)}" tabindex="0" title="${esc(ch.episode)}">
         <span class="avg-caret">${expanded ? '▾' : '▸'}</span><b>${esc(ch.title)}</b><span class="sub">${frs.length} 段</span>
-      </div>` + (expanded ? frs.map((f) => `<div class="avg-item avg-fr ${A.activeTabId === f.id ? 'selected' : ''}" role="treeitem" data-fr="${esc(f.id)}" data-ch="${esc(ch.id)}" tabindex="0" aria-selected="${A.activeTabId === f.id ? 'true' : 'false'}" title="第 ${f.start}–${f.end} 行">
-        <span class="avg-caret">·</span>${esc(f.title)}<span class="sub">${counts.get(f.id)||0} 条</span></div>`).join('') : '');
-    }).join('');
+      </div>` + (expanded ? frs.map(f => fragRow(f, ch)).join('') : '');
+      }).join('');
+    }
     treeEl.innerHTML = `<div class="avg-head">
-        <b>章节</b><span class="sp"></span>
-        <button data-avg-act="new-chapter" title="在剧本末尾加一节 #s 新章节">+ 章节</button>
+        <b>剧本</b><span class="sp"></span>
+        <button data-avg-act="new-chapter" title="在剧本末尾加一个新的 #s 剧本">+ 剧本</button>
         <button data-avg-act="tree-fold" title="${treeCollapsed ? '展开全部' : '收起全部'}" aria-label="${treeCollapsed ? '展开全部' : '收起全部'}">${treeCollapsed ? '▸' : '▾'}</button>
       </div>
-      <div class="avg-search"><svg><use href="#i-search"/></svg><input id="avgSearch" class="avg-input" placeholder="搜章节、场景或台词…" value="${esc(searchText)}" aria-label="搜索章节或片段">${searchText ? '<button class="avg-search-x" data-avg-act="search-clear" aria-label="清空搜索">×</button>' : ''}</div>
-      <div class="avg-tree" role="tree" aria-multiselectable="true" aria-label="章节与片段">${rows || `<div class="avg-empty">${q ? esc(EMPTY.search) : esc(EMPTY.chapter)}</div>`}</div>
+      <div class="avg-search"><svg><use href="#i-search"/></svg><input id="avgSearch" class="avg-input" placeholder="搜剧本、场景或台词…" value="${esc(searchText)}" aria-label="搜索剧本或片段">${searchText ? '<button class="avg-search-x" data-avg-act="search-clear" aria-label="清空搜索">×</button>' : ''}</div>
+      <div class="avg-tree" role="tree" aria-multiselectable="true" aria-label="剧本与片段">${rows || `<div class="avg-empty">${q ? esc(EMPTY.search) : esc(EMPTY.chapter)}</div>`}</div>
       <button class="avg-new-fr btn" data-avg-act="new-fr">＋ 新建片段</button>
-      <div class="avg-foot"><span class="avg-badge">${chapters.length} 章 · ${fragments.length} 段</span></div>`;
+      <div class="avg-foot"><span class="avg-badge">${explicitChapters || episodeList.length <= 1 ? chapters.length : episodeList.length} 部剧本 · ${fragments.length} 段</span></div>`;
     const list=treeEl.querySelector('.avg-tree');
     list.scrollTop=lastY;
-    const active=list.querySelector('.selected');
-    if(active&&!searchText)active.scrollIntoView({block:'nearest'});
+    if (reveal) {
+      const target = [...list.querySelectorAll('[data-script]')].find(el => el.dataset.script === reveal)
+        || [...list.querySelectorAll('[data-ch]')].find(el => el.title === reveal || (el.querySelector('b') || {}).textContent === reveal);
+      if (target) { revealIn(list,target); target.classList.add('selected'); }
+      if (S.ui) S.ui.pendingScriptReveal = '';
+    }
     const input = $('#avgSearch', treeEl);
     if (input) input.addEventListener('input', (e) => {
       if (e.isComposing) return;
-      searchText = e.target.value;
+      const {value,selectionStart,selectionEnd,selectionDirection,scrollLeft}=e.target;
+      searchText = value;
       renderTabs(); renderTree();
       const again = $('#avgSearch', treeEl);
-      if (again) { again.focus(); try { again.setSelectionRange(again.value.length, again.value.length); } catch (err) {} }
+      if (again) { again.focus({preventScroll:true}); again.setSelectionRange(selectionStart,selectionEnd,selectionDirection); again.scrollLeft=scrollLeft; }
     });
   }
 
@@ -340,7 +369,6 @@
       try { localStorage.setItem('mw.avgFragment', id); } catch (e) {}
     }
     renderSoon();
-    scheduleStageSync();
   }
   function closeTab(id) {
     const i = A.openTabs.findIndex((t) => t.id === id);
@@ -355,9 +383,26 @@
   }
 
   function renderTabs() {
+    const old=$('.avg-block-list',blocksEl), strip=$('.avg-tabs',blocksEl);
+    const key=JSON.stringify([A.activeTabId,searchText]), same=cardView===key;
+    const y=old?.scrollTop||0,x=old?.scrollLeft||0,left=strip?.scrollLeft||0;
+    // 用视口顶端的真实卡片作锚点，兼容变高的卡片、切视图与上方插入指令。
+    const rect=old?.getBoundingClientRect();
+    let anchor=null,offset=null,target;
+    if(same&&rect?.height&&y>0){
+      // 弹窗和卡片间距都可能挡住命中测试。用二分找首张可见卡片。
+      const rows=old.children;let lo=0,hi=rows.length;
+      while(lo<hi){const mid=(lo+hi)>>>1;if(rows[mid].getBoundingClientRect().bottom<=rect.top+4)lo=mid+1;else hi=mid;}
+      anchor=rows[lo];
+      if(anchor?.dataset.blk){
+        const index=paintedBlocks.findIndex(b=>b.id===anchor.dataset.blk);
+        target=blocks[MW.rowAnchor(paintedBlocks,blocks,index)]?.id;
+        offset=anchor.getBoundingClientRect().top-rect.top;
+      }
+    }
     const tabs = A.openTabs.length ? A.openTabs.map((t) => `<div class="avg-tab ${A.activeTabId === t.id ? 'active' : ''}" data-tab="${esc(t.id)}" role="tab" aria-selected="${A.activeTabId === t.id}" tabindex="0">
         <span data-open="${esc(t.id)}">${esc(t.title)}</span><button class="avg-tab-x" data-close="${esc(t.id)}" aria-label="关闭页签">×</button></div>`).join('')
-      : `<div class="avg-empty" style="padding:6px">点左侧章节 / 片段打开页签</div>`;
+      : `<div class="avg-empty" style="padding:6px">点左侧剧本 / 片段打开页签</div>`;
     blocksEl.innerHTML = `<div class="avg-toolbar">
         <div class="avg-viewseg" role="group" aria-label="卡片视图">${VIEWS.slice(0,2).map((v) => `<button data-view="${v.id}" class="${A.view === v.id ? 'active' : ''}" aria-pressed="${A.view === v.id}">${v.name}</button>`).join('')}</div>
         <span class="sp"></span>
@@ -369,10 +414,19 @@
           <button data-avg-act="layout" title="Alt+L 切换布局">${A.layout === 'advanced' ? '切到基础布局' : '切到高级布局'}</button>
           <button data-avg-act="help">快捷键</button></div></details>
       </div>
-      <div class="avg-tabs" role="tablist" aria-label="打开的章节">${tabs}${['card','text'].includes(A.view)?MW.AvgTools.strip():''}</div>
+      <div class="avg-tabs" role="tablist" aria-label="打开的剧本">${tabs}${['card','text'].includes(A.view)?MW.AvgTools.strip():''}</div>
       <div class="avg-block-list" role="listbox" aria-label="卡片列表" tabindex="0">${blocksHTML()}</div>`;
     MW.AvgTools.cards();
-    blocksEl.querySelector('.avg-tab.active')?.scrollIntoView({block:'nearest',inline:'nearest'});
+    const list=$('.avg-block-list',blocksEl), tabsBox=$('.avg-tabs',blocksEl);
+    tabsBox.scrollLeft=left;
+    if(!same)revealIn(tabsBox,$('.avg-tab.active',tabsBox),true);
+    if(same){
+      list.scrollLeft=x;list.scrollTop=y;
+      const row=target&&list.querySelector(`[data-blk="${target}"]`);
+      if(row)list.scrollTop+=row.getBoundingClientRect().top-list.getBoundingClientRect().top-offset;
+    }
+    if(revealBlock||(!same&&!searchText))revealIn(list,$('[data-blk].selected',list));
+    paintedBlocks=blocks;cardView=key;revealBlock=false;
   }
 
   /* ---------------- 中栏：卡片四视图 ---------------- */
@@ -383,25 +437,36 @@
     if (A.view === 'json') return jsonHTML(list);
     return list.map((b, i) => {
       const sel = A.selected.includes(b.id);
-      // 连续对话相邻卡：与上一张同为对白且说话人相同 → 标记 cont-next（CSS 收窄间距+隐藏重复标签）
+      // 连续对话相邻卡：与上一张同为对白且说话人 / 完整角色名都相同 → 标记 cont-next（CSS 收窄间距+隐藏重复标签）
       const prev = i > 0 ? list[i - 1] : null;
       const contNext = A.view === 'card' && prev && prev.kind === b.kind
-        && b.kind === 'dialog' && prev.speaker && prev.speaker === b.speaker ? 'cont-next' : '';
+        && b.kind === 'dialog' && prev.speaker && prev.speaker === b.speaker && prev.title === b.title ? 'cont-next' : '';
       if (A.view === 'text') {
         return `<div class="avg-blk-text ${sel ? 'selected' : ''}" data-blk="${esc(b.id)}" data-line="${b.line}" tabindex="0" role="option" aria-selected="${sel}">
           <span class="bt-kind">${esc(KIND_LABEL[b.kind] || b.kind)}</span>
           ${b.kind === 'dialog' || b.kind === 'narration'
             ? `<input class="bt-input" data-edit="${b.line}" value="${esc(b.text)}" aria-label="第 ${b.line} 行正文" ${A.debug ? 'readonly' : ''}>`
+            : b.kind === 'raw'
+              ? `<input class="bt-input" data-edit-raw="${b.line}" value="${esc(b.raw)}" aria-label="第 ${b.line} 行原文" ${A.debug ? 'readonly' : ''}>`
             : `<code>${esc(b.parsed?.cmd==='compose'?'演出模板 · '+b.text:MW.CommandZh.show(b.raw))}</code>`}</div>`;
       }
-      return `<article class="avg-blk kind-${esc(b.kind)} ${sel ? 'selected' : ''} ${contNext}" data-blk="${esc(b.id)}" data-line="${b.line}" tabindex="0" role="option" aria-selected="${sel}">
-        <div class="hd"><span class="kind">${esc(KIND_LABEL[b.kind] || b.kind)}</span><b>${esc(b.title)}</b>
-          <span class="sp"></span><span>${esc(fmtTime(b.start, S.tl ? S.tl.fps : 30))}</span><span>#${b.line}</span></div>
+      const header = MW.ScriptCard.headerHTML(b.model || b, {
+        time: fmtTime(b.start, S.tl ? S.tl.fps : 30),
+      });
+      return `<article class="avg-blk mw-card kind-${esc(b.kind)} ${sel ? 'selected' : ''} ${contNext}" data-blk="${esc(b.id)}" data-line="${b.line}" tabindex="0" role="option" aria-selected="${sel}">
+        ${A.debug ? '' : `<div class="avg-card-actions" role="group" aria-label="卡片操作">
+          <button type="button" class="icon-btn" data-avg-card-act="up" data-line="${b.line}" title="上移" aria-label="上移"><svg><use href="#i-arrow-up"/></svg></button>
+          <button type="button" class="icon-btn" data-avg-card-act="down" data-line="${b.line}" title="下移" aria-label="下移"><svg><use href="#i-arrow-down"/></svg></button>
+          <button type="button" class="icon-btn" data-avg-card-act="more" data-line="${b.line}" title="更多" aria-label="更多"><svg><use href="#i-more"/></svg></button>
+        </div>`}
+        ${header}
         <div class="bd">
           ${b.kind === 'dialog' || b.kind === 'narration'
             ? `<textarea rows="1" class="blk-text" data-edit="${b.line}" aria-label="第 ${b.line} 行正文" ${A.debug ? 'readonly' : ''} title="${esc(MW.CommandZh.show(b.raw))}">${esc(b.text)}</textarea>`
             : !b.raw.trim()
               ? `<input class="blk-blank" data-blank="${b.line}" placeholder="空白旁白 · 输入后生成台词" aria-label="空白卡片旁白" ${A.debug ? 'readonly' : ''}>`
+              : b.kind === 'raw'
+                ? `<textarea rows="1" class="blk-text blk-raw-edit" data-edit-raw="${b.line}" aria-label="第 ${b.line} 行原文" ${A.debug ? 'readonly' : ''} title="${esc(b.raw)}">${esc(b.raw)}</textarea>`
               : b.parsed?.cmd==='compose'?MW.AvgTools.story(b):`<div class="blk-raw">${esc(MW.CommandZh.show(b.raw))}</div>`}
           ${MW.AvgTools.meter(b)}
         </div>
@@ -416,7 +481,7 @@
       if (b.kind === 'scene') return `<span class="rk-key">    scene </span><span class="rk-var">${esc(b.text || b.raw)}</span>`;
       return `<span class="rk-com">    # ${esc(b.raw)}</span>`;
     });
-    return `<div class="avg-code-note">Ren'Py 预览 · 只读，修改请回卡片 / 纯文本视图</div><pre class="avg-code"><span class="rk-key">label</span> avg_scene_01:\n${lines.join('\n')}\n    <span class="rk-key">return</span></pre>`;
+    return `<div class="avg-code-note">Ren'Py 预览 · 只读，修改请回卡片 / 源码视图</div><pre class="avg-code"><span class="rk-key">label</span> avg_scene_01:\n${lines.join('\n')}\n    <span class="rk-key">return</span></pre>`;
   }
   function jsonHTML(list) {
     const data = list.map((b) => ({ line: b.line, kind: b.kind, title: b.title, text: b.text, start: b.start, frames: b.frames, raw: b.raw }));
@@ -440,10 +505,16 @@
         : `<input data-prop="${key}" value="${esc(value)}" ${A.debug ? 'readonly' : ''}>`}</div>`;
     let form = '';
     if (one.parsed?.cmd==='compose') {
-      form=`<div class="avg-insp-ops"><b>${esc(one.text)}</b><span>${one.frames} 帧</span></div>`;
+      form=`<div class="avg-insp-ops"><b>${esc(one.text)}</b><span>${one.frames} 帧 · ${esc(MW.SceneEngine.describe(one.raw))}</span></div>`;
     } else if (one.kind === 'dialog' || one.kind === 'narration') {
-      form = field('角色', 'speaker', one.raw.match(/^\s*\[([^\]]+)/)?.[1] || one.speaker) + field('正文', 'text', (one.parsed && one.parsed.text) || '', { multi: true }) + field('登场方式', 'method', MW.CommandZh.method(one.parsed?.method || '')) + field('演出', 'effect', MW.CommandZh.method(one.parsed?.effect || ''));
+      const who = MW.ScriptCard.speakerField(one.parsed) || one.speakerLabel || one.speaker || '';
+      form = field('角色', 'speaker', who) + field('正文', 'text', (one.parsed && one.parsed.text) || '', { multi: true }) + field('登场方式', 'method', MW.CommandZh.method(one.parsed?.method || '')) + field('演出', 'effect', MW.CommandZh.method(one.parsed?.effect || ''));
+      if(!A.debug)form+=`<div class="avg-insp-ops"><button data-avg-act="magic">音效魔术与节奏音</button></div>`;
       if (!A.debug && sel.length === 1 && one.kind === 'dialog' && MW.CharStage) form += `<div class="avg-insp-ops"><button data-avg-act="expression">角色表情</button></div>${MW.CharStage.posSectionHTML(one.line)}`;
+      if (!A.debug && sel.length === 1 && one.kind === 'dialog') {
+        const fadeFrames=Number(MW.getOv(one.line)?.fade?.frames)||0;
+        form += `<div class="avg-insp-ops"><label>本句立绘淡入（帧）<input type="number" min="0" max="600" step="1" value="${fadeFrames}" data-avg-fade ${A.debug?'disabled':''}></label><span>仅当前句说话角色</span></div>`;
+      }
     } else if (one.kind === 'scene') {
       form = field('目标', 'target', one.text) + field('方式', 'method', MW.CommandZh.method(one.parsed?.method || ''));
     } else {
@@ -486,207 +557,15 @@
     // 按需同步当前帧与后续 stage-drawn 事件，静止时零轮询拷贝开销
     paintMirror();
   }
-
-  /* ---------------- 演出时间轴：六轨 ---------------- */
-  const TL_LANES = [
-    { id: 'dialog', name: '台词' }, { id: 'voice', name: '语音' }, { id: 'bgm', name: '配乐' },
-    { id: 'sfx', name: '音效' }, { id: 'perf', name: '演出' }, { id: 'camera', name: '镜头' },
-  ];
-  // 以剧本行计时；并行演出会把渲染用的 segments 切成多段，不能把它们当成多句台词。
-  function laneSegs(lane) {
-    const timed=(b,label)=>({seg:{...b,end:b.start+b.frames},label});
-    const voice=v=>/\*|voice|配音/i.test(v);
-    if(lane==='bgm'){
-      const out=[];let prev;
-      for(const b of blocks){if(!/^\s*<BGM>:/i.test(b.raw))continue;
-        if(prev)prev.seg.end=b.start;
-        const name=b.parsed.body.trim();prev=name&&!/^(stop|NA|none)$/i.test(name)?timed(b,name):null;
-        if(prev){prev.seg.end=S.tl?.totalFrames||b.start;out.push(prev);}
-      }
-      return out;
-    }
-    return blocks.flatMap(b=>{
-      const p=b.parsed;
-      if(p.type==='dialog'&&b.frames>0){
-        if(lane==='dialog')return [timed(b,b.speaker||'台词')];
-        if(lane==='camera'){
-          const rig=MW.Rig.get(b.line);
-          if(rig){
-            const offset=rig.line===b.line?Math.min(b.frames-1,rig.shot?.切入帧||0):0;
-            return [timed({...b,start:b.start+offset,frames:b.frames-offset},MW.Rig.label(rig))];
-          }
-        }
-        if(lane==='voice'||lane==='sfx'){
-          const refs=(p.sounds||[]).filter(v=>v.trim()&&voice(v)===(lane==='voice'));
-          if(refs.length)return [timed(b,lane==='voice'?'语音 · '+b.speaker:refs.map(v=>v.split(';')[0].split(/[\\/]/).pop()).join('、'))];
-        }
-      }
-      if(lane==='camera'&&p.kind==='camera')return [timed(b,'镜头')];
-      if(lane==='perf'&&/^\s*<(?:fx|weather|animation|prop|title|video|particle|curtain|transition|act|perf|at|compose)>/i.test(b.raw))return [timed(b,p.cmd==='compose'?b.text:b.title)];
-      return [];
-    });
+  /** 演出时间轴面板已移除；预览时间徽标仍需随播放 / 选帧更新 */
+  function updatePreviewTime() {
+    if (!previewEl) return;
+    const badge = previewEl.querySelector('.avg-prev-sub .avg-badge');
+    if (badge) badge.textContent = fmtTime(S.time, S.tl ? S.tl.fps : 30);
   }
-  let timelineMemo, wheelLeft=null, refreshRuler;
-  function renderTimeline() {
-    const oldScroll=$('#avgTlScroll',timelineEl);
-    const left=oldScroll?.scrollLeft||0, top=oldScroll?.scrollTop||0;
-    const fps = S.tl ? S.tl.fps : 30;
-    const zoom = MW.Timeline ? MW.Timeline.zoom : 64;
-    const ppf = zoom / fps;
-    // 选句和改变布局不重建轨道；横向滚动只替换标尺上能见的数字。
-    if(timelineMemo?.tl===S.tl && timelineMemo?.raw===S.doc?.rgl && timelineMemo?.zoom===zoom &&
-        timelineMemo?.view===A.tlView && timelineMemo?.zh===MW.CommandZh.enabled && timelineEl.firstElementChild){
-      const active=new Set(A.selected.map(id=>blockOf(id)?.line));
-      for(const el of timelineEl.querySelectorAll('.avg-clip,.avg-cue-row'))el.classList.toggle('selected',active.has(+el.dataset.line));
-      if(oldScroll){const px=S.time*ppf;if(px<left||px>left+oldScroll.clientWidth-10)oldScroll.scrollLeft=Math.max(0,px-oldScroll.clientWidth*.35);refreshRuler?.();}
-      tickTimeline();return;
-    }
-    timelineMemo={tl:S.tl,raw:S.doc?.rgl,zoom,view:A.tlView,zh:MW.CommandZh.enabled};
-    const width = Math.max(800, Math.round((S.tl ? S.tl.totalFrames : 0) * ppf + 160));
-    // 与主时间轴同尺度：标尺 34 / 轨道 28 / clip top 基准 34
-    const laneH = 28;
-    const rulerH = 34;
-    const gutter = `<div class="avg-tl-ruler-sp" style="height:${rulerH}px"></div>` + TL_LANES.map((l) => `<div style="height:${laneH}px" title="${esc(l.name)}">${esc(l.name)}</div>`).join('');
-    const ruler='';
-    const lanes = A.tlView!=='free'?'':TL_LANES.map((l, i) => {
-      const clips = laneSegs(l.id).map((x) => {
-        const s = x.seg;
-        const endFrame = x.endSeg ? x.endSeg.end : Math.max(s.end || s.start, s.start + 1);
-        const x0 = Math.round((s.start) * ppf);
-        const w = Math.max(5, Math.round((endFrame - s.start) * ppf));
-        const active = A.selected.some((id) => (blockOf(id) || {}).line === s.line);
-        return `<div class="avg-clip ${active ? 'selected' : ''}" role="button" tabindex="0" data-line="${s.line}" data-lane="${l.id}" aria-label="${esc(l.name)} · 第 ${s.line} 行 · ${esc(x.label)}" title="${esc(x.label)}" style="left:${x0}px;width:${w}px;top:${rulerH + i * laneH + 1}px">${esc(x.label)}</div>`;
-      }).join('');
-      return `<div class="avg-lane" style="height:${laneH}px">${clips}</div>`;
-    }).join('');
-    const noData = !(S.tl && S.tl.segments && S.tl.segments.length);
-    // 官方《演出段》三种视图：自由轨道 / 提词本 / 台本轨道（同一份段落数据）
-    const TVIEWS = [['free', '自由轨道'], ['cue', '提词本'], ['script', '台本轨道']];
-    const viewTabs = TVIEWS.map(([id, name]) => `<button data-avg-tlview="${id}" class="${A.tlView === id ? 'active' : ''}" title="官方演出视图：${name}">${name}</button>`).join('');
-    let bodyHTML;
-    if (A.tlView === 'cue') {
-      // 提词本：按剧本顺序每条一行，左读台词右对时间，标尺下方显示同时在动的对象数
-      const cues=laneSegs('perf');
-      const rows = blocks.filter(s=>s.frames>0).map((s) => {
-        const t = fmtTime(s.start, fps);
-        const text = s.parsed.type==='dialog' ? MW.plain(s.text).slice(0,42) : MW.CommandZh.show(s.raw).slice(0,42);
-        const active = A.selected.some((id) => (blockOf(id) || {}).line === s.line);
-        const density = cues.filter(x=>x.seg.start<=s.start && Math.max(x.seg.start+1,x.seg.end)>s.start).length;
-        const kindLabel = { dialog:'对白', narration:'旁白', note:'注释', scene:'场景', logic:'指令' }[s.kind] || '演出';
-        return `<div class="avg-cue-row ${active ? 'selected' : ''}" data-line="${s.line}"><span class="cue-t">${esc(t)}</span><span class="cue-kind">${esc(kindLabel)}</span><span class="cue-text">${esc(text)}</span><span class="cue-density" title="同时在动的对象">${density ? '●'.repeat(Math.min(density, 5)) : '—'}</span></div>`;
-      }).join('');
-      bodyHTML = `<div class="avg-tl-cue">${rows || `<div class="avg-empty">${esc(EMPTY.timeline)}</div>`}</div>`;
-    } else if (A.tlView === 'script') {
-      // 台本轨道：按出场说话人分轨，轨道由指令类型决定（官方：不能手动换轨）
-      const speakers = Object.create(null);
-      for(const {seg,label} of laneSegs('dialog'))(speakers[label]??=[]).push(seg);
-      bodyHTML = `<div class="avg-tl-script">${Object.keys(speakers).map((name) => `<div class="avg-script-lane"><div class="avg-script-head">${esc(name)}<span class="avg-badge">${speakers[name].length}</span></div><div class="avg-script-clips">${speakers[name].map((s) => {
-        const x0 = Math.round((s.start) * ppf);
-        const w = Math.max(5, Math.round(Math.max(s.end - s.start, 1) * ppf));
-        const active = A.selected.some((id) => (blockOf(id) || {}).line === s.line);
-        return `<div class="avg-clip ${active ? 'selected' : ''}" role="button" tabindex="0" data-line="${s.line}" style="left:${x0}px;width:${w}px" title="${esc(MW.plain(s.text || '').slice(0, 40))}">${esc(MW.plain(s.text || '').slice(0, 12))}</div>`;
-      }).join('')}</div></div>`).join('') || `<div class="avg-empty">${esc(EMPTY.timeline)}</div>`}</div>`;
-    } else {
-      bodyHTML = `<div class="avg-tl-body"><div class="avg-tl-gutter">${gutter}</div>
-        <div class="avg-tl-scroll" id="avgTlScroll"><div class="avg-tl-content" id="avgTlContent" style="width:${width}px;height:${rulerH + TL_LANES.length * laneH}px">
-          <div class="avg-tl-ruler" id="avgTlRuler" style="height:${rulerH}px">${ruler}</div>${lanes}
-          <div class="avg-playhead" id="avgPlayhead" style="left:0"></div>
-        </div></div></div>`;
-    }
-    timelineEl.innerHTML = `<div class="avg-tl-head"><b>演出时间轴</b><span class="avg-badge">${A.tlView === 'free' ? '六轨' : A.tlView === 'cue' ? '提词本' : '台本轨道'}</span>
-        <span class="avg-tlviews">${viewTabs}</span><span class="sp"></span>
-        <span id="avgTlHint" title="点击标尺定位 · Ctrl+滚轮锚点缩放 · 拖动片段改开始时间">点击标尺定位 · Ctrl+滚轮锚点缩放 · 拖动片段改开始时间</span>
-        </div>
-      <div class="avg-tl-main">${bodyHTML}</div>
-      ${noData ? `<div class="avg-empty">${esc(EMPTY.timeline)}</div>` : ''}`;
-    if (A.tlView === 'free') {
-      bindTimeline(); const scroll=$('#avgTlScroll',timelineEl);const x=S.time*ppf;
-      scroll.scrollTop=top;scroll.scrollLeft=wheelLeft??((x<left||x>left+scroll.clientWidth-12)?Math.max(0,x-scroll.clientWidth*.35):left);
-      wheelLeft=null;refreshRuler?.();
-    }
-  }
-  /** 官方演出段三种视图切换：状态持久化，切换保留选中与预览状态 */
-  function setTlView(v) {
-    if (!['free', 'cue', 'script'].includes(v) || v === A.tlView) return;
-    A.tlView = v;
-    try { localStorage.setItem('mw.avgTlView', v); } catch (e) {}
-    const names = { free: '自由轨道', cue: '提词本', script: '台本轨道' };
-    MW.toast(`演出视图：${names[v]}（选中与预览保持不变）`, 'ok', 1400);
-    renderTimeline();
-  }
-  function tickTimeline() {
-    const ph = $('#avgPlayhead', timelineEl);
-    if(ph&&S.tl){
-      const px=Math.round(S.time*MW.Timeline.zoom/S.tl.fps);ph.style.left=px+'px';
-      if(S.playing){const view=$('#avgTlScroll',timelineEl);if(view&&(px<view.scrollLeft||px>view.scrollLeft+view.clientWidth-30))view.scrollLeft=Math.max(0,px-view.clientWidth*.2);}
-    }
-    const sub = $('.avg-prev-sub', previewEl);
-    if (sub) { const badge = sub.querySelector('.avg-badge'); if (badge) badge.textContent = fmtTime(S.time, S.tl ? S.tl.fps : 30); }
-  }
-  function bindTimeline() {
-    const scroll = $('#avgTlScroll', timelineEl), content = $('#avgTlContent', timelineEl), ruler = $('#avgTlRuler', timelineEl);
-    if (!scroll || !content) return;
-    const unit=MW.Timeline.zoom,step=[1,2,5,10,15,30,60,120,300,600].find(s=>s*unit>=54)||600;
-    const draw=MW.Timeline.rulerWindow(scroll,ruler,(S.tl?.totalFrames||0)/(S.tl?.fps||30),step,unit,
-      sec=>`<div class="avg-tick" style="left:${Math.round(sec*unit)}px">${sec}s</div>`);
-    refreshRuler=draw;
-    const gutter=$('.avg-tl-gutter',timelineEl);scroll.addEventListener('scroll',()=>{gutter.scrollTop=scroll.scrollTop;draw();},{passive:true});
-    let anchor = null;
-    scroll.addEventListener('wheel', (e) => {
-      if (!(e.ctrlKey || e.metaKey) || !S.tl) return;
-      const rect = scroll.getBoundingClientRect();
-      const ppf = (MW.Timeline ? MW.Timeline.zoom : 64) / S.tl.fps;
-      anchor = (e.clientX - rect.left + scroll.scrollLeft) / Math.max(0.0001, ppf);
-    }, { capture: true, passive: true });
-    scroll.addEventListener('wheel', (e) => {
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        if (!S.tl) return;
-        if (MW.Timeline) MW.Timeline.setZoom((MW.Timeline.zoom || 64) * (e.deltaY > 0 ? 0.92 : 1.08));
-        if (anchor != null) {
-          const rect = scroll.getBoundingClientRect();
-          const ppf = MW.Timeline.zoom / S.tl.fps;
-          wheelLeft = Math.max(0, anchor * ppf - (e.clientX - rect.left));
-        }
-        anchor = null; renderTimeline();tickTimeline(); return;
-      }
-      if ((e.shiftKey || scroll.scrollHeight<=scroll.clientHeight) && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); scroll.scrollLeft += e.deltaY * (e.shiftKey ? 3 : 1); }
-    }, { passive: false });
-    if (ruler) ruler.addEventListener('pointerdown', (e) => {
-      const rect = content.getBoundingClientRect();
-      const ppf = (MW.Timeline ? MW.Timeline.zoom : 64) / (S.tl ? S.tl.fps : 30);
-      const frame = clamp(Math.round((e.clientX - rect.left) / Math.max(0.0001, ppf)), 0, Math.max(0, (S.tl ? S.tl.totalFrames : 0) - 1));
-      MW.pause(); MW.seekFrame(frame); tickTimeline();
-    });
-    timelineEl.querySelectorAll('.avg-clip').forEach((clip) => {
-      clip.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        const line = Number(clip.dataset.line);
-        const b = blockByLine(line);
-        if (A.debug || MW.TrackState.isLocked(MW.stmtOfLine(line)?.track)) return;
-        MW.pause();
-        // 机位附在台词上。点开调整切入点，不把对应的整句对白意外拖走。
-        if(clip.dataset.lane==='camera'&&MW.Rig.get(line)){
-          MW.selectLine(line);MW.Rig.edit(line);return;
-        }
-        clip.setPointerCapture(e.pointerId);
-        const startX = e.clientX; let moved = false;
-        const move = (ev) => { if (Math.abs(ev.clientX - startX) > 3) { moved = true; clip.style.transform = `translateX(${ev.clientX - startX}px)`; } };
-        const up = (ev) => {
-          clip.releasePointerCapture(e.pointerId);
-          clip.removeEventListener('pointermove', move); clip.removeEventListener('pointerup', up);
-          if (moved) {
-            const ppf = (MW.Timeline ? MW.Timeline.zoom : 64) / (S.tl ? S.tl.fps : 30);
-            const delta = Math.round((ev.clientX-startX) / Math.max(0.0001, ppf));
-            clip.style.transform='';
-            if (delta) MW.Timeline.moveLineStart(line,delta).then(()=>MW.AVG.enter());
-          } else if(b){MW.selectLine(line);MW.AVG.enter();}
-        };
-        clip.addEventListener('pointermove', move); clip.addEventListener('pointerup', up);
-        clip.onpointercancel=()=>{clip.removeEventListener('pointermove',move);clip.removeEventListener('pointerup',up);clip.style.transform='';};
-      });
-      clip.addEventListener('dblclick', () => { if (clip.dataset.lane === 'camera'&&!MW.Rig.get(+clip.dataset.line)) setPerf(true); });
-    });
+  /** 兼容旧链接 ?avgtlview=；演出时间轴已移除，保留无害入口 */
+  function setTlView() {
+    return false;
   }
 
   /* ---------------- 选择 / 联动 ---------------- */
@@ -708,26 +587,21 @@
       if (a >= 0 && z >= 0) A.selected = list.slice(Math.min(a, z), Math.max(a, z) + 1);
       else A.selected = [id];
     } else A.selected = [id];
+    if(opts.add&&!A.selected.includes(id)){
+      const keep=blockOf(A.selected.at(-1));
+      A.anchor=A.preview.blockId=keep?.id||'';
+      if(keep)MW.selectLine(keep.line,{seek:false});
+      renderSoon();return;
+    }
     A.anchor = id; A.preview.blockId = id;
     if(!searchText)followLine(b);
     MW.selectLine(b.line, { seek: !opts.noSeek });
     renderSoon();
-    if (!opts.noSeek) tickTimeline();
+    if (!opts.noSeek) updatePreviewTime();
   }
   let e_shift = false;
   document.addEventListener('keydown', (e) => { e_shift = e.shiftKey; }, true);
   document.addEventListener('keyup', (e) => { e_shift = e.shiftKey; }, true);
-
-  const scheduleStageSync = debounce(() => {
-    if (S.mode !== 'avg') return;
-    const b = blockOf(A.preview.blockId) || blockByLine(S.selection.line);
-    if (!b) return;
-    const st = $('#avgSyncStatus'); if (st) st.textContent = '预览同步中…';
-    try { MW.selectLine(b.line, { seek: true }); } catch (e) {}
-    if (S.currentView) A.preview.view = S.currentView;
-    setTimeout(() => { const s = $('#avgSyncStatus'); if (s) s.textContent = A.debug ? '调试快照' : '预览就绪'; }, 160);
-    renderPreviewChrome(); tickTimeline();
-  }, 120);
 
   /* ---------------- 卡片编辑：增删改 / 复制粘贴 / 批量 ---------------- */
   function writeText(line, text) {
@@ -751,22 +625,32 @@
       for(const b of sel) {
         const raw=a[b.line-1], d=MW.dialogParts(raw);
         let next=raw;
-        if(prop==='speaker' && d && value.trim()) next=raw.replace(/^\[[^\]]+\]/,()=>`[${value.replaceAll('、',',')}]`);
+        if(prop==='speaker' && value.trim()) {
+          const who = MW.ScriptCard.normalizeSpeakers(value);
+          if (who) next = raw.replace(/^(\s*)\[[^\]]+\]/, (_, lead) => `${lead}[${who}]`);
+        }
         else if(prop==='text' && d) next=d.prefix+value+d.suffix;
+        else if(prop==='method'&&d){
+          const head=MW.SoundMagic.split(raw);
+          next=head.head+head.audio.map(a=>a.tag).join('')+(value?`<${value}>`:'')+head.colon+head.suffix;
+        }
         else if(prop==='method') next=raw.replace(/^(\[[^\]]+\]|<(?:background|bubble|animation)>)(?:<[^>]+>)?:/,(_,prefix)=>prefix+(value?`<${value}>`:'')+':');
         else if(prop==='effect' && d) next=d.prefix+d.text+(value?`<${value}>`:'')+d.suffix.replace(/^(?:<[^>]+>)+/,'');
         else if(prop==='target' && b.kind==='scene') next=raw.slice(0,raw.indexOf(':')+1)+value;
         else if(prop==='raw' && b.kind===sel[0].kind) next=value;
         a[b.line-1]=next;
       }
-    },'修改卡片属性');rebuildSoon();
+    },'修改卡片属性',{relocate:n=>n});rebuildSoon();
   }
   function deleteSelected() {
     if (A.debug) return MW.toast('调试快照中：写操作已禁用', 'warn');
     const lines = A.selected.map(blockOf).filter(Boolean).map((b) => b.line).sort((a, b) => b - a);
     if (!lines.length) return;
     const commit = () => {
-      MW.mutateScript(a=>{lines.forEach(l=>a.splice(l-1,1))},'删除选中卡片',{select:Math.min(...lines)});
+      const removed=new Set(lines), positions=[0];
+      let next=0;
+      for(let n=1,length=S.doc.rgl.split('\n').length;n<=length;n++) positions[n]=removed.has(n)?0:++next;
+      MW.mutateScript(a=>{lines.forEach(l=>a.splice(l-1,1))},'删除选中卡片',{select:Math.min(...lines),relocate:n=>positions[n]});
       A.selected = []; A.anchor = 0;
       buildModel(); render();
       MW.toast(`已删除 ${lines.length} 张卡片 · Ctrl+Z 可撤销`);
@@ -792,7 +676,7 @@
     buildModel(); render();
   }
   function copyBlocks(cut) {
-    clipboard = A.selected.map(blockOf).filter(Boolean).map((b) => ({ raw: b.raw, line: b.line }));
+    clipboard = A.selected.map(blockOf).filter(Boolean).sort((a,b)=>a.line-b.line).map((b) => ({ raw: b.raw, line: b.line, overrides: MW.clone(MW.getOv(b.line)) }));
     if (!clipboard.length) return;
     if (cut) deleteSelected();
     MW.toast(`${cut ? '已剪切' : '已复制'} ${clipboard.length} 张卡片`);
@@ -802,7 +686,7 @@
     if (!clipboard.length) return;
     const anchor = blockByLine(S.selection.line) || blockOf(A.anchor || A.preview.blockId);
     let at = anchor ? anchor.line : Math.max(1, (S.doc.rgl || '').split('\n').length - 1);
-    MW.mutateScript(a=>{a.splice(at,0,...clipboard.map(c=>c.raw))},'粘贴卡片',{select:at+1});
+    MW.mutateScript(a=>{a.splice(at,0,...clipboard.map(c=>MW.copyScriptLine(c.raw)))},'粘贴卡片',{select:at+1,relocate:n=>n>at?n+clipboard.length:n,afterApply:()=>clipboard.forEach((c,i)=>MW.cloneLineOverrideTo(at+i+1,c.overrides))});
     buildModel(); render(); MW.toast(`已粘贴 ${clipboard.length} 张卡片到锚点后`);
   }
   function navBlock(dir) {
@@ -814,7 +698,7 @@
     selectBlock(list[i].id);
     const safeId = (window.CSS && CSS.escape) ? CSS.escape(list[i].id) : list[i].id.replace(/["\\]/g, '');
     const el = blocksEl.querySelector(`[data-blk="${safeId}"]`);
-    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    revealIn($('.avg-block-list',blocksEl),el);
   }
   function toastUndo(msg, undo) {
     const root = $('#toastRoot'); if (!root) return MW.toast(msg);
@@ -922,6 +806,7 @@
     };
     showMenu(x, y, [
       { label: start ? `预览第 ${start} 行画面` : '预览当帧画面', disabled: !start, run: () => start && MW.Stage?.showLinePreview?.(start, { x: x + 12, y: y + 8, pinned: true }) },
+      { label: '定位剧本位置', disabled: !start, run: () => start && MW.locateScriptLine?.(start) },
       { sep: true },
       {label:block?'解散演出段（保留内容）':`第 ${start}–${end} 行包成演出段`,disabled:!block && overlap,run:toggleGroup},
       { label: n > 1 ? `已选 ${n} 个 · 批量删除` : '删除卡片', run: deleteSelected },
@@ -952,7 +837,7 @@
   function treeMenu(x, y, id) {
     const ch = chapterOf(id); const fr = fragmentOf(id);
     showMenu(x, y, [
-      { label: ch ? (ch.disabled ? '启用此章' : '禁用此章') : '禁用所属章', run: () => toggleChapter(ch ? ch.id : fr.chapterId) },
+      { label: ch ? (ch.disabled ? '启用此剧本' : '禁用此剧本') : '禁用所属剧本', run: () => toggleChapter(ch ? ch.id : fr.chapterId) },
       { label: '新建片段', run: () => newFragment(ch ? ch.id : fr.chapterId) },
       { label: '用所选新建目录', run: newFolder },
       { sep: true },
@@ -977,7 +862,7 @@
   function newFolder() {
     const line=Math.min(...A.selected.map(blockOf).filter(Boolean).map(b=>b.line));
     if(!Number.isFinite(line))return MW.toast('先选中一条内容','warn');
-    MW.insertLineBefore(line,'#s 新章节','从所选位置新建章节').then(()=>MW.AVG.enter());
+    MW.insertLineBefore(line,'#s 新剧本','从所选位置新建剧本').then(()=>MW.AVG.enter());
   }
 
   function cycleView(dir = 1) {
@@ -1080,7 +965,7 @@
   }
   function updateDebugChrome() {
     const debugText = A.debug
-      ? `调试中 · ${(chapterOf(A.chapterId) || {}).title || '全章'} / ${(fragmentOf(A.fragmentId) || {}).title || '全片'} · ${fmtTime(S.tl ? S.tl.totalFrames : 0, S.tl ? S.tl.fps : 30)}`
+      ? `调试中 · ${(chapterOf(A.chapterId) || {}).title || '全部剧本'} / ${(fragmentOf(A.fragmentId) || {}).title || '全片'} · ${fmtTime(S.tl ? S.tl.totalFrames : 0, S.tl ? S.tl.fps : 30)}`
       : '';
     // 写在 body 上，main.js 的 updateChrome 后续覆盖时也能读回（避免异步顺序导致文案丢失）
     document.body.dataset.avgStatus = debugText;
@@ -1151,7 +1036,7 @@
       } else setDebug(!A.debug); // F5 进入/退出调试
       return true;
     }
-    // Ctrl+F / Ctrl+P：聚焦章节树搜索（官方"顶部搜索"在 Story 编辑器内查找卡片/资源）
+    // Ctrl+F / Ctrl+P：聚焦剧本树搜索（官方"顶部搜索"在 Story 编辑器内查找卡片/资源）
     if (mod && (k === 'f' || k === 'p')) {
       e.preventDefault();
       const inp = $('#avgSearch'); if (inp) inp.focus();
@@ -1206,7 +1091,7 @@
       if (e.target.closest('[data-avg-act="insert"]')) { const r = treeEl.getBoundingClientRect(); openInsertMenu(r.left + 12, r.top + 90); return; }
       if (e.target.closest('[data-avg-act="new-chapter"]')) {
         const at = (S.doc.rgl || '').split('\n').length;
-        MW.insertLine(at, '#s 新章节', '新建章节').then(() => { buildModel();const ch=chapters.at(-1);openTab('chapter',ch.id,ch.title); MW.toast('已新建章节，可在检查器里改名', 'ok', 1600); });
+        MW.insertLine(at, '#s 新剧本', '新建剧本').then(() => { buildModel();const ch=chapters.at(-1);openTab('chapter',ch.id,ch.title); MW.toast('已新建剧本，可在检查器里改名', 'ok', 1600); });
         return;
       }
       if (e.target.closest('[data-avg-act="stage"]')) {
@@ -1218,6 +1103,21 @@
       if (x) { closeTab(x.dataset.close); return; }
       const fr = e.target.closest('[data-fr]');
       if (fr) { searchText=''; openTab('fragment', fr.dataset.fr, fragmentOf(fr.dataset.fr).title); return; }
+      const sc = e.target.closest('[data-script]');
+      if (sc) {
+        const name = sc.dataset.script;
+        const epName = (S.source && S.source.episode) || (S.doc && S.doc.meta && S.doc.meta.name) || '当前剧本';
+        if (name === epName) {
+          const ch = chapters[0];
+          if (ch) openTab('chapter', ch.id, ch.title);
+        } else if (window.MWEcho && window.MWEcho.openScript) {
+          S.ui.pendingScriptReveal = name;
+          Promise.resolve(window.MWEcho.openScript(name)).then(() => { if (MW.AVG && MW.AVG.enter) MW.AVG.enter(); });
+        } else {
+          MW.toast('请在普通模式里切换到该剧本', 'warn');
+        }
+        return;
+      }
       const ch = e.target.closest('[data-ch]');
       if (ch) {
         if (e.shiftKey || e.ctrlKey || e.metaKey) { ch.classList.toggle('selected'); return; }
@@ -1230,13 +1130,34 @@
     });
     treeEl.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
-      const fr = e.target.closest('[data-fr]'); const ch = e.target.closest('[data-ch]');
+      const fr = e.target.closest('[data-fr]'); const ch = e.target.closest('[data-ch]'); const sc = e.target.closest('[data-script]');
       if (fr) openTab('fragment', fr.dataset.fr, fr.textContent.trim());
+      else if (sc) sc.click();
       else if (ch) openTab('chapter', ch.dataset.ch, ch.textContent.trim());
     });
 
+    blocksEl.addEventListener('wheel',()=>{revealBlock=false;},{passive:true});
     blocksEl.addEventListener('click', (e) => {
       if(e.target.id==='avgDebugMirror')return MW.togglePlay();
+      const cardAct = e.target.closest('[data-avg-card-act]');
+      if (cardAct) {
+        e.preventDefault(); e.stopPropagation();
+        if (A.debug) return;
+        const blk = cardAct.closest('[data-blk]');
+        const b = blk && blockByLine(Number(blk.dataset.line));
+        if (!b) return;
+        if (!A.selected.includes(b.id)) {
+          A.selected = [b.id]; A.anchor = A.preview.blockId = b.id;
+          if (!searchText) followLine(b);
+          MW.selectLine(b.line, { seek: false });
+          renderSoon();
+        }
+        const kind = cardAct.dataset.avgCardAct;
+        if (kind === 'up') moveBlock(-1);
+        else if (kind === 'down') moveBlock(1);
+        else { const r = cardAct.getBoundingClientRect(); blockMenu(r.left, r.bottom || r.top); }
+        return;
+      }
       const act = e.target.closest('[data-avg-act]');
       if (act) {
         const k = act.dataset.avgAct;
@@ -1262,15 +1183,26 @@
       if (blk && !e.target.matches('input,textarea,button,summary,pre')) selectBlock(blk.dataset.blk, { add: e.ctrlKey || e.metaKey, range: e.shiftKey });
     });
     blocksEl.addEventListener('focusin',e=>{
-      const line=Number(e.target.dataset.edit);if(!line)return;
+      const line=Number(e.target.dataset.edit||e.target.dataset.editRaw);if(!line)return;
       const b=blockByLine(line);if(!b)return;
       A.selected=[b.id];A.anchor=A.preview.blockId=b.id;
       if(S.selection.line!==line)MW.selectLine(line);
       $$('[data-blk]',blocksEl).forEach(el=>el.classList.toggle('selected',el.dataset.blk===b.id));renderInspector();
     });
-    blocksEl.addEventListener('focusout',e=>{if(e.target.dataset.edit) rebuildSoon()});
+    blocksEl.addEventListener('focusout',e=>{if(e.target.dataset.edit||e.target.dataset.editRaw) rebuildSoon()});
     function editDialogue(e) {
       if (e.isComposing) return;
+      const rawEl = e.target.closest('[data-edit-raw]');
+      if (rawEl) {
+        if (A.debug) return;
+        const line = Number(rawEl.dataset.editRaw);
+        const b = blockByLine(line); if (!b) return;
+        if (rawEl.value !== MW.getLine(line)) {
+          MW.replaceLine(line, rawEl.value, '编辑原文');
+          rebuildSoon();
+        }
+        return;
+      }
       const el = e.target.closest('[data-edit]'); if (!el) return;
       const b = blockByLine(Number(el.dataset.edit)); if (!b) return;
       if(/[\r\n]/.test(el.value)){const at=el.selectionStart;el.value=el.value.replace(/\r?\n/g,'^');el.setSelectionRange(at,at);}
@@ -1286,7 +1218,7 @@
     });
     blocksEl.addEventListener('keydown', (e) => {
       if (e.isComposing || e.keyCode===229) return;
-      if (e.key === 'Enter' && e.target.matches('[data-blank]')) { e.preventDefault(); e.target.blur(); }
+      if (e.key === 'Enter' && (e.target.matches('[data-blank]') || e.target.matches('[data-edit-raw]'))) { e.preventDefault(); e.target.blur(); }
     });
     blocksEl.addEventListener('dblclick', (e) => {
       if(e.target.closest('input,textarea,button,summary,details'))return;
@@ -1307,6 +1239,10 @@
       const act = e.target.closest('[data-avg-act]');
       if (!act) return;
       const k = act.dataset.avgAct;
+      if(k==='magic'&&b&&!A.debug){
+        const rows=A.selected.map(blockOf).filter(Boolean).map(item=>item.line);
+        return MW.SoundStudio.open(Math.min(...rows),Math.max(...rows),null,new Set(rows));
+      }
       if(k==='edit-fx' && b && !A.debug)return MW.Perf.editLine(b.line);
       if (k === 'expression' && b && !A.debug) { MW.selectLine(b.line, { seek: false }); MW.CharStage.openCharStudio(b.parsed.speakers[0]?.name); }
       else if (k === 'debug-stop') setDebug(false);
@@ -1315,6 +1251,8 @@
       else if (k === 'paste-prop') pasteProps();
     });
     inspectorEl.addEventListener('change', (e) => {
+      const fade=e.target.closest('[data-avg-fade]');
+      if(fade){const b=blockOf(A.selected[0]);if(b&&!A.debug)MW.setLineFade(b.line,Number(fade.value));return;}
       const el = e.target.closest('[data-prop]'); if (!el) return;
       applyProp(el.dataset.prop, el.value);
     });
@@ -1325,31 +1263,38 @@
       if (act.dataset.avgAct === 'perf') setPerf(true);
       if (act.dataset.avgAct === 'perf-exit') setPerf(false);
     });
-    // 演出段三视图切换（官方：自由轨道 / 提词本 / 台本轨道）
-    timelineEl.addEventListener('click', (e) => {
-      if(e.target.closest('[data-avg-act="perf-exit"]'))return setPerf(false);
-      const vt = e.target.closest('[data-avg-tlview]');
-      if (vt) { setTlView(vt.dataset.avgTlview); return; }
-      const row = e.target.closest('.avg-cue-row');
-      if (row && row.dataset.line) { selectBlock('blk-' + row.dataset.line, { noSeek: false }); return; }
-      const clip = e.target.closest('.avg-clip');
-      if (clip && clip.dataset.line && !clip.dataset.lane) { selectBlock('blk-' + clip.dataset.line, { noSeek: false }); }
-    });
 
     MW.on('compiled', () => { appendShortcuts(); if (S.mode==='avg'&&!isTypingInAvg()) { buildModel(); renderSoon();setTimeout(() => updateDebugChrome(), 0); } });
-    MW.on('doc', () => { if (S.mode === 'avg' && !isTypingInAvg()) { buildModel(); renderSoon(); } });
-    MW.on('selection', () => {
+    MW.on('doc', change => {
+      if(S.mode!=='avg'||isTypingInAvg())return;
+      buildModel();
+      if(change?.history){
+        const b=blockByLine(S.selection.line);
+        A.selected=change.avgSelection?.slice()??(b?[b.id]:[]);
+        A.anchor=A.preview.blockId=b?.id||A.selected[0]||'';revealBlock=false;
+        if(!searchText)followLine(b);
+      }
+      renderSoon();
+    });
+    MW.on('selection', event => {
       if (S.mode !== 'avg' || isTypingInAvg()) return;
       const b = blockByLine(S.selection.line);
       if(b&&!A.selected.includes(b.id)){
         if(searchText&&!visibleBlocks().some(x=>x.id===b.id))searchText='';
         if(!searchText)followLine(b);
+        revealBlock=event?.reveal!==false;
         A.selected=[b.id]; A.anchor=A.preview.blockId=b.id;renderSoon();
       }
     });
-    MW.on('tick', () => { if (S.mode === 'avg') { A.preview.frame = S.time; tickTimeline(); } });
+    MW.on('tick', () => { if (S.mode === 'avg') { A.preview.frame = S.time; updatePreviewTime(); } });
     MW.on('stage-drawn', () => { if (S.mode === 'avg') paintMirror(); });
     MW.on('command-language', () => { if (S.mode==='avg') { buildModel(); renderSoon(); } });
+    MW.on('script-selected', (info) => {
+      const ep = info && info.episode;
+      if (!ep && !(S.mode === 'normal')) return;
+      if (S.ui) S.ui.pendingScriptReveal = ep || ((S.source && S.source.episode) || '');
+      if (S.mode === 'avg') renderSoon();
+    });
     MW.on('mode', () => renderSoon());
     document.addEventListener('keydown', (e) => { if (S.mode === 'avg' && e.altKey && String(e.key).toLowerCase() === 'v') {} });
   }
@@ -1358,8 +1303,8 @@
   function init() {
     root = $('#avgStudio'); if (!root) return;
     treeEl = $('#avgTree'); blocksEl = $('#avgBlocks'); previewEl = $('#avgPreview');
-    inspectorEl = $('#avgInspector'); timelineEl = $('#avgTimeline');
-    if (!treeEl || !blocksEl || !previewEl || !inspectorEl || !timelineEl) return;
+    inspectorEl = $('#avgInspector');
+    if (!treeEl || !blocksEl || !previewEl || !inspectorEl) return;
     appendShortcuts();
     buildModel();
     // 恢复上次片段
@@ -1378,12 +1323,14 @@
 
   MW.AVG = {
     init,
-    enter: () => {
+    enter: (preserve=false) => {
       if (!built) init();
       buildModel();
+      if(preserve){revealBlock=false;render();startMirror();return;}
       searchText='';
       const shared = blockByLine(S.selection.line);
       if (shared) {
+        revealBlock=A.preview.blockId!==shared.id;
         A.selected = [shared.id]; A.anchor = shared.id; A.preview.blockId = shared.id;
         followLine(shared);
       }
@@ -1400,11 +1347,16 @@
         const first = list.find((b) => { const s = MW.segmentOfLine(b.line); return s && s.frames > 0 && s.kind === 'dialog' && s.scene && s.scene.background; })
           || list.find((b) => { const s = MW.segmentOfLine(b.line); return s && s.scene && s.scene.background; })
           || list.find((b) => b.frames > 0);
-        if (first) { A.selected = [first.id]; A.anchor = first.id; A.preview.blockId = first.id; scheduleStageSync(); }
+        if (first) { A.selected = [first.id]; A.anchor = first.id; A.preview.blockId = first.id; MW.selectLine(first.line); }
       }
       render(); startMirror();
     },
     exit: () => { closeMenus(); A.perfFullscreen=false; A.debug=false;document.body.dataset.avgView='script';root.style.display='none'; },
+    selectRange(start,end,chosen){
+      buildModel();const first=blockByLine(start);if(!first)return;
+      A.selected=blocks.filter(b=>chosen?chosen.has(b.line):b.line>=start&&b.line<=end).map(b=>b.id);
+      A.anchor=A.preview.blockId=first.id;followLine(first);renderSoon();
+    },
     setDebug, setPerf, setLayout, setView, cycleView, handleKey, handleEsc,
     openInsertMenu: (x, y) => { if (S.mode === 'avg' && built) openInsertMenu(x, y); },
     setTlView,

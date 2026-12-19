@@ -215,7 +215,7 @@ pub fn parse_rich(text: &str) -> Vec<TextSpan> {
     parse_rich_with_glyphs(text, None)
 }
 
-/// 在 RichText 模式下同时解析 `[iconKey]` 内联图文替换（未映射时占位 `\u{3000}`）。
+/// 在 RichText 模式下同时解析 `[iconKey]` 内联图文替换（只替换 glyphs 表里登记过的键；未登记的原样保留为文本）。
 pub fn parse_rich_with_glyphs(
     text: &str,
     glyphs: Option<&std::collections::BTreeMap<String, String>>,
@@ -240,33 +240,37 @@ pub fn parse_rich_with_glyphs(
                     i = rel + 1;
                     continue;
                 }
+                let inner = &tag_str[1..tag_str.len() - 1];
+                // Echo RichText.draw：手动换行标签 [p]/[n]/[r]/[#] 与 [^] 不依赖图标表。
+                match inner {
+                    "^" => {
+                        i = rel + 1;
+                        continue;
+                    }
+                    "p" | "n" | "r" | "#" => {
+                        buf.push('\n');
+                        i = rel + 1;
+                        continue;
+                    }
+                    _ => {}
+                }
                 if let Some(map) = glyphs {
-                    let inner = &tag_str[1..tag_str.len() - 1];
-                    match inner {
-                        "^" => {
-                            i = rel + 1;
-                            continue;
+                    // 只有明确登记过的图标键才替换为图标；未登记的 `[xxx]` 是原文，
+                    // 不能吞成空白占位（AVG/剧本里的方括号文本必须正常展示）。
+                    if !inner.is_empty()
+                        && inner.chars().all(|c| c.is_alphanumeric() || c == '_')
+                        && map.contains_key(inner)
+                    {
+                        if !buf.is_empty() {
+                            cur.text = std::mem::take(&mut buf);
+                            spans.push(cur.clone());
                         }
-                        "p" | "n" | "r" | "#" => {
-                            buf.push('\n');
-                            i = rel + 1;
-                            continue;
-                        }
-                        _ if !inner.is_empty()
-                            && inner.chars().all(|c| c.is_alphanumeric() || c == '_') =>
-                        {
-                            if !buf.is_empty() {
-                                cur.text = std::mem::take(&mut buf);
-                                spans.push(cur.clone());
-                            }
-                            let mut icon_span = cur.clone();
-                            icon_span.text = "\u{3000}".into();
-                            icon_span.icon = Some(map.get(inner).cloned().unwrap_or_default());
-                            spans.push(icon_span);
-                            i = rel + 1;
-                            continue;
-                        }
-                        _ => {}
+                        let mut icon_span = cur.clone();
+                        icon_span.text = "\u{3000}".into();
+                        icon_span.icon = map.get(inner).cloned();
+                        spans.push(icon_span);
+                        i = rel + 1;
+                        continue;
                     }
                 }
             }
@@ -321,9 +325,155 @@ fn apply_tag(span: &mut TextSpan, tag: &StyleTag) {
     }
 }
 
+/// 气泡文本切片（对齐 Echo Text/RichText 手动换行规则）：
+/// - 普通 Text：开头 `^` 表示手动换行模式并去掉该字符，`#` 是换行符；
+/// - RichText：只识别 `[p]/[n]/[r]/[#]/[^]` 标签。
+pub fn echo_spans(
+    text: &str,
+    is_rich: bool,
+    glyphs: Option<&std::collections::BTreeMap<String, String>>,
+) -> Vec<TextSpan> {
+    if is_rich {
+        return parse_rich_with_glyphs(text, glyphs);
+    }
+    let stripped = text.strip_prefix('^').unwrap_or(text);
+    let normalized = stripped.replace('#', "\n");
+    parse_rich_with_glyphs(&normalized, None)
+}
+
+const ECHO_AVOID_START: &[char] = &[',', '.', '?', '!', '，', '。', '？', '！', '、'];
+const ECHO_AVOID_END: &[char] = &['<', '(', '[', '《', '（', '【', '“'];
+
+/// 对齐 Echo `Text.draw()` 的纯文本分行：
+/// - 手动换行：文本含 `#` 或开头为 `^` 时，去掉开头 `^` 后按 `#` 拆分，不再按 `line_limit` 折行；
+/// - 自动折行：按字符数（Python `len`）每 `line_limit` 个字符一行，并复刻
+///   `SymbolAvoidStart`（行首标点挪回上一行）与 `SymbolAvoidEnd`（行尾开括号挪到下一行）；
+/// - `line_limit == 0` 时按不折行处理（原版会死循环，这里做安全兜底）。
+pub fn echo_text_lines(text: &str, line_limit: usize) -> Vec<String> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    if text.contains('#') || text.starts_with('^') {
+        let body = text.strip_prefix('^').unwrap_or(text);
+        return body.split('#').map(str::to_string).collect();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    if line_limit == 0 || chars.len() <= line_limit {
+        return vec![text.to_string()];
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut rest = chars;
+    while !rest.is_empty() {
+        if ECHO_AVOID_START.contains(&rest[0]) {
+            if let Some(last) = lines.last_mut() {
+                last.push(rest[0]);
+                rest.remove(0);
+                if rest.is_empty() {
+                    break;
+                }
+            }
+        }
+        let take = line_limit.min(rest.len());
+        let mut this_line: Vec<char> = rest[..take].to_vec();
+        if this_line.is_empty() {
+            break;
+        }
+        let mut advance = take;
+        if this_line.len() > 1 && ECHO_AVOID_END.contains(this_line.last().unwrap()) {
+            this_line.pop();
+            advance = this_line.len();
+        }
+        lines.push(this_line.into_iter().collect());
+        rest.drain(..advance);
+    }
+    lines
+}
+
+fn same_span_style(a: &TextSpan, b: &TextSpan) -> bool {
+    a.bold == b.bold
+        && a.italic == b.italic
+        && a.underline == b.underline
+        && a.strike == b.strike
+        && a.fg == b.fg
+        && a.bg == b.bg
+        && a.font_size == b.font_size
+}
+
+fn push_span(line: &mut Vec<TextSpan>, span: TextSpan) {
+    if let Some(last) = line.last_mut() {
+        if last.icon.is_none() && span.icon.is_none() && same_span_style(last, &span) {
+            last.text.push_str(&span.text);
+            return;
+        }
+    }
+    line.push(span);
+}
+
+/// 对齐 Echo `RichText.draw()` 的富文本分行（保留样式与图标片段）：
+/// - `[p]/[n]/[r]/[#]`（解析为换行）进入手动换行模式，不按字符数折行；
+/// - 其余情况按字符数每 `line_limit` 个单元换行，图标占 1 个单元；
+/// - 样式标签跨行延续；返回每行的 `TextSpan` 序列。
+pub fn echo_rich_lines(
+    text: &str,
+    glyphs: Option<&std::collections::BTreeMap<String, String>>,
+    line_limit: usize,
+) -> Vec<Vec<TextSpan>> {
+    let spans = parse_rich_with_glyphs(text, glyphs);
+    let manual = ["[p]", "[n]", "[r]", "[#]"].iter().any(|t| text.contains(t));
+    let mut lines: Vec<Vec<TextSpan>> = Vec::new();
+    let mut line: Vec<TextSpan> = Vec::new();
+    let mut count = 0usize;
+    let wrap = |count: usize| !manual && line_limit > 0 && count >= line_limit;
+    for sp in spans {
+        if sp.icon.is_some() {
+            if wrap(count) {
+                lines.push(std::mem::take(&mut line));
+                count = 0;
+            }
+            push_span(&mut line, sp);
+            count += 1;
+            if wrap(count) {
+                lines.push(std::mem::take(&mut line));
+                count = 0;
+            }
+            continue;
+        }
+        for ch in sp.text.chars() {
+            if ch == '\n' {
+                lines.push(std::mem::take(&mut line));
+                count = 0;
+                continue;
+            }
+            if wrap(count) {
+                lines.push(std::mem::take(&mut line));
+                count = 0;
+            }
+            let mut cell = sp.clone();
+            cell.text = ch.to_string();
+            push_span(&mut line, cell);
+            count += 1;
+            if wrap(count) {
+                lines.push(std::mem::take(&mut line));
+                count = 0;
+            }
+        }
+    }
+    if !line.is_empty() || count > 0 {
+        lines.push(line);
+    }
+    lines
+}
+
 /// 去掉所有标记，得到纯文本（用于时长估算与导出兼容）
 pub fn plain_text(text: &str) -> String {
     parse_rich(text).into_iter().map(|s| s.text).collect()
+}
+
+/// Echo SRT/字幕文本清洗：`RE_label.sub('', text).replace('^','').replace('#','')`。
+pub fn echo_plain_text(text: &str) -> String {
+    let re = crate::timeline::echo_label_regex();
+    let stripped = re.replace_all(text, "");
+    stripped.replace(['^', '#'], "")
 }
 
 #[cfg(test)]
@@ -398,5 +548,94 @@ mod tests {
             ]
         );
         assert!(spans.iter().any(|s| s.bold && s.text == "Go"));
+    }
+
+    #[test]
+    fn unknown_square_bracket_text_is_not_swallowed_by_glyph_map() {
+        use std::collections::BTreeMap;
+        let mut glyphs = BTreeMap::new();
+        glyphs.insert("heart".to_string(), "@/icons/heart.png".to_string());
+        let plain: String = parse_rich_with_glyphs("正文 [xxx,xxx] 与 [unknown] 保留", Some(&glyphs))
+            .into_iter()
+            .map(|s| s.text)
+            .collect();
+        assert_eq!(plain, "正文 [xxx,xxx] 与 [unknown] 保留");
+        let mixed: String = parse_rich_with_glyphs("前[heart]后[unknown]尾", Some(&glyphs))
+            .into_iter()
+            .map(|s| s.text)
+            .collect();
+        assert_eq!(mixed, "前\u{3000}后[unknown]尾");
+    }
+
+    #[test]
+    fn echo_spans_manual_line_breaks() {
+        let plain: String = echo_spans("^第一行#第二行", false, None)
+            .into_iter()
+            .map(|s| s.text)
+            .collect();
+        assert_eq!(plain, "第一行\n第二行");
+        // RichText：方括号手动换行标签不依赖图标表。
+        let rich: String = echo_spans("甲[p]乙[#]丙", true, None)
+            .into_iter()
+            .map(|s| s.text)
+            .collect();
+        assert_eq!(rich, "甲\n乙\n丙");
+    }
+
+    #[test]
+    fn echo_text_lines_matches_echo_manual_and_kinsoku_rules() {
+        assert!(echo_text_lines("", 5).is_empty());
+        assert_eq!(echo_text_lines("abc", 5), vec!["abc"]);
+        assert_eq!(echo_text_lines("abcdef", 5), vec!["abcde", "f"]);
+        // 手动换行优先，且不再按 line_limit 自动折行。
+        assert_eq!(echo_text_lines("^abcdef#gh", 2), vec!["abcdef", "gh"]);
+        assert_eq!(echo_text_lines("ab#cd", 1), vec!["ab", "cd"]);
+        // Echo SymbolAvoidStart：行首标点挪回上一行。
+        assert_eq!(echo_text_lines("abcd，ef", 4), vec!["abcd，", "ef"]);
+        assert_eq!(echo_text_lines("12345!67", 5), vec!["12345!", "67"]);
+        // Echo SymbolAvoidEnd：行尾开括号挪到下一行（本行少一个字）。
+        assert_eq!(echo_text_lines("abc（def", 4), vec!["abc", "（def"]);
+        assert_eq!(echo_text_lines("12a[345", 4), vec!["12a", "[345"]);
+        // Echo 对 line_limit=0 会死循环，这里安全地按不折行处理。
+        assert_eq!(echo_text_lines("abcdef", 0), vec!["abcdef"]);
+    }
+
+    #[test]
+    fn echo_rich_lines_wraps_by_char_count_and_keeps_styles() {
+        let lines = echo_rich_lines("abcdef", None, 4);
+        let text: Vec<String> = lines
+            .iter()
+            .map(|l| l.iter().map(|s| s.text.as_str()).collect())
+            .collect();
+        assert_eq!(text, vec!["abcd", "ef"]);
+
+        // 手动换行标签：不按 limit 自动折行。
+        let lines = echo_rich_lines("甲乙[p]丙丁[#]戊", None, 2);
+        let text: Vec<String> = lines
+            .iter()
+            .map(|l| l.iter().map(|s| s.text.as_str()).collect())
+            .collect();
+        assert_eq!(text, vec!["甲乙", "丙丁", "戊"]);
+
+        // 样式跨行延续；图标按 1 个字符单元计。
+        use std::collections::BTreeMap;
+        let mut glyphs = BTreeMap::new();
+        glyphs.insert("heart".to_string(), "@/heart.png".to_string());
+        let lines = echo_rich_lines("[b]abcd[/b][heart]x", Some(&glyphs), 3);
+        assert!(lines[0].iter().all(|s| s.icon.is_none()));
+        assert_eq!(
+            lines[0]
+                .iter()
+                .map(|s| s.text.as_str())
+                .collect::<String>(),
+            "abc"
+        );
+        assert!(lines[0][0].bold);
+        assert_eq!(lines.len(), 2);
+        let second: String = lines[1].iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(second, "d\u{3000}x");
+        assert!(lines[1][0].bold);
+        assert_eq!(lines[1][1].icon.as_deref(), Some("@/heart.png"));
+        assert!(!lines[1][2].bold);
     }
 }

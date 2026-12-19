@@ -44,12 +44,12 @@ body[data-mode="normal"] .rgl-gutter .ln.preview {
 }
 
 body[data-mode="normal"] .rgl-gutter .ln.flash {
-  color: var(--fg-on-accent);
-  background: var(--accent);
+  color: var(--fg-1);
+  background: color-mix(in srgb, var(--accent) 27%, var(--bg-surface));
 }
 
 body[data-mode="normal"] .rgl-rail-sep {
-  background: var(--line-1);
+  background: color-mix(in srgb, var(--fg-1) 18%, transparent);
 }
 
 body[data-mode="normal"] .rgl-findinfo {
@@ -83,6 +83,11 @@ body[data-mode="normal"] .rgl-highlight, body[data-mode="normal"] .rgl-input {
   line-height: var(--rgl-lh, 20px);
   letter-spacing: 0;
   tab-size: 2;
+}
+
+body[data-mode="normal"] .rgl-area:focus-within::after {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  box-shadow: inset 2px 0 var(--accent);
 }
 
 body[data-mode="normal"] .rgl-highlight {
@@ -142,23 +147,55 @@ body[data-mode="normal"] .rgl-hit.cur {
 
 /* ---------- 3. 右侧动作条 ---------- */
 body[data-mode="normal"] .rgl-editor .rgl-rail {
-  background: var(--bg-surface);
-  border-left: 1px solid var(--line-1);
+  scrollbar-width: thin;
+  background: color-mix(in srgb, var(--fg-1) 4%, var(--bg-surface));
+  border-left: 1px solid color-mix(in srgb, var(--fg-1) 13%, transparent);
 }
 
 body[data-mode="normal"] .rgl-rail button {
-  font-size: var(--fs-1);
-  line-height: 28px;
-  color: var(--fg-2);
-  background: var(--bg-surface);
-  border: 1px solid var(--line-1);
-  border-radius: var(--r-2);
+  color: color-mix(in srgb, var(--fg-1) 80%, var(--bg-surface));
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-3);
+  box-shadow: none;
 }
 
-body[data-mode="normal"] .rgl-rail button:hover {
-  color: var(--accent-ink);
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
+body[data-mode="normal"] .rgl-rail [data-ract="preview"] {
+  color: color-mix(in srgb, var(--accent) 78%, var(--fg-1));
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+body[data-mode="normal"] .rgl-rail button:is(:hover,:focus-visible) {
+  color: var(--fg-1);
+  background: color-mix(in srgb, var(--fg-1) 13%, transparent);
+}
+
+body[data-mode="normal"] .rgl-rail button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+body[data-mode="normal"] .rgl-rail button:active {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+body[data-mode="normal"] .rgl-rail button[aria-disabled="true"] {
+  color: color-mix(in srgb, var(--fg-1) 38%, var(--bg-surface));
+  background: transparent;
+}
+
+body[data-mode="normal"] .rgl-tool-hint {
+  color: var(--fg-1);
+  background: color-mix(in srgb, var(--fg-1) 9%, var(--bg-surface));
+  border: 1px solid color-mix(in srgb, var(--fg-1) 18%, transparent);
+  box-shadow: var(--shadow-2);
+  border-radius: var(--r-3);
+  font-size: var(--fs-2);
+}
+
+body[data-mode="normal"] .rgl-tool-hint kbd {
+  color: color-mix(in srgb, var(--fg-1) 74%, var(--bg-surface));
+  font: inherit;
 }
 
 /* ---------- 4. 联想 / 右键弹层 ---------- */
@@ -189,7 +226,8 @@ body[data-mode="normal"] .rgl-popup button:hover:not(:disabled) {
   background: var(--hover);
 }
 
-/* 键盘上下键靠原生 :focus 移动，选中态用强调淡底 */
+/* 补全保留正文焦点，右键菜单仍可用原生焦点。 */
+body[data-mode="normal"] .rgl-popup button[aria-selected="true"],
 body[data-mode="normal"] .rgl-popup button:focus,
 body[data-mode="normal"] .rgl-popup button:focus-visible {
   outline: none;
@@ -304,42 +342,90 @@ body[data-mode="normal"] .rgl-popup .rgl-sep {
   background: var(--accent-hover);
 }
 
-/* ---------- 6. 查找条 ---------- */
+/* ---------- 6. 查找条（回声工坊 CodeView 两行样式） ---------- */
 body[data-mode="normal"] .rgl-findbar {
-  background: var(--bg-sunken);
-  border-top: 1px solid var(--line-1);
+  background: var(--ec-light, var(--bg-sunken));
+  border-top: 1px solid var(--ec-n-border, var(--line-1));
+  color: var(--ec-n-fg, var(--fg-1));
+}
+
+body[data-mode="normal"] .rgl-findbar .rgl-find-label {
+  font-size: var(--fs-2);
+  color: var(--ec-n-fg, var(--fg-1));
 }
 
 body[data-mode="normal"] .rgl-findbar input[type="text"], body[data-mode="normal"] .rgl-findbar input:not([type]) {
   font-size: var(--fs-2);
-  color: var(--fg-1);
-  background: var(--bg-surface);
-  border: 1px solid var(--line-2);
-  border-radius: var(--r-2);
+  color: var(--ec-input-fg, var(--fg-1));
+  background: var(--ec-input-bg, var(--bg-surface));
+  border: 1px solid var(--ec-outline, var(--line-2));
+  border-radius: 0;
 }
 
-body[data-mode="normal"] .rgl-findbar input:focus {
+body[data-mode="normal"] .rgl-findbar input[type="text"]:focus, body[data-mode="normal"] .rgl-findbar input:not([type]):focus {
   outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--focus);
+  border-color: var(--ec-n-accent, var(--accent));
+  box-shadow: inset 0 0 0 1px var(--ec-n-accent, var(--accent));
 }
 
 body[data-mode="normal"] .rgl-findbar button {
   font-size: var(--fs-2);
-  color: var(--fg-2);
-  background: var(--bg-surface);
-  border: 1px solid var(--line-1);
-  border-radius: var(--r-2);
+  color: var(--ec-secondary, var(--fg-3));
+  background: var(--ec-input-bg, var(--bg-surface));
+  border: 0;
+  border-radius: 0;
 }
 
 body[data-mode="normal"] .rgl-findbar button:hover {
-  color: var(--accent-ink);
-  background: var(--accent-soft);
+  color: var(--ec-n-fg, var(--fg-1));
+  background: var(--hover);
 }
 
-body[data-mode="normal"] .rgl-findbar label {
-  font-size: var(--fs-1);
+body[data-mode="normal"] .rgl-findbar button:active {
+  background: var(--ec-light, var(--bg-sunken));
+}
+
+body[data-mode="normal"] .rgl-findbar button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+body[data-mode="normal"] .rgl-findbar .rgl-find-regex {
+  font-size: var(--fs-2);
+  color: var(--fg-on-accent);
+  background: var(--ec-n-border, var(--line-2));
+}
+
+body[data-mode="normal"] .rgl-findbar .rgl-find-regex input[type="checkbox"] {
+  border: 0;
+  background: transparent;
+  opacity: 0;
+}
+
+body[data-mode="normal"] .rgl-findbar .rgl-find-regex:has(input:checked) {
+  background: var(--ec-n-accent, var(--accent));
+  color: var(--fg-on-accent);
+}
+
+body[data-mode="normal"] .rgl-findbar .rgl-find-regex:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+body[data-mode="normal"] .rgl-findbar .rgl-find-close {
+  background: transparent;
+  color: var(--ec-secondary, var(--fg-3));
+}
+
+body[data-mode="normal"] .rgl-findbar .rgl-find-close:hover {
+  background: transparent;
+  color: var(--ec-n-fg, var(--fg-1));
+}
+
+body[data-mode="normal"] .rgl-findbar .rgl-findinfo {
   color: var(--fg-3);
+  font-size: 10px;
+  line-height: 1;
 }
 
 /* ---------- 7. IPW 交互式编辑点叠加层 ---------- */
@@ -360,6 +446,16 @@ body[data-mode="normal"] .ipw-dot:hover, body[data-mode="normal"] .ipw-dot.selec
 
 body[data-mode="normal"] .ipw-line {
   opacity: .8;
+}
+
+body[data-mode="normal"] .ipw-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid var(--dot);
+  background: transparent;
+  border-radius: 1px;
+  pointer-events: none;
+  opacity: .92;
 }
 
 body[data-mode="normal"] .ipw-legend {

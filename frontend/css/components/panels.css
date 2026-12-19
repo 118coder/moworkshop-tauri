@@ -166,6 +166,12 @@
   box-shadow: var(--shadow-1);
   color: var(--fg-1);
 }
+.audio-item.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  box-shadow: 0 0 0 3px var(--focus);
+}
 .audio-item .waveform {
   color: var(--wave);
 }
@@ -293,27 +299,26 @@
   background: var(--bg-surface);
 }
 
-/* ---------- 剧本行：默认透明，悬停/选中，错误/警告左条 ---------- */
-.srow {
-  border-left: 2px solid transparent;
-  border-bottom: 1px solid transparent;
-  transition: background-color var(--dur-fast) var(--ease-out);
+/* ---------- 剧本行：卡片外观由 components/script-card.css 的 .mw-card 统一提供 ---------- */
+body[data-mode="pro"] #scriptList {
+  background: var(--bg-sunken);
 }
-.srow:hover {
-  background: var(--hover);
+body[data-mode="pro"] #scriptList .srow:not(.chapter) {
+  margin: 0 0 8px;
 }
-.srow.selected {
-  background: var(--accent-soft);
-  border-left-color: var(--accent);
+body[data-mode="pro"] #scriptList .srow .cmd-icon {
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+  color: var(--fg-2);
 }
-.srow.has-error {
-  border-left-color: var(--danger);
+body[data-mode="pro"] #scriptList .srow-text {
+  margin-top: 4px;
+  font-size: var(--fs-3);
+  line-height: var(--lh);
+  -webkit-line-clamp: 3;
 }
-.srow.has-warn {
-  border-left-color: var(--warn);
-}
-.srow.dimmed {
-  opacity: .55;
+body[data-mode="pro"] #scriptList .srow.cmd .cmd-line {
+  flex-wrap: wrap;
 }
 
 .srow-gutter {
@@ -361,21 +366,6 @@
   font-weight: 400;
   font-size: var(--fs-1);
   color: var(--fg-3);
-}
-
-.srow-top .meta {
-  font-family: var(--font-mono);
-  font-size: var(--fs-1);
-  color: var(--fg-3);
-}
-.srow-top .tag {
-  font-size: var(--fs-1);
-  line-height: var(--lh-tight);
-  border-radius: var(--r-1);
-  color: var(--fg-3);
-  background: var(--bg-sunken);
-  border: 1px solid var(--line-1);
-  font-family: var(--font-mono);
 }
 
 .srow-text {
@@ -470,15 +460,6 @@
   border-radius: var(--r-1);
   background: var(--bg-sunken);
   border: 1px solid var(--line-1);
-  color: var(--fg-3);
-}
-.srow.cmd .cmd-name {
-  font-size: var(--fs-1);
-  color: var(--fg-2);
-}
-.srow.cmd .cmd-arg {
-  font-family: var(--font-mono);
-  font-size: var(--fs-1);
   color: var(--fg-3);
 }
 .srow.cmd:hover .cmd-arg {
@@ -961,4 +942,19 @@ body[data-focus-insp="1"][data-insp-has-sel="1"] .inspector::after {
 .replay-editor [role=status] {color:var(--warn-ink);line-height:1.6}
 .replay-editor details {margin-top:16px;line-height:1.7}
 .replay-editor summary {cursor:pointer;color:var(--fg-2)}
+}
+
+@layer components {
+.line-conflict-banner { background:var(--warn-soft); border-bottom:1px solid var(--warn); color:var(--warn-ink); font-size:var(--fs-1) }
+.line-conflict-head span,.line-conflict-info code { color:var(--fg-2) }
+.line-conflict-row { border-top:1px solid color-mix(in srgb,var(--warn) 18%,transparent) }
+}
+
+@layer components {
+/* 素材箱可拖拽素材：保留点击选中，拖拽时给出抓取手势 */
+.asset-card[draggable="true"],
+.cast-card[draggable="true"],
+.audio-item[draggable="true"],
+.pill[draggable="true"] { cursor: grab; }
+:is(.asset-card,.cast-card,.audio-item,.pill).is-dragging { cursor: grabbing; opacity: .55; }
 }

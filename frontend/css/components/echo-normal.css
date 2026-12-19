@@ -617,6 +617,16 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
   opacity: .8;
 }
 
+.ipw-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid var(--dot);
+  background: transparent;
+  border-radius: 1px;
+  pointer-events: none;
+  opacity: .92;
+}
+
 .ipw-legend {
   font-size: var(--fs-1);
   color: var(--fg-3);
@@ -662,8 +672,11 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
   font-family: var(--font-ui);
   font-size: clamp(14px, 1.35vw, var(--fs-6));
   font-weight: var(--fw-semibold);
-  background: var(--bg-surface);
+  background-color: var(--bg-surface);
+  background-image: conic-gradient(var(--line-2) 25%, transparent 0 50%, var(--line-2) 0 75%, transparent 0);
+  background-size: 20px 20px;
 }
+.card-text-preview img { width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
 
 .card-bubble-preview {
   font-family: var(--font-ui);
@@ -1456,4 +1469,11 @@ body[data-mode="normal"] {--echo-blue:#1488af;--echo-white:#fff;--echo-tab:#5454
 .en-diff-row { display: flex; gap: 4px; align-items: baseline; margin-bottom: 3px; font-size: var(--fs-1); line-height: 1.35; }
 .en-diff-k { color: var(--fg-3); flex: none; }
 .en-diff-v { color: var(--fg-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
+
+/* 视频素材页 */
+.en-video-card .body { background: var(--bg-inverse); }
+.en-video-card .en-video-meta { color: var(--fg-3); font-family: var(--font-mono); font-size: var(--fs-1); }
+.en-video-card .en-video-play { border-radius: 50%; background: color-mix(in srgb, var(--bg-inverse) 66%, transparent); color: var(--fg-inverse); box-shadow: var(--shadow-1); }
+.en-video-card .body video { background: var(--bg-inverse); }
+.en-video-preview { background: var(--bg-inverse); }
 }

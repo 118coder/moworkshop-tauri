@@ -86,11 +86,18 @@
     }
   }
 
+  let returnFocus='';
   function applyFocus(kind) {
+    if(kind==='stage' && !MW.S.ui.cleanPreview)returnFocus=document.body.dataset.focus||'';
+    MW.S.ui.cleanPreview=kind==='stage' && MW.S.mode==='pro';
+    $('#leavePreview').hidden=!MW.S.ui.cleanPreview;
+    if(kind==='timeline'){setInspFold(false);}
+    MW.Stage.invalidate();
     const body = document.body;
     body.dataset.focus = kind || '';
     if (kind !== 'script') body.classList.remove('tl-peek');
     Object.keys(FOCUS_CLASS).forEach((k) => body.classList.toggle(FOCUS_CLASS[k], k === kind));
+    MW.Workbench?.sync();
     if (kind) {
       const target = kind === 'stage' ? $('#stageShell') : kind === 'script' ? $('.dock-head') : $('.tl-head');
       focusEl(target);
@@ -104,7 +111,7 @@
 
   function toggleFocusMode(kind, viaAlt) {
     const cur = document.body.dataset.focus || '';
-    const next = kind && cur !== kind ? kind : '';
+    const next = kind && cur !== kind ? kind : (kind==='stage' ? returnFocus : '');
     applyFocus(next);
     const names = { stage: '舞台', script: '剧本', timeline: '时间轴' };
     MW.toast(next
@@ -155,40 +162,26 @@
   }
   MW.setDockCollapsed = setDockCollapsed;
 
-  /** pro 快捷演出条里补一组「可见等价物」：所有 Alt 组合都能点按钮完成（a11y 要求） */
   function buildProToolbar() {
-    const bar = $('#proQuick');
-    if (!bar || bar.dataset.built === '1') return;
-    bar.addEventListener('wheel', e => { if (e.deltaY) { e.preventDefault(); bar.scrollLeft += e.deltaY; } }, {passive:false});
-    bar.dataset.built = '1';
-    const defs = [
-      ['stage', '聚焦舞台 Alt+1', 'fullscreen'],
-      ['script', '聚焦剧本 Alt+2', 'code'],
-      ['timeline', '聚焦时间轴 Alt+3', 'film'],
-      ['exit', '退出专注 Alt+0', 'close'],
-      ['insp', '折叠检查器 Alt+I', 'layers'],
-      ['dock', '收起剧本坞 Alt+D', 'chevron-down'],
-    ];
-    bar.innerHTML = defs.map(([k, tip, ico]) =>
-      `<button class="btn small ghost pro-tool" data-pro="${k}" data-tip="${esc(tip)}" title="${esc(tip)}" aria-label="${esc(tip.split(' ')[0])}"><svg aria-hidden="true"><use href="#i-${ico}"/></svg><span aria-hidden="true">${esc(tip.split(' ')[0])}</span></button>`).join('');
-    bar.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-pro]');
-      if (!b) return;
-      const k = b.dataset.pro;
-      if (k === 'exit') toggleFocusMode('', true);
-      else if (k === 'insp') setInspFold(document.body.dataset.focusInsp !== '1');
-      else if (k === 'dock') setDockCollapsed(!dockCollapsed, true);
-      else toggleFocusMode(k, true);
-    });
+    const bar=$('#proQuick');
+    bar.innerHTML=[['script','剧本对照'],['timeline','时间轴模式'],['stage','完全预览']]
+      .map(([key,label])=>`<button class="btn small" data-pro="${key}">${label}</button>`).join('');
+    bar.onclick=e=>{
+      const key=e.target.closest('[data-pro]')?.dataset.pro;
+      if(!key)return;
+      if(key==='script'){
+        clearFocus();if(document.body.dataset.workbench!=='pro')setDockCollapsed(false);
+        if(MW.S.selection.line)MW.Editor.scrollToLine(MW.S.selection.line);
+      }else applyFocus(key);
+    };
+    $('#leavePreview').onclick=()=>toggleFocusMode('stage',false);
     updateProToolbar();
   }
-  function updateProToolbar() {
-    const bar = $('#proQuick');
-    if (!bar) return;
-    const f = document.body.dataset.focus || '';
-    bar.querySelectorAll('[data-pro]').forEach((b) => {
-      const k = b.dataset.pro;
-      b.classList.toggle('active', k === f || (k === 'insp' && document.body.dataset.focusInsp === '1') || (k === 'dock' && dockCollapsed));
+  function updateProToolbar(){
+    const view=document.body.dataset.focus || 'script';
+    $$('#proQuick [data-pro]').forEach(b=>{
+      const selected=b.dataset.pro===view;
+      b.classList.toggle('primary',selected);b.setAttribute('aria-pressed',String(selected));
     });
   }
 
@@ -213,6 +206,10 @@
   }
 
   async function boot() {
+    try { await MW.Rules.init(); }
+    catch(e){const panel=document.createElement('div');panel.style.cssText='padding:32px;font:16px sans-serif';panel.textContent='规则内核加载失败，工程尚未打开。'+e.message;const retry=document.createElement('button');retry.textContent='重新加载';retry.onclick=()=>location.reload();panel.appendChild(retry);document.body.replaceChildren(panel);console.error(e);return;}
+
+    const isDesktop = new URLSearchParams(location.search).get('desktop') === '1';
     setupShell();
     // 浏览器/WebView2 禁止无手势自动播放音频：首次任意点击/按键时解锁 AudioContext。
     // 这样默认开声后，用户第一次交互即可听到 BGM / 语音 / 音效。
@@ -235,17 +232,24 @@
       const [r, dictionary] = await Promise.all([MW.api.bootstrap(), MW.api.perfCatalog().catch(()=>null)]);
       if (dictionary) MW.CommandZh.install(dictionary);
       else MW.toast('演出目录加载失败，部分指令暂时显示原文', 'warn');
+      MW.S.server=r.server;
+      MW.S.catalog=r.catalog;
+      MW.S.projects=r.projects||[];
+      if(MW.Home.shouldStart(r)){
+        await MW.Home.show();
+        if(isDesktop)setTimeout(()=>MW.Updater?.check({manual:false}).catch(()=>{}),4000);
+        return;
+      }
       MW.S.doc = r.doc;
-      MW.S.catalog = r.catalog;
+      MW.EchoOrder?.ensure?.(MW.S.doc);
       MW.S.summary = r.summary;
       MW.S.diags = r.diagnostics || { errors: [], warnings: [] };
-      MW.S.projects = r.projects || [];
-      MW.S.server = r.server;
       MW.S.source = r.source || null;
       MW.S.mediaSource = r.source?.path || null;
       MW.S.episodes = r.episodes || [];
       MW.S.ready = true;
-      const isDesktop = new URLSearchParams(location.search).get('desktop') === '1';
+      MW.Home.enter();
+
       document.title = `${isDesktop ? 'MoWorkshop · ' : ''}${r.doc.meta.name} · 摸工坊`;
       await MW.compileNow();
       MW.Stage.prepare();
@@ -266,7 +270,7 @@
       else if (r.source) MW.toast(`已载入回声工坊工程 · ${r.source.episode}`, 'ok', 3200);
       else MW.toast('摸工坊已就绪 · 示例工程', 'ok', 2200);
       if (!r.source && !localStorage.getItem('mw.tourDone') && !/[?&](?:shot|freeze|audit|selftest)(?:=|&|$)/.test(location.search)) {
-        setTimeout(() => { if (!localStorage.getItem('mw.tourDone') && document.activeElement === document.body && !$('#modalRoot.open')) MW.Atelier.start(); }, 650);
+        setTimeout(() => { if (MW.S.doc===r.doc && !MW.S.ui.dirty && !localStorage.getItem('mw.tourDone') && document.activeElement === document.body && !$('#modalRoot.open')) MW.Atelier.start(); }, 650);
       }
     } catch (e) {
       fatal(e);
@@ -294,7 +298,7 @@
     const v = MW.S.volume;
     const vol = $('#volSlider'); if (vol) { vol.value = Math.round(v * 100); paintRange(vol); }
     // 恢复检查器折叠 / 剧本坞上次高度（不改时间轴 188px，由 CSS 固定）
-    const inspCollapsed = localStorage.getItem('mw.inspCollapsed') === '1';
+    const inspCollapsed = false;
     document.body.dataset.focusInsp = inspCollapsed ? '1' : '';
     MW.S.ui.focusInsp = inspCollapsed;
     const inspFold = $('#inspFold');
@@ -321,7 +325,7 @@
     $('#mcpBtn').onclick = () => MW.Dialogs.openMCP();
     $('#settingsBtn').onclick = () => MW.Dialogs.openSettings();
     $('#exportBtn').onclick = () => MW.Dialogs.openExport();
-    $('#importBtn').onclick = () => MW.Dialogs.openImport();
+    $('#importBtn').onclick = () => MW.S.ui.libTab==='video' ? $('#libBody [data-upload]')?.click() : MW.Dialogs.openImport();
     $('#workshopBtn').onclick = () => MW.Dialogs.openWorkshop();
     bindWindowControls();
 
@@ -459,11 +463,28 @@
     // 快捷键
     document.addEventListener('keydown', onKey);
     // 开关是用 div 画的：补上键盘可达性（见 a11yToggles）。业务 JS 随时重绘，所以盯着 DOM 变化
-    new MutationObserver(a11yToggles).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(records=>{
+      // 播放头、时间码和帧率每帧变化，不为文本节点或普通 class 重新扫描全站。
+      for(const m of records){
+        if(m.type==='attributes'){
+          if(m.target.classList.contains('toggle')){a11yToggles();return;}
+        }else for(const el of m.addedNodes){
+          if(el.nodeType===1&&(el.classList.contains('toggle')||el.querySelector('.toggle'))){a11yToggles();return;}
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     a11yToggles();
     // 播放事件
     MW.on('playing', () => { if(MW.S.playing)lastLine=-1;updateTransport(); MW.Sound.setPlaying(MW.S.playing); });
     MW.on('compiled', () => { updateChrome(); MW.autosave(); });
+    MW.on('compile-state', () => { if(MW.S.ui.compileError)updateChrome(); });
+    MW.on('preview-ready', () => {
+      const {S,Stage}=MW;
+      // 暂停编辑不必再等一个屏幕刷新周期。每个周期最多提前提交一次，连发仍由主循环合帧。
+      if(editPresented||document.hidden||S.playing||S.ui.compileBusy||!Stage.dirty||MW.Composer?.active
+          ||(S.mode!=='pro'&&S.mode!=='avg'))return;
+      editPresented=true;Stage.clearDirty();Stage.draw(S.time);
+    });
     MW.on('selection', () => {
       updateChrome();
       // 检查器收起态的提示圆点：有选中行时亮起（与 CSS data-insp-sel=1 样式位联动）
@@ -582,6 +603,7 @@
   }
 
   function onKey(e) {
+    if(MW.Home.active)return;
     const tag = (e.target.tagName || '').toLowerCase();
     const typing = ['input', 'textarea', 'select'].includes(tag) || e.target.isContentEditable;
     const mod = e.ctrlKey || e.metaKey;
@@ -630,24 +652,27 @@
       return;
     }
     if (e.altKey && k === 'i' && MW.S.mode === 'pro') { e.preventDefault(); setInspFold(document.body.dataset.focusInsp !== '1'); return; }
-    if (e.altKey && k === 'd') { e.preventDefault(); setDockCollapsed(!dockCollapsed, true); return; }
+    if (e.altKey && k === 'd' && MW.S.mode === 'pro') { e.preventDefault(); setDockCollapsed(!dockCollapsed, true); return; }
 
+    const normal = MW.S.mode === 'normal';
     const fps = MW.S.tl ? MW.S.tl.fps : 30;
-    if (e.key === ' ') { e.preventDefault(); MW.togglePlay(); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); MW.pause(); MW.seekFrame(MW.S.time - (e.altKey ? fps * 5 : e.shiftKey ? fps : 1)); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); MW.pause(); MW.seekFrame(MW.S.time + (e.altKey ? fps * 5 : e.shiftKey ? fps : 1)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); MW.gotoSeg(-1); }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); MW.gotoSeg(1); }
-    else if (e.key === 'Home') { e.preventDefault(); MW.seekFrame(0); }
-    else if (e.key === 'End') { e.preventDefault(); MW.seekFrame(MW.S.tl ? MW.S.tl.totalFrames - 1 : 0); }
-    else if (e.key === 'f' || e.key === 'F') toggleFocusMode('stage', false);
-    else if (e.key === 'g' || e.key === 'G') toggleView('grid');
+    // 普通模式没有可见走带和舞台：Space/方向键等不能悄悄驱动被隐藏的时间轴或删掉剧本行。
+    if (e.key === ' ') { if (normal) return; e.preventDefault(); MW.togglePlay(); }
+    else if (e.key === 'ArrowLeft') { if (normal) return; e.preventDefault(); MW.pause(); MW.seekFrame(MW.S.time - (e.altKey ? fps * 5 : e.shiftKey ? fps : 1)); }
+    else if (e.key === 'ArrowRight') { if (normal) return; e.preventDefault(); MW.pause(); MW.seekFrame(MW.S.time + (e.altKey ? fps * 5 : e.shiftKey ? fps : 1)); }
+    else if (e.key === 'ArrowUp') { if (normal) return; e.preventDefault(); MW.gotoSeg(-1); }
+    else if (e.key === 'ArrowDown') { if (normal) return; e.preventDefault(); MW.gotoSeg(1); }
+    else if (e.key === 'Home') { if (normal) return; e.preventDefault(); MW.seekFrame(0); }
+    else if (e.key === 'End') { if (normal) return; e.preventDefault(); MW.seekFrame(MW.S.tl ? MW.S.tl.totalFrames - 1 : 0); }
+    else if (e.key === 'f' || e.key === 'F') { if (MW.S.mode === 'pro') toggleFocusMode('stage', false); }
+    else if (e.key === 'g' || e.key === 'G') { if (MW.S.mode === 'pro') toggleView('grid'); }
     else if (e.key === '?') { e.preventDefault(); MW.Dialogs.openShortcuts(); }
     else if (e.key === '1') MW.setMode('normal');
     else if (e.key === '2') MW.setMode('pro');
     else if (e.key === '3') MW.setMode('avg');
     else if (e.key === '4') MW.setMode('stage');
     else if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (normal) return;
       // 素材库 / 时间轴 / 舞台 / 弹窗里的 Delete 有自己的语义，别当成「删剧本行」
       if (e.target && e.target.closest && e.target.closest('#libBody,#tlScroll,#stageShell,#modalRoot')) return;
       if (MW.S.selection.line) { e.preventDefault(); MW.deleteLine(MW.S.selection.line); }
@@ -658,11 +683,13 @@
   }
 
   /* ---------------- 循环 ---------------- */
-  let last = performance.now();
+  let last = performance.now(), editPresented=false;
   function loop(now) {
+    editPresented=false;
     const dt = Math.min(0.08, (now - last) / 1000);
     last = now;
     const S = MW.S;
+    if (!S.doc) { requestAnimationFrame(loop);return; }
     if (S.playing && S.tl && S.tl.totalFrames > 0) {
       const before=S.time, preview=S.mode==='avg' && (MW.AVG?.state.debug || MW.AVG?.state.perfFullscreen);
       const section=preview && S.tl.blocks?.find(b=>!b.background && before>=b.start && before<b.end);
@@ -684,7 +711,7 @@
       }
     }
     if (MW.Composer?.active) { MW.Composer.tick(now,MW.Stage.dirty); MW.Stage.clearDirty(); }
-    else if (S.playing || MW.Stage.dirty) { MW.Stage.draw(S.time); MW.Stage.clearDirty(); }
+    else if (S.playing || MW.Stage.dirty) { MW.Stage.clearDirty(); MW.Stage.draw(S.time, S.playing); }
     requestAnimationFrame(loop);
   }
 
@@ -794,6 +821,25 @@
     } catch (e) {}
   }
 
+  // 窗格换父节点或隐藏时浏览器可能清零滚动量。只在返回同一选中行时恢复一次。
+  const panePositions=new Map();
+  MW.on('project',()=>panePositions.clear());
+  function rememberPanes(mode){
+    const selectors=mode==='pro'?['#scriptList','#codeInput','#tlScroll','#libBody','#inspBody']:
+      mode==='avg'?['.avg-block-list','.avg-tree','.avg-tabs','#avgInspector']:[];
+    if(!selectors.length)return;
+    const offsets=selectors.flatMap(selector=>{
+      const el=$(selector);return el?.clientHeight?[[selector,el.scrollLeft,el.scrollTop]]:[];
+    });
+    if(offsets.length)panePositions.set(mode,{line:MW.S.selection.line,offsets});
+  }
+  function restorePanes(mode){
+    const saved=panePositions.get(mode);panePositions.delete(mode);
+    if(!saved||saved.line!==MW.S.selection.line)return;
+    for(const [selector,x,y] of saved.offsets){
+      const el=$(selector);if(el){el.scrollLeft=x;el.scrollTop=y;}
+    }
+  }
   let switchRequest = 0;
   MW.setMode = (mode) => {
     if (!MODES.includes(mode)) return;
@@ -802,6 +848,7 @@
     if (prev==='stage' && MW.Perf?.pending) {
       return MW.Perf.pending.then(() => { if (request===switchRequest) return MW.setMode(mode); });
     }
+    rememberPanes(prev);
     if(prev==='avg'&&MW.Composer?.active)MW.Composer.exit();
     if (prev === 'avg' && mode !== 'avg' && MW.AVG) MW.AVG.exit();
     if (prev === 'stage' && mode !== 'stage') { MW.Composer.exit(); MW.Perf.exit(); }
@@ -814,21 +861,23 @@
     $$('#modeSwitch button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
     const ws = $('#workspace');
     ws.classList.toggle('no-library', false);
-    if (mode === 'pro' || mode === 'avg') MW.S.ui.timelineMode = 'pro';
+    // 专业模式时间轴默认显示层级普通轨道（点击父轨展开）；选「全轨道」时才展开全部。
+    MW.S.ui.timelineMode ??= 'normal';
     $$('#tlModeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.tl === MW.S.ui.timelineMode));
     // 真重排 DOM（Tab 焦点序与视觉序一致）
     reorderCenter(mode);
     MW.emit('mode');
-    if (mode === 'pro') autoSelectFirstSeg();
-    if (mode === 'avg' && MW.AVG) MW.AVG.enter();
+    if (mode === 'pro') {if(document.body.dataset.focusInsp==='1')setInspFold(false);autoSelectFirstSeg();}
+    if (mode === 'avg' && MW.AVG){
+      const saved=panePositions.get(mode);
+      MW.AVG.enter(saved?.line===MW.S.selection.line);
+    }
     if (mode === 'stage') MW.Composer.enter();
     scheduleLayout();
     // 只在用户没调过缩放时给专业模式一个默认值，切模式不再覆盖用户的选择
     if (mode === 'pro' && !localStorage.getItem('mw.tlZoom')) MW.Timeline.setZoom(74);
-    // 切模式后回到选中的那一行，别丢上下文（AVG 自己管选中，不滚剧本）
-    if (mode === 'pro' && MW.Editor && MW.S.selection && MW.S.selection.line) {
-      try { MW.Editor.scrollToLine(MW.S.selection.line); } catch (e) {}
-    }
+    MW.Workbench?.sync();
+    restorePanes(mode);
     syncModeURL(mode);
 
   };
@@ -843,7 +892,7 @@
     if (MODES.includes(MW.S.mode)) {
       document.body.dataset.mode = MW.S.mode;
       $$('#modeSwitch button').forEach((b) => b.classList.toggle('active', b.dataset.mode === MW.S.mode));
-      if (MW.S.mode === 'pro' || MW.S.mode === 'avg') { MW.S.ui.timelineMode = 'pro'; $$('#tlModeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.tl === 'pro')); }
+      if (MW.S.mode === 'pro' || MW.S.mode === 'avg') { MW.S.ui.timelineMode = 'normal'; $$('#tlModeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.tl === 'normal')); }
       if (MW.S.mode === 'pro') reorderCenter('pro');
       if (MW.S.mode === 'avg') reorderCenter('avg');
       if (MW.S.mode === 'stage') MW.Composer.enter();
@@ -868,11 +917,6 @@
     // AVG 调试参数：?avgmenu=1 自动打开 Block 插入菜单（按官方 7 大分类）
     if (q.get('avgmenu') === '1' && MW.AVG && MW.AVG.openInsertMenu) {
       setTimeout(() => MW.AVG.openInsertMenu(300, 160), 700);
-    }
-    // AVG 演出视图：?avgtlview=free|cue|script（官方三视图）
-    if (q.get('avgtlview') && MW.AVG && MW.AVG.setTlView) {
-      const tv = q.get('avgtlview');
-      setTimeout(() => MW.AVG.setTlView(tv), 600);
     }
     if (shot) {
       setTimeout(() => {

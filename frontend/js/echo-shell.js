@@ -22,6 +22,10 @@
     rail.querySelectorAll('[data-hit]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         if(btn.dataset.mode) return;
+        if(MW.S.mode==='pro' && ['#scriptDock','#library'].includes(btn.dataset.hit)){
+          if(MW.Workbench?.key!=='pro')MW.clearFocus();
+          MW.Workbench?.reveal(btn.dataset.hit==='#library'?'media':'lines');
+        }
         if(btn.dataset.hit==='#scriptDock') {
           if(MW.S.mode==='pro') {MW.setDockCollapsed(false); MW.Editor.setMode('code');document.querySelector('#codeInput')?.focus();}
           else {if(MW.S.mode!=='normal') await MW.setMode('normal');await window.MWEcho.openScript();document.querySelector('.rgl-input')?.focus();}
@@ -44,7 +48,8 @@
         // 素材库图标：切到对应 tab
         if (btn.dataset.tab) {
           const tab = document.querySelector('.lib-tab[data-tab="' + btn.dataset.tab + '"]');
-          if (tab && typeof tab.click === 'function') tab.click();
+          if(document.getElementById('libTabs').hidden)document.getElementById('libRoot').click();
+          if(tab && !tab.classList.contains('active'))tab.click();
         }
       });
     });

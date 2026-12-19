@@ -92,8 +92,8 @@ body[data-mode="pro"] .tl-head {
 }
 
 .tl-gutter {
-  width: 104px;
-  flex: 0 0 104px;
+  width: 132px;
+  flex: 0 0 132px;
   display: flex;
   flex-direction: column;
   z-index: 3;
@@ -110,8 +110,8 @@ body[data-mode="pro"] .tl-head {
   flex: 0 0 var(--lane-h, 28px);
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 8px;
+  gap: 4px;
+  padding: 0 8px 0 calc(8px + var(--tl-depth, 0) * 9px);
   white-space: nowrap;
   overflow: hidden;
 }
@@ -120,6 +120,50 @@ body[data-mode="pro"] .tl-head {
   width: 11px;
   height: 11px;
   flex: 0 0 auto;
+}
+
+/* 层级轨道：父行/分组行 + 展开箭头；折叠行统一用 hidden 属性隐藏 */
+.lane-label[hidden],
+.tl-lane[hidden] {
+  display: none !important;
+}
+
+.lane-group-label {
+  cursor: pointer;
+}
+
+.tl-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 11px;
+  height: 11px;
+  flex: 0 0 auto;
+}
+
+.tl-caret svg {
+  width: 10px;
+  height: 10px;
+}
+
+.tl-group-row {
+  cursor: pointer;
+}
+
+.tl-root-lane.tl-group-row {
+  cursor: default;
+}
+
+.tl-group-hint {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: calc(100% - 16px);
 }
 
 .lane-label .count {
@@ -215,6 +259,20 @@ body[data-mode="pro"] .tl-head {
   bottom: 0;
   width: 6px;
   cursor: ew-resize;
+}
+
+.clip .trim.trim-l {
+  left: 0;
+  right: auto;
+}
+
+.tl-drop-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  pointer-events: none;
+  z-index: 4;
 }
 
 .clip .trim::after {

@@ -182,7 +182,7 @@ body[data-mode="pro"] .clip:not(.thumbnail) {
   border-radius: var(--r-2);
 }
 
-body[data-mode="avg"] #avgStudio > :is(#avgTree, #avgBlocks, #avgTimeline, #avgPreview, #avgInspector) {
+body[data-mode="avg"] #avgStudio > :is(#avgTree, #avgBlocks, #avgPreview, #avgInspector) {
   border-radius: var(--r-4);
   border: 1px solid var(--line-1);
   box-shadow: var(--shadow-1);
@@ -333,24 +333,15 @@ body[data-mode="avg"] #avgBlocks .avg-tab.active {
   --bg-surface: var(--mac-code-bg);
   --bg-sunken: #2d2f38;
   --fg-1: var(--mac-code-fg);
-  --fg-3: #8e929e;
+  --fg-3: #a4a8b4;
+  --info-ink: color-mix(in srgb, var(--mac-code-fg) 48%, var(--accent));
+  --accent-ink: color-mix(in srgb, var(--mac-code-fg) 54%, var(--warn));
 }
 #echoNormal .rgl-editor .rgl-gutter .ln.active,
 #echoNormal .rgl-editor .rgl-gutter .ln.preview {
   background: var(--bg-sunken);
   color: var(--fg-1);
 }
-#echoNormal .rgl-editor .rgl-rail {
-  background: var(--bg-sunken);
-  border-left: 1px solid var(--line-1);
-}
-#echoNormal .rgl-editor .rgl-rail button {
-  border-radius: var(--r-2);
-  background: var(--bg-surface);
-  color: var(--fg-1);
-  border: 1px solid var(--line-2);
-}
-
 /* ---------- 演出台微调 ---------- */
 #composer .cm-tabs button.on,
 #avgWorkNav button.on,

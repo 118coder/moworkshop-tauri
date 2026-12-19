@@ -62,3 +62,13 @@
 #composer .sw-cine canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;pointer-events:none}
 #composer .sw-cine button span{padding:5px 0;display:block;font-size:12px;line-height:1.4;text-align:center;overflow:hidden;text-overflow:ellipsis}
 }
+
+@layer components {
+#composer button.cm-flip-dot{background:var(--bg-surface);border:2px solid var(--accent);border-radius:50%;cursor:ew-resize}
+#composer button.cm-flip-dot:is(.at,:hover){background:var(--accent);box-shadow:0 0 0 1px var(--fg-on-accent)}
+}
+
+@layer components {
+#cmControls .cm-stack-row.on button:first-child { color:var(--accent-ink); background:var(--accent-soft) }
+#cmControls .cm-stack-row button { font-size:var(--fs-1) }
+}

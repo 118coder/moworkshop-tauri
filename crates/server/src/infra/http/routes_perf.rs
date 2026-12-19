@@ -1,0 +1,365 @@
+//! HTTP 演出/音频/工程路由：演出台、音频处理、素材帧、对白与 MCP。
+use super::super::super::*;
+
+pub(crate) fn owns(path: &str) -> bool {
+    matches!(path, "/api/perf/render" | "/api/perf/parse" | "/api/perf/save" | "/api/perf/delete" | "/api/perf/probe" | "/api/snippets" | "/api/project/save" | "/api/project/delete" | "/api/fix" | "/api/audio/envelope" | "/api/audio/probe" | "/api/audio/convert" | "/api/asset/frames" | "/api/dialog/pick" | "/api/mcp")
+}
+
+pub(crate) fn handle(
+    path: &str,
+    req: &Value,
+    app: &App,
+) -> (u16, &'static str, Vec<u8>) {
+    match path {
+        "/api/perf/render" => {
+            // 效果 + 参数 → 一行剧本（演出台点「插入」时用；生成规则只在内核里有一份）
+            let id = req.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let params = perf_params(req.get("params"));
+            match perf::render_line(id, &params) {
+                Ok(line) => {
+                    json_ok(json!({ "ok": true, "line": line, "parsed": perf::parse_line(&line) }))
+                }
+                Err(e) => json_err(400, "E_PERF_RENDER", e),
+            }
+        },
+        "/api/perf/parse" => {
+            // 剧本行 → 效果 + 参数（检查器用）；不是演出指令的行为 null
+            let lines: Vec<String> = req
+                .get("lines")
+                .and_then(|v| v.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .or_else(|| {
+                    req.get("line")
+                        .and_then(|v| v.as_str())
+                        .map(|s| vec![s.to_string()])
+                })
+                .unwrap_or_default();
+            let items: Vec<Value> = lines
+                .iter()
+                .map(|l| perf::parse_line(l).unwrap_or(Value::Null))
+                .collect();
+            json_ok(json!({ "ok": true, "items": items }))
+        },
+        "/api/perf/save" => {
+            let mut item = req.get("item").cloned().unwrap_or(Value::Null);
+            if !item.is_object() {
+                return json_err(400, "E_ARGS", "缺少要保存的内容");
+            }
+            let name = item
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if name.is_empty() {
+                return json_err(400, "E_ARGS", "先给它起个名字");
+            }
+            if let Some(s) = item
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+            {
+                item["name"] = Value::String(s.trim().to_string());
+            }
+            let kind = item
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("preset")
+                .to_string();
+            if kind == "template" {
+                let body = item
+                    .get("line")
+                    .and_then(Value::as_str)
+                    .and_then(|s| s.strip_prefix("<compose>:"));
+                if body.and_then(perf::composition).is_none() {
+                    return json_err(400, "E_ARGS", "模板数据不完整");
+                }
+            } else if kind == "command" {
+                let n = item
+                    .get("lines")
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.len())
+                    .unwrap_or(0);
+                if n == 0 {
+                    return json_err(400, "E_ARGS", "指令里至少要有一行剧本");
+                }
+            } else if item
+                .get("effectId")
+                .and_then(|v| v.as_str())
+                .map(perf::find)
+                .is_none()
+            {
+                return json_err(400, "E_ARGS", "预设要对应效果目录里的一个效果");
+            }
+            let id = item
+                .get("id")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| {
+                    format!(
+                        "{}-{}",
+                        kind,
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_micros())
+                            .unwrap_or(0)
+                    )
+                });
+            item["id"] = Value::String(id.clone());
+            item["kind"] = Value::String(kind);
+            if item.get("createdAt").is_none() {
+                item["createdAt"] = json!(std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0));
+            }
+            let mut items = load_presets(app);
+            match items
+                .iter_mut()
+                .find(|x| x.get("id").and_then(|v| v.as_str()) == Some(id.as_str()))
+            {
+                Some(slot) => {
+                    *slot = item.clone();
+                }
+                None => items.push(item.clone()),
+            }
+            match save_presets(app, &items) {
+                Ok(()) => json_ok(json!({ "ok": true, "id": id, "items": items })),
+                Err(e) => json_err(500, "E_IO", format!("保存失败：{}", e)),
+            }
+        },
+        "/api/perf/delete" => {
+            let id = req.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let mut items = load_presets(app);
+            let before = items.len();
+            items.retain(|x| x.get("id").and_then(|v| v.as_str()) != Some(id));
+            match save_presets(app, &items) {
+                Ok(()) => {
+                    json_ok(json!({ "ok": true, "removed": before - items.len(), "items": items }))
+                }
+                Err(e) => json_err(500, "E_IO", format!("删除失败：{}", e)),
+            }
+        },
+        "/api/perf/probe" => {
+            // 量一量视频多长（需要 ffprobe；没有就返回空，让界面按默认时长算）
+            let raw = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let fps = req
+                .get("fps")
+                .and_then(|v| v.as_f64())
+                .filter(|f| *f > 0.0)
+                .unwrap_or(30.0);
+            let target = match asset_target(app, raw) {
+                Ok(t) => t,
+                Err((s, c, m)) => return json_err(s, c, m),
+            };
+            let probe = find_ffprobe();
+            let seconds = probe.as_ref().and_then(|p| {
+                krender::media_command(p)
+                    .args([
+                        "-v",
+                        "error",
+                        "-show_entries",
+                        "format=duration",
+                        "-of",
+                        "default=nw=1:nk=1",
+                    ])
+                    .arg(&target)
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .and_then(|o| {
+                        String::from_utf8_lossy(&o.stdout)
+                            .trim()
+                            .parse::<f64>()
+                            .ok()
+                    })
+                    .filter(|s| *s > 0.0 && s.is_finite())
+            });
+            json_ok(json!({ "ok": true, "available": probe.is_some(),
+                "seconds": seconds, "frames": seconds.map(|s| (s * fps).round() as u64) }))
+        },
+        "/api/snippets" => {
+            // TAE 联想引擎（原版 GUI_Snippets.py）：before/after = 光标前/后的文本。
+            // 返回命中的上下文类型与对应菜单；菜单选择仍由前端按上下文渲染。
+            let before = req.get("before").and_then(|v| v.as_str()).unwrap_or("");
+            let after = req.get("after").and_then(|v| v.as_str()).unwrap_or("");
+            let kind = moworkshop_kernel::snippets::context_of(before, after);
+            let key = kind.menu_key();
+            let menu = match key {
+                "command" => moworkshop_kernel::snippets::command_menu(),
+                "set" => moworkshop_kernel::snippets::setting_menu(),
+                "rich" => moworkshop_kernel::snippets::rich_menu(),
+                "unrich" => moworkshop_kernel::snippets::unrich_menu(),
+                "dot" => moworkshop_kernel::snippets::dot_menu(),
+                "color" => moworkshop_kernel::snippets::color_menu(),
+                "" => vec![],
+                _ => moworkshop_kernel::snippets::value_menu_items(key),
+            };
+            json_ok(json!({ "ok": true, "context": key, "menu": menu }))
+        },
+        "/api/project/save" => {
+            let name = req.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let doc: ProjectDoc =
+                match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
+                    Ok(d) => d,
+                    Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
+                };
+            // 另存只调整副本的文件引用，不切换内存稿的根目录，也不改写导入的剧本。
+            let doc = if let Some(src) = req["mediaSource"].as_str().filter(|p| !p.is_empty()) {
+                let Some(root) = Path::new(src).parent().and_then(canonical) else {
+                    return json_err(409, "E_CONFLICT", "素材来源已失效，请重新打开工程");
+                };
+                if app
+                    .current_root
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.clone())
+                    .as_ref()
+                    != Some(&root)
+                {
+                    return json_err(409, "E_CONFLICT", "工程来源已变化，请重新打开后再保存");
+                }
+                if canonical(&app.projects.join(safe_name(name))).as_ref() != Some(&root) {
+                    let copy = match relink::linked_copy(app, &doc) {
+                        Ok(v) => v,
+                        Err(e) => return json_err(400, "E_RELINK", e),
+                    };
+                    if app
+                        .current_root
+                        .lock()
+                        .ok()
+                        .and_then(|g| g.clone())
+                        .as_ref()
+                        != Some(&root)
+                    {
+                        return json_err(409, "E_CONFLICT", "另存期间切换了工程，请重试");
+                    }
+                    copy
+                } else {
+                    doc
+                }
+            } else {
+                doc
+            };
+            match save_project(&app.projects, name, &doc) {
+                Ok(path) => json_ok(json!({ "ok": true, "path": path, "name": safe_name(name) })),
+                Err(e) => json_err(400, "E_PROJECT", e),
+            }
+        },
+        "/api/project/delete" => {
+            let name = req.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let dir = app.projects.join(safe_name(name));
+            if dir.exists() {
+                let _ = fs::remove_dir_all(&dir);
+                json_ok(json!({ "ok": true }))
+            } else {
+                json_err(404, "E_PROJECT_404", "工程不存在")
+            }
+        },
+        "/api/fix" => {
+            let doc: ProjectDoc =
+                match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
+                    Ok(d) => d,
+                    Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
+                };
+            let b = kernel_build(&doc);
+            json_ok(
+                json!({ "ok": b.diagnostics.errors.is_empty(), "summary": kernel_summary(&b), "diagnostics": b.diagnostics }),
+            )
+        },
+        "/api/audio/envelope" => {
+            let raw = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let fps = req.get("fps").and_then(|v| v.as_u64()).unwrap_or(30).max(1) as f64;
+            let tick = req.get("tick").and_then(|v| v.as_u64()).unwrap_or(1).max(1) as f64;
+            match asset_target(app, raw) {
+                Ok(canon) => match audio_ops::decode_audio_file(&canon) {
+                    Ok(pcm) => {
+                        let env = audio_ops::dbfs_envelope(&pcm, (fps / tick).max(1.0));
+                        let duration = pcm.mono.len() as f64 / pcm.sample_rate.max(1) as f64;
+                        json_ok(
+                            json!({ "ok": true, "envelope": env, "duration": duration, "fps": fps, "tick": tick }),
+                        )
+                    }
+                    Err(e) => json_err(400, "E_AUDIO_DECODE", e),
+                },
+                Err((status, code, msg)) => json_err(status, code, msg),
+            }
+        },
+        "/api/audio/probe" => {
+            let raw = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            match asset_target(app, raw) {
+                Ok(canon) => match audio_ops::probe_audio_json(&canon) {
+                    Ok(v) => json_ok(v),
+                    Err(e) => json_err(400, "E_AUDIO_PROBE", e),
+                },
+                Err((status, code, msg)) => json_err(status, code, msg),
+            }
+        },
+        "/api/audio/convert" => {
+            let raw = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let fmt = req.get("format").and_then(|v| v.as_str()).unwrap_or("wav");
+            match asset_target(app, raw) {
+                Ok(canon) => match audio_ops::convert_audio_file(&canon, fmt) {
+                    Ok((dst, duration)) => {
+                        if let Some(c) = canonical(&dst) {
+                            if let Ok(mut sf) = app.source_files.lock() {
+                                sf.insert(c);
+                            }
+                        }
+                        let root_opt = app.current_root.lock().ok().and_then(|g| g.clone());
+                        let rel = root_opt
+                            .as_ref()
+                            .and_then(|r| dst.strip_prefix(r).ok())
+                            .map(|p| format!("@/{}", p.to_string_lossy().replace('\\', "/")))
+                            .unwrap_or_else(|| dst.to_string_lossy().replace('\\', "/"));
+                        json_ok(json!({
+                            "ok": true,
+                            "path": dst.to_string_lossy().replace('\\', "/"),
+                            "relativePath": rel,
+                            "duration": duration,
+                            "format": fmt,
+                        }))
+                    }
+                    Err(e) => json_err(400, "E_AUDIO_CONVERT", e),
+                },
+                Err((status, code, msg)) => json_err(status, code, msg),
+            }
+        },
+        "/api/asset/frames" => {
+            let raw = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            if has_wildcard(raw) {
+                match resolve_wildcard_files(app, raw) {
+                    Ok(files) => {
+                        let raw_paths: Vec<String> = files
+                            .iter()
+                            .map(|p| p.to_string_lossy().replace('\\', "/"))
+                            .collect();
+                        json_ok(
+                            json!({ "ok": true, "frames": raw_paths, "count": raw_paths.len() }),
+                        )
+                    }
+                    Err(e) => json_err(400, "E_GLOB", e),
+                }
+            } else {
+                match asset_target(app, raw) {
+                    Ok(canon) => {
+                        let p = canon.to_string_lossy().replace('\\', "/");
+                        json_ok(json!({ "ok": true, "frames": [p], "count": 1 }))
+                    }
+                    Err((status, code, msg)) => json_err(status, code, msg),
+                }
+            }
+        },
+        "/api/dialog/pick" => match dialog::pick(req) {
+            Ok(v) => json_ok(v),
+            Err(e) => json_err(500, "E_DIALOG", e),
+        },
+        "/api/mcp" => json_ok(mcp_handle(req.clone(), app)),
+        _ => json_err(404, "E_API_404", "未知接口"),
+    }
+}

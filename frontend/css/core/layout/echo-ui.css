@@ -449,3 +449,7 @@ body[data-mode="pro"] .pro-quickbar {
 }
 
 }
+@layer structure {
+  .echo-rail .rail-btn .echo-ico { width: 21px; height: 21px; }
+  .echo-rail .rail-btn.small .echo-ico { width: 19px; height: 19px; }
+}

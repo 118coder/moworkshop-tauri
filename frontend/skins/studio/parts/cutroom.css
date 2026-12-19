@@ -20,7 +20,7 @@ button,input,textarea,select{font-family:inherit}button{letter-spacing:normal}
 #app #exportBtn,#modalRoot .btn.primary,#composer button.primary,#swPractice{color:var(--cut-on);background:var(--cut-cta);font-weight:600;box-shadow:none;border:0;border-radius:4px}
 #app #exportBtn{height:31px;padding-inline:15px}#app #exportBtn:hover,#modalRoot .btn.primary:hover,#composer button.primary:hover{background:#0958af}
 #app .statusbar{font:12px/1.4 var(--font-ui);background:var(--cut-bar);border-color:var(--cut-edge);font-variant-numeric:tabular-nums}
-#app :is(.panel-head,.dock-head,.tl-head,.cm-insp-title,.cm-tabs,.avg-head,.avg-toolbar,.avg-tl-head,.wb-head){background:var(--cut-bar);border-bottom:1px solid var(--line-1);box-shadow:none}
+#app :is(.panel-head,.dock-head,.tl-head,.cm-insp-title,.cm-tabs,.avg-head,.avg-toolbar,.wb-head){background:var(--cut-bar);border-bottom:1px solid var(--line-1);box-shadow:none}
 #app :is(.panel-head .title,.tl-title,.avg-head b,.cm-insp-title b,.wb-head){font-size:13px;line-height:1.4;font-weight:600;letter-spacing:.015em}
 #app :is(.btn,.icon-btn,.seg,.seg button,.chip,.input,.select,.textarea){border-radius:var(--r-2);box-shadow:none}
 #app :is(.panel-head,.tl-head,.dock-head,.cm-tabs,.avg-head) svg{width:16px;height:16px;flex-shrink:0}
@@ -55,7 +55,7 @@ body[data-mode=pro] #libTabs .lib-tab.active,#composer .cm-tabs button.on{color:
 #timelineWrap .lane-label{font-weight:500;color:var(--fg-2)}#timelineWrap #tlRuler .tick span{font-size:12px}
 #scriptDock .srow-top .meta{font-size:12px}#scriptDock .srow .srow-text{line-height:1.65;overflow-wrap:anywhere}
 /* AVG 与演出台：对白留出阅读空间，舞台参数对齐。 */
-#composer>:is(.cm-bottom,#cmLibrary,#cmControls,.cm-preview),#composer #cmRack>*,#avgStudio>:is(#avgTree,#avgBlocks,#avgTimeline,#avgPreview,#avgInspector){border-radius:2px;box-shadow:none}
+#composer>:is(.cm-bottom,#cmLibrary,#cmControls,.cm-preview),#composer #cmRack>*,#avgStudio>:is(#avgTree,#avgBlocks,#avgPreview,#avgInspector){border-radius:2px;box-shadow:none}
 #composer,#composer #cmRack{gap:4px}#composer{padding:0 4px 4px}
 #avgWorkNav,#composer #cmHead{background:var(--cut-bar);padding:4px 10px;gap:8px}
 #composer .cm-mode button.on,#avgWorkNav button.on{background:var(--accent-soft);border-color:transparent;box-shadow:none}

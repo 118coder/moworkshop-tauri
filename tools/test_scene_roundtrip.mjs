@@ -1,0 +1,32 @@
+import {installRules} from './rules_harness.mjs';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const MW={Stage:{compositeTools:{ease:(_,x)=>x}},clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),Containers:{enabled:()=>true}};
+await installRules(MW);
+vm.runInNewContext(readFileSync(new URL('../frontend/js/scene-engine.js',import.meta.url),'utf8'),{window:{MW}});
+const E=MW.SceneEngine;
+const payload={版本:1,帧率:30,未来设置:{mode:'future'},图层:[{编号:1,名称:'效果',类型:'效果',预设:'future.unknown',入点:0,出点:30,参数:{strength:'2','future-flag':{nested:true}},关键帧:[[0,960,540,100,0,100,'匀速',{strength:2,future:{curve:'new'}},{futureTail:true}],[20,960,540,100,0,100,'匀速',{strength:6}]],未来字段:{x:1}}]};
+const line='<compose>:测试|30|'+JSON.stringify(payload);
+const doc=E.decode(line);
+assert.equal(E.pose(doc.layers[0],10).v.strength,4);
+doc.layers[0].name='已编辑';
+const result=JSON.parse(E.encode(doc).split('|').slice(2).join('|'));
+assert.deepEqual(result.未来设置,payload.未来设置);
+assert.deepEqual(result.图层[0].未来字段,payload.图层[0].未来字段);
+assert.deepEqual(result.图层[0].关键帧[0][7].future,{curve:'new'});
+assert.deepEqual(result.图层[0].关键帧[0][8],{futureTail:true});
+assert.deepEqual(result.图层[0].参数['future-flag'],{nested:true});
+assert.equal(result.图层[0].预设,'future.unknown');
+assert.equal(result.图层[0].名称,'已编辑');
+assert.equal(E.encode(E.decode(E.encode(doc))),E.encode(doc));
+console.log('PASS v1 模板扩展字段、未知效果、参数关键帧及重复保存');
+
+// The editor attaches parameter animation after inserting the key.
+const original={t:0,x:960,y:540,s:100,r:0,o:100,e:'匀速',v:{value:0}};
+const authoring={keys:[original]},inserted=E.pose(authoring,8);
+E.setKey(authoring,inserted);inserted.v.value=120;
+assert.strictEqual(authoring.keys[0],original);
+assert.strictEqual(authoring.keys[1],inserted);
+assert.equal(E.pose(authoring,8).v.value,120);
+console.log('PASS Rust bridge preserves authored key identity and later parameter edits');

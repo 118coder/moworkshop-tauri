@@ -58,7 +58,7 @@
           for(const [key,name] of versionsList){
             const b=document.createElement('button');b.type='button';b.title=name;b.textContent=name.split(' · ').at(-1).slice(0,12);b.className=key===l.src?'on':'';b.disabled=l.lock;
             const image=card.querySelector('img');if(image&&!image.hidden){const initial=image.src;const preview=()=>{const path=srcURL(key);if(path)image.src=path;},back=()=>{image.src=initial;image.hidden=false;image.closest('.cr-art')?.removeAttribute('data-missing');};b.onpointerenter=b.onfocus=preview;b.onpointerleave=b.onblur=b.onpointercancel=back;}
-            b.onclick=()=>{if(l.src!==key)commit(()=>{l.src=key;l.sourceName='';});};bar.append(b);
+            b.onclick=()=>{if(l.src!==key)commit(()=>{if(l.extra)delete l.extra.素材绑定;l.src=key;l.sourceName='';});};bar.append(b);
           }
           card.append(bar);
         }
@@ -123,7 +123,7 @@
         list.querySelectorAll('[data-sfile]').forEach(b=>b.onclick=()=>{const i=+b.dataset.sfile,l=rows[i],v=l.type==='视频';choose(false,v?vidAccept:texAccept,async([f])=>{
           pending++;b.disabled=true;try{const key=await store(f,v);if(disposed)return;const select=q(`[data-swap="${i}"]`);select.add(new Option(f.name,key));select.value=key;l.src=key;l.sourceName=f.name;show(i);}finally{pending--;b.disabled=false;}
         });});
-        q('#swAccept').onclick=()=>{if(pending)return ping('请等素材读完');if(doc()!==owner)return ping('模板已变化，请重新打开');D.close();if(useCopy){replace(copy);rack.reset();}else commit(()=>{for(const l of rows){const target=member(owner,l.id);Object.assign(target,{src:l.src,dy:l.dy,sourceName:l.sourceName});}});MW.toast('已换角，动作和关键帧保持原样');};
+        q('#swAccept').onclick=()=>{if(pending)return ping('请等素材读完');if(doc()!==owner)return ping('模板已变化，请重新打开');D.close();if(useCopy){for(const l of rows)if(l.extra&&l.src!==member(base,l.id).src)delete l.extra.素材绑定;replace(copy);rack.reset();}else commit(()=>{for(const l of rows){const target=member(owner,l.id);if(target.src!==l.src&&target.extra)delete target.extra.素材绑定;Object.assign(target,{src:l.src,dy:l.dy,sourceName:l.sourceName});}});MW.toast('已换角，动作和关键帧保持原样');};
         show(at,true);
       }});
     }
@@ -155,7 +155,7 @@
         const fingerprint=E.encode(d);
         for(const [i,it] of plan.entries()){if(d!==doc()||!$('#swCommit'))throw Error('已离开容器设置，未写入模板');$('#swCommit').textContent=`${i+1} / ${plan.length}`;it.path??=await store(it.file);}
         if(d!==doc()||E.encode(d)!==fingerprint)throw Error('模板已变动，请再次确认导入');
-        commit(()=>{for(const item of plan){const l=item.target?member(d,item.target):make(d,'角色',item.path);l.src=item.path;l.dy=0;l.sourceName=item.file.name;if(!item.target){l.off=true;l.name=item.file.name.replace(/\.[^.]+$/,'').slice(0,54);}URL.revokeObjectURL(item.url);}staged=[];});
+        commit(()=>{for(const item of plan){const l=item.target?member(d,item.target):make(d,'角色',item.path);if(l.extra)delete l.extra.素材绑定;l.src=item.path;l.dy=0;l.sourceName=item.file.name;if(!item.target){l.off=true;l.name=item.file.name.replace(/\.[^.]+$/,'').slice(0,54);}URL.revokeObjectURL(item.url);}staged=[];});
         MW.toast(`已导入 ${plan.length} 张图片，可一次撤销全部`);
       }finally{assigning=false;box.inert=false;queueBar();}
     }
@@ -186,7 +186,7 @@
         };draw([]);box.querySelector('#swFolder').onclick=()=>choose(true,texAccept,files=>{selections.clear();draw(files);},true);
         box.querySelector('#swRelink').onclick=async e=>{if(!selections.size)return ping('先为缺图选一个候选');const b=e.target;b.disabled=true;try{
           const pairs=[];for(const [id,file] of selections)pairs.push([id,file.name,await store(file)]);if(old!==doc()||!b.isConnected)return;
-          D.close();commit(()=>{for(const [id,name,path] of pairs){const l=member(old,id);l.src=path;l.sourceName=name;}});
+          D.close();commit(()=>{for(const [id,name,path] of pairs){const l=member(old,id);if(l.extra)delete l.extra.素材绑定;l.src=path;l.sourceName=name;}});
         }catch(err){ping(err.message);}finally{b.disabled=false;}};
       }});
     }
@@ -205,5 +205,5 @@
     }
     return {decorateCards,panel,wizard,enqueue,relink,lineups,store,missing,reset(){for(const it of staged)URL.revokeObjectURL(it.url);staged=[];queueFor=null;}};
   }
-  MW.Casting={create,store};
+  MW.Casting={create,store,measure};
 })(window.MW);

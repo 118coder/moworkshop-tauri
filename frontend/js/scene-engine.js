@@ -2,78 +2,67 @@
 (function(MW){
   'use strict';
   const W=1920,H=1080, A=MW.Stage.compositeTools, {clamp}=MW;
-  const types=['场景','角色','常驻立绘','视频','文字','音效','效果'];
-  const curves={平滑:'inout',匀速:'linear',加速:'in',减速:'out',急停:'snap',弹跳:'bounce-out',保持:'hold'};
-  const blends={正常:'source-over',滤色:'screen',叠加:'overlay',相加:'lighter',正片叠底:'multiply'};
-  const finite=(v,d,lo,hi)=>clamp(Number.isFinite(+v)?+v:d,lo,hi);
-  const frame=(v,n)=>Math.round(finite(v,0,0,n-1));
-  const str=(v,d='')=>typeof v==='string'?v:d;
+  const {types,curves,blends}=MW.Rules;
+  const rule=(op,args)=>MW.Rules.call(op,args);
+  const finite=(value,d,lo,hi)=>rule('finite',{value,d,lo,hi});
+  const frame=(value,n)=>rule('frame',{value,n});
   const numKey=(t,x=960,y=540,s=100,r=0,o=100,e='平滑')=>({t,x,y,s,r,o,e});
-  function pose(l,t) {
-    const keys=l.keys;
+  const sampledPoses=new WeakMap();
+  // 保留可编辑的原关键帧对象。只裁传输窗口，不插值、不取整时间、不缓存编辑中的值。
+  function keyWindow(keys,t,flip=false){
+    if(!Array.isArray(keys)||keys.length<=2||!Number.isFinite(t))return keys;
+    // 编辑器也可传还没规范化的外部轨道；非法/乱序时由旧规则解释。
+    let last=-Infinity;
+    for(const k of keys){if(!Number.isFinite(k?.t)||k.t<last)return keys;last=k.t;}
     let lo=0,hi=keys.length;
-    while(lo<hi){const m=(lo+hi)>>1;if(keys[m].t<=t)lo=m+1;else hi=m;}
-    const a=keys[Math.max(0,lo-1)],b=keys[lo];
-    if(!b || t<=a.t || a.e==='保持')return {...a,t,...(a.v?{v:{...a.v}}:{})};
-    const p=A.ease(curves[a.e]||'linear',(t-a.t)/(b.t-a.t)),v={t,e:a.e};
-    for(const k of ['x','y','s','r','o']) v[k]=a[k]+(b[k]-a[k])*p;
-    if(a.v){v.v={};for(const [key,start] of Object.entries(a.v))v.v[key]=start+((b.v?.[key]??start)-start)*p;}
-    return v;
-  }
-  function setKey(l,k){
-    const i=l.keys.findIndex(x=>x.t>=k.t);
-    if(i<0)l.keys.push(k);else l.keys.splice(i,l.keys[i].t===k.t?1:0,k);
-  }
-  function retime(doc,n) {
-    const old=doc.n; n=clamp(Math.round(n),1,144000);
-    for(const l of doc.layers){
-      l.a=frame(l.a*n/old,n);l.b=clamp(Math.round(l.b*n/old),l.a+1,n);
-      const keys=l.keys;l.keys=[];
-      for(const k of keys)setKey(l,{...k,t:clamp(frame(k.t*(n-1)/Math.max(1,old-1),n),l.a,l.b-1)});
+    while(lo<hi){const m=(lo+hi)>>>1;if(keys[m].t<=t)lo=m+1;else hi=m;}
+    if(!flip)return lo===0?[keys[0]]:lo===keys.length?[keys[lo-1]]:[keys[lo-1],keys[lo]];
+    // 两轴可分别继承，不能只拿最后一个翻转点。
+    let x=false,y=false;
+    const pair=[];
+    for(let i=lo-1;i>=0&&!(x&&y);i--){
+      const k=keys[i];if((!x&&k.x!=null)||(!y&&k.y!=null))pair.unshift(k);
+      x=x||k.x!=null;y=y||k.y!=null;
     }
-    for(const m of doc.markers||[])m.t=frame(m.t*(n-1)/Math.max(1,old-1),n);
-    doc.n=n;return doc;
+    return pair;
   }
+  const pose=(layer,t)=>{const cached=sampledPoses.get(layer);return cached?.t===t?cached.value:rule('pose',{layer:{keys:keyWindow(layer.keys,t)},t});};
+  const flipState=(layer,t)=>rule('flipState',{layer:{flip:layer.flip,flipKeys:keyWindow(layer.flipKeys,t,true)},t});
+  function sampleLayers(layers,t){
+    if(layers.length<2||!MW.Rules.batchSamples)return null;
+    const rows=layers.map(l=>({keys:keyWindow(l.keys,t),flip:l.flip,flipKeys:keyWindow(l.flipKeys,t,true)}));
+    try{return rule('sampleLayers',{layers:rows,t});}
+    catch(e){if(e.message==='规则请求过大')return null;throw e;}
+  }
+  function setKey(layer,key){
+    const next=rule('setKey',{layer:{keys:layer.keys},key});
+    // Editors retain a reference to the inserted key and then attach parameter values.
+    const previous=new Map(layer.keys.map(k=>[k.t,k]));previous.set(key.t,key);
+    layer.keys=next.keys.map(k=>Object.assign(previous.get(k.t)||{},k));
+  }
+  const setFlipKey=(layer,t,x,y)=>Object.assign(layer,rule('setFlipKey',{layer:{flipKeys:layer.flipKeys},t,x:x??null,y:y??null}));
+  const trimFlipKeys=(layer,a,b)=>Object.assign(layer,rule('trimFlipKeys',{layer:{flip:layer.flip,flipKeys:layer.flipKeys},a,b}));
+  function retimeRegion(doc,n,a,b,mode){
+    const old=doc.n,value=rule('retimeRegion',{doc,n,a,b,mode});MW.Rules.apply(doc,value);
+    return t=>rule('retimeTime',{t,old,n,a,b,mode});
+  }
+  function retime(doc,n){return MW.Rules.apply(doc,rule('retime',{doc,n:clamp(Math.round(n),1,144000)}));}
   // 阵容和未采用的表情仅属于模板，不随剧本实例传出。
   function project(doc){return {...doc,lineups:undefined,layers:doc.layers.filter(l=>MW.Containers.enabled(l,doc)).map(l=>({...l,variants:undefined}))};}
-  function encode(doc){
-    const data={版本:1,帧率:doc.fps,图层:doc.layers.map(l=>({编号:l.id,名称:l.name,类型:l.type,素材:l.src||undefined,
-      原文件:l.sourceName||undefined,垂直偏移:l.dy||undefined,差分:l.variants?.length?l.variants.map(v=>[v.src,v.name]):undefined,
-      入点:l.a,出点:l.b,候场:l.off||undefined,隐藏:l.hidden||undefined,锁定:l.lock||undefined,镜像:l.flip||undefined,混合:l.blend!=='正常'?l.blend:undefined,
-      预设:l.fx||undefined,对象:l.target||undefined,参数:Object.keys(l.p).length?l.p:undefined,
-      关键帧:l.keys.map(k=>[k.t,k.x,k.y,k.s,k.r,k.o,k.e,...(k.v?[k.v]:[])])}))};
-    if(doc.avoid===false)data.自由叠放=true;
-    if(doc.markers?.length)data.剧情标记=doc.markers.map(m=>[m.t,m.name]);
-    if(doc.lineups?.length)data.阵容=doc.lineups.map(v=>({名称:v.name,成员:v.ids}));
-    return `<compose>:${doc.name.replace(/[|\n\r]/g,'·')}|${doc.n}|${JSON.stringify(data)}`;
+  const encode=doc=>rule('encode',{doc});
+  const validateGroups=layers=>rule('validateGroups',{layers});
+  function duplicate(doc,layer,park=false){
+    const ids=new Set([layer.id]);
+    for(let depth=0;depth<7;depth++)for(const l of doc.layers)if(ids.has(l.parent)||ids.has(l.target))ids.add(l.id);
+    if(doc.layers.length+ids.size>256)throw Error('复制后超过 256 层，请先拆分模板');
+    let next=Math.max(0,...doc.layers.map(l=>l.id),...(doc.lineups||[]).flatMap(x=>x.ids));
+    const map=new Map([...ids].map(id=>[id,++next]));
+    const copies=structuredClone(doc.layers.filter(l=>ids.has(l.id)));
+    for(const c of copies){c.id=map.get(c.id);c.target=map.get(c.target)??c.target;c.parent=map.get(c.parent)??c.parent;}
+    const copy=copies.find(l=>l.id===map.get(layer.id));copy.name+=' 副本';copy.lock=false;copy.off=park;
+    doc.layers.splice(doc.layers.indexOf(layer)+1,0,...copies);return copy;
   }
-  function decode(line){
-    const hit=line.trim().match(/^<compose>:([^|]+)\|(\d+)\|(.+)$/);
-    if(!hit||line.length>2000000)throw Error('演出模板行不完整或过大');
-    const data=JSON.parse(hit[3]),n=+hit[2],ids=new Set();
-    if(data.版本!==1||n<1||n>144000||!Array.isArray(data.图层)||data.图层.length>256)throw Error('不支持的模板版本、时长或图层数');
-    const layers=data.图层.map(o=>{
-      if(!types.includes(o.类型)||!Number.isSafeInteger(o.编号)||ids.has(o.编号)||!o.编号||!Array.isArray(o.关键帧)||!o.关键帧.length||o.关键帧.length>4096)throw Error('模板图层或关键帧不完整');
-      ids.add(o.编号);
-      const a=frame(o.入点,n),b=Math.round(finite(o.出点,n,a+1,n)), p={};
-      for(const [k,v] of Object.entries(o.参数||{}))if(/^[a-z][a-z0-9_]*$/.test(k)&&['number','string'].includes(typeof v))p[k]=String(v);
-      const keys=o.关键帧.map(([t,x,y,s,r,alpha,e])=>numKey(clamp(frame(t,n),a,b-1),finite(x,960,-9999,9999),finite(y,540,-9999,9999),finite(s,100,0,1000),finite(r,0,-3600,3600),finite(alpha,100,0,100),Object.hasOwn(curves,e)?e:'平滑')).sort((a,b)=>a.t-b.t);
-      const byTime=new Map(o.关键帧.map(row=>[clamp(frame(row[0],n),a,b-1),row[7]]));
-      for(const k of keys){
-        const v=byTime.get(k.t);if(!v||typeof v!=='object')continue;
-        for(const [name,val] of Object.entries(v))if(Object.hasOwn(p,name)&&Number.isFinite(val)) (k.v??={})[name]=clamp(val,-100000,100000);
-      }
-      return {id:o.编号,type:o.类型,name:str(o.名称,o.类型),src:str(o.素材),fx:str(o.预设),target:Number(o.对象)||0,off:!!o.候场,hidden:!!o.隐藏,lock:!!o.锁定,flip:!!o.镜像,
-        sourceName:str(o.原文件).split(/[\\/]/).pop().slice(0,255),dy:finite(o.垂直偏移,0,-2000,2000),
-        variants:Array.isArray(o.差分)?o.差分.slice(0,64).filter(x=>Array.isArray(x)&&str(x[0])).map(([src,name])=>({src,name:str(name).slice(0,256)})):undefined,
-        blend:Object.hasOwn(blends,o.混合)?o.混合:'正常',a,b,p,keys};
-    });
-    const doc={name:hit[1],n,fps:finite(data.帧率,30,1,240),layers};
-    if(data.自由叠放===true)doc.avoid=false;
-    if(Array.isArray(data.阵容))doc.lineups=data.阵容.slice(0,60).filter(x=>x&&str(x.名称)&&Array.isArray(x.成员)).map(x=>({name:x.名称.slice(0,36),ids:[...new Set(x.成员.filter(i=>Number.isSafeInteger(i)&&i>0&&i<=1e9))].slice(0,256)}));
-    if(Array.isArray(data.剧情标记))doc.markers=data.剧情标记.slice(0,300).filter(x=>Array.isArray(x)&&str(x[1])).map(([t,s])=>({t:frame(t,n),name:s.slice(0,36)})).sort((a,b)=>a.t-b.t);
-    return doc;
-  }
+  const decode=line=>rule('decode',{line});
   const size=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;return c.getContext('2d');};
   let scratch,solo,black,player;
   const cache=new WeakMap();
@@ -99,7 +88,7 @@
   function content(g,l,t,k,anims,playing,fps,scope,missing){
     const src=asset(l.src),action=A.actFor(l.id,anims,l.id),cx=k.x+(action?.dx||0),cy=k.y+(action?.dy||0);
     const scale=k.s/100*(action?.scale||1),rot=k.r*Math.PI/180+(action?.rot||0);
-    g.save();g.translate(cx,cy);g.rotate(rot);g.scale(l.flip?-scale:scale,scale);
+    g.save();g.translate(cx,cy);g.rotate(rot);g.scale(l.flip?-scale:scale,l.flipY?-scale:scale);
     let w=W,h=H;const shift=['角色','常驻立绘'].includes(l.type)?l.dy||0:0;
     if(l.type==='场景'){
       g.translate(-960,-540);if(safeSource(src)){A.paintBg(g,src,t,A.look(),null);if(/\.(png|jpe?g|webp)$/i.test(src)&&A.getImage(src).error)missing.add(l.name);}else missing.add(l.name);
@@ -110,27 +99,29 @@
       g.translate(-960,-540);A.drawTitleFx(g,{title:l.src,titleFx:fx},{start:l.a,end:l.b},t,A.look());
       h=fx.size*1.4;w=Math.max(90,fx.size*l.src.length);
     }else{
-      let img;
+      let img, videoRec=null;
       if(l.type==='视频'){
         if(src&&safeSource(src)){
           const rec=A.getVideo(src,'合成'+scope+'-'+l.id);
+          videoRec=rec;
           const elapsed=(t-l.a)*(MW.S.tl?.fps||30)/fps;
-          A.syncVideo(rec,{params:l.p},elapsed,playing);
+          A.syncVideo(rec,{params:l.p},elapsed,playing); A.trackVideo?.(rec);
           if(rec.el.readyState>=2 && !rec.el.seeking){A.keepFrame(rec,rec.el);img=rec.el;}else img=rec.frame;if(rec.error)missing.add(l.name);
         }else missing.add(l.name);
       }else if(src&&safeSource(src)){
         const rec=A.getImage(src.replace(/^char:/,''));if(rec.ready)img=rec.img;else if(rec.error)missing.add(l.name);
       }else missing.add(l.name);
+      const drawImg=(l.type==='视频'&&videoRec&&img&&l.p&&l.p.key&&l.p.key!=='none'&&A.keyedVideo)?A.keyedVideo(videoRec,img,l.p):img;
       const iw=img?.videoWidth||img?.naturalWidth||img?.width,ih=img?.videoHeight||img?.naturalHeight||img?.height;
       if(iw&&ih){
         const fit=l.type==='视频'?Math.min(W/iw,H/ih):Math.min(1600/iw,1000/ih);
         w=iw*fit;h=ih*fit;
         if(action?.flash)g.filter=`brightness(${1+action.flash*4})`;
-        boundary(src,w,h);g.drawImage(img,-w/2,-h/2+shift,w,h);
+        boundary(src,w,h);g.drawImage(drawImg,-w/2,-h/2+shift,w,h);
         if(action?.emo)A.drawEmo(g,action.emo,0,-h*.38+shift,A.look());
       }else if(l.type!=='视频'||missing.has(l.name)){[w,h]=boundary(src);}
     }
-    g.restore();return {id:l.id,x:cx-shift*scale*Math.sin(rot),y:cy+shift*scale*Math.cos(rot),w:w*scale,h:h*scale,rot};
+    g.restore();return {id:l.id,x:cx-shift*scale*(l.flipY?-1:1)*Math.sin(rot),y:cy+shift*scale*(l.flipY?-1:1)*Math.cos(rot),w:w*scale,h:h*scale,rot};
   }
   function cameraTransform(l,t,doc){
     if(!l.fx.startsWith('camera.')&&!['fx.shake','fx.heartbeat'].includes(l.fx))return null;
@@ -159,7 +150,13 @@
       z.save();z.clearRect(0,0,W,H);z.translate(960+dx,540+dy);z.rotate(angle);z.scale(zoom,zoom);z.drawImage(g.canvas,-960,-540);z.restore();
     };
     const camera=cameraTransform(l,t,doc);
-    if(q.c.kind==='cine'){
+    if(q.c.kind==='color'){
+      const adjustment=MW.Cine.adjustments.get(l.fx);
+      if(!adjustment){z.restore();return;}
+      z.clearRect(0,0,W,H);
+      z.filter=adjustment.filter(P.value);
+      z.drawImage(g.canvas,0,0);
+    }else if(q.c.kind==='cine'){
       MW.Cine.paint(z,g.canvas,l,keys,p,lt/doc.fps);
     }else if(q.c.kind==='particle'){
       z.translate(keys.x,keys.y);z.rotate(keys.r*Math.PI/180);z.scale(keys.s/100,keys.s/100);z.translate(-960,-540);
@@ -195,6 +192,11 @@
     }
     z.restore();g.save();g.globalAlpha=clamp(keys.o/100*(['memory','dream','tense','horror','retro','cyber'].includes(k)?amount:1),0,1);
     if(g.globalAlpha>=1)g.clearRect(0,0,W,H);
+    else if(q.c.kind==='color'){
+      // 交叉淡化原图和处理结果，保留半透明立绘边缘的覆盖率。
+      g.globalCompositeOperation='destination-out';g.fillStyle='#000';g.fillRect(0,0,W,H);
+      g.globalCompositeOperation='lighter';
+    }
     g.drawImage(z.canvas,0,0);g.restore();
   }
   // 用绘制时同一尺寸与同一动作计算实际可见区域，镜像先于旋转。
@@ -205,7 +207,7 @@
     const [w,h]=fit?[iw*fit,ih*fit]:boundary(src),dy=l.dy||0;
     const act=A.actFor(l.id,acts,l.id),scale=k.s/100*(act?.scale||1),rot=k.r*Math.PI/180+(act?.rot||0);
     const cx=k.x+(act?.dx||0),cy=k.y+(act?.dy||0);
-    const local=new DOMMatrix().translateSelf(cx,cy).rotateSelf(rot*180/Math.PI).scaleSelf(l.flip?-scale:scale,scale);
+    const local=new DOMMatrix().translateSelf(cx,cy).rotateSelf(rot*180/Math.PI).scaleSelf(l.flip?-scale:scale,l.flipY?-scale:scale);
     const [x,y,a,b]=MW.FrameLayout.bounds(img);
     const box={x:(x-.5)*w,y:(y-.5)*h+dy,w:w*a,h:h*b};
     return {id:l.id,slot:l.id,order:l.keys[0].x,box,local,moving:MW.FrameLayout.project(box,local),img,w,h,dy,act,rot,scale,ready:!!img};
@@ -216,18 +218,36 @@
     return a*dx+b*dy<=960*Math.abs(scale)+1e-6&&b*dx+a*dy<=540*Math.abs(scale)+1e-6;
   }
   function framePlan(doc,t){
-    const shown=doc.layers.filter(l=>live(l,t)&&MW.Containers.enabled(l,doc)).map(l=>{
-      const v=pose(l,t).v;if(!v)return l;
-      const p={...l.p};for(const [key,value] of Object.entries(v))p[key]=String(value);
-      return {...l,p};
+    const active=doc.layers.filter(l=>live(l,t)&&MW.Containers.enabled(l,doc));
+    const samples=sampleLayers(active,t);
+    const shown=active.map((l,i)=>{
+      const [sampled,f]=samples?samples[i]:[pose(l,t),flipState(l,t)],v=sampled.v;
+      const p={...l.p};for(const [key,value] of Object.entries(v||{}))p[key]=String(value);
+      const shown={...l,p,flip:f.x,flipY:f.y};sampledPoses.set(shown,{t,value:sampled});return shown;
     });
+    const ids=new Set(shown.map(l=>l.id));
+    // 候场、隐藏或裁掉的组合不会让子层单独漏到舞台上。
+    for(let depth=0;depth<7;depth++){
+      let removed=false;
+      for(let i=shown.length-1;i>=0;i--){const l=shown[i];if((l.parent&&!ids.has(l.parent))||(l.target&&!ids.has(l.target))){shown.splice(i,1);ids.delete(l.id);removed=true;}}
+      if(!removed)break;
+    }
     const acts=shown.filter(l=>l.target&&l.fx.startsWith('act.')&&pose(l,t).o>0).map(l=>{
       const q=cue(l,t),a=pose(l,t).o/100;q.c.params.strength=finite(l.p.strength,1,-1000,1000)*a;q.c.params.opacity=a;return q;
     });
     const backdrop=shown.findLastIndex(l=>{
-      if(l.type!=='场景'||!safeSource(asset(l.src))||l.blend!=='正常'||shown.some(f=>f.target===l.id&&f.type==='效果'))return false;
+      if(l.parent||l.type!=='场景'||!safeSource(asset(l.src))||l.blend!=='正常'||shown.some(f=>f.target===l.id&&f.type==='效果'))return false;
       const k=pose(l,t);return k.o===100&&coversFrame(k.x,k.y,k.s/100,k.r*Math.PI/180);
     });
+    const byId=new Map(shown.map(l=>[l.id,l])),effects=new Map(),parents=new Map();
+    for(const l of shown){
+      if(l.type==='效果'&&l.target&&!l.fx.startsWith('act.')&&!['camera.focus','fx.mask'].includes(l.fx)){
+        if(!effects.has(l.target))effects.set(l.target,[]);effects.get(l.target).push(l);
+      }
+      if(l.type==='组合'){
+        const k=pose(l,t);parents.set(l.id,new DOMMatrix().translateSelf(k.x,k.y).rotateSelf(k.r).scaleSelf((l.flip?-1:1)*k.s/100,(l.flipY?-1:1)*k.s/100).translateSelf(-960,-540));
+      }
+    }
     const cast=new Map(),visible=[];
     for(const l of shown)if(l.type==='角色'||l.type==='常驻立绘'){
       const k=pose(l,t),sp=castPose(l,k,acts);cast.set(l.id,sp);
@@ -240,6 +260,12 @@
       const index=shown.findIndex(l=>l.id===s.id),matrix=new DOMMatrix();
       const apply=({tr:[zoom,x,y,r]})=>matrix.preMultiplySelf(new DOMMatrix().translateSelf(960+x,540+y).rotateSelf(r*180/Math.PI).scaleSelf(zoom).translateSelf(-960,-540));
       for(const c of cameras)if(c.l.target===s.id&&c.l.fx!=='camera.focus')apply(c);
+      let outer=byId.get(s.id).parent;
+      while(outer&&parents.has(outer)){
+        matrix.preMultiplySelf(parents.get(outer));
+        for(const c of cameras)if(c.l.target===outer&&c.l.fx!=='camera.focus')apply(c);
+        outer=byId.get(outer).parent;
+      }
       for(const c of cameras)if(c.i>index&&(!c.l.target||c.l.fx==='camera.focus'))apply(c);
       s.viewMatrix=matrix;s.screen=matrix.multiply(s.local);
       s.screenBox=MW.FrameLayout.project(s.box,s.screen);
@@ -248,7 +274,7 @@
     if(doc.avoid!==false&&cameras.some(c=>c.l.target))MW.FrameLayout.separateScreen(visible);
     const covers=backdrop>=0&&!shown.some(l=>l.fx==='fx.mask')&&cameras.every(({i,l,tr:[z,x,y,r]})=>
       i<backdrop||(l.target&&l.fx!=='camera.focus')||coversFrame(960+x,540+y,z,r));
-    return {shown,acts,cast,visible,covers};
+    return {shown,acts,cast,visible,covers,effects,parents};
   }
   function paintActor(g,l,s,missing){
     const {local:m,img,w,h,dy,act,rot}=s;
@@ -262,10 +288,12 @@
     const scale=Math.hypot(m.a,m.b);
     return {id:l.id,x:m.c*dy+m.e,y:m.d*dy+m.f,w:w*scale,h:h*scale,rot,visible:s.moving};
   }
-  function render(g,doc,t,playing=false,scope='预览',plan=framePlan(doc,t)){
+  const groupBuffers=[];
+  function render(g,doc,t,playing=false,scope='预览',plan=framePlan(doc,t),parent=0,depth=0){
     const {shown,acts,cast,visible}=plan,boxes=[],missing=new Set();
     g.save();g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,W,H);
     for(const l of shown){
+      if((l.parent||0)!==parent)continue;
       if(l.type==='效果'){
         if(!l.fx.startsWith('act.')&&(!l.target||l.fx==='camera.focus'||l.fx==='fx.mask'))effect(g,l,t,doc);
         continue;
@@ -278,9 +306,31 @@
         A.syncVideo(rec,{params:l.p},(t-l.a)*(MW.S.tl?.fps||30)/doc.fps,playing);
         if(rec.error)missing.add(l.name);continue;
       }
-      const k=pose(l,t);solo ||=size();solo.clearRect(0,0,W,H);
-      boxes.push(cast.has(l.id)?paintActor(solo,l,cast.get(l.id),missing):content(solo,l,t,k,acts,playing,doc.fps,scope,missing));
-      for(const fx of shown)if(fx.type==='效果'&&fx.target===l.id&&!fx.fx.startsWith('act.')&&fx.fx!=='camera.focus'&&fx.fx!=='fx.mask')effect(solo,fx,t,doc);
+      const k=pose(l,t),stack=plan.effects.get(l.id);
+      // 单次绘制的普通层可以直接落在目标画布上，复合描边或局部滤镜仍需独立画布。
+      const simpleText=l.type==='文字'&&!l.fx.startsWith('cine.')&&!['stroke','box','shadow'].includes(l.p.style);
+      const simpleActor=cast.has(l.id)&&!cast.get(l.id).act?.emo;
+      if(!stack&&(simpleText||simpleActor)&&l.blend==='正常'){
+        g.save();g.globalAlpha=clamp(k.o/100,0,1);
+        boxes.push(simpleActor?paintActor(g,l,cast.get(l.id),missing):content(g,l,t,k,acts,playing,doc.fps,scope,missing));g.restore();continue;
+      }
+      solo ||=size();solo.clearRect(0,0,W,H);
+      if(l.type==='组合'){
+        if(depth>=6)throw Error('组合嵌套层数超过限制');
+        const buffer=groupBuffers[depth]??=size();
+        const sub=render(buffer,doc,t,playing,scope,plan,l.id,depth+1);
+        for(const name of sub.missing)missing.add(name);
+        const m=plan.parents.get(l.id);
+        for(const b of sub.boxes){
+          const pos=m.transformPoint({x:b.x,y:b.y}),r=b.rot;
+          const angle=Math.atan2(m.b*Math.cos(r)+m.d*Math.sin(r),m.a*Math.cos(r)+m.c*Math.sin(r));
+          boxes.push({...b,x:pos.x,y:pos.y,rot:angle,w:b.w*k.s/100,h:b.h*k.s/100,parentMatrix:b.parentMatrix?m.multiply(b.parentMatrix):m});
+        }
+        solo.clearRect(0,0,W,H);solo.save();solo.translate(k.x,k.y);solo.rotate(k.r*Math.PI/180);
+        solo.scale((l.flip?-1:1)*k.s/100,(l.flipY?-1:1)*k.s/100);solo.drawImage(buffer.canvas,-W/2,-H/2);solo.restore();
+        boxes.push({id:l.id,x:k.x,y:k.y,w:W*k.s/100,h:H*k.s/100,rot:k.r*Math.PI/180});
+      }else boxes.push(cast.has(l.id)?paintActor(solo,l,cast.get(l.id),missing):content(solo,l,t,k,acts,playing,doc.fps,scope,missing));
+      for(const fx of stack||[])effect(solo,fx,t,doc);
       g.save();g.globalAlpha=clamp(k.o/100,0,1);g.globalCompositeOperation=blends[l.blend]||'source-over';g.drawImage(solo.canvas,0,0);g.restore();
     }
     g.restore();return {boxes,missing:[...missing],visible};
@@ -293,11 +343,31 @@
     }
     return doc;
   }
-  const cueTime=(doc,c,lt)=>clamp(lt*(doc.n-1)/Math.max(1,c.frames-1),0,doc.n-1);
+  const timeMaps=new WeakMap();
+  function cueTime(doc,c,lt){
+    if(!c.params?.timeMap)return clamp(lt*(doc.n-1)/Math.max(1,c.frames-1),0,doc.n-1);
+    if(!timeMaps.has(c))timeMaps.set(c,JSON.parse(c.params.timeMap));
+    const points=timeMaps.get(c),i=points.findIndex(([t])=>t>lt);
+    if(i<1)return i===0?0:doc.n-1;
+    const [a,x]=points[i-1],[b,y]=points[i];
+    return clamp((x+(y-x)*(lt-a)/(b-a))*doc.n/points.at(-1)[1],0,doc.n-1);
+  }
   function playCue(ctx,{c,lt},playing,plan){
     const doc=cueDoc(c);if(!doc)return [];
     player ||=size();const frame=render(player,doc,cueTime(doc,c,lt),playing,c.line,plan);
     ctx.drawImage(player.canvas,0,0);return frame.visible;
   }
-  MW.SceneEngine={framePlan,cueDoc,cueTime,project,types,curves,blends,pose,setKey,retime,encode,decode,render,playCue,numKey,frame};
+  function describe(line){
+    try{
+      const d=decode(line),parts=[];
+      for(const l of d.layers){
+        if(l.flip||l.flipKeys.length)parts.push(`${l.name} 翻转 ${l.flipKeys.length} 点`);
+        if(l.type!=='效果')continue;
+        const def=MW.Cine?.adjustments.get(l.fx),values=l.keys.filter(k=>k.v?.value!=null).map(k=>`${k.t}帧 ${k.v.value}`);
+        parts.push((l.hidden?'已停用 ':'')+(def?`${def.name} ${values.length?values.join(' → '):l.p.value}${def.unit}`:l.name));
+      }
+      return parts.join(' · ');
+    }catch{return '模板格式异常，请保留原稿';}
+  }
+  MW.SceneEngine={retimeRegion,describe,validateGroups,duplicate,flipState,setFlipKey,trimFlipKeys,framePlan,cueDoc,cueTime,project,types,curves,blends,pose,setKey,retime,encode,decode,render,playCue,numKey,frame};
 })(window.MW);

@@ -36,6 +36,8 @@ pub struct BubbleGeom {
     pub align: String,
     pub fill: String,
     pub text_color: String,
+    #[serde(default)]
+    pub text_style: serde_json::Value,
     pub name_plate: bool,
     pub caption: bool,
     pub effect: String,
@@ -61,6 +63,11 @@ pub struct BubbleGeom {
     pub glyph_scale: f64,
     pub vertical_align: String,
     pub line_num_est: f64,
+    #[serde(default)]
+    pub text_rotate: f64,
+    /// Main_Text 是否为 RichText（决定手动换行按 `[p]/[n]...` 还是 `^/#`）。
+    #[serde(skip)]
+    pub is_rich_text: bool,
 }
 
 /// ChatWindow 母窗的固定版面。消息本身仍由 `bubble_geom` 计算各自的子气泡样式。
@@ -102,6 +109,7 @@ pub fn default_bubble(tail: &str) -> BubbleGeom {
             align: "left".into(),
             fill: "#F7F1E3".into(),
             text_color: "#221E1A".into(),
+            text_style: serde_json::Value::Null,
             name_plate: true,
             caption: false,
             effect: "all".into(),
@@ -126,6 +134,8 @@ pub fn default_bubble(tail: &str) -> BubbleGeom {
             glyph_scale: 1.0,
             vertical_align: String::new(),
             line_num_est: 0.0,
+            text_rotate: 0.0,
+            is_rich_text: false,
         },
         "caption" => BubbleGeom {
             x: 250.0,
@@ -140,6 +150,7 @@ pub fn default_bubble(tail: &str) -> BubbleGeom {
             align: "left".into(),
             fill: "rgba(10,12,15,0.55)".into(),
             text_color: "#EDE7D9".into(),
+            text_style: serde_json::Value::Null,
             name_plate: false,
             caption: true,
             effect: "all".into(),
@@ -164,6 +175,8 @@ pub fn default_bubble(tail: &str) -> BubbleGeom {
             glyph_scale: 1.0,
             vertical_align: String::new(),
             line_num_est: 0.0,
+            text_rotate: 0.0,
+            is_rich_text: false,
         },
         _ => BubbleGeom {
             x: 100.0,
@@ -178,6 +191,7 @@ pub fn default_bubble(tail: &str) -> BubbleGeom {
             align: "left".into(),
             fill: "#F7F1E3".into(),
             text_color: "#221E1A".into(),
+            text_style: serde_json::Value::Null,
             name_plate: true,
             caption: false,
             effect: "all".into(),
@@ -202,6 +216,8 @@ pub fn default_bubble(tail: &str) -> BubbleGeom {
             glyph_scale: 1.0,
             vertical_align: String::new(),
             line_num_est: 0.0,
+            text_rotate: 0.0,
+            is_rich_text: false,
         },
     }
 }
@@ -211,15 +227,36 @@ fn num_or(m: &MediaObject, keys: &[&str], fallback: f64) -> f64 {
 }
 
 pub fn hp_label_style(m: &MediaObject) -> HpLabelStyle {
+    // Echo Medias.py:513-537：HPLabel 默认黑字、heart.png / heart_shape.png、固定 line_limit=10。
     HpLabelStyle {
-        fg_path: m.s("fg_path").unwrap_or("").to_string(),
-        bg_path: m.s("bg_path").unwrap_or("").to_string(),
+        fg_path: m
+            .s("fg_path")
+            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("None"))
+            .unwrap_or("./assets/heart.png")
+            .to_string(),
+        bg_path: m
+            .s("bg_path")
+            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("None"))
+            .unwrap_or("./assets/heart_shape.png")
+            .to_string(),
         marker: m.s("marker").unwrap_or("A/B").to_string(),
         align: m.s("align").unwrap_or("left").to_string(),
         width: m.f("width").unwrap_or(0.0),
         repeat: m.f("repeat").unwrap_or(2.0),
         font_size: m.f("fontsize").or_else(|| m.f("font_size")).unwrap_or(40.0),
-        color: media_color(m).unwrap_or_else(|| "#FFFFFF".into()),
+        color: media_color(m).unwrap_or_else(|| "#000000".into()),
+    }
+}
+
+/// Echo Text/RichText 默认 line_limit=20；HPLabel 构造器固定 line_limit=10。
+fn text_line_limit(t: &MediaObject, default: usize) -> usize {
+    if t.media_type == "HPLabel" {
+        10
+    } else {
+        t.i("line_limit")
+            .filter(|v| *v >= 0)
+            .map(|v| v as usize)
+            .unwrap_or(default)
     }
 }
 
@@ -273,7 +310,10 @@ pub fn sprite_layers(
         return Vec::new();
     };
     let sub_names = string_list(m, "subanimation_list");
-    let sub_poses = m.args.get("subanimation_current_pos").and_then(|v| v.as_array());
+    let sub_poses = m
+        .args
+        .get("subanimation_current_pos")
+        .and_then(|v| v.as_array());
     let mut out = Vec::with_capacity(sub_names.len());
     for (idx, name) in sub_names.iter().enumerate() {
         if name.is_empty() || name == "None" {
@@ -284,9 +324,10 @@ pub fn sprite_layers(
         };
         if sub_m.media_type == "GroupedAnimation" {
             for mut nested in sprite_layers(project, name, moved) {
-                if let Some(ov_pos) = sub_poses.and_then(|arr| arr.get(idx)).and_then(|v| {
-                    motion::resolve_value_pos(project, v, moved)
-                }) {
+                if let Some(ov_pos) = sub_poses
+                    .and_then(|arr| arr.get(idx))
+                    .and_then(|v| motion::resolve_value_pos(project, v, moved))
+                {
                     nested.x += ov_pos.0;
                     nested.y += ov_pos.1;
                 }
@@ -323,6 +364,49 @@ pub fn sprite_layers(
     out
 }
 
+/// 气泡 Header_Text 引用的文本媒体名（Bubble 单头 / Balloon 多头）。
+fn bubble_header_refs(project: &Project, geom: &BubbleGeom) -> Vec<Option<String>> {
+    let Some((m, _)) = bubble_source(project, &geom.media) else {
+        return Vec::new();
+    };
+    let pick = |s: &str| {
+        let s = s.trim_start_matches('$');
+        (!s.is_empty() && s != "None").then(|| s.to_string())
+    };
+    if m.media_type == "Balloon"
+        || m.args
+            .get("Header_Text")
+            .is_some_and(|v| v.is_array())
+    {
+        string_list(m, "Header_Text")
+            .into_iter()
+            .map(|s| pick(&s))
+            .collect()
+    } else {
+        m.s("Header_Text")
+            .map(pick)
+            .into_iter()
+            .collect()
+    }
+}
+
+fn header_is_rich(project: &Project, geom: &BubbleGeom, idx: usize) -> bool {
+    bubble_header_refs(project, geom)
+        .get(idx)
+        .and_then(|r| r.as_deref())
+        .and_then(|name| text_media(project, name))
+        .is_some_and(|t| t.media_type == "RichText")
+}
+
+/// 头文本手动换行：普通 Text 按 Echo `Text.draw` 的 `^`/`#` 语义转成换行；
+/// RichText 保持 `[p]/[n]/[r]/[#]` 标签由富文本解析器处理。
+fn normalize_header_text(text: &str, is_rich: bool) -> String {
+    if is_rich || (!text.contains('#') && !text.starts_with('^')) {
+        return text.to_string();
+    }
+    text.strip_prefix('^').unwrap_or(text).replace('#', "\n")
+}
+
 /// 按 CharRow 解析单个或 Balloon 多列表 Header 槽位（`<table:...>` 修改字符表后由 runtime 调用）。
 pub fn resolve_bubble_headers(
     project: &Project,
@@ -338,6 +422,9 @@ pub fn resolve_bubble_headers(
     } else {
         vec![]
     };
+    let rich_flags: Vec<bool> = (0..geom.headers.len())
+        .map(|i| header_is_rich(project, geom, i))
+        .collect();
     geom.headers
         .iter()
         .enumerate()
@@ -367,17 +454,145 @@ pub fn resolve_bubble_headers(
             } else {
                 String::new()
             };
-            let _ = project;
-            s.text = text;
+            let is_rich = rich_flags.get(i).copied().unwrap_or(false);
+            s.text = normalize_header_text(&text, is_rich);
             s
         })
         .collect()
 }
 
+/// Echo `Pos`/`FreePos` 构造器用 `int()` 截断坐标（向零取整），单参数时 `x=y`。
+fn echo_coord_pair(v: &serde_json::Value) -> Option<(f64, f64)> {
+    let a = v.as_array()?;
+    let x = a.first()?.as_f64()?.trunc();
+    let y = a.get(1).and_then(|v| v.as_f64()).unwrap_or(x).trunc();
+    Some((x, y))
+}
+
+/// 对齐 Echo `PosGrid.make_grid()` / `__getitem__` 的网格求值：
+/// - 校验 `pos < end` 且步数 > 0（原版构造器抛异常）；
+/// - `np.mgrid` 每轴点数 = `ceil(step)`（允许小数步数），坐标 `astype(int)` 向零截断；
+/// - 负下标按 numpy 语义回绕，越界高下标夹到末项（摸工坊保留容错，原版抛 IndexError）。
+pub fn resolve_pos_grid_echo(grid: &MediaObject, col_i: i64, row_j: i64) -> Option<(f64, f64)> {
+    if grid.media_type != "PosGrid" {
+        return None;
+    }
+    let pos = grid.args.get("pos").and_then(echo_coord_pair)?;
+    let end = grid.args.get("end").and_then(echo_coord_pair)?;
+    if pos.0 >= end.0 || pos.1 >= end.1 {
+        return None;
+    }
+    let x_step = grid.f("x_step").unwrap_or(1.0);
+    let y_step = grid.f("y_step").unwrap_or(1.0);
+    if !x_step.is_finite() || !y_step.is_finite() || x_step <= 0.0 || y_step <= 0.0 {
+        return None;
+    }
+    let nx = (x_step.ceil() as i64).max(1);
+    let ny = (y_step.ceil() as i64).max(1);
+    let wrap = |k: i64, n: i64| -> i64 {
+        let k = if k < 0 { k + n } else { k };
+        k.clamp(0, n - 1)
+    };
+    let i = wrap(col_i, nx) as f64;
+    let j = wrap(row_j, ny) as f64;
+    let x = (pos.0 + i * (end.0 - pos.0) / x_step) as i64 as f64;
+    let y = (pos.1 + j * (end.1 - pos.1) / y_step) as i64 as f64;
+    Some((x, y))
+}
+
+fn resolve_grid_ref_echo(project: &Project, raw: &str) -> Option<(f64, f64)> {
+    let s = raw.trim().trim_start_matches('$');
+    let lb = s.find('[')?;
+    let rb = s.rfind(']')?;
+    if rb <= lb {
+        return None;
+    }
+    let name = s[..lb].trim();
+    let inner = &s[lb + 1..rb];
+    let (a, b) = inner.split_once(',')?;
+    let i = a.trim().parse::<i64>().ok()?;
+    let j = b.trim().parse::<i64>().ok()?;
+    let grid = project
+        .media
+        .iter()
+        .find(|m| m.name == name && m.media_type == "PosGrid")?;
+    resolve_pos_grid_echo(grid, i, j)
+}
+
+fn resolve_pos_value_echo(
+    project: &Project,
+    val: &serde_json::Value,
+    depth: u8,
+) -> Option<(f64, f64)> {
+    if depth > 8 {
+        return None;
+    }
+    match val {
+        serde_json::Value::Array(_) => echo_coord_pair(val),
+        serde_json::Value::Object(o) => {
+            let kind = o.get("type")?.as_str()?;
+            if kind == "Pos" || kind == "FreePos" {
+                return resolve_pos_value_echo(project, o.get("pos")?, depth + 1);
+            }
+            if kind == "subscript" {
+                let name = o.get("object")?.as_str()?.trim_start_matches('$');
+                let idx = o.get("index")?.as_array()?;
+                let i = idx.first()?.as_i64()?;
+                let j = idx.get(1)?.as_i64()?;
+                let grid = project
+                    .media
+                    .iter()
+                    .find(|m| m.name == name && m.media_type == "PosGrid")?;
+                return resolve_pos_grid_echo(grid, i, j);
+            }
+            None
+        }
+        serde_json::Value::String(s) => {
+            if let Some(pt) = resolve_grid_ref_echo(project, s) {
+                return Some(pt);
+            }
+            let name = s.trim().trim_start_matches('$');
+            let m = project.media.iter().find(|m| m.name == name)?;
+            let raw = m.args.get("pos").or_else(|| m.args.get("position"))?;
+            resolve_pos_value_echo(project, raw, depth + 1)
+        }
+        _ => None,
+    }
+}
+
 // 角色表里的“聊天窗:子键”不是普通的媒体名。保留原名用于写回，
 // 只在计算几何时取对应子气泡和聊天窗的内容区原点。
 fn media_pos(project: &Project, media: &MediaObject) -> Option<(f64, f64)> {
-    motion::resolve_media_pos(project, media, None)
+    if media.s("type") == Some("subscript") {
+        let name = media.s("object")?.trim_start_matches('$');
+        let idx = media.args.get("index")?.as_array()?;
+        let i = idx.first()?.as_i64()?;
+        let j = idx.get(1)?.as_i64()?;
+        let grid = project
+            .media
+            .iter()
+            .find(|m| m.name == name && m.media_type == "PosGrid")?;
+        return resolve_pos_grid_echo(grid, i, j);
+    }
+    let raw = media.args.get("pos").or_else(|| media.args.get("position"));
+    if let Some(raw) = raw {
+        // PosGrid 下标优先走 Echo 回绕/小数步数规则；嵌套 Pos() 对象也要能解析。
+        if let Some(s) = raw.as_str() {
+            if let Some(pt) = resolve_grid_ref_echo(project, s) {
+                return Some(pt);
+            }
+        }
+        if raw.is_object() {
+            if let Some(pt) = resolve_pos_value_echo(project, raw, 0) {
+                return Some(pt);
+            }
+        }
+    }
+    if let Some((x, y)) = motion::resolve_media_pos(project, media, None) {
+        return Some((x.trunc(), y.trunc()));
+    }
+    let raw = raw?;
+    resolve_pos_value_echo(project, raw, 0)
 }
 pub fn bubble_source<'a>(
     project: &'a Project,
@@ -467,7 +682,7 @@ pub fn chat_window_geom(project: &Project, name: &str) -> Option<ChatWindowGeom>
         content_h: (sub_end_y - sub_y).max(1.0),
         am_left: window.f("am_left").unwrap_or(0.0),
         am_right: window.f("am_right").unwrap_or(w),
-        sub_distance: window.f("sub_distance").unwrap_or(0.0),
+        sub_distance: window.f("sub_distance").unwrap_or(50.0),
         sub_keys: string_list(window, "sub_key"),
         sub_bubbles: string_list(window, "sub_Bubble"),
         sub_anime: string_list(window, "sub_Anime"),
@@ -551,13 +766,29 @@ pub fn bubble_geom(
     });
     let mut g = default_bubble(tail);
     g.media = media_name.to_string();
-    let echo_type = matches!(m.media_type.as_str(), "Bubble" | "Balloon" | "DynamicBubble");
+    let echo_type = matches!(
+        m.media_type.as_str(),
+        "Bubble" | "Balloon" | "DynamicBubble"
+    );
     let has_fp_key = m.args.contains_key("filepath") || m.args.contains_key("image");
     // 旧原生工程气泡（带 size/shape/fill 等原生参数）沿用摸工坊原生框与行距；
     // 回声风格气泡（Echo 导出，仅带 pos/Main_Text/Header_Text/align/line_distance 等）才套 Echo 默认值。
-    let native_style = ["size", "width", "height", "shape", "tail", "tail_side", "fill", "name_plate", "caption", "font_size", "fontsize", "line_limit"]
-        .iter()
-        .any(|k| m.args.contains_key(*k));
+    let native_style = [
+        "size",
+        "width",
+        "height",
+        "shape",
+        "tail",
+        "tail_side",
+        "fill",
+        "name_plate",
+        "caption",
+        "font_size",
+        "fontsize",
+        "line_limit",
+    ]
+    .iter()
+    .any(|k| m.args.contains_key(*k));
     // 回声工坊气泡默认值（Medias.py: Bubble/Balloon 构造参数）：
     // pos=(0,0)、mt_pos/ht_pos=(0,0)、align=left、vertical_align=top、line_distance=1.5、line_num_est=4，
     // Main_Text 默认 Text(fontsize=40,line_limit=20,color=black)。
@@ -577,6 +808,9 @@ pub fn bubble_geom(
         g.text_color = "#000000".into();
         g.header_font_size = 40.0;
         g.header_color = "#000000".into();
+        // Echo Bubble 没有 name_plate 概念：只有 Header_Text 存在时才画头文本。
+        g.name_plate = false;
+        g.caption = false;
     }
     if let Some((x, y)) = origin.or_else(|| media_pos(project, m)) {
         g.x = x;
@@ -615,6 +849,7 @@ pub fn bubble_geom(
             g.h = 0.0;
         }
     }
+    g.text_rotate = m.f("mt_rotate").unwrap_or(0.0);
     if let Some((x, y)) = m.pair("mt_pos") {
         g.text_x = x;
         g.text_y = y;
@@ -642,6 +877,8 @@ pub fn bubble_geom(
         g.align = s.to_string();
     }
     if let Some(t) = m.s("Main_Text").and_then(|n| text_media(project, n)) {
+        g.is_rich_text = t.media_type == "RichText";
+        g.text_style = crate::rules::text_style(&t.media_type, &serde_json::json!(t.args));
         g.font_size = t
             .f("fontsize")
             .or_else(|| t.f("font_size"))
@@ -652,7 +889,7 @@ pub fn bubble_geom(
                 g.font = ff.to_string();
             }
         }
-        g.line_limit = t.i("line_limit").unwrap_or(g.line_limit as i64) as usize;
+        g.line_limit = text_line_limit(t, 20);
         if let Some(c) = media_color(t) {
             g.text_color = c;
         }
@@ -665,11 +902,14 @@ pub fn bubble_geom(
         }
     }
     if let Some(t) = m.s("Header_Text").and_then(|n| text_media(project, n)) {
-        g.header_font_size = t.f("fontsize").unwrap_or(g.header_font_size);
-        let h_font = t.s("fontfile").or_else(|| t.s("font_file"))
+        g.header_font_size = num_or(t, &["fontsize", "font_size"], g.header_font_size);
+        let h_font = t
+            .s("fontfile")
+            .or_else(|| t.s("font_file"))
             .filter(|ff| !ff.is_empty() && !ff.eq_ignore_ascii_case("None"))
-            .unwrap_or("").to_string();
-        let h_limit = t.i("line_limit").unwrap_or(0).max(0) as usize;
+            .unwrap_or("")
+            .to_string();
+        let h_limit = text_line_limit(t, 20);
         if let Some(c) = media_color(t) {
             g.header_color = c;
         }
@@ -689,6 +929,7 @@ pub fn bubble_geom(
             target,
             font: h_font.clone(),
             hp_style: ht_hp,
+            text_style: crate::rules::text_style(&t.media_type, &serde_json::json!(t.args)),
         }];
     } else if m.media_type == "Balloon" || m.args.get("Header_Text").is_some_and(|v| v.is_array()) {
         let header_refs = string_list(m, "Header_Text");
@@ -726,14 +967,16 @@ pub fn bubble_geom(
             let fsize = tm
                 .and_then(|t| t.f("fontsize").or_else(|| t.f("font_size")))
                 .unwrap_or(g.header_font_size);
-            let h_limit = tm.and_then(|t| t.i("line_limit")).unwrap_or(0).max(0) as usize;
+            let h_limit = tm.map(|t| text_line_limit(t, 20)).unwrap_or(20);
             let color = tm
                 .and_then(media_color)
                 .unwrap_or_else(|| g.header_color.clone());
             let hp_style = tm.and_then(|t| (t.media_type == "HPLabel").then(|| hp_label_style(t)));
-            let h_font = tm.and_then(|t| t.s("fontfile").or_else(|| t.s("font_file")))
+            let h_font = tm
+                .and_then(|t| t.s("fontfile").or_else(|| t.s("font_file")))
                 .filter(|ff| !ff.is_empty() && !ff.eq_ignore_ascii_case("None"))
-                .unwrap_or("").to_string();
+                .unwrap_or("")
+                .to_string();
             if i == 0 {
                 g.header_x = hx;
                 g.header_y = hy;
@@ -752,6 +995,9 @@ pub fn bubble_geom(
                 target,
                 font: h_font,
                 hp_style,
+                text_style: tm
+                    .map(|t| crate::rules::text_style(&t.media_type, &serde_json::json!(t.args)))
+                    .unwrap_or_default(),
             });
         }
     }
@@ -902,9 +1148,10 @@ pub fn sprite_anim_meta(
             .filter(|s| !s.is_empty() && *s != "None")
             .unwrap_or("")
             .to_string(),
-        tick: m.i("tick").unwrap_or(1).max(1) as u32,
-        blink_mean: m.f("blink_mean").unwrap_or(4.0).clamp(0.1, 30.0),
-        blink_std: m.f("blink_std").unwrap_or(1.0).clamp(0.0, 10.0),
+        // Echo Sprite.py 直接使用 tick/blink_mean/blink_std，不做范围夹紧。
+        tick: m.i("tick").unwrap_or(1).max(0) as u32,
+        blink_mean: m.f("blink_mean").unwrap_or(4.0),
+        blink_std: m.f("blink_std").unwrap_or(1.0),
         voice_asset: voice_asset.to_string(),
         voice_delay,
     })
@@ -972,7 +1219,15 @@ pub fn wave_amount(v: &str) -> f64 {
 ///   Echo 统一造 1920×1080 全透明/纯色 Surface 且强制 scale=1.0；必须精确对齐。
 /// - 图片类的 origin_size / size 需要解码像素，内核不解码，导出 null 由差分白名单忽略。
 /// - get_pos.g0.scale = pos + size（Echo MediaObj.get_pos 语义），仅当 size 可得时给出。
-const ECHO_COLOR_KEYS: &[&str] = &["empty", "black", "white", "greenscreen", "notetext", "none", "na"];
+const ECHO_COLOR_KEYS: &[&str] = &[
+    "empty",
+    "black",
+    "white",
+    "greenscreen",
+    "notetext",
+    "none",
+    "na",
+];
 
 fn echo_is_color_key(m: &MediaObject) -> bool {
     let fp = m
@@ -1003,7 +1258,13 @@ fn echo_empty_file(m: &MediaObject) -> bool {
 fn echo_geometry_media(m: &MediaObject) -> bool {
     matches!(
         m.media_type.as_str(),
-        "Bubble" | "Balloon" | "DynamicBubble" | "ChatWindow" | "Background" | "Animation" | "Sprite"
+        "Bubble"
+            | "Balloon"
+            | "DynamicBubble"
+            | "ChatWindow"
+            | "Background"
+            | "Animation"
+            | "Sprite"
     )
 }
 
@@ -1086,23 +1347,36 @@ pub fn media_semantics_snapshot_with_sizes(
         // - DynamicBubble: 无 b0（主文本锚点走 magenta.m0）；仅 b1 = 单个 Header_Text 矩形。
         // b0: mt_pos → [mt_pos.x + line_limit*fs, mt_pos.y + line_distance*fs*line_num_est]
         // bN: ht_pos[i] → [ht_pos[i].x + line_limit*fs, ht_pos[i].y + fs*1.5]；ht_pos 缺省 (0,0)。
-        if matches!(m.media_type.as_str(), "Bubble" | "Balloon" | "DynamicBubble") {
+        if matches!(
+            m.media_type.as_str(),
+            "Bubble" | "Balloon" | "DynamicBubble"
+        ) {
             let mut blue = serde_json::Map::new();
             if m.media_type != "DynamicBubble" {
-                let mt = m.args.get("mt_pos").and_then(value_pair).unwrap_or((0.0, 0.0));
-                let (fs, ll) = m.s("Main_Text")
+                let mt = m
+                    .args
+                    .get("mt_pos")
+                    .and_then(value_pair)
+                    .unwrap_or((0.0, 0.0));
+                let (fs, ll) = m
+                    .s("Main_Text")
                     .and_then(|r| text_media(project, r))
-                    .map(|t| (
-                        t.f("fontsize").or_else(|| t.f("font_size")).unwrap_or(40.0),
-                        t.i("line_limit").unwrap_or(20) as f64,
-                    ))
+                    .map(|t| {
+                        (
+                            t.f("fontsize").or_else(|| t.f("font_size")).unwrap_or(40.0),
+                            text_line_limit(t, 20) as f64,
+                        )
+                    })
                     .unwrap_or((40.0, 20.0));
                 let ld = m.f("line_distance").unwrap_or(1.5);
                 let lne = m.f("line_num_est").unwrap_or(4.0);
-                blue.insert("b0".into(), json!({
-                    "mt_pos": [mt.0, mt.1],
-                    "mt_end": [mt.0 + ll * fs, mt.1 + ld * fs * lne],
-                }));
+                blue.insert(
+                    "b0".into(),
+                    json!({
+                        "mt_pos": [mt.0, mt.1],
+                        "mt_end": [mt.0 + ll * fs, mt.1 + ld * fs * lne],
+                    }),
+                );
             }
             // Header 锚点：Balloon 取列表，Bubble/DynamicBubble 取单个引用。
             let refs: Vec<String> = if m.media_type == "Balloon" {
@@ -1111,21 +1385,34 @@ pub fn media_semantics_snapshot_with_sizes(
                 m.s("Header_Text").into_iter().map(String::from).collect()
             };
             let hts: Vec<(f64, f64)> = if m.media_type == "Balloon" {
-                m.args.get("ht_pos").and_then(|v| v.as_array())
-                    .map(|a| a.iter().map(|x| value_pair(x).unwrap_or((0.0, 0.0))).collect())
+                m.args
+                    .get("ht_pos")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .map(|x| value_pair(x).unwrap_or((0.0, 0.0)))
+                            .collect()
+                    })
                     .unwrap_or_default()
             } else {
-                vec![m.args.get("ht_pos").and_then(value_pair).unwrap_or((0.0, 0.0))]
+                vec![m
+                    .args
+                    .get("ht_pos")
+                    .and_then(value_pair)
+                    .unwrap_or((0.0, 0.0))]
             };
             for (i, &(hx, hy)) in hts.iter().enumerate() {
                 if let Some(href) = refs.get(i) {
                     if let Some(t) = text_media(project, href) {
                         let fs = t.f("fontsize").or_else(|| t.f("font_size")).unwrap_or(40.0);
-                        let ll = t.i("line_limit").unwrap_or(20) as f64;
-                        blue.insert(format!("b{}", i + 1), json!({
-                            "ht_pos": [hx, hy],
-                            "ht_end": [hx + ll * fs, hy + fs * 1.5],
-                        }));
+                        let ll = text_line_limit(t, 20) as f64;
+                        blue.insert(
+                            format!("b{}", i + 1),
+                            json!({
+                                "ht_pos": [hx, hy],
+                                "ht_end": [hx + ll * fs, hy + fs * 1.5],
+                            }),
+                        );
                     }
                 }
             }
@@ -1145,4 +1432,101 @@ pub fn media_semantics_snapshot_with_sizes(
         out.insert(m.name.clone(), info);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn project_with(media: &str, chars: &str) -> Project {
+        let doc = ProjectDoc {
+            meta: ProjectMeta::default(),
+            config: Config::default(),
+            rgl: String::new(),
+            media: media.into(),
+            chars: chars.into(),
+            overrides: Overrides::default(),
+            portraits: BTreeMap::new(),
+        };
+        crate::project::parse_doc(&doc).0
+    }
+
+    #[test]
+    fn pos_single_arg_and_int_truncation_match_echo() {
+        let media = "点 = Pos(100)\n\
+                     浮点 = Pos(100.9,-20.8)\n\
+                     泡 = Bubble(filepath='empty',pos=点)\n\
+                     泡2 = Bubble(filepath='empty',pos=Pos(50))\n\
+                     泡3 = Bubble(filepath='empty',pos=(12.9,7.2))\n";
+        let (objs, diag) = crate::media::parse_media_def_with_diags(media);
+        assert!(!diag.errors.iter().any(|e| e.code == "E_MEDIA_DEF"));
+        assert_eq!(objs[0].args["pos"], serde_json::json!([100]));
+        let p = project_with(media, "");
+        assert_eq!(media_pos(&p, &objs[0]), Some((100.0, 100.0)));
+        assert_eq!(media_pos(&p, &objs[1]), Some((100.0, -20.0)));
+        let g = bubble_geom(&p, "泡", "", "", "");
+        assert_eq!((g.x, g.y), (100.0, 100.0));
+        let g2 = bubble_geom(&p, "泡2", "", "", "");
+        assert_eq!((g2.x, g2.y), (50.0, 50.0));
+        let g3 = bubble_geom(&p, "泡3", "", "", "");
+        assert_eq!((g3.x, g3.y), (12.0, 7.0));
+        let snap = media_semantics_snapshot(&p);
+        assert_eq!(snap["泡"]["pos"], serde_json::json!([100.0, 100.0]));
+    }
+
+    #[test]
+    fn pos_grid_validation_rounding_and_index_wrap() {
+        let media = "格 = PosGrid(pos=(100,100),end=(300,300),x_step=2,y_step=2)\n\
+                     格小数 = PosGrid(pos=(100,200),end=(500,600),x_step=2.5,y_step=2)\n\
+                     格非法 = PosGrid(pos=(300,300),end=(100,100),x_step=2,y_step=2)\n\
+                     引用 = FreePos(pos=格[-1,1])\n";
+        let (objs, diag) = crate::media::parse_media_def_with_diags(media);
+        assert!(
+            diag.warnings.iter().any(|w| w.code == "W_POSGRID"),
+            "非法 PosGrid 应产生诊断：{:?}",
+            diag.warnings
+        );
+        let p = project_with(media, "");
+        assert_eq!(resolve_pos_grid_echo(&objs[0], 1, 1), Some((200.0, 200.0)));
+        assert_eq!(resolve_pos_grid_echo(&objs[0], -1, 1), Some((200.0, 200.0)));
+        assert_eq!(resolve_pos_grid_echo(&objs[0], 99, 99), Some((200.0, 200.0)));
+        assert_eq!(resolve_pos_grid_echo(&objs[1], 2, 1), Some((420.0, 400.0)));
+        assert_eq!(resolve_pos_grid_echo(&objs[2], 0, 0), None);
+        assert_eq!(media_pos(&p, &objs[3]), Some((200.0, 200.0)));
+    }
+
+    #[test]
+    fn bubble_header_manual_breaks_follow_text_kind() {
+        let media = "头字 = Text(fontsize=30,line_limit=20)\n\
+                     富头 = RichText(fontsize=30,line_limit=20)\n\
+                     主字 = Text(fontsize=40,line_limit=20)\n\
+                     泡 = Bubble(filepath='empty',Main_Text=主字,Header_Text=头字,pos=(1,2))\n\
+                     富泡 = Bubble(filepath='empty',Main_Text=主字,Header_Text=富头,pos=(3,4))\n";
+        let p = project_with(media, "");
+        let plain = bubble_geom(&p, "泡", "", "", "");
+        let headers = resolve_bubble_headers(&p, &plain, None, "^甲#称号");
+        assert_eq!(headers[0].text, "甲\n称号");
+        let rich = bubble_geom(&p, "富泡", "", "", "");
+        let headers = resolve_bubble_headers(&p, &rich, None, "甲[p]称号");
+        assert_eq!(headers[0].text, "甲[p]称号", "RichText 头文本保留标签");
+    }
+
+    #[test]
+    fn echo_bubble_and_text_defaults_match_source() {
+        let media = "主 = Text(fontsize=40)\n\
+                     泡 = Bubble(filepath='empty',Main_Text=主,pos=(0,0))";
+        let p = project_with(media, "");
+        let g = bubble_geom(&p, "泡", "", "", "");
+        assert_eq!((g.x, g.y), (0.0, 0.0));
+        assert_eq!((g.text_x, g.text_y), (0.0, 0.0));
+        assert_eq!((g.header_x, g.header_y), (0.0, 0.0));
+        assert_eq!(g.line_limit, 20);
+        assert!((g.line_distance - 1.5).abs() < 1e-9);
+        assert_eq!(g.line_num_est, 4.0);
+        assert_eq!(g.font_size, 40.0);
+        assert_eq!(g.text_color, "#000000");
+        assert_eq!(g.header_font_size, 40.0);
+        assert_eq!(g.header_color, "#000000");
+        assert!(!g.name_plate && !g.caption);
+    }
 }

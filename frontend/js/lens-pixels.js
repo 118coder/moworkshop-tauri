@@ -49,7 +49,7 @@
     }`;
   function renderer(w,h){
     const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
-    const gl=canvas.getContext('webgl2',{antialias:false,depth:false,stencil:false,premultipliedAlpha:false,preserveDrawingBuffer:false});
+    const gl=canvas.getContext('webgl2',{antialias:false,depth:false,stencil:false,premultipliedAlpha:false,preserveDrawingBuffer:false,powerPreference:MW.GPU?.on?'high-performance':'default'});
     if(!gl)return null;
     const program=gl.createProgram();
     for(const [type,src] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){

@@ -1,0 +1,156 @@
+/* ============================================================
+   组件层 · script-card（专业模式剧本卡片 / AVG 卡片共用外观）
+   AVG 根元素 .avg-blk 与专业模式 .srow 同时挂 .mw-card；
+   这里只放卡片外观，布局与输入差异留在各自文件。
+   ============================================================ */
+@layer components {
+  .mw-card {
+    position: relative;
+    background: var(--bg-surface);
+    border: 1px solid var(--line-1);
+    border-left: 3px solid var(--rail, var(--k, var(--accent)));
+    border-radius: var(--r-4);
+    transition: box-shadow var(--dur) var(--ease-out),
+      border-color var(--dur) var(--ease-out),
+      background-color var(--dur) var(--ease-out);
+  }
+
+  .mw-card:hover {
+    border-color: var(--line-2);
+    border-left-color: var(--rail, var(--k, var(--accent)));
+    box-shadow: var(--shadow-1);
+  }
+
+  .mw-card.selected {
+    background: color-mix(in srgb, var(--accent-soft) 65%, var(--bg-surface));
+    border-color: var(--accent);
+    border-left-color: var(--rail, var(--k, var(--accent)));
+    box-shadow: 0 0 0 3px var(--focus), var(--shadow-2);
+  }
+
+  .mw-card:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+    box-shadow: 0 0 0 3px var(--focus);
+  }
+
+  .mw-card.has-error { border-left-color: var(--danger); }
+  .mw-card.has-warn { border-left-color: var(--warn); }
+  .mw-card.dimmed { opacity: .55; }
+  .mw-card.cont-next { border-top-left-radius: 0; }
+
+  .mw-card.locate-flash { animation: mw-locate-flash 1.1s var(--ease-out); }
+  @keyframes mw-locate-flash {
+    0%, 100% { box-shadow: 0 0 0 0 var(--focus); }
+    30% { box-shadow: 0 0 0 4px var(--focus), var(--shadow-2); }
+  }
+
+  /* 分类色：Block 种类 → --kind-*（--k 供卡片色条 / 徽标读取） */
+  .mw-card.kind-dialog { --k: var(--kind-dialog); }
+  .mw-card.kind-narration { --k: var(--kind-narration); }
+  .mw-card.kind-scene { --k: var(--kind-scene); }
+  .mw-card.kind-perf { --k: var(--kind-perf); }
+  .mw-card.kind-logic { --k: var(--kind-logic); }
+  .mw-card.kind-music { --k: var(--kind-music); }
+  .mw-card.kind-sfx { --k: var(--kind-sfx); }
+  .mw-card.kind-bg { --k: var(--kind-bg); }
+  .mw-card.kind-fx { --k: var(--kind-fx); }
+  .mw-card.kind-title { --k: var(--kind-title); }
+  .mw-card.kind-dice { --k: var(--kind-dice); }
+  .mw-card.kind-raw { --k: var(--fg-3); }
+  .mw-card.kind-note { --k: var(--fg-3); }
+  .mw-card.kind-extend { --k: var(--kind-title); }
+
+  /* 卡片头：徽标 + 标题 + meta */
+  .mw-card .mw-card-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .mw-card .kind,
+  .mw-card .srow-kind {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: var(--r-1);
+    background: color-mix(in srgb, var(--rail, var(--k, var(--accent))) 16%, var(--bg-surface));
+    color: color-mix(in srgb, var(--rail, var(--k, var(--accent))) 58%, var(--fg-1));
+    font-size: var(--fs-1);
+    font-weight: var(--fw-semibold);
+    line-height: var(--lh-tight);
+    white-space: nowrap;
+  }
+
+  .mw-card .mw-card-title {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--fg-1);
+    font-size: var(--fs-3);
+    font-weight: var(--fw-semibold);
+  }
+
+  .mw-card .mw-card-title.speaker {
+    color: color-mix(in srgb, var(--sp, var(--fg-1)) 45%, var(--fg-1));
+    letter-spacing: .01em;
+  }
+
+  .mw-card .sub {
+    margin-left: 2px;
+    font-size: var(--fs-1);
+    font-weight: 400;
+    color: var(--fg-3);
+    white-space: nowrap;
+  }
+
+  .mw-card .mw-card-head .sp { flex: 1 1 auto; }
+
+  .mw-card .mw-card-head .meta {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: var(--fs-1);
+    color: var(--fg-3);
+  }
+
+  .mw-card .mw-card-time,
+  .mw-card .srow-line,
+  .mw-card .mw-card-duration {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--fs-1);
+    color: var(--fg-3);
+  }
+
+  .mw-card .cmd-arg {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: var(--fs-1);
+    color: var(--fg-3);
+  }
+
+  .mw-card .tag {
+    padding: 0 4px;
+    white-space: nowrap;
+    font-size: var(--fs-1);
+    line-height: var(--lh-tight);
+    border-radius: var(--r-1);
+    color: var(--fg-3);
+    background: var(--bg-sunken);
+    border: 1px solid var(--line-1);
+    font-family: var(--font-mono);
+  }
+}

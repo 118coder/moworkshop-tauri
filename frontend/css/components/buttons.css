@@ -110,3 +110,28 @@
 .modal-close:hover { background: var(--hover); color: var(--fg-1); }
 
 }
+
+@layer components {
+  /* 回声工坊左侧图标：原版白色图标作为 alpha 蒙版，颜色跟随 currentColor */
+  .echo-ico {
+    display: inline-block;
+    flex: none;
+    background-color: currentColor;
+    -webkit-mask-position: center;
+    mask-position: center;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    -webkit-mask-size: contain;
+    mask-size: contain;
+  }
+  .echo-ico[data-ico="save"] { -webkit-mask-image: url("../../assets/echo/icons/save.png"); mask-image: url("../../assets/echo/icons/save.png"); }
+  .echo-ico[data-ico="setting"] { -webkit-mask-image: url("../../assets/echo/icons/setting.png"); mask-image: url("../../assets/echo/icons/setting.png"); }
+  .echo-ico[data-ico="template"] { -webkit-mask-image: url("../../assets/echo/icons/template.png"); mask-image: url("../../assets/echo/icons/template.png"); }
+  .echo-ico[data-ico="import"] { -webkit-mask-image: url("../../assets/echo/icons/import.png"); mask-image: url("../../assets/echo/icons/import.png"); }
+  .echo-ico[data-ico="export"] { -webkit-mask-image: url("../../assets/echo/icons/export.png"); mask-image: url("../../assets/echo/icons/export.png"); }
+  .echo-ico[data-ico="close"] { -webkit-mask-image: url("../../assets/echo/icons/close.png"); mask-image: url("../../assets/echo/icons/close.png"); }
+  .echo-ico[data-ico="script"] { -webkit-mask-image: url("../../assets/echo/icons/script.png"); mask-image: url("../../assets/echo/icons/script.png"); }
+  .echo-ico[data-ico="display"] { -webkit-mask-image: url("../../assets/echo/icons/display.png"); mask-image: url("../../assets/echo/icons/display.png"); }
+  .echo-ico[data-ico="project"] { -webkit-mask-image: url("../../assets/echo/icons/project.png"); mask-image: url("../../assets/echo/icons/project.png"); }
+  .echo-ico[data-ico="open"] { -webkit-mask-image: url("../../assets/echo/icons/open.png"); mask-image: url("../../assets/echo/icons/open.png"); }
+}

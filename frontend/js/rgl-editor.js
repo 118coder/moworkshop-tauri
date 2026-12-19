@@ -15,16 +15,16 @@
   const S = {
     command: [
       ['对话行', '[]:', 1], ['停顿', '<wait>:', 7, 'sep'],
-      ['切换背景', '<background>:', 13], ['常驻立绘', '<animation>:()', 13],
+      ['切换背景', '<background>:', 13], ['AVG 分段', '# mw-fragment', 13], ['常驻立绘', '<animation>:()', 13],
       ['常驻气泡', '<bubble>:', 9], ['背景音乐', '<BGM>:', 6, 'sep'],
       ['设置', '<set:>:', 5], ['修改角色表', '<table:>:', 7],
       ['移动媒体', '<move:>:', 6], ['清空聊天窗', '<clear>:', 8, 'sep'],
       ['血量动画', '<hitpoint>:(描述,10,10,5)', 14],
       ['骰子动画', '<dice>:(描述,100,50,75),(描述,100,50,25)', 10, 'sep'],
-      ['互动·双人交替', '<interactive>:mode=turn,weaken=dim', 32],
-      ['互动·主角模式', '<interactive>:mode=host,host=,major=left', 28],
-      ['互动·镜像翻转', '<interactive>:mirror,side=left,flip=1', 33],
-      ['互动·立绘退场', '<interactive>:clear', 19, 'sep'],
+      ['互动', '<interactive:>:', 13, 'sep'],
+      ['全局变声', '<全局:音效魔术=>', 9],
+      ['自定义音效预设', '<音效预设:夜巡=机器人 强度=75 音高=-3 回声=20>', 8],
+      ['节奏音', '<全局:节奏音=>', 8, 'sep'],
       ['注释', '# ', 2],
     ],
     set: [
@@ -126,6 +126,8 @@
   const NR = (pat) => new RegExp(pat.replace(/@G@/g, '[\\w' + U + ']').replace(/@W@/g, '\\w' + U));
   function contextOf(up, down) {
     const D = down || '';
+    if(/^\[[^\]]+\](?:<[^<>]+>)*$/.test(up)&&/^(?:<[^<>]+>)*\\?[:：]/.test(D)&&!/<音效魔术\s*[=＝]/.test(up+D.split(/[:：]/)[0]))return {type:'dialogHeader',visual:!/<(?!节奏音[=＝])/.test(up+D.split(/[:：]/)[0])};
+    if(up.startsWith('['))up=root.SoundMagic.visual(up);
     if (up === '' && D === '') return { type: 'command' };
     if (NR('^\\[([@W@ \\.\\(\\)]+,)*$').test(up)) return { type: 'charactor', dot: false };
     if (NR('^\\[([@W@ \\.\\(\\)]+,)*([@W@ ]+(\\(\\d+\\))?)\\.$').test(up)) {
@@ -158,6 +160,10 @@
     if (up.endsWith('[fs:') && D.startsWith(']')) return { type: 'fontsize' };
     if (up === '<clear>:' && D === '') return { type: 'chatwindow' };
     if (up === '<set:' && D.slice(0, 2) === '>:') return { type: 'set' };
+    if (up === '<interactive:' && D.slice(0, 2) === '>:') return { type: 'interactive' };
+    { const im = up.match(/^<interactive:([\w-]+)>:$/); if (im && D === '') return { type: 'interactive_params', mode: im[1].toLowerCase() }; }
+    if (up === '<全局:音效魔术=' && D === '>') return { type: 'sound_fx' };
+    if (up === '<全局:节奏音=' && D === '>') return { type: 'sound_beat' };
     if (NR('^<set:(@G@+)>:$').test(up) && D === '') {
       const k = up.match(NR('^<set:(@G@+)>:$'))[1];
       if (['am_dur_default', 'bb_dur_default', 'bg_dur_default', 'asterisk_pause', 'secondary_alpha', 'secondary_brightness'].includes(k)) return { type: 'am_dur' };
@@ -194,7 +200,50 @@
     const head = (t) => ({ header: t });
     switch (ctx.type) {
       case 'command': return fixed('command');
+      case 'dialogHeader': {
+        const m=root.SoundMagic, names=[...m.definitions(root.S.doc?.rgl||'').keys(),...m.combos.keys(),...Object.keys(m.presets).slice(1),'关闭'];
+        return [...(ctx.visual?menuItems({type:'ab_met'}):[]),head('仅本句'),...names.map(name=>({label:'音效魔术 · '+name,snippet:`<音效魔术=${name}>`}))];
+      }
       case 'set': return fixed('set');
+      case 'interactive': return [
+        { label: '双人交替', snippet: 'turn', cpos: 6 },
+        { label: '主角模式', snippet: 'host', cpos: 6 },
+        { label: '镜像翻转', snippet: 'mirror', cpos: 8 },
+        { label: '立绘退场', snippet: 'clear', cpos: 7 },
+        { label: '退出互动模式', snippet: 'off', cpos: 5 },
+      ];
+      case 'interactive_params': {
+        const m = ctx.mode;
+        const p = (label, snippet) => ({ label, snippet, cpos: snippet.length });
+        if (m === 'mirror') return [
+          p('方位=左', 'side=left'), p('方位=右', 'side=right'),
+          p('翻转=开启', 'flip=1'), p('翻转=关闭', 'flip=0'), p('目标角色=', 'target='),
+        ];
+        if (m === 'clear' || m === 'exit') return [
+          p('目标角色=', 'target='), p('方位=左', 'side=left'), p('方位=右', 'side=right'),
+        ];
+        if (m === 'off' || m === 'normal') return [];
+        return [
+          p('主角角色=', 'host='), p('主角侧=左', 'major=left'), p('主角侧=右', 'major=right'),
+          p('弱化=变暗', 'weaken=dim'), p('弱化=半透明', 'weaken=opacity'), p('弱化=模糊', 'weaken=blur'),
+          p('弱化=退场', 'weaken=exit'), p('弱化=保持', 'weaken=none'),
+          p('弱化速度=', 'rate=65'), p('切换时长=', 'dur=15'), p('后退距离=', 'back=45'),
+          p('下沉距离=', 'down=30'), p('入场时长=', 'in_dur=15'), p('退场时长=', 'out_dur=15'),
+          p('滑入距离=', 'dist=64'),
+        ];
+      }
+      case 'sound_fx': {
+        const presets = Object.keys(root.SoundMagic?.presets || {}).filter((n) => n !== '原声');
+        return presets.map((n) => ({ label: n, snippet: n, cpos: n.length + 1 }))
+          .concat([{ label: '关闭变声', snippet: '关闭', cpos: 3 }]);
+      }
+      case 'sound_beat': {
+        const beats = (root.SoundMagic?.beats || []).filter((n) => n !== '关闭');
+        const combo = '哒哒哒 每=3 首=3 模式=替换';
+        return beats.map((n) => ({ label: n, snippet: n, cpos: n.length + 1 }))
+          .concat([{ label: '静两句响一句（哒哒哒 每=3 首=3）', snippet: combo, cpos: combo.length + 1 },
+                   { label: '关闭节奏音', snippet: '关闭', cpos: 3 }]);
+      }
       case 'am_dur': case 'tx_dur': case 'speed': case 'formula': case 'inline': case 'protocol':
       case 'bg_met': case 'tx_met': return fixed(ctx.type);
       case 'ab_met': return fixed('ab_met').concat([{ label: '（自定义）', act: 'customAb' }]);
@@ -276,9 +325,10 @@
       if (t.startsWith('#')) cls = 'c';
       else if (t.startsWith('{')) cls = t.indexOf('*') >= 0 ? 'm' : 's';
       else if (t.startsWith('<') || t.startsWith('〈')) {
-        cls = /^<(set|move|table)/.test(t) ? 'g' : 'm';
-        if (/black|white|cross|replace|w2w|l2l|all|run|NA|stop/.test(t)) cls = 'k';
-        if (/^<(?:particle|fx|camera|act|curtain|title|compose|video|interactive)\b|^〈(?:粒子|特效|镜头|动作|幕布|标题|演出|视频|互动)/i.test(t)) cls='o';
+        const canon = root.CommandZh?.canonicalToken ? root.CommandZh.canonicalToken(t) : t;
+        cls = /^<(set|move|table)/i.test(canon) ? 'g' : 'm';
+        if (/black|white|cross|replace|w2w|l2l|all|run|NA|stop/.test(canon)) cls = 'k';
+        if (/^<(?:particle|fx|camera|act|curtain|title|compose|video|interactive)\b/i.test(canon)) cls='o';
       } else if (t.startsWith('[')) cls = /^\[\/?(?:b|i|u|x|fs|fg|bg|a|p|n|switch|切换)(?:\]|:|=)/i.test(t)&&m.index>0?'r':'b';
       else if (t.startsWith('\\')) cls = 'r';
       out += `<span class="rgl-${cls}">${esc(t)}</span>`;
@@ -291,227 +341,289 @@
   /* ============ 编辑器主类 ============ */
   let editor = null;
 
-  // 点空白处收起补全/右键菜单（只绑一次，跨 render 重建仍有效）
-  if (!document.__rglOutsideBound) {
-    document.__rglOutsideBound = true;
-    document.addEventListener('pointerdown', (e) => {
-      ['#rglPopup', '#rglCtxMenu'].forEach((sel) => {
-        const el = document.querySelector(sel);
-        if (!el || el.hidden) return;
-        if (e.target && e.target.closest && (e.target.closest(sel) || e.target.id === 'rglInput')) return;
-        el.hidden = true;
-      });
-    });
+  // 从上到下：编辑、播放与配音、输出、批量操作。图标、朗读名称与按键说明只维护一份。
+  const railGroups = [
+    [['save','save','保存工程','Ctrl+S'], ['undo','undo','撤销','Ctrl+Z'], ['redo','redo','重做','Ctrl+Y'],
+      ['find','search','查找与替换','Ctrl+F'], ['tab','wand','插入指令或补全','Tab']],
+    [['preview','play','在专业模式播放预览'], ['synth','volume','试听当前台词'], ['magic','sliders-horizontal','音效魔术与节奏音'], ['dub','audio-lines','打开配音台']],
+    [['exportpr','cut-list','导出 PR 剪辑点（XML）'], ['exportvideo','film','导出视频']],
+    [['asteriskAdd','star-add','添加语音合成星标'], ['asteriskDel','star-remove','移除语音合成星标'],
+      ['intelImport','import','智能导入剧本']],
+  ];
+  function railHTML() {
+    return railGroups.map(group=>group.map(([action,icon,label,key])=>`
+      <button type="button" data-ract="${action}" aria-label="${label}" tabindex="${action==='save'?0:-1}"
+        ${key?`aria-keyshortcuts="${key.replace('Ctrl','Control')}"`:''}>
+        <svg aria-hidden="true" focusable="false"><use href="#i-${icon}"/></svg>
+      </button>`).join('')).join('<span class="rgl-rail-sep" aria-hidden="true"></span>');
   }
 
   function mount(host, opts) {
     if (!host) return null;
     opts = opts || {};
-    // 浮层挂到 body，避免被 echo-normal 的 render() innerHTML 重建清掉
-    let popup = document.querySelector('#rglPopup');
-    let findbar = document.querySelector('#rglFindBar');
-    if (!popup) {
-      popup = document.createElement('div');
-      popup.className = 'rgl-popup'; popup.id = 'rglPopup'; popup.hidden = true;
-      document.body.appendChild(popup);
-    }
-    if (!findbar) {
-      findbar = document.createElement('div');
-      findbar.className = 'rgl-findbar'; findbar.id = 'rglFindBar'; findbar.hidden = true;
-      findbar.innerHTML = `
-        <input id="rglFindQ" placeholder="查找…"><button data-ract="findNext">查找</button>
-        <input id="rglFindR" placeholder="替换为…"><button data-ract="replace">替换</button>
-        <button data-ract="replaceAll">全部替换</button>
-        <label><input type="checkbox" id="rglRegex">正则</label>
-        <span id="rglFindInfo" class="rgl-findinfo"></span>
-        <button data-ract="findClose">关闭</button>`;
-      document.body.appendChild(findbar);
-    } else {
-      // 旧版本可能缺少计数标签
-      if (!findbar.querySelector('#rglFindInfo')) {
-        const sp = document.createElement('span'); sp.id = 'rglFindInfo'; sp.className = 'rgl-findinfo';
-        findbar.insertBefore(sp, findbar.querySelector('[data-ract="findClose"]'));
-      }
-    }
+    const popup = document.querySelector('#rglPopup') || document.createElement('div');
+    popup.className='rgl-popup'; popup.id='rglPopup'; popup.hidden=true;
+    document.body.appendChild(popup);
     host.innerHTML = `
       <div class="rgl-editor" id="rglEditor">
         <div class="rgl-gutter" id="rglGutter"></div>
         <div class="rgl-area">
           <pre class="rgl-highlight" id="rglHighlight" aria-hidden="true"></pre>
-          <textarea class="rgl-input" id="rglInput" spellcheck="false" autocomplete="off" wrap="off"></textarea>
+          <textarea class="rgl-input" id="rglInput" aria-label="剧本正文" spellcheck="false" autocomplete="off" wrap="off"></textarea>
         </div>
-        <div class="rgl-rail">
-          <button data-ract="save" title="保存 Ctrl+S">保存</button>
-          <button data-ract="undo" title="撤销 Ctrl+Z">撤销</button>
-          <button data-ract="redo" title="重做 Ctrl+Y">重做</button>
-          <button data-ract="find" title="查找替换 Ctrl+F">查找</button>
-          <button data-ract="tab" title="文本联想 Tab">联想</button>
-          <span class="rgl-rail-sep"></span>
-          <button data-ract="preview" title="播放预览">预览</button>
-          <button data-ract="synth" title="朗读当前台词（使用系统语音）">试听</button>
-          <button data-ract="dub" title="生成本机配音，试听后再回填">配音台</button>
-          <button data-ract="exportpr" title="导出剪辑点 XML，不含媒体">PR</button>
-          <button data-ract="exportvideo" title="导出视频">视频</button>
-          <span class="rgl-rail-sep"></span>
-          <button data-ract="asteriskAdd" title="给有语音的角色添加语音合成标记">加星标</button>
-          <button data-ract="asteriskDel" title="移除星标语音/待合成标记">移星标</button>
-          <button data-ract="intelImport" title="智能导入剧本">智能导入</button>
+        <div class="rgl-rail" role="toolbar" aria-label="剧本工具" aria-orientation="vertical">${railHTML()}</div>
+        <div class="rgl-tool-hint" aria-hidden="true" hidden><span></span><kbd></kbd></div>
+      </div>
+      <div class="rgl-findbar" id="rglFindBar" role="search" aria-label="查找与替换" hidden>
+        <div class="rgl-findbar-row">
+          <label class="rgl-find-label" for="rglFindQ">查找：</label>
+          <input id="rglFindQ" aria-label="查找" placeholder="">
+          <label class="rgl-find-regex" title="正则表达式"><input type="checkbox" id="rglRegex"><span>正则</span></label>
+          <button type="button" data-ract="findNext">查找</button>
+          <button type="button" class="rgl-find-close" data-ract="findClose" aria-label="关闭查找" title="关闭查找"><svg><use href="#i-close"/></svg></button>
         </div>
+        <div class="rgl-findbar-row">
+          <label class="rgl-find-label" for="rglFindR">替换：</label>
+          <input id="rglFindR" aria-label="替换为" placeholder="">
+          <button type="button" data-ract="replace">替换</button>
+          <button type="button" data-ract="replaceAll">全部替换</button>
+          <span class="rgl-find-sp" aria-hidden="true"></span>
+        </div>
+        <span id="rglFindInfo" class="rgl-findinfo" aria-live="polite"></span>
       </div>`;
 
-    const input = host.querySelector('#rglInput');
-    const hl = host.querySelector('#rglHighlight');
-    const gutter = host.querySelector('#rglGutter');
-    const readOnly = !!opts.readOnly;
-    if (readOnly) input.readOnly = true;
-    if (readOnly) host.querySelector('.rgl-rail').style.display = 'none';
+    const input=host.querySelector('#rglInput'), hl=host.querySelector('#rglHighlight');
+    const gutter=host.querySelector('#rglGutter'), findbar=host.querySelector('#rglFindBar');
+    const rail=host.querySelector('.rgl-rail'), hint=host.querySelector('.rgl-tool-hint');
+    const tools=Array.from(rail.querySelectorAll('button'));
+    const readOnly=!!opts.readOnly;
+    input.readOnly=rail.hidden=readOnly;
 
     let searchQ = '', searchRe = false, hits = [], hitCur = -1, activeLine = 0;
-    let hist = [], hpos = -1, histTimer = null, lastSnap = '';
-
-    function currentValue() { return input.value; }
-    function pushHistory(force) {
-      const v = input.value;
-      if (!force && v === lastSnap) return;
-      if (hpos >= 0 && hist[hpos] === v) { lastSnap = v; return; }
-      hist = hist.slice(0, hpos + 1);
-      hist.push(v);
-      if (hist.length > 200) hist.shift();
-      hpos = hist.length - 1;
-      lastSnap = v;
+    let hist = [], hpos = -1, histTimer = null;
+    const events = new AbortController();
+    const owner=root.S.doc, episode=root.S.source?.episode;
+    const alive = () => !events.signal.aborted && input.isConnected &&
+      (readOnly || (root.S.doc===owner && root.S.source?.episode===episode));
+    function position() {
+      return {start:input.selectionStart, end:input.selectionEnd, dir:input.selectionDirection,
+        top:input.scrollTop, left:input.scrollLeft};
+    }
+    const undoTool=rail.querySelector('[data-ract="undo"]'), redoTool=rail.querySelector('[data-ract="redo"]');
+    function historyTools(pending=false) {
+      undoTool.setAttribute('aria-disabled',String(!pending && hpos<=0));
+      redoTool.setAttribute('aria-disabled',String(pending || hpos>=hist.length-1));
+    }
+    function pushHistory() {
+      clearTimeout(histTimer); histTimer=null;
+      const state={value:input.value, ...position()};
+      if (hist[hpos]?.value===state.value) { Object.assign(hist[hpos],state); historyTools(); return; }
+      hist.length=hpos+1;
+      hist.push(state);
+      if (hist.length>200) hist.shift();
+      hpos=hist.length-1; historyTools();
     }
     function scheduleHistory() {
       if (readOnly) return;
       clearTimeout(histTimer);
-      histTimer = setTimeout(() => pushHistory(false), 450);
+      histTimer=setTimeout(pushHistory,450); historyTools(true);
     }
-    function snapshot() { if (!readOnly) pushHistory(true); }
-    function resetHistory() { hist = [input.value]; hpos = 0; lastSnap = input.value; }
+    function snapshot() { if (!readOnly) pushHistory(); }
+    function resetHistory() { hist=[]; hpos=-1; pushHistory(); }
+    function restore(state, focus=true) {
+      if (focus) input.focus({preventScroll:true});
+      input.setSelectionRange(state.start,state.end,state.dir);
+      input.scrollTop=state.top; input.scrollLeft=state.left;
+      syncScroll();
+    }
+    // 浏览器重写 value 会先定位到文末。普通操作只改目标区间；历史与批量操作共用位置恢复。
+    function replaceRange(from, to, text, state, focus=true, relocation) {
+      if (readOnly || !alive()) return;
+      closePopup(); snapshot();
+      input.setRangeText(text,from,to,'preserve');
+      input.setSelectionRange(state.start,state.end,state.dir);
+      commit(relocation?.forward); refresh(); restore(state,focus); updateActiveLine();
+      if (focus && state.start===state.end) revealCaret();
+      pushHistory();
+      if(relocation)hist[hpos].relocation=relocation;
+    }
+    function replaceSelection(text) {
+      text=text.replace(/\r\n?/g,'\n');
+      const st=position(), end=st.start+text.length;
+      replaceRange(st.start,st.end,text,{...st,start:end,end});
+    }
+    function replaceRows(value) {
+      if (value===input.value) return;
+      replaceRange(0,input.value.length,value,root.CommandZh.mapSelection(input.value,value,position()));
+    }
     function applyHistory(dir) {
-      if (readOnly || !hist.length) return;
-      pushHistory(true);
-      const next = Math.max(0, Math.min(hist.length - 1, hpos + dir));
-      if (next === hpos) return dir < 0 ? root.undo() : root.redo();
-      hpos = next;
-      input.value = hist[hpos];
-      lastSnap = input.value;
-      commit(); refresh();
-      input.focus();
+      if (readOnly) return;
+      closePopup(); snapshot();
+      const state=hist[hpos+dir];
+      if (!state) return;
+      const relocate=dir<0?hist[hpos].relocation?.back:state.relocation?.forward;
+      hpos+=dir; historyTools();
+      input.value=state.value;
+      input.setSelectionRange(state.start,state.end,state.dir);
+      commit(relocate); refresh(); restore(state); updateActiveLine();
     }
 
+    // 查找、跳转、替换都消费同一份匹配。区间有序，绘制时逐行前进，不逐行遍历所有命中。
+    let searchValue, searchPattern, invalidSearch=false;
     function lineRanges() {
-      // 搜索命中区间（用于镜像层高亮）
-      if (!searchQ) return null;
-      const val = input.value;
-      let re;
-      try { re = searchRe ? new RegExp(searchQ, 'g') : null; }
-      catch (e) { return null; }
-      const list = [];
-      if (re) {
-        let m;
-        while ((m = re.exec(val))) {
-          if (!m[0]) { re.lastIndex++; continue; }
-          list.push({ start: m.index, end: m.index + m[0].length });
-          if (list.length > 2000) break;
+      const pattern=(searchRe?'r':'s')+searchQ, val=input.value;
+      if (pattern===searchPattern && val===searchValue) return hits;
+      searchValue=val; searchPattern=pattern; invalidSearch=false; hits=[]; hitCur=-1;
+      if (!searchQ) return hits;
+      if (searchRe) {
+        let re;
+        try { re=new RegExp(searchQ,'g'); } catch { invalidSearch=true; return hits; }
+        for (const m of val.matchAll(re)) {
+          if (!m[0]) continue;
+          hits.push({start:m.index,end:m.index+m[0].length,captures:m.slice(1)});
         }
       } else {
-        let i = 0;
-        while ((i = val.indexOf(searchQ, i)) >= 0) {
-          list.push({ start: i, end: i + searchQ.length });
-          i += searchQ.length || 1;
-          if (list.length > 2000) break;
+        let i=0;
+        while ((i=val.indexOf(searchQ,i))!==-1) {
+          hits.push({start:i,end:i+searchQ.length}); i+=searchQ.length;
         }
       }
-      return list;
+      if (hits.length) hitCur=0;
+      return hits;
     }
-    function renderLine(line, start, ranges, n) {
+    function renderLine(line, start, ranges, first) {
       if (!ranges || !ranges.length) return highlightLine(line);
       // 把命中区间切成片段，命中段包 mark；未命中段照常着色
       let out = '', pos = 0;
       const end = start + line.length;
-      ranges.forEach((r, idx) => {
-        if (r.end <= start || r.start >= end) return;
+      for (let idx=first; idx<ranges.length && ranges[idx].start<end; idx++) {
+        const r=ranges[idx];
         const a = Math.max(r.start, start) - start;
         const b = Math.min(r.end, end) - start;
         if (a > pos) out += highlightLine(line.slice(pos, a));
-        out += `<mark class="rgl-hit${idx === hitCur ? ' cur' : ''}">${esc(line.slice(a, b))}</mark>`;
+        out += `<mark class="rgl-hit${r === hits[hitCur] ? ' cur' : ''}">${esc(line.slice(a, b))}</mark>`;
         pos = b;
-      });
+      }
       if (pos < line.length) out += highlightLine(line.slice(pos));
       return out || '&nbsp;';
     }
+    // 刷新高亮时顺带记录行首。光标、弹层、试听和跳转共用，不再反复切分光标前的全文。
+    const starts=[];
+    function lineNumber(pos) {
+      let lo=0, hi=starts.length;
+      while (lo<hi) {
+        const mid=(lo+hi)>>>1;
+        if (starts[mid]<=pos) lo=mid+1; else hi=mid;
+      }
+      return Math.max(1,lo);
+    }
+    let painted=[],paintedSearch=false,paintedErrors=new Set(),paintedActive=-1;
     function refresh() {
-      const val = input.value;
-      const lines = val.split('\n');
-      const ranges = lineRanges();
-      let off = 0;
-      hl.innerHTML = lines.map((l, i) => {
-        const html = renderLine(l, off, ranges, i);
-        off += l.length + 1;
-        return html;
-      }).join('\n') + '\n';
-      const errs = currentErrors || [];
-      gutter.innerHTML = lines.map((_, i) => {
-        const n = i + 1;
-        const err = errs.indexOf(n) >= 0;
-        return `<div class="ln${n === activeLine ? ' active' : ''}${err ? ' err' : ''}" data-line="${n}" title="${err ? '这一行有语法错误' : '右键预览该行'}">${n}</div>`;
-      }).join('');
-      syncScroll();
-      updateInfo();
+      const lines=input.value.split('\n'),ranges=lineRanges(),errors=new Set(currentErrors||[]);
+      const searching=!!ranges.length;
+      // 不让短词或正则把几十万处匹配同时展开成 DOM；仍可查找和替换所有命中。
+      const paintedRanges=ranges.length>2000 ? ranges.slice(Math.max(0,hitCur-1000),Math.max(0,hitCur-1000)+2000) : ranges;
+      const same=painted.length===lines.length&&hl.childElementCount===lines.length&&gutter.childElementCount===lines.length;
+      let h='',g='',off=0,first=0;
+      starts.length=lines.length;
+      for(let i=0;i<lines.length;i++){
+        starts[i]=off;
+        const n=i+1,line=lines[i],err=errors.has(n);
+        if(!same||painted[i]!==line||searching||paintedSearch){
+          while (first<paintedRanges.length && paintedRanges[first].end<=off) first++;
+          const html=renderLine(line,off,paintedRanges,first);
+          if(same)hl.children[i].innerHTML=html;
+          else h+='<span>'+html+'</span>\n';
+        }
+        if(!same||paintedErrors.has(n)!==err||((n===activeLine)!==(n===paintedActive))){
+          const cls=`ln${n===activeLine?' active':''}${err?' err':''}`,title=err?'这一行有语法错误':'右键预览该行';
+          if(same){gutter.children[i].className=cls;gutter.children[i].title=title;}
+          else g+=`<div class="${cls}" data-line="${n}" title="${title}">${n}</div>`;
+        }
+        off+=line.length+1;
+      }
+      if(!same){hl.innerHTML=h;gutter.innerHTML=g;}
+      painted=lines;paintedSearch=searching;paintedErrors=errors;paintedActive=activeLine;
+      syncScroll();updateInfo();
     }
     function updateInfo() {
-      const info = document.querySelector('#rglFindInfo');
-      if (info) info.textContent = searchQ ? (hits.length ? `${hitCur + 1}/${hits.length}` : '0/0') : '';
+      const info = findbar.querySelector('#rglFindInfo');
+      if (info) info.textContent = invalidSearch ? '正则无效' : searchQ ? (hits.length ? `${hitCur + 1}/${hits.length}` : '0/0') : '';
     }
-    function syncScroll() { hl.scrollTop = input.scrollTop; hl.scrollLeft = input.scrollLeft; gutter.scrollTop = input.scrollTop; }
+    const area=input.parentElement;
+    function syncScroll() {
+      hl.scrollTop=input.scrollTop; hl.scrollLeft=input.scrollLeft; gutter.scrollTop=input.scrollTop;
+      area.style.setProperty('--rgl-scroll',input.scrollTop+'px');
+      area.style.setProperty('--rgl-row',String(activeLine-1));
+    }
     let lastEdit=0;
-    function commit() {
-      if (readOnly || !root.S.doc) return;
+    function commit(relocation) {
+      if (readOnly || !root.S.doc || !alive()) return;
       if (root.S.doc.rgl === root.CommandZh.source(input)) return;
       if (Date.now()-lastEdit>900 || root.S.undo.at(-1)?.label!=='普通模式编辑') root.mark('普通模式编辑');
-      lastEdit=Date.now(); root.commitSource(input);
+      lastEdit=Date.now(); root.commitSource(input,relocation);
       root.S.ui.dirty = true;
-      root.scheduleCompile && root.scheduleCompile(260);
+      root.scheduleCompile && root.scheduleCompile();
     }
     function load() {
+      closePopup();
       if (!root.S.doc && opts.value == null) return;
       root.CommandZh.load(input, opts.value != null ? String(opts.value) : String(root.S.doc.rgl || ''));
 
+      input.setSelectionRange(0,0); input.scrollTop=input.scrollLeft=0;
       resetHistory();
-      activeLine = 0;
+      activeLine = 1;
       refresh();
       if (opts.onLoaded) opts.onLoaded(input.value);
     }
     function setActive(n) {
       n = Math.max(0, Number(n) || 0);
-      if (n === activeLine) return;
+      if (n===activeLine) {
+        if (!readOnly && root.S.selection?.line!==n) opts.onLine?.(n);
+        return;
+      }
       activeLine = n;
+      area.style.setProperty('--rgl-row',String(n-1));
       if (opts.onLine) opts.onLine(n);
-      gutter.querySelectorAll('.ln').forEach((g) => g.classList.toggle('active', +g.dataset.line === n));
+      gutter.children[paintedActive-1]?.classList.remove('active');
+      gutter.children[n-1]?.classList.add('active');paintedActive=n;
     }
     function updateActiveLine() {
-      const n = input.value.slice(0, input.selectionStart).split('\n').length;
-      setActive(n);
+      setActive(lineNumber(input.selectionStart));
     }
+    function rowStart(text,pos) { return pos ? text.lastIndexOf('\n',pos-1)+1 : 0; }
+    function rowEnd(text,pos) { const end=text.indexOf('\n',pos); return end<0 ? text.length : end; }
     function insert(snippet, cpos, forceLine) {
-      if (readOnly) return;
-      snapshot();
-      const s = input.selectionStart, e = input.selectionEnd;
-      let next = input.value.slice(0, s) + snippet + input.value.slice(e);
-      let caret = s + (cpos == null ? snippet.length : cpos);
-      if (forceLine) { // 官方 force_line：整行替换
-        const ls = input.value.lastIndexOf('\n', s - 1) + 1;
-        const le = input.value.indexOf('\n', s);
-        next = input.value.slice(0, ls) + snippet + (le < 0 ? '' : input.value.slice(le));
-        caret = ls + snippet.length;
+      if (readOnly || !alive()) return;
+      const st=position(), text=input.value, from=rowStart(text,st.start), to=rowEnd(text,st.end);
+      const prefix=forceLine?'':text.slice(from,st.start), suffix=forceLine?'':text.slice(st.end,to);
+      const row=prefix+snippet+suffix, view=root.CommandZh.show(root.CommandZh.read(row));
+      // 有些模板的落点故意跨过右侧已有的括号，但不能跨到下一行。
+      const pos=prefix.length+(forceLine ? snippet.length : (cpos??snippet.length));
+      const caret=from+root.CommandZh.locate(row,view,Math.min(row.length,pos));
+      replaceRange(from,to,view,{...st,start:caret,end:caret});
+    }
+    let choices=[], choice=-1;
+    function choose(index,scroll=true) {
+      choices[choice]?.setAttribute('aria-selected','false');
+      choice=index;
+      const button=choices[choice];
+      if (!button) return;
+      button.setAttribute('aria-selected','true');
+      input.setAttribute('aria-activedescendant',button.id);
+      if (scroll) button.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
+    function popupKey(e) {
+      if (popup.hidden) return false;
+      if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || !['ArrowDown','ArrowUp','Enter','Tab','Escape','Home','End'].includes(e.key)) {
+        closePopup(); return false;
       }
-      const start = next.lastIndexOf('\n',caret-1)+1, row=next.slice(start).split('\n',1)[0];
-      const view = root.CommandZh.show(root.CommandZh.read(row));
-      caret=start+root.CommandZh.locate(row,view,caret-start);
-      input.value=next.slice(0,start)+view+next.slice(start+row.length);
-      input.focus();
-      input.setSelectionRange(caret, caret);
-      commit(); refresh(); closePopup(); updateActiveLine();
+      e.preventDefault(); e.stopPropagation();
+      if (e.key==='Escape') closePopup();
+      else if (e.key==='Enter' || e.key==='Tab') choices[choice]?.click();
+      else if (e.key==='Home' || e.key==='End') choose(e.key==='Home'?0:choices.length-1);
+      else choose((choice+(e.key==='ArrowDown'?1:-1)+choices.length)%choices.length);
+      return true;
     }
     function openPopup(ctx) {
       let items = menuItems(ctx).filter(Boolean);
@@ -535,47 +647,46 @@
           });
         }else items=base;
       }
-      function paint(options){
-      items=options;
-      if (!items.length) { closePopup(); return; }
-      popup.innerHTML = items.map((it, i) => {
-        if (it.header) return `<div class="rgl-head">${esc(it.header)}</div>`;
-        if (it.seponly) return '<div class="rgl-sep"></div>';
-        const cls = it.disabled ? 'disabled' : '';
-        return `<button data-i="${i}" class="${cls}" ${it.disabled ? 'disabled' : ''}>${esc(it.label)}</button>${it.sep ? '<div class="rgl-sep"></div>' : ''}`;
-      }).join('');
-      popup.hidden = false;
-      const rect = caretRect(input);
-      popup.style.left = Math.min(rect.x, window.innerWidth - 300) + 'px';
-      popup.style.top = Math.min(rect.y + 20, window.innerHeight - 420) + 'px';
-      popup.querySelectorAll('button[data-i]').forEach((b) => {
-        b.onclick = (ev) => {
-          ev.preventDefault();
-          const it = items[+b.dataset.i];
-          if (!it || it.disabled) return;
-          if(it.group){const parent=items;paint([{label:'‹ 全部标签',back:parent},...it.group]);popup.scrollTop=0;popup.querySelector('button')?.focus();return;}
-          if(it.back){paint(it.back);popup.scrollTop=0;popup.querySelector('button')?.focus();return;}
+      function paint(options) {
+        popup.innerHTML=options.map((it,i)=>{
+          if (it.header) return `<div class="rgl-head">${esc(it.header)}</div>`;
+          if (it.seponly) return '<div class="rgl-sep"></div>';
+          return `<button type="button" role="option" tabindex="-1" id="rglChoice${i}" data-i="${i}" aria-selected="false" ${it.disabled?'disabled':''}>${esc(it.label)}</button>${it.sep?'<div class="rgl-sep"></div>':''}`;
+        }).join('');
+        choices=Array.from(popup.querySelectorAll('button:enabled')); choice=-1;
+        if (!choices.length) { closePopup(); return; }
+        input.focus({preventScroll:true});
+        popup.hidden=false; popup.scrollTop=0;
+        placePopup(); choose(0);
+        popup.onclick=ev=>{
+          const button=ev.target.closest('button:enabled');
+          if (!button || popup.hidden) return;
+          const it=options[+button.dataset.i];
+          if (it.group) return paint([{label:'‹ 全部标签',back:options},...it.group]);
+          if (it.back) return paint(it.back);
           if (it.act) { runAct(it.act); return; }
-          insert(it.snippet, it.cpos, it.force);
+          insert(it.snippet,it.cpos,it.force);
         };
-      });
-      popup.onkeydown = (ev) => {
-        const btns = Array.from(popup.querySelectorAll('button[data-i]')).filter((b) => !b.disabled);
-        if (!btns.length) return;
-        if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
-          ev.preventDefault();
-          let idx = btns.indexOf(document.activeElement);
-          idx = ev.key === 'ArrowDown' ? (idx + 1) % btns.length : (idx <= 0 ? btns.length - 1 : idx - 1);
-          btns[idx].focus();
-        } else if (ev.key === 'Enter') {
-          ev.preventDefault();
-          (document.activeElement && document.activeElement.dataset && document.activeElement.dataset.i != null ? document.activeElement : btns[0]).click();
-        } else if (ev.key === 'Escape') { ev.preventDefault(); closePopup(); input.focus(); }
-      };
       }
       paint(items);
     }
-    function closePopup() { popup.hidden = true; }
+    function closePopup() {
+      popup.hidden=true; popup.onclick=null; choices=[]; choice=-1;
+      input.removeAttribute('aria-activedescendant');
+    }
+    popup.setAttribute('role','listbox'); popup.setAttribute('aria-label','剧本补全');
+    input.setAttribute('aria-controls',popup.id);
+    popup.onmousedown=e=>{ if (e.target.closest('button')) e.preventDefault(); };
+    popup.addEventListener('pointermove',e=>{
+      if (!e.movementX && !e.movementY) return;
+      const i=choices.indexOf(e.target.closest('button'));
+      if (i>=0 && i!==choice) choose(i,false);
+    },{signal:events.signal});
+    document.addEventListener('pointerdown',e=>{
+      if (!popup.contains(e.target)) closePopup();
+      if (!ctxMenu.contains(e.target)) ctxMenu.hidden=true;
+    },{signal:events.signal});
+    window.addEventListener('resize',closePopup,{signal:events.signal});
     async function runAct(act) {
       closePopup();
       if (act === 'customAb') {
@@ -598,190 +709,129 @@
       }
     }
     function tryTab() {
-      if (readOnly) return false;
-      const s = input.selectionStart;
-      const up = input.value.slice(0, s);
-      const rowStart = up.lastIndexOf('\n') + 1;
-      const lineUp = up.slice(rowStart);
-      const lineDown = input.value.slice(s, input.value.indexOf('\n', s) < 0 ? input.value.length : input.value.indexOf('\n', s));
-      const row=lineUp+lineDown, source=root.CommandZh.read(row);
-      const pos=root.CommandZh.locate(row,source,lineUp.length);
-      const ctx = contextOf(source.slice(0,pos), source.slice(pos));
-      if (ctx) { openPopup(ctx); return true; }
-      closePopup();
-      return false;
+      if (readOnly || !alive()) return false;
+      const {start,end}=position(), text=input.value;
+      const up=text.slice(rowStart(text,start),start), row=up+text.slice(end,rowEnd(text,end));
+      const source=root.CommandZh.read(row), pos=root.CommandZh.locate(row,source,up.length);
+      const ctx=contextOf(source.slice(0,pos),source.slice(pos));
+      if (ctx) openPopup(ctx); else closePopup();
+      return !popup.hidden;
     }
-    function caretRect(ta) {
-      const mirror = document.createElement('div');
-      const cs = getComputedStyle(ta);
-      mirror.style.cssText = `position:absolute;visibility:hidden;white-space:pre-wrap;word-wrap:break-word;font:${cs.font};line-height:${cs.lineHeight};padding:${cs.padding};letter-spacing:${cs.letterSpacing}`;
-      mirror.textContent = ta.value.slice(0, ta.selectionStart);
-      document.body.appendChild(mirror);
-      const span = document.createElement('span'); span.textContent = '.'; mirror.appendChild(span);
-      const r = span.getBoundingClientRect(), base = ta.getBoundingClientRect();
-      const x = base.left + (r.left - mirror.getBoundingClientRect().left) - ta.scrollLeft;
-      const y = base.top + (r.top - mirror.getBoundingClientRect().top) - ta.scrollTop;
-      mirror.remove();
-      return { x: Math.max(8, x), y: Math.max(8, y) };
+    // wrap=off：只量当前行的前缀，不把几千行正文塞进会折行的镜像节点。
+    function caretRect(pos=input.selectionStart) {
+      const cs=getComputedStyle(input), base=input.getBoundingClientRect(), text=input.value;
+      const span=document.createElement('span');
+      span.style.cssText='position:fixed;left:0;top:0;visibility:hidden;white-space:pre;pointer-events:none';
+      span.style.font=cs.font; span.style.letterSpacing=cs.letterSpacing; span.style.tabSize=cs.tabSize;
+      span.textContent=text.slice(rowStart(text,pos),pos);
+      input.parentElement.appendChild(span);
+      const width=span.getBoundingClientRect().width;
+      span.remove();
+      const line=lineNumber(pos)-1, height=parseFloat(cs.lineHeight)||20;
+      return {x:base.left+parseFloat(cs.paddingLeft)+width-input.scrollLeft,
+        y:base.top+parseFloat(cs.paddingTop)+line*height-input.scrollTop,height};
+    }
+    function revealCaret(pos) {
+      const r=input.getBoundingClientRect(), {x,y,height}=caretRect(pos);
+      const right=r.left+input.clientWidth-3, bottom=r.top+input.clientHeight;
+      if (y<r.top) input.scrollTop+=y-r.top;
+      else if (y+height>bottom) input.scrollTop+=y+height-bottom;
+      if (x<r.left) input.scrollLeft+=x-r.left-10;
+      else if (x>right) input.scrollLeft+=x-right+10;
+      syncScroll();
+    }
+    function placePopup() {
+      const {x,y,height}=caretRect(), gap=5, pad=8;
+      const bounds=input.getBoundingClientRect();
+      const above=y-gap-Math.max(bounds.top,pad), below=Math.min(bounds.bottom,innerHeight-pad)-y-height-gap;
+      popup.style.maxHeight='';
+      const down=below>=popup.offsetHeight || below>=above;
+      popup.style.maxHeight=Math.min(320,Math.max(48,down?below:above))+'px';
+      popup.style.left=Math.max(pad,Math.min(x,bounds.right-popup.offsetWidth,innerWidth-popup.offsetWidth-pad))+'px';
+      const top=down?y+height+gap:y-gap-popup.offsetHeight;
+      popup.style.top=Math.max(pad,Math.min(top,innerHeight-popup.offsetHeight-pad))+'px';
     }
     function selectLine(n) {
-      const lines = input.value.split('\n');
-      const idx = Math.max(0, Math.min(lines.length - 1, n - 1));
-      let pos = 0; for (let i = 0; i < idx; i++) pos += lines[i].length + 1;
-      input.focus(); input.setSelectionRange(pos, pos + lines[idx].length);
-      activeLine = idx + 1;
-      gutter.querySelectorAll('.ln').forEach((g) => g.classList.toggle('active', +g.dataset.line === idx + 1));
-      const gl = gutter.querySelector(`.ln[data-line="${idx + 1}"]`); if (gl) gl.scrollIntoView({ block: 'nearest' });
-      if (opts.onLine) opts.onLine(idx + 1);
+      const idx=Math.max(0,Math.min(starts.length-1,n-1)), pos=starts[idx];
+      input.focus({preventScroll:true}); input.setSelectionRange(pos,pos+painted[idx].length);
+      revealCaret(pos); setActive(idx+1);
     }
     function moveLine(dir) {
       if (readOnly) return;
-      snapshot();
-      const ls = input.selectionStart;
-      const rowStart = input.value.lastIndexOf('\n', ls - 1) + 1;
-      const rowEndRaw = input.value.indexOf('\n', ls);
-      const rowEnd = rowEndRaw < 0 ? input.value.length : rowEndRaw;
-      if (dir < 0 && rowStart === 0) return;
-      if (dir > 0 && rowEnd >= input.value.length) return;
-      const otherStart = dir < 0 ? input.value.lastIndexOf('\n', rowStart - 2) + 1 : rowEnd + 1;
-      const otherEndRaw = dir < 0 ? rowStart - 1 : input.value.indexOf('\n', otherStart);
-      const otherEnd = otherEndRaw < 0 ? input.value.length : otherEndRaw;
-      const block = input.value.slice(rowStart, rowEnd), other = input.value.slice(otherStart, otherEnd);
-      const first = dir < 0 ? other + '\n' + block : block + '\n' + other;
-      input.value = input.value.slice(0, dir < 0 ? otherStart : rowStart) + first + input.value.slice(dir < 0 ? rowEnd : otherEnd);
-      const col = ls - rowStart;
-      const caret = dir < 0 ? otherStart + other.length + 1 + col : rowStart + block.length + 1 + col;
-      input.setSelectionRange(caret, caret); commit(); refresh(); updateActiveLine();
+      const text=input.value, st=position(), first=rowStart(text,st.start);
+      const last=rowEnd(text,Math.max(st.start,st.end-1));
+      if (dir<0 ? !first : last===text.length) return;
+      const a=dir<0?rowStart(text,first-1):last+1, b=dir<0?first-1:rowEnd(text,a);
+      const block=text.slice(first,last), other=text.slice(a,b), delta=dir*(other.length+1);
+      const moved=dir<0 ? block+'\n'+other : other+'\n'+block;
+      replaceRange(Math.min(a,first),Math.max(last,b),moved,{...st,start:st.start+delta,end:st.end+delta});
     }
     const SAY_RE = /^(\[[\w\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af\ \.\,\(\)]+\]([<〈][^>〉]+[>〉])?:)([^\\"])+$/;
     function splitLine() {
       if (readOnly) return false;
       const s = input.selectionStart;
-      const lineStart = input.value.lastIndexOf('\n', s - 1) + 1;
+      const lineStart = rowStart(input.value,s);
       const lineEndRaw = input.value.indexOf('\n', s);
       const lineEnd = lineEndRaw < 0 ? input.value.length : lineEndRaw;
       const line = input.value.slice(lineStart, lineEnd);
       const m = line.match(SAY_RE);
       if (!m) return false;
-      snapshot();
-      const ins = '\n' + m[1];
-      input.value = input.value.slice(0, s) + ins + input.value.slice(s);
-      let caret = s + ins.length;
-      // 官方 preference.auto_periods（默认关闭）：上游末尾是文字/逗号时补句号
-      const auto = (() => { try { return localStorage.getItem('mw.auto_periods') === '1'; } catch (e) { return false; } })();
-      if (auto && s > lineStart) {
-        const prev = input.value[s - 1];
-        if (/[\w\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]$/.test(prev)) {
-          input.value = input.value.slice(0, s) + '。' + input.value.slice(s);
-          caret += 1;
-        } else if (/[,，;；]$/.test(prev)) {
-          input.value = input.value.slice(0, s - 1) + '。' + input.value.slice(s);
-        }
-      }
-      input.setSelectionRange(caret, caret);
-      commit(); refresh(); updateActiveLine(); return true;
-    }
-    function allHits() {
-      hits = lineRanges() || [];
-      hitCur = hits.length ? 0 : -1;
-    }
-    function findText(q, regex, from) {
-      const val = input.value;
-      if (!q) return null;
-      try {
-        if (regex) {
-          const re = new RegExp(q, 'g'); re.lastIndex = from;
-          let m = re.exec(val);
-          if (!m) { re.lastIndex = 0; m = re.exec(val); }
-          return m ? { i: m.index, len: m[0].length, text: m[0] } : null;
-        }
-        let i = val.indexOf(q, from);
-        if (i < 0) i = val.indexOf(q);
-        return i < 0 ? null : { i, len: q.length, text: q };
-      } catch (e) { root.toast && root.toast('正则表达式无效'); return null; }
+      if (s!==input.selectionEnd) return false;
+      const auto = (() => { try { return localStorage.getItem('mw.auto_periods') === '1'; } catch { return false; } })();
+      const prev=auto && s>lineStart ? input.value[s-1] : '';
+      const from=s-Number(/[,，;；]/.test(prev));
+      const ins=(from<s || /[\w\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(prev)?'。':'')+'\n'+m[1];
+      const end=from+ins.length;
+      replaceRange(from,s,ins,{...position(),start:end,end});
+      return true;
     }
     function syncSearch() {
-      searchQ = document.querySelector('#rglFindQ').value;
-      searchRe = document.querySelector('#rglRegex').checked;
-      allHits();
-      refresh();
+      searchQ=findbar.querySelector('#rglFindQ').value;
+      searchRe=findbar.querySelector('#rglRegex').checked;
+      lineRanges();
+    }
+    function nextHit(back) {
+      return back ? hits.findLast(r=>r.start<input.selectionStart) || hits.at(-1)
+        : hits.find(r=>r.start>=input.selectionEnd) || hits[0];
     }
     function doFind(back) {
       syncSearch();
-      if (!searchQ) return false;
-      const from = back ? 0 : input.selectionEnd;
-      let hit = null;
-      if (back) {
-        const val = input.value;
-        const idx = val.lastIndexOf(searchQ, Math.max(0, input.selectionStart - 1));
-        hit = idx < 0 ? findText(searchQ, searchRe, 0) : { i: idx, len: searchQ.length };
-      } else hit = findText(searchQ, searchRe, from);
-      if (hit) {
-        const focused = document.activeElement;
-        const keepFind = focused && focused.id === 'rglFindQ';
-        input.setSelectionRange(hit.i, hit.i + hit.len);
-        if (!keepFind) input.focus();
-        // 让当前命中高亮；不要用 selectLine（会覆盖命中选区）
-        hitCur = hits.findIndex((r) => r.start === hit.i);
-        setActive(input.value.slice(0, hit.i).split('\n').length);
-        refresh();
-        if (keepFind) focused.focus();
-        const gl = gutter.querySelector('.ln.active'); if (gl) gl.scrollIntoView({ block: 'nearest' });
-        return true;
-      }
-      root.toast && root.toast('没有找到匹配');
-      refresh(); return false;
+      const hit=nextHit(back);
+      if (!hit) { refresh(); if (searchQ) root.toast?.(invalidSearch?'正则表达式无效':'没有找到匹配'); return; }
+      input.setSelectionRange(hit.start,hit.end);
+      hitCur=hits.indexOf(hit);
+      updateActiveLine(); refresh(); revealCaret(hit.start);
     }
     function replaceOne(all) {
       if (readOnly) return;
       syncSearch();
-      const q = document.querySelector('#rglFindQ').value;
-      const r = document.querySelector('#rglFindR').value.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
-      if (!q) return;
-      snapshot();
-      let val = input.value;
-      if (all) {
-        let count = 0;
-        try {
-          if (searchRe) {
-            val = val.replace(new RegExp(q, 'g'), (...args) => { count++; return r; });
-          } else {
-            const parts = val.split(q); count = parts.length - 1; val = parts.join(r);
-          }
-        } catch (e) { root.toast && root.toast('正则表达式无效'); return; }
-        input.value = val; commit(); refresh();
-        root.toast && root.toast(`已替换 ${count} 处`);
-      } else {
-        // 官方 replace() 每次从文首找第一处；若当前选区正好是匹配，就替换当前选区
-        const selStart = input.selectionStart, selEnd = input.selectionEnd;
-        const selText = input.value.slice(selStart, selEnd);
-        let hit = null;
-        if (selText && (searchRe ? (() => { try { return new RegExp('^(?:' + q + ')$').test(selText); } catch (e) { return false; } })() : selText === q)) {
-          hit = { i: selStart, len: selEnd - selStart, text: selText };
-        } else {
-          hit = findText(q, searchRe, 0);
-        }
-        if (!hit) { root.toast && root.toast('没有找到匹配'); return; }
-        let rep = r;
-        if (searchRe) {
-          try {
-            const m = new RegExp(q).exec(hit.text);
-            rep = r.replace(/\$(\d+)/g, (_, d) => (m && m[+d] != null ? m[+d] : ''));
-          } catch (e) { /* keep literal */ }
-        }
-        input.value = val.slice(0, hit.i) + rep + val.slice(hit.i + hit.len);
-        input.setSelectionRange(hit.i + rep.length, hit.i + rep.length);
-        commit(); refresh();
+      if (!hits.length) { if (searchQ) root.toast?.(invalidSearch?'正则表达式无效':'没有找到匹配'); return; }
+      const replacement=findbar.querySelector('#rglFindR').value.replace(/\\n/g,'\n').replace(/\\t/g,'\t');
+      const st=position(), text=input.value;
+      const selection=hits.find(h=>h.start===st.start && h.end===st.end);
+      const matches=all ? hits : [selection || nextHit(false)];
+      const start=matches[0].start, end=matches.at(-1).end;
+      let last=start, caret=st.start, out='';
+      for (const hit of matches) {
+        const rep=searchRe ? replacement.replace(/\$(\d+)/g,(_,n)=>hit.captures[n-1]??'') : replacement;
+        out+=text.slice(last,hit.start)+rep;
+        if (hit.end<=st.start) caret+=rep.length-(hit.end-hit.start);
+        else if (hit.start<st.start) caret=start+out.length;
+        last=hit.end;
       }
+      if (!all) caret=start+out.length;
+      replaceRange(start,end,out,{...st,start:caret,end:caret},false);
+      if (all) root.toast?.(`已替换 ${matches.length} 处`); else revealCaret(caret);
     }
     function openFind() {
+      closePopup(); hideHint();
       const sel = input.value.slice(input.selectionStart, input.selectionEnd);
-      if (sel && sel.indexOf('\n') < 0) document.querySelector('#rglFindQ').value = sel;
+      if (sel && sel.indexOf('\n') < 0) findbar.querySelector('#rglFindQ').value = sel;
       findbar.hidden = false;
-      const q = document.querySelector('#rglFindQ');
-      q.focus(); q.select();
+      const q = findbar.querySelector('#rglFindQ');
+      syncSearch(); refresh(); q.focus(); q.select();
     }
-    function closeFind() { findbar.hidden = true; searchQ = ''; hits = []; hitCur = -1; refresh(); input.focus(); }
+    function closeFind() { findbar.hidden=true; searchQ=''; refresh(); input.focus({preventScroll:true}); revealCaret(); }
 
     // 官方 RGLRightClick：12 项菜单
     let ctxMenu = document.querySelector('#rglCtxMenu');
@@ -792,8 +842,8 @@
     }
     const CTX_ITEMS = [
       ['复制', 'Ctrl+C', () => { input.focus(); document.execCommand('copy'); }],
-      ['粘贴', 'Ctrl+V', async () => { try { const t = await navigator.clipboard.readText(); if (t) { snapshot(); const s = input.selectionStart, e = input.selectionEnd; input.value = input.value.slice(0, s) + t + input.value.slice(e); input.setSelectionRange(s + t.length, s + t.length); commit(); refresh(); } } catch (err) { root.toast && root.toast('浏览器不允许直接读取剪贴板，请按 Ctrl+V', 'warn'); } }],
-      ['剪切', 'Ctrl+X', () => { input.focus(); document.execCommand('cut'); setTimeout(() => { commit(); refresh(); }, 0); }],
+      ['粘贴', 'Ctrl+V', async () => { try { const t = await navigator.clipboard.readText(); if (t && alive()) replaceSelection(t); } catch (err) { root.toast && root.toast('浏览器不允许直接读取剪贴板，请按 Ctrl+V', 'warn'); } }],
+      ['剪切', 'Ctrl+X', () => { input.focus(); document.execCommand('cut'); }],
       ['全选', 'Ctrl+A', () => { input.focus(); input.select(); }], ['—'],
       ['撤回', 'Ctrl+Z', () => applyHistory(-1)], ['重做', 'Ctrl+Y', () => applyHistory(1)], ['—'],
       ['上移', 'Alt+↑', () => moveLine(-1)], ['下移', 'Alt+↓', () => moveLine(1)],
@@ -803,14 +853,13 @@
       ['查找替换', 'Ctrl+F', () => openFind()],
     ];
     function lineAtMouseEvent(e) {
-      const lines = input.value.split('\n');
       if (!e || typeof e.clientY !== 'number') return activeLine || 1;
       const rect = input.getBoundingClientRect();
       const cs = getComputedStyle(hl);
       const padTop = parseFloat(cs.paddingTop) || 8;
       const lh = parseFloat(cs.lineHeight) || 20;
       const relY = e.clientY - rect.top + input.scrollTop - padTop;
-      return Math.max(1, Math.min(lines.length, Math.floor(relY / lh) + 1));
+      return Math.max(1, Math.min(starts.length, Math.floor(relY / lh) + 1));
     }
     let ctxLine = 0, ctxRedrawRAF = 0;
     function drawCtxPreview() {
@@ -822,6 +871,7 @@
     }
     function openCtx(e) {
       e.preventDefault();
+      closePopup();
       ctxLine = lineAtMouseEvent(e);
       if (input.selectionStart === input.selectionEnd) {
         setActive(ctxLine);
@@ -841,6 +891,24 @@
         ${CTX_ITEMS.map((it) => it[0] === '—'
           ? '<div class="rgl-sep"></div>'
           : `<button data-ci="${CTX_ITEMS.indexOf(it)}">${esc(it[0])}<span>${esc(it[1])}</span></button>`).join('')}`;
+      if (readOnly) for (const b of ctxMenu.querySelectorAll('button[data-ci]')) {
+        const item=CTX_ITEMS[+b.dataset.ci];
+        if (item && !['复制','全选','查找替换'].includes(item[0])) b.disabled=true;
+      }
+      ctxMenu.onkeydown=ev=>{
+        const buttons=Array.from(ctxMenu.querySelectorAll('button:enabled'));
+        const i=buttons.indexOf(ev.target);
+        if (ev.key==='Escape') { ctxMenu.hidden=true; input.focus({preventScroll:true}); }
+        else if (ev.key==='ArrowDown' || ev.key==='ArrowUp') {
+          const next=ev.key==='ArrowDown' ? i+1 : (i<=0 ? buttons.length-1 : i-1);
+          buttons[next%buttons.length].focus();
+        } else if (ev.key==='Enter' || ev.key===' ') {
+          ev.stopPropagation();
+          if (i>=0) return;
+          ev.target.click();
+        } else return;
+        ev.preventDefault(); ev.stopPropagation();
+      };
       ctxMenu.hidden = false;
       drawCtxPreview();
       const mr = ctxMenu.getBoundingClientRect();
@@ -887,70 +955,139 @@
       clearPreviewGutter();
     }
 
-    input.addEventListener('input', (e) => { if (!e.isComposing) { scheduleHistory(); commit(); } refresh(); updateActiveLine(); });
-    input.addEventListener('compositionend', () => { scheduleHistory(); commit(); refresh(); });
-    input.addEventListener('scroll', syncScroll);
-    input.addEventListener('keyup', updateActiveLine);
-    input.addEventListener('click', () => { updateActiveLine(); closePopup(); ctxMenu.hidden = true; });
-    input.addEventListener('contextmenu', openCtx);
-    input.addEventListener('keydown', (e) => {
-      if (e.isComposing || e.keyCode===229) return;
-      const mod = e.ctrlKey || e.metaKey;
-      if (e.key === 'Tab' && !mod && !e.altKey) { e.preventDefault(); e.stopPropagation(); tryTab(); return; }
-      // 补全菜单键盘导航
-      if (!popup.hidden && ['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) {
-        e.preventDefault(); e.stopPropagation();
-        const btns = Array.from(popup.querySelectorAll('button[data-i]')).filter((b) => !b.disabled);
-        if (!btns.length) return;
-        let idx = btns.indexOf(document.activeElement);
-        if (e.key === 'Enter') { (idx >= 0 ? btns[idx] : btns[0]).click(); return; }
-        idx = e.key === 'ArrowDown' ? (idx + 1) % btns.length : (idx <= 0 ? btns.length - 1 : idx - 1);
-        btns[idx].focus();
-        return;
-      }
-      if (e.key === 'Escape') { if (!popup.hidden) { e.preventDefault(); e.stopPropagation(); closePopup(); } return; }
-      if (mod && String(e.key).toLowerCase() === 'f') { e.preventDefault(); e.stopPropagation(); openFind(); return; }
-      if (mod && String(e.key).toLowerCase() === 'z') { e.preventDefault(); e.stopPropagation(); snapshot(); applyHistory(-1); return; }
-      if (mod && String(e.key).toLowerCase() === 'y') { e.preventDefault(); e.stopPropagation(); snapshot(); applyHistory(1); return; }
-      if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); e.stopPropagation(); moveLine(e.key === 'ArrowUp' ? -1 : 1); return; }
-      if (e.altKey && e.key === 'Enter') { if (splitLine()) { e.preventDefault(); e.stopPropagation(); } return; }
-      if (mod && String(e.key).toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); root.saveProject && root.saveProject(); return; }
-      if (mod && String(e.key).toLowerCase() === 'r') { e.preventDefault(); e.stopPropagation(); load(); root.toast && root.toast('已从项目重新载入剧本'); return; }
-      if (e.altKey && String(e.key).toLowerCase() === 'p') {
-        e.preventDefault(); e.stopPropagation();
-        const r = input.getBoundingClientRect();
-        showLinePreview({ clientX: r.left + 40, clientY: r.top + 40 }, activeLine || 1, { pinned: true });
-        return;
-      }
-      if (e.key === 'Decimal' || (e.key === '.' && e.location === 3)) { tryTab(); return; }
+    input.addEventListener('beforeinput',e=>{
+      closePopup();
+      if (e.inputType==='historyUndo' || e.inputType==='historyRedo') {
+        e.preventDefault(); applyHistory(e.inputType==='historyUndo'?-1:1);
+      } else if (!histTimer && !e.isComposing) snapshot();
     });
-    host.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-ract]');
-      if (!b) return;
-      const a = b.dataset.ract;
-      if (a === 'tab') tryTab();
-      else if (a === 'find') openFind();
-      else if (a === 'findNext') doFind(false);
-      else if (a === 'replace') replaceOne(false);
-      else if (a === 'replaceAll') replaceOne(true);
-      else if (a === 'findClose') closeFind();
+    input.addEventListener('compositionstart',()=>{ closePopup(); snapshot(); });
+    input.addEventListener('input',e=>{ if (!e.isComposing) { scheduleHistory(); commit(); } refresh(); updateActiveLine(); });
+    input.addEventListener('compositionend',()=>{ scheduleHistory(); commit(); refresh(); updateActiveLine(); });
+    input.addEventListener('scroll',()=>{ syncScroll(); if (!popup.hidden) placePopup(); });
+    input.addEventListener('blur',closePopup);
+    input.addEventListener('keyup',updateActiveLine);
+    input.addEventListener('click',()=>{ updateActiveLine(); closePopup(); ctxMenu.hidden=true; });
+    input.addEventListener('contextmenu',openCtx);
+    function handleKey(e) {
+      if (e.defaultPrevented || e.isComposing || e.keyCode===229) return false;
+      const mod=e.ctrlKey || e.metaKey, k=String(e.key).toLowerCase();
+      if (popupKey(e)) return true;
+      if (e.key==='Escape' && !findbar.hidden && ctxMenu.hidden) { closeFind(); e.preventDefault(); e.stopPropagation(); return true; }
+      if (!ctxMenu.hidden) { ctxMenu.hidden=true; if (e.key==='Escape') { e.preventDefault(); e.stopPropagation(); return true; } }
+      if (!mod && !e.altKey && !e.shiftKey && (e.key==='Tab' || e.key==='Decimal' || (e.key==='.' && e.location===3))) {
+        if (!tryTab()) return false;
+      } else if (mod && k==='f') openFind();
+      else if (mod && k==='g') {
+        const total=starts.length;
+        root.native.prompt(`跳转到第几行（1 ~ ${total}）：`,String(activeLine||1),'跳转行').then(ans=>{
+          const target=Math.min(total,parseInt(ans,10));
+          if (alive() && target>0) { editor.setLine(target); selectLine(target); }
+        });
+      } else if (readOnly) return false;
+      else if (mod && (k==='z' || k==='y')) applyHistory(k==='z' && !e.shiftKey ? -1 : 1);
+      else if (e.altKey && k==='f10') rail.querySelector('[tabindex="0"]').focus();
+      else if (e.altKey && (k==='arrowup' || k==='arrowdown')) moveLine(k==='arrowup'?-1:1);
+      else if (e.altKey && k==='enter') { if (!splitLine()) return false; }
+      else if (mod && k==='s') root.saveProject?.();
+      else if (mod && k==='r') { const st=position(); load(); restore(st); updateActiveLine(); root.toast?.('已从项目重新载入剧本'); }
+      else if (e.altKey && k==='p') {
+        const r=caretRect();
+        showLinePreview({clientX:r.x,clientY:r.y+r.height},activeLine||1,{pinned:true});
+      } else return false;
+      e.preventDefault(); e.stopPropagation(); return true;
+    }
+    input.addEventListener('keydown',handleKey);
+    // 提示放在滚动栏之外，小窗口滚到最后一项时也不裁字。
+    function showHint(button) {
+      const rect=button.getBoundingClientRect(), parent=hint.parentElement.getBoundingClientRect();
+      hint.firstElementChild.textContent=button.getAttribute('aria-label');
+      const key=button.getAttribute('aria-keyshortcuts');
+      hint.lastElementChild.hidden=!key;
+      hint.lastElementChild.textContent=key?.replace('Control','Ctrl')||'';
+      hint.hidden=false;
+      hint.style.top=Math.max(3,Math.min(parent.height-hint.offsetHeight-4,rect.top-parent.top+(rect.height-hint.offsetHeight)/2))+'px';
+    }
+    function hideHint() { hint.hidden=true; }
+    rail.addEventListener('pointerover',e=>{
+      const b=e.target.closest('button');
+      if (b && e.pointerType!=='touch') showHint(b); else hideHint();
+    });
+    rail.addEventListener('pointerleave',hideHint);
+    rail.addEventListener('focusout',hideHint);
+    rail.addEventListener('scroll',()=>{
+      if (rail.contains(document.activeElement) && document.activeElement.matches(':focus-visible')) showHint(document.activeElement);
+      else hideHint();
+    });
+    rail.addEventListener('focusin',e=>{
+      for (const b of tools) b.tabIndex=b===e.target?0:-1;
+      showHint(e.target);
+    });
+    rail.addEventListener('mousedown',e=>{ if (e.target.closest('button')) e.preventDefault(); });
+    rail.addEventListener('keydown',e=>{
+      const i=tools.indexOf(e.target), key=e.key;
+      if (i<0 || e.isComposing) return;
+      if ((e.ctrlKey || e.metaKey) && ['z','y','f','s'].includes(key.toLowerCase())) { handleKey(e); return; }
+      if (key==='Enter' || key===' ') { e.stopPropagation(); return; }
+      if (key==='Escape') input.focus({preventScroll:true});
+      else if (key==='Home' || key==='End') tools[key==='Home'?0:tools.length-1].focus();
+      else if (key==='ArrowDown' || key==='ArrowUp') tools[(i+tools.length+(key==='ArrowDown'?1:-1))%tools.length].focus();
+      else return;
+      e.preventDefault(); e.stopPropagation();
+    });
+    function openSoundStudio(currentOnly=false){
+      const st=position(),first=lineNumber(st.start),last=currentOnly?first:lineNumber(Math.max(st.start,st.end-1));
+      root.SoundStudio.open(first,last,(raw,map)=>{
+        if(!alive())return;
+        const view=root.CommandZh.showScript(raw),rows=view.split('\n');
+        const offset=pos=>{
+          const i=lineNumber(pos)-1,j=map.get(i+1)-1;
+          let col=pos-starts[i];
+          const old=root.SoundMagic.split(input.value.slice(starts[i],rowEnd(input.value,pos))),next=root.SoundMagic.split(rows[j]);
+          if(old&&next&&col>=old.prefix.length)col+=next.prefix.length-old.prefix.length;
+          return (j?rows.slice(0,j).join('\n').length+1:0)+Math.min(col,rows[j]?.length||0);
+        };
+        const moved={...st,start:offset(st.start),end:offset(st.end)};
+        moved.top+=(map.get(first)-first)*(parseFloat(getComputedStyle(input).lineHeight)||20);
+        const back=new Map([...map].map(([old,next])=>[next,old]));
+        replaceRange(0,input.value.length,view,moved,true,{forward:n=>map.get(n),back:n=>back.get(n)});
+      });
+    }
+    rail.addEventListener('click',e=>{
+      const b=e.target.closest('button[data-ract]');
+      if (!b || readOnly || b.getAttribute('aria-disabled')==='true') return;
+      hideHint(); closePopup();
+      const a=b.dataset.ract;
+      if (a==='tab') {
+        input.focus({preventScroll:true});
+        if (!tryTab()) root.toast?.('这里没有可补全的内容。可以在空行插入指令。');
+      }
+      else if (a==='find') openFind();
       else if (a === 'save') root.saveProject && root.saveProject();
       else if (a === 'undo') applyHistory(-1);
       else if (a === 'redo') applyHistory(1);
       else if (a === 'preview') {
         // 普通模式没有独立播放窗；借用专业模式的舞台播放
-        root.setMode && root.setMode('pro');
-        setTimeout(() => { root.play && root.play(); root.toast && root.toast('已切到专业模式播放预览', 'ok', 1800); }, 220);
+        root.setMode('pro');
+        if (root.S.mode==='pro' && !root.S.playing) root.play();
       }
-      else if (a === 'dub') root.Dubbing.open();
+      else if(a==='magic')openSoundStudio();
+      else if(a==='dub'){updateActiveLine();root.Dubbing.open(()=>openSoundStudio(true));}
       else if (a === 'synth') {
-        // 用浏览器 SpeechSynthesis 朗读当前行；角色表里的语速/语调会生效
-        const ln = (root.S && root.S.selection && root.S.selection.line) || 0;
+        // 试听当前句保留节奏中的静句，只有未配音的普通对白才退回系统朗读。
+        const ln = lineNumber(input.selectionStart);
         const p = root.parseLine ? root.parseLine(root.getLine(ln)) : null;
         if (!p || p.type !== 'dialog') return root.toast && root.toast('这一句不是台词，没有可朗读的正文', 'warn');
+        if (!root.S.sound || !root.S.volume) return root.toast('请先在设置里打开声音、调高音量','warn');
+        root.Sound.stopAudition();root.Sound.cancelSpeak();
+        const seg=root.segmentOfLine(ln);
+        if(seg?.dialogue){
+          const tracks=root.Sound.tracks(seg),voices=tracks.filter(c=>c.voice);
+          if(voices.length)return root.Sound.auditionVoice(voices,(seg.stmtEnd-seg.stmtStart||seg.frames)/(root.S.tl.fps||30)).catch(e=>root.toast(e.message,'warn'));
+          if(tracks.noSpeech)return root.toast('节奏间隔，这句保持安静');
+        }
         if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') return root.toast && root.toast('当前浏览器不支持语音朗读', 'warn');
         const sp = p.speakers?.[0]||{};
-        if (!root.S.sound || !root.S.volume) return root.toast('请先在设置里打开声音、调高音量','warn');
         if (!root.Sound?.speakDialogue(p,true)) return root.toast('没有可用的语音，请检查系统语音设置','warn');
         root.toast && root.toast(`朗读：${sp.name || '旁白'} · ${MW.plain(p.text).slice(0, 20)}`, 'ok', 1500);
       }
@@ -978,8 +1115,8 @@
     });
     gutter.addEventListener('mouseleave', () => hideLinePreview(false));
 
-    // 查找条键盘：Enter 下一个，Shift+Enter 全部替换，Esc 关闭
-    // 查找条按钮统一在这里处理（旧版 echo-normal 里还有一份重复绑定，已移除）
+    // 查找条：Enter 下一处、Shift+Enter 上一处。批量替换必须明确点击，不让快捷键误改全文。
+    // 查找栏与编辑器同生共灭；不在 body 上保留已经切走的集。
     findbar.onclick = (ev) => {
       const b = ev.target.closest('[data-ract]');
       if (!b) return;
@@ -989,22 +1126,16 @@
       else if (a === 'replaceAll') replaceOne(true);
       else if (a === 'findClose') closeFind();
     };
-    const fq = document.querySelector('#rglFindQ');
-    const fr = document.querySelector('#rglFindR');
-    [fq, fr].forEach((el) => {
-      if (!el || el.dataset.bound) return;
-      el.dataset.bound = '1';
-      el.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter') {
-          ev.preventDefault();
-          if (ev.shiftKey) { document.querySelector('[data-ract="replaceAll"]').click(); }
-          else doFind(false);
-        } else if (ev.key === 'Escape') { ev.preventDefault(); closeFind(); }
-      });
-      el.addEventListener('input', () => { if (!findbar.hidden) syncSearch(); });
-    });
-    const rx = document.querySelector('#rglRegex');
-    if (rx && !rx.dataset.bound) { rx.dataset.bound = '1'; rx.addEventListener('change', syncSearch); }
+    const listen={signal:events.signal};
+    findbar.addEventListener('keydown',ev=>{
+      if (ev.isComposing || ev.keyCode===229) return;
+      if (ev.key==='Escape') closeFind();
+      else if (ev.key==='Enter' && ev.target.matches('#rglFindQ,#rglFindR')) doFind(ev.shiftKey);
+      else return;
+      ev.preventDefault(); ev.stopPropagation();
+    },listen);
+    findbar.addEventListener('input',()=>{ if (!findbar.hidden) { syncSearch(); refresh(); } },listen);
+    for (const el of findbar.querySelectorAll('#rglFindR,[data-ract="replace"],[data-ract="replaceAll"]')) el.disabled=readOnly;
 
     // 官方星标：只给角色表 Voice != NA 的对话行加 {*}
     function addAsterisk() {
@@ -1013,7 +1144,7 @@
       let add = 0, miss = 0;
       const rows = charRows();
       const next = lines.map((line) => {
-        const m = line.match(/^\[([^\]]+)\](?:[<〈][^>〉]+[>〉])?:(.*)$/);
+        const m = line.match(/^\[([^\]]+)\](?:[<〈][^>〉]+[>〉])*\\?[:：](.*)$/);
         if (!m) return line;
         if (/\{[^}]*\*[^}]*\}/.test(line)) return line;
         const first = m[1].split(',')[0].trim();
@@ -1025,15 +1156,14 @@
         add++;
         return line + '{*}';
       });
-      input.value = next.join('\n');
-      commit(); refresh();
+      replaceRows(next.join('\n'));
       root.toast && root.toast(add ? `添加语音合成标记 ${add} 个${miss ? `；${miss} 行角色未定义` : ''}` : '没有可添加标记的角色', add ? 'ok' : 'warn');
     }
     function delAsterisk() {
       snapshot();
       let n = 0;
-      input.value = input.value.replace(/\{\*\}/g, () => { n++; return ''; }).replace(/\{\*;[^}]*\}/g, () => { n++; return ''; });
-      commit(); refresh();
+      const value = input.value.replace(/\{\*\}/g, () => { n++; return ''; }).replace(/\{\*;[^}]*\}/g, () => { n++; return ''; });
+      replaceRows(value);
       root.toast && root.toast(n ? `移除星标 ${n} 个` : '没有找到星标', n ? 'ok' : 'warn');
     }
 
@@ -1047,49 +1177,56 @@
         refresh();
       },
       setLine: (n) => {
-        activeLine = Math.max(0, Number(n) || 0); refresh();
-        const lh = gutter.querySelector('.ln')?.offsetHeight || 20;
-        const pos = activeLine>1 ? input.value.split('\n').slice(0,activeLine-1).join('\n').length+1 : 0;
-        input.setSelectionRange(pos,pos); input.scrollTop=Math.max(0,(activeLine-5)*lh);syncScroll();
+        activeLine=Math.max(1,Math.min(starts.length,Math.trunc(Number(n))||1));
+        refresh();
+        const lh=parseFloat(getComputedStyle(input).lineHeight)||20, pos=starts[activeLine-1];
+        input.setSelectionRange(pos,pos); input.scrollLeft=0;
+        input.scrollTop=Math.max(0,(activeLine-5)*lh); syncScroll();
         const gl = gutter.querySelector(`.ln[data-line="${activeLine}"]`);
         if (gl) { gl.classList.add('flash'); setTimeout(() => gl.classList.remove('flash'), 650); }
       },
       getLine: () => activeLine,
-      destroy: () => { languageOff(); unsubscribe?.(); assetOff?.(); clearTimeout(histTimer); cancelAnimationFrame(ctxRedrawRAF); hideLinePreview(true); try { host.innerHTML = ''; } catch (e) {} },
-      handleKey: (e) => {
-        const mod = e.ctrlKey || e.metaKey;
-        const k = String(e.key || '').toLowerCase();
-        if (e.key === 'Tab' && !mod && !e.altKey && !e.shiftKey) { e.preventDefault(); tryTab(); return true; }
-        if (e.key === 'Escape') { closePopup(); return false; }
-        if (mod && k === 'f') { e.preventDefault(); openFind(); return true; }
-        if (mod && k === 'g') {
-          e.preventDefault();
-          const total = input.value.split('\n').length;
-          MW.native.prompt(`跳转到第几行（1 ~ ${total}）：`, String(activeLine || 1), '跳转行').then((ans) => {
-            if (ans == null) return;
-            const target = Math.min(total, Math.max(1, parseInt(ans, 10) || 0));
-            if (target > 0) { editor.setLine(target); selectLine(target); input.focus(); }
-          });
-          return true;
+      handleKey,
+      keepView: () => {
+        const state=position(), focused=document.activeElement;
+        closePopup(); ctxMenu.hidden=true; hideHint();
+        return () => {
+          restore(state,focused===input);
+          if (focused!==input && host.contains(focused)) focused.focus({preventScroll:true});
+        };
+      },
+      destroy: () => {
+        events.abort(); languageOff(); unsubscribe?.(); assetOff?.(); modeOff?.(); clearTimeout(histTimer);
+        cancelAnimationFrame(ctxRedrawRAF); hideLinePreview(true);
+        if (editor?.input===input) {
+          closePopup(); popup.onmousedown=null; findbar.onclick=null;
+          findbar.hidden=ctxMenu.hidden=true; ctxMenu.onkeydown=null; ctxMenu.replaceChildren(); editor=null;
         }
-        if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); moveLine(e.key === 'ArrowUp' ? -1 : 1); return true; }
-        if (e.altKey && e.key === 'Enter') { if (splitLine()) { e.preventDefault(); return true; } return false; }
-        return false;
+        host.replaceChildren();
       },
     };
     const languageOff = root.on('command-language', () => {
-      if (!host.isConnected) return;
+      if (!alive()) return;
       closePopup();
+      snapshot();
       root.CommandZh.switchInput(input,readOnly?String(opts.value):root.S.doc.rgl);
-      hist=hist.map(v=>root.CommandZh.showScript(root.CommandZh.readScript(v)));
-      lastSnap=hist[hpos]; refresh(); syncScroll();
+      hist=hist.map(state=>{
+        const value=root.CommandZh.showScript(root.CommandZh.readScript(state.value));
+        return {...root.CommandZh.mapSelection(state.value,value,state),value};
+      });
+      refresh(); syncScroll();
     });
     const assetOff = root.on('asset-loaded', () => {
       if (!ctxMenu.hidden && !ctxRedrawRAF) {
         ctxRedrawRAF = requestAnimationFrame(() => { ctxRedrawRAF = 0; drawCtxPreview(); });
       }
     });
-    const unsubscribe = root.on('doc', () => { if (host.offsetParent && document.activeElement !== input && !readOnly) load(); });
+    const modeOff=root.on('mode',()=>{
+      if (root.S.mode!=='normal') { closePopup(); hideHint(); ctxMenu.hidden=findbar.hidden=true; searchQ=''; }
+    });
+    const unsubscribe=root.on('doc',()=>{
+      if (alive() && host.offsetParent && !readOnly && document.activeElement!==input && root.CommandZh.source(input)!==root.S.doc?.rgl) load();
+    });
     load();
     return editor;
   }
