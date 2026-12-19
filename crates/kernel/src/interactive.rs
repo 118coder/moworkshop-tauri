@@ -1194,14 +1194,15 @@ impl PortraitManager {
         self.reshape(frame);
         if self.cfg.seat_system == SeatSystem::Single {
             // 同场单席制（老互动模式，默认）：老规则只把本句第一个有立绘的说话者排进左右两席，
-            // 与没有立绘的旁白同句也照常开场；不使用双席制的开场/候场规则。
+            // 与没有立绘的旁白同句也照常开场；同句其余已入座角色只同步表情/差分，不新增座位。
             self.stage.clear();
-            return self.arrange_single_at(
-                frame,
-                sprites.into_iter().next(),
-                has_explicit_pos,
-                switches,
-            );
+            let mut it = sprites.into_iter();
+            let first = it.next();
+            self.arrange_single_at(frame, first, has_explicit_pos, switches);
+            for sp in it {
+                self.refresh_occupant_expression(sp);
+            }
+            return self.collect_sprites();
         }
         let names: Vec<String> = sprites.iter().map(|s| s.name.clone()).collect();
         let carried: Vec<SpriteState> = self
@@ -1246,9 +1247,10 @@ impl PortraitManager {
                     Some(seat),
                 );
             }
-            // 同句其余有立绘角色：新加入的按座位锚点入座候场；已经有座位的原地更新。
+            // 同句其余有立绘角色：新加入的按座位锚点入座候场；已经有座位的同步表情/差分。
             for sp in rest {
                 if self.occupant_at(&sp.name).is_some() {
+                    self.refresh_occupant_expression(sp);
                     continue;
                 }
                 let seat = self.host_seat_for(&sp.name).or_else(|| self.pick_free_seat());
@@ -1262,24 +1264,28 @@ impl PortraitManager {
         let mut rest = sprites.into_iter();
         let first = rest.next();
         self.seat_speaker(frame, first, has_explicit_pos, switches);
-        // 场上原有的其他角色（本来就在，保留位置）和同句里其余有立绘的说话者（新入场），有空位就入座候场。
-        let extras = carried
-            .iter()
-            .cloned()
-            .map(|sp| (sp, true))
-            .chain(rest.map(|sp| (sp, false)));
-        for (sp, settling) in extras {
+        // 场上原有的其他角色（本来就在，保留位置）有空位就入座候场；同句其余有立绘说话者：新加入的按锚点入座，已有的同步表情。
+        for sp in carried.iter().cloned() {
             if self.occupant_at(&sp.name).is_some() {
+                continue;
+            }
+            let natural = sp.fit == "natural";
+            let seat = self
+                .host_seat_for(&sp.name)
+                .or_else(|| self.nearest_free_seat(sp.x, natural));
+            if let Some(i) = seat.filter(|i| self.seats[*i].is_none()) {
+                self.place_kept(i, sp, false, frame);
+            }
+        }
+        for sp in rest {
+            if self.occupant_at(&sp.name).is_some() {
+                self.refresh_occupant_expression(sp);
                 continue;
             }
             // 主角模式只有两个位：主角回主侧，其余都算来客；交替模式挑离说话者最远的空位。
             let seat = self.host_seat_for(&sp.name).or_else(|| self.pick_free_seat());
             if let Some(i) = seat.filter(|i| self.seats[*i].is_none()) {
-                if settling {
-                    self.place_kept(i, sp, false, frame);
-                } else {
-                    self.place(i, sp, false, false, false, frame);
-                }
+                self.place(i, sp, false, false, false, frame);
             }
         }
         self.collect_sprites()
@@ -1419,6 +1425,42 @@ impl PortraitManager {
         self.collect_sprites()
     }
 
+    /// 同句里非主发言、但已经坐在座位上的角色：只同步这一句写的表情/立绘差分，
+    /// 保持座位位置、朝向和发言权；没写表情时 built sprite 已经回退为 default 初始立绘。
+    fn refresh_occupant_expression(&mut self, sp: SpriteState) {
+        let Some(seat) = self.occupant_at(&sp.name) else {
+            return;
+        };
+        let Some((active, keep, sign, old_x, old_y, old_anchor)) = self.seats[seat]
+            .as_ref()
+            .map(|o| (o.active, o.keep_pos, o.sign, o.sprite.x, o.sprite.y, o.sprite.anchor.clone()))
+        else {
+            return;
+        };
+        if active {
+            return;
+        }
+        let mut next = sp;
+        let natural = next.fit == "natural";
+        if keep {
+            next.x = old_x;
+            next.y = old_y;
+            next.anchor = old_anchor;
+        } else {
+            next.x = self.anchor_x(seat, self.seats.len(), natural);
+            if !natural {
+                next.y = 1080.0;
+                next.anchor = "bottom".into();
+            }
+        }
+        if let Some(occ) = self.seats[seat].as_mut() {
+            occ.sprite = next;
+            occ.sign = sign;
+            occ.keep_pos = keep;
+            occ.seat = seat;
+        }
+    }
+
     pub fn apply_normal_mode(&mut self, frame: u64, sprites: &mut Vec<SpriteState>, switches: &[PortraitSwitch]) {
         self.prune_exited(frame);
         let mut attached = false;
@@ -1556,6 +1598,13 @@ mod tests {
         s
     }
 
+    fn sprite_expr(name: &str, x: f64, expr: &str) -> SpriteState {
+        let mut s = sprite_at(name, x);
+        s.expression = expr.into();
+        s.portrait = format!("{name}_{expr}.png");
+        s
+    }
+
     #[test]
     fn double_single_portrait_opens_and_keeps_original_position() {
         let mut pm = PortraitManager::default();
@@ -1636,6 +1685,141 @@ mod tests {
         assert!(yi2.primary);
         assert_eq!(jia2.x, 438.0);
         assert_eq!(jia2.interactive.as_ref().unwrap().role, "inactive");
+    }
+
+    #[test]
+    fn double_keeps_last_expression_and_updates_seated_secondary_speaker() {
+        let mut pm = PortraitManager::default();
+        let mut diag = Diagnostics::default();
+        pm.apply_directive("settings,double", 0, &mut diag, 1);
+        pm.apply_directive("turn,weaken=dim", 0, &mut diag, 2);
+
+        // 小红先以默认表情入座（保留原位 1500）。
+        let out = pm.arrange_dialog(
+            10,
+            vec![sprite_expr("小红", 1500.0, "default")],
+            false,
+            false,
+            vec![],
+        );
+        assert_eq!(out[0].expression, "default");
+        assert_eq!(out[0].portrait, "小红_default.png");
+
+        // [小明,小红.开心]：小明主发言；小红已在座（inactive）也要同步成 开心，位置仍在 1500。
+        let out = pm.arrange_dialog(
+            100,
+            vec![
+                sprite_expr("小明", 438.0, "default"),
+                sprite_expr("小红", 1500.0, "开心"),
+            ],
+            false,
+            false,
+            vec![],
+        );
+        let ming = out.iter().find(|s| s.name == "小明").unwrap();
+        let hong = out.iter().find(|s| s.name == "小红").unwrap();
+        assert_eq!(ming.interactive.as_ref().unwrap().role, "active");
+        assert_eq!(hong.interactive.as_ref().unwrap().role, "inactive");
+        assert_eq!(hong.expression, "开心");
+        assert_eq!(hong.portrait, "小红_开心.png");
+        assert_eq!(hong.x, 1500.0, "同步表情不应移动座位");
+
+        // [小明]：小红不在本句，继续保留上一次对话的 开心 表情。
+        let out = pm.arrange_dialog(
+            200,
+            vec![sprite_expr("小明", 438.0, "default")],
+            false,
+            false,
+            vec![],
+        );
+        let hong = out.iter().find(|s| s.name == "小红").unwrap();
+        assert_eq!(hong.interactive.as_ref().unwrap().role, "inactive");
+        assert_eq!(hong.expression, "开心");
+        assert_eq!(hong.portrait, "小红_开心.png");
+        assert_eq!(hong.x, 1500.0);
+
+        // [小明,小红.生气]：下一次切表情同步成 生气。
+        let out = pm.arrange_dialog(
+            300,
+            vec![
+                sprite_expr("小明", 438.0, "default"),
+                sprite_expr("小红", 1500.0, "生气"),
+            ],
+            false,
+            false,
+            vec![],
+        );
+        let hong = out.iter().find(|s| s.name == "小红").unwrap();
+        assert_eq!(hong.expression, "生气");
+        assert_eq!(hong.portrait, "小红_生气.png");
+        assert_eq!(hong.x, 1500.0);
+
+        // [小红]（不写表情）：回到立绘初始表情 default。
+        let out = pm.arrange_dialog(
+            400,
+            vec![sprite_expr("小红", 1500.0, "default")],
+            false,
+            false,
+            vec![],
+        );
+        let hong = out.iter().find(|s| s.name == "小红").unwrap();
+        assert_eq!(hong.interactive.as_ref().unwrap().role, "active");
+        assert_eq!(hong.expression, "default");
+        assert_eq!(hong.portrait, "小红_default.png");
+        assert_eq!(hong.x, 1500.0);
+    }
+
+    #[test]
+    fn single_updates_seated_opponent_expression_without_extra_seat() {
+        let mut pm = PortraitManager::default();
+        let mut diag = Diagnostics::default();
+        pm.apply_directive("turn,on", 0, &mut diag, 1);
+
+        // 单席制默认：小红先开口坐左席（开心）。
+        let out = pm.arrange_dialog(
+            10,
+            vec![sprite_expr("小红", 1500.0, "开心")],
+            false,
+            false,
+            vec![],
+        );
+        let hong = out.iter().find(|s| s.name == "小红").unwrap();
+        assert_eq!(hong.x, 460.0);
+        assert_eq!(hong.expression, "开心");
+
+        // [小明,小红.生气]：只排主说话者小明到右席；已在座的小红同步成 生气，不新增座位。
+        let out = pm.arrange_dialog(
+            100,
+            vec![
+                sprite_expr("小明", 438.0, "default"),
+                sprite_expr("小红", 1500.0, "生气"),
+            ],
+            false,
+            false,
+            vec![],
+        );
+        assert_eq!(out.len(), 2);
+        let ming = out.iter().find(|s| s.name == "小明").unwrap();
+        let hong = out.iter().find(|s| s.name == "小红").unwrap();
+        assert_eq!(ming.x, 1460.0);
+        assert_eq!(ming.interactive.as_ref().unwrap().role, "active");
+        assert_eq!(hong.x, 460.0);
+        assert_eq!(hong.interactive.as_ref().unwrap().role, "inactive");
+        assert_eq!(hong.expression, "生气");
+        assert_eq!(hong.portrait, "小红_生气.png");
+
+        // [小明]：小红继续保留 生气。
+        let out = pm.arrange_dialog(
+            200,
+            vec![sprite_expr("小明", 438.0, "default")],
+            false,
+            false,
+            vec![],
+        );
+        let hong = out.iter().find(|s| s.name == "小红").unwrap();
+        assert_eq!(hong.expression, "生气");
+        assert_eq!(hong.portrait, "小红_生气.png");
+        assert_eq!(hong.x, 460.0);
     }
 
     #[test]

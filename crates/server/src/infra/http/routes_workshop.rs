@@ -289,7 +289,12 @@ pub(crate) fn handle(
             let counts = match kind {
                 "media" => kboardcast::rename_media(&mut doc, media_type, old, new),
                 "character" => kboardcast::rename_character(&mut doc, old, new),
-                "subtype" => kboardcast::rename_subtype(&mut doc, char_name, old, new),
+                "subtype" => {
+                    if old.eq_ignore_ascii_case("default") || new.eq_ignore_ascii_case("default") {
+                        return json_err(400, "E_DEFAULT_SUBTYPE", "default 是初始立绘，不能重命名或占用");
+                    }
+                    kboardcast::rename_subtype(&mut doc, char_name, old, new)
+                }
                 "target" => kboardcast::rename_target(&mut doc, old, new),
                 other => return json_err(400, "E_KIND", format!("不支持的更名类型：{}", other)),
             };

@@ -1731,7 +1731,7 @@
     const custom = charTableHead().filter((h) => ['Name', 'Subtype', 'Animation', 'Bubble', 'Voice', 'SpeechRate', 'PitchRate'].indexOf(h) < 0);
     return `${group('角色', [
       row('角色名', name, [btn('重命名', 'renameChar')]),
-      row('差分', d, [btn('重命名', 'renameDiff'), btn('切换', 'pickDiff')]),
+      row('差分', d, [d === 'default' ? '<button class="mini" disabled title="default 是初始立绘，不能重命名">重命名</button>' : btn('重命名', 'renameDiff'), btn('切换', 'pickDiff')]),
       row('差分总数', String(diffsOf(name).length), []),
     ])}
     ${group('角色表字段', [
@@ -3013,8 +3013,10 @@
     MW.toast('角色已重命名，台词引用已同步', 'ok', 1800);
   }
   async function renameDiff(name, old) {
+    if (old === 'default') return MW.toast('default 是初始立绘，不能重命名', 'warn');
     const v = await MW.native.prompt('新的差分名（会同步更新台词）', old, '重命名差分');
     if (!v || v === old) return;
+    if (String(v).trim().toLowerCase() === 'default') return MW.toast('default 是初始立绘名，不能占用', 'warn');
     if (!validCharName(v)) return MW.toast('差分名只能用文字/数字/空格/下划线/连字符/点', 'warn');
     if (diffsOf(name).indexOf(v) >= 0) return MW.toast('这个差分名已存在', 'warn');
     const lines = charTableLines();
@@ -3196,7 +3198,9 @@
       }
       case 'renameDiff': {
         if (!t || t.kind !== 'char') return;
-        void renameDiff(t.name, S.selDiff ? S.selDiff.diff : 'default');
+        const diff = S.selDiff ? S.selDiff.diff : 'default';
+        if (diff === 'default') return MW.toast('default 是初始立绘，不能重命名', 'warn');
+        void renameDiff(t.name, diff);
         break;
       }
       case 'newDiff': {
