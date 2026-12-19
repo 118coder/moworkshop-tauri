@@ -474,5 +474,62 @@ ok("互动保留上次表情并在同句同步非主发言表情；default 初�
    and "E_DEFAULT_SUBTYPE" in read(ROOT / "crates" / "server" / "src" / "infra" / "http" / "routes_workshop.rs")
    and "test_default_diff_rename_guard" in read(ROOT / "tools" / "test_editor_fixes.py"))
 
+# ---- 契约 17：专业/AVG 剧本卡片跟随播放（共享开关 + 播放推进滚动 + 高亮独立于手动选中） ----
+editor_js = read(JS / "editor.js")
+avg_js = read(JS / "avg-studio.js")
+main_js = read(JS / "main.js")
+script_card_css = read(ROOT / "frontend" / "css" / "components" / "script-card.css")
+avg_css = read(ROOT / "frontend" / "css" / "components" / "avg-studio.css")
+buttons_css = read(ROOT / "frontend" / "css" / "components" / "buttons.css")
+ok("专业/AVG 剧本卡跟随播放：共享开关、播放推进滚动、高亮独立于选中",
+   all(x in core for x in ("MW.FollowPlay = {", "localStorage.getItem('mw.followPlay') !== '0'",
+                           "MW.emit('follow-play', { on: S.ui.followPlay })"))
+   and "if (S.playing) MW.emit('playhead-line', seg);" in main_js
+   and all(x in index_html for x in ('id="scriptFollowBtn"', 'data-follow-play', 'aria-pressed="true"', '剧本跟随播放'))
+   and all(x in editor_js for x in ("MW.on('playhead-line'", "function followToLine(line)",
+                                    "function paintFollow()", "follow-current", "MW.on('follow-play'"))
+   and all(x in avg_js for x in ('id="avgFollowBtn"', "function followPlayback(line)",
+                                 "function paintAvgFollow()", "pendingFollow", "MW.on('playhead-line'"))
+   and all(x in script_card_css for x in (".mw-card.follow-current", ".mw-card.follow-current.selected"))
+   and "follow-play[aria-pressed=\"true\"]" in buttons_css
+   and all(x in avg_css for x in (".avg-blk-text.follow-current", ".avg-toolbar .follow-play[aria-pressed=\"true\"]"))
+   and "test_follow_playback" in read(ROOT / "tools" / "test_editor_fixes.py"))
+
+# ---- 契约 18：本机工程单文件 .emprojects（保存/加载/列表/删除 + 旧版文件夹兼容） ----
+server_lib = read(ROOT / "crates" / "server" / "src" / "lib.rs")
+routes_perf_js = read(ROOT / "crates" / "server" / "src" / "infra" / "http" / "routes_perf.rs")
+get_rs = read(ROOT / "crates" / "server" / "src" / "infra" / "http" / "get.rs")
+mcp_rs = read(ROOT / "crates" / "server" / "src" / "mcp.rs")
+ok("本机工程单文件 .emprojects：封套格式、原子保存、旧文件夹兼容与前端展示",
+   all(x in server_lib for x in ('const EMPROJECT_EXT: &str = "emprojects";', "fn emproject_path(",
+                                 "fn project_source_path(", "fn emproject_bytes(", "fn parse_project_text(",
+                                 '"format": "emprojects"', '"version": 1', "fn create_project(",
+                                 "emprojects_save_load_list_delete_and_legacy_fallback"))
+   and "canonical(&app.projects).as_ref() != Some(&root)" in routes_perf_js
+   and 'emproject_path(&app.projects, name)' in routes_perf_js
+   and "format!(\"删除旧版工程目录失败" in routes_perf_js
+   and "project_source_path(&app.projects, &name)" in get_rs
+   and 'json!({"path":create_project(&app.projects, name, &copy)?})' in mcp_rs
+   and "旧版文件夹工程" in read(ROOT / "tools" / "test_editor_fixes.py")
+   and "test_emprojects_save" in read(ROOT / "tools" / "test_editor_fixes.py")
+   and "cast-copy.emprojects" in read(ROOT / "tools" / "test_headless.py")
+   and "CLI-另存.emprojects" in read(ROOT / "tools" / "test_relink.py")
+   and ".emprojects 单文件" in read(JS / "dialogs.js")
+   and "p.format === 'legacy'" in read(JS / "dialogs.js"))
+
+# ---- 契约 19：互动模式开/关滑动过渡（普通站位 <-> 座位；前端 slideState 驱动） ----
+ok("互动模式开关滑动过渡：普通站位→座位、座位→原位，静态帧不复用",
+   all(x in model for x in ("pub struct SpriteSlide", "pub slide: Option<SpriteSlide>", "pub start: u64", "pub dur: u64", "pub dx: f64", "pub dy: f64"))
+   and all(x in kernel_interactive for x in ("open_from: BTreeMap", "return_from: BTreeMap", "opening: bool",
+                                             "fn begin_return(", "fn apply_open_slide(", "fn occupant_visual_pos(",
+                                             "self.opening = true", "self.apply_open_slide(frame, &mut out)",
+                                             "SpriteSlide {", "meta.enter_dur = 0"))
+   and "interactive_switch_slides_between_normal_and_seats" in kernel_tests
+   and "open_and_close_slides_between_normal_positions_and_seats" in kernel_interactive
+   and all(x in frame for x in ("function slideState(sp,t)", "const iv=ivState(sp,t), sl=slideState(sp,t);",
+                                "iv.dx+sl.dx", "iv.dy+sl.dy", "chatOf,ivState,slideState}"))
+   and "sp.interactive || sp.slide || sp.spriteMeta" in stage
+   and "test_interactive_slide_transition" in read(ROOT / "tools" / "test_editor_fixes.py"))
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

@@ -224,7 +224,8 @@ pub(crate) fn handle(
                 {
                     return json_err(409, "E_CONFLICT", "工程来源已变化，请重新打开后再保存");
                 }
-                if canonical(&app.projects.join(safe_name(name))).as_ref() != Some(&root) {
+                // 单文件工程都在 projects 根目录；来自旧文件夹或 .rgpj 的副本要把相对素材转绝对路径。
+                if canonical(&app.projects).as_ref() != Some(&root) {
                     let copy = match relink::linked_copy(app, &doc) {
                         Ok(v) => v,
                         Err(e) => return json_err(400, "E_RELINK", e),
@@ -253,9 +254,22 @@ pub(crate) fn handle(
         },
         "/api/project/delete" => {
             let name = req.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let dir = app.projects.join(safe_name(name));
-            if dir.exists() {
-                let _ = fs::remove_dir_all(&dir);
+            let file = emproject_path(&app.projects, name);
+            let folder = app.projects.join(safe_name(name));
+            let mut removed = false;
+            if file.is_file() {
+                if let Err(e) = fs::remove_file(&file) {
+                    return json_err(500, "E_IO", format!("删除工程失败：{e}"));
+                }
+                removed = true;
+            }
+            if folder.is_dir() {
+                if let Err(e) = fs::remove_dir_all(&folder) {
+                    return json_err(500, "E_IO", format!("删除旧版工程目录失败：{e}"));
+                }
+                removed = true;
+            }
+            if removed {
                 json_ok(json!({ "ok": true }))
             } else {
                 json_err(404, "E_PROJECT_404", "工程不存在")

@@ -139,7 +139,7 @@ pub(crate) fn route_get(raw_path: &str, app: &App) -> (u16, &'static str, Vec<u8
         let name = url_decode(name);
         return match load_project(&app.projects, &name) {
             Ok(doc) => {
-                let root = app.projects.join(safe_name(&name));
+                let (root, source) = project_source_path(&app.projects, &name);
                 if let Some(root) = canonical(&root) {
                     relink::register(app, &doc);
                     if let Ok(mut cur) = app.current_root.lock() {
@@ -152,7 +152,7 @@ pub(crate) fn route_get(raw_path: &str, app: &App) -> (u16, &'static str, Vec<u8
                     }
                 }
                 json_ok(
-                    json!({ "ok": true, "doc": doc, "name": name, "mediaSource": root.join("project.json") }),
+                    json!({ "ok": true, "doc": doc, "name": name, "mediaSource": source }),
                 )
             }
             Err(e) => json_err(404, "E_PROJECT_404", e),

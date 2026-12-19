@@ -132,7 +132,7 @@ E:/网页小工具/摸工坊/
 
 - 全局状态：`MW.S`（`doc`、`tl`、`summary`、`diags`、`selection`、`time`、`undo/redo`、`ui`、`view` 等）；`view` 默认 `{grid:false,safe:false,subtitles:false,full:false,quality:'preview',zoom:1,coords:true,inspect:true,snap:true}`。
 - 练习/示例写保护：`S.ui.previewDoc` 时 `MW.api` 的 `WRITE_API` 拒绝写接口；`MW.Atelier.practicing` 拒绝切换/保存/写回；`MW.replaceProject` 校验加载前后原稿一致。
-- `saveProject`：`/api/project/save` → `projects/<safe_name>`；自动保存仅 `dirty` 且非练习/示例；`S._seq` 防保存竞态。
+- `saveProject`：`/api/project/save` → `projects/<safe_name>.emprojects` 单文件（`{format:"emprojects",version:1,doc}`）；自动保存仅 `dirty` 且非练习/示例；`S._seq` 防保存竞态。旧 `projects/<name>/project.json` 文件夹只读兼容（列表/加载/删除），同名优先单文件。
 
 ### 5.2 图层/槽位真值
 

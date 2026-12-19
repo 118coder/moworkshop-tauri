@@ -62,10 +62,13 @@ with tempfile.TemporaryDirectory(dir=base,prefix='relocate-test-') as tmp:
             if row['field']!='sound':expected=expected.replace("'"+row['path']+"'","'"+pick['path']+"'").replace('"'+row['path']+'"','"'+pick['path']+'"')
         assert changed['media']==expected and changed['chars']==orig['chars']
         saved=ask(10,'save_project',name='按版本保存',linkMedia=True);assert not run('relink',saved['path'])['missing']
+        assert saved['path'].endswith('按版本保存.emprojects') and Path(saved['path']).is_file() and not Path(saved['path'][:-len('.emprojects')]).exists()
         p.stdin.close();assert p.wait(timeout=20)==0
     print('MCP：未授权目录、未列入候选、版本冲突、重复条目、文件移走均拒绝；整批无半改。保留 BOM、混合换行、引号、星标时长、未选同名文本与手工立绘。')
     cp=cli(apply,extra=['--copy','CLI 另存']);assert not run('relink',cp['copy'])['missing']
-    reopened=json.loads((Path(cp['copy'])/'project.json').read_bytes());assert (project/'声音/仍在.wav').as_posix() in reopened['rgl'] and (project/'在用.png').as_posix() in reopened['media']
+    assert cp['copy'].endswith('CLI-另存.emprojects') and Path(cp['copy']).is_file() and not (copies/'CLI-另存').exists()
+    envelope=json.loads(Path(cp['copy']).read_text('utf8'));assert envelope.get('format')=='emprojects'
+    reopened=envelope['doc'];assert (project/'声音/仍在.wav').as_posix() in reopened['rgl'] and (project/'在用.png').as_posix() in reopened['media']
     assert cli(apply,False,['--copy','CLI 另存'])['error']['code']=='E_SAVE' and src.read_bytes()==data
     print('CLI 和 MCP 另存重开：新找回的 9 处与原有的 2 处均在线；重复副本被拒绝，源文件逐字节一致。')
     with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=str(sock.getsockname()[1])
@@ -128,6 +131,7 @@ with tempfile.TemporaryDirectory(dir=base,prefix='relocate-test-') as tmp:
             with urlopen(baseurl+'project/load?name='+quote('解压后')) as r: loaded=json.load(r)
             snap=(restored/'project.json').read_bytes();copied=post('project/save',dict(doc=loaded['doc'],name='再另存',mediaSource=loaded['mediaSource']))
             assert copied['ok'] and not run('relink',copied['path'])['missing'] and snap==(restored/'project.json').read_bytes(),copied
+            assert copied['path'].endswith('再另存.emprojects') and Path(copied['path']).is_file() and not (d/'projects'/'再另存').exists()
             print('桌面接口：先加载解压工程，再另存到新目录，独立重读无缺失；旧工程字节未变、错误来源拒绝。')
             print('19 类引用 → 12 个去重素材 → 实际打包、隔离解压、CLI 重开无缺失；文字图层、普通台词、备注、差分名称及 JSON 空格未改变。')
         finally:server.terminate();server.wait(timeout=10)

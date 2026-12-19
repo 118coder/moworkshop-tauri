@@ -1281,33 +1281,140 @@ fn urlencode(s: &str) -> String {
 
 // URL 百分号解码由原有 `url_decode` 提供
 
+const EMPROJECT_EXT: &str = "emprojects";
+
+/// 单个工程文件：`projects/<safe_name>.emprojects`。
+/// 旧版本按文件夹保存（`projects/<name>/project.json` 等），读取/列表仍兼容。
+fn emproject_path(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!("{}.{}", safe_name(name), EMPROJECT_EXT))
+}
+
+/// 工程来源：返回 `(相对素材根目录, 当前工程文件路径)`。
+/// 新单文件位于 projects 根目录；旧文件夹以它自己的目录为根。
+fn project_source_path(dir: &Path, name: &str) -> (PathBuf, PathBuf) {
+    let file = emproject_path(dir, name);
+    if file.is_file() {
+        (dir.to_path_buf(), file)
+    } else {
+        let root = dir.join(safe_name(name));
+        let legacy = root.join("project.json");
+        (root, legacy)
+    }
+}
+
+fn emproject_bytes(doc: &ProjectDoc) -> Result<Vec<u8>, String> {
+    let mut normalized = doc.clone();
+    normalized.config.zorder = normalize_zorder(&normalized.config.zorder);
+    let payload = json!({
+        "format": "emprojects",
+        "version": 1,
+        "doc": normalized,
+    });
+    serde_json::to_vec_pretty(&payload).map_err(|e| e.to_string())
+}
+
+fn parse_project_text(text: &str) -> Result<ProjectDoc, String> {
+    let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|e| format!("工程文件损坏：{}", e))?;
+    let raw = value.get("doc").unwrap_or(&value);
+    let mut doc: ProjectDoc =
+        serde_json::from_value(raw.clone()).map_err(|e| format!("工程文件损坏：{}", e))?;
+    doc.config.zorder = normalize_zorder(&doc.config.zorder);
+    Ok(doc)
+}
+
+fn project_title(raw: &Value, fallback: &str) -> String {
+    let doc = raw.get("doc").unwrap_or(raw);
+    doc.get("meta")
+        .and_then(|m| m.get("name"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(fallback)
+        .to_string()
+}
+
 fn list_projects(dir: &Path) -> Vec<Value> {
     let mut out = vec![];
+    let mut seen = std::collections::BTreeSet::new();
+    let mut legacy = vec![];
     if let Ok(rd) = fs::read_dir(dir) {
         for e in rd.flatten() {
-            if !e.path().is_dir() || e.file_name().to_string_lossy().starts_with('.') {
+            let file_name = e.file_name().to_string_lossy().to_string();
+            if file_name.starts_with('.') {
                 continue;
             }
-            let meta = fs::read_to_string(e.path().join("project.json"))
-                .ok()
-                .and_then(|s| serde_json::from_str::<Value>(&s).ok());
-            let name = e.file_name().to_string_lossy().to_string();
-            let updated = fs::metadata(e.path().join("project.json"))
-                .ok()
-                .and_then(|m| m.modified().ok())
-                .map(|t| {
-                    t.duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_secs())
-                        .unwrap_or(0)
-                })
-                .unwrap_or(0);
-            out.push(json!({
-                "name": name,
-                "title": meta.as_ref().and_then(|m| m.get("meta")).and_then(|m| m.get("name")).and_then(|v| v.as_str()).unwrap_or(&name),
-                "updated": updated,
-                "hasScript": e.path().join("script.rgl").exists(),
-            }));
+            let path = e.path();
+            let kind = e.file_type().ok();
+            let is_file = kind.is_some_and(|t| t.is_file());
+            let is_dir = kind.is_some_and(|t| t.is_dir());
+            if is_file
+                && path
+                    .extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case(EMPROJECT_EXT))
+            {
+                let Some(stem) = path.file_stem().map(|s| s.to_string_lossy().to_string())
+                else {
+                    continue;
+                };
+                if stem.is_empty() || stem.starts_with('.') {
+                    continue;
+                }
+                let text = fs::read_to_string(&path).ok();
+                let doc = text.as_deref().and_then(|t| parse_project_text(t).ok());
+                let meta: Option<Value> =
+                    text.as_deref().and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok());
+                let title = meta
+                    .as_ref()
+                    .map(|v| project_title(v, &stem))
+                    .unwrap_or_else(|| stem.clone());
+                let updated = e
+                    .metadata()
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .map(|t| {
+                        t.duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0)
+                    })
+                    .unwrap_or(0);
+                seen.insert(stem.to_lowercase());
+                out.push(json!({
+                    "name": stem,
+                    "title": title,
+                    "updated": updated,
+                    "hasScript": doc.as_ref().is_some_and(|d| !d.rgl.trim().is_empty()),
+                    "format": "emprojects",
+                    "file": format!("{}.{}", stem, EMPROJECT_EXT),
+                }));
+            } else if is_dir {
+                legacy.push((file_name, path));
+            }
         }
+    }
+    for (name, folder) in legacy {
+        if seen.contains(&name.to_lowercase()) {
+            continue;
+        }
+        let meta = fs::read_to_string(folder.join("project.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok());
+        let updated = fs::metadata(folder.join("project.json"))
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .map(|t| {
+                t.duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0)
+            })
+            .unwrap_or(0);
+        out.push(json!({
+            "name": name,
+            "title": meta.as_ref().map(|v| project_title(v, &name)).unwrap_or_else(|| name.clone()),
+            "updated": updated,
+            "hasScript": folder.join("script.rgl").exists(),
+            "format": "legacy",
+            "file": name,
+        }));
     }
     out.sort_by(|a, b| {
         b["updated"]
@@ -1319,26 +1426,60 @@ fn list_projects(dir: &Path) -> Vec<Value> {
 }
 
 fn save_project(dir: &Path, name: &str, doc: &ProjectDoc) -> Result<String, String> {
-    let folder = dir.join(safe_name(name));
-    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    fs::write(folder.join("script.rgl"), &doc.rgl).map_err(|e| e.to_string())?;
-    fs::write(folder.join("media.txt"), &doc.media).map_err(|e| e.to_string())?;
-    fs::write(folder.join("characters.tsv"), &doc.chars).map_err(|e| e.to_string())?;
-    let mut normalized = doc.clone();
-    normalized.config.zorder = normalize_zorder(&normalized.config.zorder);
-    let v = serde_json::to_vec_pretty(&normalized).map_err(|e| e.to_string())?;
-    fs::write(folder.join("project.json"), v).map_err(|e| e.to_string())?;
-    Ok(folder.to_string_lossy().to_string())
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let path = emproject_path(dir, name);
+    let bytes = emproject_bytes(doc)?;
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let tmp = dir.join(format!(
+        ".emproject-{}-{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    if let Err(e) = fs::write(&tmp, &bytes) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    if let Err(e) = fs::rename(&tmp, &path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    Ok(path.to_string_lossy().to_string())
+}
+
+/// MCP/新建副本：只新建 `.emprojects`，同名文件已存在时拒绝，不覆盖。
+fn create_project(dir: &Path, name: &str, doc: &ProjectDoc) -> Result<String, String> {
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let path = emproject_path(dir, name);
+    let bytes = emproject_bytes(doc)?;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                "无法新建副本，请换名：同名工程已存在".to_string()
+            } else {
+                format!("无法新建副本，请换名：{e}")
+            }
+        })?;
+    if let Err(e) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
+        drop(file);
+        let _ = fs::remove_file(&path);
+        return Err(format!("无法新建副本，请换名：{e}"));
+    }
+    Ok(path.to_string_lossy().to_string())
 }
 
 fn load_project(dir: &Path, name: &str) -> Result<ProjectDoc, String> {
+    let file = emproject_path(dir, name);
+    if file.is_file() {
+        let text = fs::read_to_string(&file).map_err(|_| "工程不存在".to_string())?;
+        return parse_project_text(&text);
+    }
     let folder = dir.join(safe_name(name));
     let text =
         fs::read_to_string(folder.join("project.json")).map_err(|_| "工程不存在".to_string())?;
-    let mut doc: ProjectDoc =
-        serde_json::from_str(&text).map_err(|e| format!("工程文件损坏：{}", e))?;
-    doc.config.zorder = normalize_zorder(&doc.config.zorder);
-    Ok(doc)
+    parse_project_text(&text)
 }
 
 fn url_decode(s: &str) -> String {
@@ -1600,6 +1741,98 @@ mod path_tests {
             Some(0),
             "不应把内置图标判成缺失：{chk}"
         );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn emprojects_save_load_list_delete_and_legacy_fallback() {
+        let base = std::env::temp_dir().join(format!("mw-emprojects-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let projects = base.join("projects");
+        fs::create_dir_all(&projects).unwrap();
+        let mut doc = kproject::sample_doc();
+        doc.meta.name = "单文件工程".into();
+        doc.rgl = "[KP]:单文件测试\n".into();
+
+        let saved = save_project(&projects, "单文件工程", &doc).unwrap();
+        let file = PathBuf::from(&saved);
+        assert_eq!(file.file_name().unwrap().to_string_lossy(), "单文件工程.emprojects");
+        assert!(file.is_file());
+        assert!(!projects.join("单文件工程").exists());
+        let envelope: Value =
+            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(envelope["format"], "emprojects");
+        assert_eq!(envelope["version"], 1);
+        assert_eq!(envelope["doc"]["meta"]["name"], "单文件工程");
+        assert_eq!(envelope["doc"]["rgl"], "[KP]:单文件测试\n");
+        assert_eq!(load_project(&projects, "单文件工程").unwrap().rgl, doc.rgl);
+
+        let listed = list_projects(&projects);
+        let row = listed
+            .iter()
+            .find(|v| v["name"] == "单文件工程")
+            .expect("应列出 .emprojects");
+        assert_eq!(row["format"], "emprojects");
+        assert_eq!(row["file"], "单文件工程.emprojects");
+        assert_eq!(row["title"], "单文件工程");
+        assert_eq!(row["hasScript"], true);
+
+        // 同名覆盖保存仍只用单个文件；MCP/新建副本不能覆盖已有文件。
+        doc.rgl = "[KP]:覆盖保存\n".into();
+        save_project(&projects, "单文件工程", &doc).unwrap();
+        assert_eq!(load_project(&projects, "单文件工程").unwrap().rgl, doc.rgl);
+        assert!(create_project(&projects, "新建副本", &doc).is_ok());
+        let dup = create_project(&projects, "新建副本", &doc).unwrap_err();
+        assert!(dup.contains("无法新建副本"), "{dup}");
+        assert_eq!(load_project(&projects, "新建副本").unwrap().rgl, doc.rgl);
+
+        // 旧版文件夹工程仍可列出和打开；同名时优先单文件，删除会同时清掉旧目录。
+        let legacy = projects.join("旧版目录");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(
+            legacy.join("project.json"),
+            serde_json::to_vec_pretty(&doc).unwrap(),
+        )
+        .unwrap();
+        fs::write(legacy.join("script.rgl"), &doc.rgl).unwrap();
+        let legacy_row = list_projects(&projects)
+            .into_iter()
+            .find(|v| v["name"] == "旧版目录")
+            .expect("应列出旧版文件夹工程");
+        assert_eq!(legacy_row["format"], "legacy");
+        assert_eq!(load_project(&projects, "旧版目录").unwrap().rgl, doc.rgl);
+
+        let same = projects.join("单文件工程");
+        fs::create_dir_all(&same).unwrap();
+        fs::write(same.join("project.json"), b"{}").unwrap();
+        assert_eq!(
+            list_projects(&projects)
+                .iter()
+                .filter(|v| v["name"] == "单文件工程")
+                .count(),
+            1,
+            "同名文件和旧文件夹只应列出一项"
+        );
+        let app = Arc::new(App {
+            frontend: base.clone(),
+            projects: projects.clone(),
+            last: Mutex::new(None),
+            preview: Default::default(),
+            asset_roots: Mutex::new(Vec::new()),
+            source_files: Mutex::new(std::collections::HashSet::new()),
+            search_roots: Vec::new(),
+            current_root: Mutex::new(None),
+            rgpj: Mutex::new(None),
+            started: Instant::now(),
+        });
+        let (status, _ct, body) = route_post(
+            "/api/project/delete",
+            json!({"name": "单文件工程"}),
+            &app,
+        );
+        assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+        assert!(!file.exists());
+        assert!(!same.exists());
         let _ = fs::remove_dir_all(&base);
     }
 }

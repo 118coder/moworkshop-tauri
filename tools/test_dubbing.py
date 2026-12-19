@@ -54,7 +54,9 @@ def verify(tmp):
     assert rows[2]['_meta']['code']==rows[6]['_meta']['code']==rows[8]['_meta']['code']=='E_VOICE'
     assert rows[7]['_meta']['code']=='E_CONFLICT' and rows[5]['structuredContent']['ok']
     assert rows[4]['structuredContent']['timeline']['segments'][0]['frames']>=int(secs*30)
-    assert json.loads(cli('call','get_script','--project',tmp/'库'/'配音副本'))['text']==out
+    assert json.loads(cli('call','get_script','--project',tmp/'库'/'配音副本.emprojects'))['text']==out
+    assert json.loads((tmp/'库'/'配音副本.emprojects').read_text('utf8'))['doc']['rgl']==out
+    assert not (tmp/'库'/'配音副本').exists(), '单文件工程不应再生成同名文件夹'
     assert json.loads(source.read_bytes()) == doc
     print('Windows',voice['language'],'real voice, specified speech, timing, effects, CRLF, save/reopen, duplicate, unknown voice, conflict and quiet guards: OK')
 

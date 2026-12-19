@@ -124,6 +124,13 @@ body[data-avg-status]:not([data-avg-status=""]) #avgStudio [data-avg-write]:disa
   opacity: 1;
 }
 
+#avgStudio .avg-toolbar .follow-play[aria-pressed="true"],
+#avgStudio .avg-toolbar .follow-play[aria-pressed="true"]:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+
 #avgStudio button:focus-visible, #avgStudio input:focus-visible, #avgStudio textarea:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -389,6 +396,13 @@ body[data-mode="avg"] #avgBlocks .avg-blk-text.selected {
   background: var(--accent-soft);
   border-left-color: var(--accent);
   color: var(--accent-ink);
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk-text.follow-current {
+  background: color-mix(in srgb, var(--accent-soft) 70%, var(--bg-surface));
+  border-left-color: var(--accent);
+  color: var(--fg-1);
+  box-shadow: 0 0 0 2px var(--focus);
 }
 
 /* Ren'Py / JSON 只读视图 */

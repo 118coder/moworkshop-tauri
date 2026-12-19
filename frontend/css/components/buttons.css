@@ -33,6 +33,14 @@
 .btn.ghost:hover { background: var(--hover); border-color: var(--fg-3); }
 .btn.ghost:active { background: var(--press); }
 
+/* 开关：开启态用强调淡底，和普通次操作区分 */
+.btn.follow-play[aria-pressed="true"],
+.btn.follow-play[aria-pressed="true"]:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+
 /* 实心强调：每个区域只给一个主操作 */
 .btn.primary {
   background: var(--accent);

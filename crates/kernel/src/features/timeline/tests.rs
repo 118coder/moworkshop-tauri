@@ -1039,6 +1039,52 @@
     }
 
     #[test]
+    fn interactive_switch_slides_between_normal_and_seats() {
+        let mut p = project_of(
+            "[甲]:普通站位\n\
+             <interactive:turn>:on\n\
+             [甲]:进入互动\n\
+             <interactive:turn>:off\n\
+             [甲]:回到普通",
+        );
+        p.characters = crate::media::parse_char_table_tsv(
+            "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n\
+             甲\tdefault\tAnimA\tNA\tNA\t0\t0",
+        )
+        .unwrap();
+        p.media = crate::media::parse_media_def(
+            "AnimA = Animation(filepath='@/a.png',pos=(120,1080),height=1010,anchor='bottom')",
+        )
+        .unwrap();
+        let mut d = Diagnostics::default();
+        let tl = compile(&p, &mut d);
+        assert!(d.errors.is_empty(), "errors={:?}", d.errors);
+        let sprite = |line: usize| {
+            let seg = tl.segment_at(stmt(&tl, line).start).unwrap();
+            seg.scene
+                .sprites
+                .iter()
+                .find(|s| s.name == "甲")
+                .cloned()
+                .unwrap()
+        };
+        let normal = sprite(1);
+        assert!(normal.slide.is_none(), "普通句不应带滑动过渡");
+        let opening = sprite(3);
+        assert_eq!(opening.x, 460.0);
+        let slide = opening.slide.as_ref().expect("进入互动应记录普通站位起点");
+        assert_eq!((slide.start, slide.dur), (stmt(&tl, 3).start, 15));
+        assert!((slide.dx - (120.0 - 460.0)).abs() < 0.01, "{slide:?}");
+        assert_eq!(opening.interactive.as_ref().unwrap().enter_dur, 0);
+        let closing = sprite(5);
+        assert_eq!(closing.x, 120.0);
+        assert!(closing.interactive.is_none(), "关闭互动后回到普通语义");
+        let back = closing.slide.as_ref().expect("关闭互动应记录座位起点");
+        assert_eq!((back.start, back.dur), (stmt(&tl, 5).start, 15));
+        assert!((back.dx - (460.0 - 120.0)).abs() < 0.01, "{back:?}");
+    }
+
+    #[test]
     fn interactive_keeps_last_expression_and_switches_on_next_mention() {
         let mut p = project_of(
             "<interactive:settings>:double\n\

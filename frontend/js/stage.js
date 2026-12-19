@@ -2747,7 +2747,7 @@
     const movable = key => key && !MW.isBuiltinMedia(key) && (MW.hasWildcard(key)
       || (!/\.(?:jpe?g|bmp)$/i.test(key) && !/^(?:liu|cui)(?:-[a-z]+)?$/.test(key)));
     for (const sp of sc.sprites || []) {
-      if (sp.interactive || sp.spriteMeta || sp.curvePath || movable(sp.portrait)
+      if (sp.interactive || sp.slide || sp.spriteMeta || sp.curvePath || movable(sp.portrait)
           || sp.layers?.some(l => movable(l.portrait))) return t;
     }
     let until = seg.end;

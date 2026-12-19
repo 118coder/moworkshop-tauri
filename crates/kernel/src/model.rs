@@ -744,6 +744,17 @@ pub struct InteractiveSpriteMeta {
     pub switches: Vec<PortraitSwitch>,
 }
 
+/// 立绘位置过渡：从 `(x + dx, y + dy)` 用 `dur` 帧缓动滑到本段 `(x, y)`。
+/// 用于互动模式开启/关闭时在普通站位与座位之间滑动，不改变普通/互动段的语义。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SpriteSlide {
+    pub start: u64,
+    pub dur: u64,
+    pub dx: f64,
+    pub dy: f64,
+}
+
 fn default_bright() -> f64 {
     100.0
 }
@@ -866,6 +877,8 @@ pub struct SpriteState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interactive: Option<InteractiveSpriteMeta>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slide: Option<SpriteSlide>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sprite_meta: Option<SpriteAnimMeta>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub curve_path: Option<CurveTrack>,
@@ -893,6 +906,7 @@ impl Default for SpriteState {
             color: String::new(),
             mirror: false,
             interactive: None,
+            slide: None,
             sprite_meta: None,
             curve_path: None,
             layers: Vec::new(),
