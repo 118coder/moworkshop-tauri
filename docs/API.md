@@ -3,33 +3,61 @@
 所有接口都在 `http://127.0.0.1:<port>/api` 下，除 `GET`、流式上传外，普通请求为 `POST application/json`，返回 JSON。
 普通数据接口成功结构：`{ "ok": true, ... }`；失败：`{ "ok": false, "error": { "code": "E_xxx", "message": "..." } }`（HTTP 4xx/5xx）。二进制文件与 JSON-RPC 单独处理。
 
+> **以源码与实际输出为准**：本文件是接口参考；实际路由/参数/返回字段以 `crates/server/src/infra/http/`、`crates/server/src/mcp.rs` 与最新 `moworkshop.exe tools` 输出为准。新增或调整接口时请同步更新本文。
+
+## 0. 路由分组（`crates/server/src/infra/http/`）
+
+`crates/server/src/lib.rs` 只保留服务启动、请求解析与分发；接口按职责拆到以下文件：
+
+| 文件 | 负责接口 |
+|---|---|
+| `get.rs` | 全部 `GET`：`/api/health`、`/api/ffmpeg`、`/api/media`、`/api/media/check`、`/api/media/scan`、`/api/media/export`、`/api/pack/download`、`/api/bootstrap`、`/api/asset`、`/api/episodes`、`/api/projects`、`/api/project/load`、`/api/catalog`、`/api/perf/videos`、`/api/perf/catalog`、`/api/sample`、`/api/mcp/tools`、静态文件 |
+| `routes_core.rs` | `/api/media/relink`、`/api/movie`、`/api/rules`、`/api/compile`、`/api/export`、`/api/frame-manifest`、`/api/encode`、`/api/video-to-mp4`、`/api/project/pack` |
+| `routes_workshop.rs` | `/api/workshop/list`、`/api/workshop/publish`、`/api/workshop/apply`、`/api/workshop/delete`、`/api/import`、`/api/remap`、`/api/assistant`、`/api/rgpj/open`、`/api/rgpj/save`、`/api/rename` |
+| `routes_ai.rs` | `/api/ai/models`（识别外部接口模型列表）、`/api/ai/chat`（聊天代理，支持 Chat Completions / Anthropic Messages / Responses / Google Interactions / Google generateContent；绕开浏览器 CORS） |
+| `routes_perf.rs` | `/api/perf/render`、`/api/perf/parse`、`/api/perf/save`、`/api/perf/delete`、`/api/perf/probe`、`/api/snippets`、`/api/project/save`、`/api/project/delete`、`/api/fix`、`/api/audio/envelope`、`/api/audio/probe`、`/api/audio/convert`、`/api/asset/frames`、`/api/dialog/pick`、`/api/mcp` |
+| `lib.rs`（流式上传，非 JSON） | `POST /api/media/upload?name=`、`POST /api/perf/upload-video?name=`、`POST /api/perf/upload-texture?name=`（请求体为原始字节，见 6.2） |
+
+跨站保护：`/api/movie`、`/api/media/relink`、`/api/dialog/pick`、`/api/audio/convert`、`/api/ai/models`、`/api/ai/chat`、部分 `/api/mcp` 写操作以及 `/api/media/scan`、`/api/media/check` 会校验 `Origin`（允许本机同端口、`tauri://localhost` 等 Tauri 来源），否则返回 `403 E_ORIGIN`。
+
 ## 1. 读取
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/health` | 存活检查：`{app, ok, uptimeSec, version}` |
-| GET | `/api/bootstrap` | 首屏一次性数据：`{doc, catalog, summary, diagnostics, projects, source:{kind,path,episode,episodes}}` |
+| GET | `/api/bootstrap` | 首屏一次性数据：`{doc, catalog, diagnostics, summary, server, projects, source, episodes}` |
 | GET | `/api/catalog` | 效果 / 风格 / 能力 / 快捷键目录 |
-| GET | `/api/projects` | 工程库列表 `{projects:[{name,title,updated,hasScript}]}` |
-| GET | `/api/project/load?name=` | 读取已保存工程，返回 `{doc, summary}` |
-| GET | `/api/episodes` | 当前 `.rgpj` 的全部剧集名 |
-| GET | `/api/asset?path=` | 读取素材字节（只读白名单校验；支持 `@/` 相对工程目录） |
-| GET | `/api/sample` | 内置“雪夜旧宅”演示工程 |
-| GET | `/api/mcp/tools` | MCP 工具清单（调试用，JSON 非 JSON-RPC） |
+| GET | `/api/projects` | 工程库列表 `{projects:[{name,title,updated,hasScript}], rgpj:[...]}` |
+| GET | `/api/project/load?name=` | 读取已保存工程，返回 `{doc, name, mediaSource}` |
+| GET | `/api/episodes` | 当前 `.rgpj` 的全部剧集名与当前集：`{episodes, current}` |
+| GET | `/api/asset?path=` | 读取素材字节（只读白名单校验；支持 `@/` 相对工程目录，支持 Range/HEAD） |
 | GET | `/api/media` | 当前工程的全部媒体对象（类型/参数），普通模式素材库使用 |
+| GET | `/api/media/check` | 媒体文件存在性检查与缺失清单 |
+| GET | `/api/media/scan?dir=&names=` | 兼容接口：在目录内按文件名搜索候选素材 |
+| GET | `/api/media/export` | 当前工程媒体文本解析后规范导出（text/plain） |
+| GET | `/api/sample` | 内置“雪夜旧宅”演示工程 |
+| GET | `/api/mcp/tools` | MCP 工具清单（调试用，JSON 非 JSON-RPC；当前 31 个） |
 | GET | `/api/ffmpeg` | ffmpeg 可用性探测：`{available, path, ...}` |
 | GET | `/api/pack/download?name=` | 下载已打包的工程 zip（服务端 URL 解码 + 路径校验） |
+| GET | `/api/perf/videos`、`/api/perf/catalog` | 演出台视频列表、效果/指令/预设目录 |
+
+其余路由见第 0 节路由分组表；`/api/workshop/*`、`/api/perf/*`、`/api/audio/*`、`/api/dialog/pick` 等参数以对应源码为准。
 
 ## 2. 编译与文档编辑
 
 ### POST /api/compile
-请求 `{ "doc": ProjectDoc }` → `{ ok, timeline, diagnostics, summary }`
-`timeline.segments[]` 每段：`{ line, label, start, end, scene:{background,sprites,bubbles,props,music,sfx,camera,weather,grade,flash,shake,glitch,dim,vignette,hp,dice,title,style} }`
+请求 `{ "doc": ProjectDoc, diceMode?, diceThreshold? }` → `{ ok, timeline, diagnostics, summary, elapsedMs }`
+`timeline` 包含 `segments[]`、`chapters[]`、`cues[]`、`chatWindows[]` 等；`segments[]` 每段至少有 `{ line, start, end, frames, kind, label, chapter, track, block, scene, transition, dialogue, cues }`。`scene` 含 `background, sprites, bubbles, props, music, sfx, camera, weather, grade, flash, shake, glitch, dim, vignette, hp, dice, title, style` 以及 `flashColor, lens, curtain, titleFx, lensParams, fxParams` 等。完整字段以实际返回为准。
 
 ### POST /api/export
-`{ doc, format: "rgl"|"rgl-echo"|"rgpj"|"media"|"chars"|"srt"|"csv"|"json"|"manifest"|"xml", compat?: bool }`
-→ `{ ok, filename, content, mime, bytes, diagnostics, stats }`
-推荐 `rgl-echo`：不支持的扩展指令变成标记注释；`commented` 表示标记数量。保留注释才能还原。导出 `rgpj` 仅取内容，不是写回。不同格式的可选返回字段有差异，XML 是剪辑点清单，不是完整 PR 工程。
+请求 `{ doc, format, compat?, episode?, forceSplitClip?, diceMode?, diceThreshold? }`
+`format`: `rgl` | `rgl-echo`（别名 `rgl-safe`）| `rgpj` | `media` | `chars` | `srt` | `csv` | `json` | `manifest` | `xml`（别名 `premiere`）
+→ `{ ok, filename, content, mime, bytes, diagnostics?, stats?, commented? }`
+- `rgl-echo`：回声工坊不认的扩展指令变成 `# [摸工坊扩展] ...` 标记注释，返回 `commented` 数量；保留注释才能还原。`rgl` 的 `compat=true` 是旧式规范化，不等同于 `rgl-echo`。
+- `rgpj`：需 `episode`（缺省 `剧本`）只回内容，不是写回；写回用 `/api/rgpj/save`。
+- `media` / `chars`：解析后再规范导出，只返回对应文本（`media` 附 `diagnostics`）。
+- `xml`/`premiere`：可用 `forceSplitClip`；按 `effective_zorder()` 逐层发轨，是剪辑点/轨道清单，不是完整 PR 工程。
+- 顶层 `diceMode`/`diceThreshold` 影响本次编译；非法值返回 `400 E_DICE_RULE`。
 
 ### POST /api/remap
 `{ oldRgl, newRgl, overrides }` → `{ ok, overrides }`（剧本改动后按行对齐覆盖层）
@@ -40,29 +68,52 @@
 ### POST /api/fix
 `{ doc, code, line, ... }` → 按诊断一键修复后的 `{ doc }`
 
-### 视频导出（ffmpeg）
+### 视频导出（ffmpeg / 无头浏览器）
 | 路径 | 请求 | 说明 |
 |---|---|---|
-| `POST /api/video-to-mp4` | `{ webm: base64, ... }` | 录制的 WebM（含画面+音轨）→ ffmpeg 转 H.264 + AAC MP4，返回 base64 |
-| `POST /api/encode` | 帧清单参数 | 批量帧 → 编码（框架已备，前端批量出帧未接） |
-| `GET /api/frame-manifest` | — | 生成逐帧渲染清单（完整长片渲染用） |
+| `POST /api/movie` | `{ action: "plan"\|"start"\|"status"\|"cancel", options, id?, source? }` | **离线出片主入口**：整集/选段，`options.format` 支持 `mp4`（默认）/`matte`（MP4 黑白蒙版）/`mov`（ProRes 4444 透明）/`audio`/`png`，透明/蒙版可用 `layers` 图层开关；详见第 8 节 |
+| `POST /api/video-to-mp4` | `{ webm: base64 }` | 10 秒快速录制的 WebM（含画面+音轨）→ ffmpeg 转 H.264 + AAC MP4，返回 base64 |
+| `POST /api/encode` | `{ output, frameDir, doc, ffmpeg?, crf?, preset?, transparent?, audioPath? }` | 兼容旧流程：已渲染 PNG 序列 → ffmpeg 编码；新出片请用 `/api/movie` |
+| `POST /api/frame-manifest` | `{ doc, ... }` | 兼容旧流程：返回逐帧渲染清单 `{ok, manifest}`；完整长片请用 `/api/movie` |
 
-> 导出 → 视频：整集、选段、当前画面和 10 秒快速录制是独立选项。离线导出使用 `/api/movie`，详见第 8 节。
+> 导出 → 视频：整集、选段、当前画面是独立选项；10 秒快速录制（MP4/WebM）仅作预览。离线出片统一走 `/api/movie`，详见第 8 节。
+
+视频指令 `<video>:mode,src,...` 的循环与超级键参数（内核 `perf` 目录提供默认值，前端舞台/出片按同一套逻辑处理）：
+
+- `loop=1|0`：循环播放（背景视频默认开，整屏/画中画可按需设置）。
+- `key=none|green|blue|custom`：超级键背景抠除（默认 `none`）；`keycolor=#rrggbb`（自定义色键基色，默认 `#00b140`）、`tolerance`（容差 0–100，默认 35）、`softness`（柔化 0–100，默认 12）、`spill`（溢色抑制 0–100，默认 40）。
+- 时间轴视频片段可右键「超级键 · 抠像与循环播放」打开弹窗，或在检查器视频参数区直接修改；写回剧本时保留其它参数。抠像在浏览器 Canvas 逐帧完成，时间轴/预览与离线出片共用 `Stage.compositeTools.keyedVideo`。
 
 ## 3. 工程保存
 
 | 方法 | 路径 | 请求 | 说明 |
 |---|---|---|---|
-| POST | `/api/project/save` | `{ name, doc }` | 写入 `projects\<name>\`，返回 `{path,name}` |
+| POST | `/api/project/save` | `{ name, doc, mediaSource? }` | 写入 `projects\<name>\`，返回 `{path, name}`；`mediaSource` 用于异目录另存时保持相对资源 |
 | POST | `/api/project/delete` | `{ name }` | 删除工程目录 |
 | POST | `/api/project/pack` | `{ doc? }` | 工程 + 引用素材按类型归类打包成 zip；返回 `{path, files, bytes, skipped, downloadUrl}` |
-| POST | `/api/rgpj/open` | `{ path?, episode? }` | 打开/切换回声工程剧集；返回 `{doc, summary, source:{kind,path,episode,episodes}, sourcePath, episode, episodes}` |
+| POST | `/api/rgpj/open` | `{ path?, episode?, inspectOnly? }` | 打开/切换回声工程剧集；正常返回 `{doc, summary, diagnostics, episodes, episode, sourcePath}`；`inspectOnly:true` 只返回 `{episodes, episode, sourcePath}` |
 
-直接写回是独立的 `POST /api/rgpj/save`：`{doc,path,episode,createOnly}`。写入本集及共享配置、角色和素材表；先备份到同级 `backup`。新增时请使用 `createOnly:true`；同名返回 409 `E_EPISODE_EXISTS`。只有明确允许写入时才能调用。不写源稿请使用新副本。
+直接写回是独立的 `POST /api/rgpj/save`：`{doc,path?,episode?,createOnly?}`。写入本集及共享配置、角色和素材表，返回 `{path, backup, episode, bytes, episodes}`；先备份到同级 `backup`，备份失败中止。新增时请使用 `createOnly:true`；同名返回 409 `E_EPISODE_EXISTS`。只有明确允许写入时才能调用；不写源稿请使用新副本。
 
 ## 4. AI 助手
 
 ### POST /api/assistant
+
+本地离线规则助手（未配置外部 AI 或外部接口失败时回退）。
+
+### POST /api/ai/models
+
+本机代理读取用户填写的外部接口模型列表，避开浏览器直连第三方接口的 CORS 限制。
+
+请求：`{baseUrl, apiFormat, apiKey}`；其中 `apiFormat` 为 `anthropic | chat | responses | google-interactions | google-generate`。
+返回：`{ok:true, models:[{id, name?, context?, vision?}], endpoint, count}`；错误走统一 `{ok:false, error:{code:"E_AI", message}}`。
+
+### POST /api/ai/chat
+
+本机代理转发聊天请求（curl.exe，超时 90 秒，Key 只在请求体内经过本机，不落盘/不写日志）。
+
+请求：`{baseUrl, apiFormat, apiKey, model, system, prompt, temperature?, maxTokens?}`。
+返回：`{ok:true, reply, model, format}`。
 `{ message, doc, line }` → `{ reply, actions:[...], patch?: { rgl } }`
 规则式中文意图：加雨/雪/雾、推近、震屏、暗角、闪白、快慢、标题、旁白、删除、导出、MCP、特效、检查修复。
 `patch.rgl` 可直接替换当前剧本（前端会走 remap 保留覆盖层并支持撤销）。
@@ -102,9 +153,19 @@
 4. `ping`、`resources/list`、`resources/read`、`prompts/list`、`prompts/get` 可用。响应从 `result.structuredContent` 取对象，也有 `content` 文本。合法通知不回复。解析失败 -32700，方法不存在 -32601，参数/工具名不合法 -32602。工具业务失败看 `result.isError` 与 `_meta.code`：`E_CONFLICT` 重读，`E_RANGE` 检查行帧，`E_ARGUMENT` 查 schema，`E_SAVE` 检查目录与同名。
 5. 仅要接入现有本机服务时，使用 `mcp --url http://127.0.0.1:8787`，端口按实际替换，不能同时带 `--project`。HTTP 入口 `POST /api/mcp`；`GET /api/mcp/tools` 返回工具清单。服务快照可能被下一次界面编译替换，**不是双向控制当前窗口**。重要修改优先使用独立进程并保留副本。
 
+### 6.0 当前工具清单（31 个）
+
+以最新 `moworkshop.exe tools` / `tools/list` 为准（数量随版本可能变化）；按用途分组：
+
+- **读取/检查（17）**：`state`、`catalog`、`set_project`、`get_project`、`get_script`、`compile`、`validate`、`frame`、`find`、`timeline`、`list_characters`、`list_media`、`list_diagnostics`、`media_semantics`、`voices`、`character_rows`、`project_library`
+- **编辑/保存（8）**：`insert_line`、`replace_line`、`delete_line`、`add_fx`、`set_override`、`restore_script`、`save_project`、`batch_characters`
+- **出片/配音/找回/建项（6）**：`export`、`render`、`voice_plan`、`synthesize`、`relink_media`、`smart_project`
+
+名称为 `moworkshop_<上列名>`。`media_semantics` 返回回声工坊实例语义快照（归一化后的 `class/scale/size/pos/get_pos`，可传 `imageSizes`），用于复刻差分。
+
 ### 6.1 搜索、规划、合成与回填
 
-本版 30 个工具，参数以随包 `工具契约.json` 或 `tools/list` 为准。`state` 的 `workflow` 给出建议次序，另有 `totalLines / totalFrames / maxTrack / quiet`。`find` 搜索原稿（不是界面翻译的别名），传非空 `query`、可选 `track`、`line`、`limit`（默认 20，至多 200），`matches` 给行号、起止帧、轨道、原文摘要。对 `find`、`timeline`、`voice_plan`，下一页从上次返回的 `nextLine` 开始，0 表示结束。
+当前 31 个工具，参数以随包 `工具契约.json` 或 `tools/list` 为准。`state` 的 `workflow` 给出建议次序，另有 `totalLines / totalFrames / maxTrack / quiet`。`find` 搜索原稿（不是界面翻译的别名），传非空 `query`、可选 `track`、`line`、`limit`（默认 20，至多 200），`matches` 给行号、起止帧、轨道、原文摘要。对 `find`、`timeline`、`voice_plan`，下一页从上次返回的 `nextLine` 开始，0 表示结束。
 
 ```powershell
 .\moworkshop.exe call find --project 'E:\示例\第一集.rgl' --args '{"query":"车站","limit":10}'
@@ -196,10 +257,11 @@ $src = 'E:\网页小工具\摸工坊\内部测试\离线出片-十三分钟-2026
 ```
 
 - `doc` 可选，只用于本次渲染，不换快照。`ifRevision` 对比当前会话快照；显式传 doc 时，返回的 revision 属于本次编译文档。需连续编辑就先 `get_project`，再 `set_project`，最后 `state` 获取版本。永不将成片回写工程。
-- 默认 `generate:false`，返回 `ready/missing`、`start/end/frames/fps/seconds`、`width/height`、`directory`。只检查工程编译、区间、程序路径，不事先解码所有媒体或探测编码器能力。`generate:true` 同步等待发布，成功看 `generated:true`、`path`、`subtitle`、`warnings`；无字幕时 subtitle 为空字符串。长片请放宽客户端超时，或用下方异步 HTTP。不要把超时当成没有生成文件而立即重试。
-- `format` 默认 `mp4`。区间 `[start,end)` 含起点、不含终点，默认整集；`png` 仅一帧，默认 `end=start+1`。`width` 默认工程宽，偶数 160–3840，高度按工程比例取偶数，限 90–3840。帧率跟随工程，1–120。`crf` 为整数 0–51，默认 18，越小越清晰。`audio:true` 混合已绑定录音、音乐、音效与可解码视频声音，`false` 不建音轨。`srt:true` 追加同名外置字幕，截入对白从选段零点开始。PNG 忽略音频、字幕与 CRF。`biaSize` 0.03–0.07、`heartGap` 0.0085–0.031，检定参数同第 6 节。
+- 默认 `generate:false`，返回 `ready/missing`、`start/end/frames/fps/seconds`、`width/height`、`format`、`matte`、`alpha/alphaexp`、`layers`、`directory`。只检查工程编译、区间、程序路径，不事先解码所有媒体或探测编码器能力。`generate:true` 同步等待发布，成功看 `generated:true`、`path`、`alphaPath`（`mp4`+`alphaexp` 的 `.alpha.mp4`）、`subtitle`、`warnings`；无字幕时 subtitle 为空字符串。长片请放宽客户端超时，或用下方异步 HTTP。不要把超时当成没有生成文件而立即重试。
+- `format` 默认 `mp4`，可选 `mp4` / `matte` / `mov` / `audio` / `png`（以 `moworkshop.exe tools` 的 `moworkshop_render` schema 与界面为准）。`mp4` 为 H.264 + AAC 成片；`matte` 为 H.264 黑白蒙版 MP4（选中图层输出白色剪影、其余黑色，文件名前缀 `黑白蒙版-`）；`mov` 为 ProRes 4444 透明通道；`mp4` 可加 `alphaexp:true` 同时导出 `.alpha.mp4`；`audio` 只输出混音轨（`audioFormat`: `mp3` 默认 / `wav`）；`png` 仅一帧。区间 `[start,end)` 含起点、不含终点，默认整集；`png` 仅一帧，默认 `end=start+1`。`width` 默认工程宽，偶数 160–3840，高度按工程比例取偶数，限 90–3840。帧率跟随工程，1–120。`crf` 为整数 0–51，默认 18，越小越清晰。`audio:true` 混合已绑定录音、音乐、音效与可解码视频声音，`false` 不建音轨。`srt:true` 追加同名外置字幕，截入对白从选段零点开始。PNG 忽略音频、字幕与 CRF。`biaSize` 0.03–0.07、`heartGap` 0.0085–0.031；`biaFont/heartPic/heartShape` 与检定参数同第 6 节及 `moworkshop_render` schema。
+- `layers`（透明 / MP4 黑白蒙版导出）：对象或数组。组级键：`bg`、`am`、`ams`、`bb`、`bbs`、`subtitle`、`fx`；逐槽位键：`am1`–`am10`、`ams1`–`ams8`、`bbs1`–`bbs8`。对象中未写的键默认 `true`；数组按白名单处理（未列出为 `false`）。`mov` / `matte` / `mp4`+`alphaexp` 缺省 `bg=false`，避免背景盖住透明/蒙版画面；不透明 `mp4` 默认全部绘制并忽略 `layers`。
 - MCP 参数错误 `-32602`，版本冲突 `E_CONFLICT`，帧越界 `E_RANGE`，素材或渲染错误 `E_RENDER`。CLI 对工具错误返回 stderr JSON，读取 `error.code` 与 `error.message`；本地参数、文件读取等普通错误的 `error` 也可能是字符串，退出码 2。不要解析自然语言推断任务状态。
-- `POST /api/movie` 发 `{"action":"plan","options":{"doc":{"rgl":"<wait>:30"}}}`；把 `plan` 改为 `start` 开始异步任务，`options` 与工具参数同型，但必须给 doc，生成由 action 决定，HTTP 此处不校验会话版本，按传入的文档快照执行。可在顶层提供已登记工程的 `source` 路径用于解析 `@/`。再发 `{"action":"status","id":"启动返回的 job.id"}` 或 `cancel`，每 0.5–1 秒查询至 `job.terminal:true`。HTTP 成功只表示取回状态，须检查 `job.ok/generated/phase/message`；`done` 为已交画面数，不表示混音完成。取消不等于立即终止，发布后不撤回。请求错误为 `400 E_RENDER`，跨站出片请求 `403 E_ORIGIN`。同一服务一次一个任务，最多暂存 32 条，不能跨进程续传。
+- `POST /api/movie` 发 `{"action":"plan","options":{"doc":{"rgl":"<wait>:30"}}}`；把 `plan` 改为 `start` 开始异步任务，响应 `{ok:true, job}`。`options` 与 `moworkshop_render` 参数同型（含 `format` 与 `layers`），但必须给 `doc`，生成由 action 决定；HTTP 此处不校验会话版本，按传入的文档快照执行。可在顶层提供已登记工程的 `source` 路径用于解析 `@/`。再发 `{"action":"status","id":"启动返回的 job.id"}` 或 `cancel`，每 0.5–1 秒查询至 `job.terminal:true`。HTTP 成功只表示取回状态，须检查 `job.ok/generated/phase/message`；`done` 为已交画面数，不表示混音完成。取消不等于立即终止，发布后不撤回。请求错误为 `400 E_RENDER`，跨站出片请求 `403 E_ORIGIN`。同一服务一次一个任务，最多暂存 32 条，不能跨进程续传。
 - 出片用本机 Edge/Chrome（可设置 `MW_BROWSER` 绝对路径）临时无头实例；MP4 还需本机带 libx264、AAC 的 FFmpeg（可设置 `MW_FFMPEG`），未捆绑。输出盘须支持硬链接，建议本机 NTFS。CLI 限启动工程目录、该工程媒体表直接列出的本机文件及本机素材库；外部路径不可用时请先整理工程包。不要中途退出。画布以 1920×1080 合成后再缩放；实时系统朗读需先生成并回填 WAV。单个媒体文件超过 256 MiB 时不解码其音轨，视频记录警告，独立音频报错；先拆分或单独挂载音轨。8 秒分段混音仍需解码单个音频，长片要预留内存。
 
 ## 素材找回：先看，再选，最后另存

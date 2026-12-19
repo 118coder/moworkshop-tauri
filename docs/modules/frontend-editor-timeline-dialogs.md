@@ -1,0 +1,99 @@
+# 模块：前端剧本坞、时间轴、弹窗与全局交互（frontend-editor-timeline-dialogs）
+
+## 职责
+
+覆盖除普通模式/舞台绘制外的核心编辑外壳与交互：
+
+- **启动与外壳（`main.js`）**：`boot()`（加载 `MW.Rules`、初始化各模块、拉 `/api/bootstrap` 与 `/api/perf/catalog`、进入首页或打开工程并首次编译）；模式切换 `MW.setMode('normal'|'pro'|'avg'|'stage')`、DOM 重排/焦点、快捷键、URL 参数（`?mode`/`?shot`/`?line`/`?frame`/`?selftest`/`?gallery` 等）、自检 `selftest()`；无边框 Tauri 窗口控制与拖拽/缩放；通知/弹窗/专注模式/布局调度。
+- **文档状态与事务（`core.js`）**：`MW.S` 全局状态、`MW.api` HTTP 封装（含练习/示例写保护）、行读写与行缓存、撤销/重做（`MW.mark`/`undo`/`redo`）、插入/删除/移动/替换行、覆盖层（`getOv`/`setOv`/`resetOv`/`fadeKeys`/身份冲突）、诊断与一键修复、投影/编译调度（`compileNow`/`scheduleCompile`）、选中行/跳帧/播放、保存/自动保存/加载/切换工程、Toast/偏好/原生对话框（`MW.native`）、富文本展示辅助（`parseRich`/`richHTML`）、素材 URL/通配首帧。
+- **剧本坞（`editor.js`）**：段落视图（虚拟化卡片，按行高估算与二分定位、筛选/问题列表、折叠/选中/行操作；与 AVG 共用 `MW.ScriptCard` 模型/头部与 `.mw-card` 卡片样式；多角色标题显示“旁白，山崎”；右键“定位剧本位置”）+ 源码视图（textarea + 高亮镜像 + 行号栏 + 滚动同步）；`MW.Editor = {init, render, setMode, scrollToLine, locateLine}`、`MW.locateScriptLine`。
+- **时间轴（`timeline.js`）**：标尺/轨道/片段/播放头/吸附线/空态；层级普通轨道（根“剧本 · 集名”承载主线；分组：特殊层[视频/演出效果/调整图层]、普通立绘层[图片/角色立绘 Am1..10]、气泡[普通气泡 Bb/常驻气泡 BbS1..8]、常驻立绘层[常驻立绘 AmS1..8/图片/线索]、音效层[音效/对白配音]、音乐层[音乐]）；普通模式分组点击展开/收起，全轨道模式全部展开；三普通层分组与槽位顺序按 `EchoOrder.effective(config.zorder)` 动态排序；素材箱拖入（`MW.LibraryDrop`，默认 3 秒=90f）；左右边缘 PR 式裁剪（主线左裁补 `<wait>` 保持后续起点）；按内核 `Timeline` 的 `stmts`/`segments`/`cues`/`sequences` 渲染主线、并行轨、扩展图层轴（`Am1..10`/`AmS1..8`/`Bb`/`BbS1..8`，顺序与 `config.zorder` 一致）；图层显示模式 `mw.tlLayerMode`（`all`/`hide`/`focus`）与 `mw.tlLayerFocus`（localStorage 持久化，工具栏 `#tlLayerMode`、左栏分组提示与“只看此层”、点击图层名切换；不影响片段拖拽/裁剪/播放头）；轨道静音/锁定（`MW.TrackState`，写 `# mw-track:` 注释）；点击定位、拖拽移动/裁剪/换轨/缩放/框选视野；拖拽写 `<at>`/轨道注释并提交事务；`openAddVideo`/`enterSequence`；素材箱选中项 `MW.S.ui.libPick` 只做选择不改稿，时间轴片段右键「从素材箱中替换」显式替换（合成轨回退查找源行）；选中片段视口稳定定位（已可见不滚动，仅窗外居中）；`Ctrl/Cmd+K` 在播放头裁切选中片段（对话按字符、视频推进素材入点；不推进时间的背景/画中画视频在第二段前插入 `<at>:N` 保持起点），`Delete/Backspace` 删除选中片段；点时间轴片段会清走输入框/旧弹窗焦点保证快捷键生效；`MW.Timeline = {init, render, tick, setZoom, fit, enterSequence, layoutChanged, rulerWindow, openAddVideo, trimLine, moveLineStart, setLineTrack, splitSelectedClip, deleteSelectedClip}`。
+- **AVG 工作台（`avg-studio.js`/`avg-tools.js`）**：剧本树/多剧本列表/卡片与源码视图共用 `MW.ScriptCard`/`.mw-card`；多角色标题“旁白，山崎”，检查器角色字段保存前规范为 ASCII 逗号；卡片右键“定位剧本位置”切到专业模式定位；**底部演出时间轴面板已删除**（仅保留预览时间徽标更新，`setTlView` 为兼容空操作）。
+- **弹窗与全局 UI（`dialogs.js`）**：统一模态系统（焦点陷阱、焦点恢复、Esc、遮罩、`MW.native` 原生风格确认/输入）、打开回声工程/剧集切换、导入（剧本/媒体/角色表/日志/xlsx/rgpj）、导出（字幕/CSV/JSON/清单/XML/RGL/三件套/录屏 WebM→MP4/整集离线出片；视频格式含 MP4 / MP4 黑白蒙版，无透明 MOV 选项，蒙版/Alpha 支持组级与逐槽位勾选、背景默认不勾、子槽位随父组禁用；视频超级键弹窗 `openSuperKey` 管理 key/keycolor/tolerance/softness/spill 与循环播放）、问题清单、历史、设置（外观/皮肤、AI 接口、MCP、工程路径等）、角色立绘/媒体/角色表/效果库、AI/MCP 面板、工程管理（新建/打开/删除/打包）、右键菜单、命令面板（Ctrl+K）、快捷键引导、首启引导、创意工坊；`MW.Dialogs = {init, open, close, openNewProject, openRgpj, ...}`、`MW.showContext`、`MW.installNativeContextMenu`。
+- **面板（`panels.js`）**：素材库与检查器（角色资料/媒体/台词/覆盖层属性）；素材箱单击只选中并高亮（`MW.S.ui.libPick`/`MW.selectLibAsset`），双击或明确按钮可快速投放，不因单纯点选改图片/时间轴；检查器视频参数含超级键字段并写回 `setVideoParams`；图层行显示槽位徽标 `Am1…Am10` / `AmS1…AmS8` / `BbS1…BbS8` / `Bb`（`data-layer-slot`），`MW.Panels = {init, renderLibrary, renderInspector}`。
+- **外壳与状态周边**：`echo-shell.js`（左侧图标栏/专业快捷条）、`preferences.js`（本机首选项键与读写）、`skin.js`（皮肤运行时/明暗/增强器）、`updater.js`（Tauri 更新浮窗）、`native-chrome.js`（浏览器外壳快捷键/拖入拦截）、`gpu-mode.js`（GPU 合成模式）、`project-home.js`（首页/最近工程）、`atelier.js`（练习/新建向导共用操作）、`smart-project.js`（智能建项）、`avg-studio.js`/`avg-tools.js`/`studio-camera.js`（AVG 工作台）、`rgl-editor.js`（普通模式源码编辑器）、`ui-gallery.js`/`ui-audit.js`（调试页/运行时审计）。
+
+## 入口文件
+
+| 文件 | 角色 |
+|---|---|
+| `frontend/js/main.js` | 启动入口与外壳控制器；`boot`、`MW.setMode`、快捷键、URL 参数、`selftest` |
+| `frontend/js/core.js` | 状态/API/文档事务核心；被所有模块依赖；暴露 `MW.S`、`MW.api`、`MW.mark/undo/redo`、`MW.mutateScript`、`MW.compileNow`、`MW.saveProject`、`MW.replaceProject` 等 |
+| `frontend/js/editor.js` | 剧本坞（段落/源码视图） |
+| `frontend/js/timeline.js` | 时间轴渲染与交互 |
+| `frontend/js/dialogs.js` | 全部模态弹窗、命令面板、右键菜单、导入导出 UI |
+| `frontend/js/panels.js` | 素材库与检查器 |
+| `frontend/js/shared/utils.js` | 最小共享纯工具（`MW.Shared`） |
+| `frontend/js/infra/http.js` | HTTP 传输适配工厂（`MW.Infra.createHttp`），`core.js` 的 `MW.api` 复用 |
+| `frontend/js/echo-shell.js`、`preferences.js`、`skin.js`、`updater.js`、`native-chrome.js`、`gpu-mode.js`、`project-home.js`、`atelier.js`、`smart-project.js` | 外壳/设置/更新/浏览器桥接/首页/向导 |
+| `frontend/js/avg-studio.js`、`avg-tools.js`、`studio-camera.js` | AVG 剧本工作台与机位校样 |
+| `frontend/js/ui-gallery.js`、`ui-audit.js` | 活样式指南（`?gallery=1`/`?shot=buttons`）与运行时无障碍/对比度审计（`?audit=1`） |
+| `frontend/index.html`、`frontend/movie.html` | 页面骨架与脚本/样式加载顺序 |
+
+## 依赖
+
+- `core.js` 依赖 `MW.Shared`（`utils.js`）、`MW.Infra.createHttp`（`http.js`，注入 `baseURL`/写保护 guard）、`MW.Preferences.rules?`（若存在）、`MW.EchoOrder`（加载后 `replaceProject` 调用 `ensure`）、`MW.Atelier`/`MW.Composer`/`MW.Perf`（切换工程时清理/等待）。
+- `main.js` 依赖所有模块（按 HTML 顺序已加载）：`MW.Rules`、`MW.Stage`、`MW.Editor`、`MW.Timeline`、`MW.Panels`、`MW.Dialogs`、`MW.Timeline`、`MW.AVG`、`MW.Perf`、`MW.Composer`、`MW.Workbench`、`MW.Skin`、`MW.CommandZh`、`MW.Home`、`MW.Updater`、`MW.Atelier` 等。
+- `editor.js`/`timeline.js`/`dialogs.js`/`panels.js` 依赖 `MW.S`、`MW.api`、`MW.*` 公共对象与事件；`dialogs.js` 还调用 `MW.EchoOrder`、`MW.Skin`、`MW.Preferences`、`MW.Updater`、`MW.AI`/`MW.api.mcp`、`MW.api.movie` 等。
+- `avg-studio.js` 复用 `MW.S.doc/tl/segments`、`MW.selectLine`、`MW.Dialogs`、`MW.Stage` 等；`avg-tools.js` 走同一剧本事务；`studio-camera.js` 保存为注释。
+- 浏览器：DOM、localStorage、fetch、AbortController、AudioContext（`main.js` 手势解锁）、Web Audio/MediaRecorder（导出录制在 `dialogs.js`）。
+
+## 边界与不变量
+
+1. **单一状态与事务**：所有文档改动必须经过 `core.js` 的 `MW.mark`/`mutateScript`/`setLineText`/`replaceLine` 等事务入口并触发 `compileNow`；`S.undo`/`S.redo` 快照与 `S._seq` 版本号用于保存竞态保护（`saveProject` 若请求落后于输入则不给新修改盖“已保存”）。禁止绕过事务直接改 `MW.S.doc`。
+2. **脚本只读保护/预览隔离**：`MW.api` 的 `WRITE_API` 在 `S.ui.previewDoc` 时拒绝写接口；练习模式（`MW.Atelier.practicing`）拒绝切换/保存/写回；`MW.confirmReplace` 在切换工程前确认丢弃未保存内容；`MW.replaceProject` 校验加载前后原稿未变化（`owner===S.doc && raw===owner.rgl`），防止异步加载覆盖用户输入。
+3. **时间轴与内核真值一致**：`timeline.js` 不自行推演时间；轨道/片段/事件来自 `S.tl`（`segments`/`stmts`/`cues`/`sequences`/`tracks`）；图层轴按 `MW.EchoOrder.effective/stagePhases` 与 `config.zorder`；拖动写回剧本用 `<at>`/`# mw-track:` 注释/原有排程参数，保持行号与可逆性；轨道停用（mute）保持时间不变（内核 `muted_track_marks_cues_but_keeps_time`）。
+4. **撤销/重做与跨模式共享**：`MW.undo`/`redo` 恢复 `doc` 快照并重新编译；模式切换不清撤销栈；AVG/演出台/普通模式/时间轴的修改应在同一 `S.doc` 上反映；`MW.Perf.pending`/`MW.Composer.pending` 在切模式/切工程时等待或保护。
+5. **弹窗输入守卫**：模态焦点陷阱（Tab 循环）、关闭恢复焦点、Esc 关闭、`?` 影响；原生确认/输入优先 `MW.native`（DOM，Tauri 下无浏览器标题）；不使用浏览器 `alert/confirm/prompt`；下载用 `MW.Dialogs.download`（Blob/anchor）。
+6. **文件导入安全/边界**：`importEcho`/`importLog`/`importXlsx` 走服务端解析（`/api/import`）后提交事务；不把日志/文本里的“脚本/标签/效果”当代码执行（`importer.rs` 只提取文本）；`xlsx` base64 上传服务端解析；导入回声扩展注释自动还原（`restore_doc_script`）。
+7. **导出 UI 不越权**：导出/录制/出片调用 `MW.api.exportDoc`/`MW.api.movie`/`MW.api.convertMP4`；导出弹窗不得在示例/练习/未保存状态下偷偷写文件；离线出片发起前要处理示例/练习/未保存守卫；录制为浏览器 MediaRecorder（固定快速录制能力）后服务端转 MP4，或走 `/api/movie` 出片。
+8. **设置/偏好最小面**：`preferences.js` 只读写白名单本机键，不把用户选择的文件或本机其它设置交给后端；皮肤/明暗走 `MW.Skin`，不碰业务 JS；`gpu-mode.js` 只切 `html[data-gpu]` 合成，不改变工程/坐标/导出。
+9. **键盘/输入安全**：输入态（textarea/input/contenteditable）放行原生撤销/重做/查找/方向键；快捷键表（Space 播放、←/→ 帧、Ctrl+S/E/K/Z、1/2/3/4 模式、F 专注等）在 `main.js` 统一分发；焦点在按钮/开关上时 Space/Enter 归控件自身；Tab 可达性补充（`.toggle` 等 div 控件 `a11yToggles`）；`native-chrome.js` 在 Tauri/桌面模式拦截刷新/DevTools/缩放/打印/拖文件导航，但让业务 `defaultPrevented` 让路。
+10. **性能与重排**：`main.js` 用 `requestAnimationFrame` 合并 resize/timeline/AVG 镜像布局；`workbench.js` 拖动只更新几何样式不重建 DOM；`timeline.js` 长稿只渲染视窗附近标尺/片段；`stage-pro.js` 播放时不测量构图。
+11. **可访问性/审计钩子**：`ui-audit.js` 仅在 `?audit=1` 运行，输出 JSON 到 `#auditOut`；`ui-gallery.js` 仅在 `?gallery=1`/`?shot=buttons` 运行；测试用 `?selftest=1` 在 `main.js` 里输出 `SELFTEST OK n/n` 到标题/`#selftest`。
+12. **AVG 工作台约定**：章节界面统一称「剧本」，可列多剧本并在普通模式选中对应剧本时自动展开定位；卡片文本类型「源码」；原文中未知方括号 `[xxx,xxx]` 原样保留展示与编辑（仅命中图标字形的方括号才替换）；时长只显示「配音 x 秒」/「约 x 秒读完」不显示差值；卡片/块绑定真实剧本行；写操作走同一剧本事务；调试/校样只画临时画布；机位/站位等元数据存为可忽略注释，不破坏导出。
+
+## 测试与验证
+
+静态/源码级：
+
+```bash
+node --check frontend/js/main.js frontend/js/core.js frontend/js/editor.js frontend/js/timeline.js frontend/js/dialogs.js frontend/js/panels.js
+node tests/frontend/test_frontend_domain.mjs   # 纯领域回归（Shared 工具等，6 例）
+node tools/test_insert_anchor.mjs     # 剧本插入锚点不跳到末尾
+node tools/test_native_chrome.mjs     # native-chrome 桌面/浏览器/让路/拖文件
+node tools/test_bubble_font.mjs       # 含 core/stage 源码断言
+node tools/test_coordinate_contract.mjs
+py -3 -B tools/contract_review.py
+```
+
+服务/浏览器级：
+
+```bash
+py -3 -B tools/ui_test.py --base http://127.0.0.1:8787 --json      # 20 项自检（含 bootstrap/timeline/editor/export 等）
+py -3 -B tools/test_workspace_views.py                            # 需 MW_TEST_SERVER/FRONTEND
+py -3 -B tools/test_free_workspace.py
+py -3 -B tools/test_stage_coordinates.py
+py -3 -B tools/test_stage_editing.py
+py -3 -B tools/test_drag_gpu.py
+py -3 -B tools/test_editor_enhancements.py
+py -3 -B tools/test_editor_ux.py
+py -3 -B tools/test_editor_fixes.py
+py -3 -B tools/test_editor_round8.py
+py -3 -B tools/test_richtext_rules_ui.py
+node tools/test_command_zh.mjs 8787
+py -3 -B tools/script_roundtrip.py --port 8787
+py -3 -B tools/ui_skin/ui_a11y.py --base http://127.0.0.1:8787
+py -3 -B tools/ui_skin/ui_audit.py --base http://127.0.0.1:8787 --live --skin echo --theme dark
+```
+
+`tools/check.py --live` 会启动临时服务跑 `ui_test.py`、`test_command_zh.mjs`、`script_roundtrip.py` 与全皮肤 `ui_audit.py`/`ui_a11y.py`，是改壳/时间轴/弹窗后的首选回归。
+
+## 扩展点
+
+- **新增模态/设置项**：在 `dialogs.js` 的 `open*`/设置页构建函数中加；使用 `MW.Dialogs.open` 统一帧/焦点/守卫，新增偏好键写入 `preferences.js` 白名单并加 `tools/ui_skin` 契约（如有）。
+- **新增快捷键**：在 `main.js` 的 `bindAll` keydown 分发中加，文档同步到 `crates/kernel/src/lib.rs` 的 `catalog().shortcuts` 与 `README`；注意输入态/按钮焦点/模式优先级。
+- **新增时间轴轨道/交互**：优先改 `timeline.js` 的 `render` 数据映射与 `applyScript`/`moveLineStart`/`setLineTrack` 写回逻辑（写注释或 `<at>` 行）；若引入新注释格式，必须同步 `timeline.rs` 的 `read_editor_marks` 与测试。
+- **新增编辑事务**：通过 `MW.mutateScript(fn, label, opts)` / `MW.mark` 包装；不要直接写 `S.doc.rgl`；需要异步保存/切换时遵循 `S._seq` 与 `replaceProject` 检查。
+- **拆分 `core.js`**：已抽出 `frontend/js/infra/http.js`（HTTP 适配工厂，`MW.api` 复用）与 `frontend/js/shared/utils.js`（`MW.Shared` 纯工具）；`core.js` 仍保留 `MW.S`/`MW.api`/事件/文档事务/保存等核心入口与 `window.MW` 导出，后续可继续把工具/事件薄封装迁入 `shared/` 与 `infra/`，保持 `shared/utils.js`、`infra/http.js` 工厂兼容。
+- **新增页面级测试参数**：在 `main.js` 的 `applyURL()`/`selftest()` 添加，供 `tools/ui_snapshot.py`/`ui_test.py`/`ui_preview.py` 使用，并补 `tools/README.md`/`docs/testing.md`。

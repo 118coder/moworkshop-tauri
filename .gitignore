@@ -13,9 +13,10 @@ src-tauri/target/
 # WebView 缓存与用户数据
 .webview-profile/
 
-# 参考素材（体积大，不入库）
+# 参考素材（体积大，不入库）。references/ 只忽略仓库根目录那一份；
+# skills/**/references/ 是维护技能包的正文，必须入库，所以根目录规则要带 / 锚定。
 回声工坊源码参考/
-references/
+/references/
 
 # 运行期保存的工程
 projects/

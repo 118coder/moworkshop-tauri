@@ -1,0 +1,101 @@
+# 模块：前端普通模式（frontend-echo-normal）
+
+## 职责
+
+复刻回声工坊的「普通模式」工作台（左侧项目卡/媒体库/角色配置/剧本文件，中间多页签，右侧画布 + 属性面板，底部变体条），所有编辑与专业/AVG/演出台共用同一份 `MW.S.doc.rgl` / `doc.media` / `doc.chars` 和撤销事务。
+
+- 媒体库：19/20 类媒体的卡片网格、搜索/筛选/正则、新增/批量新增/复制/删除、排序/拖移、属性复制粘贴（Alt+V）、更名、正常/相对筛选。
+- 媒体定义文本的**前端直读/即时写入**：`parseMediaText`、`parseVal`/`ser`、`patchMediaText`、`makeMediaLine`、默认值表、浏览路径/上传（`/api/media/upload`）、素材探测/视频库。
+- 角色配置：角色与差分卡片、`CharTable` 增删改（`setCharCell`、`Animation`/`Bubble` 绑定、`Voice`/`SpeechRate`/`PitchRate`、自定义列）、差分预览、角色精灵分层。
+- 剧本页签：集切换、新建剧集（草稿）、`RGLEditor` 挂载（源码编辑、TAE 联想、右键菜单、诊断标红、行内预览）、行选中同步。
+- 右侧画布：`Pos`/`FreePos`/`PosGrid`/`BezierCurve`/`Text`/`RichText`/`StrokeText`/`HPLabel`/`Bubble`/`Balloon`/`DynamicBubble`/`ChatWindow`/`Animation`/`Sprite`/`GroupedAnimation`/`BuiltInAnimation`/`Background`/`Audio`/`BGM` 的预览与属性编辑；IPW 交互点叠加；变体条切换具体类型。
+- 回声工坊图层顺序预览：角色页按 `MW.EchoOrder` 的 `previewLayers` 决定 `Am1`/`Bb` 叠放。
+- 与其它模式协作：写入统一走 `MW.mark`/`MW.mutateScript`/`MW.insertLine`/`MW.replaceLine`/`MW.compileNow`；模式切换保留选中行/时间帧；`?mode=normal`、`?shot=...` 供截图测试。
+
+## 入口文件
+
+| 文件 | 角色 |
+|---|---|
+| `frontend/js/echo-normal.js` | 普通模式控制器/入口（约 3.6k 行；挂载 DOM、状态 `S`、事件、媒体/角色/剧本页、画布/属性/IPW、导入/重定位/属性对话框；暴露 `window.MWEcho` 与 `MWEcho.debug`）。已把媒体/角色/IPW 操作委托到 `features/echo-normal/` 模块 |
+| `frontend/js/features/echo-normal/media-ops.js` | 已落地：媒体表命名/创建/CRUD/排序纯操作（`MW.Features.EchoNormal.createMediaOps(ctx)`），由控制器注入 `MW/S/TYPE_META/codec/回调` |
+| `frontend/js/features/echo-normal/char-ops.js` | 已落地：角色表 TSV 行查找/编辑/增删（`createCharOps(ctx)`），状态与 `charsRows` 注入 |
+| `frontend/js/features/echo-normal/ipw-geometry.js` | 已落地：IPW 交互点几何/命中/补丁数学（`createIPW(ctx)`），无 DOM 变更 |
+| `frontend/js/domain/media-codec.js` | 纯领域：回声媒体定义文本解析/序列化（`MW.MediaCodec = {MEDIA_DEFAULTS, splitTop, parseVal, mediaArgs, splitArgs, parseMediaText, groupMedia, ser, argRange, patchMediaText}`） |
+| `frontend/js/domain/canvas-fit.js` | 纯领域：媒体预览适配画布（contain/居中、旧 height/anchor 模式；`MW.CanvasFit`） |
+| `frontend/js/rgl-editor.js` | 普通模式剧本页源码编辑器与 TAE 联想/右键菜单/诊断/行内预览（`MW.RGLEditor`） |
+| `frontend/js/char-stage.js` | 角色表情管理与语义站位（`MW.PosState`、`MW.CharStage`；注释 `# mw-pos:` 行） |
+| `frontend/js/diff-batch.js` | 角色总表/单角色批改弹窗（共用事务，`diff-batch`） |
+| `frontend/js/dubbing.js` | 配音台（本机/Beats/Azure/阿里云/腾讯云，走 MCP 工具，确认后一次回填） |
+| `frontend/js/dubbing.js` 依赖 `voices.js` | `frontend/js/voices.js` 内置音源库（283 条，`MW.voiceLib`） |
+| `frontend/js/casting.js` | 容器素材操作（换角只调图片容器内偏移，不改轨道） |
+| `frontend/js/global-search.js` | 全局搜索（Ctrl/⌘+K）跨模式定位真实剧本行 |
+
+## 依赖
+
+- 全局：`window.MW`（`MW.S`、`MW.api`、`MW.$/$$/esc/clamp`、`MW.toast`、`MW.native`、`MW.on/emit`）。
+- 共享领域/规则：`MW.EchoOrder`（层序/槽位）、`MW.Rules`/`MW.Coordinates`（坐标/富文本样式，经 WASM）、`MW.Stage`（画布/缩略图/文本测量/字体加载/命中）、`MW.MediaCodec`、`MW.CanvasFit`、`MW.Features.EchoNormal.*`。
+- 编辑器与其他 UI：`MW.RGLEditor`、`MW.Editor`、`MW.Dialogs`、`MW.Panels`、`MW.Timeline`、`MW.StagePro`、`MW.Atelier`（练习隔离）、`MW.CommandZh`（中文指令视图）。
+- 服务端 API（`MW.api`）：`/api/bootstrap`、`/api/compile`、`/api/media`、`/api/media/upload`、`/api/media/check`、`/api/media/scan`、`/api/media/relink`、`/api/rename`、`/api/snippets`、`/api/import`、`/api/asset`、`/api/asset/frames`、`/api/audio/*`、`/api/perf/*` 等。
+- DOM：`#echoNormal` 及其内部结构（`echo-normal.css`/`core/layout/echo-normal.css`）。
+
+## 边界与不变量
+
+1. **不绕过文档事务**：所有修改 `doc.media`/`doc.chars`/`doc.rgl` 的操作必须经 `MW.mark`/`mutateScript`/`setLineText`/`replaceLine`/`compileNow` 或本模块内对应 commit 回调，保证撤销/重做、脏标记、自动保存、跨模式同步；禁止直接改 `MW.S.doc` 后不编译。
+2. **剧本是唯一事实来源**：媒体/角色页的更改最终落回 `doc.media`/`doc.chars` 文本，再经 `/api/compile` 编译；预览不走独立数据源。角色表的 `SpeechRate` 在回声来源工程中不作字数速度（`MW.echoCast`/`timingInput`，`core.js` 注释）。
+3. **媒体定义格式兼容**：`parseMediaText`/`ser`/`patchMediaText` 保留参数写入顺序与引号/字面量类型，不整体重排媒体表；`MediaCodec` 与内核 `media.rs` 解析结果需一致（`tools/parity` 对拍与 `test_headless.py`）。
+4. **图层顺序/槽位**：角色页预览按 `EchoOrder.previewLayers(doc)` 叠放 `Am1`/`Bb`；舞台/缩略图按 `EchoOrder.stagePhases`；不得在普通模式另定义一套层序。
+5. **坐标预览**：媒体预览画布/拖动定位使用逻辑 1920×1080 与 `MW.Coordinates`/`FrameLayout` 换算，DPR/显示尺寸不写回媒体参数；IPW 叠加使用 `EchoOrder`/`FrameLayout` 规则（`ipw-geometry.js` 只算几何，不直接改 DOM）。
+6. **角色表/差分操作守恒**：`CharTable` 物理行/列（含自定义列、空行）不得丢失；新增/删除差分、绑定立绘/气泡、`Voice` 格式与内核 `media.rs` 解析一致；批改（`diff-batch.js`）行号只对打开时快照有效，冲突/版本变化要重新读取。
+7. **更名走服务端**：媒体/角色/差分/目标更名调用 `/api/rename`（`boardcast.rs`），不在前端做全局字符串替换；返回计数与三段文本后再提交事务。
+8. **练习/示例隔离**：`MW.Atelier.practicing` 或 `MW.S.ui.previewDoc` 下禁止写入/保存/导出（`core.js` `WRITE_API` 与各入口守卫）；普通模式加载/切换工程需经 `MW.confirmReplace`/`MW.replaceProject`。
+9. **模式切换**：`echo-normal.js` 只在 `MW.S.mode === 'normal'` 或相应 DOM 可见时渲染/响应；`MW._normEditor` 随重建销毁，避免监听器泄漏；`window.MWEcho` 是测试/工具依赖的公开调试面（`debug` 方法）。
+10. **文件选择/浏览**：浏览器下用 `<input type=file>`/`webkitdirectory` 或服务端 `/api/dialog/pick`（Tauri/PowerShell）；本地路径仅经本地素材通道读取，不假装拥有任意文件系统权限。
+
+## 测试与验证
+
+静态/无头：
+
+```bash
+# check.py 已递归扫描 frontend/js 并运行纯领域回归；以下为可独立运行的命令
+node tests/frontend/test_frontend_domain.mjs   # 6 个纯领域用例：MediaCodec/CanvasFit/Shared/StageDomain
+node --check frontend/js/echo-normal.js
+node --check frontend/js/domain/media-codec.js
+node --check frontend/js/domain/canvas-fit.js
+node --check frontend/js/features/echo-normal/media-ops.js
+node --check frontend/js/features/echo-normal/char-ops.js
+node --check frontend/js/features/echo-normal/ipw-geometry.js
+
+node tools/test_bubble_font.mjs          # 常驻气泡位置/媒体预览字体（源码级断言）
+node tools/test_insert_anchor.mjs        # 剧本插入锚点
+py -3 -B tools/contract_review.py        # 内核真值↔前端消费点
+```
+
+真实浏览器/服务（需先起服务或设置环境变量）：
+
+```bash
+py -3 -B tools/ui_test.py --base http://127.0.0.1:8787                  # 前端 20 项自检（含普通模式）
+node tools/test_chat_window.mjs                                         # 聊天窗真实画布（本机 Edge）
+py -3 -B tools/test_editor_enhancements.py                             # 需 MW_TEST_SERVER/FRONTEND
+py -3 -B tools/test_echo_layer_order.py                                # 图层顺序/槽位（普通模式预览）
+py -3 -B tools/test_richtext_rules_ui.py                               # 富文本/描边/对齐
+py -3 -B tools/test_free_workspace.py                                  # 自由工作区（需 MW_TEST_SERVER/FRONTEND）
+py -3 -B tools/ui_snapshot.py --only normal --base http://127.0.0.1:8787
+py -3 -B tools/ui_preview.py --base http://127.0.0.1:8787 --only normal-char,normal-script
+```
+
+本机/授权环境可跑回声对拍（依赖 `回声工坊源码参考/` 与 `tools/parity` 依赖）：
+
+```bash
+py -3 -B tools/parity/compare.py --base http://127.0.0.1:8787 --golden tools/parity/golden.json
+py -3 -B tools/script_roundtrip.py --port 8787
+node tools/test_command_zh.mjs 8787
+```
+
+## 扩展点
+
+- **新增媒体类型/参数**：内核 `media.rs`/`media.rs` 默认值与 `RE_mediadef` 白名单 → `frontend/js/domain/media-codec.js` 的 `MEDIA_DEFAULTS`/`TYPE_META`/`EDITORS`/`VARIANTS`/`NEW_BUTTONS` → 属性编辑器分支/HTML → `echo-normal.css`；补 `tools/parity` 用例与无头测试。
+- **新增普通模式子功能**：优先在 `frontend/js/features/echo-normal/` 新建 `createXxx(ctx)` 模块，保持纯/低耦合，由 `echo-normal.js` 注入状态与回调；在 `index.html` 中 **`echo-normal.js` 之前** 引入，并更新 `docs/FILE_MAP.md`。
+- **新增媒体页签/变体条**：调整 `EDITORS`/`VARIANTS`、`centerHTML`/`mediaBody`/`rightHTML`、`mediaArgs/ser/patchMediaText`；同步 CSS 分层文件（structure 与 components/tokens 分开）。
+- **新增角色属性/批改列**：更新 `char-ops.js`/`echo-normal.js` 的 `setCharCell`/`charField`、`diff-batch.js`、`crates/server/src/characters.rs` 的可编辑列与校验、内核角色表解析。
+- **新增对话框**：通过 `MW.native` / `MW.Dialogs` 统一入口，保持焦点陷阱/键盘关闭/练习守卫；避免直接 `alert/confirm/prompt`（Tauri 下体验差）。
+- **回归保护**：改动普通模式后至少跑 `ui_test.py --base ...`、`test_echo_layer_order.py`（如涉及层序/槽位）、`contract_review.py`；涉及媒体文本解析时跑 `test_headless.py` 与（授权环境）`compare.py`。

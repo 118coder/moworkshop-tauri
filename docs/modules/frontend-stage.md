@@ -1,0 +1,114 @@
+# 模块：前端舞台、专业画布、演出模板与出片（frontend-stage）
+
+## 职责
+
+负责所有「画面」相关前端能力：
+
+- **舞台渲染（`stage.js`）**：Canvas 2D 合成与播放，1920×1080 逻辑坐标；背景/立绘/气泡/道具/音乐/音效/镜头/天气/调色/闪白/震屏/故障/暗角/HP/骰子/聊天窗/标题/视频/粒子/幕布/转场/互动演出等绘制；按 `config.zorder` 逐槽位叠放；透明导出过滤 `layerAllowedFor`（组级+逐槽位）；独立 `amTransition`/`bbTransition`（Echo `MotionMethod.alpha` replace/delay/cross/black + cut + 公式）、常驻放置区间 `placementAm`/`placementBb`、交叉溶解 `amCross`/`bbCross`（`crossBlendFactors` 旧/新双画面混合）；视频超级键 `keyedVideo`（绿幕/蓝幕/自定义色距离抠像、容差/柔化/溢色抑制、离屏缓存，舞台与离线出片共用）；缩略图（`renderThumb`）；文本测量/气泡换行/字体加载；命中检测（`hitTest`）；行内预览（`showLinePreview`）；离线出片用的 `movieFrame` 路径；声音（`MW.StageSound`）与音频包络，`Sound.tracks(seg)` 优先消费 `seg.audio`（延迟/SE-Voice 分类），旧数据回退原文解析。
+- **专业画布编辑辅助（`stage-pro.js`）**：坐标可视化/构图检查/智能吸附/多选与组合变换/图层锁定/跨屏浮动工作区（副屏预览+时间轴）；检查器只读提示，只有用户主动拖动/对齐/缩放/改锁定时才写回媒体参数；覆盖层不进入导出/校样。
+- **演出模板 v1（`scene-engine.js`）**：`<compose>:名称|帧数|JSON` 编解码（保留未知字段）、关键帧插值/采样（`pose`）、容器/分组校验（`validateGroups`）、裁剪/变速（`retimeRegion`/`retime`/`map_time`）、翻转轨道（`flipState`/`setFlipKey`/`trimFlipKeys`）、`project`/`framePlan`/`render`/`playCue` 等；通过 `MW.Rules` 调 WASM 共享规则。
+- **演出台 / 模板编辑（`perf-stage.js`、`composer.js`、`containers.js`、`motion-tools.js`、`casting.js`、`reel.js`、`workbench.js`）**：效果库/参数/试用/插入/存预设（`MW.Perf`）、演出模板草稿与 `<compose>` 插入/更新（`MW.Composer`）、容器设置（上场/候场）、动作编辑器、镜头本、可拖拽面板拼桌（`MW.Workbench`）。
+- **光学/色彩/氛围预设（`optics.js`、`cine.js`、`film-color.js`、`lens-pixels.js`）**：镜头与后期参数、光影卷/分镜/文字演出预设、调色表（3D LUT 生成）、WebGL 像素通道（grade/lut/distort/sharpen/heat/ripple/crt/outline/halftone/dither/grain，2D 回退）。
+- **图层/槽位规则消费（`echo-order.js`）**：默认 zorder、槽位解析、`effective`/`list`/`ensure`/`previewLayers`/`stagePhases`/`spriteLayer`/`bubbleLayer`，供舞台/缩略图/时间轴/普通模式预览共用。
+- **离线出片绘制（`movie.js` + `movie.html`）**：隔离页面只做画面与混音，通过一次性 secret 通道接收快照、逐帧提交 PNG/JPEG 批次、提交 PCM 并报告完成/失败；不启动编辑器或自动保存。
+
+## 入口文件
+
+| 文件 | 角色 |
+|---|---|
+| `frontend/js/stage.js` | 舞台控制器/渲染入口（`MW.Stage = {textSample, bubbleText, applyEdits, editMediaEntry, init, resize, draw, renderThumb, proof, liveCues, visibleBubbles, frameAt, hitTest, fontFamily, blinkTick, mouthTick, renderFrame, prepareSeg, resolveLineFrame, showLinePreview, ...}`；`MW.StageSound`） |
+| `frontend/js/features/stage/background-painters.js` | 已落地：程序化背景/天气粒子/确定性噪声工厂（`MW.Features.Stage.createBackgroundPainters(ctx)`） |
+| `frontend/js/features/stage/bubble-geometry.js` | 已落地：气泡 Canvas 路径几何（圆角矩形+镜像尾巴，`createBubbleGeometry(ctx)`） |
+| `frontend/js/domain/stage-math.js` | 纯领域：缓动、调色/镜头滤镜字符串、眨眼/口型时序、确定性随机/数值辅助（`MW.StageDomain`） |
+| `frontend/js/echo-order.js` | 图层顺序/槽位真值消费（`MW.EchoOrder`） |
+| `frontend/js/frame-layout.js` | 坐标/画布适配/可见区域/自动站位/交互矩阵（`MW.Coordinates`、`MW.FrameLayout`） |
+| `frontend/js/stage-pro.js` | 专业画布编辑辅助（`MW.StagePro`） |
+| `frontend/js/scene-engine.js` | 演出模板 v1 引擎（`MW.SceneEngine`） |
+| `frontend/js/perf-stage.js` | 演出台控制器（`MW.Perf`）；只从 `/api/perf/*` 读目录/生成/解析 |
+| `frontend/js/composer.js` | 演出台模板编辑/草稿/插入 `<compose>`（`MW.Composer`） |
+| `frontend/js/containers.js` | 容器/候场设置（`MW.Containers`） |
+| `frontend/js/motion-tools.js` | 动作编辑器非破坏性工具（`MW.MotionTools.create`） |
+| `frontend/js/casting.js` | 容器素材换角/偏移（`MW.Casting`） |
+| `frontend/js/reel.js` | 镜头本（`MW.Reel`） |
+| `frontend/js/workbench.js` | 拼桌/可拖拽布局（`MW.Workbench`） |
+| `frontend/js/optics.js`、`cine.js`、`film-color.js`、`lens-pixels.js` | 镜头/光影预设、调色与 WebGL 像素通道 |
+| `frontend/js/movie.js`、`frontend/movie.html` | 离线出片隔离页面与通道 |
+| `frontend/js/studio-camera.js` | AVG 二维机位校样（与舞台共享预览） |
+| `frontend/css/components/stage*.css`、`core/layout/stage.css`、`stage-pro.css`、`perf-stage.css`、`composer.css`、`containers.css`、`optics` 相关 | 舞台/演出台样式（严格分层） |
+
+## 依赖
+
+- **内核/服务 API**：`/api/compile`（Timeline/Segment/Cue/Scene）、`/api/perf/catalog|render|parse|save|delete|probe|videos`、`/api/movie`、`/api/asset?path=`、`/api/asset/frames`、`/api/audio/envelope|probe|convert`、`/api/rules`（WASM revision 校验）。
+- **共享规则**：`MW.Rules`（WASM：坐标/模板/翻转/缓动/富文本样式）、`MW.EchoOrder`、`MW.Coordinates`/`MW.FrameLayout`、`MW.StageDomain`、`MW.CanvasFit`。
+- **状态/事务**：`MW.S.doc/tl/time/selection/view/sound`、`MW.api`、`MW.on/emit`（`compiled`/`tick`/`selection`/`view`/`project` 等）、`MW.mark`/`mutateScript`/`compileNow`。
+- **其它前端模块**：`MW.Dialogs`、`MW.Timeline`、`MW.Editor`、`MW.Panels`、`MW.Atelier`、`MW.CommandZh`、`MW.Preferences`。
+- **浏览器能力**：Canvas 2D、WebGL2（`lens-pixels.js`）、Web Audio（`MW.StageSound`、`movie.js` OfflineAudioContext）、FontFace、DOMMatrix、ResizeObserver。
+
+## 边界与不变量
+
+1. **预览 = 出片**：`stage.js` 的 `draw`/`proof`/`renderFrame`/`movieFrame` 与普通预览共用同一场景数据和绘制逻辑；`movie.html` 只加载绘制所需脚本（`shared/utils.js`、`infra/http.js`、`core.js`、`echo-order.js`、`kernel-rules.js`、`frame-layout.js`、`domain/stage-math.js`、`features/stage/*`、`stage.js`、`preferences.js`、`film-color.js`、`lens-pixels.js`、`optics.js`、`cine.js`、`scene-engine.js`、`containers.js`、`dialog-design.js`、`studio-camera.js`、`movie.js`），顺序与 `index.html` 兼容。
+2. **图层顺序**：绘制/缩略图/出片严格按 `EchoOrder.stagePhases(doc)` 返回的 `{key,index}` 顺序（`BG2/BG1/Am1..Am10/AmS1..AmS8/Bb/BbS1..BbS8`）；未知层忽略；`zorder` 未写的层不绘制；旧编译产物缺 `layer` 时用 `spriteLayer`/`bubbleLayer` 回退。立绘槽位来自内核 `SpriteState.layer`，不得前端按数组位置猜。
+3. **坐标契约**：所有绘制在 1920×1080 逻辑坐标；`frame-layout.js` 的 `fit/fromClient/localPoint/fixedBubble/textOrigin` 走 `MW.Rules`；镜像/旋转/缩放的可见区域、命中检测、拖拽换算共用同一矩阵；显示 DPR/缩放不写回工程。
+4. **透明/黑白蒙版图层过滤**：`stage.js` 的 `activeLayers` 支持组级（`bg/am/ams/bb/bbs/subtitle/fx`）与逐槽位（`am1..am10`、`ams1..ams8`、`bbs1..bbs8`；`AmS`/`BbS` 别名映射单槽），由 `layerAllowedFor(group, layer)` 逐层判断；只影响导出/蒙版/校样（背景关闭时清空画布保持透明），不改工程/关键帧；正常预览/出片默认全部绘制。`movie.js` 的 `format=matte` 在透明渲染后把 alpha 烘成黑底白剪影的 H.264 MP4（替代大体积透明 MOV，界面无 MOV 选项）。视频超级键/循环参数来自 `<video>` 的 `key/keycolor/tolerance/softness/spill/loop`，由 `stage.js` 逐帧抠像；不写回原视频文件。
+5. **编辑辅助不改工程**：`stage-pro.js` 的检查器/构图分析/坐标卡片/覆盖层只读；只有用户主动拖动、对齐、缩放、改锁定时才调用 `MW.Stage.applyEdits`/`editMediaEntry` 写回媒体参数（并记一次撤销）；覆盖层不进入导出画面。
+6. **演出模板兼容**：`scene-engine.js` 解码/编码保留未知字段（版本/未来设置/图层未来字段）；未知版本/效果给诊断或抛错，不静默丢失；帧坐标整数、区间 `[入点,出点)`、关键帧帧内 clamp；容器/组合不能成环（`validateGroups`）；翻转 x/y 两轴独立、离散切换。
+7. **效果真值在内核**：`perf-stage.js`/`composer.js` 不写死效果清单、参数或生成语法；只调用 `/api/perf/catalog`/`render`/`parse` 并用返回的 `line` 插入剧本；模板在确认后写成真实 `<compose>` 行，剧本仍是唯一事实来源。`MW.Perf.openAt`/`editLine` 负责定位锚点。
+8. **演出台隔离**：`composer.js` 有独立草稿/撤销历史，未应用前不写 `S.doc`；`MW.Composer.unsaved` 参与切工程守卫；`MW.Atelier.practicing`/`S.ui.previewDoc` 时不能保存/导出（`core.js` 守卫）；离开 stage 模式时 `MW.Perf.exit()`/`MW.Composer.exit()` 清理。
+9. **动作编辑非破坏性**：`motion-tools.js` 的候选时间/曲线/冲突比较在副本中进行，确认后一次事务写入/一次历史；不改未涉及图层。
+10. **拼桌只改布局**：`workbench.js` 只调整现有面板盒子（二叉分栏树 + 浮动页组），保存面板标识/比例，不含工程内容；不搬走编辑器/画布/监听器。
+11. **离线出片协议**：`movie.js` 只接受 `#<32位hex>` secret；通过 `X-Movie` 头与 `X-Sequence` 序号与临时服务通信；逐帧 `Stage.movieFrame` 并把帧批次按大小/数量阈值提交；`format=matte` 把选中图层 alpha 烘成黑底白剪影 H.264 MP4（界面无 MOV）；音频按 `[start,end)` 混音并保持变速/循环/淡入淡出/全局轨语义（通过 `Sound.tracks` 消费内核 `AudioEvent` 延迟/分类）；失败/取消不产出半成品；不启动编辑器/自动保存/实时播放。
+12. **性能/渲染开关**：`S.view.quality`/`forceFullRes`/`targetScale` 决定预览缓冲分辨率（出片/全质量 1.0，否则约 0.5）；`gpu-mode.js` 只切合成层（`html[data-gpu]`），不改变任何工程数据/坐标/导出结果。
+13. **WebGL 回退**：`lens-pixels.js` 每个预览尺寸复用离屏上下文；显卡不可用时 2D 路径仍能回放（文件头）。
+
+## 测试与验证
+
+纯 Node/契约（无需浏览器）：
+
+```bash
+node tests/frontend/test_frontend_domain.mjs   # 6 个纯领域用例（含 stage-math/CanvasFit/MediaCodec/Shared）
+node tools/test_kernel_rules.mjs        # WASM 规则：模板/翻转/缓动/富文本/坐标
+node tools/test_scene_roundtrip.mjs     # 模板未知字段往返
+node tools/test_scene_flip.mjs          # 翻转轨道独立/离散语义
+node tools/test_coordinate_contract.mjs # 坐标 fit/fromClient 往返（10000 随机）
+node --check frontend/js/stage.js
+node --check frontend/js/domain/stage-math.js
+node --check frontend/js/features/stage/background-painters.js
+node --check frontend/js/features/stage/bubble-geometry.js
+```
+
+真实浏览器（Playwright + 本机 Edge；需先构建服务端并设置环境变量）：
+
+```bash
+$env:MW_TEST_SERVER="E:\网页小工具\摸工坊\bin\moworkshop-server.exe"
+$env:MW_TEST_FRONTEND="E:\网页小工具\摸工坊\frontend"
+py -3 -B tools/test_scene_ui.py            # 演出台翻转/模板真实浏览器回归
+py -3 -B tools/test_stage_coordinates.py   # 预览边界、气泡坐标、演出台右键（DPR 1/1.25/2）
+py -3 -B tools/test_stage_editing.py       # 坐标可视化/构图/吸附/多选/锁定/副屏
+py -3 -B tools/test_free_workspace.py      # 自由工作区/画布位置/拖动
+py -3 -B tools/test_drag_gpu.py            # 拖拽视觉 + GPU 模式
+py -3 -B tools/test_echo_layer_order.py    # 图层/槽位真实绘制顺序
+py -3 -B tools/test_editor_enhancements.py # 角色上限/画布适配/MP4 黑白蒙版与逐槽位图层
+py -3 -B tools/test_editor_ux.py           # 填充画布/恢复适配/时间轴图层控制/槽位徽标
+py -3 -B tools/test_workspace_views.py     # 工作区切换
+py -3 -B tools/test_richtext_rules_ui.py   # 富文本/描边/对齐
+py -3 -B tools/test_movie.py <moworkshop.exe> [frontend]  # 离线出片（需 ffmpeg/Edge）
+py -3 -B tools/contract_review.py          # 静态语义契约
+py -3 -B tools/check.py                    # 静态+纯领域回归+递归 JS 语法+clippy+lib 测试
+```
+
+截图/视觉回归：
+
+```bash
+py -3 -B tools/ui_snapshot.py --only pro --base http://127.0.0.1:8787
+py -3 -B tools/ui_preview.py --base http://127.0.0.1:8787 --only pro-stage,avg-debug,stage-perf
+py -3 -B tools/ui_skin/ui_audit.py --base http://127.0.0.1:8787 --live --skin echo --theme dark
+```
+
+## 扩展点
+
+- **新增舞台绘制能力**：领域数学/纯函数放 `frontend/js/domain/` 或 `crates/kernel/src/rules.rs`（若跨端共享，必须重建 WASM）；绘制逻辑按阶段放在 `stage.js`/`features/stage/*`；若涉及新 Scene 字段，先改 `model.rs` + `timeline.rs` + `validate`，同步 `movie.html` 依赖与 `docs/API.md`。
+- **新增图层/槽位规则**：唯一真值在 `crates/kernel/src/domain/layers.rs`，同步 `frontend/js/echo-order.js`、`stage.js`/`timeline.js`、`export.rs`，补 `test_echo_layer_order.py` 与 `contract_review.py`。
+- **新增演出模板能力**：先在 `rules.rs` 实现 `decode/encode/pose/flipState/frame/validateGroups/retime*` 协议并加 Rust 单测，重建 WASM；`scene-engine.js` 通过 `MW.Rules.call` 暴露/包装；同步 `test_scene_roundtrip.mjs`/`test_scene_flip.mjs`/`test_kernel_rules.mjs`。
+- **新增演出效果 UI**：在 `perf.rs` 注册 `EffectDef`；`perf-stage.js` 渲染目录/参数；若需专用参数编辑器可在 `optics.js`/`cine.js`/`stage-pro.js` 加预设/预览，但不要把效果语义写死到前端。
+- **新增离线出片选项**：同步 `crates/server/src/movie.rs`、`frontend/js/movie.js`、`dialogs.js` 请求层、`moworkshop_render` schema、`docs/API.md` 和 `tools/test_movie.py`；保持通道 secret/序号与「成功才发布」。
+- **拆分 `stage.js`**：已按 `domain/stage-math.js`、`features/stage/background-painters.js`、`features/stage/bubble-geometry.js` 抽取纯数学/背景/气泡几何；后续可继续把气泡文本布局、交互/互动绘制、命中检测等抽为 `createXxx(ctx)` 工厂，控制器保留公开 `MW.Stage` API 与兼容路径。

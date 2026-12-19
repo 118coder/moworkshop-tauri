@@ -1,0 +1,248 @@
+# 测试地图与本地验证指南
+
+> 对应 2026-12-18 工作区现状。测试脚本较多，先看「先跑什么」再按改动面选聚焦测试；文末列出 Windows 本机与 CI 环境差异。
+
+## 1. 先跑什么（决策树）
+
+| 你的改动 | 最小验证 | 建议完整验证 |
+|---|---|---|
+| 只改文档/CSS 注释 | `py -3 tools/check.py --no-clippy --no-tests`（跑皮肤/契约/规则/纯领域回归/JS 递归语法） | 同上 + 涉及皮肤的 `ui_audit.py` / 截图 |
+| 前端 JS（含 `shared/domain/infra/features` 子目录） | `node --check <file>`、`py -3 tools/check.py --no-clippy --no-tests`（递归检查 `frontend/js/**/*.js` 并运行 `tests/frontend/test_frontend_domain.mjs`） | 加相关 `.mjs` 源码断言 + `tests/frontend/test_frontend_domain.mjs`（纯领域）+ `ui_test.py --base ...` |
+| CSS / 皮肤 | `py -3 tools/ui_skin/skin_registry.py --check`；`py -3 tools/ui_skin/skin_lint.py --strict --warn-as-error` | `py -3 tools/check.py`；`ui_audit.py --live` / `ui_a11y.py`；`ui_preview.py` |
+| Rust 内核纯逻辑 | `CARGO_TARGET_DIR=<ASCII> cargo test -p moworkshop-kernel --lib` | `cargo clippy --workspace --all-targets -- -D warnings` + `cargo test --workspace --lib` + 契约/浏览器回归 |
+| 共享规则（`rules.rs`/`richtext.rs`/`layout.rs`/`model.rs`） | `py -3 tools/build_rules.py` 重建 WASM → `node tools/test_kernel_rules.mjs`、`node tools/test_coordinate_contract.mjs`、`node tools/test_scene_flip.mjs`、`node tools/test_scene_roundtrip.mjs` | + `py -3 tools/contract_review.py`、`test_richtext_rules_ui.py`、`test_echo_layer_order.py`、`ui_test.py` |
+| 服务端/API/打包/写回 | `cargo test -p moworkshop-server`（lib 内嵌测试） | `test_headless.py`、`test_relink.py`、`test_smart.py`、`test_rgpj_copy.py`、`script_roundtrip.py`、`ui_test.py` |
+| 舞台/坐标/图层 | `node tools/test_coordinate_contract.mjs`、`py -3 tools/contract_review.py` | `test_stage_coordinates.py`、`test_stage_editing.py`、`test_free_workspace.py`、`test_echo_layer_order.py`、`test_editor_enhancements.py`、`test_editor_ux.py`、`test_editor_fixes.py`、`test_editor_round8.py`、`test_drag_gpu.py`、`test_scene_ui.py` |
+| 导出/离线出片 | `cargo test -p moworkshop-kernel --lib`（export/rgpj 测试） | `test_headless.py`、`test_movie.py`、`script_roundtrip.py`、`test_rgpj_copy.py`、`test_command_zh.mjs` |
+| 语音/配音 | `cargo test -p moworkshop-server --lib dubbing` | `test_dubbing.py`（Windows 语音） / `test_headless.py` 相关工具 |
+| 桌面宿主/CLI | CLI `--help`/`tools` 冒烟 | `tools/ci_windows.py`（单窗自检 + 便携目录）、`.github/workflows/codex-windows.yml` |
+| 回声复刻/parity | `node tools/test_kernel_rules.mjs`、`test_headless.py` | `tools/parity/` 套件（需本机回声源码/依赖，或 CI `parity.yml`） |
+| 全量门禁 | `py -3 tools/check.py` | `py -3 tools/check.py --live`；必要时 `--build-server` 先更新 `bin/` |
+
+## 2. 统一入口：`tools/check.py`
+
+实现见 `tools/check.py`。它会：
+
+1. 设置纯 ASCII `CARGO_TARGET_DIR`（若 `ROOT` 非 ASCII 且未设置）并补充 PATH 中的 cargo/Windows MinGW `dlltool`（`C:/mingw64/mingw64/bin` 等）。
+2. 顺序执行（默认）：
+   - `py -3 -B tools/ui_skin/skin_registry.py --check`
+   - `py -3 -B tools/ui_skin/skin_lint.py --strict --warn-as-error`
+   - `py -3 -B tools/contract_review.py`（当前 50 项）
+   - `py -3 -B tools/test_release_paths.py`（发布目录定位/环境变量优先级）
+   - `node tools/test_scene_roundtrip.mjs`
+   - `node tools/test_scene_flip.mjs`
+   - `node tools/test_coordinate_contract.mjs`
+   - `node tools/test_kernel_rules.mjs`
+   - 前端纯领域模块回归：`node tests/frontend/test_frontend_domain.mjs`（6 个用例：shared / media-codec / canvas-fit / stage-math）
+   - 前端 JS 语法：`node --check` 递归扫描 `frontend/js/**/*.js`（含 `shared/domain/infra/features` 子目录）
+   - `cargo clippy --workspace --all-targets -- -D warnings`
+   - `cargo test --workspace --lib -- --test-threads=4`
+3. 可选参数：
+   - `--no-clippy` / `--no-tests`：跳过对应 Rust 步骤；
+   - `--build-server [--release]`：`cargo build -p moworkshop-server` 并把产物复制到 `bin/moworkshop-server.exe`；
+   - `--live`：启动临时服务（复制 `projects` 到临时目录、随机端口），依次跑：
+     - `tools/ui_test.py --base <base>`
+     - `node tools/test_command_zh.mjs <port>`
+     - `py -3 -B tools/script_roundtrip.py --port <port>`
+     - 对 `frontend/skins/*/skin.json` 中每套皮肤/明暗跑 `tools/ui_skin/ui_audit.py --base ... --live --skin <id> --theme <scheme>`
+     - `tools/ui_skin/ui_a11y.py --base <base>`
+     - Windows 下额外用 `MW_TEST_SERVER=<server_exe>` / `MW_TEST_FRONTEND=<root>/frontend` 跑 `tools/test_stage_coordinates.py`。
+   - `--audit-skin <id> [--audit-theme light|dark] [--audit-only <view>]`：只对指定皮肤起服务并跑指定皮肤的实时视觉审计。
+
+> `check.py --live` 未指定 `MW_TEST_SERVER` 时经 `tools/release_paths.py` 自动选最新 `bin/摸工坊-*` 发布目录（需含服务与 `frontend/`），可能是旧产物。测当前改动时先加 `--build-server`（或显式设置 `MW_TEST_SERVER`）再 `--live`。临时服务使用 `frontend` 当前目录和复制后的 `projects`，不会改用户工程。
+
+## 3. 环境与路径坑（Windows 本机）
+
+| 项 | 说明 |
+|---|---|
+| **用 `py -3`，不要只写 `python`** | 本机 `python` 可能不在 PATH、指向不同解释器或是商店别名；`py -3` 是可靠的启动方式。`tools/README.md` 与部分脚本头部写的是 `python`，实际运行请用 `py -3 -B`（`-B` 避免生成 `__pycache__`）。`check.py` 内部用 `sys.executable` 调 Python 子脚本，用 `py -3 tools/check.py` 启动即可让子脚本沿用同一解释器。 |
+| **Cargo 目标目录** | 工作区路径含中文（`E:\网页小工具\摸工坊`）时 MinGW `ld` 常在默认 `target/` 下链接失败。设置纯 ASCII `CARGO_TARGET_DIR`（如 `E:\moworkshop-build\target` 或 `/tmp/mw-target`）；`check.py` 会自动探测 `~/.cargo-target-mw` / `%LOCALAPPDATA%\moworkshop-target`。 |
+| **MinGW `dlltool.exe` / MSVC** | 根 workspace 的 `moworkshop-server` 在 Windows 依赖 `windows` crate，GNU 工具链需要 `dlltool.exe`（`C:/mingw64/mingw64/bin` 等）；`check.py` 会把它加进 PATH。Tauri 宿主（`src-tauri`）是**独立 workspace**，本机 GNU 工具链可能因 dlltool 失败，正式构建走云端 MSVC（`build-tauri.yml` / `codex-windows.yml`）。 |
+| **Playwright + msedge** | 多数浏览器回归脚本用 `playwright.sync_api` 并 `pw.chromium.launch(channel='msedge', headless=True)`：需要 `py -3 -m pip install playwright` 且本机安装 Microsoft Edge；通常不需要 `playwright install chromium`（channel 模式用系统 Edge）。部分脚本（`ui_test.py`、`ui_snapshot.py`、`test_chat_window.mjs`）直接查找 `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe` 或 `C:\Program Files\Microsoft\Edge\Application\msedge.exe`。 |
+| **`MW_TEST_SERVER`** | 浏览器/服务端回归脚本需要的 `moworkshop-server.exe` 路径。默认经 `tools/release_paths.py` 自动选最新 `bin/摸工坊-*` 发布目录；要验证当前改动/刚构建的二进制时应显式设置，例如（Git Bash）：`export MW_TEST_SERVER="E:/网页小工具/摸工坊/bin/摸工坊-模块化架构-20261218/moworkshop-server.exe"`；PowerShell：`$env:MW_TEST_SERVER="..."`。`py -3 -B tools/release_paths.py` 可查看当前解析结果。 |
+| **`MW_TEST_FRONTEND`** | 前端目录；不设时与 `MW_TEST_SERVER` 同目录的 `frontend/`，否则最新发布目录的 `frontend/`，最后回退 `ROOT/frontend`。测工作树改动时显式设为 `E:/网页小工具/摸工坊/frontend`。 |
+| **`MW_TEST_OUT`** | 可选：测试截图/输出目录；未设置时部分测试只在内存断言或写到默认 `交接文档/验收截图-*`（如 `test_richtext_rules_ui.py`）。建议显式指向临时目录避免污染。 |
+| **`MW_TEST_DOC`** | `test_free_workspace.py` 可选：用指定 `project.json` 作为夹具（覆盖默认示例工程断言行号）。 |
+| **`MW_BROWSER`** | 服务端离线出片（`movie.rs`）选择浏览器的环境变量；不设时按 `ProgramFiles/Microsoft/Edge`、Chrome、Linux chromium 顺序查找。 |
+| **临时目录/浏览器 profile** | 部分测试把 `TEMP/TMP` 指向 `.build-tmp`；`ui_test.py` 使用 `.ui-test-profile`；`check.py --live` 结束会尽量清理 `.ui-test-profile`。这些目录应被 `.gitignore` 排除，不要提交。 |
+| **不要用 `python -O`** | `tools/script_roundtrip.py` 显式检查 `assert` 可用性，`-O` 会跳过断言并报错。 |
+| **Node 脚本** | 仓库没有 `package.json`；`.mjs` 用原生 ESM/`import`，直接 `node tools/xxx.mjs`。需要 Node 18+（CI 用 22/24；`test_chat_window.mjs` 使用全局 `fetch`/`Blob`/`File` 等，建议 Node 20+）。 |
+| **Rust 集成测试的绝对路径** | `crates/kernel/tests/boardcast_parity.rs`、`echo_rgl_parity.rs` 硬编码 `E:/网页小工具/摸工坊/...` 与 `tools/parity/golden.json`，属于本机授权验收，不要在普通 `cargo test --workspace` 中期待其通过；CI 只跑 `snippets_context` 与 `--lib`。 |
+| **WASM 目标** | `tools/build_rules.py` 需要 `wasm32-unknown-unknown` 目标（`rustup target add wasm32-unknown-unknown`）；默认离线构建（`--offline --locked --release`），CI 用 `--online`。构建产物写到 `frontend/assets/moworkshop-rules.wasm`；修改 `rules.rs`/`richtext.rs`/`layout.rs`/`model.rs` 后必须重建，否则 `kernel-rules.js` 的 revision 校验和 `test_kernel_rules.mjs` 会失败。 |
+| **Git Bash 路径** | 在 Git Bash 下给脚本传 Windows 路径均可（Python 侧原生路径处理），但注意反斜杠转义；建议用正斜杠或引号包裹。`CARGO_TARGET_DIR` 用正斜杠如 `E:/moworkshop-build/target`。 |
+
+## 4. 测试工具速查（`tools/*.py`、`tools/*.mjs`、`tests/frontend/*.mjs`）
+
+### 4.1 无浏览器 / 源码级（最快）
+
+| 脚本 | 测什么 | 运行要求 |
+|---|---|---|
+| `tests/frontend/test_frontend_domain.mjs` | 前端纯领域模块回归（6 例）：`shared/utils.js`（clamp/roundTo/finiteNumber）、`domain/media-codec.js`（tokenizer/parseVal/ser/parseMediaText/patchMediaText）、`domain/canvas-fit.js`（contain/height-anchor）、`domain/stage-math.js`（缓动/调色镜头滤镜/眨眼口型时序） | 纯 Node（`vm` + 假 `window`，不依赖 DOM/浏览器/服务）；`check.py` 和 `codex-windows.yml` 运行：`node tests/frontend/test_frontend_domain.mjs` |
+| `tools/test_kernel_rules.mjs` | 共享 Rust 规则 WASM：catalog/revision、textStyle、richText、模板 decode/encode 往返、未知字段、retime、分组环、翻转、坐标 | 需要已构建的 `frontend/assets/moworkshop-rules.wasm` 和 `tools/rules_harness.mjs`；纯 Node |
+| `tools/test_scene_roundtrip.mjs` | 演出模板 v1 未知字段/未来字段往返保留 | 同上（加载 WASM + `scene-engine.js`） |
+| `tools/test_scene_flip.mjs` | 模板翻转轨道（x/y 独立、离散切换等） | 同上 |
+| `tools/test_coordinate_contract.mjs` | 坐标 `fit`/`fromClient` 10000 次随机往返与边界 | 同上 + `frame-layout.js` |
+| `tools/test_bubble_font.mjs` | 常驻气泡位置/媒体预览字体源码级断言 | 读真实源文件，纯 Node |
+| `tools/test_insert_anchor.mjs` | 剧本插入锚点（开头插入不跳末尾） | 读 `core.js`/`avg-studio.js` 源码 |
+| `tools/test_native_chrome.mjs` | `native-chrome.js` 桌面严格/浏览器调试/业务 `defaultPrevented` 让路/拖文件 | Node `vm`，无需浏览器 |
+| `tools/rules_harness.mjs` | 辅助库（非测试）：加载 `kernel-rules.js` + WASM 到 `MW` | 被 `.mjs` 测试 import |
+| `tools/test_command_zh.mjs` | 中文指令视图 ↔ 内核语法转换（需运行中的服务） | 需服务端口：`node tools/test_command_zh.mjs 8787`；会请求 `/api/perf/catalog`、`/api/sample`、`/js/command-zh.js` |
+| `tools/test_chat_window.mjs` | ChatWindow 真实画布验收（官方 film_memory + 自建右对齐头像窗） | 需服务 + 本机 Edge；脚本自己起临时服务/隔离工程（检查其参数） |
+| `tools/contract_review.py` | 语义契约门禁（内核真值字段 + 前端消费点静态断言，当前 50 项） | 纯 Python 读源码，无服务 |
+| `tools/test_release_paths.py` | `release_paths.py` 发布目录定位：日期/cloudRun/mtime 排序、过滤、`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 优先级与报错 | 纯 Python 临时目录，无服务 |
+| `tools/sync_skill.py` | 维护技能 `skills/moworkshop-maintenance/` 与用户技能目录镜像同步（`--check` 校验） | `py -3 -B tools/sync_skill.py --check` |
+| `tools/test_parity_text_prefs.py` | Echo 文本/媒体/偏好对齐：`ProjConfig.Preference` 默认值与键名、`preferences.js` 默认值/迁移/旧别名/非法值回退/自有格式往返 | 需本机 `回声工坊源码参考/` 与 Node；`py -3 -B tools/test_parity_text_prefs.py` |
+| `tools/build_rules.py` | 构建 WASM（非测试） | Rust + wasm32 目标 |
+| `tools/audit_features.py` | 生成源码索引覆盖清单（非测试/非 parity 结论） | Python，扫描 frontend/crates/src-tauri 源码 |
+| `tools/make_scene_impact.py` | 生成内置 `impact.webm` 素材（非测试） | 需 Pillow + ffmpeg |
+
+### 4.2 无头 CLI / 服务端回归（无需浏览器网络）
+
+| 脚本 | 测什么 | 用法 / 注意 |
+|---|---|---|
+| `tools/test_headless.py` | 离线 CLI/MCP 契约：31 工具、99 请求、确定性输出、state/call/validate/export/render 预检/relink/smart/voice_plan 等、错误码与 `ifRevision` 保护 | `py -3 -B tools/test_headless.py <path-to-moworkshop.exe>`；在临时目录运行，无需浏览器/HTTP |
+| `tools/test_relink.py` | 素材找回（缺失检测、候选搜索、选择应用、副本另存） | `py -3 -B tools/test_relink.py <path-to-moworkshop.exe>` |
+| `tools/test_smart.py` | 智能建项（预览/planId 生成/多集 RGPJ/并发/拒绝覆盖） | `py -3 -B tools/test_smart.py <path-to-moworkshop.exe>` |
+| `tools/test_movie.py` | 离线出片：选段帧数/音轨/字幕/MP4 黑白蒙版图层与逐槽位过滤/异常保护 | `py -3 -B tools/test_movie.py <path-to-moworkshop.exe> [frontend]`；需 ffmpeg + Edge/Chrome，临时目录 |
+| `tools/test_dubbing.py` | 本机语音/Beats/云端 mock 合成 WAV、切片/音量等 | `py -3 -B tools/test_dubbing.py <path-to-moworkshop.exe>`；需要 Windows 中文或英文语音包，无浏览器/网络 |
+| `tools/test_rgpj_copy.py` | `.rgpj` 写回/备份/同名保护（只在临时副本上） | `py -3 -B tools/test_rgpj_copy.py <path-to-moworkshop-server.exe>`；需服务可执行文件 |
+| `tools/script_roundtrip.py` | 剧本双向互转（扩展指令/标记注释/行号/回声兼容，只读服务） | 需已启动服务：`py -3 -B tools/script_roundtrip.py --port 8787`；`--check-echo` 需本机回声源码；勿 `-O` |
+
+### 4.3 真实浏览器回归（Playwright + Edge / 直接 Edge）
+
+这些脚本统一用 `tools/release_paths.py` 自动定位 `bin/摸工坊-*` 下最新的可用发布目录（需同时含服务可执行文件与 `frontend/`）；任何时候都可用 `MW_TEST_SERVER` / `MW_TEST_FRONTEND` 覆盖。`MW_TEST_OUT` 存在时会保存验收截图。
+
+| 脚本 | 覆盖内容 | 特殊要求 / 备注 |
+|---|---|---|
+| `tools/test_stage_coordinates.py` | 预览边界、气泡坐标、演出台右键、DPR 1/1.25/2 | 需 Playwright + msedge；`check.py --live` 会自动跑 |
+| `tools/test_stage_editing.py` | 专业画布：坐标可视化/构图检查/吸附/多选组合变换/锁定/副屏工作区 | 需 Playwright + msedge |
+| `tools/test_free_workspace.py` | 自由工作区画布位置/拖动/布局切换 | 需 Playwright + msedge；`MW_TEST_DOC` 可换夹具；`MW_TEST_OUT` 可存截图 |
+| `tools/test_drag_gpu.py` | 面板拖拽浮签/落点/标签重排/分隔线/浮窗、舞台实时坐标、GPU 开关默认值 | 需 Playwright + msedge |
+| `tools/test_echo_layer_order.py` | 普通模式角色预览层序 + 舞台/缩略图逐槽位绘制顺序（zorder/Am/AmS/Bb/BbS） | 需 Playwright + msedge；**需要包含最新 `assign_scene_layers`/`EchoOrder` 的服务端** |
+| `tools/test_editor_enhancements.py` | 编辑器增强：矩形框+四角手柄、适配画布、MP4 黑白蒙版/Alpha 导出图层与逐槽位勾选、10 角色/8 常驻槽位 | 需 Playwright + msedge |
+| `tools/test_editor_ux.py` | 编辑器 UX：填充画布/恢复适配前位置/撤销清空、时间轴图层隐藏/聚焦/持久化、图层面板槽位徽标 | 需 Playwright + msedge |
+| `tools/test_editor_fixes.py` | 编辑器修复回归：AVG 方括号/源码/剧本列表/时长文案、专业模式剧本卡片与默认回声工坊主题、素材箱选中不改稿+右键替换、时间轴稳定定位/Ctrl+K 裁切/Delete、背景视频裁切起点、超级键抠像与循环 | 需 Playwright + msedge；`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向新版本 |
+| `tools/test_editor_round8.py` | 第二轮回归：默认主题跟随系统、共享卡片/多角色“旁白，山崎”/右键定位、AVG 下方面板移除、层级轨道分组/全轨道/zorder 排序联动、裁剪删除同步、素材拖入默认 3 秒+左右边缘裁剪 | 需 Playwright + msedge；需含背景/音乐显式 hold 的新服务端与工作区前端 |
+| `tools/test_workspace_views.py` | 工作区视图切换回归 | 需 Playwright + msedge |
+| `tools/test_richtext_rules_ui.py` | 共享规则/文字外观/输入对齐真实浏览器回归 | 需 Playwright + msedge；`MW_TEST_OUT` 默认写 `交接文档/验收截图-...`，建议临时目录 |
+| `tools/test_scene_ui.py` | 演出台翻转轨道/模板真实浏览器回归 | 需 Playwright + msedge |
+| `tools/ui_test.py` | 页面 `?selftest=1` 20 项自检（bootstrap/timeline/editor/clips/inspector/library/stage/控件/模式/选中/网格/更名/导出/无 JS 错误） | 直接调用本机 `msedge.exe --headless=new --dump-dom`；需已启动服务（`--base`，默认 `http://127.0.0.1:8787`） |
+| `tools/ui_snapshot.py` | 批量 UI 截图（全模式/弹窗/按钮，约 31–32 张 × 皮肤 × 明暗） | 直接调用 Edge headless；`--base/--only/--out/--scale/--skin/--theme`；需服务 |
+| `tools/ui_preview.py` | 皮肤 × 明暗 × 关键视图的对照图册（index.html + styles.json + PNG） | 直接 Edge；需服务；CI `cloud-ui-shots.yml` 使用 |
+| `tools/ui_skin/ui_audit.py` | 运行时审计：对比度/字号/裁切/横向溢出（`?audit=1`） | `--base` 指向服务；`--live` 可指定 `--skin/--theme/--only`；也可静态读已有输出？以脚本参数为准 |
+| `tools/ui_skin/ui_a11y.py` | 键盘/动效/窄屏自检（modal-trap、toggle-keys、reduce-motion 等） | 需服务与 Edge |
+| `tools/ui_skin/ui_scene.py` | 交互场景截图（提示/Toast/命令面板/右键菜单/空状态等） | 需服务与 Edge |
+| `tools/ui_skin/ui_live.mjs` | 用 CDP 按真实时间驱动 Edge 截图（调试动效/超时时用） | Node + Edge；非默认门禁 |
+| `tools/ui_skin/ui_stage.mjs` | 给剧本+帧列表生成舞台效果拼图 | Node + Edge；只改浏览器内存剧本，不保存 |
+
+### 4.4 视觉/皮肤工具（`tools/ui_skin/`）
+
+| 脚本 | 作用 |
+|---|---|
+| `tools/ui_skin/skin_registry.py` | 扫描 `frontend/skins/*/skin.json` 生成 `frontend/skins/index.js`；`--check` 校验登记表是否过期/皮肤包是否合规 |
+| `tools/ui_skin/skin_lint.py` | 样式契约检查（六项：层归位、结构纯净、组件纯净、皮肤 token 齐全、迁移收尾、皮肤钩子）；`--strict`/`--warn-as-error` 用于门禁 |
+| `tools/ui_skin/cssparse.py` | 极简 CSS 解析器（纯标准库，供 lint/拆层用） |
+| `tools/ui_skin/css_split.py` | 一次性旧 CSS 拆层工具（留档，非日常） |
+| `tools/ui_skin/css_move_layout_vars.py` | 一次性迁移脚本（留档） |
+| `tools/ui_skin/shot_diff.py` | 截图逐像素比对（需 Pillow） |
+| `tools/ui_skin/REGION_GUIDE.md`、`换肤手册.md` | 皮肤区域与换肤流程说明 |
+
+### 4.5 parity 套件（`tools/parity/`）
+
+用于对照原版回声工坊 Python 源码验收，通常需要 `回声工坊源码参考/` 或 `tools/parity/echo_snapshot/` 及 Python 依赖（numpy/pandas/pygame/pillow/requests/cryptography 等）；CI 由 `.github/workflows/parity.yml` 驱动。不要把它当作日常快速检查。
+
+| 脚本 | 作用 |
+|---|---|
+| `extract_manifest.py` / `extract_ours.py` / `generate_matrix.py` / `check_matrix.py` | 从回声源码/本仓抽取能力清单，生成 `docs/parity-matrix.md` 与 `parity_matrix.json`；矩阵门禁（默认拒 missing，`--strict` 连 needs_test 拒） |
+| `compare.py` | Rust ↔ Python 原版对比（媒体文本可解析性、结构字段差异、剧本/角色计数） |
+| `run_cases.py` / `parity_diff.py` / `echo_oracle.py` / `ours_oracle.py` / `media_schema.py` | 结构化用例差分（Echo oracle vs 摸工坊 oracle；CLI compile 归一） |
+| `run_keyframes.py` / `keyframe.py` | 关键帧像素差分（Echo pygame 渲染，阈值 0.5%，需 Pillow/pygame） |
+| `tae_probe.py` | 原版 `parse_up_down_stream` 上下文探针 |
+| `verify_rgpj.py` / `roundtrip_rgpj.py` / `e2e_rgpj.py` | `.rgpj` 导出/打开/写回/原版 Python 重载验收 |
+| `verify_lock.py` / `refresh_snapshot.py` | 回声源码快照版本锁校验/刷新 |
+| `fuzz.py` / `ci_ledger.py` / `merge_fuzz_ledger.py` | 随机参数组合双端差分；fuzz 失败/台账合并 |
+| `ui_blink.py` | Sprite 眨眼/口型时序语义验收（Playwright + 服务） |
+| `verify_3projects_full.py` | 三工程完整页面/画布验收（需 Edge/服务） |
+| `gen_new_media.js` | 辅助生成新媒体用例（Node） |
+| `cases/`、`golden/`、`golden.json`、`*_manifest.json`、`*.lock`、`mapping_overrides.json`、`parity_exceptions.json`、`test_map.json` 等 | 用例/黄金基准/清单/例外/测试映射数据 |
+
+### 4.6 云端/发布/打包工具
+
+| 脚本 | 作用 |
+|---|---|
+| `tools/cloud.py` | 本地轻量触发 GitHub Actions 云端截图/构建/下载（`status`/`shots`/`build`/`watch`/`download`）；需 `GITHUB_TOKEN` 或仓库凭据 |
+| `tools/cloud_branch.py` | 晴窗 Windows 云构建分支准备（默认列范围，`--publish` 才用已有 GitHub 凭据建分支；`--only` 可只补传部分路径）；同步上传清单已包含 `tests/frontend/test_frontend_domain.mjs`、`skills/**/*.md`、`docs/**/*.md` |
+| `tools/release_update.py` | 构建后发布 GitHub Release + `update-manifest.json`（供桌面更新）；CI 用 |
+| `tools/publish_cloud_portable.py` | CI 内便携包 Git 传输交付（临时方案） |
+| `tools/ci_windows.py` | 用已有 Windows 产物跑隔离服务自检 + 单窗 `--self-check` + 创建全新便携目录（不编译/不推送） |
+| `tools/test_command_zh.mjs` | 见上（也用于 `ci_windows`/`check.py --live`） |
+
+## 5. Rust 测试
+
+| 命令 | 覆盖 | 注意 |
+|---|---|---|
+| `CARGO_TARGET_DIR=<ASCII> cargo test -p moworkshop-kernel --lib` | 内核全部单测（语法/媒体/echo_log/rgpj/export/perf/timeline/rules 等，约 130 项） | 不依赖本地工程（除 `rgpj`/`export` 内少数用内置字符串的测试）；最常用 |
+| `cargo test -p moworkshop-kernel --test snippets_context` | TAE 联想上下文矩阵（7 项） | 可移植，CI 会跑 |
+| `cargo test --workspace --lib` | kernel + server + cli/desktop（空）lib 单测（server ~15 项） | 根 workspace 不包含 `src-tauri` |
+| `cargo test --workspace` | 额外编译 `crates/kernel/tests/*.rs` 集成测试 | `boardcast_parity.rs`/`echo_rgl_parity.rs` 依赖 `E:/...` 绝对路径与 golden，非本机/该目录会失败 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | 全 workspace 警告清零 | 包含测试 target；`check.py` 已集成 |
+| `cargo test --release -p moworkshop-server --lib`（如有需要） | 服务端单测优化构建 | 通常 debug 即可 |
+| `cargo build --release --manifest-path src-tauri/Cargo.toml` | 桌面宿主 | 独立 workspace；建议云端 MSVC 构建 |
+
+## 6. CI 工作流对应
+
+| 工作流 | 触发 | 主要检查/产物 |
+|---|---|---|
+| `.github/workflows/ci.yml` | push `tauri2` / PR / 手动 | 构建 WASM（`build_rules.py --online`）→ `cargo build --workspace` → `test_headless.py`/`test_smart.py`/`test_relink.py` → `cargo test -p moworkshop-kernel --lib` → `cargo build --release -p moworkshop-server` → 上传 server；另一 job 跑全部 `frontend/js/*.js` 语法与 `test_scene_roundtrip.mjs`/`test_scene_flip.mjs` |
+| `.github/workflows/codex-windows.yml` | push `codex/**` / 手动 | 前端递归 `node --check`；`cargo test --locked --workspace --lib --bins` + `snippets_context`；构建 WASM；release 构建 server/cli/tauri；`test_richtext_rules_ui.py`；`node tests/frontend/test_frontend_domain.mjs`（在语义契约/图层顺序步骤前）+ `contract_review.py` + `test_echo_layer_order.py` + `test_editor_enhancements.py` + `test_editor_ux.py` + `test_editor_fixes.py` + `test_editor_round8.py`；`ci_windows.py` 打包并上传 artifact |
+| `.github/workflows/build-tauri.yml` | push `tauri2`（src-tauri/crates/frontend 变更）/ 手动 | 构建 WASM；`npx tauri build` MSI+NSIS + 绿色版 exe + frontend；`release_update.py` 发布 Release/更新清单；上传 artifacts |
+| `.github/workflows/cloud-ui-shots.yml` | push `tauri2`（frontend/tools 截图脚本）/ 手动 | 云端起服务，跑 `ui_preview.py` + 可选 `ui_snapshot.py`/`ui_scene.py`，上传 `MoWorkshop-UI-Shots-*` |
+| `.github/workflows/parity.yml` | push `tauri2`（tools/parity、crates、frontend、docs）/ 手动 / 每日定时 | 校验源码锁；生成清单/矩阵门禁；`run_cases.py`；`run_keyframes.py`；`ui_blink.py`；fuzz（push 60 / 夜间 200）并持久化台账；上传报告 |
+
+## 7. 本地全量建议流程
+
+```bash
+# 0) 准备（Git Bash 示例）
+export CARGO_TARGET_DIR="E:/moworkshop-build/target"
+export MW_TEST_SERVER="E:/网页小工具/摸工坊/bin/moworkshop-server.exe"
+export MW_TEST_FRONTEND="E:/网页小工具/摸工坊/frontend"
+export MW_TEST_OUT="E:/moworkshop-build/test-out"
+
+# 1) 纯领域回归（也可独立运行；check.py 已包含）
+node tests/frontend/test_frontend_domain.mjs
+
+# 2) 规则 WASM 与静态/单测门禁（含递归 JS 语法检查与纯领域回归）
+py -3 tools/build_rules.py
+py -3 tools/check.py
+
+# 3) 构建并同步服务端（如改了 Rust）
+py -3 tools/check.py --build-server
+
+# 4) 真实服务 + 浏览器回归
+py -3 tools/check.py --live
+
+# 5) 按改动面追加：离线出片/配音/写回/舞台/图层等
+py -3 -B tools/test_movie.py bin/moworkshop.exe frontend
+py -3 -B tools/test_echo_layer_order.py
+py -3 -B tools/test_stage_coordinates.py
+py -3 -B tools/test_stage_editing.py
+py -3 -B tools/test_free_workspace.py
+py -3 -B tools/test_drag_gpu.py
+py -3 -B tools/test_workspace_views.py
+py -3 -B tools/test_richtext_rules_ui.py
+py -3 -B tools/test_scene_ui.py
+py -3 -B tools/test_editor_enhancements.py
+py -3 -B tools/test_headless.py bin/moworkshop.exe
+```
+
+> 若本地没有 Edge/Python 依赖或不想占盘，按 `docs/云端流程.md` 把截图/构建交给 GitHub Actions；`.github/workflows/codex-windows.yml` 已包含主要回归。注意 `check.py --live` 依赖本机 `bin/moworkshop-server.exe` 且 `test_stage_coordinates.py` 等脚本默认服务路径可能是历史构建，**务必设置 `MW_TEST_SERVER`**。
+
+## 8. 已知测试缺口/维护提示
+
+1. **前端语法与纯领域回归已入门禁**：`tools/check.py` 的 `check_js_syntax()` 已改为递归扫描 `frontend/js/**/*.js`，并在默认步骤中运行 `tests/frontend/test_frontend_domain.mjs`（6 个纯领域用例）；`.github/workflows/codex-windows.yml` 也在语义契约/图层顺序步骤前运行 `node tests/frontend/test_frontend_domain.mjs`。新增纯领域模块时记得补该测试的用例。
+2. **`tools/ui_test.py` 文档说 17 项，实际 `main.js` 自检已到 20 项**；以输出标题/结果为准。
+3. **默认服务器路径漂移**：多个浏览器测试脚本硬编码 `bin/摸工坊-*` 历史目录名；新构建后它们会跑旧 exe 或找不到文件。建议后续统一成 `MW_TEST_SERVER` 必填或 `bin/moworkshop-server.exe`。
+4. **`test_richtext_rules_ui.py` 默认输出到 `交接文档/`**：CI/本地运行建议设置 `MW_TEST_OUT` 到临时目录，避免污染交接文档。
+5. **绝对路径 parity 集成测试**：`crates/kernel/tests/{boardcast_parity,echo_rgl_parity}.rs` 与 `tools/parity` 依赖本机原版参考/私有工程；开源/新机器上应只跑 lib 单测与可移植用例（`snippets_context` 等）。
+6. **`contract_review.py` 是静态字符串/结构断言**：它只能防「前端又各自解释」的典型回退，不能替代真实浏览器回归；修改共享规则时两者都要跑。
+7. **重构模块清单已稳定**：两路重构已完成并集成（详见 `docs/FILE_MAP.md`「本轮新增模块最终位置（已落地）」）；后续若新增/移动文件，按 `docs/FILE_MAP.md` 维护清单并同步检查 `tools/check.py` 与工作流步骤即可。
