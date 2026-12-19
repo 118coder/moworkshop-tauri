@@ -43,6 +43,10 @@ static_re!(
     re_interactive_cmd,
     r"^<interactive:([A-Za-z][A-Za-z0-9_-]*)(?::([A-Za-z][A-Za-z0-9_-]*))?>(?::(.*))?$"
 );
+static_re!(
+    re_fx_scoped,
+    r"^<fx:([A-Za-z][A-Za-z0-9_-]*)(?:[=＝]([^<>:：]+))?>:(.+)$"
+);
 
 /// 解析 `<method>` 或 `<method=30>`。兼容 `default` 写法。
 pub fn parse_method(s: &str) -> EfResult<Option<MethodSpec>> {
@@ -552,6 +556,25 @@ fn parse_line(t: &str, diag: &mut Diagnostics, line: usize) -> EfResult<Statemen
         };
         return Ok(StatementKind::Extension {
             name: "interactive".to_string(),
+            body,
+        });
+    }
+    // 带目标的特效：<fx:shake=background>:strength=16,dur=24（只震背景）。
+    // 内部统一写成 fx 的 target 参数，后续排期/渲染与普通 <fx>:shake 走同一条管线。
+    if let Some(c) = re_fx_scoped().captures(t) {
+        let kind = c.get(1).unwrap().as_str().trim();
+        let mut body = kind.to_string();
+        if let Some(scope) = c.get(2).map(|m| m.as_str().trim()).filter(|s| !s.is_empty()) {
+            body.push_str(",target=");
+            body.push_str(scope);
+        }
+        let rest = c.get(3).map(|m| m.as_str().trim()).unwrap_or("");
+        if !rest.is_empty() {
+            body.push(',');
+            body.push_str(rest);
+        }
+        return Ok(StatementKind::Extension {
+            name: "fx".to_string(),
             body,
         });
     }

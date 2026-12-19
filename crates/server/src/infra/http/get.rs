@@ -137,11 +137,20 @@ pub(crate) fn route_get(raw_path: &str, app: &App) -> (u16, &'static str, Vec<u8
             .find_map(|p| p.strip_prefix("name="))
             .unwrap_or("");
         let name = url_decode(name);
-        return match load_project(&app.projects, &name) {
-            Ok(doc) => {
+        let wanted_episode = query
+            .split('&')
+            .find_map(|p| p.strip_prefix("episode="))
+            .map(url_decode)
+            .filter(|s| !s.is_empty());
+        return match load_project_bundle(&app.projects, &name, wanted_episode.as_deref()) {
+            Ok(bundle) => {
+                let doc = bundle.doc.clone();
                 let (root, source) = project_source_path(&app.projects, &name);
                 if let Some(root) = canonical(&root) {
                     relink::register(app, &doc);
+                    for d in bundle.docs.values() {
+                        relink::register(app, d);
+                    }
                     if let Ok(mut cur) = app.current_root.lock() {
                         *cur = Some(root.clone());
                     }
@@ -151,9 +160,11 @@ pub(crate) fn route_get(raw_path: &str, app: &App) -> (u16, &'static str, Vec<u8
                         }
                     }
                 }
-                json_ok(
-                    json!({ "ok": true, "doc": doc, "name": name, "mediaSource": source }),
-                )
+                json_ok(json!({
+                    "ok": true, "doc": doc, "name": name, "mediaSource": source,
+                    "episode": bundle.episode, "episodes": bundle.episodes,
+                    "bundle": !bundle.docs.is_empty(),
+                }))
             }
             Err(e) => json_err(404, "E_PROJECT_404", e),
         };

@@ -114,7 +114,7 @@
     MW.pause();MW.Composer?.suspend();MW._normEditor?.destroy();MW._normEditor=null;
     clearTimeout(MW._normRenderTimer);$('#echoNormal').replaceChildren();
     S._seq++;S.doc=S.tl=S.summary=S.mediaSource=S.source=null;
-    S.undo=[];S.redo=[];S.episodes=[];S.selection.line=0;S.time=0;
+    S.undo=[];S.redo=[];S.episodes=[];S.localBundle=null;S.selection.line=0;S.time=0;
     Object.assign(S.ui,{dirty:false,compileBusy:false,lastSaved:0,saveError:null});
     if(location.search==='?mode=normal')history.replaceState(null,'',location.pathname);
     await show();

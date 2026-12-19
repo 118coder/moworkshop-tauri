@@ -2,7 +2,7 @@
 use super::super::super::*;
 
 pub(crate) fn owns(path: &str) -> bool {
-    matches!(path, "/api/perf/render" | "/api/perf/parse" | "/api/perf/save" | "/api/perf/delete" | "/api/perf/probe" | "/api/snippets" | "/api/project/save" | "/api/project/delete" | "/api/fix" | "/api/audio/envelope" | "/api/audio/probe" | "/api/audio/convert" | "/api/asset/frames" | "/api/dialog/pick" | "/api/mcp")
+    matches!(path, "/api/perf/render" | "/api/perf/parse" | "/api/perf/save" | "/api/perf/delete" | "/api/perf/probe" | "/api/snippets" | "/api/project/save" | "/api/project/delete" | "/api/project/episodes" | "/api/fix" | "/api/audio/envelope" | "/api/audio/probe" | "/api/audio/convert" | "/api/asset/frames" | "/api/dialog/pick" | "/api/mcp")
 }
 
 pub(crate) fn handle(
@@ -247,9 +247,159 @@ pub(crate) fn handle(
             } else {
                 doc
             };
+            let req_episode = req
+                .get("episode")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let req_episodes: Vec<String> = req
+                .get("episodes")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let origin_path = req
+                .get("originPath")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let file_path = emproject_path(&app.projects, name);
+            let existing = file_path
+                .is_file()
+                .then(|| fs::read_to_string(&file_path).ok())
+                .flatten()
+                .and_then(|t| parse_project_bundle(&t).ok());
+            let bundle_mode = !req_episode.is_empty()
+                || req.get("episodes").is_some()
+                || !origin_path.is_empty()
+                || existing.as_ref().is_some_and(|b| !b.docs.is_empty());
+            if bundle_mode {
+                let current_ep = if req_episode.is_empty() {
+                    existing
+                        .as_ref()
+                        .map(|b| b.episode.clone())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| "剧本".to_string())
+                } else {
+                    req_episode.clone()
+                };
+                let mut docs = existing.as_ref().map(|b| b.docs.clone()).unwrap_or_default();
+                let mut origin_eps: Vec<String> = Vec::new();
+                if !origin_path.is_empty() && Path::new(&origin_path).is_file() {
+                    if let Ok(text) = fs::read_to_string(&origin_path) {
+                        if let Ok(all) = rgpj::import_rgpj(&text, &origin_path, None) {
+                            origin_eps = all.episodes.clone();
+                            for ep_name in &origin_eps {
+                                if docs.contains_key(ep_name) {
+                                    continue;
+                                }
+                                if let Ok(imp) =
+                                    rgpj::import_rgpj(&text, &origin_path, Some(ep_name))
+                                {
+                                    let converted =
+                                        relink::linked_copy(app, &imp.doc).unwrap_or(imp.doc);
+                                    docs.insert(ep_name.clone(), converted);
+                                }
+                            }
+                        }
+                    }
+                }
+                docs.insert(current_ep.clone(), doc.clone());
+                let mut order: Vec<String> = Vec::new();
+                for ep_name in req_episodes
+                    .iter()
+                    .chain(origin_eps.iter())
+                    .chain(existing.as_ref().map(|b| b.episodes.iter()).into_iter().flatten())
+                {
+                    if docs.contains_key(ep_name) && !order.iter().any(|x| x == ep_name) {
+                        order.push(ep_name.clone());
+                    }
+                }
+                for ep_name in docs.keys() {
+                    if !order.iter().any(|x| x == ep_name) {
+                        order.push(ep_name.clone());
+                    }
+                }
+                return match save_project_bundle(
+                    &app.projects,
+                    name,
+                    &doc,
+                    &current_ep,
+                    &order,
+                    &docs,
+                ) {
+                    Ok(path) => {
+                        for d in docs.values() {
+                            relink::register(app, d);
+                        }
+                        json_ok(json!({
+                            "ok": true, "path": path, "name": safe_name(name),
+                            "episode": current_ep, "episodes": order, "bundle": true,
+                        }))
+                    }
+                    Err(e) => json_err(400, "E_PROJECT", e),
+                };
+            }
             match save_project(&app.projects, name, &doc) {
                 Ok(path) => json_ok(json!({ "ok": true, "path": path, "name": safe_name(name) })),
                 Err(e) => json_err(400, "E_PROJECT", e),
+            }
+        },
+        "/api/project/episodes" => {
+            let name = req.get("name").and_then(|v| v.as_str()).unwrap_or("").trim();
+            if name.is_empty() {
+                return json_err(400, "E_ARGS", "缺少工程名");
+            }
+            let action = req.get("action").and_then(|v| v.as_str()).unwrap_or("");
+            if !matches!(action, "reorder" | "delete") {
+                return json_err(400, "E_ARGS", "action 仅支持 reorder / delete");
+            }
+            let episode = req.get("episode").and_then(|v| v.as_str()).unwrap_or("");
+            let order: Vec<String> = req
+                .get("order")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            match update_project_bundle_episodes(&app.projects, name, action, episode, &order) {
+                Ok((bundle, changed)) => {
+                    if changed {
+                        if let Err(e) = save_project_bundle(
+                            &app.projects,
+                            name,
+                            &bundle.doc,
+                            &bundle.episode,
+                            &bundle.episodes,
+                            &bundle.docs,
+                        ) {
+                            return json_err(400, "E_PROJECT", e);
+                        }
+                    }
+                    json_ok(json!({
+                        "ok": true, "name": safe_name(name),
+                        "episodes": bundle.episodes, "changed": changed,
+                        "removed": action == "delete" && changed,
+                        "episode": bundle.episode,
+                    }))
+                }
+                Err(e) => {
+                    let (status, code) = if e.contains("至少保留") {
+                        (400, "E_EPISODE")
+                    } else if e.contains("不存在") {
+                        (404, "E_PROJECT_404")
+                    } else {
+                        (400, "E_PROJECT")
+                    };
+                    json_err(status, code, e)
+                }
             }
         },
         "/api/project/delete" => {

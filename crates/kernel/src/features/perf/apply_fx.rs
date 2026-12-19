@@ -108,7 +108,7 @@ pub(super) fn apply_fx(
                 d.default_dur as u64
             };
             // 方向、次数等附加参数也带给前端，供震屏、闪电用
-            let extra: BTreeMap<String, String> = params
+            let mut extra: BTreeMap<String, String> = params
                 .iter()
                 .filter(|(k, _)| !matches!(k.as_str(), "amount" | "strength" | "color" | "dur"))
                 .map(|(k, v)| (k.clone(), v.clone()))
@@ -121,6 +121,12 @@ pub(super) fn apply_fx(
                     scene.fx_params = extra;
                 }
                 "shake" => {
+                    let scope = perf.get("target").unwrap_or("").trim().to_ascii_lowercase();
+                    let background_only = matches!(scope.as_str(), "background" | "bg" | "背景");
+                    extra.remove("target");
+                    if background_only {
+                        extra.insert("target".into(), "background".into());
+                    }
                     scene.shake = strength("strength", 14.0).max(1.0);
                     scene.fx_params = extra;
                 }

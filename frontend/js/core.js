@@ -129,7 +129,7 @@
   const S = (MW.S = {
     ready: false,
     doc: null, tl: null, summary: null, catalog: null, projects: [], server: null,
-    source: null, episodes: [], avg: null,
+    source: null, episodes: [], localBundle: null, avg: null,
     diags: { errors: [], warnings: [] },
     // 简易模式已移除；老用户 localStorage 里残留的 simple 迁移为 normal
     mode: (() => { const m = localStorage.getItem('mw.mode'); return (m === 'simple' ? 'normal' : m) || 'normal'; })(),
@@ -163,7 +163,7 @@
   const http = MW.Infra.createHttp({
     baseURL,
     guard(path) {
-      if (MW.Atelier?.practicing && /^\/api\/(?:rgpj\/(?:save|open)|episodes|project\/(?:delete|load)|workshop\/(?:publish|apply|delete)|perf\/(?:save|delete))/.test(path)) throw Error('当前是练习副本，先结束练习并另存后再执行');
+      if (MW.Atelier?.practicing && /^\/api\/(?:rgpj\/(?:save|open|episodes)|episodes|project\/(?:delete|load)|workshop\/(?:publish|apply|delete)|perf\/(?:save|delete))/.test(path)) throw Error('当前是练习副本，先结束练习并另存后再执行');
       if (S.ui.previewDoc && WRITE_API.test(path)) {
         const err = new Error('正在看示例画面，不能保存或导出。先切回「我的画面」');
         err.status = 409;
@@ -194,7 +194,7 @@
     });
     return affected?{...doc,chars:lines.join('\n')}:doc;
   }
-  const exportRaw=(doc,format,compat,forceSplitClip)=>request('/api/export',{doc,format,compat:!!compat,forceSplitClip:!!forceSplitClip,...MW.Preferences.rules()},30000);
+  const exportRaw=(doc,format,compat,forceSplitClip,tracks)=>request('/api/export',{doc,format,compat:!!compat,forceSplitClip:!!forceSplitClip,...(Array.isArray(tracks)?{tracks}:{}),...MW.Preferences.rules()},30000);
   async function compileForPreview(doc,previewOptions){
     // 新服务解析原稿。旧服务仅在编译副本中拆出声音头，刷新时还原。
     const adjusted=S.ui.previewDoc?doc:timingInput(doc);
@@ -202,10 +202,10 @@
     if(preview){r.timeline=JSON.parse(preview.content).timeline;r.summary.stats=r.timeline.stats;}
     return r;
   }
-  async function exportDoc(doc,format,compat,forceSplitClip){
+  async function exportDoc(doc,format,compat,forceSplitClip,tracks){
     const adjusted=/^(srt|csv|manifest|xml|premiere|json)$/.test(format)?MW.SoundMagic.compatible(timingInput(doc)):doc;
-    if(adjusted===doc||format!=='json')return exportRaw(adjusted,format,compat,forceSplitClip);
-    const [source,proof]=await Promise.all([exportRaw(doc,format,compat,forceSplitClip),exportRaw(adjusted,format,compat,forceSplitClip)]);
+    if(adjusted===doc||format!=='json')return exportRaw(adjusted,format,compat,forceSplitClip,tracks);
+    const [source,proof]=await Promise.all([exportRaw(doc,format,compat,forceSplitClip,tracks),exportRaw(adjusted,format,compat,forceSplitClip,tracks)]);
     const obj=JSON.parse(source.content);obj.timeline=JSON.parse(proof.content).timeline;
     source.content=JSON.stringify(obj,null,2);source.bytes=new TextEncoder().encode(source.content).length;source.stats=obj.timeline.stats;
     return source;
@@ -214,8 +214,9 @@
     health: () => request('/api/health', undefined, 5000),
     bootstrap: () => request('/api/bootstrap').then(r=>({...r,doc:MW.SoundMagic.restore(r.doc)})),
     compile: compileForPreview,
-    save: (name, doc, mediaSource) => request('/api/project/save', { name, doc, mediaSource }, 30000),
-    load: (name) => request('/api/project/load?name=' + encodeURIComponent(name), undefined, 15000),
+    save: (name, doc, mediaSource, extra = {}) => request('/api/project/save', { name, doc, mediaSource, ...extra }, 30000),
+    load: (name, episode) => request('/api/project/load?name=' + encodeURIComponent(name) + (episode ? '&episode=' + encodeURIComponent(episode) : ''), undefined, 15000),
+    projectEpisodes: (action, data = {}) => request('/api/project/episodes', { action, name: S.localBundle?.name || '', ...data }, 60000),
     projects: () => request('/api/projects'),
     deleteProject: name=>request('/api/project/delete',{name}),
     exportDoc,
@@ -236,6 +237,7 @@
     mcp: (payload, timeout = 20000) => request('/api/mcp', payload, timeout),
     rgpjOpen: (path, episode, inspectOnly=false) => request('/api/rgpj/open', { path, episode, inspectOnly }, 60000),
     rgpjSave: (doc, episode) => request('/api/rgpj/save', { doc, episode, path:S.source?.path||'',createOnly:!!S.source?.draft }, 60000),
+    rgpjEpisodes: (action, data={}) => request('/api/rgpj/episodes', { action, path:S.source?.path||'', ...data }, 60000),
     episodes: () => request('/api/episodes', undefined, 10000),
     movie: (action, data) => request('/api/movie', typeof data==='string' ? {action,id:data} : {
       action, source:S.source?.path, options:{
@@ -1056,6 +1058,8 @@
   };
 
   /* ---------------- 工程 ---------------- */
+  // 当前剧集名：打开 .rgpj 时来自 source，打开本地完整 .emprojects 时来自 localBundle。
+  MW.currentEpisode = () => S.source?.episode || S.localBundle?.episode || '';
   // .rgpj 的所有集共享 config.Name。本机存档要区分来源和剧集，但不能改坏原工程抬头。
   function localSlot(title,source){
     if(!source?.episode)return title;
@@ -1073,14 +1077,26 @@
     S.ui.saving = true; MW.emit('save-state');
     try {
       const title=S.doc.meta.name||'未命名工程';
-      const name=asName||localSlot(title,S.source);
+      const episode=MW.currentEpisode();
+      const episodes=[...(S.episodes||[])];
+      const name=asName||S.localBundle?.name||title;
       const owner=S.doc, revision=S._seq, raw=owner.rgl;
       const copy=name===title?owner:{...owner,meta:{...owner.meta,name}};
-      const r = await API.save(name,copy,S.source?.path || S.mediaSource);
+      const extra={};
+      if(episode)extra.episode=episode;
+      if(episodes.length)extra.episodes=episodes;
+      if(S.source?.kind==='rgpj'&&S.source.path)extra.originPath=S.source.path;
+      const r = await API.save(name,copy,S.source?.path || S.localBundle?.path || S.mediaSource,extra);
       if(owner!==S.doc)return r;
       if(revision!==S._seq || raw!==owner.rgl){
         // 保存网络请求落后于输入时，不能给较新的修改盖上“已保存”。
         S.ui.dirty=true;MW.autosave();if(!silent)MW.toast('上一次已保存，新修改还未保存','warn');return r;
+      }
+      if(r.bundle||r.episodes){
+        const next=[...(r.episodes||episodes)];
+        S.episodes=next;
+        if(S.source){S.source.episodes=next;if(r.episode)S.source.episode=r.episode;}
+        S.localBundle={name:r.name||name,path:r.path||'',episode:r.episode||episode,episodes:next};
       }
       S.ui.dirty = false;
       S.ui.lastSaved = Date.now();
@@ -1104,7 +1120,7 @@
     return !what.length || await MW.native.confirm(what.join('、')+'还未保存。继续会丢弃这些改动。要继续吗？', '未保存改动');
   };
   let replacing=false;
-  MW.replaceProject = async (load,{dirty=false,source=false,focus,keepTabs=false}={}) => {
+  MW.replaceProject = async (load,{dirty=false,source=false,focus,keepTabs=false,keepSource=false}={}) => {
     if(replacing||MW.Atelier?.practicing)return false;
     replacing=true;
     try{
@@ -1112,15 +1128,28 @@
       if(MW.Composer?.pending)await MW.Composer.pending;
       MW.pause();MW.Perf?.exit();
       const owner=S.doc, raw=owner?.rgl;
+      const prevSource=S.source, prevBundle=S.localBundle;
       const r=await load();if(!r?.doc)throw Error('工程为空');
       if(owner!==S.doc||raw!==owner?.rgl||MW.Atelier?.practicing)throw Error('打开时原稿有变化，已取消切换，请重试。');
       if(MW.Composer?.active)MW.Composer.exit();
       if(MW.Composer?.pending)await MW.Composer.pending;
       MW.Composer?.suspend();
-      const eps=source?r.episodes||[]:[];
+      const eps=r.episodes||[];
       S.mediaSource=r.mediaSource || (source?r.sourcePath:null);
-      S.source=source?{kind:'rgpj',path:r.sourcePath,episode:r.episode,episodes:eps}:null;
-      S.episodes=eps;S.doc=r.doc;S.undo=[];S.redo=[];S.time=0;S.selection.line=0;
+      if(source){
+        S.source={kind:'rgpj',path:r.sourcePath,episode:r.episode,episodes:eps};
+        S.episodes=eps;S.localBundle=null;
+      }else if(keepSource&&prevSource){
+        const nextEps=eps.length?eps:(prevSource.episodes||[]);
+        S.source={...prevSource,episode:r.episode||prevSource.episode,episodes:nextEps};
+        S.episodes=nextEps;
+        S.localBundle=(r.bundle||eps.length)?{name:r.name||prevBundle?.name||'',path:r.mediaSource||prevBundle?.path||'',episode:r.episode||prevBundle?.episode||'',episodes:nextEps}:(prevBundle?{...prevBundle,episode:r.episode||prevBundle.episode}:null);
+      }else{
+        S.source=null;
+        S.episodes=eps;
+        S.localBundle=(r.bundle||eps.length)?{name:r.name||'',path:r.mediaSource||r.path||'',episode:r.episode||'',episodes:eps}:null;
+      }
+      S.doc=r.doc;S.undo=[];S.redo=[];S.time=0;S.selection.line=0;
       MW.EchoOrder?.ensure?.(S.doc);
       S.tl=null;S.summary=r.summary||null;S.diags=r.diagnostics||{errors:[],warnings:[]};
       Object.assign(S.ui,{dirty,saveError:null,lastSaved:0,search:'',filterIssues:false});

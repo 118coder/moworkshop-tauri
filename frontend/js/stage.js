@@ -1929,8 +1929,12 @@
     const rig=held?.view?held.view.rig:MW.Rig?.frame(seg,t,live,arranged);
     const t0=seg.stmtStart??seg.start,t1=seg.stmtEnd??seg.end;
     const age=clamp((t-t0)/Math.max(1,t1-t0),0,1),dir=scene.fxParams?.dir||'xy';
-    const amp=(cam.shake||0)+(scene.shake||0)*(1-age);
-    const sx=dir!=='y'?Math.sin(t*1.7)*amp:0,sy=dir!=='x'?Math.cos(t*2.3)*amp*.7:0;
+    const sceneAge=(scene.shake||0)*(1-age),camAmp=cam.shake||0;
+    const bgOnlyShake=String(scene.fxParams?.target||'')==='background'&&sceneAge>0;
+    const camSx=dir!=='y'?Math.sin(t*1.7)*camAmp:0,camSy=dir!=='x'?Math.cos(t*2.3)*camAmp*.7:0;
+    const scSx=dir!=='y'?Math.sin(t*1.7)*sceneAge:0,scSy=dir!=='x'?Math.cos(t*2.3)*sceneAge*.7:0;
+    const sx=camSx+(bgOnlyShake?0:scSx),sy=camSy+(bgOnlyShake?0:scSy);
+    const bgShake=bgOnlyShake?{dx:scSx,dy:scSy}:null;
     const camera=new DOMMatrix().translateSelf(W/2+cam.panX+sx,H/2+cam.panY+sy)
       .rotateSelf(cam.rot||0).scaleSelf(cam.push).translateSelf(-W/2,-H/2);
     // 心跳是第二次合成时的全画面变换。界面气泡反向抵消，避免出屏。
@@ -1960,7 +1964,7 @@
     const exposed=covered?overlays:overlays.length?[...arranged,...overlays]:arranged;
     const replay=covered?[]:MW.FrameLayout.replay(scene,exposed);
     const bubbles=visibleBubbles(seg,exposed,covered,replay);
-    return {seg,t,replay,primary,arranged,mattes,bubbles,rig,world,inverse:world.inverse(),camera,pulse,beat,plans,overlays,covered,exposed};
+    return {seg,t,replay,primary,arranged,mattes,bubbles,rig,world,inverse:world.inverse(),camera,pulse,beat,plans,overlays,covered,exposed,bgShake};
   }
 
   // 常驻的全屏框饰不是角色。按 AmS 相对于人物的层序画一次，不随镜头、避让和跟拍缩放。
@@ -1986,7 +1990,7 @@
     const live = fx && fx.live ? fx.live : liveCues(seg, t);
     const main=!proofing&&g===bctx;
     const frame=frameAt(seg,t,live,main&&drag?.seg===seg?drag:null);
-    const {rig,arranged,primary,bubbles,camera}=frame,t0=seg.stmtStart??seg.start;
+    const {rig,arranged,primary,bubbles,camera,bgShake}=frame,t0=seg.stmtStart??seg.start;
     const lineStart = seg.stmtStart ?? seg.start, lineEnd = seg.stmtEnd ?? seg.end;
     const separateTr = hasSeparateDialogTransitions(seg);
     const amTr = dialogLayerTransition(seg, 'am');
@@ -2032,11 +2036,13 @@
     // 背景已改由 zorder 的 BG2/BG1 阶段绘制：BG2=当前/起始背景，BG1=转场叠化中的新背景（与 Echo 时间轴一致）。
     const bgChanged = !!(prevScene && transP < 1 && prevScene.background && scene.background && prevScene.background.key !== scene.background.key);
     let worldMatrix = screenMatrix.multiply(camera);
-    const withWorldTransform = (fn) => {
-      g.save(); g.setTransform(screenMatrix.multiply(camera));
+    const withWorldTransform = (fn, baseMatrix = null) => {
+      g.save(); g.setTransform(baseMatrix || screenMatrix.multiply(camera));
       if (rig) g.transform(rig.bz, 0, 0, rig.bz, rig.bx, rig.by);
       try { fn(); } finally { g.restore(); }
     };
+    // 只震背景时，只有背景层带位移，立绘/气泡保持不动。
+    const bgCamera = bgShake ? screenMatrix.translate(bgShake.dx, bgShake.dy).multiply(camera) : null;
     const trInfo = seg.transition || {};
     const trMethod = String(trInfo.method || 'replace');
     const trE = bgChanged ? StageDomain.echoEase(trInfo.formula, transP) : 1;
@@ -2080,7 +2086,7 @@
       } else if (key === 'BG2' && newBg) {
         paint(newBg, seg);
       }
-    });
+    }, bgCamera);
     const drawBackEffects = () => withWorldTransform(() => {
       // 立绘后面的视频和粒子 / 天气
       videoLayer(g, live, t, 'back');

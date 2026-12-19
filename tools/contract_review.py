@@ -531,5 +531,132 @@ ok("互动模式开关滑动过渡：普通站位→座位、座位→原位，�
    and "sp.interactive || sp.slide || sp.spriteMeta" in stage
    and "test_interactive_slide_transition" in read(ROOT / "tools" / "test_editor_fixes.py"))
 
+# ---- 契约 20：AVG 编辑体验（间隔右键插入、源码写回、右侧本段试播、本段跟随、工具条不截断、拖入不切段） ----
+avg_studio_js = read(JS / "avg-studio.js")
+avg_layout_css = read(ROOT / "frontend" / "css" / "core" / "layout" / "avg-studio.css")
+studios_layout_css = read(ROOT / "frontend" / "css" / "core" / "layout" / "studios.css")
+test_fixes = read(ROOT / "tools" / "test_editor_fixes.py")
+ok("AVG：间隔右键插入、源码写回剧本、右侧本段试播、本段跟随、工具条不截断与拖入不切碎片段",
+   all(x in avg_studio_js for x in ("function gapContextInfo", "function openGapMenu", "function insertGap(",
+                                    "在此处插入台词", "插入背景切换", "插入演出/指令…"))
+   and all(x in avg_studio_js for x in ("data-avg-raw", "bt-raw", "MW.CommandZh.read(srcEl.value)", "编辑源码"))
+   and all(x in avg_studio_js for x in ('id="avgPreviewPlay"', 'data-avg-act="preview"', "function startPreviewPlayback()",
+                                         "function activeSegmentRange()", "function togglePreviewPlayback()",
+                                         "当前选择的本段"))
+   and "function blockInActiveTab(" in avg_studio_js and "只跟随当前选择的本段" in avg_studio_js
+   and "const sameScene=!!scene && content" in avg_studio_js and "同景重铺不是新场景" in avg_studio_js
+   and "flex-wrap: wrap" in avg_layout_css and "overflow: visible" in avg_layout_css
+   and "flex-wrap:wrap;overflow:visible" in studios_layout_css
+   and ".avg-blk-text .bt-raw" in avg_css
+   and "test_avg_source_gap_drag_toolbar" in test_fixes)
+
+# ---- 契约 21：普通模式媒体库双击只预览播放，不插入剧本；再双击停止所有播放 ----
+echo_normal_js = read(JS / "echo-normal.js")
+ok("普通模式媒体库双击只预览播放，不往剧本插入任何行；再双击停止所有播放",
+   "双击媒体库卡片=预览试听/预览画面，不往剧本里插入任何行；再双击停止当前所有播放" in echo_normal_js
+   and "b.ondblclick = () => { S.sel = mediaOf(t)[i] || null; doApply(); };" not in echo_normal_js
+   and "b.ondblclick = () => doApplyDiff();" in echo_normal_js
+   and "if (m && (m.type === 'Audio' || m.type === 'BGM')) { render(); previewSound(); return; }" in echo_normal_js
+   and "双击视频卡片在右侧预览播放；再双击停止当前所有播放，不自动插入时间轴/剧本" in echo_normal_js
+   and all(x in echo_normal_js for x in ("function mediaPreviewActive()", "function stopAllPlayback()",
+                                         "if (mediaPreviewActive()) { stopAllPlayback(); MW.toast('已停止所有播放'",
+                                         "previewAudio = a;", "previewAudio === a"))
+   and "双击媒体库音频只试听，不应往剧本插入任何行" in test_fixes
+   and "再次双击应停止当前所有播放" in test_fixes
+   and "BGM 再次双击也应停止当前所有播放" in test_fixes)
+
+# ---- 契约 22：PR 工程 XML 可勾选导出轨道（内核过滤 + API/MCP/CLI/弹窗） ----
+export_rs = read(RS / "export.rs")
+routes_core_rs = read(ROOT / "crates" / "server" / "src" / "infra" / "http" / "routes_core.rs")
+cli_rs = read(ROOT / "crates" / "cli" / "src" / "main.rs")
+headless_test = read(ROOT / "tools" / "test_headless.py")
+ok("PR 工程 XML 可勾选导出轨道：内核过滤、API/MCP/CLI 与导出弹窗一致",
+   all(x in export_rs for x in ("pub const PREMIERE_TRACK_KEYS", "pub struct PremiereTracks",
+                                "pub fn from_keys(keys: &[String])", "pub fn export_premiere_xml_with_tracks(",
+                                '"bg", "am", "ams", "bb", "bb_tx", "bgm", "se", "voice"',
+                                "if tracks.bg {", "if tracks.am {", "if tracks.ams {",
+                                "if tracks.bb || tracks.bb_tx {", "if tracks.bb && has_image {",
+                                "if tracks.bb_tx {", "if tracks.bgm {", "if tracks.se {",
+                                "if tracks.voice {", "let all_video_selected =",
+                                "premiere_xml_track_selection_filters_groups"))
+   and all(x in routes_core_rs for x in ('req.get("tracks")', "PremiereTracks::from_keys(&keys)",
+                                         "export_premiere_xml_with_tracks(", '"E_TRACKS"'))
+   and all(x in mcp_rs for x in ('"tracks":{"type":"array"', "PremiereTracks::from_keys(&keys)",
+                                 "export_premiere_xml_with_tracks("))
+   and all(x in cli_rs for x in ('"--tracks"', 'flag("--tracks")', 'args["tracks"] = json!(list)'))
+   and all(x in core for x in ("Array.isArray(tracks)?{tracks}:{}", "exportDoc(doc,format,compat,forceSplitClip,tracks)"))
+   and all(x in dialogs for x in ('data-exp-track="bg"', 'data-exp-track="am"', 'data-exp-track="ams"',
+                                  'data-exp-track="bb"', 'data-exp-track="bb_tx"', 'data-exp-track="bgm"',
+                                  'data-exp-track="se"', 'data-exp-track="voice"',
+                                  'data-exp-track-act="all"', 'data-exp-track-act="none"',
+                                  "const selectedTracks = fmt === 'xml'", "至少要勾选一条要导出的轨道",
+                                  "format === 'xml' ? selectedTracks : undefined"))
+   and "test_xml_track_selection" in test_fixes
+   and "PR 工程 XML 轨道选择" in test_fixes
+   and "tool(98,'export',format='xml',tracks=['bg'])" in headless_test
+   and "tool(99,'export',format='xml',tracks=[])" in headless_test)
+
+# ---- 契约 23：完整多集工程 .emprojects（旧 .rgpj 保存为一个完整工程，不覆盖原稿） ----
+routes_perf_rs = read(ROOT / "crates" / "server" / "src" / "infra" / "http" / "routes_perf.rs")
+ok("完整多集 .emprojects：全剧集 docs/episodes 封套、旧 .rgpj 只读另存、本地重开可切集",
+   all(x in server_lib for x in ("struct ProjectBundle", "fn parse_project_bundle",
+                                 "fn emproject_bundle_bytes", "fn save_project_bundle",
+                                 "fn load_project_bundle", "fn update_project_bundle_episodes",
+                                 "fn write_emproject_atomic", '"docs": norm_docs', '"episodes": order'))
+   and all(x in routes_perf_rs for x in ("bundle_mode", '"originPath"', "save_project_bundle(",
+                                         "/api/project/episodes", "update_project_bundle_episodes("))
+   and all(x in get_rs for x in ("load_project_bundle(&app.projects, &name, wanted_episode.as_deref())",
+                                 '"episodes": bundle.episodes', '"bundle": !bundle.docs.is_empty()'))
+   and all(x in core for x in ("localBundle: null", "MW.currentEpisode =", "extra.originPath",
+                               "S.localBundle=", "projectEpisodes:"))
+   and "test_complete_emprojects_bundle" in test_fixes
+   and "完整工程 .emprojects" in test_fixes)
+
+# ---- 契约 24：左侧剧本文件右键上移/下移/删除（写回 .rgpj 或本地完整工程） ----
+routes_ws_rs = read(ROOT / "crates" / "server" / "src" / "infra" / "http" / "routes_workshop.rs")
+ok("剧本文件右键上移/下移/删除：顺序与删除写回 .rgpj/.emprojects，删除当前集自动切换",
+   all(x in echo_normal_js for x in ("function openEpisodeMenu", "上移", "下移", "删除",
+                                     "function moveEpisode", "function deleteEpisode",
+                                     "data-script-file", "currentEp()"))
+   and all(x in routes_ws_rs for x in ('"/api/rgpj/episodes"', "requested_episode",
+                                       "reorder_episodes", "delete_episode", '"E_EPISODE"'))
+   and all(x in read(RS / "rgpj.rs") for x in ("pub fn reorder_episodes", "pub fn delete_episode",
+                                               "episode_order_extension_and_delete_roundtrip"))
+   and "test_episode_script_menu" in test_fixes
+   and "剧本文件右键：上移/下移/删除" in test_fixes)
+
+# ---- 契约 25：音效魔术师入口/音频属性下拉、音效库节奏音引用与连续 Tab ----
+sound_magic_js = read(JS / "domain" / "sound-magic.js")
+sound_studio_js = read(JS / "sound-studio.js")
+ok("音效魔术师：音频页入口与属性下拉、音效库素材作节奏音、连续 Tab 补全",
+   all(x in echo_normal_js for x in ('data-act="openSoundStudio"', "data-audio-magic",
+                                     "openSoundStudioWithAudio", 'data-act="openAudioMagic"'))
+   and all(x in sound_magic_js for x in ("function beatAssetName", "function beatNames",
+                                         "audioLibrary", "beatNames,beatAssetName",
+                                         "const assetName=beatAssetName"))
+   and all(x in sound_studio_js for x in ("opts={}", "presetBeat", "M.beatAssetName(opts.beatName)",
+                                          "opts.fxName", "M.beatAssetName(beat.name)"))
+   and "magic().beatNames ? magic().beatNames()" in read(JS / "domain" / "system-panels.js")
+   and all(x in read(JS / "rgl-editor.js") for x in ("case 'sound_beat_value':", "case 'sound_beat_next':",
+                                                     "sm?.beatNames ? sm.beatNames()"))
+   and "test_sound_magician_audio_library" in test_fixes
+   and "音效魔术师：媒体库按钮清理" in test_fixes)
+
+# ---- 契约 26：<特效:震屏=背景> 目标语法 + 只震背景 + 一路 Tab ----
+perf_apply_fx = read(RS / "features" / "perf" / "apply_fx.rs")
+perf_render_rs = read(RS / "features" / "perf" / "render.rs")
+perf_tests_rs = read(RS / "features" / "perf" / "tests.rs")
+ok("特效目标语法 <特效:震屏=背景>:力度=16,时长=24：只背景震动、中文互译、连续 Tab",
+   all(x in read(RS / "syntax.rs") for x in ("re_fx_scoped", "target=", 'name: "fx"'))
+   and all(x in perf_render_rs for x in ("fn split_perf_line", "target=", "split_perf_line(t)"))
+   and all(x in perf_apply_fx for x in ("background_only", 'extra.insert("target".into(), "background".into())'))
+   and all(x in stage_js for x in ("bgOnlyShake", "bgShake", "bgCamera", "screenMatrix.translate(bgShake.dx"))
+   and all(x in read(JS / "command-zh.js") for x in ("fxTargets", "tag==='fx'", "forcedKind"))
+   and all(x in read(JS / "rgl-editor.js") for x in ("特效（可选目标）", "case 'fx_kind':", "case 'fx_target':",
+                                                     "case 'fx_param':", "case 'fx_value':", "case 'fx_next':",
+                                                     "只震背景"))
+   and "fx_scoped_target_only_affects_background_flag" in perf_tests_rs
+   and "test_fx_target_and_tab" in test_fixes)
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

@@ -1302,9 +1302,13 @@ fn project_source_path(dir: &Path, name: &str) -> (PathBuf, PathBuf) {
     }
 }
 
+fn normalize_project_doc(mut doc: ProjectDoc) -> ProjectDoc {
+    doc.config.zorder = normalize_zorder(&doc.config.zorder);
+    doc
+}
+
 fn emproject_bytes(doc: &ProjectDoc) -> Result<Vec<u8>, String> {
-    let mut normalized = doc.clone();
-    normalized.config.zorder = normalize_zorder(&normalized.config.zorder);
+    let normalized = normalize_project_doc(doc.clone());
     let payload = json!({
         "format": "emprojects",
         "version": 1,
@@ -1313,14 +1317,118 @@ fn emproject_bytes(doc: &ProjectDoc) -> Result<Vec<u8>, String> {
     serde_json::to_vec_pretty(&payload).map_err(|e| e.to_string())
 }
 
-fn parse_project_text(text: &str) -> Result<ProjectDoc, String> {
+/// 完整多集工程封套：doc 为当前集，docs 保存全部剧本，episodes 保存显示顺序。
+#[derive(Default)]
+struct ProjectBundle {
+    doc: ProjectDoc,
+    episode: String,
+    episodes: Vec<String>,
+    docs: std::collections::BTreeMap<String, ProjectDoc>,
+}
+
+fn parse_project_bundle(text: &str) -> Result<ProjectBundle, String> {
     let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
         .map_err(|e| format!("工程文件损坏：{}", e))?;
     let raw = value.get("doc").unwrap_or(&value);
-    let mut doc: ProjectDoc =
-        serde_json::from_value(raw.clone()).map_err(|e| format!("工程文件损坏：{}", e))?;
-    doc.config.zorder = normalize_zorder(&doc.config.zorder);
-    Ok(doc)
+    let doc = normalize_project_doc(
+        serde_json::from_value(raw.clone()).map_err(|e| format!("工程文件损坏：{}", e))?,
+    );
+    let mut docs = std::collections::BTreeMap::new();
+    if let Some(map) = value.get("docs").and_then(Value::as_object) {
+        for (name, item) in map {
+            if let Ok(d) = serde_json::from_value::<ProjectDoc>(item.clone()) {
+                docs.insert(name.clone(), normalize_project_doc(d));
+            }
+        }
+    }
+    let raw_order: Vec<String> = value
+        .get("episodes")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut episode = value
+        .get("episode")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if !episode.is_empty() {
+        docs.entry(episode.clone()).or_insert_with(|| doc.clone());
+    }
+    let mut episodes = Vec::new();
+    let keys: Vec<String> = docs.keys().cloned().collect();
+    for name in raw_order.into_iter().chain(keys) {
+        if docs.contains_key(&name) && !episodes.iter().any(|x| x == &name) {
+            episodes.push(name);
+        }
+    }
+    if episode.is_empty() && !episodes.is_empty() {
+        episode = episodes[0].clone();
+    }
+    let current = if !episode.is_empty() {
+        docs.get(&episode).cloned().unwrap_or(doc)
+    } else {
+        doc
+    };
+    Ok(ProjectBundle {
+        doc: current,
+        episode,
+        episodes,
+        docs,
+    })
+}
+
+fn emproject_bundle_bytes(
+    doc: &ProjectDoc,
+    episode: &str,
+    episodes: &[String],
+    docs: &std::collections::BTreeMap<String, ProjectDoc>,
+) -> Result<Vec<u8>, String> {
+    let normalized = normalize_project_doc(doc.clone());
+    let mut norm_docs = std::collections::BTreeMap::new();
+    for (name, d) in docs {
+        norm_docs.insert(name.clone(), normalize_project_doc(d.clone()));
+    }
+    let current_ep = if episode.trim().is_empty() {
+        "剧本".to_string()
+    } else {
+        episode.trim().to_string()
+    };
+    norm_docs.insert(current_ep.clone(), normalized.clone());
+    let mut order: Vec<String> = Vec::new();
+    for name in episodes
+        .iter()
+        .map(String::as_str)
+        .chain(std::iter::once(current_ep.as_str()))
+    {
+        if !name.is_empty()
+            && norm_docs.contains_key(name)
+            && !order.iter().any(|x| x == name)
+        {
+            order.push(name.to_string());
+        }
+    }
+    for name in norm_docs.keys() {
+        if !order.iter().any(|x| x == name) {
+            order.push(name.clone());
+        }
+    }
+    let payload = json!({
+        "format": "emprojects",
+        "version": 1,
+        "episode": current_ep,
+        "episodes": order,
+        "docs": norm_docs,
+        "doc": normalized,
+    });
+    serde_json::to_vec_pretty(&payload).map_err(|e| e.to_string())
+}
+
+fn parse_project_text(text: &str) -> Result<ProjectDoc, String> {
+    parse_project_bundle(text).map(|b| b.doc)
 }
 
 fn project_title(raw: &Value, fallback: &str) -> String {
@@ -1425,17 +1533,16 @@ fn list_projects(dir: &Path) -> Vec<Value> {
     out
 }
 
-fn save_project(dir: &Path, name: &str, doc: &ProjectDoc) -> Result<String, String> {
+fn write_emproject_atomic(dir: &Path, name: &str, bytes: &[u8]) -> Result<String, String> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let path = emproject_path(dir, name);
-    let bytes = emproject_bytes(doc)?;
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let tmp = dir.join(format!(
         ".emproject-{}-{}.tmp",
         std::process::id(),
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
-    if let Err(e) = fs::write(&tmp, &bytes) {
+    if let Err(e) = fs::write(&tmp, bytes) {
         let _ = fs::remove_file(&tmp);
         return Err(e.to_string());
     }
@@ -1444,6 +1551,23 @@ fn save_project(dir: &Path, name: &str, doc: &ProjectDoc) -> Result<String, Stri
         return Err(e.to_string());
     }
     Ok(path.to_string_lossy().to_string())
+}
+
+fn save_project(dir: &Path, name: &str, doc: &ProjectDoc) -> Result<String, String> {
+    let bytes = emproject_bytes(doc)?;
+    write_emproject_atomic(dir, name, &bytes)
+}
+
+fn save_project_bundle(
+    dir: &Path,
+    name: &str,
+    doc: &ProjectDoc,
+    episode: &str,
+    episodes: &[String],
+    docs: &std::collections::BTreeMap<String, ProjectDoc>,
+) -> Result<String, String> {
+    let bytes = emproject_bundle_bytes(doc, episode, episodes, docs)?;
+    write_emproject_atomic(dir, name, &bytes)
 }
 
 /// MCP/新建副本：只新建 `.emprojects`，同名文件已存在时拒绝，不覆盖。
@@ -1470,16 +1594,91 @@ fn create_project(dir: &Path, name: &str, doc: &ProjectDoc) -> Result<String, St
     Ok(path.to_string_lossy().to_string())
 }
 
-fn load_project(dir: &Path, name: &str) -> Result<ProjectDoc, String> {
+fn load_project_bundle(
+    dir: &Path,
+    name: &str,
+    episode: Option<&str>,
+) -> Result<ProjectBundle, String> {
     let file = emproject_path(dir, name);
-    if file.is_file() {
-        let text = fs::read_to_string(&file).map_err(|_| "工程不存在".to_string())?;
-        return parse_project_text(&text);
+    let text = if file.is_file() {
+        fs::read_to_string(&file).map_err(|_| "工程不存在".to_string())?
+    } else {
+        let folder = dir.join(safe_name(name));
+        fs::read_to_string(folder.join("project.json")).map_err(|_| "工程不存在".to_string())?
+    };
+    let mut bundle = parse_project_bundle(&text)?;
+    if let Some(want) = episode.filter(|s| !s.trim().is_empty()) {
+        if let Some(doc) = bundle.docs.get(want).cloned() {
+            bundle.doc = doc;
+            bundle.episode = want.to_string();
+        } else if !bundle.docs.is_empty() {
+            return Err(format!("剧集不存在：{want}"));
+        }
     }
-    let folder = dir.join(safe_name(name));
-    let text =
-        fs::read_to_string(folder.join("project.json")).map_err(|_| "工程不存在".to_string())?;
-    parse_project_text(&text)
+    Ok(bundle)
+}
+
+#[allow(dead_code)]
+fn load_project(dir: &Path, name: &str) -> Result<ProjectDoc, String> {
+    load_project_bundle(dir, name, None).map(|b| b.doc)
+}
+
+/// 对完整多集 `.emprojects` 调整剧本顺序或删除整集（保留至少一集）。
+fn update_project_bundle_episodes(
+    dir: &Path,
+    name: &str,
+    action: &str,
+    episode: &str,
+    order: &[String],
+) -> Result<(ProjectBundle, bool), String> {
+    let text_opt = {
+        let file = emproject_path(dir, name);
+        if file.is_file() {
+            Some(fs::read_to_string(&file).map_err(|e| e.to_string())?)
+        } else {
+            None
+        }
+    };
+    let Some(text) = text_opt else {
+        return Err("本地工程不存在或不是完整多集工程".into());
+    };
+    let mut bundle = parse_project_bundle(&text)?;
+    if bundle.docs.len() <= 1 && bundle.episodes.len() <= 1 {
+        return Err("当前工程只有一集，没有可调整的剧本列表".into());
+    }
+    match action {
+        "reorder" => {
+            bundle.episodes = order
+                .iter()
+                .filter(|e| bundle.docs.contains_key(*e))
+                .cloned()
+                .collect::<Vec<_>>();
+            for key in bundle.docs.keys() {
+                if !bundle.episodes.contains(key) {
+                    bundle.episodes.push(key.clone());
+                }
+            }
+            Ok((bundle, true))
+        }
+        "delete" => {
+            if !bundle.docs.contains_key(episode) {
+                return Ok((bundle, false));
+            }
+            if bundle.docs.len() <= 1 {
+                return Err("至少保留一个剧本".into());
+            }
+            bundle.docs.remove(episode);
+            bundle.episodes.retain(|e| e != episode);
+            if bundle.episode == episode {
+                bundle.episode = bundle.episodes.first().cloned().unwrap_or_default();
+                if let Some(doc) = bundle.docs.get(&bundle.episode) {
+                    bundle.doc = doc.clone();
+                }
+            }
+            Ok((bundle, true))
+        }
+        _ => Err("action 仅支持 reorder / delete".into()),
+    }
 }
 
 fn url_decode(s: &str) -> String {

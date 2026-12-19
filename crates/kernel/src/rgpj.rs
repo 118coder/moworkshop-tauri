@@ -274,8 +274,7 @@ pub fn import_rgpj(
     let chartab_tsv = tsv;
 
     // ---- 剧集 ----
-    let mut episodes: Vec<String> = log_map.keys().cloned().collect();
-    episodes.sort();
+    let episodes = ordered_episodes(&root, &log_map);
     if episodes.is_empty() {
         return Err("工程里没有可用的剧本".into());
     }
@@ -1128,6 +1127,145 @@ pub fn parse_rgpj_value(text: &str) -> Result<Value, String> {
     serde_json::from_str(text).map_err(|e| format!("不是合法的 .rgpj JSON：{}", e))
 }
 
+/// 剧集顺序：优先 `_moworkshop.episodeOrder`，其余按名字排序补在后面。
+fn ordered_episodes(root: &Value, log_map: &Map<String, Value>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if let Some(list) = root
+        .pointer("/_moworkshop/episodeOrder")
+        .and_then(Value::as_array)
+    {
+        for item in list {
+            if let Some(name) = item.as_str() {
+                if log_map.contains_key(name) && !out.iter().any(|x| x == name) {
+                    out.push(name.to_string());
+                }
+            }
+        }
+    }
+    let mut rest: Vec<String> = log_map
+        .keys()
+        .filter(|name| !out.iter().any(|x| x == *name))
+        .cloned()
+        .collect();
+    rest.sort();
+    out.extend(rest);
+    out
+}
+
+fn serialize_rgpj_value(value: &Value) -> Result<String, String> {
+    let mut buf = Vec::new();
+    let fmt = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+    let mut ser = serde_json::Serializer::with_formatter(&mut buf, fmt);
+    value
+        .serialize(&mut ser)
+        .map_err(|e| e.to_string())?;
+    String::from_utf8(buf).map_err(|e| e.to_string())
+}
+
+/// 调整 `.rgpj` 的剧集显示顺序，写入 `_moworkshop.episodeOrder`（不改动任何剧本内容）。
+pub fn reorder_episodes(
+    text: &str,
+    order: &[String],
+) -> Result<(String, Vec<String>), String> {
+    let mut root = parse_rgpj_value(text)?;
+    let log_map = root
+        .get("logfile")
+        .and_then(Value::as_object)
+        .cloned()
+        .ok_or_else(|| "这个 .rgpj 里没有 logfile（剧本）".to_string())?;
+    if log_map.is_empty() {
+        return Err("工程里没有可用的剧本".into());
+    }
+    let mut final_order: Vec<String> = Vec::new();
+    for name in order {
+        if log_map.contains_key(name) && !final_order.iter().any(|x| x == name) {
+            final_order.push(name.clone());
+        }
+    }
+    let mut rest: Vec<String> = log_map
+        .keys()
+        .filter(|name| !final_order.iter().any(|x| x == *name))
+        .cloned()
+        .collect();
+    rest.sort();
+    final_order.extend(rest);
+    let obj = root
+        .as_object_mut()
+        .ok_or_else(|| "工程扩展无法解析，已停止保存".to_string())?;
+    let workshop = obj
+        .entry("_moworkshop")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .ok_or_else(|| "工程扩展无法解析，已停止保存".to_string())?;
+    workshop.insert(
+        "episodeOrder".into(),
+        serde_json::json!(final_order.clone()),
+    );
+    Ok((serialize_rgpj_value(&root)?, final_order))
+}
+
+/// 从 `.rgpj` 删除一集（连同该集的摸工坊扩展记录），至少保留一集。
+pub fn delete_episode(
+    text: &str,
+    episode: &str,
+) -> Result<(String, Vec<String>, bool), String> {
+    let mut root = parse_rgpj_value(text)?;
+    let log_map = root
+        .get("logfile")
+        .and_then(Value::as_object)
+        .cloned()
+        .ok_or_else(|| "这个 .rgpj 里没有 logfile（剧本）".to_string())?;
+    if !log_map.contains_key(episode) {
+        let current = ordered_episodes(&root, &log_map);
+        return Ok((text.to_string(), current, false));
+    }
+    if log_map.len() <= 1 {
+        return Err("至少保留一个剧本".into());
+    }
+    let remaining = ordered_episodes(&root, &log_map)
+        .into_iter()
+        .filter(|name| name != episode)
+        .collect::<Vec<_>>();
+    if let Some(log) = root.get_mut("logfile").and_then(Value::as_object_mut) {
+        log.remove(episode);
+    }
+    let mut clear_extension = false;
+    if let Some(workshop) = root.get_mut("_moworkshop").and_then(Value::as_object_mut) {
+        for key in ["conflictsByEpisode", "settingsByEpisode"] {
+            if let Some(map) = workshop.get_mut(key).and_then(Value::as_object_mut) {
+                map.remove(episode);
+            }
+        }
+        let empty_conflicts = workshop
+            .get("conflictsByEpisode")
+            .and_then(Value::as_object)
+            .is_some_and(|m| m.is_empty());
+        if empty_conflicts {
+            workshop.remove("conflictsByEpisode");
+        }
+        let empty_settings = workshop
+            .get("settingsByEpisode")
+            .and_then(Value::as_object)
+            .is_some_and(|m| m.is_empty());
+        if empty_settings {
+            workshop.remove("settingsByEpisode");
+        }
+        if workshop.contains_key("episodeOrder") {
+            workshop.insert(
+                "episodeOrder".into(),
+                serde_json::json!(remaining.clone()),
+            );
+        }
+        clear_extension = workshop.is_empty();
+    }
+    if clear_extension {
+        if let Some(obj) = root.as_object_mut() {
+            obj.remove("_moworkshop");
+        }
+    }
+    Ok((serialize_rgpj_value(&root)?, remaining, true))
+}
+
 /// 原版 `backup_file`：`<media_dir>/backup/<Name>.<时间戳>.rgpj`，最多保留 10 份。
 pub fn backup_rgpj(src: &Path, name: &str, stamp: &str) -> std::io::Result<PathBuf> {
     let dir = src
@@ -1433,6 +1571,27 @@ mod export_tests {
             "再导出不能加括号：{}",
             again
         );
+    }
+
+    #[test]
+    fn episode_order_extension_and_delete_roundtrip() {
+        let text = r#"{"config":{},"mediadef":{},"chartab":{},"logfile":{"乙":{"0":{"type":"blank"}},"甲":{"0":{"type":"blank"}},"丙":{"0":{"type":"blank"}}}}"#;
+        let (reordered, order) = reorder_episodes(
+            text,
+            &["丙".into(), "甲".into(), "乙".into(), "不存在".into()],
+        )
+        .unwrap();
+        assert_eq!(order, vec!["丙", "甲", "乙"]);
+        let imported = import_rgpj(&reordered, "x.rgpj", None).unwrap();
+        assert_eq!(imported.episodes, vec!["丙", "甲", "乙"]);
+        let (deleted, left, removed) = delete_episode(&reordered, "甲").unwrap();
+        assert!(removed);
+        assert_eq!(left, vec!["丙", "乙"]);
+        let imported = import_rgpj(&deleted, "x.rgpj", None).unwrap();
+        assert_eq!(imported.episodes, vec!["丙", "乙"]);
+        assert!(!delete_episode(text, "不存在").unwrap().2);
+        let one = r#"{"config":{},"mediadef":{},"chartab":{},"logfile":{"甲":{"0":{"type":"blank"}}}}"#;
+        assert!(delete_episode(one, "甲").is_err());
     }
 
     #[test]

@@ -33,7 +33,7 @@ fn execute() -> Result<(), String> {
             }
             "--port" | "--open" | "--frontend" | "--projects" | "--episode" | "--url"
             | "--media-root" | "--copy" | "--project" | "--args" | "--format" | "--dir"
-            | "--template-file" | "--out" => {
+            | "--template-file" | "--out" | "--tracks" => {
                 let v = it
                     .next()
                     .filter(|v| !v.starts_with("--"))
@@ -49,7 +49,7 @@ fn execute() -> Result<(), String> {
         }
     }
     if flags.contains_key("--help") || matches!(cmd.as_str(), "help" | "--help" | "-h") {
-        println!("摸工坊 · 无窗口工作流\n  tools | call <工具名> [--args JSON或@文件] | state | mcp [--url http://127.0.0.1:8787]\n  以上可加 --project 工程 [--episode 集名] [--projects 副本目录]；不指定工程时使用示例\n  validate | compile | export <工程> [--episode 集名] [--json] [--out 文件]\n  export --format rgl|rgl-echo|xml|json|csv|manifest|srt [--compat]\n  render <工程> [--episode 集名] [--projects 输出根目录] [--args JSON或@文件] 默认预检，传 generate:true 生成成片\n  relink <工程> [--media-root 素材目录，可重复] [--args JSON或@文件] [--copy 新副本名]\n  默认只查缺失；传 directories 搜索。提交需 choices、apply:true、ifRevision、--copy；绝不改原件。\n  示例：render 工程.rgpj --args '{{\"generate\":true,\"format\":\"mp4\",\"srt\":true}}'，PNG 用 format:png 和 start。\n  smart <UTF-8 稿件> --projects 目录 --args '{{\"name\":\"试映\",\"perEpisode\":200}}' [--template-file main.rgint]\n  先预览；再以相同参数加 planId 和 generate:true 新建多集 RGPJ，不覆盖。详见 tools 中的 smart_project。\n  call project_library --projects 目录：查 .rgpj；按 file 查剧集，传 readDoc:true 读指定 episode，不切稿。\n  episodes <工程.rgpj> | catalog | new <名称> [--dir 目录] | import-log <文件>\n  serve [目录] [--frontend 前端] [--projects 工程目录] [--open 工程] [--port 8787]\n  工程支持 .rgpj、.emprojects、.rgl、project.json 或工程目录。先 tools 读参数；mcp 默认本机 stdio；仅实际渲染时临时开启独立回环端口。\n  call character_rows 查角色表行号与版本；call batch_characters 默认预览，提交需 apply:true 和 ifRevision。\n  call voices 列出本机音源；call voice_plan 查待配音行；call synthesize 默认预检，generate:true 才生成 WAV。\n  单次 call 不保留内存编辑；多步编辑用 mcp，同一会话显式 save_project 新建副本。");
+        println!("摸工坊 · 无窗口工作流\n  tools | call <工具名> [--args JSON或@文件] | state | mcp [--url http://127.0.0.1:8787]\n  以上可加 --project 工程 [--episode 集名] [--projects 副本目录]；不指定工程时使用示例\n  validate | compile | export <工程> [--episode 集名] [--json] [--out 文件]\n  export --format rgl|rgl-echo|xml|json|csv|manifest|srt [--compat] [--tracks bg,am,ams,bb,bb_tx,bgm,se,voice]\n  render <工程> [--episode 集名] [--projects 输出根目录] [--args JSON或@文件] 默认预检，传 generate:true 生成成片\n  relink <工程> [--media-root 素材目录，可重复] [--args JSON或@文件] [--copy 新副本名]\n  默认只查缺失；传 directories 搜索。提交需 choices、apply:true、ifRevision、--copy；绝不改原件。\n  示例：render 工程.rgpj --args '{{\"generate\":true,\"format\":\"mp4\",\"srt\":true}}'，PNG 用 format:png 和 start。\n  smart <UTF-8 稿件> --projects 目录 --args '{{\"name\":\"试映\",\"perEpisode\":200}}' [--template-file main.rgint]\n  先预览；再以相同参数加 planId 和 generate:true 新建多集 RGPJ，不覆盖。详见 tools 中的 smart_project。\n  call project_library --projects 目录：查 .rgpj；按 file 查剧集，传 readDoc:true 读指定 episode，不切稿。\n  episodes <工程.rgpj> | catalog | new <名称> [--dir 目录] | import-log <文件>\n  serve [目录] [--frontend 前端] [--projects 工程目录] [--open 工程] [--port 8787]\n  工程支持 .rgpj、.emprojects、.rgl、project.json 或工程目录。先 tools 读参数；mcp 默认本机 stdio；仅实际渲染时临时开启独立回环端口。\n  call character_rows 查角色表行号与版本；call batch_characters 默认预览，提交需 apply:true 和 ifRevision。\n  call voices 列出本机音源；call voice_plan 查待配音行；call synthesize 默认预检，generate:true 才生成 WAV。\n  单次 call 不保留内存编辑；多步编辑用 mcp，同一会话显式 save_project 新建副本。");
         return Ok(());
     }
     let flag = |k: &str| flags.get(k).map(String::as_str);
@@ -262,11 +262,17 @@ fn execute() -> Result<(), String> {
             Ok(())
         }
         "export" => {
-            let data = call(
-                &h,
-                "export",
-                json!({"format":flag("--format").unwrap_or("rgl"),"compat":flag("--compat").is_some()}),
-            )?;
+            let mut args =
+                json!({"format":flag("--format").unwrap_or("rgl"),"compat":flag("--compat").is_some()});
+            if let Some(tracks) = flag("--tracks") {
+                let list: Vec<String> = tracks
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                args["tracks"] = json!(list);
+            }
+            let data = call(&h, "export", args)?;
             emit(if flag("--json").is_some() {
                 data.to_string()
             } else {

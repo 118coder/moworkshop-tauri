@@ -24,7 +24,8 @@
       ['互动', '<interactive:>:', 13, 'sep'],
       ['全局变声', '<全局:音效魔术=>', 9],
       ['自定义音效预设', '<音效预设:夜巡=机器人 强度=75 音高=-3 回声=20>', 8],
-      ['节奏音', '<全局:节奏音=>', 8, 'sep'],
+      ['节奏音', '<全局:节奏音=>', 8],
+      ['特效（可选目标）', '<fx:', 4, 'sep'],
       ['注释', '# ', 2],
     ],
     set: [
@@ -188,8 +189,44 @@
         if (action === 'settings') return paramsCtx(mode);
       }
     }
+    {
+      // 特效：<fx:种类=目标>:参数=值,…，例如 <特效:震屏=背景>:力度=16,时长=24；一路 Tab 选完特效/目标/参数。
+      if (/^<(?:fx|特效):$/u.test(up) && D === '') return { type: 'fx_kind' };
+      const ft = /^<(?:fx|特效):([A-Za-z][A-Za-z0-9_-]*)$/u.exec(up);
+      if (ft && D === '') return { type: 'fx_target', kind: ft[1] };
+      const fe = /^<(?:fx|特效):([A-Za-z][A-Za-z0-9_-]*)(?:[=＝]([^<>:：]+))?>:(.*)$/u.exec(up);
+      if (fe && D === '') {
+        const kind = fe[1], body = fe[3] || '';
+        const km = /(?:^|[,，])\s*([A-Za-z_][\w-]*)\s*[=＝]\s*$/u.exec(body);
+        if (km) return { type: 'fx_value', kind, key: km[1] };
+        const used = [...body.matchAll(/(?:^|[,，])\s*([A-Za-z_][\w-]*)\s*[=＝]/gu)].map((m) => m[1]);
+        if (!body.trim() || /[,，]\s*$/.test(body)) return { type: 'fx_param', kind, used };
+        if (/(?:^|[,，])\s*[A-Za-z_][\w-]*\s*[=＝]\s*[^,，\s]+$/u.test(body)) return { type: 'fx_next', kind, used };
+      }
+    }
     if (up === '<全局:音效魔术=' && D === '>') return { type: 'sound_fx' };
-    if (up === '<全局:节奏音=' && D === '>') return { type: 'sound_beat' };
+    {
+      // 节奏音：先选音效（内置或音效库 Audio 素材），再一路 Tab 每= → 值 → 下一个参数。
+      const sm = root.SoundMagic;
+      const bm = /^<全局\s*[:：]\s*节奏音\s*[=＝]\s*([\s\S]*)$/u.exec(up);
+      if (bm && D === '>') {
+        const inside = bm[1];
+        if (!inside) return { type: 'sound_beat' };
+        const km = /(?:^|\s)(每|首|间距|音高|音量|模式|句数)\s*[=＝]\s*$/u.exec(inside);
+        if (km) return { type: 'sound_beat_value', key: km[1], inside };
+        const nm = /^\s*("(?:[^"\\]|\\.)*"|[^\s,，"]+)([\s\S]*)$/u.exec(inside);
+        if (!nm) return null;
+        let name = nm[1];
+        if (name.startsWith('"')) { try { name = JSON.parse(name); } catch { return null; } }
+        if (!name || name === '关闭') return null;
+        const valid = !!sm && (sm.beats?.includes(name) || sm.beatNames?.().includes(name) || !!sm.parse?.('# 节奏音:' + sm.quote(name)));
+        if (!valid) return null;
+        const tail = nm[2].trim();
+        const tokens = tail ? tail.split(/\s+/) : [];
+        if (tokens.some((t) => !/^(?:每|首|间距|音高|音量|模式|句数)\s*[=＝]\s*\S+$/u.test(t))) return null;
+        return { type: 'sound_beat_next', used: tokens.map((t) => t.split(/[=＝]/)[0]), inside };
+      }
+    }
     if (NR('^<set:(@G@+)>:$').test(up) && D === '') {
       const k = up.match(NR('^<set:(@G@+)>:$'))[1];
       if (['am_dur_default', 'bb_dur_default', 'bg_dur_default', 'asterisk_pause', 'secondary_alpha', 'secondary_brightness'].includes(k)) return { type: 'am_dur' };
@@ -246,6 +283,15 @@
   }
 
   /* ============ 菜单项构建（对齐官方 init_snippets_options / bulid_menu_from_dict） ============ */
+  function fxEffects() {
+    const list = root.S?.perfCatalog?.effects || [];
+    return list.filter((e) => e && e.tag === 'fx' && e.kind && e.kind !== 'stop' && e.kind !== 'clear');
+  }
+  function fxFields(kind) {
+    const e = fxEffects().find((x) => x.kind === kind);
+    if (!e) return [];
+    return [...(e.macroParams || []), ...(e.params || [])].filter((p) => p && p.key);
+  }
   function menuItems(ctx) {
     const fixed = (key) => (S[key] || []).map((it) => ({ label: it[0], snippet: it[1], cpos: it[2], sep: it[3] === 'sep' }));
     const dyn = (labels, textFn, backFn) => labels.map((n) => ({ label: n, snippet: textFn(n), cpos: backFn(n) }));
@@ -281,17 +327,65 @@
       case 'interactive_next':
         return ivKeys(ctx.mode).filter(([, key]) => !ctx.used.includes(key))
           .map(([name, key]) => ({ label: '，' + name + '=', snippet: ',' + key + '=', cpos: key.length + 2 }));
+      case 'fx_kind':
+        return fxEffects().map((e) => ({ label: e.name || e.kind, snippet: e.kind, cpos: e.kind.length }));
+      case 'fx_target': {
+        const items = [{ label: '整屏（默认）', snippet: '>:', cpos: 2 }];
+        if (ctx.kind === 'shake') items.push({ label: '只震背景', snippet: '=background>:', cpos: 13 });
+        return items;
+      }
+      case 'fx_param': {
+        const used = ctx.used || [];
+        return fxFields(ctx.kind).filter((p) => !used.includes(p.key))
+          .map((p) => ({ label: (p.name || p.key) + '=', snippet: p.key + '=', cpos: p.key.length + 1 }));
+      }
+      case 'fx_next': {
+        const used = ctx.used || [];
+        return fxFields(ctx.kind).filter((p) => !used.includes(p.key))
+          .map((p) => ({ label: '，' + (p.name || p.key) + '=', snippet: ',' + p.key + '=', cpos: p.key.length + 2 }));
+      }
+      case 'fx_value': {
+        const f = fxFields(ctx.kind).find((p) => p.key === ctx.key);
+        let opts = [];
+        if (f?.options?.length) opts = f.options.map((o) => [String(o.label ?? o.value), String(o.value)]);
+        else {
+          const presets = { strength: ['16', '14', '20', '10'], dur: ['24', '30', '20', '12'], amount: ['0.8', '0.5', '1'], dir: ['xy', 'x', 'y'] };
+          const list = [...(presets[ctx.key] || [])];
+          if (f?.default != null && f.default !== '') list.unshift(String(f.default));
+          opts = [...new Set(list)].map((v) => [v, v]);
+        }
+        return opts.map(([label, value]) => ({ label, snippet: value, cpos: value.length }));
+      }
       case 'sound_fx': {
         const presets = Object.keys(root.SoundMagic?.presets || {}).filter((n) => n !== '原声');
         return presets.map((n) => ({ label: n, snippet: n, cpos: n.length + 1 }))
           .concat([{ label: '关闭变声', snippet: '关闭', cpos: 3 }]);
       }
       case 'sound_beat': {
-        const beats = (root.SoundMagic?.beats || []).filter((n) => n !== '关闭');
+        const sm = root.SoundMagic;
+        const beats = sm?.beatNames ? sm.beatNames() : (sm?.beats || []).filter((n) => n !== '关闭');
+        const q = (n) => (sm?.quote ? sm.quote(n) : n);
         const combo = '哒哒哒 每=3 首=3 模式=替换';
-        return beats.map((n) => ({ label: n, snippet: n, cpos: n.length + 1 }))
-          .concat([{ label: '静两句响一句（哒哒哒 每=3 首=3）', snippet: combo, cpos: combo.length + 1 },
-                   { label: '关闭节奏音', snippet: '关闭', cpos: 3 }]);
+        return beats.map((n) => { const snippet = q(n); return { label: n, snippet, cpos: snippet.length }; })
+          .concat([{ label: '静两句响一句（哒哒哒 每=3 首=3）', snippet: combo, cpos: combo.length },
+                   { label: '关闭节奏音', snippet: '关闭', cpos: 2 }]);
+      }
+      case 'sound_beat_value': {
+        const every = Math.max(1, Math.min(999, Number((/(?:^|\s)每\s*[=＝]\s*(\d+)/u.exec(ctx.inside || '') || [])[1]) || 3));
+        const vals = {
+          每: ['3', '2', '1', '4'],
+          首: [...new Set([Math.min(3, every), 1, 2, every])].filter((v) => v >= 1 && v <= every).map(String),
+          模式: ['替换', '叠加', '空白'],
+          间距: ['102', '80', '120', '160', '200'],
+          音高: ['0', '-3', '3', '-6', '6'],
+          音量: ['62', '40', '80', '100'],
+          句数: ['3', '5', '10', '0'],
+        }[ctx.key] || [];
+        return vals.map((v) => ({ label: v, snippet: v, cpos: v.length }));
+      }
+      case 'sound_beat_next': {
+        const keys = ['每', '首', '模式', '间距', '音高', '音量', '句数'];
+        return keys.filter((k) => !(ctx.used || []).includes(k)).map((k) => ({ label: k + '=', snippet: ' ' + k + '=', cpos: k.length + 2 }));
       }
       case 'am_dur': case 'tx_dur': case 'speed': case 'formula': case 'inline': case 'protocol':
       case 'bg_met': case 'tx_met': return fixed(ctx.type);
@@ -395,7 +489,7 @@
     [['save','save','保存工程','Ctrl+S'], ['undo','undo','撤销','Ctrl+Z'], ['redo','redo','重做','Ctrl+Y'],
       ['find','search','查找与替换','Ctrl+F'], ['tab','wand','插入指令或补全','Tab']],
     [['preview','play','在专业模式播放预览'], ['synth','volume','试听当前台词'], ['magic','sliders-horizontal','音效魔术与节奏音'], ['dub','audio-lines','打开配音台']],
-    [['exportpr','cut-list','导出 PR 剪辑点（XML）'], ['exportvideo','film','导出视频']],
+    [['exportpr','cut-list','导出 PR 工程（XML）'], ['exportvideo','film','导出视频']],
     [['asteriskAdd','star-add','添加语音合成星标'], ['asteriskDel','star-remove','移除语音合成星标'],
       ['intelImport','import','智能导入剧本']],
   ];

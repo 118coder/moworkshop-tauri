@@ -1587,17 +1587,105 @@ fn dynamic_bubble_target_dims(b: &BubbleState, img_w: f64, img_h: f64) -> (f64, 
     (width, height)
 }
 
+/// Premiere XML 可勾选导出的轨道分组 key（与前端 `data-exp-track` 对齐）。
+pub const PREMIERE_TRACK_KEYS: [&str; 8] = [
+    "bg", "am", "ams", "bb", "bb_tx", "bgm", "se", "voice",
+];
+
+/// Premiere XML 轨道选择：默认全选；`tracks` 只导出勾选的轨道分组。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PremiereTracks {
+    pub bg: bool,
+    pub am: bool,
+    pub ams: bool,
+    pub bb: bool,
+    pub bb_tx: bool,
+    pub bgm: bool,
+    pub se: bool,
+    pub voice: bool,
+}
+
+impl PremiereTracks {
+    pub fn all() -> Self {
+        Self {
+            bg: true,
+            am: true,
+            ams: true,
+            bb: true,
+            bb_tx: true,
+            bgm: true,
+            se: true,
+            voice: true,
+        }
+    }
+
+    /// 从 `["bg", "am", ...]` 解析；未知 key 或空列表返回可展示给用户的错误。
+    pub fn from_keys(keys: &[String]) -> Result<Self, String> {
+        if keys.is_empty() {
+            return Err("至少要选择一条要导出的轨道".into());
+        }
+        let mut sel = Self {
+            bg: false,
+            am: false,
+            ams: false,
+            bb: false,
+            bb_tx: false,
+            bgm: false,
+            se: false,
+            voice: false,
+        };
+        for key in keys {
+            match key.trim().to_ascii_lowercase().as_str() {
+                "bg" => sel.bg = true,
+                "am" => sel.am = true,
+                "ams" => sel.ams = true,
+                "bb" => sel.bb = true,
+                "bb_tx" => sel.bb_tx = true,
+                "bgm" => sel.bgm = true,
+                "se" => sel.se = true,
+                "voice" => sel.voice = true,
+                other => {
+                    return Err(format!(
+                        "不支持的轨道：{}（可用：{}）",
+                        other,
+                        PREMIERE_TRACK_KEYS.join(", ")
+                    ))
+                }
+            }
+        }
+        Ok(sel)
+    }
+}
+
 /// Premiere Pro / FCP7 多轨 `xmeml version="4"` 导出（对齐回声工坊 `trpg_generator_xml`）。
 ///
 /// 导出结构：
 /// - 视频轨：BG（背景）→ Am1..AmN / AmS（立绘+曲线关键帧）→ Bb / Bb_text / BbS / BbS_text（气泡底图与 Targeted 文字轨）；
 /// - 音频轨：BGM / SE / Voice（Stereo 48kHz）；
-/// - `force_split_clip` 为真时在每个剧本小节断点处切分背景/常驻剪辑，为假时合并连续相同条目。
+/// - `force_split_clip` 为真时在每个剧本小节断点处切分背景/常驻剪辑，为假时合并连续相同条目；
+/// - `tracks` 控制只发出哪些轨道分组；不勾选的分组不会生成轨道。
 pub fn export_premiere_xml_with_options(
     project: &Project,
     timeline: &Timeline,
     root: Option<&str>,
     force_split_clip: bool,
+) -> String {
+    export_premiere_xml_with_tracks(
+        project,
+        timeline,
+        root,
+        force_split_clip,
+        &PremiereTracks::all(),
+    )
+}
+
+/// 可选择轨道分组的 Premiere XML 导出。
+pub fn export_premiere_xml_with_tracks(
+    project: &Project,
+    timeline: &Timeline,
+    root: Option<&str>,
+    force_split_clip: bool,
+    tracks: &PremiereTracks,
 ) -> String {
     let fps = u64::from(timeline.fps.max(1));
     let canvas_w = u64::from(timeline.width.max(1));
@@ -1636,6 +1724,7 @@ pub fn export_premiere_xml_with_options(
 
     let breakpoints = timeline_breakpoints(timeline, &real_segs);
 
+    if tracks.bg {
     // 1. 背景轨 BG
     // Echo OutputType.parse_timeline_anime：BG 只在换背景时断开；force_split_clip
     // 打开后才会在每个小节断点额外切开（常驻层同理）。
@@ -1705,7 +1794,9 @@ pub fn export_premiere_xml_with_options(
     if !bg_clips.is_empty() {
         bg_track = Some(wrap_video_track(false, &bg_clips));
     }
+    }
 
+    if tracks.am {
     // 2. 角色立绘轨（动态槽位 Am1..N + 常驻 AmS）
     // slot 是内核写入的回声槽位下标（0 -> Am1），不能用 Vec 枚举顺序，互动模式可能重排。
     let max_dyn_sprites = real_segs
@@ -1779,7 +1870,9 @@ pub fn export_premiere_xml_with_options(
             Some(wrap_video_track(false, &clips))
         });
     }
+    }
 
+    if tracks.ams {
     // 常驻立绘 AmS1…AmS8：每个常驻槽位独立成轨（同一槽位连续同名片段可合并）。
     let max_ams_slots = real_segs
         .iter()
@@ -1850,7 +1943,9 @@ pub fn export_premiere_xml_with_options(
             Some(wrap_video_track(false, &ams_clips))
         });
     }
+    }
 
+    if tracks.bb || tracks.bb_tx {
     // 3. 气泡底图轨 Bb/BbS 与目标文字轨 Bb_text/BbS_tx
     // 动态气泡合成一组；常驻气泡按 BbS1…BbS8 每槽位各自独立成组。
     let max_bbs_slots = real_segs
@@ -1948,7 +2043,7 @@ pub fn export_premiere_xml_with_options(
             };
             let (bhz, bvt) =
                 pr_center_arg(b.x, b.y, clip_w, clip_h, center_scale, sw, sh);
-            if has_image {
+            if tracks.bb && has_image {
                 let bb_url = pr_pathurl(root, &b.image);
                 let fid = if dynamic_nine {
                     file_id_for(&format!(
@@ -1981,6 +2076,7 @@ pub fn export_premiere_xml_with_options(
                     &[],
                 ));
             }
+            if tracks.bb_tx {
             let plain = crate::richtext::plain_text(&b.text);
             let tx_name = if b.header.is_empty() {
                 plain.clone()
@@ -2014,6 +2110,7 @@ pub fn export_premiere_xml_with_options(
                 &label,
                 &[],
             ));
+            }
         }
         let mut tracks = Vec::new();
         if !bb_bg_clips.is_empty() {
@@ -2027,6 +2124,7 @@ pub fn export_premiere_xml_with_options(
         } else {
             bb_tracks = tracks;
         }
+    }
     }
 
     // 按扩展后的图层顺序从下到上发出视频轨；zorder 里没写的层不导出（同 Echo ExportXML）。
@@ -2108,7 +2206,8 @@ pub fn export_premiere_xml_with_options(
         }
     }
 
-    if video_tracks.is_empty() {
+    let all_video_selected = tracks.bg && tracks.am && tracks.ams && tracks.bb && tracks.bb_tx;
+    if video_tracks.is_empty() && all_video_selected {
         let mut fallback = Vec::new();
         for (i, seg) in real_segs.iter().enumerate() {
             let cid = format!("clip{}", i);
@@ -2138,6 +2237,7 @@ pub fn export_premiere_xml_with_options(
     // 内核 `Timeline.audio` 是 Echo 音频列（媒体名→SE、路径→Voice、星标 delay、
     // BGM_queue 延后生效）的真值；旧编译产物没有该字段时回退到场景/剧本解析。
     let audio_events = timeline_audio_events(timeline, &real_segs);
+    if tracks.bgm {
     let bgm_runs: Vec<(String, u64, u64)> = if audio_events
         .iter()
         .any(|e| e.kind.eq_ignore_ascii_case("bgm"))
@@ -2205,6 +2305,7 @@ pub fn export_premiere_xml_with_options(
     }
     if !bgm_clips.is_empty() {
         audio_tracks.push(wrap_audio_track(&bgm_clips));
+    }
     }
 
     let mut se_clips = Vec::new();
@@ -2295,13 +2396,15 @@ pub fn export_premiere_xml_with_options(
                 .map(|m| m.name.as_str())
                 .unwrap_or(trimmed);
             if is_voice {
+                if tracks.voice {
                 let fid = file_id_for(&format!("voice:{}:{}", raw_ref, url));
                 let cid = next_clip_id("Voice_clip");
                 let label = media_label_color(project, lookup_name, "Violet");
                 voice_clips.push(xml_audio_clip(
                     &cid, &fid, &clip_name, &url, fps, start, end, &label,
                 ));
-            } else {
+                }
+            } else if tracks.se {
                 let fid = file_id_for(&format!("se:{}:{}", raw_ref, url));
                 let cid = next_clip_id("SE_clip");
                 let label = media_label_color(project, lookup_name, "Yellow");
@@ -2407,13 +2510,15 @@ pub fn export_premiere_xml_with_options(
                 .map(|m| m.name.as_str())
                 .unwrap_or(trimmed);
             if is_voice {
+                if tracks.voice {
                 let fid = file_id_for(&format!("voice:{}:{}", raw_ref, url));
                 let cid = next_clip_id("Voice_clip");
                 let label = media_label_color(project, lookup_name, "Violet");
                 voice_clips.push(xml_audio_clip(
                     &cid, &fid, &clip_name, &url, fps, start, end, &label,
                 ));
-            } else {
+                }
+            } else if tracks.se {
                 let fid = file_id_for(&format!("se:{}:{}", raw_ref, url));
                 let cid = next_clip_id("SE_clip");
                 let label = media_label_color(project, lookup_name, "Yellow");
@@ -2424,8 +2529,12 @@ pub fn export_premiere_xml_with_options(
         }
     }
     }
-    audio_tracks.push(wrap_audio_track(&se_clips));
-    audio_tracks.push(wrap_audio_track(&voice_clips));
+    if tracks.se {
+        audio_tracks.push(wrap_audio_track(&se_clips));
+    }
+    if tracks.voice {
+        audio_tracks.push(wrap_audio_track(&voice_clips));
+    }
 
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
@@ -3064,5 +3173,84 @@ mod tests {
         let voice = clip_block(&xml, "<name>v1.wav</name>");
         assert!(voice.contains("Voice_clip_"), "{voice}");
         assert!(voice.contains("<start>3</start>"), "{voice}");
+    }
+
+    #[test]
+    fn premiere_xml_track_selection_filters_groups() {
+        let mut p = project_of(
+            "<background>:BG_Street\n\
+             <animation>:Persp\n\
+             <bubble>:PB(\"\",\"常驻\")\n\
+             <BGM>:M\n\
+             [A]:第一句{'@/voice/v1.wav';*20}{SE1}\n",
+        );
+        p.source.root = Some("C:\\Workshop\\Proj".into());
+        p.media = crate::media::parse_media_def(
+            "BG_Street = Background(filepath='@/bg/street.png',pos=(0,0))\n\
+             Persp = Animation(filepath='@/sp/p.png',pos=(100,100))\n\
+             AAnim = Animation(filepath='@/sp/a.png',pos=(300,100))\n\
+             PB = Bubble(filepath='@/bb/pb.png',pos=(1450,40),mt_pos=(10,10))\n\
+             Bub = DynamicBubble(filepath='@/bb/dyn.png',pos=(100,800),mt_pos=(50,50),mt_end=(250,150))\n\
+             M = BGM(filepath='@/bgm.mp3',loop=True)\n\
+             SE1 = Audio(filepath='@/se.wav')",
+        )
+        .unwrap();
+        p.characters = crate::media::parse_char_table_tsv(
+            "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n\
+             A\tdefault\tAAnim\tBub\t\t0\t0",
+        )
+        .unwrap();
+        let tl = crate::timeline::compile(&p, &mut Diagnostics::default());
+
+        let by_keys = |keys: &[&str]| {
+            let owned: Vec<String> = keys.iter().map(|s| s.to_string()).collect();
+            let sel = PremiereTracks::from_keys(&owned).unwrap();
+            export_premiere_xml_with_tracks(&p, &tl, p.source.root.as_deref(), false, &sel)
+        };
+        let all = export_premiere_xml_with_options(&p, &tl, p.source.root.as_deref(), false);
+        let same = by_keys(&["bg", "am", "ams", "bb", "bb_tx", "bgm", "se", "voice"]);
+        assert_eq!(all, same, "全选轨道必须与历史默认导出完全一致");
+
+        let bg_only = by_keys(&["bg"]);
+        assert!(bg_only.contains("BG_clip_"));
+        for needle in ["AM_clip_", "AmS", "Bb", "BGM_clip_", "SE_clip_", "Voice_clip_"] {
+            assert!(!bg_only.contains(needle), "只选背景时不应出现 {needle}");
+        }
+        assert_eq!(bg_only.matches("<track TL.SQTrackShy=\"0\"").count(), 1);
+        assert_eq!(bg_only.matches("<track TL.SQTrackAudio").count(), 0);
+
+        let sprites = by_keys(&["am"]);
+        assert!(sprites.contains("AM_clip_"));
+        assert!(!sprites.contains("BG_clip_"));
+        assert!(!sprites.contains("Bb"));
+        assert_eq!(sprites.matches("<track TL.SQTrackShy=\"0\"").count(), 1);
+        assert_eq!(sprites.matches("<track TL.SQTrackAudio").count(), 0);
+
+        let bubble_text = by_keys(&["bb_tx"]);
+        assert!(bubble_text.contains("Bb_tx_"));
+        assert!(bubble_text.contains("BbS1_tx_"));
+        assert!(!bubble_text.contains("Bb_clip_"));
+        assert!(!bubble_text.contains("BG_clip_"));
+
+        let audio = by_keys(&["bgm", "se", "voice"]);
+        assert!(audio.contains("BGM_clip_"));
+        assert!(audio.contains("SE_clip_"));
+        assert!(audio.contains("Voice_clip_"));
+        assert_eq!(
+            audio.matches("<track TL.SQTrackShy=\"0\"").count(),
+            0,
+            "只选音频时不应回退生成视频轨"
+        );
+        assert_eq!(audio.matches("<track TL.SQTrackAudio").count(), 3);
+
+        let bgm_only = by_keys(&["bgm"]);
+        assert!(bgm_only.contains("BGM_clip_"));
+        assert_eq!(bgm_only.matches("<track TL.SQTrackAudio").count(), 1);
+        assert!(!bgm_only.contains("SE_clip_") && !bgm_only.contains("Voice_clip_"));
+
+        assert!(PremiereTracks::from_keys(&[]).is_err());
+        assert!(PremiereTracks::from_keys(&["unknown".into()]).is_err());
+        let partial = PremiereTracks::from_keys(&["BG".into(), " am ".into()]).unwrap();
+        assert!(partial.bg && partial.am && !partial.ams && !partial.bgm);
     }
 }

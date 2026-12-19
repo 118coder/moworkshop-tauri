@@ -230,8 +230,8 @@
     try {
       MW.CommandZh.bind($('#commandLanguage'));
       const [r, dictionary] = await Promise.all([MW.api.bootstrap(), MW.api.perfCatalog().catch(()=>null)]);
-      if (dictionary) MW.CommandZh.install(dictionary);
-      else MW.toast('演出目录加载失败，部分指令暂时显示原文', 'warn');
+      if (dictionary) { MW.CommandZh.install(dictionary); MW.S.perfCatalog = dictionary; }
+      else { MW.S.perfCatalog = null; MW.toast('演出目录加载失败，部分指令暂时显示原文', 'warn'); }
       MW.S.server=r.server;
       MW.S.catalog=r.catalog;
       MW.S.projects=r.projects||[];
@@ -247,6 +247,7 @@
       MW.S.source = r.source || null;
       MW.S.mediaSource = r.source?.path || null;
       MW.S.episodes = r.episodes || [];
+      MW.S.localBundle = null;
       MW.S.ready = true;
       MW.Home.enter();
 

@@ -30,6 +30,7 @@ for (const [line,zh] of [
   ['<particle>:snow_m,amount','<粒子>:中雪,数量'],
   ['<particle>:snow_m,amount=110,layer=back','<粒子>:中雪,数量=110,图层=立绘后面'],
   ['<fx>:film,amount=0.7','<特效>:老电影,强度=0.7'],
+  ['<fx:shake=background>:strength=16,dur=24','<特效:震屏=背景>:力度=16,时长=24'],
   ['<camera>:push,amount=1.3','<镜头>:推近,倍率=1.3'],
   ['<at>:30,hold=40,track=1','<定时>:30,时长=40,轨道=1'],
   ['<particle>:stop,sakura','<粒子>:停止粒子,樱花'],

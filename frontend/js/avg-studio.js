@@ -138,7 +138,7 @@
   let mirrorRAF = 0, renderRAF = 0, paintedBlocks=[];
   let avgLogs = [];
   let built = false, cardView=null, revealBlock=false;
-  let followLineNo = 0, pendingFollow = 0;
+  let followLineNo = 0, pendingFollow = 0, previewRange = null;
   // 只滚动目标所在的窗格。浏览器 scrollIntoView 还会带动外层工作区。
   function revealIn(box,row,horizontal=false){
     if(!row||!box)return;
@@ -200,10 +200,12 @@
     }
 
     // #s 保留为上级剧本。每次切背景都新起一段，不按字数或行数切分。
+    // 拖入转场后会在两句之间重铺当前背景（<transition> + 同景 <background>）；
+    // 同景重铺不是新场景，留在当前片段里，避免把后面的卡片切走、让刚插入的转场看起来跑到段尾。
     // 连续分段标记和紧随其后的背景合并，手动标题优先；开头的注释随首段。
     fragments = [];
     for (const ch of chapters) {
-      let start=ch.start, title='', count=0, content=false, manual=false;
+      let start=ch.start, title='', count=0, content=false, manual=false, lastBg='';
       const push=end=>{
         count++;
         fragments.push({id:`fr-${ch.id}-${start}`,chapterId:ch.id,
@@ -215,10 +217,16 @@
         const line=/^[〈<＜《]/.test(raw)?MW.CommandZh.read(raw):raw;
         const marker=line.match(/^#\s*mw-fragment(?:\s+(.*))?$/i);
         const scene=/^<background>(?:<[^>]*>)?:/i.test(line);
-        if(marker || scene){
-          if(content){push(n-1);start=n;title='';manual=false;content=false;}
+        const sceneTarget=scene?String(MW.parseLine(line).target||'').trim().toLowerCase():'';
+        const sameScene=!!scene && content && !!sceneTarget && sceneTarget===lastBg;
+        if(marker || (scene && !sameScene)){
+          if(content){push(n-1);start=n;title='';manual=false;content=false;lastBg='';}
           if(marker){manual=true;title=marker[1]||title;continue;}
           if(!manual || !title)title=String(MW.AvgTools.sceneTitle(MW.parseLine(line).target)||'场景').slice(0,24);
+          lastBg=sceneTarget;
+        } else if(sameScene){
+          lastBg=sceneTarget;
+          content=true;
         }
         if(!scene && !line.startsWith('#'))content=true;
       }
@@ -290,6 +298,78 @@
     return !!(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable) && el.closest && el.closest('#avgStudio'));
   }
 
+  /* ---------------- 试播（右侧预览，只播当前选择的本段） ---------------- */
+  function activeBlockTab() {
+    const tab = A.openTabs.find((t) => t.id === A.activeTabId);
+    if (tab) return tab;
+    if (A.fragmentId) return { kind: 'fragment', id: A.fragmentId };
+    if (A.chapterId) return { kind: 'chapter', id: A.chapterId };
+    return null;
+  }
+  function blockInActiveTab(b) {
+    if (!b) return false;
+    const tab = activeBlockTab();
+    if (tab?.kind === 'fragment') return b.fragmentId === tab.id;
+    if (tab?.kind === 'chapter') return b.chapterId === tab.id;
+    return !A.fragmentId || b.fragmentId === A.fragmentId;
+  }
+  function activeSegmentRange() {
+    let fromLine = 1, toLine = Math.max(1, (S.doc?.rgl || '').split('\n').length);
+    const tab = activeBlockTab();
+    if (tab?.kind === 'fragment') {
+      const f = fragmentOf(tab.id);
+      if (f) { fromLine = f.start; toLine = f.end; }
+    } else if (tab?.kind === 'chapter') {
+      const ch = chapterOf(tab.id);
+      if (ch) { fromLine = ch.start; toLine = ch.end; }
+    }
+    const segs = (S.tl?.segments || []).filter((s) => s.frames > 0 && s.line >= fromLine && s.line <= toLine);
+    if (!segs.length) return null;
+    return { from: Math.min(...segs.map((s) => s.start)), to: Math.max(...segs.map((s) => s.end)), fromLine, toLine };
+  }
+  function previewIsOn() { return !!(S.mode === 'avg' && S.playing && A.preview.playing && !A.debug && !A.perfFullscreen); }
+  function previewLineText(b) {
+    if (!b) return '';
+    return b.parsed?.cmd === 'compose' ? b.text : b.raw.trimStart().startsWith('<') ? MW.CommandZh.show(b.raw) : b.text || b.raw;
+  }
+  function paintPreviewCaption(line) {
+    if (!previewEl) return;
+    const b = blockByLine(line); if (!b) return;
+    const title = previewEl.querySelector('.avg-prev-sub b'), text = previewEl.querySelector('.avg-prev-sub p');
+    if (title) title.textContent = b.title || '';
+    if (text) text.textContent = previewLineText(b);
+  }
+  function syncPreviewPlayBtn() {
+    const btn = blocksEl?.querySelector('#avgPreviewPlay');
+    const playing = previewIsOn();
+    if (btn) {
+      btn.innerHTML = `${MW.Atelier.svg(playing ? 'pause' : 'play')}${playing ? '暂停试播' : '试播'}`;
+      btn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+      btn.title = playing ? '暂停右侧画面试播（当前本段）' : '在右侧画面试播当前本段';
+    }
+    const st = previewEl?.querySelector('#avgSyncStatus');
+    if (st && !A.debug) st.textContent = playing ? '试播中' : '预览就绪';
+  }
+  function startPreviewPlayback() {
+    if (A.debug) setDebug(false);
+    if (A.perfFullscreen) setPerf(false);
+    const range = activeSegmentRange();
+    if (!range) return MW.toast('当前本段没有可播放的画面', 'warn');
+    previewRange = range;
+    A.preview.playing = true;
+    S.time = clamp(range.from, 0, Math.max(0, (S.tl?.totalFrames || 1) - 1));
+    MW.Stage?.invalidate?.();
+    MW.Stage?.draw?.(S.time);
+    MW.play();
+    syncPreviewPlayBtn();
+    paintAvgFollow();
+  }
+  function togglePreviewPlayback() {
+    if (S.playing && previewIsOn()) { MW.pause(); return; }
+    if (S.playing && S.mode === 'avg' && !A.debug && !A.perfFullscreen) { MW.pause(); return; }
+    startPreviewPlayback();
+  }
+
   /* ---------------- 剧本跟随播放（AVG 卡片） ---------------- */
   function followEnabled() { return MW.FollowPlay?.on !== false; }
   function avgFollowReady() {
@@ -322,24 +402,14 @@
   function followPlayback(line) {
     line = Number(line) || 0;
     if (!line || !avgFollowReady()) return;
+    followLineNo = line;
     const b = blockByLine(line);
-    if (!b || (chapterOf(b.chapterId) || {}).disabled) return;
-    const tab = A.openTabs.find(t => t.id === A.activeTabId);
-    const inTab = tab && (tab.kind === 'chapter' ? tab.id === b.chapterId : tab.id === b.fragmentId);
-    if (!inTab) {
-      followLine(b);
-      pendingFollow = b.id; revealBlock = false; followLineNo = line;
-      renderSoon();
-      return;
-    }
+    // 只跟随当前选择的本段：不自动切换页签，播放到别的片段时不抢视图。
+    if (!b || !blockInActiveTab(b) || (chapterOf(b.chapterId) || {}).disabled) { paintAvgFollow(); return; }
     const list = $('.avg-block-list', blocksEl);
     const row = list && list.querySelector(`[data-blk="${b.id}"]`);
-    if (!row) {
-      pendingFollow = b.id; revealBlock = false; followLineNo = line;
-      renderSoon();
-      return;
-    }
-    pendingFollow = 0; followLineNo = line;
+    if (!row) { paintAvgFollow(); return; }
+    pendingFollow = 0;
     scrollFollowAvg(list, row);
     paintAvgFollow();
   }
@@ -464,7 +534,7 @@
         <span class="sp"></span>
         ${continuous ? '<button data-avg-act="cont-exit">结束连写</button>' : '<button id="swCompose" title="选择人物，一次写多句">写对白</button>'}
         <button data-avg-act="insert" data-avg-write="1" title="Tab · 插入卡片">＋ 插入</button>
-        <button data-avg-act="debug" title="Ctrl+Enter 从这里试播">${MW.Atelier.svg('play')}试播</button>
+        <button id="avgPreviewPlay" data-avg-act="preview" aria-pressed="false" title="在右侧画面试播当前本段">${MW.Atelier.svg('play')}试播</button>
         <details id="swMore"><summary aria-label="更多视图与快捷键">${MW.Atelier.svg('more')}</summary><div>
           ${VIEWS.slice(2).map(v=>`<button data-view="${v.id}" aria-pressed="${A.view===v.id}">${v.name} 预览</button>`).join('')}
           <button data-avg-act="layout" title="Alt+L 切换布局">${A.layout === 'advanced' ? '切到基础布局' : '切到高级布局'}</button>
@@ -493,6 +563,7 @@
     }
     paintedBlocks=blocks;cardView=key;revealBlock=false;
     syncAvgFollowBtn();
+    syncPreviewPlayBtn();
     paintAvgFollow();
   }
 
@@ -509,13 +580,11 @@
       const contNext = A.view === 'card' && prev && prev.kind === b.kind
         && b.kind === 'dialog' && prev.speaker && prev.speaker === b.speaker && prev.title === b.title ? 'cont-next' : '';
       if (A.view === 'text') {
+        // 源码视图就是对应剧本的 RGL 原文：每行都能直接改，写回同一行真实剧本。
         return `<div class="avg-blk-text ${sel ? 'selected' : ''}" data-blk="${esc(b.id)}" data-line="${b.line}" tabindex="0" role="option" aria-selected="${sel}">
           <span class="bt-kind">${esc(KIND_LABEL[b.kind] || b.kind)}</span>
-          ${b.kind === 'dialog' || b.kind === 'narration'
-            ? `<input class="bt-input" data-edit="${b.line}" value="${esc(b.text)}" aria-label="第 ${b.line} 行正文" ${A.debug ? 'readonly' : ''}>`
-            : b.kind === 'raw'
-              ? `<input class="bt-input" data-edit-raw="${b.line}" value="${esc(b.raw)}" aria-label="第 ${b.line} 行原文" ${A.debug ? 'readonly' : ''}>`
-            : `<code>${esc(b.parsed?.cmd==='compose'?'演出模板 · '+b.text:MW.CommandZh.show(b.raw))}</code>`}</div>`;
+          <input class="bt-input bt-raw" data-avg-raw="${b.line}" value="${esc(MW.CommandZh.show(b.raw))}" aria-label="第 ${b.line} 行剧本源码" title="第 ${b.line} 行剧本源码：回车或失焦写回剧本" spellcheck="false" ${A.debug ? 'readonly' : ''}>
+        </div>`;
       }
       const header = MW.ScriptCard.headerHTML(b.model || b, {
         time: fmtTime(b.start, S.tl ? S.tl.fps : 30),
@@ -601,7 +670,7 @@
   /* ---------------- 预览：复用舞台 canvas ---------------- */
   function renderPreviewChrome() {
     const b = blockOf(A.preview.blockId) || blockByLine(S.selection.line);
-    previewEl.innerHTML = `<div class="avg-head"><b>预览</b><span class="sp"></span>${A.debug?'':'<button id="swTrace" title="临时跳过一条指令，对照同帧画面">画面反查</button>'}<span id="avgSyncStatus">${A.debug ? '调试快照' : '预览就绪'}</span></div>
+    previewEl.innerHTML = `<div class="avg-head"><b>预览</b><span class="sp"></span>${A.debug?'':'<button id="swTrace" title="临时跳过一条指令，对照同帧画面">画面反查</button>'}<span id="avgSyncStatus">${A.debug ? '调试快照' : previewIsOn() ? '试播中' : '预览就绪'}</span></div>
       <div class="avg-preview-stage"><canvas id="avgMirror" width="960" height="540" class="avg-prev-canvas" title="点击查看影响画面的指令" aria-label="舞台画面镜像"></canvas></div>
       <div class="avg-prev-sub"><b>${b ? esc(b.title) : '未选中'}</b><p>${b ? esc(b.parsed?.cmd==='compose' ? b.text : b.raw.trimStart().startsWith('<') ? MW.CommandZh.show(b.raw) : b.text || b.raw) : esc(EMPTY.preview)}</p>
       <span class="avg-badge">${esc(fmtTime(S.time, S.tl ? S.tl.fps : 30))}</span>
@@ -778,10 +847,62 @@
   }
 
   /* ---------------- 插入菜单 / 右键菜单 ---------------- */
-  function openInsertMenu(x, y) {
+  function insertGap(afterLine, text, label) {
+    closeMenus();
+    return MW.insertLine(afterLine, text, label).then(() => {
+      MW.AVG.enter();
+      MW.selectLine(afterLine + 1, { seek: false });
+    });
+  }
+  function gapContextInfo(x, y) {
+    const list = blocksEl.querySelector('.avg-block-list');
+    if (!list) return null;
+    const cards = [...list.querySelectorAll('[data-blk]')];
+    if (!cards.length) {
+      const last = blocks.length ? blocks[blocks.length - 1].line : 0;
+      return { list, afterLine: last };
+    }
+    let before = null, after = null;
+    for (const el of cards) {
+      const r = el.getBoundingClientRect();
+      if (y < r.top) { before = el; break; }
+      if (y <= r.bottom) {
+        if (y < r.top + r.height / 2) before = el; else after = el;
+        break;
+      }
+      after = el;
+    }
+    const below = before && blockByLine(Number(before.dataset.line));
+    const above = after && blockByLine(Number(after.dataset.line));
+    const afterLine = below ? below.line - 1 : (above ? above.line : (blocks.length ? blocks[blocks.length - 1].line : 0));
+    return { list, before: below || null, after: above || null, afterLine };
+  }
+  function openGapMenu(x, y, afterLine) {
+    const rows = MW.lines();
+    let speaker = '';
+    for (let i = Math.min(afterLine, rows.length) - 1; i >= 0; i--) {
+      const p = MW.parseLine(rows[i]);
+      if (p.speakers?.[0]?.name) { speaker = p.speakers[0].name; break; }
+    }
+    if (!speaker) for (let i = Math.max(0, afterLine); i < rows.length; i++) {
+      const p = MW.parseLine(rows[i]);
+      if (p.speakers?.[0]?.name) { speaker = p.speakers[0].name; break; }
+    }
+    if (!speaker) speaker = firstCast();
+    const bg = (S.summary?.mediaByType?.Background || [])[0] || 'black';
+    const items = [
+      { label: '在此处插入台词', icon: 'bubble', action: () => insertGap(afterLine, `[${speaker}]:新台词`, '插入台词') },
+      { label: '插入背景切换', icon: 'image', action: () => insertGap(afterLine, `<background>:${bg}`, '插入背景') },
+      { label: '插入演出/指令…', icon: 'wand', action: () => openInsertMenu(x, y, { afterLine }) },
+    ];
+    if (MW.showContext) MW.showContext(x, y, items);
+    else showMenu(x, y, items.map((it) => ({ label: it.label, run: it.action })));
+  }
+  function openInsertMenu(x, y, opts = {}) {
     if (A.debug) return MW.toast('调试快照中：写操作已禁用', 'warn');
     closeMenus();
-    insertMenu = { x: clamp(x || 260, 8, Math.max(8, window.innerWidth - 900)), y: clamp(y || 180, 8, Math.max(8, window.innerHeight - 340)), col: 0, row: 0, q: '' };
+    const at = opts && Number.isInteger(opts.afterLine) ? opts.afterLine : null;
+    insertMenu = { x: clamp(x || 260, 8, Math.max(8, window.innerWidth - 900)), y: clamp(y || 180, 8, Math.max(8, window.innerHeight - 340)), col: 0, row: 0, q: '', at };
     drawInsertMenu();
   }
   function drawInsertMenu() {
@@ -810,10 +931,13 @@
   function doInsert(ci, ri) {
     const item=insertMenu?.cols[ci]?.items[ri];
     if (!item) return;
-    const anchor = blockByLine(S.selection.line) || blockOf(A.anchor || A.preview.blockId);
+    const gapAt = insertMenu && Number.isInteger(insertMenu.at) ? insertMenu.at : null;
+    const anchor = gapAt != null
+      ? (blockByLine(gapAt) || blockByLine(gapAt + 1) || blockOf(A.anchor || A.preview.blockId))
+      : (blockByLine(S.selection.line) || blockOf(A.anchor || A.preview.blockId));
     // 无锚点（未按行选中、刚进 AVG 等）时插到开头，绝不回退到末行——
     // 否则「在开头加指令」会被插到剧本末尾并跳过去。
-    const anchorLine = anchor ? anchor.line : 0;
+    const anchorLine = gapAt != null ? gapAt : anchor ? anchor.line : 0;
     if (item.act==='exp' || item.act==='pos') {
       closeMenus();if (!anchor?.parsed.speakers?.length) return MW.toast('先点一句对白','warn');
       if(item.act==='exp')MW.CharStage.openCharStudio(anchor.parsed.speakers[0].name);
@@ -963,6 +1087,7 @@
     if (!!on === !!A.debug) return;
     if (on) {
       debugSnapshot = { line:S.selection.line,time:S.time,view: A.view, layout: A.layout, selected: A.selected.slice(), tab: A.activeTabId, blockId: A.preview.blockId, label: ($('#avgModeLabel') || {}).textContent };
+      A.preview.playing = false; previewRange = null;
       A.debug = true; A.perfFullscreen = false; MW.play();
       avgLogs = [`[debug] 进入快照 · ${Date.now()}`, `[debug] 段落 ${A.chapterId || '-'} / ${A.fragmentId || '-'}`];
       MW.toast('调试运行：剧本已快照隔离，写操作禁用，Esc 停止');
@@ -1230,6 +1355,7 @@
       if (act) {
         const k = act.dataset.avgAct;
         if (k === 'insert') { const r = act.getBoundingClientRect(); openInsertMenu(r.left, r.bottom + 4); }
+        else if (k === 'preview') togglePreviewPlayback();
         else if (k === 'debug') setDebug(!A.debug);
         else if (k === 'debug-stop') setDebug(false);
         else if (k === 'layout') setLayout(A.layout === 'advanced' ? 'basic' : 'advanced');
@@ -1251,13 +1377,13 @@
       if (blk && !e.target.matches('input,textarea,button,summary,pre')) selectBlock(blk.dataset.blk, { add: e.ctrlKey || e.metaKey, range: e.shiftKey });
     });
     blocksEl.addEventListener('focusin',e=>{
-      const line=Number(e.target.dataset.edit||e.target.dataset.editRaw);if(!line)return;
+      const line=Number(e.target.dataset.edit||e.target.dataset.editRaw||e.target.dataset.avgRaw);if(!line)return;
       const b=blockByLine(line);if(!b)return;
       A.selected=[b.id];A.anchor=A.preview.blockId=b.id;
       if(S.selection.line!==line)MW.selectLine(line);
       $$('[data-blk]',blocksEl).forEach(el=>el.classList.toggle('selected',el.dataset.blk===b.id));renderInspector();
     });
-    blocksEl.addEventListener('focusout',e=>{if(e.target.dataset.edit||e.target.dataset.editRaw) rebuildSoon()});
+    blocksEl.addEventListener('focusout',e=>{if(e.target.dataset.edit||e.target.dataset.editRaw||e.target.dataset.avgRaw) rebuildSoon()});
     function editDialogue(e) {
       if (e.isComposing) return;
       const rawEl = e.target.closest('[data-edit-raw]');
@@ -1281,12 +1407,23 @@
     blocksEl.addEventListener('compositionend', editDialogue);
     // 空白卡片：输入后离开 / 回车才写成一句旁白，避免每敲一个字就重渲染掉焦点
     blocksEl.addEventListener('change', (e) => {
+      const srcEl = e.target.closest('[data-avg-raw]');
+      if (srcEl) {
+        if (A.debug) return;
+        const line = Number(srcEl.dataset.avgRaw);
+        const next = MW.CommandZh.read(srcEl.value);
+        if (next !== MW.getLine(line)) {
+          MW.replaceLine(line, next, '编辑源码');
+          rebuildSoon();
+        }
+        return;
+      }
       const el = e.target.closest('[data-blank]');
       if (el && el.value.trim()) writeRaw(Number(el.dataset.blank), `[旁白]:${el.value.trim()}`);
     });
     blocksEl.addEventListener('keydown', (e) => {
       if (e.isComposing || e.keyCode===229) return;
-      if (e.key === 'Enter' && (e.target.matches('[data-blank]') || e.target.matches('[data-edit-raw]'))) { e.preventDefault(); e.target.blur(); }
+      if (e.key === 'Enter' && (e.target.matches('[data-blank]') || e.target.matches('[data-edit-raw]') || e.target.matches('[data-avg-raw]'))) { e.preventDefault(); e.target.blur(); }
     });
     blocksEl.addEventListener('dblclick', (e) => {
       if(e.target.closest('input,textarea,button,summary,details'))return;
@@ -1294,10 +1431,19 @@
       const b=blockOf(blk.dataset.blk);if(b?.parsed?.cmd==='compose')MW.Composer.edit(b.line);else if(b?.kind==='perf')setPerf(true);
     });
     blocksEl.addEventListener('contextmenu', (e) => {
-      const blk = e.target.closest('[data-blk]'); if (!blk) return;
+      const blk = e.target.closest('[data-blk]');
+      if (blk) {
+        e.preventDefault();
+        if (!A.selected.includes(blk.dataset.blk)) selectBlock(blk.dataset.blk, { noSeek: true });
+        blockMenu(e.clientX, e.clientY);
+        return;
+      }
+      // 卡片之间的间隔/留白：像专业模式那样直接插入台词或演出。
+      if (!e.target.closest('.avg-block-list') || !['card', 'text'].includes(A.view)) return;
+      const gap = gapContextInfo(e.clientX, e.clientY);
+      if (!gap) return;
       e.preventDefault();
-      if (!A.selected.includes(blk.dataset.blk)) selectBlock(blk.dataset.blk, { noSeek: true });
-      blockMenu(e.clientX, e.clientY);
+      openGapMenu(e.clientX, e.clientY, gap.afterLine);
     });
 
     inspectorEl.addEventListener('click', (e) => {
@@ -1354,7 +1500,18 @@
         A.selected=[b.id]; A.anchor=A.preview.blockId=b.id;renderSoon();
       }
     });
-    MW.on('tick', () => { if (S.mode === 'avg') { A.preview.frame = S.time; updatePreviewTime(); } });
+    MW.on('tick', () => {
+      if (S.mode !== 'avg') return;
+      A.preview.frame = S.time; updatePreviewTime();
+      // 试播只播当前选择的本段：到本段末尾自动停在该段最后一帧。
+      if (S.playing && A.preview.playing && previewRange && !A.debug && !A.perfFullscreen && S.time >= previewRange.to) {
+        S.time = clamp(Math.max(previewRange.from, previewRange.to - 1), 0, Math.max(0, (S.tl?.totalFrames || 1) - 1));
+        MW.pause();
+        MW.Stage?.invalidate?.();
+        MW.Stage?.draw?.(S.time);
+        updatePreviewTime();
+      }
+    });
     MW.on('stage-drawn', () => { if (S.mode === 'avg') paintMirror(); });
     MW.on('command-language', () => { if (S.mode==='avg') { buildModel(); renderSoon(); } });
     MW.on('script-selected', (info) => {
@@ -1365,14 +1522,28 @@
     });
     MW.on('playhead-line', seg => {
       if (S.mode !== 'avg' || !seg) return;
+      if (A.preview.playing) paintPreviewCaption(seg.line);
       followPlayback(seg.line);
     });
     MW.on('playing', () => {
-      syncAvgFollowBtn();
-      if (avgFollowReady()) {
-        const line = MW.FollowPlay?.line() || 0;
-        if (line) followPlayback(line);
-      } else if (!S.playing) paintAvgFollow();
+      syncAvgFollowBtn(); syncPreviewPlayBtn();
+      if (S.mode === 'avg' && S.playing && !A.debug && !A.perfFullscreen) {
+        if (!A.preview.playing) {
+          A.preview.playing = true;
+          previewRange = activeSegmentRange();
+          if (previewRange && (S.time < previewRange.from || S.time >= previewRange.to)) {
+            S.time = clamp(previewRange.from, 0, Math.max(0, (S.tl?.totalFrames || 1) - 1));
+            MW.Stage?.invalidate?.();
+          }
+        }
+        if (avgFollowReady()) {
+          const line = MW.FollowPlay?.line() || 0;
+          if (line) followPlayback(line);
+        } else paintAvgFollow();
+      } else {
+        A.preview.playing = false; previewRange = null;
+        paintAvgFollow();
+      }
     });
     MW.on('follow-play', () => {
       syncAvgFollowBtn();
@@ -1383,10 +1554,15 @@
       } else paintAvgFollow();
     });
     MW.on('mode', () => {
-      renderSoon(); syncAvgFollowBtn();
-      if (S.mode === 'avg' && MW.S.playing && followEnabled() && !A.debug && !A.perfFullscreen && !searchText && (A.view==='card'||A.view==='text')) {
-        const line = MW.FollowPlay?.line() || 0, b = line && blockByLine(line);
-        if (b) { followLineNo = line; followLine(b); }
+      renderSoon(); syncAvgFollowBtn(); syncPreviewPlayBtn();
+      if (S.mode !== 'avg') { A.preview.playing = false; previewRange = null; return; }
+      if (S.playing && !A.debug && !A.perfFullscreen && !A.preview.playing) {
+        A.preview.playing = true;
+        previewRange = activeSegmentRange();
+      }
+      if (MW.S.playing && followEnabled() && !A.debug && !A.perfFullscreen && !searchText && (A.view==='card'||A.view==='text')) {
+        const line = MW.FollowPlay?.line() || 0;
+        if (line) followPlayback(line);
       } else paintAvgFollow();
     });
   }

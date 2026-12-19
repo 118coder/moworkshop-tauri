@@ -73,6 +73,7 @@
     media: [], q: '', qRegex: false, charQ: '',
     tabs: [], active: '', sel: null, selDiff: null,
     filter: '', normalOnly: false, swapFrom: null,
+    audioMagic: { mode: 'beat', fx: '机器人' },
     pickPos: false, pickKey: 'pos', lineSel: 0,
     charOpen: {}, fold: {}, groupFold: {}, menu: null, ready: false,
     ipwSel: null, multi: [], attrClip: null, clipMedia: [], fixed: null, canvasFull: false,
@@ -81,6 +82,7 @@
   };
   let root = null;
   let drag = null;
+  let previewAudio = null;
 
   const esc = (s) => String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -431,7 +433,7 @@
     if(MW.S.mode==='normal' && ep) MW.emit('script-selected',{episode:ep});
   }
   function ensureTab() {
-    if(!S.tabs.length&&MW.S.source?.episode)activateScript(MW.S.source.episode);
+    if(!S.tabs.length&&currentEp())activateScript(currentEp());
     if (!S.tabs.length) {
       const tab = { id: 'media-Pos', kind: 'media', type: 'Pos' };
       S.tabs.push(tab);
@@ -485,10 +487,10 @@
     syncDiffSelection();
     const sc = captureScroll();
     const t = activeTab(), old=MW._normEditor;
-    const isLive=t?.kind==='script' && (!t.ep || t.ep===MW.S.source?.episode);
+    const isLive=t?.kind==='script' && (!t.ep || t.ep===currentEp());
     // 同一集的树、页签重绘不应重建文本框、清掉撤销栈或抢走光标。
     const keep=old && isLive && !old.input.readOnly && old.owner===MW.S.doc && old.tab===t.id &&
-      old.episode===MW.S.source?.episode && MW.CommandZh.source(old.input)===MW.S.doc.rgl;
+      old.episode===currentEp() && MW.CommandZh.source(old.input)===MW.S.doc.rgl;
     const resume=keep ? old.keepView() : null;
     if (!keep) { old?.destroy(); MW._normEditor=null; }
     root.innerHTML = `
@@ -543,7 +545,7 @@
           if (isLive) S.lineSel=MW.S.selection.line;
           if (S.lineSel) ed.setLine(S.lineSel);
           ed.setDiagnostics((MW.S.diags && MW.S.diags.errors) || []);
-          ed.owner=MW.S.doc; ed.tab=t.id; ed.episode=MW.S.source?.episode;
+          ed.owner=MW.S.doc; ed.tab=t.id; ed.episode=currentEp();
           MW._normEditor = ed;
         }
       }
@@ -595,9 +597,14 @@
   function projName() {
     return (MW.S.doc && MW.S.doc.meta && MW.S.doc.meta.name) || '未命名工程';
   }
+  function currentEp() {
+    return (MW.currentEpisode && MW.currentEpisode()) || (MW.S.source && MW.S.source.episode) || '';
+  }
   function sourceLabel() {
     const s = MW.S.source;
-    return s ? `${s.episode || ''}` : '摸工坊示例工程';
+    if (s) return `${s.episode || ''}`;
+    const b = MW.S.localBundle;
+    return b ? (b.episode || b.name || '本地工程') : '摸工坊示例工程';
   }
 
   function leftHTML() {
@@ -661,8 +668,8 @@
           <div class="en-eps" ${S.fold.eps ? 'style="display:none"' : ''}>
             ${eps.length ? eps.map((e) => {
               const on = S.active === 'script-' + e;
-              const cur = MW.S.source && MW.S.source.episode === e;
-              return `<button class="en-file ${on ? 'active' : ''}" data-open="script-${esc(e)}" title="${esc(e)}">
+              const cur = currentEp() === e;
+              return `<button class="en-file ${on ? 'active' : ''}" data-open="script-${esc(e)}" data-script-file="${esc(e)}" title="${esc(e)}">
                 ${icon('note')}<span>${esc(e)}</span>${cur ? '<i class="cur">●</i>' : ''}
               </button>`;
             }).join('') : `<div class="en-file empty">（未载入回声工程）</div>`}
@@ -842,7 +849,7 @@
       row('名称', v.name),
       row('路径', v.path),
       row('大小', v.mb ? `${v.mb} MB` : '—'),
-      row('提示', '双击卡片或点下方「插入视频」添加到时间轴'),
+      row('提示', '双击卡片预览播放，再双击停止；插入用右键或下方「插入视频」'),
     ]);
   }
   function videoRightHTML(t){
@@ -1697,6 +1704,25 @@
       ];
       if (ty === 'BGM') rows.push(boolRow('循环', 'loop', a.loop !== false));
       groups.push(group('音频', rows));
+      if (ty === 'Audio') {
+        const am = S.audioMagic || { mode: 'beat', fx: '机器人' };
+        const presets = Object.keys(MW.SoundMagic?.presets || {}).filter((n) => n !== '原声');
+        const magicRows = [
+          `<div class="en-row"><label>用途</label><select class="en-select" data-audio-magic="mode">
+            <option value="beat" ${am.mode === 'beat' ? 'selected' : ''}>定义为节奏音</option>
+            <option value="magic" ${am.mode === 'magic' ? 'selected' : ''}>作为音效魔术</option>
+          </select></div>`,
+        ];
+        if (am.mode === 'magic') {
+          magicRows.push(`<div class="en-row"><label>变声预设</label><select class="en-select" data-audio-magic="fx">
+            ${presets.map((n) => `<option value="${esc(n)}" ${am.fx === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}
+          </select></div>`);
+        }
+        magicRows.push(`<div class="en-row"><label>操作</label><div class="val plain">${am.mode === 'magic' ? '把本段音频作为节奏音并套用变声预设' : '把本段音频作为节奏音，在对白句首触发'}</div>
+          <button class="mini" data-act="openAudioMagic">打开音效魔术师</button></div>`);
+        magicRows.push(`<div class="form-note">在音效魔术师里选好对白范围和节奏后写入剧本；会生成 &lt;全局:节奏音=本段音频 每=3 首=3 模式=替换&gt; 这类指令。</div>`);
+        groups.push(group('音效魔术师', magicRows));
+      }
       return groups.join('');
     }
     // 兜底：仍显示通用图像字段
@@ -1804,15 +1830,19 @@
         <span class="status">${esc(t.name)} · ${esc(S.selDiff ? S.selDiff.diff : '未选差分')}</span>
       </footer>`;
     }
-    // 官方 NewElementCommand：底部是按本页可新建的类型（左键新增，右键从文件批量新增）
+    // 音频页底部只保留音效魔术师入口；新增/删除/复制走右键菜单或其他类型页。
+    if (t.type === 'Audio') {
+      return `<footer class="en-actions en-newbar">
+        <button class="variant primary" data-act="openSoundStudio" title="打开音效魔术师，按对白范围设置变声与节奏音">${icon('sliders-horizontal')}音效魔术师</button>
+        <span class="sp"></span>
+        <span class="status">${S.sel ? '已选：' + esc(S.sel.name) : '未选音频'}</span>
+      </footer>`;
+    }
     const list = NEW_BUTTONS[t.type] || [];
     return `<footer class="en-actions en-newbar">
-      ${t.type!=='Pos'&&list.length?`<button data-batch-media="${list[0].t}" title="批量新增${esc(list[0].n)}。右键其他类型可切换。">多选导入</button>`:'<span class="en-newlabel">新增</span>'}
-      ${list.map((v) => `<button class="variant" data-newmedia="${v.t}" data-name="${esc(v.n)}"
-        title="左键选择本机文件导入；右键从文件批量新增">${icon((TYPE_META[v.t] || {}).icon || 'plus')}${esc(v.n)}</button>`).join('')}
+      ${list.length ? list.map((v) => `<button class="variant" data-newmedia="${v.t}" data-name="${esc(v.n)}"
+        title="左键选择本机文件导入；右键从文件批量新增">${icon((TYPE_META[v.t] || {}).icon || 'plus')}${esc(v.n)}</button>`).join('') : '<span class="en-newlabel">新增</span>'}
       <span class="sp"></span>
-      ${S.sel ? `<button data-act="deleteMedia" title="删除选中材料（Delete）">删除</button>
-      <button data-act="dupMedia" title="复制一份选中材料">副本</button>` : ''}
       <span class="status">${S.sel ? '已选：' + esc(S.sel.name) : '未选材料'}</span>
     </footer>`;
   }
@@ -1826,6 +1856,12 @@
         else if (id.indexOf('char-') === 0) openTab({ id, kind: 'char', name: id.slice(5) });
         else if (id.indexOf('script-') === 0) openEpisode(id.slice(7));
       };
+      if (b.classList.contains('en-file') && b.dataset.scriptFile) {
+        b.oncontextmenu = (e) => {
+          e.preventDefault(); e.stopPropagation();
+          openEpisodeMenu(e, b.dataset.scriptFile);
+        };
+      }
     });
     root.querySelectorAll('[data-fold]').forEach((b) => {
       b.onclick = () => {
@@ -1879,7 +1915,14 @@
         if (S.swapFrom && S.swapFrom !== S.sel) doSwap(S.swapFrom, S.sel);
         render();
       };
-      b.ondblclick = () => { S.sel = mediaOf(t)[i] || null; doApply(); };
+      // 双击媒体库卡片=预览试听/预览画面，不往剧本里插入任何行；再双击停止当前所有播放。
+      b.ondblclick = () => {
+        if (mediaPreviewActive()) { stopAllPlayback(); MW.toast('已停止所有播放', 'ok', 1400); return; }
+        const m = mediaOf(t)[i] || null;
+        S.sel = m; S.selDiff = null;
+        if (m && (m.type === 'Audio' || m.type === 'BGM')) { render(); previewSound(); return; }
+        render();
+      };
       b.oncontextmenu = (e) => { e.preventDefault(); S.sel = mediaOf(t)[i] || null; openCardMenu(e); };
     });
     root.querySelectorAll('[data-diffcard]').forEach((b) => {
@@ -1887,12 +1930,17 @@
       b.onclick = e => pickDiff(activeTab().name,i,e);
       b.ondblclick = () => doApplyDiff();
     });
-    // 视频页：卡片选择/双击插入/拖到时间轴，和普通素材卡片保持同一套操作语义。
+    // 视频页：卡片选择/双击预览/拖到时间轴；双击只预览，不自动插入。
     root.querySelectorAll('[data-video-card]').forEach((el) => {
       const path = el.dataset.videoCard;
       const v = (S.videos || []).find((x) => x.path === path) || { name: path, path };
-      el.onclick = () => { S.videoSel = path; render(); };
-      el.ondblclick = () => { MW.Timeline?.openAddVideo?.('video.bg', v.path); };
+      el.onclick = () => { if (S.videoSel === path) return; S.videoSel = path; render(); };
+      // 双击视频卡片在右侧预览播放；再双击停止当前所有播放，不自动插入时间轴/剧本。
+      el.ondblclick = () => {
+        if (mediaPreviewActive()) { stopAllPlayback(); MW.toast('已停止所有播放', 'ok', 1400); return; }
+        S.videoSel = path; render();
+        root.querySelector('.en-video-preview')?.play?.().catch?.(() => {});
+      };
       el.ondragstart = (e) => {
         if (!MW.VideoLibrary.writeAssetDrag(e, { kind: 'video', name: v.name, path: v.path })) return;
         el.classList.add('is-dragging');
@@ -1973,6 +2021,13 @@
         }
         if (JSON.stringify(m.args[k]) === JSON.stringify(v)) return;
         patchMedia(m.name, { [k]: v }, '设置' + k);
+        render();
+      };
+    });
+    root.querySelectorAll('[data-audio-magic]').forEach((sel) => {
+      sel.onchange = () => {
+        const am = S.audioMagic || (S.audioMagic = { mode: 'beat', fx: '机器人' });
+        am[sel.dataset.audioMagic] = sel.value;
         render();
       };
     });
@@ -2251,6 +2306,13 @@
     menuAt(e, items.join(''));
   }
   function lineOrOne() { return (MW.S.selection && MW.S.selection.line) || 1; }
+  function openSoundStudioWithAudio() {
+    if (!MW.SoundStudio?.open) return MW.toast('音效魔术师不可用', 'warn');
+    const m = S.sel && S.sel.type === 'Audio' ? S.sel : null;
+    const am = S.audioMagic || { mode: 'beat', fx: '机器人' };
+    const line = S.lineSel || 0;
+    MW.SoundStudio.open(line, line, null, null, m ? { beatName: m.name, fxName: am.mode === 'magic' ? am.fx : null } : undefined);
+  }
 
   /* ---------------- 动作 ---------------- */
   async function act(name) {
@@ -2290,6 +2352,8 @@
       case 'apply': doApply(); break;
       case 'applyDiff': doApplyDiff(); break;
       case 'preview': previewSound(); break;
+      case 'openSoundStudio': openSoundStudioWithAudio(); break;
+      case 'openAudioMagic': openSoundStudioWithAudio(); break;
       case 'copyName': copyText(S.sel && S.sel.name); break;
       case 'copyPath': copyText((S.sel && (S.sel.args.filepath || S.sel.args.image)) || ''); break;
       case 'copySyntax': copyText(syntaxFor(S.sel)); break;
@@ -3324,15 +3388,39 @@
     return `<animation>:${m ? m.name : S.selDiff.name + '_' + S.selDiff.diff}`;
   }
 
+  function mediaPreviewActive() {
+    if (previewAudio && !previewAudio.paused && !previewAudio.ended) return true;
+    if (root && [...root.querySelectorAll('video')].some((v) => !v.paused && !v.ended)) return true;
+    return !!(MW.S && MW.S.playing);
+  }
+  function stopAllPlayback() {
+    if (previewAudio) {
+      try { previewAudio.pause(); previewAudio.currentTime = 0; } catch (e) {}
+      previewAudio = null;
+    }
+    if (root) root.querySelectorAll('video').forEach((v) => {
+      if (!v.paused) { try { v.pause(); v.currentTime = 0; } catch (e) {} }
+    });
+    if (MW.S && MW.S.playing) { try { MW.pause?.(); } catch (e) {} }
+    try { MW.Sound?.stopAudition?.(); } catch (e) {}
+    try { MW.Sound?.cancelSpeak?.(); } catch (e) {}
+    try { MW.Sound?.setPlaying?.(false); } catch (e) {}
+  }
   function previewSound() {
     const p = S.sel && (S.sel.args.filepath || S.sel.args.audio);
     if (!p) return MW.toast('这个材料没有音频文件', 'warn');
     const url = MW.assetURL(p) || MW.assetURL(S.sel.name);
     const playable = /^(?:blob:|https?:|data:|\/api\/asset)/i.test(url) || /\.(wav|mp3|ogg|opus|flac|aac|m4a)$/i.test(p) || MW.isFilePath(p);
     if (!url || !playable) return MW.toast('这个素材没有可播放文件', 'warn');
+    if (previewAudio) { try { previewAudio.pause(); } catch (e) {} previewAudio = null; }
     const a = new Audio(url);
+    previewAudio = a;
+    a.addEventListener('ended', () => { if (previewAudio === a) previewAudio = null; }, { once: true });
     a.volume = (MW.S.volume != null ? MW.S.volume : 0.7);
-    a.play().catch(() => MW.toast('浏览器拦截了播放，先点一下页面再试', 'warn'));
+    a.play().catch(() => {
+      if (previewAudio === a) previewAudio = null;
+      MW.toast('浏览器拦截了播放，先点一下页面再试', 'warn');
+    });
     MW.toast('正在试听：' + S.sel.name, 'ok', 1400);
   }
 
@@ -3350,11 +3438,118 @@
     ta.remove();
   }
 
-  /* ---------- 剧本文件切换（修掉 source 被置空的 bug） ---------- */
-  async function openEpisode(ep) {
+  /* ---------- 剧本文件切换（修掉 source 被置空的 bug）与顺序/删除 ---------- */
+  function openEpisodeMenu(e, ep) {
+    if (!MW.showContext) return;
+    const eps = MW.S.episodes || [];
+    const idx = eps.indexOf(ep);
+    const cur = currentEp() === ep;
+    const canMove = eps.length > 1 && idx >= 0;
+    const playing = !!(MW.S && MW.S.playing);
+    const items = [
+      { label: '切换到此剧本', icon: 'note', disabled: cur || !eps.length, action: () => openEpisode(ep) },
+      { sep: true },
+      { label: '上移', icon: 'arrow-up', disabled: !canMove || idx <= 0, action: () => moveEpisode(ep, -1) },
+      { label: '下移', icon: 'arrow-down', disabled: !canMove || idx >= eps.length - 1, action: () => moveEpisode(ep, 1) },
+      { label: '删除', icon: 'trash', danger: true, disabled: !eps.length || eps.length <= 1, action: () => deleteEpisode(ep) },
+      { sep: true },
+      { label: playing ? '暂停' : '播放', kbd: 'Space', icon: playing ? 'pause' : 'play', action: () => MW.togglePlay && MW.togglePlay() },
+      { label: '保存工程', kbd: 'Ctrl+S', icon: 'save', action: () => MW.saveProject && MW.saveProject() },
+      { label: '导出…', kbd: 'Ctrl+E', icon: 'export', action: () => MW.Dialogs && MW.Dialogs.openExport && MW.Dialogs.openExport() },
+      { sep: true },
+      { label: '重绘当前画面', icon: 'refresh', action: () => { if (MW.Stage) { MW.Stage.invalidate && MW.Stage.invalidate(); MW.Stage.draw && MW.S && MW.Stage.draw(MW.S.time); } } },
+      { label: '设置…', icon: 'settings', action: () => MW.Dialogs && MW.Dialogs.openSettings && MW.Dialogs.openSettings() },
+    ];
+    MW.showContext(e.clientX, e.clientY, items);
+  }
+
+  async function moveEpisode(ep, dir) {
+    const eps = [...(MW.S.episodes || [])];
+    const i = eps.indexOf(ep), j = i + dir;
+    if (i < 0 || j < 0 || j >= eps.length) return;
+    const prev = [...eps];
+    const [item] = eps.splice(i, 1);
+    eps.splice(j, 0, item);
+    MW.S.episodes = eps;
+    if (MW.S.source) MW.S.source.episodes = eps;
+    render();
+    const label = dir < 0 ? '已上移' : '已下移';
+    const bundle = MW.S.localBundle;
+    const canPersist = (bundle && bundle.name) || MW.S.source?.path;
+    if (!canPersist) return MW.toast(`${label}「${ep}」`, 'ok', 1600);
+    try {
+      const r = bundle && bundle.name
+        ? await MW.api.projectEpisodes('reorder', { order: eps })
+        : await MW.api.rgpjEpisodes('reorder', { order: eps });
+      if (MW.S.episodes !== eps) return; // 期间又改了列表，以更新的列表为准
+      if (bundle) bundle.episodes = eps;
+      render();
+      MW.toast(`${label}「${ep}」` + (r?.backup ? '（原工程已备份）' : ''), 'ok', 1800);
+    } catch (err) {
+      if (MW.S.episodes === eps) {
+        MW.S.episodes = prev;
+        if (MW.S.source) MW.S.source.episodes = prev;
+        if (bundle) bundle.episodes = prev;
+        render();
+      }
+      MW.toast('调整剧本顺序失败：' + (err && err.message ? err.message : err), 'err', 3200);
+    }
+  }
+
+  async function deleteEpisode(ep) {
+    const eps = [...(MW.S.episodes || [])];
+    const idx = eps.indexOf(ep);
+    if (idx < 0) return;
+    if (eps.length <= 1) return MW.toast('至少保留一个剧本，不能删除最后一个', 'warn', 2600);
+    const src = MW.S.source;
+    const bundle = MW.S.localBundle;
+    const cur = currentEp() === ep;
+    const msg = cur
+      ? `删除当前正在编辑的剧本「${ep}」？\n会先备份原 .rgpj，再删除这一集并切换到其他剧本；未保存的当前改动会丢弃。`
+      : `从剧本文件列表删除「${ep}」？\n会先备份原 .rgpj，再删除这一集；此操作无法撤销。`;
+    if (!await MW.native.confirm(msg, '删除剧本')) return;
+    const target = eps[idx + 1] || eps[idx - 1] || '';
+    let removed = true;
+    if (bundle?.name) {
+      try {
+        const r = await MW.api.projectEpisodes('delete', { episode: ep });
+        removed = !!r?.removed;
+      } catch (err) {
+        return MW.toast('删除剧本失败：' + (err && err.message ? err.message : err), 'err', 3400);
+      }
+    } else if (src?.path) {
+      try {
+        const r = await MW.api.rgpjEpisodes('delete', { episode: ep });
+        removed = !!r?.removed;
+      } catch (err) {
+        return MW.toast('删除剧本失败：' + (err && err.message ? err.message : err), 'err', 3400);
+      }
+    }
+    const remaining = eps.filter((n) => n !== ep);
+    MW.S.episodes = remaining;
+    if (src) src.episodes = remaining;
+    if (bundle) bundle.episodes = remaining;
+    const removedTab = S.tabs.find((t) => t.kind === 'script' && t.ep === ep);
+    if (removedTab) {
+      const ti = S.tabs.indexOf(removedTab);
+      S.tabs.splice(ti, 1);
+      if (!cur && S.active === removedTab.id) S.active = S.tabs[Math.max(0, ti - 1)]?.id || S.active;
+    }
+    if (cur && (bundle?.name || src?.path) && target) {
+      if (MW.S.ui) MW.S.ui.dirty = false;
+      await openEpisode(target, { skipConfirm: true });
+      return;
+    }
+    render();
+    MW.emit('doc');
+    MW.toast(`已删除剧本「${ep}」` + (removed && src?.path ? '（原工程已备份）' : ''), 'ok', 2200);
+  }
+
+  async function openEpisode(ep, opts = {}) {
     if (!ep) return;
     const src = MW.S.source;
-    const cur = src && src.episode;
+    const bundle = MW.S.localBundle;
+    const cur = currentEp();
     const id = 'script-' + ep;
     if (ep === '当前剧本' && !cur) { S.lineSel=MW.S.selection.line; openTab({id:'script-current',kind:'script',ep:''});return; }
     if (ep === cur) {
@@ -3362,14 +3557,16 @@
       render();
       return;
     }
-    if (!src || !src.path) {
-      MW.toast('当前文档不是回声工坊工程，只能查看当前剧本', 'warn', 2600);
+    const canBundle = !!(bundle?.name && (!bundle.episodes?.length || bundle.episodes.includes(ep)));
+    const canRgpj = !!(src && src.path);
+    if (!canBundle && !canRgpj) {
+      MW.toast('当前文档不是多剧本工程，只能查看当前剧本', 'warn', 2600);
       if (!S.tabs.some((t) => t.id === id)) S.tabs.push({ id, kind: 'script', ep });
       S.active = id;
       render();
       return;
     }
-    if(!await MW.confirmReplace())return;
+    if(!opts.skipConfirm && !await MW.confirmReplace())return;
     MW.toast('正在切换到 ' + ep + ' …', 'ok', 1500);
     // 切集前把当前集页签的内容存成快照（多页签并存，读旧集不乱）
     if (cur && MW.S.doc) {
@@ -3377,7 +3574,9 @@
       if (oldTab) oldTab.rgl = MW.S.doc.rgl;
     }
     try {
-      const r=await MW.replaceProject(()=>MW.api.rgpjOpen(src.path,ep),{source:true,keepTabs:true});
+      const r = canBundle
+        ? await MW.replaceProject(()=>MW.api.load(bundle.name,ep),{keepTabs:true,keepSource:canRgpj})
+        : await MW.replaceProject(()=>MW.api.rgpjOpen(src.path,ep),{source:true,keepTabs:true});
       if(!r)return;
       const realEp = r.episode || ep;
       const nid = 'script-' + realEp;
@@ -3387,7 +3586,7 @@
       syncMedia();
       render();
       if(MW.S.mode==='normal') MW.emit('script-selected',{episode:realEp});
-      MW.toast('已切换到 ' + MW.S.source.episode, 'ok', 1800);
+      MW.toast('已切换到 ' + (currentEp() || realEp), 'ok', 1800);
     } catch (e) {
       MW.toast('切集失败：' + (e && e.message ? e.message : e), 'err', 3200);
     }
@@ -3554,11 +3753,12 @@
     document.addEventListener('pointerup', onDragEnd);
     if (MW.on) {
       MW.on('project',({keepTabs}={})=>{
+        stopAllPlayback();
         if(!S.ready)S.ready=true;
         if(!keepTabs){S.tabs=[];S.active='';}
         S.lineSel=0;S.sel=S.selDiff=null;S.menu=null;
         S.fitRestore={};S.videos=[];S.videoSel='';S.videoDoc=null;S.videoPending=null;
-        if(MW.S.source?.episode)activateScript(MW.S.source.episode);
+        if(currentEp())activateScript(currentEp());
         syncMedia();ensureTab();
         // 首次打开工程：立即用新 doc 重绘左树/卡片/角色，不等后续 compiled/doc 的延迟刷新
         if (MW.S.mode === 'normal' && S.ready) requestAnimationFrame(() => { try { syncMedia(); render(); } catch (e) { console.error(e); } });
@@ -3620,7 +3820,8 @@
     locateMedia: () => openRelocateDialog(),
     state: S,
     open: (t) => openTab(t),
-    openScript: (ep) => openEpisode(ep || MW.S.source?.episode || '当前剧本'),
+    openScript: (ep) => openEpisode(ep || currentEp() || '当前剧本'),
+    openEpisode: (ep) => openEpisode(ep),
     // 官方交互复刻调试接口（供无头验收使用）
     debug: {
       ipwDots: () => ipwDots(canvasTarget()),

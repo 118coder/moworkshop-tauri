@@ -138,7 +138,7 @@
           <tr><td>剧本</td><td>按集转换，保留注释、演出方法、音效与语音时间</td></tr>
           <tr><td>媒体</td><td>保留原参数（位置、缩放、字体、颜色），背景与立绘仍用原文件</td></tr>
           <tr><td>角色</td><td>角色表差分、显示名、语速等列全部保留</td></tr>
-          <tr><td>保存</td><td>按来源和剧集分开保存本机副本。只有在导出面板确认「写回」后才会改原文件。</td></tr>
+          <tr><td>保存</td><td>保存为 projects 目录下的单个完整 .emprojects（含本工程全部剧集）；不会覆盖原 .rgpj。只有在导出面板确认「写回」后才会改原文件。</td></tr>
         </table></div>`,
       footer: `<button class="btn small ghost" data-close="1">取消</button>
         <div class="right"><button class="btn ghost" id="rgpjList">读取剧集</button>
@@ -200,7 +200,7 @@
     open({
       title: '选择剧集', size: 'narrow', eyebrow: `回声工坊工程 · 共 ${eps.length} 集`,
       body: `<div class="episode-list">${eps.map((e,i) => {
-        const current = MW.S.source?.episode === e;
+        const current = ((MW.currentEpisode && MW.currentEpisode()) || MW.S.source?.episode || '') === e;
         return `<button type="button" data-ep="${esc(e)}" aria-current="${current}">
           <span>${String(i+1).padStart(2,'0')}</span><strong>${esc(e)}</strong><span>${current?'当前':'打开 →'}</span></button>`;
       }).join('')}</div>`,
@@ -208,14 +208,10 @@
         box.querySelector('[data-ep][aria-current="true"]')?.focus({preventScroll:true});
         box.querySelectorAll('[data-ep]').forEach((row) => row.onclick = async () => {
           try {
-            const src=MW.S.source;
-            if(row.dataset.ep===src?.episode){close();if(MW.S.mode==='normal')window.MWEcho.openScript();return;}
-            if(!await confirmDiscard())return;
-            const tab=window.MWEcho?.state.tabs.find(t=>t.kind==='script'&&t.ep===src?.episode);
-            if(tab)tab.rgl=MW.S.doc.rgl;
-            const r=await MW.replaceProject(()=>MW.api.rgpjOpen(MW.S.source.path,row.dataset.ep),{source:true,keepTabs:true});
-            if(!r)return;
-            close(); MW.toast(`已切到 ${r.episode}`);
+            const ep=row.dataset.ep, cur=(MW.currentEpisode && MW.currentEpisode()) || MW.S.source?.episode || '';
+            if(ep===cur){close();if(MW.S.mode==='normal')window.MWEcho.openScript();return;}
+            close();
+            await window.MWEcho.openEpisode(ep);
           } catch (e) { MW.toast(e.message, 'err'); }
         });
       },
@@ -560,7 +556,7 @@
       { id: 'rgl', name: '剧本（普通）', desc: '保留全部摸工坊扩展指令，留给自己和以后的编辑用', ext: '.rgl', icon: 'code' },
       { id: 'rgl-echo', name: '剧本（回声工坊）', desc: '回声工坊不认的语法标成注释；拿回摸工坊重新导入会自动还原', ext: '.rgl', icon: 'code' },
       { id: 'video', name: '视频', desc: '整集、选段、当前画面或 10 秒预览', ext: 'mp4 / png / webm', icon: 'film' },
-      { id: 'xml', name: 'PR 剪辑点 XML', desc: '片段名称、时长和入出点，不含画面与媒体链接', ext: '.xml', icon: 'film' },
+      { id: 'xml', name: 'PR 工程 XML', desc: 'Premiere Pro / FCP7 多轨工程，可勾选只导出背景、立绘、气泡、音频等轨道', ext: '.xml', icon: 'film' },
       { id: 'srt', name: '字幕 SRT', desc: '按句时间码，可再压进视频', ext: '.srt', icon: 'subtitles' },
       { id: 'rgpj', name: '回声工坊工程', desc: '写回原 .rgpj（先备份）；无原文件时导出新工程', ext: '.rgpj', icon: 'save' },
       { id: 'json', name: '摸工坊工程', desc: '完整工程 + 时间轴，便于归档', ext: '.mow.json', icon: 'save' },
@@ -573,7 +569,21 @@
       sub: '选择交付格式。视频可以只出当前画面、一个镜头，或整集。',
       body: `${MW.Atelier.matrix()}<div class="export-grid">${formats.map((f, i) => `<button class="export-card ${i === 0 ? 'active' : ''}" data-fmt="${f.id}">
         <div class="en"><svg><use href="#i-${f.icon}"/></svg>${f.name}</div><div class="ed">${f.desc}</div><div class="eb">${f.ext}</div></button>`).join('')}</div>
-        <section id="moviePanel" hidden></section><section id="swCompat" hidden></section><section id="expXmlOpts" hidden style="margin-top:8px"><label><input type="checkbox" id="expForceSplit" ${MW.Preferences?.current?.forceSplitClip?'checked':''}> 强制在所有断句小节处切分 XML 图层 (force_split_clip)</label></section><div id="expOptions" style="margin-top:12px">
+        <section id="moviePanel" hidden></section><section id="swCompat" hidden></section><section id="expXmlOpts" hidden style="margin-top:8px">
+          <div class="exp-track-head"><b>导出轨道</b><span class="exp-track-acts"><button type="button" class="btn small ghost" data-exp-track-act="all">全选</button><button type="button" class="btn small ghost" data-exp-track-act="none">清空</button></span></div>
+          <div class="exp-track-grid" role="group" aria-label="Premiere XML 导出轨道">
+            <label><input type="checkbox" data-exp-track="bg" checked>背景轨 <code>BG</code></label>
+            <label><input type="checkbox" data-exp-track="am" checked>动态立绘 <code>Am</code></label>
+            <label><input type="checkbox" data-exp-track="ams" checked>常驻立绘 <code>AmS</code></label>
+            <label><input type="checkbox" data-exp-track="bb" checked>气泡底图 <code>Bb</code></label>
+            <label><input type="checkbox" data-exp-track="bb_tx" checked>气泡文字 <code>Bb_text</code></label>
+            <label><input type="checkbox" data-exp-track="bgm" checked>BGM 音乐</label>
+            <label><input type="checkbox" data-exp-track="se" checked>音效 <code>SE</code></label>
+            <label><input type="checkbox" data-exp-track="voice" checked>配音 <code>Voice</code></label>
+          </div>
+          <div class="form-note">只导出勾选的轨道；不勾选的轨道不会出现在 XML 里。</div>
+          <label class="exp-track-force"><input type="checkbox" id="expForceSplit" ${MW.Preferences?.current?.forceSplitClip?'checked':''}> 强制在所有断句小节处切分 XML 图层 (force_split_clip)</label>
+        </section><div id="expOptions" style="margin-top:12px">
           <div class="form-grid">
             <div class="field"><label>分辨率</label>
               <div class="val mono">${(MW.S.doc.config && MW.S.doc.config.width) || 1920} × ${(MW.S.doc.config && MW.S.doc.config.height) || 1080}（跟随工程）</div></div>
@@ -607,13 +617,17 @@
           if(fmt==='video')movie.show();else if(initialFormat==='video')box.querySelector('.modal-body').scrollTop=0;
           if(fmt==='rgl-echo')MW.Atelier.compat(box);
           box.querySelectorAll('[data-fmt]').forEach((x) => x.classList.toggle('active', x === b));
-          box.querySelector('#expNote').textContent = fmt==='xml'?'生成 Premiere Pro / FCP7 多轨 XML (xmeml v4)，含 BG/Am/Bb/Text/BGM/SE/Voice 轨与关键帧。':fmt === 'video'
+          box.querySelector('#expNote').textContent = fmt==='xml'?'生成 Premiere Pro / FCP7 多轨 XML (xmeml v4)，含 BG/Am/Bb/Text/BGM/SE/Voice 轨与关键帧；可在上方勾选只导出需要的轨道。':fmt === 'video'
             ? '离线出片使用本机 Edge / Chrome，MP4 还需要 FFmpeg。混入已绑定的素材，不会自动朗读。'
             : fmt === 'rgl' ? '普通剧本：原样保留全部摸工坊扩展指令，重新导入就是现在这个样子。'
               : fmt === 'rgl-echo' ? '回声工坊剧本：对方不认的语法会写成「# [摸工坊扩展] 原行」，拿回摸工坊导入会自动还原。'
                 : '文本导出由 Rust 内核生成，和界面看到的时间轴完全同源。';
         });
         [...box.querySelectorAll('.export-card')].find(el=>el.dataset.fmt===initialFormat)?.click();
+        box.querySelectorAll('[data-exp-track-act]').forEach((btn) => btn.onclick = () => {
+          const on = btn.dataset.expTrackAct === 'all';
+          box.querySelectorAll('[data-exp-track]').forEach((el) => { el.checked = on; });
+        });
         const cancelWrap = box.querySelector('#expCancelWrap');
         const cancelBtn = box.querySelector('#expCancel');
         if (cancelBtn) cancelBtn.onclick = () => {
@@ -625,6 +639,10 @@
         box.querySelector('#expRun').onclick = async () => {
           const btn = box.querySelector('#expRun');
           if (!btn || btn.disabled) return;   // 防连点：一次导出只跑一遍
+          const selectedTracks = fmt === 'xml'
+            ? [...box.querySelectorAll('[data-exp-track]')].filter((el) => el.checked).map((el) => el.dataset.expTrack)
+            : [];
+          if (fmt === 'xml' && !selectedTracks.length) return MW.toast('至少要勾选一条要导出的轨道', 'warn', 2200);
           btn.disabled = true;
           box.querySelector('#copyMovie').hidden=true;
           const prog = box.querySelector('#expProgress');
@@ -695,7 +713,7 @@
             try {
               const format = fmt === 'rgl-echo' ? 'rgl-echo' : fmt;
               const forceSplit = !!(format === 'xml' && box.querySelector('#expForceSplit')?.checked);
-              const r = await MW.api.exportDoc(MW.S.doc, format, compat, forceSplit);
+              const r = await MW.api.exportDoc(MW.S.doc, format, compat, forceSplit, format === 'xml' ? selectedTracks : undefined);
               set(70, '生成文件', `${r.filename} · ${(r.bytes / 1024).toFixed(1)} KB`);
               download(r.filename, r.content, r.mime);
               set(100, '完成');
@@ -1558,7 +1576,7 @@
       <div class="project-list">${projects.map((p) => `<div class="project-row" data-name="${esc(p.name)}">
         <div class="pr-cover"></div><div><div class="pr-name">${esc(p.title)}</div><div class="pr-meta">${esc(p.file || p.name)}${p.format === 'legacy' ? ' · 旧版文件夹' : ''} · ${p.updated ? new Date(p.updated * 1000).toLocaleDateString() : ''}</div></div>
         <button class="btn small ghost pr-open">打开</button><button class="icon-btn" data-del="${esc(p.name)}"><svg><use href="#i-trash"/></svg></button></div>`).join('') || '<div class="empty">还没有保存过工程</div>'}</div>`,
-      footer: `<button class="btn small ghost" id="projOpenRgpj"><svg><use href="#i-folder"/></svg>打开 .rgpj</button>${MW.S.source?.episode?'<button class="btn small" id="projEpisodes">切换剧集 · '+esc(MW.S.source.episode)+'</button>':''}<div class="right"><button class="btn ghost" data-close="1">关闭</button></div>`,
+      footer: `<button class="btn small ghost" id="projOpenRgpj"><svg><use href="#i-folder"/></svg>打开 .rgpj</button>${((MW.currentEpisode && MW.currentEpisode()) || MW.S.source?.episode)?'<button class="btn small" id="projEpisodes">切换剧集 · '+esc((MW.currentEpisode && MW.currentEpisode()) || MW.S.source.episode)+'</button>':''}<div class="right"><button class="btn ghost" data-close="1">关闭</button></div>`,
       mount(box) {
         if(MW.Home.active)box.querySelector('#projName').closest('.form-grid').remove();
         box.querySelectorAll('[data-book]').forEach(b=>b.onclick=()=>openRgpj(b.dataset.book));
@@ -1571,7 +1589,15 @@
           try{
             MW.S.doc.meta.name=name;
             const result=await MW.saveProject(false,(copy||old!==name)?name:'');if(!result){MW.S.doc.meta.name=old;return;}
-            if(copy||old!==name){MW.S.source=null;MW.S.episodes=[];MW.emit('doc');}close();
+            if(copy||old!==name){
+              if(MW.S.source)MW.S.source=null;
+              if(result){
+                const eps=result.episodes||MW.S.episodes||[];
+                MW.S.episodes=eps;
+                if(result.bundle||result.episodes)MW.S.localBundle={name:result.name||name,path:result.path||'',episode:result.episode||'',episodes:eps};
+              }
+              MW.emit('doc');
+            }close();
           }catch{MW.S.doc.meta.name=old;}
         };
         if(!MW.Home.active){

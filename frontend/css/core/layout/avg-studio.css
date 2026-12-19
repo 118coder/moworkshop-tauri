@@ -277,13 +277,17 @@ body[data-mode="avg"] #avgTree .avg-new-fr {
 
 /* ---------- 3. 中栏：Fragment 头 + Block 卡 ---------- */
 body[data-mode="avg"] #avgBlocks .avg-toolbar {
-  height: 40px;
+  height: auto;
   min-height: 40px;
-  flex: 0 0 40px;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 12px;
+  align-content: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 4px 12px;
+  overflow: visible;
+  white-space: normal;
 }
 
 body[data-mode="avg"] #avgBlocks .avg-badge, #avgStudio .avg-badge {
@@ -440,6 +444,7 @@ body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-kind {
 
 body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-input {
   flex: 1 1 auto;
+  min-width: 0;
   height: 28px;
   padding: 0 8px;
 }

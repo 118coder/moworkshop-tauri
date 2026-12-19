@@ -120,15 +120,44 @@ pub fn render_line(id: &str, params: &BTreeMap<String, String>) -> Result<String
 }
 
 /// 一行剧本 → 效果 + 参数（检查器用）。不是演出指令就返回 None。
-pub fn parse_line(text: &str) -> Option<Value> {
+fn split_perf_line(text: &str) -> Option<(String, String)> {
     let t = text.trim();
-    let (head, body) = t.split_once(':')?;
-    let tag = head.trim().trim_start_matches('<').trim_end_matches('>');
-    if !is_perf_tag(tag) {
+    if !t.starts_with('<') {
         return None;
     }
-    let perf = parse_any(tag, body);
-    let def = match tag {
+    let close = t.find('>')?;
+    let head = &t[1..close];
+    let body = t[close + 1..].strip_prefix(':')?;
+    if let Some((tag, arg)) = head.split_once(':') {
+        if tag.trim() == "fx" {
+            let (kind, scope) = arg
+                .split_once('=')
+                .map(|(k, s)| (k.trim(), Some(s.trim())))
+                .unwrap_or((arg.trim(), None));
+            let mut combined = kind.to_string();
+            if let Some(s) = scope.filter(|s| !s.is_empty()) {
+                combined.push_str(",target=");
+                combined.push_str(s);
+            }
+            let rest = body.trim();
+            if !rest.is_empty() {
+                combined.push(',');
+                combined.push_str(rest);
+            }
+            return Some(("fx".to_string(), combined));
+        }
+    }
+    Some((head.trim().to_string(), body.to_string()))
+}
+
+pub fn parse_line(text: &str) -> Option<Value> {
+    let t = text.trim();
+    let (tag, body) = split_perf_line(t)?;
+    if !is_perf_tag(&tag) {
+        return None;
+    }
+    let perf = parse_any(&tag, &body);
+    let def = match tag.as_str() {
         // 标题和浮动文字都写成 <title>：弹出来的是浮动文字，其余按标题
         "title" => Some(
             find(if perf.get("anim") == Some("pop") {
@@ -150,7 +179,7 @@ pub fn parse_line(text: &str) -> Option<Value> {
             "stop" => find("flow.perf_stop"),
             _ => None,
         },
-        _ => find_kind(tag, &perf.kind),
+        _ => find_kind(&tag, &perf.kind),
     };
     let mut params = def.map(defaults).unwrap_or_default();
     for (k, v) in &perf.params {
@@ -165,7 +194,7 @@ pub fn parse_line(text: &str) -> Option<Value> {
             params.insert("frames".into(), f.to_string());
         }
     }
-    let (frames, advance) = line_timing_parts(tag, body, &perf);
+    let (frames, advance) = line_timing_parts(&tag, &body, &perf);
     Some(json!({
         "tag": tag, "kind": perf.kind, "legacy": perf.legacy,
         "id": def.map(|d| d.id.clone()), "name": def.map(|d| d.name.clone()),
@@ -178,13 +207,11 @@ pub fn parse_line(text: &str) -> Option<Value> {
 /// 一行演出指令占多少帧剧情时间、要不要让后面的指令等它。和 timeline::plan() 排时间用同一条规则。
 /// 返回 None 表示这不是演出指令。
 pub fn line_timing(text: &str) -> Option<(u64, bool)> {
-    let t = text.trim();
-    let (head, body) = t.split_once(':')?;
-    let tag = head.trim().trim_start_matches('<').trim_end_matches('>');
-    if !is_perf_tag(tag) {
+    let (tag, body) = split_perf_line(text)?;
+    if !is_perf_tag(&tag) {
         return None;
     }
-    Some(line_timing_parts(tag, body, &parse_any(tag, body)))
+    Some(line_timing_parts(&tag, &body, &parse_any(&tag, &body)))
 }
 
 fn line_timing_parts(tag: &str, body: &str, perf: &Perf) -> (u64, bool) {

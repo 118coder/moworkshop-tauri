@@ -190,7 +190,7 @@ frontend/index.html
   - `rgl` / `rgl-echo`：剧本导出，回声不支持的扩展行以 `# [摸工坊扩展] ...` 注释保留，可 `restore_doc_script` 还原；
   - `srt` / `csv` / `json`（`.mow.json`）/ `manifest` / `xml`（Premiere XML，按 `config.zorder` 逐层发轨）；
   - `rgpj`：仅返回内容，不写盘（真正的写回走 `/api/rgpj/save`）。
-- 保存：`MW.saveProject()` → `/api/project/save` → `save_project(dir, name, doc)`（`safe_name`，只写 `projects/`），落盘为单文件 `projects/<name>.emprojects`（`{format:"emprojects",version:1,doc}`）；旧版 `projects/<name>/project.json` 文件夹仍可列出/读取，同名时优先单文件，删除时一并清理。另存副本时若素材来源目录变化会走 `relink::linked_copy`。自动保存仅在有 `dirty`、非练习/示例预览时触发（`core.js` `MW.autosave`）。
+- 保存：`MW.saveProject()` → `/api/project/save`；单文档保存 `save_project`，打开 `.rgpj` 或已有多集本地工程时保存为**单个完整 `.emprojects`**（`{format:"emprojects",version:1,episode,episodes,docs,doc}`，`docs` 含全部剧集；服务端从只读 `originPath` 的 `.rgpj` 补齐其他集，不覆盖原 `.rgpj`），文件名取工程名（不再按集拆成多份）。旧版 `projects/<name>/project.json` 文件夹仍可列出/读取，同名时优先单文件，删除时一并清理。另存副本时若素材来源目录变化会走 `relink::linked_copy`。自动保存仅在有 `dirty`、非练习/示例预览时触发（`core.js` `MW.autosave`）。本地完整工程切换剧集走 `/api/project/load?name=&episode=`，排序/删除走 `/api/project/episodes`（写回同一 `.emprojects`）；`.rgpj` 的剧本顺序/删除走 `/api/rgpj/episodes`，写前备份。
 - `.rgpj` 打开：`/api/rgpj/open` → `import_and_register`（`rgpj::import_rgpj` + 登记 `asset_roots`/`source_files`/`current_root`/`rgpj` 状态）。
 - `.rgpj` 写回：`/api/rgpj/save` 先读原文件、检查 `createOnly`、用 `rgpj::export_rgpj` 合并当前集与全局字段、`backup_rgpj` 备份，再写 `.tmp` 并重命名覆盖；备份失败即中止。
 
