@@ -31,6 +31,12 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
 
+      - name: Build shared Rust browser rules
+        run: |
+          rustup target add wasm32-unknown-unknown
+          python -B tools/build_rules.py --online --target-dir "${{ runner.temp }}/mw-rules-target"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
         with:

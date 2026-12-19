@@ -90,9 +90,9 @@ try {
   await send('Page.enable');
   await send('Runtime.enable');
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-  if (args['reduce-motion']) {
+  if (args['reduce-motion'] || args['normal-motion']) {
     // 模拟系统开了「减少动态效果」
-    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: args['reduce-motion'] ? 'reduce' : 'no-preference' }] });
   }
 
   const loaded = new Promise((res) => {
@@ -104,7 +104,7 @@ try {
     };
   });
   await send('Page.navigate', { url });
-  await Promise.race([loaded, sleep(15000)]);
+  await Promise.race([loaded, sleep(15000, undefined, {ref:false})]);
   await sleep(1500);                                   // 等业务脚本把界面画完、皮肤增强器挂好
 
   if (args.audit) {

@@ -49,6 +49,7 @@
     { key: 'Animation',  label: '立绘', hint: 'Animation',  icon: 'user',   types: ['Animation', 'Sprite', 'GroupedAnimation', 'BuiltInAnimation'] },
     { key: 'Background', label: '背景', hint: 'Background', icon: 'image',  types: ['Background'] },
     { key: 'Audio',      label: '音频', hint: 'Audio',      icon: 'volume', types: ['Audio', 'BGM'] },
+    { key: 'Video',      label: '视频', hint: 'Video',      icon: 'film', types: [] },
   ];
   const VARIANTS = {
     Pos:        [{ t: 'FreePos', n: '位置' }, { t: 'PosGrid', n: '点网格' }, { t: 'BezierCurve', n: '曲线' }],
@@ -67,15 +68,16 @@
     Background: [{ t: 'Background', n: '背景' }],
     Audio: [{ t: 'Audio', n: '音效' }, { t: 'BGM', n: '背景音乐' }],
   };
-  const PAGE = 400;
 
   const S = {
-    media: [], q: '', qRegex: false, charQ: '', scriptQ: '',
+    media: [], q: '', qRegex: false, charQ: '',
     tabs: [], active: '', sel: null, selDiff: null,
     filter: '', normalOnly: false, swapFrom: null,
-    pickPos: false, pickKey: 'pos', lineSel: 0, page: 0,
+    pickPos: false, pickKey: 'pos', lineSel: 0,
     charOpen: {}, fold: {}, groupFold: {}, menu: null, ready: false,
     ipwSel: null, multi: [], attrClip: null, clipMedia: [], fixed: null, canvasFull: false,
+    fitRestore: {},
+    videos: [], videoSel: '', videoDoc: null, videoPending: null,
   };
   let root = null;
   let drag = null;
@@ -84,260 +86,65 @@
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const icon = (id, cls) => `<svg class="${cls || ''}"><use href="#i-${id}"/></svg>`;
 
-  /* ---------------- 媒体定义解析（前端直读，改完即时生效） ---------------- */
-  function splitTop(s) {
-    // 按顶层逗号切分；尊重引号与 () [] {} 嵌套
-    const parts = [];
-    let depth = 0, cur = '', quote = '';
-    for (let i = 0; i < s.length; i++) {
-      const ch = s[i];
-      if (quote) {
-        cur += ch;
-        if (ch === quote && s[i - 1] !== '\\') quote = '';
-        continue;
-      }
-      if (ch === "'" || ch === '"') { quote = ch; cur += ch; continue; }
-      if (ch === '(' || ch === '[' || ch === '{') depth++;
-      if (ch === ')' || ch === ']' || ch === '}') depth--;
-      if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; continue; }
-      cur += ch;
-    }
-    if (cur.trim()) parts.push(cur);
-    return parts;
-  }
-  function parseVal(v) {
-    v = String(v).trim();
-    if (v === 'true' || v === 'True') return true;
-    if (v === 'false' || v === 'False') return false;
-    if (v === 'None' || v === 'null') return null;
-    if (v === 'NA') return 'NA';
-    if (/^'(.*)'$/s.test(v) || /^"(.*)"$/s.test(v)) return v.slice(1, -1).replace(/\\'/g, "'").replace(/\\"/g, '"');
-    if (v.charAt(0) === '$') return v; // 对象引用，原样保留
-    if ((v.charAt(0) === '(' && v.endsWith(')')) || (v.charAt(0) === '[' && v.endsWith(']'))) {
-      const inner = v.slice(1, -1).trim();
-      if (!inner) return [];
-      return splitTop(inner).map(parseVal);
-    }
-    if (/^-?\d+(\.\d+)?$/.test(v)) return Number(v);
-    return v;
-  }
-  // 命名和位置参数共用分词。路径里的等号不是参数名，编辑时保留原来的空格。
-  function mediaArgs(body,type){
-    let pos=0,base=0;
-    return splitTop(body).map(part=>{
-      const head=part.match(/^\s*([a-zA-Z_]\w*)\s*=\s*/);
-      const offset=head?head[0].length:part.length-part.trimStart().length;
-      const raw=part.slice(offset).trimEnd(),start=base+offset;base+=part.length+1;
-      const key=head?head[1]:part.trim()&&!['Pos','FreePos'].includes(type)?MEDIA_DEFAULTS[type]?.[pos++]?.[0]:null;
-      return {key,raw,start,end:start+raw.length};
-    });
-  }
-  function splitArgs(body,type) {
-    const out={};
-    for(const arg of mediaArgs(body,type))if(arg.key)out[arg.key]=parseVal(arg.raw);
-    return out;
-  }
-  function parseMediaText(text) {
-    const out = [];
-    String(text || '').split('\n').forEach((raw, i) => {
-      const line = raw.trim();
-      if (!line || line.charAt(0) === '#') return;
-      const m = line.match(/^([^=]+?)\s*=\s*([A-Za-z_]\w*)\s*\((.*)\)\s*$/);
-      if (!m) return;
-      out.push({ name: m[1].trim(), type: m[2], args: splitArgs(m[3],m[2]), line: i });
-    });
-    return out;
-  }
-  function groupMedia() {
-    const g = {};
-    S.media.forEach((m) => {
-      const ed = TYPE_META[m.type]?.editor;
-      if (!ed) return;
-      (g[ed] = g[ed] || []).push(m);
-    });
-    return g;
-  }
+  /* ---------------- 媒体定义解析（domain/media-codec.js 纯逻辑；前端直读，改完即时生效） ---------------- */
+  const MediaCodec = MW.MediaCodec;
+  const MEDIA_DEFAULTS = MediaCodec.MEDIA_DEFAULTS;
+  const { parseMediaText, ser, patchMediaText } = MediaCodec;
+  function groupMedia() { return MediaCodec.groupMedia(S.media, TYPE_META); }
 
-  /* ---------------- 写入媒体参数 ---------------- */
-  function ser(v) {
-    if (v === null || v === undefined) return 'None';
-    if (Array.isArray(v)) {
-      const nums = v.length > 0 && v.every((x) => typeof x === 'number');
-      return nums ? '(' + v.map(ser).join(',') + ')' : '[' + v.map(ser).join(',') + ']';
+  const CanvasFit = MW.CanvasFit;
+  const IPW = MW.Features.EchoNormal.createIPW({
+    viewport: () => ({ width: (MW.S.tl && MW.S.tl.width) || 1920, height: (MW.S.tl && MW.S.tl.height) || 1080 }),
+    isBuiltinMedia: (src) => MW.isBuiltinMedia?.(src),
+    getImage: (src) => MW.Stage?.compositeTools?.getImage?.(src),
+    localPoint: (p, off) => MW.Coordinates.localPoint(p, off),
+  });
+  const { vec, ipwBoxCornerPatch, ipwBoxCorner, ipwPatch } = IPW;
+  // 缓存仅属于当前素材文本；编辑即失效，不把预览的默认值写回工程。
+  let geometrySource,geometrySize;
+  const bubbleGeometries=new Map();
+  function bubbleGeometry(obj){
+    if(!obj||!['Bubble','Balloon','DynamicBubble'].includes(obj.type)||!MW.Rules?.ready)return null;
+    const media=MW.S.doc?.media||'',config=MW.S.doc?.config||{};
+    const size=`${config.width}/${config.height}`;
+    if(geometrySource!==media||geometrySize!==size){bubbleGeometries.clear();geometrySource=media;geometrySize=size;}
+    if(!bubbleGeometries.has(obj.name)){
+      const geom=MW.Rules.call('bubbleGeometry',{media,name:obj.name,config:{width:config.width,height:config.height}});
+      if(bubbleGeometries.size>=32)bubbleGeometries.clear();
+      bubbleGeometries.set(obj.name,geom);
     }
-    // 原版 value_parser 只认首字母大写的 True/False；小写会被误当作对象引用
-    if (typeof v === 'boolean') return v ? 'True' : 'False';
-    if (typeof v === 'number') return String(Math.round(v * 1000) / 1000);
-    const s = String(v);
-    if (s.charAt(0) === '$') return s.slice(1); // 引用对象导出时不带 $
-    if (s === 'NA') return "'NA'";
-    return "'" + s.replace(/'/g, "\\'") + "'";
+    return bubbleGeometries.get(obj.name);
   }
-  /** 在媒体行里找到某个顶层 key=value 的 value 起止位置；缺失返回 null */
-  function argRange(line, key) {
-    const open = line.indexOf('(');
-    if (open < 0) return null;
-    const body = line.slice(open + 1, line.lastIndexOf(')'));
-    const type=line.slice(0,open).split('=').pop().trim();
-    const arg=mediaArgs(body,type).findLast(x=>x.key===key);
-    if(arg)return {start:open+1+arg.start,end:open+1+arg.end};
-    return null;
+  function positioned(obj){
+    const g=bubbleGeometry(obj);
+    if(!g)return obj;
+    return {...obj,args:{...obj.args,pos:[g.x,g.y],mt_pos:[g.textX,g.textY],scale:g.imageScale,
+      ht_pos:obj.type==='Balloon'?g.headers.map(h=>[h.x,h.y]):[g.headerX,g.headerY]}};
   }
-  function patchMediaText(text, name, key, value, type) {
-    const lines = String(text || '').split('\n');
-    let hit = -1;
-    for (let i = 0; i < lines.length; i++) {
-      const m = lines[i].match(/^([^=]+?)\s*=/);
-      if (m && m[1].trim() === name) { hit = i; break; }
-    }
-    if (hit < 0) return null;
-    let line = lines[hit];
-    if (type) {
-      line = line.replace(/=\s*[A-Za-z_]\w*\s*\(/, '= ' + type + '(');
-      // 原版不接受 type='X' 冗余参数：切换类型时直接删掉（含相邻逗号）
-      line = line.replace(/,\s*type\s*=\s*'[^']*'/g, '')
-                 .replace(/type\s*=\s*'[^']*'\s*,\s*/g, '');
-    }
-    // Pos/FreePos 原版只接受位置参数：FreePos(988,121)，不能写 pos=(...)
-    const mtype = (line.match(/=\s*([A-Za-z_]\w*)\s*\(/) || [])[1] || '';
-    if (key && (mtype === 'Pos' || mtype === 'FreePos')) {
-      const pos = key === 'pos' ? value : null;
-      if (pos != null) {
-        const args = Array.isArray(pos) ? pos.join(',') : String(pos);
-        line = line.replace(/=\s*[A-Za-z_]\w*\s*\([^)]*\)/, '= ' + mtype + '(' + args + ')');
-        lines[hit] = line;
-        return lines.join('\n');
-      }
-      return lines.join('\n'); // Pos/FreePos 没有其他可改参数
-    }
-    if (key) {
-      const r = argRange(line, key);
-      if (r) line = line.slice(0, r.start) + ser(value) + line.slice(r.end);
-      else {
-        const close = line.lastIndexOf(')');
-        const pre = line.slice(0, close).replace(/\s+$/, '');
-        const comma = /,$/.test(pre) ? '' : ',';
-        line = pre + comma + key + '=' + ser(value) + line.slice(close);
-      }
-    }
-    // 渐进规范化：任何一次编辑都顺手清掉原版不支持的 type='X' 冗余参数
-    line = line.replace(/,\s*type\s*=\s*'[^']*'/g, '')
-               .replace(/type\s*=\s*'[^']*'\s*,\s*/g, '');
-    lines[hit] = line;
-    return lines.join('\n');
-  }
-  /* ===== 官方 20 类媒体默认值（ScriptParser.type_keyword_default） ===== */
-  const MEDIA_DEFAULTS = {
-    Pos: [['pos', [100, 100]]],
-    FreePos: [['pos', [100, 100]]],
-    PosGrid: [['pos', [100, 100]], ['end', [300, 300]], ['x_step', 2], ['y_step', 2]],
-    BezierCurve: [['pos', [100, 100]], ['control_left', [[100, 100]]], ['control_right', [[-100, -100]]], ['anchor', [[400, 400]]], ['frame_point', [30]], ['speed_formula', ['linear']]],
-    Text: [['fontfile', ''], ['fontsize', 40], ['color', [0, 0, 0, 255]], ['line_limit', 20], ['label_color', 'Lavender']],
-    StrokeText: [['fontfile', ''], ['fontsize', 40], ['color', [0, 0, 0, 255]], ['line_limit', 20], ['edge_color', [255, 255, 255, 255]], ['edge_width', 1], ['projection', 'C'], ['label_color', 'Lavender']],
-    RichText: [['fontfile', ''], ['fontsize', 40], ['color', [0, 0, 0, 255]], ['line_limit', 20], ['scale', 1], ['sub_key', ['Key1']], ['sub_icon', ['@/icon_sample.png']], ['label_color', 'Lavender']],
-    HPLabel: [['fontfile', ''], ['fontsize', 40], ['color', [0, 0, 0, 255]], ['marker', 'A/B'], ['fg_path', ''], ['bg_path', ''], ['align', 'left'], ['width', 0], ['repeat', 2], ['label_color', 'Lavender']],
-    Bubble: [['filepath', null], ['scale', 1], ['Main_Text', null], ['Header_Text', null], ['pos', [0, 0]], ['mt_pos', [100, 100]], ['mt_rotate', 0], ['ht_pos', [0, 0]], ['ht_rotate', 0], ['ht_target', 'Name'], ['align', 'left'], ['vertical_align', 'top'], ['head_align', 'left'], ['line_distance', 1.5], ['line_num_est', 4], ['label_color', 'Lavender']],
-    Balloon: [['filepath', null], ['scale', 1], ['Main_Text', null], ['Header_Text', [null]], ['pos', [0, 0]], ['mt_pos', [100, 100]], ['mt_rotate', 0], ['ht_pos', [[0, 0]]], ['ht_rotate', [0]], ['ht_target', ['Name']], ['align', 'left'], ['vertical_align', 'top'], ['head_align', ['left']], ['line_distance', 1.5], ['line_num_est', 4], ['label_color', 'Lavender']],
-    DynamicBubble: [['filepath', null], ['scale', 1], ['Main_Text', null], ['Header_Text', null], ['pos', [0, 0]], ['mt_pos', [100, 100]], ['mt_end', [200, 200]], ['ht_pos', [0, 0]], ['ht_target', 'Name'], ['fill_mode', 'stretch'], ['fit_axis', 'free'], ['line_distance', 1.5], ['label_color', 'Lavender']],
-    ChatWindow: [['filepath', null], ['scale', 1], ['sub_key', ['Key1']], ['sub_Bubble', [null]], ['sub_Anime', [null]], ['sub_align', ['left']], ['pos', [0, 0]], ['sub_pos', [100, 100]], ['sub_end', [200, 200]], ['am_left', 50], ['am_right', 250], ['sub_distance', 0], ['label_color', 'Lavender']],
-    Background: [['filepath', 'black'], ['scale', 1], ['pos', [0, 0]], ['label_color', 'Lavender']],
-    Animation: [['filepath', ''], ['scale', 1], ['pos', [100, 100]], ['tick', 1], ['loop', true], ['label_color', 'Lavender']],
-    Sprite: [['filepath', ''], ['eyepath', null], ['mouthpath', null], ['scale', 1], ['pos', [100, 100]], ['tick', 1], ['blink_mean', 4], ['blink_std', 1], ['label_color', 'Lavender']],
-    Audio: [['filepath', ''], ['volume', 100], ['label_color', 'Caribbean']],
-    BGM: [['filepath', ''], ['volume', 100], ['loop', true], ['label_color', 'Caribbean']],
-  };
-  function uniqueMediaName(base) {
-    let name = base;
-    while (S.media.some((m) => m.name === name)) name += '_new';
-    return name;
-  }
-  function samplePath(type) {
-    const hit = S.media.find((m) => m.type === type && m.args && m.args.filepath && String(m.args.filepath) !== 'black' && String(m.args.filepath) !== 'white');
-    return hit ? hit.args.filepath : '';
-  }
-  function sampleFont() {
-    const hit = S.media.find((m) => m.args && m.args.fontfile);
-    return hit ? hit.args.fontfile : './assets/SourceHanSansCN-Regular.otf';
-  }
-  function sampleRef(type, fallback) {
-    const hit = S.media.find((m) => m.type === type);
-    return hit ? '$' + hit.name : fallback;
-  }
-  /** 按官方默认值生成一条媒体定义 */
-  function makeMediaLine(type, wantedName, filepath) {
-    const defs = MEDIA_DEFAULTS[type];
-    if (!defs) return null;
-    const label = (TYPE_META[type] || {}).label || type;
-    const name = uniqueMediaName(wantedName || ('新建' + label));
-    const pairs = [];
-    defs.forEach(([k, v]) => {
-      let val = Array.isArray(v) ? JSON.parse(JSON.stringify(v)) : v;
-      if ((k === 'filepath' || k === 'fontfile') && filepath != null) val = filepath;
-      if (k === 'filepath' && val === '') val = samplePath(type);
-      if (k === 'fontfile' && val === '') val = sampleFont();
-      if (k === 'fg_path' || k === 'bg_path') val = val || samplePath('Background');
-      if (k === 'Main_Text') val = val || sampleRef('Text', null);
-      if (k === 'Header_Text') val = val || sampleRef('Text', null);
-      if (k === 'sub_Bubble') {
-        const bb = S.media.find((m) => m.type === 'Bubble');
-        val = [bb ? '$' + bb.name : null];
-      }
-      pairs.push([k, val]);
-    });
-    // 原版不写 type= 冗余参数；Pos/FreePos 用位置参数写法 FreePos(100,100)
-    if (type === 'Pos' || type === 'FreePos') {
-      const hit = pairs.find(([k]) => k === 'pos');
-      const pos = hit ? hit[1] : [100, 100];
-      const args = Array.isArray(pos) ? pos.join(',') : String(pos);
-      return { name, text: name + ' = ' + type + '(' + args + ')' };
-    }
-    const body = pairs.map(([k, v]) => k + '=' + ser(v)).join(',');
-    return { name, text: name + ' = ' + type + '(' + body + ')' };
-  }
-  function addMedia(type, filepath, wantedName) {
-    const doc = MW.S.doc;
-    if (!doc) return null;
-    if (!MEDIA_DEFAULTS[type]) { MW.toast('不支持新建 ' + type, 'warn'); return null; }
-    const made = makeMediaLine(type, wantedName, filepath);
-    if (!made) return null;
-    if (MW.mark) MW.mark('新建' + ((TYPE_META[type] || {}).label || type));
-    doc.media = String(doc.media || '').replace(/\s*$/, '') + '\n' + made.text;
-    MW.S.ui.dirty = true;
-    syncMedia();
-    if (MW.compileNow) MW.compileNow();
-    if (MW.emit) MW.emit('doc');
-    return made.name;
-  }
-  /** 从系统文件选择框返回的绝对路径导入为媒体定义（链接到原文件，与回声工坊一致）。 */
-  function importMediaPaths(type, paths) {
-    const doc = MW.S.doc;
-    if (!doc || !paths?.length) return;
-    const label = (TYPE_META[type] || {}).label || type;
-    const used = new Set(S.media.map((m) => m.name));
-    const made = paths.map((path) => {
-      let name = fileStem(path);
-      const base = name;
-      for (let i = 2; used.has(name); i++) name = base + '_' + i;
-      used.add(name);
-      return makeMediaLine(type, name, path);
-    }).filter(Boolean);
-    if (!made.length) return;
-    if (MW.mark) MW.mark('导入' + label);
-    doc.media = [String(doc.media || '').trimEnd(), ...made.map((m) => m.text)].filter(Boolean).join('\n');
-    MW.S.ui.dirty = true;
-    syncMedia();
-    S.sel = S.media.find((m) => m.name === made.at(-1).name) || S.sel;
-    if (MW.emit) MW.emit('doc');
-    if (MW.compileNow) MW.compileNow();
-    render();
-    MW.toast(`已导入 ${made.length} 个${label}素材`, 'ok', 1800);
-  }
-  function fileStem(path) {
-    const base = String(path || '').replace(/\\/g, '/').split('/').pop() || '';
-    const stem = base.replace(/\.[a-z0-9]+$/i, '') || '素材';
-    const safe = stem.replace(/[^\w\u4e00-\u9fff-]+/g, '_').replace(/^_+|_+$/g, '') || '素材';
-    return /^\d/.test(safe) ? '_' + safe : safe;
-  }
+  const ipwDots=obj=>IPW.ipwDots(positioned(obj));
+
+  const MediaOps = MW.Features.EchoNormal.createMediaOps({
+    MW, S, TYPE_META, codec: MediaCodec,
+    syncMedia: (...args) => syncMedia(...args),
+    render: (...args) => render(...args),
+    activeTab: (...args) => activeTab(...args),
+    mediaOf: (...args) => mediaOf(...args),
+  });
+  const {
+    uniqueMediaName, samplePath, sampleFont, sampleRef, makeMediaLine, addMedia,
+    importMediaPaths, fileStem, duplicateMedia, deleteMedia, patchMedia,
+    reorderDocMedia, sortMedia, moveMedia,
+  } = MediaOps;
+
+  const CharOps = MW.Features.EchoNormal.createCharOps({
+    MW, S,
+    charsRows: (...args) => charsRows(...args),
+  });
+  const {
+    charTableLines, charTableHead, commitChars, charRowIndex, ensureCharHead,
+    setCharCell, addChar, addDiff, deleteCharOrDiff,
+  } = CharOps;
+
   /** 官方 NewElementCommand 右键：从文件批量新增 */
   function batchAdd(type) {
     const label = (TYPE_META[type] || {}).label || type;
@@ -439,64 +246,6 @@
     MW.toast(`已粘贴 ${add.length} 个素材`, 'ok', 1600);
     return true;
   }
-  /** 复制一份素材（官方 Ctrl+C/Ctrl+V 的 V 侧） */
-  function duplicateMedia(name) {
-    const doc = MW.S.doc;
-    if (!doc || !name) return null;
-    const lines = String(doc.media || '').split('\n');
-    const line = lines.find((l) => {
-      const m = l.match(/^([^=]+?)\s*=/);
-      return m && m[1].trim() === name;
-    });
-    if (!line) return null;
-    let base = name + '_cp';
-    let newName = base;
-    while (S.media.some((m) => m.name === newName)) newName += '_cp';
-    if (MW.mark) MW.mark('复制素材');
-    doc.media = String(doc.media || '').replace(/\s*$/, '') + '\n' + line.replace(/^([^=]+?)\s*=/, newName + ' = ');
-    MW.S.ui.dirty = true;
-    syncMedia();
-    if (MW.compileNow) MW.compileNow();
-    if (MW.emit) MW.emit('doc');
-    return newName;
-  }
-  function deleteMedia(name) {
-    const doc = MW.S.doc;
-    if (!doc) return false;
-    if (MW.mark) MW.mark('删除素材');
-    const lines = String(doc.media || '').split('\n');
-    const idx = lines.findIndex((l) => {
-      const m = l.match(/^([^=]+?)\s*=/);
-      return m && m[1].trim() === name;
-    });
-    if (idx < 0) return false;
-    lines.splice(idx, 1);
-    doc.media = lines.join('\n');
-    if (S.sel && S.sel.name === name) S.sel = null;
-    S.multi = S.multi.filter((x) => x !== name);
-    MW.S.ui.dirty = true;
-    syncMedia();
-    if (MW.compileNow) MW.compileNow();
-    if (MW.emit) MW.emit('doc');
-    return true;
-  }
-  function patchMedia(name, patch, label) {
-    const doc = MW.S.doc;
-    if (!doc) return false;
-    if (MW.mark) MW.mark(label || '修改素材');
-    let text = doc.media;
-    Object.keys(patch).forEach((k) => {
-      if (k === '__type') text = patchMediaText(text, name, null, null, patch[k]);
-      else text = patchMediaText(text, name, k, patch[k]);
-    });
-    if (text == null) { MW.toast('找不到素材定义：' + name, 'err'); return false; }
-    doc.media = text;
-    MW.S.ui.dirty = true;
-    syncMedia();
-    if (MW.compileNow) MW.compileNow();
-    if (MW.emit) MW.emit('doc');
-    return true;
-  }
   /* ===== 官方更名广播 Boardcast.py:rename_media =====
    * 实现在 Rust 内核（crates/kernel/src/boardcast.rs），前端只负责调用与提示。
    * 为什么不再本地字符串替换：原版按「类型 + 引用位置」定向改写，并走
@@ -551,67 +300,6 @@
     MW.toast('已重命名并广播 ' + total + ' 处引用（媒体' + mCount + ' · 剧本' + rCount + ' · 角色' + (cCount + pCount) + '）', 'ok', 2600);
   }
 
-  /* ===== 官方媒体排序 / Ctrl+↑↓ 换位（GUI_Container.py:315-336 / 404-430） =====
-   * 官方 sort_element 只改显示顺序（源码 TODO 未写回）；摸工坊写回 doc.media 行序，
-   * 因为媒体定义是逐行的，顺序即真数据——这样排序才是持久的。
-   */
-  const collator = typeof Intl !== 'undefined' && Intl.Collator
-    ? new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' }) : null;
-  function reorderDocMedia(orderedNames) {
-    const doc = MW.S.doc;
-    if (!doc) return false;
-    const lines = String(doc.media).split('\n');
-    // 只重排当前分类和筛选命中的槽位；其他分类、注释、空行原位保留。
-    const chosen=new Set(orderedNames), slots=[], rowByName=new Map();
-    if(chosen.size!==orderedNames.length)return false;
-    lines.forEach((line,i)=>{
-      const name=line.match(/^([^=]+?)\s*=/)?.[1].trim();
-      if(!chosen.has(name))return;
-      slots.push(i);rowByName.set(name,line);
-    });
-    if(slots.length!==chosen.size||rowByName.size!==chosen.size)return false;
-    const out=lines.slice();
-    slots.forEach((slot,i)=>{out[slot]=rowByName.get(orderedNames[i]);});
-    const next = out.join('\n');
-    if (next === doc.media) return false;
-    if (MW.mark) MW.mark('排序素材');
-    doc.media = next;
-    MW.S.ui.dirty = true;
-    syncMedia();
-    if (MW.compileNow) MW.compileNow();
-    if (MW.emit) MW.emit('doc');
-    return true;
-  }
-  function sortMedia(by) {
-    const t = activeTab();
-    const list = mediaOf(t);
-    if (!list || list.length < 2) return MW.toast('当前分类不足两个素材', 'warn');
-    const sorted = list.slice().sort((a, b) => {
-      if (by === 'type') return String(a.type).localeCompare(String(b.type)) || nameCmp(a.name, b.name);
-      if (by === 'label') return String(a.args.label_color || '').localeCompare(String(b.args.label_color || '')) || nameCmp(a.name, b.name);
-      return nameCmp(a.name, b.name);
-    });
-    const changed = reorderDocMedia(sorted.map((m) => m.name));
-    render();
-    const label = by === 'type' ? '类型' : by === 'label' ? '标签色' : '名称';
-    MW.toast(changed ? '已按' + label + '排序' : '已经是排序状态', changed ? 'ok' : 'warn');
-  }
-  function nameCmp(a, b) { return collator ? collator.compare(a, b) : String(a).localeCompare(String(b)); }
-  function moveMedia(dir) {
-    const t = activeTab();
-    const list = mediaOf(t);
-    if (!list || !S.sel) return;
-    const idx = list.findIndex((m) => m.name === S.sel.name);
-    const to = idx + dir;
-    if (idx < 0 || to < 0 || to >= list.length) return MW.toast(dir < 0 ? '已在最前' : '已在最后', 'warn');
-    const order = list.map((m) => m.name);
-    const tmp = order[idx]; order[idx] = order[to]; order[to] = tmp;
-    if (reorderDocMedia(order)) {
-      S.multi = [S.sel.name];
-      render();
-    }
-  }
-
   /* ===== 官方 Alt+V 粘贴属性（GUI_Container.py:281-313 PasteAttributesDialog） =====
    * 复制源素材属性 → 列出改动项（可切换看全部）→ 勾选 → 写入全部选中目标。
    * 跨类型只写交集字段；不写 name/type/filepath（避免把身份和路径贴过去）。
@@ -624,7 +312,7 @@
     BezierCurve: ['pos', 'control_left', 'control_right', 'anchor', 'frame_point', 'speed_formula', 'label_color'],
     Text: ['fontfile', 'fontsize', 'color', 'line_limit', 'label_color'],
     StrokeText: ['fontfile', 'fontsize', 'color', 'line_limit', 'edge_color', 'edge_width', 'projection', 'label_color'],
-    RichText: ['fontfile', 'fontsize', 'color', 'line_limit', 'scale', 'sub_key', 'sub_icon', 'label_color'],
+    RichText: ['fontfile', 'fontsize', 'color', 'line_limit', 'edge_color', 'edge_width', 'projection', 'scale', 'sub_key', 'sub_icon', 'label_color'],
     HPLabel: ['fontfile', 'fontsize', 'color', 'marker', 'fg_path', 'bg_path', 'align', 'width', 'repeat', 'label_color'],
     Bubble: ['filepath', 'scale', 'Main_Text', 'Header_Text', 'pos', 'mt_pos', 'mt_rotate', 'ht_pos', 'ht_rotate', 'ht_target', 'align', 'vertical_align', 'head_align', 'line_distance', 'line_num_est', 'label_color'],
     Balloon: ['filepath', 'scale', 'Main_Text', 'Header_Text', 'pos', 'mt_pos', 'mt_rotate', 'ht_pos', 'ht_rotate', 'ht_target', 'align', 'vertical_align', 'head_align', 'line_distance', 'line_num_est', 'label_color'],
@@ -712,6 +400,7 @@
       if (!MW.S.doc) {
         const r = await MW.api.bootstrap();
         MW.S.doc = r.doc; MW.S.summary = r.summary; MW.S.catalog = r.catalog;
+        MW.EchoOrder?.ensure?.(MW.S.doc);
       }
       syncMedia();
       S.ready = true;
@@ -738,7 +427,8 @@
   function activateScript(ep){
     const id='script-'+ep;
     if(!S.tabs.some(t=>t.id===id))S.tabs.push({id,kind:'script',ep});
-    S.active=id;S.lineSel=MW.S.selection.line;S.sel=S.selDiff=null;S.page=0;
+    S.active=id;S.lineSel=MW.S.selection.line;S.sel=S.selDiff=null;
+    if(MW.S.mode==='normal' && ep) MW.emit('script-selected',{episode:ep});
   }
   function ensureTab() {
     if(!S.tabs.length&&MW.S.source?.episode)activateScript(MW.S.source.episode);
@@ -755,7 +445,7 @@
     const ex = S.tabs.find((t) => t.id === tab.id);
     if (!ex) S.tabs.push(tab);
     S.active = tab.id;
-    S.sel = null; S.selDiff = null; S.page = 0; S.menu = null;
+    S.sel = null; S.selDiff = null; S.menu = null;
     if (tab.kind === 'char') {
       const d = diffsOf(tab.name)[0] || 'default';
       S.selDiff = { name: tab.name, diff: d };
@@ -782,20 +472,25 @@
   /* ---------------- 渲染 ---------------- */
   function captureScroll() {
     const g = (sel) => { const el = root.querySelector(sel); return el ? el.scrollTop : 0; };
-    return { left: g('.en-left'), grid: g('.en-grid-wrap'), props: g('.en-props'), script: g('.en-code-scroll') };
+    return { left: g('.en-left'), grid: g('.en-grid-wrap'), props: g('.en-props') };
   }
   function restoreScroll(sc) {
     const s = (sel, v) => { const el = root.querySelector(sel); if (el && v) el.scrollTop = v; };
     s('.en-left', sc.left); s('.en-grid-wrap', sc.grid);
-    s('.en-props', sc.props); s('.en-code-scroll', sc.script);
+    s('.en-props', sc.props);
   }
 
   function render() {
     if (!root) return;
     syncDiffSelection();
     const sc = captureScroll();
-    MW._normEditor?.destroy(); MW._normEditor=null;
-    const t = activeTab();
+    const t = activeTab(), old=MW._normEditor;
+    const isLive=t?.kind==='script' && (!t.ep || t.ep===MW.S.source?.episode);
+    // 同一集的树、页签重绘不应重建文本框、清掉撤销栈或抢走光标。
+    const keep=old && isLive && !old.input.readOnly && old.owner===MW.S.doc && old.tab===t.id &&
+      old.episode===MW.S.source?.episode && MW.CommandZh.source(old.input)===MW.S.doc.rgl;
+    const resume=keep ? old.keepView() : null;
+    if (!keep) { old?.destroy(); MW._normEditor=null; }
     root.innerHTML = `
       ${leftHTML()}
       ${centerHTML(t)}
@@ -804,6 +499,7 @@
       ${S.menu ? `<div class="en-menu" style="left:${S.menu.x}px;top:${S.menu.y}px">${S.menu.items}</div>` : ''}
     `;
     bind();
+    if (t?.type === 'Video' && S.videoDoc !== MW.S.doc && !S.videoPending) refreshVideoList(true);
     bindAttrDialog();
     MW.hydrateWildcardImgs?.(root);
     restoreScroll(sc);
@@ -814,22 +510,26 @@
       cv.getContext('2d').drawImage(frame, 0, 0);
     });
     if (t && t.kind === 'script') {
-      // 官方交互复刻：剧本页换成真正可编辑区 + TAE（普通模式专用，其它模式不受影响）。
-      // 只替换正文容器，保留页签条（否则页签/关闭按钮会被一起冲掉）。
+      // 页签下只挂一份编辑器，不再先构造旧的分页剧本及其事件再销毁。
       const full = root.querySelector('.en-center.full');
-      if (full && MW.RGLEditor && MW.RGLEditor.mount) {
-        const isLive = !t.ep || t.ep === ((MW.S.source && MW.S.source.episode) || '');
-        const bar = full.querySelector('.en-tabbar');
-        full.innerHTML = '';
-        if (bar) full.appendChild(bar);
+      if (full && MW.RGLEditor?.mount) {
         if (!isLive) {
           const ro = document.createElement('div');
           ro.className = 'en-readonly';
           ro.innerHTML = `此页签是非当前集（只读快照）· <button data-open="script-${esc(t.ep)}">切回这一集</button>`;
+          ro.querySelector('button').onclick=()=>openEpisode(t.ep);
           full.appendChild(ro);
         }
         const wrap = document.createElement('div');
         wrap.className = 'en-editor-wrap';
+        if (keep) {
+          wrap.appendChild(old.el); full.appendChild(wrap); resume();
+          if (MW.S.selection.line && MW.S.selection.line!==old.getLine() && !old.el.contains(document.activeElement)) {
+            old.setLine(MW.S.selection.line);
+          }
+          old.setDiagnostics(MW.S.diags?.errors||[]);
+          return;
+        }
         const host = document.createElement('div');
         host.className = 'en-editor-host'; host.id = 'enEditorHost';
         wrap.appendChild(host);
@@ -837,12 +537,13 @@
         const ed = MW.RGLEditor.mount(host, {
           value: isLive ? null : String(t.rgl || ''),
           readOnly: !isLive,
-          onLine: (n) => { if(isLive && n && MW.S.mode==='normal' && document.activeElement===host.querySelector('textarea') && n!==MW.S.selection.line) { S.lineSel = n; MW.selectLine(n); } },
+          onLine: (n) => { if(isLive && n && MW.S.mode==='normal' && host.contains(document.activeElement) && n!==MW.S.selection.line) { S.lineSel = n; MW.selectLine(n); } },
         });
         if (ed) {
           if (isLive) S.lineSel=MW.S.selection.line;
           if (S.lineSel) ed.setLine(S.lineSel);
           ed.setDiagnostics((MW.S.diags && MW.S.diags.errors) || []);
+          ed.owner=MW.S.doc; ed.tab=t.id; ed.episode=MW.S.source?.episode;
           MW._normEditor = ed;
         }
       }
@@ -891,40 +592,6 @@
     });
   }
 
-  /** 编辑器浮层按钮的事件（浮层在 body，需单独绑） */
-  function bindEditorRail(scope) {
-    const bar = document.querySelector('#rglFindBar');
-    if (!bar || bar.dataset.bound) return;
-    bar.dataset.bound = '1';
-    bar.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-ract]'); if (!b) return;
-      const a = b.dataset.ract;
-      const q = document.querySelector('#rglFindQ');
-      const r = document.querySelector('#rglFindR');
-      const rx = document.querySelector('#rglRegex');
-      const ed = MW.RGLEditor && MW.RGLEditor.getInstance && MW.RGLEditor.getInstance();
-      if (!ed) return;
-      const val = ed.getValue();
-      if (a === 'findClose') { bar.hidden = true; return; }
-      if (a === 'findNext' && q && q.value) {
-        const re = rx && rx.checked ? new RegExp(q.value, 'g') : null;
-        let hit = null;
-        try { hit = re ? re.exec(val) : { index: val.indexOf(q.value, ed.input.selectionEnd), 0: q.value }; } catch (err) {}
-        if (hit && hit.index >= 0) { ed.input.focus(); ed.input.setSelectionRange(hit.index, hit.index + String(hit[0]).length); }
-        else MW.toast && MW.toast('没有找到匹配');
-      } else if (a === 'replace' || a === 'replaceAll') {
-        if (!q || !q.value) return;
-        const from = String(r ? r.value : '');
-        let next = val;
-        try {
-          next = rx && rx.checked ? val.replace(new RegExp(q.value, 'g'), from)
-            : (a === 'replaceAll' ? val.split(q.value).join(from) : val.replace(q.value, from));
-        } catch (err) { MW.toast && MW.toast('正则表达式无效'); return; }
-        ed.input.value = next; ed.input.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-    });
-  }
-
   function projName() {
     return (MW.S.doc && MW.S.doc.meta && MW.S.doc.meta.name) || '未命名工程';
   }
@@ -945,13 +612,13 @@
           <div class="bn-sub">${esc(sourceLabel())}</div>
         </div>
         <div class="en-left-tools">
-          <button data-act="save" title="保存工程">${icon('save')}</button>
-          <button data-act="settings" title="项目设置">${icon('settings')}</button>
-          <button data-act="import" title="导入工程文件">${icon('import')}</button>
-          <button data-act="export" title="导出工程文件">${icon('export')}</button>
-          <button data-act="exportScripts" title="导出媒体库…（可自选媒体库/角色表/剧本/台词表）" aria-label="导出媒体库或自选内容">${icon('download')}</button>
-          <button data-act="relocate" title="找回素材（素材重定位）" aria-label="找回素材">${icon('folder')}</button>
-          <button data-act="closeProj" title="关闭工程（回专业模式）">${icon('close')}</button>
+          <button data-act="save" title="保存工程"><span class="echo-ico" data-ico="save"></span></button>
+          <button data-act="settings" title="项目设置"><span class="echo-ico" data-ico="setting"></span></button>
+          <button data-act="import" title="导入工程文件"><span class="echo-ico" data-ico="import"></span></button>
+          <button data-act="export" title="导出工程文件"><span class="echo-ico" data-ico="export"></span></button>
+          <button data-act="exportScripts" title="导出媒体库…（可自选媒体库/角色表/剧本/台词表）" aria-label="导出媒体库或自选内容">${icon('echo-download')}</button>
+          <button data-act="relocate" title="找回素材（素材重定位）" aria-label="找回素材">${icon('echo-folder-search')}</button>
+          <button data-act="closeProj" title="关闭工程，返回首页"><span class="echo-ico" data-ico="close"></span></button>
         </div>
 
         <div class="en-sec${S.fold.media ? ' folded' : ''}">
@@ -961,7 +628,7 @@
               const n = (g[e.key] || []).length;
               const on = S.tabs.some((t) => t.id === 'media-' + e.key) && S.active === 'media-' + e.key;
               return `<button class="en-type ${on ? 'active' : ''}" data-open="media-${e.key}">
-                ${icon(e.icon)}<span>${e.label}</span><em>(${e.hint})</em><i class="c">${n}</i>
+                ${icon(e.icon)}<span>${e.label}</span><em>(${e.hint})</em><i class="c">${e.key==='Video'?'':n}</i>
               </button>`;
             }).join('')}
           </div>
@@ -1030,123 +697,7 @@
     return Object.keys(p[name] || {});
   }
 
-  /* ===== CharTable 写回（官方 CharTable.new_subtype / delete / rename） ===== */
-  function charTableLines() {
-    return String((MW.S.doc && MW.S.doc.chars) || '').replace(/\r/g, '').split('\n').filter((l) => l.length);
-  }
-  function charTableHead() {
-    const l = charTableLines();
-    return l.length ? l[0].split('\t').map((h) => h.trim()) : ['Name', 'Subtype', 'Animation', 'Bubble', 'Voice', 'SpeechRate', 'PitchRate'];
-  }
-  function commitChars(lines) {
-    if (!MW.S.doc) return;
-    MW.S.doc.chars = lines.join('\n');
-    MW.S.ui.dirty = true;
-    if (MW.compileNow) MW.compileNow();
-    if (MW.emit) MW.emit('doc');
-  }
-  function charRowIndex(name, subtype) {
-    const lines = charTableLines();
-    if (!lines.length) return -1;
-    const head = lines[0].split('\t').map((h) => h.trim());
-    const ni = Math.max(0, head.indexOf('Name'));
-    const si = Math.max(0, head.indexOf('Subtype'));
-    return lines.findIndex((l, i) => {
-      if (i === 0) return false;
-      const c = l.split('\t');
-      return (c[ni] || '') === name && (c[si] || 'default') === (subtype || 'default');
-    });
-  }
-  function ensureCharHead(lines) {
-    const std = ['Name', 'Subtype', 'Animation', 'Bubble', 'Voice', 'SpeechRate', 'PitchRate'];
-    if (!lines.length) lines.push(std.join('\t'));
-    const head = lines[0].split('\t').map((h) => h.trim());
-    const defOf = (k) => (['Animation', 'Bubble', 'Voice'].includes(k) ? 'NA' : (['SpeechRate', 'PitchRate'].includes(k) ? '0' : 'init'));
-    std.forEach((k) => {
-      if (head.indexOf(k) >= 0) return;
-      head.push(k);
-      for (let i = 1; i < lines.length; i++) {
-        const c = lines[i].split('\t');
-        while (c.length < head.length - 1) c.push('');
-        c.push(defOf(k));
-        lines[i] = c.join('\t');
-      }
-    });
-    lines[0] = head.join('\t');
-    return head;
-  }
-  function setCharCell(name, subtype, key, value) {
-    const lines = charTableLines();
-    if (!lines.length) return false;
-    const head = ensureCharHead(lines);
-    let ci = head.indexOf(key);
-    if (ci < 0) {
-      head.push(key); ci = head.length - 1;
-      for (let i = 1; i < lines.length; i++) {
-        const c = lines[i].split('\t');
-        while (c.length < head.length - 1) c.push('');
-        c.push('');
-        lines[i] = c.join('\t');
-      }
-      lines[0] = head.join('\t');
-    }
-    let ri = charRowIndex(name, subtype);
-    if (ri < 0) return false;
-    const cells = lines[ri].split('\t');
-    while (cells.length < head.length) cells.push('');
-    cells[ci] = value == null ? '' : String(value);
-    lines[ri] = cells.join('\t');
-    if (MW.mark) MW.mark('修改角色表');
-    commitChars(lines);
-    return true;
-  }
-  function addChar(name) {
-    const lines = charTableLines();
-    const head = ensureCharHead(lines);
-    const exists = charsRows().some((r) => r.Name === name);
-    if (exists) return name;
-    const row = {};
-    head.forEach((h) => {
-      row[h] = h === 'Name' ? name : h === 'Subtype' ? 'default' : (h === 'Animation' || h === 'Bubble' || h === 'Voice') ? 'NA' : (h === 'SpeechRate' || h === 'PitchRate') ? '0' : 'init';
-    });
-    if (MW.mark) MW.mark('新增角色');
-    lines.push(head.map((h) => row[h]).join('\t'));
-    commitChars(lines);
-    return name;
-  }
-  function addDiff(name, subtype) {
-    const lines = charTableLines();
-    const head = ensureCharHead(lines);
-    let sub = subtype || '新建差分';
-    while (charsRows().some((r) => r.Name === name && r.Subtype === sub)) sub += '_new';
-    const row = {};
-    head.forEach((h) => {
-      row[h] = h === 'Name' ? name : h === 'Subtype' ? sub : (h === 'Animation' || h === 'Bubble' || h === 'Voice') ? 'NA' : (h === 'SpeechRate' || h === 'PitchRate') ? '0' : 'init';
-    });
-    if (MW.mark) MW.mark('新增差分');
-    lines.push(head.map((h) => row[h]).join('\t'));
-    commitChars(lines);
-    return sub;
-  }
-  function deleteCharOrDiff(name, subtype, wholeChar) {
-    const lines = charTableLines();
-    const head = lines[0].split('\t').map((h) => h.trim());
-    const ni = Math.max(0, head.indexOf('Name'));
-    const si = Math.max(0, head.indexOf('Subtype'));
-    const keep = lines.filter((l, i) => {
-      if (i === 0) return true;
-      const c = l.split('\t');
-      if (wholeChar) return (c[ni] || '') !== name;
-      return !((c[ni] || '') === name && (c[si] || 'default') === (subtype || 'default'));
-    });
-    if (keep.length === lines.length) return false;
-    if (MW.mark) MW.mark('删除角色');
-    commitChars(keep);
-    const p = MW.S.doc.portraits || {};
-    if (wholeChar) delete p[name];
-    else if (p[name]) delete p[name][subtype || 'default'];
-    return true;
-  }
+  /* ===== CharTable 写回由 features/echo-normal/char-ops.js 提供 ===== */
   /** 官方改 Animation/Bubble 列后，把立绘路径同步到 portraits（舞台渲染用） */
   function setCharMedia(name, subtype, key, mediaName) {
     setCharCell(name, subtype, key, mediaName || 'NA');
@@ -1225,10 +776,86 @@
       <button class="en-tab-new" data-act="newTab" title="新开媒体页签">${icon('plus')}</button>
     </div>`;
 
+    if(t?.type==='Video')return `<section class="en-center">${bar}${videoBody(t)}</section>`;
     if (!t) return `<section class="en-center full">${bar}<div class="en-empty">从左侧媒体库打开一个页签</div></section>`;
-    if (t.kind === 'script') return `<section class="en-center full">${bar}${scriptBody(t)}</section>`;
+    if (t.kind === 'script') return `<section class="en-center full">${bar}</section>`;
     if (t.kind === 'char') return `<section class="en-center">${bar}${charBody(t)}</section>`;
     return `<section class="en-center">${bar}${mediaBody(t)}</section>`;
+  }
+
+  /* ---------------- 视频素材页（与其它媒体页共用三栏结构） ---------------- */
+  function refreshVideoList(force=false){
+    if(S.videoPending && !force) return S.videoPending;
+    S.videoPending = MW.VideoLibrary.load(force).then(list => {
+      S.videos = list || []; S.videoDoc = MW.S.doc; S.videoPending = null;
+      if (activeTab()?.type === 'Video' && root) render();
+    }).catch(e => {
+      S.videoPending = null;
+      if (activeTab()?.type === 'Video') MW.toast('读取视频失败：' + e.message, 'warn');
+    });
+    return S.videoPending;
+  }
+  function videoURL(v){
+    const p = String(v?.path || '').trim();
+    if (!p) return '';
+    const url = MW.assetURL ? MW.assetURL(p) : '';
+    return url || ('/api/asset?path=' + encodeURIComponent(p.replace(/\\/g, '/')));
+  }
+  function videoList(){
+    let list = S.videos || [];
+    const q = (S.q || '').trim();
+    if (q) {
+      if (S.qRegex) {
+        try { const re = new RegExp(q); list = list.filter(v => re.test(String(v.name)) || re.test(String(v.path))); }
+        catch (e) { list = []; }
+      } else {
+        const low = q.toLowerCase();
+        list = list.filter(v => String(v.name).toLowerCase().includes(low) || String(v.path || '').toLowerCase().includes(low));
+      }
+    }
+    if (S.filter) list = list.filter(v => String(v.name || '').split('_')[0] === S.filter);
+    if (S.normalOnly) list = list.filter(v => !/异常|失效|缺失|error|broken/i.test(v.name || ''));
+    return list;
+  }
+  function selectedVideo(){ return videoList().find(v => v.path === S.videoSel) || null; }
+  function videoCardHTML(v, i){
+    const sel = S.videoSel === v.path ? 'sel' : '';
+    const url = videoURL(v);
+    return `<button class="en-card en-video-card ${sel}" data-video-card="${esc(v.path)}" draggable="true" title="${esc(v.path)}">
+      <div class="head en-card-head"><span class="en-card-kind" style="--kind:${(TYPE_META.Video || {}).color || '#d4529c'}"></span><span class="en-card-title">${esc(v.name)}</span>${v.mb ? `<span class="en-video-meta">${esc(String(v.mb))} MB</span>` : ''}</div>
+      <div class="body"><video muted preload="metadata" playsinline src="${esc(url)}#t=0.1" tabindex="-1"></video><span class="en-video-play">${icon('play')}</span></div>
+    </button>`;
+  }
+  function videoBody(t){
+    const list = videoList(), total = (S.videos || []).length;
+    return `${toolbarHTML(t, list.length, '搜索视频名…')}
+      <div class="en-grid-wrap">
+        <div class="en-grid">
+          ${list.length ? list.map(videoCardHTML).join('') : `<div class="en-empty">${total ? '没有匹配的视频' : '还没有视频，点下方「导入视频」添加'}</div>`}
+        </div>
+      </div>`;
+  }
+  function videoPropsHTML(t, v){
+    if (!v) return group('基本信息', [row('类型', "'Video'"), row('提示', '从中间选一个视频')]);
+    return group('基本信息', [
+      row('类型', "'Video'"),
+      row('名称', v.name),
+      row('路径', v.path),
+      row('大小', v.mb ? `${v.mb} MB` : '—'),
+      row('提示', '双击卡片或点下方「插入视频」添加到时间轴'),
+    ]);
+  }
+  function videoRightHTML(t){
+    const v = selectedVideo();
+    return `<aside class="en-right">
+      <div class="en-canvas en-video-canvas" id="enCanvas">
+        <div class="cv-viewport">
+          ${v ? `<video class="en-video-preview" controls preload="metadata" playsinline src="${esc(videoURL(v))}"></video>` : `<div class="cv-empty">选一个视频后在此预览</div>`}
+        </div>
+        <div class="cv-hint">${v ? esc(v.name) : '视频预览'}</div>
+      </div>
+      <div class="en-props" id="enProps">${videoPropsHTML(t, v)}</div>
+    </aside>`;
   }
 
   function toolbarHTML(t, count, placeholder) {
@@ -1249,6 +876,11 @@
   }
   function filterOptions(t) {
     if (t.kind === 'char') return [];
+    if (t.type === 'Video') {
+      const names = new Set();
+      (S.videos || []).forEach((v) => { const base = String(v.name || '').split('_')[0]; if (base) names.add(base); });
+      return Array.from(names).slice(0, 40);
+    }
     const list = mediaOf(t);
     const names = new Set();
     list.forEach((m) => {
@@ -1396,7 +1028,8 @@
     else if (/^prop:/.test(source)) body=`<canvas data-en-prop="${esc(source)}" width="384" height="216"></canvas>`;
     else if (isImg) body = spriteCompositeHTML(m, source, `loading="lazy" style="object-fit:${fit}" onerror="this.style.display='none'"`);
     else if (['Text', 'RichText', 'StrokeText', 'HPLabel'].includes(m.type)) {
-      body = `<div class="card-text-preview" style="color:${rgbaOf(m.args.color, 'var(--fg-1)')}">测试文本 Aa 123</div>`;
+      const sample=MW.Stage.textSample(m,'测试文本 Aa 123');
+      body = `<div class="card-text-preview"><img data-font-card="${esc(m.name)}" alt="测试文本 Aa 123" src="${sample.url}" width="${sample.width}" height="${sample.height}" draggable="false"></div>`;
     } else if (['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow'].includes(m.type)) {
       body = `<div class="card-bubble-preview">测试气泡</div>`;
     } else if (m.type === 'PosGrid') {
@@ -1442,6 +1075,7 @@
   /* ---------------- 右：画布 + 属性 ---------------- */
   function rightHTML(t) {
     if (t && t.kind === 'script') return '';
+    if (t && t.type === 'Video') return videoRightHTML(t);
     return `<aside class="en-right">
       ${canvasHTML(t)}
       <div class="en-props" id="enProps">${propsHTML(t)}</div>
@@ -1478,143 +1112,35 @@
     magenta: '动态气泡文本范围', orange: '点网格起止', red: '动画左右界',
     control: '曲线控制点', anchor: '曲线锚点',
   };
-  const vec = (v) => Array.isArray(v) && v.length >= 2 ? [Number(v[0]) || 0, Number(v[1]) || 0] : null;
-  function ipwDots(obj) {
-    if (!obj) return [];
-    const a = obj.args || {};
-    const ty = obj.type;
-    const W = (MW.S.tl && MW.S.tl.width) || 1920;
-    const H = (MW.S.tl && MW.S.tl.height) || 1080;
-    const out = [];
-    const pos = vec(a.pos) || [0, 0];
-    const add = (p) => [p[0] + pos[0], p[1] + pos[1]];
-    const hasFrame = ['Animation', 'Sprite', 'Background', 'Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow'].includes(ty);
-    if (hasFrame) {
-      let sc = Number(a.scale) || 1;
-      let iw = 200, ih = 112;
-      const frameSrc = String(a.filepath || a.image || '').trim();
-      const echoStageSized = ['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow', 'Background'].includes(ty)
-        && (!frameSrc || MW.isBuiltinMedia?.(frameSrc) || /^bg:/i.test(frameSrc));
-      if (echoStageSized) {
-        // 回声内置透明底/纯色 Bubble、Background：media = Surface(投影尺寸)，scale 固定 1。
-        iw = W; ih = H; sc = 1;
-      } else if (!frameSrc || MW.isBuiltinMedia?.(frameSrc)) {
-        // 回声 Animation(filepath=None/'empty') load_emtpy()：空图 Surface(0,0)，scale 固定 1。
-        iw = 0; ih = 0; sc = 1;
-      } else if (frameSrc && !MW.isBuiltinMedia?.(frameSrc)) {
-        // 对齐回声 get_pos()：绿点终点 = pos + 实际缩放后的媒体像素尺寸（原图尺寸 × scale）。
-        const rec = MW.Stage?.compositeTools?.getImage?.(frameSrc);
-        if (rec?.img?.naturalWidth) { iw = rec.img.naturalWidth; ih = rec.img.naturalHeight; }
-        else if (['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow', 'Background'].includes(ty)) { iw = 0; ih = 0; }
-      }
-      out.push({ id: 'g0', color: 'green', p1: pos, p2: [pos[0] + iw * sc, pos[1] + ih * sc], fields: ['pos', 'scale'], mode: 'posScale', base: pos.slice(), baseScale: sc });
-    }
-    // 官方 red 只属于 ChatWindow 的 am_left / am_right 竖线
-    if (ty === 'ChatWindow') {
-      const y = pos[1] + 56;
-      out.push({ id: 'r0', color: 'red', p1: [Number(a.am_left) || 0, y], fields: ['am_left'], mode: 'xField' });
-      out.push({ id: 'r1', color: 'red', p1: [Number(a.am_right) || 1920, y], fields: ['am_right'], mode: 'xField' });
-    }
-    const textish = ['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow'].includes(ty);
-    if (textish) {
-      const mt = vec(a.mt_pos), me = vec(a.mt_end);
-      if (mt) out.push({
-        id: 'b0', color: 'blue', p1: add(mt), p2: me ? add(me) : [add(mt)[0] + 160, add(mt)[1] + 32],
-        fields: me ? ['mt_pos', 'mt_end'] : ['mt_pos'], mode: me ? 'pair' : 'point', noP2: true, offset: pos,
-      });
-      if (ty === 'Bubble' || ty === 'Balloon' || ty === 'ChatWindow') {
-        const hts = ty === 'Balloon' ? (Array.isArray(a.ht_pos) ? a.ht_pos : [a.ht_pos]) : [a.ht_pos];
-        hts.forEach((h, i) => {
-          const hp = vec(h);
-          if (hp) out.push({ id: 'b' + (i + 1), color: 'blue', p1: add(hp), p2: add(hp), fields: [ty === 'Balloon' ? `ht_pos[${i}]` : 'ht_pos'], mode: 'point', noP2: true, offset: pos, listIndex: ty === 'Balloon' ? i : -1 });
-        });
-      }
-    }
-    if (ty === 'ChatWindow') {
-      const sp = vec(a.sub_pos), se = vec(a.sub_end);
-      if (sp || se) out.push({ id: 'p0', color: 'purple', p1: add(sp || [0, 0]), p2: add(se || [sp[0] + 200, sp[1] + 120]), fields: ['sub_pos', 'sub_end'], mode: 'pair', offset: pos });
-    }
-    if (ty === 'DynamicBubble') {
-      const mt = vec(a.mt_pos), me = vec(a.mt_end);
-      if (mt || me) out.push({ id: 'm0', color: 'magenta', p1: add(mt || [0, 0]), p2: add(me || [mt[0] + 320, mt[1] + 80]), fields: ['mt_pos', 'mt_end'], mode: 'pair', offset: pos, cross: true });
-    }
-    if (ty === 'PosGrid') {
-      if (vec(a.pos)) out.push({ id: 'o0', color: 'orange', p1: vec(a.pos), fields: ['pos'], mode: 'point' });
-      if (vec(a.end)) out.push({ id: 'o1', color: 'orange', p1: vec(a.end), fields: ['end'], mode: 'point' });
-    } else if (ty === 'FreePos') {
-      if (vec(a.pos)) out.push({ id: 'o0', color: 'orange', p1: vec(a.pos), fields: ['pos'], mode: 'point' });
-    }
-    // 官方 BezierCurve：anchor / control_left / control_right 都是列表；控制点是相对锚点的向量
-    if (ty === 'BezierCurve') {
-      const anchors = Array.isArray(a.anchor) ? a.anchor : [];
-      anchors.forEach((anv, i) => {
-        const an = vec(anv);
-        if (!an) return;
-        out.push({ id: 'a' + i, color: 'anchor', p1: an, fields: ['anchor[' + i + ']'], mode: 'listPoint', listKey: 'anchor', listIndex: i });
-        ['left', 'right'].forEach((side) => {
-          const arr = Array.isArray(a['control_' + side]) ? a['control_' + side] : [];
-          const c = vec(arr[i]);
-          if (c) out.push({
-            id: 'c' + side[0] + i, color: 'control', p1: [an[0] + c[0], an[1] + c[1]], p2: an,
-            fields: ['control_' + side + '[' + i + ']'], mode: 'control', anchor: an,
-            listKey: 'control_' + side, listIndex: i,
-          });
-        });
-      });
-    }
-    return out;
-  }
   function ipwHTML(obj) {
     const dots = ipwDots(obj);
     if (!dots.length) return '';
+    const box = (d) => {
+      if (d.mode !== 'posScale' || !d.p2) return '';
+      const x = Math.min(d.p1[0], d.p2[0]), y = Math.min(d.p1[1], d.p2[1]);
+      const w = Math.abs(d.p2[0] - d.p1[0]), h = Math.abs(d.p2[1] - d.p1[1]);
+      return `<i class="ipw-box ${d.color}" data-ipw-box="${d.id}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;--dot:${IPW_COLORS[d.color]}"></i>`;
+    };
     const line = (d) => {
-      if (d.mode === 'point' || d.mode === 'xField' || !d.p2) return '';
+      if (d.mode === 'posScale' || d.mode === 'point' || d.mode === 'xField' || !d.p2) return '';
       const [x1, y1] = d.p1, [x2, y2] = d.p2;
       const len = Math.hypot(x2 - x1, y2 - y1);
       const ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
       return `<i class="ipw-line" data-ipw-line="${d.id}" style="left:${x1}px;top:${y1}px;width:${len}px;transform:rotate(${ang}deg);background:${IPW_COLORS[d.color]}"></i>`;
     };
-    const pt = (d, which, p) => `<i class="ipw-dot ${d.color} ${which}" data-ipw="${d.id}" data-p="${which}" title="${IPW_HELP[d.color]} · ${which === 'p1' ? '起点' : '终点'}" style="left:${p[0]}px;top:${p[1]}px;--dot:${IPW_COLORS[d.color]}"></i>`;
-    return `<div class="ipw-layer" id="ipwLayer">${dots.map(line).join('')}${dots.map((d) => pt(d, 'p1', d.p1) + (!d.noP2 && d.mode !== 'point' && d.mode !== 'xField' && d.mode !== 'control' && d.p2 ? pt(d, 'p2', d.p2) : '')).join('')}</div>`;
-  }
-  function ipwPatch(d, which, p1, p2, obj) {
-    const off = d.offset || [0, 0];
-    const rel = (p) => [Math.round(p[0] - off[0]), Math.round(p[1] - off[1])];
-    if (d.mode === 'posScale') {
-      const patch = {};
-      if (which === 'p1') patch.pos = p1;
-      else {
-        const oldLen = Math.hypot(d.p2[0] - d.p1[0], d.p2[1] - d.p1[1]) || 1;
-        const newLen = Math.hypot(p1[0] - d.p1[0], p1[1] - d.p1[1]);
-        patch.scale = Math.max(0.05, Math.round((d.baseScale * newLen / oldLen) * 100) / 100);
+    const pt = (d, which, p) => {
+      const corner = d.mode === 'posScale';
+      const names = { p1: corner ? '左上角' : '起点', p2: corner ? '右下角' : '终点', p3: '右上角', p4: '左下角' };
+      return `<i class="ipw-dot ${d.color} ${which}" data-ipw="${d.id}" data-p="${which}" title="${IPW_HELP[d.color]} · ${names[which] || which}" style="left:${p[0]}px;top:${p[1]}px;--dot:${IPW_COLORS[d.color]}"></i>`;
+    };
+    const handles = (d) => {
+      if (d.mode === 'posScale' && d.p2) {
+        return pt(d, 'p1', d.p1) + pt(d, 'p2', d.p2)
+          + pt(d, 'p3', [d.p2[0], d.p1[1]]) + pt(d, 'p4', [d.p1[0], d.p2[1]]);
       }
-      return patch;
-    }
-    if (d.mode === 'xField') return { [d.fields[0]]: Math.round(p1[0]) };
-    if (d.mode === 'listPoint' || d.mode === 'control') {
-      const src = obj && obj.args ? obj.args : {};
-      const arr = Array.isArray(src[d.listKey]) ? src[d.listKey].slice() : [];
-      while (arr.length <= d.listIndex) arr.push([0, 0]);
-      arr[d.listIndex] = d.mode === 'control'
-        ? [Math.round(p1[0] - d.anchor[0]), Math.round(p1[1] - d.anchor[1])]
-        : rel(p1);
-      return { [d.listKey]: arr };
-    }
-    if (d.listIndex >= 0) {
-      // Balloon 的 ht_pos 列表
-      const src = obj && obj.args ? obj.args : {};
-      const arr = Array.isArray(src.ht_pos) ? src.ht_pos.slice() : [];
-      while (arr.length <= d.listIndex) arr.push([0, 0]);
-      arr[d.listIndex] = rel(p1);
-      return { ht_pos: arr };
-    }
-    if (d.mode === 'pair') {
-      const patch = {};
-      if (which === 'p1') patch[d.fields[0]] = rel(p1);
-      else if (d.fields[1]) patch[d.fields[1]] = rel(p2);
-      return patch;
-    }
-    return { [d.fields[0]]: rel(p1) };
+      return pt(d, 'p1', d.p1) + (!d.noP2 && d.mode !== 'point' && d.mode !== 'xField' && d.mode !== 'control' && d.p2 ? pt(d, 'p2', d.p2) : '');
+    };
+    return `<div class="ipw-layer" id="ipwLayer">${dots.map(box).join('')}${dots.map(line).join('')}${dots.map(handles).join('')}</div>`;
   }
   function ipwRefine(deltaKeys) {
     const sel = S.ipwSel;
@@ -1623,9 +1149,11 @@
     if (!obj) return false;
     const d = ipwDots(obj).find((x) => x.id === sel.id);
     if (!d) return false;
-    const cur = sel.which === 'p1' ? d.p1 : (d.p2 || d.p1);
+    const cur = d.mode === 'posScale' ? ipwBoxCorner(d, sel.which) : (sel.which === 'p1' ? d.p1 : (d.p2 || d.p1));
     const np = [cur[0] + deltaKeys[0], cur[1] + deltaKeys[1]];
-    const patch = ipwPatch(d, sel.which, sel.which === 'p1' ? np : d.p1, sel.which === 'p2' ? np : (d.p2 || np), obj);
+    const patch = d.mode === 'posScale'
+      ? ipwBoxCornerPatch(d, sel.which, np)
+      : ipwPatch(d, sel.which, sel.which === 'p1' ? np : d.p1, sel.which === 'p2' ? np : (d.p2 || np), obj);
     patchMedia(obj.name, patch, '微调交互点');
     return true;
   }
@@ -1642,75 +1170,34 @@
     notetext: 'rgb(118,185,0)',
   };
   const ECHO_EMPTY_KEYS = new Set(['', 'empty', 'none', 'na', 'transparent']);
-  // 摸工坊旧原生工程气泡（带 size/shape/fill/name_plate 等原生参数）仍按原生框示意，不按回声透明底处理。
-  const NATIVE_BUBBLE_KEYS = ['size', 'width', 'height', 'shape', 'tail', 'tail_side', 'fill', 'name_plate', 'caption', 'font_size', 'fontsize', 'line_limit'];
-  function isNativeBubble(a) {
-    const args = a || {};
-    return NATIVE_BUBBLE_KEYS.some((k) => Object.prototype.hasOwnProperty.call(args, k));
+  function textAppearanceCSS(obj){
+    const style=MW.Rules.call('textStyle',{type:obj.type,args:obj.args||{}}),family=MW.Stage?.fontFamily?.(style.font)||'';
+    const stroke=style.strokeWidth>0?`-webkit-text-stroke:${style.strokeWidth*2}px ${style.strokeColor};paint-order:stroke fill;`:'';
+    return `color:${style.color};${family?'font-family:'+family+';':''}${stroke}text-shadow:none;`;
   }
-  function mediaRefObj(v) {
-    if (typeof v !== 'string') return null;
-    const n = v.trim().replace(/^\$/, '');
-    if (!n || n === 'None') return null;
-    return S.media.find((x) => x.name === n) || null;
-  }
-  function mediaRefArgs(v) {
-    const m = mediaRefObj(v);
-    return m ? (m.args || {}) : null;
-  }
-  function bubbleTextCSS(color, fs, ld, align, valign, rotate) {
-    const just = valign === 'center' ? 'center' : valign === 'bottom' ? 'flex-end' : 'flex-start';
-    return `color:${color};font-size:${fs}px;line-height:${fs * ld}px;text-align:${align};justify-content:${just};transform:rotate(${rotate || 0}deg)`;
-  }
-  /* 回声 Bubble.preview / test_maintext / test_header：透明底或整图底上叠测试文本 */
+  // 只造测试内容，不在 CSS 重算宽高、行距、旋转或字体。真实字形在 bindCanvas 内绘制。
   function bubbleTestTextHTML(obj) {
-    const a = obj.args || {};
-    let out = '';
-    const unit = Array.from('测试文本'); // Echo MediaObj.test_str
-    const mainObj = mediaRefObj(a.Main_Text);
-    if (mainObj) {
-      const main = mainObj.args || {};
-      const fs = Math.max(8, Number(main.fontsize != null ? main.fontsize : main.font_size) || 40);
-      const ll = Math.max(1, Number(main.line_limit) || 20);
-      const ld = Number(a.line_distance) > 0 ? Number(a.line_distance) : 1.5;
-      const est = Math.max(1, Number(a.line_num_est) || 4);
-      const mt = vec(a.mt_pos) || [0, 0];
-      // Echo test_maintext(lines = line_num_est - 1)，lines <= 0 时取 1。
-      const rawLines = Math.floor(est) - 1;
-      const lines = Math.max(1, rawLines);
-      let body = '';
-      for (let k = 0; k < lines; k++) {
-        let s;
-        if (mainObj.type === 'HPLabel') {
-          s = `${k + 5}/${lines + 5}`;
-        } else {
-          const cnt = Math.max(1, Math.floor(ll * (lines - k) / lines));
-          s = '';
-          for (let i = 0; i < cnt; i++) s += unit[i % unit.length];
-        }
-        body += `<div>${esc(s)}</div>`;
+    const geom=bubbleGeometry(obj);
+    if(!geom)return '';
+    const unit='测试文本';
+    function layer(b,slot,count){
+      const fs=b.fontSize,limit=Math.min(4096,Math.max(1,b.lineLimit));
+      const ld=b.lineDistance,est=b.lineNumEst;
+      let body='';
+      for(let i=0;i<count;i++){
+        const n=Math.max(1,Math.floor(limit*(count-i)/count));
+        const sample=b.mainHpStyle?`${i+5}/${count+5}`:unit.repeat(Math.ceil(n/unit.length)).slice(0,n);
+        body+=`<div style="opacity:0">${esc(sample)}</div>`;
       }
-      const boxH = fs * ld * est;
-      out += `<div class="cv-bubble-text" style="left:${mt[0]}px;top:${mt[1]}px;width:${fs * ll}px;height:${boxH}px;${bubbleTextCSS(rgbaOf(main.color, 'rgba(0,0,0,1)'), fs, ld, a.align || 'left', a.vertical_align || 'top', Number(a.mt_rotate) || 0)}">${body}</div>`;
+      const style=`left:${b.textX}px;top:${b.textY}px;width:${fs*limit}px;height:${fs*ld*est}px;font-size:${fs}px;line-height:${fs*ld}px;transform:rotate(${b.textRotate||0}deg)`;
+      return `<div class="cv-bubble-text" data-slot="${slot}" data-type-plan="${esc(JSON.stringify(b))}" style="${esc(style)}">${body}</div>`;
     }
-    const headRefs = Array.isArray(a.Header_Text) ? a.Header_Text : [a.Header_Text];
-    const htList = Array.isArray(a.ht_pos) && Array.isArray(a.ht_pos[0]) ? a.ht_pos : null;
-    const htRotList = Array.isArray(a.ht_rotate) ? a.ht_rotate : null;
-    headRefs.forEach((ref, i) => {
-      const headObj = mediaRefObj(ref);
-      if (!headObj) return;
-      const head = headObj.args || {};
-      const fs = Math.max(8, Number(head.fontsize != null ? head.fontsize : head.font_size) || 40);
-      const ll = Math.max(1, Number(head.line_limit) || 20);
-      const hp = (htList ? vec(htList[i]) : vec(a.ht_pos)) || [0, 0];
-      let htxt;
-      if (headObj.type === 'HPLabel') htxt = '5/10';
-      else {
-        for (let k = 0; k < ll; k++) htxt = (htxt || '') + unit[k % unit.length];
-      }
-      const ha = Array.isArray(a.head_align) ? (a.head_align[i] || 'left') : (a.head_align || 'left');
-      const hr = htRotList ? (Number(htRotList[i]) || 0) : (i === 0 ? Number(a.ht_rotate) || 0 : 0);
-      out += `<div class="cv-bubble-text" style="left:${hp[0]}px;top:${hp[1]}px;width:${fs * ll}px;height:${fs * 1.5}px;${bubbleTextCSS(rgbaOf(head.color, 'rgba(0,0,0,1)'), fs, 1.5, ha, 'top', hr)}"><div>${esc(htxt)}</div></div>`;
+    const {font,fontSize,lineLimit,lineDistance,lineNumEst,align,verticalAlign,textX,textY,textRotate,textColor,textStyle,mainHpStyle}=geom;
+    const main={shape:'none',font,fontSize,lineLimit,lineDistance,lineNumEst,align,verticalAlign,textX,textY,textRotate,textColor,textStyle,mainHpStyle};
+    let out=layer(main,'main',Math.min(256,Math.max(1,Math.floor(lineNumEst)-1)));
+    geom.headers.forEach((h,i)=>{
+      out+=layer({...MW.Stage.headerBubble(h,geom),textX:h.x,textY:h.y,textRotate:h.rotate,
+        textStyle:h.textStyle,textColor:h.color,lineNumEst:1,mainHpStyle:h.hpStyle},i,1);
     });
     return out;
   }
@@ -1749,21 +1236,25 @@
       const size = Number(a.fontsize) || 40;
       const txt = ty === 'HPLabel' ? (a.marker || 'A/B').replace('A', '5').replace('B', '10') : '测试文本 Aa 123';
       const color = rgbaOf(a.color, 'rgba(0,0,0,1)');
-      const edge = ty === 'StrokeText' ? `-webkit-text-stroke:${Math.max(1, Number(a.edge_width) || 1)}px ${rgbaOf(a.edge_color, '#fff')};` : '';
+      const edge = textAppearanceCSS(obj);
       // 用工程里填的 fontfile（与舞台绘制同一套 FontFace 加载）而非系统 --font-ui，
       // 保证媒体检查器预览字形与预览播放一致；字体就绪后由 asset-loaded 重绘。
       // 字段优先级对齐内核 bubble_geom：fontfile → font_file。
       const family = MW.Stage?.fontFamily?.(a.fontfile || a.font_file) || '';
-      return `<div class="cv-demo-text" style="font-size:${size}px;color:${color};${family ? 'font-family:' + family + ';' : ''}${edge}">${esc(txt)}</div>`;
+      const sample=MW.Stage.textSample(obj,txt);
+      const txtStyle = `font-size:${size}px;color:${color};${family ? 'font-family:' + family + ';' : ''}${edge}`;
+      return `<div class="cv-demo-text" style="${esc(txtStyle)}"><img alt="${esc(txt)}" src="${sample.url}" width="${sample.width}" height="${sample.height}" draggable="false"></div>`;
     }
     if (['Bubble', 'Balloon', 'DynamicBubble'].includes(ty)) {
       if (hasImg) {
         // 回声 Bubble.load_image 只缩放底图，mt_pos/ht_pos 与字号保持绝对像素（不随 scale 缩放）。
-        const sc = Math.max(0.001, Number(a.scale) || 1);
+        const sc = Math.max(0.001, bubbleGeometry(obj)?.imageScale ?? (Number(a.scale)||1));
         return `<div class="cv-bubble-preview" style="width:0;height:0">${MW.imgAttrs(path, '', `draggable="false" style="position:absolute;left:0;top:0;transform:scale(${sc});transform-origin:0 0"`)}${bubbleTestTextHTML(obj)}</div>`;
       }
-      // 旧原生工程无图气泡：保留摸工坊原生示意框。
-      if (isNativeBubble(a)) return `<div class="cv-demo-bubble">测试气泡文本<br>Test Bubble</div>`;
+      const geom=bubbleGeometry(obj);
+      if(geom&&geom.shape!=='none'&&!geom.image){
+        return `<div style="position:relative;width:${geom.w}px;height:${geom.h}px"><canvas data-native-bubble="${esc(JSON.stringify(geom))}"></canvas></div>`;
+      }
       // 回声 Bubble(filepath=None/'empty'/内置色键)：全透明 1920×1080 底，只绘制测试文本。
       return `<div class="cv-bubble-preview cv-bubble-empty" style="width:${W}px;height:${H}px">${bubbleTestTextHTML(obj)}</div>`;
     }
@@ -1809,7 +1300,7 @@
     const H = (MW.S.tl && MW.S.tl.height) || 1080;
     const obj = canvasTarget();
     const t = activeTab();
-    const pos = obj && Array.isArray(obj.args.pos) ? obj.args.pos : [0, 0];
+    const pos = vec(positioned(obj)?.args.pos)||[0,0];
     const scale = obj && obj.args.scale != null ? Number(obj.args.scale) : 1;
     const isText = obj && ['Text', 'RichText', 'StrokeText', 'HPLabel'].includes(obj.type);
     const isAbs = obj && ['Pos', 'FreePos', 'PosGrid', 'BezierCurve'].includes(obj.type);
@@ -1821,32 +1312,44 @@
     const tf = isText ? 'translate(-50%,-50%) scale(' + scale + ')' : isAbs ? 'none' : `scale(${isEchoEmptyBg ? 1 : scale})`;
     const anchor = obj?.type === 'Animation' && obj.args.anchor === 'bottom' ? ' translate(-50%,-100%)' : '';
     // 回声透明底气泡：媒体尺寸就是舞台 1920×1080，scale 固定 1。
-    const isEchoEmptyBubble = obj && ['Bubble', 'Balloon', 'DynamicBubble'].includes(obj.type) && !isNativeBubble(obj.args) && !isImagePath(displayImage(obj.args.filepath || obj.args.image || '', !S.fixed && S.selDiff)) && !/^bg:/.test(String(obj.args.filepath || ''));
-    const isEchoBubbleImg = obj && ['Bubble', 'Balloon', 'DynamicBubble'].includes(obj.type) && !isNativeBubble(obj.args) && isImagePath(displayImage(obj.args.filepath || obj.args.image || '', !S.fixed && S.selDiff));
-    // 气泡预览：只缩放底图；文本覆盖层保持舞台像素坐标（与回声 Bubble.display 一致）
-    const bubbleBlankTf = (isEchoEmptyBubble || isEchoBubbleImg) ? 'none' : tf;
-    const box = obj ? `<div class="cv-obj ${isText ? 'textish' : ''} ${isEchoEmptyBubble ? 'bubble-empty' : ''}" style="left:${left}px;top:${top}px;transform:${bubbleBlankTf}${anchor}">
+    const geometry=bubbleGeometry(obj);
+    const isEchoEmptyBubble=geometry?.shape==='none'&&!geometry.image;
+    const bubbleBlankTf=geometry?'none':tf;
+    const isCharPage = !!(t && t.kind === 'char' && S.selDiff);
+    const layerAttr = isCharPage ? ' data-echo-layer="Am1"' : '';
+    const box = obj ? `<div class="cv-obj ${isText ? 'textish' : ''} ${isEchoEmptyBubble ? 'bubble-empty' : ''}"${layerAttr} style="left:${left}px;top:${top}px;transform:${bubbleBlankTf}${anchor}">
         ${previewContent(obj)}
         ${isAbs ? '' : '<i class="h tl"></i><i class="h tr"></i><i class="h bl"></i><i class="h br"></i>'}
       </div>` : '';
     // 角色页：官方 CTBPreviewCanvas 会叠一层默认气泡
     let bubbleBox = '';
-    if (t && t.kind === 'char' && S.selDiff) {
+    if (isCharPage) {
       const row = charsRows().find((r) => r.Name === t.name && (r.Subtype || 'default') === S.selDiff.diff);
-      const bm = row && row.Bubble !== 'NA' ? S.media.find((m) => m.name === row.Bubble) : null;
+      const rawBubble = row && row.Bubble && row.Bubble !== 'NA' ? String(row.Bubble) : '';
+      // 回声角色表 Bubble 可写 'ChatWindow:key'，预览取 ':' 前的媒体名。
+      const bm = rawBubble ? S.media.find((m) => m.name === rawBubble.split(':')[0]) : null;
       if (bm) {
-        const bp = Array.isArray(bm.args.pos) ? bm.args.pos : [0, 0];
+        const bp=vec(positioned(bm).args.pos)||[0,0];
         const bs = bm.args.scale != null ? Number(bm.args.scale) : 1;
-        bubbleBox = `<div class="cv-obj en-char-bubble" style="left:${bp[0]}px;top:${bp[1]}px;transform:scale(${bs})">
+        bubbleBox = `<div class="cv-obj en-char-bubble" data-echo-layer="Bb" style="left:${bp[0]}px;top:${bp[1]}px;transform:${bubbleGeometry(bm)?'none':`scale(${bs})`}">
           ${previewContent(bm)}<i class="h tl"></i><i class="h tr"></i><i class="h bl"></i><i class="h br"></i></div>`;
       }
     }
+    // 回声 CTBPreviewCanvas.preview：按 config.zorder 逐层绘制 Am1（立绘）与 Bb（默认气泡），
+    // 不是固定「气泡在下、立绘在上」。普通模式与后续模式共用 EchoOrder。
+    const previewOrder = isCharPage ? (MW.EchoOrder?.previewLayers ? MW.EchoOrder.previewLayers(MW.S.doc) : ['char', 'bubble']) : [];
+    const stageLayers = [];
+    if (isCharPage) {
+      for (const kind of previewOrder) {
+        if (kind === 'char' && box) stageLayers.push(box);
+        else if (kind === 'bubble' && bubbleBox) stageLayers.push(bubbleBox);
+      }
+    } else if (box) stageLayers.push(box);
     return `<div class="en-canvas ${S.pickPos ? 'picking' : ''} ${S.canvasFull ? 'full' : ''}" id="enCanvas">
       <div class="cv-viewport" id="cvViewport">
         <div class="cv-inner" id="cvInner" style="width:${W}px;height:${H}px">
           <div class="cv-grid"></div>
-          ${bubbleBox}
-          ${box}
+          ${stageLayers.join('\n          ')}
           ${ipwHTML(obj)}
         </div>
         ${obj ? '' : `<div class="cv-empty">选一个材料后在此预览</div>`}
@@ -1855,6 +1358,117 @@
       <div class="cv-zoom">${W}×${H}${obj ? ` · ${Math.round(scale * 100)}%` : ''}</div>
       ${obj && ipwDots(obj).length ? `<div class="ipw-legend">${ipwDots(obj).filter((d, i, arr) => arr.findIndex((x) => x.color === d.color) === i).map((d) => `<span><i style="background:${IPW_COLORS[d.color]}"></i>${IPW_HELP[d.color]}</span>`).join('')}</div>` : ''}
     </div>`;
+  }
+
+  /* 媒体画布“适配画布大小”：PR“设为缩放大小” / AE“适应复合”语义。
+     contain 等比缩放公式：Math.min(W / iw, H / ih)，缩放后居中；旧 height + bottom 锚点模式按底部中心/居中适配。
+     cover（“填充画布大小”）等比缩放到铺满画布并居中，超出部分裁切。
+     数学实现在 domain/canvas-fit.js。适配前的 pos/scale 只记在会话状态 S.fitRestore，不写工程；撤销后清空。 */
+  function fitSnapshot(obj) {
+    const a = obj.args || {};
+    const defaults = MEDIA_DEFAULTS[obj.type] || [];
+    const defVal = (key) => (defaults.find(([k]) => k === key) || [])[1];
+    const defPos = defVal('pos');
+    const defScale = defVal('scale');
+    const pos = Array.isArray(a.pos) && a.pos.length >= 2
+      ? a.pos.slice(0, 2).map(Number)
+      : (Array.isArray(defPos) ? defPos.slice() : [0, 0]);
+    const scale = a.scale != null && Number.isFinite(Number(a.scale))
+      ? Number(a.scale)
+      : (Number.isFinite(Number(defScale)) ? Number(defScale) : 1);
+    return { pos, scale };
+  }
+  function clearFitRestore() {
+    S.fitRestore = {};
+    if (S.menu) {
+      S.menu = null;
+      if (root && S.ready && MW.S.mode === 'normal') render();
+    }
+  }
+  function bindFitUndoGuard() {
+    if (typeof MW.undo !== 'function' || MW.undo.__mwFitGuard) return;
+    const orig = MW.undo;
+    const wrapped = function () {
+      const before = MW.S.undo ? MW.S.undo.length : 0;
+      const result = orig.apply(this, arguments);
+      const after = MW.S.undo ? MW.S.undo.length : 0;
+      if (after < before) clearFitRestore();
+      return result;
+    };
+    wrapped.__mwFitGuard = true;
+    MW.undo = wrapped;
+  }
+  async function fitCanvasObject(mode = 'contain') {
+    const coverMode = mode === 'cover';
+    const fitLabel = coverMode ? '填充画布大小' : '适配画布大小';
+    const doneLabel = coverMode ? '已填充画布大小' : '已适配画布大小';
+    const obj = canvasTarget();
+    if (!obj) return;
+    const a = obj.args || {};
+    const ty = obj.type;
+    const fitTypes = ['Animation', 'Sprite', 'Background', 'Bubble', 'Balloon', 'DynamicBubble'];
+    if (!fitTypes.includes(ty)) return MW.toast('当前对象不是可适配的图片','warn');
+    const W = (MW.S.tl && MW.S.tl.width) || 1920;
+    const H = (MW.S.tl && MW.S.tl.height) || 1080;
+    const source = String(a.filepath || a.image || '').trim();
+    const low = source.toLowerCase();
+    const stageSized = ['Bubble', 'Balloon', 'DynamicBubble', 'Background'].includes(ty)
+      && (!source || MW.isBuiltinMedia?.(source) || /^bg:/i.test(source));
+    const commit = (patch) => {
+      const prev = fitSnapshot(obj);
+      const ok = patchMedia(obj.name, patch, fitLabel);
+      if (ok) S.fitRestore[obj.name] = prev;
+      return ok;
+    };
+    if (stageSized) {
+      if (commit({ pos: [0, 0], scale: 1 })) MW.toast(doneLabel,'ok',1400);
+      return;
+    }
+    let iw = 0, ih = 0;
+    const shown = root && root.querySelector('#cvInner .cv-obj img');
+    if (shown && shown.naturalWidth > 0 && shown.naturalHeight > 0) {
+      iw = shown.naturalWidth; ih = shown.naturalHeight;
+    }
+    if ((!iw || !ih) && source && !MW.isBuiltinMedia?.(source)) {
+      const rec = MW.Stage?.compositeTools?.getImage?.(source);
+      if (rec?.img?.naturalWidth) { iw = rec.img.naturalWidth; ih = rec.img.naturalHeight; }
+    }
+    if ((!iw || !ih) && source && !MW.isBuiltinMedia?.(source)) {
+      const loaded = await new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve([img.naturalWidth || 0, img.naturalHeight || 0]);
+        img.onerror = () => resolve(null);
+        const shownPath = displayImage(source, !S.fixed && S.selDiff) || source;
+        img.src = MW.assetURL?.(shownPath) || shownPath;
+      });
+      if (loaded) { iw = loaded[0]; ih = loaded[1]; }
+    }
+    if (!(iw > 0 && ih > 0)) {
+      if (ty === 'Background' && (ECHO_BG_SOLID[low] || ECHO_EMPTY_KEYS.has(low))) {
+        if (commit({ pos: [0, 0], scale: 1 })) MW.toast(doneLabel,'ok',1400);
+        return;
+      }
+      return MW.toast('找不到图片尺寸，无法适配画布','warn');
+    }
+    let fit;
+    if (coverMode) fit = CanvasFit.cover(W, H, iw, ih);
+    else if (CanvasFit.usesHeightAnchor(a, ty)) fit = CanvasFit.heightAnchor(W, H, a.height, iw, ih);
+    else fit = CanvasFit.contain(W, H, iw, ih);
+    if (commit({ pos: fit.pos, scale: fit.scale })) MW.toast(doneLabel,'ok',1400);
+  }
+  async function restoreFitCanvas() {
+    const obj = canvasTarget();
+    if (!obj) return;
+    const saved = S.fitRestore[obj.name];
+    if (!saved) return MW.toast('没有可恢复的适配前位置','warn');
+    const patch = {};
+    if (Array.isArray(saved.pos)) patch.pos = saved.pos.slice(0, 2);
+    if (saved.scale != null) patch.scale = saved.scale;
+    if (!Object.keys(patch).length) return;
+    if (patchMedia(obj.name, patch, '恢复适配前位置')) {
+      delete S.fitRestore[obj.name];
+      MW.toast('已恢复适配前位置','ok',1400);
+    }
   }
 
   /* ===== 官方字段控件（GUI_ElementEdit：数值/下拉/色块/文件/复选） ===== */
@@ -1941,10 +1555,10 @@
         colorRow('颜色', 'color', a.color),
         numRow('单行字数', a.line_limit, 'line_limit', 1),
       ]));
-      if (ty === 'StrokeText') {
+      if (ty === 'StrokeText' || ty === 'RichText') {
         groups.push(group('描边', [
-          colorRow('描边颜色', 'edge_color', a.edge_color),
-          numRow('描边宽度', a.edge_width, 'edge_width', 1),
+          colorRow('描边颜色', 'edge_color', a.edge_color ?? [255,255,255,255]),
+          numRow('描边宽度', a.edge_width ?? (ty==='StrokeText'?1:0), 'edge_width', 1),
           selectRow('投影方向', 'projection', a.projection || 'C', ['C', 'E', 'W', 'N', 'S', 'NE', 'NW', 'SE', 'SW']),
         ]));
       }
@@ -2167,6 +1781,18 @@
 
   /* ---------------- 底部：变体条 ---------------- */
   function footerHTML(t) {
+    if (t.type === 'Video') {
+      const v = selectedVideo();
+      return `<footer class="en-actions en-newbar">
+        <input type="file" hidden multiple accept=".mp4,.m4v,.webm,.mov,.mkv" data-video-file>
+        <button class="variant primary" data-video-upload title="选择本机视频导入，进度在页面内提示">${icon('film')}导入视频</button>
+        <button class="variant" data-video-refresh title="重新读取工程目录里的视频">${icon('refresh')}刷新</button>
+        <span class="sp"></span>
+        ${v ? `<button data-video-insert title="把选中视频插入当前时间轴">${icon('plus')}插入视频</button>
+        <button data-video-copy title="复制视频路径">复制路径</button>` : ''}
+        <span class="status">${v ? '已选：' + esc(v.name) : '未选视频'}</span>
+      </footer>`;
+    }
     if (t.kind === 'char') {
       return `<footer class="en-actions">
         <button data-act="applyDiff" class="primary">${icon('user')}插入该差分</button>
@@ -2189,94 +1815,6 @@
       <button data-act="dupMedia" title="复制一份选中材料">副本</button>` : ''}
       <span class="status">${S.sel ? '已选：' + esc(S.sel.name) : '未选材料'}</span>
     </footer>`;
-  }
-
-  /* ---------------- 剧本编辑器 ---------------- */
-  /** 当前剧本页签的总页数（与 scriptBody 的分页口径一致） */
-  function scriptPageCount(t) {
-    const liveEp = (MW.S.source && MW.S.source.episode) || '';
-    const isLive = !t || !t.ep || t.ep === liveEp;
-    const text = isLive ? String((MW.S.doc && MW.S.doc.rgl) || '') : String((t && t.rgl) || '');
-    return Math.max(1, Math.ceil(text.split('\n').length / PAGE));
-  }
-  function scriptBody(t) {
-    const liveEp = (MW.S.source && MW.S.source.episode) || '';
-    const isLive = !t.ep || t.ep === liveEp;
-    const text = isLive ? String((MW.S.doc && MW.S.doc.rgl) || '') : String(t.rgl || '');
-    const all = text.split('\n');
-    const total = all.length;
-    const pages = Math.max(1, Math.ceil(total / PAGE));
-    const page = Math.min(S.page, pages - 1);
-    const from = page * PAGE, to = Math.min(total, from + PAGE);
-    const rows = [];
-    if (S.scriptQ) {
-      const q = S.scriptQ.toLowerCase();
-      all.forEach((l, i) => { if (l && l.toLowerCase().indexOf(q) >= 0) rows.push(lineHTML(l, i + 1)); });
-    } else {
-      for (let i = from; i < to; i++) rows.push(lineHTML(all[i], i + 1));
-    }
-    return `
-      ${isLive ? '' : `<div class="en-readonly">此页签是非当前集（只读快照）· <button data-open="script-${esc(t.ep)}">切回这一集</button></div>`}
-      <div class="en-code-wrap">
-        <div class="en-code-scroll" id="enCodeScroll">
-          ${S.scriptQ && !rows.length ? '<div class="en-empty">没有匹配的行</div>' : rows.join('')}
-        </div>
-        <div class="en-code-rail">
-          <button data-act="save" title="保存">${icon('save')}</button>
-          <button data-act="undo" title="撤销">${icon('undo')}</button>
-          <button data-act="redo" title="重做">${icon('redo')}</button>
-          <button data-act="find" title="查找">${icon('search')}</button>
-          <button data-act="insertSay" title="插入台词">${icon('bubble')}</button>
-          <button data-act="insertBg" title="插入背景">${icon('image')}</button>
-          <button data-act="insertSfx" title="插入声音">${icon('volume')}</button>
-          <button data-act="insertWait" title="插入等待">${icon('clock')}</button>
-          <button data-act="insertChapter" title="插入章节">${icon('book')}</button>
-          <button data-act="delLine" title="删除当前行">${icon('trash')}</button>
-          <button data-act="dupLine" title="复制当前行">${icon('copy')}</button>
-          <button data-act="pro" title="在专业模式打开">${icon('settings')}</button>
-        </div>
-      </div>
-      ${pages > 1 && !S.scriptQ ? `<div class="en-pager">
-        <button data-act="pgPrev" ${page === 0 ? 'disabled' : ''}>${icon('chevron-left')}上一页</button>
-        <span>${from + 1} – ${to} / ${total}</span>
-        <button data-act="pgNext" ${page >= pages - 1 ? 'disabled' : ''}>下一页${icon('chevron-right')}</button>
-      </div>` : ''}
-      <div class="en-codebar">
-        <div class="en-search"><input id="enSearch" placeholder="在剧本里查找…" value="${esc(S.scriptQ)}">
-          <button data-act="searchScript">查找</button></div>
-        <span class="en-codeline">${S.lineSel ? `第 ${S.lineSel} 行` : `共 ${total} 行`}</span>
-      </div>`;
-  }
-
-  function lineHTML(text, n) {
-    const raw = text == null ? '' : text;
-    const kind = lineKind(raw);
-    const sel = S.lineSel === n ? 'sel' : '';
-    let body = esc(raw);
-    if (kind === 'say') {
-      const m = raw.match(/^(\s*)(\[[^\]]+\]):(.*)$/);
-      if (m) body = `${m[1]}<span class="who">${esc(m[2])}</span>:${esc(m[3])}`;
-    } else if (kind === 'cmd') {
-      const m = raw.match(/^(\s*)(<[^>]+>):?(.*)$/);
-      if (m) body = `${m[1]}<span class="tag">${esc(m[2])}</span>${esc(m[3])}`;
-    } else if (kind === 'snd') {
-      body = `<span class="snd">${esc(raw)}</span>`;
-    }
-    // 声音/变量高亮（行内）
-    body = body
-      .replace(/(\{@[^}]*\})/g, '<span class="snd">$1</span>')
-      .replace(/(\{[A-Za-z0-9_@/.\-]+\})/g, '<span class="snd">$1</span>');
-    return `<div class="sl ${kind} ${sel}" data-line="${n}">
-      <span class="no">${n}</span><span class="tx">${body || '&nbsp;'}</span></div>`;
-  }
-  function lineKind(t) {
-    const s = String(t || '').trim();
-    if (!s) return 'blank';
-    if (s.charAt(0) === '#') return 'head';
-    if (/^\[[^\]]+\]:/.test(s)) return 'say';
-    if (s.charAt(0) === '<') return 'cmd';
-    if (s.charAt(0) === '{') return 'snd';
-    return 'plain';
   }
 
   /* ---------------- 交互绑定 ---------------- */
@@ -2306,7 +1844,7 @@
     root.querySelectorAll('[data-tab]').forEach((b) => {
       b.onclick = (e) => {
         if (e.target.closest('[data-close]')) return;
-        S.active = b.dataset.tab; S.sel = null; S.selDiff = null; S.page = 0; S.menu = null;
+        S.active = b.dataset.tab; S.sel = null; S.selDiff = null; S.menu = null;
         render();
       };
     });
@@ -2349,14 +1887,56 @@
       b.onclick = e => pickDiff(activeTab().name,i,e);
       b.ondblclick = () => doApplyDiff();
     });
-    root.querySelectorAll('[data-line]').forEach((rowEl) => {
-      rowEl.onclick = () => selectLine(Number(rowEl.dataset.line), rowEl);
-      rowEl.ondblclick = () => {
-        const n = Number(rowEl.dataset.line);
-        copyText(MW.CommandZh.show(MW.getLine(n) || ''));
+    // 视频页：卡片选择/双击插入/拖到时间轴，和普通素材卡片保持同一套操作语义。
+    root.querySelectorAll('[data-video-card]').forEach((el) => {
+      const path = el.dataset.videoCard;
+      const v = (S.videos || []).find((x) => x.path === path) || { name: path, path };
+      el.onclick = () => { S.videoSel = path; render(); };
+      el.ondblclick = () => { MW.Timeline?.openAddVideo?.('video.bg', v.path); };
+      el.ondragstart = (e) => {
+        if (!MW.VideoLibrary.writeAssetDrag(e, { kind: 'video', name: v.name, path: v.path })) return;
+        el.classList.add('is-dragging');
       };
-      rowEl.oncontextmenu = (e) => { e.preventDefault(); selectLine(Number(rowEl.dataset.line), rowEl); openLineMenu(e, Number(rowEl.dataset.line)); };
+      el.ondragend = () => { el.classList.remove('is-dragging'); if (MW.S.ui?.dragAsset?.path === v.path) MW.S.ui.dragAsset = null; };
+      el.oncontextmenu = (e) => {
+        e.preventDefault();
+        S.videoSel = path; render();
+        MW.showContext(e.clientX, e.clientY, [
+          { label: '插入为背景视频', icon: 'film', action: () => MW.Timeline?.openAddVideo?.('video.bg', v.path) },
+          { label: '插入为整屏视频', icon: 'play', action: () => MW.Timeline?.openAddVideo?.('video.play', v.path) },
+          { label: '插入为画中画', icon: 'copy', action: () => MW.Timeline?.openAddVideo?.('video.insert', v.path) },
+          { sep: true },
+          { label: '复制路径', icon: 'copy', action: () => copyText(v.path) },
+        ]);
+      };
     });
+    const videoUpload = root.querySelector('[data-video-upload]');
+    const videoFile = root.querySelector('[data-video-file]');
+    if (videoUpload && videoFile) {
+      videoUpload.onclick = () => videoFile.click();
+      videoFile.onchange = async () => {
+        const files = Array.from(videoFile.files || []);
+        if (!files.length) return;
+        videoUpload.disabled = true;
+        let done = 0;
+        for (const file of files) {
+          videoUpload.textContent = `导入 ${done + 1}/${files.length}`;
+          try { await MW.VideoLibrary.upload(file); done++; }
+          catch (e) { MW.toast(file.name + '：' + e.message, 'err'); break; }
+        }
+        videoFile.value = '';
+        videoUpload.disabled = false;
+        if (done) MW.toast(`已加入 ${done} 个视频`);
+        await refreshVideoList(true);
+      };
+    }
+    const videoRefresh = root.querySelector('[data-video-refresh]');
+    if (videoRefresh) videoRefresh.onclick = () => { refreshVideoList(true).then(() => MW.toast('视频列表已刷新', 'ok', 1200)); };
+    const videoInsert = root.querySelector('[data-video-insert]');
+    const videoSelected = selectedVideo();
+    if (videoInsert && videoSelected) videoInsert.onclick = () => MW.Timeline?.openAddVideo?.('video.bg', videoSelected.path);
+    const videoCopy = root.querySelector('[data-video-copy]');
+    if (videoCopy && videoSelected) videoCopy.onclick = () => copyText(videoSelected.path);
     root.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => editAction(b.dataset.edit); });
     root.querySelectorAll('.en-row .val[data-val-act], .en-row .val[data-copy-val]').forEach((vEl) => {
       vEl.onclick = (e) => {
@@ -2433,12 +2013,12 @@
     if (filter) filter.onchange = () => { S.filter = filter.value; render(); };
     const search = root.querySelector('#enSearch');
     if (search) {
-      search.oninput = () => { if (activeTab() && activeTab().kind === 'script') S.scriptQ = search.value; else S.q = search.value; render(); refocus('#enSearch'); };
+      search.oninput = () => { S.q = search.value; render(); refocus('#enSearch'); };
       search.onkeydown = (e) => {
         if (e.key === 'Enter') render();
         else if (e.key === 'Escape' && search.value) {
           e.preventDefault(); e.stopPropagation();
-          if (activeTab() && activeTab().kind === 'script') S.scriptQ = ''; else S.q = '';
+          S.q = '';
           render(); refocus('#enSearch');
         }
       };
@@ -2488,7 +2068,9 @@
     bindCanvas();
   }
 
+  let canvasResizeObserver;
   function bindCanvas() {
+    canvasResizeObserver?.disconnect();
     const cv = root.querySelector('#enCanvas');
     if (!cv) return;
     const vp = cv.querySelector('#cvViewport');
@@ -2496,24 +2078,48 @@
     const W = (MW.S.tl && MW.S.tl.width) || 1920;
     const H = (MW.S.tl && MW.S.tl.height) || 1080;
     if (!vp || !inner) return;
-    const k = Math.min(vp.clientWidth / W, vp.clientHeight / H) || 1;
-    const ox = Math.max(0, (vp.clientWidth - W * k) / 2);
-    const oy = Math.max(0, (vp.clientHeight - H * k) / 2);
-    inner.style.left = ox + 'px';
-    inner.style.top = oy + 'px';
-    inner.style.transform = `scale(${k})`;
+    for(const cv of inner.querySelectorAll('[data-native-bubble]'))MW.Stage.paintNativeBubble(cv,JSON.parse(cv.dataset.nativeBubble));
+    for(const layer of inner.querySelectorAll('.cv-bubble-text[data-type-plan]')){
+      const b=JSON.parse(layer.dataset.typePlan),lines=[...layer.querySelectorAll(':scope > div')];
+      b.text=lines.map(el=>el.textContent).join('\n');b.spans=[{text:b.text}];
+      const canvas=document.createElement('canvas');
+      // 外层已放在原点并应用旋转；画布只画本地的行框。
+      Object.assign(b,{textX:0,textY:0,textRotate:0,w:b.fontSize*b.lineLimit,h:b.fontSize*b.lineDistance*b.lineNumEst});
+      if(MW.Stage.paintBubbleSample(canvas,b)){
+        canvas.setAttribute('aria-hidden','true');
+        layer.querySelector('canvas')?.remove();layer.append(canvas);
+      }else{
+        layer.style.color=b.textColor;layer.style.fontFamily=MW.Stage.fontFamily(b.font);
+        for(const line of lines)line.style.opacity='1';
+      }
+    }
+    const fitCanvas=()=>{
+      const fitted=MW.Coordinates.fit(vp.clientWidth,vp.clientHeight,W,H);
+      inner.style.left=(vp.clientWidth-fitted.width)/2+'px';
+      inner.style.top=(vp.clientHeight-fitted.height)/2+'px';
+      inner.style.transform=`scale(${fitted.scale})`;
+    };
+    fitCanvas();canvasResizeObserver=new ResizeObserver(fitCanvas);canvasResizeObserver.observe(vp);
     const obj = canvasTarget();
     if (!obj) return;
-    const toStage = (cx, cy) => {
-      const r = vp.getBoundingClientRect();
-      return [Math.round((cx - r.left - ox) / k), Math.round((cy - r.top - oy) / k)];
-    };
+    const toStage = (cx, cy) => (MW.Coordinates.fromClient(inner.getBoundingClientRect(),cx,cy,W,H)||[0,0]).map(Math.round);
     const objEl = cv.querySelector('.cv-obj');
+    cv.addEventListener('contextmenu', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      openCanvasMenu(e);
+    });
     cv.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       if (S.pickPos || e.altKey) {
         const key = (S.pickPos && S.pickKey) || 'pos';
-        patchMedia(obj.name, { [key]: toStage(e.clientX, e.clientY) }, '设置位置');
+        const point=toStage(e.clientX,e.clientY);
+        // 未显式写 mt_pos/ht_pos 的老工程还没有手柄，首次点选也必须从舞台转为局部坐标。
+        const local=['mt_pos','mt_end','ht_pos'].includes(key)&&['Bubble','Balloon','DynamicBubble'].includes(obj.type);
+        const handle=ipwDots(obj).find(d=>d.fields?.includes(key))||
+          (local?{mode:'point',fields:[key],offset:vec(obj.args.pos)||[0,0]}:null);
+        const end=handle?.mode==='pair'&&handle.fields[1]===key;
+        const patch=handle?ipwPatch(handle,end?'p2':'p1',end?handle.p1:point,end?point:handle.p2,obj):{[key]:point};
+        patchMedia(obj.name, patch, '设置位置');
         S.pickPos = false; S.pickKey = 'pos';
         render();
         return;
@@ -2525,11 +2131,11 @@
         const id = dotEl.dataset.ipw, which = dotEl.dataset.p;
         const def = ipwDots(obj).find((x) => x.id === id);
         if (!def) return;
-        const base = which === 'p1' ? def.p1 : (def.p2 || def.p1);
+        const base = def.mode === 'posScale' ? ipwBoxCorner(def, which) : (which === 'p1' ? def.p1 : (def.p2 || def.p1));
         S.ipwSel = { id, which };
         cv.querySelectorAll('.ipw-dot').forEach((x) => x.classList.remove('selected'));
         dotEl.classList.add('selected');
-        drag = { kind: 'ipw', name: obj.name, obj, def, which, base: base.slice(), k, el: dotEl, p2: (def.p2 || base).slice() };
+        drag = { kind: 'ipw', name: obj.name, obj, def, which, base: base.slice(), el: dotEl, p2: (def.p2 || base).slice() };
         return;
       }
       // 清空交互点选中
@@ -2538,30 +2144,41 @@
       // 官方：字体/音频类没有 pos 字段，不能整体拖动；位置类通过橙色点编辑
       if (['Text', 'RichText', 'StrokeText', 'HPLabel', 'Audio', 'BGM'].includes(obj.type)) return;
       e.preventDefault();
-      const p0 = Array.isArray(obj.args.pos) ? obj.args.pos.slice() : [0, 0];
-      drag = { kind: 'obj', name: obj.name, base: p0, sx: e.clientX, sy: e.clientY, k, el: objEl };
+      const p0=vec(positioned(obj).args.pos)||[0,0];
+      drag = { kind: 'obj', name: obj.name, base: p0, start:toStage(e.clientX,e.clientY), el: objEl };
       objEl.classList.add('dragging');
     });
   }
   function onDragMove(e) {
     if (!drag) return;
     if (drag.kind === 'ipw') {
-      const p = [Math.round((e.clientX - (drag.vpRect ? drag.vpRect.left : 0))), 0];
+
       // 以舞台坐标换算（复用与 bindCanvas 一致的缩放）
       const cv = root && root.querySelector('#enCanvas');
       const vp = cv && cv.querySelector('#cvViewport');
       if (!vp) return;
-      const r = vp.getBoundingClientRect();
-      const W = (MW.S.tl && MW.S.tl.width) || 1920, H = (MW.S.tl && MW.S.tl.height) || 1080;
-      const kk = Math.min(r.width / W, r.height / H) || 1;
-      const ox = Math.max(0, (r.width - W * kk) / 2), oy = Math.max(0, (r.height - H * kk) / 2);
-      const np = [Math.round((e.clientX - r.left - ox) / kk), Math.round((e.clientY - r.top - oy) / kk)];
+      const inner=cv.querySelector('#cvInner');
+      const W=(MW.S.tl&&MW.S.tl.width)||1920,H=(MW.S.tl&&MW.S.tl.height)||1080;
+      const mapped=MW.Coordinates.fromClient(inner.getBoundingClientRect(),e.clientX,e.clientY,W,H);
+      if(!mapped)return;
+      const np=mapped.map(Math.round);
       drag.el.style.left = np[0] + 'px'; drag.el.style.top = np[1] + 'px';
+      const key=drag.def.fields?.[0];
+      if(drag.which==='p1'&&(key==='mt_pos'||key==='ht_pos'||key?.startsWith('ht_pos['))){
+        const index=key==='mt_pos'?'main':String(Math.max(0,drag.def.listIndex||0));
+        const layer=inner.querySelector(`.cv-bubble-text[data-slot="${index}"]`);
+        if(layer){
+          const [x,y]=MW.Coordinates.localPoint(np,drag.def.offset||[0,0]);
+          layer.style.left=x+'px';layer.style.top=y+'px';
+        }
+      }
       drag.now = np;
       return;
     }
-    const dx = Math.round((e.clientX - drag.sx) / (drag.k || 1));
-    const dy = Math.round((e.clientY - drag.sy) / (drag.k || 1));
+    const inner=root.querySelector('#cvInner');if(!inner)return;
+    const mapped=MW.Coordinates.fromClient(inner.getBoundingClientRect(),e.clientX,e.clientY,(MW.S.tl&&MW.S.tl.width)||1920,(MW.S.tl&&MW.S.tl.height)||1080);
+    if(!mapped)return;
+    const dx=Math.round(mapped[0]-drag.start[0]),dy=Math.round(mapped[1]-drag.start[1]);
     drag.now = [drag.base[0] + dx, drag.base[1] + dy];
     drag.el.style.left = drag.now[0] + 'px';
     drag.el.style.top = drag.now[1] + 'px';
@@ -2574,21 +2191,13 @@
     if (d.kind === 'ipw' && d.now) {
       const p1 = d.which === 'p1' ? d.now : d.base;
       const p2 = d.which === 'p2' ? d.now : d.p2;
-      const patch = ipwPatch(d.def, d.which, p1, p2, d.obj);
+      const patch = d.def.mode === 'posScale'
+        ? ipwBoxCornerPatch(d.def, d.which, d.now)
+        : ipwPatch(d.def, d.which, p1, p2, d.obj);
       patchMedia(d.name, patch, '调整' + IPW_HELP[d.def.color]);
       return;
     }
     if (d.now) patchMedia(d.name, { pos: d.now }, '拖动位置');
-  }
-
-  function selectLine(n, rowEl) {
-    S.lineSel = n;
-    if (MW.S.selection) MW.S.selection.line = n;
-    root.querySelectorAll('.sl.sel').forEach((el) => el.classList.remove('sel'));
-    if (rowEl) rowEl.classList.add('sel');
-    const cl = root.querySelector('.en-codeline');
-    if (cl) cl.textContent = `第 ${n} 行`;
-    if (MW.emit) MW.emit('selection');
   }
 
   /* ---------------- 右键菜单 ---------------- */
@@ -2626,15 +2235,20 @@
     items.push(`<button data-act="pro">${icon('settings')}去专业模式</button>`);
     menuAt(e, items.join(''));
   }
-  function openLineMenu(e, n) {
-    const items = [
-      S.sel ? `<button data-act="apply">${icon('plus')}在第 ${n} 行后插入「${esc(S.sel.name)}」</button>` : '',
-      `<button data-act="copyLine" data-line="${n}">${icon('copy')}复制该行</button>`,
-      `<button data-act="delLine">${icon('trash')}删除该行</button>`,
-      `<button data-act="dupLine">${icon('copy')}复制该行到下一行</button>`,
-      `<button data-act="pro">${icon('settings')}去专业模式编辑</button>`,
-    ].filter(Boolean).join('');
-    menuAt(e, items);
+  function openCanvasMenu(e) {
+    const obj = canvasTarget();
+    if (!obj) return;
+    const fitTypes = ['Animation', 'Sprite', 'Background', 'Bubble', 'Balloon', 'DynamicBubble'];
+    const items = [];
+    if (fitTypes.includes(obj.type)) {
+      items.push(`<button data-act="fitCanvas">${icon('fullscreen')}适配画布大小</button>`);
+      items.push(`<button data-act="fitCover">${icon('fullscreen')}填充画布大小</button>`);
+      if (S.fitRestore[obj.name]) items.push(`<button data-act="fitRestore">${icon('refresh')}恢复适配前位置</button>`);
+    }
+    if (items.length) items.push('<div class="sep"></div>');
+    items.push(`<button data-act="fixPreview">${icon('eye')}${S.fixed === obj.name ? '解除固定预览' : '固定预览'} <kbd>Ctrl+E/Q</kbd></button>`);
+    items.push(`<button data-act="canvasFull">${icon('fullscreen')}画布全屏 <kbd>Tab</kbd></button>`);
+    menuAt(e, items.join(''));
   }
   function lineOrOne() { return (MW.S.selection && MW.S.selection.line) || 1; }
 
@@ -2648,11 +2262,7 @@
       case 'export': MW.Dialogs && MW.Dialogs.openExport && MW.Dialogs.openExport(); break;
       case 'exportScripts': exportScripts(); break;
       case 'relocate': openRelocateDialog(); break;
-      case 'closeProj': {
-        if (MW.S.ui.dirty && !await MW.native.confirm('工程还有未保存的改动，确定关闭并回到专业模式？', '关闭工程')) break;
-        MW.setMode('pro');
-        break;
-      }
+      case 'closeProj': await MW.Home.close();break;
       case 'pro': MW.setMode('pro'); break;
       case 'reload': load(); break;
       case 'newTab': pickNewTab(); break;
@@ -2675,8 +2285,7 @@
       case 'allDiffs': batchCharacters(null);break;
       case 'batchDiff': if(t?.kind==='char')batchCharacters(t.name);break;
       case 'search': render(); break;
-      case 'searchClear': S.q = ''; S.filter = ''; S.scriptQ = ''; render(); break;
-      case 'searchScript': S.scriptQ = (root.querySelector('#enSearch') || {}).value || ''; render(); break;
+      case 'searchClear': S.q = ''; S.filter = ''; render(); break;
       case 'swap': toggleSwap(); break;
       case 'apply': doApply(); break;
       case 'applyDiff': doApplyDiff(); break;
@@ -2747,6 +2356,9 @@
       case 'sortByName': sortMedia('name'); break;
       case 'sortByType': sortMedia('type'); break;
       case 'sortByLabel': sortMedia('label'); break;
+      case 'fitCanvas': await fitCanvasObject('contain'); break;
+      case 'fitCover': await fitCanvasObject('cover'); break;
+      case 'fitRestore': await restoreFitCanvas(); break;
       case 'fixPreview': {
         const m = S.sel;
         if (!m) return;
@@ -2769,16 +2381,6 @@
       case 'delLine': if (S.lineSel) MW.deleteLine(S.lineSel); break;
       case 'dupLine': if (S.lineSel) MW.duplicateLine(S.lineSel); break;
       case 'copyLine': copyText(MW.CommandZh.show(MW.getLine(S.lineSel || 1) || '')); break;
-      case 'pgPrev': {
-        const maxPage = scriptPageCount(t);
-        S.page = Math.max(0, S.page - 1); S.page = Math.min(S.page, maxPage - 1);
-        render(); break;
-      }
-      case 'pgNext': {
-        const maxPage = scriptPageCount(t);
-        S.page = Math.min(maxPage - 1, S.page + 1);
-        render(); break;
-      }
       case 'charPortrait': MW.setMode('pro'); MW.toast('差分立绘映射在专业模式的角色检查器里配置', 'ok', 1800); break;
       default: break;
     }
@@ -3550,7 +3152,7 @@
       }
       case 'pickPos': case 'pickTextPos': {
         // 支持 pickPos:mt_pos 形式，把坐标写到指定字段（气球/动态气泡/聊天窗等）
-        const key = a.indexOf(':') > 0 ? a.slice(a.indexOf(':') + 1) : (a === 'pickTextPos' ? 'textpos' : 'pos');
+        const key = a.indexOf(':') > 0 ? a.slice(a.indexOf(':') + 1) : (a === 'pickTextPos' ? 'mt_pos' : 'pos');
         S.pickPos = true; S.pickKey = key; render();
         MW.toast(`在画布上点一下设置${key}（Esc 取消）`, 'ok', 1800); break;
       }
@@ -3721,7 +3323,10 @@
   function previewSound() {
     const p = S.sel && (S.sel.args.filepath || S.sel.args.audio);
     if (!p) return MW.toast('这个材料没有音频文件', 'warn');
-    const a = new Audio(MW.assetURL(p));
+    const url = MW.assetURL(p) || MW.assetURL(S.sel.name);
+    const playable = /^(?:blob:|https?:|data:|\/api\/asset)/i.test(url) || /\.(wav|mp3|ogg|opus|flac|aac|m4a)$/i.test(p) || MW.isFilePath(p);
+    if (!url || !playable) return MW.toast('这个素材没有可播放文件', 'warn');
+    const a = new Audio(url);
     a.volume = (MW.S.volume != null ? MW.S.volume : 0.7);
     a.play().catch(() => MW.toast('浏览器拦截了播放，先点一下页面再试', 'warn'));
     MW.toast('正在试听：' + S.sel.name, 'ok', 1400);
@@ -3774,9 +3379,10 @@
       const nid = 'script-' + realEp;
       if (!S.tabs.some((t) => t.id === nid)) S.tabs.push({ id: nid, kind: 'script', ep: realEp });
       S.active = nid;
-      S.page = 0; S.lineSel = 0; S.sel = null; S.selDiff = null;
+      S.lineSel = 0; S.sel = null; S.selDiff = null;
       syncMedia();
       render();
+      if(MW.S.mode==='normal') MW.emit('script-selected',{episode:realEp});
       MW.toast('已切换到 ' + MW.S.source.episode, 'ok', 1800);
     } catch (e) {
       MW.toast('切集失败：' + (e && e.message ? e.message : e), 'err', 3200);
@@ -3785,9 +3391,11 @@
 
   /* ---------------- 键盘 ---------------- */
   async function onKey(e) {
-    if (!root || MW.S.mode !== 'normal') return;
+    if (e.defaultPrevented || e.isComposing || e.keyCode===229 || e.target.closest?.('.rgl-rail,.rgl-popup,.rgl-findbar')) return;
+    if (!root || MW.Home.active || MW.S.mode !== 'normal') return;
     if(document.querySelector('#modalRoot.open'))return;
     const t0 = activeTab();
+    if(t0?.type==='Video')return;
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
     if (e.key === 'Escape') {
@@ -3853,15 +3461,10 @@
     if (e.key === '/') { e.preventDefault(); const s = root.querySelector('#enSearch'); if (s) s.focus(); return; }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       if (t && t.kind === 'script') {
-        const all = String((MW.S.doc && MW.S.doc.rgl) || '').split('\n');
-        const n = Math.max(1, Math.min(all.length, (S.lineSel || 1) + (e.key === 'ArrowDown' ? 1 : -1)));
-        S.page = Math.max(0, Math.floor((n - 1) / PAGE));
-        render();
-        selectLine(n, root.querySelector(`.sl[data-line="${n}"]`));
-        const el = root.querySelector(`.sl[data-line="${n}"]`);
-        if (el) el.scrollIntoView({ block: 'center' });
-        e.preventDefault();
-        return;
+        const ed=MW._normEditor;
+        if (!ed || e.target.closest?.('button,select,[role=tab]')) return;
+        ed.selectLine((ed.getLine()||1)+(e.key==='ArrowDown'?1:-1));
+        e.preventDefault(); return;
       }
       const list = t && t.kind === 'char' ? diffsOf(t.name) : mediaOf(t);
       if (!list || !list.length) return;
@@ -3893,7 +3496,7 @@
       }
     }
     const ln = parseInt(q.get('line'), 10);
-    if (ln > 0) { S.lineSel = ln; if (MW.S.selection) MW.S.selection.line = ln; S.page = Math.max(0, Math.floor((ln - 1) / PAGE)); }
+    if (ln > 0) { S.lineSel = ln; if (MW.S.selection) MW.S.selection.line = ln; }
     const mt = q.get('media');
     if (mt && EDITORS.some((e) => e.key === mt)) {
       const id = 'media-' + mt;
@@ -3935,9 +3538,10 @@
   function mount() {
     root = document.getElementById('echoNormal');
     if (!root) return;
+    bindFitUndoGuard();
     const tryLoad = () => {
       if (MW.S && MW.S.doc) load();
-      else setTimeout(tryLoad, 300);
+      else if(!MW.S.ready)setTimeout(tryLoad, 300);
     };
     tryLoad();
     document.addEventListener('keydown', onKey);
@@ -3946,8 +3550,10 @@
     document.addEventListener('pointerup', onDragEnd);
     if (MW.on) {
       MW.on('project',({keepTabs}={})=>{
+        if(!S.ready)S.ready=true;
         if(!keepTabs){S.tabs=[];S.active='';}
-        S.lineSel=S.page=0;S.sel=S.selDiff=null;S.menu=null;
+        S.lineSel=0;S.sel=S.selDiff=null;S.menu=null;
+        S.fitRestore={};S.videos=[];S.videoSel='';S.videoDoc=null;S.videoPending=null;
         if(MW.S.source?.episode)activateScript(MW.S.source.episode);
         syncMedia();ensureTab();
         // 首次打开工程：立即用新 doc 重绘左树/卡片/角色，不等后续 compiled/doc 的延迟刷新
@@ -3972,6 +3578,11 @@
         const tab = activeTab();
         // 只局部刷新当前预览画布（IPW 绿点按原图尺寸重算），不重建卡片与剧本编辑器 DOM。
         if (!tab || (tab.kind !== 'media' && tab.kind !== 'char')) return;
+        for(const img of document.querySelectorAll('#echoNormal [data-font-card]')){
+          const media=S.media.find(m=>m.name===img.dataset.fontCard);if(!media)continue;
+          const sample=MW.Stage.textSample(media,'测试文本 Aa 123');
+          img.src=sample.url;img.width=sample.width;img.height=sample.height;
+        }
         const obj = canvasTarget();
         if (!obj) return;
         if (['Animation', 'Sprite', 'Background', 'Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow', 'GroupedAnimation',
@@ -3979,8 +3590,8 @@
           try { refreshCanvasOnly(); } catch (e) { /* 忽略单次重绘异常 */ }
         }
       }, 120));
-      MW.on('compiled', () => {
-        if (MW.S.mode !== 'normal') return;
+      MW.on('compiled', (change) => {
+        if (MW.S.mode !== 'normal'||change?.kind==='text'||change?.kind==='appearance'||change?.kind==='same') return;
         syncMedia();
         const t = activeTab();
         if (t && t.kind === 'script' && MW._normEditor && MW._normEditor.setDiagnostics) {

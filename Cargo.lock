@@ -164,6 +164,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "moworkshop-rules-wasm"
+version = "0.3.0"
+dependencies = [
+ "moworkshop-kernel",
+ "serde_json",
+]
+
+[[package]]
 name = "moworkshop-server"
 version = "0.3.0"
 dependencies = [

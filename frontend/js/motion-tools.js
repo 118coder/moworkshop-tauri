@@ -145,7 +145,7 @@
     function range(){
       let low=-Infinity,high=Infinity;const points=[],updates=[];
       for(const {l,keys,whole} of selection.items){
-        if(whole){const a=l.a,b=l.b;low=Math.max(low,-a);high=Math.min(high,doc().n-b);points.push(a);updates.push(dt=>{l.a=a+dt;l.b=b+dt;});}
+        if(whole){const a=l.a,b=l.b;low=Math.max(low,-a);high=Math.min(high,doc().n-b);points.push(a);updates.push(dt=>{l.a=a+dt;l.b=b+dt;});for(const k of l.flipKeys||[]){const t=k.t;updates.push(dt=>k.t=t+dt);}}
         for(const k of keys){
           const base=k.t;
           if(!whole){
@@ -222,40 +222,49 @@
       stop();const d=doc(),old=d.n;if(n===old)return;
       const beats=d.markers?.length?d.markers:d.layers.filter(l=>l.type==='视频').map(l=>({t:l.a,name:l.name}));
       if(!beats.length)beats.push({t:head()||Math.floor(old/2),name:head()?'当前播放头':'原来的一半'});
-      let at=beats[0].t,kind='scale';
+      let at=beats[0].t,until=beats.find(m=>m.t>at)?.t??old,kind='scale';
       function plan(key){
         const out=structuredClone(d);let map=frame=>frame,cut=0,drop=0;
         if(key==='scale'){map=t=>E.frame(t*(n-1)/Math.max(1,old-1),n);E.retime(out,n);}
         if(key==='tail'){
           out.n=n;cut=Math.max(0,old-n);
           const removed=new Set(out.layers.filter(l=>l.a>=n).map(l=>l.id));
-          out.layers=out.layers.filter(l=>!removed.has(l.id)&&!removed.has(l.target));drop=d.layers.length-out.layers.length;
+          for(let pass=0;pass<out.layers.length;pass++){
+            const before=removed.size;for(const l of out.layers)if(removed.has(l.parent)||removed.has(l.target))removed.add(l.id);
+            if(removed.size===before)break;
+          }
+          out.layers=out.layers.filter(l=>!removed.has(l.id));drop=d.layers.length-out.layers.length;
           for(const l of out.layers){
-            if(l.b>n){const end=E.pose(l,n-1);l.keys=l.keys.filter(k=>k.t<n);E.setKey(l,end);l.b=n;}
+            if(l.b>n){const end=E.pose(l,n-1);l.keys=l.keys.filter(k=>k.t<n);E.setKey(l,end);E.trimFlipKeys(l,l.a,n);l.b=n;}
             if(n>old&&l.b===old&&!['效果','音效','视频'].includes(l.type))l.b=n;
           }
           if(out.markers)out.markers=out.markers.filter(m=>m.t<n);
         }
+        if(['stretch','wait','loop'].includes(key)){
+          try{map=E.retimeRegion(out,n,at,until,key);}catch(e){return {map:t=>t,reason:e.message,cut:0};}
+        }
         if(key==='pin'){
           map=t=>t<=at?t:E.frame(at+(t-at)*(n-1-at)/Math.max(1,old-1-at),n);out.n=n;
-          for(const l of out.layers){l.a=map(l.a);l.b=l.b===old?n:Math.min(n,Math.max(l.a+1,map(l.b)));const was=l.keys;l.keys=[];for(const k of was)E.setKey(l,{...k,t:clamp(map(k.t),l.a,l.b-1)});}
+          for(const l of out.layers){l.a=map(l.a);l.b=l.b===old?n:Math.min(n,Math.max(l.a+1,map(l.b)));const was=l.keys;l.keys=[];for(const k of was)E.setKey(l,{...k,t:clamp(map(k.t),l.a,l.b-1)});const flips=l.flipKeys||[];l.flipKeys=[];for(const k of flips)E.setFlipKey(l,clamp(map(k.t),l.a,l.b-1),k.x,k.y);}
           for(const m of out.markers||[])m.t=map(m.t);
         }
-        const count=out=>out.layers.reduce((v,l)=>v+l.keys.length,0),lost=Math.max(0,count(d)-count(out));
+        const count=out=>out.layers.reduce((v,l)=>v+l.keys.length+(l.flipKeys?.length||0),0),lost=Math.max(0,count(d)-count(out));
         return {out,map,cut,drop,lost};
       }
-      const labels=[['scale',n>=old?'动作整体放慢':'动作整体加快','动作、标记和片段一起缩放'],['tail',n>=old?'只延长结尾':'只裁掉结尾','前面的时间不变，静态图层延续'],['pin','保持碰撞点不动','仅缩放标记之后的动作']];
-      D.open({title:`场景从 ${sec(old,d)} 改为 ${sec(n,d)}`,size:'wide',sub:'轨道长度与动作跟随所选方案，视频和音效的素材播放速度不变。',body:`<div class="sw-resize"></div><label class="sw-slide">要固定的时刻<select class="input" id="swAnchor">${beats.map(m=>`<option value="${m.t}">${esc(m.name)} · ${sec(m.t,d)}</option>`).join('')}</select></label><p id="swTimeNote"></p>`,footer:'<button class="btn ghost" data-close>取消</button><div class="right"><button id="swTimeSave" class="btn primary">确认改时长</button></div>',mount(box){
+      const labels=[['scale',n>=old?'动作整体放慢':'动作整体加快','动作、标记和片段一起缩放'],['tail',n>=old?'只延长结尾':'只裁掉结尾','前面的时间不变，静态图层延续'],['pin','保持碰撞点不动','仅缩放标记之后的动作'],['stretch','只伸缩中段','入场和退场保持原速'],['wait','在起点等待','停在起点，再继续原动作'],['loop','循环中段','按完整区间重复动作，保留独立关键帧']];
+      D.open({title:`场景从 ${sec(old,d)} 改为 ${sec(n,d)}`,size:'wide',sub:'轨道长度与动作跟随所选方案，视频和音效的素材播放速度不变。',body:`<div class="sw-resize"></div><label class="sw-slide">要固定的时刻<select class="input" id="swAnchor">${beats.map(m=>`<option value="${m.t}">${esc(m.name)} · ${sec(m.t,d)}</option>`).join('')}</select></label><label class="sw-slide">中段终点<select class="input" id="swUntil">${[...beats,{t:old,name:'场景结束'}].map(m=>`<option value="${m.t}" ${m.t===until?'selected':''}>${esc(m.name)} · ${sec(m.t,d)}</option>`).join('')}</select></label><p id="swTimeNote"></p>`,footer:'<button class="btn ghost" data-close>取消</button><div class="right"><button id="swTimeSave" class="btn primary">确认改时长</button></div>',mount(box){
         const area=box.querySelector('.sw-resize');let plans;
         function paint(){
           if(kind==='pin'&&at>=n-1)kind='scale';plans=new Map(labels.map(([k])=>[k,plan(k)]));
+          if(plans.get(kind).reason)kind='scale';
           area.innerHTML=labels.map(([key,title,desc])=>{
-            const disabled=key==='pin'&&at>=n-1,{map,cut,drop,lost}=plans.get(key),t=[0,.16,.3,.5,.76,1].map(p=>map(Math.round((old-1)*p)));
-            return `<button data-resize="${key}" class="${key===kind?'on':''}" ${disabled?'disabled':''}><b>${title}</b><small>${disabled?'新时长小于固定点，请另选标记':desc}</small><span>${t.filter(x=>x<n).map(x=>`<i style="left:${100*x/Math.max(1,n-1)}%"></i>`).join('')}<em style="left:${100*clamp(map(at)/Math.max(1,n-1),0,1)}%"></em></span><small>截掉 ${sec(cut,d)}${drop?' · 移除 '+drop+' 层':''}${lost?' · 少 '+lost+' 帧动作':''}</small></button>`;
+            const reason=plans.get(key).reason,disabled=reason||key==='pin'&&at>=n-1,{map,cut,drop,lost}=plans.get(key),t=[0,.16,.3,.5,.76,1].map(p=>map(Math.round((old-1)*p)));
+            return `<button data-resize="${key}" class="${key===kind?'on':''}" ${disabled?'disabled':''}><b>${title}</b><small>${reason?esc(reason):disabled?'新时长小于固定点，请另选标记':desc}</small><span>${t.filter(x=>x<n).map(x=>`<i style="left:${100*x/Math.max(1,n-1)}%"></i>`).join('')}<em style="left:${100*clamp(map(at)/Math.max(1,n-1),0,1)}%"></em></span><small>截掉 ${sec(cut,d)}${drop?' · 移除 '+drop+' 层':''}${lost?' · 少 '+lost+' 帧动作':''}</small></button>`;
           }).join('');
           const p=plans.get(kind);box.querySelector('#swTimeNote').textContent=`${beats.find(x=>x.t===at).name}：${sec(at,d)} → ${p.map(at)>=n?'不在新片段内':sec(p.map(at),d)}。`+(p.lost||p.drop?'会减少关键帧或图层，可撤销。':'保留全部图层及关键帧。');
         }
         paint();area.onclick=e=>{const b=e.target.closest('[data-resize]');if(b&&!b.disabled){kind=b.dataset.resize;paint();}};
+        box.querySelector('#swUntil').onchange=e=>{until=+e.target.value;paint();};
         box.querySelector('#swAnchor').onchange=e=>{at=+e.target.value;paint();};
         box.querySelector('#swTimeSave').onclick=()=>{if(d!==doc())return D.close();const p=plans.get(kind),t=p.map(head());D.close();remember();Object.assign(d,p.out);setHead(E.frame(t,n));render();};
       }});

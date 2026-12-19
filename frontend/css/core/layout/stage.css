@@ -9,6 +9,8 @@
 .stage-frame {
   flex: 1 1 auto;
   min-height: 0;
+  min-width: 0;
+  overflow: hidden;
   position: relative;
   display: flex;
   align-items: center;
@@ -16,7 +18,11 @@
 }
 
 .stage-shell {
-  position: relative;
+  box-sizing: content-box;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
   flex: 0 0 auto;
   overflow: hidden;
 }

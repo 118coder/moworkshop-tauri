@@ -67,7 +67,11 @@
     if (mount) mount(modal.box);
     MW.hydrateWildcardImgs?.(modal.box);
     const first = modal.box.querySelector('input, textarea, button.primary');
-    if (first) setTimeout(() => first.focus(), 60);
+    if (first) setTimeout(() => {
+      // 弹出动画期间可能已点进其他栏，或打开了下一张表单；不能再抢走输入焦点。
+      if (modal.root.classList.contains('open') && modal.box.contains(first)
+          && !modal.box.contains(document.activeElement)) first.focus();
+    }, 60);
     return modal.box;
   }
 
@@ -102,15 +106,8 @@
   async function applyRgl(newRgl, label = '应用修改') {
     if (!MW.S.doc || newRgl == null || newRgl === MW.S.doc.rgl) return false;
     MW.mark(label);
-    const old = MW.S.doc.rgl;
-    MW.S.doc.rgl = newRgl;
-    MW.S.ui.dirty = true;
-    if (old.split('\n').length !== newRgl.split('\n').length) {
-      try {
-        const r = await MW.api.remap(old, newRgl, MW.S.doc.overrides);
-        if (r.overrides) MW.S.doc.overrides = r.overrides;
-      } catch (e) {}
-    }
+    MW.applyScript(newRgl);
+    MW.emit('doc');
     await MW.compileNow();
     return true;
   }
@@ -340,16 +337,17 @@
           if (!rgl.trim()) return MW.toast('至少要有剧本', 'warn');
           const media = box.querySelector('#impMedia').value, chars = box.querySelector('#impChars').value;
           // 回声工坊剧本里被标成「# [摸工坊扩展] …」的行先还原成真正的演出指令，再写进工程
-          let useRgl = rgl, restored = 0;
+          let useRgl = rgl, restored = 0, settings=null;
           try {
             const rr = await MW.api.importEcho({ rgl, media: '', chars: '' });
             if (rr && typeof rr.rgl === 'string') useRgl = rr.rgl;
-            restored = Number(rr && rr.restored) || 0;
-          } catch (e) { /* 还原失败就按原文导入，诊断会指出来 */ }
+            restored = Number(rr && rr.restored) || 0;settings=rr?.lineSettings;
+          } catch (e) { return MW.toast(e.message,'warn',6000); }
           MW.mark('导入剧本');
           if (merge === 'replace') {
             MW.S.doc.rgl = useRgl;
-            if (MW.S.doc.overrides) MW.S.doc.overrides.lines = {};
+            MW.S.doc.overrides.lines = settings?.lines||{};
+            MW.S.doc.overrides.lineConflicts = settings?.lineConflicts||[];
             MW.S.selection.line=1; MW.S.time=0;
             if (media.trim()) MW.S.doc.media = media;
             if (chars.trim()) MW.S.doc.chars = chars;
@@ -358,6 +356,11 @@
             const offset=old ? old.split('\n').length : 0;
             useRgl=useRgl.replace(/^(\s*#\s*(?:mw-pos|机位):)(\d+)/gm,(_,prefix,n)=>prefix+(Number(n)+offset));
             MW.S.doc.rgl = old ? old + '\n' + useRgl : useRgl;
+            for(const [n,ov] of Object.entries(settings?.lines||{}))MW.cloneLineOverrideTo(offset+Number(n),ov);
+            for(const c of settings?.lineConflicts||[]){
+              const id=crypto.randomUUID();
+              (MW.S.doc.overrides.lineConflicts??=[]).push({...c,id,sourceLine:offset+c.sourceLine,overrideData:{...c.overrideData,id}});
+            }
             if (media.trim()) MW.S.doc.media = mergeText(MW.S.doc.media, media, /^([^\s=]+)\s*=/);
             if (chars.trim()) MW.S.doc.chars = mergeText(MW.S.doc.chars, chars, null);
           }
@@ -412,7 +415,7 @@
     const $=s=>box.querySelector(s),panel=$('#moviePanel'),prefs=MW.Preferences.current;
     const total=MW.S.tl?.totalFrames||0,fps=MW.S.tl?.fps||30,head=Math.max(0,Math.min(total-1,Math.floor(MW.S.time||0)));
     panel.innerHTML=`<div class="movie-line"><strong>出片设置</strong>
-      <select class="select" id="movieFormat" aria-label="出片方式"><option value="mp4">MP4 · H.264 成片</option><option value="mov">MOV · 透明通道 (ProRes 4444)</option><option value="audio">音频 · 独立混音轨 (MP3/WAV)</option><option value="png">PNG · 单帧</option><option value="quickMP4">MP4 · 快速录制 10 秒</option><option value="quickWebm">WebM · 快速录制 10 秒</option></select>
+      <select class="select" id="movieFormat" aria-label="出片方式"><option value="mp4">MP4 · H.264 成片</option><option value="matte">MP4 · 黑白蒙版（按图层合成）</option><option value="audio">音频 · 独立混音轨 (MP3/WAV)</option><option value="png">PNG · 单帧</option><option value="quickMP4">MP4 · 快速录制 10 秒</option><option value="quickWebm">WebM · 快速录制 10 秒</option></select>
       <output id="movieLength"></output></div>
       <fieldset id="movieControls"><div class="movie-line">
         <button class="btn small" data-span="all">整集</button><button class="btn small" data-span="clip">当前段</button><button class="btn small" data-span="head">从播放头开始</button>
@@ -427,17 +430,66 @@
         <output id="movieTimes"></output>
         <div data-film data-video class="movie-line"><label><input type="checkbox" id="movieAudio" checked> 混入配音、音效与音乐</label><label><input type="checkbox" id="movieSrt" ${prefs.movieSrt?'checked':''}> 另存同名字幕 SRT</label></div>
         <div data-mp4only class="movie-line"><label><input type="checkbox" id="movieHw" ${prefs.hwaccels?'checked':''}> 启用硬件加速 (NVENC)</label><label><input type="checkbox" id="movieAlphaExp" ${prefs.alphaexp?'checked':''}> 同时导出 Alpha 蒙版 (.alpha.mp4)</label></div>
+        <div data-transparent class="movie-layer-box" hidden>
+          <b>蒙版 / 透明导出图层（MP4 黑白蒙版）</b>
+          <label><input type="checkbox" data-movie-layer="bg"> 背景</label>
+          <label><input type="checkbox" data-movie-layer="am" checked> 动态立绘 (Am1–Am10)</label>
+          <label><input type="checkbox" data-movie-layer="ams" checked> 常驻立绘 (AmS1–AmS8)</label>
+          <label><input type="checkbox" data-movie-layer="bb" checked> 对话气泡 (Bb)</label>
+          <label><input type="checkbox" data-movie-layer="bbs" checked> 常驻气泡 (BbS1–BbS8)</label>
+          <label><input type="checkbox" data-movie-layer="subtitle" checked> 字幕</label>
+          <label><input type="checkbox" data-movie-layer="fx" checked> 演出/特效</label>
+          <details class="movie-slot-details" id="movieSlotDetails" hidden>
+            <summary>逐槽位选择（可选）</summary>
+            <div class="movie-slot-list" id="movieSlotList"></div>
+          </details>
+          <span class="movie-layer-note">MP4 黑白蒙版：选中图层输出白色剪影、其余为黑色（H.264 小体积，替代大体积透明 MOV）；背景默认不勾选，避免整块蒙版遮住画面。</span>
+        </div>
       </fieldset>`;
     const select=$('#movieFormat'),start=$('#movieIn'),end=$('#movieOut'),width=$('#movieWidth'),crf=$('#movieCrf');
+    function buildSlotLayers(){
+      const list=$('#movieSlotList'),details=$('#movieSlotDetails');
+      if(!list||!details)return;
+      const used=new Set();
+      for(const seg of (MW.S.tl?.segments||[])){
+        for(const sp of (seg.scene?.sprites||[])){
+          if((sp.alpha??100)<=0)continue;
+          let k=MW.EchoOrder?.spriteLayer?.(sp)||String(sp.layer||'').trim();
+          if(k==='AmS')k='AmS1';
+          if(/^Am(?:[1-9]|10|S[1-8])$/.test(k))used.add(k);
+        }
+        for(const b of (seg.scene?.bubbles||[])){
+          let k=MW.EchoOrder?.bubbleLayer?.(b)||String(b.layer||'').trim();
+          if(k==='BbS')k='BbS1';
+          if(/^BbS[1-8]$/.test(k))used.add(k);
+        }
+      }
+      if(!used.size){details.hidden=true;return;}
+      const order=MW.EchoOrder?.effective?.(MW.S.doc)||[];
+      const rank=k=>{const i=order.indexOf(k);return i<0?999:i;};
+      const slots=[...used].sort((a,b)=>rank(a)-rank(b)||a.localeCompare(b));
+      list.innerHTML=slots.map(k=>{
+        const g=k.startsWith('AmS')?'ams':k.startsWith('BbS')?'bbs':'am';
+        return `<label class="movie-slot-item"><input type="checkbox" data-movie-layer="${esc(k.toLowerCase())}" data-movie-slot="${g}" checked> ${esc(k)}</label>`;
+      }).join('');
+      details.hidden=false;
+    }
+    buildSlotLayers();
     let id='',stopping=false;
     const mode=()=>select.value.startsWith('quick')?'quick':select.value;
     function update(){
-      const m=mode(),still=m==='png',quick=m==='quick',au=m==='audio',mp4=m==='mp4';
+      const m=mode(),still=m==='png',quick=m==='quick',au=m==='audio',mp4=m==='mp4',matte=m==='matte';
       $('#movieControls').hidden=quick;
       panel.querySelectorAll('[data-film]').forEach(el=>el.hidden=still);
       panel.querySelectorAll('[data-video]').forEach(el=>el.hidden=au);
       panel.querySelectorAll('[data-mp4only]').forEach(el=>el.hidden=!mp4);
       $('#movieAudioFmtWrap').hidden=!au;
+      const transparent=matte||(m==='mp4'&&$('#movieAlphaExp')?.checked);
+      panel.querySelectorAll('[data-transparent]').forEach(el=>el.hidden=!transparent);
+      panel.querySelectorAll('[data-movie-slot]').forEach(el=>{
+        const parent=panel.querySelector(`[data-movie-layer="${el.dataset.movieSlot}"]`);
+        el.disabled=!!(parent&&!parent.checked);
+      });
       panel.querySelectorAll('[data-span]:not([data-span="head"])').forEach(el=>el.hidden=still);
       $('[data-span="head"]').textContent=still?'取播放头画面':'从播放头开始';
       $('#movieRangeNote').textContent=still?'输入帧号可改取其他画面':'从第 0 帧计，结束帧不包含在内';
@@ -446,9 +498,10 @@
       $('#movieTimes').textContent=!valid?'请填写有效的帧号':still?`时间点　${MW.fmtTime(a,fps)}`:`出片范围　${MW.fmtTime(a,fps)}  →  ${MW.fmtTime(b,fps)}`;
       const span=!valid?'':still?(a===head?'head':''):a===0&&b===total?'all':a===head&&b===total?'head':a===(seg?.stmtStart??seg?.start)&&b===(seg?.stmtEnd||seg?.end)?'clip':'';
       panel.querySelectorAll('[data-span]').forEach(el=>el.setAttribute('aria-pressed',String(span===el.dataset.span)));
-      $('#movieLength').textContent=quick?'从片头实时录制':still?'单张图片':au?'仅混录音频轨':m==='mov'?'10-bit 透明通道 MOV':n>0?`${n} 帧 · ${(n/fps).toFixed(2)} 秒 · ${fps} fps`:'请检查帧范围';
+      $('#movieLength').textContent=quick?'从片头实时录制':still?'单张图片':au?'仅混录音频轨':matte?'MP4 黑白蒙版 · 按图层合成':n>0?`${n} 帧 · ${(n/fps).toFixed(2)} 秒 · ${fps} fps`:'请检查帧范围';
     }
     panel.oninput=update;
+    const alphaExpEl=$('#movieAlphaExp'); if(alphaExpEl) alphaExpEl.addEventListener('change',update);
     select.onchange=()=>{if(mode()==='png')start.value=head;else{start.value=0;end.value=total;}update();};
     panel.querySelectorAll('[data-span]').forEach(el=>el.onclick=()=>{
       const seg=MW.segAt(head),key=el.dataset.span;
@@ -468,6 +521,13 @@
           end:end.valueAsNumber,crf:crf.valueAsNumber,audio:$('#movieAudio').checked,srt:$('#movieSrt').checked,
           hwaccels:$('#movieHw').checked,alphaexp:m==='mp4'&&$('#movieAlphaExp').checked,
         });
+        if(!png&&!au){
+          const transparent=m==='matte'||(m==='mp4'&&$('#movieAlphaExp').checked);
+          if(transparent){
+            opts.layers={};
+            panel.querySelectorAll('[data-movie-layer]').forEach(el=>{opts.layers[el.dataset.movieLayer]=el.checked;});
+          }
+        }
         exportingMovie=true;stopping=false;controls.forEach(el=>el.disabled=true);
         set(0,'正在准备…');cancel.scrollIntoView({block:'nearest'});
         let job=await MW.api.movie('start',opts);id=job.id;
@@ -868,6 +928,10 @@
   applyReading();
   function openSettings(focusPane) {
     const themePref = window.MW.Skin ? MW.Skin.preference() : 'auto';
+    const aiCfg = window.MWAIRemote ? MWAIRemote.get() : { baseUrl: 'https://api.openai.com/v1', apiFormat: 'chat', model: 'gpt-4o-mini', apiKey: '', enabled: true, models: [] };
+    const aiFormats = (window.MWAIRemote && MWAIRemote.formats) || [{ id: 'chat', label: 'Chat Completions (/chat/completions)' }];
+    const fmtAiCtx = (n) => n >= 1000000 ? (Math.round(n / 100000) / 10) + 'M' : n >= 1000 ? Math.round(n / 1000) + 'K' : String(n);
+    const aiModelOpts = (aiCfg.models || []).map((m) => `<option value="${esc(m.id)}">${esc(m.id)}${m.name ? ' · ' + esc(m.name) : ''}${m.context ? ' · ' + fmtAiCtx(m.context) : ''}${m.vision ? ' · 视觉' : ''}</option>`).join('');
     let unsubSkin = null;     // 订阅「皮肤被别处切换」的通知，弹窗关掉时取消
     open({
       title: '设置', eyebrow: 'Preferences', size: 'wide', noPad: true,
@@ -889,6 +953,7 @@
             ${Object.entries(readingOptions).map(([key,[label,options]])=>`<label class="setting-line"><span class="sl"><span class="t">${label}</span></span><span class="sc"><select class="select" data-reading="${key}">${Object.entries(options).sort(([a],[b])=>Number(b==='auto')-Number(a==='auto')).map(([v,t])=>`<option value="${v}" ${document.documentElement.dataset[key]===v?'selected':''}>${t}</option>`).join('')}</select></span></label>`).join('')}
             <div class="setting-actions"><button class="btn small ghost" id="readingReset" type="button">恢复阅读设置</button></div>
             <div class="setting-line"><div class="sl"><div class="t">界面语言</div><div class="d">当前只有简体中文</div></div><div class="sc"><select class="select"><option>简体中文</option></select></div></div>
+            <div class="setting-line"><div class="sl"><div class="t">指令显示语言</div><div class="d">剧本编辑器、卡片和提示中的指令映射；工程与导出始终保存内核原生语法</div></div><div class="sc"><select class="select" id="setCommandLang">${(MW.CommandZh?.languages?.() || []).map((x) => `<option value="${esc(x.id)}" ${x.selected ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div></div>
           </div>
           ${MW.Preferences.pane()}
           <div class="settings-pane" data-pane="appearance">
@@ -911,15 +976,45 @@
             <div class="setting-line"><div class="sl"><div class="t">时间轴吸附</div><div class="d">剪辑时对齐片头、片尾与其他片段</div></div><div class="sc"><div class="toggle ${MW.S.ui.snap ? 'on' : ''}" data-set="snap"></div></div></div>
           </div>
           <div class="settings-pane" data-pane="ai">
-            <div class="setting-line"><div class="sl"><div class="t">接口地址（Base URL）</div><div class="d">OpenAI 兼容端点，例如 https://api.openai.com/v1 或自建代理</div></div>
-              <div class="sc"><input class="input" id="aiBase" style="width:260px" placeholder="https://api.openai.com/v1" value="${esc((window.MWAIRemote && MWAIRemote.get().baseUrl) || 'https://api.openai.com/v1')}"></div></div>
-            <div class="setting-line"><div class="sl"><div class="t">模型</div><div class="d">例如 gpt-4o-mini / deepseek-chat / qwen-plus</div></div>
-              <div class="sc"><input class="input" id="aiModel" style="width:200px" value="${esc((window.MWAIRemote && MWAIRemote.get().model) || 'gpt-4o-mini')}"></div></div>
-            <div class="setting-line"><div class="sl"><div class="t">API Key</div><div class="d">只保存在本机浏览器存储，不会上传到摸工坊服务器</div></div>
-              <div class="sc"><input class="input" id="aiKey" type="password" style="width:260px" placeholder="sk-..." value="${esc((window.MWAIRemote && MWAIRemote.get().apiKey) || '')}"></div></div>
-            <div class="setting-line"><div class="sl"><div class="t">验证</div><div class="d">保存后可用「测试连接」确认接口可用</div></div>
-              <div class="sc" style="display:flex;gap:8px;align-items:center"><button class="btn small ghost" id="aiTest">测试连接</button><span class="form-note" id="aiTestOut"></span></div></div>
-            <div class="form-note" style="margin-top:10px">AI 只会返回「插入哪一行、插什么」，由你点「应用」才写入剧本；不满意可 Ctrl+Z 撤销。未配置或调用失败时自动使用离线规则。</div>
+            <div class="ai-cfg-card">
+              <div class="ai-cfg-head">
+                <span class="ai-cfg-cube"><svg><use href="#i-box"/></svg></span>
+                <div class="ai-cfg-title"><b>自定义接口</b><span id="aiCfgSub">${esc((window.MWAIRemote ? MWAIRemote.formatLabel(aiCfg.apiFormat) : 'Chat Completions (/chat/completions)') + (aiCfg.enabled ? ' · 已启用' : ' · 已停用'))}</span></div>
+                <div class="toggle ${aiCfg.enabled ? 'on' : ''}" id="aiEnabled" role="switch" tabindex="0" aria-checked="${aiCfg.enabled}" aria-label="启用在线 AI"></div>
+              </div>
+              <div class="ai-cfg-field">
+                <label for="aiBase">Base URL</label>
+                <input class="input" id="aiBase" spellcheck="false" autocomplete="off" placeholder="https://api.openai.com/v1" value="${esc(aiCfg.baseUrl)}">
+              </div>
+              <div class="ai-cfg-field">
+                <label for="aiFormat">API 格式</label>
+                <select class="select" id="aiFormat">${aiFormats.map((f) => `<option value="${esc(f.id)}" ${f.id === aiCfg.apiFormat ? 'selected' : ''}>${esc(f.label)}</option>`).join('')}</select>
+              </div>
+              <div class="ai-cfg-field">
+                <label for="aiKey">API Key</label>
+                <div class="ai-key-wrap">
+                  <input class="input" id="aiKey" type="password" spellcheck="false" autocomplete="off" placeholder="sk-..." value="${esc(aiCfg.apiKey)}">
+                  <button type="button" class="ai-key-eye" id="aiKeyEye" aria-label="显示 API Key" title="显示 / 隐藏 API Key"><svg><use href="#i-eye"/></svg></button>
+                </div>
+              </div>
+              <div class="ai-cfg-field">
+                <label for="aiModel">模型</label>
+                <div class="ai-cfg-row">
+                  <input class="input" id="aiModel" list="aiModelList" spellcheck="false" autocomplete="off" placeholder="例如 deepseek-v4.1-flash-1214" value="${esc(aiCfg.model)}">
+                  <button class="btn small" id="aiDetect" type="button">识别模型</button>
+                </div>
+                <datalist id="aiModelList">${aiModelOpts}</datalist>
+                <div class="ai-cfg-models" id="aiModelsBox" ${(aiCfg.models && aiCfg.models.length) ? '' : 'hidden'}>
+                  <select class="select" id="aiModelPick"><option value="">从已识别的 ${(aiCfg.models || []).length} 个模型中选择…</option>${aiModelOpts}</select>
+                  <span class="form-note" id="aiModelsOut">已记住上次识别的模型</span>
+                </div>
+              </div>
+              <div class="ai-cfg-foot">
+                <button class="btn small primary" id="aiTest" type="button">测试连接</button>
+                <span class="form-note" id="aiTestOut" role="status"></span>
+              </div>
+              <div class="form-note">配置只保存在本机浏览器存储；API Key 只随请求经本机服务发送到你填写的接口，不经过摸工坊服务器，也不写入工程或日志。AI 只会返回「插入哪一行、插什么」，点「应用」才写入剧本；未配置、停用或调用失败时自动使用离线规则。</div>
+            </div>
           </div>
           <div class="settings-pane" data-pane="engine">
             <div class="kv-table"><table>
@@ -953,6 +1048,8 @@
       footer: `<span class="tiny">改动即时生效</span><div class="right"><button class="btn primary" data-close="1">完成</button></div>`,
       mount(box) {
         MW.Preferences.mount(box,applyReading,download);
+        const cmdLang = box.querySelector('#setCommandLang');
+        if (cmdLang) cmdLang.onchange = () => { MW.CommandZh?.setLanguage?.(cmdLang.value); };
         const reading=box.querySelectorAll('[data-reading]');
         reading.forEach(el=>el.onchange=()=>{MW.pref(el.dataset.reading,el.value);applyReading();});
         box.querySelector('#readingReset').onclick=()=>{reading.forEach(el=>{el.selectedIndex=0;localStorage.removeItem('mw.'+el.dataset.reading);});applyReading();};
@@ -1012,32 +1109,101 @@
         }
         // AI 接口设置
         const aiSave = () => {
-          if (!window.MWAIRemote) return;
-          const cfg = {
+          if (!window.MWAIRemote) return null;
+          const toggle = box.querySelector('#aiEnabled');
+          const cfg = MWAIRemote.save({
             baseUrl: box.querySelector('#aiBase').value.trim(),
+            apiFormat: box.querySelector('#aiFormat').value,
             model: box.querySelector('#aiModel').value.trim(),
             apiKey: box.querySelector('#aiKey').value.trim(),
-          };
-          MWAIRemote.save(cfg);
+            enabled: !!(toggle && toggle.classList.contains('on')),
+          });
+          const sub = box.querySelector('#aiCfgSub');
+          if (sub) sub.textContent = MWAIRemote.formatLabel(cfg.apiFormat) + (cfg.enabled ? ' · 已启用' : ' · 已停用');
           return cfg;
         };
-        ['#aiBase', '#aiModel', '#aiKey'].forEach((sel) => {
+        const aiEnabled = box.querySelector('#aiEnabled');
+        const aiToggle = () => {
+          if (!aiEnabled) return;
+          const on = !aiEnabled.classList.contains('on');
+          aiEnabled.classList.toggle('on', on);
+          aiEnabled.setAttribute('aria-checked', String(on));
+          aiSave();
+        };
+        if (aiEnabled) {
+          aiEnabled.onclick = aiToggle;
+          aiEnabled.onkeydown = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); aiToggle(); } };
+        }
+        ['#aiBase', '#aiModel', '#aiKey', '#aiFormat'].forEach((sel) => {
           const el = box.querySelector(sel);
           if (el) el.onchange = aiSave;
         });
-        const aiTest = box.querySelector('#aiTest');
-        if (aiTest) aiTest.onclick = async () => {
+        const aiKey = box.querySelector('#aiKey');
+        const aiKeyEye = box.querySelector('#aiKeyEye');
+        if (aiKey && aiKeyEye) aiKeyEye.onclick = () => {
+          const show = aiKey.type === 'password';
+          aiKey.type = show ? 'text' : 'password';
+          aiKeyEye.setAttribute('aria-pressed', String(show));
+          aiKeyEye.setAttribute('aria-label', show ? '隐藏 API Key' : '显示 API Key');
+          const use = aiKeyEye.querySelector('use');
+          if (use) use.setAttribute('href', show ? '#i-eye-off' : '#i-eye');
+        };
+        const aiRenderModels = (list, msg) => {
+          const opts = (list || []).map((m) => `<option value="${esc(m.id)}">${esc(m.id)}${m.name ? ' · ' + esc(m.name) : ''}${m.context ? ' · ' + fmtAiCtx(m.context) : ''}${m.vision ? ' · 视觉' : ''}</option>`).join('');
+          const dl = box.querySelector('#aiModelList');
+          const pick = box.querySelector('#aiModelPick');
+          const wrap = box.querySelector('#aiModelsBox');
+          const out = box.querySelector('#aiModelsOut');
+          if (dl) dl.innerHTML = opts;
+          if (pick) pick.innerHTML = '<option value="">从已识别的 ' + (list || []).length + ' 个模型中选择…</option>' + opts;
+          if (wrap) wrap.hidden = !(list && list.length);
+          if (out && msg) out.textContent = msg;
+        };
+        const aiPick = box.querySelector('#aiModelPick');
+        if (aiPick) aiPick.onchange = () => {
+          if (!aiPick.value) return;
+          const modelInput = box.querySelector('#aiModel');
+          if (modelInput) modelInput.value = aiPick.value;
+          aiSave();
+        };
+        const aiDetect = box.querySelector('#aiDetect');
+        if (aiDetect) aiDetect.onclick = async () => {
           aiSave();
           const out = box.querySelector('#aiTestOut');
-          if (!MWAIRemote.enabled()) { out.textContent = '请先填好地址、模型与 Key'; return; }
+          aiDetect.disabled = true;
+          const old = aiDetect.textContent;
+          aiDetect.textContent = '识别中…';
+          if (out) out.textContent = '正在读取接口的模型列表…';
+          try {
+            const list = await MWAIRemote.fetchModels();
+            aiRenderModels(list, '已识别 ' + list.length + ' 个模型，选择后会填入上方');
+            if (out) out.textContent = '识别到 ' + list.length + ' 个可用模型';
+            MW.toast('识别到 ' + list.length + ' 个可用模型', 'ok', 1600);
+          } catch (e) {
+            if (out) out.textContent = '识别失败：' + e.message.slice(0, 160);
+            MW.toast('模型识别失败', 'err');
+          } finally {
+            aiDetect.disabled = false;
+            aiDetect.textContent = old;
+          }
+        };
+        const aiTest = box.querySelector('#aiTest');
+        if (aiTest) aiTest.onclick = async () => {
+          const cfg = aiSave();
+          const out = box.querySelector('#aiTestOut');
+          if (cfg && cfg.enabled === false) { out.textContent = '在线 AI 已停用，当前使用离线规则'; return; }
+          if (!MWAIRemote.enabled()) { out.textContent = '请先填好 Base URL、模型与 API Key'; return; }
           out.textContent = '测试中…';
+          aiTest.disabled = true;
           try {
             const reply = await MWAIRemote.test();
             out.textContent = '连接成功：' + String(reply).slice(0, 40);
             MW.toast('AI 接口可用', 'ok', 1600);
           } catch (e) {
-            out.textContent = '失败：' + e.message.slice(0, 120);
+            out.textContent = '失败：' + e.message.slice(0, 160);
             MW.toast('AI 接口测试失败', 'err');
+          } finally {
+            aiTest.disabled = false;
           }
         };
         if (focusPane) {
@@ -1338,7 +1504,7 @@
         <div class="field"><label>帧率</label><input class="input" id="npFps" type="number" value="30"></div>
         <div class="field"><label>图层顺序</label><input class="input mono" id="npZ" value="${zorder.join(',')}"></div>
       </div>
-      <div class="form-note">画布宽高必须是正偶数，帧率 1–120；不会覆盖已有的同名工程。</div>`,
+      <div class="form-note">画布宽高必须是正偶数，帧率 1–120；图层支持 Am1–Am10（同屏角色）、AmS1–AmS8（常驻立绘）、BbS1–BbS8（常驻气泡）；不会覆盖已有的同名工程。</div>`,
       footer: `<button class="btn small ghost" data-close="1">取消</button>
         <div class="right"><button class="btn primary" id="npOk">创建并打开</button></div>`,
       mount(box) {
@@ -1380,10 +1546,10 @@
     let projects = [],books=[];
     try { const r = await MW.api.projects(); projects = r.projects || []; books=r.rgpj||[]; } catch (e) { MW.toast(e.message,'warn'); }
     open({
-      title: '工程', eyebrow: 'Project', size: 'wide',
+      title: MW.Home.active?'打开项目':'工程', eyebrow: 'Project', size: 'wide',
       sub: '保存到本地 projects 目录；打开不会写回 .rgpj；仅导出回声工程并确认时写回。',
       body: `<div class="form-grid">
-        <div class="field"><label>工程名</label><input class="input" id="projName" value="${esc(MW.S.doc.meta.name)}"></div>
+        <div class="field"><label>工程名</label><input class="input" id="projName" value="${esc(MW.S.doc?.meta.name||'')}"></div>
         <div class="field"><label>操作</label><div class="row gap-6"><button class="btn small ghost" id="projSave">保存</button><button class="btn small ghost" id="projSaveAs">另存为</button><button class="btn small ghost" id="projNew">新建工程</button><button class="btn small ghost" id="projSample">练习稿</button></div></div>
       </div>
       ${books.length?`<div class="section-label">多集工程 · ${books.length}<span class="line"></span></div>
@@ -1394,6 +1560,7 @@
         <button class="btn small ghost pr-open">打开</button><button class="icon-btn" data-del="${esc(p.name)}"><svg><use href="#i-trash"/></svg></button></div>`).join('') || '<div class="empty">还没有保存过工程</div>'}</div>`,
       footer: `<button class="btn small ghost" id="projOpenRgpj"><svg><use href="#i-folder"/></svg>打开 .rgpj</button>${MW.S.source?.episode?'<button class="btn small" id="projEpisodes">切换剧集 · '+esc(MW.S.source.episode)+'</button>':''}<div class="right"><button class="btn ghost" data-close="1">关闭</button></div>`,
       mount(box) {
+        if(MW.Home.active)box.querySelector('#projName').closest('.form-grid').remove();
         box.querySelectorAll('[data-book]').forEach(b=>b.onclick=()=>openRgpj(b.dataset.book));
         const saveAs=async(value,copy=false)=>{
           const name=value?.trim();if(!name)return;
@@ -1407,12 +1574,14 @@
             if(copy||old!==name){MW.S.source=null;MW.S.episodes=[];MW.emit('doc');}close();
           }catch{MW.S.doc.meta.name=old;}
         };
+        if(!MW.Home.active){
         box.querySelector('#projSave').onclick=()=>saveAs(box.querySelector('#projName').value);
         box.querySelector('#projSaveAs').onclick=async()=>saveAs(await MW.native.prompt('另存为工程名',MW.S.doc.meta.name+' 副本','另存为工程'),true);
         box.querySelector('#projNew').onclick = () => { close(); openNewProject(); };
         box.querySelector('#projSample').onclick = async () => {
           return MW.Atelier.practiceStart();
         };
+        }
         box.querySelectorAll('[data-name]').forEach((row) => row.onclick = async () => {
           close(); await MW.loadProject(row.dataset.name);
         });
@@ -1434,7 +1603,7 @@
     const list = (items || []).filter(Boolean);
     if (!list.length) return;
     root.innerHTML = `<div class="ctx-menu" style="left:0;top:0;visibility:hidden">
-      ${list.map((it, i) => it.sep ? '<div class="ctx-sep"></div>' : `<button class="ctx-item ${it.danger ? 'danger' : ''}" data-i="${i}"><svg><use href="#i-${it.icon || 'chevron-right'}"/></svg>${esc(it.label)}${it.kbd ? `<span class="k">${esc(it.kbd)}</span>` : ''}</button>`).join('')}
+      ${list.map((it, i) => it.sep ? '<div class="ctx-sep"></div>' : `<button class="ctx-item ${it.danger ? 'danger' : ''}" data-i="${i}" ${it.disabled?'disabled':''}><svg><use href="#i-${it.icon || 'chevron-right'}"/></svg>${esc(it.label)}${it.kbd ? `<span class="k">${esc(it.kbd)}</span>` : ''}</button>`).join('')}
     </div>`;
     const menu = root.querySelector('.ctx-menu');
     // 用 offsetWidth/Height（不受 popIn 缩放动画影响）测量真实尺寸，
@@ -1768,10 +1937,67 @@
     });
   }
 
+  /* ---------------- 超级键（Ultra Key）弹窗：视频抠像 + 循环播放 ---------------- */
+  function openSuperKey(line) {
+    const n = Number(line);
+    const cue = ((MW.S.tl && MW.S.tl.cues) || []).find(c => c.kind === 'video' && c.line === n);
+    if (!cue) return MW.toast('请先选中一个视频片段', 'warn');
+    if (MW.TrackState && MW.TrackState.isLocked(cue.track)) return MW.toast('轨道已锁定，解锁后再设置超级键', 'warn');
+    const p = cue.params || {}, key = p.key || 'none';
+    const src = String(p.src || '').split(/[\\/]/).pop();
+    open({
+      title: '超级键 · 视频抠像与循环', eyebrow: 'Ultra Key', size: 'narrow',
+      sub: esc(src || '选中视频'),
+      body: `<div class="form-grid">
+        <div class="field"><label>抠像方式</label><select class="select" id="skKey">
+          ${[['none','不抠像'],['green','绿幕（纯绿背景）'],['blue','蓝幕（纯蓝背景）'],['custom','自定义颜色']].map(([v,t])=>`<option value="${v}" ${key===v?'selected':''}>${t}</option>`).join('')}
+        </select></div>
+        <div class="field"><label>抠像颜色</label><input class="input" type="color" id="skColor" value="${esc(/^#[0-9a-f]{6}$/i.test(p.keycolor||'')?p.keycolor:'#00b140')}"></div>
+      </div>
+      <div class="form-grid">
+        <div class="field"><label>容差：<span id="skTolVal">${Number(p.tolerance??35)}</span></label><input type="range" id="skTol" min="0" max="100" step="1" value="${Number(p.tolerance??35)}"></div>
+        <div class="field"><label>柔边：<span id="skSoftVal">${Number(p.softness??12)}</span></label><input type="range" id="skSoft" min="0" max="100" step="1" value="${Number(p.softness??12)}"></div>
+        <div class="field"><label>溢色抑制：<span id="skSpillVal">${Number(p.spill??40)}</span></label><input type="range" id="skSpill" min="0" max="100" step="1" value="${Number(p.spill??40)}"></div>
+      </div>
+      <div class="toggle-row" style="margin-top:4px"><div><div class="t">循环播放</div><div class="d">片段时长没走完时，视频从头继续播放</div></div><div class="toggle ${p.loop==='1'?'on':''}" id="skLoop" role="switch" aria-checked="${p.loop==='1'}"></div></div>
+      <p class="form-note">超级键只影响绘制结果，不改原视频文件；绿幕/蓝幕推荐用纯色均匀背景。容差越大抠除范围越宽，柔边控制边缘过渡。</p>`,
+      footer: '<button class="btn ghost" data-close="1">取消</button><div class="right"><button class="btn primary" id="skApply">应用超级键</button></div>',
+      mount(box) {
+        let loop = p.loop === '1';
+        const $ = s => box.querySelector(s);
+        const syncColor = () => { $('#skColor').disabled = $('#skKey').value !== 'custom'; };
+        syncColor();
+        $('#skKey').onchange = syncColor;
+        for (const [id, out] of [['skTol','skTolVal'],['skSoft','skSoftVal'],['skSpill','skSpillVal']]) {
+          $(`#${id}`).oninput = () => { $(`#${out}`).textContent = $(`#${id}`).value; };
+        }
+        $('#skLoop').onclick = () => {
+          loop = !loop;
+          $('#skLoop').classList.toggle('on', loop);
+          $('#skLoop').setAttribute('aria-checked', String(loop));
+        };
+        $('#skApply').onclick = async () => {
+          if (!MW.setVideoParams) return MW.toast('检查器尚未就绪', 'warn');
+          const patch = {
+            key: $('#skKey').value,
+            keycolor: $('#skColor').value,
+            tolerance: String(Math.round(+$('#skTol').value)),
+            softness: String(Math.round(+$('#skSoft').value)),
+            spill: String(Math.round(+$('#skSpill').value)),
+            loop: loop ? '1' : '0',
+          };
+          close();
+          MW.setVideoParams(n, patch);
+          MW.toast(patch.key === 'none' ? '已关闭超级键' + (loop ? ' · 循环播放' : '') : '超级键已应用 · ' + ({green:'绿幕',blue:'蓝幕',custom:'自定义'}[patch.key] || patch.key), 'ok');
+        };
+      },
+    });
+  }
+
   MW.Dialogs = {
     init, open, close, openNewProject, openRgpj, openEpisodes, openImport, openExport, openProblems, openHistory,
     openSettings, openPortrait, openMedia, openChars, openFxPalette, openAI, openMCP, openProject,
-    openCmdk, openShortcuts, openTour, openAbout, openWorkshop, download,
+    openCmdk, openShortcuts, openTour, openAbout, openWorkshop, openSuperKey, download,
     /** 收起新手引导（别的模式要抢用屏幕时用；收过一次就不再自动弹） */
     closeTour: () => { const r = $('#tourRoot'); if (r && r.innerHTML) { r.innerHTML = ''; MW.pref('tourDone', '1'); } },
   };

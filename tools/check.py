@@ -11,6 +11,7 @@ CARGO_TARGET_DIR），并将 Rust Clippy/单测、JS 语法检查、皮肤登记
   python tools/check.py                    # 静态 + Rust clippy + 单元测试（快）
   python tools/check.py --live             # 额外启动临时服务跑前端 20 项自检、接口与审计
   python tools/check.py --build-server     # 重新编译 moworkshop-server 并同步到 bin/
+  python tools/check.py --audit-skin echo  # 只跑指定皮肤的实时视觉审计
 """
 import argparse
 import glob
@@ -28,6 +29,9 @@ from urllib.request import urlopen
 ROOT = Path(__file__).resolve().parents[1]
 SKINS_DIR = ROOT / "frontend" / "skins"
 TOOLS_SKIN = ROOT / "tools" / "ui_skin"
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import release_paths
 
 
 def ascii_env():
@@ -80,13 +84,13 @@ def run_step(title, cmd, env=None, cwd=ROOT):
 
 
 def check_js_syntax():
-    files = sorted(glob.glob(str(ROOT / "frontend" / "js" / "*.js")))
+    files = sorted(str(p) for p in (ROOT / "frontend" / "js").rglob("*.js"))
     for path in files:
         r = subprocess.run(["node", "--check", path], cwd=ROOT, capture_output=True, text=True)
         if r.returncode != 0:
             print(r.stdout + r.stderr)
             raise SystemExit(f"[FAIL] JS 语法检查失败：{os.path.relpath(path, ROOT)}")
-    print(f"[PASS] JS 语法检查（{len(files)} 个脚本）")
+    print(f"[PASS] JS 语法检查（{len(files)} 个脚本，含 shared/domain/infra/features 子目录）")
 
 
 def list_skins():
@@ -103,6 +107,19 @@ def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def resolve_live_server():
+    """--live/--audit-skin 的默认服务：优先 MW_TEST_SERVER，其次最新 bin/摸工坊-* 发布目录。"""
+    try:
+        return release_paths.default_server(ROOT)
+    except FileNotFoundError as exc:
+        exe_name = "moworkshop-server.exe" if os.name == "nt" else "moworkshop-server"
+        fallback = ROOT / "bin" / exe_name
+        if fallback.is_file():
+            print(f"[WARN] {exc}；改用 {fallback}")
+            return fallback
+        raise SystemExit(f"[FAIL] {exc}")
 
 
 def build_server(env, release=False):
@@ -198,13 +215,19 @@ def main():
     print(f"CARGO_TARGET_DIR = {env.get('CARGO_TARGET_DIR', '(default)')}")
 
     if args.audit_skin:
-        exe_name = "moworkshop-server.exe" if os.name == "nt" else "moworkshop-server"
-        run_live_suite(ROOT / "bin" / exe_name, env, args.audit_skin, args.audit_theme, args.audit_only)
+        server_exe = build_server(env, release=args.release) if args.build_server else resolve_live_server()
+        run_live_suite(server_exe, env, args.audit_skin, args.audit_theme, args.audit_only)
         return 0
 
     run_step("皮肤登记表检查", [sys.executable, "-B", str(TOOLS_SKIN / "skin_registry.py"), "--check"], env=env)
     run_step("CSS 契约与皮肤钩子严格检查", [sys.executable, "-B", str(TOOLS_SKIN / "skin_lint.py"), "--strict", "--warn-as-error"], env=env)
     run_step("语义契约门禁（内核真值↔前端消费点）", [sys.executable, "-B", str(ROOT / "tools" / "contract_review.py")], env=env)
+    run_step("发布目录定位回归 (test_release_paths.py)", [sys.executable, "-B", str(ROOT / "tools" / "test_release_paths.py")], env=env)
+    run_step("演出模板兼容回归", ["node", str(ROOT / "tools" / "test_scene_roundtrip.mjs")], env=env)
+    run_step("演出翻转轨道回归", ["node", str(ROOT / "tools" / "test_scene_flip.mjs")], env=env)
+    run_step("舞台坐标稳定性回归", ["node", str(ROOT / "tools" / "test_coordinate_contract.mjs")], env=env)
+    run_step("Rust 共享规则与富文本回归", ["node", str(ROOT / "tools" / "test_kernel_rules.mjs")], env=env)
+    run_step("前端纯领域模块回归", ["node", str(ROOT / "tests" / "frontend" / "test_frontend_domain.mjs")], env=env)
     print("\n==> 前端 JS 语法检查")
     check_js_syntax()
 
@@ -222,13 +245,18 @@ def main():
             env=env,
         )
 
-    exe_name = "moworkshop-server.exe" if os.name == "nt" else "moworkshop-server"
-    server_exe = ROOT / "bin" / exe_name
+    server_exe = None
     if args.build_server:
         server_exe = build_server(env, release=args.release)
 
     if args.live:
+        if server_exe is None:
+            server_exe = resolve_live_server()
+        print(f"live server = {server_exe}")
         run_live_suite(server_exe, env)
+        if os.name == "nt":
+            coordinate_env = dict(env, MW_TEST_SERVER=str(server_exe), MW_TEST_FRONTEND=str(ROOT / "frontend"))
+            run_step("舞台坐标与边界真实浏览器回归", [sys.executable, "-B", str(ROOT / "tools" / "test_stage_coordinates.py")], env=coordinate_env)
 
     print("\n[OK] 全部检查通过。")
     return 0

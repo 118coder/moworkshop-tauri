@@ -41,8 +41,6 @@ PAGES = [
     ("pro-focus", "?mode=pro&shot=pro&focus=1"),
     ("avg", "?shot=avg&mode=avg"),
     ("avg-debug", "?shot=avg&mode=avg&avgview=debug"),
-    ("avg-cue", "?shot=avg&mode=avg&avgtlview=cue"),
-    ("avg-script", "?shot=avg&mode=avg&avgtlview=script"),
     ("export", "?shot=export"),
     ("import", "?shot=import"),
     ("settings", "?shot=settings"),

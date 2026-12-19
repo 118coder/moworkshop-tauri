@@ -34,6 +34,21 @@
     return {id:'cine.'+kind,kind,name,doc,sample,tag:'cine',group:groups[sample?2:i<6?0:1].id,macroParams:[],params,seconds,defaultDur:Math.round(seconds*30)};
   });
   if(MW.Optics){groups.push(...MW.Optics.groups);effects.push(...MW.Optics.effects);}
+  // 可叠加的局部调色。检查器和渲染器共享单位、范围、默认值及转换规则。
+  const adjustments = new Map();
+  groups.push({id:'adjust',name:'调色与光效'});
+  for (const [kind,name,unit,value,min,max,step,filter] of [
+    ['hue','色相','°',0,-180,180,1,v=>`hue-rotate(${v}deg)`],
+    ['saturation','饱和度','%',100,0,400,1,v=>`saturate(${v}%)`],
+    ['exposure','曝光','EV',0,-4,4,.1,v=>`brightness(${2**v})`],
+    ['blur','模糊','px',0,0,80,.5,v=>`blur(${v}px)`],
+    ['glow','发光','px',0,0,100,1,v=>v?`drop-shadow(0 0 ${v}px rgba(255,240,190,.85))`:'none']
+  ]) {
+    const id='color.'+kind, param=number('value',name+' '+unit,value,min,max,step);
+    const def={id,kind,name,unit,tag:'color',group:'adjust',macroParams:[],params:[param],doc:`${name} · ${min} 至 ${max} ${unit}，可独立打点`};
+    effects.push(def);
+    adjustments.set(id,{...def,filter:raw=>filter(clamp(Number.isFinite(+raw)?+raw:value,min,max))});
+  }
   const index=new Map(effects.map(e=>[e.id,e]));
   function extend(cat){return {...cat,groups:[...groups,...cat.groups],effects:[...effects,...cat.effects]};}
   function seed(i){const v=Math.sin(i*197.17+11.6)*13758.5453;return v-Math.floor(v);}
@@ -177,5 +192,5 @@
     };
     button.onpointerenter=play;button.onpointerleave=stop;button.onfocus=play;button.onblur=stop;
   }}
-  MW.Cine={effects,extend,paint,typography,swatches,stop};
+  MW.Cine={effects,adjustments,extend,paint,typography,swatches,stop};
 })(window.MW);

@@ -1,0 +1,613 @@
+# -*- coding: utf-8 -*-
+"""本轮编辑器修复回归（隔离临时服务 / 临时工程 / 本机 Edge）。
+
+覆盖：AVG 方括号原文显示编辑、时长文案、源码标签、剧本列表；专业模式剧本区 AVG 卡片样式；
+素材箱选中不直接改稿 + 时间轴右键替换；时间轴选中定位稳定；Ctrl+K 裁切 / Delete 删除；
+视频超级键（绿幕/自定义抠像 + 循环）与默认回声工坊主题。
+"""
+import os, socket, subprocess, tempfile, time
+from pathlib import Path
+from urllib.request import urlopen
+from playwright.sync_api import sync_playwright
+from release_paths import default_server, default_frontend
+
+ROOT = Path(__file__).resolve().parents[1]
+TMP = ROOT / '.build-tmp'
+TMP.mkdir(exist_ok=True)
+os.environ['TEMP'] = os.environ['TMP'] = str(TMP)
+SERVER = default_server()
+FRONT = default_frontend()
+
+
+def start_server(projects):
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        port = s.getsockname()[1]
+    proc = subprocess.Popen([str(SERVER), '--port', str(port), '--frontend', str(FRONT), '--projects', projects],
+                            cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
+    url = f'http://127.0.0.1:{port}/?mode=pro'
+    for _ in range(120):
+        try:
+            urlopen(url, timeout=1).close()
+            return proc, url
+        except OSError:
+            time.sleep(.1)
+    proc.kill()
+    raise RuntimeError('测试服务未就绪')
+
+
+def idle(page):
+    page.wait_for_function('()=>!MW.S.ui.compileBusy', timeout=12000)
+    page.wait_for_timeout(200)
+
+
+def fresh(page, rgl=None, media=None, chars=None):
+    page.evaluate("""async ({rgl,media,chars})=>{
+      try{MW.Dialogs && MW.Dialogs.close && MW.Dialogs.close();}catch{}
+      await MW.replaceProject(()=>MW.api.sample());
+      const d=MW.S.doc;
+      if(rgl!=null)d.rgl=rgl;
+      if(media!=null)d.media=media;
+      if(chars!=null)d.chars=chars;
+      d.overrides.lines={};
+      await MW.compileNow();
+    }""", {'rgl': rgl, 'media': media, 'chars': chars})
+    idle(page)
+
+
+def full_tracks(page):
+    """展开全轨道（层级普通轨道默认折叠分组）。"""
+    btn = page.locator('#tlModeSeg button[data-tl="pro"]')
+    if btn.count():
+        btn.click()
+    page.wait_for_function("()=>MW.S.ui.timelineMode==='pro'")
+    page.wait_for_timeout(120)
+
+
+def test_avg_and_labels(page):
+    lines = [
+        '[旁白]:他说[xxx,xxx]与[未知]要正常显示',
+        '[xxx,xxx]:多人方括号',
+        '[xxx,xxx]',
+        "[柳在宽]:配音测试句{'@/voice.wav';*2}",
+    ]
+    fresh(page, rgl='\n'.join(lines))
+    page.evaluate("async()=>{await MW.setMode('avg');MW.AVG.enter();}")
+    page.wait_for_selector('#avgBlocks .avg-blk')
+    # 标签：源码 / 剧本；卡片旁时长去差值只留配音
+    info = page.evaluate("""()=>{
+      const body=document.querySelector('#avgBlocks');
+      const tree=document.querySelector('#avgTree');
+      const textBtn=document.querySelector('#avgBlocks [data-view="text"]');
+      const rawCard=[...body.querySelectorAll('.avg-blk')].find(el=>el.dataset.line==='3');
+      const meter=[...body.querySelectorAll('.sw-meter')].map(el=>el.textContent);
+      const stress=MW.AvgTools.stress(4,'配音测试句',MW.getLine(4));
+      const nv=MW.AvgTools.stress(1,'他说[xxx,xxx]与[未知]要正常显示',MW.getLine(1));
+      return {textLabel:textBtn?.textContent,treeHead:tree.querySelector('.avg-head b')?.textContent,
+        treeText:tree.innerText, rawValue:rawCard?.querySelector('textarea')?.value,
+        rawVisible:rawCard?.querySelector('textarea')?.getBoundingClientRect().height>0,
+        meters:meter, stressMsg:stress.msg, noVoiceMsg:nv.msg};
+    }""")
+    assert info['textLabel'] == '源码', info
+    assert info['treeHead'] == '剧本', info
+    assert '章节' not in info['treeText'], info
+    assert info['rawValue'] == '[xxx,xxx]' and info['rawVisible'], info
+    assert all('差' not in m and '略赶' not in m for m in info['meters']), info['meters']
+    assert info['stressMsg'] == '配音 2.0 秒', info
+    assert '配音' not in info['noVoiceMsg'] and '差' not in info['noVoiceMsg'], info
+
+    # 编辑方括号原文后，源剧本与卡片都保留原文
+    edited = page.evaluate("""async()=>{
+      const ta=document.querySelector('#avgBlocks textarea[data-edit-raw="3"]');
+      ta.focus(); ta.value='[xxx,xxx] 编辑后的原文'; ta.dispatchEvent(new Event('input',{bubbles:true}));
+      await new Promise(r=>setTimeout(r,380));
+      ta.blur();
+      await new Promise(r=>setTimeout(r,380));
+      return {line:MW.getLine(3),value:document.querySelector('#avgBlocks textarea[data-edit-raw="3"]')?.value,
+        text:document.querySelector('#avgBlocks').innerText};
+    }""")
+    assert edited['line'] == '[xxx,xxx] 编辑后的原文', edited
+    assert edited['value'] == '[xxx,xxx] 编辑后的原文', edited
+    assert '[xxx,xxx]' in edited['text'] or edited['value'] == '[xxx,xxx] 编辑后的原文', edited
+
+    # 多剧本列表：显示各剧本，当前展开；普通模式选中剧本时才自动展开定位
+    multi = page.evaluate("""async()=>{
+      MW.S.episodes=['第一集','第二集'];
+      MW.S.source={episode:'第一集',path:''};
+      MW.S.ui.pendingScriptReveal='第一集';
+      MW.AVG.enter();
+      await new Promise(r=>setTimeout(r,180));
+      const rows=[...document.querySelectorAll('#avgTree [data-script]')].map(el=>({name:el.dataset.script,expanded:el.getAttribute('aria-expanded'),text:el.innerText}));
+      const frs=document.querySelectorAll('#avgTree .avg-fr').length;
+      return {rows,frs};
+    }""")
+    assert [r['name'] for r in multi['rows']] == ['第一集', '第二集'], multi
+    assert multi['rows'][0]['expanded'] == 'true' and multi['rows'][1]['expanded'] == 'false', multi
+    assert multi['frs'] > 0, multi
+    print('PASS AVG 方括号原文展示/编辑、剧本标签与列表、时长文案去差值、源码标签', flush=True)
+
+
+def test_pro_cards_and_theme(page):
+    page.evaluate("async()=>{await MW.setMode('pro');await MW.compileNow();}")
+    page.wait_for_selector('#scriptList .srow')
+    style = page.evaluate("""()=>{
+      const row=document.querySelector('#scriptList .srow:not(.chapter)');
+      const cs=row?getComputedStyle(row):null;
+      return {skin:document.documentElement.getAttribute('data-skin'),
+        defaultSkin:window.MOW_SKINS?.default,
+        skinName:(MW.Skin.list().find(s=>s.id==='echo')||{}).name,
+        radius:cs?.borderTopLeftRadius, borderLeft:cs?.borderLeftWidth,
+        bg:cs?.backgroundColor, kind:!!row?.querySelector('.srow-kind'),
+        line:!!row?.querySelector('.srow-line')};
+    }""")
+    assert style['skin'] == 'echo' and style['defaultSkin'] == 'echo', style
+    assert style['skinName'] == '回声工坊主题', style
+    assert style['radius'] not in (None, '0px') and float(style['borderLeft'].replace('px', '')) >= 2, style
+    assert style['bg'] != 'rgba(0, 0, 0, 0)' and style['kind'] and style['line'], style
+    print('PASS 专业模式剧本区 AVG 卡片样式 + 默认回声工坊主题', flush=True)
+
+
+def test_library_replace(page):
+    fresh(page, rgl='<background>:bg_street\n[柳在宽]:测试背景替换')
+    page.evaluate("async()=>{await MW.setMode('pro');MW.S.ui.libTab='scene';MW.Panels.renderLibrary();}")
+    full_tracks(page)
+    page.wait_for_selector('#libBody .asset-card[data-act="bg"]')
+    names = page.evaluate("[...document.querySelectorAll('#libBody .asset-card[data-act=\"bg\"]')].map(x=>x.dataset.name)")
+    assert len(names) >= 2, names
+    before = page.evaluate('MW.S.doc.rgl')
+    # 单纯点选第一张背景卡：只选中，不修改剧本/时间轴
+    page.locator('#libBody .asset-card[data-act="bg"]').first.click()
+    page.wait_for_timeout(120)
+    picked = page.evaluate("()=>({pick:MW.S.ui.libPick, rgl:MW.S.doc.rgl, selected:document.querySelector('#libBody .asset-card.selected')?.dataset.name})")
+    assert picked['pick'] and picked['pick']['kind'] == 'bg' and picked['pick']['name'] == names[0], picked
+    assert picked['rgl'] == before, '单纯选中素材箱项不得修改剧本/时间轴'
+    assert picked['selected'] == names[0], picked
+    # 换选第二张背景卡
+    page.locator('#libBody .asset-card[data-act="bg"]').nth(1).click()
+    page.wait_for_timeout(120)
+    assert page.evaluate('MW.S.doc.rgl') == before
+    # 时间轴背景片段右键 → 从素材箱中替换
+    page.wait_for_selector('#tlLanes .tl-lane[data-lane="bg"] .clip', state='attached')
+    clip = page.locator('#tlLanes .tl-lane[data-lane="bg"] .clip').first
+    clip.scroll_into_view_if_needed()
+    clip.click(button='right')
+    page.wait_for_selector('#ctxRoot .ctx-menu .ctx-item')
+    item = page.locator('#ctxRoot .ctx-item').filter(has_text='从素材箱中替换')
+    assert item.count() == 1 and item.is_enabled(), '背景片段应可按素材箱选中项替换'
+    item.click()
+    page.wait_for_timeout(220)
+    after = page.evaluate('MW.getLine(1)')
+    assert after == f'<background>:{names[1]}', (after, names)
+    print('PASS 素材箱点选不直接改稿；时间轴右键“从素材箱中替换”生效', flush=True)
+
+
+def test_timeline_selection_and_cut(page):
+    lines = ['[柳在宽]:这是第一句需要裁切的测试台词内容'] + [f'[柳在宽]:测试台词第{i}句内容' for i in range(2, 26)]
+    fresh(page, rgl='\n'.join(lines))
+    page.evaluate("()=>{MW.Timeline.setZoom(100);}")
+    page.wait_for_selector('#tlLanes .clip')
+    # 选中可见片段：视口不跳动
+    before = page.evaluate('document.querySelector("#tlScroll").scrollLeft')
+    first = page.locator('#tlLanes .tl-lane[data-lane="main"] .clip').first
+    first.scroll_into_view_if_needed()
+    before = page.evaluate('document.querySelector("#tlScroll").scrollLeft')
+    first.click()
+    page.wait_for_timeout(200)
+    after_click = page.evaluate('document.querySelector("#tlScroll").scrollLeft')
+    assert abs(after_click - before) <= 2, ('点击已可见片段不应跳动视口', before, after_click)
+    # 从其它入口选中较远项：能稳定定位到对应片段
+    last_line = page.evaluate('MW.lines().length')
+    page.evaluate('n=>MW.selectLine(n,{seek:true})', last_line)
+    page.wait_for_timeout(200)
+    loc = page.evaluate("""()=>{const s=document.querySelector('#tlScroll'),c=[...document.querySelectorAll('#tlLanes .clip[data-line]')].find(x=>Number(x.dataset.line)===MW.S.selection.line&&!x.hidden);
+      if(!c)return null; const r=c.getBoundingClientRect(),sr=s.getBoundingClientRect(); return {left:parseFloat(c.style.left),right:parseFloat(c.style.left)+parseFloat(c.style.width),scroll:s.scrollLeft,view:s.clientWidth,visible:r.right>sr.left+2&&r.left<sr.right-2};}""")
+    assert loc and loc['visible'], loc
+
+    # Ctrl+K 在播放头裁切选中片段
+    page.evaluate("()=>{MW.selectLine(1,{seek:false});MW.seekFrame(12,{select:false});MW.Timeline.setZoom(100);}")
+    page.locator('#tlLanes .tl-lane[data-lane="main"] .clip[data-line="1"]').first.click()
+    page.evaluate("()=>{MW.seekFrame(12,{select:false});}")
+    page.keyboard.press('Control+K')
+    page.wait_for_function("()=>MW.lines().length===26", timeout=8000)
+    idle(page)
+    split = page.evaluate("()=>{const a=MW.lines()[0],b=MW.lines()[1];return {a,b,ov1:MW.getOv(1),ov2:MW.getOv(2)};}")
+    assert split['a'].startswith('[柳在宽]:') and split['b'].startswith('[柳在宽]:'), split
+    body1, body2 = split['a'].split(':', 1)[1], split['b'].split(':', 1)[1]
+    assert body1 and body2 and body1 + body2 == '这是第一句需要裁切的测试台词内容', split
+    assert split['ov1'].get('duration') and split['ov2'].get('duration'), split
+    # Delete 删除选中片段
+    page.keyboard.press('Delete')
+    page.wait_for_function('()=>MW.lines().length===25', timeout=8000)
+    idle(page)
+    assert page.evaluate('MW.lines()[0]') == split['b'], 'Delete 应删除选中片段'
+    print('PASS 时间轴选中定位稳定；Ctrl+K 裁切、Delete 删除选中片段', flush=True)
+
+
+def test_video_split(page):
+    fresh(page, rgl='<video>:bg,@builtin/impact.webm,dur=40,loop=1\n[柳在宽]:视频裁切测试')
+    full_tracks(page)
+    page.evaluate("()=>{MW.Timeline.setZoom(100);}")
+    page.wait_for_selector('#tlLanes .tl-lane[data-lane="video"] .clip', state='attached')
+    clip = page.locator('#tlLanes .tl-lane[data-lane="video"] .clip').first
+    clip.scroll_into_view_if_needed()
+    clip.click()
+    page.evaluate("()=>{MW.seekFrame(20,{select:false});}")
+    page.keyboard.press('Control+K')
+    page.wait_for_function('()=>MW.lines().length===4', timeout=8000)
+    idle(page)
+    data = page.evaluate("""()=>{const cues=(MW.S.tl.cues||[]).filter(c=>c.kind==='video').map(c=>({line:c.line,start:c.start,frames:c.frames,in:c.params&&c.params.in}));return {lines:MW.lines(),cues,ov:MW.getOv(3)};}""")
+    assert data['lines'][1].startswith('<at>:20'), data
+    assert data['lines'][2].startswith('<video>') and 'in=' in data['lines'][2], data
+    cues = data['cues']
+    assert len(cues) == 2 and cues[0]['start'] == 0 and cues[0]['frames'] == 20 and cues[1]['start'] == 20 and cues[1]['frames'] == 20, data
+    assert data['ov'].get('duration') == 20, data
+    print('PASS 背景视频 Ctrl+K 裁切：两段视频按裁切点衔接（第二段起点=20）', flush=True)
+
+
+def test_superkey(page):
+    rgl = '<video>:bg,@builtin/impact.webm,dur=20,key=green,tolerance=40,softness=10,spill=30,loop=0\n[柳在宽]:超级键测试'
+    fresh(page, rgl=rgl)
+    full_tracks(page)
+    params = page.evaluate("()=>{const c=(MW.S.tl.cues||[]).find(c=>c.kind==='video');return c&&c.params;}")
+    assert params and params.get('key') == 'green' and params.get('loop') == '0', params
+    # 纯画布验证绿幕抠除 alpha
+    px = page.evaluate("""()=>{
+      const A=MW.Stage.compositeTools, img=document.createElement('canvas'); img.width=8; img.height=4;
+      const g=img.getContext('2d'); g.fillStyle='#00b140'; g.fillRect(0,0,4,4); g.fillStyle='#e23a2e'; g.fillRect(4,0,4,4);
+      const out=A.keyedVideo({el:img},img,{key:'green',tolerance:45,softness:4,spill:45});
+      const d=out.getContext('2d').getImageData(0,0,out.width,out.height).data;
+      const at=(x,y)=>{const i=(y*out.width+x)*4;return [d[i],d[i+1],d[i+2],d[i+3]];};
+      const blue=A.keyedVideo({el:img},img,{key:'blue',tolerance:45,softness:4});
+      return {green:at(1,1),red:at(out.width-2,1),blue:{w:blue.width,h:blue.height}};
+    }""")
+    assert px['green'][3] == 0, px
+    assert px['red'][0] > 180 and px['red'][3] == 255, px
+
+    # 时间轴视频片段右键 → 超级键弹窗：改蓝幕 + 循环播放
+    page.wait_for_selector('#tlLanes .tl-lane[data-lane="video"] .clip', state='attached')
+    clip = page.locator('#tlLanes .tl-lane[data-lane="video"] .clip').first
+    clip.scroll_into_view_if_needed()
+    clip.click(button='right')
+    page.wait_for_selector('#ctxRoot .ctx-menu .ctx-item')
+    menu = page.locator('#ctxRoot .ctx-item').filter(has_text='超级键')
+    assert menu.count() == 1 and menu.is_enabled(), '视频片段右键应有超级键入口'
+    menu.click()
+    page.wait_for_selector('#skKey')
+    page.select_option('#skKey', 'blue')
+    page.locator('#skLoop').click()
+    page.locator('#skApply').click()
+    page.wait_for_function("()=>/key=blue/.test(MW.getLine(1)) && /loop=1/.test(MW.getLine(1))", timeout=8000)
+    idle(page)
+    line = page.evaluate('MW.getLine(1)')
+    assert 'key=blue' in line and 'loop=1' in line and 'spill=' in line, line
+    # 检查器同样显示并读取超级键状态
+    page.evaluate("()=>{MW.selectLine(1,{seek:false});MW.S.ui.inspTab='content';MW.Panels.renderInspector();}")
+    insp = page.evaluate("()=>{const k=document.querySelector('#inspBody [data-video-field=\"key\"]'),l=document.querySelector('#inspBody [data-video-field=\"loop\"]');return {key:k?.value,loop:l?.value,sk:!!document.querySelector('#inspBody [data-superkey]')};}")
+    assert insp['key'] == 'blue' and insp['loop'] == '1' and insp['sk'], insp
+    print('PASS 超级键：绿幕 alpha 抠除、视频右键弹窗、循环播放、检查器状态', flush=True)
+
+
+def script_fixture():
+    rows = [f'# 行 {i+1}' for i in range(460)]
+    rows[0] = rows[200] = ''
+    rows[198] = '[柳在宽]:还有十分钟。'
+    rows[209] = '[柳在宽]:' + '台词' * 180
+    return '\n'.join(rows)
+
+
+def check_script_interactions(page):
+    """只使用合成文本；同时供离线编辑器夹具和完整工作台调用。"""
+    key = page.keyboard.press
+    def position(row, tail=False):
+        page.evaluate(r'''([row,tail])=>{
+          const t=document.querySelector('#rglInput'), rows=t.value.split('\n');
+          const p=(row ? rows.slice(0,row).join('\n').length+1 : 0)+(tail?rows[row].length:0);
+          t.focus({preventScroll:true});t.setSelectionRange(p,p);
+          t.scrollTop=row*parseFloat(getComputedStyle(t).lineHeight)-Math.floor(t.clientHeight*.4);
+          t.scrollLeft=tail?t.scrollWidth:0;t.dispatchEvent(new Event('click'));
+        }''', [row,tail])
+        page.wait_for_timeout(55)
+    def state():
+        return page.evaluate(r'''()=>{
+          const t=document.querySelector('#rglInput'), row=t.value.slice(0,t.selectionStart).split('\n').length;
+          return {row,sel:[t.selectionStart,t.selectionEnd,t.selectionDirection],top:t.scrollTop,left:t.scrollLeft,
+            source:MW.S.doc.rgl.split('\n')[row-1],focused:document.activeElement===t,
+            popup:!document.querySelector('#rglPopup').hidden,active:MW.S.selection.line,
+            mirrors:['#rglHighlight','#rglGutter'].map(s=>document.querySelector(s).scrollTop)};
+        }''')
+    def match(row, src, top):
+        s=state()
+        assert s['focused'] and s['row']==s['active']==row and s['source']==src and not s['popup'], s
+        assert abs(s['top']-top)<=1 and s['mirrors']==[s['top']]*2, s
+        return s
+    def inside():
+        assert page.evaluate('''()=>{const r=document.querySelector('#rglPopup').getBoundingClientRect();
+          return r.width>0 && r.height>0 && r.top>=0 && r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight}''')
+    position(200)
+    before=state();top=before['top']
+    assert top>0 and before['row']==201, before
+    key('Tab');inside();key('ArrowDown');key('Enter');page.keyboard.insert_text('30')
+    page.wait_for_timeout(650)
+    after=match(201,'<wait>:30',top)
+    assert page.evaluate('MW.S.doc.rgl')==script_fixture().replace('\n\n# 行 202','\n<wait>:30\n# 行 202')
+    key('Control+z');match(201,'<wait>:',top)
+    key('Control+z');assert match(201,'',top)['sel']==before['sel']
+    key('Control+Shift+z');key('Control+y');assert match(201,'<wait>:30',top)['sel']==after['sel']
+    page.evaluate("MW.emit('doc')");page.wait_for_timeout(300);match(201,'<wait>:30',top)
+    key('Control+z');key('Control+z');match(201,'',top)
+    key('Tab');key('End');key('Escape');match(201,'',top)
+    page.click('.rgl-rail [data-ract=tab]');page.get_by_role('option',name='切换背景',exact=True).click()
+    match(201,'<background>:',top);key('Tab');key('Tab');match(201,'<background>:black',top)
+    key('Alt+ArrowUp');match(200,'<background>:black',top)
+    key('Alt+ArrowDown');match(201,'<background>:black',top)
+    key('Control+z');key('Control+z');match(201,'<background>:black',top)
+    key('Alt+F10');key('End');assert page.evaluate("document.activeElement.dataset.ract")== 'intelImport'
+    key('Home');key('ArrowDown');key('Enter');match(201,'<background>:',top)
+    key('Control+y');match(201,'<background>:black',top)
+    assert page.evaluate('''()=>{
+      const buttons=Array.from(document.querySelectorAll('.rgl-rail button'));
+      return buttons.length===14 && buttons.some(b=>b.dataset.ract==="magic") && buttons.filter(b=>!b.tabIndex).length===1 &&
+        buttons.every(b=>b.getAttribute('aria-label') && !b.textContent.trim() &&
+          b.querySelector('svg')?.getBBox().width>0 && b.clientHeight>=26 && b.clientWidth>=28);
+    }''')
+    position(209,True);long=state();assert long['left']>0
+    key('Tab');inside();key('Escape');assert state()==long
+    key('Tab');page.get_by_role('option',name='逐字',exact=True).click();key('Control+z')
+    assert state()==long, state()
+    position(0);key('Tab');key('Tab');match(1,'[]:',0);key('Control+z');match(1,'',0)
+    assert page.evaluate('''()=>{const el=document.querySelector('#rglInput');
+      return el.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',isComposing:true,bubbles:true,cancelable:true}))}''')
+    assert not state()['popup']
+    key('Shift+Tab');assert not state()['popup']
+    position(200);key('Control+f');page.fill('#rglFindQ','十分钟');key('Enter');key('Escape')
+    assert state()['row']==199 and state()['focused'],state()
+    assert page.evaluate("()=>{const t=document.querySelector('#rglInput');return t.value.slice(t.selectionStart,t.selectionEnd)}")== '十分钟'
+    print('PASS script: 460 rows, Tab/IME, focus, selection, scroll, history, redraw, line moves, find and 14 tools',flush=True)
+
+
+def test_script_interactions(page):
+    fresh(page, rgl=script_fixture())
+    page.evaluate("""async()=>{await MW.setMode('normal');await MWEcho.reload();await MWEcho.openScript()}""")
+    page.wait_for_selector('#rglInput:not([readonly])')
+    check_script_interactions(page)
+    # 真工作台再次挂载：旧快照不能写，查找和替换只操作当前集。
+    page.evaluate(r"""()=>MWEcho.open({kind:'script',id:'script-snapshot',ep:'快照',rgl:'只读\n\n只读'})""")
+    page.wait_for_selector('#rglInput[readonly]')
+    assert not page.is_visible('.rgl-rail')
+    page.evaluate("MW._normEditor.insert('不得写入')")
+    assert page.input_value('#rglInput')=='只读\n\n只读'
+    page.focus('#rglInput');page.keyboard.press('Control+f')
+    assert page.is_disabled('#rglFindR')
+    page.keyboard.press('Escape');page.evaluate('MWEcho.openScript()')
+    page.wait_for_selector('#rglInput:not([readonly])')
+    page.focus('#rglInput');page.keyboard.press('Control+f')
+    page.fill('#rglFindQ',r'行 (11[0-9])');page.check('#rglRegex');page.fill('#rglFindR','场次 $1')
+    before=page.evaluate('MW.S.doc.rgl')
+    page.keyboard.press('Shift+Enter')
+    assert page.evaluate('MW.S.doc.rgl')==before
+    page.click('#rglFindBar [data-ract=replaceAll]')
+    assert page.evaluate('MW.getLine(110)')=='# 场次 110'
+    assert page.evaluate('MW.getLine(119)')=='# 场次 119'
+    page.keyboard.press('Escape');page.keyboard.press('Control+z')
+    assert page.evaluate('MW.S.doc.rgl')==before
+    print('PASS script: read-only snapshot, remount, reverse search, regex groups and undo',flush=True)
+
+
+def test_viewport_stability(page):
+    ev=page.evaluate
+    ev("MW.setMode('pro')")
+    fresh(page,rgl='\n'.join(f'[柳在宽]:长稿第 {i} 句。' for i in range(260)))
+    ev("""()=>{MW.Workbench.reveal('lines');MW.Editor.setMode('script');MW.selectLine(2)}""");idle(page)
+    ev("()=>{document.querySelector('#scriptList').scrollTop=7200;document.querySelector('#tlScroll').scrollLeft=4500}");idle(page)
+    read="()=>[document.querySelector('#scriptList').scrollTop,document.querySelector('#tlScroll').scrollLeft]"
+    old=ev(read);assert old[0]>5000 and old[1]>500,old
+    ev("async()=>{MW.selectLine(2);await MW.compileNow();MW.emit('mode')}");idle(page)
+    assert ev(read)==old,(old,ev(read))
+    ev("MW.setMode('avg')");idle(page)
+    ev("()=>document.querySelector('.avg-block-list').scrollTop=5700");idle(page)
+    anchor="""()=>{const list=document.querySelector('.avg-block-list'),top=list.getBoundingClientRect().top;
+      const row=[...list.querySelectorAll('[data-blk]')].find(e=>e.getBoundingClientRect().bottom>top+4);
+      return [MW.getLine(+row.dataset.line),row.getBoundingClientRect().top-top,list.scrollTop]}"""
+    a=ev(anchor);assert a[2]>4000,a
+    ev("async()=>{await MW.compileNow();MW.AVG.layoutChanged()}");idle(page)
+    assert ev(anchor)==a
+    ev("MW.insertLineBefore(2,'# 新增一行')");idle(page)
+    b=ev(anchor);assert a[0]==b[0] and abs(a[1]-b[1])<=1,(a,b)
+    ev('MW.undo()');idle(page)
+    c=ev(anchor);assert a[0]==c[0] and abs(a[1]-c[1])<=2,(a,c)
+    ev("""()=>{const e=document.querySelector('#avgSearch');e.focus();e.value='长稿';e.setSelectionRange(1,1);
+      e.dispatchEvent(new InputEvent('input',{bubbles:true}))}""");idle(page)
+    assert ev("document.activeElement.id==='avgSearch'&&document.activeElement.selectionStart===1")
+    ev("MW.setMode('pro')");idle(page)
+    assert ev(read)==old,(old,ev(read))
+    ev("MW.setMode('avg')");idle(page)
+    assert page.input_value('#avgSearch')=='长稿'
+    ev("MW.setMode('pro')");idle(page)
+    print('PASS pro/AVG scroll, recompile, insertion, undo, search and return',old,a,b,c,flush=True)
+
+
+def test_sound_headers(page):
+    ev=page.evaluate
+    ev("MW.setMode('pro')")
+    base="""[柳在宽]<音效魔术=机器人>:这句变声。
+[柳在宽]:这句正常。
+<音效预设:夜巡=牛头人 强度=70 音高=-3 回声=20 节奏音=森林语 每=3 首=3 模式=替换>
+<全局:音效魔术=夜巡>
+[柳在宽]:第一句。
+[KP]<音效魔术=空灵呼唤>:第二句。
+[柳在宽]<cross=3>:第三句。<w2w=2>
+[KP]<音效魔术=关闭>:第四句。
+[柳在宽]:第五句。
+[KP]:第六句。
+<全局:音效魔术=关闭>
+[柳在宽]:恢复录音。"""
+    fresh(page,rgl=base)
+    assert ev('MW.S.diags.errors')==[]
+    assert ev('''()=>MW.S.tl.segments.filter(s=>s.dialogue).map(s=>{
+      const r=MW.SoundMagic.rules().get(s.line);return [r?.fx?.name||'',MW.Sound.tracks(s).map(c=>c.name).join(),!!MW.Sound.tracks(s).noSpeech]})''')==[
+      ['机器人','',False],['','',False],['牛头人','',True],['空灵呼唤','',True],['牛头人','森林语',True],
+      ['原声','',False],['牛头人','',True],['牛头人','森林语',True],['原声','',False]]
+    assert ev(r'''async()=>{
+      const d=MW.S.doc,m=MW.SoundMagic,r=await MW.api.bootstrap();
+      const a=await MW.api.exportDoc(d,'rgl'),b=await MW.api.exportDoc(d,'srt'),j=JSON.parse((await MW.api.exportDoc(d,'json')).content);
+      const raw="[柳在宽]<cross=3><音效魔术=机器人>:保留<音效魔术=山谷>字样<w2w=2>{门;2}";
+      const p=MW.parseLine(raw);
+      return r.doc.rgl===d.rgl&&r.doc.meta.describe===d.meta.describe&&a.content.includes(d.rgl)&&b.content.includes('第三句')&&!b.content.includes('音效魔术')&&j.doc.rgl===d.rgl&&j.timeline.totalFrames===MW.S.tl.totalFrames&&
+        p.method==='cross=3'&&p.sounds[0]==='门;2'&&p.text==='保留<音效魔术=山谷>字样'&&MW.CommandZh.read(MW.CommandZh.chinese(raw))===raw&&
+        m.visual('[KP]\\:回来了')==='[KP]:回来了'&&m.visual('[KP]：中文冒号')==='[KP]:中文冒号';
+    }''')
+    assert ev(r"""()=>{
+      const m=MW.SoundMagic,beat=m.parse('# 节奏音:'+m.quote('音效/提示 <1>'));
+      const row='[KP]<节奏音='+m.short(beat)+'>:台词';
+      const text=['<全局:节奏音=水滴 每=2>','<全局:音效魔术=林间精灵 句数=1>','[KP]:一','<全局:音效魔术=牛头人>','[KP]:二',row].join('\n');
+      const rows=m.plan(text,{segments:[3,5,6].map(line=>({line,dialogue:true,frames:1}))});
+      return rows.get(5).beat.name==='水滴'&&rows.get(5).ordinal===2&&rows.get(6).beat.name==='音效/提示 <1>';
+    }""")
+    ev("MW.SoundStudio.open(5)")
+    assert page.get_attribute('[data-sm-combo="夜巡"]','aria-pressed')=='true' and page.is_disabled('#sm-apply')
+    ev('MW.Dialogs.close()')
+    ev("MW.SoundStudio.open(2)");page.click('[data-sm-combo="林间精灵"]')
+    assert not page.is_visible('#sm-pitch')
+    page.click('#sm-tune summary');page.focus('#sm-pitch');page.keyboard.press('ArrowLeft')
+    page.click('#sm-custom summary');page.fill('#sm-alias','夜巡');assert page.is_disabled('#sm-apply')
+    page.fill('#sm-alias','新组合');assert '<音效魔术=新组合>' in page.inner_text('#sm-code')
+    page.click('#sm-apply');idle(page)
+    assert ev('MW.SoundMagic.rules().get(3).fx.pitch===6&&MW.SoundMagic.rules().get(3).beat.name==="森林语"')
+    ev('MW.undo()');idle(page);assert ev('MW.S.doc.rgl')==base
+    ev("async()=>{await MW.setMode('normal');await MWEcho.reload();await MWEcho.openScript()}")
+    page.wait_for_selector('#rglInput:not([readonly])')
+    ev('''()=>{const t=document.querySelector('#rglInput');t.focus();const i=t.value.indexOf(':这句正常');t.setSelectionRange(i,i)}''')
+    page.keyboard.press('Tab');page.get_by_role('option',name='音效魔术 · 夜巡',exact=True).click();idle(page)
+    assert ev('MW.getLine(2)')=='[柳在宽]<音效魔术=夜巡>:这句正常。'
+    page.keyboard.press('Control+z');idle(page);assert ev('MW.S.doc.rgl')==base
+    ev('''()=>{const t=document.querySelector('#rglInput');t.focus();const i=t.value.indexOf('正常');t.setSelectionRange(i,i);MW.S.doc.overrides.lines[2]={id:'保留'}}''')
+    page.click('[data-ract=magic]');page.click('[data-sm-name="五音不全"]');page.click('#sm-custom summary');page.fill('#sm-alias','走音');page.click('#sm-apply');idle(page)
+    assert ev("MW.getLine(3)==='[柳在宽]<音效魔术=走音>:这句正常。' && MW.S.doc.overrides.lines[3]?.id==='保留'")
+    assert ev("document.querySelector('#rglInput').selectionStart===document.querySelector('#rglInput').value.indexOf('正常')")
+    page.keyboard.press('Control+z');idle(page);assert ev('MW.S.doc.rgl')==base and ev('MW.S.doc.overrides.lines[2]?.id')=='保留'
+    page.keyboard.press('Control+y');idle(page);assert ev('MW.S.doc.overrides.lines[3]?.id')=='保留'
+    print('PASS single/global/custom, speakers, timing, close, export, Tab, caret, undo/redo',flush=True)
+
+
+def test_sound_magic(page):
+    ev=page.evaluate
+    ev("MW.setMode('pro')")
+    base='\n'.join(f'[柳在宽]:第 {i} 句。海风吹来了。' for i in range(1,40))
+    fresh(page,rgl=base)
+    report=ev(r"""()=>{
+      const m=MW.SoundMagic,ctx=new OfflineAudioContext(2,1,m.rate),text='海风吹来了，你听到了吗？'.repeat(4);
+      const all=[...m.beats.slice(1).map(name=>({beat:m.parse('# 节奏音:'+name),text})),
+        ...Object.keys(m.presets).slice(1).map(name=>({fx:m.parse('# 音效魔术:'+name),beat:m.parse('# 节奏音:森林语'),text})),
+        ...['door','thunder','paper'].map(k=>({beat:m.parse('# 节奏音:音效/测试'),asset:true,builtin:'sfx:'+k}))];
+      for(const spec of all){
+        const full=m.render(ctx,spec,null,0,71003).getChannelData(0);
+        if(!full.some(x=>Math.abs(x)>.01)||!full.every(Number.isFinite))throw Error('静音或非法采样');
+        for(const [pos,len] of [[1067,13038],[32181,21003]]){
+          const part=m.render(ctx,spec,null,pos,len).getChannelData(0);
+          if(!part.every((v,i)=>Math.abs(v-full[i+pos])<1e-6))throw Error('分段结果漂移 '+JSON.stringify(spec.fx||spec.beat));
+        }
+      }
+      const r=m.parse('# 节奏音:"音效/门 铃，01" 每=3 首=2');
+      if(m.parse(m.format(r)).name!=='音效/门 铃，01')throw Error('素材名未保留');
+      const seg=MW.segmentOfLine(1),v={voice:true,name:'录音'},s={voice:false,name:'环境音'};
+      const test=(mode,n)=>m.arrange(seg,[v,s],{beat:m.parse(`# 节奏音:水滴 每=3 模式=${mode}`),ordinal:n});
+      if(test('空白',3).length!==2||test('叠加',3).length!==3||test('替换',1)[0]!==s||!test('替换',1).noSpeech)throw Error('录音分类');
+      const rows=m.plan('# 节奏音:森林语 每=3\n1\n# 节奏音:关闭 句数=1\n2\n3',
+        {segments:[2,2,4,5].map(line=>({line,frames:12,dialogue:{}}))});
+      if(rows.get(5).ordinal!==3||rows.get(4).beat.name!=='关闭')throw Error('切片计数或局部覆盖');
+      return all.length;
+    }""")
+    assert report>=24
+    ev("""()=>{MW.selectLine(1);MW.Workbench.reveal('settings');document.querySelector('#inspTabs [data-itab=audio]').click()}""")
+    page.click('#inspBody [data-act=magic]');page.click('#sm-third');page.click('[data-sm-name="空灵呼唤"]');page.click('#sm-apply');idle(page)
+    assert ev("MW.S.tl.segments.filter(s=>s.dialogue).slice(0,6).map(s=>MW.Sound.tracks(s).length).join('')")== '001001'
+    ev("()=>{MW.selectLine(3);MW.setMode('avg')}");idle(page)
+    ev("""()=>{for(const n of [5,7,7,7])document.querySelector(`#avgBlocks [data-blk][data-line="${n}"]`)
+      .dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true}))}""");idle(page)
+    assert ev('MW.AVG.state.selected')==['blk-3','blk-5','blk-7']
+    ev("MW.setMode('pro')");idle(page);ev("MW.setMode('avg')");idle(page)
+    assert ev('MW.AVG.state.selected')==['blk-3','blk-5','blk-7']
+    page.click('#avgInspector [data-avg-act=magic]');assert page.is_disabled('#sm-range')
+    page.click('[data-sm-name="牛头人"]');page.click('#sm-apply');idle(page)
+    assert ev('Array.from(MW.SoundMagic.rules().values()).slice(0,6).map(r=>r.fx.name)')==['牛头人','空灵呼唤']*3
+    ev('MW.undo()');idle(page);assert ev('MW.AVG.state.selected')==['blk-3','blk-5','blk-7']
+    ev("async()=>{await MW.setMode('normal');await MWEcho.reload();await MWEcho.openScript()}")
+    page.wait_for_selector('#rglInput:not([readonly])');before=ev('MW.S.doc.rgl')
+    ev("""()=>{const t=document.querySelector('#rglInput');t.focus();t.setSelectionRange(t.value.indexOf('第 10 句'),t.value.indexOf('第 14 句')+2,'backward')}""")
+    page.click('[data-ract=magic]');assert page.input_value('#sm-count')=='5'
+    page.click('[data-sm-name="机器人"]');page.click('#sm-apply');idle(page)
+    assert ev("MW.S.doc.rgl.includes('<全局:音效魔术=机器人 句数=5>')&&document.querySelector('#rglInput').selectionDirection==='backward'")
+    page.keyboard.press('Control+z');idle(page);assert ev('MW.S.doc.rgl')==before
+    print('PASS sound magic: 3 editors, sparse selection, undo, modes, quoted assets and PCM slices',report,flush=True)
+
+
+def test_builtin_audio_and_normal_keys(page):
+    ev=page.evaluate
+    assert ev("MW.assetURL('sfx:door').startsWith('blob:')&&MW.assetURL('bgm:snow').startsWith('blob:')&&MW.assetURL('bg:street')===''&&MW.assetURL('tone:重击')===''")
+    fresh(page)
+    bad=[]
+    handler=lambda r: bad.append((r.status,r.url)) if r.status>=400 else None
+    page.on('response',handler)
+    try:
+        ev("()=>{MW.setMode('pro');MW.seekFrame(MW.segmentOfLine(6).start);MW.play()}")
+        page.wait_for_timeout(550);ev('MW.pause()')
+        assert not bad,bad
+        ev("()=>{window.__resetPlay=HTMLMediaElement.prototype.play;window.__plays=[];HTMLMediaElement.prototype.play=function(){window.__plays.push(this.src||this.currentSrc||'');return Promise.resolve()}}")
+        ev("async()=>{await MW.setMode('normal');await MWEcho.reload();await MWEcho.openScript()}")
+        page.wait_for_selector('#rglInput:not([readonly])');page.wait_for_timeout(150)
+        ev("()=>{document.activeElement?.blur?.();MW.pause();MW.seekFrame(100)}")
+        t=ev('MW.S.time')
+        page.keyboard.press('Space');page.wait_for_timeout(120)
+        assert not ev('MW.S.playing') and ev('MW.S.time')==t
+        page.keyboard.press('ArrowLeft');page.keyboard.press('Home');page.wait_for_timeout(100)
+        assert ev('MW.S.time')==t
+        ev("MWEcho.open({id:'media-Audio',kind:'media',type:'Audio'})");page.wait_for_timeout(200)
+        page.locator('#echoNormal .en-card').filter(has_text='音效_门').first.dblclick();page.wait_for_timeout(250)
+        assert any(x.startswith('blob:') for x in ev('window.__plays'))
+        assert not bad,bad
+        ev("()=>{HTMLMediaElement.prototype.play=window.__resetPlay;MW.S.view.grid=false;MW.clearFocus();MW.setMode('avg')}");page.wait_for_timeout(250)
+        ev("document.activeElement?.blur?.()")
+        page.keyboard.press('f');page.keyboard.press('g');page.wait_for_timeout(120)
+        assert not ev("document.body.dataset.focus||''") and not ev('MW.S.view.grid')
+    finally:
+        page.remove_listener('response',handler)
+    print('PASS builtin audio blob preview/playback + normal keyboard guards',flush=True)
+
+
+def run():
+    with tempfile.TemporaryDirectory(prefix='fixes-', dir=TMP) as projects:
+        proc, url = start_server(projects)
+        try:
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch(channel='msedge', headless=True)
+                page = browser.new_page(viewport={'width': 1440, 'height': 900})
+                errors = []
+                page.on('pageerror', lambda e: errors.append(str(e)))
+                page.set_default_timeout(12000)
+                page.goto(url, wait_until='networkidle')
+                page.wait_for_selector('#coordsBtn')
+                page.evaluate("()=>{try{MW.Dialogs.close();}catch{}MW.Skin.setTheme('light');}")
+                test_avg_and_labels(page)
+                test_pro_cards_and_theme(page)
+                test_library_replace(page)
+                test_timeline_selection_and_cut(page)
+                test_video_split(page)
+                test_superkey(page)
+                test_script_interactions(page)
+                test_viewport_stability(page)
+                test_sound_magic(page)
+                test_sound_headers(page)
+                test_builtin_audio_and_normal_keys(page)
+                assert not errors, errors
+                browser.close()
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except Exception:
+                proc.kill()
+
+
+if __name__ == '__main__':
+    run()

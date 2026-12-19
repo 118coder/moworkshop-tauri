@@ -95,7 +95,7 @@ button:not(:disabled),[role=button]:not([aria-disabled=true]),a[href],summary,se
 :is(#app,#modalRoot) input[type=range]::-webkit-slider-thumb{width:14px;height:14px;margin-top:-5.5px;border:2px solid var(--bg-surface);background:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 
 /* ---------- 工作区：面板标题、列表、检查器、时间轴 ---------- */
-#app :is(.panel-head,.dock-head,.tl-head,.cm-insp-title,.cm-tabs,.avg-head,.avg-toolbar,.avg-tl-head,.wb-head){background:var(--pr-panel-head);border-bottom:1px solid var(--line-1);box-shadow:none;color:var(--fg-2)}
+#app :is(.panel-head,.dock-head,.tl-head,.cm-insp-title,.cm-tabs,.avg-head,.avg-toolbar,.wb-head){background:var(--pr-panel-head);border-bottom:1px solid var(--line-1);box-shadow:none;color:var(--fg-2)}
 #app :is(.panel-head .title,.tl-title,.avg-head b,.cm-insp-title b,.wb-head){font-size:12px;font-weight:650;letter-spacing:.015em;color:var(--fg-1)}
 #app :is(.panel-head,.dock-head,.tl-head,.cm-tabs,.avg-head,.avg-toolbar) svg{color:var(--fg-3)}
 #app :is(.panel-head,.dock-head,.tl-head,.cm-tabs,.avg-head,.avg-toolbar) :is(button,.icon-btn){color:var(--fg-2)}
@@ -188,9 +188,9 @@ body[data-mode=pro] .stage-topbar .stage-badge :is(span,b){color:var(--pr-stage-
 #echoNormal .en-right .cv-ruler-x,#echoNormal .en-right .cv-ruler-y{background:var(--pr-panel-head)}
 
 /* ---------- 故事编辑、演出、走带与容器 ---------- */
-#avgStudio #avgTree,#avgStudio #avgBlocks,#avgStudio #avgInspector,#avgStudio #avgTimeline{background:var(--bg-surface);border-color:var(--line-1);border-radius:2px;box-shadow:none}
+#avgStudio #avgTree,#avgStudio #avgBlocks,#avgStudio #avgInspector{background:var(--bg-surface);border-color:var(--line-1);border-radius:2px;box-shadow:none}
 #avgWorkNav,#composer #cmHead{background:var(--pr-bar);border-bottom:1px solid var(--line-1);box-shadow:none}
-#avgStudio :is(.avg-head,.avg-toolbar,.avg-tl-head){background:var(--pr-panel-head);border-bottom-color:var(--line-1);min-height:38px}
+#avgStudio :is(.avg-head,.avg-toolbar){background:var(--pr-panel-head);border-bottom-color:var(--line-1);min-height:38px}
 #avgStudio #avgTree .avg-search{border-color:var(--pr-field-border);background:var(--pr-field-bg);border-radius:var(--r-3)}
 #avgStudio #avgTree .avg-item{border-radius:3px;color:var(--fg-2)}
 #avgStudio #avgTree .avg-item:hover{background:var(--hover);color:var(--fg-1)}
@@ -342,7 +342,7 @@ body[data-mode=pro] .stage-topbar .stage-badge :is(span,b){color:var(--pr-stage-
 :is(#app,#modalRoot) .seg button.active,:is(#app,#modalRoot) .seg button.on{border-radius:var(--r-1);background:var(--pr-btn);border-color:var(--pr-btn-edge);box-shadow:none}
 
 /* ---------- 面板标题与标签 ---------- */
-#app :is(.panel-head,.dock-head,.tl-head,.cm-insp-title,.cm-tabs,.avg-head,.avg-toolbar,.avg-tl-head,.wb-head){background:var(--pr-panel-head);border-bottom:1px solid var(--bg-app)}
+#app :is(.panel-head,.dock-head,.tl-head,.cm-insp-title,.cm-tabs,.avg-head,.avg-toolbar,.wb-head){background:var(--pr-panel-head);border-bottom:1px solid var(--bg-app)}
 #libTabs .lib-tab.active{background:var(--pr-tab);color:var(--fg-1);box-shadow:inset 0 2px var(--accent)}
 #composer .cm-tabs button.on{background:var(--pr-tab);color:var(--fg-1);box-shadow:inset 0 2px var(--accent)}
 #composer .cm-tabs button{border-radius:0}

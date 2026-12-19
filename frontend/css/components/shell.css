@@ -135,4 +135,52 @@ body[data-mode="pro"] .pro-quickbar {
 .statusbar .dot.warn { background: var(--warn); }
 .statusbar .hint, .statusbar .api { color: var(--fg-3); }
 
+
+/* 顶栏右上按钮统一尺寸、圆角、字体与悬停层级 */
+.topbar .top-actions .icon-btn,
+.topbar .top-actions .btn,
+.topbar #commandLanguage {
+  font-family: var(--font-ui);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  letter-spacing: 0;
+  border-radius: var(--r-3);
+  transition: background-color var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out), color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
+}
+.topbar .top-actions .icon-btn { color: var(--fg-2); background: transparent; border: 1px solid transparent; }
+.topbar .top-actions .icon-btn:hover { background: var(--hover); color: var(--fg-1); border-color: var(--line-1); }
+.topbar .top-actions .icon-btn:disabled { background: transparent; color: var(--fg-disabled); border-color: transparent; }
+.topbar .top-actions .icon-btn svg { width: 16px; height: 16px; }
+.topbar .top-actions .btn.ghost,
+.topbar .top-actions #swWork.btn.ghost {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-2);
+  color: var(--fg-2);
+  height: 30px;
+  padding: 0 10px;
+  font-size: var(--fs-2);
+  font-weight: var(--fw-medium);
+  box-shadow: none;
+}
+.topbar .top-actions .btn.ghost:hover,
+.topbar .top-actions #swWork.btn.ghost:is(:hover, [aria-expanded=true]) {
+  background: var(--hover);
+  border-color: var(--line-2);
+  color: var(--fg-1);
+}
+.topbar .top-actions .btn.primary {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--r-3);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-semibold);
+  box-shadow: var(--shadow-1);
+}
+.topbar .mcp-btn { font-family: var(--font-ui); font-size: var(--fs-2); letter-spacing: 0; }
+.topbar .mcp-btn .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.topbar #commandLanguage { color: var(--fg-2); border: 1px solid var(--line-2); background: var(--bg-surface); }
+.topbar #commandLanguage:hover { background: var(--hover); color: var(--fg-1); }
+.topbar #commandLanguage[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent-line); }
+.echo-rail .problems-btn .count { border-radius: var(--r-pill); background: var(--danger); color: var(--fg-on-accent); font-family: var(--font-mono); font-size: 9px; font-weight: var(--fw-semibold); line-height: 1; box-shadow: 0 0 0 2px var(--bg-rail); }
+.echo-rail .problems-btn:not(.clean) { background: var(--danger-soft); color: var(--danger-ink); }
 }

@@ -5,58 +5,190 @@ on:
     branches: ['codex/**']
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: atelier-${{ github.ref }}
   cancel-in-progress: true
+env:
+  CARGO_INCREMENTAL: '0'
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+defaults:
+  run:
+    shell: pwsh
 jobs:
-  windows:
+  core:
     runs-on: windows-latest
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: pwsh
-    env:
-      CARGO_INCREMENTAL: '0'
-      PYTHONUTF8: '1'
+    timeout-minutes: 35
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /Cargo.toml
-            /Cargo.lock
-            /crates/
-            /src-tauri/
-            /frontend/
-            /tools/ci_windows.py
-            /tools/test_command_zh.mjs
-            /tools/script_roundtrip.py
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: 检查前端、Rust 单元测试和自包含集成测试
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: rt-core-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-${{ hashFiles('crates/**/src/**/*.rs') }}
+          restore-keys: rt-core-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-
+      - name: 编译同源 WASM、服务与 CLI
         run: |
-          $ErrorActionPreference='Stop'
+          rustup target add wasm32-unknown-unknown
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tools/build_rules.py --online --target-dir target
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked --release -p moworkshop-server -p moworkshop-cli
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: runtime-${{ github.sha }}
+          path: |
+            target/release/moworkshop-server.exe
+            target/release/moworkshop.exe
+            frontend/assets/moworkshop-rules.wasm
+          retention-days: 2
+          if-no-files-found: error
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Rust 测试与脚本语法
+        run: |
+          cargo test --locked --workspace --lib --bins
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked -p moworkshop-kernel --test snippets_context
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-ChildItem frontend -Recurse -File -Filter *.js | ForEach-Object {
             node --check $_.FullName
-            if ($LASTEXITCODE) { throw "脚本检查失败：$($_.Name)" }
+            if ($LASTEXITCODE) { throw "语法检查失败 $($_.Name)" }
           }
-          cargo test --locked --workspace --lib --bins
-          if ($LASTEXITCODE) { throw '单元测试失败' }
-          # 两项 *parity.rs 依赖私有工程和原版数据，只在授权的本机运行。
-          cargo test --locked -p moworkshop-kernel --test snippets_context
-          if ($LASTEXITCODE) { throw '联想矩阵测试失败' }
-      - name: 构建本机服务与桌面宿主
+      - name: Clippy 与界面契约
         run: |
-          cargo build --locked --release -p moworkshop-server -p moworkshop-cli
-          if ($LASTEXITCODE) { throw '服务构建失败' }
-          cargo build --locked --release --manifest-path src-tauri/Cargo.toml
-          if ($LASTEXITCODE) { throw '桌面宿主构建失败' }
-      - name: 中文指令、剧本双向往返、单窗自检及打包
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tools/ui_skin/skin_registry.py --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tools/ui_skin/skin_lint.py --strict --warn-as-error
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tools/contract_review.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tools/test_release_paths.py
+  regression:
+    needs: core
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [editor, stage, cli, ui, parity, bench, audit-echo, audit-macos, audit-studio]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: runtime-${{ github.sha }}
+      # 比对同一台 Windows 上的两个 release。历史包过期后，从同一不可变提交重建。
+      - name: 取第二轮稳定成品
+        id: stable
+        if: matrix.group == 'bench'
+        continue-on-error: true
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: MoWorkshop-Windows-443c1b3e0e0610b3b0eb8e38095b7d2dbc12a16d
+          github-token: ${{ github.token }}
+          run-id: 50308276778
+          path: baseline
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: matrix.group == 'bench' && steps.stable.outcome != 'success'
+        with:
+          persist-credentials: false
+          ref: 443c1b3e0e0610b3b0eb8e38095b7d2dbc12a16d
+          path: baseline
+      - name: 历史包已过期时从原提交重建基准
+        if: matrix.group == 'bench' && steps.stable.outcome != 'success'
+        working-directory: baseline
+        run: |
+          rustup target add wasm32-unknown-unknown
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B tools/build_rules.py --online --target-dir target
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --release --locked -p moworkshop-server
+      - name: 准备独立的云端测试环境
+        run: |
+          python -m pip install --disable-pip-version-check playwright==1.61.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ('${{ matrix.group }}' -eq 'parity') {
+            python -m pip install --disable-pip-version-check numpy pandas pygame pillow requests cryptography
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          if ('${{ matrix.group }}' -eq 'cli' -and !(Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg -y --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: 运行回归组并逐项留证
+        run: python -B tools/cloud_regression.py ${{ matrix.group }}
+      - name: 领域规则与兼容性
+        if: always() && matrix.group == 'stage'
+        run: |
+          node tests/frontend/test_frontend_domain.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($name in 'scene_roundtrip','scene_flip','coordinate_contract','kernel_rules','insert_anchor','native_chrome','bubble_font') {
+            node "tools/test_$name.mjs"
+            if ($LASTEXITCODE) { throw "测试失败: $name" }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: check-${{ matrix.group }}-${{ github.sha }}
+          path: qa-report/
+          retention-days: 7
+          if-no-files-found: error
+  desktop:
+    needs: core
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: runtime-${{ github.sha }}
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target/release
+          key: rt-desktop-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}-v1
+      - name: 重新编译内嵌 Rust 服务的桌面程序
+        run: cargo build --locked --release --manifest-path src-tauri/Cargo.toml
+      - name: 中文指令、剧本往返、单窗自检及打包
         run: python -B tools/ci_windows.py
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: MoWorkshop-Windows-${{ github.sha }}
           path: portable/

@@ -17,21 +17,22 @@
     progress:{echo:'Preview.progress_bar_style',label:'舞台进度条',def:'color',opts:{color:'主题色',black:'黑白',hide:'隐藏'}},
     showFps:{echo:'Preview.framerate_counter',label:'舞台帧率',def:true,opts:bool},
     auto_periods:{echo:'Edit.auto_periods',label:'普通模式自动补句号',def:false,opts:bool},
-    movieCrf:{echo:'Export.crf',label:'视频质量（越低越清晰）',def:18,integer:true},
+    movieCrf:{echo:'Export.crf',label:'视频质量（越低越清晰）',def:24,integer:true},
     movieSrt:{echo:'Export.export_srt',label:'随视频生成同名字幕',def:false,opts:bool},
     maskedSymbols:{echo:'Edit.masked_symbol',label:'朗读跳过的字符',def:''},
     lang:{echo:'System.lang',label:'界面语言',def:'zh',opts:{zh:'简体中文',en:'English'}},
     performanceMode:{echo:'System.performance_mode',label:'轻量性能模式',def:false,opts:bool},
+    gpuMode:{echo:'System.gpu_mode',label:'GPU 加速模式（全程开启）',def:true,opts:bool},
     workshopPath:{echo:'System.workshop_path',label:'创意工坊扩展目录',def:'',pathLike:true},
     biaFont:{echo:'BIA.font',label:'检定 / 血条数字字体',def:''},
     heartPic:{echo:'BIA.heart_pic',label:'自定义血条心形图',def:'',pathLike:true},
     heartShape:{echo:'BIA.heart_shape',label:'心形图形',def:'solid',opts:{solid:'实心心形 ♥',outline:'轮廓心形 ♡'}},
-    importMode:{echo:'Edit.import_mode',label:'媒体导入方式',def:'link',opts:{copy:'复制到工程目录',link:'保留原路径链接'}},
+    importMode:{echo:'Edit.import_mode',label:'媒体导入方式',def:'add',opts:{add:'新增（不覆盖同名）',replace:'覆盖同名'}},
     autoConvert:{echo:'Edit.auto_convert',label:'非 WAV 音频自动转换',def:'ask',opts:{ask:'每次询问',yes:'自动转为 WAV',no:'保持原格式'}},
     renameBroadcast:{echo:'Edit.rename_boardcast',label:'更名同步广播引用',def:'ask',opts:{ask:'每次询问',yes:'自动同步更新',no:'仅改当前定义'}},
     asteriskImport:{echo:'Edit.asterisk_import',label:'星标文件导入自动计时',def:true,opts:bool},
     hwaccels:{echo:'Export.hwaccels',label:'优先硬件加速编码 (NVENC)',def:false,opts:bool},
-    alphaexp:{echo:'Export.alphaexp',label:'MP4 同时导出透明蒙版轨 (.alpha.mp4)',def:false,opts:bool},
+    alphaexp:{echo:'Export.alpha_export',echoAliases:['Export.alphaexp'],label:'MP4 同时导出透明蒙版轨 (.alpha.mp4)',def:false,opts:bool},
     forceSplitClip:{echo:'Export.force_split_clip',label:'Premiere XML 在所有断句切分片段',def:false,opts:bool}
   };
   const keys=Object.keys(fields),controls=keys.slice(5), fonts={auto:'跟随皮肤'};
@@ -65,7 +66,7 @@
     if(!data||typeof data!=='object'||Array.isArray(data))throw Error('设置格式不正确');
     for(const key of Object.keys(data)){
       if(/^(Aliyun|Azure|Tencent|TTSKey)\./i.test(key)){skip.private++;continue;}
-      const k=keys.find(k=>(own?k:fields[k].echo)===key);
+      const k=keys.find(k=>own?k===key:fields[k].echo===key||(fields[k].echoAliases||[]).includes(key));
       if(!k){skip.unknown++;continue;}
       const f=fields[k];let value=data[key];
       if(!own){
@@ -78,6 +79,12 @@
     return {result,skip};
   }
   const display=(f,v)=>f.integer?String(v):f.opts?f.opts[v]:f.range?Number((v*100).toFixed(4))+'%':v||'不跳过';
+  function gpuNote(){
+    if(!MW.GPU)return 'GPU 加速模式默认全程开启：界面、画布、滚动与拖动统一由显卡合成。';
+    MW.GPU.probe();
+    if(MW.GPU.software)return 'GPU 加速模式（默认全程开启）：当前环境未检测到可用显卡，会自动回退到软件渲染；不影响工程与导出。';
+    return 'GPU 加速模式（默认全程开启）：当前渲染器 '+esc(MW.GPU.renderer||'硬件加速')+'，界面、画布、滚动与拖动全程由显卡合成。';
+  }
   function control(k){
     const f=fields[k],id=`data-replay="${k}"`;
     const ph=k==='workshopPath'?'外部 .rgint 模板目录（可选）':k==='heartPic'?'@/ 或本地 PNG 路径（留空用默认心形）':k==='biaFont'?'如 Source Han Sans CN / Microsoft YaHei UI':'例如：～★（逐字忽略）';
@@ -96,7 +103,8 @@
     </section>
     <h3>检定与血量 (BIA)</h3>${['diceMode','diceThreshold','biaSize','heartGap','biaFont','heartPic','heartShape'].map(control).join('')}
     <p class="form-note">剧本写几就出几。默认两端各 5%，百面骰的 1–5 和 96–100 标为大成功或大失败。支持自定义字体、实心/空心或贴图血条。</p>
-    <h3>预览、语言与工坊</h3>${['lang','performanceMode','workshopPath','progress','showFps'].map(control).join('')}
+    <h3>预览、语言与工坊</h3>${['lang','performanceMode','gpuMode','workshopPath','progress','showFps'].map(control).join('')}
+    <p class="form-note" data-gpu-note>${gpuNote()}</p>
     <h3>编辑、导入与媒体处理</h3>${['auto_periods','importMode','autoConvert','renameBroadcast','asteriskImport','maskedSymbols'].map(control).join('')}
     <h3>离线出片与 PR XML</h3>${['movieCrf','movieSrt','hwaccels','alphaexp','forceSplitClip'].map(control).join('')}
     <p class="form-note">跳过的字符只影响朗读与新配音，不删字幕。进度条和帧率不录入成片。</p>
@@ -118,6 +126,7 @@
       if(previous.diceMode!==current.diceMode||previous.diceThreshold!==current.diceThreshold)MW.compileNow();
       document.documentElement.lang=current.lang==='en'?'en':'zh-CN';
       document.body?.setAttribute('data-perf',current.performanceMode?'1':'0');
+      MW.GPU?.apply?.();
       MW.Stage.invalidate();MW.emit('tick');
     }
     function commit(next,base,revert=false){

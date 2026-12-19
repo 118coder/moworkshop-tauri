@@ -1,0 +1,88 @@
+@layer skin {
+body[data-home] #app > :not(.topbar),body[data-home] .topbar > :not(#winControls,.top-spacer),
+body[data-home] :is(#echoNormal,#avgStudio,#composer,#perfStudio,#avgWorkNav,#swDrawer) {display:none}
+}
+@layer structure {
+#projectHome {display:none}
+body[data-home] #projectHome {display:grid;position:fixed;inset:36px 0 0;place-items:center;overflow:auto;padding:24px;z-index:25}
+body[data-home] #app {grid-template-columns:1fr;grid-template-rows:36px 1fr}
+body[data-home] #app .topbar {grid-column:1;grid-row:1}
+#projectHome section {width:min(100%,680px);padding:clamp(18px,3vw,38px)}
+#projectHome :is(h1,h2,p){margin:0}
+.home-actions {display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0 24px}
+.home-actions button {display:grid;place-items:center;align-content:center;gap:14px;min-height:clamp(98px,18vh,148px)}
+.home-actions svg {width:42px;height:42px}
+#projectHome header,#recentList button {display:flex;align-items:center;justify-content:space-between;gap:16px}
+#recentList {overflow:auto;margin-top:8px;max-height:35vh;min-height:88px}
+#recentList button {padding:10px 12px;width:100%}
+#recentList :is(strong,span) {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#recentList strong {max-width:50%;flex:none}
+#recentList p {padding:24px 0}
+/* 素材树只保留一个活动内容区；移动同一个节点，保留已有右键、拖动和缩略图事件。 */
+#library #libTabs {display:flex;flex:1 1 auto;flex-flow:column nowrap;align-items:stretch;overflow:auto;min-height:0;gap:2px;padding:5px 6px}
+#library #libTabs .lib-tab {justify-content:flex-start;flex:0 0 28px;min-width:0;width:100%;gap:6px;padding:0 9px}
+#libRoot::before,#libTabs .lib-tab::before {content:'▸';width:10px}
+#libRoot[aria-expanded=true]::before,#libTabs .lib-tab[aria-expanded=true]::before {content:'▾'}
+#library #libBody {flex:1 0 105px;overflow:auto;min-width:0;width:auto;padding:4px 4px 4px 10px;margin-left:12px}
+#library #libEffects {padding:6px}
+#library :is(#libBody,#libTabs,#libEffects)[hidden],#leavePreview[hidden]{display:none}
+.video-library {min-height:0;overflow:auto;padding:8px}
+.en-center .video-library {padding:18px;flex:1}
+.video-library p {margin:10px 0}
+.video-files {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:6px}
+.video-files button {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:10px;text-align:left;min-width:0}
+.video-files span {overflow-wrap:anywhere}
+.video-files b {flex:none}
+/* 剧本、画面并排；独立的自由布局不受预设覆盖。 */
+body[data-mode=pro]:not([data-workbench=pro],[data-focus=script],[data-focus=stage],[data-focus=timeline]) #workspace {
+ grid-template-columns:clamp(190px,16vw,292px) clamp(230px,20vw,410px) minmax(0,1fr) clamp(242px,19vw,364px);
+ grid-template-rows:36px minmax(0,1fr) 40px clamp(178px,28vh,360px);
+ & #scriptDock {grid-column:2;grid-row:1/4;height:auto;min-width:0}
+ & #inspector {grid-column:4;grid-row:1/5}
+ & :is(#proQuick,#stageArea,#transport){grid-column:3}
+ & #timelineWrap {grid-column:1/4;grid-row:4;margin-left:0}
+ &:has(#scriptDock.collapsed){grid-template-columns:clamp(190px,16vw,292px) 40px minmax(0,1fr) clamp(242px,19vw,364px)}
+}
+body[data-mode=pro] #proQuick {display:flex;align-items:center;justify-content:safe center;gap:6px;overflow-x:auto}
+body[data-mode=pro] #proQuick [data-pro]{flex:none;width:auto;height:28px;padding:0 12px}
+body[data-mode=pro][data-focus=timeline]:not([data-workbench]) #workspace {
+ display:grid;grid-template-columns:minmax(0,1fr) clamp(252px,23vw,380px);grid-template-rows:36px minmax(0,30vh) 40px minmax(0,1fr);
+ & .center{display:contents}
+ & #inspector {display:flex;grid-column:2;grid-row:1/5;width:auto}
+ & #scriptDock {display:none}
+ & #stageArea{min-height:0}
+ & #timelineWrap {grid-row:4;height:auto;min-height:0}
+}
+body[data-mode=pro][data-focus=stage] {
+ & #app {display:block;padding:0}
+ & #app :is(.topbar,#echoRail,#proQuick,#scriptDock,#timelineWrap,.stage-topbar,.stage-hud,.stage-hint,.statusbar,#library,#inspector),& #swDrawer {display:none}
+ & #workspace {display:block;position:fixed;inset:0;width:auto;height:auto;margin:0}
+ & #workspace .center {display:grid;grid-template-rows:minmax(0,1fr) 48px;height:100%}
+ & #workspace #stageArea {grid-row:1;padding:0;min-height:0}
+ & #workspace #transport{grid-row:2;overflow:auto}
+ & #stageShell {pointer-events:none}
+}
+
+}
+@layer components {
+#projectHome {background-color:var(--bg-sunken);background-image:radial-gradient(var(--line-1) 1px,transparent 1px);background-size:18px 18px;color:var(--fg-1)}
+#projectHome section {background:var(--bg-surface);border:1px solid var(--line-1);border-radius:14px;box-shadow:var(--shadow-2)}
+#projectHome h1 {font-size:27px;font-weight:700;letter-spacing:.05em}
+#projectHome h2 {font-size:15px;font-weight:600}
+.home-actions button,.video-files button {border:1px solid var(--line-1);border-radius:8px;background:var(--bg-sunken);color:var(--fg-1);cursor:pointer}
+.home-actions button {font-weight:600;font-size:15px}
+.home-actions svg,.video-files b {color:var(--accent-ink)}
+#recentList button {color:var(--fg-1);border-top:1px solid var(--line-1);cursor:pointer}
+#recentList :is(p,span),.video-library p {color:var(--fg-2);font-size:12px}
+#recentList button:hover,.home-actions button:hover,.video-files button:hover{background:var(--accent-soft);color:var(--accent-ink)}
+.video-files button.selected{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink);box-shadow:0 0 0 3px var(--focus)}
+#library #libBody {border-left:1px solid var(--line-1)}
+#libRoot {cursor:pointer;color:var(--fg-1)}
+#proQuick [data-pro]{font-size:13px}
+body[data-mode=pro][data-focus=stage] :is(#stageArea,#stageFrame,#stageShell){background:var(--bg-inverse);box-shadow:none;border:none;outline:none;border-radius:0}
+}
+
+@layer components {
+.video-files button[draggable="true"] { cursor: grab; }
+.video-files button.is-dragging { cursor: grabbing; opacity: .55; }
+}

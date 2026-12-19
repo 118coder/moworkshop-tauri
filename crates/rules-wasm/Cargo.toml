@@ -1,0 +1,10 @@
+[package]
+name = "moworkshop-rules-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[lib]
+crate-type = ["cdylib"]
+[dependencies]
+moworkshop-kernel = { path = "../kernel" }
+serde_json.workspace = true

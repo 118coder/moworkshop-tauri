@@ -146,6 +146,7 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
     let fmt = a["format"].as_str().unwrap_or("mp4");
     let png = fmt == "png";
     let mov = fmt == "mov";
+    let matte = fmt == "matte";
     let audio_only = fmt == "audio";
     let alphaexp = fmt == "mp4" && a["alphaexp"] == true;
     let hwaccels = a["hwaccels"] == true;
@@ -206,6 +207,49 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
     } else {
         !png && a["audio"] != false
     };
+    // 蒙版/透明导出图层开关：组级键 + 逐槽位键（am1..am10 / ams1..ams8 / bbs1..bbs8）。
+    // 界面会显式发送 layers；缺省时蒙版/透明格式也默认关闭背景，避免整张背景蒙版盖住画面。
+    let mut layer_keys: Vec<String> = ["bg", "am", "ams", "bb", "bbs", "subtitle", "fx"]
+        .iter()
+        .map(|k| (*k).to_string())
+        .collect();
+    for i in 1..=10 {
+        layer_keys.push(format!("am{i}"));
+    }
+    for i in 1..=8 {
+        layer_keys.push(format!("ams{i}"));
+        layer_keys.push(format!("bbs{i}"));
+    }
+    let mut layer_map: serde_json::Map<String, Value> = layer_keys
+        .iter()
+        .map(|k| (k.clone(), json!(true)))
+        .collect();
+    if mov || alphaexp || matte {
+        layer_map.insert("bg".to_string(), json!(false));
+        match &a["layers"] {
+            Value::Object(obj) => {
+                for key in &layer_keys {
+                    if let Some(v) = obj.get(key).and_then(|v| v.as_bool()) {
+                        layer_map.insert(key.clone(), json!(v));
+                    }
+                }
+            }
+            Value::Array(arr) => {
+                for key in &layer_keys {
+                    layer_map.insert(key.clone(), json!(false));
+                }
+                for v in arr {
+                    if let Some(k) = v.as_str() {
+                        if layer_keys.iter().any(|x| x == k) {
+                            layer_map.insert(k.to_string(), json!(true));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let layers = Value::Object(layer_map);
     let mut plan = json!({
         "ok": true,
         "phase": "预检",
@@ -216,8 +260,10 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
         "missing": missing,
         "generated": false,
         "format": fmt,
-        "alpha": mov || alphaexp || png,
+        "alpha": mov || alphaexp || matte || png,
+        "matte": matte,
         "alphaexp": alphaexp,
+        "layers": layers,
         "hwaccels": hwaccels,
         "audioOnly": audio_only,
         "audioFormat": audio_format,
@@ -263,6 +309,15 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
             s.frames = s.end - s.start;
             true
         });
+        copy.cues.retain_mut(|c| {
+            if c.id != "global.subtitle" || c.start >= end || c.start + c.frames <= start {
+                return false;
+            }
+            let until = (c.start + c.frames).min(end) - start;
+            c.start = c.start.saturating_sub(start);
+            c.frames = until - c.start;
+            true
+        });
         sub = kexport::export_srt(&copy);
     }
     plan["id"] = json!(id);
@@ -284,6 +339,7 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
         frontend: front,
         projects: app.projects.clone(),
         last: Mutex::new(None),
+        preview: Default::default(),
         asset_roots: Mutex::new(media_roots(app)),
         source_files: Mutex::new(app.source_files.lock().unwrap().clone()),
         search_roots: vec![],
@@ -300,6 +356,7 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
         "doc": doc,
         "timeline": tl,
         "summary": kernel_summary(&b),
+        "rulesRevision": moworkshop_kernel::rules::revision(),
         "plan": plan,
         "biaSize": a["biaSize"],
         "heartGap": a["heartGap"],
@@ -373,11 +430,17 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
 struct Scratch(PathBuf);
 impl Drop for Scratch {
     fn drop(&mut self) {
-        for _ in 0..12 {
-            if fs::remove_dir_all(&self.0).is_ok() {
-                break;
+        // Windows 上浏览器的子进程可能晚几秒才释放临时配置目录。
+        for attempt in 0..=32 {
+            match fs::remove_dir_all(&self.0) {
+                Ok(()) => return,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && !self.0.exists() => return,
+                Err(e) if attempt == 32 => {
+                    eprintln!("清理出片临时目录失败 {}：{e}", self.0.display());
+                    return;
+                }
+                Err(_) => thread::sleep(Duration::from_millis(50 + 25 * attempt.min(10))),
             }
-            thread::sleep(Duration::from_millis(100))
         }
     }
 }
@@ -392,9 +455,11 @@ impl Job {
     fn encoder(&self, dir: &Path, audio: bool) -> Result<Process> {
         let fmt = self.plan["format"].as_str().unwrap_or("mp4");
         let mov = fmt == "mov";
+        let matte = fmt == "matte";
         let audio_only = fmt == "audio";
         let alphaexp = fmt == "mp4" && self.plan["alphaexp"] == true;
-        let use_nvenc = !mov && !audio_only && self.plan["hwaccels"] == true && probe_nvenc(&self.ffmpeg);
+        let use_nvenc =
+            !mov && !audio_only && self.plan["hwaccels"] == true && probe_nvenc(&self.ffmpeg);
         if !audio && !mov && !audio_only && self.plan["hwaccels"] == true && !use_nvenc {
             self.task
                 .log("\x1b[33m[hwaccels]\x1b[0m h264_nvenc 不可用，已自动回退 libx264");
@@ -446,6 +511,39 @@ impl Job {
             } else {
                 "silent.mov"
             }));
+        } else if matte {
+            // MP4 黑白蒙版：浏览器把选中图层的透明通道烘成黑底白剪影 PNG，
+            // 这里用 H.264 yuv420p 压成小体积 MP4（不再需要庞大的 ProRes MOV）。
+            cmd.args([
+                "-f",
+                "image2pipe",
+                "-framerate",
+                &self.plan["fps"].to_string(),
+                "-vcodec",
+                "png",
+                "-i",
+                "pipe:0",
+                "-an",
+                "-c:v",
+                v_codec,
+                "-pix_fmt",
+                "yuv420p",
+            ]);
+            if !use_nvenc {
+                cmd.args(["-preset", "veryfast", "-threads", "4", "-crf"]);
+            } else {
+                cmd.args(["-cq"]);
+            }
+            cmd.arg(self.plan["crf"].to_string());
+            let finished = self.plan["audio"] == false;
+            if finished {
+                cmd.args(["-movflags", "+faststart"]);
+            }
+            cmd.arg(dir.join(if finished {
+                "movie.mp4"
+            } else {
+                "silent.mp4"
+            }));
         } else if alphaexp {
             cmd.args([
                 "-f",
@@ -471,7 +569,17 @@ impl Job {
                 cmd.args(["-movflags", "+faststart"]);
             }
             cmd.arg(dir.join(if finished { "movie.mp4" } else { "silent.mp4" }))
-                .args(["-map", "[va]", "-an", "-c:v", v_codec, "-crf", &self.plan["crf"].to_string(), "-movflags", "+faststart"])
+                .args([
+                    "-map",
+                    "[va]",
+                    "-an",
+                    "-c:v",
+                    v_codec,
+                    "-crf",
+                    &self.plan["crf"].to_string(),
+                    "-movflags",
+                    "+faststart",
+                ])
                 .arg(dir.join("alpha.mp4"));
         } else {
             cmd.args([
@@ -532,9 +640,10 @@ impl Job {
         let fmt = self.plan["format"].as_str().unwrap_or("mp4");
         let png = fmt == "png";
         let mov = fmt == "mov";
+        let matte = fmt == "matte";
         let audio_only = fmt == "audio";
         let alphaexp = fmt == "mp4" && self.plan["alphaexp"] == true;
-        let is_png_stream = mov || alphaexp;
+        let is_png_stream = mov || alphaexp || matte;
         let audio_ext = self.plan["audioFormat"].as_str().unwrap_or("mp3");
         let audio = self.plan["audio"] == true;
         let frames = self.plan["frames"].as_u64().unwrap();
@@ -679,7 +788,11 @@ impl Job {
                         fs::write(dir.join("movie.png"), bytes).map_err(err)?;
                     } else if is_png_stream {
                         if !bytes.starts_with(b"\x89PNG") {
-                            return Err("透明通道帧不是有效 PNG".into());
+                            return Err(if matte {
+                                "蒙版帧不是有效 PNG".into()
+                            } else {
+                                "透明通道帧不是有效 PNG".into()
+                            });
                         }
                         write_pipe(&mut proc, &bytes, dir)?;
                     } else {
@@ -712,6 +825,8 @@ impl Job {
                 "单帧"
             } else if audio_only {
                 "音频"
+            } else if matte {
+                "黑白蒙版"
             } else {
                 "成片"
             },
@@ -781,7 +896,7 @@ struct Packet {
     bytes: Vec<u8>,
 }
 fn send_bytes(s: &mut TcpStream, mime: &str, bytes: &[u8]) -> std::io::Result<()> {
-    write!(s,"HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'; media-src 'self' blob:; img-src 'self' data: blob:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",bytes.len())?;
+    write!(s,"HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; media-src 'self' blob:; img-src 'self' data: blob:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",bytes.len())?;
     s.write_all(bytes)
 }
 fn receive(
@@ -848,6 +963,7 @@ fn receive(
                     | "mp4"
                     | "mov"
                     | "mkv"
+                    | "ttf" | "otf" | "ttc" | "woff" | "woff2"
             ) {
                 return Ok(());
             }
@@ -859,7 +975,10 @@ fn receive(
                 method == "HEAD",
             );
         }
-        if uri == "/movie.html" || uri.starts_with("/js/") || uri.starts_with("/assets/") {
+        if uri == "/movie.html"
+            || uri == "/skins/echo/fonts.css"
+            || uri == "/skins/echo/fonts/SourceHanSansCN-Regular.otf"
+            || uri.starts_with("/js/") || uri.starts_with("/assets/") {
             let (status, mime, body) = route_get(uri, &app);
             if status == 200 {
                 return send_bytes(&mut s, mime, &body);
@@ -879,7 +998,9 @@ fn receive(
     let Ok(len) = field("Content-Length").parse::<usize>() else {
         return Ok(());
     };
-    if len > 64 * 1024 * 1024 {
+    // 两个只读查询不消费帧包序号。
+    let lookup = matches!(uri, "/api/asset/frames" | "/api/audio/envelope");
+    if len > 64 * 1024 * 1024 || (lookup && len > 16384) {
         return Ok(());
     }
     let mut body = bytes.split_off(split + 4);
@@ -889,6 +1010,11 @@ fn receive(
     let offset = body.len();
     body.resize(len, 0);
     s.read_exact(&mut body[offset..])?;
+    if lookup {
+        let Ok(req) = serde_json::from_slice(&body) else { return Ok(()); };
+        let (_, mime, data) = route_post(uri, req, &app);
+        return send_bytes(&mut s, mime, &data);
+    }
     let _ = send.send(Packet {
         serial,
         socket: s,
@@ -955,6 +1081,7 @@ mod tests {
                 frontend: root.clone(),
                 projects: root.clone(),
                 last: Default::default(),
+                preview: Default::default(),
                 current_root: Default::default(),
                 asset_roots: Default::default(),
                 source_files: Default::default(),

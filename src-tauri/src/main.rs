@@ -108,8 +108,8 @@ fn main() {
                     if event.event() == tauri::webview::PageLoadEvent::Finished {
                         let w = w.clone(); let path = path.clone();
                         std::thread::spawn(move || {
-                            let _ = w.eval("{const check=setInterval(()=>{if(window.MW && MW.S?.tl && MW.Composer && MW.Atelier && document.querySelector('canvas')){clearInterval(check);document.title='MW_UI_READY'}},100)}");
-                            for _ in 0..50 {
+                            let _ = w.eval("{const check=setInterval(()=>{if(window.MW && MW.Rules?.ready && (MW.S?.tl || MW.Home?.active) && MW.Composer && MW.Atelier && document.querySelector('canvas')){clearInterval(check);document.title='MW_UI_READY'}},100)}");
+                            for _ in 0..200 {
                                 std::thread::sleep(std::time::Duration::from_millis(150));
                                 if w.title().unwrap_or_default() == "MW_UI_READY" { break; }
                             }

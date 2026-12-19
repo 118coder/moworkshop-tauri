@@ -31,7 +31,7 @@ body{font-family:"Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;letter-
 #composer{--cm-label:220px;background:var(--bg-app);gap:7px;padding:0 8px 8px;grid-template-rows:44px minmax(0,1fr) var(--cm-height,clamp(208px,32vh,398px));grid-template-columns:clamp(225px,17vw,306px) minmax(0,1fr) clamp(278px,21vw,374px)}
 body[data-cm-page=rack] #composer{grid-template-rows:44px minmax(0,1fr)}
 #composer #cmHead{background:transparent;padding:5px 4px 0;border:none}
-#composer>:is(.cm-bottom,#cmLibrary,#cmControls,.cm-preview),#composer #cmRack>*,#avgStudio>:is(#avgTree,#avgBlocks,#avgTimeline,#avgPreview,#avgInspector){border:0;box-shadow:var(--shadow-1);border-radius:12px}
+#composer>:is(.cm-bottom,#cmLibrary,#cmControls,.cm-preview),#composer #cmRack>*,#avgStudio>:is(#avgTree,#avgBlocks,#avgPreview,#avgInspector){border:0;box-shadow:var(--shadow-1);border-radius:12px}
 #composer .cm-preview{background:var(--sw-desk)}#cmStage{box-shadow:0 4px 23px #050b2530}
 #composer .cm-player{height:42px;padding-inline:15px}#composer #cmPlay{width:34px;height:30px;border-radius:9px}
 #cmClock{font:600 13px 'Cascadia Mono',Consolas,monospace;color:var(--fg-1)}
@@ -64,7 +64,7 @@ body[data-cm-page=rack] #composer{grid-template-rows:44px minmax(0,1fr)}
 #cmRack .cr-side button.on{color:var(--accent-ink);background:var(--accent-soft)}#cmRack .cr-footer{background:var(--bg-surface);border-top:1px solid var(--line-1)}
 /* 故事本：目录与台词一列，右侧是固定比例的监看区，工具永远在画面外。 */
 body[data-mode=avg]:not([data-avg-view=perf]) #avgStudio:not(.perf-full){--sw-view:clamp(227px,calc(22vw + 51px),54%);grid-template-columns:clamp(184px,15vw,260px) minmax(0,1fr) clamp(378px,38vw,750px);grid-template-rows:minmax(0,1fr) clamp(155px,22vh,280px);gap:8px;padding:0 8px 8px;background:var(--bg-app)}
-#avgStudio #avgTree{background:var(--bg-surface)}#avgStudio :is(.avg-head,.avg-toolbar,.avg-tl-head){border:0;border-bottom:1px solid var(--line-1);padding-inline:13px;background:var(--bg-surface);min-height:41px}
+#avgStudio #avgTree{background:var(--bg-surface)}#avgStudio :is(.avg-head,.avg-toolbar){border:0;border-bottom:1px solid var(--line-1);padding-inline:13px;background:var(--bg-surface);min-height:41px}
 #avgStudio #avgTree .avg-search{margin:10px 10px 8px;border:1px solid var(--line-1);border-radius:8px;background:var(--bg-sunken)}
 #avgStudio #avgTree .avg-item{margin:3px 8px;border-radius:7px;min-height:34px}#avgStudio #avgTree .avg-fr{font-size:12px;color:var(--fg-2)}#avgStudio #avgTree .avg-fr.selected{background:var(--accent-soft);color:var(--accent-ink)}
 #avgStudio #avgTree .avg-new-fr{margin:10px 12px;color:var(--accent-ink);background:var(--accent-soft);border:0;box-shadow:none}

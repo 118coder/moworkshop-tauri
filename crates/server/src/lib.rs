@@ -2,8 +2,8 @@
 //! 前端是独立静态站点，通过 JSON API 与内核通信（前后端分离，可直接换成 Tauri 壳）。
 use moworkshop_kernel::{
     boardcast as kboardcast, build as kernel_build, catalog as kernel_catalog, export as kexport,
-    importer, layout as klayout, media as kmedia, model::*, perf, project as kproject, render as krender, rgpj,
-    summary as kernel_summary, syntax,
+    importer, layout as klayout, media as kmedia, model::*, perf, project as kproject,
+    render as krender, rgpj, summary as kernel_summary, syntax,
 };
 use serde_json::{json, Value};
 use std::fs;
@@ -26,7 +26,7 @@ mod workshop;
 mod xlsx;
 
 // 判定偏好只影响本次读取的结果，不进入工程正文和 revision。
-fn replay_build(doc: &ProjectDoc, args: &Value) -> Result<moworkshop_kernel::Build, String> {
+fn dice_prefs(args: &Value) -> Result<(&str, f64), String> {
     let mode = args
         .get("diceMode")
         .map_or(Some("COC"), Value::as_str)
@@ -37,7 +37,17 @@ fn replay_build(doc: &ProjectDoc, args: &Value) -> Result<moworkshop_kernel::Bui
         .map_or(Some(0.05), Value::as_f64)
         .filter(|n| (0.0..=0.5).contains(n))
         .ok_or("diceThreshold 须为 0 到 0.5 的小数")?;
+    Ok((mode, edge))
+}
+
+fn replay_build(doc: &ProjectDoc, args: &Value) -> Result<moworkshop_kernel::Build, String> {
+    let (mode, edge) = dice_prefs(args)?;
     let mut build = kernel_build(doc);
+    apply_dice(&mut build, mode, edge);
+    Ok(build)
+}
+
+fn apply_dice(build: &mut moworkshop_kernel::Build, mode: &str, edge: f64) {
     if mode != "COC" || edge != 0.05 {
         for seg in &mut build.timeline.segments {
             if let Some(d) = &mut seg.scene.dice {
@@ -47,10 +57,11 @@ fn replay_build(doc: &ProjectDoc, args: &Value) -> Result<moworkshop_kernel::Bui
             }
         }
     }
-    Ok(build)
 }
 
+mod preview;
 mod package;
+mod infra;
 
 #[derive(Clone)]
 struct RgpjState {
@@ -63,6 +74,7 @@ struct App {
     frontend: PathBuf,
     projects: PathBuf,
     last: Mutex<Option<ProjectDoc>>,
+    preview: Mutex<Option<preview::Session>>,
     asset_roots: Mutex<Vec<PathBuf>>,
     // CLI 启动稿明确列出的外部文件，绝不把它的父目录加入可读范围。
     source_files: Mutex<std::collections::HashSet<PathBuf>>,
@@ -98,6 +110,7 @@ pub fn run_on(listener: TcpListener, frontend: PathBuf, projects: PathBuf, open:
         frontend,
         projects,
         last: Mutex::new(None),
+        preview: Default::default(),
         asset_roots: Mutex::new(Vec::new()),
         source_files: Default::default(),
         search_roots: vec![],
@@ -314,7 +327,7 @@ fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()> {
         };
         if (matches!(
             raw_path.split('?').next(),
-            Some("/api/movie" | "/api/media/relink" | "/api/dialog/pick" | "/api/audio/convert")
+            Some("/api/movie" | "/api/media/relink" | "/api/dialog/pick" | "/api/audio/convert" | "/api/ai/models" | "/api/ai/chat")
         ) || (matches!(
             v["params"]["name"].as_str(),
             Some(
@@ -565,1174 +578,25 @@ fn json_err(status: u16, code: &str, msg: impl Into<String>) -> (u16, &'static s
 }
 
 fn route_get(raw_path: &str, app: &App) -> (u16, &'static str, Vec<u8>) {
-    let (path, query) = match raw_path.split_once('?') {
-        Some((p, q)) => (p, q),
-        None => (raw_path, ""),
-    };
-    if path == "/api/health" {
-        let secs = app.started.elapsed().as_secs();
-        return json_ok(
-            json!({ "ok": true, "app": APP_NAME, "version": APP_VERSION, "uptimeSec": secs }),
-        );
-    }
-    if path == "/api/ffmpeg" {
-        let found = krender::find_ffmpeg();
-        return json_ok(json!({
-            "ok": true,
-            "available": found.is_some(),
-            "path": found.map(|p| p.to_string_lossy().to_string()).unwrap_or_default()
-        }));
-    }
-    if path == "/api/media" {
-        // 回声工坊风格素材编辑器用：返回全部媒体对象（含类型与参数）
-        let doc = app
-            .last
-            .lock()
-            .ok()
-            .and_then(|g| g.clone())
-            .unwrap_or_else(kproject::sample_doc);
-        let media = moworkshop_kernel::media::parse_media_def(&doc.media).unwrap_or_default();
-        return json_ok(json!({ "ok": true, "count": media.len(), "media": media }));
-    }
-    if path == "/api/media/check" {
-        // 官方 GUI_FileManager.check_project_media_exist 的服务端对应：
-        // 逐个媒体检查 filepath / fontfile 是否真实存在，返回脱机清单。
-        return json_ok(relink::check(app));
-    }
-    if path == "/api/media/scan" {
-        // 官方 RelocateFile.search_file_by_browse 的服务端对应：
-        // 在用户选择的目录里递归按文件名匹配待重定位素材。
-        let dir = query
-            .split('&')
-            .find_map(|p| p.strip_prefix("dir="))
-            .map(url_decode)
-            .unwrap_or_default();
-        let names = query
-            .split('&')
-            .find_map(|p| p.strip_prefix("names="))
-            .map(url_decode)
-            .map(|s| {
-                s.split('|')
-                    .filter(|x| !x.is_empty())
-                    .map(|x| x.to_string())
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        return json_ok(relink::legacy_scan(app, &dir, &names));
-    }
-    if path == "/api/media/export" {
-        // Parity 验收用：把当前工程 media 文本「解析后再导出」，返回原版规则的规范文本。
-        let doc = app
-            .last
-            .lock()
-            .ok()
-            .and_then(|g| g.clone())
-            .unwrap_or_else(kproject::sample_doc);
-        let (objs, _diag) = kmedia::parse_media_def_with_diags(&doc.media);
-        let text = kmedia::export_media_def(&objs);
-        return (200, "text/plain; charset=utf-8", text.into_bytes());
-    }
-    if path == "/api/pack/download" {
-        // 下载已打包的工程 zip；name 为压缩包文件名（可带中文，已 URL 编码）
-        let name = query
-            .split('&')
-            .find_map(|kv| kv.strip_prefix("name="))
-            .map(url_decode)
-            .unwrap_or_default();
-        if name.is_empty() || name.contains("..") || name.contains('/') || name.contains('\\') {
-            return json_err(400, "E_ARGS", "文件名不合法");
-        }
-        let f = app.projects.join(name);
-        if !f.is_file() {
-            return json_err(404, "E_NOT_FOUND", "压缩包不存在，请先执行打包");
-        }
-        return serve_file(&f);
-    }
-    if path == "/api/bootstrap" {
-        let doc = app
-            .last
-            .lock()
-            .ok()
-            .and_then(|g| g.clone())
-            .unwrap_or_else(kproject::sample_doc);
-        let b = kernel_build(&doc);
-        let projects = list_projects(&app.projects);
-        let state = app.rgpj.lock().ok().and_then(|g| g.clone());
-        return json_ok(json!({
-            "ok": true,
-            "doc": doc,
-            "catalog": kernel_catalog(),
-            "diagnostics": b.diagnostics,
-            "summary": kernel_summary(&b),
-            "server": { "app": APP_NAME, "version": APP_VERSION, "api": 3, "projectsDir": app.projects.to_string_lossy() },
-            "projects": projects,
-            "source": state.as_ref().map(|s| json!({
-                "kind": "rgpj", "path": s.source_path, "episode": s.episode, "episodes": s.episodes
-            })),
-            "episodes": state.map(|s| s.episodes).unwrap_or_default(),
-        }));
-    }
-    if path == "/api/asset" {
-        let raw = query
-            .split('&')
-            .find_map(|p| p.strip_prefix("path="))
-            .unwrap_or("");
-        let decoded = url_decode(raw);
-        return serve_asset(app, &decoded);
-    }
-    if path == "/api/episodes" {
-        let state = app.rgpj.lock().ok().and_then(|g| g.clone());
-        return json_ok(
-            json!({ "ok": true, "episodes": state.as_ref().map(|s| s.episodes.clone()).unwrap_or_default(), "current": state.map(|s| s.episode) }),
-        );
-    }
-    if path == "/api/projects" {
-        return match smart::files(&app.projects) {
-            Ok(files) => json_ok(
-                json!({ "ok": true, "projects": list_projects(&app.projects),"rgpj":files }),
-            ),
-            Err(e) => json_err(400, "E_LIBRARY", e),
-        };
-    }
-    if path == "/api/project/load" {
-        let name = query
-            .split('&')
-            .find_map(|p| p.strip_prefix("name="))
-            .unwrap_or("");
-        let name = url_decode(name);
-        return match load_project(&app.projects, &name) {
-            Ok(doc) => {
-                let root = app.projects.join(safe_name(&name));
-                if let Some(root) = canonical(&root) {
-                    relink::register(app, &doc);
-                    if let Ok(mut cur) = app.current_root.lock() {
-                        *cur = Some(root.clone());
-                    }
-                    if let Ok(mut roots) = app.asset_roots.lock() {
-                        if !roots.contains(&root) {
-                            roots.push(root);
-                        }
-                    }
-                }
-                json_ok(
-                    json!({ "ok": true, "doc": doc, "name": name, "mediaSource": root.join("project.json") }),
-                )
-            }
-            Err(e) => json_err(404, "E_PROJECT_404", e),
-        };
-    }
-    if path == "/api/catalog" {
-        return json_ok(json!({ "ok": true, "catalog": kernel_catalog() }));
-    }
-    if path == "/api/perf/videos" {
-        // 工程目录里现成的视频文件：演出台 / 专业模式选视频时列出来
-        return json_ok(json!({ "ok": true, "videos": list_videos(app, 80) }));
-    }
-    if path == "/api/perf/catalog" {
-        // 演出台用的整份效果目录（每个效果带「占多少帧、等不等」）+ 内置指令 + 用户存的预设 / 指令
-        let cat = perf::catalog_json();
-        return json_ok(
-            json!({ "ok": true, "groups": cat["groups"], "effects": cat["effects"],
-            "commands": perf::builtin_commands(), "items": load_presets(app) }),
-        );
-    }
-    if path == "/api/sample" {
-        return json_ok(json!({ "ok": true, "doc": kproject::sample_doc() }));
-    }
-    if path == "/api/mcp/tools" {
-        return json_ok(json!({ "ok": true, "tools": mcp_tools() }));
-    }
-    if path == "/" || path == "/index.html" {
-        return serve_file(&app.frontend.join("index.html"));
-    }
-    let rel = path.trim_start_matches('/');
-    let candidate = app.frontend.join(rel);
-    match canonical(&candidate) {
-        Some(p)
-            if p.starts_with(canonical(&app.frontend).unwrap_or_else(|| app.frontend.clone())) =>
-        {
-            serve_file(&p)
-        }
-        _ => (404, "text/plain; charset=utf-8", b"404 Not Found".to_vec()),
-    }
+    infra::http::get::route_get(raw_path, app)
 }
 
 fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<u8>) {
     let t0 = Instant::now();
-    match raw_path.split('?').next().unwrap_or(raw_path) {
-        "/api/media/relink" => {
-            let result = (|| -> Result<Value, String> {
-                let options = &req["options"];
-                let schema = &mcp_tools()
-                    .iter()
-                    .find(|v| v["name"] == "moworkshop_relink_media")
-                    .unwrap()["inputSchema"];
-                mcp::check(options, schema, "options")?;
-                let mut doc: ProjectDoc = serde_json::from_value(req["doc"].clone())
-                    .map_err(|e| format!("需要当前工程：{e}"))?;
-                let revision = mcp::revision(&doc);
-                if options["ifRevision"]
-                    .as_str()
-                    .is_some_and(|s| s != revision)
-                {
-                    return Err("版本冲突：素材或剧本已修改，请重新检测".into());
-                }
-                let root = app.current_root.lock().unwrap().clone();
-                if let Some(src) = req["source"].as_str().filter(|s| !s.is_empty()) {
-                    if Path::new(src).parent().and_then(canonical) != root {
-                        return Err("版本冲突：请先重开当前工程".into());
-                    }
-                }
-                let mut result = relink::run(app, &mut doc, options, true)?;
-                result["revision"] = json!(mcp::revision(&doc));
-                Ok(result)
-            })();
-            match result {
-                Ok(v) => json_ok(v),
-                Err(e) if e.starts_with("版本冲突") => json_err(409, "E_CONFLICT", e),
-                Err(e) => json_err(400, "E_RELINK", e),
-            }
-        }
-        "/api/movie" => {
-            let result = (|| -> Result<Value, String> {
-                match req["action"].as_str() {
-                    Some("status" | "cancel") => {
-                        movie::status(req["id"].as_str().unwrap_or(""), req["action"] == "cancel")
-                    }
-                    Some("start" | "plan") => {
-                        let mut opts = req["options"].clone();
-                        let schema = &mcp_tools()
-                            .iter()
-                            .find(|v| v["name"] == "moworkshop_render")
-                            .unwrap()["inputSchema"];
-                        mcp::check(&opts, schema, "options")?;
-                        let doc: ProjectDoc = serde_json::from_value(opts["doc"].take())
-                            .map_err(|e| format!("请提供工程：{e}"))?;
-                        if let Some(source) = req["source"].as_str().filter(|s| !s.is_empty()) {
-                            let parent = Path::new(source)
-                                .parent()
-                                .and_then(canonical)
-                                .ok_or("工程所在目录不可用，请重新打开工程")?;
-                            if !media_roots(app).contains(&parent) {
-                                return Err("请先重新打开对应工程，再出片".into());
-                            }
-                            opts["_root"] = json!(parent);
-                        }
-                        opts["generate"] = json!(req["action"] == "start");
-                        movie::render(app, &doc, &opts, true)
-                    }
-                    _ => Err("action 仅支持 plan / start / status / cancel".into()),
-                }
-            })();
-            match result {
-                Ok(job) => json_ok(json!({"ok":true,"job":job})),
-                Err(msg) => json_err(400, "E_RENDER", msg),
-            }
-        }
-        "/api/compile" => {
-            let doc: ProjectDoc =
-                match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
-                    Ok(d) => d,
-                    Err(e) => return json_err(400, "E_DOC", format!("工程文档结构不对：{}", e)),
-                };
-            let b = match replay_build(&doc, &req) {
-                Ok(b) => b,
-                Err(e) => return json_err(400, "E_DICE_RULE", e),
-            };
-            if let Ok(mut guard) = app.last.lock() {
-                *guard = Some(doc.clone());
-            }
-            json_ok(json!({
-                "ok": true,
-                "timeline": b.timeline,
-                "summary": kernel_summary(&b),
-                "diagnostics": b.diagnostics,
-                "elapsedMs": t0.elapsed().as_secs_f64() * 1000.0,
-            }))
-        }
-        "/api/export" => {
-            let doc: ProjectDoc =
-                match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
-                    Ok(d) => d,
-                    Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
-                };
-            let format = req.get("format").and_then(|v| v.as_str()).unwrap_or("rgl");
-            let compat = req.get("compat").and_then(|v| v.as_bool()).unwrap_or(false);
-            // 三件套的「权威导出」：解析后再导出，保证导出=工程真实语义（与编译所见一致）。
-            if format == "media" {
-                let (objs, diag) = kmedia::parse_media_def_with_diags(&doc.media);
-                let text = kmedia::export_media_def(&objs);
-                return json_ok(
-                    json!({ "ok": true, "filename": format!("{}.媒体库.txt", safe_name(&doc.meta.name)),
-                    "content": text, "mime": "text/plain; charset=utf-8", "bytes": text.len(), "diagnostics": diag }),
-                );
-            }
-            if format == "chars" {
-                let text = match kmedia::parse_char_table_tsv(&doc.chars) {
-                    Ok(t) => kmedia::export_char_table_tsv(&t),
-                    Err(e) => return json_err(400, "E_CHARS", format!("角色表解析失败：{}", e)),
-                };
-                return json_ok(
-                    json!({ "ok": true, "filename": format!("{}.角色配置.tsv", safe_name(&doc.meta.name)),
-                    "content": text, "mime": "text/tab-separated-values; charset=utf-8", "bytes": text.len() }),
-                );
-            }
-            if format == "rgl-echo" || format == "rgl-safe" {
-                // 回声工坊剧本：回声工坊不认的行（演出扩展指令等）写成「# [摸工坊扩展] 原行」，
-                // 回声工坊当普通注释，摸工坊重新导入时自动还原——来回不丢东西
-                let (_, diag) = syntax::parse_rgl_with_diags(&doc.rgl);
-                let text = kexport::export_script_text(&doc.rgl, true);
-                let commented = text
-                    .lines()
-                    .filter(|l| l.starts_with(kexport::ECHO_MARK))
-                    .count();
-                return json_ok(
-                    json!({ "ok": true, "filename": format!("{}.回声.rgl", safe_name(&doc.meta.name)),
-                    "content": text, "mime": "text/plain; charset=utf-8", "bytes": text.len(), "diagnostics": diag,
-                    "commented": commented }),
-                );
-            }
-            if format == "rgpj" {
-                // 导出完整 .rgpj（不写盘，只回内容）；episode 缺省用当前集名
-                let ep = req
-                    .get("episode")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("剧本");
-                let text = match rgpj::export_rgpj(&doc, None, ep) {
-                    Ok(t) => t,
-                    Err(e) => return json_err(422, "E_RGPJ_EXPORT", e),
-                };
-                return json_ok(json!({ "ok": true,
-                    "filename": format!("{}.rgpj", safe_name(&doc.meta.name)),
-                    "content": text, "mime": "application/json; charset=utf-8", "bytes": text.len() }));
-            }
-            let b = match replay_build(&doc, &req) {
-                Ok(b) => b,
-                Err(e) => return json_err(400, "E_DICE_RULE", e),
-            };
-            let (filename, content, mime) = match format {
-                "rgl" => (
-                    format!("{}.rgl", safe_name(&b.project.meta.name)),
-                    kexport::export_script_text(&doc.rgl, compat),
-                    "text/plain; charset=utf-8",
-                ),
-                "srt" => (
-                    format!("{}.srt", safe_name(&b.project.meta.name)),
-                    kexport::export_srt(&b.timeline),
-                    "text/plain; charset=utf-8",
-                ),
-                "csv" => (
-                    format!("{}-台词表.csv", safe_name(&b.project.meta.name)),
-                    kexport::export_transcript_csv(&b.timeline),
-                    "text/csv; charset=utf-8",
-                ),
-                "json" => (
-                    format!("{}.mow.json", safe_name(&b.project.meta.name)),
-                    kexport::export_project_json(&doc, &b.project, &b.timeline).unwrap_or_default(),
-                    "application/json; charset=utf-8",
-                ),
-                "manifest" => (
-                    format!("{}.manifest.json", safe_name(&b.project.meta.name)),
-                    kexport::export_manifest(&doc, &b.project, &b.timeline).unwrap_or_default(),
-                    "application/json; charset=utf-8",
-                ),
-                "xml" | "premiere" => (
-                    format!("{}.xml", safe_name(&b.project.meta.name)),
-                    kexport::export_premiere_xml_with_options(
-                        &b.project,
-                        &b.timeline,
-                        b.project.source.root.as_deref(),
-                        req.get("forceSplitClip").and_then(|v| v.as_bool()).unwrap_or(false),
-                    ),
-                    "application/xml; charset=utf-8",
-                ),
-                other => return json_err(400, "E_FORMAT", format!("不支持的导出格式：{}", other)),
-            };
-            let bytes = content.len();
-            json_ok(
-                json!({ "ok": true, "filename": filename, "content": content, "mime": mime, "bytes": bytes,
-                "diagnostics": b.diagnostics, "stats": b.timeline.stats }),
-            )
-        }
-        "/api/frame-manifest" => {
-            // 返回逐帧渲染清单（前端 Canvas 按它出帧）
-            let doc: ProjectDoc =
-                match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
-                    Ok(d) => d,
-                    Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
-                };
-            let b = match replay_build(&doc, &req) {
-                Ok(b) => b,
-                Err(e) => return json_err(400, "E_DICE_RULE", e),
-            };
-            json_ok(json!({ "ok": true, "manifest": krender::frame_manifest(&b.timeline) }))
-        }
-        "/api/encode" => {
-            // 把已渲染好的 PNG 序列用 ffmpeg 编码成 MP4（可混入音频）
-            let output = req.get("output").and_then(|v| v.as_str()).unwrap_or("");
-            let frame_dir = req.get("frameDir").and_then(|v| v.as_str()).unwrap_or("");
-            if output.is_empty() || frame_dir.is_empty() {
-                return json_err(400, "E_ARGS", "需要 output 与 frameDir 参数");
-            }
-            let doc: ProjectDoc =
-                match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
-                    Ok(d) => d,
-                    Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
-                };
-            let b = kernel_build(&doc);
-            let spec = krender::ExportSpec {
-                output: output.into(),
-                ffmpeg: req
-                    .get("ffmpeg")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .into(),
-                crf: req.get("crf").and_then(|v| v.as_u64()).unwrap_or(23) as u32,
-                preset: req
-                    .get("preset")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("medium")
-                    .into(),
-                transparent: req
-                    .get("transparent")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false),
-                audio_path: req
-                    .get("audioPath")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string()),
-            };
-            match krender::encode(&spec, &b.timeline, std::path::Path::new(frame_dir)) {
-                Ok(_) => json_ok(
-                    json!({ "ok": true, "output": output, "elapsedMs": t0.elapsed().as_secs_f64() * 1000.0 }),
-                ),
-                Err(e) => json_err(500, "E_ENCODE", e.to_string()),
-            }
-        }
-        "/api/video-to-mp4" => {
-            // 接收前端 MediaRecorder 录制的 WebM(base64)，用 ffmpeg 转成 H.264 MP4 返回。
-            // 前端无法直接写本地文件，故走 base64 通道；10 秒预览通常 < 10MB。
-            use base64::Engine;
-            let b64 = req.get("webm").and_then(|v| v.as_str()).unwrap_or("");
-            if b64.is_empty() {
-                return json_err(400, "E_ARGS", "缺少 webm 数据");
-            }
-            let webm_bytes = match base64::engine::general_purpose::STANDARD.decode(b64) {
-                Ok(b) if !b.is_empty() => b,
-                _ => return json_err(400, "E_B64", "WebM 数据不是合法 base64"),
-            };
-            let Some(ffmpeg) = krender::find_ffmpeg() else {
-                return json_err(500, "E_FFMPEG", "找不到 ffmpeg，无法转换为 MP4");
-            };
-            let tmp = std::env::temp_dir();
-            let stem = format!(
-                "mw_export_{}_{}",
-                std::process::id(),
-                t0.elapsed().subsec_nanos()
-            );
-            let in_path = tmp.join(format!("{}.webm", stem));
-            let out_path = tmp.join(format!("{}.mp4", stem));
-            if std::fs::write(&in_path, &webm_bytes).is_err() {
-                return json_err(500, "E_IO", "写临时视频文件失败");
-            }
-            let output = krender::media_command(&ffmpeg)
-                .args(["-y", "-i"])
-                .arg(&in_path)
-                .args([
-                    "-c:v",
-                    "libx264",
-                    "-crf",
-                    "23",
-                    "-preset",
-                    "veryfast",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-c:a",
-                    "aac",
-                    "-b:a",
-                    "160k",
-                    "-movflags",
-                    "+faststart",
-                ])
-                .arg(&out_path)
-                .output();
-            let _ = std::fs::remove_file(&in_path);
-            match output {
-                Ok(o) if o.status.success() => match std::fs::read(&out_path) {
-                    Ok(mp4) => {
-                        let _ = std::fs::remove_file(&out_path);
-                        use base64::Engine;
-                        let encoded = base64::engine::general_purpose::STANDARD.encode(&mp4);
-                        json_ok(json!({
-                            "ok": true, "mp4": encoded, "mime": "video/mp4",
-                            "bytes": mp4.len(), "elapsedMs": t0.elapsed().as_secs_f64() * 1000.0
-                        }))
-                    }
-                    Err(e) => {
-                        let _ = std::fs::remove_file(&out_path);
-                        json_err(500, "E_IO", format!("读取 MP4 失败：{}", e))
-                    }
-                },
-                Ok(o) => {
-                    let _ = std::fs::remove_file(&out_path);
-                    let err = String::from_utf8_lossy(&o.stderr);
-                    json_err(
-                        500,
-                        "E_FFMPEG",
-                        format!(
-                            "ffmpeg 转换失败：{}",
-                            err.chars().take(500).collect::<String>()
-                        ),
-                    )
-                }
-                Err(e) => json_err(500, "E_FFMPEG", format!("无法执行 ffmpeg：{}", e)),
-            }
-        }
-        "/api/project/pack" => {
-            let doc: ProjectDoc =
-                match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
-                    Ok(d) => d,
-                    Err(e) => return json_err(400, "E_DOC", e.to_string()),
-                };
-            match package::pack(app, doc) {
-                Ok(v) => json_ok(v),
-                Err(e) => json_err(500, "E_PACK", format!("工程打包失败：{e}")),
-            }
-        }
-        "/api/workshop/list" => {
-            let extra = req
-                .get("workshopPath")
-                .and_then(|v| v.as_str())
-                .map(clean_user_path)
-                .filter(|s| !s.is_empty())
-                .map(PathBuf::from);
-            json_ok(workshop::list_with_extra(&app.projects, extra.as_deref()))
-        }
-        "/api/workshop/publish" => {
-            let name = req.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let doc: ProjectDoc =
-                match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
-                    Ok(d) => d,
-                    Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
-                };
-            let meta = req.get("meta").cloned().unwrap_or(json!({}));
-            match workshop::publish(&app.projects, name, &doc, &meta) {
-                Ok(v) => json_ok(v),
-                Err(e) => json_err(400, "E_WORKSHOP", e),
-            }
-        }
-        "/api/workshop/apply" => {
-            let id = req.get("id").and_then(|v| v.as_str()).unwrap_or("");
-            let extra = req
-                .get("workshopPath")
-                .and_then(|v| v.as_str())
-                .map(clean_user_path)
-                .filter(|s| !s.is_empty())
-                .map(PathBuf::from);
-            match workshop::apply_with_extra(&app.projects, id, extra.as_deref()) {
-                Ok(v) => json_ok(v),
-                Err(e) => json_err(404, "E_WORKSHOP", e),
-            }
-        }
-        "/api/workshop/delete" => {
-            let id = req.get("id").and_then(|v| v.as_str()).unwrap_or("");
-            match workshop::remove(&app.projects, id) {
-                Ok(v) => json_ok(v),
-                Err(e) => json_err(400, "E_WORKSHOP", e),
-            }
-        }
-        "/api/import" => {
-            let kind = req.get("kind").and_then(|v| v.as_str()).unwrap_or("echo");
-            if kind == "xlsx" {
-                use base64::Engine;
-                let b64 = req.get("data").and_then(|v| v.as_str()).unwrap_or("");
-                let bytes = match base64::engine::general_purpose::STANDARD.decode(b64) {
-                    Ok(b) => b,
-                    Err(_) => return json_err(400, "E_B64", "xlsx 数据不是合法 base64"),
-                };
-                return match xlsx::xlsx_to_char_tsv(&bytes) {
-                    Ok(tsv) => {
-                        let ct = moworkshop_kernel::media::parse_char_table_tsv(&tsv);
-                        let names = ct
-                            .as_ref()
-                            .map(|c| {
-                                c.rows
-                                    .iter()
-                                    .map(|r| r.name.clone())
-                                    .collect::<std::collections::BTreeSet<_>>()
-                            })
-                            .unwrap_or_default();
-                        json_ok(
-                            json!({ "ok": true, "chars": tsv, "charRows": names.len(), "charNames": names }),
-                        )
-                    }
-                    Err(e) => json_err(400, "E_XLSX", e),
-                };
-            }
-            if kind == "log" {
-                let text = req.get("text").and_then(|v| v.as_str()).unwrap_or("");
-                let fmt = req.get("format").and_then(|v| v.as_str()).unwrap_or("auto");
-                let Some(f) = importer::LogFormat::from_key(fmt) else {
-                    return json_err(400, "E_IMPORT", "无法识别日志格式");
-                };
-                return match importer::parse_story(text, f) {
-                    Ok(story) => {
-                        let lines = story.lines;
-                        let mut speakers: Vec<String> =
-                            lines.iter().map(|l| l.speaker.clone()).collect();
-                        speakers.sort();
-                        speakers.dedup();
-                        json_ok(
-                            json!({ "ok": true, "format":story.format.key(), "warnings":story.warnings,"lines": lines.len(), "speakers": speakers,
-                            "rgl": importer::to_rgl(&lines), "chars": importer::to_char_table(&lines) }),
-                        )
-                    }
-                    Err(e) => json_err(400, &e.code, e.message),
-                };
-            }
-            let media = req.get("media").and_then(|v| v.as_str()).unwrap_or("");
-            let chars = req.get("chars").and_then(|v| v.as_str()).unwrap_or("");
-            // 「# [摸工坊扩展] xxx」是摸工坊导出时给回声工坊留的注释，这里自动还原成演出指令
-            let (rgl, restored) =
-                kexport::restore_rgl(req.get("rgl").and_then(|v| v.as_str()).unwrap_or(""));
-            let (m, dm) = moworkshop_kernel::media::parse_media_def_with_diags(media);
-            let ct = moworkshop_kernel::media::parse_char_table_tsv(chars);
-            let (st, ds) = syntax::parse_rgl_with_diags(&rgl);
-            let mut errors = dm.errors.clone();
-            errors.extend(ds.errors.clone());
-            json_ok(json!({ "ok": true,
-                "restored": restored,
-                "mediaCount": m.len(),
-                "mediaTypes": m.iter().map(|x| x.media_type.clone()).collect::<std::collections::BTreeSet<_>>(),
-                "charRows": ct.as_ref().map(|c| c.rows.len()).unwrap_or(0),
-                "charNames": ct.as_ref().map(|c| c.rows.iter().map(|r| r.name.clone()).collect::<std::collections::BTreeSet<_>>()).unwrap_or_default(),
-                "scriptLines": st.len(),
-                "warnings": dm.warnings.iter().chain(ds.warnings.iter()).collect::<Vec<_>>(),
-                "errors": errors,
-                "media": media, "chars": chars, "rgl": rgl,
-            }))
-        }
-        "/api/remap" => {
-            let old = req.get("oldRgl").and_then(|v| v.as_str()).unwrap_or("");
-            let new = req.get("newRgl").and_then(|v| v.as_str()).unwrap_or("");
-            let ov: Overrides =
-                serde_json::from_value(req.get("overrides").cloned().unwrap_or(Value::Null))
-                    .unwrap_or_default();
-            json_ok(json!({ "ok": true, "overrides": kproject::remap_overrides(old, new, &ov) }))
-        }
-        "/api/assistant" => {
-            let msg = req.get("message").and_then(|v| v.as_str()).unwrap_or("");
-            let doc: ProjectDoc =
-                serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null))
-                    .unwrap_or_default();
-            let line = req.get("line").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-            json_ok(assistant(msg, &doc, line))
-        }
-        "/api/rgpj/open" => {
-            let path = match req.get("path").and_then(|v| v.as_str()) {
-                Some(raw) => match resolve_rgpj_path(raw) {
-                    Ok(Some(p)) => p,
-                    Ok(None) => return json_err(400, "E_NO_PATH", "请提供 .rgpj 的完整路径"),
-                    Err(e) => return json_err(400, "E_RGPJ", e),
-                },
-                None => match app
-                    .rgpj
-                    .lock()
-                    .ok()
-                    .and_then(|g| g.clone())
-                    .map(|s| PathBuf::from(s.source_path))
-                {
-                    Some(p) => p,
-                    None => return json_err(400, "E_NO_PATH", "请提供 .rgpj 的完整路径"),
-                },
-            };
-            let ep = req.get("episode").and_then(|v| v.as_str());
-            if req["inspectOnly"] == true {
-                return match fs::read_to_string(&path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|s| rgpj::import_rgpj(&s, &path.to_string_lossy(), ep))
-                {
-                    Ok(r) => json_ok(
-                        json!({"ok":true,"episodes":r.episodes,"episode":r.episode,"sourcePath":r.source_path}),
-                    ),
-                    Err(e) => json_err(400, "E_RGPJ", e),
-                };
-            }
-            match import_and_register(app, &path, ep) {
-                Ok(state) => {
-                    let doc = app
-                        .last
-                        .lock()
-                        .ok()
-                        .and_then(|g| g.clone())
-                        .unwrap_or_default();
-                    let b = kernel_build(&doc);
-                    json_ok(json!({
-                        "ok": true, "doc": doc, "summary": kernel_summary(&b), "diagnostics": b.diagnostics,
-                        "episodes": state.episodes, "episode": state.episode, "sourcePath": state.source_path,
-                    }))
-                }
-                Err(e) => json_err(400, "E_RGPJ", e),
-            }
-        }
-        "/api/rgpj/save" => {
-            // 写回 .rgpj（原版 RplGenProJect.dump_json + backup_file 的等价实现）。
-            // 只替换本集的 logfile 与全局 config/mediadef/chartab，其它集原样保留。
-            let doc: ProjectDoc =
-                match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
-                    Ok(d) => d,
-                    Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
-                };
-            let state = app.rgpj.lock().ok().and_then(|g| g.clone());
-            let src = req
-                .get("path")
-                .and_then(|v| v.as_str())
-                .map(clean_user_path)
-                .filter(|s| !s.is_empty())
-                .or_else(|| state.as_ref().map(|s| s.source_path.clone()))
-                .unwrap_or_default();
-            if src.is_empty() {
-                return json_err(
-                    400,
-                    "E_NO_RGPJ",
-                    "当前工程不是从 .rgpj 打开的，没有可写回的原文件路径",
-                );
-            }
-            let path = PathBuf::from(&src);
-            if !path.is_file() {
-                return json_err(404, "E_RGPJ_404", format!("原 .rgpj 不存在：{}", src));
-            }
-            let base_text = match fs::read_to_string(&path) {
-                Ok(t) => t,
-                Err(e) => return json_err(500, "E_IO", format!("读原工程失败：{}", e)),
-            };
-            let base = match rgpj::parse_rgpj_value(&base_text) {
-                Ok(v) => v,
-                Err(e) => return json_err(400, "E_RGPJ", e),
-            };
-            let episode = req
-                .get("episode")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .or_else(|| state.as_ref().map(|s| s.episode.clone()))
-                .unwrap_or_else(|| "剧本".to_string());
-            if req["createOnly"] == true && base["logfile"].get(&episode).is_some() {
-                return json_err(
-                    409,
-                    "E_EPISODE_EXISTS",
-                    "磁盘里已经有同名剧集，请重新打开或改名，不会覆盖已有内容",
-                );
-            }
-            let text = match rgpj::export_rgpj(&doc, Some(&base), &episode) {
-                Ok(t) => t,
-                Err(e) => return json_err(422, "E_RGPJ_EXPORT", e),
-            };
-            // 先备份再覆盖（原版顺序），备份失败直接中止，绝不冒险写坏原文件
-            let stamp = local_stamp();
-            let backup = match rgpj::backup_rgpj(&path, &doc.meta.name, &stamp) {
-                Ok(p) => p,
-                Err(e) => return json_err(500, "E_BACKUP", format!("备份失败，已中止写回：{}", e)),
-            };
-            let tmp = path.with_extension("rgpj.tmp");
-            if let Err(e) = fs::write(&tmp, text.as_bytes()) {
-                let _ = fs::remove_file(&tmp);
-                return json_err(500, "E_IO", format!("写临时文件失败：{}", e));
-            }
-            if let Err(e) = fs::rename(&tmp, &path) {
-                let _ = fs::remove_file(&tmp);
-                return json_err(500, "E_IO", format!("替换原工程失败：{}", e));
-            }
-            json_ok(json!({
-                "ok": true,
-                "path": path.to_string_lossy(),
-                "backup": backup.to_string_lossy(),
-                "episode": episode,
-                "bytes": text.len(),
-                "episodes": state.map(|s| s.episodes).unwrap_or_default(),
-            }))
-        }
-        "/api/rename" => {
-            // 更名广播（原版 Boardcast.py）：Rust 内核是唯一实现，前端不再本地做字符串替换。
-            // kind = media / character / subtype / target；返回规范化后的三段文本与计数。
-            let mut doc: ProjectDoc =
-                match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
-                    Ok(d) => d,
-                    Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
-                };
-            let kind = req.get("kind").and_then(|v| v.as_str()).unwrap_or("media");
-            let old = req.get("old").and_then(|v| v.as_str()).unwrap_or("");
-            let new = req.get("new").and_then(|v| v.as_str()).unwrap_or("");
-            let media_type = req.get("mediaType").and_then(|v| v.as_str()).unwrap_or("");
-            let char_name = req.get("charName").and_then(|v| v.as_str()).unwrap_or("");
-            if old.is_empty() {
-                return json_err(400, "E_ARGS", "缺少 old（旧名字）");
-            }
-            if new.is_empty() {
-                return json_err(400, "E_ARGS", "缺少 new（新名字）");
-            }
-            let counts = match kind {
-                "media" => kboardcast::rename_media(&mut doc, media_type, old, new),
-                "character" => kboardcast::rename_character(&mut doc, old, new),
-                "subtype" => kboardcast::rename_subtype(&mut doc, char_name, old, new),
-                "target" => kboardcast::rename_target(&mut doc, old, new),
-                other => return json_err(400, "E_KIND", format!("不支持的更名类型：{}", other)),
-            };
-            json_ok(json!({
-                "ok": true,
-                "counts": counts.as_json(),
-                "total": counts.total(),
-                "media": doc.media,
-                "chars": doc.chars,
-                "rgl": doc.rgl,
-            }))
-        }
-        "/api/perf/render" => {
-            // 效果 + 参数 → 一行剧本（演出台点「插入」时用；生成规则只在内核里有一份）
-            let id = req.get("id").and_then(|v| v.as_str()).unwrap_or("");
-            let params = perf_params(req.get("params"));
-            match perf::render_line(id, &params) {
-                Ok(line) => {
-                    json_ok(json!({ "ok": true, "line": line, "parsed": perf::parse_line(&line) }))
-                }
-                Err(e) => json_err(400, "E_PERF_RENDER", e),
-            }
-        }
-        "/api/perf/parse" => {
-            // 剧本行 → 效果 + 参数（检查器用）；不是演出指令的行为 null
-            let lines: Vec<String> = req
-                .get("lines")
-                .and_then(|v| v.as_array())
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
-                        .collect()
-                })
-                .or_else(|| {
-                    req.get("line")
-                        .and_then(|v| v.as_str())
-                        .map(|s| vec![s.to_string()])
-                })
-                .unwrap_or_default();
-            let items: Vec<Value> = lines
-                .iter()
-                .map(|l| perf::parse_line(l).unwrap_or(Value::Null))
-                .collect();
-            json_ok(json!({ "ok": true, "items": items }))
-        }
-        "/api/perf/save" => {
-            let mut item = req.get("item").cloned().unwrap_or(Value::Null);
-            if !item.is_object() {
-                return json_err(400, "E_ARGS", "缺少要保存的内容");
-            }
-            let name = item
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_string();
-            if name.is_empty() {
-                return json_err(400, "E_ARGS", "先给它起个名字");
-            }
-            if let Some(s) = item
-                .get("name")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-            {
-                item["name"] = Value::String(s.trim().to_string());
-            }
-            let kind = item
-                .get("kind")
-                .and_then(|v| v.as_str())
-                .unwrap_or("preset")
-                .to_string();
-            if kind == "template" {
-                let body = item
-                    .get("line")
-                    .and_then(Value::as_str)
-                    .and_then(|s| s.strip_prefix("<compose>:"));
-                if body.and_then(perf::composition).is_none() {
-                    return json_err(400, "E_ARGS", "模板数据不完整");
-                }
-            } else if kind == "command" {
-                let n = item
-                    .get("lines")
-                    .and_then(|v| v.as_array())
-                    .map(|a| a.len())
-                    .unwrap_or(0);
-                if n == 0 {
-                    return json_err(400, "E_ARGS", "指令里至少要有一行剧本");
-                }
-            } else if item
-                .get("effectId")
-                .and_then(|v| v.as_str())
-                .map(perf::find)
-                .is_none()
-            {
-                return json_err(400, "E_ARGS", "预设要对应效果目录里的一个效果");
-            }
-            let id = item
-                .get("id")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.is_empty())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| {
-                    format!(
-                        "{}-{}",
-                        kind,
-                        std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|d| d.as_micros())
-                            .unwrap_or(0)
-                    )
-                });
-            item["id"] = Value::String(id.clone());
-            item["kind"] = Value::String(kind);
-            if item.get("createdAt").is_none() {
-                item["createdAt"] = json!(std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_millis())
-                    .unwrap_or(0));
-            }
-            let mut items = load_presets(app);
-            match items
-                .iter_mut()
-                .find(|x| x.get("id").and_then(|v| v.as_str()) == Some(id.as_str()))
-            {
-                Some(slot) => {
-                    *slot = item.clone();
-                }
-                None => items.push(item.clone()),
-            }
-            match save_presets(app, &items) {
-                Ok(()) => json_ok(json!({ "ok": true, "id": id, "items": items })),
-                Err(e) => json_err(500, "E_IO", format!("保存失败：{}", e)),
-            }
-        }
-        "/api/perf/delete" => {
-            let id = req.get("id").and_then(|v| v.as_str()).unwrap_or("");
-            let mut items = load_presets(app);
-            let before = items.len();
-            items.retain(|x| x.get("id").and_then(|v| v.as_str()) != Some(id));
-            match save_presets(app, &items) {
-                Ok(()) => {
-                    json_ok(json!({ "ok": true, "removed": before - items.len(), "items": items }))
-                }
-                Err(e) => json_err(500, "E_IO", format!("删除失败：{}", e)),
-            }
-        }
-        "/api/perf/probe" => {
-            // 量一量视频多长（需要 ffprobe；没有就返回空，让界面按默认时长算）
-            let raw = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            let fps = req
-                .get("fps")
-                .and_then(|v| v.as_f64())
-                .filter(|f| *f > 0.0)
-                .unwrap_or(30.0);
-            let target = match asset_target(app, raw) {
-                Ok(t) => t,
-                Err((s, c, m)) => return json_err(s, c, m),
-            };
-            let probe = find_ffprobe();
-            let seconds = probe.as_ref().and_then(|p| {
-                krender::media_command(p)
-                    .args([
-                        "-v",
-                        "error",
-                        "-show_entries",
-                        "format=duration",
-                        "-of",
-                        "default=nw=1:nk=1",
-                    ])
-                    .arg(&target)
-                    .output()
-                    .ok()
-                    .filter(|o| o.status.success())
-                    .and_then(|o| {
-                        String::from_utf8_lossy(&o.stdout)
-                            .trim()
-                            .parse::<f64>()
-                            .ok()
-                    })
-                    .filter(|s| *s > 0.0 && s.is_finite())
-            });
-            json_ok(json!({ "ok": true, "available": probe.is_some(),
-                "seconds": seconds, "frames": seconds.map(|s| (s * fps).round() as u64) }))
-        }
-        "/api/snippets" => {
-            // TAE 联想引擎（原版 GUI_Snippets.py）：before/after = 光标前/后的文本。
-            // 返回命中的上下文类型与对应菜单；菜单选择仍由前端按上下文渲染。
-            let before = req.get("before").and_then(|v| v.as_str()).unwrap_or("");
-            let after = req.get("after").and_then(|v| v.as_str()).unwrap_or("");
-            let kind = moworkshop_kernel::snippets::context_of(before, after);
-            let key = kind.menu_key();
-            let menu = match key {
-                "command" => moworkshop_kernel::snippets::command_menu(),
-                "set" => moworkshop_kernel::snippets::setting_menu(),
-                "rich" => moworkshop_kernel::snippets::rich_menu(),
-                "unrich" => moworkshop_kernel::snippets::unrich_menu(),
-                "dot" => moworkshop_kernel::snippets::dot_menu(),
-                "color" => moworkshop_kernel::snippets::color_menu(),
-                "" => vec![],
-                _ => moworkshop_kernel::snippets::value_menu_items(key),
-            };
-            json_ok(json!({ "ok": true, "context": key, "menu": menu }))
-        }
-        "/api/project/save" => {
-            let name = req.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let doc: ProjectDoc =
-                match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
-                    Ok(d) => d,
-                    Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
-                };
-            // 另存只调整副本的文件引用，不切换内存稿的根目录，也不改写导入的剧本。
-            let doc = if let Some(src) = req["mediaSource"].as_str().filter(|p| !p.is_empty()) {
-                let Some(root) = Path::new(src).parent().and_then(canonical) else {
-                    return json_err(409, "E_CONFLICT", "素材来源已失效，请重新打开工程");
-                };
-                if app
-                    .current_root
-                    .lock()
-                    .ok()
-                    .and_then(|g| g.clone())
-                    .as_ref()
-                    != Some(&root)
-                {
-                    return json_err(409, "E_CONFLICT", "工程来源已变化，请重新打开后再保存");
-                }
-                if canonical(&app.projects.join(safe_name(name))).as_ref() != Some(&root) {
-                    let copy = match relink::linked_copy(app, &doc) {
-                        Ok(v) => v,
-                        Err(e) => return json_err(400, "E_RELINK", e),
-                    };
-                    if app
-                        .current_root
-                        .lock()
-                        .ok()
-                        .and_then(|g| g.clone())
-                        .as_ref()
-                        != Some(&root)
-                    {
-                        return json_err(409, "E_CONFLICT", "另存期间切换了工程，请重试");
-                    }
-                    copy
-                } else {
-                    doc
-                }
-            } else {
-                doc
-            };
-            match save_project(&app.projects, name, &doc) {
-                Ok(path) => json_ok(json!({ "ok": true, "path": path, "name": safe_name(name) })),
-                Err(e) => json_err(400, "E_PROJECT", e),
-            }
-        }
-        "/api/project/delete" => {
-            let name = req.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let dir = app.projects.join(safe_name(name));
-            if dir.exists() {
-                let _ = fs::remove_dir_all(&dir);
-                json_ok(json!({ "ok": true }))
-            } else {
-                json_err(404, "E_PROJECT_404", "工程不存在")
-            }
-        }
-        "/api/fix" => {
-            let doc: ProjectDoc =
-                match serde_json::from_value(req.get("doc").cloned().unwrap_or(Value::Null)) {
-                    Ok(d) => d,
-                    Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
-                };
-            let b = kernel_build(&doc);
-            json_ok(
-                json!({ "ok": b.diagnostics.errors.is_empty(), "summary": kernel_summary(&b), "diagnostics": b.diagnostics }),
-            )
-        }
-        "/api/audio/envelope" => {
-            let raw = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            let fps = req.get("fps").and_then(|v| v.as_u64()).unwrap_or(30).max(1) as f64;
-            let tick = req.get("tick").and_then(|v| v.as_u64()).unwrap_or(1).max(1) as f64;
-            match asset_target(app, raw) {
-                Ok(canon) => match audio_ops::decode_audio_file(&canon) {
-                    Ok(pcm) => {
-                        let env = audio_ops::dbfs_envelope(&pcm, (fps / tick).max(1.0));
-                        let duration = pcm.mono.len() as f64 / pcm.sample_rate.max(1) as f64;
-                        json_ok(json!({ "ok": true, "envelope": env, "duration": duration, "fps": fps, "tick": tick }))
-                    }
-                    Err(e) => json_err(400, "E_AUDIO_DECODE", e),
-                },
-                Err((status, code, msg)) => json_err(status, code, msg),
-            }
-        }
-        "/api/audio/probe" => {
-            let raw = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            match asset_target(app, raw) {
-                Ok(canon) => match audio_ops::probe_audio_json(&canon) {
-                    Ok(v) => json_ok(v),
-                    Err(e) => json_err(400, "E_AUDIO_PROBE", e),
-                },
-                Err((status, code, msg)) => json_err(status, code, msg),
-            }
-        }
-        "/api/audio/convert" => {
-            let raw = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            let fmt = req.get("format").and_then(|v| v.as_str()).unwrap_or("wav");
-            match asset_target(app, raw) {
-                Ok(canon) => match audio_ops::convert_audio_file(&canon, fmt) {
-                    Ok((dst, duration)) => {
-                        if let Some(c) = canonical(&dst) {
-                            if let Ok(mut sf) = app.source_files.lock() {
-                                sf.insert(c);
-                            }
-                        }
-                        let root_opt = app.current_root.lock().ok().and_then(|g| g.clone());
-                        let rel = root_opt
-                            .as_ref()
-                            .and_then(|r| dst.strip_prefix(r).ok())
-                            .map(|p| format!("@/{}", p.to_string_lossy().replace('\\', "/")))
-                            .unwrap_or_else(|| dst.to_string_lossy().replace('\\', "/"));
-                        json_ok(json!({
-                            "ok": true,
-                            "path": dst.to_string_lossy().replace('\\', "/"),
-                            "relativePath": rel,
-                            "duration": duration,
-                            "format": fmt,
-                        }))
-                    }
-                    Err(e) => json_err(400, "E_AUDIO_CONVERT", e),
-                },
-                Err((status, code, msg)) => json_err(status, code, msg),
-            }
-        }
-        "/api/asset/frames" => {
-            let raw = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
-            if has_wildcard(raw) {
-                match resolve_wildcard_files(app, raw) {
-                    Ok(files) => {
-                        let raw_paths: Vec<String> = files
-                            .iter()
-                            .map(|p| p.to_string_lossy().replace('\\', "/"))
-                            .collect();
-                        json_ok(json!({ "ok": true, "frames": raw_paths, "count": raw_paths.len() }))
-                    }
-                    Err(e) => json_err(400, "E_GLOB", e),
-                }
-            } else {
-                match asset_target(app, raw) {
-                    Ok(canon) => {
-                        let p = canon.to_string_lossy().replace('\\', "/");
-                        json_ok(json!({ "ok": true, "frames": [p], "count": 1 }))
-                    }
-                    Err((status, code, msg)) => json_err(status, code, msg),
-                }
-            }
-        }
-        "/api/dialog/pick" => match dialog::pick(&req) {
-            Ok(v) => json_ok(v),
-            Err(e) => json_err(500, "E_DIALOG", e),
-        },
-        "/api/mcp" => json_ok(mcp_handle(req, app)),
-        _ => json_err(404, "E_API_404", "未知接口"),
+    let path = raw_path.split('?').next().unwrap_or(raw_path);
+    if infra::http::routes_core::owns(path) {
+        return infra::http::routes_core::handle(path, &req, app, t0);
     }
+    if infra::http::routes_workshop::owns(path) {
+        return infra::http::routes_workshop::handle(path, &req, app);
+    }
+    if infra::http::routes_perf::owns(path) {
+        return infra::http::routes_perf::handle(path, &req, app);
+    }
+    if infra::http::routes_ai::owns(path) {
+        return infra::http::routes_ai::handle(path, &req, app);
+    }
+    json_err(404, "E_API_404", "未知接口")
 }
 
 /// 官方 MediaObj.cmap 里的内置色名，不是磁盘文件，检查时视为可用。
@@ -1788,7 +652,12 @@ pub(crate) fn clean_user_path(raw: &str) -> String {
             c.is_whitespace()
                 || matches!(
                     c,
-                    '\u{feff}' | '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{200e}' | '\u{200f}'
+                    '\u{feff}'
+                        | '\u{200b}'
+                        | '\u{200c}'
+                        | '\u{200d}'
+                        | '\u{200e}'
+                        | '\u{200f}'
                         | '\u{202a}'..='\u{202e}'
                 )
         })
@@ -1882,7 +751,10 @@ fn echo_builtin_asset(frontend: &Path, raw: &str) -> Option<PathBuf> {
         return None;
     }
     let assets_dir = canonical(&frontend.join("assets"))?;
-    for candidate in [assets_dir.join("echo").join(rel_path), assets_dir.join(rel_path)] {
+    for candidate in [
+        assets_dir.join("echo").join(rel_path),
+        assets_dir.join(rel_path),
+    ] {
         if let Some(canon) = canonical(&candidate) {
             if canon.is_file() && canon.starts_with(&assets_dir) {
                 return Some(canon);
@@ -2133,7 +1005,8 @@ pub(crate) fn resolve_wildcard_files(app: &App, raw: &str) -> Result<Vec<PathBuf
     } else {
         root.join(dir_raw)
     };
-    let canon_dir = canonical(&dir_path).ok_or_else(|| format!("目录不存在：{}", dir_path.display()))?;
+    let canon_dir =
+        canonical(&dir_path).ok_or_else(|| format!("目录不存在：{}", dir_path.display()))?;
     let allowed = roots
         .iter()
         .any(|r| canon_dir.starts_with(canonical(r).unwrap_or_else(|| r.clone())));
@@ -2226,68 +1099,12 @@ fn presets_path(app: &App) -> PathBuf {
     app.projects.join(".moworkshop").join("presets.json")
 }
 
-fn builtin_presets() -> Vec<Value> {
-    vec![
-        json!({
-            "id": "interactive-duo-scene-20261217",
-            "kind": "template",
-            "name": "互动双人对话·左右轮换",
-            "description": "双角色左右槽位，可自由换人、调位置和动作。配合互动指令模板使用。",
-            "line": r#"<compose>:互动双人对话·左右轮换|150|{"版本":1,"帧率":30,"图层":[{"编号":1,"名称":"互动场景背景","类型":"场景","素材":"bg:hall","入点":0,"出点":150,"关键帧":[[0,960,540,100,0,100,"保持"]]},{"编号":2,"名称":"互动左侧角色槽","类型":"角色","素材":"liu-normal","入点":0,"出点":150,"关键帧":[[0,460,600,84,0,100,"保持"]]},{"编号":3,"名称":"互动右侧角色槽","类型":"角色","素材":"cui-normal","入点":0,"出点":150,"关键帧":[[0,1460,600,84,0,100,"保持"]]}]}"#,
-            "builtin": true
-        }),
-        json!({
-            "id": "interactive-duo-turn-20261217",
-            "kind": "command",
-            "name": "互动双人·交替发言",
-            "description": "双人左右轮流发言；未发言角色压暗并后退。可修改弱化方式、退后距离和下沉距离。",
-            "lines": ["<interactive>:mode=turn,weaken=dim,back=45,down=30"],
-            "builtin": true
-        }),
-        json!({
-            "id": "interactive-duo-host-20261217",
-            "kind": "command",
-            "name": "互动双人·主角固定",
-            "description": "主角固定在主侧，其他角色轮换客席。请把 host=主角改成角色表里的真实名字；major 可选 left/right。",
-            "lines": ["<interactive>:mode=host,host=主角,major=left,weaken=dim"],
-            "builtin": true
-        }),
-        json!({
-            "id": "interactive-duo-mirror-20261217",
-            "kind": "command",
-            "name": "互动双人·左侧镜像",
-            "description": "翻转左侧立绘朝向；可将 side 改成 right 或 both。",
-            "lines": ["<interactive>:mirror,side=left,flip=1"],
-            "builtin": true
-        }),
-        json!({
-            "id": "interactive-duo-clear-20261217",
-            "kind": "command",
-            "name": "互动双人·退出并清场",
-            "description": "结束互动状态，让互动立绘退场。",
-            "lines": ["<interactive>:clear"],
-            "builtin": true
-        }),
-    ]
-}
-
 fn load_presets(app: &App) -> Vec<Value> {
     let text = fs::read_to_string(presets_path(app)).unwrap_or_default();
-    let stored = serde_json::from_str::<Value>(&text)
+    serde_json::from_str::<Value>(&text)
         .ok()
         .and_then(|v| v.get("items").and_then(|i| i.as_array()).cloned())
-        .unwrap_or_default();
-    let mut items = builtin_presets();
-    for mut item in stored {
-        let id = item.get("id").and_then(Value::as_str);
-        if let Some(existing) = items.iter_mut().find(|x| x.get("id").and_then(Value::as_str) == id) {
-            item["builtin"] = Value::Bool(true);
-            *existing = item;
-        } else {
-            items.push(item);
-        }
-    }
-    items
+        .unwrap_or_default()
 }
 
 fn save_presets(app: &App, items: &[Value]) -> Result<(), String> {
@@ -2507,7 +1324,9 @@ fn save_project(dir: &Path, name: &str, doc: &ProjectDoc) -> Result<String, Stri
     fs::write(folder.join("script.rgl"), &doc.rgl).map_err(|e| e.to_string())?;
     fs::write(folder.join("media.txt"), &doc.media).map_err(|e| e.to_string())?;
     fs::write(folder.join("characters.tsv"), &doc.chars).map_err(|e| e.to_string())?;
-    let v = serde_json::to_vec_pretty(doc).map_err(|e| e.to_string())?;
+    let mut normalized = doc.clone();
+    normalized.config.zorder = normalize_zorder(&normalized.config.zorder);
+    let v = serde_json::to_vec_pretty(&normalized).map_err(|e| e.to_string())?;
     fs::write(folder.join("project.json"), v).map_err(|e| e.to_string())?;
     Ok(folder.to_string_lossy().to_string())
 }
@@ -2516,7 +1335,10 @@ fn load_project(dir: &Path, name: &str) -> Result<ProjectDoc, String> {
     let folder = dir.join(safe_name(name));
     let text =
         fs::read_to_string(folder.join("project.json")).map_err(|_| "工程不存在".to_string())?;
-    serde_json::from_str(&text).map_err(|e| format!("工程文件损坏：{}", e))
+    let mut doc: ProjectDoc =
+        serde_json::from_str(&text).map_err(|e| format!("工程文件损坏：{}", e))?;
+    doc.config.zorder = normalize_zorder(&doc.config.zorder);
+    Ok(doc)
 }
 
 fn url_decode(s: &str) -> String {
@@ -2684,43 +1506,26 @@ mod path_tests {
     use super::*;
 
     #[test]
-    fn bundled_interactive_duo_presets_are_usable() {
-        let items = builtin_presets();
-        assert_eq!(items.len(), 5);
-        assert_eq!(items.iter().filter(|i| i["kind"] == "template").count(), 1);
-        assert_eq!(items.iter().filter(|i| i["kind"] == "command").count(), 4);
-        assert!(items.iter().all(|i| i["builtin"] == true));
-
-        let template = items.iter().find(|i| i["kind"] == "template").unwrap();
-        let line = template["line"].as_str().unwrap();
-        let body = line.strip_prefix("<compose>:").unwrap();
-        assert!(perf::composition(body).is_some(), "invalid bundled scene template");
-
-        for command in items.iter().filter(|i| i["kind"] == "command") {
-            let line = command["lines"][0].as_str().unwrap();
-            assert!(perf::parse_line(line).is_some(), "invalid bundled command: {line}");
-        }
-    }
-    #[test]
     fn clean_user_path_strips_quotes_spaces_and_bidi_marks() {
         assert_eq!(
-            clean_user_path(r#" "D:\跑团\朝夜之馆 2760367610\工程\朝夜之馆\朝夜之馆.rgpj" "#),
-            r"D:\跑团\朝夜之馆 2760367610\工程\朝夜之馆\朝夜之馆.rgpj"
+            clean_user_path(r#" "D:\预览样例\剧场 2030\工程\剧场\剧场.rgpj" "#),
+            r"D:\预览样例\剧场 2030\工程\剧场\剧场.rgpj"
         );
         assert_eq!(
-            clean_user_path("\u{202a}“D:\\跑团\\朝夜之馆 2760367610\\工程.rgpj”\u{feff}"),
-            r"D:\跑团\朝夜之馆 2760367610\工程.rgpj"
+            clean_user_path("\u{202a}“D:\\预览样例\\剧场 2030\\工程.rgpj”\u{feff}"),
+            r"D:\预览样例\剧场 2030\工程.rgpj"
         );
-        assert_eq!(
-            clean_user_path("  'D:/a b/c.rgpj'  "),
-            "D:/a b/c.rgpj"
-        );
+        assert_eq!(clean_user_path("  'D:/a b/c.rgpj'  "), "D:/a b/c.rgpj");
     }
 
     #[test]
     fn rgpj_open_endpoint_accepts_quoted_chinese_path_with_spaces() {
         let base = std::env::temp_dir().join(format!("mw-rgpj-test-{}", std::process::id()));
-        let dir = base.join("跑团").join("朝夜之馆 2760367610").join("工程").join("朝夜之馆");
+        let dir = base
+            .join("跑团")
+            .join("朝夜之馆 2760367610")
+            .join("工程")
+            .join("朝夜之馆");
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("朝夜之馆.rgpj");
@@ -2736,6 +1541,7 @@ mod path_tests {
             frontend: base.clone(),
             projects: base.clone(),
             last: Mutex::new(None),
+            preview: Default::default(),
             asset_roots: Mutex::new(Vec::new()),
             source_files: Mutex::new(std::collections::HashSet::new()),
             search_roots: Vec::new(),
@@ -2744,13 +1550,21 @@ mod path_tests {
             started: Instant::now(),
         });
         let quoted = format!("\"{}\"", file.display());
-        let (_st, _ct, body) = route_post("/api/rgpj/open", json!({"path": quoted, "inspectOnly": true}), &app);
+        let (_st, _ct, body) = route_post(
+            "/api/rgpj/open",
+            json!({"path": quoted, "inspectOnly": true}),
+            &app,
+        );
         let res: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(res["ok"], true, "{res}");
         assert_eq!(res["episode"], "第一集");
 
         // 目录路径也能自动解析其中唯一 .rgpj
-        let (_st2, _ct2, body2) = route_post("/api/rgpj/open", json!({"path": format!("\"{}\"", dir.display()), "inspectOnly": true}), &app);
+        let (_st2, _ct2, body2) = route_post(
+            "/api/rgpj/open",
+            json!({"path": format!("\"{}\"", dir.display()), "inspectOnly": true}),
+            &app,
+        );
         let res2: Value = serde_json::from_slice(&body2).unwrap();
         assert_eq!(res2["ok"], true, "{res2}");
 
@@ -2769,6 +1583,7 @@ mod path_tests {
             frontend,
             projects: base.clone(),
             last: Mutex::new(Some(doc.clone())),
+            preview: Default::default(),
             asset_roots: Mutex::new(vec![base.clone()]),
             source_files: Mutex::new(std::collections::HashSet::new()),
             search_roots: Vec::new(),
@@ -2776,10 +1591,15 @@ mod path_tests {
             rgpj: Mutex::new(None),
             started: Instant::now(),
         });
-        let resolved = asset_target(&app, "./assets/icon.png").expect("内置 ./assets/icon.png 应能解析");
+        let resolved =
+            asset_target(&app, "./assets/icon.png").expect("内置 ./assets/icon.png 应能解析");
         assert!(resolved.is_file());
         let chk = relink::check(&app);
-        assert_eq!(chk["missing"].as_array().map(|a| a.len()), Some(0), "不应把内置图标判成缺失：{chk}");
+        assert_eq!(
+            chk["missing"].as_array().map(|a| a.len()),
+            Some(0),
+            "不应把内置图标判成缺失：{chk}"
+        );
         let _ = fs::remove_dir_all(&base);
     }
 }

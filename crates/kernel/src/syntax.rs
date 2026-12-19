@@ -39,6 +39,10 @@ static_re!(
     re_extension,
     r"^<(fx|camera|weather|prop|title|particle|curtain|transition|act|video|at|perf|compose|interactive)>:(.+)$"
 );
+static_re!(
+    re_interactive_cmd,
+    r"^<interactive:([A-Za-z][A-Za-z0-9_-]*)>(?::(.*))?$"
+);
 
 /// 解析 `<method>` 或 `<method=30>`。兼容 `default` 写法。
 pub fn parse_method(s: &str) -> EfResult<Option<MethodSpec>> {
@@ -141,6 +145,19 @@ fn parse_char_refs(s: &str) -> EfResult<Vec<CharacterRef>> {
     }
     if out.is_empty() {
         Err(EfError::new("E_CHAR", "空角色框"))
+    } else if out.len() > MAX_DYNAMIC_CHARACTERS {
+        // 原版回声工坊只有 Am1/Am2/Am3（超过 3 个报 2muchChara）；
+        // 摸工坊把同屏角色扩展到最多 10 个（Am1…Am10），仍按角色槽位逐人绘制，
+        // 不会把超出 3 人的角色偷换成常驻立绘。
+        Err(EfError::new(
+            "E_CHAR_MAX",
+            format!(
+                "一行最多 {} 个角色（支持 Am1–Am{} 槽位），收到 {} 个",
+                MAX_DYNAMIC_CHARACTERS,
+                MAX_DYNAMIC_CHARACTERS,
+                out.len()
+            ),
+        ))
     } else {
         Ok(out)
     }
@@ -356,31 +373,60 @@ pub fn parse_rgl_with_diags(text: &str) -> (Vec<Statement>, Diagnostics) {
     // 清除 UTF-8 BOM；行切分与原版一致（只去掉行尾 \n，空行保留）
     let lines = crate::echo_log::split_lines(text);
     for (idx, raw_line) in lines.into_iter().enumerate() {
-        let line_no = idx + 1;
-        let expanded = expand_sugar_line(raw_line);
-        let raw = expanded.trim_end_matches('\r').to_string();
-        // 原版视角：不 trim 行内空白
-        let echo = crate::echo_log::parse_line_section(&expanded);
-        let t = raw.trim();
-        let kind = match parse_line(t, &mut diag, line_no) {
-            Ok(k) => k,
-            Err(e) => {
-                diag.error(e.at(line_no));
-                // 出错的行保留为注释，保证行号不漂移（重要：结构键用绝对行号）
-                StatementKind::Comment {
-                    text: raw.clone(),
-                    section: None,
-                }
-            }
-        };
-        out.push(Statement {
-            line: line_no,
-            raw,
-            kind,
-            echo: Some(echo),
-        });
+        out.push(parse_script_line(raw_line, idx + 1, &mut diag));
     }
     (out, diag)
+}
+
+// 声音标签仅在角色头中有意义。正文、文字效果、星标及媒体路径原样保留。
+// 声音计划读原稿。这里只抽取排版所需的行，不能把音效当成视觉 method。
+pub(crate) fn sound_header(line: &str) -> Option<String> {
+    static_re!(directive, r"^<(?:全局\s*[:：]\s*(?:音效魔术|节奏音)\s*[=＝]|音效预设\s*[:：])[^<>]+>$");
+    static_re!(head, r"^(\[[^\]]+\])((?:<[^<>]+>)*)\\?[:：]");
+    static_re!(sound, r"<(?:音效魔术|节奏音)\s*[=＝][^<>]+>");
+    let t = line.trim();
+    if t.starts_with('<') && directive().is_match(t) {
+        return Some(format!("# {t}"));
+    }
+    if !t.starts_with('[') || !t.contains("音效魔术") && !t.contains("节奏音")
+        && !t.contains('：') && !t.contains("\\:") {
+        return None;
+    }
+    let caps = head().captures(t)?;
+    let tags = sound().replace_all(&caps[2], "");
+    let end = caps.get(0)?.end();
+    if tags.len() == caps[2].len() && t[..end].ends_with(':') && !t[..end].ends_with("\\:") {
+        return None;
+    }
+    Some(format!("{}{}:{}", &caps[1], tags, &t[end..]))
+}
+
+/// 全量与预览共用同一个行解析器，保留绝对行号、原版 section 和语法糖。
+pub(crate) fn parse_script_line(raw_line: &str, line_no: usize, diag: &mut Diagnostics) -> Statement {
+    let expanded = expand_sugar_line(raw_line);
+    let raw = expanded.trim_end_matches('\r').to_string();
+    // 原版视角：不 trim 行内空白
+    let visual = sound_header(&expanded);
+    let view = visual.as_deref().unwrap_or(&expanded);
+    let echo = crate::echo_log::parse_line_section(view);
+    let t = view.trim();
+    let kind = match parse_line(t, diag, line_no) {
+        Ok(k) => k,
+        Err(e) => {
+            diag.error(e.at(line_no));
+            // 出错的行保留为注释，保证行号不漂移（重要：结构键用绝对行号）
+            StatementKind::Comment {
+                text: raw.clone(),
+                section: None,
+            }
+        }
+    };
+    Statement {
+        line: line_no,
+        raw,
+        kind,
+        echo: Some(echo),
+    }
 }
 
 pub fn parse_rgl(text: &str) -> EfResult<Vec<Statement>> {
@@ -486,6 +532,20 @@ fn parse_line(t: &str, diag: &mut Diagnostics, line: usize) -> EfResult<Statemen
             target: rest.trim().to_string(),
         });
     }
+    // 互动指令归一化写法：<interactive:host>:host=甲,major=left；旧写法 <interactive>:mode=host,... 继续兼容。
+    if let Some(c) = re_interactive_cmd().captures(t) {
+        let sub = c.get(1).unwrap().as_str().trim();
+        let rest = c.get(2).map(|m| m.as_str().trim()).unwrap_or("");
+        let body = if rest.is_empty() {
+            sub.to_string()
+        } else {
+            format!("{sub},{rest}")
+        };
+        return Ok(StatementKind::Extension {
+            name: "interactive".to_string(),
+            body,
+        });
+    }
     // 摸工坊扩展命令：<fx> / <camera> / <weather> / <prop> / <title>
     // 以及演出扩展：<particle> / <curtain> / <transition> / <act> / <video> / <at> / <perf>（见 perf.rs）
     if let Some(c) = re_extension().captures(t) {
@@ -584,6 +644,24 @@ fn parse_line(t: &str, diag: &mut Diagnostics, line: usize) -> EfResult<Statemen
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sound_headers_keep_dialogue_and_line_numbers() {
+        let text = "<音效预设:夜巡=机器人 强度=80>\n<全局:音效魔术=夜巡>\n[小明]<音效魔术=牛头人><cross=3><节奏音=木鱼>:你好<w2w=2>{'@/试音.wav';*2}\n[小青]\\:照常\n[甲]：正文<音效魔术=机器人>在此";
+        let stmts = parse_rgl(text).unwrap();
+        assert_eq!(stmts.len(), 5);
+        assert_eq!(stmts[2].line, 3);
+        assert_eq!(stmts[2].raw, text.lines().nth(2).unwrap());
+        let plain = parse_rgl("[小明]<cross=3>:你好<w2w=2>{'@/试音.wav';*2}").unwrap();
+        assert_eq!(stmts[2].kind, plain[0].kind);
+        assert_eq!(stmts[2].echo, plain[0].echo);
+        assert_eq!(stmts[3].kind, parse_rgl("[小青]:照常").unwrap()[0].kind);
+        let sound = &crate::echo_log::sound_paths(text)[0];
+        assert_eq!(&text[sound.span.clone()], "@/试音.wav");
+        assert!(matches!(&stmts[4].kind, StatementKind::Dialog {text, ..} if text == "正文<音效魔术=机器人>在此"));
+        let log = crate::rgpj::log_struct(text).unwrap();
+        assert!(log["2"]["content"].as_str().unwrap().contains(&stmts[2].raw));
+    }
 
     #[test]
     fn parse_basic_dialog() {
@@ -692,4 +770,47 @@ mod tests {
             vec![1, 2, 3]
         );
     }
+
+    #[test]
+    fn up_to_ten_characters_are_accepted_and_eleven_rejected() {
+        let (stmts, diag) = parse_rgl_with_diags("[甲,乙,丙,丁,戊,己,庚,辛,壬,癸]:十人同屏");
+        assert!(
+            !diag.errors.iter().any(|e| e.code == "E_CHAR_MAX"),
+            "10 个角色应被接受：{:?}",
+            diag.errors
+        );
+        match &stmts[0].kind {
+            StatementKind::Dialog { characters, .. } => assert_eq!(characters.len(), 10),
+            other => panic!("应为对话语句：{other:?}"),
+        }
+        let (_, diag) = parse_rgl_with_diags("[甲,乙,丙,丁,戊,己,庚,辛,壬,癸,子]:超员");
+        assert!(
+            diag.errors.iter().any(|e| e.code == "E_CHAR_MAX"),
+            "超过 10 个角色应报 E_CHAR_MAX：{:?}",
+            diag.errors
+        );
+    }
+    #[test]
+    fn interactive_named_subcommand_syntax() {
+        for (line, want) in [
+            ("<interactive:turn>:weaken=dim", "turn,weaken=dim"),
+            ("<interactive:host>:host=甲,major=left", "host,host=甲,major=left"),
+            ("<interactive:mirror>:side=left,flip=1", "mirror,side=left,flip=1"),
+            ("<interactive:clear>:", "clear"),
+            ("<interactive:off>:", "off"),
+        ] {
+            let stmt = parse_script_line(line, 1, &mut Diagnostics::default());
+            match stmt.kind {
+                StatementKind::Extension { name, body } => {
+                    assert_eq!(name, "interactive");
+                    assert_eq!(body, want, "{line}");
+                }
+                other => panic!("{line} 应为 interactive 扩展，实际 {other:?}"),
+            }
+        }
+        // 旧写法继续兼容
+        let old = parse_script_line("<interactive>:mode=host,host=甲", 1, &mut Diagnostics::default());
+        assert!(matches!(old.kind, StatementKind::Extension { ref name, ref body } if name == "interactive" && body == "mode=host,host=甲"));
+    }
+
 }

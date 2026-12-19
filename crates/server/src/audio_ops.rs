@@ -22,9 +22,9 @@ pub fn sha1(data: &[u8]) -> [u8; 20] {
         msg.push(0);
     }
     msg.extend_from_slice(&bit_len.to_be_bytes());
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut w = [0u32; 80];
-        for (i, word) in chunk.chunks_exact(4).enumerate() {
+        for (i, word) in chunk.as_chunks::<4>().0.iter().enumerate() {
             w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
         }
         for i in 16..80 {
@@ -87,9 +87,9 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
         msg.push(0);
     }
     msg.extend_from_slice(&bit_len.to_be_bytes());
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
-        for (i, word) in chunk.chunks_exact(4).enumerate() {
+        for (i, word) in chunk.as_chunks::<4>().0.iter().enumerate() {
             w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
         }
         for i in 16..64 {
@@ -269,10 +269,29 @@ impl HttpClient for CurlHttpClient {
         headers: &[(&str, &str)],
         body: Option<&[u8]>,
     ) -> Result<HttpResponse, String> {
+        curl_request_with_timeout(method, url, headers, body, 25)
+    }
+}
+
+/// 发送 HTTP 请求并指定超时秒数。AI 接口（推理模型）耗时可能超过 TTS 的 25 秒。
+pub fn curl_request_with_timeout(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+    timeout_secs: u32,
+) -> Result<HttpResponse, String> {
         let mut config = format!(
-            "url = \"{}\"\nrequest = \"{}\"\nsilent\nshow-error\nmax-time = 25\nwrite-out = \"\\n%{{http_code}}\"\n",
+            r#"url = "{}"
+request = "{}"
+silent
+show-error
+max-time = {}
+write-out = "\n%{{http_code}}"
+"#,
             escape_curl_str(url),
-            escape_curl_str(method)
+            escape_curl_str(method),
+            timeout_secs.max(1)
         );
         for (k, v) in headers {
             config.push_str(&format!(
@@ -348,7 +367,6 @@ impl HttpClient for CurlHttpClient {
             status,
             body: out.stdout[..pos].to_vec(),
         })
-    }
 }
 
 fn escape_curl_str(s: &str) -> String {
@@ -544,12 +562,12 @@ pub fn parse_wav(bytes: &[u8]) -> Result<PcmAudio, String> {
     let mut interleaved_i16 = Vec::new();
     match (audio_format, bits_per_sample) {
         (1, 16) => {
-            for ch in data.chunks_exact(2) {
+            for ch in data.as_chunks::<2>().0 {
                 interleaved_i16.push(i16::from_le_bytes([ch[0], ch[1]]));
             }
         }
         (3, 32) => {
-            for ch in data.chunks_exact(4) {
+            for ch in data.as_chunks::<4>().0 {
                 let f = f32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]);
                 let s = (f.clamp(-1.0, 1.0) * 32767.0).round() as i16;
                 interleaved_i16.push(s);

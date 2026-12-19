@@ -14,37 +14,75 @@
     }
   };
   try {
-    const {doc,timeline:tl,summary,plan:p,biaSize,heartGap,biaFont,heartPic,heartShape}=await send('snapshot');
-    const {S,Stage,Sound}=MW, warnings=new Set(), clips=[], active=new WeakMap();
+    // 只允许在领取快照前重载一次，绝不重复提交帧。
+    if(!window.MW?.segAt||!MW.Stage?.movieFrame||!MW.Rules?.init){
+      if(!sessionStorage.getItem('movieBootRetry')){sessionStorage.setItem('movieBootRetry','1');location.reload();return;}
+      throw Error('离线绘制脚本未完整加载，请检查 core.js、stage.js 和规则模块');
+    }
+    const {doc:snapshot,timeline:tl,summary,plan:p,biaSize,heartGap,biaFont,heartPic,heartShape,rulesRevision}=await send('snapshot');
+    const doc=MW.SoundMagic.restore(snapshot);
+    await MW.Rules.init(undefined,{revision:rulesRevision});
+    const {S,Stage,Sound,StageDomain}=MW, warnings=new Set(), clips=[], active=new WeakMap();
     const asset=MW.assetURL;
     MW.movieURL=url=>String(url).replace(/^\/api\/asset\?path=/,'/api/asset?key='+secret+'&path=');
     MW.assetURL=key=>MW.movieURL(asset(key));
-    Object.assign(S,{doc,tl,summary,time:p.start,sound:false,tts:false,movieAlpha:!!p.alpha});
+    Object.assign(S,{doc,tl,summary,time:p.start,sound:false,tts:false,movieAlpha:!!p.alpha,movieLayers:p.layers||null});
     if(biaSize)MW.Preferences.current.biaSize=biaSize;
     if(heartGap)MW.Preferences.current.heartGap=heartGap;
     if(biaFont!=null)MW.Preferences.current.biaFont=biaFont;
     if(heartPic!=null)MW.Preferences.current.heartPic=heartPic;
     if(heartShape)MW.Preferences.current.heartShape=heartShape;
-    Stage.init();await document.fonts.ready;
+    const lookup=async(route,data)=>{
+      const r=await fetch(route,{method:'POST',headers:{'X-Movie':secret,'X-Sequence':'0'},body:JSON.stringify(data)});
+      const result=await r.json();
+      if(!r.ok||result.ok===false)throw Error('出片素材查询失败：'+data.path);
+      return result;
+    };
+    MW.api.assetFrames=path=>lookup('/api/asset/frames',{path});
+    MW.api.audioEnvelope=(path,fps,tick)=>lookup('/api/audio/envelope',{path,fps,tick});
+    Stage.init();await document.fonts.load('28px "Source Han Sans CN"');await document.fonts.ready;
     const dest=document.createElement('canvas');dest.width=p.width;dest.height=p.height;
     const useAlpha=!!p.alpha;
+    const matte=p.format==='matte';
     const surface=document.getElementById('stageCanvas'),g=dest.getContext('2d',{alpha:useAlpha});
     g.imageSmoothingQuality='high';
-    const png=p.format==='png'||p.format==='mov'||!!p.alphaexp;
+    const png=p.format==='png'||p.format==='mov'||matte||!!p.alphaexp;
+    // MP4 黑白蒙版：先在透明画布上渲染选中图层，再把 alpha 烘成「黑底白剪影」不透明帧。
+    // 输出 H.264/yuv420p MP4，体积远小于 ProRes 4444 MOV。
+    const matteMask=matte?document.createElement('canvas'):null;
+    const matteCut=matte?document.createElement('canvas'):null;
+    if(matteMask){matteMask.width=p.width;matteMask.height=p.height;matteCut.width=p.width;matteCut.height=p.height;}
+    const matteCtx=matteMask?matteMask.getContext('2d'):null;
+    const cutCtx=matteCut?matteCut.getContext('2d'):null;
     let batch=[];
     if(!p.audioOnly){
       for(let t=p.start;t<p.end;t++){
         S.time=t;
-        const used=await Stage.movieFrame(surface,t,{transparent:useAlpha});
+        const used=await Stage.movieFrame(surface,t,{transparent:useAlpha,layers:p.layers||null});
         for(const rec of used){
           const a=rec.movieAudio,prev=active.get(rec);
           if(!p.audio||!a?.volume)continue;
-          if(prev&&prev.end===t&&prev.rate===a.rate&&prev.volume===a.volume&&Math.abs(prev.elapsed+(t-prev.start)*a.rate/tl.fps-a.elapsed)<.001){prev.end++;continue;}
+          if(prev&&prev.end===t&&prev.from===a.from&&prev.loop===a.loop&&prev.url===a.url&&
+             prev.rate===a.rate&&prev.volume===a.volume&&Math.abs(prev.elapsed+(t-prev.start)*a.rate/tl.fps-a.elapsed)<.001){prev.end++;continue;}
           const clip={...a,start:t,end:t+1,video:!!rec.el.videoWidth};active.set(rec,clip);clips.push(clip);
         }
         g.clearRect(0,0,p.width,p.height);
         g.drawImage(surface,0,0,p.width,p.height);
-        const blob=await new Promise(resolve=>dest.toBlob(resolve,png?'image/png':'image/jpeg',.975));
+        let blob;
+        if(matte){
+          // 白底 + 选中图层 alpha 得白色剪影，再铺到黑底。
+          cutCtx.globalCompositeOperation='source-over';
+          cutCtx.clearRect(0,0,p.width,p.height);
+          cutCtx.fillStyle='#ffffff'; cutCtx.fillRect(0,0,p.width,p.height);
+          cutCtx.globalCompositeOperation='destination-in';
+          cutCtx.drawImage(dest,0,0);
+          cutCtx.globalCompositeOperation='source-over';
+          matteCtx.fillStyle='#000000'; matteCtx.fillRect(0,0,p.width,p.height);
+          matteCtx.drawImage(matteCut,0,0);
+          blob=await new Promise(resolve=>matteMask.toBlob(resolve,'image/png'));
+        }else{
+          blob=await new Promise(resolve=>dest.toBlob(resolve,png?'image/png':'image/jpeg',.975));
+        }
         if(!blob)throw Error('浏览器未返回画面');batch.push(blob);
         if(batch.length>=8||t===p.end-1||batch.reduce((n,b)=>n+b.size,0)>24000000){await send('frames/'+batch.length,new Blob(batch));batch=[];}
       }
@@ -52,6 +90,14 @@
     if(p.audio){
       await send('mix');
       // 同一对白被并行效果切片时不重放；跨区间截取保持音频原偏移。
+      // 作品轨按绝对时间混音，纯音频和视频导出共享。片段裁切不重启淡入。
+      for(const c of tl.cues){
+        if(c.muted||!['global.music','global.video'].includes(c.id))continue;
+        const timing=StageDomain.mediaTiming(c.params);
+        if(!timing.volume)continue;
+        const src=c.params.src, url=MW.movieURL(Stage.videoURL(src));
+        clips.push({...timing,src,url,video:c.kind==='video',start:c.start,end:c.start+c.frames});
+      }
       let music=null;
       for(const seg of tl.segments){
         if(!seg.frames)continue;
@@ -64,7 +110,7 @@
         if(seg.start!==(seg.stmtStart??seg.start))continue;
         for(const c of Sound.tracks(seg)){
           const start=seg.start+c.delay,end=seg.stmtEnd||seg.end;
-          if(end>start)clips.push({src:c.name,url:Sound.assetURLFor(c.name),start,end,volume:1,voice:c.voice});
+          if(end>start)clips.push({src:c.name,url:Sound.trackURL(c),start,end,volume:1,voice:c.voice,magic:c.magic});
         }
       }
       const rate=48000,total=Math.round(p.frames*rate/p.fps),cache=new Map();
@@ -97,12 +143,24 @@
         while(next<cues.length&&sample(cues[next].start)<i+count)running.push(cues[next++]);
         for(const c of running){
           const from=Math.max(i,sample(c.start)),until=Math.min(i+count,sample(c.end));if(until<=from)continue;
-          const buf=await load(c);if(!buf)continue;
+          const generated=MW.SoundMagic.generated(c.magic);
+          const buf=generated?null:await load(c);if(!buf&&!generated)continue;
+          if(c.magic){
+            const source=ctx.createBufferSource();
+            source.buffer=MW.SoundMagic.render(ctx,c.magic,buf,from-sample(c.start),until-from);
+            source.connect(ctx.destination);source.start((from-i)/rate);continue;
+          }
           const speed=c.rate||1,origin=c.from||0,age=(c.elapsed||0)+(from-sample(c.start))*speed/rate;
-          if(origin>=buf.duration)continue;
-          const offset=origin+(c.loop?age%(buf.duration-origin):age);if(offset>=buf.duration)continue;
+          const offset=StageDomain.mediaOffset(origin,age,buf.duration,c.loop);
+          if(offset>=buf.duration)continue;
           const source=ctx.createBufferSource(),amp=ctx.createGain();source.buffer=buf;source.playbackRate.value=speed;
           source.loop=!!c.loop;source.loopStart=origin;source.loopEnd=buf.duration; amp.gain.value=c.volume;
+          if(c.fadeIn||c.fadeOut){
+            const a=sample(c.start),b=sample(c.end),d=Math.round((c.fadeIn||0)*rate/p.fps),e=Math.round((c.fadeOut||0)*rate/p.fps);
+            const level=t=>StageDomain.mediaGain(c.volume,t-a,b-a,d,e);
+            amp.gain.setValueAtTime(level(from),(from-i)/rate);
+            for(const t of [a+d,b-e,until])if(t>from&&t<=until)amp.gain.linearRampToValueAtTime(level(t),(t-i)/rate);
+          }
           source.connect(amp).connect(ctx.destination);source.start((from-i)/rate,offset);source.stop((until-i)/rate);
         }
         const out=await ctx.startRendering(),left=out.getChannelData(0),right=out.getChannelData(1),pcm=new Float32Array(count*2);

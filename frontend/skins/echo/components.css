@@ -155,29 +155,27 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus {
 
 /* ---------- AVG 类型标签：回声工坊的实心色块标签 ----------
    亮色：底 = 标签色；深色：底 #1d1d1d、字 = 标签色（三种太深的标签改成实心底，见 tokens.css）。 */
-body[data-mode="avg"] #avgBlocks .avg-blk .hd .kind { border-radius: var(--r-1); font-weight: var(--fw-bold); }
-body[data-mode="avg"] #avgBlocks .avg-blk.kind-dialog .hd .kind { background: var(--ec-lbl-dialog-bg); color: var(--ec-lbl-dialog-fg); }
-body[data-mode="avg"] #avgBlocks .avg-blk.kind-narration .hd .kind { background: var(--ec-lbl-narration-bg); color: var(--ec-lbl-narration-fg); }
-body[data-mode="avg"] #avgBlocks .avg-blk.kind-scene .hd .kind { background: var(--ec-lbl-scene-bg); color: var(--ec-lbl-scene-fg); }
-body[data-mode="avg"] #avgBlocks .avg-blk.kind-perf .hd .kind { background: var(--ec-lbl-perf-bg); color: var(--ec-lbl-perf-fg); }
-body[data-mode="avg"] #avgBlocks .avg-blk.kind-logic .hd .kind { background: var(--ec-lbl-logic-bg); color: var(--ec-lbl-logic-fg); }
-body[data-mode="avg"] #avgBlocks .avg-blk.kind-music .hd .kind { background: var(--ec-lbl-music-bg); color: var(--ec-lbl-music-fg); }
-body[data-mode="avg"] #avgBlocks .avg-blk.kind-sfx .hd .kind { background: var(--ec-lbl-sfx-bg); color: var(--ec-lbl-sfx-fg); }
-body[data-mode="avg"] #avgBlocks .avg-blk.kind-bg .hd .kind { background: var(--ec-lbl-bg-bg); color: var(--ec-lbl-bg-fg); }
-body[data-mode="avg"] #avgBlocks .avg-blk.kind-fx .hd .kind { background: var(--ec-lbl-fx-bg); color: var(--ec-lbl-fx-fg); }
-body[data-mode="avg"] #avgBlocks .avg-blk.kind-title .hd .kind { background: var(--ec-lbl-title-bg); color: var(--ec-lbl-title-fg); }
-body[data-mode="avg"] #avgBlocks .avg-blk.kind-dice .hd .kind { background: var(--ec-lbl-dice-bg); color: var(--ec-lbl-dice-fg); }
-body[data-mode="avg"] #avgBlocks .avg-blk.kind-note .hd .kind { background: var(--ec-lbl-note-bg); color: var(--ec-lbl-note-fg); }
-body[data-mode="avg"] #avgBlocks .avg-blk.kind-extend .hd .kind { background: var(--ec-lbl-extend-bg); color: var(--ec-lbl-extend-fg); }
-body[data-mode="avg"] #avgBlocks .avg-blk.kind-raw .hd .kind { background: var(--ec-lbl-raw-bg); color: var(--ec-lbl-raw-fg); }
+.mw-card .hd .kind { border-radius: var(--r-1); font-weight: var(--fw-bold); }
+.mw-card.kind-dialog .hd .kind { background: var(--ec-lbl-dialog-bg); color: var(--ec-lbl-dialog-fg); }
+.mw-card.kind-narration .hd .kind { background: var(--ec-lbl-narration-bg); color: var(--ec-lbl-narration-fg); }
+.mw-card.kind-scene .hd .kind { background: var(--ec-lbl-scene-bg); color: var(--ec-lbl-scene-fg); }
+.mw-card.kind-perf .hd .kind { background: var(--ec-lbl-perf-bg); color: var(--ec-lbl-perf-fg); }
+.mw-card.kind-logic .hd .kind { background: var(--ec-lbl-logic-bg); color: var(--ec-lbl-logic-fg); }
+.mw-card.kind-music .hd .kind { background: var(--ec-lbl-music-bg); color: var(--ec-lbl-music-fg); }
+.mw-card.kind-sfx .hd .kind { background: var(--ec-lbl-sfx-bg); color: var(--ec-lbl-sfx-fg); }
+.mw-card.kind-bg .hd .kind { background: var(--ec-lbl-bg-bg); color: var(--ec-lbl-bg-fg); }
+.mw-card.kind-fx .hd .kind { background: var(--ec-lbl-fx-bg); color: var(--ec-lbl-fx-fg); }
+.mw-card.kind-title .hd .kind { background: var(--ec-lbl-title-bg); color: var(--ec-lbl-title-fg); }
+.mw-card.kind-dice .hd .kind { background: var(--ec-lbl-dice-bg); color: var(--ec-lbl-dice-fg); }
+.mw-card.kind-note .hd .kind { background: var(--ec-lbl-note-bg); color: var(--ec-lbl-note-fg); }
+.mw-card.kind-extend .hd .kind { background: var(--ec-lbl-extend-bg); color: var(--ec-lbl-extend-fg); }
+.mw-card.kind-raw .hd .kind { background: var(--ec-lbl-raw-bg); color: var(--ec-lbl-raw-fg); }
 /* 选中页签上的关闭 × 跟着白字走 */
 body[data-mode="avg"] #avgBlocks .avg-tab.active .avg-tab-x { color: var(--fg-on-accent); }
 body[data-mode="avg"] #avgBlocks .avg-tab.active .avg-tab-x:hover { color: var(--fg-on-accent); background: var(--rail-hover); }
 
 /* ---------- 时间轴片段：标签色很亮，应用自带的「58% 标签色 + 前景」当字用不够深，改用正文色 ----------
    片段的底色、左边的实心条仍然用标签色。 */
-body[data-mode="avg"] #avgTimeline .avg-clip { color: var(--fg-1); }
-body[data-mode="avg"] #avgTimeline .avg-clip.selected { color: var(--ec-on-selected); }
 
 /* ---------- 朗读时长提示：警告态用文字版的警告色 ---------- */
 #avgBlocks .sw-meter.warn { color: var(--warn-ink); background: var(--warn-soft); }
@@ -297,4 +295,9 @@ body[data-mode="normal"] .rgl-popup .rgl-head { background: var(--ec-n-head-bg);
   .topbar #mcpBtn,
   .topbar .top-actions .sep { display: none; }
 }
+
+/* 专业模式与 AVG 共用同一套卡片分类色（含备注/扩展/原文） */
+.mw-card.kind-note { --k: var(--ec-lbl-note-bg); }
+.mw-card.kind-extend { --k: var(--ec-lbl-extend-bg); }
+.mw-card.kind-raw { --k: var(--ec-lbl-raw-bg); }
 }

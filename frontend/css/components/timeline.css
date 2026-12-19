@@ -103,6 +103,9 @@
   box-shadow: 0 0 0 2px var(--focus);
 }
 .clip.dialog.selected { border-left-color: var(--accent); }
+.clip.tl-cut-sel {
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 4px var(--focus);
+}
 
 .clip .cl-tag {
   font-family: var(--font-mono);
@@ -132,6 +135,14 @@
   content: "";
   background: currentColor;       /* 跟随当前片段文字色 */
 }
+
+.clip .trim.trim-l::after {
+  left: 2px;
+  right: auto;
+}
+
+.tl-drop-line { background: var(--accent); }
+.tl-lane.tl-drop-target { background: var(--accent-soft); }
 .clip:hover .trim,
 .clip.selected .trim { opacity: 1; }
 
@@ -184,6 +195,59 @@
 .lane-label.trk-muted > span:first-of-type { opacity: .5; text-decoration: line-through; }
 .clip.trk-muted { opacity: .32; }
 .clip.trk-locked { cursor: not-allowed; }
+
+/* ---------- 图层轴：只看此层 / 辅助层隐藏 ---------- */
+#tlLayerMode { max-width: 112px; }
+.layer-ctl { flex: none; display: inline-flex; gap: 2px; }
+.layer-ctl button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--r-1);
+  background: transparent; color: var(--fg-3); cursor: pointer;
+}
+.layer-ctl button svg { width: 13px; height: 13px; }
+.layer-ctl button:hover { background: var(--hover); color: var(--fg-1); }
+.layer-ctl .layer-focus.on { color: var(--accent); }
+.lane-label[data-layer-key] { cursor: pointer; }
+.lane-label.layer-focused {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.lane-label.layer-focused > span:first-of-type { font-weight: 600; }
+
+/* ---------- 层级轨道：父行/分组行/展开箭头 ---------- */
+.lane-group-label {
+  color: var(--fg-1);
+  font-weight: 600;
+}
+.lane-group-label:hover { background: var(--hover); }
+.lane-group-label .tl-caret { color: var(--fg-3); }
+.lane-group-label .tl-caret svg { transition: transform var(--dur-fast) var(--ease-out); }
+.lane-group-label .tl-caret.open svg { transform: rotate(90deg); }
+.lane-group-label .count {
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-3);
+  flex: none;
+}
+.lane-root-label {
+  background: color-mix(in srgb, var(--fg-1) 3.5%, transparent);
+}
+.lane-root-label > span:first-of-type { font-weight: 600; }
+.tl-group-row {
+  background-color: color-mix(in srgb, var(--fg-1) 3%, transparent);
+}
+.tl-group-row:hover {
+  background-color: var(--hover);
+}
+.tl-root-lane {
+  background-color: color-mix(in srgb, var(--fg-1) 2.5%, transparent);
+}
+.tl-group-hint {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+  font-style: italic;
+}
 
 }
 @layer components {

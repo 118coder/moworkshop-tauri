@@ -837,7 +837,8 @@ body[data-mode="normal"] .workspace {
 }
 
 .en-row .val.num {
-  justify-content: flex-end;
+  justify-content: flex-start;
+  text-align: left;
 }
 
 .en-row .mini {
@@ -1224,4 +1225,15 @@ body[data-mode="normal"] .en-dlg .en-dlg-azure {
 }
 .en-xtitle { min-width: 0; white-space: nowrap; }
 .en-xhint { white-space: nowrap; }
+
+/* 视频素材页：复用其它媒体页的卡片网格 / 右栏预览 / 底栏布局 */
+.en-video-card .body video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.en-video-card .en-video-meta { margin-left: auto; flex: none; }
+.en-video-card .en-video-play { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; transform: translate(-50%, -50%); display: grid; place-items: center; pointer-events: none; }
+.en-video-card .en-video-play svg { width: 15px; height: 15px; }
+.en-video-canvas .cv-viewport { display: flex; align-items: center; justify-content: center; }
+.en-video-preview { width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+}
+@layer structure {
+  .en-left-tools .echo-ico { width: 16px; height: 16px; }
 }

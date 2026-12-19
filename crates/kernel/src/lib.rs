@@ -1,6 +1,7 @@
 //! 摸工坊内核：剧本语法 → 场景编译 → 时间轴 → 导出。
 //! 前端（浏览器）与服务端（HTTP）共享同一份编译产物，避免预览与出片不一致。
 pub mod boardcast;
+pub mod domain;
 pub mod echo_log;
 pub mod error;
 pub mod export;
@@ -16,6 +17,7 @@ pub mod project;
 pub mod render;
 pub mod rgpj;
 pub mod richtext;
+pub mod rules;
 pub mod smart;
 pub mod snippets;
 pub mod syntax;
@@ -83,14 +85,13 @@ pub fn summary(b: &Build) -> Value {
         if resolved.is_none() && m.media_type == "GroupedAnimation" {
             if let Some(arr) = m.args.get("subanimation_list").and_then(|v| v.as_array()) {
                 for item in arr {
-                    let cname = item
-                        .as_str()
-                        .unwrap_or("")
-                        .trim()
-                        .trim_start_matches('$');
+                    let cname = item.as_str().unwrap_or("").trim().trim_start_matches('$');
                     if let Some(sub) = b.project.media.iter().find(|x| x.name == cname) {
                         if let Some(sfp) = sub.s("filepath").or_else(|| sub.s("image")) {
-                            if !sfp.is_empty() && !sfp.eq_ignore_ascii_case("none") && !sfp.eq_ignore_ascii_case("empty") {
+                            if !sfp.is_empty()
+                                && !sfp.eq_ignore_ascii_case("none")
+                                && !sfp.eq_ignore_ascii_case("empty")
+                            {
                                 resolved = Some(sfp.to_string());
                                 break;
                             }

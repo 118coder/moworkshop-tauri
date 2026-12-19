@@ -137,14 +137,16 @@
     time: 0, playing: false, speed: 1, loop: false,
     sound: localStorage.getItem('mw.sound') !== '0', volume: Number(localStorage.getItem('mw.volume') || 0.7),
     tts: localStorage.getItem('mw.tts') === '1',   // 对白语音朗读（浏览器 SpeechSynthesis），默认关，避免突然出声
-    view: { grid: false, safe: false, subtitles: false, full: false, quality: 'preview', zoom: 1 },
+    view: { grid: false, safe: false, subtitles: false, full: false, quality: 'preview', zoom: 1, coords: true, inspect: true, snap: true },
     ui: {
-      libTab: 'cast', inspTab: 'content', dock: 'script',
+      libTab: 'cast', inspTab: 'content', dock: 'script', issuePanel: false,
       dockH: 196, tlH: 238, timelineMode: 'normal', focusInsp: false,
       snap: true, ripple: false, filterIssues: false, search: '',
       compileBusy: false, compileMs: 0, compileError: null,
       dirty: false, saving: false, lastSaved: 0, saveError: null,
       previewDoc: false,        // true = 舞台上现在是演出台的示例画面，不是用户的工程
+      libPick: null,            // 素材箱当前选中的素材：右键时间轴片段时「从素材箱中替换」
+      pendingScriptReveal: '',  // 普通模式选中剧本后，AVG 剧本树只在该时机自动展开/定位
       assistantOpen: false, startedAt: Date.now(),
     },
     undo: [], redo: [],
@@ -158,36 +160,21 @@
   }
   // 演出台的「示例画面」只是临时换上来看的：这时候绝不能把示例当成用户的工程存盘或导出
   const WRITE_API = /^\/api\/(project\/(save|pack|delete)|rgpj\/save|export|import|rename|remap|fix|video-to-mp4|movie|encode|frame-manifest)\b/;
-  async function request(path, body, timeout = 20000) {
-    if (MW.Atelier?.practicing && /^\/api\/(?:rgpj\/(?:save|open)|episodes|project\/(?:delete|load)|workshop\/(?:publish|apply|delete)|perf\/(?:save|delete))/.test(path)) throw Error('当前是练习副本，先结束练习并另存后再执行');
-    if (S.ui.previewDoc && WRITE_API.test(path)) {
-      const err = new Error('正在看示例画面，不能保存或导出。先切回「我的画面」');
-      err.status = 409;
-      throw err;
-    }
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeout);
-    try {
-      const res = await fetch(baseURL() + path, {
-        method: body === undefined ? 'GET' : 'POST',
-        headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: ctrl.signal,
-      });
-      const text = await res.text();
-      let json;
-      try { json = text ? JSON.parse(text) : {}; } catch { throw new Error(`服务返回了非 JSON（HTTP ${res.status}）`); }
-      if (!res.ok || json.ok === false) {
-        const err = new Error((json.error && (json.error.message || json.error.code)) || `HTTP ${res.status}`);
-        err.payload = json; err.status = res.status;
+  const http = MW.Infra.createHttp({
+    baseURL,
+    guard(path) {
+      if (MW.Atelier?.practicing && /^\/api\/(?:rgpj\/(?:save|open)|episodes|project\/(?:delete|load)|workshop\/(?:publish|apply|delete)|perf\/(?:save|delete))/.test(path)) throw Error('当前是练习副本，先结束练习并另存后再执行');
+      if (S.ui.previewDoc && WRITE_API.test(path)) {
+        const err = new Error('正在看示例画面，不能保存或导出。先切回「我的画面」');
+        err.status = 409;
         throw err;
       }
-      return json;
-    } finally { clearTimeout(timer); }
-  }
+    },
+  });
+  const request = http.request;
   // 回声角色表的 SpeechRate 是合成语音的相对调节量，不是每分钟字数。
   // 普通摸工坊工程仍沿用绝对字速；回声手工定时、配音时长、行覆盖优先。
-  MW.echoCast = (doc = S.doc) => doc?.meta?.author === '回声工坊工程' || (doc === S.doc && S.source?.kind === 'rgpj');
+  MW.echoCast = (doc = S.doc) => doc?.overrides?.global?.echoTiming ?? (doc?.meta?.author === '回声工坊工程' || (doc === S.doc && S.source?.kind === 'rgpj'));
   function timingInput(doc) {
     // 标准导入由内核统一校时，避免打开大工程重复编译。仅保留手改作者后的来源兜底。
     if (doc?.meta?.author === '回声工坊工程' || !MW.echoCast(doc) || !doc.chars) return doc;
@@ -208,15 +195,15 @@
     return affected?{...doc,chars:lines.join('\n')}:doc;
   }
   const exportRaw=(doc,format,compat,forceSplitClip)=>request('/api/export',{doc,format,compat:!!compat,forceSplitClip:!!forceSplitClip,...MW.Preferences.rules()},30000);
-  async function compileForPreview(doc){
-    // /compile 同时保存刷新页面时的快照，它始终只接收原稿。校时副本经只读接口取时间线。
+  async function compileForPreview(doc,previewOptions){
+    // 新服务解析原稿。旧服务仅在编译副本中拆出声音头，刷新时还原。
     const adjusted=S.ui.previewDoc?doc:timingInput(doc);
-    const [r,preview]=await Promise.all([request('/api/compile',{doc,...MW.Preferences.rules()},30000),adjusted!==doc&&exportRaw(adjusted,'json')]);
+    const [r,preview]=await Promise.all([request('/api/compile',{doc:MW.SoundMagic.compatible(doc,true),...MW.Preferences.rules(),preview:adjusted===doc&&!S.ui.previewDoc?previewOptions:undefined},30000),adjusted!==doc&&exportRaw(MW.SoundMagic.compatible(adjusted),'json')]);
     if(preview){r.timeline=JSON.parse(preview.content).timeline;r.summary.stats=r.timeline.stats;}
     return r;
   }
   async function exportDoc(doc,format,compat,forceSplitClip){
-    const adjusted=/^(srt|csv|manifest|xml|premiere|json)$/.test(format)?timingInput(doc):doc;
+    const adjusted=/^(srt|csv|manifest|xml|premiere|json)$/.test(format)?MW.SoundMagic.compatible(timingInput(doc)):doc;
     if(adjusted===doc||format!=='json')return exportRaw(adjusted,format,compat,forceSplitClip);
     const [source,proof]=await Promise.all([exportRaw(doc,format,compat,forceSplitClip),exportRaw(adjusted,format,compat,forceSplitClip)]);
     const obj=JSON.parse(source.content);obj.timeline=JSON.parse(proof.content).timeline;
@@ -225,7 +212,7 @@
   }
   const API = (MW.api = {
     health: () => request('/api/health', undefined, 5000),
-    bootstrap: () => request('/api/bootstrap'),
+    bootstrap: () => request('/api/bootstrap').then(r=>({...r,doc:MW.SoundMagic.restore(r.doc)})),
     compile: compileForPreview,
     save: (name, doc, mediaSource) => request('/api/project/save', { name, doc, mediaSource }, 30000),
     load: (name) => request('/api/project/load?name=' + encodeURIComponent(name), undefined, 15000),
@@ -253,7 +240,7 @@
     movie: (action, data) => request('/api/movie', typeof data==='string' ? {action,id:data} : {
       action, source:S.source?.path, options:{
         ...data,
-        doc:timingInput(S.doc),
+        doc:MW.SoundMagic.compatible(timingInput(S.doc),true),
         ...MW.Preferences.rules(),
         biaSize:MW.Preferences.current.biaSize,
         heartGap:MW.Preferences.current.heartGap,
@@ -346,7 +333,10 @@
     if (!key) return '';
     let k = String(key).trim();
     if (!k || MW.isBuiltinMedia(k)) return '';
-    if (/^char:/i.test(k)) k = k.slice(5);
+    // 程序化背景、内置配乐/音效与内置音色不是磁盘图片，不能拼成 portraits/*.png。
+    if (/^(?:bg|bgm|sfx|tone):/i.test(k)) return /^(?:bgm|sfx):/i.test(k) ? (MW.builtinAudioURL?.(k) || '') : '';
+    if (/^(?:音乐_|音效_)/.test(k)) return MW.builtinAudioURL?.(k) || '';
+    if (/^char:/i.test(k)) { k = k.slice(5); if (k === 'liu' || k === 'cui') k += '-normal'; }
     // 「读取剧集」也会暂时让服务登记另一本工程，正在排练的 @/ 素材仍应来自当前工程。
     if(k.startsWith('@/') && S.source?.path){
       const file = S.source.path.replace(/\\/g,'/');
@@ -440,9 +430,22 @@
     if(refs?.size)lineRefs.set(copy,new Map(refs));
     return copy;
   };
+  // 两个卡片视图共用同一套锚点定位。优先匹配原来的前后缀，兼容重复台词。
+  MW.rowAnchor=(before,after,i)=>{
+    if(!before?.[i]||!after.length)return -1;
+    if(before[i].raw===after[i]?.raw)return i;
+    const shifted=i+after.length-before.length;
+    if(before[i].raw===after[shifted]?.raw)return shifted;
+    let best=-1;
+    for(let j=0;j<after.length;j++)if(after[j].raw===before[i].raw&&(best<0||Math.abs(j-i)<Math.abs(best-i)))best=j;
+    return best<0?Math.min(i,after.length-1):best;
+  };
+  function historySelection(){
+    return {sel:S.selection.line,avgSelection:S.mode==='avg'?S.avg?.selected?.slice():undefined};
+  }
   function pushUndo(label) {
     if (!S.doc) return;
-    S.undo.push({ doc: MW.historyDoc(), time: S.time, sel: S.selection.line, label: label || '编辑', at: Date.now() });
+    S.undo.push({ doc: MW.historyDoc(), time: S.time, ...historySelection(), label: label || '编辑', at: Date.now() });
     if (S.undo.length > 60) S.undo.shift();
     S.redo.length = 0;
     S.ui.dirty = true;
@@ -450,28 +453,28 @@
   }
   function undo() {
     if (!S.undo.length) return MW.toast('没有可撤销的操作', 'warn');
-    const cur = { doc: MW.historyDoc(), time: S.time, sel: S.selection.line, label: '当前', at: Date.now() };
+    const cur = { doc: MW.historyDoc(), time: S.time, ...historySelection(), label: '当前', at: Date.now() };
     const prev = S.undo.pop();
     S.redo.push(cur);
     S.doc = prev.doc;
     S.time = prev.time || 0;
     S.selection.line = prev.sel || 0;
     S.ui.dirty = true;
-    MW.emit('doc');
+    MW.emit('doc',{history:true,avgSelection:prev.avgSelection});
     MW.emit('history');
     MW.scheduleCompile(30);
     MW.Atelier.toastUndo('剧本',prev.label,()=>{if(S.redo.at(-1)===cur)redo();else MW.toast('已继续编辑，重做记录已更新');});
   }
   function redo() {
     if (!S.redo.length) return MW.toast('没有可重做的操作', 'warn');
-    const cur = { doc: MW.historyDoc(), time: S.time, sel: S.selection.line, label: '撤销点', at: Date.now() };
+    const cur = { doc: MW.historyDoc(), time: S.time, ...historySelection(), label: '撤销点', at: Date.now() };
     const next = S.redo.pop();
     S.undo.push(cur);
     S.doc = next.doc;
     S.time = next.time || 0;
     S.selection.line = next.sel || 0;
     S.ui.dirty = true;
-    MW.emit('doc');
+    MW.emit('doc',{history:true,avgSelection:next.avgSelection});
     MW.emit('history');
     MW.scheduleCompile(30);
     MW.toast('已重做');
@@ -482,11 +485,25 @@
   // 同一套行号迁移服务于文本编辑、卡片和时间轴。同步提交，避免连续输入时旧响应覆盖新行。
   function applyScript(text, relocation) {
     const doc = S.doc, old = doc.rgl;
-    if (old === text) return text;
+    if (old === text && !relocation) return text;
     const ov = doc.overrides?.lines || {};
     const refs=lineRefs.get(doc);
     if (refs?.size || old.includes('mw-pos:') || old.includes('机位:') || Object.keys(ov).length) {
       const a = old.split('\n'), b = text.split('\n');
+      const ambiguous = new Set();
+      if (!relocation) {
+        // 一次统计，长剧本编辑不能为每行重新扫描全文。
+        const counts = rows => {
+          const result = new Map();
+          for (const raw of rows) result.set(raw, (result.get(raw) || 0) + 1);
+          return result;
+        };
+        const after = counts(b);
+        for (const [raw, count] of counts(a)) {
+          const remaining = after.get(raw) || 0;
+          if (count !== remaining && Math.max(count, remaining) > 1) ambiguous.add(raw);
+        }
+      }
       const map = new Map(), queue = new Map(), taken = new Set();
       const pair = (i,j) => { map.set(i+1,j+1); taken.add(j); };
       let l=0, i=a.length-1, j=b.length-1;
@@ -502,19 +519,29 @@
           const dest=relocation ? relocation(source) : map.get(source);
           if(!dest || dest>b.length) continue;
           // 自由文本若同时增删相同副本，错认行的代价高于断开。不猜哪一条是原件。
-          if(!relocation && a.length!==b.length){
-            const raw=a[source-1];
-            const before=a.filter(v=>v===raw).length, after=b.filter(v=>v===raw).length;
-            if(before!==after && Math.max(before,after)>1)continue;
-          }
+          if(!relocation && ambiguous.has(a[source-1]))continue;
           updated.set(dest,ref);
         }
         lineRefs.set(doc,updated);
       }
-      const next={};
+      const next={}, conflicts=[...(doc.overrides?.lineConflicts||[])];
       const destination=n=>relocation?relocation(n):map.get(n);
-      for (const [key,value] of Object.entries(ov)) {const n=destination(+key);if(n>0&&n<=b.length)next[n]=value;}
-      if (doc.overrides) doc.overrides.lines=next;
+      let newlyConflicted=0;
+      for (const [key,value] of Object.entries(ov)) {
+        const source=Number(key),raw=Number.isInteger(source)?a[source-1]:null;
+        if(!relocation && ambiguous.has(raw) && MW.dialogParts(raw) && value && Object.keys(value).length){
+          const id=value.id||newLineIdentity(),saved=clone(value);
+          saved.id=id;if(saved.fade)saved.fade={...saved.fade,id};
+          conflicts.push({id,sourceLine:source,raw,overrideData:saved});newlyConflicted++;continue;
+        }
+        const n=destination(source);if(n>0&&n<=b.length)next[n]=value;
+      }
+      if (doc.overrides) {doc.overrides.lines=next;doc.overrides.lineConflicts=conflicts;}
+      if(newlyConflicted){
+        doc.rgl=text;
+        MW.emit('line-conflicts',{count:conflicts.length});
+        MW.toast(`检测到 ${newlyConflicted} 条重复对白的覆盖属性无法安全匹配，已暂存；请在剧本栏恢复绑定或撤销本次文本编辑。`,'warn');
+      }
       const marks=new Set(a.filter(x=>/^\s*#\s*(?:mw-pos|机位):/.test(x)));
       for (let k=0;k<b.length;k++) if (marks.has(b[k])) {
         const n=Number(b[k].match(/(?:mw-pos|机位):(\d+)/)?.[1]);
@@ -527,22 +554,23 @@
     doc.rgl=text; S.ui.dirty=true; return text;
   }
   MW.applyScript=applyScript;
-  MW.commitSource = (input) => {
+  MW.commitSource = (input,relocate) => {
     const start=input.selectionStart, end=input.selectionEnd;
     const source=MW.CommandZh.source(input);
-    const next=applyScript(source);
+    const next=applyScript(source,relocate);
     if (next!==source) { MW.CommandZh.load(input,next); input.setSelectionRange(start,end); }
   };
   async function mutateScript(fn, label, opts = {}) {
     const old = S.doc.rgl, before=S.selection.line;
     const arr = lines();
     const newRgl = (fn(arr) || arr).join('\n');
-    if (newRgl === old) { MW.scheduleCompile(0); return; }
+    if (newRgl === old && !opts.forceMove) { MW.scheduleCompile(0); return; }
     const after=opts.select ?? S.selection.line;
     S.selection.line=before; pushUndo(label);
     applyScript(newRgl,opts.relocate);
+    if (typeof opts.afterApply === 'function') opts.afterApply();
     S.selection.line=clamp(after,1,lines().length);
-    MW.emit('doc');
+    MW.emit('doc',{willCompile:true});
     await compileNow();
   }
   MW.mutateScript = mutateScript;
@@ -583,23 +611,34 @@
     return a;
     }, label, {relocate:n=>n<line?n:n<=last?0:n-(last-line+1)});
   };
-  MW.duplicateLine = (line) => mutateScript((a) => {
-    if (line < 1 || line > a.length) return a;
-    a.splice(line, 0, a[line - 1]);
-    S.selection.line = line + 1;
-    return a;
-  }, '复制该行',{relocate:n=>n>line?n+1:n});
-  MW.moveLine = (line, dir) => mutateScript((a) => {
+  MW.copyScriptLine=raw=>{
+    const match=raw.match(/^(\s*<compose>:[^|]+\|\d+\||\s*#\s*mw-(?:sequence|global):)(.+)$/);
+    if(!match)return raw;
+    try{const data=JSON.parse(match[2]);data[match[1].includes('<compose>')?'实例编号':'id']=newLineIdentity();return match[1]+JSON.stringify(data);}catch{return raw;}
+  };
+  MW.duplicateLine = (line) => {
+    const copied=clone(MW.getOv(line));
+    return mutateScript((a) => {
+      if (line < 1 || line > a.length) return a;
+      a.splice(line, 0, MW.copyScriptLine(a[line - 1]));
+      S.selection.line = line + 1;
+      return a;
+    }, '复制该行',{select:line+1,relocate:n=>n>line?n+1:n,afterApply:()=>MW.cloneLineOverrideTo(line+1,copied)});
+  };
+  MW.moveLine = (line, dir) => {
+    if (!Number.isInteger(line) || ![-1,1].includes(dir) || line<1 || line>lines().length || line+dir<1 || line+dir>lines().length) return;
+    return mutateScript((a) => {
     const i = line - 1, j = i + dir;
     if (i < 0 || j < 0 || i >= a.length || j >= a.length) return a;
     [a[i], a[j]] = [a[j], a[i]];
     S.selection.line = j + 1;
     return a;
-  }, dir < 0 ? '上移' : '下移',{relocate:n=>n===line?line+dir:n===line+dir?line:n});
+  }, dir < 0 ? '上移' : '下移',{relocate:n=>n===line?line+dir:n===line+dir?line:n,forceMove:true});
+  };
 
   /** 只改正文，保留说话人、方法与音效 */
   function dialogParts(raw) {
-    const m = String(raw).match(/^(\[[^\]]+\](?:<[^>]*>)?:)([\s\S]*?)((?:<[^>]+>)*(?:\{[^{}]*\})*)$/);
+    const m = String(raw).match(/^(\s*\[[^\]]+\](?:<[^>]*>)*\\?[:：])([\s\S]*?)((?:<[^>]+>)*(?:\{[^{}]*\})*)$/);
     if (!m) return null;
     return { prefix: m[1], text: m[2], suffix: m[3] };
   }
@@ -613,37 +652,23 @@
   };
   MW.replaceLine = (line, text, label = '编辑') => {
     if (MW.getLine(line) === text) return;
-    return mutateScript((a) => { if (line >= 1 && line <= a.length) a[line - 1] = text; return a; }, label);
+    return mutateScript((a) => { if (line >= 1 && line <= a.length) a[line - 1] = text; return a; }, label, {relocate:n=>n>line?n+text.split('\n').length-1:n});
   };
 
   /* ---------------- 富文本 ---------------- */
-  const TAG = /\[(\/?)(b|i|u|x|a|fg|bg|fs)(?::([^\]]*))?\]/g;
-  const IV_CTRL = /\\{1,2}(?:[SDZW]\[[^\]]*\]|NW\[[^\]]*\]|WS)|\[(?:switch|切换):[^\]]*\]/gi;
-  /** 解析成 span 序列，用于行内渲染与气泡渲染 */
-  function parseRich(text) {
-    text = String(text == null ? '' : text).replace(IV_CTRL, '');
-    const spans = [];
-    let cur = { text: '', bold: false, italic: false, underline: false, strike: false, fg: null, bg: null, fs: null };
-    let last = 0; TAG.lastIndex = 0;
-    const push = (t) => { if (t) { spans.push({ ...cur, text: t }); } };
-    let m;
-    while ((m = TAG.exec(text))) {
-      push(text.slice(last, m.index));
-      const [, close, name, val] = m;
-      const on = !close;
-      if (name === 'a') { push(''); cur = { text: '', bold: false, italic: false, underline: false, strike: false, fg: null, bg: null, fs: null }; }
-      else if (name === 'b') cur.bold = on;
-      else if (name === 'i') cur.italic = on;
-      else if (name === 'u') cur.underline = on;
-      else if (name === 'x') cur.strike = on;
-      else if (name === 'fg') cur.fg = on ? (val || '#E8B45A') : null;
-      else if (name === 'bg') cur.bg = on ? (val || '#333') : null;
-      else if (name === 'fs') cur.fs = on ? parseInt(val, 10) || null : null;
-      last = TAG.lastIndex;
-    }
-    push(text.slice(last));
-    return spans.length ? spans : [{ ...cur, text }];
+  // 旧版内核仅在传入图标表时处理手动换行。无图标的文本也走同一 Rust 分支。
+  const manualLabel = /\[(?:#|p|n|r|\^)\]/;
+  function parseRich(text,glyphs){
+    text=String(text??'');
+    return MW.Rules.call('richText',{text,glyphs:glyphs??(manualLabel.test(text)?{}:undefined)});
   }
+  const normalizedSpans=new WeakMap();
+  MW.displaySpans=b=>{
+    const spans=b.spans||[];
+    if(normalizedSpans.has(spans))return normalizedSpans.get(spans);
+    const result=spans.some(s=>manualLabel.test(s.text))&&b.text?parseRich(b.text,b.glyphs):spans;
+    normalizedSpans.set(spans,result);return result;
+  };
   MW.parseRich = parseRich;
   // 多人同屏时，后面的人是陪衬，不要把一句对白读两次或叠画两个对话框。
   MW.dialogueText = (d) => {
@@ -652,7 +677,18 @@
     const m=/^(?:旁白|NPC)$/.test(name)&&text.match(/^([\p{L}\d·]{1,12})[：:]\s*(?=[“「『"])/u);
     return m?{name:m[1],text:text.slice(m[0].length)}:{name:name.replace(/^NPC(?=[\u4e00-\u9fff])/u,''),text};
   };
-  MW.plain = (text) => parseRich(text).map((s) => s.text).join('') || '';
+  // 轨道标签和字幕反复取同一行；仅缓存纯字符串，不共享可变样式对象。
+  const plainText=new Map();
+  MW.on('project',()=>plainText.clear());
+  MW.plain = (text) => {
+    if(plainText.has(text))return plainText.get(text);
+    const result=parseRich(text).map(s=>s.text).join('')||'';
+    if(typeof text==='string'&&text.length<=2048){
+      if(plainText.size>=1024)plainText.delete(plainText.keys().next().value);
+      plainText.set(text,result);
+    }
+    return result;
+  };
   function richHTML(text) {
     return parseRich(text).map((s) => {
       let st = '';
@@ -660,7 +696,7 @@
       if (s.bg) st += `background:${esc(s.bg)};`;
       if (s.fs) st += `font-size:${clamp(s.fs, 10, 72)}px;`;
       const cls = ['rt' + (s.bold ? '-b' : ''), s.italic ? 'rt-i' : '', s.underline ? 'rt-u' : '', s.strike ? 'rt-x' : ''].filter(Boolean).join(' ');
-      return `<span class="${cls}" style="${st}">${esc(s.text)}</span>`;
+      return `<span class="${cls}" style="${st}">${esc(s.text).replace(/\n/g,'<br>')}</span>`;
     }).join('');
   }
   MW.richHTML = richHTML;
@@ -668,7 +704,7 @@
   /** 行类型解析（用于段落卡片） */
   function parseLine(raw) {
     const s = String(raw == null ? '' : raw);
-    const t = s.trim();
+    const t = MW.SoundMagic?.visual(s.trim())??s.trim();
     if (!t) return { type: 'blank' };
     if (t.startsWith('#')) {
       const isChapter = /^#s(\s|$)/.test(t);
@@ -709,6 +745,84 @@
     const o = S.doc.overrides.lines;
     if (!o[String(line)]) o[String(line)] = {};
     return o[String(line)];
+  };
+  // 稳定行身份保存在工程覆盖层中，不依赖易变的 RGL 行号；行编辑/移动由 applyScript 同步迁移。
+  function newLineIdentity() {
+    return globalThis.crypto?.randomUUID?.() || `mw-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,12)}`;
+  }
+  MW.lineIdentity = (line, create=true) => {
+    if (!S.doc || !line) return null;
+    const ov=MW.getOv(line);
+    const entries=Object.entries(S.doc.overrides?.lines||{});
+    const used=new Set(entries.filter(([n])=>Number(n)!==Number(line)).map(([,v])=>v?.id).filter(Boolean));
+    if (ov.id && !used.has(ov.id)) return ov.id;
+    if (!create) return null;
+    let id; do { id=newLineIdentity(); } while(used.has(id));
+    MW.ensureOv(line).id=id;
+    S.ui.dirty=true;
+    return id;
+  };
+  MW.lineByIdentity = id => {
+    if (!id || !S.doc) return 0;
+    for (const [line,ov] of Object.entries(S.doc.overrides?.lines||{})) if (ov?.id===id) return Number(line)||0;
+    return 0;
+  };
+  MW.cloneLineOverrideTo = (line, source) => {
+    if(!S.doc||!line)return null;
+    const copied=clone(source||{});
+    if(!Object.keys(copied).length)return copied;
+    S.doc.overrides.lines[String(line)]=copied;
+    if(copied.id||copied.fade){
+      const id=MW.lineIdentity(line,true);
+      copied.id=id;
+      if(copied.fade)copied.fade={...copied.fade,id};
+    }
+    S.ui.dirty=true;
+    MW.emit('overrides',{line});
+    return copied;
+  };
+  MW.lineIdentityConflicts = () => clone(S.doc?.overrides?.lineConflicts || []);
+  MW.resolveLineIdentityConflict = (id, line) => {
+    const conflicts=S.doc?.overrides?.lineConflicts||[],index=conflicts.findIndex(x=>x.id===id),item=conflicts[index];
+    if(!item||!line||MW.getLine(line)!==item.raw||MW.parseLine(item.raw).type!=='dialog')return false;
+    if(Object.keys(MW.getOv(line)).length){MW.toast('目标对白已有覆盖属性，请先选择空白目标行。','warn');return false;}
+    pushUndo('恢复对白身份冲突');
+    const value=clone(item.overrideData||{}),used=new Set(Object.entries(S.doc.overrides.lines||{}).filter(([n])=>Number(n)!==Number(line)).map(([,v])=>v?.id).filter(Boolean));
+    if(!value.id||used.has(value.id))value.id=MW.lineIdentity(line,true);
+    if(value.fade)value.fade={...value.fade,id:value.id};
+    S.doc.overrides.lines[String(line)]=value;conflicts.splice(index,1);
+    S.ui.dirty=true;MW.emit('line-conflicts',{count:conflicts.length});MW.emit('doc');
+    compileNow();MW.toast('对白身份和覆盖属性已恢复','ok');return true;
+  };
+  MW.discardLineIdentityConflict = id => {
+    const conflicts=S.doc?.overrides?.lineConflicts||[],index=conflicts.findIndex(x=>x.id===id);
+    if(index<0)return false;
+    pushUndo('丢弃对白身份冲突');conflicts.splice(index,1);S.ui.dirty=true;
+    MW.emit('line-conflicts',{count:conflicts.length});MW.emit('doc');compileNow();MW.toast('已丢弃暂存的对白覆盖属性','warn');return true;
+  };
+
+  MW.fadeKeys = fade => fade.keys?.length ? clone(fade.keys) : [{t:0,o:0,e:'匀速'},{t:fade.frames,o:100,e:'匀速'}];
+  MW.setFadeKeys = (line,keys) => {
+    const fade=MW.getOv(line).fade;
+    if(!fade || keys.length<2 || keys[0].t!==0 || keys.at(-1).t!==fade.frames || keys.at(-1).o!==100 ||
+       keys.some(({t,o,e},i)=>!Number.isInteger(t)||(i&&t<=keys[i-1].t)||!Number.isInteger(o)||o<0||o>100||!Object.hasOwn(MW.SceneEngine.curves,e))) {
+      MW.toast('关键帧需要按时间排列，透明度范围为 0 到 100。','warn');return false;
+    }
+    MW.setOv(line,{fade:{...fade,keys:clone(keys)}},{label:'编辑本句透明度'});return true;
+  };
+  MW.setLineFade = (line, durationFrames) => {
+    const p=MW.parseLine(MW.getLine(line));
+    if (p.type!=='dialog') return MW.toast('淡入只能添加到对白句子上','warn');
+    const frames=Math.max(0,Math.min(600,Math.round(Number(durationFrames)||0)));
+    const old=MW.getOv(line).fade,keys=old?.keys?.length?MW.fadeKeys(old):null;
+    if(frames && keys){
+      if(frames<keys.length-1){MW.toast('时长放不下所有透明度关键帧，请先删掉部分中间点。','warn');return false;}
+      keys.forEach((k,i)=>{k.t=Math.min(frames-keys.length+1+i,Math.max(i?keys[i-1].t+1:0,Math.round(k.t*frames/old.frames)));});
+    }
+    const needsId=frames>0&&!MW.lineIdentity(line,false);
+    if(needsId)pushUndo('设置本句淡入');
+    const id=frames>0?MW.lineIdentity(line,true):null;
+    return MW.setOv(line,{fade:frames ? {id,frames,anchor:old?.anchor||'dialogue-start',target:'speakers',...(keys?{keys}:{})} : null},{history:!needsId,label:frames?'设置本句淡入':'移除本句淡入'});
   };
   MW.setOv = (line, patch, opts = {}) => {
     if (!S.doc || !line) return;
@@ -765,53 +879,155 @@
   };
 
   /* ---------------- 编译 ---------------- */
-  let compileTimer = null;
-  async function compileNow() {
-    if (!S.doc) return;
-    clearTimeout(compileTimer);
-    const seq = ++S._seq;
-    S.ui.compileBusy = true;
-    S.ui.compileError = null;
-    MW.emit('compile-state');
-    try {
-      const r = await API.compile(S.doc);
-      if (seq !== S._seq) return;
-      S.tl = r.timeline;
-      S.summary = r.summary;
-      S.diags = r.diagnostics || { errors: [], warnings: [] };
-      S.ui.compileMs = r.elapsedMs || 0;
-      S.ui.compileBusy = false;
-      S.ui.compileError = null;
-      const total = S.tl.totalFrames || 0;
-      if (S.time > total) S.time = Math.max(0, total - 1);
-      MW.emit('compiled');
-    } catch (e) {
-      if (seq !== S._seq) return;
-      S.ui.compileBusy = false;
-      S.ui.compileError = e.message || String(e);
-      MW.emit('compile-state');
-      MW.toast('编译失败：' + S.ui.compileError, 'err');
-      console.error(e);
+  // 一次只发送一个预览请求。未完成时只保留最后一次输入；不按键排长队，也不等停笔。
+  let compileTimer=null, pendingCompile=null, compiling=null, previewHead=null;
+  const previewClient=newLineIdentity();
+  MW.on('project',()=>{previewHead=null;});
+
+  // 不在显示中的对象上逐项打补丁。先拼完整时间轴，再一次切换所有读取端。
+  function unpackPreview(r,head){
+    const p=r.patch;
+    if(!p)return r;
+    if(!head||!r.revision||p.base!==head.revision||!Array.isArray(p.segments)
+      ||!Number.isSafeInteger(p.length)||p.length<0||p.length>head.timeline.segments.length+p.segments.length
+      ||!['text','appearance','same','diff'].includes(p.kind))return null;
+    const old=head.timeline,tl={...(p.meta||old)},segs=old.segments.slice(0,p.length);
+    for(const s of p.segments){
+      if(!Number.isInteger(s?.index)||s.index<0||s.index>=p.length||!s.scene)return null;
+      segs[s.index]=s;
+    }
+    for(let i=old.segments.length;i<p.length;i++)if(!segs[i])return null;
+    if(p.kind==='text'){
+      const s=p.segments[0];
+      if(p.segments.length!==1||p.length!==old.segments.length||!s.dialogue||p.meta
+          ||s.line!==old.segments[s.index].line||s.start!==old.segments[s.index].start)return null;
+      if(p.through!=null){
+        if(!Number.isInteger(p.through)||p.through<=s.index||p.through>p.length)return null;
+        for(let i=s.index+1;i<p.through;i++){
+          const prev=segs[i];
+          if(prev.dialogue)return null;
+          segs[i]={...prev,scene:{...prev.scene,bubbles:s.scene.bubbles.map(b=>({...b}))}};
+        }
+      }
+    }
+    if(p.kind==='appearance'){
+      const s=p.segments[0];
+      if(p.segments.length!==1||p.length!==old.segments.length||p.meta||p.shift
+          ||!Number.isInteger(p.through)||p.through<=s.index||p.through>p.length
+          ||old.segments[s.index].line!==s.line||!s.scene.camera||!s.scene.weather)return null;
+      // 仅传递内核标记为持续生效的画面参数。单次闪光、震屏和人物透明度留在本句。
+      const {camera,weather,grade,dim,vignette}=s.scene;
+      for(let i=s.index+1;i<p.through;i++){
+        const item=segs[i];
+        segs[i]={...item,scene:{...item.scene,camera:{...camera},weather:{...weather},grade,dim,vignette}};
+      }
+    }
+    if(p.shift){
+      // Rust 只对一行一段、无其他时钟依赖的顺排工程下发这个指令。
+      const s=p.segments[0],d=p.shift;
+      if(p.kind!=='text'||p.segments.length!==1||s.index!==s.line-1||!Number.isSafeInteger(d)
+        ||p.stats?.totalFrames!==old.totalFrames+d||old.stmts.length!==p.length)return null;
+      const moved=t=>t>s.start?t+d:t;
+      const stmts=old.stmts.slice();
+      stmts[s.index]={...stmts[s.index],frames:s.frames,end:s.end};
+      for(let i=s.index+1;i<segs.length;i++){
+        const prev=segs[i],start=prev.start+d,end=prev.end+d;
+        const bubbles=prev.scene.bubbles.map(b=>({...b,startFrame:moved(b.startFrame)}));
+        segs[i]={...prev,start,end,stmtStart:start,stmtEnd:end,scene:{...prev.scene,bubbles}};
+        stmts[i]={...stmts[i],start,end};
+      }
+      tl.chapters=old.chapters.map(c=>({...c,start:moved(c.start),end:moved(c.end)}));
+      tl.stmts=stmts;tl.stats=p.stats;tl.totalFrames=p.stats.totalFrames;
+    }
+    tl.segments=segs;
+    return {...r,timeline:tl,summary:r.summary||(p.stats?{...head.summary,stats:p.stats,chapters:tl.chapters}:head.summary),
+      diagnostics:r.diagnostics||head.diagnostics};
+  }
+
+  async function compileLatest({seq,doc}){
+    if(doc!==S.doc||seq!==S._seq)return;
+    try{
+      MW.EchoOrder?.ensure?.(doc);
+      const base=previewHead?.doc===doc?previewHead:null;
+      const wire=await API.compile(doc,{client:previewClient,base:base?.revision||0});
+      if(doc!==S.doc)return;
+      // 过时响应可以当下一次请求的内部基线，但绝不显示。丢包/版本不对就请求完整快照。
+      let r=unpackPreview(wire,base);
+      if(!r){
+        previewHead=null;
+        if(seq!==S._seq)return;
+        r=await API.compile(doc,{client:previewClient,base:0});
+        if(doc!==S.doc)return;
+      }
+      if(!r.timeline||!r.summary)throw Error('未取得完整时间轴');
+      const direct=base?.timeline===S.tl;
+      previewHead=r.revision?{doc,revision:r.revision,timeline:r.timeline,summary:r.summary,diagnostics:r.diagnostics}:null;
+      if(seq!==S._seq)return;
+      // 只允许对「正在显示的直接前一版」做局部 DOM 刷新。跳过了中间版就重新同步。
+      const change=direct&&r.patch?{kind:r.patch.kind,segments:r.patch.segments,shift:r.patch.shift,
+        through:r.patch.through,metadata:!!r.patch.meta}:null;
+      if(change?.kind==='appearance')change.previous=S.tl.segments[change.segments[0].index];
+      if(change?.kind==='text'||change?.kind==='appearance'){
+        const s=change.segments[0];
+        if(realFor===S.tl)realFor=r.timeline;
+        if(!change.shift&&!(change.through>s.index+1)&&indexedTimeline===S.tl){
+          indexedTimeline=r.timeline;
+          if(byLine.get(s.line)?.index===s.index)byLine.set(s.line,s);
+        }
+      }
+      S.tl=r.timeline;S.summary=r.summary;S.diags=r.diagnostics||{errors:[],warnings:[]};
+      // 只合并到编辑器，避免污染服务端增量诊断的基线。
+      const soundWarnings=MW.SoundMagic.warnings();
+      if(soundWarnings.length)S.diags={...S.diags,warnings:[...(S.diags.warnings||[]),...soundWarnings]};
+      S.ui.compileMs=r.elapsedMs||0;S.ui.compileBusy=false;S.ui.compileError=null;
+      if(S.time>S.tl.totalFrames)S.time=Math.max(0,S.tl.totalFrames-1);
+      MW.emit('compiled',change);
+      if(change&&change.kind!=='same'&&seq===S._seq)MW.emit('preview-ready');
+    }catch(e){
+      previewHead=null;
+      if(seq!==S._seq||doc!==S.doc)return;
+      S.ui.compileBusy=false;S.ui.compileError=e.message||String(e);
+      MW.emit('compile-state');MW.toast('编译失败：'+S.ui.compileError,'err');console.error(e);
     }
   }
-  MW.compileNow = compileNow;
-  MW.scheduleCompile = (ms = 220) => {
-    clearTimeout(compileTimer);
-    S._seq++;
-    S.ui.compileBusy = true;
-    MW.emit('compile-state');
-    compileTimer = setTimeout(() => compileNow(), ms);
+  async function drainCompiles(){
+    try{
+      while(pendingCompile){const job=pendingCompile;pendingCompile=null;await compileLatest(job);}
+    }finally{compiling=null;}
+  }
+  function flushCompile(){
+    clearTimeout(compileTimer);compileTimer=null;
+    return compiling||(compiling=Promise.resolve().then(drainCompiles));
+  }
+  function queueCompile(){
+    pendingCompile={doc:S.doc,seq:++S._seq};
+    const wasBusy=S.ui.compileBusy;
+    S.ui.compileBusy=true;S.ui.compileError=null;
+    if(!wasBusy)MW.emit('compile-state');
+  }
+  function compileNow(){
+    if(!S.doc)return Promise.resolve();
+    queueCompile();return flushCompile();
+  }
+  MW.compileNow=compileNow;
+  MW.scheduleCompile=(ms=0)=>{
+    if(!S.doc)return;
+    queueCompile();
+    // 直接输入用微任务合并同一轮事件，不再经过浏览器的最小定时器延迟。
+    if(ms<=0)flushCompile();
+    else if(!compiling&&compileTimer==null)compileTimer=setTimeout(flushCompile,Math.min(6,ms));
   };
 
   /* ---------------- 选择与时间 ---------------- */
   MW.selectLine = (line, opts = {}) => {
     if (!line) { S.selection.line = 0; MW.emit('selection'); return; }
+    const changed=S.selection.line!==line;
     S.selection.line = line;
     if (opts.seek !== false) {
       const seg = MW.stmtOfLine(line) || MW.segmentOfLine(line);
       if (seg) S.time = clamp(seg.start,0,Math.max(0,S.tl.totalFrames-1));
     }
-    MW.emit('selection');
+    MW.emit('selection',{reveal:opts.reveal??(changed&&opts.seek!==false)});
     MW.emit('tick');
   };
   MW.seekFrame = (f, opts = {}) => {
@@ -819,7 +1035,7 @@
     S.time = clamp(Math.round(f), 0, Math.max(0, total - 1));
     if (opts.select !== false) {
       const seg = MW.segAt(S.time);
-      if (seg && seg.line !== S.selection.line) { S.selection.line = seg.line; MW.emit('selection'); }
+      if (seg && seg.line !== S.selection.line) { S.selection.line = seg.line; MW.emit('selection',{reveal:opts.reveal!==false,seek:true}); }
     }
     MW.emit('tick');
   };
@@ -868,6 +1084,7 @@
       }
       S.ui.dirty = false;
       S.ui.lastSaved = Date.now();
+      MW.Home?.remember({name:r.name||name,title:name});
       S.ui.saveError = null;
       MW.emit('save-state');
       if (!silent) MW.toast(`已保存到 ${r.path || 'projects/' + name}`);
@@ -904,8 +1121,10 @@
       S.mediaSource=r.mediaSource || (source?r.sourcePath:null);
       S.source=source?{kind:'rgpj',path:r.sourcePath,episode:r.episode,episodes:eps}:null;
       S.episodes=eps;S.doc=r.doc;S.undo=[];S.redo=[];S.time=0;S.selection.line=0;
+      MW.EchoOrder?.ensure?.(S.doc);
       S.tl=null;S.summary=r.summary||null;S.diags=r.diagnostics||{errors:[],warnings:[]};
       Object.assign(S.ui,{dirty,saveError:null,lastSaved:0,search:'',filterIssues:false});
+      MW.Home?.enter();
       MW.emit('project',{keepTabs});await compileNow();
       // 编译完成后再预载/重画新工程的首帧素材；放在编译前会拿旧时间线预热导致首开立绘空白。
       MW.Stage?.prepare?.();MW.Stage?.invalidate?.();MW.Stage?.draw?.(S.time);
@@ -917,7 +1136,7 @@
     try {
       if(!await MW.confirmReplace())return;
       const r=await MW.replaceProject(()=>API.load(name));
-      if(r)MW.toast(`已打开「${r.doc.meta.name || name}」`);
+      if(r){MW.Home?.remember({name,title:r.doc.meta.name||name});MW.toast(`已打开「${r.doc.meta.name || name}」`);}
     } catch (e) { MW.toast('打开失败：' + e.message, 'err'); }
   };
   MW.autosave = debounce(() => {

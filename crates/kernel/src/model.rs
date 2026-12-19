@@ -49,13 +49,38 @@ pub const FORMULAS: &[&str] = &[
     "sincurve",
 ];
 
+// 图层/zorder 的纯领域规则已迁移到 `crate::domain::layers`；
+// 这里显式重导出以保持 `moworkshop_kernel::model::*` 公共路径与既有调用方不变。
+// 契约摘要（真值实现见 `domain/layers.rs`）：
+// - `ECHO_DEFAULT_ZORDER: &[&str] = &["BG2", "BG1", "Am3", "Am2", "Am1", "AmS", "Bb", "BbS"]`
+// - `MAX_DYNAMIC_CHARACTERS: usize = 10`、`MAX_PERSISTENT_SPRITES: usize = 8`、`MAX_PERSISTENT_BUBBLES: usize = 8`
+// - `pub fn effective_zorder` 负责把旧 `AmS`/`BbS` 展开成 `AmS1`…`AmS8` / `BbS1`…`BbS8` 并补齐 `Am4`…`Am10`。
+pub use crate::domain::layers::{
+    dynamic_actor_layer, echo_default_zorder, effective_zorder, normalize_zorder,
+    persistent_actor_layer, persistent_bubble_layer, ECHO_DEFAULT_ZORDER,
+    MAX_DYNAMIC_CHARACTERS, MAX_PERSISTENT_BUBBLES, MAX_PERSISTENT_SPRITES,
+};
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
     pub width: u32,
     pub height: u32,
     pub frame_rate: u32,
+    #[serde(default = "echo_default_zorder")]
     pub zorder: Vec<String>,
+}
+
+impl Config {
+    /// 归一后的工程配置（空/缺省的 `zorder` 补成回声默认）。
+    pub fn normalized(&self) -> Self {
+        Self {
+            width: self.width.max(1),
+            height: self.height.max(1),
+            frame_rate: self.frame_rate.max(1),
+            zorder: normalize_zorder(&self.zorder),
+        }
+    }
 }
 
 impl Default for Config {
@@ -64,16 +89,7 @@ impl Default for Config {
             width: 1920,
             height: 1080,
             frame_rate: 30,
-            zorder: vec![
-                "BG2".into(),
-                "BG1".into(),
-                "Bb".into(),
-                "BbS".into(),
-                "Am3".into(),
-                "Am2".into(),
-                "Am1".into(),
-                "AmS".into(),
-            ],
+            zorder: echo_default_zorder(),
         }
     }
 }
@@ -450,13 +466,19 @@ pub struct ProjectSource {
 #[serde(rename_all = "camelCase", default)]
 pub struct Overrides {
     pub global: GlobalOverride,
-    /// 以“源文件行号”为键；界面增删行时会同步迁移。
+    /// 以源文件行号为键；界面编辑时同步迁移。
     pub lines: BTreeMap<String, LineOverride>,
+    /// 无法自动判定重复对白身份时暂存的覆盖数据，防止错绑。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub line_conflicts: Vec<LineIdentityConflict>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GlobalOverride {
+    /// 原生工程使用每分钟字数。未记录时保持旧工程的作者标记规则。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub echo_timing: Option<bool>,
     pub master_volume: f64,
     pub bgm_volume: f64,
     pub speed_scale: f64,
@@ -468,10 +490,12 @@ pub struct GlobalOverride {
 impl Default for GlobalOverride {
     fn default() -> Self {
         Self {
+            echo_timing: None,
             master_volume: 0.8,
             bgm_volume: 0.55,
             speed_scale: 1.0,
-            auto_hold: 8,
+            // 回声工坊没有额外句末停留；默认 0 保持时间轴逐帧对齐。
+            auto_hold: 0,
             subtitles: false,
             safe_area: false,
         }
@@ -481,6 +505,10 @@ impl Default for GlobalOverride {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LineOverride {
+    /// Stable line identity, migrated together with this line override.
+    pub id: Option<String>,
+    /// Single-line fade, anchored to dialogue start and scoped to speakers.
+    pub fade: Option<LineFadeSpec>,
     pub duration: Option<u64>,
     pub method: Option<String>,
     pub method_frames: Option<u64>,
@@ -495,6 +523,33 @@ pub struct LineOverride {
     pub volume: Option<f64>,
     /// 专业模式：脱离轨道的水平偏移（帧），0 = 未脱离
     pub offset: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct OpacityKey {
+    pub t: u64,
+    pub o: u8,
+    pub e: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LineFadeSpec {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<OpacityKey>,
+    pub frames: u64,
+    pub anchor: String,
+    pub target: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LineIdentityConflict {
+    pub id: String,
+    pub source_line: usize,
+    pub raw: String,
+    pub override_data: LineOverride,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -777,6 +832,8 @@ pub struct BubbleHeaderSlot {
     pub font: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hp_style: Option<HpLabelStyle>,
+    #[serde(default)]
+    pub text_style: serde_json::Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -785,6 +842,10 @@ pub struct SpriteState {
     pub persistent: bool,
     pub name: String,
     pub slot: usize,
+    /// 图层槽位：对话立绘 `Am1`…`Am10`，`<animation>` 常驻立绘 `AmS1`…`AmS8`。
+    /// 内核编译时统一写入，前端按 `config.zorder` 逐槽位叠放，不再按整组猜顺序。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub layer: String,
     pub x: f64,
     pub y: f64,
     pub scale: f64,
@@ -818,6 +879,7 @@ impl Default for SpriteState {
             persistent: false,
             name: String::new(),
             slot: 0,
+            layer: String::new(),
             x: 0.0,
             y: 0.0,
             scale: 1.0,
@@ -842,6 +904,12 @@ impl Default for SpriteState {
 #[serde(rename_all = "camelCase", default)]
 pub struct BubbleState {
     pub persistent: bool,
+    /// 常驻气泡槽位下标（0 -> `BbS1` … 7 -> `BbS8`）；对话气泡恒为 0。
+    #[serde(default)]
+    pub slot: usize,
+    /// 图层槽位：对话气泡 `Bb`，`<bubble>` 常驻气泡 `BbS1`…`BbS8`。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub layer: String,
     pub start_frame: u64,
     pub media: String,
     /// 气泡底图绝对路径（回声工坊的整图对话窗）。空 = 用程序绘制。
@@ -870,6 +938,9 @@ pub struct BubbleState {
     pub effect: String,
     /// 逐字间隔（帧）
     pub effect_frames: u64,
+    /// w2w 逐字显示前的等待帧数（Echo：asterisk_pause/2）
+    #[serde(default)]
+    pub effect_delay: u64,
     pub speed: f64,
     pub color: String,
     pub text_color: String,
@@ -898,7 +969,10 @@ pub struct BubbleState {
     /// RichText 图文替换字典（key -> path）及缩放倍率
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub glyphs: BTreeMap<String, String>,
-    #[serde(default = "default_one_f64", skip_serializing_if = "is_default_one_f64")]
+    #[serde(
+        default = "default_one_f64",
+        skip_serializing_if = "is_default_one_f64"
+    )]
     pub glyph_scale: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub curve_path: Option<CurveTrack>,
@@ -906,16 +980,23 @@ pub struct BubbleState {
     pub vertical_align: String,
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub line_num_est: f64,
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub text_rotate: f64,
     /// 主文本自定义字体文件（来自 Main_Text 的 fontfile）
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub font: String,
+    #[serde(default)]
+    pub text_style: serde_json::Value,
 }
 
 impl Default for BubbleState {
     fn default() -> Self {
         Self {
+            text_style: serde_json::Value::Null,
             font: String::new(),
             persistent: false,
+            slot: 0,
+            layer: String::new(),
             start_frame: 0,
             media: String::new(),
             image: String::new(),
@@ -942,6 +1023,7 @@ impl Default for BubbleState {
             alpha: 100.0,
             effect: String::new(),
             effect_frames: 0,
+            effect_delay: 0,
             speed: 220.0,
             color: String::new(),
             text_color: String::new(),
@@ -959,6 +1041,7 @@ impl Default for BubbleState {
             curve_path: None,
             vertical_align: String::new(),
             line_num_est: 0.0,
+            text_rotate: 0.0,
         }
     }
 }
@@ -1094,6 +1177,93 @@ pub struct Transition {
 
 /// 演出事件：在时间轴上某一刻发生、持续若干帧的效果（镜头补间、粒子、幕布、视频……）。
 /// 前端只按「此刻有哪些事件在进行、走到百分之几」来画，不含任何效果逻辑。
+impl Transition {
+    /// 是否为未设置的默认转场（新建字段缺省/旧 JSON 回退用）。
+    pub fn is_unset(&self) -> bool {
+        self.method.is_empty()
+            && self.frames == 0
+            && self.formula.is_empty()
+            && self.alpha_mode.is_empty()
+            && self.motion.is_empty()
+            && self.direction == 0.0
+            && self.scale == 0.0
+            && self.cut.is_empty()
+            && self.effect.is_empty()
+            && self.dir.is_empty()
+            && self.color.is_empty()
+    }
+}
+
+/// Echo `place_anime_execute` / `place_bubble_execute`：放置行不占时间，
+/// 切换方法作用于「放置之后、下一次同层放置之前」的整个常驻区间。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PlacementTransition {
+    /// 放置行声明的切换方法（AmS / BbS 层各自独立）
+    pub transition: Transition,
+    /// 常驻区间起始绝对帧（放置锚点之后第一个占时间的画面段）
+    pub start: u64,
+    /// 常驻区间结束绝对帧（下一次同层放置或时间轴终点）
+    pub end: u64,
+    /// 放置目标名（NA 不产生区间）
+    pub target: String,
+    /// 常驻槽位下标（与 Scene.sprites/bubbles 的 slot 对应）
+    pub slot: usize,
+}
+
+/// Echo `MotionMethod.cross_check/cross_mark`：相邻两句对白同为 `cross` 且时长/切入切出匹配时，
+/// 交叉溶解覆盖 [center-frames, center+frames)：
+/// 前半段旧 -> 新（`"old -> new"`），后半段新 <- 旧（`"new <- old"`）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CrossTransition {
+    /// `"from"` = 旧画面一侧；`"to"` = 新画面一侧
+    pub role: String,
+    /// 新段起点（交叉中心帧）
+    pub center: u64,
+    pub start: u64,
+    pub end: u64,
+    /// 交叉半宽（Echo method_dur）
+    pub frames: u64,
+    /// 另一侧画面段在 `Timeline.segments` 中的下标
+    pub partner: usize,
+    /// 新段的切换方法（Echo cross_mark 使用本小节 method）
+    pub transition: Transition,
+}
+
+impl CrossTransition {
+    /// 该帧在 Echo 时间轴里使用的交叉标记：前半 `->`，后半 `<-`。
+    pub fn marker_at(&self, frame: u64) -> &'static str {
+        if frame < self.center {
+            "->"
+        } else {
+            "<-"
+        }
+    }
+}
+
+/// 时间轴音频事件（SE / Voice / BGM）。
+/// 对齐 Echo ScriptParser 音频列：普通音效延迟 `min(delay, duration-1)`，
+/// 星标语音延迟 `int(asterisk_pause/2)`；媒体名归 SE，路径/`@` 归 Voice。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AudioEvent {
+    pub name: String,
+    /// Echo 音频列：`se` / `voice` / `bgm`
+    pub kind: String,
+    /// 相对所属剧本行起点的帧偏移（BGM 恒为 0）
+    pub delay: u64,
+    /// 绝对时间轴帧号
+    pub frame: u64,
+    /// 是否作为语音/星标对白（驱动 TTS 抑制、口型同步和导出语音轨）
+    pub voice: bool,
+    /// 星标时长（秒），仅 `{...;*N}` 形式有值
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asterisk: Option<f64>,
+    /// 所属剧本行号（1 起）
+    pub line: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Cue {
@@ -1169,6 +1339,27 @@ pub struct Segment {
     pub trans_start: u64,
     /// 转场的「出发画面」是第几段；None = 前一段
     pub trans_from: Option<usize>,
+    /// 本段对白立绘（Am1…Am10）的独立切换方法；旧数据缺省时回退 `transition`
+    #[serde(default, skip_serializing_if = "Transition::is_unset")]
+    pub am_transition: Transition,
+    /// 本段对白气泡（Bb）的独立切换方法；旧数据缺省时回退 `transition`
+    #[serde(default, skip_serializing_if = "Transition::is_unset")]
+    pub bb_transition: Transition,
+    /// 常驻立绘（AmS1…AmS8）的放置切换区间（多槽位可并存）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub placement_am: Vec<PlacementTransition>,
+    /// 常驻气泡（BbS1…BbS8）的放置切换区间（多槽位可并存）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub placement_bb: Vec<PlacementTransition>,
+    /// Am 层交叉溶解标记（`->` / `<-`）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub am_cross: Option<CrossTransition>,
+    /// Bb 层交叉溶解标记（`->` / `<-`）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bb_cross: Option<CrossTransition>,
+    /// 本段触发的音频事件（SE / Voice / BGM 时机真值）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<AudioEvent>,
     /// 这条指令所在的轨道号（0 = 主线）
     pub track: u32,
     /// 所属演出段的序号
@@ -1239,7 +1430,25 @@ pub struct Stats {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
+pub struct SequenceClip {
+    pub id: String,
+    pub name: String,
+    pub first_line: usize,
+    pub last_line: usize,
+    pub start: u64,
+    pub frames: u64,
+    pub source_frames: u64,
+    pub source_fps: u32,
+    pub track: u32,
+    pub mode: String,
+    pub markers: Vec<(String, u64, u64)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Timeline {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sequences: Vec<SequenceClip>,
     pub width: u32,
     pub height: u32,
     pub fps: u32,
@@ -1257,6 +1466,9 @@ pub struct Timeline {
     pub chat_windows: Vec<ChatWindowState>,
     /// 用到的最大轨道号
     pub max_track: u32,
+    /// 全时间轴音频事件（按帧排序；与各段 `audio` 同源，方便导出/预览逐帧消费）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio: Vec<AudioEvent>,
     /// 占时间的段在 segments 里的下标（不下发；反序列化后第一次查询时重算）
     #[serde(skip)]
     pub real: std::sync::OnceLock<Vec<u32>>,

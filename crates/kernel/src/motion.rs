@@ -85,13 +85,23 @@ pub fn parse_method_name(name: &str) -> EfResult<MotionArgs> {
             "in" => args.cut = CutMode::In,
             "out" => args.cut = CutMode::Out,
             "both" => args.cut = CutMode::Both,
+            "shake" => args.motion = MotionMode::Shake(1.0),
             _ => {
                 if let Some(deg) = key.strip_prefix("DG") {
                     args.direction = deg
                         .parse::<f64>()
                         .map_err(|_| EfError::new("E_MOTION", format!("无效方向: {}", key)))?;
-                } else if let Some(amp) = key.strip_prefix("shake") {
-                    args.motion = MotionMode::Shake(amp.parse::<f64>().unwrap_or(10.0));
+                } else if let Some(circle) = key.strip_prefix("shake") {
+                    // Echo Motion.py: f = int(circle_digit)/10；空或非法为 1。
+                    let f = if circle.is_empty() {
+                        1.0
+                    } else {
+                        circle
+                            .parse::<i64>()
+                            .map(|v| v as f64 / 10.0)
+                            .unwrap_or(1.0)
+                    };
+                    args.motion = MotionMode::Shake(f);
                 } else if let Ok(n) = key.parse::<i64>() {
                     args.scale = ScaleMode::Pixels(n);
                 } else {
@@ -120,50 +130,77 @@ pub fn ramp(formula: &str, from: f64, to: f64, dur: usize) -> Vec<f64> {
     formulas::sequence(formula, from, to, dur)
 }
 
-/// 计算 alpha 序列（0..100）。对齐 MotionMethod.alpha + dynamic()
-pub fn alpha_sequence(m: &MotionArgs, formula: &str, total: usize, method_dur: usize) -> Vec<f64> {
-    if total == 0 {
-        return vec![];
+/// Echo `MotionMethod.dynamic(scale, duration, balance, cut, enable)`。
+fn echo_dynamic(
+    scale: f64,
+    duration: usize,
+    balance: f64,
+    cut: i32,
+    enable: bool,
+    formula: &str,
+) -> Vec<f64> {
+    if enable {
+        if f64::from(cut) == balance {
+            ramp(formula, 0.0, scale, duration)
+        } else {
+            ramp(formula, scale, 0.0, duration)
+        }
+    } else {
+        vec![scale * balance; duration]
     }
-    let md = method_dur.min(total / 2);
-    let (cutin, cutout) = match m.cut {
+}
+
+fn cut_flags(cut: &CutMode) -> (i32, i32) {
+    match cut {
         CutMode::In => (1, 0),
         CutMode::Out => (0, 1),
         CutMode::Both => (1, 1),
-    };
-    let mut out = vec![100.0; total];
-    let base = 1.0; // 归一化 alpha 上限（原 255/255）
-    match m.alpha {
-        AlphaMode::Replace => {
-            out.fill(100.0);
-        }
-        AlphaMode::Delay => {
-            out[..md.min(total)].fill(0.0);
-        }
-        AlphaMode::Cross | AlphaMode::Black => {
-            // 前段淡入：0 -> 100（cutin 控制有无）
-            if cutin == 1 {
-                let r = ramp(formula, 0.0, base, md);
-                for (i, v) in r.iter().enumerate().take(md.min(total)) {
-                    out[i] = v * 100.0;
-                }
-            }
-            // 后段淡出：100 -> 0（cutout 控制有无）
-            if cutout == 1 && total > md {
-                let start = total - md;
-                let r = ramp(formula, base, 0.0, md);
-                for (i, v) in r.iter().enumerate() {
-                    if start + i < total {
-                        out[start + i] = v * 100.0;
-                    }
-                }
-            }
-        }
     }
-    out
 }
 
-/// 计算位移序列（相对偏移 dx,dy）。对齐 MotionMethod.position()
+/// 透明度随机取帧。尾段先判定，保持原序列在短于两段过渡时裁剪入场的语义。
+pub fn alpha_at(
+    mode: &AlphaMode, cut: &CutMode, formula: &str, total: usize, dur: usize, frame: usize,
+) -> f64 {
+    if total == 0 || dur == 0 { return 1.0; }
+    let frame = frame.min(total - 1);
+    match mode {
+        AlphaMode::Replace => 1.0,
+        AlphaMode::Delay => if frame < dur { 0.0 } else { 1.0 },
+        AlphaMode::Cross | AlphaMode::Black => {
+            let out_start = total.saturating_sub(dur);
+            if frame >= out_start {
+                if *cut == CutMode::In { 1.0 } else {
+                    formulas::sample(formula, 1.0, 0.0, dur, frame - out_start)
+                }
+            } else if frame < dur && *cut != CutMode::Out {
+                formulas::sample(formula, 0.0, 1.0, dur, frame)
+            } else { 1.0 }
+        }
+    }
+}
+
+pub fn alpha_sequence(
+    m: &MotionArgs,
+    formula: &str,
+    total: usize,
+    method_dur: usize,
+    media_alpha: f64,
+) -> Vec<f64> {
+    (0..total).map(|i| media_alpha * alpha_at(&m.alpha, &m.cut, formula, total, method_dur, i)).collect()
+}
+
+fn shake_eff(scale: f64, duration: usize, f: f64, enable: bool) -> Vec<f64> {
+    if !enable {
+        return vec![0.0; duration];
+    }
+    let xs = formulas::sequence("linear", 0.0, 10.0, duration);
+    xs.into_iter()
+        .map(|x| scale * (-0.5 * x).exp() * (f * 2.0 * std::f64::consts::PI * x).sin())
+        .collect()
+}
+
+/// 计算位移序列（相对偏移 dx,dy）。逐项对齐回声 MotionMethod.motion。
 pub fn position_sequence(
     m: &MotionArgs,
     formula: &str,
@@ -173,59 +210,196 @@ pub fn position_sequence(
     screen_h: f64,
 ) -> Vec<(f64, f64)> {
     let mut out = vec![(0.0, 0.0); total];
-    let md = method_dur.min(total / 2).max(1);
-    let scale = scale_value(&m.scale);
-    let rad = m.direction.to_radians();
-    let (dx, dy) = (rad.cos(), rad.sin());
-    let travel_x = screen_w * scale * dx;
-    let travel_y = screen_h * scale * dy;
+    let md = method_dur;
+    if matches!(m.motion, MotionMode::Static) {
+        return out;
+    }
+    let theta = m.direction.to_radians();
+    let scale_value = match &m.scale {
+        ScaleMode::Named(n) => {
+            let dic = match n.as_str() {
+                "major" => 0.3,
+                "minor" => 0.12,
+                "entire" => 1.0,
+                _ => 0.3,
+            };
+            ((theta.cos() * screen_h).powi(2) + (theta.sin() * screen_w).powi(2)).sqrt() * dic
+        }
+        ScaleMode::Pixels(p) => *p as f64,
+    };
+    let sx = scale_value * theta.sin();
+    let sy = scale_value * theta.cos();
+    let (cutin, cutout) = cut_flags(&m.cut);
     match &m.motion {
         MotionMode::Static => {}
-        MotionMode::Pass | MotionMode::Leap | MotionMode::Circular => {
-            // 入场：从屏幕外移动到 0；出场：从 0 移动到屏幕外
-            let (cutin, cutout) = match m.cut {
-                CutMode::In => (true, false),
-                CutMode::Out => (false, true),
-                CutMode::Both => (true, true),
+        MotionMode::Pass | MotionMode::Leap => {
+            let enter_sx = sx;
+            let enter_sy = sy;
+            let exit_sx = if matches!(m.motion, MotionMode::Pass) {
+                -sx
+            } else {
+                sx
             };
-            if cutin {
-                let r = ramp(formula, 1.0, 0.0, md);
-                for (i, v) in r.iter().enumerate().take(md.min(total)) {
-                    out[i] = (travel_x * v, travel_y * v);
-                }
-            }
-            if cutout && total > md {
-                let start = total - md;
-                let r = ramp(formula, 0.0, 1.0, md);
-                for (i, v) in r.iter().enumerate() {
-                    if start + i < total {
-                        out[start + i] = (travel_x * v, travel_y * v);
-                    }
-                }
-            }
-            if m.motion == MotionMode::Leap {
-                // leap：中段有抛物线跳跃
-                for (i, pt) in out.iter_mut().enumerate() {
-                    let t = i as f64 / total.max(1) as f64;
-                    pt.1 -= (std::f64::consts::PI * t).sin() * screen_h * scale;
-                }
-            }
-            if m.motion == MotionMode::Circular {
-                for (i, pt) in out.iter_mut().enumerate() {
-                    let t = i as f64 / total.max(1) as f64 * std::f64::consts::PI * 2.0;
-                    pt.0 += t.cos() * screen_w * scale * 0.1;
-                    pt.1 += t.sin() * screen_h * scale * 0.1;
-                }
+            let exit_sy = if matches!(m.motion, MotionMode::Pass) {
+                -sy
+            } else {
+                sy
+            };
+            let x_in = echo_dynamic(enter_sx, md, 0.0, 1, cutin != 0, formula);
+            let y_in = echo_dynamic(enter_sy, md, 0.0, 1, cutin != 0, formula);
+            let x_out = echo_dynamic(exit_sx, md, 0.0, 0, cutout != 0, formula);
+            let y_out = echo_dynamic(exit_sy, md, 0.0, 0, cutout != 0, formula);
+            let mut x = x_in;
+            x.resize(total.saturating_sub(md), 0.0);
+            x.extend(x_out);
+            x.truncate(total);
+            let mut y = y_in;
+            y.resize(total.saturating_sub(md), 0.0);
+            y.extend(y_out);
+            y.truncate(total);
+            for (i, pt) in out.iter_mut().enumerate() {
+                *pt = (
+                    x.get(i).copied().unwrap_or(0.0),
+                    y.get(i).copied().unwrap_or(0.0),
+                );
             }
         }
-        MotionMode::Shake(amp) => {
+        MotionMode::Circular => {
+            if md == 0 {
+                return out;
+            }
+            let seq = formulas::sequence(formula, -theta, 2.0 * std::f64::consts::PI - theta, md);
             for (i, pt) in out.iter_mut().enumerate() {
-                let t = i as f64;
-                *pt = ((t * 1.7).sin() * amp, (t * 2.3).cos() * amp);
+                let a = seq[i % md];
+                *pt = (a.sin() * scale_value, -a.cos() * scale_value);
+            }
+        }
+        MotionMode::Shake(f) => {
+            let x_in = shake_eff(sx, md, *f, cutin != 0);
+            let y_in = shake_eff(sy, md, *f, cutin != 0);
+            let x_out = shake_eff(sx, md, *f, cutout != 0);
+            let y_out = shake_eff(sy, md, *f, cutout != 0);
+            let mut x = x_in;
+            x.resize(total.saturating_sub(md), 0.0);
+            x.extend(x_out);
+            x.truncate(total);
+            let mut y = y_in;
+            y.resize(total.saturating_sub(md), 0.0);
+            y.extend(y_out);
+            y.truncate(total);
+            for (i, pt) in out.iter_mut().enumerate() {
+                *pt = (
+                    x.get(i).copied().unwrap_or(0.0),
+                    y.get(i).copied().unwrap_or(0.0),
+                );
             }
         }
     }
     out
+}
+
+/// Echo `MotionMethod.cross_check(last)`：两句对白的切换方法能否做交叉溶解。
+/// 条件：前后 alpha 都是 `cross`、时长相等且 >0、本句切入有效、前句切出有效、
+/// 前后都不是实验性的 `circular` 运动。
+pub fn cross_check(this: &MotionArgs, last: Option<&MotionArgs>, this_dur: u64, last_dur: u64) -> bool {
+    let Some(last) = last else { return false };
+    if this.alpha != AlphaMode::Cross || last.alpha != AlphaMode::Cross {
+        return false;
+    }
+    if this_dur != last_dur || this_dur == 0 {
+        return false;
+    }
+    if !cut_in_enabled(&this.cut) || !cut_out_enabled(&last.cut) {
+        return false;
+    }
+    if matches!(this.motion, MotionMode::Circular) || matches!(last.motion, MotionMode::Circular) {
+        return false;
+    }
+    true
+}
+
+fn cut_in_enabled(cut: &CutMode) -> bool {
+    !matches!(cut, CutMode::Out)
+}
+
+fn cut_out_enabled(cut: &CutMode) -> bool {
+    !matches!(cut, CutMode::In)
+}
+
+/// Echo `MotionMethod.cross_mark(self_in, last_out)`：
+/// 前半段 `last_out[i] -> self_in[i]`，后半段 `self_in[i] <- last_out[i]`。
+/// 只保留 Echo 原版的 `" -> "` / `" <- "` 文本标记方向，长度为目标半宽的两倍。
+pub fn cross_mark(self_in: &[String], last_out: &[String], dur: usize) -> Vec<String> {
+    let mut out = Vec::with_capacity(dur * 2);
+    for i in 0..dur {
+        let old = last_out.get(i).map(String::as_str).unwrap_or("");
+        let new = self_in.get(i).map(String::as_str).unwrap_or("");
+        out.push(format!("{old} -> {new}"));
+    }
+    for i in dur..dur * 2 {
+        let new = self_in.get(i).map(String::as_str).unwrap_or("");
+        let old = last_out.get(i).map(String::as_str).unwrap_or("");
+        out.push(format!("{new} <- {old}"));
+    }
+    out
+}
+
+/// Echo `MotionMethod.cross_alpha(last, self_alpha, last_alpha)` 的带标记字符串结果。
+pub fn cross_alpha(
+    this: &MotionArgs,
+    last: &MotionArgs,
+    formula_this: &str,
+    formula_last: &str,
+    this_alpha: f64,
+    last_alpha: f64,
+    dur: usize,
+) -> Vec<String> {
+    let n = dur * 2;
+    // Echo: self.dynamic(1, method_dur*2, 1, 1, 1) -> formula(0, 1, 2*dur)
+    let this_seq = formulas::sequence(formula_this, 0.0, 1.0, n);
+    // Echo: last.dynamic(1, last.method_dur*2, 1, 0, 1) -> formula(1, 0, 2*dur)
+    let last_seq = formulas::sequence(formula_last, 1.0, 0.0, n);
+    let self_in: Vec<String> = this_seq
+        .into_iter()
+        .map(|v| format!("{}", v * this_alpha))
+        .collect();
+    let last_out: Vec<String> = last_seq
+        .into_iter()
+        .map(|v| format!("{}", v * last_alpha))
+        .collect();
+    let _ = (this, last);
+    cross_mark(&self_in, &last_out, dur)
+}
+
+/// Echo `MotionMethod.cross_motion(last)` 的带标记字符串结果。
+/// 本句 `motion(dur*4, dur*2)[:dur*2]` 与前句 `motion(last_dur*4, last_dur*2)[last_dur*2:]`。
+pub fn cross_motion(
+    this: &MotionArgs,
+    last: &MotionArgs,
+    formula_this: &str,
+    formula_last: &str,
+    dur: usize,
+    screen_w: f64,
+    screen_h: f64,
+) -> Vec<String> {
+    let half = dur * 2;
+    let total = dur * 4;
+    let fmt = |pt: (f64, f64)| {
+        format!(
+            "({},{})",
+            pt.0.trunc() as i64,
+            pt.1.trunc() as i64
+        )
+    };
+    let this_pts = position_sequence(this, formula_this, total, half, screen_w, screen_h);
+    let last_pts = position_sequence(last, formula_last, total, half, screen_w, screen_h);
+    let self_in: Vec<String> = (0..half)
+        .map(|i| fmt(this_pts.get(i).copied().unwrap_or((0.0, 0.0))))
+        .collect();
+    let last_out: Vec<String> = (0..half)
+        .map(|i| fmt(last_pts.get(half + i).copied().unwrap_or((0.0, 0.0))))
+        .collect();
+    cross_mark(&self_in, &last_out, dur)
 }
 
 /// 一次性算出某段动画的全部逐帧数据（前端可直接消费）
@@ -246,7 +420,7 @@ pub fn build_frames(
     h: f64,
 ) -> EfResult<Vec<MotionFrame>> {
     let m = parse_method_name(name)?;
-    let a = alpha_sequence(&m, formula, total, method_dur);
+    let a = alpha_sequence(&m, formula, total, method_dur, 100.0);
     let p = position_sequence(&m, formula, total, method_dur, w, h);
     Ok((0..total)
         .map(|i| MotionFrame {
@@ -494,10 +668,25 @@ mod tests {
 
         let c = parse_method_name("DG45_shake10").unwrap();
         assert_eq!(c.direction, 45.0);
-        assert_eq!(c.motion, MotionMode::Shake(10.0));
+        assert_eq!(c.motion, MotionMode::Shake(1.0));
 
         let d = parse_method_name("replace_static_200").unwrap();
         assert_eq!(d.scale, ScaleMode::Pixels(200));
+    }
+
+    #[test]
+    fn alpha_frame_edges_and_overlap() {
+        let seq = |method: &str, formula, total, dur| {
+            alpha_sequence(&parse_method_name(method).unwrap(), formula, total, dur, 80.0)
+        };
+        assert_eq!(seq("cross", "linear", 7, 3), [0.,40.,80.,80.,80.,40.,0.]);
+        assert_eq!(seq("cross_in", "linear", 4, 3), [0.,80.,80.,80.]);
+        assert_eq!(seq("black_out", "linear", 3, 5), [80.,60.,40.]);
+        assert_eq!(seq("delay", "linear", 3, 2), [0.,0.,80.]);
+        assert_eq!(seq("cross", "right", 3, 1), [80.,80.,0.]);
+        assert_eq!(seq("cross", "quadratic", 3, 1), [0.,80.,80.]);
+        assert_eq!(seq("black", "linear", 2, 0), [80.,80.]);
+        assert!(seq("black", "linear", 0, 1).is_empty());
     }
 
     #[test]
@@ -511,7 +700,7 @@ mod tests {
             "cross_leap_down_major",
         ] {
             let m = parse_method_name(name).unwrap();
-            let a = alpha_sequence(&m, "sincurve", 30, 5);
+            let a = alpha_sequence(&m, "sincurve", 30, 5, 100.0);
             assert_eq!(a.len(), 30);
             assert!(
                 a.iter().all(|v| *v >= -0.01 && *v <= 100.01),
@@ -523,12 +712,104 @@ mod tests {
     }
 
     #[test]
-    fn frames_complete() {
+    fn frames_match_echo_motion_semantics() {
+        // black_leap_down_major, linear, total=20, method_dur=4：
+        // down=180° 的位移在 y 轴（Echo D1=sinθ*scale, D2=cosθ*scale，y 分量 cosθ=-1）。
+        // leap 从同侧进入/退出（±324），中段无抛物线跳跃；alpha 前后各 4 帧淡入淡出。
         let f = build_frames("black_leap_down_major", "linear", 20, 4, 1920.0, 1080.0).unwrap();
         assert_eq!(f.len(), 20);
-        assert!(f.iter().all(|x| x.alpha >= 0.0 && x.alpha <= 100.0));
-        // leap 中段应有负 dy（跳跃）
-        assert!(f.iter().any(|x| x.dy < 0.0), "leap 未产生跳跃位移");
+        assert!((f[0].dy + 324.0).abs() < 1e-6, "entry dy={}", f[0].dy);
+        assert!(f[0].dx.abs() < 1e-6, "down 方向不应有 x 位移");
+        assert!((f[19].dy + 324.0).abs() < 1e-6, "exit dy={}", f[19].dy);
+        assert_eq!(f[10].dy, 0.0, "leap 中段保持静止，不额外弹跳");
+        assert!((f[0].alpha - 0.0).abs() < 1e-9);
+        assert!((f[4].alpha - 100.0).abs() < 1e-9);
+        assert!((f[19].alpha - 0.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn pass_exits_opposite_side_and_circular_uses_formula() {
+        // pass/up（θ=0）：x 分量 0，y 从 +324 进入 0，再从 0 退到 -324。
+        let f = build_frames("cross_pass_up_major", "linear", 20, 4, 1920.0, 1080.0).unwrap();
+        assert!((f[0].dy - 324.0).abs() < 1e-6, "pass entry dy={}", f[0].dy);
+        assert!((f[19].dy + 324.0).abs() < 1e-6, "pass exit dy={}", f[19].dy);
+        assert!(f[0].dx.abs() < 1e-6);
+        // circular 每帧都在圆周上（半径=scale_value，直线公式首帧角度 -θ）。
+        let c = build_frames("replace_circular_up_major", "linear", 12, 6, 1920.0, 1080.0).unwrap();
+        assert!((c[0].dx.abs()) < 1e-6);
+        assert!((c[0].dy + 324.0).abs() < 1e-6, "circular first dy={}", c[0].dy);
+    }
+
+    #[test]
+    fn cross_methods_match_echo_motion_semantics() {
+        let cross = parse_method_name("cross").unwrap();
+        let cross_in = parse_method_name("cross_in").unwrap();
+        let cross_out = parse_method_name("cross_out").unwrap();
+        let black = parse_method_name("black").unwrap();
+        let circular = parse_method_name("cross_circular").unwrap();
+        assert!(cross_check(&cross, Some(&cross), 10, 10));
+        assert!(!cross_check(&cross, None, 10, 10));
+        assert!(!cross_check(&cross, Some(&cross), 10, 12));
+        assert!(!cross_check(&cross, Some(&cross), 0, 0));
+        // 本句需要 cutin（in/both），前句需要 cutout（out/both）
+        assert!(!cross_check(&cross, Some(&cross_in), 10, 10));
+        assert!(cross_check(&cross_in, Some(&cross), 10, 10));
+        assert!(!cross_check(&cross_out, Some(&cross), 10, 10));
+        assert!(cross_check(&cross, Some(&cross_out), 10, 10));
+        assert!(!cross_check(&black, Some(&cross), 10, 10));
+        assert!(!cross_check(&cross, Some(&black), 10, 10));
+        assert!(!cross_check(&circular, Some(&cross), 10, 10));
+        assert!(!cross_check(&cross, Some(&circular), 10, 10));
+
+        let self_in = vec!["new0".to_string(), "new1".into(), "new2".into(), "new3".into()];
+        let last_out = vec!["old0".to_string(), "old1".into(), "old2".into(), "old3".into()];
+        assert_eq!(
+            cross_mark(&self_in, &last_out, 2),
+            vec![
+                "old0 -> new0".to_string(),
+                "old1 -> new1".into(),
+                "new2 <- old2".into(),
+                "new3 <- old3".into(),
+            ]
+        );
+
+        let marks = cross_alpha(&cross, &cross, "linear", "linear", 100.0, 100.0, 2);
+        assert_eq!(marks.len(), 4);
+        assert!(marks[0].contains(" -> "));
+        assert!(marks[1].contains(" -> "));
+        assert!(marks[2].contains(" <- "));
+        assert!(marks[3].contains(" <- "));
+        let side = |s: &str, left: bool| -> f64 {
+            s.split(if s.contains(" -> ") { " -> " } else { " <- " })
+                .nth(if left { 0 } else { 1 })
+                .unwrap()
+                .trim()
+                .parse()
+                .unwrap()
+        };
+        // cross_mark(last_out, self_in)：左半行 0 是旧 alpha=100 -> 新 alpha=0
+        let first = &marks[0];
+        assert!((side(first, true) - 100.0).abs() < 1e-6, "{first}");
+        assert!((side(first, false) - 0.0).abs() < 1e-6, "{first}");
+        let last = marks.last().unwrap();
+        assert!((side(last, true) - 100.0).abs() < 1e-6, "{last}");
+        assert!((side(last, false) - 0.0).abs() < 1e-6, "{last}");
+
+        let motion_marks = cross_motion(
+            &parse_method_name("cross_pass_up_major").unwrap(),
+            &parse_method_name("cross_pass_up_major").unwrap(),
+            "linear",
+            "linear",
+            2,
+            1920.0,
+            1080.0,
+        );
+        assert_eq!(motion_marks.len(), 4);
+        assert!(motion_marks[0].contains(" -> "));
+        assert!(motion_marks[1].contains(" -> "));
+        assert!(motion_marks[2].contains(" <- "));
+        assert!(motion_marks[3].contains(" <- "));
+        assert!(motion_marks.iter().all(|s| s.contains("(") && s.contains(",")));
     }
 
     #[test]

@@ -41,12 +41,22 @@
 
   /* ---------------- 库 ---------------- */
   function init() {
+    $('#libRoot').onclick=()=>{
+      const tree=$('#libTabs');tree.hidden=!tree.hidden;
+      $('#libRoot').setAttribute('aria-expanded',String(!tree.hidden));renderLibrary();
+    };
     $$('#libTabs .lib-tab').forEach((b) => b.addEventListener('click', () => {
+      const content=$('#libBody');
+      content.hidden=MW.S.ui.libTab===b.dataset.tab && !content.hidden;
+      if(MW.S.ui.libTab!==b.dataset.tab)content.scrollTop=0;
       MW.S.ui.libTab = b.dataset.tab;
       renderLibrary();
     }));
     $('#libBody').addEventListener('click', onLibClick);
+    $('#libBody').addEventListener('dblclick', onLibDblClick);
     $('#libBody').addEventListener('contextmenu', onLibContext);
+    $('#libBody').addEventListener('dragstart', onLibDragStart);
+    $('#libBody').addEventListener('dragend', onLibDragEnd);
     $('#libFoot').addEventListener('click', onLibFoot);
     $('#inspTabs').addEventListener('click', (e) => {
       const t = e.target.closest('.insp-tab');
@@ -61,8 +71,12 @@
     $('#inspBody').addEventListener('focusout', onInspFocusOut);
     $('#inspFoot').addEventListener('click', onInspClick);
 
-    ['compiled', 'doc', 'mode', 'selection', 'overrides'].forEach((ev) => MW.on(ev, () => {
-      renderLibrary();
+    ['compiled', 'doc', 'mode', 'selection', 'overrides'].forEach((ev) => MW.on(ev, change => {
+      if(change?.willCompile)return;
+      if((change?.kind!=='text'&&change?.kind!=='appearance')||MW.S.ui.libTab==='layers')renderLibrary();
+      if(change?.kind==='text'&&change.segments[0]?.line===MW.S.selection.line&&MW.S.mode==='pro'){
+        $('#inspTitle').textContent=change.segments[0].label;
+      }
       renderInspector();
     }));
     // 素材解码完成只重绘画布缩略图；不要整块重写列表 DOM，否则所有 <img> 会被销毁重建，首开时角色/立绘会长时间空白
@@ -137,18 +151,27 @@
   function renderLibrary() {
     if(MW.S.mode!=='pro')return;
     const tab = MW.S.ui.libTab;
-    $$('#libTabs .lib-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    $('#libEffects').hidden=tab!=='style'||$('#libBody').hidden||$('#libTabs').hidden;
     const body = $('#libBody');
+    const y=body.scrollTop;
+    $$('#libTabs .lib-tab').forEach(b=>{
+      const current=b.dataset.tab===tab;
+      b.classList.toggle('active',current && !body.hidden);
+      b.setAttribute('aria-expanded',String(current && !body.hidden));
+      b.setAttribute('aria-controls','libBody');
+      if(current && b.nextElementSibling!==body)b.after(body);
+    });
     if (!body || !MW.S.summary) return;
     let html = '';
     if (tab === 'cast') html += castHTML();
     else if (tab === 'scene') html += sceneHTML();
     else if (tab === 'audio') html += audioHTML();
+    else if (tab === 'video') html = MW.VideoLibrary.html;
     else if (tab === 'style') html += styleHTML();
     else if (tab === 'layers') html += layersHTML();
-    if(body._lastLibrary!==html){body.innerHTML=html;body._lastLibrary=html;}
+    if(body._lastLibrary!==html){body.innerHTML=html;body._lastLibrary=html;if(tab==='video')MW.VideoLibrary.mount(body);}
     MW.hydrateWildcardImgs?.(body);
-    body.scrollTop = body.dataset.scroll ? Number(body.dataset.scroll) : body.scrollTop;
+    body.scrollTop=y;
     // 场景缩略图
     redrawLibCanvases(body);
     const foot = $('#libFoot');
@@ -157,7 +180,6 @@
       foot.innerHTML = `<span class="tiny ellipsis" style="flex:1">${src ? '回声工坊工程 · ' + esc(src.episode) : '内置示例工程'}</span>
         <button class="btn small ghost" data-act="open-rgpj">${src ? '换一集' : '打开工程'}</button>`;
     }
-    body.dataset.scroll = body.scrollTop;
   }
   function redrawLibCanvases(body) {
     const root = body || $('#libBody');
@@ -170,19 +192,32 @@
     });
   }
 
+  /** 素材箱选中态：点击/选中只做选择，不直接替换图片或时间轴内容。 */
+  function libPick() { return (MW.S.ui && MW.S.ui.libPick) || null; }
+  function selectLibAsset(pick) {
+    MW.S.ui.libPick = pick || null;
+    lastChar = pick && pick.kind === 'cast' ? pick.name : lastChar;
+    renderLibrary();
+    MW.emit('lib-pick', pick || null);
+  }
+  MW.libPick = libPick;
+  MW.selectLibAsset = selectLibAsset;
+
   function castHTML() {
     const names = MW.uniqueCharNames();
     if (!names.length) return `<div class="empty"><strong>还没有角色</strong>打开回声工坊工程，或在角色表里加人</div>`;
+    const pick = libPick();
     const cards = names.map((name) => {
       const info = MW.charInfo(name);
       const variants = MW.variantsOf(name);
       const done = !!info?.portraitPath;
+      const picked = pick?.kind === 'cast' && pick.name === name;
       const avatar = info?.portraitKey
         ? MW.imgAttrs(info.portraitKey, '', 'loading="lazy" decoding="async" onerror="this.style.display=\'none\'"')
         : info?.portraitPath
           ? `<img src="${esc(info.portraitPath)}" loading="lazy" decoding="async" alt="" onerror="this.style.display='none'">`
           : `<span class="ph">${esc(name.slice(0, 1))}</span>`;
-      return `<div class="cast-card ${lastChar === name ? 'selected' : ''}" data-char="${esc(name)}">
+      return `<div class="cast-card ${picked ? 'selected' : ''}" draggable="true" data-char="${esc(name)}">
         <div class="cast-face">${avatar}</div>
         <div class="cast-info">
           <div class="cast-name"><span class="color-dot" style="background:${info ? info.color : 'var(--fg-3)'}"></span>${esc(name)}
@@ -206,20 +241,22 @@
 
   function sceneHTML() {
     const list = bgs();
+    const pick = libPick();
     const cards = list.map((name) => {
       const path = assetPath(name);
       const real = !MW.isBuiltinMedia?.(path) && (MW.isFilePath(path) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(path));
       const media = real
         ? MW.imgAttrs(path, '', 'loading="lazy" decoding="async" style="width:100%;height:100%;object-fit:cover"')
         : `<canvas data-bg-thumb="${esc(path)}" width="160" height="90"></canvas>`;
-      return `<div class="asset-card" data-act="bg" data-name="${esc(name)}" title="${esc(name)}">
+      const picked = pick?.kind === 'bg' && pick.name === name;
+      return `<div class="asset-card ${picked ? 'selected' : ''}" draggable="true" data-act="bg" data-name="${esc(name)}" title="${esc(name)}">
         <div class="asset-thumb">${media}</div>
         <div class="meta"><span class="n">${esc(name)}</span><span class="k">${esc(path.split('.').pop().toUpperCase().slice(0, 4))}</span></div>
       </div>`;
     }).join('');
     return `<div class="lib-section"><div class="lib-section-head"><span class="t">背景 · Scene</span><span class="n">${list.length}</span></div>
       <div class="asset-grid">${cards}</div>
-      <div class="hint lib-hint">点背景会在当前句之前插入切换；选中已有的背景行则直接替换。</div>
+      <div class="hint lib-hint">点选背景素材（不会直接改画面）；在时间轴片段右键选「从素材箱中替换」，或双击快速插入/替换当前行。</div>
     </div>
     <div class="lib-section"><div class="lib-section-head"><span class="t">镜头与天气</span></div>
       <div class="prop-grid">
@@ -232,19 +269,21 @@
   }
 
   function audioHTML() {
-    const bgm = musics(), sfx = audios();
-    return `<div class="lib-section"><div class="lib-section-head"><span class="t">背景音乐 · BGM</span><span class="n">${bgm.length}</span></div>
-      <div class="audio-list">${bgm.map((n) => `<div class="audio-item" data-act="bgm" data-name="${esc(n)}">
+    const bgm = musics(), sfx = audios(), pick = libPick();
+    return `<button class="btn" data-act="magic"><svg><use href="#i-sliders-horizontal"/></svg>音效魔术与节奏音</button>
+      <div class="lib-section"><div class="lib-section-head"><span class="t">背景音乐 · BGM</span><span class="n">${bgm.length}</span></div>
+      <div class="audio-list">${bgm.map((n) => `<div class="audio-item ${pick?.kind==='bgm'&&pick.name===n?'selected':''}" draggable="true" data-act="bgm" data-name="${esc(n)}">
         <span class="waveform"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
         <span class="an">${esc(n)}</span>
         <button class="icon-btn play" data-act="preview" data-name="${esc(n)}"><svg><use href="#i-play"/></svg></button>
       </div>`).join('') || '<div class="empty">没有 BGM</div>'}</div></div>
       <div class="lib-section"><div class="lib-section-head"><span class="t">音效 · SFX</span><span class="n">${sfx.length}</span></div>
-      <div class="audio-list">${sfx.map((n) => `<div class="audio-item" data-act="sfx" data-name="${esc(n)}">
+      <div class="audio-list">${sfx.map((n) => `<div class="audio-item ${pick?.kind==='sfx'&&pick.name===n?'selected':''}" draggable="true" data-act="sfx" data-name="${esc(n)}">
         <span class="waveform is-sfx"><i></i><i></i><i></i><i></i><i></i></span>
         <span class="an">${esc(n)}</span>
         <button class="icon-btn play" data-act="preview" data-name="${esc(n)}"><svg><use href="#i-play"/></svg></button>
       </div>`).join('') || '<div class="empty">没有音效</div>'}</div></div>
+      <div class="hint lib-hint">点选音频素材不会直接改剧本；在时间轴片段右键选「从素材箱中替换」，或双击插入当前句。</div>
       <div class="tip-card">声音默认静音。点右下角音量图标后，预览会播放真实 BGM 与语音。</div>`;
   }
 
@@ -264,7 +303,7 @@
       <div class="hint lib-hint">风格只改画面气质，不改剧本。真实工程使用自带对话框图时，气泡样式以原图为准。</div>
     </div>
     <div class="lib-section"><div class="lib-section-head"><span class="t">气泡样式</span><button class="btn small" data-sw-dialog>对话框设计</button><span class="n">${bubs.length}</span></div>
-      <div class="pill-row">${bubs.map((b) => `<button class="pill" data-act="bubble" data-name="${esc(b)}">${esc(b)}</button>`).join('')}</div>
+      <div class="pill-row">${bubs.map((b) => `<button class="pill ${libPick()?.kind==='bubble'&&libPick().name===b?'active':''}" draggable="true" data-act="bubble" data-name="${esc(b)}">${esc(b)}</button>`).join('')}</div>
     </div>`;
   }
 
@@ -273,12 +312,18 @@
     if (!seg) return `<div class="empty"><strong>画面为空</strong>先写一句台词</div>`;
     const sc = seg.scene;
     const rows = [];
-    const add = (icon, name, meta, line, extra = '') => rows.push(`<div class="audio-item" data-act="goto" data-line="${line || seg.line}">
+    const spriteSlot = (s) => String(s && s.layer || '').trim()
+      || MW.EchoOrder?.spriteLayer?.(s)
+      || (s && s.persistent ? 'AmS' + ((Number(s.slot) || 0) + 1) : 'Am' + ((Number(s.slot) || 0) + 1));
+    const bubbleSlot = (b) => String(b && b.layer || '').trim()
+      || MW.EchoOrder?.bubbleLayer?.(b)
+      || (b && b.persistent ? 'BbS' + ((Number(b.slot) || 0) + 1) : 'Bb');
+    const add = (icon, name, meta, line, extra = '', slot = '') => rows.push(`<div class="audio-item" data-act="goto" data-line="${line || seg.line}">
       <svg style="width:13px;height:13px;color:${extra || 'var(--fg-3)'}"><use href="#i-${icon}"/></svg>
-      <span class="an">${esc(name)}</span><span class="dur">${esc(meta || '')}</span></div>`);
+      <span class="an">${esc(name)}</span>${slot ? `<span class="var-dot layer-slot" data-layer-slot="${esc(slot)}" style="font-family:var(--font-mono);flex:none" title="图层槽位 ${esc(slot)}">${esc(slot)}</span>` : ''}<span class="dur">${esc(meta || '')}</span></div>`);
     if (sc.background) add('image', sc.background.name, '背景', seg.line, 'var(--kind-bg)');
-    (sc.sprites || []).forEach((s) => add('user', s.name, s.fit === 'natural' ? '原图 ' + Math.round(s.scale * 100) + '%' : '高度 ' + Math.round(s.scale * 100) + '%', seg.line, s.color));
-    (sc.bubbles || []).forEach((b) => add('bubble', b.header || b.media, '气泡', seg.line, 'var(--kind-dialog)'));
+    (sc.sprites || []).forEach((s) => add('user', s.name, s.fit === 'natural' ? '原图 ' + Math.round(s.scale * 100) + '%' : '高度 ' + Math.round(s.scale * 100) + '%', seg.line, s.color, spriteSlot(s)));
+    (sc.bubbles || []).forEach((b) => add('bubble', b.header || b.media, '气泡', seg.line, 'var(--kind-dialog)', bubbleSlot(b)));
     (sc.props || []).forEach((p) => add('wand', p.name, '道具', seg.line, 'var(--kind-fx)'));
     if (sc.music) add('music', sc.music, 'BGM', seg.line, 'var(--kind-music)');
     if (sc.camera.push > 1.001) add('camera', '镜头 ' + sc.camera.push.toFixed(2) + '×', '', seg.line, 'var(--kind-perf)');
@@ -290,23 +335,92 @@
   }
 
   /* ---------------- 库交互 ---------------- */
+  function castPick(name, subtype) {
+    const info = MW.charInfo(name, subtype);
+    const anim = info && info.animation && info.animation !== 'NA' ? info.animation : '';
+    return { kind: 'cast', name, subtype: subtype || 'default', animation: anim };
+  }
+
+  /* ---------------- 素材箱拖拽源（仅写入 pick，不触发选中重绘、不改剧本） ---------------- */
+  const ASSET_DRAG_MIME = 'application/x-mw-asset';
+  const DRAG_SOURCE_SEL = '.asset-card[data-act="bg"], .cast-card[data-char], .audio-item[data-act="bgm"], .audio-item[data-act="sfx"], .pill[data-act="bubble"]';
+  let dragSourceEl = null;
+  let dragPickRef = null;
+
+  function dragLabel(pick) {
+    if (MW.LibraryDrop && typeof MW.LibraryDrop.assetLabel === 'function') {
+      const label = MW.LibraryDrop.assetLabel(pick);
+      if (label) return label;
+    }
+    const names = { bg: '背景', cast: '角色', bgm: 'BGM', sfx: '音效', bubble: '气泡' };
+    return `${names[pick.kind] || '素材'}：${pick.name || pick.path || ''}`;
+  }
+
+  function writeAssetDrag(e, pick) {
+    const dt = e && e.dataTransfer;
+    if (!dt || !pick) return false;
+    try { dt.setData(ASSET_DRAG_MIME, JSON.stringify(pick)); } catch (_) {}
+    try { dt.setData('text/plain', dragLabel(pick)); } catch (_) {}
+    try { dt.effectAllowed = 'copy'; } catch (_) {}
+    if (MW.S.ui) MW.S.ui.dragAsset = pick;
+    return true;
+  }
+
+  function libDragSource(target) {
+    return target && target.closest ? target.closest(DRAG_SOURCE_SEL) : null;
+  }
+
+  function libDragPick(el) {
+    if (!el) return null;
+    if (el.matches('.asset-card[data-act="bg"]')) return { kind: 'bg', name: el.dataset.name };
+    if (el.matches('.cast-card[data-char]')) return castPick(el.dataset.char);
+    if (el.matches('.audio-item[data-act="bgm"]')) return { kind: 'bgm', name: el.dataset.name };
+    if (el.matches('.audio-item[data-act="sfx"]')) return { kind: 'sfx', name: el.dataset.name };
+    if (el.matches('.pill[data-act="bubble"]')) return { kind: 'bubble', name: el.dataset.name };
+    return null;
+  }
+
+  function onLibDragStart(e) {
+    const src = libDragSource(e.target);
+    if (!src) return;
+    const pick = libDragPick(src);
+    if (!pick || !writeAssetDrag(e, pick)) return;
+    dragSourceEl = src;
+    dragPickRef = pick;
+    src.classList.add('is-dragging');
+  }
+
+  function onLibDragEnd(e) {
+    const src = dragSourceEl || libDragSource(e.target);
+    if (src) src.classList.remove('is-dragging');
+    const pick = dragPickRef;
+    dragSourceEl = null;
+    dragPickRef = null;
+    if (!pick) return;
+    // drop 先于 dragend；延迟清空，避免同步 drop 处理器读不到回退值，也不误清下一次拖拽。
+    setTimeout(() => {
+      if (MW.S.ui && MW.S.ui.dragAsset === pick) MW.S.ui.dragAsset = null;
+    }, 80);
+  }
+
   function onLibClick(e) {
     const el = e.target.closest('[data-act]');
     if (!el) {
       const card = e.target.closest('[data-char]');
-      if (card) applySpeaker(card.dataset.char);
+      if (card) selectLibAsset(castPick(card.dataset.char));
       return;
     }
     const act = el.dataset.act;
+    if(act==='magic')return MW.SoundStudio.open();
     if (act === 'speaker') applySpeaker(el.dataset.char);
-    else if (act === 'variant') applyVariant(el.dataset.char, el.dataset.sub);
-    else if (act === 'bg') applyBackground(el.dataset.name);
-    else if (act === 'bgm') applyMusic(el.dataset.name);
-    else if (act === 'sfx') applySfx(el.dataset.name);
+    else if (act === 'variant') selectLibAsset(castPick(el.dataset.char, el.dataset.sub));
+    else if (act === 'bg') selectLibAsset({ kind: 'bg', name: el.dataset.name });
+    else if (act === 'bgm') selectLibAsset({ kind: 'bgm', name: el.dataset.name });
+    else if (act === 'sfx') selectLibAsset({ kind: 'sfx', name: el.dataset.name });
     else if (act === 'dub') MW.Dubbing.open();
     else if (act === 'preview') previewAudio(el.dataset.name);
     else if (act === 'look') { MW.mark('换风格包'); MW.S.doc.meta.look = el.dataset.id; MW.S.ui.dirty = true; MW.compileNow(); MW.toast('风格已切换'); }
-    else if (act === 'bubble') { const line = MW.S.selection.line; if (!line) return MW.toast('先选中一句台词', 'warn'); MW.setOv(line, { bubble: el.dataset.name }, { label: '换气泡' }); }
+    else if (act === 'bubble') selectLibAsset({ kind: 'bubble', name: el.dataset.name });
     else if (act === 'insert-dialog') MW.insertLine(MW.S.selection.line, '[崔允.冷淡]:新台词', '插入台词');
     else if (act === 'insert-narr') MW.insertLine(MW.S.selection.line, '[旁白]:新旁白', '插入旁白');
     else if (act === 'insert-weather') { MW.insertLineBefore(MW.S.selection.line || 1, '<weather>:rain=heavy', '插入天气'); markDone('fx'); }
@@ -316,24 +430,62 @@
     else if (act === 'insert-hp') MW.insertLine(MW.S.selection.line, '<hitpoint>:(角色,12,11,7)', '插入血量');
     else if (act === 'goto') { MW.selectLine(Number(el.dataset.line), { seek: true }); MW.Stage.invalidate(); }
     else if (act === 'open-rgpj') MW.Dialogs.openRgpj();
-    if (e.target.closest('.cast-card') && !['variant', 'speaker'].includes(act)) {
-      const card = e.target.closest('.cast-card');
-      lastChar = card.dataset.char;
-      renderLibrary();
+  }
+
+  /** 双击是明确的“快速应用”动作；单纯单击/选中只改变素材箱选中态。 */
+  function onLibDblClick(e) {
+    if (e.target.closest('[data-act="preview"]') || e.target.closest('[data-act="speaker"]')) return;
+    const variant = e.target.closest('.var-dot[data-act="variant"]');
+    if (variant) return applyVariant(variant.dataset.char, variant.dataset.sub);
+    const bg = e.target.closest('.asset-card[data-act="bg"]');
+    if (bg) return applyBackground(bg.dataset.name);
+    const cast = e.target.closest('.cast-card');
+    if (cast) return applySpeaker(cast.dataset.char);
+    const audio = e.target.closest('.audio-item[data-act]');
+    if (audio) return audio.dataset.act === 'bgm' ? applyMusic(audio.dataset.name) : applySfx(audio.dataset.name);
+    const bub = e.target.closest('[data-act="bubble"]');
+    if (bub) {
+      const line = MW.S.selection.line;
+      if (!line) return MW.toast('先选中一句台词', 'warn');
+      return MW.setOv(line, { bubble: bub.dataset.name }, { label: '换气泡' });
     }
   }
 
   function onLibContext(e) {
     const card = e.target.closest('.cast-card');
-    if (!card) return;
-    e.preventDefault();
-    const name = card.dataset.char;
-    MW.showContext(e.clientX, e.clientY, [
-      { label: '设为说话人', icon: 'plus', action: () => applySpeaker(name) },
-      { label: '表情管理', icon: 'user', action: () => MW.CharStage && MW.CharStage.openCharStudio(name) },
-      { label: '绑定立绘', icon: 'image', action: () => MW.Dialogs.portrait(name, 'default') },
-      { label: '在角色表里查看', icon: 'note', action: () => MW.Dialogs.openChars() },
-    ]);
+    if (card) {
+      e.preventDefault();
+      const name = card.dataset.char;
+      selectLibAsset(castPick(name));
+      MW.showContext(e.clientX, e.clientY, [
+        { label: '设为说话人', icon: 'plus', action: () => applySpeaker(name) },
+        { label: '表情管理', icon: 'user', action: () => MW.CharStage && MW.CharStage.openCharStudio(name) },
+        { label: '绑定立绘', icon: 'image', action: () => MW.Dialogs.portrait(name, 'default') },
+        { label: '在角色表里查看', icon: 'note', action: () => MW.Dialogs.openChars() },
+      ]);
+      return;
+    }
+    const bg = e.target.closest('.asset-card[data-act="bg"]');
+    if (bg) {
+      e.preventDefault();
+      const name = bg.dataset.name;
+      selectLibAsset({ kind: 'bg', name });
+      MW.showContext(e.clientX, e.clientY, [
+        { label: '已选中：背景素材', icon: 'image', disabled: true, action: () => {} },
+        { label: '应用到当前句（插入或替换背景）', icon: 'plus', action: () => applyBackground(name) },
+      ]);
+      return;
+    }
+    const audio = e.target.closest('.audio-item[data-act]');
+    if (audio) {
+      e.preventDefault();
+      const kind = audio.dataset.act, name = audio.dataset.name;
+      selectLibAsset({ kind, name });
+      MW.showContext(e.clientX, e.clientY, [
+        { label: kind === 'bgm' ? '已选中：BGM' : '已选中：音效', icon: 'music', disabled: true, action: () => {} },
+        { label: kind === 'bgm' ? '插入/替换当前 BGM' : '加到当前台词音效', icon: 'plus', action: () => kind === 'bgm' ? applyMusic(name) : applySfx(name) },
+      ]);
+    }
   }
 
   function onLibFoot(e) {
@@ -401,9 +553,11 @@
   function previewAudio(name) {
     const key = String(name || '').replace(/^(['"])(.*)\1$/, '$2');
     const p = assetPath(key);
-    if (!p || (p === key && !/\.(wav|mp3|ogg|opus|flac|aac|m4a)$/i.test(p))) return MW.toast('这个素材没有可播放文件', 'warn');
+    const url = p && MW.assetURL ? MW.assetURL(p) : '';
+    const playable = /\.(wav|mp3|ogg|opus|flac|aac|m4a)$/i.test(p) || MW.isFilePath(p) || /^(?:blob:|https?:|data:|\/api\/asset)/i.test(url);
+    if (!p || !url || !playable) return MW.toast('这个素材没有可播放文件', 'warn');
     try {
-      const a = new Audio(MW.assetURL(p));
+      const a = new Audio(url);
       a.volume = clamp(MW.S.volume, 0, 1);
       a.play().catch(() => MW.toast('浏览器拦截了播放，先打开声音开关', 'warn'));
     } catch (e) { MW.toast('试听失败', 'err'); }
@@ -501,6 +655,8 @@
     const locked=MW.TrackState.isLocked(cue.track);
     const mode=({bg:'背景视频',insert:'画中画',play:'整屏视频'})[p.mode] || '视频';
     const input=(k,name,v,min,max,step='any')=>`<label class="field">${name}<input class="input" type="number" min="${min}" max="${max}" step="${step}" data-video-field="${k}" value="${esc(String(v))}"></label>`;
+    const key=p.key||'none';
+    const keyOpts=[['none','不抠像'],['green','绿幕'],['blue','蓝幕'],['custom','自定义颜色']];
     return `<div class="insp-sec"><div class="insp-sec-head"><span class="t">${mode}</span><span>${cue.frames} 帧</span></div>
       <div class="form-note" title="${esc(p.src)}">${esc(p.src.split(/[\\/]/).pop().replace(/-[a-f0-9]{16}(?=\.)/i,''))}</div>
       ${locked?'<p>轨道已锁定，解锁后可编辑。</p>':''}
@@ -510,12 +666,40 @@
         ${input('rate','速度（倍）',p.rate||1,.25,4,.05)}
         ${input('volume','音量（%）',p.volume??0,0,100,1)}
         ${input('track','轨道（0 自动）',cue.track,0,64,1)}
-        <label class="field">播放方式<select class="select" data-video-field="loop"><option value="0">播放一次</option><option value="1" ${p.loop==='1'?'selected':''}>循环</option></select></label>
         ${p.mode==='insert'?input('scale','大小（倍）',p.scale,.05,4)+input('x','水平位置',p.x,0,1920,1)+input('y','垂直位置',p.y,0,1080,1):''}
+        <div class="insp-subsec" data-superkey="${cue.line}">
+          <div class="insp-sec-head"><span class="t">超级键 · Ultra Key</span><span class="avg-badge">${key==='none'?'未启用':'已启用'}</span></div>
+          <div class="form-note">视频绿幕/蓝幕背景抠除；循环播放可让选中视频在片段内反复播放。</div>
+          <div class="field-row">
+            <label class="field">播放方式<select class="select" data-video-field="loop"><option value="0">播放一次</option><option value="1" ${p.loop==='1'?'selected':''}>循环播放</option></select></label>
+            <label class="field">抠像方式<select class="select" data-video-field="key">${keyOpts.map(([v,n])=>`<option value="${v}" ${key===v?'selected':''}>${n}</option>`).join('')}</select></label>
+          </div>
+          <div class="field-row">
+            <label class="field">抠像颜色<input class="input" type="color" data-video-field="keycolor" value="${esc(/^#[0-9a-f]{6}$/i.test(p.keycolor||'')?p.keycolor:'#00b140')}"></label>
+            ${input('tolerance','容差（0–100）',p.tolerance??35,0,100,1)}
+          </div>
+          <div class="field-row">
+            ${input('softness','柔边（0–100）',p.softness??12,0,100,1)}
+            ${input('spill','溢色抑制（0–100）',p.spill??40,0,100,1)}
+          </div>
+        </div>
         <button class="btn small" data-act="video-trim" title="先在视频片段内点一下，保留播放头之前的部分">裁到播放头</button>
       </fieldset>
       <details><summary>查看指令</summary><textarea class="textarea mono" data-raw-body="raw" ${locked?'readonly':''}>${esc(MW.CommandZh.show(raw))}</textarea></details></div>`;
   }
+  /** 更新某一视频行的参数（超级键 / 循环 / 位置等），保留其它参数与顺序。 */
+  function setVideoParams(line, patch) {
+    const raw = MW.getLine(line);
+    if (!raw || !/^\s*<video>/i.test(raw)) return false;
+    const keys = Object.keys(patch);
+    if (!keys.length) return false;
+    const parts = raw.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/);
+    const next = parts.filter((x, i) => !i || !keys.some(k => x.trim().startsWith(k + '=')))
+      .concat(keys.map(k => `${k}=${patch[k]}`));
+    MW.replaceLine(line, next.join(','), '调整视频超级键');
+    return true;
+  }
+  MW.setVideoParams = setVideoParams;
   function replayEditor(line,raw,p){
     const dice=p.type==='dice',labels=dice?['检定名称','面数','目标','出目']:['角色或说明','上限','起点','终点'];
     const rows=[];let rest=p.body.trim();
@@ -564,7 +748,7 @@
     MW.replaceLine(line,next,dice?'调整检定':'调整血量');
   }
   function contentHTML(line, raw, p, seg, diag) {
-    if(p.cmd==='compose')return `<div class="insp-sec"><b>${esc(p.body.split('|')[0])}</b><div class="form-note">演出模板 · ${Number(p.body.split('|')[1])||0} 帧。图层和动作随剧本保存。</div><button class="btn primary" data-act="compose">编辑图层和关键帧</button></div>`;
+    if(p.cmd==='compose')return `<div class="insp-sec"><b>${esc(p.body.split('|')[0])}</b><div class="form-note">演出模板 · ${Number(p.body.split('|')[1])||0} 帧。图层和动作随剧本保存。</div><p>${esc(MW.SceneEngine.describe(raw))}</p><button class="btn primary" data-act="compose">编辑图层和关键帧</button></div>`;
     const video=MW.S.tl?.cues.find(c=>c.kind==='video' && c.line===line);
     if(video && p.cmd==='video') return videoHTML(video,raw);
     if (p.type === 'dialog') {
@@ -670,6 +854,19 @@
     return `<option value="">默认</option>` + list.map((m) => `<option value="${esc(m.token)}" ${c.startsWith(m.token.split('_')[0]) ? 'selected' : ''}>${esc(m.name)}${MW.CommandZh.enabled ? '' : ' · '+esc(m.token)}</option>`).join('');
   }
 
+  function fadeTrack(fade,line){
+    if(!fade.frames)return '';
+    const keys=MW.fadeKeys(fade),last=keys.length-1;
+    return `<details ${MW.S.ui.opacityLine===line?'open':''} data-opacity-line="${line}"><summary>透明度轨道 · ${keys.length} 个关键帧</summary>
+      <div class="form-note">本句说话角色 · 相对帧 / 透明度 % / 到下一点的曲线</div>
+      ${keys.map((k,i)=>`<div class="field-row" data-opacity-index="${i}">
+        <input class="input" type="number" aria-label="第 ${i+1} 点帧数" data-opacity="t" value="${Number(k.t)}" min="${(keys[i-1]?.t??-1)+1}" max="${(keys[i+1]?.t??fade.frames+1)-1}" ${!i||i===last?'disabled':''}>
+        <input class="input" type="number" aria-label="第 ${i+1} 点透明度" data-opacity="o" min="0" max="100" value="${Number(k.o)}" ${i===last?'disabled':''}>
+        ${i===last?'到达':`<select class="input" aria-label="第 ${i+1} 点曲线" data-opacity="e">${Object.keys(MW.SceneEngine.curves).map(e=>`<option ${e===k.e?'selected':''}>${e}</option>`).join('')}</select>`}
+        ${i&&i!==last?`<button class="btn" data-act="fade-remove" data-index="${i}">删</button>`:''}</div>`).join('')}
+      <button class="btn btn-secondary" data-act="fade-insert" ${last>=fade.frames?'disabled':''}>加中间点</button>
+      <button class="btn" data-act="fade-reset">重置曲线</button></details>`;
+  }
   function fxHTML(line, raw, p, seg) {
     const ov = MW.getOv(line) || {};
     const cam = ov.camera || {};
@@ -681,7 +878,15 @@
       <input type="range" min="0" max="${f.kind === 'shake' ? 24 : 1.6}" step="${f.kind === 'shake' ? 1 : 0.05}" value="${f.amount}" data-fx-index="${i}" data-fx-kind="${esc(f.kind)}">
       <span class="fx-amt">${Number(f.amount).toFixed(2)}</span>
       <button class="icon-btn" data-act="remove-fx" data-index="${i}"><svg><use href="#i-close"/></svg></button></div>`;
-    return `<div class="insp-sec"><div class="insp-sec-head"><span class="t">镜头</span><span class="tiny">作用于本句</span></div>
+    const fade=ov.fade||{};
+    const isDialogue=p?.type==='dialog';
+    const fadeFrames=Number(fade.frames)||0;
+    const fadeControl=isDialogue?`<div class="insp-sec"><div class="insp-sec-head"><span class="t">本句演出</span><span class="tiny">仅当前句说话角色</span></div>
+      <div class="field-row"><div class="field"><label>立绘淡入时长（帧）</label><input class="input" type="number" min="0" max="600" step="1" value="${fadeFrames}" data-line-fade></div>
+      <div class="field" style="align-self:end"><button class="btn btn-secondary" type="button" data-act="line-fade-clear">移除淡入</button></div></div>
+      ${fadeFrames?`<div class="field"><label>时间锚点<select class="input" data-fade-anchor>${Object.entries({'dialogue-start':'从句首开始','dialogue-end':'到句尾完成','voice-start':'从语音开始','voice-end':'到语音结束时完成'}).map(([v,label])=>`<option value="${v}" ${fade.anchor===v?'selected':''}>${label}</option>`).join('')}</select></label></div>`:''}
+      <div class="form-note">仅作用于本句说话角色。未标语音时长时，语音结束按句尾计算。</div>${fadeTrack(fade,line)}</div>`:'';
+    return `${fadeControl}<div class="insp-sec"><div class="insp-sec-head"><span class="t">镜头</span><span class="tiny">作用于本句</span></div>
       <div class="ov-field"><div class="lab"><span>推近</span><span class="v">${(cam.push || scene.camera.push || 1).toFixed(2)}×</span></div>
         <input type="range" min="1" max="1.6" step="0.01" value="${cam.push || 1}" data-cam="push"></div>
       <div class="ov-field" style="margin-top:8px"><div class="lab"><span>震屏</span><span class="v">${cam.shake || 0}</span></div>
@@ -714,7 +919,8 @@
     const list = musics(), sfx = audios();
     const ov = MW.getOv(line);
     const music = (seg && seg.scene.music) || '';
-    return `<div class="insp-sec"><div class="insp-sec-head"><span class="t">音乐</span></div>
+    return `<button class="btn" data-act="magic"><svg><use href="#i-sliders-horizontal"/></svg>音效魔术与节奏音</button>
+    <div class="insp-sec"><div class="insp-sec-head"><span class="t">音乐</span></div>
       <div class="field"><select class="select" data-bind="music"><option value="">保持不变</option><option value="stop">停止</option>${list.map((n) => `<option value="${esc(n)}" ${ov.music === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
       <div class="form-note">当前场景：${music ? esc(music) : '无 BGM'}</div>
       <div class="field" style="margin-top:8px"><div class="lab"><span>本句音量</span><span class="v">${Math.round((ov.volume ?? 1) * 100)}%</span></div>
@@ -779,6 +985,21 @@
     }
     const act = el.dataset.act;
     const line = MW.S.selection.line;
+    if(act==='magic')return MW.SoundStudio.open(line);
+    if(['fade-insert','fade-remove','fade-reset'].includes(act)){
+      const fade=MW.getOv(line).fade;if(!fade)return;
+      let keys=MW.fadeKeys(fade);
+      if(act==='fade-reset')keys=MW.fadeKeys({frames:fade.frames});
+      else if(act==='fade-remove')keys.splice(Number(el.dataset.index),1);
+      else {
+        let pos=0,gap=1;
+        for(let i=1;i<keys.length;i++)if(keys[i].t-keys[i-1].t>gap){pos=i;gap=keys[i].t-keys[i-1].t;}
+        if(!pos)return;
+        const t=keys[pos-1].t+Math.floor(gap/2),k=MW.SceneEngine.pose({keys},t);
+        keys.splice(pos,0,{t,o:Math.max(0,Math.min(100,Math.round(k.o))),e:k.e});
+      }
+      MW.S.ui.opacityLine=line;MW.setFadeKeys(line,keys);renderInspector();return;
+    }
     if (act==='compose') return MW.Composer.edit(line);
     if (act==='video-trim') {
       const c=MW.S.tl.cues.find(c=>c.kind==='video' && c.line===line);
@@ -811,6 +1032,7 @@
     else if (act === 'dub') MW.Dubbing.open();
     else if (act === 'preview') previewAudio(el.dataset.name);
     else if (act === 'add-fx') { addFx(line, el.dataset.kind); }
+    else if (act === 'line-fade-clear') MW.setLineFade(line,0);
     else if (act === 'remove-fx') { removeFx(line, Number(el.dataset.index)); }
     else if (act === 'preset') { applyPreset(line, el.dataset.id); }
     else if (act === 'goto') MW.selectLine(Number(el.dataset.line), { seek: true });
@@ -824,22 +1046,38 @@
       if (el.dataset.bind) updateMeta(el);
       return;
     }
+    if (liveInput?.el===el) {
+      // input 已写入原稿并建立一次撤销点。change 不能把 range 再写成字符串或重复记历史。
+      liveInput=null;MW.emit('overrides',{line});return;
+    }
     if (el.dataset.videoField) {
       const field=el.dataset.videoField;
       const n=Number(el.closest('[data-video-line]').dataset.videoLine);
-      if (n!==line || !el.value || !el.checkValidity()) { el.reportValidity(); renderInspector(); return; }
+      if (n!==line || el.value==='' || !el.checkValidity()) { el.reportValidity(); renderInspector(); return; }
       const c=MW.S.tl.cues.find(c=>c.kind==='video' && c.line===n);
       if (!c || MW.TrackState.isLocked(c.track)) return;
       if(field==='dur') return MW.Timeline.trimLine(n,Math.round(+el.value*MW.S.tl.fps));
       if(field==='track') return MW.Timeline.setLineTrack(n,Number(el.value));
-      const parts=MW.getLine(n).split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/);
-      const next=parts.filter((x,i)=>!i || !x.trim().startsWith(field+'=')).concat(field+'='+String(+el.value));
-      return MW.replaceLine(n,next.join(','),'调整视频');
+      const numeric=['in','rate','volume','scale','x','y','tolerance','softness','spill'].includes(field);
+      const value = numeric ? String(+el.value) : String(el.value);
+      return setVideoParams(n, {[field]: value});
     }
+    if(el.hasAttribute('data-fade-anchor')){
+      MW.setOv(line,{fade:{...MW.getOv(line).fade,anchor:el.value}},{label:'修改淡入时间锚点'});return;
+    }
+    if(el.dataset.opacity){
+      const keys=MW.fadeKeys(MW.getOv(line).fade),i=Number(el.closest('[data-opacity-index]').dataset.opacityIndex);
+      if(el.value && el.checkValidity()){
+        keys[i][el.dataset.opacity]=el.dataset.opacity==='e'?el.value:Number(el.value);
+        MW.setFadeKeys(line,keys);
+      }
+      MW.S.ui.opacityLine=line;el.blur();renderInspector();return;
+    }
+    if (el.hasAttribute('data-line-fade')) { MW.setLineFade(line,Number(el.value)); el.blur();renderInspector();return; }
     if (el.dataset.bind) {
       const k = el.dataset.bind;
       if (k === 'meta.name' || k === 'meta.look' || k.startsWith('config.')) { updateMeta(el); return; }
-      const v = el.type === 'number' ? Number(el.value) : el.type === 'checkbox' ? el.checked : el.value;
+      const v = el.type === 'number' || el.type === 'range' ? Number(el.value) : el.type === 'checkbox' ? el.checked : el.value;
       const patch = {};
       if (k === 'duration' || k === 'offset' || k === 'alpha' || k === 'textSpeed' || k === 'volume') {
         if (el.value === '' && k === 'duration') patch.duration = null;
@@ -880,49 +1118,46 @@
     }
   }
 
+  let liveInput=null;
   function onInspInput(e) {
-    const el = e.target;
-    const line = MW.S.selection.line;
-    if (el.dataset.live && line) {
-      if (el.dataset.bind === 'alpha') {
-        const ov = MW.getOv(line); ov.alpha = Number(el.value);
-        MW.S.ui.dirty = true; MW.scheduleCompile(120);
-      } else if (el.dataset.bind === 'volume') {
-        const ov = MW.getOv(line); ov.volume = Number(el.value);
-        MW.S.ui.dirty = true; MW.scheduleCompile(120);
-      }
+    const el=e.target,line=MW.S.selection.line,k=el.dataset;
+    if(!line||e.isComposing||(!k.live&&!k.cam&&!k.weather&&k.fxIndex==null))return;
+    if(!liveInput||liveInput.el!==el||liveInput.doc!==MW.S.doc||liveInput.line!==line){
+      MW.mark(k.cam?'调镜头':k.live?'修改参数':'调效果强度');
+      liveInput={el,line,doc:MW.S.doc};
     }
-    if (el.dataset.cam && line) {
-      const ov = MW.getOv(line);
-      ov.camera = ov.camera || {};
-      ov.camera[el.dataset.cam] = Number(el.value);
-      MW.S.ui.dirty = true; MW.scheduleCompile(100);
-      const lab = el.previousElementSibling && el.previousElementSibling.querySelector('.v');
-      if (lab) lab.textContent = el.dataset.cam === 'push' ? Number(el.value).toFixed(2) + '×' : el.value;
+    const ov=MW.ensureOv(line),n=Number(el.value),lab=el.previousElementSibling?.querySelector('.v');
+    if(k.live&&(k.bind==='alpha'||k.bind==='volume')){
+      ov[k.bind]=n;
+      if(lab)lab.textContent=(k.bind==='volume'?Math.round(n*100):n)+'%';
+    }else if(k.cam){
+      (ov.camera||={})[k.cam]=n;
+      if(lab)lab.textContent=k.cam==='push'?n.toFixed(2)+'×':el.value;
+    }else if(k.weather){
+      upsertFx(line,k.weather,n);return;
+    }else if(k.fxIndex!=null){
+      const fx=ov.fx?.[Number(k.fxIndex)];if(!fx)return;
+      fx.amount=n;
+      if(el.nextElementSibling?.classList.contains('fx-amt'))el.nextElementSibling.textContent=n.toFixed(2);
     }
-    if (el.dataset.weather && line) {
-      upsertFx(line, el.dataset.weather, Number(el.value));
-    }
-    if (el.dataset.fxIndex != null && line) {
-      const fxs = [...(MW.getOv(line).fx || [])];
-      const idx = Number(el.dataset.fxIndex);
-      if (fxs[idx]) { fxs[idx].amount = Number(el.value); MW.S.ui.dirty = true; MW.scheduleCompile(100); }
-    }
+    MW.S.ui.dirty=true;MW.scheduleCompile();
   }
 
   function onInspFocusIn(e) {
     const ta = e.target.closest('[data-role="dlgtext"]');
-    if (ta) { textBaseline = { line: Number(ta.dataset.line), rgl: MW.S.doc.rgl }; return; }
+    if (ta) { textBaseline = { doc: MW.S.doc, line: Number(ta.dataset.line), rgl: MW.S.doc.rgl }; return; }
   }
   function onInspFocusOut(e) {
     const ta = e.target.closest('[data-role="dlgtext"]');
-    if (ta && textBaseline && textBaseline.line === Number(ta.dataset.line)) {
+    if(liveInput?.el===e.target)liveInput=null;
+    if (ta && textBaseline?.doc===MW.S.doc && textBaseline.line === Number(ta.dataset.line)) {
       const changed = MW.S.doc.rgl !== textBaseline.rgl;
       if (changed) {
         MW.S.undo.push({ doc: Object.assign(MW.historyDoc(), { rgl: textBaseline.rgl }), time: MW.S.time, sel: MW.S.selection.line, label: '改台词', at: Date.now() });
         MW.S.redo.length = 0;
         MW.emit('history');
-        MW.compileNow();
+        if(MW.S.ui.compileBusy)MW.compileNow();
+        else queueMicrotask(renderInspector);
         markDone('line');
       }
       textBaseline = null;
@@ -930,20 +1165,18 @@
   }
 
   // 台词 textarea 的实时输入（事件委托在主面板监听）
-  document.addEventListener('input', (e) => {
-    const ta = e.target.closest('[data-role="dlgtext"]');
-    if (!ta) return;
-    const line = Number(ta.dataset.line);
-    const raw = MW.getLine(line);
-    const parts = MW.dialogParts(raw);
-    if (!parts) return;
-    const next = parts.prefix + ta.value.replace(/\r?\n/g,'^') + parts.suffix;
-    const arr = MW.S.doc.rgl.split('\n');
-    arr[line - 1] = next;
-    MW.S.doc.rgl = arr.join('\n');
-    MW.S.ui.dirty = true;
-    MW.scheduleCompile(240);
-  });
+  function liveDialogue(e){
+    if(e.isComposing)return;
+    const ta=e.target.closest('[data-role="dlgtext"]');if(!ta)return;
+    const line=Number(ta.dataset.line),raw=MW.getLine(line),parts=MW.dialogParts(raw);
+    if(!parts)return;
+    const next=parts.prefix+ta.value.replace(/\r?\n/g,'^')+parts.suffix;
+    if(next===raw)return;
+    const arr=MW.lines();arr[line-1]=next;
+    MW.S.doc.rgl=arr.join('\n');MW.S.ui.dirty=true;MW.scheduleCompile();
+  }
+  document.addEventListener('input',liveDialogue);
+  document.addEventListener('compositionend',liveDialogue);
   document.addEventListener('keydown', (e) => {
     const ta = e.target.closest && e.target.closest('[data-role="dlgtext"]');
     if (!ta) return;
@@ -1038,7 +1271,7 @@
     MW.S.doc.overrides.lines[String(line)] = { ...(MW.getOv(line)), fx: fxs };
     MW.S.ui.dirty = true;
     if (amount > 0) markDone('fx');
-    MW.scheduleCompile(140);
+    MW.scheduleCompile();
   }
   function applyGrade(grade) {
     const line = MW.S.selection.line;

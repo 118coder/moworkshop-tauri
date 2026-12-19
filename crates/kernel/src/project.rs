@@ -30,6 +30,7 @@ pub fn parse_doc(doc: &ProjectDoc) -> (Project, Diagnostics) {
     if config.frame_rate == 0 {
         config.frame_rate = 30;
     }
+    config.zorder = normalize_zorder(&config.zorder);
     let mut meta = doc.meta.clone();
     if meta.name.trim().is_empty() {
         meta.name = "未命名工程".into();
@@ -68,6 +69,7 @@ pub fn remap_overrides(old: &str, new: &str, overrides: &Overrides) -> Overrides
     let pairs = align_lines(&old_lines, &new_lines);
     let mut out = Overrides {
         global: overrides.global.clone(),
+        line_conflicts: overrides.line_conflicts.clone(),
         lines: BTreeMap::new(),
     };
     for (oi, ni) in pairs {

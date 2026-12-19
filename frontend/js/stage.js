@@ -6,6 +6,38 @@
   const { clamp, esc, fmtTime } = MW;
 
   const W = 1920, H = 1080;
+  /* 纯公式/纯绘制能力由 domain/stage-math.js 与 features/stage/* 提供，stage.js 只负责状态、时序与合成。 */
+  const StageDomain = MW.StageDomain;
+  const { seeded, smooth, num, mod } = StageDomain;
+  const { paintStreet, paintHall, paintStudy, paintWindow, paintVoid, drawWeather } =
+    MW.Features.Stage.createBackgroundPainters({ width: W, height: H, seeded });
+  const { bubblePath } = MW.Features.Stage.createBubbleGeometry({ width: W });
+  // 蒙版/透明导出图层过滤：null = 全部绘制；组级键 bg/am/ams/bb/bbs/subtitle/fx，
+  // 逐槽位键 am1..am10 / ams1..ams8 / bbs1..bbs8；值为 false 时不画。
+  let activeLayers = null;
+  const layerAllowed = (key) => !activeLayers || activeLayers[key] !== false;
+  const layerSlotKey = (layer) => {
+    const s = String(layer || '').trim();
+    if (!s || s === 'Bb') return '';
+    if (s === 'AmS') return 'ams1';
+    if (s === 'BbS') return 'bbs1';
+    return s.toLowerCase();
+  };
+  const layerAllowedFor = (group, layer) => {
+    if (!layerAllowed(group)) return false;
+    if (!activeLayers) return true;
+    const key = layerSlotKey(layer);
+    return !key || activeLayers[key] !== false;
+  };
+  // 内核真值：立绘槽位 Am1…Am10 / AmS1…AmS8，气泡 Bb / BbS1…BbS8；旧编译产物按 persistent/slot 回退。
+  const spriteLayer = (sp) => (MW.EchoOrder?.spriteLayer ? MW.EchoOrder.spriteLayer(sp)
+    : (String(sp && sp.layer || '').trim() || (sp && sp.persistent ? 'AmS' + ((Number(sp && sp.slot) || 0) + 1) : 'Am' + ((Number(sp && sp.slot) || 0) + 1))));
+  const bubbleLayer = (b) => (MW.EchoOrder?.bubbleLayer ? MW.EchoOrder.bubbleLayer(b)
+    : (String(b && b.layer || '').trim() || (b && b.persistent ? 'BbS' + ((Number(b && b.slot) || 0) + 1) : 'Bb')));
+  const isActorLayer = (k) => (MW.EchoOrder?.isActorLayer ? MW.EchoOrder.isActorLayer(k)
+    : /^Am(?:[1-9]|10|S[1-8]?)$/.test(String(k || '')));
+  const isPersistentActor = (k) => (MW.EchoOrder?.isPersistentActor ? MW.EchoOrder.isPersistentActor(k)
+    : /^AmS[1-8]?$/.test(String(k || '')));
   let canvas, ctx, buf, bctx, shell, frameEl;
   let dirty = true;
   let forceFullRes = false, renderScale = 1;
@@ -14,8 +46,35 @@
   const frameImages=new Set();
   let imgCache = new Map();   // url -> {img, ready}
   let lastSeg = null, lastLine = -1;
+  let staging = null, still = null, collecting = null, retryTimer = 0, warmTimer = 0;
+  let visibleImages = new Set();
+  const previewStats = { painted: 0, reused: 0, held: 0, reusedBackgrounds: 0 };
+  const invalidate = () => { still = null; dirty = true; };
+  // 只收集本次绘制真正用到的依赖；后台预热不应阻塞当前画面。
+  let frameDependencies=null;
+  function requireAsset(rec, pending) {
+    if(rec && (rec.loading || rec.state==='failed' || rec.loadError)) frameDependencies?.add(rec);
+    if (!collecting || !rec) return;
+    if (!pending) { rec.waitAt = 0; return; }
+    const now = performance.now();
+    if (!rec.waitAt) rec.waitAt = now;
+    const remaining = 5000 - (now - rec.waitAt);
+    // 资源一直不回包时允许原来的缺失素材提示/占位，迟到的就绪事件仍会重绘最新帧。
+    if (remaining > 0) collecting.wait = Math.min(collecting.wait, remaining);
+    else collecting.stalled = true;
+  }
+  function trackVideo(rec) {
+    requireAsset(rec, !rec.error && (!rec.ready || rec.el.seeking || rec.el.readyState < 2));
+  }
+  function trimImages() {
+    if (imgCache.size < 72) return;
+    for (const [key,r] of imgCache) {
+      if ((!r.ready && !r.error) || visibleImages.has(key) || collecting?.images.has(key) || (offline && frameImages.has(key))) continue;
+      imgCache.delete(key);
+      if (imgCache.size < 64) break;
+    }
+  }
   let drag = null, rigView = null;
-  let thumbCache = new Map();
   const wildcardCache = new Map(); // pattern -> { frames: string[], loading: Promise|null }
   const voiceEnvCache = new Map(); // "asset|fps|tick" -> { env: number[], loading: Promise|null }
 
@@ -23,7 +82,7 @@
     return rec && rec.ready && !rec.error && rec.img?.complete && rec.img.naturalWidth > 0 ? rec.img : null;
   }
 
-  function wildcardFrames(key) {
+  function wildcardFrames(key, warm = false) {
     if (!MW.hasWildcard?.(key)) return null;
     const raw = String(key).trim();
     const cacheKey = `${MW.S.source?.path || ''}::${raw}`;
@@ -34,15 +93,18 @@
       if (MW.api?.assetFrames) {
         rec.loading = MW.api.assetFrames(raw).then((r) => {
           rec.frames = Array.isArray(r?.frames) ? r.frames : [];
-          rec.frames.forEach((f) => getImage(f));
-          dirty = true;
-        }).catch(() => { rec.frames = []; });
+          if (wildcardCache.get(cacheKey) === rec) rec.frames.slice(0, 2).forEach(f => getImage(f, true));
+        }).catch(e => { rec.frames = []; if(offline)rec.loadError=e; }).finally(() => {
+          rec.loading = null;
+          if (wildcardCache.get(cacheKey) === rec) invalidate();
+        });
       }
     }
+    if (!warm) requireAsset(rec, !!rec.loading);
     return rec;
   }
 
-  function voiceEnvelope(asset, fps, tick) {
+  function voiceEnvelope(asset, fps, tick, warm = false) {
     if (!asset) return null;
     const key = `${asset}|${fps}|${tick}`;
     let rec = voiceEnvCache.get(key);
@@ -52,10 +114,13 @@
       if (MW.api?.audioEnvelope) {
         rec.loading = MW.api.audioEnvelope(asset, fps, tick).then((r) => {
           rec.env = Array.isArray(r?.envelope) ? r.envelope : [];
-          dirty = true;
-        }).catch(() => { rec.env = []; });
+        }).catch(e => { rec.env = []; if(offline)rec.loadError=e; }).finally(() => {
+          rec.loading = null;
+          if (voiceEnvCache.get(key) === rec) invalidate();
+        });
       }
     }
+    if (!warm) requireAsset(rec, !!rec.loading);
     return rec;
   }
 
@@ -65,7 +130,11 @@
     if (wc) {
       if (!wc.frames.length) return null;
       const idx = clamp(Math.floor(tickIdx), 0, wc.frames.length - 1);
-      return readyImg(getImage(wc.frames[idx]));
+      const img = readyImg(getImage(wc.frames[idx]));
+      if (!offline && wc.frames.length > 1) {
+        for (let d = 1; d <= Math.min(2, wc.frames.length - 1); d++) getImage(wc.frames[(idx+d) % wc.frames.length], true);
+      }
+      return img;
     }
     return readyImg(getImage(key));
   }
@@ -102,10 +171,16 @@
     resize();
     bindStage();
     MW.on('tick', () => { dirty = true; });
-    MW.on('playing', () => { dirty = true; });
-    MW.on('compiled', () => { dirty = true; lastSeg = null; thumbCache.clear(); prepareVideos(); });
-    MW.on('view', () => { dirty = true; resize(); });
-    MW.on('selection', () => { dirty = true; });
+    MW.on('playing', invalidate);
+    MW.on('compiled', change => {
+      invalidate();
+      if (change?.kind !== 'text' && change?.kind !== 'appearance' && change?.kind !== 'same') prepareVideos();
+    });
+    MW.on('view', resize);
+    MW.on('selection', invalidate);
+    MW.on('project', resetPreview);
+    document.fonts?.addEventListener?.('loadingdone', resetType);
+    document.fonts?.ready.then(resetType);
     // 首次预载立绘
     setTimeout(preload, 300);
   }
@@ -113,24 +188,35 @@
   function resize() {
     if (!frameEl || !shell) return;
     const pad = MW.S.view.full ? 0 : 4;
-    const availW = Math.max(120, frameEl.clientWidth - pad * 2);
-    const availH = Math.max(80, frameEl.clientHeight - pad * 2);
-    const ratio = W / H;
-    let w = availW, h = w / ratio;
-    if (h > availH) { h = availH; w = h * ratio; }
-    w = Math.floor(w * (MW.S.view.zoom || 1));
-    h = Math.floor(h * (MW.S.view.zoom || 1));
-    shell.style.width = w + 'px';
-    shell.style.height = h + 'px';
+    const fitted=MW.Coordinates.fit(Math.max(0,frameEl.clientWidth-pad*2),Math.max(0,frameEl.clientHeight-pad*2),W,H,MW.S.ui.cleanPreview?1:(MW.S.view.zoom??1));
+    shell.style.width = fitted.width + 'px';
+    shell.style.height = fitted.height + 'px';
     const z = MW.$('#stageZoom'); if (z) z.textContent = Math.round((MW.S.view.zoom || 1) * 100) + '%';
-    const fit = MW.$('#fitChip'); if (fit) fit.textContent = Math.round((MW.S.view.zoom || 1) * 100) + '%';
-    dirty = true;
+    const fit = MW.$('#fitChip');
+    if(fit){
+      const zoom=MW.S.view.zoom||1;
+      fit.textContent=zoom===1?'适应':`${Math.round(zoom*100)}% · 适应`;
+      fit.title=zoom>1?'局部放大中，点击显示完整画面':'适应窗口，显示完整画面';
+    }
+    invalidate();
+  }
+
+  function resetPreview() {
+    clearTimeout(retryTimer); clearTimeout(warmTimer);
+    drag = rigView = lastSeg = null;
+    for (const rec of videos.values()) { rec.el.pause(); rec.el.removeAttribute('src'); rec.el.load(); }
+    videos.clear(); usedVideos.clear(); lastUsedVideos.clear();
+    for (const rec of _customFonts.values()) if (rec.face) document.fonts.delete(rec.face);
+    _customFonts.clear(); wildcardCache.clear(); voiceEnvCache.clear(); imgCache.clear(); visibleImages.clear();
+    resetType();
+    // 不能把上一部作品的最后一帧带到新工程里。
+    if (!offline && canvas) ctx.clearRect(0, 0, canvas.width, canvas.height);
   }
 
   function preloadAsset(k) {
     if (!k || MW.isBuiltinMedia?.(k)) return;
-    if (wildcardFrames(k)) return;
-    getImage(k);
+    if (wildcardFrames(k, true)) return;
+    getImage(k, true);
   }
 
   function preloadSeg(seg, fps = 30) {
@@ -140,7 +226,7 @@
       if (sp.spriteMeta) {
         preloadAsset(sp.spriteMeta.eye);
         preloadAsset(sp.spriteMeta.mouth);
-        if (sp.spriteMeta.voiceAsset) voiceEnvelope(sp.spriteMeta.voiceAsset, fps, sp.spriteMeta.tick || 1);
+        if (sp.spriteMeta.voiceAsset) voiceEnvelope(sp.spriteMeta.voiceAsset, fps, sp.spriteMeta.tick || 1, true);
       }
       (sp.layers || []).forEach((l) => preloadAsset(l.portrait));
     });
@@ -148,7 +234,7 @@
     if (bg && (MW.isFilePath(bg) || /\.(png|jpe?g|gif|webp|bmp)$/i.test(bg))) preloadAsset(bg);
     (seg.scene.bubbles || []).forEach((b) => {
       preloadAsset(b.image);
-      Object.values(b.glyphs || {}).forEach(preloadAsset);
+      Object.values(b.glyphs || {}).slice(0, 8).forEach(preloadAsset);
       preloadAsset(b.mainHpStyle?.fgPath);
       preloadAsset(b.mainHpStyle?.bgPath);
       (b.headers || []).forEach((h) => {
@@ -158,12 +244,29 @@
       const cw = b.chatHistory == null ? null : MW.S.tl?.chatWindows?.[b.chatHistory];
       if (!cw) return;
       preloadAsset(cw.image);
-      (cw.messages || []).forEach((m) => {
+      (cw.messages || []).slice(-8).forEach((m) => {
         preloadAsset(m.bubble?.image);
-        Object.values(m.bubble?.glyphs || {}).forEach(preloadAsset);
+        Object.values(m.bubble?.glyphs || {}).slice(0, 4).forEach(preloadAsset);
         preloadAsset(m.animation);
       });
     });
+  }
+
+  // 当前画面提交后再预取临近两段。只预热少数直用图，不展开整本素材库。
+  function warmNext(seg) {
+    clearTimeout(warmTimer);
+    if (!seg || offline) return;
+    warmTimer = setTimeout(() => {
+      if (lastSeg !== seg || imgCache.size >= 72) return;
+      const keys = new Set();
+      for (const next of MW.S.tl?.segments.slice(seg.index + 1, seg.index + 3) || []) {
+        const sc = next.scene, bg = sc.background?.key;
+        if (bg && MW.isFilePath(bg)) keys.add(bg);
+        for (const sp of sc.sprites || []) if (sp.portrait) keys.add(sp.portrait);
+        for (const b of sc.bubbles || []) if (b.image) keys.add(b.image);
+      }
+      Array.from(keys).slice(0, 8).forEach(preloadAsset);
+    }, 0);
   }
 
   function preload() {
@@ -175,19 +278,32 @@
   }
 
   /* ---------------- 素材加载 ---------------- */
-  function getImage(key) {
+  function getImage(key, warm = false) {
     if (!key || MW.isBuiltinMedia?.(key) || MW.hasWildcard?.(key)) return null;
     const url = MW.assetURL(key === 'liu' || key === 'cui' ? key + '-normal' : key);
     if (!url) return null;
-    if(offline)frameImages.add(url);
+    if (!warm) {
+      if (frameDependencies) frameImages.add(url);
+      collecting?.images.add(url);
+    }
     let rec = imgCache.get(url);
-    if (rec){imgCache.delete(url);imgCache.set(url,rec);return rec;}
-    if(imgCache.size>=72){for(const [k,r] of imgCache){if(!r.ready&&!r.error)continue;imgCache.delete(k);if(imgCache.size<64)break;}}
-    rec = { img: new Image(), ready: false, url };
-    rec.img.onload = () => { rec.ready = true; dirty = true; thumbCache.clear(); MW.emit('asset-loaded', url); };
-    rec.img.onerror = () => { rec.error = true; dirty = true; };
-    rec.img.src = url;
-    imgCache.set(url, rec);
+    if (rec) {
+      if (!warm) { imgCache.delete(url); imgCache.set(url, rec); }
+    } else {
+      trimImages();
+      rec = { img: new Image(), ready: false, url };
+      imgCache.set(url, rec);
+      const done = ok => {
+        if (imgCache.get(url) !== rec) return;
+        rec.ready = ok; rec.error = !ok;
+        invalidate(); MW.emit('asset-loaded', url);
+      };
+      rec.img.onload = () => done(true);
+      rec.img.onerror = () => done(false);
+      if (warm && !offline) rec.img.decoding = 'async';
+      rec.img.src = url;
+    }
+    if (!warm) requireAsset(rec, !rec.ready && !rec.error);
     return rec;
   }
 
@@ -211,9 +327,10 @@
     if (!echoCheckerWanted) {
       echoCheckerWanted = true;
       echoCheckerImg = new Image();
-      echoCheckerImg.onload = () => { dirty = true; thumbCache.clear(); MW.emit('asset-loaded', echoCheckerImg.src); };
+      echoCheckerImg.onload = echoCheckerImg.onerror = () => { invalidate(); MW.emit('asset-loaded', echoCheckerImg.src); };
       echoCheckerImg.src = 'assets/echo/canvas.png';
     }
+    requireAsset(echoCheckerImg, !echoCheckerImg.complete);
     return echoCheckerImg && echoCheckerImg.complete && echoCheckerImg.naturalWidth > 0 ? echoCheckerImg : null;
   }
 
@@ -222,6 +339,24 @@
    * - 内置色键：black/white/greenscreen/notetext 为整屏纯色，empty 为全透明（不涂任何底色）；
    * - 图片：按 Background 自身的 pos（左上角）与 scale（原图像素 × scale）直接贴图，不做 cover 裁切或额外暗角；
    * - 程序化 `bg:street` 等仅用于摸工坊示例工程。 */
+  // 街景和大厅本身不随时间变化。仅在原位、无旋转/缩放偏移、完全不透明时
+  // 才复用同尺寸的底图；带光尘的书房、移动镜头、半透明叠化仍逐帧画。
+  let staticBackdrop=null;
+  function paintBackdrop(g,key,t,pal,painter){
+    const {width:w,height:h}=g.canvas;
+    const m=g.getTransform();
+    if(!collecting||g!==bctx||g.globalAlpha!==1||g.globalCompositeOperation!=='source-over'
+        ||g.filter!=='none'||m.a!==w/W||m.d!==h/H||m.b||m.c||m.e||m.f){
+      painter(g,t,pal);return;
+    }
+    const last=staticBackdrop;
+    if(!last||last.key!==key||last.pal!==pal||last.canvas.width!==w||last.canvas.height!==h){
+      const surface=makeCanvas(w,h), layer=surface.getContext('2d',{alpha:false});
+      layer.setTransform(m);painter(layer,t,pal);
+      staticBackdrop={canvas:surface,pal,key};
+    }else previewStats.reusedBackgrounds++;
+    g.setTransform(1,0,0,1,0,0);g.drawImage(staticBackdrop.canvas,0,0);
+  }
   function paintBg(g, bg, t, pal, seg) {
     const rawKey = typeof bg === 'string' ? bg : (bg && (bg.key || bg.name)) || 'void';
     const k = String(rawKey || 'void').replace(/^bg:/, '');
@@ -265,291 +400,13 @@
       return;
     }
     switch (k) {
-      case 'street': paintStreet(g, t, pal); break;
-      case 'hall': paintHall(g, t, pal); break;
+      case 'street': paintBackdrop(g,k,t,pal,paintStreet); break;
+      case 'hall': paintBackdrop(g,k,t,pal,paintHall); break;
       case 'study': paintStudy(g, t, pal); break;
       case 'window': paintWindow(g, t, pal); break;
       default: paintVoid(g, t, pal, k); break;
     }
     g.restore();
-  }
-
-  function paintStreet(g, t, pal) {
-    const sky = g.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, pal.sky[0]);
-    sky.addColorStop(0.55, pal.sky[1]);
-    sky.addColorStop(1, '#0a0c0f');
-    g.fillStyle = sky; g.fillRect(0, 0, W, H);
-    // 月
-    g.save();
-    const mg = g.createRadialGradient(1420, 190, 8, 1420, 190, 220);
-    mg.addColorStop(0, 'rgba(230,236,241,.5)'); mg.addColorStop(0.2, 'rgba(190,205,220,.12)'); mg.addColorStop(1, 'transparent');
-    g.fillStyle = mg; g.fillRect(1100, -30, 650, 500);
-    g.fillStyle = 'rgba(232,236,238,.85)'; g.beginPath(); g.arc(1420, 190, 48, 0, 7); g.fill();
-    g.fillStyle = 'rgba(200,208,212,.22)'; g.beginPath(); g.arc(1408, 176, 9, 0, 7); g.fill(); g.beginPath(); g.arc(1440, 204, 5, 0, 7); g.fill();
-    g.restore();
-    // 远景楼群
-    g.fillStyle = '#0c1116';
-    const blocks = [[0, 420, 220, 330], [200, 360, 160, 390], [350, 460, 190, 290], [540, 400, 130, 350], [1130, 430, 150, 320], [1270, 380, 200, 370]];
-    blocks.forEach(([x, y, w, h]) => g.fillRect(x, y, w, h));
-    // 窗
-    blocks.forEach(([x, y, w, h]) => {
-      for (let yy = y + 30; yy < y + h - 20; yy += 44) {
-        for (let xx = x + 18; xx < x + w - 16; xx += 34) {
-          if (((xx * 7 + yy * 3) % 11) < 3) continue;
-          g.fillStyle = ((xx + yy) % 5 === 0) ? 'rgba(228,180,95,.5)' : 'rgba(150,180,200,.12)';
-          g.fillRect(xx, yy, 15, 20);
-        }
-      }
-    });
-    // 旧宅
-    const hx = 1290, hy = 430;
-    g.fillStyle = '#0a0d11'; g.fillRect(hx, hy, 430, 400);
-    g.beginPath(); g.moveTo(hx - 40, hy); g.lineTo(hx + 200, hy - 120); g.lineTo(hx + 470, hy); g.closePath(); g.fill();
-    // 屋顶雪
-    g.strokeStyle = 'rgba(238,242,245,.35)'; g.lineWidth = 5; g.beginPath(); g.moveTo(hx - 38, hy); g.lineTo(hx + 200, hy - 118); g.lineTo(hx + 466, hy); g.stroke();
-    // 门与灯
-    g.fillStyle = '#171208'; g.fillRect(hx + 180, hy + 210, 92, 190);
-    const dg = g.createRadialGradient(hx + 226, hy + 300, 4, hx + 226, hy + 300, 150);
-    dg.addColorStop(0, 'rgba(228,180,95,.55)'); dg.addColorStop(.3, 'rgba(228,180,95,.14)'); dg.addColorStop(1, 'transparent');
-    g.fillStyle = dg; g.fillRect(hx + 60, hy + 160, 340, 300);
-    // 路灯
-    g.strokeStyle = '#14181c'; g.lineWidth = 8; g.beginPath(); g.moveTo(760, 940); g.lineTo(760, 560); g.lineTo(830, 560); g.stroke();
-    g.fillStyle = '#1b2025'; g.beginPath(); g.arc(830, 585, 17, 0, 7); g.fill();
-    const lg = g.createRadialGradient(830, 585, 4, 830, 585, 260);
-    lg.addColorStop(0, 'rgba(255,226,170,.75)'); lg.addColorStop(.25, 'rgba(255,205,140,.16)'); lg.addColorStop(1, 'transparent');
-    g.fillStyle = lg; g.fillRect(540, 300, 580, 600);
-    // 树干
-    g.strokeStyle = '#0b0e12'; g.lineWidth = 11;
-    [[250, 940], [1080, 920]].forEach(([x, y]) => {
-      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 10, y - 200, x + 40, y - 330); g.stroke();
-      g.lineWidth = 5;
-      g.beginPath(); g.moveTo(x + 24, y - 220); g.quadraticCurveTo(x - 70, y - 300, x - 110, y - 330); g.stroke();
-      g.beginPath(); g.moveTo(x + 32, y - 280); g.quadraticCurveTo(x + 120, y - 330, x + 160, y - 400); g.stroke();
-      g.lineWidth = 11;
-    });
-    // 地面积雪
-    const sg = g.createLinearGradient(0, 800, 0, H);
-    sg.addColorStop(0, 'rgba(218,224,226,.62)'); sg.addColorStop(.35, 'rgba(207,214,218,.78)'); sg.addColorStop(1, 'rgba(170,180,188,.88)');
-    g.fillStyle = sg; g.beginPath(); g.moveTo(0, 880); g.quadraticCurveTo(500, 840, 1000, 880); g.quadraticCurveTo(1500, 920, W, 860); g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.fill();
-    // 雪地阴影与足迹
-    g.fillStyle = 'rgba(90,105,115,.12)';
-    g.beginPath(); g.ellipse(820, 990, 220, 26, 0, 0, 7); g.fill();
-    for (let i = 0; i < 7; i++) {
-      g.beginPath(); g.ellipse(900 + i * 46, 1010 - i * 6, 9, 4, -0.2, 0, 7); g.fillStyle = 'rgba(70,82,92,.18)'; g.fill();
-    }
-    // 冷色雾
-    const fg = g.createLinearGradient(0, 700, 0, 1080);
-    fg.addColorStop(0, 'transparent'); fg.addColorStop(1, 'rgba(10,14,20,.55)');
-    g.fillStyle = fg; g.fillRect(0, 600, W, 480);
-  }
-
-  function paintHall(g, t, pal) {
-    const bg = g.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, '#12151a'); bg.addColorStop(.6, '#1a1b1e'); bg.addColorStop(1, '#0b0c0e');
-    g.fillStyle = bg; g.fillRect(0, 0, W, H);
-    // 壁纸竖纹
-    for (let x = 0; x < W; x += 26) {
-      g.fillStyle = (x / 26) % 2 ? 'rgba(255,255,255,.014)' : 'rgba(0,0,0,.06)';
-      g.fillRect(x, 0, 13, 780);
-    }
-    // 护墙板
-    g.fillStyle = '#141210'; g.fillRect(0, 690, W, 390);
-    g.strokeStyle = 'rgba(228,180,95,.1)'; g.lineWidth = 2; g.strokeRect(40, 716, 520, 300);
-    g.font = '600 90px "Songti SC","SimSun",serif'; g.fillStyle = 'rgba(228,180,95,.22)';
-    g.beginPath(); g.arc(960, 300, 120, 0, 7); g.strokeStyle = 'rgba(237,231,218,.12)'; g.lineWidth = 3; g.stroke();
-    g.beginPath(); g.arc(960, 300, 92, 0, 7); g.stroke();
-    g.fillStyle = 'rgba(237,231,218,.16)'; g.textAlign = 'center'; g.font = '500 44px "Songti SC",serif'; g.fillText('舊', 960, 318);
-    // 门
-    g.fillStyle = '#0a0b0c'; g.fillRect(760, 190, 400, 520);
-    g.strokeStyle = 'rgba(160,190,210,.12)'; g.lineWidth = 3; g.strokeRect(760, 190, 400, 520);
-    g.fillStyle = '#15181c'; g.fillRect(780, 210, 170, 480); g.fillRect(970, 210, 170, 480);
-    // 门缝冷光
-    const dg = g.createLinearGradient(950, 0, 970, 0);
-    dg.addColorStop(0, 'rgba(140,190,220,0)'); dg.addColorStop(.5, 'rgba(150,200,230,.5)'); dg.addColorStop(1, 'rgba(140,190,220,0)');
-    g.fillStyle = dg; g.fillRect(948, 300, 24, 400);
-    const spill = g.createRadialGradient(960, 700, 10, 960, 700, 300);
-    spill.addColorStop(0, 'rgba(150,200,230,.18)'); spill.addColorStop(1, 'transparent');
-    g.fillStyle = spill; g.fillRect(660, 420, 600, 500);
-    // 木地板透视
-    g.strokeStyle = 'rgba(228,180,95,.055)'; g.lineWidth = 2;
-    for (let i = -6; i <= 6; i++) { g.beginPath(); g.moveTo(960 + i * 40, 700); g.lineTo(960 + i * 210, 1080); g.stroke(); }
-    for (let yy = 720; yy < 1080; yy += 46) {
-      g.beginPath(); g.moveTo(0, yy); g.lineTo(W, yy + 6); g.strokeStyle = 'rgba(0,0,0,.18)'; g.stroke();
-    }
-    // 玄关桌
-    g.fillStyle = '#17130e'; g.fillRect(1340, 600, 420, 26); g.fillRect(1370, 626, 22, 320); g.fillRect(1710, 626, 22, 320);
-    g.fillStyle = '#1c1710'; g.fillRect(1560, 500, 44, 100);
-    const lamp = g.createRadialGradient(1582, 486, 4, 1582, 486, 220);
-    lamp.addColorStop(0, 'rgba(255,210,140,.6)'); lamp.addColorStop(.3, 'rgba(255,190,110,.14)'); lamp.addColorStop(1, 'transparent');
-    g.fillStyle = lamp; g.fillRect(1340, 260, 500, 500);
-    // 楼梯
-    g.fillStyle = '#0e1013';
-    g.beginPath(); g.moveTo(1760, 860); g.lineTo(1920, 760); g.lineTo(1920, 1080); g.lineTo(1760, 1080); g.closePath(); g.fill();
-    for (let i = 0; i < 5; i++) { g.strokeStyle = 'rgba(237,231,218,.07)'; g.beginPath(); g.moveTo(1760 + i * 32, 860 - i * 20); g.lineTo(1920, 760 - i * 20); g.stroke(); }
-    // 钟
-    g.fillStyle = '#1e1a13'; g.fillRect(300, 250, 120, 320);
-    g.beginPath(); g.arc(360, 310, 44, 0, 7); g.fillStyle = '#d8d0bd'; g.fill();
-    g.strokeStyle = '#2a241c'; g.lineWidth = 3; g.beginPath(); g.moveTo(360, 310); g.lineTo(360, 284); g.moveTo(360, 310); g.lineTo(382, 318); g.stroke();
-    // 压暗
-    const vg = g.createLinearGradient(0, 0, 0, H);
-    vg.addColorStop(0, 'rgba(0,0,0,.35)'); vg.addColorStop(.45, 'transparent'); vg.addColorStop(1, 'rgba(0,0,0,.5)');
-    g.fillStyle = vg; g.fillRect(0, 0, W, H);
-  }
-
-  function paintStudy(g, t, pal) {
-    const bg = g.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, '#0d1014'); bg.addColorStop(.5, '#16171a'); bg.addColorStop(1, '#08090b');
-    g.fillStyle = bg; g.fillRect(0, 0, W, H);
-    // 书架
-    const shelfX = [0, 1680], shelfW = 240;
-    shelfX.forEach((sx) => {
-      g.fillStyle = '#120f0c'; g.fillRect(sx, 60, shelfW, 760);
-      for (let row = 0; row < 4; row++) {
-        const y = 100 + row * 180;
-        g.fillStyle = '#1a1611'; g.fillRect(sx + 10, y + 150, shelfW - 20, 12);
-        for (let x = sx + 24; x < sx + shelfW - 24; x += 17) {
-          const hh = 60 + ((x * 13 + row * 7) % 46);
-          const c = ['#3b3026', '#2c2a22', '#46382a', '#262b2e', '#4a4034'][(x + row) % 5];
-          g.fillStyle = c; g.fillRect(x, y + 150 - hh, 12, hh);
-          g.fillStyle = 'rgba(228,180,95,.16)'; g.fillRect(x + 2, y + 160 - hh, 8, 2);
-        }
-      }
-    });
-    // 窗
-    g.fillStyle = '#060a10'; g.fillRect(520, 100, 880, 400);
-    g.strokeStyle = 'rgba(200,220,235,.18)'; g.lineWidth = 6; g.strokeRect(520, 100, 880, 400);
-    g.lineWidth = 4; g.beginPath(); g.moveTo(960, 100); g.lineTo(960, 500); g.moveTo(520, 300); g.lineTo(1400, 300); g.stroke();
-    // 窗外雨幕
-    g.save(); g.beginPath(); g.rect(526, 106, 868, 388); g.clip();
-    g.fillStyle = '#0c1620'; g.fillRect(520, 100, 880, 400);
-    for (let i = 0; i < 70; i++) {
-      const x = 540 + ((i * 97 + t * 3.2) % 840), y = 110 + ((i * 53 + t * 6) % 380);
-      g.strokeStyle = 'rgba(150,180,205,.2)'; g.lineWidth = 1.2;
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x - 8, y + 26); g.stroke();
-    }
-    g.fillStyle = 'rgba(120,160,190,.1)'; g.beginPath(); g.arc(760, 210, 40, 0, 7); g.fill();
-    g.restore();
-    // 书桌
-    g.fillStyle = '#17120d'; g.fillRect(430, 700, 1050, 30);
-    g.fillStyle = '#120e0a'; g.fillRect(470, 730, 32, 300); g.fillRect(1408, 730, 32, 300);
-    g.fillStyle = 'rgba(228,180,95,.05)'; g.fillRect(430, 836, 1050, 8);
-    // 打字机/纸
-    g.fillStyle = '#26221b'; g.fillRect(740, 610, 170, 92); g.fillRect(768, 570, 116, 50);
-    g.fillStyle = '#cfc7b4'; g.fillRect(760, 636, 130, 50);
-    g.strokeStyle = 'rgba(0,0,0,.25)'; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(770, 648 + i * 9); g.lineTo(880, 648 + i * 9); g.stroke(); }
-    // 绿罩台灯
-    g.fillStyle = '#1a241a'; g.beginPath(); g.ellipse(1170, 628, 78, 26, 0, 0, 7); g.fill();
-    g.fillStyle = '#243326'; g.fillRect(1166, 630, 8, 70); g.fillRect(1150, 698, 40, 8);
-    const lamp = g.createRadialGradient(1170, 640, 10, 1170, 640, 430);
-    lamp.addColorStop(0, 'rgba(190,225,170,.4)'); lamp.addColorStop(.18, 'rgba(150,195,140,.13)'); lamp.addColorStop(1, 'transparent');
-    g.fillStyle = lamp; g.fillRect(760, 300, 820, 720);
-    // 椅子
-    g.fillStyle = '#0b0a09'; g.beginPath(); g.roundRect(250, 620, 190, 320, 30); g.fill();
-    g.fillRect(270, 900, 20, 90); g.fillRect(400, 900, 20, 90);
-    // 相框
-    g.strokeStyle = 'rgba(228,180,95,.22)'; g.lineWidth = 4; g.strokeRect(1500, 220, 90, 120); g.strokeRect(1400, 250, 60, 80);
-    // 暗角
-    const vg = g.createRadialGradient(960, 560, 300, 960, 560, 1100);
-    vg.addColorStop(0, 'transparent'); vg.addColorStop(1, 'rgba(0,0,0,.62)');
-    g.fillStyle = vg; g.fillRect(0, 0, W, H);
-  }
-
-  function paintWindow(g, t, pal) {
-    g.fillStyle = '#070b0f'; g.fillRect(0, 0, W, H);
-    // 窗外城市光斑
-    const bokeh = [[300, 420, 90], [520, 330, 50], [760, 480, 120], [1080, 300, 70], [1320, 430, 100], [1560, 360, 60]];
-    bokeh.forEach(([x, y, r], i) => {
-      const gg = g.createRadialGradient(x, y, 2, x, y, r);
-      gg.addColorStop(0, i % 2 ? 'rgba(226,85,154,.3)' : 'rgba(87,201,195,.26)');
-      gg.addColorStop(1, 'transparent'); g.fillStyle = gg; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
-    });
-    // 雨滴挂在玻璃上
-    for (let i = 0; i < 120; i++) {
-      const x = (i * 173 + 37) % W, y = ((i * 91 + t * 0.9) % H);
-      const r = 2 + (i % 5);
-      g.fillStyle = 'rgba(190,215,230,.2)'; g.beginPath(); g.ellipse(x, y, r * 0.7, r * 1.6, 0, 0, 7); g.fill();
-      g.fillStyle = 'rgba(255,255,255,.18)'; g.beginPath(); g.arc(x - 1, y - r, r * .35, 0, 7); g.fill();
-    }
-    // 窗框
-    g.strokeStyle = '#050708'; g.lineWidth = 34; g.strokeRect(0, 0, W, H);
-    g.lineWidth = 26; g.beginPath(); g.moveTo(960, 0); g.lineTo(960, H); g.moveTo(0, 540); g.lineTo(W, 540); g.stroke();
-    g.strokeStyle = 'rgba(150,180,200,.08)'; g.lineWidth = 2; g.strokeRect(24, 24, W - 48, H - 48);
-    const vg = g.createRadialGradient(960, 540, 240, 960, 540, 1150);
-    vg.addColorStop(0, 'transparent'); vg.addColorStop(1, 'rgba(0,0,0,.6)');
-    g.fillStyle = vg; g.fillRect(0, 0, W, H);
-  }
-
-  function paintVoid(g, t, pal, key) {
-    g.fillStyle = '#060708'; g.fillRect(0, 0, W, H);
-    const rg = g.createRadialGradient(W * .5, H * .44, 60, W * .5, H * .5, 900);
-    rg.addColorStop(0, 'rgba(70,80,92,.28)'); rg.addColorStop(.4, 'rgba(28,32,38,.18)'); rg.addColorStop(1, 'transparent');
-    g.fillStyle = rg; g.fillRect(0, 0, W, H);
-    // 若背景名不是内置键，画一个编号占位与名字
-    if (key && key !== 'void') {
-      g.font = '500 46px "Songti SC",serif'; g.fillStyle = 'rgba(237,231,218,.24)'; g.textAlign = 'center';
-      g.fillText(key, W / 2, H / 2 + 150);
-      g.strokeStyle = 'rgba(237,231,218,.12)'; g.lineWidth = 2; g.strokeRect(660, 330, 600, 340);
-    }
-  }
-
-  /* ---------------- 天气 ---------------- */
-  function seeded(i, s = 1) { const x = Math.sin(i * 12.9898 + s * 78.233) * 43758.5453; return x - Math.floor(x); }
-  function drawWeather(g, weather, t, pal) {
-    const { rain, snow, fog, dust } = weather || {};
-    if (fog > 0.02) {
-      g.save();
-      for (let i = 0; i < 3; i++) {
-        const y = 420 + i * 160 + Math.sin(t * 0.002 + i) * 30;
-        const fg = g.createLinearGradient(0, y - 180, 0, y + 220);
-        fg.addColorStop(0, 'transparent'); fg.addColorStop(.5, `rgba(150,170,190,${0.07 * fog})`); fg.addColorStop(1, 'transparent');
-        g.fillStyle = fg; g.fillRect(0, y - 180, W, 400);
-      }
-      const side = g.createLinearGradient(0, 0, W, 0);
-      side.addColorStop(0, `rgba(160,175,190,${0.12 * fog})`); side.addColorStop(.5, 'transparent'); side.addColorStop(1, `rgba(160,175,190,${0.08 * fog})`);
-      g.fillStyle = side; g.fillRect(0, 0, W, H);
-      g.restore();
-    }
-    if (dust > 0.02) {
-      g.save();
-      for (let i = 0; i < Math.round(70 * dust); i++) {
-        const x = (seeded(i) * W + t * (6 + seeded(i, 2) * 10)) % W;
-        const y = (seeded(i, 3) * H + Math.sin(t * .01 + i) * 20) % H;
-        const r = .8 + seeded(i, 4) * 2.2;
-        g.fillStyle = `rgba(255,226,180,${0.12 + seeded(i, 5) * 0.28})`;
-        g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
-      }
-      g.restore();
-    }
-    if (snow > 0.02) {
-      g.save();
-      const n = Math.round(110 * snow);
-      for (let i = 0; i < n; i++) {
-        const sp = 0.6 + seeded(i, 6) * 1.4;
-        const x = (seeded(i, 7) * W + Math.sin(t * 0.01 * sp + i) * 40) % W;
-        const y = (seeded(i, 8) * H + t * 0.55 * sp) % H;
-        const r = 1.2 + seeded(i, 9) * 3.2;
-        g.fillStyle = `rgba(245,248,250,${0.2 + seeded(i, 10) * 0.5})`;
-        g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
-        if (r > 3) { g.strokeStyle = 'rgba(255,255,255,.2)'; g.lineWidth = .8; g.beginPath(); g.moveTo(x - r, y); g.lineTo(x + r, y); g.moveTo(x, y - r); g.lineTo(x, y + r); g.stroke(); }
-      }
-      g.restore();
-    }
-    if (rain > 0.02) {
-      g.save();
-      const n = Math.round(130 * rain);
-      g.lineWidth = 1.6;
-      for (let i = 0; i < n; i++) {
-        const sp = 2 + seeded(i, 11) * 2;
-        const x = (seeded(i, 12) * W + t * 2.2) % W;
-        const y = (seeded(i, 13) * H + t * 7 * sp) % (H + 80);
-        const len = 26 + seeded(i, 14) * 34;
-        const gr = g.createLinearGradient(x, y, x - 10, y + len);
-        gr.addColorStop(0, 'rgba(160,190,215,0)'); gr.addColorStop(.5, `rgba(170,200,225,${0.18 + rain * .22})`); gr.addColorStop(1, 'transparent');
-        g.strokeStyle = gr; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 10, y + len); g.stroke();
-      }
-      g.restore();
-    }
   }
 
   /* ---------------- Sprite 眨眼 / 嘴型 / 组合立绘 ---------------- */
@@ -587,26 +444,7 @@
   }
 
   function spriteBlinkTick(eyeLen, meanSec, stdSec, fps, localF, seedKey) {
-    if (eyeLen <= 1) return 0;
-    const loop = [];
-    for (let i = 1; i < eyeLen; i++) loop.push(i);
-    for (let i = eyeLen - 2; i >= 1; i--) loop.push(i);
-    if (!loop.length) return 0;
-    let cur = 0, seg = 0;
-    const f = Math.max(0, Math.floor(localF));
-    while (cur <= f + loop.length + 1) {
-      const u1 = Math.max(1e-6, seeded(seg * 17 + 1, seedKey.length + 11));
-      const u2 = seeded(seg * 31 + 7, seedKey.length + 23);
-      const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
-      const gap = Math.max(loop.length, Math.round(meanSec * fps + stdSec * fps * z));
-      if (f < cur + gap) {
-        const rem = f - (cur + gap - loop.length);
-        return rem >= 0 && rem < loop.length ? loop[rem] : 0;
-      }
-      cur += gap;
-      seg++;
-    }
-    return 0;
+    return StageDomain.spriteBlinkTick(eyeLen, meanSec, stdSec, fps, localF, seedKey);
   }
 
   function spriteMouthTick(mouthLen, meta, fps, relF) {
@@ -615,18 +453,7 @@
     // 没有语音就绝不循环张嘴——否则同屏次要角色会「跟着一起说话」。
     if (!meta?.voiceAsset) return 0;
     const envRec = voiceEnvelope(meta.voiceAsset, fps, meta.tick || 1);
-    const db = envRec?.env;
-    if (!db || !db.length) return 0;
-    const idx = Math.floor(relF) - Math.floor(meta.voiceDelay || 0);
-    if (idx < 0 || idx >= db.length) return 0;
-    const sorted = [...db].sort((a, b) => a - b);
-    const q = (p) => sorted[clamp(Math.floor(p * (sorted.length - 1)), 0, sorted.length - 1)];
-    const curDb = db[idx];
-    for (let step = 0; step < mouthLen; step++) {
-      const frac = mouthLen === 1 ? 0.1 : 0.1 + (0.85 * step) / (mouthLen - 1);
-      if (curDb < q(frac)) return step;
-    }
-    return mouthLen - 1;
+    return StageDomain.spriteMouthTick(mouthLen, meta, fps, relF, envRec?.env);
   }
 
   /* ---------------- 立绘 ---------------- */
@@ -744,7 +571,7 @@
 
   /* ---------------- 气泡 ---------------- */
   // 对齐回声工坊：Text 默认 SourceHanSansCN-Regular（思源黑体），非宋体。
-  // @font-face "Source Han Sans CN" 由 skins/echo/fonts.css 注册（随默认皮肤加载）。
+  // @font-face "Source Han Sans CN" 由编辑器和离线页共同加载，不依赖当前皮肤。
   const FONT_STACK = '"Source Han Sans CN","Noto Sans SC","Microsoft YaHei",sans-serif';
   const CJK_START = /^[，。、！？；：」』】）〉》”’…—～,.!?;:)\]]/;
   // 玩家在 Text 媒体里填的自定义 fontfile（Main_Text/Header_Text）经内核带出到 b.font / h.font。
@@ -763,29 +590,50 @@
       if (url && typeof FontFace !== 'undefined') {
         try {
           const ff = new FontFace(family, `url("${url}")`);
-          ff.load().then((loaded) => {
-            document.fonts.add(loaded); rec.state = 'ready'; dirty = true; MW.emit('asset-loaded', url);
-          }).catch(() => { rec.state = 'failed'; });
+          rec.loading=ff.load().then((loaded) => {
+            if (_customFonts.get(key) !== rec) return;
+            document.fonts.add(loaded); rec.face = loaded; rec.state = 'ready'; resetType(); MW.emit('asset-loaded', url);
+          }).catch(() => { rec.state = 'failed'; if (_customFonts.get(key) === rec) invalidate(); }).finally(()=>{rec.loading=null;});
         } catch { rec.state = 'failed'; }
-      }
+      } else rec.state = 'none';
     }
+    requireAsset(rec, rec.state === 'loading');
     return rec.state === 'ready' ? `"${rec.family}",${FONT_STACK}` : FONT_STACK;
   }
-  function fontOf(size, bold = 400, family) { return `${bold} ${size}px ${family || FONT_STACK}`; }
+  function fontOf(size, bold = 400, family, italic = false) { return `${italic?'italic ':''}${bold} ${size}px ${family || FONT_STACK}`; }
 
+  // 排版与逐字显示分开。按不可变 spans 的身份复用，最多保留六个缩放试排宽度。
+  let layouts = new WeakMap();
+  const richLabels = new Map();
+  function resetType() {
+    layouts = new WeakMap(); fontCenters.clear(); richLabels.clear(); staticBackdrop=null; invalidate();
+  }
+  function labelSpans(text) {
+    if (richLabels.has(text)) return richLabels.get(text);
+    const result = MW.parseRich(text);
+    if (richLabels.size >= 256) richLabels.delete(richLabels.keys().next().value);
+    richLabels.set(text, result);
+    return result;
+  }
   function layoutText(g, spans, fontSize, maxW, maxChars, glyphScale = 1, family) {
+    let cache = layouts.get(spans);
+    if (!cache) { cache = new Map(); layouts.set(spans, cache); }
+    const key = `${fontSize}/${maxW}/${maxChars}/${glyphScale}/${family || FONT_STACK}`;
+    const hit = cache.get(key);
+    if (hit) { if (hit.font) g.font = hit.font; return hit.lines; }
     const chars = [];
+    const manual=spans.some(s=>s.text.includes('\n'));
     spans.forEach((sp) => {
-      const fs = sp.fs || fontSize;
+      const fs = sp.fs || sp.font_size || fontSize;
       const bold = sp.bold ? 700 : 400;
       if (sp.icon) {
         const iw = fs * (glyphScale || 1);
-        chars.push({ ch: sp.text || '\u3000', w: iw + Math.min(2, fs * .04), style: sp, size: fs, bold, icon: sp.icon, iw });
+        chars.push({ ch: sp.text || '\u3000', w: iw, style: sp, size: fs, bold, icon: sp.icon, iw });
         return;
       }
+      g.font = fontOf(fs, bold, family, sp.italic);
       for (const ch of sp.text) {
-        g.font = fontOf(fs, bold, family);
-        chars.push({ ch, w: g.measureText(ch).width+Math.min(2,fs*.04), style: sp, size: fs, bold });
+        chars.push({ ch, w: g.measureText(ch).width, style: sp, size: fs, bold });
       }
     });
     const lines = [];
@@ -820,7 +668,7 @@
       if (c.ch === '\n') { pushLine(true); continue; }
       const hard = maxChars && line.chars.length >= maxChars;
       const over = line.width + c.w > maxW;
-      if ((hard || over) && line.chars.length) {
+      if (!manual && (hard || over) && line.chars.length) {
         // 避免行首标点：把上一个字带下来
         if (CJK_START.test(c.ch) && line.chars.length > 1 && line.chars.at(-1).w+c.w<=maxW) {
           const prev = line.chars.pop();
@@ -832,6 +680,8 @@
       line.chars.push(c); line.width += c.w;
     }
     if (line.chars.length) pushLine(true);
+    if (cache.size >= 6) cache.delete(cache.keys().next().value);
+    cache.set(key, { lines, font: spans.some(sp => !sp.icon) ? g.font : null });
     return lines;
   }
 
@@ -849,18 +699,18 @@
         const ic = portraitImg(c.icon);
         const s = c.iw || c.size;
         if (ic) g.drawImage(ic, x + ox, y + oy - s * 0.85, s, s);
-        else { g.font = fontOf(c.size, c.bold, opts.family); g.fillStyle = opts.color || '#221E1A'; g.fillText('◆', x + ox, y + oy); }
+        else { g.font = fontOf(c.size, c.bold, opts.family, c.style.italic); g.fillStyle = opts.color || '#221E1A'; g.fillText('◆', x + ox, y + oy); }
         g.restore();
         x += c.w;
         continue;
       }
-      g.font = fontOf(c.size, c.bold, opts.family);
-      if (opts.shadow) {
-        if (renderScale >= 1) { g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 4; g.shadowOffsetY = 1; }
-        else if (!c.style.bg) { g.fillStyle = 'rgba(0,0,0,.5)'; g.fillText(c.ch, x + ox + 1.5, y + oy + 1.5); }
-      }
+      g.font = fontOf(c.size, c.bold, opts.family, c.style.italic);
+      // 图片气泡并不表示文字有阴影，尤其不能在低画质重复绘制字形。
+      g.shadowColor = 'transparent';g.shadowBlur=0;g.shadowOffsetX=0;g.shadowOffsetY=0;
       if (c.style.bg) { g.fillStyle = c.style.bg; g.fillRect(x + ox - 1, y - c.size * .82 + oy, c.w + 2, c.size * 1.1); }
       g.fillStyle = c.style.fg || opts.color || '#221E1A';
+      const appearance=opts.textStyle||{};
+      if(appearance.strokeWidth>0){g.lineJoin='round';g.miterLimit=2;g.lineWidth=appearance.strokeWidth*2;g.strokeStyle=appearance.strokeColor;g.strokeText(c.ch,x+ox+(appearance.dx||0),y+oy+(appearance.dy||0));}
       g.fillText(c.ch, x + ox, y + oy);
       if (c.style.underline) { g.strokeStyle = g.fillStyle; g.lineWidth = Math.max(1, c.size * .04); g.beginPath(); g.moveTo(x + ox, y + 4); g.lineTo(x + ox + c.w, y + 4); g.stroke(); }
       if (c.style.strike) { g.strokeStyle = g.fillStyle; g.lineWidth = Math.max(1, c.size * .04); g.beginPath(); g.moveTo(x + ox, y - c.size * .3); g.lineTo(x + ox + c.w, y - c.size * .3); g.stroke(); }
@@ -942,26 +792,6 @@
     }
   }
 
-  function bubblePath(g, b, radius, tailSize) {
-    const { x, y, w, h } = b;
-    // 顺着外轮廓经过尾巴，两侧完全镜像。不可在画完右下角后折返到右侧，
-    // 否则连到左下角的曲线会横切正文，留下三角形缺口。
-    const r = Math.min(radius,w/2,h/2),bottom=y+h,right=x+w;
-    const mid=y+h*.58,half=Math.max(0,Math.min(tailSize*.68,h*.42-r));
-    g.beginPath();g.moveTo(x+r,y);
-    g.lineTo(right-r,y);g.quadraticCurveTo(right,y,right,y+r);
-    if(half&&b.tail==='right'&&right<W){
-      g.lineTo(right,mid-half);g.lineTo(Math.min(W-1,right+tailSize),mid+half*.66);g.lineTo(right,mid+half);
-    }
-    g.lineTo(right,bottom-r);g.quadraticCurveTo(right,bottom,right-r,bottom);
-    g.lineTo(x+r,bottom);g.quadraticCurveTo(x,bottom,x,bottom-r);
-    if(half&&b.tail==='left'&&x>0){
-      g.lineTo(x,mid+half);g.lineTo(Math.max(1,x-tailSize),mid+half*.66);g.lineTo(x,mid-half);
-    }
-    g.lineTo(x,y+r);g.quadraticCurveTo(x,y,x+r,y);
-    g.closePath();
-  }
-
   function messageGeometry(m,cw){
     const img=m.image&&getImage(m.image)?.img;
     let w=img?.naturalWidth?(img.naturalWidth*(m.imageScale||1)):(m.w||0);
@@ -1026,7 +856,50 @@
   }
 
   // 停在对白起始帧时展示完整构图，播放、录制和帧内拖动仍按真实过渡进度。
-  const stillLine=(seg,t)=>!MW.S.playing&&!!seg.dialogue&&t===(seg.stmtStart??seg.start);
+  const stillLine=(seg,t)=>!proofing&&!MW.S.playing&&!!seg.dialogue&&t===(seg.stmtStart??seg.start);
+
+  /* ---------------- 回声 MotionMethod 逐帧 alpha / 交叉溶解真值 ---------------- */
+  // Echo ScriptParser 给 Am(立绘) 与 Bb(气泡) 各自独立的切换方法；旧编译产物缺字段时才回退
+  // 到单一 seg.transition。内核新字段：amTransition / bbTransition / placementAm / placementBb /
+  // amCross / bbCross（serde camelCase）。
+  function hasSeparateDialogTransitions(seg) {
+    return !!seg && (seg.amTransition !== undefined || seg.bbTransition !== undefined);
+  }
+  function dialogLayerTransition(seg, kind) {
+    if (!seg) return null;
+    if (hasSeparateDialogTransitions(seg)) {
+      return kind === 'am' ? (seg.amTransition || null) : (seg.bbTransition || null);
+    }
+    if (seg.kind !== 'dialog') return null;
+    return seg.transition || null;
+  }
+  // 时间轴只提供时段和模式，随机取帧和批量生成共用 Rust 透明度规则。
+  function transitionAlphaAt(tr, t, start, end) {
+    return MW.Rules.echoAlpha(tr,t-start,end-start);
+  }
+  function placementTransitionFor(seg, kind, slot, t) {
+    const list = seg && (kind === 'am' ? seg.placementAm : seg.placementBb);
+    if (!Array.isArray(list)) return null;
+    for (const pt of list) {
+      if (!pt || Number(pt.slot) !== Number(slot)) continue;
+      if (t >= (pt.start ?? 0) && t < (pt.end ?? 0)) return pt;
+    }
+    return null;
+  }
+  function placementAlphaFor(seg, kind, slot, t) {
+    const pt = placementTransitionFor(seg, kind, slot, t);
+    if (!pt || !pt.transition) return 1;
+    if (stillLine(seg, t)) return 1;
+    return clamp(transitionAlphaAt(pt.transition, t, pt.start ?? 0, pt.end ?? 0), 0, 1);
+  }
+  function crossBlendFactors(cross, oldTr, newTr, t) {
+    const dur = Math.max(0, Number(cross?.frames) || Number(newTr?.frames) || Number(oldTr?.frames) || 0);
+    if (dur <= 0) return { dur: 0, old: 1, new: 1 };
+    const k = clamp(Math.floor(t - (cross.start ?? 0)), 0, dur * 2 - 1);
+    const oldF = MW.Rules.echoSample(oldTr?.formula || 'linear', 1, 0, dur * 2, k);
+    const newF = MW.Rules.echoSample(newTr?.formula || 'linear', 0, 1, dur * 2, k);
+    return { dur, old: clamp(oldF, 0, 1), new: clamp(newF, 0, 1) };
+  }
   function visibleBubbles(seg,arranged,covered=false,replay=covered?[]:MW.FrameLayout.replay(seg.scene,arranged)) {
     const all=seg.scene?.bubbles||[], d=seg.dialogue;
     const custom=MW.DialogDesign?.current();
@@ -1040,19 +913,91 @@
       return !d.speakers?.length||b.header===d.speakers[0].name;
     }),arranged,replay,covered);
   }
-  function drawBubble(g, b, seg, pal, t) {
+  // 坐标契约：pos 是底图原点；mt_pos 是行框原点，不是字母基线。
+  // 文字使用工程像素。底图 scale、视口缩放和设备像素比都不能再乘到偏移上。
+  const fontCenters=new Map();
+  function baselineOffset(g,family,size,height){
+    const font=fontOf(size,400,family);
+    let center=fontCenters.get(font);
+    if(center==null){
+      g.save();g.font=font;g.textBaseline='alphabetic';
+      const m=g.measureText('国Mg');g.restore();
+      // 用字体本身的上下界，不根据当前台词的字形移动基线。
+      center=((m.fontBoundingBoxAscent??m.actualBoundingBoxAscent)-(m.fontBoundingBoxDescent??m.actualBoundingBoxDescent))/2;
+      if(fontCenters.size>=256)fontCenters.clear();
+      fontCenters.set(font,center);
+    }
+    return height/2+center;
+  }
+  function bubblePlan(g,b){
+    const fontSize = b.fontSize || 34;
+    const imageMode=!!(b.image&&!MW.isBuiltinMedia?.(b.image));
+    const noBox = b.shape === 'none' && !imageMode;
+    const customMargins = imageMode || noBox;
+    const margin = customMargins ? 0 : Math.min(b.w * .08, b.persistent ? 16 : 36);
+    const padY = customMargins ? 0 : Math.min(b.h * .12, b.persistent ? 9 : 20);
+    const origin = customMargins && MW.Coordinates.textOrigin(b);
+    let left = customMargins ? origin.x : margin;
+    const echoBoxW = (customMargins && b.lineLimit > 0) ? fontSize * b.lineLimit : 0;
+    if (b.align === 'right' && echoBoxW <= 0) left = Math.min(left, Math.max(margin, b.w - margin - (Array.from(b.text).length + 1) * fontSize));
+    const innerW = echoBoxW > 0 ? echoBoxW : Math.max(1, b.w - left - margin);
+    const top = customMargins ? origin.y : padY;
+    const available = Math.max(1, b.h - top - padY);
+    const family=customFontFamily(b.font), angle=(b.textRotate||0)*Math.PI/180;
+    const ld=customMargins?(b.lineDistance>0?b.lineDistance:1.5):clamp(b.lineDistance||1.42,b.persistent?1.32:1.42,2.5);
+    let scale=1,lines,heights,totalH;
+    for(let pass=0;pass<6;pass++){
+      lines=layoutText(g,MW.displaySpans(b),fontSize,innerW/scale,b.lineLimit||0,b.glyphScale||1,family);
+      heights=lines.map(l=>(customMargins?fontSize:Math.max(fontSize,...l.chars.map(c=>c.size)))*ld);
+      totalH=heights.reduce((a,h)=>a+h,0);
+      if(customMargins)break;
+      const fit=Math.min(available/Math.max(1,totalH),innerW/Math.max(1,...lines.map(l=>l.width)));
+      if(fit>=scale)break;
+      scale=pass===5?fit:Math.sqrt(fit*scale);
+    }
+    const spare=(b.lineNumEst||lines.length)*fontSize*ld-totalH;
+    const vShift=!customMargins?(available-totalH*scale)/2:b.verticalAlign==='center'?Math.floor(spare/2):b.verticalAlign==='bottom'?spare:0;
+    let y=vShift/scale;
+    const rows=lines.map((line,i)=>{
+      const h=heights[i],free=innerW/scale-line.width;
+      const x=b.align==='right'?free:b.align==='center'?(customMargins?Math.floor(free/2):free/2):0;
+      const size=customMargins?Math.max(fontSize,...line.chars.map(c=>c.size)):fontSize;
+      const row={line,x,y,h,baseline:y+(customMargins?baselineOffset(g,family,size,h):h*.72)};
+      y+=h;return row;
+    });
+    return {rows,lines,angle,left,top,scale,innerW,available,totalH,vShift,fontSize,customMargins,family};
+  }
+  function headerBubble(h,b){
+    const fs=h.fontSize||b.headerFontSize||42;
+    return {shape:'none',fontSize:fs,font:h.font||b.font,lineLimit:h.lineLimit||0,lineDistance:1.5,
+      w:Math.max(1,b.w-(h.x||0)-12),h:b.h,align:h.align||'left',text:h.text||'',spans:labelSpans(h.text||'')};
+  }
+  function drawBubble(g, b, seg, pal, t, alphaOverride) {
     const isCurrent = !b.persistent && seg.line === MW.S.selection.line;
     const start=b.startFrame??seg.stmtStart??seg.start;
-    const p = b.persistent||stillLine(seg,t)?1:clamp((t-start)/Math.max(1, seg.transition.frames||12),0,1);
+    const lineStart=seg.stmtStart??seg.start, lineEnd=seg.stmtEnd??seg.end;
+    let p = 1;
+    if (b.persistent) {
+      p = placementAlphaFor(seg, 'bb', Number(b.slot) || 0, t);
+    } else if (stillLine(seg,t)) {
+      p = 1;
+    } else if (dialogLayerTransition(seg, 'bb') && (dialogLayerTransition(seg, 'bb').frames || 0) > 0) {
+      p = transitionAlphaAt(dialogLayerTransition(seg, 'bb'), t, lineStart, lineEnd);
+    } else if (!hasSeparateDialogTransitions(seg) && seg.transition?.frames > 0) {
+      // 旧编译产物回退：保持原线性淡入行为。
+      p = clamp((t-start)/Math.max(1, seg.transition.frames), 0, 1);
+    }
     // 互动对话里切角色时每句都是新气泡，淡入会造成「对话框狂切/闪烁」。
     // 互动段禁用气泡淡入，气泡稳定显示；是否更换气泡由剧本/玩家决定，不由淡入动画干扰。
     const hasInteractive = !!(seg.scene?.sprites||[]).some((s)=>s.interactive);
-    const appear = (MW.S.view.quality === 'preview' && !hasInteractive) ? p : 1;
+    const appear = alphaOverride != null
+      ? clamp(alphaOverride, 0, 1)
+      : ((!hasInteractive) ? clamp(p, 0, 1) : 1);
     if(b.chatHistory!=null&&(MW.S.tl?.chatWindows?.[b.chatHistory]||b.chatData)){
       drawChatWindow(g,b,seg,pal,t,appear);
       return;
     }
-    const imageMode = !!(b.image && !MW.isBuiltinMedia?.(b.image) && readyImg(getImage(b.image)));
+    const imageMode = !!(b.image && !MW.isBuiltinMedia?.(b.image));
     // 透明底气泡(shape=none)绝不画旁白字幕渐变，只保留文本。
     const caption = b.caption && !imageMode && b.shape !== 'none';
     const radius = caption ? 6 : b.shape === 'sharp' ? 3 : 18;
@@ -1072,9 +1017,9 @@
     if (bCurve) { b = { ...b, x: bCurve[0], y: bCurve[1] }; }
     if (imageMode) {
       const rec = getImage(b.image);
-      if (rec && rec.ready) {
+      if (readyImg(rec)) {
         if (b.isDynamic && b.mtEnd) {
-          drawDynamicNineSlice(g, rec.img, b.x, b.y, b.w, b.h, [b.textX || 24, b.textY || 24], b.mtEnd, b.fillMode || 'stretch');
+          drawDynamicNineSlice(g, rec.img, b.x, b.y, b.w, b.h, [b.textX ?? 24, b.textY ?? 24], b.mtEnd, b.fillMode || 'stretch');
         } else {
           g.drawImage(rec.img, b.x, b.y, b.w, b.h);
         }
@@ -1116,7 +1061,6 @@
     if (headerSlots && (imageMode || b.isDynamic || b.shape === 'none' || headerSlots.length > 1 || headerSlots[0]?.hpStyle)) {
       for (const h of headerSlots) {
         if (!h.text && !h.hpStyle) continue;
-        const hf = h.fontSize || b.headerFontSize || 42;
         g.save();
         g.translate(b.x + (h.x || 0), b.y + (h.y || 0));
         if (h.rotate) g.rotate((h.rotate * Math.PI) / 180);
@@ -1124,22 +1068,22 @@
           g.restore();
           continue;
         }
-        g.font = `400 ${hf}px ${customFontFamily(h.font || b.font)}`;
-        g.fillStyle = h.color || b.headerColor || pal.warm;
-        const ha = h.align || 'left';
-        g.textAlign = ha;
-        const estW = h.lineLimit > 0 ? hf * h.lineLimit : 0;
-        const tx = estW > 0 ? (ha === 'center' ? estW / 2 : ha === 'right' ? estW : 0) : 0;
-        g.fillText(h.text || '', tx, hf * 0.9, Math.max(1, estW || (b.w - (h.x || 0) - 12)));
+        const plan=bubblePlan(g,headerBubble(h,b));
+        g.textAlign='left';
+        let before=0;
+        for(const {line,x,baseline} of plan.rows){
+          drawRichChars(g,line,x,baseline,null,before,{family:plan.family,color:h.color||b.headerColor||pal.warm,textStyle:h.textStyle});
+          before+=line.chars.length;
+        }
         g.restore();
       }
-    } else if (imageMode && b.header) {
+    } else if (imageMode && headerSlots && b.header) {
       const hf = b.headerFontSize || 46;
       g.font = `400 ${hf}px ${customFontFamily(b.font)}`;
       g.fillStyle = b.headerColor || pal.warm;
       g.textAlign = 'left';
-      const hx=clamp(b.headerX||0,10,Math.max(10,b.w-64));
-      g.fillText(b.header,b.x+hx,b.y+Math.max(6,b.headerY||0)+hf*.9,Math.max(1,b.w-hx-12));
+      const hx=b.headerX??0;
+      g.fillText(b.header,b.x+hx,b.y+(b.headerY??0)+baselineOffset(g,customFontFamily(b.font),hf,hf*1.5),Math.max(1,b.w-hx-12));
     } else if (b.namePlate && b.header) {
       g.font = '600 24px "Songti SC",serif';
       const nw = Math.min(b.w - 24, g.measureText(b.header).width + 34);
@@ -1154,78 +1098,81 @@
     }
 
     // 文本排版 / HPLabel 主文本
-    const fontSize = b.fontSize || 34;
-    const noBox = b.shape === 'none' && !imageMode;
-    const customMargins = imageMode || noBox;
-    const margin = customMargins ? 0 : Math.min(b.w * .08, b.persistent ? 16 : 36);
-    const padY = customMargins ? 0 : Math.min(b.h * .12, b.persistent ? 9 : 20);
-    let left = customMargins ? clamp(b.textX || 0, 0, Math.max(0, b.w - 20)) : margin;
-    const echoBoxW = (customMargins && b.lineLimit > 0) ? fontSize * b.lineLimit : 0;
-    if (b.align === 'right' && echoBoxW <= 0) left = Math.min(left, Math.max(margin, b.w - margin - (Array.from(b.text).length + 1) * fontSize));
-    const innerW = echoBoxW > 0 ? echoBoxW : Math.max(1, b.w - left - margin);
-    const top = customMargins
-      ? clamp(Math.max(b.textY || 0, (!headerSlots && b.header) ? (b.headerY || 0) + (b.headerFontSize || 46) + 12 : 0), 0, Math.max(0, b.h - 24))
-      : padY;
-    const available = Math.max(1, b.h - top - padY);
-    if (b.mainHpStyle && drawHpLabel(g, b.mainHpStyle, b.text, b.x + left, b.y + top, b.align || 'left')) {
-      g.restore();
-      return;
+    const {rows,lines,angle,left,top,scale,family}=bubblePlan(g,b);
+    g.save();g.translate(b.x+left,b.y+top);
+    if(angle)g.rotate(angle);
+    g.scale(scale,scale);g.textAlign='left';
+    if(b.mainHpStyle && drawHpLabel(g,b.mainHpStyle,b.text,0,0,b.align||'left')){
+      g.restore();g.restore();return;
     }
-    const minLd = customMargins ? 1.0 : (b.persistent ? 1.32 : 1.42);
-    let scale = 1, lines, heights, totalH;
-    for (let pass = 0; pass < 6; pass++) {
-      lines = layoutText(g, b.spans || [], fontSize, innerW / scale, b.lineLimit || 0, b.glyphScale || 1, customFontFamily(b.font));
-      heights = lines.map(l => Math.max(fontSize, ...l.chars.map(c => c.size)) * clamp(b.lineDistance || (customMargins ? 1.2 : 1.42), minLd, 2.5));
-      totalH = heights.reduce((a, b) => a + b, 0);
-      const fit = Math.min(available / Math.max(1, totalH), innerW / Math.max(1, ...lines.map(l => l.width)));
-      if (fit >= scale) break;
-      scale = pass === 5 ? fit : Math.sqrt(fit * scale);
-    }
-    let vShift = 0;
-    if (!customMargins) vShift = (available - totalH * scale) / 2;
-    else if (b.lineNumEst > 0 && (b.verticalAlign === 'center' || b.verticalAlign === 'bottom')) {
-      const boxH = fontSize * clamp(b.lineDistance || 1.2, 1.0, 2.5) * b.lineNumEst;
-      const spare = Math.max(0, boxH - totalH * scale);
-      vShift = b.verticalAlign === 'center' ? spare / 2 : spare;
-    }
-    g.save(); g.translate(b.x + left, b.y + top + vShift); g.scale(scale, scale); g.textAlign = 'left';
-    let ty=0;
     let totalChars = 0;
     lines.forEach((l) => (totalChars += l.chars.length));
 
     let revealed = null;
-    if (MW.S.playing || t > start) {
-      if (b.effect && b.effect.startsWith('w2w')) revealed = Math.max(0, Math.floor((t - start) / (b.effectFrames || 5))) + 1;
-      else if (b.effect === 'l2l') {
-        const per = Math.max(1, Math.floor((t - start) / (b.effectFrames || 5)));
+    const eFrames = b.effectFrames == null ? 5 : b.effectFrames;
+    if (proofing || MW.S.playing || t > start) {
+      if (b.effect === 'all') {
+        revealed = eFrames <= 0 ? totalChars : (t - start >= eFrames ? totalChars : 0);
+      } else if (b.effect && b.effect.startsWith('w2w')) {
+        const elapsed = t - start - (b.effectDelay || 0);
+        revealed = elapsed < 0 ? 0 : Math.floor(elapsed / Math.max(1, eFrames || 5)) + 1;
+      } else if (b.effect === 'l2l') {
+        const per = Math.max(1, Math.floor((t - start) / Math.max(1, eFrames || 5)));
         revealed = lines.slice(0, per).reduce((a, l) => a + l.chars.length, 0);
       } else revealed = totalChars;
     }
     if (t < start) revealed = 0;
 
     let before = 0;
-    const align = b.align || 'left';
-    lines.forEach((l, li) => {
-      const x=(innerW/scale-l.width)*(align==='right'?1:align==='center'?.5:0);
-      drawRichChars(g,l,x,ty+heights[li]*.72,revealed,before,{
+    rows.forEach(({line:l,x,baseline})=>{
+      drawRichChars(g,l,x,baseline,revealed,before,{
         color: b.textColor || '#221E1A',
-        family: customFontFamily(b.font),
+        textStyle:b.textStyle,
+        family,
         emerge: b.effect === 'emerge' ? p : 0,
         shake: b.effect === 'shake' ? 1.2 : 0,
-        shadow: imageMode,
         t,
       });
-      before += l.chars.length;ty+=heights[li];
+      before += l.chars.length;
     });
     g.restore();
 
-    if (isCurrent && !MW.S.playing) {
+    if (!proofing && isCurrent && !MW.S.playing && !MW.S.ui.cleanPreview) {
       g.strokeStyle = 'rgba(228,180,95,.85)'; g.lineWidth = 2; g.setLineDash([6, 6]);
       if (imageMode) g.strokeRect(b.x - 2, b.y - 2, b.w + 4, b.h + 4);
       else { bubblePath(g, { ...b, x: b.x - 3, y: b.y - 3, w: b.w + 6, h: b.h + 6 }, radius + 2, 0); g.stroke(); }
       g.setLineDash([]);
     }
     g.restore();
+  }
+
+  // 只读测量：与 drawBubble 相同的排版/缩放规则，供坐标可视化与构图检查使用。
+  // 不绘制、不改写任何对象或媒体。
+  let _bubbleMeasureCtx = null;
+  function measureBubbleText(b) {
+    if (!_bubbleMeasureCtx) _bubbleMeasureCtx = makeCanvas(8, 8).getContext('2d');
+    const g = _bubbleMeasureCtx;
+    const base = {
+      hasText: false, x: b.x || 0, y: b.y || 0, w: 0, h: 0, innerW: 0, available: 0, scale: 1, totalH: 0,
+      lineCount: 0, maxLineW: 0, overflowX: false, overflowY: false, fontSize: b.fontSize || 34, lineLimit: b.lineLimit || 0,
+    };
+    if (b.mainHpStyle) return base;
+    const {rows,angle,left,top,scale,innerW,available,totalH,vShift,fontSize,customMargins}=bubblePlan(g,b);
+    if(!rows.some(r=>r.line.chars.length))return base;
+    // 逐行变换四角，不能把居中短句的左边界误报为文本框左边界。
+    const c=Math.cos(angle)*scale,d=Math.sin(angle)*scale;
+    let x=Infinity,y=Infinity,right=-Infinity,bottom=-Infinity,maxLineW=0;
+    for(const row of rows){
+      maxLineW=Math.max(maxLineW,row.line.width);
+      for(const u of [row.x,row.x+row.line.width])for(const v of [row.y,row.y+row.h]){
+        const px=base.x+left+c*u-d*v,py=base.y+top+d*u+c*v;
+        x=Math.min(x,px);right=Math.max(right,px);y=Math.min(y,py);bottom=Math.max(bottom,py);
+      }
+    }
+    const overX=Math.max(0,base.x-x,right-base.x-b.w,maxLineW*scale-innerW);
+    const overY=Math.max(0,base.y-y,bottom-base.y-b.h,totalH*scale-available);
+    return {hasText:true,x,y,w:right-x,h:bottom-y,innerW,available,scale,totalH,lineCount:rows.length,maxLineW,
+      overX,overY,overflowX:overX>.5,overflowY:overY>.5,fontSize,lineLimit:b.lineLimit||0,textLeft:left,textTop:top,vShift,customMargins};
   }
 
   /* ---------------- 骰子 / 血量 / 标题 / 道具 ---------------- */
@@ -1360,29 +1307,7 @@
      内核已经算好「每句指令的起止时间、此刻有哪些演出事件（cues）、各走到百分之几」，
      这里不做任何效果判断，只把正在进行的演出事件画出来。
      以后重写前端，照着同一份编译结果画就行，效果逻辑不用重写。 */
-  const EASE = {
-    linear: (p) => p,
-    in: (p) => p * p,
-    out: (p) => 1 - (1 - p) * (1 - p),
-    inout: (p) => (p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2),
-    snap: (p) => 1 - Math.pow(1 - p, 4),
-  };
-  const bounceOut = (p) => {
-    if (p < 1 / 2.75) return 7.5625 * p * p;
-    if (p < 2 / 2.75) return 7.5625 * (p - 1.5 / 2.75) ** 2 + .75;
-    if (p < 2.5 / 2.75) return 7.5625 * (p - 2.25 / 2.75) ** 2 + .9375;
-    return 7.5625 * (p - 2.625 / 2.75) ** 2 + .984375;
-  };
-  for (const [name, enter] of Object.entries({ sine: (p) => 1 - Math.cos(p * Math.PI / 2), cubic: (p) => p ** 3,
-    quart: (p) => p ** 4, expo: (p) => p === 0 ? 0 : 2 ** (10 * (p - 1)), bounce: (p) => 1 - bounceOut(1 - p) })) {
-    EASE[name + '-in'] = enter;
-    EASE[name + '-out'] = (p) => 1 - enter(1 - p);
-    EASE[name + '-inout'] = (p) => p < .5 ? enter(p * 2) / 2 : 1 - enter((1 - p) * 2) / 2;
-  }
-  const ease = (name, p) => (EASE[name] || EASE.inout)(clamp(p, 0, 1));
-  const smooth = (p, a, b) => { const x = clamp((p - a) / (b - a || 1), 0, 1); return x * x * (3 - 2 * x); };
-  const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
-  const mod = (a, m) => ((a % m) + m) % m;
+  const ease=(name,p)=>MW.Rules.ease(name,p);
   const NO_CUES = [];
 
   // 复用的离屏画布：缩图、色差、转场、背景虚化
@@ -1724,21 +1649,22 @@
     return impactSource;
   }
   function getVideo(src, line) {
-    const key = line + ':' + src;
+    const key = (proofing&&!offline?'proof:':'') + line + ':' + src;
     let rec = videos.get(key);
     if (rec) {videos.delete(key);videos.set(key,rec);return rec;}
     const el = document.createElement('video');
     el.preload = 'auto'; el.playsInline = true; el.loop = false;
     el.muted = true;
-    el.addEventListener('loadedmetadata', () => { rec.ready = true; dirty = true; });
-    el.addEventListener('error', () => { rec.error = true; dirty = true; });
-    el.addEventListener('canplay', () => { dirty = true; });
-    rec = { el, ready: false, error: false, src };
+    const changed = () => { if (videos.get(key) === rec) invalidate(); };
+    el.addEventListener('loadedmetadata', () => { rec.ready = true; changed(); });
+    el.addEventListener('error', () => { rec.error = true; changed(); });
+    for (const ev of ['canplay', 'loadeddata', 'seeked']) el.addEventListener(ev, changed);
+    rec = { el, ready: false, error: false, src, proof:proofing&&!offline };
     videos.set(key, rec);
     if (src === '@builtin/impact.webm') {
       impactURL().then(url => {
         if (videos.get(key) === rec) el.src = url;
-      }).catch(() => { rec.error = true; dirty = true; });
+      }).catch(() => { rec.error = true; changed(); });
     } else el.src = offline ? MW.movieURL(videoURL(src)) : videoURL(src);
     return rec;
   }
@@ -1766,28 +1692,30 @@
     const P = cue.params || {};
     const fps = (MW.S.tl && MW.S.tl.fps) || 30;
     const dur = el.duration || 0;
-    const rate = clamp(num(P.rate, 1), .25, 4);
-    const end = Math.max(0, dur - .025);
-    const from = clamp(num(P.in, 0), 0, end);
-    const elapsed = (lt + .5) * rate / fps;
-    const at = from + (P.loop === '1' && dur > from ? elapsed % (dur - from) : Math.min(elapsed, end - from));
+    const timing=StageDomain.mediaTiming(P,rec.timing ||= {});
+    const {rate,from,loop,volume,fadeIn,fadeOut}=timing;
+    const end=Math.max(0,dur-.025);
+    // 图像取帧中心，PCM 从该帧的样本边界衔接；只有画面需要停在最后一个可解码帧。
+    const sourceTime=StageDomain.mediaOffset(from,(lt+.5)*rate/fps,dur,loop);
+    const at=loop && sourceTime<dur ? sourceTime : Math.min(sourceTime,end);
     const playbackRate = clamp(rate * (MW.S.playing && !MW.Composer?.active ? MW.S.speed || 1 : 1), .125, 8);
     if (el.playbackRate !== playbackRate) el.playbackRate = playbackRate;
-    const vol = MW.S.sound ? MW.S.volume * num(P.volume, 80) / 100 : 0;
+    const gain=StageDomain.mediaGain(volume,lt,cue.frames,fadeIn,fadeOut);
+    const vol=MW.S.sound && sourceTime<dur ? MW.S.volume*gain : 0;
     if (vol > 0) { Sound.routeElement(el); el.muted = false; el.volume = clamp(vol, 0, 1); } else { el.muted = true; }
     const drift = Math.abs((el.currentTime || 0) - at);
     // 视频跳到某一帧要花点时间，跳完得重画一次（拖进度条时才不会停在上一帧）
     const seek = (time) => {
-      if (!el.seeking) el.addEventListener('seeked', () => { dirty = true; }, { once: true });
-      el.currentTime = time;
+      if (!el.seeking) el.currentTime = time;
     };
     if(offline){
-      rec.movieAudio={url:el.src,src:rec.src,from,rate,loop:P.loop==='1',volume:clamp(num(P.volume,80)/100,0,1),elapsed:lt*rate/fps};
+      rec.movieAudio=cue.id==='global.video'?{volume:0}:{url:el.src,src:rec.src,from,rate,loop,volume,elapsed:lt*rate/fps};
       if(drift>.0005&&!el.seeking)seek(at);
       return;
     }
+    if(rec.proof){if(drift>.0005)seek(at);return;}
     if (playing && at < end) {
-      if (el.paused) { seek(at); el.play().catch(() => {}); }
+      if (el.paused) { if (drift > .04) seek(at); el.play().catch(() => {}); }
       else if (drift > .2) seek(at);
     } else {
       if (!el.paused) el.pause();
@@ -1795,11 +1723,11 @@
     }
   }
   function releaseVideos() {
-    videos.forEach((rec) => { if (!usedVideos.has(rec) && !rec.el.paused) rec.el.pause(); });
+    videos.forEach((rec) => { if ((!proofing||offline||rec.proof) && !usedVideos.has(rec) && !rec.el.paused) rec.el.pause(); });
     // 长稿的每段合成都有独立的音视频时钟，勿让已经移出播放区的解码器一直常驻。
     if(videos.size>16)for(const [key,rec] of videos){
       if(videos.size<=16)break;
-      if(usedVideos.has(rec)||lastUsedVideos.has(rec))continue;
+      if(usedVideos.has(rec)||lastUsedVideos.has(rec)||(proofing&&!offline&&!rec.proof))continue;
       rec.el.pause();rec.el.removeAttribute('src');rec.el.load();rec.frame=null;videos.delete(key);
     }
     lastUsedVideos = usedVideos;
@@ -1824,6 +1752,90 @@
     if (!rec.frame) rec.frame = makeCanvas(vw, vh);
     else if (rec.frame.width !== vw || rec.frame.height !== vh) { rec.frame.width = vw; rec.frame.height = vh; }
     rec.frame.getContext('2d').drawImage(el, 0, 0);
+    rec.frameStamp = Number(el.currentTime) || 0;
+  }
+  /* ---------------- 超级键（Ultra Key）：视频纯色背景抠除 ----------------
+   * 预设绿幕/蓝幕按「主色通道压过其余两通道」的差值抠除，对亮度变化和常见幕布色差更稳；
+   * 自定义颜色按 RGB 距离。tol=0..100 控制宽容度，soft=0..100 控制边缘过渡，spill 压制边缘溢色。
+   * 只影响绘制结果，不改视频源文件；预览、缩略图、离线出片走同一路径。 */
+  const videoKeys = new WeakMap();
+  function keyRGB(text, fallback) {
+    const s = String(text || '').trim().toLowerCase();
+    let m = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
+    if (m) {
+      const h = m[1].length === 3 ? m[1].split('').map(c => c + c).join('') : m[1];
+      return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+    }
+    m = s.match(/^rgba?\(\s*([0-9.]+)\s*[,\s]\s*([0-9.]+)\s*[,\s]\s*([0-9.]+)/);
+    if (m) return [clamp(Number(m[1]), 0, 255), clamp(Number(m[2]), 0, 255), clamp(Number(m[3]), 0, 255)];
+    return fallback;
+  }
+  function keyedVideo(rec, img, P) {
+    const mode = String(P.key || 'none').toLowerCase();
+    if (!mode || mode === 'none' || mode === 'off' || mode === '0') return img;
+    const iw = img.videoWidth || img.naturalWidth || img.width || 0;
+    const ih = img.videoHeight || img.naturalHeight || img.height || 0;
+    if (!iw || !ih) return img;
+    const maxDim = 1280;
+    const scale = Math.min(1, maxDim / Math.max(iw, ih));
+    const w = Math.max(1, Math.round(iw * scale)), h = Math.max(1, Math.round(ih * scale));
+    const stamp = Number(img === rec.el ? (rec.el.currentTime || 0) : (rec.frameStamp || 0));
+    const tol = clamp(num(P.tolerance, 35), 0, 100);
+    const soft = clamp(num(P.softness, 12), 0, 100);
+    const spill = clamp(num(P.spill, 40), 0, 100) / 100;
+    const key = mode === 'green' ? [0, 177, 64] : mode === 'blue' ? [0, 71, 187] : keyRGB(P.keycolor, [0, 177, 64]);
+    const isPreset = mode === 'green' || mode === 'blue';
+    const keyIndex = mode === 'blue' ? 2 : 1; // green / blue 预设按主色通道判断
+    const sig = [stamp.toFixed(4), w, h, mode, key.join(','), tol, soft, spill].join('|');
+    let cache = videoKeys.get(rec);
+    if (!cache || cache.sig !== sig) {
+      if (!cache) { cache = { canvas: makeCanvas(w, h), ctx: null, sig: '' }; videoKeys.set(rec, cache); }
+      if (cache.canvas.width !== w || cache.canvas.height !== h) { cache.canvas.width = w; cache.canvas.height = h; cache.ctx = null; }
+      const cg = cache.ctx || (cache.ctx = cache.canvas.getContext('2d', { willReadFrequently: true }));
+      cg.clearRect(0, 0, w, h);
+      try { cg.drawImage(img, 0, 0, w, h); } catch (e) { return img; }
+      let data;
+      try { data = cg.getImageData(0, 0, w, h); } catch (e) { return img; }
+      const d = data.data;
+      const edge = 20 + (100 - tol) * 1.2;
+      const band = 3 + soft * 0.9;
+      const [kr, kg, kb] = key;
+      const inner = 4 + tol * 1.5;
+      const cband = 3 + soft * 1.1;
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i], g = d[i + 1], b = d[i + 2];
+        let alpha = 1;
+        if (isPreset) {
+          const dominant = keyIndex === 1 ? g : b;
+          const other = keyIndex === 1 ? Math.max(r, b) : Math.max(r, g);
+          const dom = dominant - other;
+          alpha = clamp((edge + band - dom) / (2 * band), 0, 1);
+        } else {
+          const dr = r - kr, dg = g - kg, db = b - kb;
+          const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+          alpha = clamp((dist - inner + cband) / (2 * cband), 0, 1);
+        }
+        if (alpha <= 0) { d[i + 3] = 0; continue; }
+        if (alpha < 1) d[i + 3] = Math.round(d[i + 3] * alpha);
+        if (spill > 0) {
+          if (isPreset && keyIndex === 1) {
+            const lim = Math.max(r, b);
+            if (g > lim) d[i + 1] = Math.round(g - (g - lim) * spill);
+          } else if (isPreset && keyIndex === 2) {
+            const lim = Math.max(r, g);
+            if (b > lim) d[i + 2] = Math.round(b - (b - lim) * spill);
+          } else if (mode === 'custom') {
+            const mi = kr >= kg && kr >= kb ? 0 : kg >= kb ? 1 : 2;
+            const vals = [r, g, b];
+            const lim = Math.max(vals[(mi + 1) % 3], vals[(mi + 2) % 3]);
+            if (vals[mi] > lim) d[i + mi] = Math.round(vals[mi] - (vals[mi] - lim) * spill);
+          }
+        }
+      }
+      cg.putImageData(data, 0, 0);
+      cache.sig = sig;
+    }
+    return cache.canvas;
   }
   function videoLayer(g, live, t, layer) {
     const playing = !!MW.S.playing;
@@ -1835,6 +1847,7 @@
       if (want !== layer) continue;
       const rec = getVideo(P.src, cu.c.line);
       syncVideo(rec, cu.c, cu.lt, playing);
+      trackVideo(rec);
       const el = rec.el;
       if (rec.error) {
         g.save(); g.fillStyle = 'rgba(8,10,14,.72)'; g.fillRect(W / 2 - 260, H / 2 - 60, 520, 120);
@@ -1849,17 +1862,18 @@
       if (!img) continue;
       if (fresh && !playing) keepFrame(rec, el);
       const vw = fresh ? (el.videoWidth || 16) : (rec.frame.width || 16), vh = fresh ? (el.videoHeight || 9) : rec.frame.height;
+      const source = keyedVideo(rec, img, P);
       if (P.mode === 'bg' || P.mode === 'play') {        // 铺满画面
         const s = Math.max(W / vw, H / vh);
         const dw = vw * s, dh = vh * s;
-        g.save(); g.globalAlpha = clamp(num(P.alpha, 100) / 100, 0, 1); g.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh); g.restore();
+        g.save(); g.globalAlpha = clamp(num(P.alpha, 100) / 100, 0, 1); g.drawImage(source, (W - dw) / 2, (H - dh) / 2, dw, dh); g.restore();
       } else {
         const s = num(P.scale, .4), dw = vw * s, dh = vh * s;
         const x = num(P.x, W - 490), y = num(P.y, 330);
         g.save();
         g.globalAlpha = clamp(num(P.alpha, 100) / 100, 0, 1);
         g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 30;
-        g.drawImage(img, x - dw / 2, y - dh / 2, dw, dh);
+        g.drawImage(source, x - dw / 2, y - dh / 2, dw, dh);
         g.shadowBlur = 0; g.strokeStyle = 'rgba(237,231,218,.35)'; g.lineWidth = 3; g.strokeRect(x - dw / 2, y - dh / 2, dw, dh);
         g.restore();
       }
@@ -1888,7 +1902,7 @@
     if (shown <= 0 || alpha <= 0) return true;
     const out = text.slice(0, shown);
     g.save();
-    g.globalAlpha = clamp(alpha, 0, 1);
+    g.globalAlpha *= clamp(alpha, 0, 1);
     g.translate(fx.x || W / 2, fx.y || H / 2); g.rotate(rot); g.scale(scale, scale);
     g.font = `600 ${size}px "Songti SC","Noto Serif SC","Source Han Serif SC","SimSun",serif`;
     g.textBaseline = 'middle';
@@ -1952,8 +1966,11 @@
   // 常驻的全屏框饰不是角色。按 AmS 相对于人物的层序画一次，不随镜头、避让和跟拍缩放。
   function paintMattes(g,items,matrix,behind,prevScene=null,progress=1){
     if(!items.length)return;
-    const z=MW.S.doc?.config?.zorder||[],am=z.indexOf('Am1'),ams=z.indexOf('AmS');
-    if(behind!==(ams>=0&&am>=0&&ams<am))return;
+    // behind 为 null 时按调用方给出的 zorder 顺序整组绘制；传 true/false 时保留旧的前后分层判断（供缩略图等）。
+    if(behind!=null){
+      const z=MW.EchoOrder?.list?.(MW.S.doc)||MW.S.doc?.config?.zorder||[],am=z.indexOf('Am1'),ams=z.indexOf('AmS');
+      if(behind!==(ams>=0&&am>=0&&ams<am))return;
+    }
     g.save();g.setTransform(matrix);
     for(const sp of items){
       const img=portraitImg(sp.portrait);if(!img)continue;
@@ -1970,11 +1987,37 @@
     const main=!proofing&&g===bctx;
     const frame=frameAt(seg,t,live,main&&drag?.seg===seg?drag:null);
     const {rig,arranged,primary,bubbles,camera}=frame,t0=seg.stmtStart??seg.start;
+    const lineStart = seg.stmtStart ?? seg.start, lineEnd = seg.stmtEnd ?? seg.end;
+    const separateTr = hasSeparateDialogTransitions(seg);
+    const amTr = dialogLayerTransition(seg, 'am');
+    const bbTr = dialogLayerTransition(seg, 'bb');
+    const tlSegs = MW.S.tl?.segments || [];
+    const partnerFrameCache = new Map();
+    const partnerFrameAt = (cross) => {
+      const ps = tlSegs[cross?.partner];
+      if (!ps || !ps.scene) return null;
+      if (!partnerFrameCache.has(cross.partner)) partnerFrameCache.set(cross.partner, frameAt(ps, t, liveCues(ps, t)));
+      return { seg: ps, frame: partnerFrameCache.get(cross.partner) };
+    };
+    const crossDataFor = (cross, kind) => {
+      if (!cross || t < (cross.start ?? 0) || t >= (cross.end ?? 0)) return null;
+      const partner = partnerFrameAt(cross);
+      if (!partner) return null;
+      const selfIsNew = cross.role === 'to';
+      const oldSeg = selfIsNew ? partner.seg : seg;
+      const newSeg = selfIsNew ? seg : partner.seg;
+      const oldFrame = selfIsNew ? partner.frame : frame;
+      const newFrame = selfIsNew ? frame : partner.frame;
+      const newTr = cross.transition || dialogLayerTransition(newSeg, kind) || {};
+      const oldTr = dialogLayerTransition(oldSeg, kind) || {};
+      const factors = crossBlendFactors(cross, oldTr, newTr, t);
+      return { cross, oldSeg, newSeg, oldFrame, newFrame, oldFactor: factors.old, newFactor: factors.new };
+    };
+    const amCross = crossDataFor(seg.amCross, 'am');
+    const bbCross = crossDataFor(seg.bbCross, 'bb');
     const screenMatrix=g.getTransform();
-    if(main)rigView=frame;
     g.save();g.setTransform(screenMatrix.multiply(camera));
 
-    if(rig){g.save();g.transform(rig.bz,0,0,rig.bz,rig.bx,rig.by);}
     const lens = scene.lens || {};
     const bgblur = Math.max(num(lens.bgblur, 0) > .01 ? num(lens.bgblur, 0) : 0, (rig?.bgBlur||0)/9);
     const paint = (bg, s) => {
@@ -1986,78 +2029,198 @@
       } else paintBg(g, bg, t, pal, s);
     };
 
-    // 背景（转场叠化；透明通道出片且无背景时不涂黑底）
-    if (prevScene && transP < 1 && prevScene.background && scene.background && prevScene.background.key !== scene.background.key) {
-      paint(prevScene.background, prevSeg);
-      g.globalAlpha = transP;
-      paint(scene.background, seg);
-      g.globalAlpha = 1;
-    } else if (scene.background) {
-      paint(scene.background, seg);
-    } else if (!fx?.transparent) {
-      g.fillStyle = '#050607'; g.fillRect(0, 0, W, H);
-    }
-
-    // 立绘后面的视频和粒子
-    videoLayer(g, live, t, 'back');
-    const worldMatrix=g.getTransform();
-    drawParticles(g, live, t, 'back', pal,screenMatrix,worldMatrix);
-
-    drawWeather(g, scene.weather, t, pal);
-
-    if(rig){g.restore();g.save();g.transform(rig.z,0,0,rig.z,rig.tx,rig.ty);}
-    const fixed=frame.beat===1?screenMatrix:screenMatrix.multiply(frame.pulse.inverse());
-    const z=MW.S.doc?.config?.zorder||[];
-    const zIdx=(k,def)=>{const i=z.indexOf(k);return i>=0?i:def;};
-    const iAm=Math.max(zIdx('Am1',4),zIdx('Am2',3),zIdx('Am3',2));
-    const iBbS=zIdx('BbS',5), iBb=zIdx('Bb',6), iAmS=zIdx('AmS',7);
-    paintMattes(g,frame.mattes,fixed,true,prevScene,transP);
-    if(!suppressText&&iBbS<iAm){
-      g.save();g.setTransform(fixed);
-      bubbles.filter(b=>b.persistent).forEach(b=>drawBubble(g,b,seg,pal,t));
-      g.restore();
-    }
-    const speakers=seg.dialogue?.speakers||[];
-    arranged.forEach((sp) => {
-      const iv = MW.FrameLayout.ivState ? MW.FrameLayout.ivState(sp, t) : { alphaMul: 1, dim: 1, blur: 0, portrait: sp.portrait };
-      let alpha = sp.alpha * iv.alphaMul;
-      const ivManages = !!(sp.interactive && (sp.interactive.enterDur > 0 || sp.interactive.role === 'exiting'));
-      if (!ivManages && prevScene && transP < 1) {
-        const inPrev = (prevScene.sprites || []).some((p) => p.name === sp.name && p.portrait === (iv.portrait || sp.portrait));
-        if (!inPrev) alpha *= transP;
+    // 背景已改由 zorder 的 BG2/BG1 阶段绘制：BG2=当前/起始背景，BG1=转场叠化中的新背景（与 Echo 时间轴一致）。
+    const bgChanged = !!(prevScene && transP < 1 && prevScene.background && scene.background && prevScene.background.key !== scene.background.key);
+    let worldMatrix = screenMatrix.multiply(camera);
+    const withWorldTransform = (fn) => {
+      g.save(); g.setTransform(screenMatrix.multiply(camera));
+      if (rig) g.transform(rig.bz, 0, 0, rig.bz, rig.bx, rig.by);
+      try { fn(); } finally { g.restore(); }
+    };
+    const trInfo = seg.transition || {};
+    const trMethod = String(trInfo.method || 'replace');
+    const trE = bgChanged ? StageDomain.echoEase(trInfo.formula, transP) : 1;
+    const paintBgLayer = (key) => withWorldTransform(() => {
+      const oldBg = prevScene && prevScene.background;
+      const newBg = scene.background;
+      if (bgChanged) {
+        // Echo ScriptParser.py:1972-2015：背景切换方法决定 BG2(旧)/BG1(新或色层) 的绘制。
+        switch (trMethod) {
+          case 'replace':
+            if (key === 'BG2' && newBg) paint(newBg, seg);
+            break;
+          case 'delay':
+            if (key === 'BG2' && oldBg) paint(oldBg, prevSeg);
+            break;
+          case 'black':
+          case 'white':
+            if (key === 'BG2') {
+              const useNew = transP >= .5;
+              const bg = useNew ? newBg : oldBg;
+              if (bg) paint(bg, useNew ? seg : prevSeg);
+            } else if (key === 'BG1') {
+              const v = -100 + 200 * trE;
+              g.globalAlpha = clamp((100 - Math.abs(v)) / 100, 0, 1);
+              paint({ key: trMethod }, seg);
+              g.globalAlpha = 1;
+            }
+            break;
+          case 'push':
+            if (key === 'BG2' && oldBg) { g.save(); g.translate(-W * trE, 0); paint(oldBg, prevSeg); g.restore(); }
+            else if (key === 'BG1' && newBg) { g.save(); g.translate(W * (1 - trE), 0); paint(newBg, seg); g.restore(); }
+            break;
+          case 'cover':
+            if (key === 'BG2' && oldBg) paint(oldBg, prevSeg);
+            else if (key === 'BG1' && newBg) { g.save(); g.translate(W * (1 - trE), 0); paint(newBg, seg); g.restore(); }
+            break;
+          default:
+            if (key === 'BG2' && oldBg) paint(oldBg, prevSeg);
+            else if (key === 'BG1' && newBg) { g.globalAlpha = trE; paint(newBg, seg); g.globalAlpha = 1; }
+        }
+      } else if (key === 'BG2' && newBg) {
+        paint(newBg, seg);
       }
-      const featured=sp.interactive ? sp.interactive.role==='active' : (speakers.length>1 && speakers.some(s=>s.name===sp.name) ? sp.name===primary : sp.primary);
-      const soft=rig?.soften(sp.name);
-      g.save();g.setTransform(g.getTransform().multiply(sp.local));
-      const filters = [];
-      const totalBlur = (soft || 0) + (iv.blur || 0);
-      if (totalBlur > 0.05) filters.push(`blur(${totalBlur.toFixed(1)}px)`);
-      if (iv.dim < 0.995) filters.push(`brightness(${iv.dim.toFixed(3)})`);
-      if (filters.length) g.filter = filters.join(' ');
-      drawSprite(g, { ...sp, portrait: iv.portrait || sp.portrait, alpha, primary:featured }, pal, t, seg.line, seg.line === MW.S.selection.line, sp.act, seg.stmtStart ?? seg.start);
-      g.restore();
     });
-    for(const sp of arranged)if(sp.act?.emo){
-      const b=sp.moving;drawEmo(g,sp.act.emo,b.x+b.w*.8,b.y+20,pal);
-    }
-    (scene.props || []).forEach((p) => drawProp(g, p, pal));
+    const drawBackEffects = () => withWorldTransform(() => {
+      // 立绘后面的视频和粒子 / 天气
+      videoLayer(g, live, t, 'back');
+      worldMatrix = g.getTransform();
+      drawParticles(g, live, t, 'back', pal, screenMatrix, worldMatrix);
+      drawWeather(g, scene.weather, t, pal);
+    });
 
-    if(rig)g.restore();
+    const fixed=frame.beat===1?screenMatrix:screenMatrix.multiply(frame.pulse.inverse());
+    const actorBase=screenMatrix.multiply(camera);
+    const showBg = layerAllowed('bg');
+    const showFx = layerAllowed('fx');
+    // 立绘 / 表情按 Am1…Am10 / AmS1…AmS8 逐槽位绘制
+    const paintActorList = (list, srcSeg, layer, opts = {}) => {
+      const srcSpeakers = srcSeg?.dialogue?.speakers || [];
+      const srcPrimary = srcSpeakers[0]?.name || primary;
+      list.forEach((sp) => {
+        if(layer && spriteLayer(sp)!==layer)return;
+        const iv = MW.FrameLayout.ivState ? MW.FrameLayout.ivState(sp, t) : { alphaMul: 1, dim: 1, blur: 0, portrait: sp.portrait };
+        let alpha = sp.alpha * iv.alphaMul;
+        const ivManages = !!(sp.interactive && (sp.interactive.enterDur > 0 || sp.interactive.role === 'exiting'));
+        if (!opts.cross) {
+          for(const {c,lt} of live){
+            if(c.kind==='alpha' && c.id==='line.fade' && c.line===seg.line && c.target===sp.name && c.frames>0){
+              alpha*=MW.fadeOpacity(c,lt);
+            }
+          }
+          if (!ivManages) {
+            if (sp.persistent) {
+              // 常驻立绘 (AmS) 的放置切换区间在等待/背景等非对白段同样生效。
+              if (Array.isArray(seg.placementAm)) {
+                alpha *= placementAlphaFor(seg, 'am', Number(sp.slot) || 0, t);
+              } else if (!separateTr && prevScene && transP < 1) {
+                const inPrev = (prevScene.sprites || []).some((p) => p.name === sp.name && p.portrait === (iv.portrait || sp.portrait));
+                if (!inPrev) alpha *= transP;
+              }
+            } else if (separateTr) {
+              if (amTr && (amTr.frames || 0) > 0 && !stillLine(seg, t)) {
+                alpha *= transitionAlphaAt(amTr, t, lineStart, lineEnd);
+              }
+            } else if (prevScene && transP < 1) {
+              const inPrev = (prevScene.sprites || []).some((p) => p.name === sp.name && p.portrait === (iv.portrait || sp.portrait));
+              if (!inPrev) alpha *= transP;
+            }
+          }
+        }
+        if (opts.alphaScale != null) alpha *= opts.alphaScale;
+        const featured=sp.interactive ? sp.interactive.role==='active' : (srcSpeakers.length>1 && srcSpeakers.some(s=>s.name===sp.name) ? sp.name===srcPrimary : sp.primary);
+        const soft=rig?.soften(sp.name);
+        g.save();g.setTransform(g.getTransform().multiply(sp.local));
+        const filters = [];
+        const totalBlur = (soft || 0) + (iv.blur || 0);
+        if (totalBlur > 0.05) filters.push(`blur(${totalBlur.toFixed(1)}px)`);
+        if (iv.dim < 0.995) filters.push(`brightness(${iv.dim.toFixed(3)})`);
+        if (filters.length) g.filter = filters.join(' ');
+        const srcLine = srcSeg?.line ?? seg.line;
+        const srcStart = srcSeg?.stmtStart ?? srcSeg?.start ?? lineStart;
+        drawSprite(g, { ...sp, portrait: iv.portrait || sp.portrait, alpha, primary:featured }, pal, t, srcLine, srcLine === MW.S.selection.line, sp.act, srcStart);
+        g.restore();
+      });
+    };
+    const paintActorEmos = (list, layer) => {
+      for(const sp of list)if((!layer || spriteLayer(sp)===layer) && sp.act?.emo){
+        const b=sp.moving;drawEmo(g,sp.act.emo,b.x+b.w*.8,b.y+20,pal);
+      }
+    };
+    const drawActors=(layer)=>{
+      if(layer && !layerAllowedFor(isPersistentActor(layer)?'ams':'am',layer))return;
+      g.save();g.setTransform(actorBase);
+      if(rig)g.transform(rig.z,0,0,rig.z,rig.tx,rig.ty);
+      const crossLayer = !!(amCross && layer && isActorLayer(layer) && !isPersistentActor(layer));
+      if (crossLayer) {
+        // 回声 cross_mark：前半旧 -> 新、后半新 <- 旧，两半都先画旧画面再叠新画面。
+        paintActorList(amCross.oldFrame.arranged, amCross.oldSeg, layer, { cross: true, alphaScale: amCross.oldFactor });
+        paintActorList(amCross.newFrame.arranged, amCross.newSeg, layer, { cross: true, alphaScale: amCross.newFactor });
+        paintActorEmos(amCross.newFrame.arranged, layer);
+      } else {
+        paintActorList(arranged, seg, layer, { alphaScale: 1 });
+        paintActorEmos(arranged, layer);
+      }
+      g.restore();
+    };
+    const drawProps=()=>{
+      if(!(scene.props||[]).length)return;
+      g.save();g.setTransform(actorBase);
+      if(rig)g.transform(rig.z,0,0,rig.z,rig.tx,rig.ty);
+      (scene.props || []).forEach((p) => drawProp(g, p, pal));
+      g.restore();
+    };
+    const bubbleMatchesLayer=(b,layer)=>{
+      if(layer==='Bb')return !b.persistent;
+      if(layer==='BbS')return !!b.persistent;
+      return bubbleLayer(b)===layer;
+    };
+    const drawBubbles=(layer)=>{
+      if(suppressText)return;
+      if(!layerAllowedFor(layer==='Bb'?'bb':'bbs',layer))return;
+      g.save();g.setTransform(fixed);
+      if (bbCross && layer === 'Bb') {
+        (bbCross.oldFrame.bubbles || []).filter(b=>bubbleMatchesLayer(b,layer)).forEach(b=>drawBubble(g,b,bbCross.oldSeg,pal,t,bbCross.oldFactor));
+        (bbCross.newFrame.bubbles || []).filter(b=>bubbleMatchesLayer(b,layer)).forEach(b=>drawBubble(g,b,bbCross.newSeg,pal,t,bbCross.newFactor));
+      } else {
+        bubbles.filter(b=>bubbleMatchesLayer(b,layer)).forEach(b=>drawBubble(g,b,seg,pal,t));
+      }
+      g.restore();
+    };
+    // 回声工坊 OutputType.render：严格按 config.zorder 从下到上逐层绘制。
+    // BG2/BG1、Am1…Am10、AmS1…AmS8、Bb、BbS1…BbS8 各占独立阶段，任意排列都按顺序执行。
+    const phases=MW.EchoOrder?.stagePhases?.(MW.S.doc)||[
+      {key:'BG2'},{key:'BG1'},{key:'Am3'},{key:'Am2'},{key:'Am1'},{key:'AmS'},{key:'Bb'},{key:'BbS'}];
+    const hasBgPhase=phases.some(p=>p.key==='BG2'||p.key==='BG1');
+    if (showBg && (!scene.background || !hasBgPhase) && !fx?.transparent) withWorldTransform(()=>{
+      g.fillStyle='#000000'; g.fillRect(0, 0, W, H);
+    });
+    let lastBgPos=-1,lastActorPos=-1,lastPersistentActorPos=-1;
+    phases.forEach((p,i)=>{
+      if(p.key==='BG2'||p.key==='BG1')lastBgPos=i;
+      if(isActorLayer(p.key))lastActorPos=i;
+      if(isPersistentActor(p.key))lastPersistentActorPos=i;
+    });
+    if(showFx && lastBgPos<0)drawBackEffects();
+    if(showFx && lastActorPos<0)drawProps();
+    const mattesAt=lastPersistentActorPos>=0?lastPersistentActorPos:lastActorPos;
+    phases.forEach((ph,i)=>{
+      if(ph.key==='BG2'||ph.key==='BG1'){ if(showBg) paintBgLayer(ph.key); }
+      else if(isActorLayer(ph.key)){
+        drawActors(ph.key);
+        if(i===mattesAt && layerAllowedFor(isPersistentActor(ph.key)?'ams':'am',ph.key))paintMattes(g,frame.mattes,fixed,null,prevScene,transP);
+      }
+      else if(ph.key==='Bb'||ph.key==='BbS'||ph.key.startsWith('BbS'))drawBubbles(ph.key);
+      if(i===lastBgPos && showFx)drawBackEffects();
+      if(i===lastActorPos && showFx)drawProps();
+    });
     g.setTransform(fixed); // 气泡与界面层按 config.zorder 叠放，不随镜头移出画面
-    const drawFrontMattes=()=>paintMattes(g,frame.mattes,fixed,false,prevScene,transP);
-    const drawBbs=()=>!suppressText&&bubbles.filter(b=>b.persistent).forEach(b=>drawBubble(g,b,seg,pal,t));
-    const drawBb=()=>!suppressText&&bubbles.filter(b=>!b.persistent).forEach(b=>drawBubble(g,b,seg,pal,t));
-    const matteAfterBb=iAmS>Math.max(iBbS>=iAm?iBbS:-1,iBb);
-    if(!matteAfterBb)drawFrontMattes();
-    if(iBbS>=iAm&&iBbS<=iBb){drawBbs();drawBb();}
-    else{drawBb();if(iBbS>=iAm)drawBbs();}
-    if(matteAfterBb)drawFrontMattes();
 
-    if(frame.replay.length)drawReplay(g,scene,t,frame.replay);
-    if (scene.title) { if (!drawTitleFx(g, scene, seg, t, pal)) drawTitle(g, scene.title, t, seg, pal); }
+    if(showFx && frame.replay.length)drawReplay(g,scene,t,frame.replay);
+    if (showFx && scene.title) { if (!drawTitleFx(g, scene, seg, t, pal)) drawTitle(g, scene.title, t, seg, pal); }
 
     // 额外一次性效果
-    if (scene.flash > 0) {
+    if (showFx && scene.flash > 0) {
       const k = 1 - clamp((t - t0) / 14, 0, 1);
       const c = scene.flashColor || '#fff8eb';
       g.globalAlpha = clamp(scene.flash * k, 0, 1);
@@ -2067,41 +2230,31 @@
     g.restore();
 
     // 天气的前景雨/雪再叠一层（增强纵深）
-    g.save(); g.globalAlpha = .5;
-    drawWeather(g, { rain: (scene.weather.rain || 0) * .6, snow: (scene.weather.snow || 0) * .5 }, t + 40, pal);
-    g.restore();
+    if(showFx){
+      g.save(); g.globalAlpha = .5;
+      drawWeather(g, { rain: (scene.weather.rain || 0) * .6, snow: (scene.weather.snow || 0) * .5 }, t + 40, pal);
+      g.restore();
+    }
 
     // 暗角：仅在工程显式设置 vignette 时叠加；回声工坊默认没有暗角，透明底场景保持全透明。
     const bgKeyNow = String(scene.background?.key || '').toLowerCase();
     const transparentBg = !scene.background || ['empty', 'none', 'na', 'transparent'].includes(bgKeyNow);
-    if ((scene.vignette || 0) > 0 && !transparentBg) {
+    if (showBg && showFx && (scene.vignette || 0) > 0 && !transparentBg) {
       const vg = g.createRadialGradient(W / 2, H / 2, H * .35, W / 2, H / 2, H * .9);
       vg.addColorStop(0, 'transparent'); vg.addColorStop(1, `rgba(0,0,0,${clamp((scene.vignette || 0) * .4, 0, .8)})`);
       g.fillStyle = vg; g.fillRect(0, 0, W, H);
     }
-    if ((scene.dim || 0) > 0) { g.fillStyle = `rgba(0,0,0,${clamp(scene.dim, 0, .9)})`; g.fillRect(0, 0, W, H); }
+    if (showBg && showFx && (scene.dim || 0) > 0) { g.fillStyle = `rgba(0,0,0,${clamp(scene.dim, 0, .9)})`; g.fillRect(0, 0, W, H); }
 
     // 立绘前面的视频和粒子
-    videoLayer(g, live, t, 'front');
-    drawParticles(g, live, t, 'front', pal,screenMatrix,worldMatrix);
+    if(showFx){
+      videoLayer(g, live, t, 'front');
+      drawParticles(g, live, t, 'front', pal,screenMatrix,worldMatrix);
+    }
     return frame;
   }
 
-  function gradeFilter(grade, pal) {
-    switch (grade) {
-      case 'cold': return 'saturate(.72) contrast(1.08) brightness(.94) hue-rotate(-8deg)';
-      case 'warm': return 'saturate(1.1) sepia(.12) brightness(1.02)';
-      case 'noir': return 'grayscale(1) contrast(1.16) brightness(.92)';
-      case 'bleach': return 'saturate(.38) contrast(1.22) brightness(1.07)';
-      case 'sepia': return 'sepia(.55) saturate(.8) brightness(.94)';
-      case 'night': return 'saturate(.8) brightness(.78) contrast(1.1) hue-rotate(18deg) sepia(.22)';
-      case 'sunset': return 'saturate(1.25) sepia(.28) brightness(.98) hue-rotate(-12deg) contrast(1.05)';
-      case 'pastel': return 'saturate(.78) brightness(1.1) contrast(.92)';
-      case 'vivid': return 'saturate(1.55) contrast(1.12)';
-      case 'horror': return 'saturate(.5) contrast(1.28) brightness(.84) hue-rotate(-14deg)';
-      default: return 'none';
-    }
-  }
+  /* 调色/镜头滤镜纯公式在 domain/stage-math.js；这里保留舞台内部包装。 */
 
   /* 色差：红、蓝两个通道错开一点，再把三个通道加回去（红 + 绿 + 蓝 = 原来的颜色）。
      先用一张专门的 SVG 滤镜做（画一次就够）；万一浏览器不支持 canvas 套 SVG 滤镜，退回到「三个通道各画一张再加」的老办法。
@@ -2550,15 +2703,122 @@
   // 单帧校样：只在同步绘制期间借用舞台管线，不派发事件、切工程、保存或启动音频。
   let proofing=false,suppressText=false,transparentMode=false;
   function proof(dest,doc,timeline,t,withoutText=false,opts={}){
-    const S=MW.S,saved={doc:S.doc,tl:S.tl,time:S.time,playing:S.playing,view:S.view},savedCtx=ctx,oldSeg=lastSeg;
+    const S=MW.S,saved={doc:S.doc,tl:S.tl,time:S.time,playing:S.playing,view:S.view},savedCtx=ctx,oldSeg=lastSeg,savedLayers=activeLayers,oldScale=renderScale;
     try{
       proofing=true;suppressText=withoutText;transparentMode=!!opts.transparent;
+      activeLayers=opts.layers&&typeof opts.layers==='object'?opts.layers:null;
       Object.assign(S,{doc,tl:timeline,time:t,playing:offline,view:{...S.view,grid:false,safe:false,subtitles:false}});
       ctx=dest.getContext('2d',{alpha:transparentMode});draw(t);
-    }finally{ctx=savedCtx;lastSeg=oldSeg;proofing=false;suppressText=false;transparentMode=false;Object.assign(S,saved);}
+    }finally{ctx=savedCtx;renderScale=oldScale;lastSeg=oldSeg;proofing=false;suppressText=false;transparentMode=false;activeLayers=savedLayers;Object.assign(S,saved);}
   }
-  function draw(t) {
+  // 只在以下条件都成立时才沿用像素。时间仍逐帧推进；动画、镜头、演出、
+  // 动图、转场或依赖未知时绝不猜测。逐字/逐行只沿用至下一个显字边界。
+  function staticUntil(frame, seg, t) {
+    if (!frame || frame.rig || frame.replay.length || drag || MW.S.view.subtitles || MW.DialogDesign?.current()
+        || MW.Rig?.get(seg.line) || seg.cues?.length || seg.amCross || seg.bbCross
+        || seg.placementAm?.length || seg.placementBb?.length || seg.transition?.frames > 0
+        || seg.amTransition?.frames > 0 || seg.bbTransition?.frames > 0) return t;
+    const sc = seg.scene, cam = sc.camera || {}, lens = sc.lens || {};
+    if (sc.title || sc.shake || sc.flash || sc.glitch || sc.dice || sc.props?.length || Object.keys(sc.hp || {}).length
+        || Object.values(sc.weather || {}).some(Boolean) || cam.shake || cam.pulse || cam.handheld
+        || lens.film || lens.scan || lens.speed || lens.godray) return t;
+    const bg = sc.background?.key || '';
+    if (sc.background && !/^(?:bg:)?(?:black|white|greenscreen|notetext|empty|transparent|none|na|street|hall)$/i.test(bg)
+        && !/\.(?:jpe?g|bmp)$/i.test(bg)) return t;
+    // PNG 也可能是 APNG。只有包内的静态头像、明确的静态格式可以整帧复用。
+    const movable = key => key && !MW.isBuiltinMedia(key) && (MW.hasWildcard(key)
+      || (!/\.(?:jpe?g|bmp)$/i.test(key) && !/^(?:liu|cui)(?:-[a-z]+)?$/.test(key)));
+    for (const sp of sc.sprites || []) {
+      if (sp.interactive || sp.spriteMeta || sp.curvePath || movable(sp.portrait)
+          || sp.layers?.some(l => movable(l.portrait))) return t;
+    }
+    let until = seg.end;
+    for (const b of frame.bubbles) {
+      if (b.curvePath || b.chatHistory != null || b.mainHpStyle || movable(b.image) || b.headers?.some(h => h.hpStyle)
+          || Object.values(b.glyphs || {}).some(movable)) return t;
+      const start = b.startFrame ?? seg.stmtStart ?? seg.start, ef = b.effectFrames ?? 5;
+      if (t < start) { until = Math.min(until, start); continue; }
+      if (b.effect === 'all') {
+        if (t < start + ef) until = Math.min(until, start + ef);
+      } else if (b.effect?.startsWith('w2w') || b.effect === 'l2l') {
+        const first = start + (b.effect === 'l2l' ? 0 : b.effectDelay || 0), step = Math.max(1, ef || 5);
+        const index = Math.floor((t - first) / step);
+        until = Math.min(until, first + Math.max(0, index + 1) * step);
+      } else if (b.effect) return t;
+    }
+    return until;
+  }
+
+  // 不在可见画布上逐层清空和拼图。素材未就绪不发布、不切覆盖层，只等当下
+  // 所需资源通知主循环重算最新帧。校样、截图、离线影片仍走原输出管线。
+  function draw(t = MW.S.time, playback = false) {
     if (!ctx) return;
+    if (proofing) return paintFrame(t);
+    const preview = !offline && !forceFullRes;
+    const reuse = preview && playback && MW.S.playing && !drag;
+    if (reuse && still && t >= still.from && t < still.until && still.tl === MW.S.tl && still.seg === MW.segAt(t)) {
+      previewStats.reused++;
+      updateBadges(still.seg, t, false);
+      return true;
+    }
+    still = null;
+    const visible = ctx, deps = { images: new Set(), wait: Infinity, stalled: false, buffered: false };
+    if (preview) collecting = deps;
+    let result;
+    // 拖动坐标只在本次同步绘制内临时投影，不污染编译缓存和下一版增量的基线。
+    const moving = preview && drag?.kind === 'move' && drag.moved ? drag.targets : [];
+    try {
+      for (const m of moving) { m.source.x = m.finalX; m.source.y = m.finalY; }
+      result = paintFrame(t);
+    } finally {
+      for (const m of moving) { m.source.x = m.originX; m.source.y = m.originY; }
+      collecting = null; ctx = visible;
+    }
+    const { seg, frame } = result;
+    if (preview) {
+      clearTimeout(retryTimer);
+      visibleImages = deps.images;
+      if (deps.wait !== Infinity) {
+        previewStats.held++;
+        retryTimer = setTimeout(invalidate, Math.ceil(deps.wait) + 1);
+        return false;
+      }
+      if (deps.buffered) {
+        const back = staging.canvas;
+        if (canvas.width !== back.width || canvas.height !== back.height) { canvas.width = back.width; canvas.height = back.height; }
+        visible.save(); visible.setTransform(1, 0, 0, 1, 0, 0);
+        visible.globalCompositeOperation = 'copy'; visible.drawImage(back, 0, 0); visible.restore();
+      }
+      previewStats.painted++;
+      if (reuse && !deps.stalled) {
+        const until = staticUntil(frame, seg, t);
+        if (until > t) still = {tl: MW.S.tl, seg, from:t, until};
+      }
+      if (seg !== lastSeg) warmNext(seg);
+    }
+    rigView = frame; lastSeg = seg;
+    updateBadges(seg, t);
+    MW.StagePro?.render?.(frame, seg);
+    MW.emit('stage-drawn', t);
+    return true;
+  }
+
+  // drawScene 已在独立 buf/abuf 上画完。只有合成后段还可能取新素材时，才需要第二张背板。
+  // 最后一步为同步 Canvas 操作，连画布尺寸也延迟到依赖齐全后再切换，避免缩放时黑一帧。
+  function beginComposite(rw, rh, isTransparent, lateAssets) {
+    if (collecting && lateAssets) {
+      if (!staging) staging = makeCanvas(1, 1).getContext('2d', {alpha: !!MW.S.movieAlpha});
+      ctx = staging; collecting.buffered = true;
+    }
+    const dest = ctx.canvas;
+    if (!proofing && (dest.width !== rw || dest.height !== rh)) { dest.width = rw; dest.height = rh; }
+    ctx.save();
+    ctx.setTransform(rw / W, 0, 0, rw / W, 0, 0);
+    if (isTransparent || !layerAllowed('bg')) ctx.clearRect(0, 0, W, H);
+    else { ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, W, H); }
+  }
+
+  function paintFrame(t) {
     const S = MW.S;
     const isTransparent = transparentMode && proofing;
     const destCanvas = ctx.canvas;
@@ -2568,7 +2828,6 @@
     } else {
       const sc = targetScale();
       rw = Math.round(W * sc); rh = Math.round(H * sc);
-      if (canvas.width !== rw || canvas.height !== rh) { canvas.width = rw; canvas.height = rh; }
     }
     const rScale = rw / W;
     renderScale = rScale;
@@ -2576,12 +2835,9 @@
     if (abuf && (abuf.width !== rw || abuf.height !== rh)) {
       abuf.width = rw; abuf.height = rh; tbuf.width = rw; tbuf.height = rh; mbuf.width = rw; mbuf.height = rh;
     }
-    ctx.save();
-    ctx.setTransform(rScale, 0, 0, rScale, 0, 0);
-    if (isTransparent) ctx.clearRect(0, 0, W, H);
-    else { ctx.fillStyle = '#050506'; ctx.fillRect(0, 0, W, H); }
     const seg = MW.segAt(t);
     if (!seg || !S.tl) {
+      beginComposite(rw, rh, isTransparent, false);
       if (!isTransparent) {
         const pal = look();
         paintVoid(ctx, t, pal, '');
@@ -2591,10 +2847,8 @@
         ctx.fillText('在下方写第一句台词，画面会立刻出现', W / 2, H / 2 + 36);
       }
       ctx.restore();
-      updateBadges(null, t);
       releaseVideos();
-      if (!proofing && ctx.canvas === canvas) MW.emit('stage-drawn', t);
-      return;
+      return { seg: null, frame: null };
     }
     const pal = LOOKS[seg.scene.style] || look();
     const scene = seg.scene;
@@ -2602,27 +2856,36 @@
 
     const tr = seg.transition;
     const transStart = seg.transStart ?? seg.start;
-    const transP = !stillLine(seg,t) && tr && tr.frames > 0 ? clamp((t - transStart) / tr.frames, 0, 1) : 1;
+    // Echo Formulas 把 method_dur 帧采样为 dur 个端点（含 0 与 1），分母用 frames-1。
+    const transP = !stillLine(seg,t) && tr && tr.frames > 0 ? clamp((t - transStart) / Math.max(1, tr.frames - 1), 0, 1) : 1;
     const fromSeg = seg.transFrom != null ? S.tl.segments[seg.transFrom] : (S.tl.segments[seg.index - 1] || null);
     // 摸工坊的 22 种转场：出发画面和到达画面各画一张，再按转场方式合成
     const fancy = tr && tr.effect && transP < 1 && fromSeg && fromSeg.scene;
 
     bctx.save();
     bctx.setTransform(rScale, 0, 0, rScale, 0, 0);
-    if (isTransparent) bctx.clearRect(0, 0, W, H);
-    else { bctx.fillStyle = '#050607'; bctx.fillRect(0, 0, W, H); }
+    if (isTransparent || !layerAllowed('bg')) bctx.clearRect(0, 0, W, H);
+    else { bctx.fillStyle = '#000000'; bctx.fillRect(0, 0, W, H); }
     const frame=drawScene(bctx, scene, seg, t, pal, fancy ? null : (fromSeg ? fromSeg.scene : null), fromSeg, transP, { live, transparent: isTransparent });
     bctx.restore();
     if (fancy) {
       aux();
       actx.save();
       actx.setTransform(rScale, 0, 0, rScale, 0, 0);
-      if (isTransparent) actx.clearRect(0, 0, W, H);
-      else { actx.fillStyle = '#050607'; actx.fillRect(0, 0, W, H); }
+      if (isTransparent || !layerAllowed('bg')) actx.clearRect(0, 0, W, H);
+      else { actx.fillStyle = '#000000'; actx.fillRect(0, 0, W, H); }
       drawScene(actx, fromSeg.scene, fromSeg, t, pal, null, null, 1, { transparent: isTransparent });
       actx.restore();
     }
 
+    const dialogueStyle=MW.DialogDesign?.current();
+    const lateAssets = collecting && (live.length || frame.plans.size || scene.lens?.mask || dialogueStyle ||
+      (S.view.subtitles && seg.dialogue?.text && labelSpans(seg.dialogue.text).some(s=>s.icon)));
+    if (collecting && collecting.wait !== Infinity && !lateAssets) {
+      releaseVideos();
+      return { seg, frame };
+    }
+    beginComposite(rw, rh, isTransparent, lateAssets);
     // 合成 + 调色 + 滤镜（色差排在最前面：先错开通道，再叠颗粒、泛光这些）
     const caAmt = num((scene.lens || {}).ca, 0);
     let base = buf;
@@ -2659,43 +2922,38 @@
       }
     }
 
-    drawLens(ctx, scene, t, seg);
-    for (const cu of live) if (cu.c.kind === 'fx') drawFxShot(ctx, cu.c, cu.p, cu.lt, t, scene);
+    if(layerAllowed('fx')) drawLens(ctx, scene, t, seg);
+    for (const cu of live) if (cu.c.kind === 'fx' && layerAllowed('fx')) drawFxShot(ctx, cu.c, cu.p, cu.lt, t, scene);
 
-    const dialogueStyle=MW.DialogDesign?.current();
-    if(!suppressText&&dialogueStyle&&seg.dialogue){
+    if(!suppressText&&dialogueStyle&&seg.dialogue&&layerAllowed('bb')){
       const ms=stillLine(seg,t)?Infinity:(t-(seg.stmtStart??seg.start))*1000/Math.max(1,S.tl.fps);
       MW.DialogDesign.paint(ctx,dialogueStyle,seg.dialogue,ms);
     }
     // 幕布盖在画面最上面（字幕除外）
-    drawCurtain(ctx, curtainAt(scene, live));
+    if(layerAllowed('fx')) drawCurtain(ctx, curtainAt(scene, live));
 
-    for(const [item,plan] of frame.plans)MW.SceneEngine.playCue(ctx,item,S.playing,plan);
+    if(layerAllowed('fx')) for(const [item,plan] of frame.plans)MW.SceneEngine.playCue(ctx,item,S.playing,plan);
+    for(const {c,lt} of live){
+      if(c.id==='global.music'&&!offline)syncVideo(getVideo(c.params.src,'作品'+c.line),c,lt,S.playing);
+      if(c.id==='global.subtitle'&&!suppressText&&layerAllowed('subtitle')){
+        ctx.save();ctx.font='bold 44px "Microsoft YaHei",sans-serif';ctx.textAlign='center';ctx.lineWidth=7;ctx.strokeStyle='#111';ctx.fillStyle='#fff';
+        ctx.strokeText(c.params.text,W/2,H-115,W-120);ctx.fillText(c.params.text,W/2,H-115,W-120);ctx.restore();
+      }
+    }
     // 字幕烧录
-    if (!suppressText && S.view.subtitles && seg.dialogue && seg.dialogue.text) {
+    if (!suppressText && layerAllowed('subtitle') && S.view.subtitles && seg.dialogue && seg.dialogue.text) {
       drawSubtitle(ctx, seg, t, pal);
     }
     // 构图辅助
-    if (S.view.grid) drawGrid(ctx);
-    if (S.view.safe) drawSafe(ctx);
+    if (!S.ui.cleanPreview && S.view.grid) drawGrid(ctx);
+    if (!S.ui.cleanPreview && S.view.safe) drawSafe(ctx);
     ctx.restore();
-    updateBadges(seg, t);
-    lastSeg = seg;
     releaseVideos();
-    if (!proofing && ctx.canvas === canvas) MW.emit('stage-drawn', t);
+    return { seg, frame };
   }
 
   function lensFilterString(scene) {
-    const lens = scene.lens || {};
-    const grade = scene.grade && scene.grade !== 'none' ? scene.grade : ((scene.camera && scene.camera.grade) || 'none');
-    const parts = [];
-    const g = gradeFilter(grade, null);
-    if (g !== 'none') parts.push(g);
-    if (num(lens.blur, 0) > .01) parts.push(`blur(${(lens.blur * 10).toFixed(1)}px)`);
-    if (num(lens.mono, 0) > .01) parts.push(`grayscale(${clamp(lens.mono, 0, 1).toFixed(2)})`);
-    if (num(lens.invert, 0) > .01) parts.push(`invert(${clamp(lens.invert, 0, 1).toFixed(2)})`);
-    if (num(lens.pixel, 0) > .01) parts.push(`blur(${(lens.pixel * 2.2).toFixed(1)}px)`);
-    return parts.length ? parts.join(' ') : 'none';
+    return StageDomain.lensFilterString(scene);
   }
 
   function drawSubtitle(g, seg, t, pal) {
@@ -2705,7 +2963,7 @@
     const size = 40;
     g.font = `400 ${size}px ${FONT_STACK}`;
     const maxW = W - 300;
-    const lines = layoutText(g, MW.parseRich(seg.dialogue.text), size, maxW, 34);
+    const lines = layoutText(g, labelSpans(seg.dialogue.text), size, maxW, 34);
     const lh = Math.round(size * 1.5);
     const bh = lines.length * lh + 28;
     const by = H - 86 - bh;
@@ -2738,25 +2996,32 @@
   }
 
   let sampleStart=0,updates=0,measured=0;
-  function updateBadges(seg, t) {
+  const setLabel = (el, s) => { if (el && el.textContent !== String(s)) el.textContent = s; };
+  function updateBadges(seg, t, repainted = true) {
     if(proofing)return;
     const fallback = (MW.S.source && MW.S.source.episode) || (MW.S.doc && MW.S.doc.meta.name) || '—';
-    const tm = MW.$('#badgeTime'); if (tm) tm.textContent = fmtTime(t, MW.S.tl ? MW.S.tl.fps : 30);
+    setLabel(MW.$('#badgeTime'), fmtTime(t, MW.S.tl ? MW.S.tl.fps : 30));
     const prefs=MW.Preferences.current, fps=MW.$('#badgeFps'), bar=MW.$('#replayProgress');
     if(fps){
       const now=performance.now();
       if(!MW.S.playing){sampleStart=updates=measured=0;}
       else if(!sampleStart)sampleStart=now;
-      else if(++updates && now-sampleStart>=600){measured=Math.round(updates*1000/(now-sampleStart));sampleStart=now;updates=0;}
-      fps.parentElement.hidden=!prefs.showFps;
-      fps.textContent=measured||MW.S.tl?.fps||30;
-      fps.parentElement.title=measured?'舞台实际刷新次数 / 秒':'工程帧率';
+      else {
+        if (repainted) updates++;
+        if (now - sampleStart >= 600) { measured = Math.round(updates*1000/(now-sampleStart)); sampleStart = now; updates = 0; }
+      }
+      if (fps.parentElement.hidden !== !prefs.showFps) fps.parentElement.hidden = !prefs.showFps;
+      setLabel(fps, measured || MW.S.tl?.fps || 30);
+      const title = measured ? '舞台实际刷新次数 / 秒' : '工程帧率';
+      if (fps.parentElement.title !== title) fps.parentElement.title = title;
     }
-    if(bar){bar.hidden=prefs.progress==='hide';bar.dataset.style=prefs.progress;
+    if(bar){
+      if (bar.hidden !== (prefs.progress === 'hide')) bar.hidden = prefs.progress === 'hide';
+      if (bar.dataset.style !== prefs.progress) bar.dataset.style = prefs.progress;
       bar.style.transform=`scaleX(${clamp(t/Math.max(1,(MW.S.tl?.totalFrames||1)-1),0,1)})`;}
 
-    const crumb = MW.$('#crumbChapter'); if (crumb) crumb.textContent = (seg && seg.chapter) || fallback;
-    const lab = MW.$('#crumbLabel'); if (lab) lab.textContent = crumbLabel(seg);
+    setLabel(MW.$('#crumbChapter'), (seg && seg.chapter) || fallback);
+    setLabel(MW.$('#crumbLabel'), crumbLabel(seg));
     // 黑场提示：只切舞台容器的 class，绝不画进 canvas（会被录进导出）
     const area = MW.$('#stageArea');
     if (area) {
@@ -2784,57 +3049,15 @@
   /* ---------------- 缩略图 ---------------- */
   function renderThumb(seg, w = 160, h = 90) {
     if (!seg) return null;
-    const shot=MW.Rig?.get(seg.line)?.shot;
-    const key = (MW.S.doc?.config?.zorder||[]).join(',')+'|'+(shot?JSON.stringify(shot):'')+seg.line + '|' + (seg.scene.background ? seg.scene.background.key : '') + '|' + w + 'x' + h + '|' + (seg.scene.sprites || []).map(s=>[s.portrait,s.x,s.y,s.scale,s.alpha,s.fit,s.persistent].join(':')).join(',');
-    if (thumbCache.has(key)) return thumbCache.get(key);
-    const c = makeCanvas(w, h);
-    const g = c.getContext('2d');
-    const pal = LOOKS[seg.scene.style] || look();
-    g.save(); g.scale(w / W, h / H);
-    const t=(seg.stmtEnd??seg.end)-1;
-    const rig=shot&&MW.Rig.frame(seg,t,liveCues(seg,t));
-    if(rig){g.save();g.transform(rig.bz,0,0,rig.bz,rig.bx,rig.by);}
-    if (seg.scene.background) paintBg(g, seg.scene.background, 0, pal, seg);
-    else { g.fillStyle = '#07080a'; g.fillRect(0, 0, W, H); }
-    if(rig){g.restore();g.save();g.transform(rig.z,0,0,rig.z,rig.tx,rig.ty);}
-    const mattes=MW.FrameLayout.mattes(seg.scene),fixed=new DOMMatrix([w/W,0,0,h/H,0,0]);
-    paintMattes(g,mattes,fixed,true);
-    MW.FrameLayout.actors(seg.scene).forEach((sp) => {
-      const img = sp.portrait ? portraitImg(sp.portrait, sp.color || pal.accent) : null;
-      g.globalAlpha = clamp(sp.alpha / 100, 0, 1);
-      if (img) {
-        if (sp.fit === 'natural') {
-          const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
-          g.drawImage(img, sp.x, sp.y, iw * (sp.scale || 1), ih * (sp.scale || 1));
-        } else {
-          const hh = 1000 * (sp.scale || 1), ww = hh * (img.width / img.height);
-          g.drawImage(img, sp.x - ww / 2, sp.y - hh, ww, hh);
-        }
-      } else {
-        const {w,h} = sp.box;
-        g.fillStyle = (sp.color || pal.accent) + '33';
-        g.fillRect(sp.x - (sp.fit === 'natural' ? 0 : w / 2), sp.y - (sp.fit === 'natural' ? 0 : h), w, h);
-      }
-      g.globalAlpha = 1;
-    });
-    if(rig)g.restore();
-    paintMattes(g,mattes,fixed,false);
-    // 气泡色块
-    const b = visibleBubbles(seg)[0];
-    if (b) {
-      g.fillStyle = b.caption ? 'rgba(8,10,14,.6)' : b.color;
-      g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 16); g.fill();
-    }
-    g.restore();
-    thumbCache.set(key, c);
-    if (thumbCache.size > 200) thumbCache.delete(thumbCache.keys().next().value);
-    return c;
+    const thumb=makeCanvas(w,h);
+    return MW.Stage.renderFrame(thumb,Math.max(seg.start,seg.end-1)) ? thumb : null;
   }
 
-  /* ---------------- 交互：选中 / 拖立绘 / 拖气泡 ---------------- */
+  /* ---------------- 交互：坐标选择 / 多选 / 吸附 / 锁定保护 ---------------- */
   function stagePoint(e) {
-    const r = shell.getBoundingClientRect();
-    return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H, rect: r };
+    const r = canvas.getBoundingClientRect();
+    const p=MW.Coordinates.fromClient(r,e.clientX,e.clientY,W,H)||[0,0];
+    return { x:p[0], y:p[1], rect:r };
   }
   function hitTest(x, y) {
     const seg = MW.segAt(MW.S.time);
@@ -2851,72 +3074,249 @@
     return { kind: 'stage', seg };
   }
 
+  // 媒体参数写回：支持一次提交多个对象（多点选择/对齐/缩放），只改用户主动操作的对象。
+  function editMediaEntry(media, name, patch) {
+    if (!media || !name) return null;
+    const lineRe = new RegExp('(^[ \\t]*' + escapeRe(name) + '[ \\t]*=[^\\n]*)$', 'm');
+    const m = lineRe.exec(media);
+    if (!m) return null;
+    let line = m[0], changed = false;
+    if (patch.x != null || patch.y != null) {
+      const pm = /\bpos\s*=\s*\(([^)]*)\)/.exec(line);
+      if (!pm) return null;
+      const old = pm[1].split(',').map((s) => Number(s.trim()));
+      const nx = patch.x != null ? Number(patch.x) : (Number.isFinite(old[0]) ? old[0] : 0);
+      const ny = patch.y != null ? Number(patch.y) : (Number.isFinite(old[1]) ? old[1] : 0);
+      if (!Number.isFinite(nx) || !Number.isFinite(ny)) return null;
+      line = line.replace(pm[0], `pos=(${Math.round(nx)},${Math.round(ny)})`);
+      changed = true;
+    }
+    if (patch.scale != null) {
+      const val = Math.round(Number(patch.scale) * 1000) / 1000;
+      if (!Number.isFinite(val) || val <= 0) return null;
+      const sc = /\bscale\s*=\s*(-?[0-9]*\.?[0-9]+)/.exec(line);
+      if (sc) line = line.replace(sc[0], `scale=${val}`);
+      else {
+        const close = line.lastIndexOf(')');
+        if (close < 0) return null;
+        line = line.slice(0, close) + `,scale=${val}` + line.slice(close);
+      }
+      changed = true;
+    }
+    if (!changed) return null;
+    return media.slice(0, m.index) + line + media.slice(m.index + m[0].length);
+  }
+
+  async function applyEdits(edits, label) {
+    const doc = MW.S.doc;
+    if (!doc || !Array.isArray(edits) || !edits.length) return false;
+    const seen = new Map();
+    let skipped = 0;
+    for (const e of edits) {
+      if (!e || !e.media) { skipped++; continue; }
+      if (seen.has(e.media)) {
+        const p = seen.get(e.media);
+        if (Math.abs((p.x ?? 0) - (e.x ?? 0)) > .01 || Math.abs((p.y ?? 0) - (e.y ?? 0)) > .01 || Math.abs((p.scale ?? 1) - (e.scale ?? 1)) > .001) skipped++;
+        continue;
+      }
+      seen.set(e.media, e);
+    }
+    let media = doc.media, ok = 0;
+    for (const e of seen.values()) {
+      const next = editMediaEntry(media, e.media, e);
+      if (next == null) { skipped++; continue; }
+      media = next; ok++;
+    }
+    if (!ok) { MW.toast('这些对象没有可写回的媒体位置（共用媒体或缺少 pos 参数）', 'warn'); return false; }
+    MW.mark(label || '调整画布对象');
+    doc.media = media;
+    MW.S.ui.dirty = true;
+    await MW.compileNow();
+    if (doc !== MW.S.doc || MW.S.ui.compileError) return false;
+    if (skipped) MW.toast(`有 ${skipped} 个对象无法写回（媒体共用或缺少 pos/scale 参数）`, 'warn');
+    return true;
+  }
+
   function bindStage() {
+    const pro = () => MW.StagePro;
+    const snapEnabled = (e) => MW.S.view.snap !== false && !e.altKey;
     shell.addEventListener('pointerdown', (e) => {
+      if (e.button != null && e.button !== 0) return;
       const p = stagePoint(e);
       const hit = hitTest(p.x, p.y);
       if (!hit) return;
       MW.pause();
       MW.selectLine(hit.seg.line, { seek: false });
+      const P = pro();
       if (hit.kind === 'sprite' || hit.kind === 'bubble') {
         e.preventDefault();
-        shell.setPointerCapture(e.pointerId);
-        const target = hit.sprite || hit.bubble;
-        drag = { ...hit, target, originX: target.x, originY: target.y, startX: p.x, startY: p.y, moved: false, id: e.pointerId };
+        const frame = frameAt(hit.seg, MW.S.time);
+        if (P) P.render(frame, hit.seg);
+        const target = hit.kind === 'sprite' ? hit.sprite : hit.bubble;
+        const key = P ? P.keyOf(hit.kind, target, frame, hit.seg) : null;
+        const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+        if (P && key) {
+          if (additive) {
+            P.toggleSelect(key);
+            if (!P.isSelected(key)) { shell.style.cursor = 'default'; return; }
+          } else if (!P.isSelected(key)) P.select([key]);
+        }
+        const objs = P ? P.resolveTargets(frame, P.keys()) : [];
+        const hitObj = objs.find((o) => o.key === key);
+        const hitLocked = hitObj ? hitObj.locked : false;
+        const fixedStage = hit.kind === 'sprite' && hit.sprite.primary && MW.PosState?.get(hit.seg.line)?.line;
+        const movable = objs.filter((o) => !o.locked);
+        if (fixedStage || hitLocked || !movable.length) {
+          drag = { kind: 'blocked', seg: hit.seg, id: e.pointerId, startX: p.x, startY: p.y, moved: false, locked: hitLocked, fixedPos: !!fixedStage, key };
+          try { shell.setPointerCapture(e.pointerId); } catch (_) {}
+          shell.style.cursor = fixedStage ? 'default' : 'not-allowed';
+          return;
+        }
+        const world = frame.world;
+        const inv = world ? world.inverse() : null;
+        const targets = movable.map((o) => {
+          if (o.kind === 'sprite') {
+            return {
+              kind: 'sprite', key: o.key, source: o.source, media: spriteMediaName(o.source),
+              originX: o.source.x, originY: o.source.y,
+              invA: inv ? inv.a : 1, invB: inv ? inv.b : 0, invC: inv ? inv.c : 0, invD: inv ? inv.d : 1,
+              wa: world ? world.a : 1, wb: world ? world.b : 0, wc: world ? world.c : 0, wd: world ? world.d : 1,
+              screenBox: { x: o.box.x, y: o.box.y, w: o.box.w, h: o.box.h },
+            };
+          }
+          return {
+            kind: 'bubble', key: o.key, source: o.source, media: o.source && o.source.media || '',
+            originX: o.source.x, originY: o.source.y,
+            screenBox: { x: o.box.x, y: o.box.y, w: o.box.w, h: o.box.h },
+          };
+        });
+        drag = { kind: 'move', seg: hit.seg, id: e.pointerId, startX: p.x, startY: p.y, moved: false, frame, targets, keys: targets.map((t) => t.key), guides: null };
+        P?.setDragging?.(true);
+        try { shell.setPointerCapture(e.pointerId); } catch (_) {}
         shell.style.cursor = 'grabbing';
-      } else {
-        shell.style.cursor = 'default';
+        return;
       }
+      // 空白处按下：拖动为框选，单击（不移动）清空选择
+      e.preventDefault();
+      drag = { kind: 'marquee', seg: hit.seg, id: e.pointerId, startX: p.x, startY: p.y, curX: p.x, curY: p.y, moved: false, additive: e.shiftKey || e.ctrlKey || e.metaKey };
+      P?.setDragging?.(true);
+      try { shell.setPointerCapture(e.pointerId); } catch (_) {}
     });
     shell.addEventListener('pointermove', (e) => {
       if (!drag) {
         const p = stagePoint(e);
         const hit = hitTest(p.x, p.y);
-        shell.style.cursor = hit && hit.kind !== 'stage' ? 'grab' : 'default';
+        if (!hit || hit.kind === 'stage') { shell.style.cursor = 'default'; return; }
+        const P = pro();
+        const locked = P ? P.isLocked(hit.kind, hit.kind === 'sprite' ? hit.sprite : hit.bubble) : false;
+        shell.style.cursor = locked ? 'not-allowed' : 'grab';
         return;
       }
+      if (drag.id != null && e.pointerId !== drag.id) return;
       const p = stagePoint(e);
-      const dx = p.x - drag.startX, dy = p.y - drag.startY;
-      if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-      if (!drag.moved) return;
-      const scene = MW.segAt(MW.S.time)?.scene;
-      if (!scene) return;
-      // 只移动命中的对象；写回交给 pointerup，取消拖动则复原。
-      const step=drag.view?drag.view.inverse.transformPoint({x:dx,y:dy,w:0}):{x:dx,y:dy};
-      drag.target.x += step.x; drag.target.y += step.y;
-      drag.startX = p.x; drag.startY = p.y;
-      draw(MW.S.time);
-      ctx.save();
-      if (drag.kind === 'sprite') {
-        const sprite=rigView?.arranged.find(s=>s.source===drag.target);
-        if(sprite)ctx.setTransform(sprite.screen);
-        const b=sprite?.box;
-        ctx.strokeStyle='rgba(100,177,255,.9)';ctx.setLineDash([4,4]);
-        if(b)ctx.strokeRect(b.x,b.y,b.w,b.h);
-      } else if (drag.kind === 'bubble') {
-        const b = rigView?.bubbles.find(b=>b.source===drag.bubble);
-        if (b) { ctx.strokeStyle = 'rgba(228,180,95,.6)'; ctx.setLineDash([4, 4]); ctx.strokeRect(b.x, b.y, b.w, b.h); }
+      const tdx = p.x - drag.startX, tdy = p.y - drag.startY;
+      if (drag.kind === 'blocked') {
+        if (Math.abs(tdx) + Math.abs(tdy) > 3) drag.moved = true;
+        return;
       }
-      ctx.setLineDash([]); ctx.restore();
+      if (drag.kind === 'marquee') {
+        drag.curX = p.x; drag.curY = p.y;
+        if (Math.abs(tdx) + Math.abs(tdy) > 3) drag.moved = true;
+        if (drag.moved) {
+          const rx = Math.max(0, Math.min(drag.startX, p.x)), ry = Math.max(0, Math.min(drag.startY, p.y));
+          const rect = { x: rx, y: ry, w: Math.min(W - rx, Math.abs(p.x - drag.startX)), h: Math.min(H - ry, Math.abs(p.y - drag.startY)) };
+          drag.rect = rect;
+          pro()?.setDragTip?.({ x: p.x, y: p.y, text: `框选 ${Math.round(rect.w)} × ${Math.round(rect.h)}` }, true);
+          pro()?.setMarquee(rect);
+        }
+        return;
+      }
+      if (drag.kind !== 'move') return;
+      if (Math.abs(tdx) + Math.abs(tdy) > 3) drag.moved = true;
+      if (!drag.moved) return;
+      const P = pro();
+      const raw = drag.targets.map((t) => {
+        if (t.kind === 'sprite') return { t, dx: t.invA * tdx + t.invC * tdy, dy: t.invB * tdx + t.invD * tdy };
+        return { t, dx: tdx, dy: tdy };
+      });
+      let adj = { dx: 0, dy: 0, guides: { x: [], y: [] } };
+      if (P && snapEnabled(e)) {
+        const boxes = raw.map(({ t, dx, dy }) => {
+          if (t.kind === 'sprite') {
+            const sx = t.wa * dx + t.wc * dy, sy = t.wb * dx + t.wd * dy;
+            return { x: t.screenBox.x + sx, y: t.screenBox.y + sy, w: t.screenBox.w, h: t.screenBox.h };
+          }
+          return { x: t.screenBox.x + dx, y: t.screenBox.y + dy, w: t.screenBox.w, h: t.screenBox.h };
+        });
+        const rect = shell.getBoundingClientRect();
+        const threshold = Math.max(6, Math.min(42, 9 * W / Math.max(1, rect.width)));
+        adj = P.snapAdjust({ boxes, threshold, exclude: drag.keys });
+      }
+      const guide = (adj.dx || adj.dy) ? adj.guides : null;
+      for (const { t, dx, dy } of raw) {
+        let lx = dx, ly = dy;
+        if (adj.dx || adj.dy) {
+          if (t.kind === 'sprite') { lx += t.invA * adj.dx + t.invC * adj.dy; ly += t.invB * adj.dx + t.invD * adj.dy; }
+          else { lx += adj.dx; ly += adj.dy; }
+        }
+        t.finalX = t.originX + lx; t.finalY = t.originY + ly;
+      }
+      drag.guides = guide;
+      // 拖动中只重绘一次覆盖层：先静默写入参考线与实时坐标，再连同舞台一起绘制。
+      const lead = drag.targets[0];
+      const tip = lead ? {
+        x: p.x, y: p.y,
+        text: (drag.targets.length > 1 ? `移动 ${drag.targets.length} 个 · ` : '') +
+          `X ${Math.round(lead.finalX)} · Y ${Math.round(lead.finalY)}` + (guide ? ' · 已吸附' : ''),
+      } : null;
+      P?.setGuides?.(guide, true);
+      P?.setDragTip?.(tip, true);
+      invalidate(); // 与主循环合并，鼠标高频上报时每次刷新只画最后一个落点。
     });
     shell.addEventListener('pointerup', async (e) => {
       if (!drag) return;
-      const d = drag; drag = null;
+      if (drag.id != null && e.pointerId !== drag.id) return;
+      const d = drag;
+      if (d.kind === 'move' && d.moved && dirty && draw(MW.S.time)) dirty = false;
+      drag = null;
       shell.style.cursor = 'default';
       try { shell.releasePointerCapture(e.pointerId); } catch (_) {}
-      if (!d.moved) return;
-      const { x, y } = d.target;
-      d.target.x = d.originX; d.target.y = d.originY; dirty = true;
-      if (d.kind === 'sprite') {
-        if (d.sprite.primary && MW.PosState?.get(d.seg.line).line) {
-          MW.toast('这句用了固定站位，请先在站位格再点一次取消，再拖动立绘', 'warn'); return;
+      const P = pro();
+      if (d.kind === 'blocked') {
+        P?.clearDragVisuals();
+        if (d.moved) {
+          if (d.fixedPos) MW.toast('这句用了固定站位，请先在站位格再点一次取消，再拖动立绘', 'warn');
+          else MW.toast(d.locked ? '该图层已锁定，先在坐标卡片里点锁或按 L 解锁后再拖动' : '没有可移动的图层', 'warn', 2200);
         }
-        await moveSprite(d.sprite, x, y);
-      } else await moveBubble(d.bubble.media, x, y);
+        return;
+      }
+      if (d.kind === 'marquee') {
+        P?.clearDragVisuals();
+        if (!d.moved) { if (!d.additive) P?.clearSelection(); return; }
+        const keys = P ? P.objectsInRect(d.rect) : [];
+        if (P) P.select(keys, { add: d.additive });
+        if (P && !keys.length && !d.additive) P.clearSelection();
+        return;
+      }
+      if (d.kind !== 'move') return;
+      P?.clearDragVisuals();
+      if (!d.moved) return;
+      // 可见帧停在拖动终点。写回完成前不要重画原位置。
+      if (d.seg !== MW.segAt(MW.S.time)) { invalidate(); return; }
+      const edits = d.targets.map((t) => ({ kind: t.kind, media: t.media, x: t.finalX, y: t.finalY }));
+      const label = edits.length > 1 ? `移动 ${edits.length} 个对象` : (edits[0].kind === 'sprite' ? '移动立绘' : '移动气泡');
+      const ok = await applyEdits(edits, label);
+      if (!ok) invalidate();
+      if (ok) {
+        if (edits.length > 1) MW.toast(`已移动 ${edits.length} 个对象`);
+        else if (edits[0].kind === 'sprite') MW.toast(`已移到 (${Math.round(edits[0].x)}, ${Math.round(edits[0].y)})`);
+        else MW.toast('气泡位置已更新');
+      }
     });
     shell.addEventListener('pointercancel', () => {
-      if (drag) { drag.target.x = drag.originX; drag.target.y = drag.originY; dirty = true; }
+      if (!drag) return;
       drag = null; shell.style.cursor = 'default';
+      pro()?.clearDragVisuals(); dirty = true;
     });
     shell.addEventListener('wheel', (e) => {
       if (!e.ctrlKey && !e.metaKey) return;
@@ -2925,28 +3325,24 @@
     }, { passive: false });
   }
 
-  async function moveSprite(sprite, x, y) {
+  function spriteMediaName(sprite) {
     const name = sprite.name;
-    const mediaName = MW.charInfo(name, sprite.expression)?.animation ||
-      (MW.S.summary.mediaByType?.Animation?.includes(name) ? name : '');
-    if (!mediaName || mediaName === 'NA') { MW.toast('这个角色没有立绘媒体，无法拖位', 'warn'); return; }
-    const re = new RegExp('(^[ \\t]*' + escapeRe(mediaName) + '\\s*=.*?\\bpos\\s*=\\s*)\\([^)]*\\)', 'm');
-    if (!re.test(MW.S.doc.media)) { MW.toast('媒体定义里没有 pos 参数', 'warn'); return; }
-    MW.mark('移动立绘');
-    MW.S.doc.media = MW.S.doc.media.replace(re, `$1(${Math.round(x)},${Math.round(y)})`);
-    MW.S.ui.dirty = true;
-    await MW.compileNow();
-    MW.toast(`「${name}」已移到 (${Math.round(x)}, ${Math.round(y)})`);
+    return MW.charInfo(name, sprite.expression)?.animation ||
+      (MW.S.summary?.mediaByType?.Animation?.includes(name) ? name : '');
+  }
+
+  async function moveSprite(sprite, x, y) {
+    const mediaName = spriteMediaName(sprite);
+    if (!mediaName || mediaName === 'NA') { MW.toast('这个角色没有立绘媒体，无法拖位', 'warn'); return false; }
+    const ok = await applyEdits([{ kind: 'sprite', media: mediaName, x, y }], '移动立绘');
+    if (ok) MW.toast(`「${sprite.name}」已移到 (${Math.round(x)}, ${Math.round(y)})`);
+    return ok;
   }
   async function moveBubble(media, x, y) {
-    if (!media) return;
-    const re = new RegExp('(^[ \\t]*' + escapeRe(media) + '\\s*=.*?\\bpos\\s*=\\s*)\\([^)]*\\)', 'm');
-    if (!re.test(MW.S.doc.media)) { MW.toast('这个气泡没有 pos 参数', 'warn'); return; }
-    MW.mark('移动气泡');
-    MW.S.doc.media = MW.S.doc.media.replace(re, `$1(${Math.round(x)},${Math.round(y)})`);
-    MW.S.ui.dirty = true;
-    await MW.compileNow();
-    MW.toast('气泡位置已更新');
+    if (!media) return false;
+    const ok = await applyEdits([{ kind: 'bubble', media, x, y }], '移动气泡');
+    if (ok) MW.toast('气泡位置已更新');
+    return ok;
   }
   const escapeRe = MW.escapeRe;
 
@@ -2970,6 +3366,7 @@
       const map=MW.S.summary?.mediaAssets||{};
       const key=raw.replace(/^@?(voice|audio|sfx|music)\//i,'');
       for(const k of [raw,key])if(Object.hasOwn(map,k)&&map[k])return MW.assetURL(cleanName(map[k]));
+      if (/^(?:bgm|sfx|tone):/i.test(raw))return MW.assetURL(raw);
       if (MW.isFilePath(raw) || /\.(mp3|wav|ogg|m4a|flac|aac|opus)$/i.test(raw))return MW.assetURL(raw);
       return '';
     }
@@ -3085,7 +3482,7 @@
     }
     function stopVoices(){
       for(const a of voices){a.onended=a.onerror=null;a.pause();a.removeAttribute('src');a.load();}
-      voices=[];delayed=[];cancelSpeak();
+      voices=[];delayed=[];stopMagic();cancelSpeak();
     }
     /* ---- 对白语音朗读（TTS）：浏览器 SpeechSynthesis，按角色表 Voice/语速/语调 ---- */
     let currentUtter = null;
@@ -3155,7 +3552,20 @@
       const row=cast.find(r=>r[col('Subtype')]===sub)||cast.find(r=>r[col('Subtype')]==='default')||[];
       return speak(plain,sp?.name,row[col('SpeechRate')],row[col('PitchRate')],row[col('Voice')],manual);
     }
-    function tracks(seg){
+    function originalTracks(seg){
+      // 内核真值优先：Segment.audio 已按 Echo 规则算好 SE/Voice 分类、星标延迟与
+      // min(delay, duration-1) 截断；旧编译产物缺字段时回退到原文重解析。
+      if (Array.isArray(seg.audio)) {
+        return seg.audio
+          .filter(e => e && e.kind !== 'bgm' && !silent(e.name))
+          .map(e => ({
+            name: e.name,
+            voice: !!e.voice || e.kind === 'voice',
+            kind: e.kind || (e.voice ? 'voice' : 'se'),
+            seconds: e.asterisk != null ? Number(e.asterisk) : 0,
+            delay: Math.max(0, Number(e.delay) || 0),
+          }));
+      }
       const cues=MW.parseLine(seg.raw||MW.getLine(seg.line)).sounds||[];
       const pending=cues.map(raw=>{const [name,hint='']=raw.split(';');return {name:cleanName(name),hint:hint.trim()};});
       return (seg.scene.sfx||[]).filter(name=>!silent(name)).map(name=>{
@@ -3165,22 +3575,123 @@
         return {name,voice,seconds:voice&&/^\*\d+(?:\.\d+)?$/.test(hint)?Number(hint.slice(1)):0,delay:/^\d+$/.test(hint)?Number(hint):0};
       });
     }
+    const magic=MW.SoundMagic, decoded=new Map();
+    const tracks=seg=>magic.arrange(seg,originalTracks(seg));
+    const jobs=new Set();
+    let audition=null,decoder;
+    function trackURL(c){
+      if(!c.magic?.beat)return assetURLFor(c.name);
+      if(magic.generated(c.magic))return '';
+      // 节奏指令只引用工程内登记的音效。未绑定的名称不能当作文件路径。
+      const s=MW.S.summary,map=s?.mediaAssets||{};
+      return s?.mediaByType?.Audio?.includes(c.name)&&Object.hasOwn(map,c.name)&&map[c.name]?MW.assetURL(cleanName(map[c.name])):'';
+    }
+    async function readVoice(c){
+      if(magic.generated(c.magic))return null;
+      const url=trackURL(c);
+      if(!url)throw Error('请先绑定声音素材 · '+c.name);
+      if(decoded.has(url))return decoded.get(url);
+      const request=(async()=>{
+        const res=await fetch(url);if(!res.ok)throw Error('无法读取声音 · '+c.name);
+        if(Number(res.headers.get('Content-Length'))>256*1024*1024){await res.body.cancel();throw Error('单条声音超过 256 MB，请先拆分');}
+        decoder??=new OfflineAudioContext(2,1,magic.rate);
+        return decoder.decodeAudioData(await res.arrayBuffer());
+      })();
+      decoded.set(url,request);
+      try{
+        const buf=await request;
+        if(decoded.get(url)===request){
+          decoded.set(url,buf);let size=0;
+          for(const [key,b] of [...decoded].reverse()){
+            if(!b.length)continue;
+            size+=b.length*b.numberOfChannels*4;if(size>64*1024*1024)decoded.delete(key);
+          }
+        }
+        return buf;
+      }catch(e){if(decoded.get(url)===request)decoded.delete(url);throw e;}
+    }
+    function stopJob(job){
+      if(!job)return;
+      for(const t of job.timers||[])clearTimeout(t);jobs.delete(job);
+      for(const node of job.nodes){node.onended=null;node.stop();node.disconnect();}
+      job.nodes.clear();
+    }
+    function stopMagic(){for(const job of jobs)if(job!==audition)stopJob(job);}
+    function stopAudition(){stopJob(audition);audition=null;}
+    // 短窗口提前排程，正在等待解码的旧请求不允许穿过暂停、跳播或换工程。
+    function queueAudio(job,c,buf,age,seconds,speed){
+      const rate=magic.rate,end=Math.round(seconds*rate),at=ac.currentTime;
+      const first=Math.max(0,Math.round(age*rate));let cursor=first;
+      function pump(){
+        if(!jobs.has(job))return;
+        const now=ac.currentTime;
+        while(cursor<end && at+(cursor-first)/rate/speed<now+.27){
+          const count=Math.min(end-cursor,rate/2);
+          const node=ac.createBufferSource();
+          node.buffer=magic.render(ac,c.magic||{},buf,cursor,count);
+          node.playbackRate.value=speed;node.connect(master);job.nodes.add(node);
+          node.onended=()=>{job.nodes.delete(node);if(!job.nodes.size&&cursor>=end)jobs.delete(job);};
+          node.start(at+(cursor-first)/rate/speed);cursor+=count;
+        }
+        if(cursor<end){
+          const timer=setTimeout(()=>{job.timers.delete(timer);pump();},70);
+          (job.timers??=new Set()).add(timer);
+        }
+        else if(!job.nodes.size)jobs.delete(job);
+      }
+      pump();
+    }
+    async function startMagic(c,start,end,fps){
+      if(!ensure())return;
+      const job={nodes:new Set()};jobs.add(job);
+      try{
+        const buf=await readVoice(c);
+        if(!jobs.has(job))return;
+        const age=(MW.S.time-start)/fps;
+        if(!MW.S.playing||!MW.S.sound||age<0||MW.S.time>=end)return stopJob(job);
+        queueAudio(job,c,buf,age,(end-start)/fps,playingRate());
+      }catch(e){if(jobs.has(job)){stopJob(job);MW.toast(e.message,'warn');}}
+    }
+    async function auditionVoice(c,seconds){
+      cancelSpeak();stopAudition();unlock();
+      if(!ac||!MW.S.volume)throw Error('请先调高预览音量');
+      const job=audition={nodes:new Set()};jobs.add(job);
+      try{
+        const clips=Array.isArray(c)?c:[c],buffers=await Promise.all(clips.map(readVoice));
+        if(audition!==job)return;
+        for(const [i,clip] of clips.entries())queueAudio(job,clip,buffers[i],0,Math.min(seconds,12),1);
+      }catch(e){if(audition===job){stopAudition();throw e;}}
+    }
+    MW.on('project',()=>{decoded.clear();stopAudition();});
+    MW.on('asset-loaded',url=>decoded.delete(url));
     function onSegment(seg){
       const {S}=MW;
       if(!S.playing||!S.sound||!seg)return;
       const frame=S.time,fps=S.tl?.fps||30,start=seg.stmtStart??seg.start;
       const jumped=lastFrame>=0&&(frame<lastFrame-.1||frame-lastFrame>Math.max(6,fps*.24*playingRate()));
-      if(!current||current.line!==seg.line||current.start!==start||current.doc!==S.doc||current.raw!==seg.raw||jumped){
-        stopVoices();current={line:seg.line,start,doc:S.doc,raw:seg.raw};
+      const changed=!current||current.start!==start||current.doc!==S.doc||current.raw!==seg.raw||jumped;
+      if(changed||current.tl!==S.tl||current.line!==seg.line){
+        // 画面参数触发重编译时，正在播放的声音仍按原位置继续。
+        const next=tracks(seg),signature=JSON.stringify([fps,seg.stmtEnd||seg.end,!!next.noSpeech,next]);
+        const reset=changed||signature!==current.signature;
+        if(reset){
+          stopVoices();delayed=next;
+          if(S.tts&&seg.dialogue&&!next.noSpeech&&!scriptSkipsSpeech()&&!next.some(x=>x.voice&&trackURL(x)))speakDialogue(seg.dialogue);
+        }
+        current={line:seg.line,start,doc:S.doc,raw:seg.raw,tl:S.tl,signature,resumeMagic:!reset&&current.resumeMagic};
         const music=seg.scene.music;
         if(music!==currentBgm){if(music)startBgm(music);else stopBgm();}
-        delayed=tracks(seg);
-        if(S.tts&&seg.dialogue&&!scriptSkipsSpeech()&&!delayed.some(x=>x.voice&&assetURLFor(x.name)))speakDialogue(seg.dialogue);
+      }
+      if(current.resumeMagic||playbackRate!==playingRate()){
+        stopMagic();current.resumeMagic=false;
+        delayed=delayed.filter(c=>!c.magic).concat(tracks(seg).filter(c=>c.magic));
       }
       if(delayed.length)delayed=delayed.filter(c=>{
         const delta=frame-start-c.delay;
         if(delta<0)return true;
-        sfx(c.name,delta/fps);return false;
+        if(c.magic)startMagic(c,start+c.delay,seg.stmtEnd||seg.end,fps);
+        else sfx(c.name,delta/fps);
+        return false;
       });
       lastFrame=frame;
       const speed=playingRate();
@@ -3188,8 +3699,10 @@
     }
     function setPlaying(playing){
       const {S}=MW;
+      if(playing||!S.sound)stopAudition();
       if(!playing||!S.sound){
         bgmAudio?.pause();if(bgmNodes.length)stopBgm();
+        stopMagic();if(current)current.resumeMagic=true;
         for(const a of voices)a.pause();
         if(currentUtter)try{window.speechSynthesis.pause();}catch{cancelSpeak();}
         if(!S.sound)restart();
@@ -3211,13 +3724,104 @@
     }
     MW.on('project', restart);
     MW.on('doc', () => { if (currentUtter && scriptSkipsSpeech()) cancelSpeak(); });
-    return { tracks, assetURLFor, routeElement, unlock, setVolume, startBgm, stopBgm, onSegment, ensure, setPlaying, restart, sfx, audioStream, speak, speakDialogue, cancelSpeak, scriptSkipsSpeech };
+    return { tracks, trackURL, originalTracks, auditionVoice, stopAudition, assetURLFor, routeElement, unlock, setVolume, startBgm, stopBgm, onSegment, ensure, setPlaying, restart, sfx, audioStream, speak, speakDialogue, cancelSpeak, scriptSkipsSpeech };
   })();
   MW.StageSound = Sound;
 
   let proofFrameBuf = null;
 
+  const opacityTracks=new WeakMap();
+  MW.fadeOpacity=(c,lt)=>{
+    if(!c.params?.opacityKeys)return clamp(lt/c.frames,0,1);
+    if(!opacityTracks.has(c))opacityTracks.set(c,{keys:JSON.parse(c.params.opacityKeys)});
+    return clamp(MW.SceneEngine.pose(opacityTracks.get(c),lt).o/100,0,1);
+  };
+  // All material samples use the same Canvas text painter as the actual stage.
+  function textSample(obj,text){
+    const a=obj.args||{},appearance=MW.Rules.call('textStyle',{type:obj.type,args:a});
+    const fs=clamp(Number(a.fontsize??a.font_size)||40,1,500),family=customFontFamily(a.fontfile||a.font_file);
+    const canvas=document.createElement('canvas'),g=canvas.getContext('2d');
+    const glyphs=Object.fromEntries((a.sub_key||[]).map((key,i)=>[key,(a.sub_icon||[])[i]||'']));
+    const spans=MW.parseRich(text,obj.type==='RichText'?glyphs:undefined),limit=Math.max(1,Number(a.line_limit)||20);
+    const lines=layoutText(g,spans,fs,Math.min(8192,fs*limit),limit,Number(a.scale)||1,family);
+    const pad=Math.ceil(appearance.strokeWidth*2+fs*.3),heights=lines.map(l=>Math.max(fs,...l.chars.map(c=>c.size))*1.5);
+    canvas.width=Math.min(8192,Math.max(1,Math.ceil(Math.max(1,...lines.map(l=>l.width))+pad*2)));
+    canvas.height=Math.min(8192,Math.max(1,Math.ceil(heights.reduce((a,b)=>a+b,0)+pad*2)));
+    let y=pad,before=0;for(let i=0;i<lines.length;i++){drawRichChars(g,lines[i],pad,y+heights[i]*.6,null,before,{family,color:appearance.color,textStyle:appearance});y+=heights[i];before+=lines[i].chars.length;}
+    return {url:canvas.toDataURL(),width:canvas.width,height:canvas.height,pad};
+  }
+  // 素材页保留可读文本和定位手柄，但实际字形与舞台走同一排版器和画笔。
+  function paintBubbleSample(canvas,b){
+    const g=canvas.getContext('2d');
+    const {rows,family}=bubblePlan(g,b);
+    const pad=Math.ceil(b.fontSize+(b.textStyle?.strokeWidth||0)*2);
+    const x=Math.floor(Math.min(0,...rows.map(r=>r.x)))-pad;
+    const y=Math.floor(Math.min(0,...rows.map(r=>r.y)))-pad;
+    const w=Math.ceil(Math.max(1,...rows.map(r=>r.x+r.line.width)))+pad-x;
+    const h=Math.ceil(Math.max(1,...rows.map(r=>r.y+r.h)))+pad-y;
+    if(!Number.isFinite(w*h)||w>8192||h>8192||w*h>8388608)return false;
+    canvas.width=w;canvas.height=h;
+    canvas.style.cssText=`position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;pointer-events:none`;
+    g.translate(-x,-y);
+    if(b.mainHpStyle&&drawHpLabel(g,b.mainHpStyle,b.text,0,0,b.align||'left'))return true;
+    for(const row of rows)drawRichChars(g,row.line,row.x,row.baseline,null,0,{family,color:b.textColor,textStyle:b.textStyle});
+    return true;
+  }
+  // 截图与离线出片都要在素材就绪后重新取样，不能提交加载占位图。
+  async function readyFrame(dest,t,opts){
+    const S=MW.S,doc=S.doc,tl=S.tl;
+    const seg=MW.segAt(t);
+    const fps=S.tl?.fps||30;
+    const waits=[];
+    if(!offline)waits.push(document.fonts.load('28px "Source Han Sans CN"'));
+    (seg?.scene?.sprites||[]).forEach(sp=>{
+      if(sp.portrait){const wc=wildcardFrames(sp.portrait);if(wc?.loading)waits.push(wc.loading);}
+      if(sp.spriteMeta){
+        if(sp.spriteMeta.eye){const wc=wildcardFrames(sp.spriteMeta.eye);if(wc?.loading)waits.push(wc.loading);}
+        if(sp.spriteMeta.mouth){const wc=wildcardFrames(sp.spriteMeta.mouth);if(wc?.loading)waits.push(wc.loading);}
+        if(sp.spriteMeta.voiceAsset){const env=voiceEnvelope(sp.spriteMeta.voiceAsset,fps,sp.spriteMeta.tick||1);if(env?.loading)waits.push(env.loading);}
+      }
+      (sp.layers||[]).forEach(l=>{if(l.portrait){const wc=wildcardFrames(l.portrait);if(wc?.loading)waits.push(wc.loading);}});
+    });
+    if(waits.length)await Promise.all(waits);
+    for(let pass=0;pass<5;pass++){
+      if(doc!==S.doc||tl!==S.tl)throw Error('工程已改变，请重新截图');
+      frameImages.clear();
+      const deps=new Set(); frameDependencies=deps;
+      try{proof(dest,S.doc,S.tl,t,false,opts);}finally{frameDependencies=null;}
+      if(deps.size){
+        await Promise.all([...deps].map(r=>r.loading));
+        for(const r of deps){
+          if(r.loadError)throw r.loadError;
+          if(r.state==='failed')throw Error('工程字体加载失败：'+r.family);
+        }
+        continue;
+      }
+      const pending=[...frameImages].map(k=>imgCache.get(k)).filter(r=>r&&!r.ready);
+      const bad=[...lastUsedVideos].find(r=>r.error||r.el.error);
+      if(bad)throw Error('无法解码音视频：'+bad.src+' '+(bad.el.error?.message||''));
+      if(!pending.length&&[...lastUsedVideos].every(r=>r.ready&&!r.el.seeking&&r.el.readyState>=2&&(!offline||r.movieAudio)))return [...lastUsedVideos];
+      await Promise.all(pending.map(async r=>{try{await r.img.decode();r.ready=true;}catch{throw Error('图片缺失或损坏：'+decodeURIComponent(r.url.split('path=').pop()));}}));
+      await settle(12000);
+    }
+    const stalled=[...lastUsedVideos].filter(r=>!r.ready||r.el.seeking||r.el.readyState<2||(offline&&!r.movieAudio));
+    const names=(stalled.length?stalled:[...lastUsedVideos]).map(r=>r.src).slice(0,3);
+    throw Error('素材定位超时，请检查：'+(names.join('、')||'当前帧的图片'));
+  }
+  function paintNativeBubble(canvas,geom){
+    const text='测试气泡文本\nTest Bubble',pad=48;
+    const w=Math.ceil(geom.w)+2*pad,h=Math.ceil(geom.h)+2*pad;
+    if(!(w>0&&h>0)||w>8192||h>8192||w*h>8388608)return;
+    canvas.width=w;canvas.height=h;
+    canvas.style.cssText=`position:absolute;left:-${pad}px;top:-${pad}px;pointer-events:none`;
+    const b={...geom,x:pad,y:pad,text,color:geom.fill,spans:[{text}],effectFrames:0};
+    drawBubble(canvas.getContext('2d'),b,{start:0,end:1,line:-1,scene:{}},look(),0,1);
+  }
   MW.Stage = {
+    videoURL,textSample,paintBubbleSample,paintNativeBubble,headerBubble,
+    bubbleText: measureBubbleText,
+    applyEdits,
+    editMediaEntry,
     init, resize, draw, renderThumb,proof,liveCues,visibleBubbles,frameAt,hitTest,
     /** 返回可放进 font 样式的字体族栈：工程里填的 fontfile 经 FontFace 动态加载。
      *  普通模式媒体预览据此显示工程真实自定义字体，避免与舞台预览字体不一致。 */
@@ -3344,7 +3948,7 @@
       box._previewState = null;
       if (typeof onClose === 'function') onClose();
     },
-    compositeTools:{ease,look,getImage,paintBg,getVideo,syncVideo,keepFrame,releaseVideos,actFor,drawEmo,drawTitleFx,
+    compositeTools:{ease,look,getImage,paintBg,getVideo,syncVideo,trackVideo,keepFrame,keyedVideo,releaseVideos,actFor,drawEmo,drawTitleFx,
       drawParticles,drawCurtain,drawLens,drawChannels,drawFxShot,lensFilterString,aux,compositeTransition},
     propThumb(cv,key){drawProp(cv.getContext('2d'),{name:'',key,x:cv.width/2,y:cv.height/2+8,scale:cv.height/260,alpha:100},look());},
     backgroundThumb: (key, w = 160, h = 90) => {
@@ -3355,54 +3959,26 @@
       g.restore();
       return c;
     },
-    invalidate: () => { dirty = true; },
+    invalidate,
+    get previewStats() { return { ...previewStats }; },
     get dirty() { return dirty; },
     clearDirty: () => { dirty = false; },
     setZoom: (z) => setZoom(z),
-    setFullRes: (on) => { forceFullRes = !!on; dirty = true; },
-    screenshot: () => {
-      forceFullRes = true;
-      try {
-        draw(MW.S.time);
-        const url = canvas.toDataURL('image/png');
-        const a = document.createElement('a');
-        a.href = url; a.download = `moworkshop-frame-${Math.round(MW.S.time)}.png`; a.click();
+    setFullRes: (on) => { forceFullRes = !!on; invalidate(); },
+    async screenshot(){
+      const t=Math.floor(MW.S.time),dest=makeCanvas(W,H);
+      try{
+        await readyFrame(dest,t,{});
+        const a=document.createElement('a');
+        a.href=dest.toDataURL('image/png');a.download=`moworkshop-frame-${t}.png`;a.click();
         MW.toast('当前帧已导出 PNG');
-      } finally {
-        forceFullRes = false;
-        dirty = true;
-      }
+      }catch(e){MW.toast('截图失败：'+e.message,'warn');}
     },
     prepare: preload,
     // 离线时不能使用预览的旧帧占位。素材解码、视频定位完成后才提交画面。
     async movieFrame(dest,t,opts={}){
       if(!offline)throw Error('仅供离线出片页');
-      const S=MW.S;
-      const seg=MW.segAt(t);
-      const fps=S.tl?.fps||30;
-      const waits=[];
-      (seg?.scene?.sprites||[]).forEach(sp=>{
-        if(sp.portrait){const wc=wildcardFrames(sp.portrait);if(wc?.loading)waits.push(wc.loading);}
-        if(sp.spriteMeta){
-          if(sp.spriteMeta.eye){const wc=wildcardFrames(sp.spriteMeta.eye);if(wc?.loading)waits.push(wc.loading);}
-          if(sp.spriteMeta.mouth){const wc=wildcardFrames(sp.spriteMeta.mouth);if(wc?.loading)waits.push(wc.loading);}
-          if(sp.spriteMeta.voiceAsset){const env=voiceEnvelope(sp.spriteMeta.voiceAsset,fps,sp.spriteMeta.tick||1);if(env?.loading)waits.push(env.loading);}
-        }
-        (sp.layers||[]).forEach(l=>{if(l.portrait){const wc=wildcardFrames(l.portrait);if(wc?.loading)waits.push(wc.loading);}});
-      });
-      if(waits.length)await Promise.all(waits);
-      for(let pass=0;pass<5;pass++){
-        frameImages.clear();proof(dest,S.doc,S.tl,t,false,opts);
-        const pending=[...frameImages].map(k=>imgCache.get(k)).filter(r=>r&&!r.ready);
-        const bad=[...lastUsedVideos].find(r=>r.error||r.el.error);
-        if(bad)throw Error('无法解码音视频：'+bad.src+' '+(bad.el.error?.message||''));
-        if(!pending.length&&[...lastUsedVideos].every(r=>r.ready&&!r.el.seeking&&r.el.readyState>=2&&r.movieAudio))return [...lastUsedVideos];
-        await Promise.all(pending.map(async r=>{try{await r.img.decode();r.ready=true;}catch{throw Error('图片缺失或损坏：'+decodeURIComponent(r.url.split('path=').pop()));}}));
-        await settle(12000);
-      }
-      const stalled=[...lastUsedVideos].filter(r=>!r.ready||r.el.seeking||r.el.readyState<2||!r.movieAudio);
-      const names=(stalled.length?stalled:[...lastUsedVideos]).map(r=>r.src).slice(0,3);
-      throw Error('素材定位超时，请检查：'+(names.join('、')||'当前帧的图片'));
+      return readyFrame(dest,t,opts);
     },
     settle,
   };

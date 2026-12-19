@@ -895,4 +895,21 @@ mod tests {
         assert!(!pm.is_mirrored("乙", Some(Side::Right), 1460.0));
         assert!(pm.is_mirrored("特殊角色", Some(Side::Right), 1460.0));
     }
+    #[test]
+    fn named_subcommand_syntax_and_exit() {
+        let mut pm = PortraitManager::default();
+        let mut diag = Diagnostics::default();
+        pm.apply_directive("host,host=甲,major=right", 0, &mut diag, 1);
+        assert_eq!(pm.cfg.mode, InteractiveMode::Host);
+        assert_eq!(pm.cfg.host, "甲");
+        assert_eq!(pm.cfg.major_side, Side::Right);
+        pm.apply_directive("turn,weaken=dim", 10, &mut diag, 2);
+        assert_eq!(pm.cfg.mode, InteractiveMode::Turn);
+        assert_eq!(pm.cfg.weaken, WeakenType::Dim);
+        pm.apply_directive("off", 20, &mut diag, 3);
+        assert_eq!(pm.cfg.mode, InteractiveMode::Normal);
+        pm.apply_directive("clear", 30, &mut diag, 4);
+        assert!(diag.errors.is_empty(), "errors={:?}", diag.errors);
+    }
+
 }

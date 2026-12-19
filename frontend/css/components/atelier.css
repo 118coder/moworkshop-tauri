@@ -27,7 +27,7 @@ body[data-practice] :is(#commandLanguage,#mcpBtn,#aiBtn,#swNew,#compileState){di
 body[data-drawer][data-cm-page=edit] #composer{grid-template-columns:clamp(190px,20vw,230px) minmax(0,1fr);padding-right:26px;--cm-label:174px}
 body[data-drawer] #composer #cmControls,body[data-drawer][data-mode=pro] #workspace #inspector{position:fixed;top:calc(var(--top-h) + 8px);bottom:calc(var(--status-h) + 8px);right:28px;z-index:70;width:300px;max-width:45vw;background:var(--bg-surface);box-shadow:var(--shadow-2);border:1px solid var(--line-2);border-radius:var(--r-3)}
 body[data-drawer=closed] #composer #cmControls,body[data-drawer=closed][data-mode=pro] #workspace #inspector{display:none}
-body[data-drawer][data-mode=pro]:not([data-focus=stage],[data-focus=timeline],[data-focus=script]) #app #workspace{grid-template-columns:clamp(215px,22vw,265px) minmax(0,1fr) 0;padding-right:23px}
+body[data-drawer][data-mode=pro]:not([data-focus=stage],[data-focus=timeline],[data-focus=script]) #app #workspace{grid-template-columns:clamp(185px,17vw,235px) minmax(210px,.8fr) minmax(0,1fr) 0;padding-right:23px}
 body[data-drawer] #composer .cm-tools small{display:none}
 body[data-drawer] #composer .cm-mode button{padding-inline:6px}
 }

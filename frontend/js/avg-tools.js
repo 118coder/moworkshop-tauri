@@ -49,7 +49,7 @@
     const seg=MW.segmentOfLine(line),p=MW.parseLine(raw),speed=Math.max(1,+MW.getOv(line)?.textSpeed||seg?.dialogue?.speed||220),count=Array.from(MW.plain(text).replace(/[\s^]/g,'')).length;
     const {path}=measureVoice(p),voice=Math.max(0,...(p.sounds||[]).map(x=>Number(x.match(/;\s*\*([.\d]+)/)?.[1])||0))||spoken.get(path)||0;
     const read=Math.max(.3,count*60/speed),display=(MW.stmtOfLine(line)?.frames??seg?.frames??0)/fps(),gap=Math.abs(read-voice),warn=voice>0?gap>Math.max(.8,Math.min(read,voice)*.25):read>display+.55;
-    const msg=`约 ${read.toFixed(1)} 秒读完${voice?' · 配音 '+voice.toFixed(1)+' 秒':''}${warn?' · '+(voice?'差 '+gap.toFixed(1)+' 秒':'略赶'):''}`;
+    const msg=voice>0?`配音 ${voice.toFixed(1)} 秒`:`约 ${read.toFixed(1)} 秒读完`;
     return {count,voice,read,speed,display,warn,msg,path};
   }
   function meter(b){
@@ -224,7 +224,7 @@
   function targetAt(at,kind){
     const rows=MW.lines();at=clamp(at,1,rows.length+1);
     while(at>1&&/^\s*(?:#e\b|#\s*mw-(?:pos|track|dialog):|<at>:)/i.test(rows[at-2]))at--;
-    const msg=!writeSafe()?'当前为只读预览，请先退出预览':!['card','text'].includes(MW.AVG.state.view)?'请先切到卡片或纯文本视图':
+    const msg=!writeSafe()?'当前为只读预览，请先退出预览':!['card','text'].includes(MW.AVG.state.view)?'请先切到卡片或源码视图':
       MW.TrackState.isLocked(MW.stmtOfLine(at)?.track??0)?'此处轨道已锁定，请先解锁':'';
     if(msg||kind!=='transition')return {at,msg};
     // 内核的转场作用于下一张背景；两句台词之间要在此刻重铺当前布景，而不是悄悄改掉下一章的转场。

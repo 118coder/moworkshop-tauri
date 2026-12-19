@@ -191,7 +191,9 @@ pub fn import_rgpj(
                     let name_ref = s(item);
                     let clean_ref = name_ref.trim().trim_start_matches('$');
                     if !clean_ref.is_empty() && clean_ref != "None" {
-                        filepaths.entry(name.clone()).or_insert_with(|| format!("@group:{}", clean_ref));
+                        filepaths
+                            .entry(name.clone())
+                            .or_insert_with(|| format!("@group:{}", clean_ref));
                         break;
                     }
                 }
@@ -207,7 +209,10 @@ pub fn import_rgpj(
         .iter()
         .filter_map(|(k, v)| {
             let target = v.strip_prefix("@group:")?;
-            filepaths.get(target).filter(|p| !p.starts_with("@group:")).map(|p| (k.clone(), p.clone()))
+            filepaths
+                .get(target)
+                .filter(|p| !p.starts_with("@group:"))
+                .map(|p| (k.clone(), p.clone()))
         })
         .collect();
     for (k, v) in resolved_group_fps {
@@ -300,6 +305,18 @@ pub fn import_rgpj(
 
     let mut rgl = String::new();
     let mut warnings: Vec<String> = vec![];
+    let mut line_overrides = BTreeMap::new();
+    // 分集暂存，避免把上一集的未决绑定带到当前集。损坏的扩展拒绝覆盖。
+    let line_conflicts = root
+        .get("_moworkshop")
+        .and_then(|v| v.get("conflictsByEpisode"))
+        .and_then(|v| v.get(&episode))
+        .cloned()
+        .map(serde_json::from_value::<Vec<LineIdentityConflict>>)
+        .transpose()
+        .map_err(|e| format!("剧集「{episode}」的待恢复对白数据损坏，请保留原工程：{e}"))?
+        .unwrap_or_default();
+    let mut output_line = 1;
     for (_, line) in ordered {
         let Some(o) = line.as_object() else {
             continue;
@@ -549,6 +566,17 @@ pub fn import_rgpj(
                 format!("# [未识别] {}", line.to_string().replace('\n', " "))
             }
         };
+        if let Some(extension) = o.get("_moworkshop") {
+            if !extension.is_object() {
+                return Err(format!("第 {output_line} 行扩展损坏，未覆盖原稿"));
+            }
+            let item: LineOverride = serde_json::from_value(extension.clone())
+                .map_err(|e| format!("第 {output_line} 行覆盖数据损坏，请保留原工程：{e}"))?;
+            if item != LineOverride::default() {
+                line_overrides.insert(output_line.to_string(), item);
+            }
+        }
+        output_line += 1 + out.matches('\n').count();
         rgl.push_str(&out);
         rgl.push('\n');
     }
@@ -563,7 +591,7 @@ pub fn import_rgpj(
         .get("Name")
         .map(s)
         .unwrap_or_else(|| "未命名工程".into());
-    let meta = ProjectMeta {
+    let mut meta = ProjectMeta {
         name: name.clone(),
         describe: format!(
             "从回声工坊工程导入 · {} 行 · {} 集",
@@ -585,19 +613,55 @@ pub fn import_rgpj(
             .get("frame_rate")
             .and_then(|v| v.as_u64())
             .unwrap_or(30) as u32,
-        zorder: config
-            .get("Zorder")
-            .and_then(|v| v.as_array())
-            .map(|a| a.iter().map(s).collect())
-            .unwrap_or_default(),
+        zorder: {
+            let raw: Vec<String> = config
+                .get("Zorder")
+                .and_then(|v| v.as_array())
+                .map(|a| a.iter().map(s).collect())
+                .unwrap_or_default();
+            normalize_zorder(&raw)
+        },
     };
+    let mut global = GlobalOverride::default();
+    if let Some(settings) = root.pointer("/_moworkshop/settingsByEpisode") {
+        let entries = settings
+            .as_object()
+            .ok_or("分集演出设置损坏，请保留原工程")?;
+        if let Some(entry) = entries.get(&episode) {
+            let damaged = format!("剧集「{episode}」的演出设置版本不支持或数据损坏，请保留原工程");
+            if entry["version"] != 1 || !entry["global"].is_object() {
+                return Err(damaged);
+            }
+            global =
+                serde_json::from_value(entry["global"].clone()).map_err(|_| damaged.clone())?;
+            if let Some(v) = entry.get("portraits") {
+                let saved: BTreeMap<String, BTreeMap<String, String>> =
+                    serde_json::from_value(v.clone()).map_err(|_| damaged.clone())?;
+                for (name, variants) in saved {
+                    for (key, src) in variants {
+                        portraits.entry(name.clone()).or_default().insert(key, src);
+                    }
+                }
+            }
+            if let Some(look) = entry["look"].as_str() {
+                meta.look = look.to_owned();
+            }
+            if let Some(author) = entry["author"].as_str() {
+                meta.author = author.to_owned();
+            }
+        }
+    }
     let doc = ProjectDoc {
         meta,
         config: cfg,
         rgl,
         media: media_lines.join("\n"),
         chars: chartab_tsv,
-        overrides: Overrides::default(),
+        overrides: Overrides {
+            lines: line_overrides,
+            line_conflicts,
+            global,
+        },
         portraits,
     };
     Ok(RgpjProject {
@@ -788,11 +852,17 @@ pub fn chars_struct(text: &str) -> Result<Value, String> {
 /// 回声工坊不认的行（摸工坊的演出扩展指令等）写成带标记的注释：原版能正常打开，
 /// 摸工坊重新导入时按标记自动还原，来回不丢东西。
 pub fn log_struct(text: &str) -> Result<Value, String> {
+    log_struct_with_overrides(text, None)
+}
+
+fn log_struct_with_overrides(text: &str, overrides: Option<&Overrides>) -> Result<Value, String> {
     let (stmts, _diag) = syntax::parse_rgl_with_diags(text);
     let src: Vec<&str> = text.split('\n').collect();
     let mut out = Map::new();
     for (i, st) in stmts.iter().enumerate() {
-        let recognized = matches!(st.echo.as_ref(), Some(section) if !matches!(section, RglSection::Exception { .. }));
+        // 回声格式的常规对白字段没有声音头，按可逆扩展保存整行。
+        let recognized = syntax::sound_header(&st.raw).is_none()
+            && matches!(st.echo.as_ref(), Some(section) if !matches!(section, RglSection::Exception { .. }));
         let v = if let Some(RglSection::Comment{content})=st.echo.as_ref().filter(|section| {
             matches!(section,RglSection::Comment{content} if content.trim_start().starts_with("[摸工坊扩展]") || content.trim_start().starts_with("[摸工坊原注]"))
         }) {
@@ -807,6 +877,17 @@ pub fn log_struct(text: &str) -> Result<Value, String> {
                 "content": format!("{}{}", crate::export::ECHO_MARK.trim_start_matches('#'), raw),
             })
         };
+        let mut v = v;
+        if let (Some(overrides), Some(obj)) = (overrides, v.as_object_mut()) {
+            if let Some(line) = overrides.lines.get(&st.line.to_string()) {
+                if *line != LineOverride::default() {
+                    obj.insert(
+                        "_moworkshop".into(),
+                        serde_json::to_value(line).map_err(|e| e.to_string())?,
+                    );
+                }
+            }
+        }
         out.insert(i.to_string(), v);
     }
     Ok(Value::Object(out))
@@ -927,7 +1008,7 @@ pub fn config_struct(doc: &ProjectDoc) -> Value {
         "Width": doc.config.width,
         "Height": doc.config.height,
         "frame_rate": doc.config.frame_rate,
-        "Zorder": doc.config.zorder,
+        "Zorder": normalize_zorder(&doc.config.zorder),
     })
 }
 
@@ -951,9 +1032,86 @@ pub fn export_rgpj(
         Some(Value::Object(m)) => m.clone(),
         _ => Map::new(),
     };
-    log.insert(episode.to_string(), log_struct(&doc.rgl)?);
+    log.insert(
+        episode.to_string(),
+        log_struct_with_overrides(&doc.rgl, Some(&doc.overrides))?,
+    );
     root.insert("logfile".into(), Value::Object(log));
+    if !doc.overrides.line_conflicts.is_empty()
+        || root
+            .get("_moworkshop")
+            .and_then(|v| v.get("conflictsByEpisode"))
+            .is_some()
+    {
+        let workshop = root
+            .entry("_moworkshop")
+            .or_insert_with(|| serde_json::json!({}))
+            .as_object_mut()
+            .ok_or("工程扩展无法解析，已停止保存")?;
+        let episodes = workshop
+            .entry("conflictsByEpisode")
+            .or_insert_with(|| serde_json::json!({}))
+            .as_object_mut()
+            .ok_or("分集暂存格式不正确，已停止保存")?;
+        if doc.overrides.line_conflicts.is_empty() {
+            episodes.remove(episode);
+        } else {
+            episodes.insert(
+                episode.into(),
+                serde_json::to_value(&doc.overrides.line_conflicts).map_err(|e| e.to_string())?,
+            );
+        }
+        if episodes.is_empty() {
+            workshop.remove("conflictsByEpisode");
+        }
+        if workshop.is_empty() {
+            root.remove("_moworkshop");
+        }
+    }
 
+    // 只给原生计时或显式改过设置的集写入扩展。普通回声工程继续从媒体表解析路径。
+    let echo = doc
+        .overrides
+        .global
+        .echo_timing
+        .unwrap_or(doc.meta.author == "回声工坊工程");
+    if !echo
+        || doc.overrides.global != GlobalOverride::default()
+        || doc.meta.look != "ink"
+        || root
+            .get("_moworkshop")
+            .and_then(|v| v.get("settingsByEpisode"))
+            .and_then(|v| v.get(episode))
+            .is_some()
+    {
+        let workshop = root
+            .entry("_moworkshop")
+            .or_insert_with(|| serde_json::json!({}))
+            .as_object_mut()
+            .ok_or("工程扩展无法解析，已停止保存")?;
+        let episodes = workshop
+            .entry("settingsByEpisode")
+            .or_insert_with(|| serde_json::json!({}))
+            .as_object_mut()
+            .ok_or("分集设置错误，已停止保存")?;
+        let settings = episodes
+            .entry(episode)
+            .or_insert_with(|| serde_json::json!({}))
+            .as_object_mut()
+            .ok_or("本集设置损坏，已停止保存")?;
+        if settings.get("version").is_some_and(|v| v != 1) {
+            return Err("本集演出设置版本不受支持，已停止保存".into());
+        }
+        let mut global = doc.overrides.global.clone();
+        global.echo_timing = Some(echo);
+        settings.insert("version".into(), 1.into());
+        settings.insert("global".into(), serde_json::json!(global));
+        settings.insert("look".into(), doc.meta.look.clone().into());
+        settings.insert("author".into(), doc.meta.author.clone().into());
+        if !echo {
+            settings.insert("portraits".into(), serde_json::json!(doc.portraits));
+        }
+    }
     // 原版 dump_json 用 indent=4；这里也按 4 空格输出，便于和原版文件对 diff
     let mut buf = Vec::new();
     let fmt = serde_json::ser::PrettyFormatter::with_indent(b"    ");
@@ -1002,7 +1160,7 @@ pub fn backup_rgpj(src: &Path, name: &str, stamp: &str) -> std::io::Result<PathB
 mod export_tests {
     use super::*;
 
-    const PROJ: &str = "E:/网页小工具/摸工坊/projects/无限开拓地带-·-第三集";
+    const PROJ: &str = "../../private-fixtures/echo";
 
     fn doc_from(files: &str) -> ProjectDoc {
         let d = PathBuf::from(files);
@@ -1029,6 +1187,112 @@ mod export_tests {
         let back = import_rgpj(&text, "位置.rgpj", None).unwrap();
         assert_eq!(back.doc.rgl.trim_end(), doc.rgl);
         assert_eq!(log_struct(&back.doc.rgl).unwrap(), original);
+    }
+
+    #[test]
+    fn native_timing_and_portraits_survive_rgpj_roundtrip() {
+        let mut doc = crate::project::sample_doc();
+        doc.rgl = "[柳在宽.default]:信上说，门廊里会亮三次灯。\n[崔允.思考]:刚才是第二次。".into();
+        doc.overrides.global.auto_hold = 13;
+        let before = crate::project::compile_doc(&doc).1.total_frames;
+        let text = export_rgpj(&doc, None, "开场").unwrap();
+        let back = import_rgpj(&text, "copy.rgpj", Some("开场")).unwrap().doc;
+        assert_eq!(back.portraits, doc.portraits);
+        assert_eq!(back.overrides.global.auto_hold, 13);
+        assert_eq!(back.overrides.global.echo_timing, Some(false));
+        assert_eq!(crate::project::compile_doc(&back).1.total_frames, before);
+        let mut invalid = parse_rgpj_value(&text).unwrap();
+        invalid["_moworkshop"]["settingsByEpisode"]["开场"]["version"] = 7.into();
+        assert!(import_rgpj(&invalid.to_string(), "bad.rgpj", None).is_err());
+    }
+
+    #[test]
+    fn line_identity_and_fade_survive_rgpj_roundtrip() {
+        let mut doc = crate::project::sample_doc();
+        doc.rgl = "[柳在宽]:你好。".into();
+        doc.overrides.lines.insert(
+            "1".into(),
+            LineOverride {
+                id: Some("line-stable-1".into()),
+                fade: Some(LineFadeSpec {
+                    keys: vec![
+                        OpacityKey {
+                            t: 0,
+                            o: 10,
+                            e: "平滑".into(),
+                        },
+                        OpacityKey {
+                            t: 9,
+                            o: 100,
+                            e: "匀速".into(),
+                        },
+                    ],
+                    frames: 9,
+                    anchor: "dialogue-start".into(),
+                    target: "speakers".into(),
+                }),
+                ..Default::default()
+            },
+        );
+        doc.overrides.line_conflicts.push(LineIdentityConflict {
+            id: "line-conflict-1".into(),
+            source_line: 2,
+            raw: "[柳在宽]:重复".into(),
+            override_data: LineOverride {
+                id: Some("line-conflict-1".into()),
+                fade: Some(LineFadeSpec {
+                    frames: 6,
+                    anchor: "dialogue-start".into(),
+                    target: "speakers".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        });
+        let exported = export_rgpj(&doc, None, "e").unwrap();
+        let value = parse_rgpj_value(&exported).unwrap();
+        assert_eq!(
+            value["logfile"]["e"]["0"]["_moworkshop"]["id"],
+            "line-stable-1"
+        );
+        assert_eq!(
+            value["_moworkshop"]["conflictsByEpisode"]["e"][0]["id"],
+            "line-conflict-1"
+        );
+        let back = import_rgpj(&exported, "e.rgpj", Some("e")).unwrap();
+        let line = back.doc.overrides.lines.get("1").expect("恢复行覆盖");
+        assert_eq!(line.id.as_deref(), Some("line-stable-1"));
+        assert_eq!(line.fade, doc.overrides.lines["1"].fade);
+        assert_eq!(
+            line.fade
+                .as_ref()
+                .map(|f| (f.frames, f.anchor.as_str(), f.target.as_str())),
+            Some((9, "dialogue-start", "speakers"))
+        );
+        assert_eq!(back.doc.rgl.trim_end(), doc.rgl);
+        assert_eq!(
+            back.doc.overrides.line_conflicts,
+            doc.overrides.line_conflicts
+        );
+        let other = crate::project::sample_doc();
+        let both = export_rgpj(&other, Some(&value), "other").unwrap();
+        assert!(import_rgpj(&both, "copy.rgpj", Some("other"))
+            .unwrap()
+            .doc
+            .overrides
+            .line_conflicts
+            .is_empty());
+        assert_eq!(
+            import_rgpj(&both, "copy.rgpj", Some("e"))
+                .unwrap()
+                .doc
+                .overrides
+                .line_conflicts,
+            doc.overrides.line_conflicts
+        );
+        let mut broken = parse_rgpj_value(&both).unwrap();
+        broken["_moworkshop"]["conflictsByEpisode"]["e"] = serde_json::json!("bad");
+        assert!(import_rgpj(&broken.to_string(), "broken.rgpj", Some("e")).is_err());
     }
 
     #[test]

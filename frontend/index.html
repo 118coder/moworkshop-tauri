@@ -1,16 +1,21 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-skin="echo" data-theme="dark" data-theme-pref="dark">
+<html lang="zh-CN" data-skin="echo" data-theme="light" data-theme-pref="auto">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxNThjYmEiLz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxMC41IDExKSBzY2FsZSgxLjIpIj48cGF0aCBkPSJNMyA5IDE1LjUgMTQuNSAzMCA0bC02IDI1LTktN0w3IDMxbDIuNS0xM3oiIGZpbGw9IiNmZmYiLz48cGF0aCBkPSJNMiA1bDggMy0zIDJ6IiBmaWxsPSIjZmZmIi8+PC9nPjxwYXRoIGQ9Ik0yMi41IDMwLjQgNDAuNSAyMS44IDI3LjMgMzUuMiAyMi41IDQxLjJ6IiBmaWxsPSIjMGI1ZjgyIi8+PGNpcmNsZSBjeD0iNTMiIGN5PSI1MSIgcj0iNC42IiBmaWxsPSIjZjZiMzM2Ii8+PC9zdmc+">
 <title>摸工坊 · 跑团 Replay 工作台</title>
 <meta name="description" content="摸工坊：把跑团日志变成有画面的视频。四档模式（普通 / 专业 / AVG / 演出台）、实时预览、时间轴、AI 与 MCP。">
+<!-- GPU 加速模式默认全程开启：首帧绘制前就挂上，避免启动时先按软件合成画一遍 -->
+<script>try{document.documentElement.dataset.gpu=localStorage.getItem('mw.gpuMode')==='0'?'0':'1';}catch(e){document.documentElement.dataset.gpu='1';}</script>
 <!-- 层顺序声明 + 元素默认值 -->
 <link rel="stylesheet" href="css/core/reset.css">
 <!-- token 层：契约默认值（素灰+蓝），下面被皮肤覆盖 -->
 <link rel="stylesheet" href="css/core/tokens.css">
 <!-- 皮肤：下面这条链接必须排在登记表脚本前面——脚本靠改它的地址来换皮肤
      （排反了的话脚本执行时链接还没被解析到，启动时按记忆 / 网址参数选的皮肤就不会生效） -->
+<!-- 舞台字体不随编辑器换肤而卸载，和离线出片页使用相同的字体声明。 -->
+<link rel="stylesheet" href="skins/echo/fonts.css">
 <link rel="stylesheet" data-skin href="skins/echo/skin.css">
 <script src="skins/index.js"></script>
 <!-- structure 层：骨架，只管位置尺寸 -->
@@ -42,9 +47,14 @@
 <!-- components 层：各区域（工作区容器 / 舞台 / 时间轴 / 面板 / 弹窗内容 / 普通模式 / AVG / 剧本编辑器） -->
 <link rel="stylesheet" href="css/components/workspace.css">
 <link rel="stylesheet" href="css/components/stage.css">
+<link rel="stylesheet" href="css/components/stage-pro.css">
+<link rel="stylesheet" href="css/components/gpu-mode.css">
 <link rel="stylesheet" href="css/components/timeline.css">
+<link rel="stylesheet" href="css/components/script-card.css">
 <link rel="stylesheet" href="css/components/panels.css">
 <link rel="stylesheet" href="css/components/dialogs.css">
+<link rel="stylesheet" href="css/core/layout/sound-studio.css">
+<link rel="stylesheet" href="css/components/sound-studio.css">
 <link rel="stylesheet" href="css/components/echo-normal.css">
 <link rel="stylesheet" href="css/components/avg-studio.css">
 <link rel="stylesheet" href="css/components/perf-stage.css">
@@ -62,8 +72,9 @@
 <link rel="stylesheet" href="css/components/studio-camera.css">
 <link rel="stylesheet" href="css/components/workbench.css">
 <link rel="stylesheet" href="css/components/reel.css">
+<link rel="stylesheet" href="css/components/workspace-views.css">
 </head>
-<body data-mode="normal">
+<body data-mode="normal" data-home="1">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
     <symbol id="i-logo" viewBox="0 0 36 36"><g fill="currentColor" stroke="none"><path d="M3 9 15.5 14.5 30 4l-6 25-9-7L7 31l2.5-13z"/><path d="M2 5l8 3-3 2z"/></g><path d="M10 17 25 9 14 21l-4 6z" stroke="none" fill="var(--bg-rail)"/><circle cx="27.8" cy="29.5" r="3.2" fill="var(--sw-sun,#f6b336)" stroke="none"/></symbol>
@@ -250,6 +261,15 @@
   <circle cx="19" cy="12" r="1" />
   <circle cx="5" cy="12" r="1" />
 </g></symbol>
+    <symbol id="i-star-add" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M12 16.8 5.6 20l1.2-7L2 8.3l6.7-1L12 1.8l3.3 5.5 6.7 1-4.5 4.4M18 15v7m-3.5-3.5h7"/>
+    </g></symbol>
+    <symbol id="i-star-remove" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M12 16.8 5.6 20l1.2-7L2 8.3l6.7-1L12 1.8l3.3 5.5 6.7 1-4.5 4.4M14.5 18.5h7"/>
+    </g></symbol>
+    <symbol id="i-cut-list" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round">
+      <rect x="3" y="4" width="11" height="5" rx="1"/><path d="M9 13h11a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H9zM4 13v6M18 4h3v3"/>
+    </g></symbol>
     <symbol id="i-save" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" fill="none">
   <path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
   <path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" />
@@ -521,9 +541,27 @@
 </g></symbol><symbol id="i-win-restore" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" fill="none">
   <path d="M8 8V6a1.5 1.5 0 0 1 1.5-1.5H18A1.5 1.5 0 0 1 19.5 6v8.5A1.5 1.5 0 0 1 18 16h-2" />
   <rect x="4.5" y="8.5" width="11.5" height="11.5" rx="1.5" />
-</g></symbol></defs>
+</g></symbol><symbol id="i-crosshair" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" fill="none">
+  <circle cx="12" cy="12" r="6" /><path d="M12 2v5M12 17v5M2 12h5M17 12h5" />
+</g></symbol><symbol id="i-magnet" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" fill="none">
+  <path d="M5 4v8a7 7 0 0 0 14 0V4h-4v8a3 3 0 0 1-6 0V4z" /><path d="M5 8h4M15 8h4" />
+</g></symbol><symbol id="i-monitor" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" fill="none">
+  <rect x="3" y="4" width="18" height="12" rx="1.5" /><path d="M8 20h8M12 16v4" />
+</g></symbol><symbol id="i-echo-warning" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 2.6 23 20.9H1L12 2.6Zm-1.25 6.1v6.1h2.5V8.7h-2.5Zm0 7.9v2.5h2.5v-2.5h-2.5Z"/></symbol><symbol id="i-echo-ai" viewBox="0 0 24 24"><path fill="currentColor" d="M10.6 2c.75 4.9 2.8 6.95 7.7 7.7-4.9.75-6.95 2.8-7.7 7.7-.75-4.9-2.8-6.95-7.7-7.7 4.9-.75 6.95-2.8 7.7-7.7Z"/><path fill="currentColor" d="M18.6 13.2c.36 2.3 1.34 3.28 3.64 3.64-2.3.36-3.28 1.34-3.64 3.64-.36-2.3-1.34-3.28-3.64-3.64 2.3-.36 3.28-1.34 3.64-3.64Z"/></symbol><symbol id="i-echo-download" viewBox="0 0 24 24"><path fill="currentColor" d="M10.7 3h2.6v7.2h3.4L12 15.2 7.3 10.2h3.4V3ZM4 16.5h2.2V19h11.6v-2.5H20V21H4v-4.5Z"/></symbol><symbol id="i-echo-folder-search" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" d="M3 6.5h6l2 2h10V19H3V6.5Z"/><circle cx="10.7" cy="13" r="2.7" fill="none" stroke="currentColor" stroke-width="2.2"/><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="m12.7 15 3.2 3.2"/></symbol></defs>
 </svg>
 
+<main id="projectHome" aria-label="项目首页">
+  <section>
+    <h1>摸工坊</h1>
+    <div class="home-actions">
+      <button id="homeOpen"><svg><use href="#i-folder"/></svg>打开项目</button>
+      <button id="homeNew"><svg><use href="#i-plus"/></svg>新建空白项目</button>
+      <button id="homeSmart"><svg><use href="#i-sparkle"/></svg>新建智能项目</button>
+    </div>
+    <header><h2>最近项目</h2><button id="clearRecent" class="btn small ghost">清除历史</button></header>
+    <div id="recentList" aria-live="polite">正在读取项目…</div>
+  </section>
+</main>
 <div id="app">
   <!-- 回声工坊风格：左侧深灰图标栏（点击委托到已有功能，不改原 JS） -->
   <nav class="echo-rail" id="echoRail" aria-label="主导航">
@@ -531,32 +569,32 @@
       <svg><use href="#i-logo"/></svg>
     </div>
     <button class="rail-btn active" data-mode="normal" data-hit="#modeSwitch" title="普通模式 · 工作台">
-      <svg><use href="#i-layers"/></svg>
+      <span class="echo-ico" data-ico="project"></span>
     </button>
     <button class="rail-btn" data-hit="#scriptDock" data-scroll="script" title="剧本编辑">
-      <svg><use href="#i-code"/></svg>
+      <span class="echo-ico" data-ico="script"></span>
     </button>
     <button class="rail-btn" data-hit="#importBtn" title="导入素材">
-      <svg><use href="#i-import"/></svg>
+      <span class="echo-ico" data-ico="import"></span>
     </button>
     <button class="rail-btn" data-hit="#library" data-tab="scene" title="素材库">
-      <svg><use href="#i-image"/></svg>
+      <span class="echo-ico" data-ico="open"></span>
     </button>
     <button class="rail-btn" data-hit="#playBtn" title="播放预览">
-      <svg><use href="#i-play"/></svg>
+      <span class="echo-ico" data-ico="display"></span>
     </button>
     <button class="rail-btn" id="workshopBtn" title="创意工坊 · 预设模板包">
-      <svg><use href="#i-wand"/></svg>
+      <span class="echo-ico" data-ico="template"></span>
     </button>
     <div class="rail-spacer"></div>
-    <button class="rail-btn small" data-hit="#problemsBtn" title="问题清单">
-      <svg><use href="#i-warning"/></svg>
+    <button class="rail-btn small problems-btn clean" id="problemsBtn" title="问题清单" aria-label="问题清单">
+      <svg><use href="#i-echo-warning"/></svg><span class="count">0</span>
     </button>
-    <button class="rail-btn small" data-hit="#settingsBtn" title="设置">
-      <svg><use href="#i-settings"/></svg>
+    <button class="rail-btn small" id="settingsBtn" title="设置" aria-label="设置">
+      <span class="echo-ico" data-ico="setting"></span>
     </button>
-    <button class="rail-btn small" data-hit="#aiBtn" title="AI 助手">
-      <svg><use href="#i-sparkle"/></svg>
+    <button class="rail-btn small" id="aiBtn" title="AI 助手" aria-label="AI 助手">
+      <svg><use href="#i-echo-ai"/></svg>
     </button>
   </nav>
 
@@ -571,7 +609,7 @@
     <div class="seg mode-switch" id="modeSwitch" role="tablist" aria-label="编辑模式">
       <button data-mode="normal" class="active" title="普通模式 · 台词与舞台（1）"><svg aria-hidden="true"><use href="#i-shot"/></svg>普通</button>
       <button data-mode="pro" title="专业模式 · 全轨道与精细参数（2）"><svg aria-hidden="true"><use href="#i-reel"/></svg>专业</button>
-      <button data-mode="avg" title="AVG 模式 · 章节、片段与指令卡（3）"><svg aria-hidden="true"><use href="#i-duet"/></svg>AVG</button>
+      <button data-mode="avg" title="AVG 模式 · 剧本、片段与指令卡（3）"><svg aria-hidden="true"><use href="#i-duet"/></svg>AVG</button>
       <button data-mode="stage" title="演出台 · 图层、关键帧与模板（4）"><svg aria-hidden="true"><use href="#i-kite"/></svg>演出台</button>
     </div>
 
@@ -584,21 +622,14 @@
     <div class="top-actions">
       <button class="icon-btn" id="swNew" data-tip="开始新工程或练习" aria-label="新建或练习"><svg><use href="#i-plus"/></svg></button>
       <button class="icon-btn" id="swSave" data-tip="保存 · Ctrl+S" aria-label="保存"><svg><use href="#i-save"/></svg></button>
-      <button class="icon-btn problems-btn clean" id="problemsBtn" data-tip="问题清单 · F8" aria-label="问题清单">
-        <svg><use href="#i-warning"/></svg><span class="count">0</span>
-      </button>
       <button class="icon-btn" id="historyBtn" data-tip="历史记录" aria-label="历史记录"><svg><use href="#i-clock"/></svg></button>
       <button class="icon-btn" id="undoBtn" data-tip="撤销 Ctrl+Z" aria-label="撤销"><svg><use href="#i-undo"/></svg></button>
       <button class="icon-btn" id="redoBtn" data-tip="重做 Ctrl+Shift+Z" aria-label="重做"><svg><use href="#i-redo"/></svg></button>
       <span class="sep"></span>
-      <button class="ai-btn" id="aiBtn" title="AI 助手：用一句话改戏">
-        <svg><use href="#i-sparkle"/></svg>AI
-      </button>
-      <button class="btn ghost mcp-btn" id="mcpBtn" title="MCP 工具与调试">
+      <button class="btn ghost mcp-btn" id="mcpBtn" title="MCP 工具与调试" aria-label="MCP 工具与调试">
         <span class="dot"></span>MCP
       </button>
-      <button class="btn small ghost" id="swWork" aria-label="工作区布局" title="工作区布局 · 自由分栏、浮动和保存" aria-haspopup="dialog" aria-expanded="false"><svg><use href="#i-panels-top-left"/></svg><span>布局</span></button>
-      <button class="icon-btn" id="settingsBtn" data-tip="设置" aria-label="设置"><svg><use href="#i-settings"/></svg></button>
+      <button class="btn ghost" id="swWork" aria-label="工作区布局" title="工作区布局 · 自由分栏、浮动和保存" aria-haspopup="dialog" aria-expanded="false"><svg><use href="#i-panels-top-left"/></svg><span>布局</span></button>
       <button class="btn primary" id="exportBtn"><svg><use href="#i-export"/></svg>导出</button>
     </div>
 
@@ -612,17 +643,19 @@
   <main class="workspace" id="workspace">
     <aside class="library" id="library">
       <div class="panel-head">
-        <div class="title"><svg><use href="#i-folder"/></svg><span id="libTitle">素材库</span></div>
+        <button class="title" id="libRoot" aria-expanded="true" aria-controls="libTabs"><svg><use href="#i-folder"/></svg><span id="libTitle">素材库</span></button>
         <button class="icon-btn" id="importBtn" data-tip="导入" aria-label="导入素材"><svg><use href="#i-import"/></svg></button>
       </div>
       <div class="lib-tabs" id="libTabs">
-        <button class="lib-tab active" data-tab="cast"><svg><use href="#i-user"/></svg>角色</button>
+        <button class="lib-tab active" data-tab="cast"><svg><use href="#i-user"/></svg>角色立绘</button>
         <button class="lib-tab" data-tab="scene"><svg><use href="#i-image"/></svg>场景</button>
         <button class="lib-tab" data-tab="audio"><svg><use href="#i-music"/></svg>声音</button>
+        <button class="lib-tab" data-tab="video"><svg><use href="#i-film"/></svg>视频</button>
         <button class="lib-tab" data-tab="style"><svg><use href="#i-wand"/></svg>风格</button>
         <button class="lib-tab" data-tab="layers"><svg><use href="#i-layers"/></svg>图层</button>
       </div>
       <div class="lib-body panel-scroll" id="libBody"></div>
+      <div id="libEffects" hidden></div>
       <div class="lib-foot" id="libFoot"></div>
     </aside>
 
@@ -636,11 +669,16 @@
           </div>
           <div class="stage-badge"><b id="badgeTime">00:00.00</b><span><span class="sep">/</span> <span id="badgeFps">30</span> fps</span></div>
           <div class="stage-tools">
+            <button class="icon-btn" id="coordsBtn" data-tip="坐标 · 显示原始锚点、实际边界和文字区域" aria-label="坐标可视化" aria-pressed="true"><svg><use href="#i-crosshair"/></svg></button>
+            <button class="icon-btn" id="inspectBtn" data-tip="构图检查 · 只提示问题，不擅自修改坐标" aria-label="构图检查" aria-pressed="false"><svg><use href="#i-list-checks"/></svg><span class="tool-badge" id="inspectCount" hidden>0</span></button>
+            <button class="icon-btn" id="stageSnapBtn" data-tip="智能吸附 · 拖动时对齐中心线、边缘和对象；按住 Alt 临时关闭" aria-label="智能吸附" aria-pressed="true"><svg><use href="#i-magnet"/></svg></button>
+            <button class="icon-btn" id="popoutBtn" data-tip="副屏工作区 · 把预览和时间轴放到第二显示器" aria-label="副屏浮动工作区"><svg><use href="#i-monitor"/></svg></button>
+            <span class="divider vert"></span>
             <button class="icon-btn" id="gridBtn" data-tip="构图网格 G" aria-label="构图网格"><svg><use href="#i-grid"/></svg></button>
             <button class="icon-btn" id="safeBtn" data-tip="安全区" aria-label="安全区"><svg><use href="#i-safe"/></svg></button>
             <button class="icon-btn" id="subtitleBtn" data-tip="字幕烧录" aria-label="字幕烧录"><svg><use href="#i-subtitles"/></svg></button>
             <span class="divider vert"></span>
-            <span class="chip" id="fitChip" title="适应窗口">96%</span>
+            <button type="button" class="chip" id="fitChip" title="适应窗口">适应</button>
             <button class="icon-btn" id="fullscreenBtn" data-tip="专注预览 F" aria-label="专注预览"><svg><use href="#i-fullscreen"/></svg></button>
           </div>
         </div>
@@ -667,7 +705,7 @@
       </div>
 
       <!-- 专业模式快捷演出条：常用效果一键插入到当前台词后 -->
-      <div class="pro-quickbar" id="proQuick" aria-label="快捷演出"></div>
+      <div class="pro-quickbar" id="proQuick" aria-label="专业视图"></div>
 
       <div class="script-dock" id="scriptDock">
         <div class="dock-resizer" id="dockResizer"></div>
@@ -693,6 +731,7 @@
               </div>
               <button class="icon-btn" id="filterToggle" data-tip="只看有问题的行"><svg><use href="#i-warning"/></svg></button>
             </div>
+            <div class="line-conflict-banner" id="lineConflictBanner" hidden></div>
             <div class="script-list" id="scriptList"></div>
           </div>
           <div class="code-wrap" id="codeView" hidden>
@@ -706,6 +745,7 @@
       </div>
 
       <div class="transport" id="transport">
+        <button id="leavePreview" class="btn small" hidden>退出预览 · Esc</button>
         <button class="play-btn" id="playBtn" aria-label="播放"><svg><use href="#i-play"/></svg></button>
         <div class="transport-btns">
           <button class="icon-btn" id="prevBtn" data-tip="上一句 (↑)" aria-label="上一句"><svg><use href="#i-prev"/></svg></button>
@@ -739,14 +779,16 @@
             <button data-tl="normal" class="active">普通</button>
             <button data-tl="pro">全轨道</button>
           </div>
+          <button class="btn small ghost" id="tlSequence">总剪辑台</button>
+          <button class="btn small ghost" id="tlSequenceScope" hidden>收起剧本</button>
+          <select id="tlFilter" aria-label="时间轴轨道筛选" class="btn small ghost"><option value="">全部轨道</option><option value="main,dialog,voice">对白配音</option><option value="cast,location,bg">角色与常驻</option><option value="event,video,global.video,global.marker">演出视频</option><option value="audio,voice,global.music,global.subtitle">声音字幕</option></select>
+          <select id="tlLayerMode" aria-label="图层轨道显示方式" class="btn small ghost" title="图层轨道：全部 / 隐藏常驻辅助层 / 只看某一层" hidden><option value="all">全部图层</option><option value="hide">隐藏辅助层</option></select>
           <input id="tlJump" type="text" autocomplete="off" placeholder="时间 / 行 / 搜索" aria-label="定位时间、行或对白" title="输入 02:15、00:02:15:12、#48、150f 或台词、角色、地点、待配音。Enter 下一处，Shift + Enter 上一处">
           <button class="btn small ghost" id="tlFocus" title="将选中片段放大到窗口">选段</button>
           <div class="tl-tools">
             <button class="icon-btn" id="snapBtn" data-tip="吸附" aria-label="吸附"><svg><use href="#i-pin"/></svg></button>
             <button class="icon-btn" id="rippleBtn" data-tip="波纹编辑" aria-label="波纹编辑"><svg><use href="#i-arrow-down"/></svg></button>
             <span class="divider vert"></span>
-            <button class="btn small ghost" id="tlAddTrack" title="新建一条并行轨道"><svg><use href="#i-plus"/></svg>加轨道</button>
-            <button class="btn small ghost" id="tlAddVideo" title="插入背景、整屏或画中画视频"><svg><use href="#i-film"/></svg>加视频</button>
             <button class="icon-btn" id="tlZoomOut" data-tip="缩小" aria-label="时间轴缩小"><svg><use href="#i-zoom-out"/></svg></button>
             <div class="tl-zoom"><input type="range" id="tlZoom" aria-label="每秒像素数" min="0.001" max="220" step="any" value="64"><span class="v" id="tlZoomVal">64</span></div>
             <button class="icon-btn" id="tlZoomIn" data-tip="放大" aria-label="时间轴放大"><svg><use href="#i-zoom-in"/></svg></button>
@@ -822,7 +864,6 @@
   <section id="avgBlocks"></section>
   <aside id="avgPreview"></aside>
   <aside id="avgInspector"></aside>
-  <div id="avgTimeline"></div>
 </div>
 
 <!-- 演出台：效果库 / 预览 / 参数 / 我的预设与指令（内容由 js/perf-stage.js 按内核给的目录画出来） -->
@@ -845,25 +886,47 @@
 <div id="cmdkRoot"></div>
 <div id="auxRoot"></div>
 
+<script src="js/shared/utils.js"></script>
+<script src="js/shared/script-card.js"></script>
+<script src="js/infra/http.js"></script>
 <script src="js/core.js"></script>
+<script src="js/gpu-mode.js"></script>
+<script src="js/echo-order.js"></script>
+<script src="js/kernel-rules.js"></script>
 <!-- 浏览器外壳拦截：尽早挂上，挡掉刷新/开发者工具/拖文件导航；业务快捷键靠 defaultPrevented 让路 -->
 <script src="js/native-chrome.js"></script>
+<script src="js/domain/command-languages.js"></script>
 <script src="js/command-zh.js"></script>
 <script src="js/frame-layout.js"></script>
+<script src="js/domain/stage-math.js"></script>
+<script src="js/features/stage/background-painters.js"></script>
+<script src="js/features/stage/bubble-geometry.js"></script>
+<script src="js/domain/sound-magic.js"></script>
 <script src="js/stage.js"></script>
+<script src="js/stage-pro.js"></script>
+<script src="js/sequences.js"></script>
+<script src="js/features/timeline/library-drop.js"></script>
+<script src="js/video-library.js"></script>
 <script src="js/timeline.js"></script>
 <script src="js/editor.js"></script>
 <script src="js/panels.js"></script>
 <script src="js/preferences.js"></script>
 <script src="js/dialogs.js"></script>
+<script src="js/sound-studio.js"></script>
 <script src="js/updater.js"></script>
 <script src="js/dubbing.js"></script>
 <script src="js/char-stage.js"></script>
 <script src="js/global-search.js"></script>
+<script src="js/project-home.js"></script>
 <script src="js/main.js"></script>
 <script src="js/rgl-editor.js"></script>
 <script src="js/diff-batch.js"></script>
 <script src="js/voices.js"></script>
+<script src="js/domain/media-codec.js"></script>
+<script src="js/domain/canvas-fit.js"></script>
+<script src="js/features/echo-normal/ipw-geometry.js"></script>
+<script src="js/features/echo-normal/media-ops.js"></script>
+<script src="js/features/echo-normal/char-ops.js"></script>
 <script src="js/echo-normal.js"></script>
 <script src="js/ai-remote.js"></script>
 <script src="js/ui-gallery.js"></script>

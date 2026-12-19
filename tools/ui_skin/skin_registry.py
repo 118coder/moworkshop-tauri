@@ -119,7 +119,7 @@ window.MOW_SKINS = {
 };
 
 /* 启动引导：在首帧画出来之前，把皮肤和明暗挂到 <html> 上，并把皮肤样式表指到对应文件夹。
-   优先级：网址参数 ?skin= &theme=  >  上次的选择  >  默认皮肤 / 深色 */
+   优先级：网址参数 ?skin= &theme=  >  上次的选择  >  默认皮肤 / 跟随系统 */
 (function () {
   var reg = window.MOW_SKINS;
   if (!reg) return;
@@ -130,7 +130,7 @@ window.MOW_SKINS = {
   (reg.skins || []).forEach(function (s) { byId[s.id] = s; });
   var id = (q && q.get('skin')) || saved('mw.skin') || reg.default;
   if (!byId[id]) id = reg.default;
-  var pref = (q && q.get('theme')) || saved('mw.theme') || 'dark';
+  var pref = (q && q.get('theme')) || saved('mw.theme') || 'auto';
   if (pref !== 'auto' && pref !== 'light' && pref !== 'dark') pref = 'auto';
   var schemes = (byId[id] && byId[id].schemes) || ['light'];
   var resolved = pref === 'auto'

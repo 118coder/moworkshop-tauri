@@ -937,6 +937,7 @@ mod tests {
             frontend: root.clone(),
             projects: root.clone(),
             last: Default::default(),
+            preview: Default::default(),
             current_root: Default::default(),
             asset_roots: Default::default(),
             source_files: Default::default(),

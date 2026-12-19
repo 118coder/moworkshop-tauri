@@ -306,6 +306,36 @@ body[data-mode="pro"] #scriptDock {
   min-height: 34px;
 }
 
+/* 专业模式剧本区：改用 AVG 卡片式布局（隐藏旧行号槽/竖条/头像，改由卡片头部承载） */
+body[data-mode="pro"] #scriptList {
+  padding: 8px 8px 24px;
+}
+body[data-mode="pro"] #scriptList .srow:not(.chapter) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 8px;
+  padding: 10px 10px 10px 12px;
+  min-height: 0;
+}
+body[data-mode="pro"] #scriptList .srow.cmd:not(.chapter) {
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+}
+body[data-mode="pro"] #scriptList .srow:not(.chapter) .srow-gutter,
+body[data-mode="pro"] #scriptList .srow:not(.chapter) .srow-rail,
+body[data-mode="pro"] #scriptList .srow:not(.chapter) .srow-avatar,
+body[data-mode="pro"] #scriptList .srow.blank > div {
+  display: none;
+}
+body[data-mode="pro"] #scriptList .srow.cmd:not(.chapter) .cmd-icon {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+body[data-mode="pro"] #scriptList .srow.blank {
+  min-height: 8px;
+  padding: 2px 12px;
+}
+
 .srow-gutter {
   text-align: right;
   padding-top: 5px;
@@ -920,4 +950,16 @@ body[data-mode="pro"] #scriptDock {
   margin-left: auto;
 }
 
+}
+
+@layer structure {
+.line-conflict-banner { padding:8px 10px; max-height:45%; overflow:auto; flex-shrink:0 }
+.line-conflict-head { display:grid; gap:3px; margin-bottom:6px }
+.line-conflict-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(110px,160px) auto auto; gap:6px; align-items:center; padding:5px 0 }
+.line-conflict-info { display:grid; gap:3px; min-width:0 }
+.line-conflict-info code { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+@media(max-width:720px) {
+  .line-conflict-row { grid-template-columns:minmax(0,1fr) auto auto }
+  .line-conflict-row select { grid-column:1/-1; grid-row:2 }
+}
 }
