@@ -430,5 +430,13 @@ ok("首页最近项目按工程归并：.rgpj 一行、本地副本并入、纯�
                                                     "?.base===slot.base", "rows,slotName,slotParts"))
    and "首页最近项目按工程归并" in read(ROOT / "tools" / "test_system_containers.py"))
 
+# ---- 契约 14：预览从任意句/跳转开始，BGM 按时间轴对齐且复用同一 <audio> ----
+ok("预览不把 BGM 从头重播：按 BGM 生效帧对齐偏移、循环取模、同址复用 <audio>",
+   all(x in stage_js for x in ("function bgmRunStart(", "function bgmOffsetAt(", "function seekBgm(",
+                               "ev.kind !== 'bgm'", "seconds % d", "bgmSrc === url", "releaseBgm()"))
+   and "seekBgm(bgmAudio,bgmOffsetAt(music,frame))" in stage_js
+   and "audio = new Audio(url)" in stage_js
+   and "test_bgm_preview_alignment" in read(ROOT / "tools" / "test_editor_fixes.py"))
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
