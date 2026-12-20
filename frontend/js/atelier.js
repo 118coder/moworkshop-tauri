@@ -90,7 +90,7 @@
     const b=$('#swOrigin');if(!S.doc||!b)return;
     const num=MW.Composer?.linkedLine&&MW.Composer.active?MW.Composer.linkedLine:S.selection.line;
     const list=MW.lines();let chapter='开场';for(let i=0;i<num;i++){const m=list[i]?.match(/^\s*#s\s*(.+)$/i);if(m)chapter=m[1];}
-    const raw=MW.getLine(num);const text=raw.includes('<compose>:')?'演出 · '+raw.split('<compose>:')[1].split('|')[0]:MW.CommandZh.show(raw.replace(/^\[[^\]]+\](?:<[^>]*>)?[:：]/,'')).slice(0,34);
+    const raw=MW.getLine(num);const text=raw.includes('<compose>:')?'演出 · '+((MW.ShowSyntax?.composeInfo(raw)?.name)||''):MW.CommandZh.show(raw.replace(/^\[[^\]]+\](?:<[^>]*>)?[:：]/,'')).slice(0,34);
     b.textContent=isDraft()?'独立草稿 · 尚未写入此行':`${chapter.slice(0,19)} · ${num?`第 ${num} 行`:'未选中'}${text?' · '+text:''}`;
     b.title=(isDraft()?'独立草稿，尚未写入此行。':'')+'点此回到来源：'+(num||1)+' · '+text;b.onclick=()=>locate(num);
   }

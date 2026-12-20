@@ -46,7 +46,7 @@ def test(page, url, mock_ai):
     page.select_option('#setCommandLang', 'ja')
     page.wait_for_function("MW.CommandZh.language()==='ja'")
     assert '日本語' in (page.locator('#commandLanguage').text_content() or '')
-    assert page.evaluate("MW.CommandZh.show('<interactive>:mode=turn,weaken=dim')") == '<インタラクティブ>:モード=二人交互,弱体化=暗転'
+    assert page.evaluate("MW.CommandZh.show('<interactive:turn>:weaken=dim')") == '<インタラクティブ:二人交互>:弱体化=暗転'
     page.evaluate("MW.Dialogs.close()")
     page.locator('#commandLanguage').click()
     page.wait_for_function("MW.CommandZh.language()==='raw'")
@@ -63,7 +63,7 @@ def test(page, url, mock_ai):
 
     # ---- 多语言语法高亮同色 ----
     assert page.evaluate("typeof MW.RGLEditor?.highlightLine==='function'")
-    for src in ['<set:inline_method_apply>:animation', '<interactive>:mode=turn,weaken=dim', '<interactive:host>:host=甲,major=left', '<interactive:off>:', '<particle>:snow_m,amount=110']:
+    for src in ['<set:inline_method_apply>:animation', '<interactive:turn>:weaken=dim', '<interactive:host>:host=甲,major=left', '<interactive:off>:', '<fx:particle.snow_m>:time=(0,0),amount=(110,110)']:
         seqs = {}
         for lang in ['raw', 'zh-CN', 'zh-TW', 'ja', 'ko']:
             out = page.evaluate("""({lang,src})=>{
@@ -100,8 +100,8 @@ def test(page, url, mock_ai):
     first = page.locator('#avgBlocks .avg-blk').first
     first.hover()
     first.locator('[data-avg-card-act="more"]').click()
-    page.wait_for_selector('#avgMenu')
-    assert page.locator('#avgMenu button').count() >= 6
+    page.wait_for_selector('#ctxRoot .ctx-menu .ctx-item')
+    assert page.locator('#ctxRoot .ctx-menu .ctx-item').count() >= 6
     page.keyboard.press('Escape')
     page.wait_for_timeout(150)
     print('PASS AVG 卡片上移/下移/更多菜单')
@@ -281,12 +281,15 @@ def test(page, url, mock_ai):
     top = page.locator('#rglPopup button').all_text_contents()
     assert '互动' in top and '全局变声' in top and '节奏音' in top, top
     assert not any(t.startswith('互动·') or t.startswith('节奏音 ·') or t.startswith('全局变声 ·') for t in top), top
+    assert not any('注释写法' in t for t in top), top
+    assert not any(t in ('镜头', '粒子', '幕布', '转场', '立绘动作', '天气', '道具') for t in top), top
+    assert '特效' in top and '标题' not in top and '视频' not in top, top
     page.locator('#rglPopup button').filter(has_text='互动').click()
     page.wait_for_timeout(120)
     page.keyboard.press('Tab')
     page.wait_for_selector('#rglPopup:not([hidden])')
     sub = page.locator('#rglPopup button').all_text_contents()
-    assert sub == ['双人交替', '三人交替', '四人交替', '五人交替', '主角模式', '镜像翻转', '立绘退场', '互动设置', '退出互动模式'], sub
+    assert sub == ['双人交替', '三人交替', '四人交替', '五人交替', '六人交替', '七人交替', '八人交替', '九人交替', '十人交替', '主角模式', '镜像翻转', '立绘退场', '互动设置', '退出互动模式'], sub
     page.locator('#rglPopup button').filter(has_text='主角模式').click()
     page.wait_for_timeout(150)
     last_line = "()=>document.querySelector('#rglInput').value.split(String.fromCharCode(10)).at(-1)"

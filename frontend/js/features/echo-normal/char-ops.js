@@ -132,8 +132,47 @@
       else if (p[name]) delete p[name][subtype || 'default'];
       return true;
     }
+    const STD_COLS = ['Name', 'Subtype', 'Animation', 'Bubble', 'Voice', 'SpeechRate', 'PitchRate'];
+    /** 自定义列：与回声工坊角色表一致，新增列所有行填 'init'，删除列整列移除。 */
+    function addCustomColumn(colname) {
+      const name = String(colname == null ? '' : colname).trim();
+      if (!name) return { ok: false, error: '请输入自定义列名' };
+      if (/[\t\r\n]/.test(name)) return { ok: false, error: '列名不能包含制表符或换行' };
+      const lines = charTableLines();
+      const head = ensureCharHead(lines);
+      if (STD_COLS.includes(name) || head.includes(name)) return { ok: false, error: '这个列名已经使用过了！' };
+      head.push(name);
+      lines[0] = head.join('\t');
+      for (let i = 1; i < lines.length; i++) {
+        const c = lines[i].split('\t');
+        while (c.length < head.length - 1) c.push('');
+        c.push('init');
+        lines[i] = c.join('\t');
+      }
+      if (MW.mark) MW.mark('新增自定义列');
+      commitChars(lines);
+      return { ok: true, column: name };
+    }
+    function deleteCustomColumn(colname) {
+      const name = String(colname == null ? '' : colname).trim();
+      const lines = charTableLines();
+      if (!lines.length) return { ok: false, error: '角色表为空' };
+      const head = lines[0].split('\t').map((h) => h.trim());
+      if (STD_COLS.includes(name)) return { ok: false, error: '固定列不能删除' };
+      const ci = head.indexOf(name);
+      if (ci < 0) return { ok: false, error: '没有这个自定义列' };
+      const out = [head.filter((_, i) => i !== ci).join('\t')];
+      for (let i = 1; i < lines.length; i++) {
+        const c = lines[i].split('\t');
+        c.splice(ci, 1);
+        out.push(c.join('\t'));
+      }
+      if (MW.mark) MW.mark('删除自定义列');
+      commitChars(out);
+      return { ok: true, column: name };
+    }
 
-    return { charTableLines, charTableHead, commitChars, charRowIndex, ensureCharHead, setCharCell, addChar, addDiff, deleteCharOrDiff };
+    return { charTableLines, charTableHead, commitChars, charRowIndex, ensureCharHead, setCharCell, addChar, addDiff, deleteCharOrDiff, addCustomColumn, deleteCustomColumn };
   }
 
   MW.Features.EchoNormal.createCharOps = createCharOps;

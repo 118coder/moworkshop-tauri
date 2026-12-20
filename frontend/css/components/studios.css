@@ -33,6 +33,8 @@ body[data-mode="pro"] .clip {border-radius:var(--r-1);font-size:var(--fs-2)}
 body[data-mode="pro"] .lane-label {font-weight:var(--fw-medium)}
 body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk .blk-text {background:transparent;border-color:transparent;color:var(--fg-1);font-size:var(--fs-3)}
 body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk .blk-text:focus {background:var(--bg-surface);border-color:var(--accent)}
+body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk .blk-rich {color:var(--fg-1);line-height:1.65;border:1px solid transparent;border-radius:var(--r-2);background:transparent}
+body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk .blk-rich:hover {border-color:var(--line-1);background:var(--bg-surface)}
 body[data-mode="avg"] #avgStudio #avgBlocks .avg-block-list,#perfLib .pf-list {background:var(--bg-app)}
 #avgStudio .avg-fr.selected,#avgStudio .avg-tab.active {background:var(--accent-soft);color:var(--accent-ink)}
 #avgStudio .avg-toolbar [data-avg-act="insert"],#perfLib .pf-group.active {background:var(--accent);color:var(--fg-on-accent)}

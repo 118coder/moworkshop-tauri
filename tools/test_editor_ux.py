@@ -241,7 +241,8 @@ def timeline_layer_modes(page):
 
     # 刷新后从 localStorage 恢复只看 Am1
     page.reload(wait_until='networkidle')
-    page.wait_for_selector('#coordsBtn')
+    page.wait_for_function("()=>window.MW?.S?.ready===true && !!MW.S.tl && !MW.S.ui.compileBusy", timeout=15000)
+    page.evaluate("async()=>{if(MW.S.mode!=='pro')await MW.setMode('pro');}")
     page.evaluate(LAYER_PROJECT_JS)
     idle(page)
     page.evaluate("async()=>{await MW.setMode('pro');}")
@@ -293,7 +294,8 @@ def run():
                 page.on('pageerror', lambda e: errors.append(str(e)))
                 page.set_default_timeout(9000)
                 page.goto(url, wait_until='networkidle')
-                page.wait_for_selector('#coordsBtn')
+                page.wait_for_function("()=>window.MW?.S?.ready===true && !!MW.S.tl && !MW.S.ui.compileBusy", timeout=15000)
+                page.evaluate("async()=>{if(MW.S.mode!=='pro')await MW.setMode('pro');}")
                 page.evaluate("()=>{MW.Skin.use('echo',{save:false});MW.Skin.setTheme('light');}")
                 canvas_fit_cover_and_restore(page)
                 page.evaluate(LAYER_PROJECT_JS)

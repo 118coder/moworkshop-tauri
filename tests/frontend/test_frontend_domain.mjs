@@ -15,8 +15,10 @@ for (const file of [
   'frontend/js/domain/media-codec.js',
   'frontend/js/domain/canvas-fit.js',
   'frontend/js/domain/stage-math.js',
+  'frontend/js/domain/sound-syntax.js',
   'frontend/js/domain/sound-magic.js',
   'frontend/js/domain/command-languages.js',
+  'frontend/js/domain/show-syntax.js',
 ]) {
   vm.runInNewContext(readFileSync(new URL(file, root), 'utf8'), sandbox, { filename: file });
 }
@@ -200,14 +202,66 @@ ok('sound magic: builtin audio blobs and rule parsing', () => {
   const fx = M.parse('# 音效魔术:机器人 强度=80 回声=20');
   assert.equal(fx.name, '机器人'); assert.equal(fx.mix, 80); assert.equal(fx.echo, 20);
   assert.equal(M.parse('# 音效魔术:机械人').name, '机器人');
-  const beat = M.parse('# 节奏音:哒哒哒 每=3 首=2 模式=替换');
+  const beat = M.parse('# 节奏音:哒哒哒 每几轮播放一次节奏音=3 从第几句开始=2 模式=替换');
   assert.equal(beat.every, 3); assert.equal(beat.first, 2); assert.equal(beat.mode, '替换');
+  const legacyBeat = M.parse('# 节奏音:哒哒哒 每=3 首=2 模式=替换');
+  assert.equal(legacyBeat.every, 3); assert.equal(legacyBeat.first, 2); assert.equal(legacyBeat.mode, '替换');
   assert.equal(M.hit(beat, 2), true); assert.equal(M.hit(beat, 5), true); assert.equal(M.hit(beat, 4), false);
-  const rows = M.plan('<全局:节奏音=哒哒哒 每=2 首=2 模式=替换>\n[甲]:一\n[甲]:二\n# 节奏音:关闭\n[甲]:三',
+  const rows = M.plan('<全局:节奏音=哒哒哒 每几轮播放一次节奏音=2 从第几句开始=2 模式=替换>\n[甲]:一\n[甲]:二\n# 节奏音:关闭\n[甲]:三',
     { segments: [2, 3, 5].map((line) => ({ line, dialogue: {}, frames: 10 })) });
   assert.equal(rows.get(3).ordinal, 2);
   assert.equal(rows.get(5).beat.name, '关闭');
   assert.equal(M.generated({ beat, asset: true, builtin: 'sfx:door' }), true);
+});
+
+ok('sound random typing pool: max 5 / deterministic selection / five languages', () => {
+  const M = MW.SoundMagic, S = MW.SoundSyntax;
+  const line = '# 节奏音:随机打字音(森林语,木鱼,哒哒哒) 每几轮播放一次节奏音=2 从第几句开始=1 模式=叠加';
+  const r = M.parse(line);
+  assert.ok(r);
+  assert.deepEqual(plain(r.pool), ['森林语', '木鱼', '哒哒哒']);
+  assert.equal(r.name, '随机打字音(森林语,木鱼,哒哒哒)');
+  assert.equal(r.every, 2); assert.equal(r.first, 1); assert.equal(r.mode, '叠加');
+  assert.equal(M.format(r), '# 节奏音:随机打字音(森林语,木鱼,哒哒哒) 每几轮播放一次节奏音=2 从第几句开始=1 间距=102 音高=0 音量=62 模式=叠加');
+  assert.equal(M.short(r), '随机打字音(森林语,木鱼,哒哒哒) 每几轮播放一次节奏音=2 从第几句开始=1 模式=叠加');
+  assert.equal(M.parse('# 节奏音:随机打字音(森林语,木鱼,哒哒哒,风铃,水滴,机械键盘)'), null);
+  assert.equal(M.parse('# 节奏音:随机打字音()'), null);
+  assert.equal(M.parse('# 节奏音:随机打字音(不存在的声音)'), null);
+  assert.equal(M.parse('# 节奏音:随机打字音(关闭,森林语)'), null);
+  const rows = M.plan('<全局:节奏音=随机打字音(森林语,木鱼) 每几轮播放一次节奏音=2 从第几句开始=1 模式=叠加>\n[甲]:一\n[甲]:二\n[甲]:三',
+    { segments: [2, 3, 4].map((line) => ({ line, dialogue: {}, frames: 10 })) });
+  assert.deepEqual(plain(rows.get(2).beat.pool), ['森林语', '木鱼']);
+  assert.equal(M.pickPool(['森林语', '木鱼'], '1:1:1:2'), M.pickPool(['森林语', '木鱼'], '1:1:1:2'));
+  const picks = new Set(Array.from({ length: 40 }, (_, line) => M.pickPool(['森林语', '木鱼'], `${line}:1:1:2`)));
+  assert.equal(picks.size, 2);
+  assert.ok([...picks].every((name) => ['森林语', '木鱼'].includes(name)));
+  // 每句都响（every=1 first=1）时连续句也应能分散到池里的两个音效。
+  const seq = new Set(Array.from({ length: 12 }, (_, i) => M.pickPool(['森林语', '木鱼'], `${i + 2}:${i + 1}:1:1`)));
+  assert.equal(seq.size, 2, [...seq].join(','));
+  MW.plain = (v) => v;
+  MW.dialogueText = (d) => ({ text: d.text || '测试台词' });
+  const heard = new Set();
+  for (let segLine = 1; segLine <= 40; segLine++) {
+    const out = M.arrange({ line: segLine, dialogue: { text: '测试台词' } }, [], { beat: M.parse('# 节奏音:随机打字音(森林语,木鱼)'), fx: null, ordinal: 1 });
+    const tr = out.find((t) => t.kind === 'beat');
+    assert.ok(tr);
+    assert.equal(tr.name, tr.magic.beat.name);
+    assert.ok(['森林语', '木鱼'].includes(tr.name));
+    heard.add(tr.name);
+  }
+  assert.equal(heard.size, 2);
+  const zh = '<全局:节奏音=随机打字音(森林语,木鱼) 每几轮播放一次节奏音=2 从第几句开始=1 模式=叠加>';
+  const expect = {
+    'zh-CN': zh,
+    'zh-TW': '<全域:節奏音=隨機打字音(森林語,木魚) 每幾輪播放一次節奏音=2 從第幾句開始=1 模式=疊加>',
+    ja: '<グローバル:リズム音=ランダムタイプ音(森の言葉,木魚) 何回ごとにリズム音を再生=2 何句目から=1 モード=重ね>',
+    ko: '<전역:리듬음=랜덤타자음(숲의말,목어) 몇주기마다리듬음재생=2 몇번째문장부터=1 모드=겹치기>',
+    en: '<global:beat=random(forest,woodfish) every=2 first=1 mode=overlay>',
+  };
+  for (const [lang, want] of Object.entries(expect)) {
+    assert.equal(S.translateLine(zh, lang), want, lang + ' 随机打字音显示');
+    assert.equal(S.translateLine(want, 'zh-CN'), zh, lang + ' 随机打字音回译');
+  }
 });
 
 ok('command languages: five mapping modes and bidirectional lookup', () => {
@@ -235,4 +289,51 @@ ok('command languages: five mapping modes and bidirectional lookup', () => {
   }
 });
 
-console.log(`\n${passed} passes`);
+ok('show syntax: named tuples / body state / action lookup for unified effects', () => {
+  MW.S = { perfCatalog: { groups: [{ id: 'flash', name: '瞬时特效' }], effects: [
+    { id: 'fx.flash', group: 'flash', tag: 'fx', kind: 'flash', name: '闪白', timing: 'timed', defaultDur: 24,
+      macroParams: [{ key: 'color', name: '颜色', type: 'color', default: '#fff8ea' }, { key: 'dur', name: '时长', type: 'int', default: '24' }],
+      params: [{ key: 'amount', name: '强度', type: 'float', default: '0.9' }] },
+    { id: 'fx.film', group: 'lens', tag: 'fx', kind: 'film', name: '老电影', timing: 'persist', defaultDur: 0,
+      macroParams: [{ key: 'amount', name: '强度', type: 'float', default: '0.7' }], params: [] },
+    { id: 'fx.clear', group: 'flash', tag: 'fx', kind: 'clear', name: '清除画面效果', timing: 'instant', defaultDur: 1,
+      macroParams: [], params: [] },
+  ] } };
+  const S = MW.ShowSyntax;
+  assert.equal(S.effects().length, 12);
+  const flash = S.find('fx.flash');
+  assert.equal(S.primary(flash).key, 'amount');
+  assert.equal(S.timeParam(flash), 'dur');
+  // 命名元组：时间=..., 强度=...
+  const named = S.parseEntries(flash, 'time=(0,24),amount=(0.9,0.5),color=#ff0000');
+  assert.equal(named.error, '');
+  assert.deepEqual(plain(named.time.vals), ['0', '24']);
+  assert.deepEqual(plain(named.value.vals), ['0.9', '0.5']);
+  assert.equal(named.extras.length, 1);
+  assert.equal(named.extras[0].key, 'color');
+  // 裸元组与旧标签写法不再接受
+  assert.ok(S.parseBody(flash, '(0,24),(0.9,0.5),color=#ff0000').error);
+  assert.ok(S.parseBody(flash, '(0,24),(0.9,0.5),#ff0000').error);
+  const rain = S.find('weather.rain'), prop = S.find('prop.show');
+  assert.equal(S.primary(rain).key, 'amount');
+  assert.equal(S.parseEntries(rain, 'amount=(0.35,0.35)').error, '');
+  const shownProp = S.parseEntries(prop, 'name=怀表,pos=(1268,612)');
+  assert.equal(shownProp.error, '');
+  assert.equal(S.bodyState(prop, '').stage, 'extra');
+  assert.ok(S.composeInfo('<compose>:name=夜雨,time=(0,120),data={}'));
+  assert.equal(S.bodyState(flash, '').stage, 'time');
+  assert.equal(S.bodyState(flash, 'time=(0,24)').stage, 'value');
+  assert.equal(S.bodyState(flash, 'time=(0,24),amount=(0.9,0.9)').stage, 'extra');
+  assert.equal(S.bodyState(flash, 'time=(0,24),amount=(0.9,0.9),color=').stage, 'extra_value');
+  assert.equal(S.bodyState(flash, 'time=(0,24),amount=(0.9,0.9),color=').key, 'color');
+  assert.equal(S.bodyState(S.find('fx.film'), '').stage, 'value');
+  assert.equal(S.bodyState(S.find('fx.clear'), '').stage, 'extra');
+  assert.equal(S.isTimeKey('time'), true);
+  assert.equal(S.isTimeKey('时间'), true);
+  assert.equal(S.resolveActionToken('闪白', 'zh-CN').id, 'fx.flash');
+  assert.equal(S.resolveActionToken('fx.flash', 'zh-CN').id, 'fx.flash');
+  assert.equal(S.displayName(flash, 'zh-CN'), '闪白');
+});
+
+console.log(`
+${passed} passes`);

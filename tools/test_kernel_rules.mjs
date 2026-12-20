@@ -9,13 +9,13 @@ const style=call('textStyle',{type:'StrokeText',args:{edge_color:[0,0,0,255],edg
 assert.equal(call('textStyle',{type:'RichText',args:{}}).strokeWidth,0);assert.equal(call('textStyle',{type:'StrokeText',args:{edge_width:0}}).strokeWidth,0);
 for(const [projection,dx,dy] of [['NE',3,-3],['SW',-3,3],['C',0,0]]){const s=call('textStyle',{type:'StrokeText',args:{projection,edge_width:3}});assert.equal(s.dx,dx);assert.equal(s.dy,dy);}
 const spans=call('richText',{text:'[b]粗[/b][i]斜[/i][u]线[/u][x]删[/x][fg:#ff0000]红[/fg][bg:#123456]底[/bg][fs:60]大[/fs][a]原'});for(const [text,field,value] of [['粗','bold',true],['斜','italic',true],['线','underline',true],['删','strike',true],['红','fg','#ff0000'],['底','bg','#123456'],['大','fs',60],['原','bold',false]])assert.equal(spans.find(s=>s.text===text)?.[field],value);
-const doc=call('decode',{line:'<compose>:测试|20|'+JSON.stringify({版本:2,帧率:30,未知:{保留:1},图层:[{编号:1,类型:'文字',入点:0,出点:20,关键帧:[[0,0,0,100,0,100,'匀速'],[19,100,0,100,0,100,'保持']]}]})});
+const doc=call('decode',{line:'<compose>:name=测试,time=(0,20),data='+JSON.stringify({版本:2,帧率:30,未知:{保留:1},图层:[{编号:1,类型:'文字',入点:0,出点:20,关键帧:[[0,0,0,100,0,100,'匀速'],[19,100,0,100,0,100,'保持']]}]})});
 assert.deepEqual(call('decode',{line:call('encode',{doc})}),doc);
 for(const op of ['retimeRegion'])assert.throws(()=>call(op,{doc,n:10,a:12,b:8,mode:'stretch'}));
 const cycle=[{id:1,type:'组合',parent:2},{id:2,type:'组合',parent:1}];assert.throws(()=>call('validateGroups',{layers:cycle}));
-assert.throws(()=>call('decode',{line:'<compose>:错误|12|{"版本":9,"图层":[]}'}));
+assert.throws(()=>call('decode',{line:'<compose>:name=错误,time=(0,12),data={"版本":9,"图层":[]}'}));
 assert.throws(()=>call('frame',{n:0,value:1}));assert.throws(()=>call('finite',{value:2,lo:10,hi:0}));
-assert.equal(call('decode',{line:'<compose>:兼容数字|12|{"版本":2.0,"图层":[{"编号":1.0,"类型":"文字","关键帧":[[0,960,540]]}]}'}).layers[0].id,1);
+assert.equal(call('decode',{line:'<compose>:name=兼容数字,time=(0,12),data={"版本":2.0,"图层":[{"编号":1.0,"类型":"文字","关键帧":[[0,960,540]]}]}'}).layers[0].id,1);
 assert.ok(call('richText',{text:'前[heart]后',glyphs:{heart:'icon.png'}}).some(s=>s.icon==='icon.png'));
 for(const name of call('catalog').easings)for(const p of [0,.01,.2,.5,.8,.99,1])assert.ok(Math.abs(MW.Rules.ease(name,p)-call('ease',{name,p}))<1e-12);
 const golden=JSON.parse(fs.readFileSync(new URL('./fixtures/easing_contract.json',import.meta.url)));for(const [name,values] of Object.entries(golden.curves))golden.p.forEach((p,i)=>assert.ok(Math.abs(MW.Rules.ease(name,p)-values[i])<1e-12,name+' '+p));

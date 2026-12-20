@@ -1,5 +1,5 @@
 """素材找回回归。只在临时目录生成测试工程；无需窗口或联网。参数：CLI 路径。"""
-import json, os, shutil, socket, subprocess as sp, sys, tempfile, time, wave
+import gzip, json, os, shutil, socket, struct, subprocess as sp, sys, tempfile, time, wave
 from pathlib import Path
 from urllib.request import Request,urlopen
 from urllib.error import HTTPError
@@ -67,8 +67,10 @@ with tempfile.TemporaryDirectory(dir=base,prefix='relocate-test-') as tmp:
     print('MCP：未授权目录、未列入候选、版本冲突、重复条目、文件移走均拒绝；整批无半改。保留 BOM、混合换行、引号、星标时长、未选同名文本与手工立绘。')
     cp=cli(apply,extra=['--copy','CLI 另存']);assert not run('relink',cp['copy'])['missing']
     assert cp['copy'].endswith('CLI-另存.emprojects') and Path(cp['copy']).is_file() and not (copies/'CLI-另存').exists()
-    envelope=json.loads(Path(cp['copy']).read_text('utf8'));assert envelope.get('format')=='emprojects'
-    reopened=envelope['doc'];assert (project/'声音/仍在.wav').as_posix() in reopened['rgl'] and (project/'在用.png').as_posix() in reopened['media']
+    raw=Path(cp['copy']).read_bytes();assert raw.startswith(b'EMPROJ2\n')
+    n=struct.unpack('<I',raw[8:12])[0]
+    envelope=json.loads(gzip.decompress(raw[12+n:]).decode('utf8'));assert envelope.get('format')=='emprojects' and envelope.get('version')==2
+    reopened={**envelope['project'],**envelope['doc']};assert (project/'声音/仍在.wav').as_posix() in reopened['rgl'] and (project/'在用.png').as_posix() in reopened['media']
     assert cli(apply,False,['--copy','CLI 另存'])['error']['code']=='E_SAVE' and src.read_bytes()==data
     print('CLI 和 MCP 另存重开：新找回的 9 处与原有的 2 处均在线；重复副本被拒绝，源文件逐字节一致。')
     with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=str(sock.getsockname()[1])
@@ -100,7 +102,7 @@ with tempfile.TemporaryDirectory(dir=base,prefix='relocate-test-') as tmp:
                 {'编号':1,'类型':'角色','名称':'主角','素材':'@/身体.png','差分':[['@/替身.png','@/身体.png']],'关键帧':[[0,100,50,1,0,1,'linear']]},
                 {'编号':2,'类型':'文字','素材':'@/身体.png','参数':{'tex':'@/闪光.png','text':'@/身体.png'},'关键帧':[[0,50,50,1,0,1,'linear']]}]}
             raw=json.dumps(body,ensure_ascii=False,separators=(', ', ' : ')).replace('"@/身体.png"','"@\\/身体.png"',1)
-            scene='\r\n'.join(['# <video>:@/切入.webm',"<bgm>:'@/短句.wav'",'<video>:insert,src=@/切入.webm,dur=20','<particle>:snow_m,tex=@/闪光.png,amount=2','<compose>:片头|30|'+raw,"[甲]:@/身体.png{'@/短句.wav';*1.0}"])
+            scene='\r\n'.join(['# <fx:video.play>:time=(0,10),src=@/切入.webm',"<bgm>:'@/短句.wav'",'<fx:video.insert>:time=(0,20),src=@/切入.webm','<fx:particle.snow_m>:time=(0,0),tex=@/闪光.png,amount=(2,2)','<compose>:name=片头,time=(0,30),data='+raw,"[甲]:@/身体.png{'@/短句.wav';*1.0}"])
             lib="\ufeff# 不改 '@/身体.png'\r\n主角 = Sprite('@/身体.png',eyepath='@/眼睛.png',mouthpath='@/嘴巴.png')\n血条 = HPLabel(fg_path='@/生命.png',bg_path='@/底图.png')\n行文 = RichText(fontfile='@/字形.ttf',sub_icon=['@/标志.png'])\n旧命名 = Sprite(eye_path='@/眼睛.png',mouth_path='@/嘴巴.png',font_file='@/字形.ttf')"
             stage=dict(doc,media=lib,rgl=scene,overrides={'lines':{'6':{'music':'@/短句.wav'}}},portraits={'甲':{'default':'@/身体.png'},'乙':{'笑':'@/独立.png'}})
             plan=post('media/relink',dict(doc=stage,options=opts));assert plan['checked']==19 and plan['unique']==19,plan
@@ -110,8 +112,8 @@ with tempfile.TemporaryDirectory(dir=base,prefix='relocate-test-') as tmp:
             assert patched['applied'],patched
             updated=dict(stage,**patched['updated']);assert not post('media/relink',dict(doc=updated,options={}))['missing']
             def check_unrelated(proj):
-                assert proj['media'].startswith("\ufeff# 不改 '@/身体.png'\r\n") and proj['rgl'].startswith('# <video>:@/切入.webm\r\n') and '[甲]:@/身体.png{' in proj['rgl']
-                fragment=proj['rgl'].split('|',2)[2].split('\r')[0];layers=json.loads(fragment)['图层'];assert '"编号" : 1' in fragment
+                assert proj['media'].startswith("\ufeff# 不改 '@/身体.png'\r\n") and proj['rgl'].startswith('# <fx:video.play>:time=(0,10),src=@/切入.webm\r\n') and '[甲]:@/身体.png{' in proj['rgl']
+                fragment=proj['rgl'].split(',data=',1)[1].split('\r')[0];layers=json.loads(fragment)['图层'];assert '"编号" : 1' in fragment
                 assert layers[0]['差分'][0][1]==layers[1]['素材']==layers[1]['参数']['text']=='@/身体.png'
                 assert layers[0]['素材']!='@/身体.png' and layers[1]['参数']['tex']!='@/闪光.png'
                 assert proj['portraits']['甲']['default']==layers[0]['素材']

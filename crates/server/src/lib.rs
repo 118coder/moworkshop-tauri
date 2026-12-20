@@ -435,9 +435,12 @@ fn file_mime(path: &Path) -> String {
         "wav" => "audio/wav",
         "mp3" => "audio/mpeg",
         "ogg" => "audio/ogg",
-        "m4a" => "audio/mp4",
+        "m4a" | "m4b" => "audio/mp4",
         "flac" => "audio/flac",
         "aac" => "audio/aac",
+        "opus" => "audio/ogg",
+        "wma" => "audio/x-ms-wma",
+        "aiff" | "aif" => "audio/aiff",
         "mp4" | "m4v" => "video/mp4",
         "webm" => "video/webm",
         "mov" => "video/quicktime",
@@ -767,6 +770,16 @@ fn echo_builtin_asset(frontend: &Path, raw: &str) -> Option<PathBuf> {
 /// 把素材地址（`@/相对`、`./相对`、绝对路径、或工程目录下的相对路径）解成磁盘上的真实路径，
 /// 并确认它在已打开工程的目录里。
 fn asset_target(app: &App, raw: &str) -> Result<PathBuf, (u16, &'static str, String)> {
+    asset_target_with(app, None, raw)
+}
+
+/// 与 `asset_target` 相同，但允许调用方指定相对路径的基准目录（例如保存到本机 `.emprojects`
+/// 后继续按原 `.rgpj` 目录重链素材）。
+pub(crate) fn asset_target_with(
+    app: &App,
+    forced_root: Option<&Path>,
+    raw: &str,
+) -> Result<PathBuf, (u16, &'static str, String)> {
     let cleaned = clean_user_path(raw);
     let raw = cleaned.as_str();
     // Saved takes have absolute RGL-compatible paths. Only expose files from this application's voice bank.
@@ -824,13 +837,16 @@ fn asset_target(app: &App, raw: &str) -> Result<PathBuf, (u16, &'static str, Str
         }
         return Err((403, "E_NO_ROOT", "还没有打开过带素材的工程".into()));
     }
-    // 相对路径按「最近打开的工程」算；没记录时退回第一个登记的目录
-    let root = app
-        .current_root
-        .lock()
-        .ok()
-        .and_then(|g| g.clone())
-        .unwrap_or_else(|| roots[0].clone());
+    // 相对路径按调用方指定的基准算；没指定就按「最近打开的工程」，再退回第一个登记的目录
+    let root = match forced_root {
+        Some(r) => r.to_path_buf(),
+        None => app
+            .current_root
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .unwrap_or_else(|| roots[0].clone()),
+    };
     let p = raw.replace('\\', "/");
     let absolute = p.starts_with('/') || (p.len() >= 3 && p.as_bytes()[1] == b':');
     let target = if let Some(rest) = p.strip_prefix("@/") {
@@ -1071,9 +1087,12 @@ fn serve_file(path: &Path) -> (u16, &'static str, Vec<u8>) {
                 "wav" => "audio/wav",
                 "mp3" => "audio/mpeg",
                 "ogg" => "audio/ogg",
-                "m4a" => "audio/mp4",
+                "m4a" | "m4b" => "audio/mp4",
                 "flac" => "audio/flac",
                 "aac" => "audio/aac",
+                "opus" => "audio/ogg",
+                "wma" => "audio/x-ms-wma",
+                "aiff" | "aif" => "audio/aiff",
                 // 视频
                 "mp4" | "m4v" => "video/mp4",
                 "webm" => "video/webm",
@@ -1307,17 +1326,92 @@ fn normalize_project_doc(mut doc: ProjectDoc) -> ProjectDoc {
     doc
 }
 
+const EMPROJECT_MAGIC: &[u8] = b"EMPROJ2\n";
+
+/// v2 文件共享区：整个工程的项目信息、画布配置、媒体表、角色表与立绘映射只在这里存一份。
+fn emproject_shared(doc: &ProjectDoc) -> Value {
+    json!({
+        "meta": doc.meta,
+        "config": doc.config,
+        "media": doc.media,
+        "chars": doc.chars,
+        "portraits": doc.portraits,
+    })
+}
+
+/// `.emprojects` v2 容器：魔数 + 未压缩头（标题/剧集/是否有剧本，列表无需解压正文）+ gzip 正文。
+fn encode_emproject_container(payload: &Value, header: &Value) -> Result<Vec<u8>, String> {
+    let h = serde_json::to_vec(header).map_err(|e| e.to_string())?;
+    let raw = serde_json::to_vec(payload).map_err(|e| e.to_string())?;
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(6));
+    enc.write_all(&raw).map_err(|e| e.to_string())?;
+    let gz = enc.finish().map_err(|e| e.to_string())?;
+    let mut out = Vec::with_capacity(12 + h.len() + gz.len());
+    out.extend_from_slice(EMPROJECT_MAGIC);
+    out.extend_from_slice(&(h.len() as u32).to_le_bytes());
+    out.extend_from_slice(&h);
+    out.extend_from_slice(&gz);
+    Ok(out)
+}
+
+fn decode_emproject_container(bytes: &[u8]) -> Result<String, String> {
+    if bytes.starts_with(EMPROJECT_MAGIC) {
+        if bytes.len() < 12 {
+            return Err("工程文件损坏：头部不完整".into());
+        }
+        let n = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+        if n > 16 * 1024 * 1024 || bytes.len() < 12 + n {
+            return Err("工程文件损坏：头部长度无效".into());
+        }
+        let mut dec = flate2::read::GzDecoder::new(&bytes[12 + n..]);
+        let mut raw = Vec::new();
+        dec.read_to_end(&mut raw)
+            .map_err(|e| format!("工程文件解压失败：{e}"))?;
+        if raw.len() > 128 * 1024 * 1024 {
+            return Err("工程文件解压后过大".into());
+        }
+        String::from_utf8(raw).map_err(|e| format!("工程文件编码无效：{e}"))
+    } else {
+        String::from_utf8(bytes.to_vec()).map_err(|e| format!("工程文件编码无效：{e}"))
+    }
+}
+
+fn emproject_header(bytes: &[u8]) -> Option<Value> {
+    if !bytes.starts_with(EMPROJECT_MAGIC) || bytes.len() < 12 {
+        return None;
+    }
+    let n = u32::from_le_bytes(bytes[8..12].try_into().ok()?) as usize;
+    if n > 16 * 1024 * 1024 || bytes.len() < 12 + n {
+        return None;
+    }
+    serde_json::from_slice(&bytes[12..12 + n]).ok()
+}
+
 fn emproject_bytes(doc: &ProjectDoc) -> Result<Vec<u8>, String> {
     let normalized = normalize_project_doc(doc.clone());
     let payload = json!({
         "format": "emprojects",
-        "version": 1,
-        "doc": normalized,
+        "version": 2,
+        "encoding": "gzip",
+        "episode": "",
+        "episodes": [],
+        "project": emproject_shared(&normalized),
+        "doc": { "rgl": normalized.rgl, "overrides": normalized.overrides },
     });
-    serde_json::to_vec_pretty(&payload).map_err(|e| e.to_string())
+    let header = json!({
+        "format": "emprojects",
+        "version": 2,
+        "encoding": "gzip",
+        "title": normalized.meta.name,
+        "episode": "",
+        "episodes": [],
+        "episodeCount": 0,
+        "hasScript": !normalized.rgl.trim().is_empty(),
+    });
+    encode_emproject_container(&payload, &header)
 }
 
-/// 完整多集工程封套：doc 为当前集，docs 保存全部剧本，episodes 保存显示顺序。
+/// 完整多集工程封套：project 为全工程共享区，docs 每集只保存 rgl / overrides。
 #[derive(Default)]
 struct ProjectBundle {
     doc: ProjectDoc,
@@ -1326,35 +1420,86 @@ struct ProjectBundle {
     docs: std::collections::BTreeMap<String, ProjectDoc>,
 }
 
+fn v2_episode_doc(shared: &ProjectDoc, item: &Value) -> ProjectDoc {
+    let mut doc = shared.clone();
+    if let Some(rgl) = item.get("rgl").and_then(Value::as_str) {
+        doc.rgl = rgl.to_string();
+    }
+    if let Some(ov) = item.get("overrides") {
+        if let Ok(v) = serde_json::from_value(ov.clone()) {
+            doc.overrides = v;
+        }
+    }
+    normalize_project_doc(doc)
+}
+
 fn parse_project_bundle(text: &str) -> Result<ProjectBundle, String> {
     let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
         .map_err(|e| format!("工程文件损坏：{}", e))?;
-    let raw = value.get("doc").unwrap_or(&value);
-    let doc = normalize_project_doc(
-        serde_json::from_value(raw.clone()).map_err(|e| format!("工程文件损坏：{}", e))?,
-    );
+    let version = value.get("version").and_then(Value::as_u64).unwrap_or(1);
     let mut docs = std::collections::BTreeMap::new();
-    if let Some(map) = value.get("docs").and_then(Value::as_object) {
-        for (name, item) in map {
-            if let Ok(d) = serde_json::from_value::<ProjectDoc>(item.clone()) {
-                docs.insert(name.clone(), normalize_project_doc(d));
+    let (doc, episode, raw_order) = if version >= 2 && value.get("project").is_some() {
+        let shared: ProjectDoc = serde_json::from_value(
+            value.get("project").cloned().unwrap_or(Value::Null),
+        )
+        .map_err(|e| format!("工程文件损坏：{}", e))?;
+        let shared = normalize_project_doc(shared);
+        if let Some(map) = value.get("docs").and_then(Value::as_object) {
+            for (name, item) in map {
+                if item.is_object() {
+                    docs.insert(name.clone(), v2_episode_doc(&shared, item));
+                }
             }
         }
-    }
-    let raw_order: Vec<String> = value
-        .get("episodes")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
-    let mut episode = value
-        .get("episode")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
+        let fallback = value
+            .get("doc")
+            .filter(|v| v.is_object())
+            .map(|item| v2_episode_doc(&shared, item))
+            .unwrap_or(shared);
+        let ep = value
+            .get("episode")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let order: Vec<String> = value
+            .get("episodes")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        (fallback, ep, order)
+    } else {
+        let raw = value.get("doc").unwrap_or(&value);
+        let doc = normalize_project_doc(
+            serde_json::from_value(raw.clone()).map_err(|e| format!("工程文件损坏：{}", e))?,
+        );
+        if let Some(map) = value.get("docs").and_then(Value::as_object) {
+            for (name, item) in map {
+                if let Ok(d) = serde_json::from_value::<ProjectDoc>(item.clone()) {
+                    docs.insert(name.clone(), normalize_project_doc(d));
+                }
+            }
+        }
+        let raw_order: Vec<String> = value
+            .get("episodes")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let episode = value
+            .get("episode")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        (doc, episode, raw_order)
+    };
+    let mut episode = episode;
     if !episode.is_empty() {
         docs.entry(episode.clone()).or_insert_with(|| doc.clone());
     }
@@ -1388,16 +1533,13 @@ fn emproject_bundle_bytes(
     docs: &std::collections::BTreeMap<String, ProjectDoc>,
 ) -> Result<Vec<u8>, String> {
     let normalized = normalize_project_doc(doc.clone());
-    let mut norm_docs = std::collections::BTreeMap::new();
-    for (name, d) in docs {
-        norm_docs.insert(name.clone(), normalize_project_doc(d.clone()));
-    }
     let current_ep = if episode.trim().is_empty() {
         "剧本".to_string()
     } else {
         episode.trim().to_string()
     };
-    norm_docs.insert(current_ep.clone(), normalized.clone());
+    let mut all_docs = docs.clone();
+    all_docs.insert(current_ep.clone(), normalized.clone());
     let mut order: Vec<String> = Vec::new();
     for name in episodes
         .iter()
@@ -1405,30 +1547,71 @@ fn emproject_bundle_bytes(
         .chain(std::iter::once(current_ep.as_str()))
     {
         if !name.is_empty()
-            && norm_docs.contains_key(name)
+            && all_docs.contains_key(name)
             && !order.iter().any(|x| x == name)
         {
             order.push(name.to_string());
         }
     }
-    for name in norm_docs.keys() {
+    for name in all_docs.keys() {
         if !order.iter().any(|x| x == name) {
             order.push(name.clone());
         }
     }
+    let mut ep_docs = serde_json::Map::new();
+    let mut has_script = false;
+    for name in &order {
+        if let Some(d) = all_docs.get(name) {
+            let d = normalize_project_doc(d.clone());
+            if !d.rgl.trim().is_empty() {
+                has_script = true;
+            }
+            ep_docs.insert(
+                name.clone(),
+                json!({ "rgl": d.rgl, "overrides": d.overrides }),
+            );
+        }
+    }
     let payload = json!({
         "format": "emprojects",
-        "version": 1,
+        "version": 2,
+        "encoding": "gzip",
         "episode": current_ep,
         "episodes": order,
-        "docs": norm_docs,
-        "doc": normalized,
+        "project": emproject_shared(&normalized),
+        "docs": Value::Object(ep_docs),
     });
-    serde_json::to_vec_pretty(&payload).map_err(|e| e.to_string())
+    let header = json!({
+        "format": "emprojects",
+        "version": 2,
+        "encoding": "gzip",
+        "title": normalized.meta.name,
+        "episode": current_ep,
+        "episodes": order,
+        "episodeCount": order.len(),
+        "hasScript": has_script,
+    });
+    encode_emproject_container(&payload, &header)
 }
 
 fn parse_project_text(text: &str) -> Result<ProjectDoc, String> {
     parse_project_bundle(text).map(|b| b.doc)
+}
+
+/// 读取 `.emprojects` v2 压缩容器（或旧 v1 明文），返回指定剧集合并共享区后的完整文档。
+/// 供 CLI / MCP 等窗口外入口复用，避免它们按 UTF-8 直接读压缩文件。
+pub fn load_project_doc_bytes(bytes: &[u8], episode: Option<&str>) -> Result<ProjectDoc, String> {
+    let text = decode_emproject_container(bytes)?;
+    let mut bundle = parse_project_bundle(&text)?;
+    if let Some(want) = episode.filter(|s| !s.trim().is_empty()) {
+        if let Some(doc) = bundle.docs.get(want).cloned() {
+            bundle.doc = doc;
+            bundle.episode = want.to_string();
+        } else if !bundle.docs.is_empty() {
+            return Err(format!("剧集不存在：{want}"));
+        }
+    }
+    Ok(bundle.doc)
 }
 
 fn project_title(raw: &Value, fallback: &str) -> String {
@@ -1467,14 +1650,33 @@ fn list_projects(dir: &Path) -> Vec<Value> {
                 if stem.is_empty() || stem.starts_with('.') {
                     continue;
                 }
-                let text = fs::read_to_string(&path).ok();
-                let doc = text.as_deref().and_then(|t| parse_project_text(t).ok());
-                let meta: Option<Value> =
-                    text.as_deref().and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok());
-                let title = meta
-                    .as_ref()
-                    .map(|v| project_title(v, &stem))
-                    .unwrap_or_else(|| stem.clone());
+                let bytes = fs::read(&path).ok();
+                let head = bytes.as_deref().and_then(emproject_header);
+                let (title, has_script) = if let Some(h) = head {
+                    let title = h
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .filter(|v| !v.trim().is_empty())
+                        .map(str::to_string)
+                        .unwrap_or_else(|| stem.clone());
+                    let has = h.get("hasScript").and_then(Value::as_bool).unwrap_or(false);
+                    (title, has)
+                } else {
+                    // 旧 v1 纯文本 .emprojects：只有不是 v2 容器时才按文本解析。
+                    let text = bytes
+                        .as_deref()
+                        .and_then(|b| std::str::from_utf8(b).ok())
+                        .map(|t| t.trim_start_matches('\u{feff}').to_string());
+                    let doc = text.as_deref().and_then(|t| parse_project_text(t).ok());
+                    let meta: Option<Value> =
+                        text.as_deref().and_then(|t| serde_json::from_str(t).ok());
+                    let title = meta
+                        .as_ref()
+                        .map(|v| project_title(v, &stem))
+                        .unwrap_or_else(|| stem.clone());
+                    let has = doc.as_ref().is_some_and(|d| !d.rgl.trim().is_empty());
+                    (title, has)
+                };
                 let updated = e
                     .metadata()
                     .ok()
@@ -1490,7 +1692,7 @@ fn list_projects(dir: &Path) -> Vec<Value> {
                     "name": stem,
                     "title": title,
                     "updated": updated,
-                    "hasScript": doc.as_ref().is_some_and(|d| !d.rgl.trim().is_empty()),
+                    "hasScript": has_script,
                     "format": "emprojects",
                     "file": format!("{}.{}", stem, EMPROJECT_EXT),
                 }));
@@ -1600,12 +1802,13 @@ fn load_project_bundle(
     episode: Option<&str>,
 ) -> Result<ProjectBundle, String> {
     let file = emproject_path(dir, name);
-    let text = if file.is_file() {
-        fs::read_to_string(&file).map_err(|_| "工程不存在".to_string())?
+    let bytes = if file.is_file() {
+        fs::read(&file).map_err(|_| "工程不存在".to_string())?
     } else {
         let folder = dir.join(safe_name(name));
-        fs::read_to_string(folder.join("project.json")).map_err(|_| "工程不存在".to_string())?
+        fs::read(folder.join("project.json")).map_err(|_| "工程不存在".to_string())?
     };
+    let text = decode_emproject_container(&bytes)?;
     let mut bundle = parse_project_bundle(&text)?;
     if let Some(want) = episode.filter(|s| !s.trim().is_empty()) {
         if let Some(doc) = bundle.docs.get(want).cloned() {
@@ -1631,17 +1834,18 @@ fn update_project_bundle_episodes(
     episode: &str,
     order: &[String],
 ) -> Result<(ProjectBundle, bool), String> {
-    let text_opt = {
+    let bytes_opt = {
         let file = emproject_path(dir, name);
         if file.is_file() {
-            Some(fs::read_to_string(&file).map_err(|e| e.to_string())?)
+            Some(fs::read(&file).map_err(|e| e.to_string())?)
         } else {
             None
         }
     };
-    let Some(text) = text_opt else {
+    let Some(bytes) = bytes_opt else {
         return Err("本地工程不存在或不是完整多集工程".into());
     };
+    let text = decode_emproject_container(&bytes)?;
     let mut bundle = parse_project_bundle(&text)?;
     if bundle.docs.len() <= 1 && bundle.episodes.len() <= 1 {
         return Err("当前工程只有一集，没有可调整的剧本列表".into());
@@ -1746,35 +1950,35 @@ fn assistant(msg: &str, doc: &ProjectDoc, line: usize) -> Value {
         }
         changed = false;
     } else if has(&["雨", "rain"]) {
-        insert_after(&mut lines, target, "<weather>:rain=heavy".into());
-        insert_after(&mut lines, target + 1, "<fx>:vignette=0.45".into());
+        insert_after(&mut lines, target, "<fx:weather.rain>:amount=(1,1)".into());
+        insert_after(&mut lines, target + 1, "<fx:fx.vignette>:amount=(0.45,0.45)".into());
         reply = "已加上暴雨和暗角。想更狠可以再加震屏。".into();
-        actions.push("插入 <weather>:rain=heavy".into());
-        actions.push("插入 <fx>:vignette=0.45".into());
+        actions.push("插入 <fx:weather.rain>:amount=(1,1)".into());
+        actions.push("插入 <fx:fx.vignette>:amount=(0.45,0.45)".into());
     } else if has(&["雪", "snow"]) {
-        insert_after(&mut lines, target, "<weather>:snow=light".into());
-        reply = "加了一层小雪。雪夜适合配冷调，再加 <fx>:grade=cold 会更干净。".into();
-        actions.push("插入 <weather>:snow=light".into());
+        insert_after(&mut lines, target, "<fx:weather.snow>:amount=(0.35,0.35)".into());
+        reply = "加了一层小雪。雪夜适合配冷调，再加 <fx:fx.grade>:grade=cold 会更干净。".into();
+        actions.push("插入 <fx:weather.snow>:amount=(0.35,0.35)".into());
     } else if has(&["雾", "fog"]) {
-        insert_after(&mut lines, target, "<weather>:fog=light".into());
+        insert_after(&mut lines, target, "<fx:weather.fog>:amount=(0.35,0.35)".into());
         reply = "加了一层薄雾，远景会开始发灰。".into();
-        actions.push("插入 <weather>:fog=light".into());
+        actions.push("插入 <fx:weather.fog>:amount=(0.35,0.35)".into());
     } else if has(&["推近", "推镜头", "拉近", "zoom", "镜头"]) {
-        insert_after(&mut lines, target, "<camera>:push=1.15".into());
-        reply = "镜头缓慢推近 1.15 倍，适合压情绪。恢复用 <camera>:reset。".into();
-        actions.push("插入 <camera>:push=1.15".into());
+        insert_after(&mut lines, target, "<fx:camera.push>:time=(0,30),amount=(1.15,1.15)".into());
+        reply = "镜头缓慢推近 1.15 倍，适合压情绪。恢复用 <fx:camera.reset>:time=(0,20)。".into();
+        actions.push("插入 <fx:camera.push>:time=(0,30),amount=(1.15,1.15)".into());
     } else if has(&["震", "shake"]) {
-        insert_after(&mut lines, target, "<camera>:shake=6".into());
-        reply = "加了持续震屏。一次性冲击更适合用 <fx>:shake=12。".into();
-        actions.push("插入 <camera>:shake=6".into());
+        insert_after(&mut lines, target, "<fx:camera.shake>:time=(0,20),strength=(6,6)".into());
+        reply = "加了持续震屏。一次性冲击更适合用 <fx:fx.shake>:time=(0,24),strength=(12,12)。".into();
+        actions.push("插入 <fx:camera.shake>:time=(0,20),strength=(6,6)".into());
     } else if has(&["暗角", "vignette"]) {
-        insert_after(&mut lines, target, "<fx>:vignette=0.5".into());
+        insert_after(&mut lines, target, "<fx:fx.vignette>:amount=(0.5,0.5)".into());
         reply = "加了暗角，视线会自然收到画面中心。".into();
-        actions.push("插入 <fx>:vignette=0.5".into());
+        actions.push("插入 <fx:fx.vignette>:amount=(0.5,0.5)".into());
     } else if has(&["闪白", "闪", "flash"]) {
-        insert_after(&mut lines, target, "<fx>:flash=0.6".into());
+        insert_after(&mut lines, target, "<fx:fx.flash>:time=(0,24),amount=(0.6,0.6)".into());
         reply = "加了一次闪白。配合音效会更像雷击。".into();
-        actions.push("插入 <fx>:flash=0.6".into());
+        actions.push("插入 <fx:fx.flash>:time=(0,24),amount=(0.6,0.6)".into());
     } else if has(&["快", "加速"]) {
         insert_after(&mut lines, 0, "<set:speech_speed>:260".into());
         reply = "把全片语速提到 260 字/分钟。单个角色可以在检查器里单独调。".into();
@@ -1785,7 +1989,7 @@ fn assistant(msg: &str, doc: &ProjectDoc, line: usize) -> Value {
         actions.push("插入 <set:speech_speed>:180".into());
     } else if has(&["标题", "章节"]) {
         insert_after(&mut lines, target, "#s 新章节".into());
-        insert_after(&mut lines, target + 1, "<title>:新章节|90".into());
+        insert_after(&mut lines, target + 1, "<fx:text.title>:time=(0,90),text=新章节".into());
         reply = "在当前位置开了新章节并放了一张标题卡（90 帧）。".into();
         actions.push("插入章节标题".into());
     } else if has(&["旁白", "加一句", "写一句"]) {
@@ -1958,13 +2162,34 @@ mod path_tests {
         assert_eq!(file.file_name().unwrap().to_string_lossy(), "单文件工程.emprojects");
         assert!(file.is_file());
         assert!(!projects.join("单文件工程").exists());
+        let raw_bytes = fs::read(&file).unwrap();
+        assert!(raw_bytes.starts_with(EMPROJECT_MAGIC), "新工程应是压缩人眼可辨的 v2 容器");
+        assert!(emproject_header(&raw_bytes).is_some(), "v2 头部应可不压缩读取");
+        let plain_json = serde_json::to_string(&json!({"format":"emprojects","version":2,"project":emproject_shared(&doc),"doc":{"rgl":doc.rgl,"overrides":doc.overrides}})).unwrap();
+        assert!(raw_bytes.len() < plain_json.len(), "压缩后应小于明文 JSON");
         let envelope: Value =
-            serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+            serde_json::from_str(&decode_emproject_container(&raw_bytes).unwrap()).unwrap();
         assert_eq!(envelope["format"], "emprojects");
-        assert_eq!(envelope["version"], 1);
-        assert_eq!(envelope["doc"]["meta"]["name"], "单文件工程");
+        assert_eq!(envelope["version"], 2);
+        assert_eq!(envelope["encoding"], "gzip");
+        assert_eq!(envelope["project"]["meta"]["name"], "单文件工程");
         assert_eq!(envelope["doc"]["rgl"], "[KP]:单文件测试\n");
         assert_eq!(load_project(&projects, "单文件工程").unwrap().rgl, doc.rgl);
+
+        // 旧版明文 v1 工程仍可直接读取。
+        let old_v1 = projects.join("旧版明文.emprojects");
+        fs::write(
+            &old_v1,
+            serde_json::to_vec_pretty(&json!({"format":"emprojects","version":1,"doc":doc})).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(load_project(&projects, "旧版明文").unwrap().rgl, doc.rgl);
+        let old_row = list_projects(&projects)
+            .into_iter()
+            .find(|v| v["name"] == "旧版明文")
+            .expect("应列出旧版明文 .emprojects");
+        assert_eq!(old_row["title"], "单文件工程");
+        assert_eq!(old_row["hasScript"], true);
 
         let listed = list_projects(&projects);
         let row = listed

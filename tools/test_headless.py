@@ -1,5 +1,5 @@
 """Offline contract regression: no browser, HTTP, desktop, or test server."""
-import json, subprocess, sys, tempfile, hashlib
+import gzip, json, struct, subprocess, sys, tempfile, hashlib
 from pathlib import Path
 exe=Path(sys.argv[1]).resolve()
 root=Path(__file__).resolve().parents[1]
@@ -8,11 +8,15 @@ def run(*args,stdin='',code=0):
  p=subprocess.run([exe,*args],cwd=tmp,encoding='utf8',capture_output=True,input=stdin,timeout=45)
  assert p.returncode==code,(args,p.returncode,p.stderr[:500]);return p.stdout
 
+def emproject(path):
+    raw=Path(path).read_bytes();assert raw.startswith(b'EMPROJ2\n'),raw[:8]
+    n=struct.unpack('<I',raw[8:12])[0]
+    return json.loads(gzip.decompress(raw[12+n:]).decode('utf8'))
 def rpc(i,method,**params):return dict(jsonrpc='2.0',id=i,method=method,params=params)
 def tool(i,key,**args):return rpc(i,'tools/call',name='moworkshop_'+key,arguments=args)
 def repeat():
  tools=json.loads(run('tools'))['tools'];schema={v['name']:v for v in tools};assert len(schema)==len(tools)
- doc={'rgl':'<bubble>:地点气泡("","清晨")\n[甲]:早\n# mw-pos:2 dist=near pos=left\n# 机位:2 {}\n[乙]:好\n<bubble>:NA\n<particle>:snow_m,amount=0.5,dur=60','chars':'Name\tSubtype\tAnimation\tBubble\n甲\tdefault\tA\tB\n乙\tdefault\tC\tB','media':'A = Animation()\nB = Bubble()\nC = Animation()'}
+ doc={'rgl':'<bubble>:地点气泡("","清晨")\n[甲]:早\n# mw-pos:2 dist=near pos=left\n# 机位:2 {}\n[乙]:好\n<bubble>:NA\n<fx:particle.snow_m>:time=(0,60),amount=(0.5,0.5)','chars':'Name\tSubtype\tAnimation\tBubble\n甲\tdefault\tA\tB\n乙\tdefault\tC\tB','media':'A = Animation()\nB = Bubble()\nC = Animation()'}
  doc['chars']='Name\tSubtype\tAnimation\tBubble\tSpeechRate\t身份\r\n甲\tdefault\tA\tB\t0\t店员\r\n\r\n乙\tdefault\tC\tB\t0\t店员\r\n乙\t笑\tC\tB\t0\t店员\r\n'
  doc['media']+="\n肖像 = Animation(filepath='liu',pos=(41,29),scale=0.5)"
  Path(tmp,'source.json').write_text(json.dumps({'doc':doc}),'utf8')
@@ -167,8 +171,8 @@ def repeat():
  assert [r[i]['result']['_meta']['code'] for i in (59,60,61,62,63,66)]==['E_CHARACTER','E_RANGE','E_CHARACTER','E_CHARACTER','E_CHARACTER','E_CONFLICT']
  new=data[67]['doc'];assert data[65]['applied'] and data[65]['revision']==data[67]['revision']!=snap['revision']
  assert new['chars']==doc['chars'].replace('default\tA','default\t肖像').replace('default\tC','default\t肖像') and new['portraits']=={'甲':{'default':'liu'},'乙':{'default':'liu'}}
- saved_cast=json.loads(Path(tmp,'copies/cast-copy.emprojects').read_text('utf8'))
- assert saved_cast['format']=='emprojects' and saved_cast['version']==1 and saved_cast['doc']==new
+ saved_cast=emproject(Path(tmp,'copies/cast-copy.emprojects'))
+ assert saved_cast['format']=='emprojects' and saved_cast['version']==2 and {**saved_cast['project'],**saved_cast['doc']}==new
  assert not Path(tmp,'copies/cast-copy').exists(),'单文件工程不应再创建同名文件夹'
  assert json.loads(run('call','character_rows','--project','copies/cast-copy.emprojects','--args','{"query":"肖像"}'))['items'][1]['row']==4
  assert data[50]['nextLine']==data[51]['matches'][0]['line']==2 and data[7]['totalLines']==7 and not data[7]['quiet']
@@ -181,8 +185,8 @@ def repeat():
  assert len(data[96]['chatWindows'])==2 and [len(x['messages']) for x in data[96]['chatWindows']]==[1,2]
  assert data[96]['segment']['scene']['bubbles'][0]['chatHistory']==0
  assert data[23]['doc']['rgl']==doc['rgl']==data[27]['text']==data[37]['doc']['rgl'] and data[27]['restored']>0 and data[23]['revision']!=snap['revision']
- saved_copy=json.loads(Path(tmp,'copies/copy.emprojects').read_text('utf8'))
- assert saved_copy.get('format')=='emprojects' and saved_copy['doc']==data[23]['doc'] and not Path(tmp,'copies/copy').exists()
+ saved_copy=emproject(Path(tmp,'copies/copy.emprojects'))
+ assert saved_copy.get('format')=='emprojects' and {**saved_copy['project'],**saved_copy['doc']}==data[23]['doc'] and not Path(tmp,'copies/copy').exists()
  assert json.loads(run('call','state','--project','copies/copy.emprojects'))['revision']==data[23]['revision']
  full_xml=run('export','source.json','--format','xml')
  bg_xml=run('export','source.json','--format','xml','--tracks','bg')

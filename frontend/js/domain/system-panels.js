@@ -140,7 +140,8 @@
 
   /* ---------- 声音：全局变声与节奏音 ---------- */
   const magic = () => MW.SoundMagic || { presets: {}, beats: [], quote: (s) => s, resolve: () => [] };
-  const GLOBAL = (kind) => new RegExp('^\\s*<全局\\s*[:：]\\s*' + kind + '\\s*[=＝]\\s*([^<>]+)>\\s*$', 'u');
+  // 同时认中简与英文原生写法；英文参数由 SoundMagic.parse 归一成简中再解析。
+  const GLOBAL = (kind) => new RegExp('^\\s*<(?:全局\\s*[:：]\\s*' + kind + '|global\\s*[:：]\\s*' + (kind === '音效魔术' ? 'soundmagic' : 'beat') + ')\\s*[=＝]\\s*([^<>]+)>\\s*$', 'iu');
 
   function voice() {
     const names = () => Object.keys(magic().presets).filter((n) => n !== '原声');
@@ -193,20 +194,20 @@
     const names = () => (magic().beatNames ? magic().beatNames() : magic().beats.filter((n) => n !== '关闭'));
     const params = [
       pick('name', '节奏音', '哒哒哒', names().map((n) => [n, n]).concat([['关闭', '关闭']]), ''),
-      num('every', '每几句', 1, 1, 999, 1, '每隔多少句有效对白响一次'),
-      num('first', '首次在第几句', 1, 1, 999, 1, '不大于「每几句」'),
-      num('gap', '间距', 102, 45, 380, 1, '节奏音里相邻声响的间隔'),
-      num('tone', '音高', 0, -12, 12, 1, '半音'),
+      num('every', '每几轮播放一次节奏音', 1, 1, 999, 1, '以几句有效对白为一轮（每隔多少句播放一次节奏音；1=每句都响）'),
+      num('first', '从第几句开始', 1, 1, 999, 1, '每轮从第几句开始响，不能大于「每几轮播放一次节奏音」'),
+      num('gap', '间距', 102, 45, 380, 1, '节奏音里相邻字音的间隔毫秒'),
+      num('tone', '音高', 0, -12, 12, 1, '偏移半音，负数更低沉'),
       num('volume', '音量', 62, 0, 100, 1, '0 到 100'),
-      pick('mode', '模式', '空白', [['替换', '替换（盖住原对白）'], ['叠加', '叠加（保留原对白）'], ['空白', '空白（只补没录音的句子）']], ''),
+      pick('mode', '模式', '空白', [['替换', '替换（只播节奏，原录音静音）'], ['叠加', '叠加（保留原录音并叠加节奏）'], ['空白', '空白（保留原录音，只补没录音的句子）']], '遇到原有录音时怎么办'),
     ];
-    const blocked = ['每', '首', '间距', '音高', '音量', '模式', '句数'];
+    const blocked = ['每几轮播放一次节奏音', '从第几句开始', '每', '首', '间距', '音高', '音量', '模式', '句数'];
     return {
       id: 'sound.beat', group: 'sound', extra: true,
       name: '节奏音', doc: '按有效对白的句序触发一段程序合成的节奏声。系统预设值是不改变原对白的「空白」模式。',
       params,
       defaults: () => ({ ...fromEntries(params), first: 1 }),
-      // 「首」默认等于「每」；「每」改了，「首」原来也等于旧「每」的话跟着改，否则只收到不超过「每」。
+      // 「从第几句开始」默认等于「每几轮播放一次节奏音」；周期改了，起始句原来也等于旧周期的话跟着改，否则只收到不超过周期。
       cascade: (values, key, prev) => {
         if (key !== 'every') return null;
         const every = Math.max(1, +values.every || 1);
@@ -216,7 +217,7 @@
       lineOf: (v, extra = '') => {
         const custom = cleanExtra(extra, blocked, { sep: ' ' });
         return `<全局:节奏音=${v.name === '关闭' ? '关闭'
-          : `${magic().quote(v.name)} 每=${v.every} 首=${v.first} 间距=${v.gap} 音高=${v.tone} 音量=${v.volume} 模式=${v.mode}`}${custom ? ' ' + custom : ''}>`;
+          : `${magic().quote(v.name)} 每几轮播放一次节奏音=${v.every} 从第几句开始=${v.first} 间距=${v.gap} 音高=${v.tone} 音量=${v.volume} 模式=${v.mode}`}${custom ? ' ' + custom : ''}>`;
       },
       paramsOf: async (line) => {
         const m = GLOBAL('节奏音').exec(String(line).trim());

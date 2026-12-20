@@ -1646,7 +1646,10 @@
     place();
     // 字体/图标可能在首帧后改变高度，下一帧再校正一次，保证底部不越界。
     requestAnimationFrame(place);
+    let ctxClosed = false;
     const closeCtx = () => {
+      if (ctxClosed) return;
+      ctxClosed = true;
       root.innerHTML = '';
       document.removeEventListener('pointerdown', onDown, true);
       document.removeEventListener('keydown', onKey, true);
@@ -1654,10 +1657,12 @@
       window.removeEventListener('resize', closeCtx);
     };
     const onDown = (ev) => { if (!menu.contains(ev.target)) closeCtx(); };
-    const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); closeCtx(); } };
+    const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeCtx(); } };
+    // Esc 必须同步注册并拦住后续处理器，否则极快按键会先被 AVG 等下层当“清除选中”。
+    document.addEventListener('keydown', onKey, true);
     setTimeout(() => {
+      if (ctxClosed) return;
       document.addEventListener('pointerdown', onDown, true);
-      document.addEventListener('keydown', onKey, true);
       window.addEventListener('blur', closeCtx);
       window.addEventListener('resize', closeCtx);
     }, 0);

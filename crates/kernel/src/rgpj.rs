@@ -1453,7 +1453,7 @@ mod export_tests {
             "# [摸工坊扩展] 真实注释",
             "# [摸工坊原注] 另一条",
             "<hitpoint>:(甲,10,9,-2)",
-            "<fx>:rain",
+            "<fx:weather.snow>:amount=(1,1)",
         ]
         .join("\n");
         let before = log_struct(&doc.rgl).unwrap();
@@ -1519,7 +1519,7 @@ mod export_tests {
         }
         let before = doc.rgl.lines().count();
         let mut rgl = String::from(doc.rgl.trim_end_matches('\n'));
-        rgl.push_str("\n<fx>:rain\n<particle>:sakura,dur=0\n<perf>:start,name=雨夜\n");
+        rgl.push_str("\n<fx:weather.snow>:amount=(1,1)\n<fx:particle.sakura>:time=(0,0)\n<perf>:start,name=雨夜\n");
         doc.rgl = rgl;
         let log = log_struct(&doc.rgl).unwrap();
         let n = log.as_object().unwrap().len();
@@ -1531,7 +1531,7 @@ mod export_tests {
         assert_eq!(log[(n - 3).to_string()]["type"], "comment");
         assert_eq!(
             log[(n - 3).to_string()]["content"],
-            " [摸工坊扩展] <fx>:rain"
+            " [摸工坊扩展] <fx:weather.snow>:amount=(1,1)"
         );
         assert_eq!(
             log[(n - 1).to_string()]["content"],
@@ -1545,8 +1545,8 @@ mod export_tests {
             tail,
             vec![
                 "<perf>:start,name=雨夜",
-                "<particle>:sakura,dur=0",
-                "<fx>:rain"
+                "<fx:particle.sakura>:time=(0,0)",
+                "<fx:weather.snow>:amount=(1,1)"
             ]
         );
         assert_eq!(back.doc.rgl.lines().count(), doc.rgl.lines().count());

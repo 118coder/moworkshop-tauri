@@ -93,7 +93,7 @@ body[data-avg-status]:not([data-avg-status=""]) #avgStudio [data-avg-write]:disa
 }
 
 /* ---------- 2. 通用小按钮（区内的描边小按钮） ---------- */
-#avgStudio .avg-head button, #avgStudio .avg-toolbar button, #avgStudio .avg-prev-sub button, #avgStudio .avg-insp-ops button, #avgStudio .avg-insert button {
+#avgStudio .avg-head button, #avgStudio .avg-toolbar button, #avgStudio .avg-prev-sub button, #avgStudio .avg-insp-ops button, #avgStudio .avg-batch button, #avgStudio .avg-insert button {
   border-radius: var(--r-2);
   border: 1px solid var(--line-2);
   background: var(--bg-surface);
@@ -221,11 +221,15 @@ body[data-mode="avg"] #avgTree .avg-caret {
 }
 
 body[data-mode="avg"] #avgTree .avg-item .sub {
+  flex: 0 0 auto;
+  align-self: center;
+  white-space: nowrap;
   border-radius: var(--r-pill);
   background: var(--bg-sunken);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: var(--fs-1);
+  line-height: 1.5;
   color: var(--fg-3);
 }
 
@@ -241,6 +245,18 @@ body[data-mode="avg"] #avgTree .avg-item.selected {
 
 body[data-mode="avg"] #avgTree .avg-item.selected .avg-caret, body[data-mode="avg"] #avgTree .avg-item.selected .sub {
   color: var(--accent-ink);
+}
+
+/* 剧本/章节组头用中性选中底，和真正打开的片段页签（强调色）区分开 */
+body[data-mode="avg"] #avgTree .avg-ch.selected {
+  background: var(--selected);
+  color: var(--fg-1);
+  border-left-color: var(--line-2);
+}
+
+body[data-mode="avg"] #avgTree .avg-ch.selected .avg-caret,
+body[data-mode="avg"] #avgTree .avg-ch.selected .sub {
+  color: var(--fg-2);
 }
 
 body[data-mode="avg"] #avgTree .avg-item.disabled {
@@ -451,6 +467,15 @@ body[data-mode="avg"] #avgBlocks .rk-com {
   border-radius: var(--r-2);
   font-size: var(--fs-1);
   font-weight: var(--fw-semibold);
+  gap: 8px;
+}
+
+#avgStudio .avg-batch > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 #avgStudio .avg-insert {

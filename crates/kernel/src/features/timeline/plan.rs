@@ -89,8 +89,8 @@ fn ext_of(stmt: &Statement) -> Option<(&str, &str)> {
 ///
 /// - 普通指令一句接一句（和最早的版本完全一样）。
 /// - 粒子、立绘小动作、背景视频：叠在后面的指令上，不占时间。
-/// - `<at>:N`：下一句从「上一条占时间的指令」开头算 N 帧后开始，也不占时间。
-/// - 演出段（`<perf>:start` … `<perf>:end`）：段内指令从段头算时间，`<at>:N` 是固定的开始时间，
+/// - `<at>:time=(偏移,结束)` / `<at>:duration=N`：下一句从「上一条占时间的指令」开头算 N 帧后开始，也不占时间。
+/// - 演出段（`<perf>:start` … `<perf>:end`）：段内指令从段头算时间，`<at>:time=(开始,结束)` 是固定的开始时间，
 ///   没写就自动接在上一条占时间的指令后面；整段播完主线才继续（后台循环段除外）。
 pub(crate) fn plan(project: &Project, script: &[Statement], diag: &mut Diagnostics) -> Plan {
     let mut settings = settings_default();
@@ -108,7 +108,7 @@ pub(crate) fn plan(project: &Project, script: &[Statement], diag: &mut Diagnosti
     let mut blk_len: u64 = 0; // 段内最晚的结束时刻（相对段头）
     let mut blk_cursor: u64 = 0; // 段内「自动」的指令接在哪里
     let mut lanes: Vec<u64> = vec![]; // 每条轨道上一条指令的结束时刻，给并行的指令自动分道
-    let mut pending_tr: Option<u64> = None; // <transition> 留给下一次换背景的转场时长
+    let mut pending_tr: Option<u64> = None; // 转场（内部 <transition>）留给下一次换背景的转场时长
 
     let mut stmts: Vec<StmtTime> = Vec::with_capacity(n);
     for (stmt_idx, stmt) in script.iter().enumerate() {
@@ -251,7 +251,7 @@ pub(crate) fn plan(project: &Project, script: &[Statement], diag: &mut Diagnosti
         } else {
             stmt_frames(project, stmt_idx, stmt, &ov, &settings, at.hold, in_block)
         };
-        // 换背景的那一句按 <transition> 指定的转场时长来（手动时长仍然优先）
+        // 换背景的那一句按转场指令指定的时长来（手动时长仍然优先）
         if let StatementKind::Place {
             what: PlaceKind::Background,
             ..

@@ -70,9 +70,9 @@
 <bubble>:气泡名
 <BGM>:音乐名
 {音效名}
-<weather>:rain=heavy
-<camera>:push=1.12
-<fx>:vignette=0.45
+<fx:weather.rain>:amount=(1,1)
+<fx:camera.push>:time=(0,30),amount=(1.12,1.12)
+<fx:fx.vignette>:amount=(0.45,0.45)
 <wait>:60
 #s 章节名
 #注释

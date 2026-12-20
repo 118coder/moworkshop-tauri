@@ -141,7 +141,11 @@ pub(super) fn parse_video(body: &str) -> Perf {
         _ => {
             let src = std::mem::take(&mut perf.kind);
             perf.legacy = false;
-            perf.params.insert("src".into(), src);
+            // 显式 src= 已经解析进 params（parse_body 会把 src 当成 kind，需保留其值）；
+            // 裸文件名才补进 src，不能覆盖用户写的 src。
+            if !src.is_empty() {
+                perf.params.entry("src".into()).or_insert(src);
+            }
             // 旧式顺序参数：<video>:a.mp4,90 里的 90 是时长
             let bare = perf
                 .params
@@ -200,6 +204,20 @@ pub fn parse_any(name: &str, body: &str) -> Perf {
     match name {
         // 图层 JSON 不是常规逗号参数，不能让素材名里的 at= / track= 改写排程。
         "compose" => Perf::default(),
+        "at" => {
+            let a = super::mark::parse_at(body);
+            let mut p = Perf::default();
+            if let Some(v) = a.start {
+                p.params.insert("at".into(), v.to_string());
+            }
+            if let Some(v) = a.hold {
+                p.params.insert("hold".into(), v.to_string());
+            }
+            if let Some(v) = a.track {
+                p.params.insert("track".into(), v.to_string());
+            }
+            p
+        }
         "video" => parse_video(body),
         "title" => parse_title(body).0,
         _ => parse_body(body),
@@ -217,10 +235,8 @@ fn frames_param(perf: &Perf) -> Option<u64> {
 /// 一条演出指令自己的帧数（没算覆盖层）
 pub fn raw_frames(name: &str, body: &str) -> u64 {
     match name {
-        "compose" => body
-            .split('|')
-            .nth(1)
-            .and_then(|s| s.parse::<u64>().ok())
+        "compose" => super::render::composition(body)
+            .map(|(_, frames, _)| frames)
             .unwrap_or(1)
             .clamp(1, 144000),
         "fx" => {
@@ -338,7 +354,7 @@ pub fn class(name: &str, body: &str) -> Class {
                 None => Class::Timed,
             }
         }
-        "at" | "perf" => Class::Instant,
+        "at" | "perf" | "weather" => Class::Persist,
         "interactive" => Class::Persist,
         _ => Class::Instant,
     }

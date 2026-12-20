@@ -72,3 +72,15 @@
 #cmControls .cm-stack-row.on button:first-child { color:var(--accent-ink); background:var(--accent-soft) }
 #cmControls .cm-stack-row button { font-size:var(--fs-1) }
 }
+
+
+@layer components {
+#composer .cm-template-panels{margin-top:10px;border-top:1px solid var(--line-1);padding-top:8px}
+#composer .cm-ctl-row,#composer .cm-rgn-row{border:1px solid var(--line-1);border-radius:var(--r-2);padding:6px;margin:6px 0;background:var(--bg-sunken)}
+#composer .cm-ctl-targets{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+#composer .cm-chip{font-size:11px;padding:2px 6px;border:1px solid var(--line-1);border-radius:999px;background:var(--bg-surface);color:var(--fg-2)}
+#composer .cm-region-track{position:relative;height:100%;min-height:22px}
+#composer .cm-region-band{position:absolute;top:3px;bottom:3px;padding:0 4px;border-radius:var(--r-2);font-size:11px;line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--accent-soft);color:var(--accent-ink);border:1px solid var(--accent)}
+#composer .cm-region-band.fixed,#composer .cm-region-band.enter,#composer .cm-region-band.exit{background:color-mix(in srgb,var(--ok) 20%,transparent);border-color:var(--ok);color:var(--fg-1)}
+#composer .cm-region-band.loop{background:color-mix(in srgb,var(--warn) 22%,transparent);border-color:var(--warn)}
+}

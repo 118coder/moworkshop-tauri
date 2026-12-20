@@ -165,4 +165,72 @@
     border: 1px solid var(--line-1);
     font-family: var(--font-mono);
   }
+
+  /* 卡片左侧分类小图标（专业模式 / AVG 共用） */
+  .mw-card .cmd-icon,
+  .mw-card .mw-card-icon {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 auto;
+    border-radius: var(--r-2);
+    background: var(--bg-sunken);
+    border: 1px solid var(--line-1);
+    color: var(--fg-2);
+  }
+
+  .mw-card .cmd-icon svg,
+  .mw-card .mw-card-icon svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* 卡片正文富文本颜色/强调（专业模式 .srow-text 与 AVG 卡片共用） */
+  .mw-card-text {
+    font-size: var(--fs-3);
+    line-height: var(--lh);
+    color: var(--fg-1);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    cursor: text;
+    user-select: text;
+  }
+
+  .mw-card-text .rt-b {
+    font-weight: var(--fw-bold);
+    color: var(--accent-ink);
+  }
+
+  .mw-card-text .rt-i {
+    font-style: italic;
+    color: var(--fg-2);
+  }
+
+  .mw-card-text .rt-u {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .mw-card-text .rt-x {
+    text-decoration: line-through;
+    opacity: .75;
+  }
+
+  .mw-card-text .rt-bg {
+    border-radius: var(--r-1);
+    background: color-mix(in srgb, var(--warn) 22%, transparent);
+    padding: 0 1px;
+  }
+
+  .mw-card-text .rt-fs {
+    line-height: var(--lh-tight);
+  }
+
+  .mw-card-text .tag-inline {
+    font-family: var(--font-mono);
+    font-size: var(--fs-1);
+    color: var(--accent);
+    border-bottom: 1px dashed var(--accent-line);
+  }
 }

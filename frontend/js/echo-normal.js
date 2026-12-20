@@ -73,7 +73,7 @@
     media: [], q: '', qRegex: false, charQ: '',
     tabs: [], active: '', sel: null, selDiff: null,
     filter: '', normalOnly: false, swapFrom: null,
-    audioMagic: { mode: 'beat', fx: '机器人' },
+    audioMagic: {},
     pickPos: false, pickKey: 'pos', lineSel: 0,
     charOpen: {}, fold: {}, groupFold: {}, menu: null, ready: false,
     ipwSel: null, multi: [], attrClip: null, clipMedia: [], fixed: null, canvasFull: false,
@@ -144,8 +144,16 @@
   });
   const {
     charTableLines, charTableHead, commitChars, charRowIndex, ensureCharHead,
-    setCharCell, addChar, addDiff, deleteCharOrDiff,
+    setCharCell, addChar, addDiff, deleteCharOrDiff, addCustomColumn, deleteCustomColumn,
   } = CharOps;
+
+  /** 每个音频素材各自的“音效魔术师用途”草稿；默认不定义，由玩家按需选择。 */
+  function audioMagicFor(name) {
+    const map = S.audioMagic && !('mode' in S.audioMagic) ? S.audioMagic : (S.audioMagic = {});
+    if (!name) return { mode: 'none', fx: '机器人' };
+    if (!map[name] || typeof map[name] !== 'object') map[name] = { mode: 'none', fx: '机器人' };
+    return map[name];
+  }
 
   /** 官方 NewElementCommand 右键：从文件批量新增 */
   function batchAdd(type) {
@@ -155,7 +163,7 @@
     }
     if (!MEDIA_DEFAULTS[type]?.some(([k])=>['filepath','fontfile'].includes(k))) return MW.toast('请选用带文件的素材类型','warn');
     const doc=MW.S.doc, before=doc.media, accept=TYPE_META[type].editor==='Text'?'.ttf,.otf':
-      TYPE_META[type].editor==='Audio'?'.wav,.ogg,.mp3,.m4a,.flac':'.jpg,.jpeg,.webp,.png,.gif';
+      TYPE_META[type].editor==='Audio'?'.wav,.ogg,.mp3,.m4a,.flac,.aac,.opus,.wma,.aiff,.aif,.m4b':'.jpg,.jpeg,.webp,.png,.gif';
     let closed=false;
     const stale=()=>closed||doc!==MW.S.doc||doc.media!==before||MW.S.ui.previewDoc||MW.Atelier?.practicing;
     MW.Dialogs.open({title:'批量新增 · '+label,sub:'多选文件会复制到本机素材库，单个不超过 256 MB。引用已有工程文件，可直接粘贴路径。',
@@ -258,6 +266,10 @@
     const doc = MW.S.doc;
     if (!doc || !newName || newName === oldName) return;
     if (S.media.some((m) => m.name === newName)) return MW.toast('已有同名素材：' + newName, 'warn');
+    const followRename = () => {
+      if (S.sel && S.sel.name === oldName) S.sel = { ...S.sel, name: newName };
+      if (Array.isArray(S.multi)) S.multi = S.multi.map((n) => (n === oldName ? newName : n));
+    };
     const mode = MW.Preferences?.current?.renameBroadcast || 'ask';
     const doBroadcast = mode === 'yes' || (mode === 'ask' && await MW.native.confirm(`是否将「${oldName}」→「${newName}」同步广播替换剧本、角色表和引用？\n选「取消」则仅更改媒体定义自身名称。`, '重命名广播'));
     if (!doBroadcast) {
@@ -265,6 +277,7 @@
       const re = new RegExp(`^(\\s*)${oldName.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}(\\s*=)`, 'm');
       doc.media = String(doc.media || '').replace(re, `$1${newName}$2`);
       MW.S.ui.dirty = true;
+      followRename();
       syncMedia();
       if (MW.compileNow) MW.compileNow();
       if (MW.emit) MW.emit('doc');
@@ -291,6 +304,7 @@
       Object.keys(m).forEach((d) => { if (m[d] === oldName) { m[d] = newName; pCount++; } });
     });
     MW.S.ui.dirty = true;
+    followRename();
     syncMedia();
     if (MW.compileNow) MW.compileNow();
     if (MW.emit) MW.emit('doc');
@@ -306,7 +320,7 @@
    * 复制源素材属性 → 列出改动项（可切换看全部）→ 勾选 → 写入全部选中目标。
    * 跨类型只写交集字段；不写 name/type/filepath（避免把身份和路径贴过去）。
    */
-  const ATTR_SKIP = ['name', 'type', '__type', 'filepath', 'fontfile'];
+  const ATTR_SKIP = ['name', 'type', '__type', 'filepath', 'fontfile', 'eyepath', 'mouthpath', 'fg_path', 'bg_path', 'sub_icon'];
   /** 官方 attribute_table 的交集思路：只有目标类型也具备的字段才允许粘贴 */
   const ATTR_ALLOWED = {
     Pos: ['pos', 'label_color'], FreePos: ['pos', 'label_color'],
@@ -925,6 +939,7 @@
 
   // 以角色名 + 差分名标识卡片，避免排序后套用到另一行。
   let pickedDiffs = new Set(), diffAnchor = '', pickDoc = null, pickTable = '';
+  let diffClip = null, diffAttr = null;
   const diffId = (name,diff) => JSON.stringify([name,diff]);
   function syncDiffSelection() {
     if(pickDoc===MW.S.doc && pickTable===MW.S.doc?.chars)return;
@@ -947,6 +962,197 @@
   function batchCharacters(name) {
     syncDiffSelection();
     MW.DiffBatch.open(name,pickedDiffs,S.media,()=>{pickedDiffs.clear();diffAnchor='';render();});
+  }
+  function selectedDiffList(name) {
+    syncDiffSelection();
+    const list = diffsOf(name);
+    const picked = list.filter((d) => pickedDiffs.has(diffId(name, d)));
+    if (picked.length) return picked;
+    const cur = S.selDiff && S.selDiff.name === name ? S.selDiff.diff : (list[0] || 'default');
+    return cur ? [cur] : [];
+  }
+  function diffRowOf(name, diff) {
+    return charsRows().find((x) => x.Name === name && (x.Subtype || 'default') === diff) || null;
+  }
+  function copyDiffRows(name) {
+    const list = selectedDiffList(name);
+    if (!list.length) return;
+    const head = charTableHead();
+    const rows = list.map((d) => {
+      const r = diffRowOf(name, d) || {};
+      const cells = {};
+      head.forEach((h) => { cells[h] = r[h] == null ? '' : r[h]; });
+      return { diff: d, cells, portrait: portraitOf(name, d) || '' };
+    });
+    diffClip = { name, rows };
+    diffAttr = {};
+    head.forEach((h) => { if (h !== 'Name' && h !== 'Subtype') diffAttr[h] = rows[0].cells[h] == null ? '' : rows[0].cells[h]; });
+    MW.toast(`已复制 ${rows.length} 个角色差分`, 'ok', 1500);
+  }
+  function pasteDiffRows(name, anchorDiff, ahead = false) {
+    if (!diffClip || !diffClip.rows || !diffClip.rows.length) return MW.toast('没有可粘贴的角色差分', 'warn');
+    const lines = charTableLines();
+    const head = ensureCharHead(lines);
+    const ni = Math.max(0, head.indexOf('Name')), si = Math.max(0, head.indexOf('Subtype'));
+    const used = new Set(diffsOf(name));
+    const copies = diffClip.rows.map((row) => {
+      const base = String(row.diff || '新差分');
+      let sub = base;
+      while (used.has(sub)) sub = `${sub}_cp`;
+      used.add(sub);
+      const cells = head.map((h) => {
+        if (h === 'Name') return name;
+        if (h === 'Subtype') return sub;
+        const v = row.cells && row.cells[h];
+        if (v != null && v !== '') return String(v);
+        return h === 'Animation' || h === 'Bubble' || h === 'Voice' ? 'NA' : (h === 'SpeechRate' || h === 'PitchRate' ? '0' : 'init');
+      });
+      return { sub, row: cells.join('\t'), portrait: row.portrait || '' };
+    });
+    let at = lines.length;
+    if (anchorDiff) {
+      const idx = lines.findIndex((l, i) => {
+        if (i === 0) return false;
+        const c = l.split('\t');
+        return (c[ni] || '') === name && (c[si] || 'default') === anchorDiff;
+      });
+      if (idx >= 0) at = ahead ? idx : idx + 1;
+    }
+    if (MW.mark) MW.mark('粘贴角色差分');
+    lines.splice(at, 0, ...copies.map((c) => c.row));
+    commitChars(lines);
+    copies.forEach((c) => {
+      if (!c.portrait) return;
+      if (!MW.S.doc.portraits[name]) MW.S.doc.portraits[name] = {};
+      MW.S.doc.portraits[name][c.sub] = c.portrait;
+    });
+    syncDiffSelection(); pickedDiffs.clear(); diffAnchor = '';
+    const first = copies[0];
+    S.selDiff = { name, diff: first.sub };
+    S.sel = animMediaOf(name, first.sub);
+    render();
+    MW.toast(`已粘贴 ${copies.length} 个角色差分${ahead ? '（上方）' : ''}`, 'ok', 1500);
+  }
+  function pasteDiffAttrs(name, targets) {
+    if (!diffAttr) return MW.toast('没有可粘贴的属性（先复制一个角色差分）', 'warn');
+    const list = (targets && targets.length ? targets : selectedDiffList(name));
+    if (!list.length) return;
+    const lines = charTableLines();
+    const head = ensureCharHead(lines);
+    const ni = Math.max(0, head.indexOf('Name')), si = Math.max(0, head.indexOf('Subtype'));
+    let changed = 0;
+    for (const d of list) {
+      const idx = lines.findIndex((l, i) => {
+        if (i === 0) return false;
+        const c = l.split('\t');
+        return (c[ni] || '') === name && (c[si] || 'default') === d;
+      });
+      if (idx < 0) continue;
+      const cells = lines[idx].split('\t');
+      while (cells.length < head.length) cells.push('');
+      head.forEach((h, ci) => {
+        if (h === 'Name' || h === 'Subtype') return;
+        if (Object.prototype.hasOwnProperty.call(diffAttr, h)) cells[ci] = diffAttr[h];
+      });
+      lines[idx] = cells.join('\t');
+      changed++;
+    }
+    if (!changed) return;
+    if (MW.mark) MW.mark('粘贴差分属性');
+    commitChars(lines);
+    render();
+    MW.toast(`已粘贴属性到 ${changed} 个角色差分`, 'ok', 1500);
+  }
+  async function deleteDiffs(name, targets) {
+    let diffs = (targets && targets.length ? targets : selectedDiffList(name)).slice();
+    if (diffs.includes('default')) {
+      MW.toast('无法删除default差分！', 'warn');
+      diffs = diffs.filter((d) => d !== 'default');
+    }
+    if (!diffs.length) return;
+    const leftCount = diffsOf(name).length - diffs.length;
+    const msg = diffs.length === 1 ? `删除角色差分「${name}.${diffs[0]}」？` : `删除 ${diffs.length} 个角色差分（${diffs.join('、')}）？`;
+    if (!await MW.native.confirm(msg + (leftCount <= 0 ? '\n这是该角色最后一个差分，删除后角色会一起消失。' : ''), '删除角色差分')) return;
+    let ok = 0;
+    for (const d of diffs) if (deleteCharOrDiff(name, d, false)) ok++;
+    if (!ok) return;
+    syncDiffSelection(); pickedDiffs.clear(); diffAnchor = '';
+    const left = diffsOf(name);
+    S.selDiff = left.length ? { name, diff: left[0] } : null;
+    S.sel = left.length ? animMediaOf(name, left[0]) : null;
+    render();
+    MW.toast(`已删除 ${ok} 个角色差分`, 'ok', 1600);
+  }
+  function sortDiffs(name, by) {
+    const rows = charsRows().filter((r) => r.Name === name);
+    if (rows.length < 2) return;
+    const fieldOf = (r) => {
+      if (by === 'Animation' || by === 'Bubble' || by === 'Voice') return String(r[by] || '');
+      return String(r.Subtype || '');
+    };
+    const sorted = rows.slice().sort((a, b) => fieldOf(a).localeCompare(fieldOf(b), 'zh-Hans-CN'));
+    const lines = charTableLines();
+    const head = lines[0].split('\t').map((h) => h.trim());
+    const ni = Math.max(0, head.indexOf('Name'));
+    const si = Math.max(0, head.indexOf('Subtype'));
+    const positions = [];
+    const bySub = new Map();
+    lines.slice(1).forEach((l, i) => {
+      const c = l.split('\t');
+      if ((c[ni] || '') === name) {
+        positions.push(i + 1);
+        bySub.set(c[si] || 'default', l);
+      }
+    });
+    const ordered = sorted.map((r) => bySub.get(r.Subtype || 'default')).filter(Boolean);
+    if (ordered.length !== positions.length) return;
+    positions.forEach((pos, k) => { lines[pos] = ordered[k]; });
+    if (MW.mark) MW.mark('角色差分排序');
+    commitChars(lines);
+    render();
+    const label = { name: '名称', Animation: '立绘', Bubble: '气泡', Voice: '语音' }[by] || '名称';
+    MW.toast(`已按${label}排序`, 'ok', 1500);
+  }
+  function openDiffMenu(e, name, diff) {
+    syncDiffSelection();
+    const key = diffId(name, diff);
+    if (!pickedDiffs.has(key)) {
+      pickedDiffs.clear();
+      pickedDiffs.add(key);
+      diffAnchor = key;
+    }
+    S.selDiff = { name, diff };
+    S.sel = animMediaOf(name, diff);
+    render();
+    const targets = selectedDiffList(name);
+    const x = e.clientX, y = e.clientY;
+    // 应用统一右键菜单（showContext），条目对齐回声工坊并保留本应用原有功能。
+    const sortMenu = (sx, sy) => MW.showContext(sx, sy, [
+      { label: '按名称', icon: 'filter', action: () => sortDiffs(name, 'name') },
+      { label: '按立绘', icon: 'filter', action: () => sortDiffs(name, 'Animation') },
+      { label: '按气泡', icon: 'filter', action: () => sortDiffs(name, 'Bubble') },
+      { label: '按语音', icon: 'filter', action: () => sortDiffs(name, 'Voice') },
+    ]);
+    const menu = [
+      { label: '插入该差分', icon: 'plus', action: () => doApplyDiff() },
+      { label: '复制语法', icon: 'code', action: () => copyText(diffSyntax()) },
+      { sep: true },
+      { label: '全选', icon: 'list-checks', kbd: 'Ctrl+A', action: () => { syncDiffSelection(); for (const d of diffsOf(name)) pickedDiffs.add(diffId(name, d)); render(); } },
+      { label: '删除', icon: 'trash', danger: true, kbd: 'Del', action: () => { void deleteDiffs(name, targets); } },
+      { sep: true },
+      { label: '复制', icon: 'copy', kbd: 'Ctrl+C', action: () => copyDiffRows(name) },
+      { label: '粘贴', icon: 'note', kbd: 'Ctrl+V', disabled: !diffClip, action: () => pasteDiffRows(name, diff, false) },
+      { label: '粘贴（上方）', icon: 'arrow-up', disabled: !diffClip, action: () => pasteDiffRows(name, diff, true) },
+      { label: '粘贴属性', icon: 'copy', kbd: 'Alt+V', disabled: !diffAttr, action: () => pasteDiffAttrs(name, targets) },
+      { sep: true },
+      { label: '保存', icon: 'save', kbd: 'Ctrl+S', action: () => MW.saveProject() },
+      { sep: true },
+      { label: '排序', icon: 'filter', action: () => sortMenu(Math.min(x + 160, window.innerWidth - 230), y) },
+      { sep: true },
+      { label: '新增角色差分', icon: 'user', action: () => act('newDiff') },
+      { label: '删除角色', icon: 'trash', danger: true, action: () => act('delChar') },
+    ];
+    MW.showContext(x, y, menu);
   }
   function newEpisode(){
     const owner=MW.S.doc,src=MW.S.source;
@@ -976,7 +1182,7 @@
       <button class="en-swap" data-act="charPortrait" title="在专业模式里配置差分立绘">立绘映射</button>
     </div>
       <div class="en-grid-wrap">
-        <div class="en-grid">
+        <div class="en-grid en-grid-diffs">
           ${list.map((d, i) => diffCardHTML(t.name, d, i)).join('')}
         </div>
       </div>`;
@@ -989,6 +1195,7 @@
     return variant && !/^char:/.test(variant) ? variant : path.slice(5).replace(/^(liu|cui)$/, '$1-normal');
   }
   function isImagePath(p) {
+
     const k = String(p || '').trim();
     if (!k || MW.isBuiltinMedia?.(k)) return false;
     return /\.(png|jpe?g|webp|gif|bmp)$/i.test(k);
@@ -1066,14 +1273,14 @@
     const voice = charField(name, diff, 'Voice') || 'NA';
     const rate = charField(name, diff, 'SpeechRate') || '0';
     const voiceShown = voice === 'NA' ? 'NA' : `${voice}|${rate}`;
-    return `<button class="en-card en-diff-card ${sel}" data-diffcard="${i}" aria-pressed="${selected}" title="Ctrl 加选 · Shift 连选 · Ctrl+A 全选本角色 · 总表可跨角色批改">${selected?'<span class="diff-tick">✓</span>':''}
-      <div class="head en-card-head en-diff-head"><span class="en-card-title">${esc(name)}.${esc(diff)}</span></div>
-      <div class="en-diff-body">
-        <div class="en-diff-thumb">${composite || (p ? MW.imgAttrs(p, '', 'loading="lazy" onerror="this.style.display=\'none\'"') : `<div class="ph">${icon('user')}</div>`)}</div>
+    return `<button class="en-card en-diff-card ${sel}" data-diffcard="${i}" aria-pressed="${selected}" title="Ctrl 加选 · Shift 连选 · Ctrl+A 全选本角色 · 右键打开功能菜单">${selected?'<span class="diff-tick">✓</span>':''}
+      <div class="en-diff-thumb">${composite || (p ? MW.imgAttrs(p, '', 'loading="lazy" onerror="this.style.display=\'none\'"') : `<div class="ph">${icon('user')}</div>`)}</div>
+      <div class="en-diff-main">
+        <div class="head en-card-head en-diff-head"><span class="en-card-title">${esc(name)}.${esc(diff)}</span></div>
         <div class="en-diff-info">
-          <div class="en-diff-row"><span class="en-diff-k">立绘:</span><span class="en-diff-v" title="${esc(anim)}">${esc(anim)}</span></div>
-          <div class="en-diff-row"><span class="en-diff-k">气泡:</span><span class="en-diff-v" title="${esc(bubble)}">${esc(bubble)}</span></div>
-          <div class="en-diff-row"><span class="en-diff-k">语音:</span><span class="en-diff-v" title="${esc(voiceShown)}">${esc(voiceShown)}</span></div>
+          <div class="en-diff-row"><span class="en-diff-k">立绘：</span><span class="en-diff-v" title="${esc(anim)}">${esc(anim)}</span></div>
+          <div class="en-diff-row"><span class="en-diff-k">气泡：</span><span class="en-diff-v" title="${esc(bubble)}">${esc(bubble)}</span></div>
+          <div class="en-diff-row"><span class="en-diff-k">语音：</span><span class="en-diff-v" title="${esc(voiceShown)}">${esc(voiceShown)}</span></div>
         </div>
       </div>
     </button>`;
@@ -1505,8 +1712,24 @@
     const txt = Array.isArray(value) ? `[${value.map((x) => Array.isArray(x) ? '(' + x.join(',') + ')' : (x === null ? 'None' : x)).join(', ')}]` : String(value == null ? '（无）' : value);
     return row(label, n ? `${n} 项 · ${txt}` : '（空）', [btn('编辑', `editList:${key}`)]);
   }
+  function normalizePropertyPath(raw) {
+    let v = MW.cleanPath ? MW.cleanPath(raw) : String(raw == null ? '' : raw).trim();
+    v = v.replace(/^["'“”]+|["'“”]+$/g, '').trim();
+    return v.replace(/\\/g, '/');
+  }
   function pathRow(label, key, value) {
-    return row(label, value ? String(value) : '（无）', [btn('选择', `pickFile:${key}`)]);
+    const v = value ? String(value) : '';
+    // 路径值本身可点击 inline 编辑（支持直接粘贴带引号的 Windows 路径）；「选择」按钮直接弹资源管理器。
+    return `<div class="en-row"><label>${esc(label)}</label>
+      <div class="val" data-val-act="path:${esc(key)}" data-copy-val="${esc(v)}" title="${esc(v || '（无）')}（点击修改 · Alt+点击复制）">${esc(v || '（无）')}</div>
+      ${btn('选择', `pickFile:${key}`)}</div>`;
+  }
+  function iconListRow(label, key, value) {
+    const arr = Array.isArray(value) ? value : [];
+    const txt = arr.length ? `${arr.length} 个文件 · ${arr.map(String).join('，')}` : '（空）';
+    return `<div class="en-row"><label>${esc(label)}</label>
+      <div class="val" data-copy-val="${esc(txt)}" title="${esc(txt)}（点击复制）">${esc(txt)}</div>
+      <button class="mini" data-edit="pickIconFiles:${esc(key)}">选择</button></div>`;
   }
   function colorRow(label, key, value) {
     return row(label, fmtColor(value), [btn('选择', `pickRGBA:${key}`)]);
@@ -1573,7 +1796,7 @@
         groups.push(group('富文本图标', [
           numRow('图标缩放', a.scale, 'scale', 0.1),
           listRow('图标键', 'sub_key', a.sub_key),
-          listRow('图标文件', 'sub_icon', a.sub_icon),
+          iconListRow('图标文件', 'sub_icon', a.sub_icon),
         ]));
       }
       if (ty === 'HPLabel') {
@@ -1705,10 +1928,11 @@
       if (ty === 'BGM') rows.push(boolRow('循环', 'loop', a.loop !== false));
       groups.push(group('音频', rows));
       if (ty === 'Audio') {
-        const am = S.audioMagic || { mode: 'beat', fx: '机器人' };
+        const am = audioMagicFor(m.name);
         const presets = Object.keys(MW.SoundMagic?.presets || {}).filter((n) => n !== '原声');
         const magicRows = [
           `<div class="en-row"><label>用途</label><select class="en-select" data-audio-magic="mode">
+            <option value="none" ${am.mode === 'none' ? 'selected' : ''}>不定义</option>
             <option value="beat" ${am.mode === 'beat' ? 'selected' : ''}>定义为节奏音</option>
             <option value="magic" ${am.mode === 'magic' ? 'selected' : ''}>作为音效魔术</option>
           </select></div>`,
@@ -1718,9 +1942,12 @@
             ${presets.map((n) => `<option value="${esc(n)}" ${am.fx === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}
           </select></div>`);
         }
-        magicRows.push(`<div class="en-row"><label>操作</label><div class="val plain">${am.mode === 'magic' ? '把本段音频作为节奏音并套用变声预设' : '把本段音频作为节奏音，在对白句首触发'}</div>
+        const opText = am.mode === 'magic' ? '把本段音频作为节奏音并套用变声预设'
+          : am.mode === 'beat' ? '把本段音频作为节奏音，在对白句首触发'
+            : '不定义用途；需要时再选节奏音或音效魔术';
+        magicRows.push(`<div class="en-row"><label>操作</label><div class="val plain">${opText}</div>
           <button class="mini" data-act="openAudioMagic">打开音效魔术师</button></div>`);
-        magicRows.push(`<div class="form-note">在音效魔术师里选好对白范围和节奏后写入剧本；会生成 &lt;全局:节奏音=本段音频 每=3 首=3 模式=替换&gt; 这类指令。</div>`);
+        magicRows.push(`<div class="form-note">在音效魔术师里选好对白范围和节奏后写入剧本；会生成 &lt;全局:节奏音=本段音频 每几轮播放一次节奏音=3 从第几句开始=3 模式=替换&gt; 这类指令。</div>`);
         groups.push(group('音效魔术师', magicRows));
       }
       return groups.join('');
@@ -1755,30 +1982,29 @@
       bubbleOptions.push({ v: currentBubble, t: `${currentBubble}（当前）` });
     }
     const custom = charTableHead().filter((h) => ['Name', 'Subtype', 'Animation', 'Bubble', 'Voice', 'SpeechRate', 'PitchRate'].indexOf(h) < 0);
+    const rate = r.SpeechRate == null || r.SpeechRate === '' ? '0' : String(r.SpeechRate);
+    const pitch = r.PitchRate == null || r.PitchRate === '' ? '0' : String(r.PitchRate);
+    // 对齐回声工坊角色属性：角色 / 媒体 / 语音 / 自定义（自定义列可添加+删除-）。
     return `${group('角色', [
-      row('角色名', name, [btn('重命名', 'renameChar')]),
+      row('名字', name, [btn('重命名', 'renameChar')]),
       row('差分', d, [d === 'default' ? '<button class="mini" disabled title="default 是初始立绘，不能重命名">重命名</button>' : btn('重命名', 'renameDiff'), btn('切换', 'pickDiff')]),
-      row('差分总数', String(diffsOf(name).length), []),
     ])}
-    ${group('角色表字段', [
-      selectRow('立绘 Animation', 'Animation', r.Animation || 'NA', animOptions, 'charmedia'),
-      selectRow('气泡 Bubble', 'Bubble', currentBubble, bubbleOptions, 'charmedia'),
-      row('语音 Voice', r.Voice || 'NA', [btn('选择', 'voice')]),
-      numRow('语速 SpeechRate', Number(r.SpeechRate || 0), 'SpeechRate', 10),
-      numRow('语调 PitchRate', Number(r.PitchRate || 0), 'PitchRate', 10),
-      ...custom.map((c) => row(c, r[c] == null ? '' : r[c], [btn('输入', `charcol:${c}`)])),
+    ${group('媒体', [
+      selectRow('立绘', 'Animation', r.Animation || 'NA', animOptions, 'charmedia'),
+      selectRow('气泡', 'Bubble', currentBubble, bubbleOptions, 'charmedia'),
     ])}
-    ${group('立绘预览', [
-      row('图片路径', p || '（未映射）', [btn('选择', 'browseDiff')]),
-      row('对应材料', m ? m.name : '（无）', [btn('选择', 'pickDiffMedia')]),
-      m ? row('位置', fmtPos(m.args.pos), [btn('选择', 'pickPos')]) : '',
-      m ? numRow('缩放', m.args.scale, 'scale', 0.01) : '',
-    ])}`;
+    ${group('语音', [
+      row('音源', r.Voice || 'NA', [btn('选择', 'voice')]),
+      row('语速', rate, [btn('选择', 'voice')]),
+      row('语调', pitch, [btn('选择', 'voice')]),
+    ])}
+    ${group('自定义', custom.map((c) => row(c, r[c] == null ? '' : r[c], [btn('输入', `charcol:${c}`)])), `${btn('删除-', 'delCharCol')}${btn('添加+', 'addCharCol')}`)}`;
   }
 
-  function group(title, rows) {
+  function group(title, rows, actions = '') {
     const folded = !!S.groupFold[title];
-    return `<div class="en-group${folded ? ' folded' : ''}"><button type="button" class="en-group-head" data-gfold="${esc(title)}" aria-expanded="${!folded}">${esc(title)}</button>${folded ? '' : rows.filter(Boolean).join('')}</div>`;
+    const acts = actions ? `<span class="en-group-acts">${actions}</span>` : '';
+    return `<div class="en-group${folded ? ' folded' : ''}"><div class="en-group-headbar"><button type="button" class="en-group-head" data-gfold="${esc(title)}" aria-expanded="${!folded}">${esc(title)}</button>${acts}</div>${folded ? '' : rows.filter(Boolean).join('')}</div>`;
   }
   function row(label, value, actions) {
     const acts = (actions || []).filter(Boolean).join('');
@@ -1788,6 +2014,85 @@
       : `data-copy-val="${esc(value)}" title="${esc(value)}（点击复制）"`;
     return `<div class="en-row"><label>${esc(label)}</label>
       <div class="val" ${attr}>${esc(value)}</div>${acts}</div>`;
+  }
+  const INLINE_VALUE_ACT = (a) => /^(?:num:|charcol:|path:)/.test(a) || a === 'rename' || a === 'edit:marker';
+  async function applyInlineValue(action, raw) {
+    const m = S.sel, tc = activeTab();
+    const text = String(raw == null ? '' : raw).trim();
+    if (action.startsWith('num:')) {
+      const key = action.slice(4);
+      const num = Number(text);
+      if (!text || Number.isNaN(num)) { MW.toast('请输入数字', 'warn'); return; }
+      if (tc && tc.kind === 'char' && ['SpeechRate', 'PitchRate'].includes(key)) {
+        const d = S.selDiff ? S.selDiff.diff : 'default';
+        const v = Math.max(-500, Math.min(500, num));
+        setCharCell(tc.name, d, key, String(v));
+        render();
+        return;
+      }
+      if (!m) return;
+      patchMedia(m.name, { [key]: num }, '设置' + key);
+      render();
+      return;
+    }
+    if (action.startsWith('path:')) {
+      if (!m) return;
+      const key = action.slice(5);
+      const v = normalizePropertyPath(text);
+      if (!v) { MW.toast('路径不能为空', 'warn'); return; }
+      if (v === String(m.args[key] || '')) return;
+      patchMedia(m.name, { [key]: v }, '设置' + key);
+      render();
+      return;
+    }
+    if (action.startsWith('charcol:')) {
+      if (!tc || tc.kind !== 'char') return;
+      const key = action.slice(8);
+      const d = S.selDiff ? S.selDiff.diff : 'default';
+      if (text === (charField(tc.name, d, key) || '')) return;
+      setCharCell(tc.name, d, key, text);
+      render();
+      return;
+    }
+    if (action === 'rename') {
+      if (!m || !text || text === m.name) return;
+      void renameMedia(m.name, text);
+      return;
+    }
+    if (action === 'edit:marker') {
+      if (!m || !text) return;
+      patchMedia(m.name, { marker: text }, '设置标记格式');
+      render();
+      return;
+    }
+  }
+  function startInlineValueEdit(vEl, action) {
+    if (!vEl || vEl.querySelector('.val-inline-input')) return;
+    const old = vEl.innerHTML;
+    const raw = vEl.dataset.copyVal != null ? vEl.dataset.copyVal : vEl.textContent;
+    const cur = String(raw === '（未设置）' ? '' : raw);
+    const inp = document.createElement('input');
+    inp.className = 'val-inline-input';
+    if (action.startsWith('num:')) { inp.type = 'number'; inp.inputMode = 'decimal'; }
+    inp.value = cur;
+    vEl.textContent = '';
+    vEl.appendChild(inp);
+    inp.focus(); inp.select();
+    let done = false;
+    const restore = () => { if (done) return; done = true; vEl.innerHTML = old; };
+    const commit = async () => {
+      if (done) return; done = true;
+      const text = inp.value;
+      try { await applyInlineValue(action, text); }
+      finally { if (vEl.isConnected) vEl.innerHTML = old; }
+    };
+    inp.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); void commit(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); restore(); }
+    });
+    inp.addEventListener('click', (e) => e.stopPropagation());
+    inp.addEventListener('blur', () => { if (!done) void commit(); });
   }
   function btn(text, act) {
     return `<button class="mini" data-edit="${esc(act)}">${esc(text)}</button>`;
@@ -1820,19 +2125,17 @@
       </footer>`;
     }
     if (t.kind === 'char') {
-      return `<footer class="en-actions">
-        <button data-act="applyDiff" class="primary">${icon('user')}插入该差分</button>
-        <button data-act="copyDiff">${icon('copy')}复制语法</button>
-        <span class="sp"></span>
-        <button data-act="newDiff">${icon('plus')}新增差分</button>
-        <button data-act="delDiff">删除差分</button>
-        <button data-act="delChar">删除角色</button>
-        <span class="status">${esc(t.name)} · ${esc(S.selDiff ? S.selDiff.diff : '未选差分')}</span>
+      // 对标回声工坊：底部只保留【角色差分】（新增差分）；插入/复制/删除等都在右键菜单。
+      return `<footer class="en-actions en-newbar en-diffbar">
+        <button class="variant" data-act="newDiff" title="角色差分：新增一个立绘 / 气泡 / 语音差分">${icon('user')}角色差分</button>
       </footer>`;
     }
-    // 音频页底部只保留音效魔术师入口；新增/删除/复制走右键菜单或其他类型页。
+    // 音频页底部：保留【音效】【背景音乐】两个新增入口 + 音效魔术师；删除/复制走右键菜单。
     if (t.type === 'Audio') {
+      const list = NEW_BUTTONS.Audio || [{ t: 'Audio', n: '音效' }, { t: 'BGM', n: '背景音乐' }];
       return `<footer class="en-actions en-newbar">
+        ${list.map((v) => `<button class="variant" data-newmedia="${v.t}" data-name="${esc(v.n)}"
+          title="左键选择本机文件导入；右键从文件批量新增">${icon((TYPE_META[v.t] || {}).icon || 'plus')}${esc(v.n)}</button>`).join('')}
         <button class="variant primary" data-act="openSoundStudio" title="打开音效魔术师，按对白范围设置变声与节奏音">${icon('sliders-horizontal')}音效魔术师</button>
         <span class="sp"></span>
         <span class="status">${S.sel ? '已选：' + esc(S.sel.name) : '未选音频'}</span>
@@ -1929,6 +2232,12 @@
       const i = Number(b.dataset.diffcard);
       b.onclick = e => pickDiff(activeTab().name,i,e);
       b.ondblclick = () => doApplyDiff();
+      b.oncontextmenu = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const t = activeTab();
+        if (!t || t.kind !== 'char') return;
+        openDiffMenu(e, t.name, diffsOf(t.name)[i] || 'default');
+      };
     });
     // 视频页：卡片选择/双击预览/拖到时间轴；双击只预览，不自动插入。
     root.querySelectorAll('[data-video-card]').forEach((el) => {
@@ -1985,14 +2294,27 @@
     if (videoInsert && videoSelected) videoInsert.onclick = () => MW.Timeline?.openAddVideo?.('video.bg', videoSelected.path);
     const videoCopy = root.querySelector('[data-video-copy]');
     if (videoCopy && videoSelected) videoCopy.onclick = () => copyText(videoSelected.path);
-    root.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => editAction(b.dataset.edit); });
+    root.querySelectorAll('[data-edit]').forEach((b) => {
+      b.onclick = () => {
+        const action = b.dataset.edit;
+        if (INLINE_VALUE_ACT(action)) {
+          const row = b.closest('.en-row');
+          const val = row && row.querySelector('.val[data-val-act]');
+          if (val) { startInlineValueEdit(val, action); return; }
+        }
+        editAction(action);
+      };
+    });
     root.querySelectorAll('.en-row .val[data-val-act], .en-row .val[data-copy-val]').forEach((vEl) => {
       vEl.onclick = (e) => {
         if ((e.altKey || !vEl.dataset.valAct) && vEl.dataset.copyVal !== undefined) {
           copyText(vEl.dataset.copyVal);
           return;
         }
-        if (vEl.dataset.valAct) editAction(vEl.dataset.valAct);
+        if (vEl.dataset.valAct) {
+          if (INLINE_VALUE_ACT(vEl.dataset.valAct)) startInlineValueEdit(vEl, vEl.dataset.valAct);
+          else editAction(vEl.dataset.valAct);
+        }
       };
     });
     root.querySelectorAll('[data-set]').forEach((sel) => {
@@ -2026,7 +2348,7 @@
     });
     root.querySelectorAll('[data-audio-magic]').forEach((sel) => {
       sel.onchange = () => {
-        const am = S.audioMagic || (S.audioMagic = { mode: 'beat', fx: '机器人' });
+        const am = audioMagicFor(S.sel?.name || '');
         am[sel.dataset.audioMagic] = sel.value;
         render();
       };
@@ -2042,11 +2364,21 @@
         // 文件类素材：弹系统资源管理器选择本机文件并导入（回声工坊原生交互）。
         // 位置类（Pos/Grid/Curve）没有文件，仍走新建默认对象。
         const hasFile = (MEDIA_DEFAULTS[type] || []).some(([k]) => ['filepath', 'fontfile'].includes(k));
-        if (hasFile && MW.native?.isNative?.()) {
-          const kind = meta.editor === 'Text' ? 'font' : (type === 'Audio' || type === 'BGM' ? 'audio' : 'image');
-          const paths = await MW.native.pickFiles(kind, true);
-          if (!paths.length) return;
-          return importMediaPaths(type, paths);
+        if (hasFile) {
+          if (MW.native?.isNative?.()) {
+            const kind = meta.editor === 'Text' ? 'font' : (type === 'Audio' || type === 'BGM' ? 'audio' : 'image');
+            const paths = await MW.native.pickFiles(kind, true);
+            if (!paths.length) return;
+            return importMediaPaths(type, paths);
+          }
+          // 浏览器/本地服务模式也直接弹系统资源管理器，不再先建空素材再让用户找路径。
+          const spec = filePickerSpec(type, meta.editor === 'Text' ? 'fontfile' : 'filepath');
+          try {
+            const r = await MW.api.dialogPick({ kind: 'files', title: spec.title, filter: spec.filter });
+            const paths = (r && !r.cancelled && (r.paths || (r.path ? [r.path] : []))) || [];
+            if (paths.length) return importMediaPaths(type, paths);
+            return;
+          } catch (e) { return MW.toast('未能打开文件选择框：' + e.message, 'warn'); }
         }
         const nm = addMedia(type);
         if (!nm) return;
@@ -2309,9 +2641,12 @@
   function openSoundStudioWithAudio() {
     if (!MW.SoundStudio?.open) return MW.toast('音效魔术师不可用', 'warn');
     const m = S.sel && S.sel.type === 'Audio' ? S.sel : null;
-    const am = S.audioMagic || { mode: 'beat', fx: '机器人' };
-    const line = S.lineSel || 0;
-    MW.SoundStudio.open(line, line, null, null, m ? { beatName: m.name, fxName: am.mode === 'magic' ? am.fx : null } : undefined);
+    const am = audioMagicFor(m?.name || '');
+    const count = String(MW.S.doc?.rgl || '').split('\n').length;
+    const line = S.lineSel && S.lineSel <= count ? S.lineSel : 0;
+    const opts = m && am.mode === 'beat' ? { beatName: m.name }
+      : m && am.mode === 'magic' ? { beatName: m.name, fxName: am.fx } : undefined;
+    MW.SoundStudio.open(line, line, null, null, opts);
   }
 
   /* ---------------- 动作 ---------------- */
@@ -2355,7 +2690,13 @@
       case 'openSoundStudio': openSoundStudioWithAudio(); break;
       case 'openAudioMagic': openSoundStudioWithAudio(); break;
       case 'copyName': copyText(S.sel && S.sel.name); break;
-      case 'copyPath': copyText((S.sel && (S.sel.args.filepath || S.sel.args.image)) || ''); break;
+      case 'copyPath': {
+        const ar = (S.sel && S.sel.args) || {};
+        const val = ar.filepath || ar.image || ar.fontfile || ar.eyepath || ar.mouthpath || ar.fg_path || ar.bg_path
+          || (Array.isArray(ar.sub_icon) ? ar.sub_icon.join('\n') : ar.sub_icon) || '';
+        copyText(String(val || ''));
+        break;
+      }
       case 'copySyntax': copyText(syntaxFor(S.sel)); break;
       case 'copyAttrs': copyAttributes(); break;
       case 'pasteAttrs': pasteAttributes(); break;
@@ -2672,6 +3013,49 @@
   }
   function exportScripts() { openExportMenu(root.querySelector('[data-act="exportScripts"]')); }
 
+  function filePickerSpec(ty, key) {
+    if (key === 'fontfile') return { kind: 'font', title: '选择字体文件', filter: '字体文件 (*.ttf;*.otf;*.ttc)|*.ttf;*.otf;*.ttc|所有文件 (*.*)|*.*' };
+    if (ty === 'Audio' || ty === 'BGM') return { kind: 'audio', title: ty === 'BGM' ? '选择背景音乐' : '选择音效音频', filter: '音频文件 (*.mp3;*.wav;*.flac;*.ogg;*.m4a;*.aac;*.opus;*.wma;*.aiff;*.aif;*.m4b)|*.mp3;*.wav;*.flac;*.ogg;*.m4a;*.aac;*.opus;*.wma;*.aiff;*.aif;*.m4b|所有文件 (*.*)|*.*' };
+    if (key === 'eyepath' || key === 'mouthpath' || key === 'fg_path' || key === 'bg_path' || ['Background', 'Animation', 'Sprite', 'Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow'].includes(ty)) {
+      const title = key === 'eyepath' || key === 'mouthpath' ? '选择立绘差分图层' : '选择图片';
+      return { kind: 'image', title, filter: '图片文件 (*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp|所有文件 (*.*)|*.*' };
+    }
+    if (ty === 'BuiltInAnimation' || ty === 'GroupedAnimation') return { kind: 'any', title: '选择媒体文件', filter: '媒体文件 (*.png;*.jpg;*.jpeg;*.webp;*.gif;*.mp4;*.webm)|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.mp4;*.webm|所有文件 (*.*)|*.*' };
+    return { kind: 'any', title: '选择文件', filter: '所有文件 (*.*)|*.*' };
+  }
+  /** 点击“选择”直接弹系统资源管理器（选择按钮 → 选文件，最多两次点击）；取消保持原路径。 */
+  async function pickNativePath(spec, initialDir = '') {
+    if (MW.native?.isNative?.()) {
+      const paths = await MW.native.pickFiles(spec.kind, false);
+      return paths && paths[0] ? paths[0] : null;
+    }
+    const r = await MW.api.dialogPick({ kind: 'open', title: spec.title, filter: spec.filter, initialDir: initialDir || '' });
+    return r && !r.cancelled && r.path ? r.path : null;
+  }
+  async function pickPathFor(key) {
+    const m = S.sel;
+    if (!m) return;
+    const spec = filePickerSpec(m.type, key);
+    let picked;
+    try { picked = await pickNativePath(spec, m.args?.[key] || ''); }
+    catch (e) { MW.toast('未能打开文件选择框：' + e.message, 'warn'); return; }
+    if (!picked) return; // 取消：保留原路径
+    let v = normalizePropertyPath(picked);
+    if (!v) return;
+    if ((m.type === 'Audio' || m.type === 'BGM') && key === 'filepath' && /\.(mp3|m4a|flac|aac|opus|wma|aiff|aif|m4b)$/i.test(v)) {
+      // 直接选择时不再额外弹窗追问转换，避免超过两次点击；只有明确设为“自动转换”才转。
+      const mode = MW.Preferences?.current?.autoConvert || 'ask';
+      if (mode === 'yes') {
+        try {
+          const cr = await MW.api.audioConvert(v, 'wav');
+          if (cr?.relativePath || cr?.path) { v = cr.relativePath || cr.path; MW.toast('已自动转换为 WAV：' + v, 'ok'); }
+        } catch (ce) { MW.toast('音频转换失败，仍保留原路径：' + ce.message, 'warn'); }
+      }
+    }
+    patchMedia(m.name, { [key]: v }, '设置' + key);
+    render();
+  }
+
   /** 文件路径选择：列出工程里已有的同类路径，也允许直接输入/粘贴绝对路径 */
   function openPathPicker(key) {
     const m = S.sel;
@@ -2710,7 +3094,7 @@
       const filter = key === 'fontfile'
         ? '字体文件 (*.ttf;*.otf;*.ttc)|*.ttf;*.otf;*.ttc|所有文件 (*.*)|*.*'
         : (m.type === 'Audio' || m.type === 'BGM')
-          ? '音频文件 (*.wav;*.ogg;*.mp3;*.flac;*.m4a)|*.wav;*.ogg;*.mp3;*.flac;*.m4a|所有文件 (*.*)|*.*'
+          ? '音频文件 (*.mp3;*.wav;*.flac;*.ogg;*.m4a;*.aac;*.opus;*.wma;*.aiff;*.aif;*.m4b)|*.mp3;*.wav;*.flac;*.ogg;*.m4a;*.aac;*.opus;*.wma;*.aiff;*.aif;*.m4b|所有文件 (*.*)|*.*'
           : '媒体文件 (*.png;*.jpg;*.webp;*.gif;*.mp4;*.webm)|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.mp4;*.webm|所有文件 (*.*)|*.*';
       try {
         const r = await MW.api.dialogPick({ kind: 'open', title: `选择 ${m.type} · ${key}`, filter });
@@ -2721,7 +3105,7 @@
       let v = MW.cleanPath ? MW.cleanPath(host.querySelector('#enPathInput').value) : host.querySelector('#enPathInput').value.trim();
       close();
       if (!v || v === (m.args[key] || '')) return;
-      if ((m.type === 'Audio' || m.type === 'BGM') && key === 'filepath' && /\.(mp3|m4a|flac|aac|opus)$/i.test(v)) {
+      if ((m.type === 'Audio' || m.type === 'BGM') && key === 'filepath' && /\.(mp3|m4a|flac|aac|opus|wma|aiff|aif|m4b)$/i.test(v)) {
         const mode = MW.Preferences?.current?.autoConvert || 'ask';
         const doConv = mode === 'yes' || (mode === 'ask' && await MW.native.confirm('回声工坊推荐将有损音频转为 WAV/OGG 以确保波形分析与帧同步。\n是否立即用 FFmpeg 自动转换为 WAV？', '音频转换'));
         if (doConv) {
@@ -3133,7 +3517,7 @@
     }
     if (a.indexOf('pickFile:') === 0) {
       if (!m) return;
-      openPathPicker(a.slice(9));
+      void pickPathFor(a.slice(9));
       return;
     }
     if (a.indexOf('pickRGBA:') === 0) {
@@ -3184,10 +3568,57 @@
       setCharCell(tc.name, d, key, v);
       return render();
     }
+    if (a.indexOf('pickIconFiles:') === 0) {
+      if (!m) return;
+      const key = a.slice(13);
+      const spec = { title: '选择图标文件（可多选）', filter: '图片文件 (*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp|所有文件 (*.*)|*.*' };
+      let picked = [];
+      try {
+        if (MW.native?.isNative?.()) picked = await MW.native.pickFiles('image', true);
+        else {
+          const r = await MW.api.dialogPick({ kind: 'files', title: spec.title, filter: spec.filter });
+          picked = (r && !r.cancelled && (r.paths || (r.path ? [r.path] : []))) || [];
+        }
+      } catch (e) { return MW.toast('未能打开文件选择框：' + e.message, 'warn'); }
+      if (!picked.length) return;
+      const vals = picked.map((p) => normalizePropertyPath(p)).filter(Boolean);
+      if (!vals.length) return;
+      patchMedia(m.name, { [key]: vals }, '设置' + key);
+      render();
+      return;
+    }
     if (a === 'voice') {
       const tc = activeTab();
       if (!tc || tc.kind !== 'char') return;
       return openVoiceChooser(tc.name, S.selDiff ? S.selDiff.diff : 'default');
+    }
+    if (a === 'addCharCol') {
+      const tc = activeTab();
+      if (!tc || tc.kind !== 'char') return;
+      const v = await MW.native.prompt('请输入自定义列名', '', '新建自定义列');
+      if (v == null) return;
+      const r = addCustomColumn(v);
+      if (!r.ok) return MW.toast(r.error, 'warn');
+      render();
+      MW.toast(`已添加自定义列「${r.column}」`, 'ok', 1600);
+      return;
+    }
+    if (a === 'delCharCol') {
+      const tc = activeTab();
+      if (!tc || tc.kind !== 'char') return;
+      const std = ['Name', 'Subtype', 'Animation', 'Bubble', 'Voice', 'SpeechRate', 'PitchRate'];
+      const custom = charTableHead().filter((h) => !std.includes(h));
+      if (!custom.length) return MW.toast('没有自定义列可删除', 'warn');
+      const v = await MW.native.prompt('要删除的自定义列：\n' + custom.join('\n'), custom[0], '删除自定义列');
+      if (v == null) return;
+      const key = String(v).trim();
+      if (!custom.includes(key)) return MW.toast('没有这个自定义列', 'warn');
+      if (!await MW.native.confirm(`删除自定义列「${key}」？\n所有角色这一列的数据都会移除。`, '删除自定义列')) return;
+      const r = deleteCustomColumn(key);
+      if (!r.ok) return MW.toast(r.error, 'warn');
+      render();
+      MW.toast(`已删除自定义列「${key}」`, 'ok', 1600);
+      return;
     }
     switch (a) {
       case 'edit:marker': {
@@ -3212,8 +3643,7 @@
       case 'browsePath': case 'browseFont': {
         if (!m) return;
         const key = a === 'browseFont' ? 'fontfile' : 'filepath';
-        const v = await MW.native.prompt('输入完整路径', m.args[key] || '');
-        if (v) patchMedia(m.name, { [key]: v }, '设置路径');
+        await pickPathFor(key);
         break;
       }
       case 'pickPos': case 'pickTextPos': {
@@ -3315,7 +3745,11 @@
       case 'browseDiff': {
         if (!t || t.kind !== 'char') return;
         const d = S.selDiff ? S.selDiff.diff : (diffsOf(t.name)[0] || 'default');
-        const v = await MW.native.prompt('该差分的立绘路径', portraitOf(t.name, d) || '');
+        let picked;
+        try { picked = await pickNativePath(filePickerSpec('Animation', 'filepath'), portraitOf(t.name, d) || ''); }
+        catch (e) { return MW.toast('未能打开文件选择框：' + e.message, 'warn'); }
+        if (!picked) return;
+        const v = normalizePropertyPath(picked);
         if (v) { MW.setPortrait && MW.setPortrait(t.name, d, v); render(); }
         break;
       }
@@ -3410,7 +3844,7 @@
     const p = S.sel && (S.sel.args.filepath || S.sel.args.audio);
     if (!p) return MW.toast('这个材料没有音频文件', 'warn');
     const url = MW.assetURL(p) || MW.assetURL(S.sel.name);
-    const playable = /^(?:blob:|https?:|data:|\/api\/asset)/i.test(url) || /\.(wav|mp3|ogg|opus|flac|aac|m4a)$/i.test(p) || MW.isFilePath(p);
+    const playable = /^(?:blob:|https?:|data:|\/api\/asset)/i.test(url) || /\.(wav|mp3|ogg|opus|flac|aac|m4a|wma|aiff|aif|m4b)$/i.test(p) || MW.isFilePath(p);
     if (!url || !playable) return MW.toast('这个素材没有可播放文件', 'warn');
     if (previewAudio) { try { previewAudio.pause(); } catch (e) {} previewAudio = null; }
     const a = new Audio(url);
@@ -3636,7 +4070,19 @@
         S.fixed = null; render();
         return MW.toast('已解除固定预览', 'ok', 1400);
       }
-      if (e.altKey && !e.ctrlKey && String(e.key).toLowerCase() === 'v') { e.preventDefault(); pasteAttributes(); return; }
+      if (e.altKey && !e.ctrlKey && String(e.key).toLowerCase() === 'v') {
+        e.preventDefault();
+        if (t0?.kind === 'char') pasteDiffAttrs(t0.name, selectedDiffList(t0.name));
+        else pasteAttributes();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'c' && t0?.kind === 'char') { e.preventDefault(); copyDiffRows(t0.name); return; }
+      if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'v' && t0?.kind === 'char') {
+        e.preventDefault();
+        const cur = S.selDiff && S.selDiff.name === t0.name ? S.selDiff.diff : (diffsOf(t0.name)[0] || 'default');
+        pasteDiffRows(t0.name, cur, false);
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'c' && mediaTab) { e.preventDefault(); copyElements(); return; }
       if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'v' && mediaTab) { e.preventDefault(); pasteElements(); return; }
       if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'a' && mediaTab) {
@@ -3648,6 +4094,11 @@
       return;
     }
     const t = activeTab();
+    if (e.key === 'Delete' && t && t.kind === 'char') {
+      e.preventDefault();
+      void deleteDiffs(t.name, selectedDiffList(t.name));
+      return;
+    }
     if (e.key === 'Delete' && t && t.kind === 'media' && S.sel) {
       e.preventDefault();
       if (await MW.native.confirm(`删除素材「${S.sel.name}」？`)) {
@@ -3756,7 +4207,7 @@
         stopAllPlayback();
         if(!S.ready)S.ready=true;
         if(!keepTabs){S.tabs=[];S.active='';}
-        S.lineSel=0;S.sel=S.selDiff=null;S.menu=null;
+        S.lineSel=0;S.sel=S.selDiff=null;S.menu=null;S.audioMagic={};
         S.fitRestore={};S.videos=[];S.videoSel='';S.videoDoc=null;S.videoPending=null;
         if(currentEp())activateScript(currentEp());
         syncMedia();ensureTab();

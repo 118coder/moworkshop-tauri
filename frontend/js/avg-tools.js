@@ -59,7 +59,7 @@
   function refreshMeter(line,text){const b=$(`[data-pressure="${line}"]`);if(!b)return;const state=stress(line,text);b.classList.toggle('warn',state.warn);b.textContent=state.msg;}
   function voice(line){
     const raw=MW.getLine(line),p=MW.parseLine(raw);if(!isDialog(p)||!p.sounds?.length)return;
-    const {path}=measureVoice(p);if(!path||spoken.has(path)||!(/\.(?:mp3|wav|m4a|ogg|flac|aac)$/i.test(path))||/^(?:https?:|data:|blob:|\/\/)/i.test(path))return;
+    const {path}=measureVoice(p);if(!path||spoken.has(path)||!(/\.(?:mp3|wav|m4a|ogg|flac|aac|opus|wma|aiff|aif|m4b)$/i.test(path))||/^(?:https?:|data:|blob:|\/\/)/i.test(path))return;
     const el=new Audio();el.preload='metadata';spoken.set(path,0);el.onloadedmetadata=()=>{if(Number.isFinite(el.duration)){spoken.set(path,el.duration);if(MW.getLine(line)===raw)refreshMeter(line,p.text);}el.removeAttribute('src');};el.src=MW.assetURL(path);
   }
   function pressure(line){
@@ -136,32 +136,49 @@
     const rows=MW.lines(),active=new Map(),sc=current.scene||{},lines=new Set(MW.Stage.liveCues(current,t).map(x=>x.c.line));
     const tracks=MW.TrackState.read(),steps=(S.tl.stmts||[]).filter(st=>st.start<=t&&!st.muted&&!tracks[st.track]?.mute).sort((a,b)=>a.start-b.start||a.line-b.line);
     const add=(k,n)=>active.set(k,n);let transition=0;
+    const actionOf=raw=>{
+      const t=String(raw||'').trim(); if(!t.startsWith('<fx:'))return null;
+      const close=t.indexOf('>:'); if(close<0)return null;
+      const head=t.slice(4,close), eq=head.indexOf('=');
+      return {id:(eq<0?head:head.slice(0,eq)).trim(), body:t.slice(close+2)};
+    };
     for(const st of steps){
       const n=st.line,raw=rows[n-1]?.trim()||'';if(!raw.startsWith('<'))continue;
-      const tag=raw.match(/^<([a-z]+)>/i)?.[1].toLowerCase(),body=raw.slice(raw.indexOf(':')+1),kind=body.split(/[,=]/,1)[0].trim();
-      if(tag==='fx'){
-        if(kind==='clear'){for(const k of [...lenses,'weather'])active.delete(k);}
-        else if(kind==='stop'){for(const k of body.split(',').slice(1))active.delete(k.split('=')[0].trim());}
-        else if(Object.hasOwn(moods,kind)){for(const k of ('grade '+moods[kind]).split(' '))add(k,n);}
-        else if(lenses.has(kind))add(kind,n);
-        else if(/^(?:rain|snow|fog|wind)$/.test(kind))add('weather',n);
-        else if(st.start+st.frames>t&&st.frames>1)lines.add(n);
-      }else if(tag==='transition')transition=n;
-      else if(tag==='background'){
+      const act=actionOf(raw);
+      if(act){
+        const id=act.id;
+        if(id==='fx.clear'){for(const k of [...lenses,'weather'])active.delete(k);}
+        else if(id.startsWith('fx.')){const kind=id.slice(3);
+          if(Object.hasOwn(moods,kind)){for(const k of ('grade '+moods[kind]).split(' '))add(k,n);}
+          else if(lenses.has(kind))add(kind,n);
+          else if(st.start+st.frames>t&&st.frames>1)lines.add(n);
+        }
+        else if(id.startsWith('trans.'))transition=n;
+        else if(id==='weather.clear')active.delete('weather');
+        else if(id.startsWith('weather.'))add('weather',n);
+        else if(id==='prop.clear')active.delete('prop');
+        else if(id.startsWith('prop.'))add('prop',n);
+        else if(id.startsWith('camera.')){const kind=id.slice(7);
+          if(kind==='reset'){for(const k of [...active.keys()])if(k.startsWith('camera.'))active.delete(k);}
+          else if(kind!=='shake')add('camera.'+kind,n);
+        } else if(id.startsWith('curtain.')){if(id!=='curtain.open')add('curtain',n);}
+        else if(id.startsWith('text.'))add('title',n);
+        else if(id.startsWith('video.')){if(st.start+st.frames>t)lines.add(n);}
+        else if(id.startsWith('act.')){if(st.start+st.frames>t)lines.add(n);}
+        continue;
+      }
+      if(raw.startsWith('<compose>:')){if(st.start+st.frames>t)lines.add(n);continue;}
+      if(raw.startsWith('<background>')){
         add('background',n);active.delete('transition');
         if(transition&&st.start+st.frames>t)add('transition',transition);transition=0;
-      }else if(tag==='camera'){
-        if(kind==='reset'||kind==='clear'){for(const k of active.keys())if(k.startsWith('camera.'))active.delete(k);}
-        else if(kind!=='shake')add('camera.'+kind,n);
-      }else if(['weather','curtain','title','animation','bubble','prop'].includes(tag))add(tag,n);
-      else if(['video','compose','act'].includes(tag)&&st.start+st.frames>t)lines.add(n);
+      } else if(raw.startsWith('<animation>'))add('animation',n);
+      else if(raw.startsWith('<bubble>'))add('bubble',n);
     }
     for(const [k,n] of active){
       const value=sc.lens?.[k]??sc[k];
       if(lenses.has(k)&&(!value||value==='none'))continue;
       if((k==='title'&&!sc.title)||(k==='background'&&!sc.background)||(k==='bubble'&&!sc.bubbles?.length)||(k==='animation'&&!sc.sprites?.length)||(k==='prop'&&!sc.props?.length))continue;
       if(k==='weather'&&(!sc.weather||!Object.values(sc.weather).some(x=>+x>0)))continue;
-      if(k==='curtain'&&/^<curtain>:open/.test(rows[n-1]))continue;
       lines.add(n);
     }
     const rig=MW.Rig.atFrame(current,t);if(rig?.shot)lines.add(rig.source);
@@ -170,7 +187,7 @@
   function trace(){
     MW.pause();const doc=S.doc,tl=S.tl,t=S.time,seg=MW.segAt(t);if(!seg)return hint('请先定位到有画面的台词');
     const lines=influences(t),rows=MW.lines();let version=0,timer;
-    const row=n=>{const s=rows[n-1].trim(),read=s.startsWith('#')?MW.Rig.label(MW.Rig.atFrame(seg,t)):s.startsWith('<compose>:')?'演出 · '+s.slice(10).split('|')[0]:MW.CommandZh.chinese(s);return `<label><input type="checkbox" data-skip="${n}"><span>${esc(read.slice(0,108))}</span><button class="btn small" data-trace-line="${n}">第 ${n} 行 ↗</button></label>`;};
+    const row=n=>{const s=rows[n-1].trim(),read=s.startsWith('#')?MW.Rig.label(MW.Rig.atFrame(seg,t)):MW.CommandZh.chinese(s);return `<label><input type="checkbox" data-skip="${n}"><span>${esc(read.slice(0,108))}</span><button class="btn small" data-trace-line="${n}">第 ${n} 行 ↗</button></label>`;};
     D.open({title:'画面反查',size:'wide',sub:'勾选一条指令，临时跳过它，对照同一句画面。不会动剧本和撤销记录。',body:`<div class="sw-split"><figure><canvas id="swTraceBase" width="1920" height="1080"></canvas><figcaption>当前画面</figcaption></figure><figure><canvas id="swTraceTest" width="1920" height="1080"></canvas><figcaption>临时跳过</figcaption></figure></div><div id="swTraceList">${lines.map(row).join('')||'<p>当前没有正在影响画面的独立效果。</p>'}</div>`,footer:'<span id="swTraceStatus">原稿未变</span><div class="right"><button class="btn" id="swTraceAll">全部恢复</button><button class="btn primary" data-close>回到剧本</button></div>',onClose(){version++;clearTimeout(timer);MW.Stage.invalidate();},mount(box){
       const q=s=>box.querySelector(s),base=q('#swTraceBase'),result=q('#swTraceTest'),status=q('#swTraceStatus');
       MW.Stage.proof(base,doc,tl,t);
@@ -236,7 +253,7 @@
   }
   async function insertDrop(kind,where){
     const {at,msg,bg}=targetAt(where,kind);if(msg)return hint(msg);
-    const code=kind==='transition'?`<transition>:${transition()},frames=${frame(duration())}`+(bg?'\n<background>:'+bg:''):`<video>:${video()},dur=${frame(seconds())}`;
+    const code=kind==='transition'?`<fx:trans.${transition()}>:time=(0,${frame(duration())})`+(bg?'\n<background>:'+bg:''):`<fx:video.play>:time=(0,${frame(seconds())}),src=${MW.ShowSyntax?.quoteVal(video()) ?? video()}`;
     await MW.insertLineBefore(at,code,'插入'+labelDrop(kind));
     if(onAvg()){MW.selectLine(at);MW.AVG.enter();}
   }
@@ -310,7 +327,7 @@
       }else if(d.avgExtra==='bars'){
         const {at,msg}=targetAt(S.selection.line||1,'bars');if(msg)return hint(msg);
         const on=MW.segmentOfLine(at)?.scene?.lens?.bars>0;
-        await MW.insertLineBefore(at,`<fx>:bars,size=${on?0:100}`,on?'去掉遮幅':'加上电影遮幅');
+        await MW.insertLineBefore(at,`<fx:fx.bars>:size=(${on?0:100},${on?0:100})`,on?'去掉遮幅':'加上电影遮幅');
       }
       if(onAvg())MW.AVG.enter();
     }catch(err){hint(err.message);}

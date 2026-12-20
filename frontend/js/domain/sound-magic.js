@@ -3,6 +3,8 @@
 ((MW)=>{
   'use strict';
   const rate=48000, tau=2*Math.PI;
+  const normLine=raw=>MW.SoundSyntax?MW.SoundSyntax.toChineseLine(raw):raw;
+  const normScript=text=>MW.SoundSyntax?MW.SoundSyntax.toChineseScript(text):text;
   const presets={
     原声:[0,0,0,'不改变声音'],机器人:[90,0,8,'金属环调'],牛头人:[92,-7,12,'低沉厚声'],空灵呼唤:[82,3,60,'高音与回声'],
     五音不全:[95,0,6,'逐拍跑调'],小精灵:[94,7,10,'轻快高音'],旧电台:[94,0,0,'窄频颗粒'],深海:[90,-4,35,'缓慢起伏'],
@@ -21,8 +23,10 @@
   function beatNames(){
     return [...new Set([...beats.filter(n=>n!=='关闭'),...audioLibrary()])];
   }
+  const validBeatName=name=>beats.includes(name)||isAssetKey(name)||audioLibrary().includes(name);
   function parse(raw){
-    const match=/^\s*#\s*(音效魔术|节奏音)\s*[:：]\s*("(?:[^"\\]|\\.)*"|[^\s,，"]+)(.*)$/u.exec(raw);
+    raw=normLine(raw);
+    const match=/^\s*#\s*(音效魔术|节奏音)\s*[:：]\s*(随机打字音\s*[（(][^）)]*[）)]|"(?:[^"\\]|\\.)*"|[^\s,，"]+)(.*)$/u.exec(raw);
     if(!match)return null;
     const [,kind,token,tail]=match, opts=Object.create(null);
     let key=token;
@@ -36,18 +40,31 @@
       const [mix,pitch,echo]=presets[name];
       return {kind,name,count,mix:bound(opts.强度,0,100,mix),pitch:bound(opts.音高,-12,12,pitch),echo:bound(opts.回声,0,90,echo)};
     }
-    if(!beats.includes(key)&&!isAssetKey(key)&&!audioLibrary().includes(key))return null;
-    const every=bound(opts.每,1,999,1);
-    return {kind,name:key,count,every,first:bound(opts.首,1,every,every),gap:bound(opts.间距,45,380,102),
-      volume:bound(opts.音量,0,100,62),tone:bound(opts.音高,-12,12,0),mode:['替换','叠加','空白'].includes(opts.模式)?opts.模式:'空白'};
+    let pool=null;
+    const poolMatch=/^随机打字音\s*[（(]([^）)]*)[）)]$/u.exec(key.trim());
+    if(poolMatch){
+      const names=poolMatch[1].split(/[,，]/).map((part)=>{
+        let t=part.trim();
+        if(t.startsWith('"')){try{t=JSON.parse(t);}catch{return '';}}
+        return t;
+      }).filter(Boolean);
+      if(names.length<1||names.length>5||names.some(n=>n==='关闭'||!validBeatName(n)))return null;
+      pool=names;key=poolText(names);
+    }else if(!validBeatName(key))return null;
+    const opt=(...names)=>{for(const n of names)if(opts[n]!=null)return opts[n];return undefined;};
+    const every=bound(opt('每几轮播放一次节奏音','每','every'),1,999,1);
+    return {kind,name:key,pool,count,every,first:bound(opt('从第几句开始','首','first'),1,every,every),gap:bound(opt('间距','gap'),45,380,102),
+      volume:bound(opt('音量','volume'),0,100,62),tone:bound(opt('音高','tone'),-12,12,0),mode:['替换','叠加','空白'].includes(opt('模式','mode'))?opt('模式','mode'):'空白'};
   }
   // 预设里也能引用带空格、引号或尖括号的素材，不能让文件名提前结束标签。
   const quote=name=>/[\s,，"\\<>]/.test(name)?JSON.stringify(name).replaceAll('<','\\u003c').replaceAll('>','\\u003e'):name;
+  const poolText=names=>'随机打字音('+names.map(quote).join(',')+')';
   function format(rule){
     const {name,kind,count}=rule;
+    const token=kind==='节奏音'?(rule.pool?.length?poolText(rule.pool):quote(name)):quote(name);
     const params=kind==='音效魔术'?name==='原声'?'':` 强度=${rule.mix} 音高=${rule.pitch} 回声=${rule.echo}`:
-      name==='关闭'?'':` 每=${rule.every} 首=${rule.first} 间距=${rule.gap} 音高=${rule.tone} 音量=${rule.volume} 模式=${rule.mode}`;
-    return `# ${kind}:${quote(name)}${params}${count?` 句数=${count}`:''}`;
+      name==='关闭'?'':` 每几轮播放一次节奏音=${rule.every} 从第几句开始=${rule.first} 间距=${rule.gap} 音高=${rule.tone} 音量=${rule.volume} 模式=${rule.mode}`;
+    return `# ${kind}:${token}${params}${count?` 句数=${count}`:''}`;
   }
   // 只拆角色名和冒号之间的标签。正文中提到同名指令也不能触发声音。
   const header=/^(\s*\[[^\]]+\])((?:<[^<>]+>)*)(\\?[:：])/u;
@@ -56,6 +73,7 @@
   const defTag=/^\s*<音效预设\s*[:：]\s*([^=＝<>]+?)\s*[=＝]\s*([^<>]+)>\s*$/u;
   const combos=new Map([['林间精灵','小精灵 节奏音=森林语 模式=替换'],['深海来电','深海 节奏音=泡泡语 模式=替换'],['像素电波','星际通讯 节奏音=像素跳音 模式=替换']]);
   function split(raw){
+    raw=normLine(raw);
     const m=header.exec(raw);if(!m)return null;
     const audio=[],visual=[];
     for(const tag of m[2].match(/<[^<>]+>/g)||[]){
@@ -65,8 +83,10 @@
     return {head:m[1],prefix:m[0],colon:m[3],audio,method,suffix,clean:m[1]+method+':'+suffix};
   }
   function visual(raw){
-    if(!raw.includes('音效魔术')&&!raw.includes('节奏音')&&!raw.includes('音效预设')&&!raw.includes('：')&&!raw.includes('\\:'))return raw;
-    if(globalTag.test(raw)||defTag.test(raw))return '# '+raw.trim();
+    const sound=MW.SoundSyntax?MW.SoundSyntax.mightHaveSound(raw):(raw.includes('音效魔术')||raw.includes('节奏音')||raw.includes('音效预设'));
+    if(!sound&&!raw.includes('：')&&!raw.includes('\:'))return raw;
+    const norm=normLine(raw);
+    if(globalTag.test(norm)||defTag.test(norm))return '# '+raw.trim();
     return split(raw)?.clean??raw;
   }
   const validName=name=>/^[\p{L}\p{N}_-]{1,24}$/u.test(name)&&!Object.hasOwn(presets,name)&&!combos.has(name)&&!['机械人',...beats,...audioLibrary()].includes(name);
@@ -76,6 +96,7 @@
     return fx&&(!rhythm||beat)?[fx,beat].filter(Boolean):null;
   }
   function definitions(text,warn){
+    text=normScript(text);
     const defs=new Map();let line=0;
     for(const row of text.split('\n')){
       line++;
@@ -89,7 +110,7 @@
     return defs;
   }
   function resolve(kind,value,defs){
-    const [key]=value.trim().split(/\s+/);
+    const key=((MW.SoundSyntax?.tokenize?.(value))||value.trim().split(/\s+/))[0];
     const preset=kind==='音效魔术'&&(defs?.get(key)||combos.has(key)&&bundle(combos.get(key)));
     if(preset){
       const count=bound(/\s句数[=＝](\d+)/.exec(value)?.[1],0,99999,0);
@@ -98,14 +119,15 @@
     const r=parse(`# ${kind}:${value}`);return r?[r]:[];
   }
   function directives(raw,defs){
+    raw=normLine(raw);
     const g=globalTag.exec(raw);if(g)return resolve(g[1],g[2],defs);
     const old=parse(raw);return old?[old]:[];
   }
   function short(r){
-    const base=parse(`# ${r.kind}:${quote(r.name)}`);
-    const fields=r.kind==='音效魔术'?{mix:'强度',pitch:'音高',echo:'回声'}:{every:'每',first:'首',gap:'间距',tone:'音高',volume:'音量',mode:'模式'};
-    let value=r.name==='原声'?'关闭':quote(r.name);
-    if(!['原声','关闭'].includes(r.name))for(const [key,label] of Object.entries(fields)){
+    const base=r.kind==='音效魔术'?parse(`# 音效魔术:${quote(r.name)}`):r.pool?.length?parse('# 节奏音:哒哒哒'):parse(`# 节奏音:${quote(r.name)}`);
+    const fields=r.kind==='音效魔术'?{mix:'强度',pitch:'音高',echo:'回声'}:{every:'每几轮播放一次节奏音',first:'从第几句开始',gap:'间距',tone:'音高',volume:'音量',mode:'模式'};
+    let value=r.name==='原声'?'关闭':r.pool?.length?poolText(r.pool):quote(r.name);
+    if(base&&!['原声','关闭'].includes(r.name))for(const [key,label] of Object.entries(fields)){
       if(r[key]!== (key==='first'?r.every:base[key]))value+=` ${label}=${r[key]}`;
     }
     return value;
@@ -127,7 +149,9 @@
   // 旧桌面服务只接收等行的画面副本。仅临时快照带可校验的原行头，工程和导出的原稿不改写。
   const marker='\n[mw.audio-headers.v1] ';
   function compatible(doc,snapshot=false){
-    if(!doc?.rgl||MW.S.server?.soundHeaders||!/<(?:音效魔术|节奏音|全局|音效预设)|[\]>](?:\\:|：)/.test(doc.rgl))return doc;
+    if(!doc?.rgl||MW.S.server?.soundHeaders)return doc;
+    const sound=MW.SoundSyntax?MW.SoundSyntax.mightHaveSound(doc.rgl):/<(?:音效魔术|节奏音|全局|音效预设)/.test(doc.rgl);
+    if(!sound&&!/[\]>](?:\:|：)/.test(doc.rgl))return doc;
     const heads=[];
     const rows=doc.rgl.split('\n').map((row,i)=>{
       const clean=visual(row);
@@ -154,6 +178,7 @@
   }
   // 短范围覆盖到期后，外层指令按原句序接续，不会把第 3、6、9 句挪位。
   function plan(text,tl,warnings){
+    text=normScript(text);
     const rules=new Map();
     if(!/音效魔术|节奏音|音效预设/.test(text))return rules;
     const warn=(line,message)=>warnings?.push({line,code:'W_SOUND_MAGIC',message});
@@ -202,6 +227,13 @@
     return cachedPlan;
   }
   const hit=(beat,n)=>n>=beat.first&&(n-beat.first)%beat.every===0;
+  const pickPool=(pool,seed)=>{
+    let h=2166136261;
+    for(const ch of String(seed)){h^=ch.codePointAt(0);h=Math.imul(h,16777619);}
+    // FNV 之后再做雪崩混合，避免连续句号只取低位时总落到同一个音效。
+    h^=h>>>16;h=Math.imul(h,0x7feb352d);h^=h>>>15;h=Math.imul(h,0x846ca68b);h^=h>>>16;
+    return pool[(h>>>0)%pool.length];
+  };
   function arrange(seg,original,rule=rules().get(seg.line)){
     if(!rule||!seg.dialogue)return original;
     const {beat,ordinal}=rule,fx=rule.fx?.name!=='原声'&&rule.fx?.mix?rule.fx:null;
@@ -212,11 +244,13 @@
       // 间隔中的静句也要阻止自动朗读补位，保留环境音和普通 SE。
       tracks.noSpeech=true;
       if(hit(beat,ordinal)&&beat.volume){
-        const assetName=beatAssetName(beat.name),asset=!!assetName,name=asset?assetName:beat.name;
+        const chosen=beat.pool?.length?pickPool(beat.pool,`${seg.line}:${ordinal}:${beat.first}:${beat.every}`):beat.name;
+        const assetName=beatAssetName(chosen),asset=!!assetName,name=asset?assetName:chosen;
         const text=MW.plain(MW.dialogueText(seg.dialogue).text);
         const binding=asset&&MW.S.summary?.mediaAssets?.[name];
         const builtin=/^sfx:(door|paper|thunder)$/.test(binding)?binding:null;
-        const magic={beat,fx,asset,text,builtin};
+        const magicBeat=chosen===beat.name?beat:{...beat,name:chosen};
+        const magic={beat:magicBeat,fx,asset,text,builtin};
         tracks.push({name,voice:true,kind:'beat',delay:0,magic});
       }
     }
@@ -416,7 +450,7 @@
     return result;
   }
   MW.builtinAudioURL=builtinAudioURL;
-  MW.SoundMagic={presets,beats,beatNames,beatAssetName,isAssetKey,parse,quote,format,hit,plan,rules,arrange,generated,render,rate,builtinAudioURL,
+  MW.SoundMagic={presets,beats,beatNames,beatAssetName,isAssetKey,parse,quote,format,hit,plan,rules,arrange,generated,render,rate,builtinAudioURL,poolText,pickPool,
     warnings(){rules();return cachedWarnings;},
     short,split,visual,writeInline,compatible,restore,definitions,definition,validName,combos,resolve,directives};
 })(window.MW);

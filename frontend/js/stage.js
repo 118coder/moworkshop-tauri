@@ -1339,6 +1339,24 @@
     return c;
   }
 
+  /** 统一动作语法的主数值对：参数里同时有 key 与 keyTo 时按事件进度线性/缓动插值。 */
+  function interpCue(c, p) {
+    const P = c && c.params;
+    if (!P) return c;
+    let out = null;
+    for (const k of Object.keys(P)) {
+      if (!k.endsWith('To') || k.length <= 2) continue;
+      const base = k.slice(0, -2);
+      if (!(base in P) || P[base] === '' || P[k] === '') continue;
+      const a = Number(P[base]), b = Number(P[k]);
+      if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+      const e = ease(c.ease || 'linear', p);
+      if (!out) out = { ...c, params: { ...P } };
+      out.params[base] = String(a + (b - a) * e);
+    }
+    return out || c;
+  }
+
   /** 此刻正在进行的演出事件：[{ c, p, lt }]。p = 走到百分之几，lt = 事件内已经过了多少帧 */
   function liveCues(seg, t) {
     const tl = MW.S.tl;
@@ -1356,7 +1374,7 @@
         lt = lt % c.loopFrames;
       }
       if (own > 0) { if (lt >= own) continue; p = lt / own; }
-      out.push({ c, p, lt });
+      out.push({ c: interpCue(c, p), p, lt });
     }
     return out;
   }
@@ -3392,7 +3410,7 @@
       const key=raw.replace(/^@?(voice|audio|sfx|music)\//i,'');
       for(const k of [raw,key])if(Object.hasOwn(map,k)&&map[k])return MW.assetURL(cleanName(map[k]));
       if (/^(?:bgm|sfx|tone):/i.test(raw))return MW.assetURL(raw);
-      if (MW.isFilePath(raw) || /\.(mp3|wav|ogg|m4a|flac|aac|opus)$/i.test(raw))return MW.assetURL(raw);
+      if (MW.isFilePath(raw) || /\.(mp3|wav|ogg|m4a|flac|aac|opus|wma|aiff|aif|m4b)$/i.test(raw))return MW.assetURL(raw);
       return '';
     }
     function ensure() {

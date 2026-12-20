@@ -361,7 +361,7 @@ ok("中文/繁中/日/韩指令只翻译词语，标点保持英文 ASCII（<> :
    and "read ? ' ' : ':'" in cmd_zh
    and "interactiveCommandKey" in cmd_zh
    and "turn:'双人交替'" in cmd_zh and "off:'退出互动模式'" in cmd_zh)
-ok("互动指令归一化语法 <interactive:子命令>: 并兼容旧写法 <interactive>:mode=...",
+ok("互动指令归一化语法 <interactive:子命令>:（旧 <interactive>:mode=... 已移除）",
    "re_interactive_cmd" in kernel_syntax
    and "re_interactive_cmd().captures(t)" in kernel_syntax
    and 'name: "interactive"' in kernel_syntax
@@ -500,18 +500,28 @@ server_lib = read(ROOT / "crates" / "server" / "src" / "lib.rs")
 routes_perf_js = read(ROOT / "crates" / "server" / "src" / "infra" / "http" / "routes_perf.rs")
 get_rs = read(ROOT / "crates" / "server" / "src" / "infra" / "http" / "get.rs")
 mcp_rs = read(ROOT / "crates" / "server" / "src" / "mcp.rs")
-ok("本机工程单文件 .emprojects：封套格式、原子保存、旧文件夹兼容与前端展示",
+ok("本机工程单文件 .emprojects：v2 魔数+gzip 容器、共享工程区、头部快读与旧明文兼容",
    all(x in server_lib for x in ('const EMPROJECT_EXT: &str = "emprojects";', "fn emproject_path(",
                                  "fn project_source_path(", "fn emproject_bytes(", "fn parse_project_text(",
-                                 '"format": "emprojects"', '"version": 1', "fn create_project(",
+                                 "const EMPROJECT_MAGIC: &[u8] = b\"EMPROJ2\\n\";",
+                                 "fn emproject_shared(", "fn encode_emproject_container(",
+                                 "fn decode_emproject_container(", "fn emproject_header(",
+                                 '"format": "emprojects"', '"version": 2', '"encoding": "gzip"',
+                                 "flate2::write::GzEncoder", "fn create_project(",
                                  "emprojects_save_load_list_delete_and_legacy_fallback"))
-   and "canonical(&app.projects).as_ref() != Some(&root)" in routes_perf_js
+   and 'flate2 = { version = "1", default-features = false, features = ["rust_backend"] }' in read(ROOT / "crates" / "server" / "Cargo.toml")
+   and "flate2" in read(ROOT / "Cargo.lock")
+   and all(x in routes_perf_js for x in ("let from_origin = origin_root.as_ref() == Some(&root);",
+                                          "let in_projects = projects_root.as_ref() == Some(&root);",
+                                          "if before_root.as_ref() != Some(&root) && !from_origin && !in_projects {"))
    and 'emproject_path(&app.projects, name)' in routes_perf_js
    and "format!(\"删除旧版工程目录失败" in routes_perf_js
    and "project_source_path(&app.projects, &name)" in get_rs
    and 'json!({"path":create_project(&app.projects, name, &copy)?})' in mcp_rs
    and "旧版文件夹工程" in read(ROOT / "tools" / "test_editor_fixes.py")
    and "test_emprojects_save" in read(ROOT / "tools" / "test_editor_fixes.py")
+   and "def read_emproject(path):" in read(ROOT / "tools" / "test_editor_fixes.py")
+   and "test_emprojects_shared_assets_and_compression" in read(ROOT / "tools" / "test_editor_fixes.py")
    and "cast-copy.emprojects" in read(ROOT / "tools" / "test_headless.py")
    and "CLI-另存.emprojects" in read(ROOT / "tools" / "test_relink.py")
    and ".emprojects 单文件" in read(JS / "dialogs.js")
@@ -540,7 +550,7 @@ ok("AVG：间隔右键插入、源码写回剧本、右侧本段试播、本段�
    all(x in avg_studio_js for x in ("function gapContextInfo", "function openGapMenu", "function insertGap(",
                                     "在此处插入台词", "插入背景切换", "插入演出/指令…"))
    and all(x in avg_studio_js for x in ("data-avg-raw", "bt-raw", "MW.CommandZh.read(srcEl.value)", "编辑源码"))
-   and all(x in avg_studio_js for x in ('id="avgPreviewPlay"', 'data-avg-act="preview"', "function startPreviewPlayback()",
+   and all(x in avg_studio_js for x in ('id="avgPreviewPlay"', 'data-avg-act="preview"', "function startPreviewPlayback(rangeOverride = null)",
                                          "function activeSegmentRange()", "function togglePreviewPlayback()",
                                          "当前选择的本段"))
    and "function blockInActiveTab(" in avg_studio_js and "只跟随当前选择的本段" in avg_studio_js
@@ -598,11 +608,15 @@ ok("PR 工程 XML 可勾选导出轨道：内核过滤、API/MCP/CLI 与导出�
 
 # ---- 契约 23：完整多集工程 .emprojects（旧 .rgpj 保存为一个完整工程，不覆盖原稿） ----
 routes_perf_rs = read(ROOT / "crates" / "server" / "src" / "infra" / "http" / "routes_perf.rs")
-ok("完整多集 .emprojects：全剧集 docs/episodes 封套、旧 .rgpj 只读另存、本地重开可切集",
+ok("完整多集 .emprojects v2：全剧共享 project 区（素材/角色只存一份）+ 每集 rgl/overrides + gzip 容器",
    all(x in server_lib for x in ("struct ProjectBundle", "fn parse_project_bundle",
                                  "fn emproject_bundle_bytes", "fn save_project_bundle",
                                  "fn load_project_bundle", "fn update_project_bundle_episodes",
-                                 "fn write_emproject_atomic", '"docs": norm_docs', '"episodes": order'))
+                                 "fn write_emproject_atomic", "fn v2_episode_doc",
+                                 '"project": emproject_shared(&normalized)', '"docs": Value::Object(ep_docs)',
+                                 'json!({ "rgl": d.rgl, "overrides": d.overrides })', '"episodes": order',
+                                 '"encoding": "gzip"'))
+   and all(x in server_lib for x in ('"hasScript": has_script', '"episodeCount": order.len()'))
    and all(x in routes_perf_rs for x in ("bundle_mode", '"originPath"', "save_project_bundle(",
                                          "/api/project/episodes", "update_project_bundle_episodes("))
    and all(x in get_rs for x in ("load_project_bundle(&app.projects, &name, wanted_episode.as_deref())",
@@ -610,6 +624,7 @@ ok("完整多集 .emprojects：全剧集 docs/episodes 封套、旧 .rgpj 只读
    and all(x in core for x in ("localBundle: null", "MW.currentEpisode =", "extra.originPath",
                                "S.localBundle=", "projectEpisodes:"))
    and "test_complete_emprojects_bundle" in test_fixes
+   and "test_emprojects_shared_assets_and_compression" in test_fixes
    and "完整工程 .emprojects" in test_fixes)
 
 # ---- 契约 24：左侧剧本文件右键上移/下移/删除（写回 .rgpj 或本地完整工程） ----
@@ -642,21 +657,402 @@ ok("音效魔术师：音频页入口与属性下拉、音效库素材作节奏�
    and "test_sound_magician_audio_library" in test_fixes
    and "音效魔术师：媒体库按钮清理" in test_fixes)
 
-# ---- 契约 26：<特效:震屏=背景> 目标语法 + 只震背景 + 一路 Tab ----
+# ---- 契约 26：统一特效动作语法 + 元组参数 + 一路 Tab（旧标签/裸元组已移除） ----
 perf_apply_fx = read(RS / "features" / "perf" / "apply_fx.rs")
 perf_render_rs = read(RS / "features" / "perf" / "render.rs")
+perf_show_rs = read(RS / "features" / "perf" / "show.rs")
 perf_tests_rs = read(RS / "features" / "perf" / "tests.rs")
-ok("特效目标语法 <特效:震屏=背景>:力度=16,时长=24：只背景震动、中文互译、连续 Tab",
-   all(x in read(RS / "syntax.rs") for x in ("re_fx_scoped", "target=", 'name: "fx"'))
-   and all(x in perf_render_rs for x in ("fn split_perf_line", "target=", "split_perf_line(t)"))
+show_syntax_js = read(JS / "domain" / "show-syntax.js")
+ok("统一特效动作 <特效:动作=目标>:时间=(开始,结束),参数=(范围)：严格命名语法、中文互译、一路 Tab 与主值补间",
+   all(x in read(RS / "syntax.rs") for x in ("re_show", "expand_show", "parse_at_checked", "composition"))
+   and "re_fx_scoped" not in read(RS / "syntax.rs")
+   and all(x in perf_show_rs for x in ("pub fn expand_show", "pub fn expand_show_line", "split_top", "parse_tuple", "fn primary", "fx.shake", "is_time_key", "apply_time_tuple", "apply_numeric_tuple", "fn synthetic", "weather.rain", "prop.show", "pub fn render_show"))
+   and all(x in perf_render_rs for x in ("fn split_perf_line", "expand_show_line", "target=", "strip_suffix(\"To\")"))
    and all(x in perf_apply_fx for x in ("background_only", 'extra.insert("target".into(), "background".into())'))
-   and all(x in stage_js for x in ("bgOnlyShake", "bgShake", "bgCamera", "screenMatrix.translate(bgShake.dx"))
-   and all(x in read(JS / "command-zh.js") for x in ("fxTargets", "tag==='fx'", "forcedKind"))
-   and all(x in read(JS / "rgl-editor.js") for x in ("特效（可选目标）", "case 'fx_kind':", "case 'fx_target':",
-                                                     "case 'fx_param':", "case 'fx_value':", "case 'fx_next':",
-                                                     "只震背景"))
+   and all(x in stage_js for x in ("function interpCue", "endsWith('To')", "bgOnlyShake", "bgShake", "screenMatrix.translate(bgShake.dx, bgShake.dy)"))
+   and all(x in show_syntax_js for x in ("parseBody", "bodyState", "parseInternalLine", "displayName", "internalLine", "splitTop"))
+   and all(x in read(JS / "command-zh.js") for x in ("showInternalLine", "showDisplayLine", "MW.ShowSyntax", "composeShow", "composeRead"))
+   and all(x in rgl_editor for x in ("'特效', '<fx:'", "case 'fx_kind':", "case 'show_target':", "case 'show_time':",
+                                         "case 'show_value':", "case 'show_extra':", "case 'show_extra_value':", "只震背景"))
+   and index_html.index("domain/show-syntax.js") < index_html.index("command-zh.js")
    and "fx_scoped_target_only_affects_background_flag" in perf_tests_rs
+   and "unified_show_syntax_expands_to_legacy_actions" in perf_tests_rs
+   and "old_show_tags_are_rejected_but_internal_body_parser_works" in perf_tests_rs
    and "test_fx_target_and_tab" in test_fixes)
+
+# ---- 契约 27：AVG/专业共享卡片、统一右键与 AVG 交互 ----
+shared_card_js = read(JS / "shared" / "script-card.js")
+feedback_css = read(ROOT / "frontend" / "css" / "components" / "feedback.css")
+echo_normal_css = read(ROOT / "frontend" / "css" / "components" / "echo-normal.css")
+char_ops_js = read(JS / "features" / "echo-normal" / "char-ops.js")
+ok("AVG 与专业模式共用 MW.ScriptCard（leadHTML/bodyHTML/inlineEdit/menuItems）",
+   all(x in shared_card_js for x in ("function leadHTML(m) {", "function bodyHTML(m, opts) {",
+                                      "function inlineEdit(el, opts) {", "function menuItems(ctx) {",
+                                      "leadHTML,", "bodyHTML,", "inlineEdit,", "menuItems,"))
+   and all(x in avg_js for x in ("MW.ScriptCard.leadHTML(b.model || b)",
+                                  "MW.ScriptCard.bodyHTML(b.model || b",
+                                  "MW.ScriptCard.inlineEdit(el, {",
+                                  "MW.ScriptCard.menuItems({"))
+   and all(x in editor_js for x in ("MW.ScriptCard.leadHTML(m)",
+                                     "MW.ScriptCard.bodyHTML(m, { cls: 'srow-text' })",
+                                     "MW.ScriptCard.inlineEdit(el, {",
+                                     "MW.ScriptCard.menuItems({"))
+   and index_html.index("js/shared/script-card.js") < index_html.index("js/editor.js")
+   and index_html.index("js/shared/script-card.js") < index_html.index("js/avg-studio.js"))
+ok("AVG 卡片改用统一 MW.showContext（去掉旧 #avgMenu/showMenu 自定义菜单）",
+   "avgMenu" not in avg_js and "showMenu" not in avg_js
+   and all(x in avg_js for x in ("MW.ScriptCard.menuItems({", "MW.showContext(x, y, items);"))
+   and '<div id="ctxRoot"></div>' in index_html
+   and "const root = $('#ctxRoot');" in dialogs
+   and 'class="ctx-menu"' in dialogs and ".ctx-menu {" in feedback_css)
+avg_ch_sel = avg_css.split('body[data-mode="avg"] #avgTree .avg-ch.selected {')[1].split('}')[0]
+avg_item_sel = avg_css.split('body[data-mode="avg"] #avgTree .avg-item.selected {')[1].split('}')[0]
+ok("AVG 右树选中章节 .avg-ch.selected 用中性底色，与片段/页签强调色区分",
+   "剧本/章节组头用中性选中底" in avg_css
+   and "background: var(--selected);" in avg_ch_sel
+   and "color: var(--fg-1);" in avg_ch_sel
+   and "background: var(--accent-soft);" in avg_item_sel)
+avg_follow_body = avg_js.split("function avgFollowReady()")[1].split("function followBtnHTML()")[0]
+ok("AVG 跟随播放不被输入焦点拦截（avgFollowReady 不再检查 isTypingInAvg）",
+   "也照常跟随" in avg_js
+   and "return S.mode==='avg' && followEnabled() && MW.S.playing && !A.debug && !A.perfFullscreen &&" in avg_follow_body
+   and "isTypingInAvg" not in avg_follow_body)
+ok("AVG 双击已选卡片取消选中，多选/选中卡片试播从选中卡开始",
+   all(x in avg_js for x in ("// 已选中的卡片再次双击（未双击进入编辑）：取消选中。",
+                              "const wasSelected = !!lastSelectWasSelected && lastSelectWasSelected.id === b.id",
+                              "if (wasSelected) {",
+                              "A.selected = A.selected.filter((x) => x !== b.id);",
+                              "function selectedSegmentRange() {",
+                              "function selectionStartRange(base) {",
+                              "const range = rangeOverride ? base : selectionStartRange(base);",
+                              "function playSelected() {",
+                              "const range = selectedSegmentRange();",
+                              "previewPlay: () => playSelected(),",
+                              "预览播放所选 ${sel.length} 张"))
+   and 'data-avg-act="play-selected"' in avg_js
+   and "test_avg_shared_cards_and_interactions" in test_fixes)
+
+# ---- 契约 28：顶栏工程名 + 普通模式音频页/角色差分页对齐回声工坊 ----
+chip_html = index_html[index_html.index('<button class="project-chip" id="projectChip"'):]
+chip_html = chip_html[:chip_html.index('</button>') + len('</button>')]
+ok("顶栏 #projectChip 只显示剧本名（去掉 .fmt）",
+   'class="fmt"' not in chip_html
+   and '<span class="name" id="projectName">' in chip_html
+   and "$('#projectName').textContent = S.doc.meta.name;" in main_js)
+audio_footer = echo_normal_js.split("if (t.type === 'Audio') {")[1].split("const list = NEW_BUTTONS[t.type]")[0]
+echo_audio_filter = "音频文件 (*.mp3;*.wav;*.flac;*.ogg;*.m4a;*.aac;*.opus;*.wma;*.aiff;*.aif;*.m4b)"
+ok("普通模式音频页：底部音效/背景音乐/音效魔术师三入口，用途下拉默认不定义且每素材独立",
+   "function audioMagicFor(name) {" in echo_normal_js
+   and "const map = S.audioMagic && !('mode' in S.audioMagic) ? S.audioMagic : (S.audioMagic = {});" in echo_normal_js
+   and "if (!name) return { mode: 'none', fx: '机器人' };" in echo_normal_js
+   and "if (!map[name] || typeof map[name] !== 'object') map[name] = { mode: 'none', fx: '机器人' };" in echo_normal_js
+   and all(x in echo_normal_js for x in ("Audio: [{ t: 'Audio', n: '音效' }, { t: 'BGM', n: '背景音乐' }],",
+                                          'data-audio-magic="mode"',
+                                          '>不定义</option>', '>定义为节奏音</option>', '>作为音效魔术</option>',
+                                          "am[sel.dataset.audioMagic] = sel.value;",
+                                          "const am = audioMagicFor(m?.name || '');"))
+   and all(x in audio_footer for x in ("NEW_BUTTONS.Audio", 'data-newmedia="${v.t}"',
+                                        'data-act="openSoundStudio"', "音效魔术师"))
+   and echo_normal_js.count(echo_audio_filter) >= 2
+   and "test_sound_magician_audio_library" in test_fixes)
+char_footer = echo_normal_js.split("if (t.kind === 'char') {")[1].split("// 音频页底部")[0]
+ok("普通模式角色差分页对齐回声工坊：列表式卡片/绿色标题条/角色媒体语音自定义分组/自定义列/底部仅【角色差分】",
+   all(x in echo_normal_js for x in ('<div class="en-grid en-grid-diffs">',
+                                     '<button class="en-card en-diff-card ${sel}" data-diffcard="${i}"',
+                                     '<div class="en-diff-thumb">', '<div class="en-diff-main">',
+                                     '<div class="head en-card-head en-diff-head">',
+                                     "${group('角色', [", "${group('媒体', [", "${group('语音', [",
+                                     "${group('自定义', custom.map(",
+                                     "const r = addCustomColumn(v);", "const r = deleteCustomColumn(key);"))
+   and all(x in echo_normal_css for x in ('body[data-mode="normal"] #echoNormal .en-grid-diffs {',
+                                           "flex-direction: column;",
+                                           "grid-template-columns: 92px minmax(0, 1fr);",
+                                           'body[data-mode="normal"] #echoNormal .en-diff-thumb {',
+                                           'body[data-mode="normal"] #echoNormal .en-diff-main {',
+                                           'body[data-mode="normal"] #echoNormal .en-diff-card .en-diff-head {',
+                                           "background: var(--kind-logic);",
+                                           ".en-actions.en-newbar.en-diffbar { padding: 0; gap: 0; flex-wrap: nowrap; }",
+                                           ".en-actions.en-newbar.en-diffbar button.variant { flex: 1 1 100%; width: 100%; border-radius: 0; }"))
+   and all(x in char_ops_js for x in ("function addCustomColumn(colname) {",
+                                      "function deleteCustomColumn(colname) {",
+                                      "const STD_COLS = ['Name', 'Subtype', 'Animation', 'Bubble', 'Voice', 'SpeechRate', 'PitchRate'];",
+                                      "if (STD_COLS.includes(name)) return { ok: false, error: '固定列不能删除' };",
+                                      "addCustomColumn, deleteCustomColumn"))
+   and char_footer.count("<button") == 1 and "en-diffbar" in char_footer and "角色差分" in char_footer
+   and "test_normal_char_page_echo_alignment" in test_fixes)
+diff_menu_js = echo_normal_js.split("function openDiffMenu")[1].split("function newEpisode")[0]
+ok("角色差分右键对齐回声工坊：全选/删除/复制/粘贴（上方）/粘贴属性/保存/排序，default 不可删、粘贴 _cp；直接选文件",
+   all(x in diff_menu_js for x in ("label: '全选'", "label: '删除'", "label: '复制'", "label: '粘贴'",
+                                    "label: '粘贴（上方）'", "label: '粘贴属性'", "label: '保存'", "label: '排序'",
+                                    "sortDiffs(name, 'name')", "sortDiffs(name, 'Animation')",
+                                    "sortDiffs(name, 'Bubble')", "sortDiffs(name, 'Voice')",
+                                    "pasteDiffRows(name, diff, true)", "pasteDiffRows(name, diff, false)"))
+   and all(x in echo_normal_js for x in ("if (diffs.includes('default')) {",
+                                          "MW.toast('无法删除default差分！', 'warn');",
+                                          "diffs = diffs.filter((d) => d !== 'default');",
+                                          "while (used.has(sub)) sub = `${sub}_cp`;",
+                                          "function filePickerSpec(ty, key) {",
+                                          "async function pickNativePath(spec, initialDir = '') {",
+                                          "async function pickPathFor(key) {",
+                                          "const spec = filePickerSpec(type, meta.editor === 'Text' ? 'fontfile' : 'filepath');",
+                                          "void pickPathFor(a.slice(9));",
+                                          "try { picked = await pickNativePath(filePickerSpec('Animation', 'filepath'), portraitOf(t.name, d) || ''); }")))
+
+# ---- 契约 29：音频格式扩展统一覆盖 11 种格式（前端/宿主/服务/内核/找回/打包/出片） ----
+tauri_main_rs = read(ROOT / "src-tauri" / "src" / "main.rs")
+video_store_rs = read(ROOT / "crates" / "server" / "src" / "video_store.rs")
+relink_rs = read(ROOT / "crates" / "server" / "src" / "relink.rs")
+package_rs = read(ROOT / "crates" / "server" / "src" / "package.rs")
+AUDIO_EXTS = ("mp3", "wav", "flac", "ogg", "m4a", "m4b", "aac", "opus", "wma", "aiff", "aif")
+audio_missing = []
+def check_audio(label, cond):
+    if not cond:
+        audio_missing.append(label)
+check_audio("frontend/js/echo-normal.js",
+            all(f"*.{e}" in echo_normal_js for e in AUDIO_EXTS)
+            and ".wav,.ogg,.mp3,.m4a,.flac,.aac,.opus,.wma,.aiff,.aif,.m4b" in echo_normal_js)
+check_audio("frontend/js/core.js",
+            "wav|mp3|ogg|m4a|flac|aac|opus|wma|aiff|aif|m4b" in core)
+check_audio("src-tauri/src/main.rs",
+            all(f'"{e}"' in tauri_main_rs for e in AUDIO_EXTS)
+            and '"audio" => b.add_filter(' in tauri_main_rs)
+video_import_block = video_store_rs.split("pub(super) fn is_import")[1].split("fn media_signature")[0]
+video_sig_block = video_store_rs.split("fn media_signature")[1].split("pub(super) fn upload")[0]
+check_audio("crates/server/src/video_store.rs",
+            all(f'"{e}"' in video_import_block for e in AUDIO_EXTS)
+            and all(f'"{e}"' in video_sig_block for e in AUDIO_EXTS))
+lib_file_mime_block = server_lib.split("fn file_mime(path: &Path)")[1].split("fn serve_asset_stream")[0]
+lib_serve_file_block = server_lib.split("fn serve_file(path: &Path)")[1].split("fn canonical")[0]
+check_audio("crates/server/src/lib.rs",
+            all(f'"{e}"' in lib_file_mime_block for e in AUDIO_EXTS)
+            and all(f'"{e}"' in lib_serve_file_block for e in AUDIO_EXTS))
+check_audio("crates/kernel/src/timeline.rs",
+            all(f'ends_with(".{e}")' in timeline for e in AUDIO_EXTS))
+relink_kind_block = relink_rs.split("fn file_kind")[1].split("fn usable")[0]
+check_audio("crates/server/src/relink.rs",
+            all(f'"{e}"' in relink_kind_block for e in AUDIO_EXTS))
+package_like_block = package_rs.split("fn file_like")[1].split("// 同一份依赖遍历")[0]
+package_key_block = package_rs.split("fn portable_key")[1].split("let stem")[0]
+check_audio("crates/server/src/package.rs",
+            all(f'"{e}"' in package_like_block for e in AUDIO_EXTS)
+            and all(f'"{e}"' in package_key_block for e in AUDIO_EXTS))
+movie_asset_block = server_movie.split('if uri.starts_with(&format!("/api/asset?key={secret}&path=")) {')[1].split('return serve_asset_stream')[0]
+check_audio("crates/server/src/movie.rs",
+            all(f'"{e}"' in movie_asset_block for e in AUDIO_EXTS))
+ok("音频格式扩展覆盖 mp3/wav/flac/ogg/m4a/m4b/aac/opus/wma/aiff/aif（前端/宿主/服务/内核/找回/打包/出片）",
+   not audio_missing, str(audio_missing))
+
+# ---- 契约 30：.rgpj 保存后切集保存修复（origin/projects 放行 + linked_copy_at + asset_target_with + media_roots） ----
+ok("打开 .rgpj 保存到 projects 后切集保存：origin/projects 来源放行并按原稿目录 linked_copy_at 重链，素材找回用 media_roots",
+   all(x in routes_perf_rs for x in ("// 原 .rgpj 所在目录：相对素材仍以它为基准重链，不依赖当前 current_root。",
+                                      "let from_origin = origin_root.as_ref() == Some(&root);",
+                                      "let in_projects = projects_root.as_ref() == Some(&root);",
+                                      "if before_root.as_ref() != Some(&root) && !from_origin && !in_projects {",
+                                      "relink::linked_copy_at(app, &doc, Some(&base))",
+                                      "relink::linked_copy_at(app, &imp.doc, Some(base))"))
+   and all(x in relink_rs for x in ("pub(super) fn linked_copy_at(",
+                                     "linked_copy_at(app, doc, root.as_deref())",
+                                     "let Ok(path) = asset_target_with(app, root, raw) else {"))
+   and all(x in server_lib for x in ("pub(crate) fn asset_target_with(",
+                                      "forced_root: Option<&Path>,",
+                                      "let root = match forced_root {",
+                                      "asset_target_with(app, None, raw)"))
+   and "if !media_roots(app).contains(&parent) {" in routes_core_rs.split('"/api/movie" =>')[0]
+   and "// 打开 .rgpj 后保存为 projects/.emprojects，切集读取会把 current_root 指到" in routes_core_rs
+   and "test_emprojects_save_after_episode_switch" in test_fixes)
+
+# ---- 契约 31：声音指令英文原生语法 + 五语言映射 + 未闭合 Tab 补全 + 参数释义 ----
+sound_syntax_js = read(JS / "domain" / "sound-syntax.js")
+command_zh_js = read(JS / "command-zh.js")
+command_langs_js = read(JS / "domain" / "command-languages.js")
+rgl_editor_js = read(JS / "rgl-editor.js")
+system_panels_js = read(JS / "domain" / "system-panels.js")
+syntax_rs = read(RS / "syntax.rs")
+index_html = read(ROOT / "frontend" / "index.html")
+movie_html = read(ROOT / "frontend" / "movie.html")
+test_cmd_zh = read(ROOT / "tools" / "test_command_zh.mjs")
+mapping_doc = read(ROOT / "docs" / "指令语言映射表.md")
+ok("声音指令：英文原生语法 + 简中/繁中/日/韩五语言互译 + 内核解析 + 未闭合标签 Tab 补全与释义",
+   all(x in sound_syntax_js for x in ("MW.SoundSyntax", "translateDirectiveLine", "translateInlineTags",
+                                      "translateRaw", "toChineseScript", "translateStandaloneTag",
+                                      "soundmagic", "soundpreset", "every", "first", "mode", "replace", "overlay", "keep"))
+   and index_html.index("domain/sound-syntax.js") < index_html.index("command-zh.js")
+   and index_html.index("domain/sound-syntax.js") < index_html.index("domain/sound-magic.js")
+   and movie_html.index("domain/sound-syntax.js") < movie_html.index("domain/sound-magic.js")
+   and all(x in command_zh_js for x in ("MW.SoundSyntax", "translateDirectiveLine", "translateInlineTags", "translateRaw"))
+   and all(x in sound_magic_js for x in ("normLine", "normScript", "toChineseLine", "toChineseScript"))
+   and all(x in command_langs_js for x in ("'音效魔术':", "'节奏音':", "'音效预设':", "'每几轮播放一次节奏音':", "'从第几句开始':", "'替换':", "'叠加':", "'空白':"))
+   and all(x in syntax_rs for x in ("soundmagic|beat", "(?i:soundmagic)", "(?i:beat)", "english_sound_headers_keep_dialogue_and_line_numbers"))
+   and all(x in rgl_editor_js for x in ("const soundTag =", "close: true", "case 'sound_fx_next':", "case 'sound_fx_value':",
+                                        "每几轮播放一次节奏音=几句一轮", "从第几句开始=每轮第几句响", "替换=只播节奏并静音原录音",
+                                        "保留原录音，只给没录音的句子补节奏"))
+   and all(x in system_panels_js for x in ("global", "soundmagic", "只播节奏，原录音静音"))
+   and all(x in sound_studio_js for x in ("遇到原录音时", "从第", "句起先响", "空白：保留原录音"))
+   and all(x in test_cmd_zh for x in ("英文原生语法", "声音指令映射", "<global:beat=键盘咔咔打字 every=3 first=3 mode=replace>", "節奏音"))
+   and "test_sound_syntax_multilang_and_tab" in test_fixes
+   and "444 条词条" in mapping_doc and "声音指令（音效魔术 / 节奏音 / 音效预设）" in mapping_doc)
+
+# ---- 契约 32：全量指令审计补漏（内置声音名、互动别名/席位制、参数化方法、扩展标签补全、视频字段） ----
+perf_catalog_rs = read(RS / "features" / "perf" / "catalog_build.rs")
+perf_parse_rs = read(RS / "features" / "perf" / "parse.rs")
+perf_tests_rs = read(RS / "features" / "perf" / "tests.rs")
+ok("指令审计补漏：内置声音名五语言别名 + 互动别名/席位制 + 参数化方法与气泡 + 扩展标签补全 + 视频字段",
+   all(x in sound_syntax_js for x in ("BUILTIN_PRESETS", "BUILTIN_BEATS", "BUILTIN_COMBOS", "matchBuiltin", "robot", "forest"))
+   and all(x in command_zh_js for x in ("flip:'翻转'", "exit:'退场'", "normal:'普通'", "seat_system:'同场席位制'",
+                                        "function paramMethodWord", "DG", "shake", "tag==='bubble'", "同场席位制"))
+   and all(x in command_langs_js for x in ("'否':", "'故障':", "'素材入点（秒）':", "'同场席位制':"))
+   and all(x in rgl_editor_js for x in ("['十人交替', 'turn10']", "case 'ext_kind':", "case 'ext_param':",
+                                        "case 'ext_value':", "case 'ext_next':", "commentSound", "inlineSound",
+                                        "case 'set_mode':", "case 'set_seat':", "# 节奏音:", "case 'show_time':", "case 'show_extra':"))
+   and 'if tag == "video" && kind != "stop" && !id.ends_with(".stop") {' in perf_catalog_rs
+   and 'perf.params.entry("src".into()).or_insert(src);' in perf_parse_rs
+   and "video_play_catalog_has_superkey_and_in_fields" in perf_tests_rs
+   and "444 条词条" in mapping_doc)
+
+# ---- 契约 33：专业模式定位剧本修复 + 时间轴右键定位剧本 + 音效片段拖动改时间 ----
+main_js = read(JS / "main.js")
+editor_js = read(JS / "editor.js")
+timeline_js = read(JS / "timeline.js")
+ok("专业模式：定位剧本位置不重置滚动 + 时间轴右键定位剧本位置 + 音效片段可拖动改延迟/跨句",
+   all(x in main_js for x in ("const want = !!collapsed;", "dockCollapsed === want && dock.classList.contains('collapsed') === want"))
+   and all(x in editor_js for x in ("const dockEl = document.getElementById('scriptDock');", "const flashRow = () =>", "MW.locateScriptLine = locateScriptLine"))
+   and all(x in timeline_js for x in ("label: '定位剧本位置'", "const sfxDrag = !trim && sfxToken != null", "kind: trim ? 'trim' : (sfxDrag ? 'sfx' : 'clip')",
+                                      "function soundBoxes(", "function updateSoundBoxDelay(", "function appendSoundBox(", "function dialogSegmentAtFrame(",
+                                      "data-sfx=\"${boxIdx}\"", "sfxTargetLine", "dragging.clip.style.transform = `translateX(${(placed - origAbs) * ppf}px)`"))
+   and "test_pro_timeline_sfx_drag_and_locate" in test_fixes)
+
+# ---- 契约 34：schemaVersion 2 稳定编号（模板 / 图层 / 关键帧）+ controls/regions 持久化 ----
+scene_js = read(JS / "scene-engine.js")
+composer_js = read(JS / "composer.js")
+rules_rs = read(RS / "rules.rs")
+ok("schemaVersion 2：docId / 图层 uid / 关键帧 kid 稳定编号 + 旧 v1 升级 + 复制重编号 + controls/regions",
+   all(x in rules_rs for x in ('const DOC: &[&str] = &["版本", "schemaVersion", "docId", "帧率", "图层", "自由叠放", "剧情标记", "阵容", "controls", "regions"]',
+                               '"uid",', '"关键帧编号",', "let version = 2;", 'data.insert("schemaVersion".into(), json!(2));',
+                               'if let Some(id) = doc["docId"].as_str()', 'o.insert("uid".into(), json!(uid));',
+                               'o.insert("关键帧编号".into(), json!(key_ids));', '"kid":kid',
+                               'data.insert("controls".into()', 'data.insert("regions".into()'))
+   and all(x in scene_js for x in ("const newId=prefix=>", "function seal(doc)", 'doc.docId=newId(\'doc\')',
+                                   'l.uid=newId(\'layer\')', 'k.kid=newId(\'key\')',
+                                   "kid:newId('key')", "c.uid=newId('layer')", "for(const k of c.keys||[])k.kid=newId('key')",
+                                   "const encode=doc=>rule('encode',{doc:seal(doc)})", "const decode=line=>seal(rule('decode',{line}))"))
+   and all(x in composer_js for x in ("schemaVersion:2,docId:E.newId('doc')", "uid:E.newId('layer')"))
+   and "schemaVersion" in read(ROOT / "tools" / "test_scene_roundtrip.mjs"))
+
+# ---- 契约 35：模板外部控制面板 + 固定/伸缩/循环区域 + 素材槽当前差分/当前常驻对象 ----
+ok("模板外部控制面板 + 固定/伸缩/循环区域元数据与时间轴显示 + 素材槽当前差分/当前常驻对象",
+   all(x in composer_js for x in ("function templatePanels(l)", "模板外部控制", "固定 / 伸缩 / 循环区域",
+                                  "regionKindList", "data-control=", "data-ctl-target=", "ctlAddTarget", "ctlDropTarget",
+                                  "data-rgn-start=", "data-rgn-end=", "rgnAdd", "rgnDrop", "cm-region-band",
+                                  "current_diff", "当前差分（随情绪切换）", "current_persistent", "当前常驻对象",
+                                  "if(kind==='current_diff')", "if(kind==='current_persistent')",
+                                  "if(el.hasAttribute('data-control')&&doc)"))
+   and all(x in read(ROOT / "frontend" / "css" / "components" / "composer.css") for x in (".cm-template-panels", ".cm-ctl-row", ".cm-rgn-row", ".cm-region-band", ".cm-chip")))
+
+# ---- 契约 36：复杂多标记冲突清单 + 总剪辑台序列/全局片段/派生片段全部可拖动 ----
+seq_js = read(JS / "sequences.js")
+ok("总剪辑台：多标记冲突清单（重复/逆序/越界/空标记/格式/帧率/轨道）+ 序列/全局/派生片段时间轴自由拖动",
+   all(x in seq_js for x in ("function showConflicts(errs=[])", "sqConflicts", "冲突清单",
+                              "标记第 ${i+1} 行格式错误", "标记名称须唯一", "未递增", "超出目标长度",
+                              "原帧率须在 1 到 240 之间", "请填写大于 0 的目标长度",
+                              "showConflicts(conflicts)"))
+   and all(x in timeline_js for x in ("data-global-start=", "data-seq-start=", "data-seq-track=",
+                                      "kind:'sequence'", "kind:'global'", "移动序列", "移动全局片段",
+                                      "data-drag-line=", "previousLineMatching(r.line,/^<background>",
+                                      "previousLineMatching(r.line,/^<BGM>", "dragLine", "suppressClipClick",
+                                      "if (dragging.kind === 'sequence')", "if (dragging.kind === 'global')",
+                                      "clip.hasAttribute('data-global-line')", "clip.hasAttribute('data-sequence')"))
+   and "test_pro_sequence_drag_and_conflicts" in test_fixes
+   and "test_pro_template_controls_and_slot_bindings" in test_fixes)
+
+# ---- 契约 37：指令菜单收敛 + [角色]Tab 只列已定义声音 + 头部效果补充 + 节奏音参数释义 ----
+polish_test = read(ROOT / "tools" / "test_editor_polish.py")
+ok("指令菜单：删除注释写法二级项 + 镜头/粒子/幕布/转场/立绘动作/天气/道具并入【特效】+ [角色]Tab 仅已定义声音并可补充切换效果",
+   '节奏音（注释写法）' not in rgl_editor_js and '全局变声（注释写法）' not in rgl_editor_js
+   and all(x in rgl_editor_js for x in ("case 'fx_kind':", "S.effects()", "选择特效（Tab 自动补", "const order = ['lens', 'flash', 'mood', 'camera', 'particle', 'curtain', 'transition', 'act', 'text', 'video', 'misc']",
+                                         "case 'show_target':", "case 'show_time':", "case 'show_value':", "case 'show_extra':"))
+   and all(x in rgl_editor_js for x in ("仅本句 · 已定义变声预设", "工程内已定义音效（节奏音）", "mediaNames('audio')",
+                                         "m.definitions(root.S.doc?.rgl||'')", "更多切换效果", "右滑入", "左滑入", "黑场推上", "跃入", "旋转进入"))
+   and "每几轮播放一次节奏音=几句一轮" in rgl_editor_js
+   and "assert not any('注释写法' in t for t in top)" in polish_test
+   and "not any(t in ('镜头', '粒子', '幕布', '转场', '立绘动作', '天气', '道具') for t in top)" in polish_test
+   and "pub fn load_project_doc_bytes" in server_lib and "load_project_doc_bytes(&bytes, episode)" in read(ROOT / "crates" / "cli" / "src" / "main.rs")
+   and "let ctxClosed = false;" in read(JS / "dialogs.js") and "ev.stopPropagation(); closeCtx();" in read(JS / "dialogs.js")
+   and "每=几句一轮（周期长度）" not in rgl_editor_js)
+
+# ---- 契约 38：节奏音中文参数名易懂化（英文 every/first 不变，繁日韩映射更新，旧简写兼容） ----
+ok("节奏音参数改名：每几轮播放一次节奏音 / 从第几句开始；英文 every/first 不变；繁日韩映射更新；旧 每/首 兼容",
+   all(x in sound_syntax_js for x in ("每几轮播放一次节奏音", "从第几句开始", "每幾輪播放一次節奏音", "從第幾句開始",
+                                       "何回ごとにリズム音を再生", "何句目から", "몇주기마다리듬음재생", "몇번째문장부터",
+                                       "KEY_ALIASES", "en: 'every'", "en: 'first'"))
+   and all(x in sound_magic_js for x in ("每几轮播放一次节奏音", "从第几句开始", "opt('每几轮播放一次节奏音','每','every')",
+                                          "opt('从第几句开始','首','first')"))
+   and all(x in command_langs_js for x in ("'每几轮播放一次节奏音':", "'从第几句开始':"))
+   and all(x in system_panels_js for x in ("每几轮播放一次节奏音", "从第几句开始"))
+   and all(x in test_cmd_zh for x in ("每几轮播放一次节奏音=3 从第几句开始=3", "每幾輪播放一次節奏音=3 從第幾句開始=3",
+                                      "何回ごとにリズム音を再生=3 何句目から=3", "몇주기마다리듬음재생=3 몇번째문장부터=3",
+                                      "every=3 first=3 mode=replace"))
+   and all(x in test_fixes for x in ("每几轮播放一次节奏音=", "从第几句开始="))
+   and all(x in mapping_doc for x in ("| 每几轮播放一次节奏音 | 每幾輪播放一次節奏音 | 何回ごとにリズム音を再生 | 몇주기마다리듬음재생 |",
+                                       "| 从第几句开始 | 從第幾句開始 | 何句目から | 몇번째문장부터 |", "444 条词条")))
+
+# ---- 契约 39：闪白颜色代码生效（剧本行 / 覆盖层 / 增量预览 / 检查器颜色输入） ----
+effects_rs = read(ROOT / "crates" / "kernel" / "src" / "features" / "timeline" / "effects.rs")
+preview_rs = read(ROOT / "crates" / "kernel" / "src" / "features" / "timeline" / "preview.rs")
+ok("闪白颜色：剧本行与覆盖层 color 都写入 flashColor，增量预览补字段，检查器可填颜色代码",
+   all(x in effects_rs for x in ("fn valid_color(", '"flash" => {', "scene.flash_color = color",
+                                  "flash_color: Option<String> = pairs", "flash_color.as_deref().or(Some(v.as_str()))"))
+   and all(x in preview_rs for x in ("s.scene.flash_color = scene.flash_color.clone();", "target.flash_color.clone_from(&from.flash_color);"))
+   and all(x in read(JS / "panels.js") for x in ("data-fx-color", "改闪白颜色", "请填写颜色代码"))
+   and "flashColor}=s.scene" in read(JS / "core.js") and "grade,dim,vignette,flashColor}" in read(JS / "core.js")
+   and "test_flash_color_script_and_override" in test_fixes)
+
+# ---- 契约 40：随机打字音（最多5个音效池、稳定随机、五语言、Tab 连续补全） ----
+ok("随机打字音：最多5个音效随机池 + 确定性随机 + 英文 random()/五语言 + Tab 连续补全",
+   all(x in sound_syntax_js for x in ("random_typing", "隨機打字音", "ランダムタイプ音", "랜덤타자음", "en: 'random'",
+                                       "let quote = '', paren = 0;"))
+   and all(x in sound_magic_js for x in ("names.length<1||names.length>5", "validBeatName", "poolText", "pickPool",
+                                          "随机打字音", "magicBeat", "beat.pool?.length?pickPool"))
+   and all(x in rgl_editor_js for x in ("case 'sound_pool':", "随机打字音（最多5个音效随机播放）",
+                                         "完成（继续设置节奏参数）", "openPool", "随机打字音()"))
+   and "'随机打字音':['隨機打字音','ランダムタイプ音','랜덤타자음']" in command_langs_js
+   and "sound random typing pool" in (ROOT / "tests" / "frontend" / "test_frontend_domain.mjs").read_text(encoding="utf-8")
+   and all(x in test_cmd_zh for x in ("random(forest,woodfish)", "隨機打字音(森林語,木魚)",
+                                      "ランダムタイプ音(森の言葉,木魚)", "랜덤타자음(숲의말,목어)"))
+   and all(x in mapping_doc for x in ("随机打字音(音效1,音效2,音效3)", "random(sound1,sound2,sound3)",
+                                      "| 随机打字音 | 隨機打字音 | ランダムタイプ音 | 랜덤타자음 |", "444 条词条")))
+
+# ---- 契约 41：统一特效动作五语言往返 + 全效果 Tab 路径 + 文档/领域测试 ----
+ok("统一特效动作：112 个目录动作可组合 + 命名元组 时间/强度/颜色 + 5 语言往返 + 领域/浏览器回归",
+   "show syntax: named tuples / body state / action lookup" in (ROOT / "tests" / "frontend" / "test_frontend_domain.mjs").read_text(encoding="utf-8")
+   and all(x in test_cmd_zh for x in ("统一特效动作", "<fx:fx.flash>:time=(0,18),amount=(0.8,0.8),color=#ff0000",
+                                      "<特效:闪白>:时间=(0,18),强度=(0.8,0.8),颜色=#ff0000",
+                                      "<fx:fx.shake=background>:time=(0,24),strength=(16,16),dir=xy",
+                                      "<fx:camera.push>:time=(0,45),amount=(1.3,1.3),ease=inout",
+                                      "<fx:particle.snow_m>:time=(0,120),amount=(80,80),layer=front,area=full",
+                                      "<fx:weather.rain>:amount=(0.35,0.35)", "<fx:prop.show>:name=怀表,pos=(1268,612)"))
+   and all(x in rgl_editor_js for x in ("show_extra_value", "prefixComma", "bodyState(def, body)", "time=(0,${v})", "p.key + '=' + tup"))
+   and all(x in read(JS / "domain" / "show-syntax.js") for x in ("parseEntries", "isTimeKey", "时间=(开始帧,结束帧)", "isTimeKey(keyRaw)", "composeInfo", "weather.rain", "prop.show"))
+   and all(x in read(JS / "command-zh.js") for x in ("showText('时间', lang)", "showDisplayLine", "showInternalLine"))
+   and all(x in read(JS / "core.js") for x in ("action: m[1]", "type: 'fx'"))
+   and all(x in read(JS / "shared" / "script-card.js") for x in ("p.action", "ShowSyntax"))
+   and all(x in mapping_doc for x in ("统一特效动作：`<特效:闪白>:时间=(0,24),强度=(0.9,0.9),颜色=#fff8ea`",
+                                      "docs/原生指令统一语法.md", "| 时间 | 時間 | 時間 | 시간 |"))
+   and all(x in (ROOT / "docs" / "原生指令统一语法.md").read_text(encoding="utf-8") for x in
+           ("回声工坊", "14 类行类型", "时间=(开始帧,结束帧)", "强度=(起始值,结束值)", "Tab 补全", "<fx:fx.flash>")))
+
+# ---- 契约 42：定时 / 演出段 / 演出模板 / 互动 / 声音等新增语法也使用可读命名参数 ----
+ok("其他新增语法：定时 时间=(…),轨道=…；演出段 开始演出/结束/停止；演出模板 名称/时间/数据；互动与声音命名参数回译",
+   all(x in read(JS / "command-zh.js") for x in ("atDisplay", "atInternal", "perfShow", "perfRead", "composeShow", "composeRead", "labelIs"))
+   and all(x in read(RS / "features" / "perf" / "mark.rs") for x in ("parse_at_checked", "time=(开始帧,结束帧)", "duration", "track"))
+   and "normalize_at_body" not in read(RS / "features" / "perf" / "mark.rs")
+   and 'strip_prefix("<at>:")' in read(RS / "syntax.rs") and "parse_at_checked" in read(RS / "syntax.rs") and "normalize_at_body" not in read(RS / "syntax.rs")
+   and all(x in rgl_editor_js for x in ("case 'at_time':", "case 'at_extra':", "case 'at_value':"))
+   and all(x in read(JS / "domain" / "command-languages.js") for x in ("'时间':['時間','時間','시간']", "'数据':['資料','データ','데이터']"))
+   and all(x in test_cmd_zh for x in ("<定时>:时间=(30,70),轨道=1", "<演出段>:开始演出,名称=雨夜,后台循环=开,结束后=等待点击,强制必看=否",
+                                      "<演出段>:演出结束", "<演出模板>:名称=夜雨,时间=(0,120),数据="))
+   and all(x in mapping_doc for x in ("<定时>:时间=(30,70),轨道=1", "<演出段>:开始演出", "<演出模板>:名称=夜雨,时间=(0,120),数据={JSON}",
+                                      "| 时间 | 時間 | 時間 | 시간 |", "| 数据 | 資料 | データ | 데이터 |", "444 条词条"))
+   and "atDisplay" in read(JS / "command-zh.js") and "test_fx_target_and_tab" in test_fixes)
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

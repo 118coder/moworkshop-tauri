@@ -1,6 +1,8 @@
 """Local integration, no browser, server or network. Needs Windows Chinese or English speech."""
 import array
+import gzip
 import json
+import struct
 from pathlib import Path
 import subprocess
 import sys
@@ -55,7 +57,10 @@ def verify(tmp):
     assert rows[7]['_meta']['code']=='E_CONFLICT' and rows[5]['structuredContent']['ok']
     assert rows[4]['structuredContent']['timeline']['segments'][0]['frames']>=int(secs*30)
     assert json.loads(cli('call','get_script','--project',tmp/'库'/'配音副本.emprojects'))['text']==out
-    assert json.loads((tmp/'库'/'配音副本.emprojects').read_text('utf8'))['doc']['rgl']==out
+    raw=(tmp/'库'/'配音副本.emprojects').read_bytes()
+    assert raw.startswith(b'EMPROJ2\n')
+    n=struct.unpack('<I',raw[8:12])[0]
+    assert json.loads(gzip.decompress(raw[12+n:]).decode('utf8'))['doc']['rgl']==out
     assert not (tmp/'库'/'配音副本').exists(), '单文件工程不应再生成同名文件夹'
     assert json.loads(source.read_bytes()) == doc
     print('Windows',voice['language'],'real voice, specified speech, timing, effects, CRLF, save/reopen, duplicate, unknown voice, conflict and quiet guards: OK')

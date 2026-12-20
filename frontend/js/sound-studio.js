@@ -27,7 +27,7 @@
     if(opts && opts.beatName && M.beatAssetName(opts.beatName)){
       const base=beat.name==='关闭'?{every:3,first:3,gap:102,tone:0,volume:62,mode:'替换'}:beat;
       const first=Math.max(1,Math.min(base.first||3,Math.max(1,available)));
-      const preset=M.parse(`# 节奏音:${M.quote(opts.beatName)} 每=${base.every||3} 首=${first} 间距=${base.gap??102} 音高=${base.tone??0} 音量=${base.volume??62} 模式=${base.mode==='空白'?'替换':base.mode}`);
+      const preset=M.parse(`# 节奏音:${M.quote(opts.beatName)} 每几轮播放一次节奏音=${base.every||3} 从第几句开始=${first} 间距=${base.gap??102} 音高=${base.tone??0} 音量=${base.volume??62} 模式=${base.mode==='空白'?'替换':base.mode}`);
       if(preset){beat=preset;presetBeat=true;}
     }
     if(opts && opts.fxName){
@@ -67,9 +67,9 @@
           </section>
           <section id="sm-beat"><h3>节奏音</h3>
             <label class="sm-field">声音<select id="sm-name" class="select">${options(choices)}</select></label>
-            <label class="sm-field">遇到录音<select id="sm-mode" class="select">${options([['空白','保留录音，只补无声句'],['替换','只播节奏，间隔静音'],['叠加','保留录音，叠加节奏']])}</select></label>
-            <div class="sm-repeat"><label>每 <input id="sm-every" type="number" class="input" min="1" max="999"> 句响一次</label>
-              <label>第 <input id="sm-first" type="number" class="input" min="1" max="999"> 句先响</label></div>
+            <label class="sm-field">遇到原录音时<select id="sm-mode" class="select">${options([['空白','空白：保留原录音，只给没录音的句子补节奏'],['替换','替换：只播节奏音，原录音静音'],['叠加','叠加：保留原录音，再叠加节奏音']])}</select></label>
+            <div class="sm-repeat"><label title="每隔几句有效对白响一次（1=每句都响）">每 <input id="sm-every" type="number" class="input" min="1" max="999"> 句响一次</label>
+              <label title="一个周期里从第几句先响，不能大于「每」">从第 <input id="sm-first" type="number" class="input" min="1" max="999"> 句起先响</label></div>
             <div class="sm-pulses" id="sm-pulses" role="img"></div>
             ${slider('gap','字间距',45,380,' ms')}${slider('tone','音高',-12,12,' 半音')}${slider('volume','音量',0,100,'%')}
           </section>
@@ -133,7 +133,7 @@
           el('count-wrap').hidden=val('range')!=='count';
           el('summary').textContent=sparse?'按剧本顺序计数，跳过未选对白':`本集最多覆盖 ${Math.min(available,n||available)} 句对白`;
           fx=M.parse(`# 音效魔术:${fx.name} 强度=${val('mix')} 音高=${val('pitch')} 回声=${val('echo')} 句数=${n}`);
-          beat=M.parse(`# 节奏音:${M.quote(val('name'))} 每=${val('every')} 首=${val('first')} 音高=${val('tone')} 间距=${val('gap')} 音量=${val('volume')} 模式=${val('mode')} 句数=${n}`);
+          beat=M.parse(`# 节奏音:${M.quote(val('name'))} 每几轮播放一次节奏音=${val('every')} 从第几句开始=${val('first')} 音高=${val('tone')} 间距=${val('gap')} 音量=${val('volume')} 模式=${val('mode')} 句数=${n}`);
           const off=beat.name==='关闭',asset=!!M.beatAssetName(beat.name);
           for(const id of ['mode','first','every','tone','gap','volume'])el(id).disabled=off||asset&&id==='gap';
           el('first').max=beat.every;
@@ -161,7 +161,7 @@
           const note=invalid?'请检查句数。第一次响的位置应在一个周期之内。':missed?'范围太短，节奏音一次也不会响。请增加句数或提前首响。':
             off&&!recording()?'这句没有录音，试听用森林语示范。变声适用于对白录音和节奏音，系统朗读请先在配音台生成 WAV。':
             asset?'素材在命中的句首播放一次，最长到本句结束。':off?'变声只作用于对白录音，保留原文件和背景音乐。':
-            `${inherited?'沿用剧本节奏，当前是第 '+active.ordinal+' 句。':'第 '+beat.first+' 句起，每 '+beat.every+' 句响一次。'}只数对白，跳过注释和指令。${beat.mode==='空白'?'有录音的句子保留原声。':''}`;
+            `${inherited?'沿用剧本节奏，当前是第 '+active.ordinal+' 句。':'从第 '+beat.first+' 句开始，每 '+beat.every+' 句一轮播放一次节奏音（「从第几句开始」=每轮第几句开始响，「每几轮播放一次节奏音」=几句一轮）。'}只数对白，跳过注释和指令。${beat.mode==='空白'?'空白模式：有录音的句子保留原声，只给无声句补节奏。':beat.mode==='替换'?'替换模式：只播节奏音，原录音静音。':'叠加模式：保留原录音并叠加节奏音。'}`;
           el('note').textContent=nameError||note;
         }
         async function listen(){

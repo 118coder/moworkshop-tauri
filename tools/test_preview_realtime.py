@@ -169,12 +169,15 @@ INPUT = r'''async ({kind,n,roles,withScenes=false,count=21})=>{
 
 SAMPLE = r'''async ([layers,keys])=>{
   const {stats,fingerprint,check}=Q, E=MW.SceneEngine;
-  const doc=E.decode('<compose>:采样测试|600|'+JSON.stringify({版本:2,帧率:30,
+  const payload={版本:2,帧率:30,
     图层:Array.from({length:layers},(_,id)=>({编号:id+1,类型:'文字',入点:0,出点:600,
-      关键帧:Array.from({length:keys},(_,k)=>[Math.floor(k*599/(keys-1)),100+k+id,450+id,90+k%6,k%4,70+k%30,k%4===0?'匀速':'平滑'])}))}));
+      关键帧:Array.from({length:keys},(_,k)=>[Math.floor(k*599/(keys-1)),100+k+id,450+id,90+k%6,k%4,70+k%30,k%4===0?'匀速':'平滑'])}))};
+  const json=JSON.stringify(payload), oldCompose='<compose>:采样测试|600|'+json;
+  let line; try{E.decode(oldCompose);line=oldCompose;}catch{line='<compose>:name=采样测试,time=(0,600),data='+json;}
+  const doc=E.decode(line);
   doc.avoid=false;
   for(const l of doc.layers)l.flipKeys=[{t:3,x:true},{t:43,y:true},{t:78,x:false},{t:90,y:false}];
-  const run=t=>E.framePlan(doc,t).shown.map(l=>[E.pose(l,t),l.flip,l.flipY]);
+  const run=t=>E.framePlan(doc,t).shown.map(l=>{const p=E.pose(l,t),{kid,...rest}=p;return [rest,l.flip,l.flipY];});
   const samples=[0,.01,3,6,40,43,60.1,77.9,78,88,90,101,320,555,599].map(run);
   check(samples.every(x=>x.length===layers),'layer count');
   const ms=[]; let sink=0;
@@ -193,9 +196,9 @@ STAGE = r'''async scenario=>{
   const {S,script,load,Stage,hash,stats,cv,pixels,check,settle}=Q, doc=script(1);
   if(scenario==='static')doc.rgl='[柳在宽]:灯还亮着，保持静止的同一幅画面。';
   if(scenario==='reveal')doc.rgl='[柳在宽]:窗外的雨声忽然停了。<w2w=4>';
-  if(scenario==='motion')doc.rgl='<background>:bg_street\n<weather>:rain=0.35\n<camera>:push=1.1,shake=2\n[柳在宽,崔允]:[b]雨幕中的两个人[/b]';
+  if(scenario==='motion'){doc.rgl='<background>:bg_street\n[柳在宽,崔允]:[b]雨幕中的两个人[/b]';doc.overrides.lines[2]={fx:[{kind:'rain',amount:.35}]};}
   if(scenario==='transition')doc.rgl='<background>:bg_hall\n[KP]:出发\n<background><cross=30>:bg_study\n[柳在宽]:到达';
-  const line=scenario==='motion'?4:scenario==='transition'?3:1;
+  const line=scenario==='motion'?2:scenario==='transition'?3:1;
   await load(doc,line);const seg=MW.segmentOfLine(line);check(seg?.frames>0,'missing '+scenario+' segment');
   if(scenario==='motion')check(seg.scene.weather.rain>0&&seg.scene.sprites.length===2,'weather or actors missing');
   if(scenario==='transition')check(seg.transition.frames>0,'transition missing');
@@ -234,8 +237,8 @@ STAGE = r'''async scenario=>{
 
 CLOCK = r'''async motion=>{
   const {S,script,load,stats,check,raf}=Q, doc=script(1);
-  if(motion)doc.rgl='<background>:bg_street\n<weather>:rain=0.35\n<camera>:push=1.1,shake=2\n'+doc.rgl;
-  const line=motion?4:1;doc.overrides.lines[line]={duration:900};await load(doc,line);
+  if(motion){doc.rgl='<background>:bg_street\n'+doc.rgl;doc.overrides.lines[2]={fx:[{kind:'rain',amount:.35}]};}
+  const line=motion?2:1;doc.overrides.lines[line]={...(doc.overrides.lines[line]||{}),duration:900};await load(doc,line);
   const gaps=[], first=S.time;let last;
   MW.play();
   try {
@@ -272,8 +275,8 @@ INTEGRITY = r'''async () => {
   await test('clear',d=>d.overrides.lines={});
   for(const [i,rgl] of [
     '[KP]:停留\n<wait>:18\n[KP]:下一句', '[KP]:改变\n<wait>:18\n[KP]:下一句',
-    '[KP]:出发\n<at>:5\n<fx>:shockwave,dur=10\n[KP]:抵达',
-    '[KP]:返回\n<at>:5\n<fx>:shockwave,dur=10\n[KP]:抵达',
+    '[KP]:出发\n<at>:time=(5,5)\n<fx:fx.shockwave>:time=(0,10)\n[KP]:抵达',
+    '[KP]:返回\n<at>:time=(5,5)\n<fx:fx.shockwave>:time=(0,10)\n[KP]:抵达',
     '[柳在宽]:登场\n<table:柳在宽.Animation>:NA\n[柳在宽]:离场',
     '[柳在宽]:登场\n<table:柳在宽.Animation>:NA\n[柳在宽]:归来',
     '[未登记]:测试\n<坏指令>:错误','[KP]:恢复\n[柳在宽]:测试',

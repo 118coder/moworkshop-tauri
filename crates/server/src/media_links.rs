@@ -57,10 +57,56 @@ fn span(text: &str, s: &str) -> Range<usize> {
     start..start + s.len()
 }
 type Object<'a> = BTreeMap<String, &'a RawValue>;
-fn layers(text: &str, body: &str, line: usize, out: &mut Vec<Link>) {
-    let Some(data) = body.splitn(3, '|').nth(2) else {
-        return;
-    };
+/// 按顶层逗号切参数，忽略引号和括号里的分隔符；返回的都是原字符串的切片。
+fn top_tokens(s: &str) -> Vec<&str> {
+    let mut out = vec![];
+    let mut start = 0usize;
+    let mut quote = '\0';
+    let mut depth = 0i32;
+    for (i, ch) in s.char_indices() {
+        if quote != '\0' {
+            if ch == quote {
+                quote = '\0';
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = ch,
+            '(' | '（' | '[' | '【' | '{' => depth += 1,
+            ')' | '）' | ']' | '】' | '}' => depth -= 1,
+            ',' | '，' if depth == 0 => {
+                out.push(s[start..i].trim());
+                start = i + ch.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    out.push(s[start..].trim());
+    out.into_iter().filter(|t| !t.is_empty()).collect()
+}
+fn top_eq(token: &str) -> Option<(&str, &str)> {
+    let mut quote = '\0';
+    let mut depth = 0i32;
+    for (i, ch) in token.char_indices() {
+        if quote != '\0' {
+            if ch == quote {
+                quote = '\0';
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = ch,
+            '(' | '（' | '[' | '【' | '{' => depth += 1,
+            ')' | '）' | ']' | '】' | '}' => depth -= 1,
+            '=' | '＝' if depth == 0 => {
+                return Some((token[..i].trim(), token[i + ch.len_utf8()..].trim()));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+fn layers(text: &str, data: &str, line: usize, out: &mut Vec<Link>) {
     let Ok(root) = serde_json::from_str::<Object>(data) else {
         return;
     };
@@ -134,45 +180,37 @@ fn commands(text: &str, out: &mut Vec<Link>) {
             }
         };
         if let Some(b) = s.strip_prefix("<compose>:") {
-            layers(text, b, line, out)
+            let data = top_tokens(b).into_iter().find_map(|tok| {
+                top_eq(tok)
+                    .filter(|(k, v)| *k == "data" && v.starts_with('{'))
+                    .map(|(_, v)| v)
+            });
+            if let Some(data) = data {
+                layers(text, data, line, out);
+            }
         } else if let Some(v) = ["<bgm>:", "<BGM>:", "<music>:", "@bgm "]
             .iter()
             .find_map(|k| s.strip_prefix(k))
         {
             add("bgm", "背景音乐", v)
-        } else if let Some(b) = s.strip_prefix("<video>:") {
-            let mut tokens = b.split([',', '|']).map(str::trim);
-            let first = tokens.next().unwrap_or_default();
-            if first == "stop" {
-                continue;
-            }
-            if matches!(first, "insert" | "play" | "bg") {
-                let mut bare = None;
-                let mut src = None;
-                for t in tokens {
-                    if let Some((k, v)) = t.split_once('=') {
-                        if k.trim() == "src" {
-                            src = Some(v)
-                        }
-                    } else if t.contains('.') && bare.is_none() {
-                        bare = Some(t)
-                    }
-                }
-                if let Some(v) = src.or(bare) {
-                    add("video", "视频片段", v)
-                }
+        } else if let Some(rest) = s.strip_prefix("<fx:") {
+            let Some(close) = rest.find(">:") else { continue };
+            let head = &rest[..close];
+            let body = &rest[close + 2..];
+            let action = head.split_once(['=', '＝']).map_or(head, |(a, _)| a).trim();
+            let want = if action.starts_with("video.") && action != "video.stop" {
+                Some(("video", "src", "视频片段"))
+            } else if action.starts_with("particle.") {
+                Some(("texture", "tex", "粒子贴图"))
             } else {
-                add(
-                    "video",
-                    "视频片段",
-                    first.strip_prefix("src=").unwrap_or(first),
-                )
-            }
-        } else if let Some(b) = s.strip_prefix("<particle>:") {
-            for t in b.split([',', '|']) {
-                if let Some((k, v)) = t.split_once('=') {
-                    if k.trim() == "tex" {
-                        add("texture", "粒子贴图", v)
+                None
+            };
+            if let Some((field, key, name)) = want {
+                for tok in top_tokens(body) {
+                    if let Some((k, v)) = top_eq(tok) {
+                        if k == key {
+                            add(field, name, v);
+                        }
                     }
                 }
             }

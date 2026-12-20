@@ -17,7 +17,7 @@
   const now=()=>E.frame(head,doc.n), here=l=>clamp(now(),l.a,l.b-1), hasKey=l=>l.keys.some(k=>k.t===now());
   const mark=()=>{dirty=true;};
   const error=e=>MW.toast(e.message||String(e),'warn');
-  const nameOf=line=>line.trim().split('|',1)[0].replace(/^<compose>:/,'');
+  const nameOf=line=>MW.ShowSyntax?.composeInfo(line)?.name||'';
   const nextId=d=>Math.max(0,...d.layers.map(l=>l.id),...(d.lineups||[]).flatMap(x=>x.ids))+1;
   const builtInVideo='@builtin/impact.webm';
   function sources(type){
@@ -53,7 +53,7 @@
     if(fx==='camera.pan')p.x='120';
     if(type==='视频')Object.assign(p,{in:'0',volume:'0',loop:'0',rate:'1',key:'none',keycolor:'#00b140',tolerance:'35',softness:'12',spill:'40'});
     if(type==='音效'){if(!src)src='tone:重击';Object.assign(p,{volume:'75',rate:'1',in:'0',loop:'0'});if(src.startsWith('tone:'))b=Math.min(b,a+Math.ceil(.7*d.fps));}
-    const l={id:nextId(d),name:name||(type==='效果'&&def?.name)||`${type}容器 ${i}`,type,src,a,b,fx,p,hidden:false,lock:false,flip:false,blend:'正常',target:0,keys:[E.numKey(a)]};
+    const l={id:nextId(d),uid:E.newId('layer'),name:name||(type==='效果'&&def?.name)||`${type}容器 ${i}`,type,src,a,b,fx,p,hidden:false,lock:false,flip:false,blend:'正常',target:0,keys:[E.numKey(a)]};
     if(type==='角色'||type==='常驻立绘'){
       const count=d.layers.filter(x=>x.type==='角色'||x.type==='常驻立绘').length;
       l.keys[0].x=[500,1420,960,320,1600][count%5];l.keys[0].y=580;
@@ -65,7 +65,7 @@
     return l;
   }
   function fresh(battle=false){
-    const d={name:battle?'战斗模板：对碰':'未命名演出',n:150,fps:30,layers:[]};
+    const d={schemaVersion:2,docId:E.newId('doc'),name:battle?'战斗模板：对碰':'未命名演出',n:150,fps:30,layers:[]};
     make(d,'场景','bg:street');
     if(battle){
       d.avoid=false;
@@ -375,6 +375,8 @@
   function slotBindings(l){
     const scene=l.type==='场景';if(!scene&&!['角色','常驻立绘'].includes(l.type))return [];
     const choices=[['','固定素材'],scene?['background','当前背景']:['speaker','当前说话人']];
+    if(!scene)choices.push(['current_diff','当前差分（随情绪切换）']);
+    choices.push(['current_persistent','当前常驻对象（立绘/气泡）']);
     if(!scene)for(const c of S.summary?.characters||[]){
       const key=JSON.stringify([c.name,c.subtype||'default']);
       choices.push([key,`${c.name} · ${c.subtype||'默认'}`]);
@@ -386,13 +388,56 @@
   }
   function boundSource(l,kind){
     const line=S.selection.line,st=MW.stmtOfLine(line),seg=st&&MW.segAt(st.start);
+    const dialog=seg?.dialogue||S.tl?.segments.findLast(s=>s.line<=line&&s.dialogue)?.dialogue;
+    const sp=dialog?.speakers?.[0];
     if(kind==='background')return seg?.scene.background?.key;
-    if(kind==='speaker')return (seg?.dialogue||S.tl?.segments.findLast(s=>s.line<=line&&s.dialogue)?.dialogue)?.speakers[0]?.portrait;
+    if(kind==='speaker')return sp?.portrait;
+    if(kind==='current_diff'){
+      if(!sp)return;
+      const c=S.summary?.characters?.find(c=>c.name===sp.name&&(c.subtype||'default')===(sp.subtype||'default'));
+      return [sp.portrait,c?.portraits?.[sp.subtype],c?.portraits?.default,c?.portraits?.[c?.subtype]].find(v=>v&&v!=='NA');
+    }
+    if(kind==='current_persistent'){
+      const sceneSeg=seg||S.tl?.segments.findLast(s=>s.line<=line);
+      const sprites=(sceneSeg?.scene?.sprites||[]).filter(x=>(x.alpha??100)>0);
+      const bubbles=(sceneSeg?.scene?.bubbles||[]).filter(x=>x.persistent);
+      const img=sprites.filter(x=>x.persistent).at(-1)?.portrait||bubbles.at(-1)?.image||bubbles.at(-1)?.media||sprites.at(-1)?.portrait;
+      return img&&img!=='NA'?img:undefined;
+    }
     let binding;try{binding=JSON.parse(kind);}catch{return;}
     if(!Array.isArray(binding)||![2,3].includes(binding.length))return;
     const [name,subtype,expression]=binding,c=S.summary?.characters?.find(c=>c.name===name&&(c.subtype||'default')===subtype);
     if(expression!=null)return c?.portraits&&Object.hasOwn(c.portraits,expression)?c.portraits[expression]:undefined;
     return c?.portraits?.[c.subtype]||S.summary?.mediaAssets?.[c?.animation]||c?.portraits?.default;
+  }
+  const regionKindList=[['fixed','固定时长'],['stretch','可伸缩'],['loop','循环'],['wait','等待'],['enter','入场'],['stay','停留'],['exit','退场']];
+  function templatePanels(l){
+    const props=[['x','水平 X'],['y','垂直 Y'],['s','缩放 %'],['r','旋转 °'],['o','不透明 %']];
+    const controls=Array.isArray(doc.controls)?doc.controls:[];
+    const regions=Array.isArray(doc.regions)?doc.regions:[];
+    const layerName=id=>doc.layers.find(x=>x.id===id)?.name||'未知图层';
+    const propName=p=>props.find(x=>x[0]===p)?.[1]||p;
+    const ctlRows=controls.map(c=>{
+      const targets=(c.targets||[]);
+      const options=doc.layers.filter(x=>!['音效'].includes(x.type)).flatMap(x=>props.map(([p,n])=>[x.id+'|'+p,`${x.name} · ${n}`]));
+      return `<div class="cm-ctl-row" data-ctl-row="${esc(c.id)}">
+        <div class="cm-line"><b>${esc(c.name)}</b><span class="grow"></span>${btn('ctlDrop:'+c.id,'删除','trash')}</div>
+        <div class="cm-pair"><label>控制名称<input data-ctl-name="${esc(c.id)}" value="${esc(c.name)}" maxlength="40"></label><label>当前值<input data-control="${esc(c.id)}" type="number" min="${c.min??-9999}" max="${c.max??9999}" step="${c.step??1}" value="${Math.round((c.value??0)*100)/100}"></label></div>
+        <div class="cm-ctl-targets">${targets.map((t,i)=>`<button type="button" class="cm-chip" data-cm="ctlDropTarget:${esc(c.id)}:${i}" title="点击移除这个联动属性">${esc(layerName(t.layer))} · ${esc(propName(t.prop))} ✕</button>`).join('')||'<small>还没有联动属性</small>'}</div>
+        <div class="cm-line"><select data-ctl-target="${esc(c.id)}">${opts(options,'')}</select>${btn('ctlAddTarget:'+c.id,'+ 联动属性','plus')}</div>
+      </div>`;
+    }).join('');
+    const rgnRows=regions.map(r=>`<div class="cm-rgn-row" data-rgn-row="${esc(r.id)}">
+      <div class="cm-line"><b>${esc(r.name||r.kind)}</b><small>${esc(regionKindList.find(k=>k[0]===r.kind)?.[1]||r.kind)}</small><span class="grow"></span>${btn('rgnDrop:'+r.id,'删除','trash')}</div>
+      <div class="cm-pair"><label>起帧<input data-rgn-start="${esc(r.id)}" type="number" min="0" max="${doc.n-1}" value="${r.start}"></label><label>止帧<input data-rgn-end="${esc(r.id)}" type="number" min="1" max="${doc.n}" value="${r.end}"></label></div>
+    </div>`).join('');
+    return `<section class="cm-template-panels"><h3>模板外部控制 <small>${controls.length} 项</small></h3>
+      ${ctlRows||'<p>把常用参数做成外部控制；套用时只改这里，不必打开图层。</p>'}
+      <div class="cm-line">${btn('ctlAdd','新建外部控制','plus')}</div>
+      <h3>固定 / 伸缩 / 循环区域 <small>${regions.length} 段</small></h3>
+      ${rgnRows||'<p>标记入场、停留、等待或循环段；套用到不同时长时按区域伸缩。</p>'}
+      <div class="cm-line"><select id="cmRgnKind">${opts(regionKindList,'stretch')}</select>${btn('rgnAdd','在播放头添加区域','plus')}</div>
+    </section>`;
   }
   function inspector(){
     const box=$('#cmControls'),l=current(),same=+box.dataset.id===selected,top=same?box.scrollTop:0;
@@ -403,7 +448,7 @@
     const choices=sources(l.type);if(!choices.some(([v])=>v===l.src))choices.unshift([l.src,l.src.split(/[\\/]/).pop()||'未选择']);
     let source='';
     if(l.type==='音效'){
-      box.innerHTML=`<div class="cm-insp-title"><b>${icon('audio-lines')} 音效控件</b><span class="grow"></span>${btn('park','候场')}</div><fieldset ${l.lock?'disabled':''}><label>名称<input data-l="name" value="${esc(l.name)}" maxlength="54"></label><label>声音<select data-l="src" id="cmSource">${opts(choices,l.src)}</select></label><label>音量 %<input type="number" min="0" max="100" data-param="volume" value="${esc(l.p.volume)}"></label><label>播放倍速<input type="number" min="0.25" max="4" step="0.05" data-param="rate" value="${esc(l.p.rate)}"></label><p>拖动色块设置落点，拖两端裁剪。打开声音后播放试听。</p></fieldset>`;return;
+      box.innerHTML=`<div class="cm-insp-title"><b>${icon('audio-lines')} 音效控件</b><span class="grow"></span>${btn('park','候场')}</div><fieldset ${l.lock?'disabled':''}><label>名称<input data-l="name" value="${esc(l.name)}" maxlength="54"></label><label>声音<select data-l="src" id="cmSource">${opts(choices,l.src)}</select></label><label>音量 %<input type="number" min="0" max="100" data-param="volume" value="${esc(l.p.volume)}"></label><label>播放倍速<input type="number" min="0.25" max="4" step="0.05" data-param="rate" value="${esc(l.p.rate)}"></label><p>拖动色块设置落点，拖两端裁剪。打开声音后播放试听。</p></fieldset>${templatePanels(l)}`;return;
     }
     if(fx){
       const acts=l.fx.startsWith('act.');const targets=onStage().filter(x=>(l.fx!=='cine.eyelid'||x.type==='场景')&&!['效果','音效'].includes(x.type)&&(!acts||['角色','常驻立绘'].includes(x.type))).map(x=>[x.id,x.name]);
@@ -414,7 +459,7 @@
     else if(l.type==='文字')source=`<label>文字<input data-l="src" value="${esc(l.src)}" placeholder="使用 ^ 换行"></label>${def?.sample?`<p>${esc(def.doc)} 用 ^ 换行。</p>`:''}`;
     else source=`<label>素材<select data-l="src" id="cmSource">${opts(choices,l.src)}</select></label><div class="cm-line">${btn('upload',video?'替换视频':'替换图片','upload')}</div>${video?`<div class="cm-line">${btn('fitVideo','匹配视频时长','clock')}${btn('fill','铺到结尾')}</div>`:''}`;
     const bindings=slotBindings(l);
-    if(bindings.length)source+=`<label>素材槽 ${l.id} · 套用时绑定<select data-slot-bind>${opts(bindings,l.extra?.素材绑定||'')}</select></label><p>插入时取选中台词的角色或背景，保存到当前实例。手动换图改为固定素材。</p>`;
+    if(bindings.length)source+=`<label>素材槽 ${l.id} · 套用时绑定<select data-slot-bind>${opts(bindings,l.extra?.素材绑定||'')}</select></label><p>插入时按当前台词取背景、说话人、差分或常驻对象，保存到当前实例；手动换图改为固定素材。</p>`;
     const fields=video?[{key:'volume',name:'音量',min:0,max:100,step:1},{key:'rate',name:'播放速度',min:.25,max:4,step:.05},{key:'in',name:'素材入点（秒）',min:0,max:6000,step:.01},{key:'loop',name:'循环',options:[{label:'不循环',value:'0'},{label:'循环',value:'1'}]},{key:'key',name:'超级键',options:[{label:'不抠像',value:'none'},{label:'绿幕',value:'green'},{label:'蓝幕',value:'blue'},{label:'自定义颜色',value:'custom'}]},{key:'keycolor',name:'抠像颜色',type:'color'},{key:'tolerance',name:'抠像容差',min:0,max:100,step:1},{key:'softness',name:'抠像柔边',min:0,max:100,step:1},{key:'spill',name:'溢色抑制',min:0,max:100,step:1}]:def?[...def.macroParams,...def.params].filter(p=>!['target','text','dur','frames','x','y','src'].includes(p.key)||def.tag==='camera'&&['x','y'].includes(p.key)):[];
     box.innerHTML=`<div class="cm-insp-title"><b>${icon(ico[l.type])}特效控件</b><span class="grow"></span>${!fx&&l.type!=='组合'?btn('park','候场','','','移回容器设置，不丢关键帧'):''}${btn('copy','', 'copy','','复制图层')}${fx?btn('remove','','trash','','移除效果'):''}</div>
       ${l.lock?`<div class="cm-line">图层已锁定 ${btn('lock:'+l.id,'解锁','unlock')}</div>`:''}
@@ -430,7 +475,7 @@
       ${l.keys.length>1?btn('curve','曲线预演 →','','sw-curve','对比七种缓动，确认后才应用'):''}
       <p>移动播放头，再拖动画面或改数值，会自动记录当前位置。</p>
       ${fields.length?`<h3>${esc(def?.name||'视频')} · 参数</h3>${fields.map(p=>`<label>${!p.options&&!['color','text'].includes(p.type)&&(!video||p.key==='volume')?btn('animate:'+p.key,k.v?.[p.key]!=null?'◆':'◇','',k.v?.[p.key]!=null?'on':'',k.v?.[p.key]!=null?'关闭参数动画，保留当前值':'开启参数动画，移动播放头后改值自动打点'):''}${esc(p.name)}${p.options?`<select data-param="${p.key}">${opts(p.options.map(o=>[o.value,o.label]),l.p[p.key])}</select>`:`<input data-param="${p.key}" type="${p.type==='color'?'color':p.type==='text'?'text':'number'}" min="${p.min}" max="${p.max}" step="${p.step||1}" value="${esc(l.p[p.key])}">`}</label>`).join('')}`:''}
-      </fieldset>`;box.scrollTop=top;
+      </fieldset>${templatePanels(l)}`;box.scrollTop=top;
   }
   function mount(){
     if($('#cmCanvas'))return;
@@ -450,7 +495,9 @@
     const width=Math.max(320,(sc.clientWidth-208)*zoom),unit=doc.n/doc.fps*72/width;
     const step=([.05,.1,.2,.5,1,2,5,10,20,30,60,120,300].find(x=>x>=unit)||600)*doc.fps;
     let ticks='';for(let i=0;i*step<doc.n;i++)ticks+=`<span style="left:${timePos(i*step)}%">${+(i*step/doc.fps).toFixed(2)}s</span>`;
-    sc.innerHTML=`<div class="cm-sheet" style="width:${zoom*100}%"><div class="cm-row cm-ruler"><div class="cm-label">${path.length?path.join(' › '):rows.length+' 个图层 · '+doc.fps+' 帧/秒'}</div><div class="cm-track">${ticks}</div></div>
+    const regions=Array.isArray(doc.regions)?doc.regions:[];
+    const rgnHTML=regions.length?`<div class="cm-row cm-region-row"><div class="cm-label">区域</div><div class="cm-region-track">${regions.map(r=>`<span class="cm-region-band ${esc(r.kind||'')}" style="left:${100*r.start/doc.n}%;width:${Math.max(.5,100*(r.end-r.start)/doc.n)}%" title="${esc(r.name||r.kind)} · ${displayTime(r.start)}–${displayTime(r.end)} 秒">${esc(r.name||r.kind)}</span>`).join('')}</div></div>`:'';
+    sc.innerHTML=`<div class="cm-sheet" style="width:${zoom*100}%"><div class="cm-row cm-ruler"><div class="cm-label">${path.length?path.join(' › '):rows.length+' 个图层 · '+doc.fps+' 帧/秒'}</div><div class="cm-track">${ticks}</div></div>${rgnHTML}
     ${rows.reverse().map(l=>`<div class="cm-row ${l.id===selected?'selected':''} ${l.hidden?'muted':''}" data-row="${l.id}">
       <div class="cm-label">${btn('eye:'+l.id,'',l.hidden?'eye-off':'eye','',l.hidden?'显示':'隐藏')}${btn('lock:'+l.id,'',l.lock?'lock':'unlock','',l.lock?'解锁':'锁定')}<button data-cm="select:${l.id}" title="${esc(l.name)}">${icon(ico[l.type])}<span>${esc(l.name)}</span></button></div>
       <div class="cm-track" data-id="${l.id}"><div class="cm-clip" data-type="${l.type}" style="left:${100*l.a/doc.n}%;width:${100*(l.b-l.a)/doc.n}%" title="${esc(l.name)} · ${displayTime(l.a)} 至 ${displayTime(l.b)} 秒"><i data-trim="a"></i><i data-trim="b"></i></div>
@@ -636,6 +683,42 @@
     if(motion.command(cmd))return;
     if(cmd.startsWith('rack')||cmd.startsWith('sys'))return rack.command(cmd,arg);
     switch(cmd){
+      case 'ctlAdd':{
+        if(!Array.isArray(doc.controls))doc.controls=[];
+        if(doc.controls.length>=64)throw Error('最多 64 个外部控制');
+        stop();remember();
+        const base=l&&!['音效'].includes(l.type)?l:current();
+        const k=base?E.pose(base,here(base)):{x:0};
+        doc.controls.push({id:E.newId('ctl'),name:'外部参数 '+(doc.controls.length+1),value:Math.round((k.x??0)*100)/100,min:-9999,max:9999,step:1,targets:base?[{layer:base.id,prop:'x',scale:1,offset:0}]:[]});
+        render();return;
+      }
+      case 'ctlDrop':{stop();remember();doc.controls=(doc.controls||[]).filter(c=>c.id!==arg);render();return;}
+      case 'ctlDropTarget':{
+        const cut2=arg.indexOf(':'),cid=cut2<0?arg:arg.slice(0,cut2),idx=+arg.slice(cut2+1);
+        const ctl=(doc.controls||[]).find(c=>c.id===cid);if(!ctl||!Array.isArray(ctl.targets)||!ctl.targets[idx])return;
+        stop();remember();ctl.targets.splice(idx,1);render();return;
+      }
+      case 'ctlAddTarget':{
+        const ctl=(doc.controls||[]).find(c=>c.id===arg);if(!ctl)return;
+        const sel=root.querySelector('[data-ctl-target="'+arg+'"]');if(!sel||!sel.value)return;
+        const pipe=sel.value.indexOf('|'),layer=+sel.value.slice(0,pipe),prop=sel.value.slice(pipe+1);
+        if(!doc.layers.some(x=>x.id===layer)||!['x','y','s','r','o'].includes(prop))return;
+        if((ctl.targets||[]).some(t=>t.layer===layer&&t.prop===prop)){MW.toast('这个属性已经联动','ok',1500);return;}
+        if((ctl.targets||[]).length>=12)throw Error('单个外部控制最多联动 12 个属性');
+        stop();remember();ctl.targets=[...(ctl.targets||[]),{layer,prop,scale:1,offset:0}];render();return;
+      }
+      case 'rgnAdd':{
+        if(!Array.isArray(doc.regions))doc.regions=[];
+        if(doc.regions.length>=64)throw Error('最多 64 个区域');
+        const kind=root.querySelector('#cmRgnKind')?.value||'stretch';
+        const label=regionKindList.find(x=>x[0]===kind)?.[1]||'区域';
+        let start=clamp(now(),0,Math.max(0,doc.n-1));
+        if(start>=doc.n-1)start=Math.max(0,doc.n-Math.round(doc.fps*2));
+        const dur=Math.max(1,Math.min(Math.round(doc.fps*2),doc.n-start));
+        stop();remember();doc.regions.push({id:E.newId('rgn'),name:label+' '+(doc.regions.length+1),kind,start,end:start+dur});
+        doc.regions.sort((a,b)=>(a.start||0)-(b.start||0));render();return;
+      }
+      case 'rgnDrop':{stop();remember();doc.regions=(doc.regions||[]).filter(r=>r.id!==arg);render();return;}
       case 'page':return openPage(arg);
       case 'quick':return quick();
       case 'detach':flushLinked();cacheLinked();remember();instance=null;selectedTemplate='';render();MW.toast('现在是独立草稿，原剧本不再跟随修改');return;
@@ -816,6 +899,30 @@
   root.addEventListener('change',e=>{
     if(e.target.closest('#cmRack'))return;
     const el=e.target,d=el.dataset,l=current(),val=el.value,number=clamp(+val,el.min===''?-Infinity:+el.min,el.max===''?Infinity:+el.max);
+    if(el.hasAttribute('data-control')&&doc){
+      const ctl=(doc.controls||[]).find(c=>c.id===el.dataset.control);if(!ctl)return;
+      stop();remember();ctl.value=number;
+      for(const t of ctl.targets||[]){
+        const tl=doc.layers.find(x=>x.id===t.layer);if(!tl||tl.lock||!['x','y','s','r','o'].includes(t.prop))continue;
+        const raw=number*(t.scale??1)+(t.offset??0);
+        const lim=t.prop==='s'?[0,1000]:t.prop==='o'?[0,100]:t.prop==='r'?[-3600,3600]:[-9999,9999];
+        keyframe(tl,{[t.prop]:clamp(Math.round(raw*100)/100,lim[0],lim[1])});
+      }
+      render();return;
+    }
+    if(el.hasAttribute('data-ctl-name')&&doc){
+      const ctl=(doc.controls||[]).find(c=>c.id===el.dataset.ctlName);if(!ctl)return;
+      stop();remember();ctl.name=String(val||'').trim().slice(0,40)||ctl.name;render();return;
+    }
+    if((el.hasAttribute('data-rgn-start')||el.hasAttribute('data-rgn-end'))&&doc){
+      const id=el.dataset.rgnStart||el.dataset.rgnEnd,r=(doc.regions||[]).find(x=>x.id===id);if(!r)return;
+      stop();remember();
+      if(el.hasAttribute('data-rgn-start'))r.start=clamp(Math.round(+val||0),0,Math.max(0,doc.n-1));
+      else r.end=clamp(Math.round(+val||1),1,doc.n);
+      if(r.end<=r.start)r.end=Math.min(doc.n,r.start+1);
+      if(r.start>=r.end)r.start=Math.max(0,r.end-1);
+      render();return;
+    }
     if(el.hasAttribute('data-slot-bind')&&l&&!l.lock){
       const src=val&&boundSource(l,val);
       if(val&&(!src||src==='NA'))MW.toast('当前缺少绑定素材，套用前请选择对应角色或台词。','warn');

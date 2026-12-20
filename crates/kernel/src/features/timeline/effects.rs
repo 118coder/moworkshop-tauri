@@ -16,13 +16,38 @@ pub(crate) fn apply_weather(scene: &mut Scene, k: &str, v: &str) {
     }
 }
 
+fn valid_color(raw: &str) -> Option<&str> {
+    let t = raw.trim();
+    if t.is_empty() {
+        return None;
+    }
+    if let Some(hex) = t.strip_prefix('#') {
+        return (matches!(hex.len(), 3 | 4 | 6 | 8)
+            && hex.chars().all(|c| c.is_ascii_hexdigit()))
+        .then_some(t);
+    }
+    if let Some(p) = t.find('(') {
+        let name = t[..p].trim().to_ascii_lowercase();
+        return (matches!(name.as_str(), "rgb" | "rgba" | "hsl" | "hsla") && t.ends_with(')'))
+            .then_some(t);
+    }
+    t.chars().all(|c| c.is_ascii_alphabetic()).then_some(t)
+}
+
 fn apply_fx(scene: &mut Scene, kind: &str, amount: f64, color: Option<&str>) {
     match kind {
         "rain" | "snow" | "fog" | "dust" | "mist" | "ember" => {
             let v = if amount <= 0.0 { 0.0 } else { amount };
             apply_weather(scene, kind, &format!("{}", v));
         }
-        "flash" => scene.flash = amount.max(0.15),
+        "flash" => {
+            scene.flash = amount.max(0.15);
+            // 覆盖层和旧写法的闪白以前只写了亮度，颜色参数被丢掉了；这里统一落到 flash_color。
+            scene.flash_color = color
+                .and_then(valid_color)
+                .unwrap_or("#fff8ea")
+                .to_string();
+        }
         "shake" => scene.shake = amount.max(1.0),
         "glitch" => scene.glitch = amount.max(0.2),
         "vignette" => scene.vignette = amount,
@@ -39,9 +64,21 @@ fn apply_fx(scene: &mut Scene, kind: &str, amount: f64, color: Option<&str>) {
 
 /// 最早的 `<fx>:键=值` 写法（rain / flash / vignette / grade……）
 pub(crate) fn apply_fx_body(scene: &mut Scene, body: &str) {
-    for (k, v) in layout::parse_kv(body) {
+    let pairs = layout::parse_kv(body);
+    // 旧写法 `<fx>:flash,color=#ff0000` 的 color 是独立键；先找出来，再挂到同一条 flash 上。
+    let flash_color: Option<String> = pairs
+        .iter()
+        .find(|(k, _)| k == "color" || k == "颜色")
+        .and_then(|(_, v)| valid_color(v))
+        .map(str::to_string);
+    for (k, v) in pairs {
         let amount = layout::wave_amount(&v);
-        apply_fx(scene, &k, amount, Some(v.as_str()));
+        let color = if k == "flash" {
+            flash_color.as_deref().or(Some(v.as_str()))
+        } else {
+            Some(v.as_str())
+        };
+        apply_fx(scene, &k, amount, color);
         // grade 的值本身是色名，不当强度
         if k == "grade" {
             scene.grade = v.clone();

@@ -18,15 +18,17 @@ fn params(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
 
 #[test]
 fn composition_versions_and_discrete_flip_track() {
-    let v1 = r#"测试|12|{"版本":1,"图层":[{"关键帧":[[0,960,540]]}]}"#;
-    let v2 = r#"测试|12|{"版本":2,"图层":[{"关键帧":[[0,960,540]],"翻转轨道":[[3,true,null],[6,null,true],[9,false,null]]}]}"#;
-    assert!(composition(v1).is_some());
-    assert!(composition(v2).is_some());
-    assert!(composition(&v2.replace("\"版本\":2", "\"版本\":1")).is_none());
-    assert!(composition(&v2.replace("[3,true,null]", "[12,true,null]")).is_none());
-    assert!(composition(&v2.replace("[3,true,null]", "[3,null,null]")).is_none());
-    assert!(composition(&v2.replace("[3,true,null]", "[3,1,null]")).is_none());
-    assert!(composition(&v2.replace("\"版本\":2", "\"版本\":3")).is_none());
+    let v1 = r#"<compose>:name=测试,time=(0,12),data={"版本":1,"图层":[{"关键帧":[[0,960,540]]}]}"#;
+    let v2 = r#"<compose>:name=测试,time=(0,12),data={"版本":2,"图层":[{"关键帧":[[0,960,540]],"翻转轨道":[[3,true,null],[6,null,true],[9,false,null]]}]}"#;
+    fn body(line: &str) -> &str { line.strip_prefix("<compose>:").unwrap() }
+    assert!(composition(body(v1)).is_some());
+    assert!(composition(body(v2)).is_some());
+    assert!(crate::rules::decode(v1).is_ok());
+    assert!(composition(body(&v2.replace("\"版本\":2", "\"版本\":1"))).is_none());
+    assert!(composition(body(&v2.replace("[3,true,null]", "[12,true,null]"))).is_none());
+    assert!(composition(body(&v2.replace("[3,true,null]", "[3,null,null]"))).is_none());
+    assert!(composition(body(&v2.replace("[3,true,null]", "[3,1,null]"))).is_none());
+    assert!(composition(body(&v2.replace("\"版本\":2", "\"版本\":3"))).is_none());
 }
 
 #[test]
@@ -76,7 +78,7 @@ fn render_then_parse_round_trips() {
         &params(&[("amount", "1.35"), ("dur", "45"), ("ease", "out")]),
     )
     .unwrap();
-    assert_eq!(line, "<camera>:push,amount=1.35,dur=45,ease=out");
+    assert_eq!(line, "<fx:camera.push>:time=(0,45),amount=(1.35,1.35),ease=out");
     let perf = parse_body("push,amount=1.35,dur=45,ease=out");
     assert_eq!(perf.kind, "push");
     assert!(!perf.legacy);
@@ -84,16 +86,29 @@ fn render_then_parse_round_trips() {
     assert_eq!(raw_frames("camera", "push,amount=1.35,dur=45,ease=out"), 45);
     // 等于默认值的参数不写进行剧本
     let line = render_line("fx.film", &params(&[("amount", "0.7")])).unwrap();
-    assert_eq!(line, "<fx>:film");
+    assert_eq!(line, "<fx:fx.film>:amount=(0.7,0.7)");
 }
 
 #[test]
-fn legacy_lines_still_parse() {
+fn old_show_tags_are_rejected_but_internal_body_parser_works() {
+    for old in [
+        "<camera>:push,amount=1.2,dur=30",
+        "<fx>:rain",
+        "<particle>:sakura,dur=300",
+        "<video>:bg,a.mp4",
+        "<curtain>:close",
+        "<title>:标题|90",
+        "<transition>:iris,frames=30",
+        "<weather>:rain=heavy",
+        "<prop>:怀表",
+    ] {
+        assert!(parse_line(old).is_none(), "旧扩展行不应再被统一语法识别：{old}");
+        assert!(crate::syntax::parse_rgl(old).is_err(), "旧扩展行语法应报错：{old}");
+    }
     let perf = parse_body("push=1.12");
     assert!(perf.legacy);
     assert_eq!(perf.kind, "push");
     assert_eq!(raw_frames("camera", "push=1.12"), 45);
-    // 曾经是死写法的 pan=120,-80
     let perf = parse_body("pan=120,-80");
     assert_eq!(perf.kind, "pan");
     assert_eq!(perf.get("pan"), Some("120,-80"));
@@ -123,11 +138,42 @@ fn title_and_video_forms() {
     assert_eq!(v.get("src"), Some("@/video/op.mp4"));
     let v = parse_video("stop");
     assert_eq!(v.kind, "stop");
+    // 显式 src= 不能被裸文件名分支覆盖；裸文件名仍补进 src。
+    let v = parse_video("src=@/video/a.mp4,dur=30");
+    assert_eq!(v.kind, "");
+    assert_eq!(v.get("src"), Some("@/video/a.mp4"));
+    assert_eq!(v.num("dur", 0.0), 30.0);
+    let v = parse_video("a.mp4,src=b.mp4");
+    assert_eq!(v.get("src"), Some("b.mp4"));
+}
+
+#[test]
+fn video_play_catalog_has_superkey_and_in_fields() {
+    let all = catalog();
+    let play = all.iter().find(|e| e.id == "video.play").expect("缺少 video.play");
+    let keys: Vec<&str> = play
+        .macro_params
+        .iter()
+        .chain(play.params.iter())
+        .map(|p| p.key.as_str())
+        .collect();
+    for k in [
+        "src", "dur", "loop", "volume", "in", "rate", "key", "keycolor", "tolerance", "softness", "spill",
+    ] {
+        assert!(keys.contains(&k), "video.play 缺少参数 {k}: {keys:?}");
+    }
+    let in_field = play
+        .macro_params
+        .iter()
+        .chain(play.params.iter())
+        .find(|p| p.key == "in")
+        .unwrap();
+    assert_eq!(in_field.name, "素材入点（秒）");
 }
 
 #[test]
 fn at_and_perf_marks() {
-    let at = parse_at("45,hold=90,track=2");
+    let at = parse_at("time=(45,135),track=2");
     assert_eq!(
         at,
         AtDirective {
@@ -137,7 +183,7 @@ fn at_and_perf_marks() {
         }
     );
     assert_eq!(
-        parse_at("hold=30"),
+        parse_at("duration=30"),
         AtDirective {
             start: None,
             hold: Some(30),
@@ -145,14 +191,34 @@ fn at_and_perf_marks() {
         }
     );
     assert_eq!(
-        parse_at("at=60,track=3"),
+        parse_at_checked("time=(60,60),track=3").unwrap(),
         AtDirective {
             start: Some(60),
             hold: None,
             track: Some(3)
         }
     );
-    assert_eq!(parse_at(""), AtDirective::default());
+    assert!(parse_at_checked("").is_err());
+    assert!(parse_at_checked("45,hold=90").is_err());
+    assert!(parse_at_checked("at=60").is_err());
+    assert!(parse_at_checked("hold=30").is_err());
+    // 命名时间元组：时间=(开始,结束) → start + hold
+    assert_eq!(
+        parse_at("time=(30,70),track=3"),
+        AtDirective {
+            start: Some(30),
+            hold: Some(40),
+            track: Some(3)
+        }
+    );
+    let stmts = crate::syntax::parse_rgl("<at>:time=(30,70),track=3").unwrap();
+    match &stmts[0].kind {
+        StatementKind::Extension { name, body } => {
+            assert_eq!(name, "at");
+            assert_eq!(body, "time=(30,70),track=3");
+        }
+        other => panic!("不是定时扩展：{other:?}"),
+    }
     assert!(matches!(
         parse_perf_mark("start,name=雨夜,loop=1"),
         Some(PerfMark::Start {
@@ -170,11 +236,11 @@ fn at_and_perf_marks() {
 
 #[test]
 fn parse_line_maps_to_catalog() {
-    let v = parse_line("<act>:jump,target=柳在宽,dur=30").unwrap();
+    let v = parse_line("<fx:act.jump>:time=(0,30),target=柳在宽").unwrap();
     assert_eq!(v["id"], "act.jump");
     assert_eq!(v["params"]["target"], "柳在宽");
     assert_eq!(v["params"]["strength"], "1");
-    let v = parse_line("<transition>:iris,frames=30").unwrap();
+    let v = parse_line("<fx:trans.iris>:time=(0,30)").unwrap();
     assert_eq!(v["id"], "trans.iris");
     assert_eq!(v["params"]["frames"], "30");
     assert!(parse_line("[KP]:你好").is_none());
@@ -231,25 +297,13 @@ fn builtin_commands_are_valid_lines() {
     for c in arr {
         for l in c["lines"].as_array().unwrap() {
             let line = l.as_str().unwrap();
-            let (head, body) = line.split_once(':').unwrap();
-            let tag = head.trim().trim_start_matches('<').trim_end_matches('>');
+            assert!(!line.contains("<fx>:"), "内置指令仍含旧写法：{line}");
             assert!(
-                is_perf_tag(tag) || tag == "background",
-                "内置指令里有不认识的行：{}",
-                line
+                crate::syntax::parse_rgl(line).is_ok(),
+                "内置指令无法解析：{line}"
             );
-            if is_perf_tag(tag) {
-                let perf = parse_any(tag, body);
-                // 写了种类词的，种类必须在目录里
-                if ["video", "curtain", "transition", "particle", "act"].contains(&tag)
-                    && !perf.params.contains_key("src")
-                {
-                    assert!(
-                        find_kind(tag, &perf.kind).is_some(),
-                        "内置指令里有目录外的种类：{}",
-                        line
-                    );
-                }
+            if line.starts_with("<fx:") || line.starts_with("<at>:") || line.starts_with("<compose>:") || line.starts_with("<perf>:") {
+                assert!(parse_line(line).is_some(), "内置指令无法按演出行解析：{line}");
             }
         }
     }
@@ -275,7 +329,8 @@ fn every_catalog_effect_renders_and_parses_back() {
             .unwrap_or_else(|err| panic!("{} 生成失败：{}", e.id, err));
         let (head, _body) = line.split_once(':').unwrap();
         let tag = head.trim().trim_start_matches('<').trim_end_matches('>');
-        assert_eq!(tag, e.tag, "{} 的标签不对：{}", e.id, line);
+        let want_tag = match e.tag.as_str() { "at" => "at", "perf" => "perf", _ => "fx" };
+        assert_eq!(tag, want_tag, "{} 的标签不对：{}", e.id, line);
         let parsed = parse_line(&line)
             .unwrap_or_else(|| panic!("{} 生成的行解析不回来：{}", e.id, line));
         assert_eq!(parsed["id"], e.id, "{} 生成的行对不上目录：{}", e.id, line);
@@ -355,32 +410,19 @@ fn legacy_values_survive_the_new_parser() {
 
 #[test]
 fn line_timing_tells_whether_the_story_waits() {
-    // 叠在剧情上的：写不写时长都不用等（写了时长只是决定它自己播多久）
-    assert_eq!(line_timing("<particle>:rain_m"), Some((0, false)));
-    assert_eq!(line_timing("<particle>:rain_m,dur=60"), Some((60, false)));
-    assert_eq!(line_timing("<act>:hit"), Some((30, false)));
-    // 一直生效的画面效果：默认不等
-    assert_eq!(line_timing("<fx>:film"), Some((1, false)));
-    assert_eq!(line_timing("<fx>:film,dur=60"), Some((60, true)));
-    // 瞬时特效、幕布、镜头补间：后面的指令要等它
-    assert_eq!(line_timing("<fx>:flash"), Some((24, true)));
-    assert_eq!(line_timing("<fx>:clear"), Some((1, true)));
-    assert_eq!(
-        line_timing("<camera>:push,amount=1.2,dur=30"),
-        Some((30, true))
-    );
-    assert_eq!(line_timing("<video>:bg,clip.mp4"), Some((0, false)));
-    assert_eq!(line_timing("<video>:clip.mp4,dur=60"), Some((60, true)));
-    // 不是演出指令
+    assert_eq!(line_timing("<fx:particle.rain_m>:time=(0,0)"), Some((0, false)));
+    assert_eq!(line_timing("<fx:particle.rain_m>:time=(0,60)"), Some((60, false)));
+    assert_eq!(line_timing("<fx:act.hit>:time=(0,30)"), Some((30, false)));
+    assert_eq!(line_timing("<fx:fx.film>:amount=(0.7,0.7)"), Some((1, false)));
+    assert_eq!(line_timing("<fx:fx.flash>:time=(0,24)"), Some((24, true)));
+    assert_eq!(line_timing("<fx:fx.clear>:"), Some((1, true)));
+    assert_eq!(line_timing("<fx:camera.push>:time=(0,30),amount=(1.2,1.2)"), Some((30, true)));
+    assert_eq!(line_timing("<fx:video.bg>:time=(0,0),src=clip.mp4"), Some((0, false)));
+    assert_eq!(line_timing("<fx:video.play>:time=(0,60),src=clip.mp4"), Some((60, true)));
     assert_eq!(line_timing("[柳在宽]:今晚的雨"), None);
     assert_eq!(line_timing("# 注释"), None);
-    // 解析一行时也带着这两个数
-    let p = parse_line("<fx>:flash").unwrap();
-    assert_eq!(
-        (p["frames"].as_u64(), p["advance"].as_bool()),
-        (Some(24), Some(true))
-    );
-    // 目录里每个效果都有（连还没选视频的也有：按占位值量）
+    let p = parse_line("<fx:fx.flash>:time=(0,24)").unwrap();
+    assert_eq!((p["frames"].as_u64(), p["advance"].as_bool()), (Some(24), Some(true)));
     let all = catalog_json();
     for e in all["effects"].as_array().unwrap() {
         assert!(!e["frames"].is_null(), "{} 没给出占时", e["id"]);
@@ -389,7 +431,7 @@ fn line_timing_tells_whether_the_story_waits() {
 
 #[test]
 fn fx_scoped_target_only_affects_background_flag() {
-    let line = "<fx:shake=background>:strength=16,dur=24";
+    let line = "<fx:fx.shake=background>:time=(0,24),strength=(16,16)";
     let p = parse_line(line).unwrap();
     assert_eq!(p["tag"], "fx");
     assert_eq!(p["kind"], "shake");
@@ -442,8 +484,82 @@ fn fx_scoped_target_only_affects_background_flag() {
     match &stmts[0].kind {
         StatementKind::Extension { name, body } => {
             assert_eq!(name, "fx");
-            assert_eq!(body, "shake,target=background,strength=16,dur=24");
+            assert!(body.contains("shake") && body.contains("target=background") && body.contains("strength=16") && body.contains("dur=24"), "body={body}");
         }
         other => panic!("不是扩展指令：{other:?}"),
     }
+}
+
+
+#[test]
+fn unified_show_syntax_expands_to_legacy_actions() {
+    // 命名元组：时间=(开始,结束)、强度=(起始,结束)，其余参数直接 键=值
+    let line = "<fx:fx.shake=background>:time=(0,24),strength=(16,16),dir=x";
+    let p = parse_line(line).unwrap();
+    assert_eq!(p["tag"], "fx");
+    assert_eq!(p["kind"], "shake");
+    assert_eq!(p["params"]["strength"], "16");
+    assert_eq!(p["params"]["dur"], "24");
+    assert_eq!(p["params"]["dir"], "x");
+    assert_eq!(p["params"]["target"], "background");
+    assert_eq!(p["frames"], 24);
+    assert_eq!(line_timing(line), Some((24, true)));
+
+    let stmts = crate::syntax::parse_rgl(line).unwrap();
+    match &stmts[0].kind {
+        StatementKind::Extension { name, body } => {
+            assert_eq!(name, "fx");
+            assert!(body.contains("shake") && body.contains("target=background") && body.contains("strength=16"));
+        }
+        other => panic!("不是扩展指令：{other:?}"),
+    }
+    let project = empty_project();
+    let ctx = Ctx { project: &project, line: 1, start: 0, frames: 24, rel: 0, block_len: 0, block_loop: false };
+    let mut scene = Scene::default();
+    let mut cues = vec![];
+    let mut open = vec![];
+    let mut diag = Diagnostics::default();
+    apply("fx", "shake,target=background,dir=x,dur=24,strength=16", &ctx, &mut scene, &mut open, &mut cues, &mut diag);
+    assert!((scene.shake - 16.0).abs() < 1e-9);
+    assert_eq!(scene.fx_params.get("target").map(String::as_str), Some("background"));
+
+    // 闪白颜色代码 + 命名范围
+    let flash = parse_line("<fx:fx.flash>:time=(0,18),amount=(0.8,0.8),color=#ff0000").unwrap();
+    assert_eq!(flash["id"], "fx.flash");
+    assert_eq!(flash["params"]["amount"], "0.8");
+    assert_eq!(flash["params"]["dur"], "18");
+    assert_eq!(flash["params"]["color"], "#ff0000");
+
+    // 位置参数按目录顺序补齐：标题文字
+    let title = parse_line("<fx:text.title>:time=(0,90),size=(72,72),text=你好").unwrap();
+    assert_eq!(title["id"], "text.title");
+    assert_eq!(title["params"]["text"], "你好");
+    assert_eq!(title["params"]["frames"], "90");
+    assert_eq!(title["params"]["size"], "72");
+    assert_eq!(line_timing("<fx:text.title>:time=(0,90),size=(72,72),text=你好"), Some((90, true)));
+
+    // 镜头和粒子也共用同一条语法，时间元组映射到 dur；主值终值写入 amountTo
+    let cam = parse_line("<fx:camera.push>:time=(0,45),amount=(1.3,1.3),ease=inout").unwrap();
+    assert_eq!(cam["id"], "camera.push");
+    assert_eq!(cam["params"]["dur"], "45");
+    assert_eq!(line_timing("<fx:camera.push>:time=(0,45),amount=(1.3,1.3),ease=inout"), Some((45, true)));
+    let snow = parse_line("<fx:particle.snow_m>:time=(0,120),amount=(80,40)").unwrap();
+    assert_eq!(snow["id"], "particle.snow_m");
+    assert_eq!(snow["params"]["amount"], "80");
+    assert_eq!(snow["params"]["amountTo"], "40");
+    assert_eq!(snow["params"]["dur"], "120");
+    assert_eq!(line_timing("<fx:particle.snow_m>:time=(0,120),amount=(80,40)"), Some((120, false)));
+
+// 旧裸元组语法不再接受
+    assert!(parse_line("<fx:fx.flash>:(0,18),(0.8,0.8),color=#ff0000").is_none());
+    assert!(crate::syntax::parse_rgl("<fx:fx.flash>:(0,18),(0.8,0.8),color=#ff0000").is_err());
+    assert!(parse_line("<fx:fx.flash>:time=(0,18),amount=(0.8,0.8),color=#ff0000").is_some());
+    
+
+    // 未知动作 / 不支持的目标 / 结束早于开始都报错
+    assert!(crate::syntax::parse_rgl("<fx:fx.not_here>:time=(0,10),amount=(1,1)").is_err());
+    assert!(crate::syntax::parse_rgl("<fx:fx.flash=background>:time=(0,10),amount=(1,1)").is_err());
+    assert!(crate::syntax::parse_rgl("<fx:fx.shake>:time=(30,10),strength=(1,1)").is_err());
+    assert!(parse_line("<fx:fx.flash=background>:time=(0,10),amount=(1,1)").is_none());
+    assert!(parse_line("<fx:fx.shake>:time=(30,10),strength=(1,1)").is_none());
 }

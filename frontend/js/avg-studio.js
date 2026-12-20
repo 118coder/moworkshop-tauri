@@ -49,42 +49,42 @@
       { name:'关闭常驻气泡',hint:'不影响角色对白',text:()=>'<bubble>:NA' },
       { name: '换场景', hint: '切背景', text: () => '<background>:背景名' },
       { name: '带转场换场景', hint: '24 帧叠化过去', text: () => '<background><cross=24>:背景名' },
-      { name: '特写道具', hint: '把道具放到舞台上', text: () => '<prop>:道具名' },
+      { name: '特写道具', hint: '把道具放到舞台上', text: () => '<fx:prop.show>:name=道具名' },
       { name: '移除背景', hint: '回到黑场', text: () => '<background>:black' },
-      { name: '镜头推近', hint: '30 帧慢慢推上去', text: () => '<camera>:push,amount=1.2,dur=30' },
-      { name: '复位镜头', hint: '回到默认构图', text: () => '<camera>:reset' },
-      { name: '幕布·合上', hint: '黑场换景的第一步', text: () => '<curtain>:close,mode=full' },
-      { name: '幕布·打开', hint: '和合上成对', text: () => '<curtain>:open,mode=full' },
+      { name: '镜头推近', hint: '30 帧慢慢推上去', text: () => '<fx:camera.push>:time=(0,30),amount=(1.2,1.2)' },
+      { name: '复位镜头', hint: '回到默认构图', text: () => '<fx:camera.reset>:time=(0,20)' },
+      { name: '幕布·合上', hint: '黑场换景的第一步', text: () => '<fx:curtain.close>:time=(0,24),mode=full' },
+      { name: '幕布·打开', hint: '和合上成对', text: () => '<fx:curtain.open>:time=(0,24),mode=full' },
     ] },
     { key: 'perf', name: '演出编排', items: [
       { name: '演出段·开始', hint: '段内指令按时刻并行；loop=1 是后台循环', text: () => '<perf>:start,name=新演出' },
       { name: '演出段·结束', hint: '和开始成对', text: () => '<perf>:end' },
       { name: '停止后台演出', hint: '停掉 loop=1 的段', text: () => '<perf>:stop,name=新演出' },
-      { name: '闪白', hint: '回忆切入、雷光', text: () => '<fx>:flash' },
-      { name: '震屏', hint: '冲击、重击', text: () => '<fx>:shake,strength=16,dur=24' },
-      { name: '下雨', hint: '持续下雨，用「停止粒子」结束', text: () => '<particle>:rain_m' },
-      { name: '关掉全部滤镜', hint: '镜头和幕布不动', text: () => '<fx>:clear' },
-      { name: '去演出台挑…', hint: '116 种效果，能调参数、存预设', act: 'stage' },
+      { name: '闪白', hint: '回忆切入、雷光', text: () => '<fx:fx.flash>:time=(0,24)' },
+      { name: '震屏', hint: '冲击、重击', text: () => '<fx:fx.shake>:time=(0,24),strength=(16,16)' },
+      { name: '下雨', hint: '持续下雨，用「清除天气」结束', text: () => '<fx:weather.rain>:amount=(0.35,0.35)' },
+      { name: '关掉全部滤镜', hint: '镜头和幕布不动', text: () => '<fx:fx.clear>:' },
+      { name: '去演出台挑…', hint: '121 种效果，能调参数、存预设', act: 'stage' },
     ] },
     { key: 'av', name: '声音视频', items: [
       { name: 'BGM', hint: '开始播放背景音乐', text: () => '<BGM>:音乐名' },
       { name: '停 BGM', hint: '停掉当前背景音乐', text: () => '<BGM>:stop' },
       { name: '画中画', hint: '选本地视频，在右上角叠加小窗', act: 'pip' },
-      { name: '背景视频', hint: '铺满背景，剧情继续', text: () => '<video>:bg,video/clip.mp4' },
-      { name: '整屏视频', hint: '剧情暂停 150 帧', text: () => '<video>:video/clip.mp4,dur=150' },
-      { name: '停止视频', hint: '收起视频', text: () => '<video>:stop' },
+      { name: '背景视频', hint: '铺满背景，剧情继续', text: () => '<fx:video.bg>:time=(0,0),src=video/clip.mp4' },
+      { name: '整屏视频', hint: '剧情暂停 150 帧', text: () => '<fx:video.play>:time=(0,150),src=video/clip.mp4' },
+      { name: '停止视频', hint: '收起视频', text: () => '<fx:video.stop>:' },
     ] },
     { key: 'logic', name: '逻辑流程', items: [
       { name: '调整语速', hint: '每分钟字数', text: () => '<set:speech_speed>:220' },
-      { name: '片段定时', hint: '让下一条在第 15 帧开始', text: () => '<at>:15' },
+      { name: '片段定时', hint: '让下一条在第 15 帧开始', text: () => '<at>:time=(15,15)' },
       { name: '等待', hint: '等 30 帧（1 秒）', text: () => '<wait>:30' },
       { name: '掷骰', hint: '名称、面数、目标、出目', text: () => '<dice>:(侦查,100,45,17)' },
       { name: '血量', hint: '角色、上限、起点、终点', text: () => `<hitpoint>:(${firstCast()},100,45,17)` },
     ] },
     { key: 'ui', name: '界面平台', items: [
-      { name: '标题卡', hint: '剧本标题演出', text: () => '<title>:第一幕 · 抵达' },
-      { name: '眨眼', hint: '闭眼再睁开', text: () => '<curtain>:blink' },
-      { name: '转场·圆形', hint: '下一张背景从圆撑开', text: () => '<transition>:iris,frames=30' },
+      { name: '标题卡', hint: '剧本标题演出', text: () => '<fx:text.title>:time=(0,90),text=第一幕 · 抵达' },
+      { name: '眨眼', hint: '闭眼再睁开', text: () => '<fx:curtain.blink>:time=(0,8)' },
+      { name: '转场·圆形', hint: '下一张背景从圆撑开', text: () => '<fx:trans.iris>:time=(0,30)' },
     ] },
     { key: 'interactive', name: '互动对话', items: [
       { name: '双人互动', hint: '左右交替进场退场', text: () => '<interactive>:mode=turn,weaken=dim,back=45,down=30' },
@@ -122,6 +122,9 @@
   if (!S.avg) S.avg = freshState();
   const A = S.avg;
   MW.on('project',()=>{
+    // 切工程时旧的检查器/正文输入框会被换掉：先失焦，避免 isTypingInAvg 把新工程渲染挡住。
+    const ae = document.activeElement;
+    if (ae && ae.closest && ae.closest('#avgStudio') && ae.blur) ae.blur();
     paintedBlocks=[];cancelAnimationFrame(renderRAF);renderRAF=0;searchText='';continuous=null;
     cardView=null;revealBlock=false;clipboard=[];clipboardProps=null;disabledChapters.clear();Object.assign(A,freshState());
   });
@@ -132,7 +135,8 @@
   let disabledChapters = new Set();
   let treeCollapsed = false;
   let searchText = '';
-  let menu = null, insertMenu = null, clipboard = [], clipboardProps = null;
+  let insertMenu = null, clipboard = [], clipboardProps = null;
+  let lastSelectWasSelected = null;
   let continuous = null;
   let debugSnapshot = null, perfSnapshot = null;
   let mirrorRAF = 0, renderRAF = 0, paintedBlocks=[];
@@ -200,7 +204,7 @@
     }
 
     // #s 保留为上级剧本。每次切背景都新起一段，不按字数或行数切分。
-    // 拖入转场后会在两句之间重铺当前背景（<transition> + 同景 <background>）；
+    // 拖入转场后会在两句之间重铺当前背景（<fx:trans.*> + 同景 <background>）；
     // 同景重铺不是新场景，留在当前片段里，避免把后面的卡片切走、让刚插入的转场看起来跑到段尾。
     // 连续分段标记和紧随其后的背景合并，手动标题优先；开头的注释随首段。
     fragments = [];
@@ -327,6 +331,27 @@
     if (!segs.length) return null;
     return { from: Math.min(...segs.map((s) => s.start)), to: Math.max(...segs.map((s) => s.end)), fromLine, toLine };
   }
+  /** 多选卡片的连续播放范围：从第一张选中卡到最后一帧选中卡；用于“仅播放所选”。 */
+  function selectedSegmentRange() {
+    const sel = A.selected.map(blockOf).filter(Boolean);
+    if (!sel.length) return null;
+    const lines = sel.map((b) => b.line).sort((a, b) => a - b);
+    const fromLine = lines[0], toLine = lines[lines.length - 1];
+    const segs = (S.tl?.segments || []).filter((s) => s.frames > 0 && s.line >= fromLine && s.line <= toLine);
+    if (!segs.length) return null;
+    return { from: Math.min(...segs.map((s) => s.start)), to: Math.max(...segs.map((s) => s.end)), fromLine, toLine };
+  }
+  /** 有选中卡片时，试播从选中的第一张卡开始，仍播到当前本段结尾。 */
+  function selectionStartRange(base) {
+    if (!base) return null;
+    const sel = A.selected.map(blockOf).filter(Boolean);
+    if (!sel.length) return base;
+    const line = Math.min(...sel.map((b) => b.line));
+    if (line < base.fromLine || line > base.toLine) return base;
+    const segs = (S.tl?.segments || []).filter((s) => s.frames > 0 && s.line >= line && s.line <= base.toLine);
+    if (!segs.length) return base;
+    return { ...base, from: Math.min(...segs.map((s) => s.start)) };
+  }
   function previewIsOn() { return !!(S.mode === 'avg' && S.playing && A.preview.playing && !A.debug && !A.perfFullscreen); }
   function previewLineText(b) {
     if (!b) return '';
@@ -350,10 +375,11 @@
     const st = previewEl?.querySelector('#avgSyncStatus');
     if (st && !A.debug) st.textContent = playing ? '试播中' : '预览就绪';
   }
-  function startPreviewPlayback() {
+  function startPreviewPlayback(rangeOverride = null) {
     if (A.debug) setDebug(false);
     if (A.perfFullscreen) setPerf(false);
-    const range = activeSegmentRange();
+    const base = rangeOverride || activeSegmentRange();
+    const range = rangeOverride ? base : selectionStartRange(base);
     if (!range) return MW.toast('当前本段没有可播放的画面', 'warn');
     previewRange = range;
     A.preview.playing = true;
@@ -364,6 +390,12 @@
     syncPreviewPlayBtn();
     paintAvgFollow();
   }
+  function playSelected() {
+    if (A.debug) return MW.toast('调试快照中：写操作已禁用', 'warn');
+    const range = selectedSegmentRange();
+    if (!range) return MW.toast('选中的卡片没有可播放的画面', 'warn');
+    startPreviewPlayback(range);
+  }
   function togglePreviewPlayback() {
     if (S.playing && previewIsOn()) { MW.pause(); return; }
     if (S.playing && S.mode === 'avg' && !A.debug && !A.perfFullscreen) { MW.pause(); return; }
@@ -373,8 +405,9 @@
   /* ---------------- 剧本跟随播放（AVG 卡片） ---------------- */
   function followEnabled() { return MW.FollowPlay?.on !== false; }
   function avgFollowReady() {
+    // 正在按钮/输入框里（例如从卡片正文或检查器点开播放）也照常跟随，不因为焦点位置停住。
     return S.mode==='avg' && followEnabled() && MW.S.playing && !A.debug && !A.perfFullscreen &&
-      !searchText && (A.view==='card'||A.view==='text') && !isTypingInAvg();
+      !searchText && (A.view==='card'||A.view==='text');
   }
   function followBtnHTML() {
     const on = followEnabled();
@@ -589,21 +622,25 @@
       const header = MW.ScriptCard.headerHTML(b.model || b, {
         time: fmtTime(b.start, S.tl ? S.tl.fps : 30),
       });
-      return `<article class="avg-blk mw-card kind-${esc(b.kind)} ${sel ? 'selected' : ''} ${contNext}" data-blk="${esc(b.id)}" data-line="${b.line}" tabindex="0" role="option" aria-selected="${sel}">
+      // 小图标 / 正文富文本 / 内联编辑全部走共享 ScriptCard，与专业模式保持一致。
+      const lead = MW.ScriptCard.leadHTML(b.model || b);
+      const rich = b.kind === 'dialog' || b.kind === 'narration'
+        ? MW.ScriptCard.bodyHTML(b.model || b, { cls: 'blk-text blk-rich', title: MW.CommandZh.show(b.raw), editable: !A.debug })
+        : '';
+      return `<article class="avg-blk mw-card kind-${esc(b.kind)} ${sel ? 'selected' : ''} ${contNext} ${lead ? 'has-lead' : ''}" data-blk="${esc(b.id)}" data-line="${b.line}" tabindex="0" role="option" aria-selected="${sel}">
         ${A.debug ? '' : `<div class="avg-card-actions" role="group" aria-label="卡片操作">
           <button type="button" class="icon-btn" data-avg-card-act="up" data-line="${b.line}" title="上移" aria-label="上移"><svg><use href="#i-arrow-up"/></svg></button>
           <button type="button" class="icon-btn" data-avg-card-act="down" data-line="${b.line}" title="下移" aria-label="下移"><svg><use href="#i-arrow-down"/></svg></button>
           <button type="button" class="icon-btn" data-avg-card-act="more" data-line="${b.line}" title="更多" aria-label="更多"><svg><use href="#i-more"/></svg></button>
         </div>`}
+        ${lead}
         ${header}
         <div class="bd">
-          ${b.kind === 'dialog' || b.kind === 'narration'
-            ? `<textarea rows="1" class="blk-text" data-edit="${b.line}" aria-label="第 ${b.line} 行正文" ${A.debug ? 'readonly' : ''} title="${esc(MW.CommandZh.show(b.raw))}">${esc(b.text)}</textarea>`
-            : !b.raw.trim()
+          ${rich || (!b.raw.trim()
               ? `<input class="blk-blank" data-blank="${b.line}" placeholder="空白旁白 · 输入后生成台词" aria-label="空白卡片旁白" ${A.debug ? 'readonly' : ''}>`
               : b.kind === 'raw'
                 ? `<textarea rows="1" class="blk-text blk-raw-edit" data-edit-raw="${b.line}" aria-label="第 ${b.line} 行原文" ${A.debug ? 'readonly' : ''} title="${esc(b.raw)}">${esc(b.raw)}</textarea>`
-              : b.parsed?.cmd==='compose'?MW.AvgTools.story(b):`<div class="blk-raw">${esc(MW.CommandZh.show(b.raw))}</div>`}
+              : b.parsed?.cmd==='compose'?MW.AvgTools.story(b):`<div class="blk-raw">${esc(MW.CommandZh.show(b.raw))}</div>`)}
           ${MW.AvgTools.meter(b)}
         </div>
         ${b.frames > 0 ? `<div class="ft"><span class="avg-badge">${Math.round(b.frames / (S.tl ? S.tl.fps : 30) * 100) / 100}s</span>${b.start === A.preview.frame ? ' <span class="avg-badge">播放头</span>' : ''}</div>` : ''}
@@ -635,7 +672,9 @@
       return;
     }
     const one = sel[0];
-    const batch = sel.length > 1 ? `<div class="avg-batch">批量编辑 ${sel.length} 个同类卡片 · 改一项写全部</div>` : '';
+    const batch = sel.length > 1
+      ? `<div class="avg-batch"><span>批量编辑 ${sel.length} 个同类卡片 · 改一项写全部</span><button data-avg-act="play-selected" ${A.debug ? 'disabled title="调试快照中：只读"' : ''} title="只播放所选卡片的首尾范围">预览播放所选 ${sel.length} 张</button></div>`
+      : '';
     const field = (label, key, value, opts = {}) => `<div class="avg-field"><label>${esc(label)}</label>
       ${opts.multi ? `<textarea data-prop="${key}" rows="3" ${A.debug ? 'readonly' : ''}>${esc(value)}</textarea>`
         : `<input data-prop="${key}" value="${esc(value)}" ${A.debug ? 'readonly' : ''}>`}</div>`;
@@ -663,7 +702,7 @@
         <button data-avg-act="paste-prop" data-avg-write="1" ${!clipboardProps || A.debug ? 'disabled title="' + (A.debug ? '调试快照中：只读' : '先复制属性') + '"' : ''}>粘贴属性</button>
         <button data-avg-act="duplicate" data-avg-write="1" ${A.debug ? 'disabled title="调试快照中：只读"' : ''}>创建副本</button>
       </div>
-      ${one.kind==='perf' && /^<(fx|camera|act|title|curtain|transition|particle|video|perf|at|compose)>/i.test(one.raw) && !A.debug ? '<button data-avg-act="edit-fx" class="btn">在演出台调整参数</button>' : ''}`;
+      ${one.kind==='perf' && (one.parsed?.type==='fx' || /^<(?:perf|at|compose):/i.test(one.raw.trim())) && !A.debug ? '<button data-avg-act="edit-fx" class="btn">在演出台调整参数</button>' : ''}`;
     if(sel.length===1) MW.AvgTools.inspect(one);
   }
 
@@ -749,6 +788,23 @@
     if (A.debug) return MW.toast('调试快照中：写操作已禁用', 'warn');
     MW.replaceLine(line, raw, 'AVG 改卡片');
     rebuildSoon();
+  }
+  function startTextEditAvg(el, b) {
+    if (!el || A.debug || !b) return;
+    const raw = MW.getLine(b.line);
+    const parts = MW.dialogParts(raw);
+    if (!parts) return;
+    MW.ScriptCard.inlineEdit(el, {
+      line: b.line, raw, text: parts.text, label: '改台词',
+      commit: (v) => MW.setLineText(b.line, v, { label: '改台词' }),
+      done: () => {
+        buildModel();
+        A.selected = A.selected.filter((id) => blockOf(id));
+        if (!A.selected.length) { const n = blockByLine(b.line); A.selected = n ? [n.id] : []; }
+        A.anchor = A.preview.blockId = A.selected[0] || '';
+        render();
+      },
+    });
   }
   const rebuildSoon = debounce(() => { buildModel(); if (!isTypingInAvg()) render(); }, 180);
   function applyProp(prop,value) {
@@ -895,8 +951,7 @@
       { label: '插入背景切换', icon: 'image', action: () => insertGap(afterLine, `<background>:${bg}`, '插入背景') },
       { label: '插入演出/指令…', icon: 'wand', action: () => openInsertMenu(x, y, { afterLine }) },
     ];
-    if (MW.showContext) MW.showContext(x, y, items);
-    else showMenu(x, y, items.map((it) => ({ label: it.label, run: it.action })));
+    MW.showContext(x, y, items);
   }
   function openInsertMenu(x, y, opts = {}) {
     if (A.debug) return MW.toast('调试快照中：写操作已禁用', 'warn');
@@ -967,50 +1022,45 @@
     closeMenus(); MW.insertLine(anchorLine, text, '插入指令').then(()=>{MW.AVG.enter();MW.selectLine(anchorLine+1)});
   }
   function closeMenus() {
-    menu = null; insertMenu = null;
+    insertMenu = null;
     const m = $('#avgInsertMenu'); if (m) m.remove();
-    const c = $('#avgMenu'); if (c) c.remove();
-  }
-  function showMenu(x, y, items) {
-    closeMenus();
-    menu = { items, x, y };
-    const wrap = document.createElement('div');
-    wrap.id = 'avgMenu'; wrap.className = 'avg-menu';
-    wrap.style.cssText = `left:${clamp(x, 4, window.innerWidth - 210)}px;top:${clamp(y, 4, window.innerHeight - items.length * 28 - 16)}px`;
-    wrap.innerHTML = items.filter(Boolean).map((it, i) => it.sep ? '<hr>' : `<button data-i="${i}" ${it.disabled ? 'disabled' : ''}>${esc(it.label)}</button>`).join('');
-    root.appendChild(wrap);
-    wrap.querySelectorAll('button[data-i]').forEach((b) => b.onclick = () => { const it = items[Number(b.dataset.i)]; closeMenus(); if (it && it.run) it.run(); });
-    setTimeout(() => document.addEventListener('click', closeMenus, { once: true }), 10);
   }
   function blockMenu(x, y) {
-    const n = A.selected.length;
-    const lines=A.selected.map(blockOf).filter(Boolean).map(b=>b.line).sort((a,b)=>a-b);
-    const start=lines[0],end=lines.at(-1);
-    const block=S.tl?.blocks.find(b=>b.firstLine<=start && b.lastLine>=end);
-    const overlap=S.tl?.blocks.some(b=>b.firstLine<=end && b.lastLine>=start);
-    const toggleGroup=()=>{
-      if(A.debug || !start)return;
-      MW.mutateScript(a=>{
-        if(block){a.splice(block.lastLine-1,1);a.splice(block.firstLine-1,1);}
-        else {a.splice(end,0,'<perf>:end');a.splice(start-1,0,`<perf>:start,name=演出${start}`);}
-      },block?'解散演出段':'包成演出段',{select:block?block.firstLine:start+1}).then(()=>MW.AVG.enter());
+    const lines = A.selected.map(blockOf).filter(Boolean).map((b) => b.line).sort((a, b) => a - b);
+    const start = lines[0], end = lines.at(-1);
+    const block = S.tl?.blocks.find((b) => b.firstLine <= start && b.lastLine >= end);
+    const overlap = S.tl?.blocks.some((b) => b.firstLine <= end && b.lastLine >= start);
+    const toggleGroup = () => {
+      if (A.debug || !start) return;
+      MW.mutateScript((a) => {
+        if (block) { a.splice(block.lastLine - 1, 1); a.splice(block.firstLine - 1, 1); }
+        else { a.splice(end, 0, '<perf>:end'); a.splice(start - 1, 0, `<perf>:start,name=演出${start}`); }
+      }, block ? '解散演出段' : '包成演出段', { select: block ? block.firstLine : start + 1 }).then(() => MW.AVG.enter());
     };
-    showMenu(x, y, [
-      { label: start ? `预览第 ${start} 行画面` : '预览当帧画面', disabled: !start, run: () => start && MW.Stage?.showLinePreview?.(start, { x: x + 12, y: y + 8, pinned: true }) },
-      { label: '定位剧本位置', disabled: !start, run: () => start && MW.locateScriptLine?.(start) },
-      { sep: true },
-      {label:block?'解散演出段（保留内容）':`第 ${start}–${end} 行包成演出段`,disabled:!block && overlap,run:toggleGroup},
-      { label: n > 1 ? `已选 ${n} 个 · 批量删除` : '删除卡片', run: deleteSelected },
-      { label: '创建副本 Ctrl+D', run: duplicateSelected },
-      { sep: true },
-      { label: '上移 Alt+↑', run: () => moveBlock(-1) },
-      { label: '下移 Alt+↓', run: () => moveBlock(1) },
-      { sep: true },
-      { label: '复制属性', run: copyProps },
-      { label: '粘贴属性', disabled: !clipboardProps, run: pasteProps },
-      { sep: true },
-      { label: '快捷键清单', run: showHelp },
-    ]);
+    // 与专业模式共用同一套卡片右键条目，模式差异通过回调/扩展项注入。
+    const items = MW.ScriptCard.menuItems({
+      lines,
+      line: start,
+      previewPlay: () => playSelected(),
+      previewFrame: (n) => MW.Stage?.showLinePreview?.(n, { x: x + 12, y: y + 8, pinned: true }),
+      locate: (n) => MW.locateScriptLine?.(n),
+      insertLine: (n) => MW.insertLine(n, `[${firstCast()}]:新台词`, '插入台词'),
+      insertBg: (n) => MW.insertLine(n, `<background>:${(S.summary?.mediaByType?.Background || [])[0] || 'black'}`, '插入背景'),
+      fx: (n) => (MW.Perf && MW.Perf.openAt ? MW.Perf.openAt(n) : MW.Dialogs.openFxPalette(n)),
+      middle: [
+        { label: block ? '解散演出段（保留内容）' : `第 ${start}–${end} 行包成演出段`, icon: 'layers', disabled: !block && overlap, action: toggleGroup },
+      ],
+      duplicate: () => duplicateSelected(),
+      duplicateKbd: 'Ctrl+D',
+      move: (dir) => moveBlock(dir),
+      moveKbd: true,
+      copyProps: () => copyProps(),
+      pasteProps: () => pasteProps(),
+      pasteDisabled: !clipboardProps,
+      shortcuts: () => showHelp(),
+      remove: () => deleteSelected(),
+    });
+    MW.showContext(x, y, items);
   }
   function copyProps() {
     const b = blockOf(A.selected[0] || A.preview.blockId); if (!b) return;
@@ -1027,12 +1077,12 @@
   }
   function treeMenu(x, y, id) {
     const ch = chapterOf(id); const fr = fragmentOf(id);
-    showMenu(x, y, [
-      { label: ch ? (ch.disabled ? '启用此剧本' : '禁用此剧本') : '禁用所属剧本', run: () => toggleChapter(ch ? ch.id : fr.chapterId) },
-      { label: '新建片段', run: () => newFragment(ch ? ch.id : fr.chapterId) },
-      { label: '用所选新建目录', run: newFolder },
+    MW.showContext(x, y, [
+      { label: ch ? (ch.disabled ? '启用此剧本' : '禁用此剧本') : '禁用所属剧本', icon: 'eye', action: () => toggleChapter(ch ? ch.id : fr.chapterId) },
+      { label: '新建片段', icon: 'plus', action: () => newFragment(ch ? ch.id : fr.chapterId) },
+      { label: '用所选新建目录', icon: 'folder', action: newFolder },
       { sep: true },
-      { label: '在卡片区打开', run: () => openTab(fr ? 'fragment' : 'chapter', id, (fr || ch).title) },
+      { label: '在卡片区打开', icon: 'note', action: () => openTab(fr ? 'fragment' : 'chapter', id, (fr || ch).title) },
     ]);
   }
   function toggleChapter(id) {
@@ -1186,7 +1236,7 @@
       body: `<div class="kv-table"><table>${rows.map(([k, d]) => `<tr><td><span class="kbd">${esc(k)}</span></td><td>${esc(d)}</td></tr>`).join('')}</table></div>` });
   }
   function handleEsc() {
-    if (insertMenu || menu) { closeMenus(); return true; }
+    if (insertMenu) { closeMenus(); return true; }
     const modal = $('#modalRoot');
     if (modal && modal.classList.contains('open')) return false; // dialogs.js 自己处理
     if (A.debug) { setDebug(false); return true; }
@@ -1218,7 +1268,6 @@
       if (e.key === 'Escape') { e.preventDefault(); closeMenus(); return true; }
       return true; // 菜单打开时吞掉所有其它键
     }
-    if (menu && e.key === 'Escape') { closeMenus(); return true; }
     if (e.key === 'Escape') return handleEsc();
     // —— 官方《快捷键速查》：运行与调试 ——
     if (e.key === 'F5') {
@@ -1329,6 +1378,16 @@
     });
 
     blocksEl.addEventListener('wheel',()=>{revealBlock=false;},{passive:true});
+    blocksEl.addEventListener('pointerdown', (e) => {
+      const blk = e.target.closest('[data-blk]'); if (!blk) return;
+      const id = blk.dataset.blk, now = Date.now();
+      // 双击的第二次按下沿用第一次按下前的选中态：双击未选中卡=进入编辑，双击已选中卡=取消选中。
+      if (lastSelectWasSelected && lastSelectWasSelected.id === id && now - lastSelectWasSelected.at < 450) {
+        lastSelectWasSelected.at = now;
+      } else {
+        lastSelectWasSelected = { id, selected: A.selected.includes(id), at: now };
+      }
+    });
     blocksEl.addEventListener('click', (e) => {
       if(e.target.id==='avgDebugMirror')return MW.togglePlay();
       if(e.target.closest('#avgFollowBtn'))return MW.FollowPlay?.toggle();
@@ -1365,6 +1424,7 @@
         else if (k === 'duplicate') duplicateSelected();
         else if (k === 'copy-prop') copyProps();
         else if (k === 'paste-prop') pasteProps();
+        else if (k === 'play-selected') playSelected();
         else if (k === 'cont-exit') { continuous = null; MW.toast('已退出连续对话'); renderSoon(); }
         return;
       }
@@ -1428,7 +1488,22 @@
     blocksEl.addEventListener('dblclick', (e) => {
       if(e.target.closest('input,textarea,button,summary,details'))return;
       const blk = e.target.closest('[data-blk]'); if (!blk) return;
-      const b=blockOf(blk.dataset.blk);if(b?.parsed?.cmd==='compose')MW.Composer.edit(b.line);else if(b?.kind==='perf')setPerf(true);
+      const b = blockOf(blk.dataset.blk); if (!b) return;
+      // 已选中的卡片再次双击（未双击进入编辑）：取消选中。
+      const wasSelected = !!lastSelectWasSelected && lastSelectWasSelected.id === b.id
+        && lastSelectWasSelected.selected && Date.now() - lastSelectWasSelected.at < 900;
+      if (wasSelected) {
+        A.selected = A.selected.filter((x) => x !== b.id);
+        if (A.anchor === b.id) A.anchor = A.selected[0] || '';
+        if (A.preview.blockId === b.id) A.preview.blockId = A.selected[0] || '';
+        lastSelectWasSelected = null;
+        renderSoon();
+        return;
+      }
+      const txt = e.target.closest('.mw-card-text');
+      if (txt && (b.kind === 'dialog' || b.kind === 'narration')) { startTextEditAvg(txt, b); return; }
+      if (b.parsed?.cmd === 'compose') MW.Composer.edit(b.line);
+      else if (b.kind === 'perf') setPerf(true);
     });
     blocksEl.addEventListener('contextmenu', (e) => {
       const blk = e.target.closest('[data-blk]');
@@ -1453,6 +1528,7 @@
       const act = e.target.closest('[data-avg-act]');
       if (!act) return;
       const k = act.dataset.avgAct;
+      if (k === 'play-selected') return playSelected();
       if(k==='magic'&&b&&!A.debug){
         const rows=A.selected.map(blockOf).filter(Boolean).map(item=>item.line);
         return MW.SoundStudio.open(Math.min(...rows),Math.max(...rows),null,new Set(rows));

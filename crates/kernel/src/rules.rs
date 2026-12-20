@@ -15,7 +15,7 @@ const TYPES: &[&str] = &[
 ];
 const CURVES: &[&str] = &["平滑", "匀速", "加速", "减速", "急停", "弹跳", "保持"];
 const BLENDS: &[&str] = &["正常", "滤色", "叠加", "相加", "正片叠底"];
-const DOC: &[&str] = &["版本", "帧率", "图层", "自由叠放", "剧情标记", "阵容"];
+const DOC: &[&str] = &["版本", "schemaVersion", "docId", "帧率", "图层", "自由叠放", "剧情标记", "阵容", "controls", "regions"];
 const LAYER: &[&str] = &[
     "所属组合",
     "编号",
@@ -37,6 +37,8 @@ const LAYER: &[&str] = &[
     "对象",
     "参数",
     "关键帧",
+    "uid",
+    "关键帧编号",
 ];
 fn err(s: &str) -> String {
     s.into()
@@ -220,6 +222,10 @@ fn pose(l: &Value, t: f64) -> R {
     let b = keys.get(i);
     if b.is_none() || t <= n(a, "t", 0.) || a["e"] == "保持" {
         let mut k = a.clone();
+        if let Some(map) = k.as_object_mut() {
+            // 稳定编号 kid 只属于原始关键帧；插值姿势带出去会被编辑器误当成新关键帧编号。
+            map.remove("kid");
+        }
         k["t"] = json!(t);
         return Ok(k);
     }
@@ -363,6 +369,86 @@ fn groups(layers: &[Value]) -> Result<(), String> {
     }
     Ok(())
 }
+fn compose_split(text: &str, seps: &[char]) -> Vec<String> {
+    let mut out = vec![];
+    let mut cur = String::new();
+    let mut quote = '\0';
+    let mut depth = 0_i32;
+    let mut escaped = false;
+    for ch in text.chars() {
+        if escaped { cur.push(ch); escaped = false; continue; }
+        if quote != '\0' {
+            if ch == '\\' && quote == '"' { escaped = true; }
+            else if ch == quote { quote = '\0'; }
+            cur.push(ch); continue;
+        }
+        if ch == '"' || ch == '\'' { quote = ch; cur.push(ch); continue; }
+        match ch { '(' | '（' | '[' | '【' | '{' => depth += 1, ')' | '）' | ']' | '】' | '}' => depth -= 1, _ => {} }
+        if depth == 0 && seps.contains(&ch) { out.push(cur.trim().to_string()); cur.clear(); }
+        else { cur.push(ch); }
+    }
+    if !cur.trim().is_empty() { out.push(cur.trim().to_string()); }
+    out
+}
+fn compose_eq(token: &str) -> Option<(&str, &str)> {
+    let mut quote = '\0';
+    let mut depth = 0_i32;
+    let mut escaped = false;
+    for (i, ch) in token.char_indices() {
+        if escaped { escaped = false; continue; }
+        if quote != '\0' {
+            if ch == '\\' && quote == '"' { escaped = true; }
+            else if ch == quote { quote = '\0'; }
+            continue;
+        }
+        if ch == '"' || ch == '\'' { quote = ch; continue; }
+        match ch { '(' | '（' | '[' | '【' | '{' => depth += 1, ')' | '）' | ']' | '】' | '}' => depth -= 1, '=' | '＝' if depth == 0 => return Some((token[..i].trim(), token[i + ch.len_utf8()..].trim())), _ => {} }
+    }
+    None
+}
+fn compose_value(raw: &str) -> String {
+    let t = raw.trim();
+    if t.len() >= 2 && t.starts_with('"') && t.ends_with('"') {
+        if let Ok(s) = serde_json::from_str::<String>(t) { return s; }
+        return t[1..t.len() - 1].to_string();
+    }
+    if t.len() >= 2 && t.starts_with('\'') && t.ends_with('\'') { return t[1..t.len() - 1].to_string(); }
+    t.to_string()
+}
+fn compose_quote(s: &str) -> String {
+    if s.is_empty() || s.contains([',', '，', '"', '\'', '=', '（', '(', ')', '）', '<', '>']) || s.trim() != s {
+        serde_json::to_string(s).unwrap_or_else(|_| s.to_string())
+    } else {
+        s.to_string()
+    }
+}
+fn compose_parts(body: &str) -> Option<(String, u64, String)> {
+    let mut name: Option<String> = None;
+    let mut len: Option<u64> = None;
+    let mut data: Option<String> = None;
+    for tok in compose_split(body.trim(), &[',', '，']) {
+        if tok.is_empty() { continue; }
+        let (key, raw) = compose_eq(&tok)?;
+        match key {
+            "name" => name = Some(compose_value(raw)),
+            "time" => {
+                let t = raw.trim();
+                let inner = t.strip_prefix('(').or_else(|| t.strip_prefix('（'))?
+                    .strip_suffix(')').or_else(|| t.strip_suffix('）'))?;
+                let vals = compose_split(inner, &[',', '，']);
+                if vals.len() != 2 { return None; }
+                let start = vals[0].trim().parse::<u64>().ok()?;
+                let end = vals[1].trim().parse::<u64>().ok()?;
+                if start != 0 || end == 0 || end > 144000 { return None; }
+                len = Some(end);
+            }
+            "data" => data = Some(raw.trim().to_string()),
+            _ => return None,
+        }
+    }
+    Some((name?, len?, data?))
+}
+
 pub fn decode(line: &str) -> R {
     if line.len() > 2_000_000 {
         return Err(err("演出模板行不完整或过大"));
@@ -371,14 +457,8 @@ pub fn decode(line: &str) -> R {
         .trim()
         .strip_prefix("<compose>:")
         .ok_or_else(|| err("演出模板行不完整或过大"))?;
-    let mut parts = body.splitn(3, '|');
-    let name = parts.next().unwrap_or("");
-    let raw_n = parts.next().unwrap_or("");
-    let len = raw_n
-        .parse::<u64>()
-        .map_err(|_| err("演出模板行不完整或过大"))?;
-    let raw = parts.next().ok_or_else(|| err("演出模板行不完整或过大"))?;
-    let data: Value = serde_json::from_str(raw).map_err(|e| format!("模板 JSON 无效 {e}"))?;
+    let (name, len, raw) = compose_parts(body).ok_or_else(|| err("演出模板行不完整或过大"))?;
+    let data: Value = serde_json::from_str(&raw).map_err(|e| format!("模板 JSON 无效 {e}"))?;
     let layers = data["图层"]
         .as_array()
         .ok_or_else(|| err("不支持的模板版本、时长或图层数"))?;
@@ -387,8 +467,6 @@ pub fn decode(line: &str) -> R {
         _ => 0,
     };
     if name.is_empty()
-        || raw_n.is_empty()
-        || !raw_n.bytes().all(|c| c.is_ascii_digit())
         || !(1..=144000).contains(&len)
         || !matches!(version, 1 | 2)
         || layers.len() > 256
@@ -402,6 +480,18 @@ pub fn decode(line: &str) -> R {
         // Old kernel accepted sparse v1 layers. Give those explicit, deterministic defaults.
         let typ = text(o, "类型", "场景");
         let id = o.get("编号").cloned().unwrap_or(json!(index + 1));
+        let id_num = number(Some(&id), 0.) as i64;
+        let uid = o
+            .get("uid")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("layer-{id_num}"));
+        let key_ids = o
+            .get("关键帧编号")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         let keys = o["关键帧"]
             .as_array()
             .ok_or_else(|| err("模板图层或关键帧不完整"))?;
@@ -467,14 +557,20 @@ pub fn decode(line: &str) -> R {
         for row in keys {
             by_time.insert(frame(row.get(0), len).clamp(a, b - 1.) as i64, row);
         }
-        for row in keys {
+        for (ki, row) in keys.iter().enumerate() {
             let t = frame(row.get(0), len).clamp(a, b - 1.);
             let e = row
                 .get(6)
                 .and_then(Value::as_str)
                 .filter(|e| CURVES.contains(e))
                 .unwrap_or("平滑");
-            let mut k = json!({"t":t,"x":finite(row.get(1),960.,-9999.,9999.),"y":finite(row.get(2),540.,-9999.,9999.),"s":finite(row.get(3),100.,0.,1000.),"r":finite(row.get(4),0.,-3600.,3600.),"o":finite(row.get(5),100.,0.,100.),"e":e});
+            let kid = key_ids
+                .get(ki)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("key-{id_num}-{}-{ki}", t as i64));
+            let mut k = json!({"t":t,"kid":kid,"x":finite(row.get(1),960.,-9999.,9999.),"y":finite(row.get(2),540.,-9999.,9999.),"s":finite(row.get(3),100.,0.,1000.),"r":finite(row.get(4),0.,-3600.,3600.),"o":finite(row.get(5),100.,0.,100.),"e":e});
             let original = by_time[&(t as i64)];
             if original.as_array().unwrap().len() > 8 {
                 k["extraTail"] = json!(&original.as_array().unwrap()[8..]);
@@ -500,16 +596,22 @@ pub fn decode(line: &str) -> R {
         }
         ks.sort_by(|a, b| n(a, "t", 0.).total_cmp(&n(b, "t", 0.)));
         let names: Vec<&str> = p.keys().map(String::as_str).collect();
-        let mut l = json!({"extra":extra(o,LAYER),"extraParams":extra(&o["参数"],&names),"id":id,"parent":o.get("所属组合").unwrap_or(&json!(0)),"type":typ,"name":text(o,"名称",typ),"src":text(o,"素材",""),"fx":text(o,"预设",""),"target":n(o,"对象",0.),"off":truth(&o["候场"]),"hidden":truth(&o["隐藏"]),"lock":truth(&o["锁定"]),"flip":truth(&o["镜像"]),"flipKeys":fl["flipKeys"],"sourceName":text(o,"原文件","").rsplit(['\\','/']).next().unwrap_or("").chars().take(255).collect::<String>(),"dy":finite(o.get("垂直偏移"),0.,-2000.,2000.),"blend":if BLENDS.contains(&text(o,"混合","")){text(o,"混合","")}else{"正常"},"a":a,"b":b,"p":p,"keys":ks});
+        let mut l = json!({"extra":extra(o,LAYER),"extraParams":extra(&o["参数"],&names),"id":id,"uid":uid,"parent":o.get("所属组合").unwrap_or(&json!(0)),"type":typ,"name":text(o,"名称",typ),"src":text(o,"素材",""),"fx":text(o,"预设",""),"target":n(o,"对象",0.),"off":truth(&o["候场"]),"hidden":truth(&o["隐藏"]),"lock":truth(&o["锁定"]),"flip":truth(&o["镜像"]),"flipKeys":fl["flipKeys"],"sourceName":text(o,"原文件","").rsplit(['\\','/']).next().unwrap_or("").chars().take(255).collect::<String>(),"dy":finite(o.get("垂直偏移"),0.,-2000.,2000.),"blend":if BLENDS.contains(&text(o,"混合","")){text(o,"混合","")}else{"正常"},"a":a,"b":b,"p":p,"keys":ks});
         if let Some(v) = o["差分"].as_array() {
             l["variants"]=json!(v.iter().take(64).filter(|v|v.is_array()&&v[0].as_str().is_some_and(|s|!s.is_empty())).map(|v|json!({"src":v[0],"name":v[1].as_str().unwrap_or("").chars().take(256).collect::<String>()})).collect::<Vec<_>>());
         }
         out.push(l);
     }
     groups(&out)?;
-    let mut doc = json!({"extra":extra(&data,DOC),"version":version,"name":name,"n":len,"fps":finite(data.get("帧率"),30.,1.,240.),"layers":out});
+    let mut doc = json!({"extra":extra(&data,DOC),"version":2,"schemaVersion":2,"docId":text(&data,"docId",""),"name":name,"n":len,"fps":finite(data.get("帧率"),30.,1.,240.),"layers":out});
     if data["自由叠放"] == true {
         doc["avoid"] = json!(false);
+    }
+    if let Some(v) = data["controls"].as_array() {
+        doc["controls"] = json!(v.iter().take(64).cloned().collect::<Vec<_>>());
+    }
+    if let Some(v) = data["regions"].as_array() {
+        doc["regions"] = json!(v.iter().take(64).cloned().collect::<Vec<_>>());
     }
     if let Some(v) = data["阵容"].as_array() {
         let mut lineups = vec![];
@@ -547,22 +649,21 @@ fn obj(v: &Value) -> Map<String, Value> {
 fn encode(doc: &Value) -> R {
     let layers = arr(doc, "layers")?;
     groups(layers)?;
-    let version = if doc["version"] == 2
-        || layers.iter().any(|l| {
-            l["type"] == "组合"
-                || truth(&l["parent"])
-                || l["flipKeys"].as_array().is_some_and(|a| !a.is_empty())
-        }) {
-        2
-    } else {
-        1
-    };
+    // 新版编辑器写出统一升级到 schemaVersion 2（v1 仍可读取）；旧字段继续兼容。
+    let version = 2;
     let mut data = obj(&doc["extra"]);
     data.insert("版本".into(), json!(version));
+    data.insert("schemaVersion".into(), json!(2));
+    if let Some(id) = doc["docId"].as_str().filter(|s| !s.is_empty()) {
+        data.insert("docId".into(), json!(id));
+    }
     data.insert("帧率".into(), doc["fps"].clone());
     let mut out = vec![];
     for l in layers {
         let mut o = obj(&l["extra"]);
+        if let Some(uid) = l["uid"].as_str().filter(|s| !s.is_empty()) {
+            o.insert("uid".into(), json!(uid));
+        }
         for (dst, src) in [
             ("编号", "id"),
             ("所属组合", "parent"),
@@ -620,7 +721,13 @@ fn encode(doc: &Value) -> R {
             o.insert("参数".into(), json!(params));
         }
         let mut keys = vec![];
+        let mut key_ids = vec![];
         for k in arr(l, "keys")? {
+            if let Some(kid) = k["kid"].as_str().filter(|s| !s.is_empty()) {
+                key_ids.push(json!(kid));
+            } else {
+                key_ids.push(Value::Null);
+            }
             let mut row = vec![
                 k["t"].clone(),
                 k["x"].clone(),
@@ -643,12 +750,21 @@ fn encode(doc: &Value) -> R {
             }
             keys.push(json!(row));
         }
+        if key_ids.iter().any(|v| v.is_string()) {
+            o.insert("关键帧编号".into(), json!(key_ids));
+        }
         o.insert("关键帧".into(), json!(keys));
         out.push(json!(o));
     }
     data.insert("图层".into(), json!(out));
     if doc["avoid"] == false {
         data.insert("自由叠放".into(), json!(true));
+    }
+    if let Some(v) = doc["controls"].as_array().filter(|v| !v.is_empty()) {
+        data.insert("controls".into(), json!(v.iter().take(64).cloned().collect::<Vec<_>>()));
+    }
+    if let Some(v) = doc["regions"].as_array().filter(|v| !v.is_empty()) {
+        data.insert("regions".into(), json!(v.iter().take(64).cloned().collect::<Vec<_>>()));
     }
     if let Some(v) = doc["markers"].as_array().filter(|v| !v.is_empty()) {
         data.insert(
@@ -670,7 +786,8 @@ fn encode(doc: &Value) -> R {
     }
     let name = text(doc, "name", "").replace(['|', '\n', '\r'], "·");
     let line = format!(
-        "<compose>:{name}|{}|{}",
+        "<compose>:name={},time=(0,{}),data={}",
+        compose_quote(&name),
         n(doc, "n", 0.) as u64,
         Value::Object(data)
     );
@@ -1142,8 +1259,35 @@ mod tests {
         .is_err());
     }
     #[test]
+    fn schema_v2_stable_ids_controls_and_regions_roundtrip() {
+        let line = r#"<compose>:name=新版,time=(0,30),data={"版本":1,"帧率":30,"docId":"doc-test","controls":[{"id":"c1","name":"强度","value":12}],"regions":[{"id":"r1","kind":"stretch","start":0,"end":10}],"图层":[{"编号":1,"类型":"角色","uid":"layer-uuid","关键帧":[[0,1,2,100,0,100,"匀速"]],"关键帧编号":["key-uuid"]}]}"#;
+        let d = decode(line).unwrap();
+        assert_eq!(d["docId"], "doc-test");
+        assert_eq!(d["schemaVersion"], 2);
+        assert_eq!(d["layers"][0]["uid"], "layer-uuid");
+        assert_eq!(d["layers"][0]["keys"][0]["kid"], "key-uuid");
+        assert_eq!(d["controls"][0]["name"], "强度");
+        assert_eq!(d["regions"][0]["kind"], "stretch");
+        let encoded = encode(&d).unwrap();
+        let data: Value = serde_json::from_str(encoded.as_str().unwrap().split_once(",data=").unwrap().1).unwrap();
+        assert_eq!(data["版本"], 2);
+        assert_eq!(data["schemaVersion"], 2);
+        assert_eq!(data["docId"], "doc-test");
+        assert_eq!(data["图层"][0]["uid"], "layer-uuid");
+        assert_eq!(data["图层"][0]["关键帧编号"], json!(["key-uuid"]));
+        assert_eq!(data["controls"][0]["name"], "强度");
+        assert_eq!(data["regions"][0]["kind"], "stretch");
+        assert_eq!(decode(encoded.as_str().unwrap()).unwrap(), d);
+
+        let v1 = r#"<compose>:name=旧版,time=(0,12),data={"版本":1,"帧率":30,"图层":[{"编号":3,"类型":"文字","关键帧":[[0,1,2,100,0,100,"匀速"]]}]}"#;
+        let old = decode(v1).unwrap();
+        assert_eq!(old["schemaVersion"], 2);
+        assert_eq!(old["layers"][0]["uid"], "layer-3");
+        assert_eq!(old["layers"][0]["keys"][0]["kid"], "key-3-0-0");
+    }
+    #[test]
     fn unknown_fields_roundtrip() {
-        let line = r#"<compose>:兼容|12|{"版本":2,"扩展":{"x":1},"图层":[{"编号":1,"类型":"文字","扩展":7,"参数":{"future":[1]},"关键帧":[[0,1,2,100,0,100,"匀速",{"future":[2]},"tail"]]}]}"#;
+        let line = r#"<compose>:name=兼容,time=(0,12),data={"版本":2,"扩展":{"x":1},"图层":[{"编号":1,"类型":"文字","扩展":7,"参数":{"future":[1]},"关键帧":[[0,1,2,100,0,100,"匀速",{"future":[2]},"tail"]]}]}"#;
         let d = decode(line).unwrap();
         let encoded = encode(&d).unwrap();
         let again = decode(encoded.as_str().unwrap()).unwrap();

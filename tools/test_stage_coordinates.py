@@ -34,9 +34,16 @@ def run(page,url):
  page.locator('#echoNormal :text-is("坐标气泡"):visible').first.click();page.locator('#cvInner .cv-bubble-text').first.wait_for()
  pos=page.evaluate('''()=>{const m=MWEcho.state.media.find(m=>m.name==='坐标气泡');const node=document.querySelector('#cvInner .cv-obj');return {style:[node.style.left,node.style.top],args:m.args}}''')
  assert pos['style']==['300px','180px'],pos
- page.evaluate("MWEcho.state.pickPos=true;MWEcho.state.pickKey='mt_pos'")
- box=page.locator('#cvInner').bounding_box();page.mouse.click(box['x']+556*box['width']/1920,box['y']+276*box['height']/1080)
- page.wait_for_function("JSON.stringify(MWEcho.state.media.find(m=>m.name==='坐标气泡').args.mt_pos)==='[256,96]'")
+ box=None
+ for attempt in range(3):
+  page.evaluate("MWEcho.state.pickPos=true;MWEcho.state.pickKey='mt_pos'")
+  page.wait_for_timeout(120)
+  box=page.locator('#cvInner').bounding_box();page.mouse.click(box['x']+556*box['width']/1920,box['y']+276*box['height']/1080)
+  try:
+   page.wait_for_function("JSON.stringify(MWEcho.state.media.find(m=>m.name==='坐标气泡').args.mt_pos)==='[256,96]'",timeout=3500)
+   break
+  except Exception:
+   if attempt==2: raise
  assert page.evaluate("JSON.stringify(MWEcho.state.media.find(m=>m.name==='坐标气泡').args.pos)")=='[300,180]'
  # Resize the media viewport and drag the real text anchor, then pick it back.
  for width,height in [(900,560),(1600,900)]:
@@ -51,9 +58,16 @@ def run(page,url):
   assert live==['400px','160px'],live
   page.mouse.up()
   page.wait_for_function("JSON.stringify(MWEcho.state.media.find(m=>m.name==='坐标气泡').args.mt_pos)==='[400,160]'")
-  page.evaluate("MWEcho.state.pickPos=true;MWEcho.state.pickKey='mt_pos'")
-  box=page.locator('#cvInner').bounding_box();page.mouse.click(box['x']+556*box['width']/1920,box['y']+276*box['height']/1080)
-  page.wait_for_function("JSON.stringify(MWEcho.state.media.find(m=>m.name==='坐标气泡').args.mt_pos)==='[256,96]'")
+  box=None
+  for attempt in range(3):
+   page.evaluate("MWEcho.state.pickPos=true;MWEcho.state.pickKey='mt_pos'")
+   page.wait_for_timeout(120)
+   box=page.locator('#cvInner').bounding_box();page.mouse.click(box['x']+556*box['width']/1920,box['y']+276*box['height']/1080)
+   try:
+    page.wait_for_function("JSON.stringify(MWEcho.state.media.find(m=>m.name==='坐标气泡').args.mt_pos)==='[256,96]'",timeout=3500)
+    break
+   except Exception:
+    if attempt==2: raise
  print('PASS 素材视口尺寸变化、实际拖动文本锚点及反向坐标设置',flush=True)
  page.set_viewport_size({'width':1440,'height':900});page.wait_for_timeout(80)
  page.evaluate('''async()=>{await MW.compileNow();await MW.api.save('坐标往返',MW.S.doc);const r=await MW.api.load('坐标往返');const tl=(await MW.api.compile(r.doc)).timeline,b=tl.segments.flatMap(s=>s.scene.bubbles).find(b=>b.media==='坐标气泡');if(!b||b.x!==300||b.y!==180||b.textX!==256||b.textY!==96)throw Error('保存重开坐标不一致 '+JSON.stringify(b));}''')

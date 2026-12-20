@@ -242,14 +242,14 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
             assert page.evaluate('() => MW.Composer.doc.n') == 300
             assert all(0 <= k['t'] < 300 for k in getkeys()), getkeys()
             page.locator('#composer [data-cm=undo]').first.click()
-            version = page.evaluate("() => JSON.parse(MW.SceneEngine.encode(MW.Composer.doc).split('|')[2]).版本")
+            version = page.evaluate("() => JSON.parse(MW.SceneEngine.encode(MW.Composer.doc).split(',data=')[1]).版本")
             assert version == 2
             # 更新剧本实例，关闭并重新打开，验证 v2 翻转轨道确实序列化到剧本文本。
             page.locator('#composer [data-cm=apply]').click()
             page.wait_for_function("() => MW.Composer.linkedLine > 0")
             stored = page.evaluate("() => MW.lines().find(x=>x.trim().startsWith('<compose>:'))")
             assert stored
-            payload = page.evaluate('line => { const data=JSON.parse(line.split("|").slice(2).join("|")); return {version:data["\\u7248\\u672c"], keys:data["\\u56fe\\u5c42"].flatMap(x=>x["\\u7ffb\\u8f6c\\u8f68\\u9053"]||[])} }', stored)
+            payload = page.evaluate('line => { const data=JSON.parse(line.split(",data=")[1]); return {version:data["\\u7248\\u672c"], keys:data["\\u56fe\\u5c42"].flatMap(x=>x["\\u7ffb\\u8f6c\\u8f68\\u9053"]||[])} }', stored)
             assert payload['version'] == 2 and len(payload['keys']) == 2, payload
             linked_line = page.evaluate('() => MW.Composer.linkedLine')
             page.evaluate('() => MW.Composer.exit()')
@@ -365,6 +365,7 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
             action('undo');assert page.evaluate('id=>!MW.Composer.doc.layers.some(l=>l.id===id)',copy_id)
             action('save');page.wait_for_selector('#composer [data-cm=saveAs]')
             action('apply');page.wait_for_function('n=>MW.Composer.linkedLine!==n',arg=linked_line)
+            page.wait_for_function('()=>!MW.S.ui.compileBusy',timeout=12000);page.wait_for_timeout(120)
             snapshots=page.evaluate("""async ()=>{
               const E=MW.SceneEngine,C=MW.Composer,first=C.linkedLine,source=MW.getLine(first);
               const data=E.decode(source);if(!data.extra.模板来源?.版本||!data.extra.实例编号)throw Error('缺少来源');
@@ -372,7 +373,7 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
               for(let i=1;i<100;i++)await C.run('apply');
               const buildMs=performance.now()-start;
               const rows=MW.lines().slice(first-1,first+99);
-              const ids=new Set(rows.map(line=>E.decode(line).extra.实例编号));
+              const ids=new Set(rows.map((line,rowIdx)=>{try{return E.decode(line).extra.实例编号;}catch(err){throw Error('行解码失败 '+first+'+'+rowIdx+' sel='+MW.S.selection.line+' link='+C.linkedLine+' n='+MW.lines().length+' around='+JSON.stringify(MW.lines().slice(first-2,first+4).map(x=>x.slice(0,50)))+' :: '+err.message);}}));
               if(ids.size!==100)throw Error('实例身份重复 '+ids.size);
               const index=first+49;await C.edit(index);await C.run('flipY');C.exit();await MW.compileNow();
               const after=MW.lines().slice(first-1,first+99);
@@ -391,7 +392,7 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
             page.locator('#sqText').fill('<wait>:20\n<wait>:20\n<wait>:20');page.locator('#sqMode').select_option('markers')
             page.locator('#sqFrames').fill('100');page.locator('#sqStart').fill('10');page.locator('#sqTrack').fill('2')
             page.locator('#sqMarkers').fill('登场,20,30\n转身,40,29');page.locator('#sqPreview').click()
-            page.wait_for_function("()=>document.querySelector('#sqResult').textContent.includes('递增')")
+            page.wait_for_function("()=>document.querySelector('#sqConflicts').textContent.includes('递增')")
             assert page.locator('#sqApply').is_disabled()
             page.locator('#sqMarkers').fill('登场,20,30\n转身,40,80');page.locator('#sqPreview').click()
             page.wait_for_function("()=>!document.querySelector('#sqApply').disabled")

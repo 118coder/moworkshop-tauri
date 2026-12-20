@@ -188,7 +188,7 @@ fn def(
     macro_params: Vec<ParamDef>,
     mut params: Vec<ParamDef>,
 ) -> EffectDef {
-    if tag == "video" && !kind.is_empty() && kind != "stop" && !id.ends_with(".stop") {
+    if tag == "video" && kind != "stop" && !id.ends_with(".stop") {
         params.extend(video_superkey_params());
     }
     EffectDef {
@@ -842,21 +842,6 @@ pub(super) fn build() -> Vec<EffectDef> {
             vec![],
         ),
     );
-    d(
-        &mut v,
-        def(
-            "fx.stop",
-            "flash",
-            "fx",
-            "stop",
-            "关闭滤镜",
-            "只关掉点名的滤镜；写法：<fx>:stop,film,ca",
-            "instant",
-            0,
-            vec![],
-            vec![],
-        ),
-    );
 
     // ---- 镜头 ----
     let cam = |kind: &str,
@@ -1216,7 +1201,7 @@ pub(super) fn build() -> Vec<EffectDef> {
                     30000.0,
                     1.0,
                     "0",
-                    "下多久（帧）；0 = 一直下，直到 <particle>:stop",
+                    "下多久（帧）；0 = 一直下，直到 <fx:particle.stop>:",
                 ),
                 p(
                     "size",
@@ -1373,7 +1358,7 @@ pub(super) fn build() -> Vec<EffectDef> {
             "particle",
             "stop",
             "停止粒子",
-            "停掉正在下的粒子；也可以只停某一种，如 <particle>:stop,sakura",
+            "停掉正在下的粒子；写法：<fx:particle.stop>:",
             "instant",
             0,
             vec![],
@@ -1887,7 +1872,7 @@ pub(super) fn build() -> Vec<EffectDef> {
             "video",
             "bg",
             "背景视频",
-            "铺满当背景，剧情照常继续，直到 <video>:stop 或换背景",
+            "铺满当背景，剧情照常继续，直到 <fx:video.stop>: 或换背景",
             "timed",
             0,
             vec![

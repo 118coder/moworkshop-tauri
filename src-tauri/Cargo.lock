@@ -2021,6 +2021,7 @@ name = "moworkshop-server"
 version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
+ "flate2",
  "moworkshop-kernel",
  "serde",
  "serde_json",

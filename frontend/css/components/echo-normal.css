@@ -730,13 +730,17 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
   background: var(--bg-surface);
 }
 
+.en-group-headbar {
+  border-bottom-color: var(--accent);
+}
+
 .en-group-head {
   background: transparent;
   color: var(--accent-ink);
   font-size: var(--fs-2);
   font-weight: var(--fw-semibold);
   letter-spacing: normal;
-  border-bottom: 1.5px solid var(--accent);
+  border: 0;
   box-shadow: none;
 }
 
@@ -745,7 +749,7 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
   content: "▾";
   color: var(--accent);
 }
-.en-group.folded > .en-group-head::before {
+.en-group.folded .en-group-head::before {
   content: "▸";
 }
 
@@ -780,6 +784,26 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
 .en-row .val.num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+}
+
+.en-row .val .val-inline-input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+}
+
+.en-row .val:focus-within {
+  border-color: var(--accent);
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 2px var(--focus);
 }
 
 .en-row .val.plain {
@@ -1458,17 +1482,76 @@ body[data-mode="normal"] {--echo-blue:#1488af;--echo-white:#fff;--echo-tab:#5454
 .en-vc-foot { display: flex; gap: 8px; }
 .en-vc-foot button { flex: 1 1 0; margin: 0; }
 
-/* 角色差分卡片（对齐回声工坊角色表：绿色标题条 + 信息行） */
-.en-diff-card .en-diff-head { background: var(--echo-green); color: var(--echo-white); border: 0; }
-.en-diff-card .en-card-title { color: var(--echo-white); font-size: var(--fs-2); font-weight: var(--fw-semibold); }
-.en-diff-body { display: flex; gap: 8px; align-items: flex-start; padding: 6px; }
-.en-diff-thumb { flex: 0 0 72px; width: 72px; min-width: 0; }
-.en-diff-thumb img { display: block; width: 100%; height: auto; object-fit: contain; }
-.en-diff-thumb .ph { display: grid; place-items: center; height: 72px; }
-.en-diff-info { flex: 1 1 auto; min-width: 0; }
-.en-diff-row { display: flex; gap: 4px; align-items: baseline; margin-bottom: 3px; font-size: var(--fs-1); line-height: 1.35; }
-.en-diff-k { color: var(--fg-3); flex: none; }
-.en-diff-v { color: var(--fg-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
+/* 角色差分列表（对齐回声工坊角色表：列表行 + 绿色标题条 + 立绘/气泡/语音信息） */
+body[data-mode="normal"] #echoNormal .en-grid-diffs {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--line-1);
+}
+
+body[data-mode="normal"] #echoNormal .en-diff-card {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-items: stretch;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line-1);
+  border-radius: 0;
+  background: var(--bg-surface);
+  box-shadow: none;
+  text-align: left;
+}
+
+body[data-mode="normal"] #echoNormal .en-diff-card:last-child { border-bottom: 0; }
+body[data-mode="normal"] #echoNormal .en-diff-card:hover { transform: none; box-shadow: none; }
+body[data-mode="normal"] #echoNormal .en-diff-card.sel {
+  border-color: var(--line-1);
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: var(--bg-surface);
+}
+body[data-mode="normal"] #echoNormal .en-diff-card.sel::after { display: none; }
+
+body[data-mode="normal"] #echoNormal .en-diff-thumb {
+  display: grid;
+  place-items: center;
+  width: 92px;
+  min-width: 0;
+  padding: 6px;
+  background: var(--bg-surface);
+}
+body[data-mode="normal"] #echoNormal .en-diff-thumb img { display: block; width: 100%; height: auto; max-height: 92px; object-fit: contain; }
+body[data-mode="normal"] #echoNormal .en-diff-thumb .ph { display: grid; place-items: center; width: 100%; height: 72px; }
+
+body[data-mode="normal"] #echoNormal .en-diff-main { min-width: 0; display: flex; flex-direction: column; }
+body[data-mode="normal"] #echoNormal .en-diff-card .en-diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 8px;
+  background: var(--kind-logic);
+  color: var(--fg-on-accent);
+  border: 0;
+}
+body[data-mode="normal"] #echoNormal .en-diff-card .en-card-title { flex: 0 1 auto; text-align: center; color: var(--echo-white); font-size: var(--fs-2); font-weight: var(--fw-semibold); }
+body[data-mode="normal"] #echoNormal .en-diff-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 4px 16px;
+  padding: 6px 10px 8px;
+}
+body[data-mode="normal"] #echoNormal .en-diff-row { display: flex; gap: 2px; align-items: baseline; min-width: 0; font-size: var(--fs-1); line-height: 1.45; }
+body[data-mode="normal"] #echoNormal .en-diff-row:nth-child(3) { grid-column: 1 / -1; }
+body[data-mode="normal"] #echoNormal .en-diff-k { color: var(--fg-2); flex: none; }
+body[data-mode="normal"] #echoNormal .en-diff-v { color: var(--fg-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
+
+/* 角色页底部：对标回声工坊只留整条蓝色【角色差分】按钮 */
+.en-actions.en-newbar.en-diffbar { padding: 0; gap: 0; flex-wrap: nowrap; }
+.en-actions.en-newbar.en-diffbar button.variant { flex: 1 1 100%; width: 100%; border-radius: 0; }
 
 /* 视频素材页 */
 .en-video-card .body { background: var(--bg-inverse); }

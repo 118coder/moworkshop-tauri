@@ -115,7 +115,7 @@ body[data-avg-view="debug"] .avg-debug-console pre {
 }
 
 /* ---------- 1. 通用按钮 / 输入：Outlined 24–28px ---------- */
-#avgStudio .avg-head button, #avgStudio .avg-toolbar button, #avgStudio .avg-prev-sub button, #avgStudio .avg-insp-ops button, #avgStudio .avg-insert button {
+#avgStudio .avg-head button, #avgStudio .avg-toolbar button, #avgStudio .avg-prev-sub button, #avgStudio .avg-insp-ops button, #avgStudio .avg-batch button, #avgStudio .avg-insert button {
   height: 24px;
   padding: 0 8px;
 }
@@ -466,7 +466,8 @@ body[data-mode="avg"] #avgBlocks .avg-code {
   height: 32px;
   display: flex;
   align-items: center;
-  padding: 0 12px;
+  gap: 8px;
+  padding: 0 8px 0 12px;
 }
 
 #avgStudio .avg-insert {

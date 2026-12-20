@@ -224,8 +224,8 @@ pub fn apply(
         "compose" => {
             if let Some((title, frames, data)) = composition(body) {
                 let params = BTreeMap::from([
-                    ("name".into(), title.into()),
-                    ("data".into(), data.into()),
+                    ("name".into(), title),
+                    ("data".into(), data),
                     ("frames".into(), frames.to_string()),
                 ]);
                 let mut event = cue(ctx, None, "compose", ctx.frames, params);

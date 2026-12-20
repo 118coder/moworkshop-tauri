@@ -25,7 +25,9 @@
       ['全局变声', '<全局:音效魔术=>', 9],
       ['自定义音效预设', '<音效预设:夜巡=机器人 强度=75 音高=-3 回声=20>', 8],
       ['节奏音', '<全局:节奏音=>', 8],
-      ['特效（可选目标）', '<fx:', 4, 'sep'],
+      ['特效', '<fx:', 4, 'sep'],
+      ['演出段', '<perf>:', 7],
+      ['定时', '<at>:', 5], ['演出模板', '<compose>:', 10],
       ['注释', '# ', 2],
     ],
     set: [
@@ -36,7 +38,13 @@
       ['非发言角色的立绘透明度', 'secondary_alpha', 17], ['非发言角色的立绘亮度', 'secondary_brightness', 22, 'sep'],
       ['默认切换时间-立绘', 'am_dur_default', 16], ['默认切换时间-气泡', 'bb_dur_default', 16],
       ['默认切换时间-背景', 'bg_dur_default', 16], ['默认文字效果时间', 'tx_dur_default', 16, 'sep'],
-      ['动画曲线', 'formula', 9],
+      ['动画曲线', 'formula', 9, 'sep'],
+      ['对话模式', 'dialog_mode', 13], ['互动模式', 'interactive_mode', 18],
+      ['左侧镜像', 'mirror_left', 13], ['右侧镜像', 'mirror_right', 14], ['主角侧', 'major_side', 12],
+      ['主角角色', 'host_char', 11], ['互动主角', 'interactive_host', 18],
+      ['弱化方式', 'weaken_type', 13], ['互动弱化', 'interactive_weaken', 20], ['弱化速度', 'weaken_rate', 13],
+      ['入场时长', 'portrait_in', 13], ['退场时长', 'portrait_out', 14], ['入场距离', 'portrait_dist', 15],
+      ['同场席位制', 'seat_system', 13],
     ],
     am_dur: [['0', '0', 1], ['10', '10', 2], ['20', '20', 2], ['30', '30', 2], ['60', '60', 2], ['100', '100', 3]],
     tx_dur: [['1', '1', 1], ['2', '2', 1], ['3', '3', 1], ['10', '10', 2], ['30', '30', 2]],
@@ -190,41 +198,152 @@
       }
     }
     {
-      // 特效：<fx:种类=目标>:参数=值,…，例如 <特效:震屏=背景>:力度=16,时长=24；一路 Tab 选完特效/目标/参数。
-      if (/^<(?:fx|特效):$/u.test(up) && D === '') return { type: 'fx_kind' };
-      const ft = /^<(?:fx|特效):([A-Za-z][A-Za-z0-9_-]*)$/u.exec(up);
-      if (ft && D === '') return { type: 'fx_target', kind: ft[1] };
-      const fe = /^<(?:fx|特效):([A-Za-z][A-Za-z0-9_-]*)(?:[=＝]([^<>:：]+))?>:(.*)$/u.exec(up);
-      if (fe && D === '') {
-        const kind = fe[1], body = fe[3] || '';
-        const km = /(?:^|[,，])\s*([A-Za-z_][\w-]*)\s*[=＝]\s*$/u.exec(body);
-        if (km) return { type: 'fx_value', kind, key: km[1] };
-        const used = [...body.matchAll(/(?:^|[,，])\s*([A-Za-z_][\w-]*)\s*[=＝]/gu)].map((m) => m[1]);
-        if (!body.trim() || /[,，]\s*$/.test(body)) return { type: 'fx_param', kind, used };
-        if (/(?:^|[,，])\s*[A-Za-z_][\w-]*\s*[=＝]\s*[^,，\s]+$/u.test(body)) return { type: 'fx_next', kind, used };
+      // 演出段：<perf>: 选 start/end/stop → 自动补逗号选参数 → 选值 → 继续下一个参数。
+      const m = /^<perf>:(.*)$/u.exec(up);
+      if (m && D === '') {
+        const tag = 'perf', rest = m[1], pieces = rest.split(/[,，]/), last = pieces[pieces.length - 1];
+        const exts = (root.S?.perfCatalog?.effects || []).filter((e) => e && e.tag === tag);
+        const validKind = (k) => exts.some((e) => e.kind === k);
+        if (!rest) return { type: 'ext_kind', tag };
+        const kind = pieces[0].trim();
+        if (!validKind(kind)) return null;
+        if (pieces.length === 1) return { type: 'ext_param', tag, kind, used: [], leadComma: true };
+        if (!last.trim()) {
+          const used = pieces.slice(1, -1).map((x) => x.split(/[=＝]/)[0].trim()).filter(Boolean);
+          return { type: 'ext_param', tag, kind, used, leadComma: false };
+        }
+        const eq = last.indexOf('=');
+        if (eq < 0) {
+          if (last.trim() === '') return { type: 'ext_param', tag, kind, used: pieces.slice(1, -1).map((x) => x.split(/[=＝]/)[0].trim()).filter(Boolean), leadComma: false };
+          return null;
+        }
+        if (eq === last.length - 1) return { type: 'ext_value', tag, kind, key: last.slice(0, eq).trim() };
+        const used = pieces.slice(1).map((x) => x.split(/[=＝]/)[0].trim()).filter(Boolean);
+        return { type: 'ext_next', tag, kind, used };
       }
     }
-    if (up === '<全局:音效魔术=' && D === '>') return { type: 'sound_fx' };
     {
-      // 节奏音：先选音效（内置或音效库 Audio 素材），再一路 Tab 每= → 值 → 下一个参数。
+      // 定时：<at>:时间=(开始,结束),轨道=1；显示为 <定时>:时间=(30,70),轨道=1。
+      const atm = /^<(?:at|定时)>:(.*)$/u.exec(up);
+      if (atm && D === '') {
+        const body = atm[1] || '';
+        const S = root.ShowSyntax;
+        const tokens = S ? S.splitTop(body, ',，').map((t) => t.trim()).filter(Boolean) : [];
+        const last = tokens.at(-1) || '';
+        const eq = S?.splitEq(last);
+        if (eq && eq[1] === '') {
+          const key = eq[0].trim();
+          return { type: 'at_value', key: (key === '轨道' || key === 'track') ? 'track' : (key === '时长' || key === 'hold') ? 'hold' : key };
+        }
+        const hasTime = tokens.some((t) => /^(?:time|时间)\s*[=＝]/u.test(t) || /^\d+$/.test(t) || /^(?:hold|时长|持续帧数)\s*[=＝]/u.test(t));
+        if (!tokens.length || (!hasTime && !/[,，]\s*$/.test(body))) return { type: 'at_time', prefixComma: tokens.length > 0 };
+        return { type: 'at_extra', used: tokens.map((t) => (S?.splitEq(t) || [t])[0].trim()) };
+      }
+    }
+    {
+      // 统一特效动作：<fx:目录动作编号=目标>:time=(开始,结束),参数=(起始,结束),参数=值
+      // 例如 <特效:闪白=背景>:(0,24),(0.9,0.9),颜色=#fff8ea；一路 Tab 补齐整条演出。
+      if (/^<(?:fx|特效):$/u.test(up) && D === '') return { type: 'fx_kind' };
+      const sh = /^<fx:([A-Za-z0-9_]+\.[A-Za-z0-9_.-]+)$/u.exec(up);
+      if (sh && D === '') return { type: 'show_target', defId: sh[1] };
+      const shb = /^<fx:([A-Za-z0-9_]+\.[A-Za-z0-9_.-]+)(?:[=＝]([^<>:：]*))?>:(.*)$/u.exec(up);
+      if (shb && D === '') {
+        const def = root.ShowSyntax?.find(shb[1]);
+        if (!def) return null;
+        const body = shb[3] || '';
+        const state = root.ShowSyntax.bodyState(def, body);
+        const prefixComma = body.trim() !== '' && !/[,，]\s*$/.test(body);
+        if (state.stage === 'time') return { type: 'show_time', defId: shb[1], prefixComma };
+        if (state.stage === 'value') return { type: 'show_value', defId: shb[1], prefixComma };
+        if (state.stage === 'extra') return { type: 'show_extra', defId: shb[1], used: state.used || [], prefixComma };
+        if (state.stage === 'extra_value') return { type: 'show_extra_value', defId: shb[1], key: state.key };
+        return null;
+      }
+    }
+    {
+      // 全局声音指令：指令全部中文/英文/各语言在 CommandZh.read 后都会落到这里的简中写法。
+      // 行尾还没补 `>` 时也能出补全（选完自动补上并停在 `>` 前，继续 Tab 设参数）。
+      const openPool = (text) => /(?:^|\s)随机打字音\s*[（(][^）)]*$/.test(text);
+      const soundTag = (label) => {
+        const re = new RegExp('^<全局\\s*[:：]\\s*' + label + '\\s*[=＝]\\s*([\\s\\S]*)$', 'u');
+        const m = re.exec(up);
+        if (!m || /[>〉]/.test(m[1])) return null;
+        if (D === '') return { inside: m[1], close: true };
+        if (D[0] === '>' || D[0] === '〉') return { inside: m[1], close: false };
+        if ((D[0] === ')' || D[0] === '）') && openPool(m[1])) return { inside: m[1], close: false };
+        return null;
+      };
+      // 注释型 `# 节奏音:` / `# 音效魔术:` 与对话头行内 `<节奏音=...>` 也支持同一套补全。
+      const commentSound = (label) => {
+        const re = new RegExp('^#\\s*' + label + '\\s*[:：]\\s*([\\s\\S]*)$', 'u');
+        const m = re.exec(up);
+        if (!m) return null;
+        if (D === '') return { inside: m[1], close: false };
+        if ((D[0] === ')' || D[0] === '）') && openPool(m[1])) return { inside: m[1], close: false };
+        return null;
+      };
+      const inlineSound = (label) => {
+        const re = new RegExp('^\\[[^\\]]+\\](?:<[^<>]+>)*<' + label + '\\s*[=＝]\\s*([\\s\\S]*)$', 'u');
+        const m = re.exec(up);
+        if (!m || /[>〉]/.test(m[1])) return null;
+        if (D === '') return { inside: m[1], close: true };
+        if (D[0] === '>' || D[0] === '〉') return { inside: m[1], close: false };
+        if ((D[0] === ')' || D[0] === '）') && openPool(m[1])) return { inside: m[1], close: false };
+        return null;
+      };
       const sm = root.SoundMagic;
-      const bm = /^<全局\s*[:：]\s*节奏音\s*[=＝]\s*([\s\S]*)$/u.exec(up);
-      if (bm && D === '>') {
-        const inside = bm[1];
-        if (!inside) return { type: 'sound_beat' };
-        const km = /(?:^|\s)(每|首|间距|音高|音量|模式|句数)\s*[=＝]\s*$/u.exec(inside);
-        if (km) return { type: 'sound_beat_value', key: km[1], inside };
+      const sfx = soundTag('音效魔术') || commentSound('音效魔术') || inlineSound('音效魔术');
+      if (sfx) {
+        const { inside, close } = sfx;
+        if (!inside) return { type: 'sound_fx', close };
+        const km = /(?:^|\s)(强度|音高|回声|句数)\s*[=＝]\s*$/u.exec(inside);
+        if (km) return { type: 'sound_fx_value', key: km[1], inside, close };
         const nm = /^\s*("(?:[^"\\]|\\.)*"|[^\s,，"]+)([\s\S]*)$/u.exec(inside);
         if (!nm) return null;
         let name = nm[1];
         if (name.startsWith('"')) { try { name = JSON.parse(name); } catch { return null; } }
-        if (!name || name === '关闭') return null;
-        const valid = !!sm && (sm.beats?.includes(name) || sm.beatNames?.().includes(name) || !!sm.parse?.('# 节奏音:' + sm.quote(name)));
+        if (!name) return null;
+        if (name === '关闭' || name === '原声' || name === '原聲') return null;
+        const defs = sm?.definitions ? sm.definitions(root.S.doc?.rgl || '') : new Map();
+        const valid = (sm?.presets && Object.hasOwn(sm.presets, name)) || defs.has(name) || sm?.combos?.has(name) ||
+          !!sm?.parse?.('# 音效魔术:' + (sm.quote ? sm.quote(name) : name));
         if (!valid) return null;
         const tail = nm[2].trim();
         const tokens = tail ? tail.split(/\s+/) : [];
-        if (tokens.some((t) => !/^(?:每|首|间距|音高|音量|模式|句数)\s*[=＝]\s*\S+$/u.test(t))) return null;
-        return { type: 'sound_beat_next', used: tokens.map((t) => t.split(/[=＝]/)[0]), inside };
+        if (tokens.some((t) => !/^(?:强度|音高|回声|句数)\s*[=＝]\s*\S+$/u.test(t))) return null;
+        return { type: 'sound_fx_next', used: tokens.map((t) => t.split(/[=＝]/)[0]), inside, close };
+      }
+      const beat = soundTag('节奏音') || commentSound('节奏音') || inlineSound('节奏音');
+      if (beat) {
+        const { inside, close } = beat;
+        if (!inside) return { type: 'sound_beat', close };
+        const poolOpen = /^随机打字音\s*[（(]([^）)]*)$/u.exec(inside);
+        if (poolOpen) {
+          const names = poolOpen[1].split(/[,，]/).map((part) => {
+            const t = part.trim();
+            if (!t) return '';
+            if (t.startsWith('"')) { try { return JSON.parse(t); } catch { return t; } }
+            return t;
+          }).filter(Boolean);
+          return { type: 'sound_pool', names, close };
+        }
+        const km = /(?:^|\s)(每几轮播放一次节奏音|从第几句开始|每|首|间距|音高|音量|模式|句数)\s*[=＝]\s*$/u.exec(inside);
+        if (km) return { type: 'sound_beat_value', key: km[1], inside, close };
+        const nm = /^\s*(随机打字音\s*[（(][^）)]*[）)]|"(?:[^"\\]|\\.)*"|[^\s,，"]+)([\s\S]*)$/u.exec(inside);
+        if (!nm) return null;
+        let name = nm[1];
+        if (name.startsWith('"')) { try { name = JSON.parse(name); } catch { return null; } }
+        if (!name || name === '关闭') return null;
+        const poolExpr = /^随机打字音\s*[（(]([^）)]*)[）)]$/u.exec(name);
+        const poolNames = poolExpr ? poolExpr[1].split(/[,，]/).map((x) => x.trim()).filter(Boolean) : [];
+        const valid = poolExpr
+          ? poolNames.length >= 1 && poolNames.length <= 5 && !!sm?.parse?.('# 节奏音:' + name)
+          : !!sm && (sm.beats?.includes(name) || sm.beatNames?.().includes(name) || !!sm.parse?.('# 节奏音:' + sm.quote(name)));
+        if (!valid) return null;
+        const tail = nm[2].trim();
+        const tokens = tail ? tail.split(/\s+/) : [];
+        if (tokens.some((t) => !/^(?:每几轮播放一次节奏音|从第几句开始|每|首|间距|音高|音量|模式|句数)\s*[=＝]\s*\S+$/u.test(t))) return null;
+        return { type: 'sound_beat_next', used: tokens.map((t) => t.split(/[=＝]/)[0]), inside, close };
       }
     }
     if (NR('^<set:(@G@+)>:$').test(up) && D === '') {
@@ -238,6 +357,13 @@
       if (k === 'inline_method_apply') return { type: 'inline' };
       if (k === 'method_protocol') return { type: 'protocol' };
       if (k === 'speech_speed') return { type: 'speed' };
+      if (k === 'dialog_mode' || k === 'interactive_mode') return { type: 'set_mode' };
+      if (k === 'mirror_left' || k === 'mirror_right') return { type: 'set_bool' };
+      if (k === 'major_side') return { type: 'set_side' };
+      if (k === 'weaken_type' || k === 'interactive_weaken') return { type: 'set_weaken' };
+      if (k === 'seat_system' || k === 'same_seat' || k === 'interactive_seats') return { type: 'set_seat' };
+      if (['weaken_rate', 'portrait_in', 'portrait_out', 'portrait_dist'].includes(k)) return { type: 'set_num', key: k };
+      if (k === 'host_char' || k === 'interactive_host') return { type: 'set_char' };
     }
     if (up === '<move:' && D.slice(0, 2) === '>:') return { type: 'move' };
     if (NR('^<move:(@G@+)>:([^\\+\\-]+?)$').test(up) && D === '') return { type: 'operator' };
@@ -258,17 +384,19 @@
 
   /* ============ 互动指令：键 → 值 → 下一个键，一路 Tab 写出整句 ============ */
   // Tab 二级菜单里的交替人数；六人以上内核同样支持（turn6 … turn10），可从演出台的系统容器写入。
-  const IV_TURNS = [['双人交替', 'turn'], ['三人交替', 'turn3'], ['四人交替', 'turn4'], ['五人交替', 'turn5']];
+  const IV_TURNS = [['双人交替', 'turn'], ['三人交替', 'turn3'], ['四人交替', 'turn4'], ['五人交替', 'turn5'],
+    ['六人交替', 'turn6'], ['七人交替', 'turn7'], ['八人交替', 'turn8'], ['九人交替', 'turn9'], ['十人交替', 'turn10']];
   // 数值参数的候选：第一项是系统默认值，后两档是常用值。
   const IV_NUM = { rate: [65, 45, 85], dur: [15, 8, 24], back: [45, 25, 70], down: [30, 15, 50], in_dur: [15, 8, 24], out_dur: [15, 8, 24], dist: [64, 40, 100] };
   // 每种互动指令能接的参数 [显示名, 内核键名]，顺序即菜单顺序。
   function ivKeys(mode) {
-    if (mode === 'mirror') return [['方位', 'side'], ['翻转', 'flip'], ['目标角色', 'target']];
+    if (mode === 'mirror' || mode === 'flip') return [['方位', 'side'], ['翻转', 'flip'], ['目标角色', 'target'], ['左侧镜像', 'mirror_left'], ['右侧镜像', 'mirror_right']];
     if (mode === 'clear' || mode === 'exit') return [['目标角色', 'target'], ['方位', 'side']];
     if (mode === 'off' || mode === 'normal') return [];
     return (mode === 'host' ? [['主角角色', 'host']] : []).concat([
       [mode === 'host' ? '主角侧' : '首位站位', 'major'], ['弱化', 'weaken'], ['弱化速度', 'rate'], ['切换时长', 'dur'],
       ['后退距离', 'back'], ['下沉距离', 'down'], ['入场时长', 'in_dur'], ['退场时长', 'out_dur'], ['滑入距离', 'dist'],
+      ['模式', 'mode'], ['左侧镜像', 'mirror_left'], ['右侧镜像', 'mirror_right'],
     ]);
   }
   // 某个参数能填的值 [显示名, 内核值]：枚举给全部选项，数值给默认值和常用值，角色给角色表里的名字。
@@ -278,7 +406,8 @@
     if (key === 'side') return [['左', 'left'], ['右', 'right'], ['双侧', 'both']];
     if (key === 'weaken') return [['变暗', 'dim'], ['半透明', 'opacity'], ['模糊', 'blur'], ['退场', 'exit'], ['保持', 'none']];
     if (key === 'flip') return [['开启', '1'], ['关闭', '0'], ['切换', 'toggle']];
-    if (key === 'mirror_left' || key === 'mirror_right') return [['开启', '1'], ['关闭', '0']];
+    if (key === 'mirror_left' || key === 'mirror_right') return [['开启', 'on'], ['关闭', 'off']];
+    if (key === 'mode') return [['普通', 'normal'], ['双人交替', 'turn'], ['主角模式', 'host'], ['退出互动模式', 'off']];
     return (IV_NUM[key] || []).map((v, i) => [String(v) + (i === 0 ? '（默认）' : ''), String(v)]);
   }
 
@@ -286,6 +415,11 @@
   function fxEffects() {
     const list = root.S?.perfCatalog?.effects || [];
     return list.filter((e) => e && e.tag === 'fx' && e.kind && e.kind !== 'stop' && e.kind !== 'clear');
+  }
+  function extFields(tag, kind) {
+    const e = (root.S?.perfCatalog?.effects || []).find((x) => x && x.tag === tag && (x.kind || '') === kind);
+    if (!e) return [];
+    return [...(e.macroParams || []), ...(e.params || [])].filter((p) => p && p.key);
   }
   function fxFields(kind) {
     const e = fxEffects().find((x) => x.kind === kind);
@@ -299,8 +433,25 @@
     switch (ctx.type) {
       case 'command': return fixed('command');
       case 'dialogHeader': {
-        const m=root.SoundMagic, names=[...m.definitions(root.S.doc?.rgl||'').keys(),...m.combos.keys(),...Object.keys(m.presets).slice(1),'关闭'];
-        return [...(ctx.visual?menuItems({type:'ab_met'}):[]),head('仅本句'),...names.map(name=>({label:'音效魔术 · '+name,snippet:`<音效魔术=${name}>`}))];
+        const m=root.SoundMagic;
+        // [角色] 后只列当前剧本/工程里真正定义过的声音，不再把内置合成音或未定义名称混进来。
+        const defs=m?.definitions? [...m.definitions(root.S.doc?.rgl||'').keys()] : [];
+        const audio=[...new Set(mediaNames('audio'))];
+        const extra=[
+          ['右滑入','<cross_pass_right_major=>'],['左滑入','<cross_pass_left_major=>'],
+          ['上滑入','<cross_pass_up_major=>'],['下滑入','<cross_pass_down_major=>'],
+          ['黑场推上','<black_pass_up_major=>'],['黑场推下','<black_pass_down_major=>'],
+          ['跃入','<cross_leap_down_major=>'],['旋转进入','<cross_circular_major=>'],
+          ['震屏','<shake8=>'],
+        ].map(([label,snippet])=>({label,snippet,cpos:snippet.length-1}));
+        const base=ctx.visual?menuItems({type:'ab_met'}):[];
+        return [
+          ...(ctx.visual?[head('切换效果'),...base.filter(it=>!it.act),head('更多切换效果'),...extra,...base.filter(it=>it.act)]:[]),
+          head('仅本句 · 已定义变声预设'),
+          ...defs.map(name=>({label:'音效魔术 · '+name,snippet:`<音效魔术=${name}>`})),
+          {label:'音效魔术 · 关闭',snippet:'<音效魔术=关闭>'},
+          ...(audio.length?[head('仅本句 · 工程内已定义音效（节奏音）'),...audio.map(name=>({label:'节奏音 · '+name,snippet:`<节奏音=${m?.quote?m.quote(name):name}>`}))]:[]),
+        ];
       }
       case 'set': return fixed('set');
       case 'interactive': return IV_TURNS.map(([label, snippet]) => ({ label, snippet, cpos: snippet.length + 2 })).concat([
@@ -327,66 +478,277 @@
       case 'interactive_next':
         return ivKeys(ctx.mode).filter(([, key]) => !ctx.used.includes(key))
           .map(([name, key]) => ({ label: '，' + name + '=', snippet: ',' + key + '=', cpos: key.length + 2 }));
-      case 'fx_kind':
-        return fxEffects().map((e) => ({ label: e.name || e.kind, snippet: e.kind, cpos: e.kind.length }));
-      case 'fx_target': {
-        const items = [{ label: '整屏（默认）', snippet: '>:', cpos: 2 }];
-        if (ctx.kind === 'shake') items.push({ label: '只震背景', snippet: '=background>:', cpos: 13 });
-        return items;
+      case 'ext_kind': {
+        const map = new Map();
+        for (const e of root.S?.perfCatalog?.effects || []) if (e && e.tag === ctx.tag && e.kind) map.set(e.kind, e.name || e.kind);
+        return [...map].map(([kind, label]) => ({ label, snippet: kind, cpos: kind.length }));
       }
-      case 'fx_param': {
+      case 'ext_param': {
         const used = ctx.used || [];
-        return fxFields(ctx.kind).filter((p) => !used.includes(p.key))
-          .map((p) => ({ label: (p.name || p.key) + '=', snippet: p.key + '=', cpos: p.key.length + 1 }));
+        return extFields(ctx.tag, ctx.kind).filter((p) => !used.includes(p.key)).map((p) => {
+          const snip = (ctx.leadComma ? ',' : '') + p.key + '=';
+          return { label: (p.name || p.key) + '=', snippet: snip, cpos: snip.length };
+        });
       }
-      case 'fx_next': {
-        const used = ctx.used || [];
-        return fxFields(ctx.kind).filter((p) => !used.includes(p.key))
-          .map((p) => ({ label: '，' + (p.name || p.key) + '=', snippet: ',' + p.key + '=', cpos: p.key.length + 2 }));
-      }
-      case 'fx_value': {
-        const f = fxFields(ctx.kind).find((p) => p.key === ctx.key);
+      case 'ext_value': {
+        const f = extFields(ctx.tag, ctx.kind).find((p) => p.key === ctx.key);
         let opts = [];
         if (f?.options?.length) opts = f.options.map((o) => [String(o.label ?? o.value), String(o.value)]);
         else {
-          const presets = { strength: ['16', '14', '20', '10'], dur: ['24', '30', '20', '12'], amount: ['0.8', '0.5', '1'], dir: ['xy', 'x', 'y'] };
+          const presets = { amount: ['1', '0.8', '1.3'], strength: ['16', '14', '20'], dur: ['24', '30', '20'], speed: ['1', '1.5', '0.8'], frames: ['24', '30', '40'], target: [''], mode: ['in', 'out'] };
           const list = [...(presets[ctx.key] || [])];
           if (f?.default != null && f.default !== '') list.unshift(String(f.default));
           opts = [...new Set(list)].map((v) => [v, v]);
         }
         return opts.map(([label, value]) => ({ label, snippet: value, cpos: value.length }));
       }
+      case 'ext_next': {
+        const used = ctx.used || [];
+        return extFields(ctx.tag, ctx.kind).filter((p) => !used.includes(p.key)).map((p) => {
+          const snip = ',' + p.key + '=';
+          return { label: '，' + (p.name || p.key) + '=', snippet: snip, cpos: snip.length };
+        });
+      }
+      case 'at_time': {
+        const lead = ctx.prefixComma ? ',' : '';
+        const out = [head('定时：时间=(开始帧,结束帧)；例如 (0,30) 表示 30 帧后开始、持续 30 帧')];
+        for (const v of [30, 60, 90, 120]) {
+          const snip = `${lead}time=(0,${v})`;
+          out.push({ label: (v === 30 ? '默认 ' : '') + `时间=(0,${v})`, snippet: snip, cpos: snip.length });
+        }
+        return out;
+      }
+      case 'at_extra': {
+        const used = ctx.used || [];
+        const out = [head('继续添加参数（可留空）')];
+        if (!used.some((k) => k === 'hold' || k === '时长')) out.push({ label: '时长=', snippet: ',hold=', cpos: 7 });
+        if (!used.some((k) => k === 'track' || k === '轨道')) out.push({ label: '轨道=', snippet: ',track=', cpos: 8 });
+        out.push({ label: '完成（结束这一行）', act: 'done' });
+        return out;
+      }
+      case 'at_value': {
+        const vals = ctx.key === 'track' ? ['0（主线）', '1', '2', '3'] : ['30', '60', '90', '120'];
+        return vals.map((label) => { const v = label.split('（')[0]; return { label, snippet: v, cpos: v.length }; });
+      }
+      case 'fx_kind': {
+        const S = root.ShowSyntax;
+        if (!S) return [];
+        const list = S.effects();
+        const groups = root.S?.perfCatalog?.groups || [];
+        const order = ['lens', 'flash', 'mood', 'camera', 'particle', 'curtain', 'transition', 'act', 'text', 'video', 'misc'];
+        const out = [head('选择特效（Tab 自动补：动作 → 目标 → 时间 → 强度 → 其他参数）')];
+        for (const gid of order) {
+          const items = list.filter((e) => e.group === gid).map((e) => {
+            const base = S.displayName(e, 'zh-CN') || e.name || e.kind;
+            const snippet = e.id + (S.supportsTarget(e) ? '' : '>:');
+            return { label: base, snippet, cpos: snippet.length };
+          });
+          if (!items.length) continue;
+          const g = groups.find((x) => x.id === gid);
+          out.push({ label: (g?.name || S.groupLabel({ group: gid })) + ' · ' + items.length + ' 项 ›', group: items });
+        }
+        return out;
+      }
+      case 'show_target': {
+        const S = root.ShowSyntax, def = S?.find(ctx.defId);
+        if (!def) return [];
+        const out = [{ label: '整屏（不指定目标）', snippet: '>:', cpos: 2 }];
+        if (def.id === 'fx.shake') {
+          const snip = '=background>:';
+          out.push({ label: '只震背景', snippet: snip, cpos: snip.length });
+        } else if (S.supportsTarget(def)) {
+          for (const name of charNames()) {
+            const snip = '=' + name + '>:';
+            out.push({ label: name, snippet: snip, cpos: snip.length });
+          }
+        }
+        return out;
+      }
+      case 'show_time': {
+        const def = root.ShowSyntax?.find(ctx.defId);
+        if (!def) return [];
+        const seen = new Set(), out = [];
+        const lead = ctx.prefixComma ? ',' : '';
+        const add = (v, label) => {
+          v = Math.max(0, Math.round(Number(v) || 0));
+          if (seen.has(v)) return; seen.add(v);
+          const snip = `${lead}time=(0,${v})`;
+          out.push({ label: label || `时间=(0,${v})`, snippet: snip, cpos: snip.length });
+        };
+        const d = Number(def.defaultDur) || 0;
+        add(d, d === 0 ? '默认 时间=(0,0) · 一直持续' : `默认 时间=(0,${d})`);
+        for (const v of [12, 24, 30, 45, 60, 90, 120]) add(v);
+        return [head('时间范围：时间=(开始帧,结束帧)，选默认后可继续手改')].concat(out);
+      }
+      case 'show_value': {
+        const S = root.ShowSyntax, def = S?.find(ctx.defId), p = S?.primary(def);
+        if (!p) return [];
+        const base = String(p.default === '' ? '1' : p.default);
+        const presets = {
+          amount: ['0.5', '0.8', '1'], strength: ['1', '8', '16'], size: ['1', '40', '72'],
+          volume: ['50', '80', '100'], opacity: ['0.5', '1'], speed: ['0.5', '1', '1.5'],
+          scale: ['0.5', '1'], x: ['960'], y: ['540'], angle: ['-6', '0', '6'],
+        }[p.key] || [];
+        const vals = [...new Set([base, ...presets])];
+        const lead = ctx.prefixComma ? ',' : '';
+        return [head(`${p.name}：${p.key}=(起始值,结束值)，两个相同就是恒定值`)].concat(vals.map((v) => {
+          const tup = `(${v},${v})`, snip = lead + p.key + '=' + tup;
+          return { label: (v === base ? '默认 ' : '') + `${p.name}=${tup}`, snippet: snip, cpos: snip.length };
+        }));
+      }
+      case 'show_extra': {
+        const S = root.ShowSyntax, def = S?.find(ctx.defId);
+        if (!def) return [];
+        const used = ctx.used || [], lead = ctx.prefixComma ? ',' : '';
+        const out = [head('继续添加参数（Tab 选参数，Esc 结束）')];
+        for (const p of S.extraFields(def, used)) {
+          const snip = lead + p.key + '=';
+          const label = (p.name || p.key) + (p.default !== '' ? `（默认 ${p.default}）` : '');
+          out.push({ label, snippet: snip, cpos: snip.length });
+        }
+        out.push({ label: '完成（结束这一行）', act: 'done' });
+        return out;
+      }
+      case 'show_extra_value': {
+        const S = root.ShowSyntax, def = S?.find(ctx.defId);
+        const field = S?.fields(def).find((p) => p.key === ctx.key);
+        if (!field) return [];
+        const out = [];
+        if (field.options?.length) {
+          for (const o of field.options) {
+            const val = String(o.value);
+            out.push({ label: o.label ?? val, snippet: val, cpos: val.length });
+          }
+        } else if (field.type === 'target') {
+          for (const n of charNames()) out.push({ label: n, snippet: n, cpos: n.length });
+        } else if (field.type === 'coords') {
+          for (const v of ['(960,540)', '(1268,612)', '(0,0)']) out.push({ label: v, snippet: v, cpos: v.length });
+        } else if (field.type === 'color') {
+          for (const v of ['#fff8ea', '#ff0000', '#00ff00', '#0000ff', '#000000', '#ffffff']) {
+            out.push({ label: v, snippet: v, cpos: v.length });
+          }
+        } else if (field.type === 'int' || field.type === 'float') {
+          const base = field.default !== '' ? field.default : '1';
+          const presets = { strength: ['16', '14', '20'], dur: ['24', '30', '20'], amount: ['0.8', '0.5', '1'], frames: ['24', '30', '40'] }[field.key] || [];
+          for (const v of [...new Set([base, ...presets])]) out.push({ label: v, snippet: v, cpos: v.length });
+        } else {
+          out.push({ label: '（直接输入文字，然后按 Tab 继续）', act: 'done' });
+        }
+        return out;
+      }
       case 'sound_fx': {
-        const presets = Object.keys(root.SoundMagic?.presets || {}).filter((n) => n !== '原声');
-        return presets.map((n) => ({ label: n, snippet: n, cpos: n.length + 1 }))
-          .concat([{ label: '关闭变声', snippet: '关闭', cpos: 3 }]);
+        const sm = root.SoundMagic, defs = sm?.definitions ? sm.definitions(root.S.doc?.rgl || '') : new Map();
+        const names = [...new Set([...Object.keys(sm?.presets || {}).filter((n) => n !== '原声'), ...defs.keys(), ...(sm?.combos ? sm.combos.keys() : [])])];
+        const q = (n) => (sm?.quote ? sm.quote(n) : n);
+        const suffix = ctx.close ? '>' : '';
+        return [head('选择变声预设（可继续按 Tab 设 强度/音高/回声/句数）'),
+          ...names.map((n) => { const snippet = q(n); return { label: n, snippet: snippet + suffix, cpos: snippet.length }; }),
+          { label: '关闭变声', snippet: '关闭' + suffix, cpos: 2 }];
+      }
+      case 'sound_fx_next': {
+        const keys = [
+          ['强度', '变声强度 0~100'],
+          ['音高', '变声偏移半音 -12~12'],
+          ['回声', '回声 0~90'],
+          ['句数', '生效句数，0=一直生效'],
+        ];
+        const suffix = ctx.close ? '>' : '';
+        return [head('继续设置（可留空）：强度=变声强度；音高=偏移半音；回声=回声；句数=生效多少句'),
+          ...keys.filter(([k]) => !(ctx.used || []).includes(k)).map(([k]) => {
+            const base = ' ' + k + '=';
+            return { label: k + '=', snippet: base + suffix, cpos: base.length };
+          })];
+      }
+      case 'sound_fx_value': {
+        const vals = {
+          强度: ['90', '70', '50', '100'],
+          音高: ['0', '-3', '3', '-7', '7'],
+          回声: ['8', '20', '40', '0'],
+          句数: ['3', '5', '10', '0'],
+        }[ctx.key] || [];
+        const help = {
+          强度: '强度：变声强度 0~100',
+          音高: '音高：偏移半音 -12~12，负数更低沉',
+          回声: '回声：0~90',
+          句数: '句数：生效多少句，0=一直生效',
+        }[ctx.key];
+        const suffix = ctx.close ? '>' : '';
+        return (help ? [head(help)] : []).concat(vals.map((v) => ({ label: v, snippet: v + suffix, cpos: v.length })));
       }
       case 'sound_beat': {
         const sm = root.SoundMagic;
         const beats = sm?.beatNames ? sm.beatNames() : (sm?.beats || []).filter((n) => n !== '关闭');
         const q = (n) => (sm?.quote ? sm.quote(n) : n);
-        const combo = '哒哒哒 每=3 首=3 模式=替换';
-        return beats.map((n) => { const snippet = q(n); return { label: n, snippet, cpos: snippet.length }; })
-          .concat([{ label: '静两句响一句（哒哒哒 每=3 首=3）', snippet: combo, cpos: combo.length },
-                   { label: '关闭节奏音', snippet: '关闭', cpos: 2 }]);
+        const combo = '哒哒哒 每几轮播放一次节奏音=3 从第几句开始=3 模式=替换';
+        const suffix = ctx.close ? '>' : '';
+        const randomSnip = '随机打字音()' + suffix;
+        return [head('选择节奏音；下一步可设 每几轮播放一次节奏音=几句一轮，从第几句开始=每轮第几句响（1=第1、1+周期…句，2=第2、2+周期…句），模式=遇到原录音时怎么办'),
+          { label: '随机打字音（最多5个音效随机播放）', snippet: randomSnip, cpos: '随机打字音('.length },
+          ...beats.map((n) => { const snippet = q(n); return { label: n, snippet: snippet + suffix, cpos: snippet.length }; }),
+          { label: '示例：哒哒哒 每 3 句一轮、第 3 句响', snippet: combo + suffix, cpos: combo.length },
+          { label: '关闭节奏音', snippet: '关闭' + suffix, cpos: 2 }];
+      }
+      case 'sound_pool': {
+        const sm = root.SoundMagic;
+        const chosen = ctx.names || [];
+        const q = (n) => (sm?.quote ? sm.quote(n) : n);
+        const all = sm?.beatNames ? sm.beatNames() : (sm?.beats || []).filter((n) => n !== '关闭');
+        const out = [head(`随机打字音 · 已选 ${chosen.length}/5（每句按台词行稳定随机选一个播放）`)];
+        if (chosen.length) out.push({ header: '已选：' + chosen.join('、') });
+        if (chosen.length < 5) {
+          for (const n of all.filter((n) => !chosen.includes(n))) {
+            const base = (chosen.length ? ',' : '') + q(n);
+            const snippet = base + (chosen.length === 0 && ctx.close ? ')>' : '');
+            out.push({ label: n, snippet, cpos: base.length });
+          }
+        }
+        if (chosen.length) out.push({ label: '完成（继续设置节奏参数）', snippet: ctx.close ? ')>' : '', cpos: 1 });
+        return out;
       }
       case 'sound_beat_value': {
-        const every = Math.max(1, Math.min(999, Number((/(?:^|\s)每\s*[=＝]\s*(\d+)/u.exec(ctx.inside || '') || [])[1]) || 3));
+        const keyName = ctx.key === '每' ? '每几轮播放一次节奏音' : ctx.key === '首' ? '从第几句开始' : ctx.key;
+        const every = Math.max(1, Math.min(999, Number((/(?:^|\s)(?:每几轮播放一次节奏音|每)\s*[=＝]\s*(\d+)/u.exec(ctx.inside || '') || [])[1]) || 3));
         const vals = {
-          每: ['3', '2', '1', '4'],
-          首: [...new Set([Math.min(3, every), 1, 2, every])].filter((v) => v >= 1 && v <= every).map(String),
+          '每几轮播放一次节奏音': ['3', '2', '1', '4'],
+          '从第几句开始': [...new Set([Math.min(3, every), 1, 2, every])].filter((v) => v >= 1 && v <= every).map(String),
           模式: ['替换', '叠加', '空白'],
           间距: ['102', '80', '120', '160', '200'],
           音高: ['0', '-3', '3', '-6', '6'],
           音量: ['62', '40', '80', '100'],
           句数: ['3', '5', '10', '0'],
-        }[ctx.key] || [];
-        return vals.map((v) => ({ label: v, snippet: v, cpos: v.length }));
+        }[keyName] || [];
+        const help = {
+          '每几轮播放一次节奏音': '每几轮播放一次节奏音：每隔几句有效对白响一次（1=每句都响，3=隔 2 句响 1 次；也就是以这几句为一轮）',
+          '从第几句开始': '从第几句开始：每一轮从第几句开始响（1=第1、1+每…句；2=第2、2+每…句；不能大于「每几轮播放一次节奏音」，省略时默认等于它）',
+          模式: '模式：遇到原有录音时——替换=只播节奏并静音原录音；叠加=保留原录音再叠加节奏；空白=保留原录音，只给没录音的句子补节奏',
+          间距: '间距：相邻字音的间隔毫秒（45~380）',
+          音高: '音高：偏移半音，负数更低沉（-12~12）',
+          音量: '音量：节奏音音量 0~100',
+          句数: '句数：生效多少句，0=一直生效',
+        }[keyName];
+        const suffix = ctx.close ? '>' : '';
+        return (help ? [head(help)] : []).concat(vals.map((v) => ({ label: v, snippet: v + suffix, cpos: v.length })));
       }
       case 'sound_beat_next': {
-        const keys = ['每', '首', '模式', '间距', '音高', '音量', '句数'];
-        return keys.filter((k) => !(ctx.used || []).includes(k)).map((k) => ({ label: k + '=', snippet: ' ' + k + '=', cpos: k.length + 2 }));
+        const keys = ['每几轮播放一次节奏音', '从第几句开始', '模式', '间距', '音高', '音量', '句数'];
+        const used = (ctx.used || []).map((k) => k === '每' ? '每几轮播放一次节奏音' : k === '首' ? '从第几句开始' : k);
+        const suffix = ctx.close ? '>' : '';
+        return [head('继续设置（可留空）：每几轮播放一次节奏音=几句一轮（每隔几句响一次）；从第几句开始=每轮第几句响（省略=周期）；模式=遇到原录音时怎么办（替换=静音原音只留节奏 / 叠加=原音+节奏 / 空白=只补无录音句）'),
+          ...keys.filter((k) => !used.includes(k)).map((k) => {
+            const base = ' ' + k + '=';
+            return { label: k + '=', snippet: base + suffix, cpos: base.length };
+          })];
       }
+      case 'set_mode': return [['普通','normal'],['交替','turn'],['主角','host'],['关闭','off']].map(([label,snippet])=>({label,snippet,cpos:snippet.length}));
+      case 'set_bool': return [['开启','on'],['关闭','off']].map(([label,snippet])=>({label,snippet,cpos:snippet.length}));
+      case 'set_side': return [['左','left'],['右','right']].map(([label,snippet])=>({label,snippet,cpos:snippet.length}));
+      case 'set_weaken': return [['变暗','dim'],['半透明','opacity'],['模糊','blur'],['退场','exit'],['保持','none']].map(([label,snippet])=>({label,snippet,cpos:snippet.length}));
+      case 'set_seat': return [['同场单席制','single'],['同场双席制','double']].map(([label,snippet])=>({label,snippet,cpos:snippet.length}));
+      case 'set_num': {
+        const presets={weaken_rate:['65','45','85'],portrait_in:['15','8','24'],portrait_out:['15','8','24'],portrait_dist:['64','40','100']};
+        return (presets[ctx.key]||[]).map(v=>({label:v,snippet:v,cpos:v.length}));
+      }
+      case 'set_char': return dyn(charNames().filter((n)=>!['旁白','KP','Narrator'].includes(n)),(n)=>n,(n)=>n.length);
       case 'am_dur': case 'tx_dur': case 'speed': case 'formula': case 'inline': case 'protocol':
       case 'bg_met': case 'tx_met': return fixed(ctx.type);
       case 'ab_met': return fixed('ab_met').concat([{ label: '（自定义）', act: 'customAb' }]);
@@ -809,6 +1171,7 @@
           if (it.back) return paint(it.back);
           if (it.act) { runAct(it.act); return; }
           insert(it.snippet,it.cpos,it.force);
+          closePopup();
         };
       }
       paint(items);
