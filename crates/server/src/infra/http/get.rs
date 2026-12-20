@@ -177,11 +177,11 @@ pub(crate) fn route_get(raw_path: &str, app: &App) -> (u16, &'static str, Vec<u8
         return json_ok(json!({ "ok": true, "videos": list_videos(app, 80) }));
     }
     if path == "/api/perf/catalog" {
-        // 演出台用的整份效果目录（每个效果带「占多少帧、等不等」）+ 内置指令 + 用户存的预设 / 指令
+        // 演出台用的整份效果目录（每个效果带「占多少帧、等不等」）+ 内置指令 + 内置/用户预设与模板
         let cat = perf::catalog_json();
         return json_ok(
             json!({ "ok": true, "groups": cat["groups"], "effects": cat["effects"],
-            "commands": perf::builtin_commands(), "items": load_presets(app) }),
+            "commands": perf::builtin_commands(), "items": catalog_items(app) }),
         );
     }
     if path == "/api/sample" {

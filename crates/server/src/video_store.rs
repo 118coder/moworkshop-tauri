@@ -2,10 +2,11 @@
 use super::{is_video_file, reply_json, url_decode, App};
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, Read, Write},
     net::TcpStream,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 fn dir(app: &App, texture: bool) -> PathBuf {
@@ -201,4 +202,237 @@ pub(super) fn upload(
         return fail(stream, 400, &format!("素材导入失败：{e}"));
     }
     reply_json(stream, 200, json!({"ok":true,"path":output}))
+}
+
+
+// ============================================================================
+// 视频资产设置：改名与「超级键」持久化（存到 projects/.moworkshop/video_meta.json）
+// ============================================================================
+
+fn meta_file(app: &App) -> PathBuf {
+    app.projects.join(".moworkshop").join("video_meta.json")
+}
+
+pub(super) fn read_meta(app: &App) -> BTreeMap<String, Value> {
+    fs::read_to_string(meta_file(app))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.as_object().cloned())
+        .map(|m| m.into_iter().collect())
+        .unwrap_or_default()
+}
+
+fn write_meta(app: &App, meta: &BTreeMap<String, Value>) -> io::Result<()> {
+    let root = app.projects.join(".moworkshop");
+    fs::create_dir_all(&root)?;
+    let obj: serde_json::Map<String, Value> =
+        meta.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    let tmp = root.join("video_meta.json.part");
+    fs::write(&tmp, serde_json::to_vec_pretty(&Value::Object(obj))?)?;
+    fs::rename(&tmp, meta_file(app))
+}
+
+/// 给 /api/perf/videos 的列表补上每个视频保存的超级键参数。
+pub(super) fn merge_meta(app: &App, list: &mut [Value]) {
+    let meta = read_meta(app);
+    if meta.is_empty() {
+        return;
+    }
+    for item in list.iter_mut() {
+        let Some(path) = item.get("path").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(sk) = meta.get(path) else {
+            continue;
+        };
+        item["superkey"] = sk.clone();
+    }
+}
+
+fn root_video(app: &App, path: &str) -> Result<(PathBuf, PathBuf), String> {
+    let rel = path
+        .strip_prefix("@/")
+        .ok_or_else(|| "只支持工程内视频（@video/ 或 @/ 开头）".to_string())?;
+    if rel.is_empty()
+        || Path::new(rel)
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
+    {
+        return Err("视频路径不合法".into());
+    }
+    let root = app
+        .current_root
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .ok_or_else(|| "当前没有打开工程目录".to_string())?;
+    let root = fs::canonicalize(root).map_err(|_| "工程目录不可用".to_string())?;
+    let file = fs::canonicalize(root.join(rel)).map_err(|_| "找不到这个视频".to_string())?;
+    if !file.starts_with(&root) || !file.is_file() || !is_video_file(&file) {
+        return Err("找不到这个视频".into());
+    }
+    Ok((root, file))
+}
+
+fn video_file(app: &App, path: &str) -> Option<PathBuf> {
+    if let Some(name) = path.strip_prefix("@video/") {
+        resolve(app, name)
+    } else if path.starts_with("@/") {
+        root_video(app, path).ok().map(|(_, f)| f)
+    } else {
+        None
+    }
+}
+
+fn clean_video_name(raw: &str) -> String {
+    let mut out: String = raw
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(120)
+        .collect();
+    while out.ends_with([' ', '.']) {
+        out.pop();
+    }
+    out
+}
+
+pub(super) fn rename(app: &App, old_path: &str, new_name: &str) -> Result<Value, String> {
+    let cleaned = clean_video_name(new_name);
+    if cleaned.is_empty() {
+        return Err("视频名称不能为空".into());
+    }
+    let (old_file, root) = if let Some(name) = old_path.strip_prefix("@video/") {
+        let file = resolve(app, name).ok_or_else(|| "找不到要改名的视频".to_string())?;
+        (file, None)
+    } else {
+        let (root, file) = root_video(app, old_path)?;
+        (file, Some(root))
+    };
+    let old_name = old_file
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("video.mp4")
+        .to_string();
+    let old_ext = Path::new(&old_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("mp4")
+        .to_ascii_lowercase();
+    let typed_path = Path::new(&cleaned);
+    let typed_ext = typed_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let final_name = if matches!(typed_ext.as_str(), "mp4" | "m4v" | "webm" | "mov" | "mkv") {
+        cleaned
+    } else if typed_ext.is_empty() {
+        format!("{cleaned}.{old_ext}")
+    } else {
+        return Err("只能改成视频文件名（mp4 / m4v / webm / mov / mkv）".into());
+    };
+    if final_name.eq_ignore_ascii_case(&old_name) {
+        return Ok(serde_json::json!({
+            "ok": true, "unchanged": true, "path": old_path, "name": old_name
+        }));
+    }
+    let new_file = old_file.with_file_name(&final_name);
+    if new_file.exists() {
+        return Err(format!("已经有同名视频：{final_name}"));
+    }
+    fs::rename(&old_file, &new_file).map_err(|e| format!("重命名视频失败：{e}"))?;
+    let new_path = if let Some(root) = root {
+        let rel = new_file
+            .strip_prefix(&root)
+            .map_err(|_| "重命名后路径异常".to_string())?;
+        format!("@/{}", rel.to_string_lossy().replace('\\', "/"))
+    } else {
+        format!("@video/{final_name}")
+    };
+    let mut meta = read_meta(app);
+    if let Some(v) = meta.remove(old_path) {
+        meta.insert(new_path.clone(), v);
+        let _ = write_meta(app, &meta);
+    }
+    Ok(serde_json::json!({
+        "ok": true, "unchanged": false, "path": new_path, "name": final_name, "oldPath": old_path
+    }))
+}
+
+/// 删除素材库里的视频（@video/ 导入库，或工程目录内 @/ 视频），并清掉它的超级键记录。
+pub(super) fn delete(app: &App, raw_path: &str) -> Result<Value, String> {
+    let path = raw_path.trim();
+    let file = if let Some(name) = path.strip_prefix("@video/") {
+        resolve(app, name).ok_or_else(|| "找不到要删除的视频".to_string())?
+    } else if path.starts_with("@/") {
+        root_video(app, path)?.1
+    } else {
+        return Err("只支持删除工程内视频（@video/ 或 @/ 开头）".into());
+    };
+    fs::remove_file(&file).map_err(|e| format!("删除视频失败：{e}"))?;
+    let mut meta = read_meta(app);
+    if meta.remove(path).is_some() {
+        let _ = write_meta(app, &meta);
+    }
+    Ok(json!({ "ok": true, "path": path }))
+}
+
+fn normalize_hex(raw: &str) -> String {
+    let s = raw.trim().to_ascii_lowercase();
+    let hex = s.strip_prefix('#').unwrap_or("");
+    if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return format!("#{hex}");
+    }
+    if hex.len() == 3 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        let expanded: String = hex.chars().flat_map(|c| [c, c]).collect();
+        return format!("#{expanded}");
+    }
+    "#00b140".into()
+}
+
+pub(super) fn set_key(app: &App, req: &Value) -> Result<Value, String> {
+    let path = req.get("path").and_then(Value::as_str).unwrap_or("").trim();
+    if video_file(app, path).is_none() {
+        return Err("找不到这个视频".into());
+    }
+    let sk = req.get("superkey").unwrap_or(req);
+    let key = match sk
+        .get("key")
+        .and_then(Value::as_str)
+        .unwrap_or("none")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "green" => "green",
+        "blue" => "blue",
+        "custom" => "custom",
+        _ => "none",
+    };
+    let keycolor = normalize_hex(sk.get("keycolor").and_then(Value::as_str).unwrap_or("#00b140"));
+    let int_of = |name: &str, default: i64| -> i64 {
+        let v = sk.get(name);
+        let parsed = v
+            .and_then(|x| x.as_i64().or_else(|| x.as_str().and_then(|s| s.trim().parse::<i64>().ok())))
+            .unwrap_or(default);
+        parsed.clamp(0, 100)
+    };
+    let value = serde_json::json!({
+        "key": key,
+        "keycolor": keycolor,
+        "tolerance": int_of("tolerance", 35),
+        "softness": int_of("softness", 12),
+        "spill": int_of("spill", 40),
+    });
+    let mut meta = read_meta(app);
+    meta.insert(path.to_string(), value.clone());
+    write_meta(app, &meta).map_err(|e| format!("保存超级键失败：{e}"))?;
+    Ok(serde_json::json!({"ok": true, "path": path, "superkey": value}))
 }

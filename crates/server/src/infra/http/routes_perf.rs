@@ -2,7 +2,7 @@
 use super::super::super::*;
 
 pub(crate) fn owns(path: &str) -> bool {
-    matches!(path, "/api/perf/render" | "/api/perf/parse" | "/api/perf/save" | "/api/perf/delete" | "/api/perf/probe" | "/api/snippets" | "/api/project/save" | "/api/project/delete" | "/api/project/episodes" | "/api/fix" | "/api/audio/envelope" | "/api/audio/probe" | "/api/audio/convert" | "/api/asset/frames" | "/api/dialog/pick" | "/api/mcp")
+    matches!(path, "/api/perf/render" | "/api/perf/parse" | "/api/perf/save" | "/api/perf/delete" | "/api/perf/probe" | "/api/perf/rename-video" | "/api/perf/delete-video" | "/api/perf/video-key" | "/api/snippets" | "/api/project/save" | "/api/project/delete" | "/api/project/episodes" | "/api/fix" | "/api/audio/envelope" | "/api/audio/probe" | "/api/audio/convert" | "/api/asset/frames" | "/api/dialog/pick" | "/api/fs/list" | "/api/fs/preview" | "/api/mcp")
 }
 
 pub(crate) fn handle(
@@ -129,21 +129,47 @@ pub(crate) fn handle(
                 None => items.push(item.clone()),
             }
             match save_presets(app, &items) {
-                Ok(()) => json_ok(json!({ "ok": true, "id": id, "items": items })),
+                Ok(()) => json_ok(json!({ "ok": true, "id": id, "items": catalog_items(app) })),
                 Err(e) => json_err(500, "E_IO", format!("保存失败：{}", e)),
             }
         },
         "/api/perf/delete" => {
             let id = req.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let mut items = load_presets(app);
+            if !items
+                .iter()
+                .any(|x| x.get("id").and_then(|v| v.as_str()) == Some(id))
+                && builtin_item_exists(id)
+            {
+                return json_err(400, "E_BUILTIN", "内置预设/模板不能删除");
+            }
             let before = items.len();
             items.retain(|x| x.get("id").and_then(|v| v.as_str()) != Some(id));
             match save_presets(app, &items) {
                 Ok(()) => {
-                    json_ok(json!({ "ok": true, "removed": before - items.len(), "items": items }))
+                    json_ok(json!({ "ok": true, "removed": before - items.len(), "items": catalog_items(app) }))
                 }
                 Err(e) => json_err(500, "E_IO", format!("删除失败：{}", e)),
             }
+        },
+        "/api/perf/rename-video" => {
+            let path = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let name = req.get("newName").and_then(|v| v.as_str()).unwrap_or("");
+            match video_store::rename(app, path, name) {
+                Ok(v) => json_ok(v),
+                Err(e) => json_err(400, "E_VIDEO_RENAME", e),
+            }
+        },
+        "/api/perf/delete-video" => {
+            let path = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            match video_store::delete(app, path) {
+                Ok(v) => json_ok(v),
+                Err(e) => json_err(400, "E_VIDEO_DELETE", e),
+            }
+        },
+        "/api/perf/video-key" => match video_store::set_key(app, req) {
+            Ok(v) => json_ok(v),
+            Err(e) => json_err(400, "E_VIDEO_KEY", e),
         },
         "/api/perf/probe" => {
             // 量一量视频多长（需要 ffprobe；没有就返回空，让界面按默认时长算）
@@ -530,6 +556,14 @@ pub(crate) fn handle(
         "/api/dialog/pick" => match dialog::pick(req) {
             Ok(v) => json_ok(v),
             Err(e) => json_err(500, "E_DIALOG", e),
+        },
+        "/api/fs/list" => match explorer::list(req, app) {
+            Ok(v) => json_ok(v),
+            Err(e) => json_err(400, "E_FS", e),
+        },
+        "/api/fs/preview" => match explorer::preview(req) {
+            Ok(v) => json_ok(v),
+            Err(e) => json_err(400, "E_FS", e),
         },
         "/api/mcp" => json_ok(mcp_handle(req.clone(), app)),
         _ => json_err(404, "E_API_404", "未知接口"),

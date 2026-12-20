@@ -191,6 +191,24 @@ ok('media clock: preview frames match 48k PCM envelope after cropping', () => {
   assert.equal(gain(.8,3,undefined,0,5),.8);
 });
 
+ok('bgm fade envelope: in / out / inout and run scoping', () => {
+  const F=MW.StageDomain.bgmFadeFactor;
+  const cue=(mode,start,frames)=>({id:'fx.bgm.fade',kind:'fx',start,frames,params:{mode}});
+  assert.equal(F([cue('in',0,30)],0,Infinity,0),0);
+  assert.equal(F([cue('in',0,30)],0,Infinity,15),.5);
+  assert.equal(F([cue('in',0,30)],0,Infinity,30),1);
+  assert.equal(F([cue('out',10,20)],0,Infinity,10),1);
+  assert.equal(F([cue('out',10,20)],0,Infinity,20),.5);
+  assert.equal(F([cue('out',10,20)],0,Infinity,30),0);
+  assert.equal(F([cue('inout',0,40)],0,Infinity,10),.5);
+  assert.equal(F([cue('inout',0,40)],0,Infinity,20),1);
+  assert.equal(F([cue('inout',0,40)],0,Infinity,30),.5);
+  assert.equal(F([cue('out',0,10)],0,Infinity,20),0);
+  assert.equal(F([{...cue('out',0,10),muted:true}],0,Infinity,5),1);
+  assert.equal(F([cue('out',0,10)],20,Infinity,5),1);
+  assert.equal(F([cue('in',30,30)],0,Infinity,15),1);
+});
+
 ok('sound magic: builtin audio blobs and rule parsing', () => {
   const M = MW.SoundMagic;
   const door = MW.builtinAudioURL('sfx:door');

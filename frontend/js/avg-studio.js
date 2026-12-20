@@ -1042,7 +1042,7 @@
       lines,
       line: start,
       previewPlay: () => playSelected(),
-      previewFrame: (n) => MW.Stage?.showLinePreview?.(n, { x: x + 12, y: y + 8, pinned: true }),
+      previewFrame: (n) => MW.Stage?.showLinePreview?.(n, { x: x + 12, y: y + 8, pinned: true, playVoice: true }),
       locate: (n) => MW.locateScriptLine?.(n),
       insertLine: (n) => MW.insertLine(n, `[${firstCast()}]:新台词`, '插入台词'),
       insertBg: (n) => MW.insertLine(n, `<background>:${(S.summary?.mediaByType?.Background || [])[0] || 'black'}`, '插入背景'),

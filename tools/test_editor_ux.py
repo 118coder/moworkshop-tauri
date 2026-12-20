@@ -113,13 +113,13 @@ def canvas_fit_cover_and_restore(page):
     # 打开右键菜单：既有 contain + 新增 cover，尚未适配前不显示恢复项
     box = page.evaluate("()=>{const r=document.querySelector('#cvInner').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};}")
     page.mouse.click(box['x'], box['y'], button='right')
-    page.wait_for_selector('#echoNormal .en-menu [data-act="fitCover"]')
-    menu_text = page.locator('#echoNormal .en-menu').inner_text()
+    page.wait_for_selector('#ctxRoot .ctx-menu [data-act="fitCover"]')
+    menu_text = page.locator('#ctxRoot .ctx-menu').inner_text()
     assert '适配画布大小' in menu_text and '填充画布大小' in menu_text, menu_text
     assert '恢复适配前位置' not in menu_text, menu_text
 
     # 填充画布大小（cover）
-    page.locator('#echoNormal .en-menu [data-act="fitCover"]').click()
+    page.locator('#ctxRoot .ctx-menu [data-act="fitCover"]').click()
     W, H = 1920, 1080
     cover_scale = max(0.01, round_js(max(W / iw, H / ih), 3))
     cover_pos = [js_round((W - iw * cover_scale) / 2), js_round((H - ih * cover_scale) / 2)]
@@ -133,9 +133,9 @@ def canvas_fit_cover_and_restore(page):
 
     # 恢复适配前位置
     page.mouse.click(box['x'], box['y'], button='right')
-    page.wait_for_selector('#echoNormal .en-menu [data-act="fitRestore"]')
-    assert '恢复适配前位置' in page.locator('#echoNormal .en-menu').inner_text()
-    page.locator('#echoNormal .en-menu [data-act="fitRestore"]').click()
+    page.wait_for_selector('#ctxRoot .ctx-menu [data-act="fitRestore"]')
+    assert '恢复适配前位置' in page.locator('#ctxRoot .ctx-menu').inner_text()
+    page.locator('#ctxRoot .ctx-menu [data-act="fitRestore"]').click()
     page.wait_for_function('''()=>{const a=MWEcho.state.media.find(m=>m.name==='UX适配')?.args;
       return a&&a.scale!=null&&Math.abs(a.scale-0.5)<0.0002&&Array.isArray(a.pos)&&Math.abs(a.pos[0]-100)<=1&&Math.abs(a.pos[1]-100)<=1;}''')
     idle(page)
@@ -143,8 +143,8 @@ def canvas_fit_cover_and_restore(page):
 
     # 先执行 contain（适配），再撤销：会话恢复点应清空，菜单不再提供恢复
     page.mouse.click(box['x'], box['y'], button='right')
-    page.wait_for_selector('#echoNormal .en-menu [data-act="fitCanvas"]')
-    page.locator('#echoNormal .en-menu [data-act="fitCanvas"]').click()
+    page.wait_for_selector('#ctxRoot .ctx-menu [data-act="fitCanvas"]')
+    page.locator('#ctxRoot .ctx-menu [data-act="fitCanvas"]').click()
     contain_scale = max(0.01, round_js(min(W / iw, H / ih), 3))
     contain_pos = [js_round((W - iw * contain_scale) / 2), js_round((H - ih * contain_scale) / 2)]
     page.wait_for_function('''([s,x,y])=>{const a=MWEcho.state.media.find(m=>m.name==='UX适配')?.args;
@@ -158,8 +158,8 @@ def canvas_fit_cover_and_restore(page):
     idle(page)
     assert page.evaluate("()=>Object.keys(MWEcho.state.fitRestore || {}).length") == 0
     page.mouse.click(box['x'], box['y'], button='right')
-    page.wait_for_selector('#echoNormal .en-menu [data-act="fitCanvas"]')
-    menu_text = page.locator('#echoNormal .en-menu').inner_text()
+    page.wait_for_selector('#ctxRoot .ctx-menu [data-act="fitCanvas"]')
+    menu_text = page.locator('#ctxRoot .ctx-menu').inner_text()
     assert '恢复适配前位置' not in menu_text, menu_text
     print('PASS 画布 cover 填充 / 恢复适配前位置 / 撤销后清空恢复点', flush=True)
 

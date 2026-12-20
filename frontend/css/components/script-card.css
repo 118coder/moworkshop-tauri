@@ -57,6 +57,27 @@
     box-shadow: 0 0 0 3px var(--focus), var(--shadow-2);
   }
 
+  /* 播放进度：当前播放句子的卡片底边细进度条 */
+  .mw-card .srow-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    overflow: hidden;
+    pointer-events: none;
+    border-radius: 0 0 var(--r-4) var(--r-4);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  .mw-card .srow-progress[hidden] { display: none; }
+  .mw-card .srow-progress i {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: var(--accent);
+    transition: width 70ms linear;
+  }
+
   /* 分类色：Block 种类 → --kind-*（--k 供卡片色条 / 徽标读取） */
   .mw-card.kind-dialog { --k: var(--kind-dialog); }
   .mw-card.kind-narration { --k: var(--kind-narration); }

@@ -72,11 +72,40 @@ def check_window(app, temp):
     print(report)
 
 
+def copy_bundled_ffmpeg(dest, source, required=False):
+    """把内置 FFmpeg（ffmpeg.exe / ffprobe.exe / 许可证）复制到便携目录根。"""
+    source = source.resolve()
+    copied = []
+    for name in ('ffmpeg.exe', 'ffprobe.exe'):
+        src = source / name
+        if src.is_file():
+            shutil.copy2(src, dest / name)
+            copied.append(name)
+    for lic in ('FFMPEG-LICENSE.txt', 'LICENSE', 'LICENSE.txt'):
+        src = source / lic
+        if src.is_file():
+            shutil.copy2(src, dest / 'FFMPEG-LICENSE.txt')
+            copied.append('FFMPEG-LICENSE.txt')
+            break
+    if 'ffmpeg.exe' not in copied or 'ffprobe.exe' not in copied:
+        missing = [n for n in ('ffmpeg.exe', 'ffprobe.exe') if n not in copied]
+        if required:
+            raise FileNotFoundError(f'内置 FFmpeg 不完整，缺少：{"、".join(missing)}（查找目录 {source}）')
+        print('提示：未找到内置 FFmpeg，便携目录将退回系统 PATH：', '、'.join(missing))
+    else:
+        print('已内置 FFmpeg：', '、'.join(copied))
+    return copied
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument('--app', type=Path, default=ROOT/'src-tauri/target/release/moworkshop-app.exe')
     args.add_argument('--server', type=Path, default=ROOT/'target/release/moworkshop-server.exe')
     args.add_argument('--dest', type=Path, default=ROOT/'portable')
+    args.add_argument('--ffmpeg-dir', type=Path, default=ROOT/'src-tauri/resources',
+                      help='内置 ffmpeg.exe / ffprobe.exe 所在目录')
+    args.add_argument('--require-ffmpeg', action='store_true',
+                      help='缺少内置 FFmpeg 时直接失败（云端发布包使用）')
     o = args.parse_args()
     dest = o.dest.resolve()
     if dest.exists():
@@ -113,10 +142,9 @@ def main():
         '普通、专业、AVG、演出台共用一份剧本。新演出先在草稿里试，应用后才进入剧本。\n'
         '剧本只带指令，不带本机媒体文件。跨电脑交付请选择工程包，并检查离线彩排。\n'
         '设置 → 回声偏好：可预览并迁移 15 项本机设置，不会迁移路径或云授权。\n'
-        '导出 → 视频：整集或选段 MP4、单帧 PNG、10 秒快速录制。离线出片需本地 Edge / Chrome，MP4 另需 FFmpeg。\n'
-        '成片保存在工程库的「成片」文件夹。只混入实际音频，不录系统朗读。请勿在导出中退出应用。\n'
+        '导出 → 视频：整集或选段 MP4、原视频+黑白蒙版双导出、单帧 PNG、10 秒快速录制；可选回声原生或 Voukoder 风格专业编码，可勾选 GPU 高速渲染，导出路径默认工程项目本目录并可自定义。已内置 FFmpeg（同目录 ffmpeg.exe / ffprobe.exe），默认直接调用；离线出片另需系统自带的 Edge / Chrome。\n'
+        '成片默认保存在工程项目本目录（可在导出面板自定义文件夹）。只混入实际音频，不录系统朗读。请勿在导出中退出应用。\n'
         '专业 → 场景：插入骰子检定、血量变化，右侧填数值。用检定与血量轨或搜索定位。\n'
-        '设置 → 播放 → 配音台：先选句生成 WAV，再试听和回填。原声与整集禁读受保护。\n'
         '素材缺失：普通模式左侧文件夹「找回素材」，也可按 Ctrl+K 搜索。每行粘贴一个目录；重名手选，预览后确认。\n'
         '普通模式 → 角色配置 → 总表：拖动框选、Shift 连选，先预览再批改。Ctrl+Z 撤销。\n'
         '演出台 → 图层时间轴 → 角色避让：按出场站位分开角色。交叉、对碰时可切换为自由叠放。\n'
@@ -126,6 +154,7 @@ def main():
     shutil.copy2(o.server.with_name('moworkshop.exe'),dest/'moworkshop.exe')
     shutil.copy2(o.server, dest/'moworkshop-server.exe')
     shutil.copytree(ROOT/'frontend', dest/'frontend')
+    copy_bundled_ffmpeg(dest, o.ffmpeg_dir, required=o.require_ffmpeg)
     print('单窗便携目录：', dest)
 
 

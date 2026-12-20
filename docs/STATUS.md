@@ -10,7 +10,7 @@
 | 下文历史结论 | 当前实现（2026-12-18） |
 |---|---|
 | 四模式未列全 / 旧流程含简易模式 | 四种工作模式为 **普通 / 专业 / AVG / 演出台**（快捷键 `1/2/3/4`），无简易模式 |
-| 「完整长片渲染仍未实现」（同期旧说明） | 离线出片已实现：`/api/movie` + `moworkshop render` 支持整集/选段 MP4、MP4 黑白蒙版（界面已替代透明 MOV，旧 `format=mov` 仅留兼容）、PNG、独立音频、SRT；10 秒快速录制仅作预览 |
+| 「完整长片渲染仍未实现」（同期旧说明） | 离线出片已实现：`/api/movie` + `moworkshop render` 支持整集/选段 MP4、原视频+MP4 黑白蒙版双导出（界面已替代透明 MOV，旧 `format=mov` 仅留兼容）、Voukoder 风格 H.264/H.265 专业编码预设、GPU 高速渲染自动探测、自定义导出路径（默认工程项目本目录）、PNG、独立音频、SRT；10 秒快速录制仅作预览 |
 | 「`.rgpj` 回写」列为未实现 | 已有显式 `POST /api/rgpj/save`（先备份到同级 `backup`，`createOnly` 防同名覆盖）；普通保存仍只写 `projects/` |
 | 「TTS 试听与合成」列为未实现 | 已实现配音计划/合成/回填（`voices`、`voice_plan`、`synthesize`，多音源，支持本机离线与 BYOK 云端） |
 | 回写硬前提「必须先保留导入时原始 config」 | 写回路径已由内核 `export_rgpj` 合并当前集与全局 config/mediadef/chartab 并保留其它剧集；显式写回前仍建议备份/核对 |

@@ -15,7 +15,7 @@
   const TIME_KEYS = new Set(['dur', 'frames', 'at', 'hold', 'track']);
   const SKIP_TAGS = new Set(['at', 'perf']);
   const GROUP_ZH = { lens: '画面滤镜', flash: '瞬时特效', mood: '氛围', camera: '镜头', particle: '粒子天气',
-    curtain: '幕布', transition: '转场', act: '立绘表演', text: '文字', video: '视频', flow: '时间与流程', misc: '天气与道具' };
+    curtain: '幕布', transition: '转场', act: '立绘表演', text: '文字', video: '视频', audio: '声音', flow: '时间与流程', misc: '天气与道具' };
 
   const SYNTHETIC = [
     ['weather.rain', '下雨'], ['weather.snow', '下雪'], ['weather.fog', '雾'], ['weather.mist', '薄雾'],

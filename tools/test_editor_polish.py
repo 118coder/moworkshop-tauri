@@ -27,6 +27,7 @@ def test(page, url, mock_ai):
     errors = []
     page.on('pageerror', lambda exc: errors.append(str(exc)))
     page.set_default_timeout(9000)
+    page.add_init_script("localStorage.setItem('mw.tourDone','1')")
 
     page.goto(url + '?mode=pro', wait_until='networkidle')
     page.wait_for_selector('#coordsBtn')
@@ -186,6 +187,15 @@ def test(page, url, mock_ai):
     page.wait_for_selector('#echoNormal .en-video-preview')
     assert page.locator('#echoNormal video.en-video-preview').count() == 1
     assert page.locator('[data-video-insert]').count() == 1
+    btn_styles = page.evaluate("""()=>{
+      const btns=[...document.querySelectorAll('#echoNormal .en-actions button')].filter(b=>b.offsetParent);
+      const key=b=>b.hasAttribute('data-video-upload')?'upload':b.hasAttribute('data-video-refresh')?'refresh':b.hasAttribute('data-video-insert')?'insert':b.hasAttribute('data-video-copy')?'copy':'other';
+      return btns.map(b=>{const cs=getComputedStyle(b);return {key:key(b),variant:b.classList.contains('variant'),svg:!!b.querySelector('svg'),
+        h:Math.round(b.getBoundingClientRect().height),fs:cs.fontSize,fw:cs.fontWeight,bg:cs.backgroundColor,color:cs.color};});
+    }""")
+    assert [x['key'] for x in btn_styles] == ['upload', 'refresh', 'insert', 'copy'], btn_styles
+    assert all(x['variant'] and x['svg'] for x in btn_styles), btn_styles
+    assert len({(x['h'], x['fs'], x['fw'], x['bg'], x['color']) for x in btn_styles}) == 1, btn_styles
     page.evaluate("""()=>{window.__videoInsert=null;window.__oldAddVideo=MW.Timeline.openAddVideo;MW.Timeline.openAddVideo=(...a)=>{window.__videoInsert=a;};}""")
     page.locator('[data-video-insert]').click()
     assert page.evaluate("window.__videoInsert && window.__videoInsert[0]==='video.bg'")

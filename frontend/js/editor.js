@@ -8,6 +8,7 @@
   let codeBaseline = null;
   let codeTouched = false;
   let followLineNo = 0;
+  let progressLine = 0, progressBar = null;
 
   const ICO = {
     background: 'image', animation: 'user', bubble: 'bubble', music: 'music',
@@ -57,7 +58,7 @@
       const total = ta.value.split('\n').length;
       const line = clamp(Math.floor((e.clientY - rect.top + ta.scrollTop - padTop) / lh) + 1, 1, total);
       MW.selectLine(line, { seek: true });
-      MW.Stage.showLinePreview?.(line, { x: e.clientX + 12, y: e.clientY + 12, pinned: true });
+      MW.Stage.showLinePreview?.(line, { x: e.clientX + 12, y: e.clientY + 12, pinned: true, playVoice: true });
     });
     for(const ev of ['compiled','doc','line-conflicts'])MW.on(ev,change=>{
       if(change?.willCompile||change?.kind==='appearance')return;
@@ -91,7 +92,9 @@
       syncFollowBtn();
       if (MW.S.playing && MW.S.mode==='pro' && MW.S.ui.dock==='script') followToLine(MW.FollowPlay?.line());
       else paintFollow();
+      paintProgress();
     });
+    MW.on('tick', paintProgress);
     MW.on('follow-play', () => {
       syncFollowBtn();
       if (MW.S.playing && MW.S.mode==='pro' && MW.S.ui.dock==='script' && MW.FollowPlay?.on) followToLine(MW.FollowPlay.line());
@@ -165,12 +168,47 @@
     const card=list.children[index-lo+1];
     card.classList.toggle('selected',line===MW.S.selection.line);
     card.classList.toggle('follow-current', MW.S.playing && (MW.FollowPlay?.on!==false) && followLineNo===line);
+    if (line === progressLine) { progressLine = 0; progressBar = null; }
+    paintProgress();
     const height=card.getBoundingClientRect().height+(parseFloat(getComputedStyle(card).marginBottom)||0);
     if(height>0&&height!==row.height){
       const delta=height-row.height;row.height=height;
       for(let i=index+1;i<page.sums.length;i++)page.sums[i]+=delta;
     }
     return true;
+  }
+  /** 播放/定位时给当前正在播放的剧本卡片底部画进度条（仅当前句，不改动任何数据）。 */
+  function paintProgress() {
+    if (MW.S.mode !== 'pro' || MW.S.ui.dock === 'code' || editing) return;
+    const list = $('#scriptList');
+    if (!list || !MW.S.tl) return;
+    const t = Number(MW.S.time) || 0;
+    const hit = MW.segAt ? MW.segAt(t) : null;
+    const seg = hit && hit.frames > 0 && t >= hit.start && t < hit.start + hit.frames ? hit : null;
+    const line = seg ? seg.line : 0;
+    if (line !== progressLine) {
+      if (progressBar) {
+        progressBar.hidden = true;
+        const old = progressBar.closest('.srow');
+        if (old) old.classList.remove('is-progress');
+      }
+      progressLine = line;
+      progressBar = null;
+      if (line) {
+        const row = list.querySelector(`.srow[data-line="${line}"]`);
+        const bar = row && row.querySelector('.srow-progress');
+        if (bar) {
+          progressBar = bar;
+          bar.hidden = false;
+          row.classList.add('is-progress');
+        }
+      }
+    }
+    if (progressBar && seg) {
+      const pct = clamp((t - seg.start) / Math.max(1, seg.frames), 0, 1) * 100;
+      const fill = progressBar.firstElementChild;
+      if (fill) fill.style.width = pct.toFixed(2) + '%';
+    }
   }
   function drawPage(jumpLine=0,anchorTop) {
     if (!page || editing || MW.S.mode!=='pro' || MW.S.ui.dock==='code') return;
@@ -206,6 +244,8 @@
     } else if (pinEnd) list.scrollTop=list.scrollHeight;
     else list.scrollTop=page.sums[current]+(top-sums[current]);
     markSelected();
+    progressLine = 0; progressBar = null;
+    paintProgress();
   }
   function updateLineConflictBanner() {
     const banner=$('#lineConflictBanner');if(!banner)return;
@@ -344,6 +384,7 @@
         ${diagHTML}
       </div>
       <div class="srow-actions">${rowActions(line)}</div>
+      <div class="srow-progress" hidden><i></i></div>
     </div>`;
   }
 
@@ -365,6 +406,7 @@
         ${diagHTML}
       </div>
       <div class="srow-actions">${rowActions(line)}</div>
+      <div class="srow-progress" hidden><i></i></div>
     </div>`;
   }
 
@@ -392,6 +434,7 @@
         ${diagHTML}
       </div>
       <div class="srow-actions">${rowActions(line)}</div>
+      <div class="srow-progress" hidden><i></i></div>
     </div>`;
   }
 
@@ -504,7 +547,7 @@
     const idx = line || MW.selection.line || 0;
     const items = MW.ScriptCard.menuItems({
       line: idx,
-      previewFrame: (n) => MW.Stage.showLinePreview?.(n, { x: r.left + 14, y: (r.bottom || r.top) + 6, pinned: true }),
+      previewFrame: (n) => MW.Stage.showLinePreview?.(n, { x: r.left + 14, y: (r.bottom || r.top) + 6, pinned: true, playVoice: true }),
       locate: (n) => MW.locateScriptLine(n),
       insertLine: (n) => MW.insertLine(n + 1, '[崔允.冷淡]:新台词', '插入台词'),
       insertBg: (n) => MW.insertLine(n + 1, '<background>:bg_study', '插入背景'),

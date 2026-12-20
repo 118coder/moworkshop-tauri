@@ -148,6 +148,35 @@
   function audios() { return ((MW.S.summary && MW.S.summary.mediaByType && MW.S.summary.mediaByType.Audio) || []); }
   function assetPath(name) { return (MW.S.summary && MW.S.summary.mediaAssets && MW.S.summary.mediaAssets[name]) || name; }
 
+  /* 素材库分组折叠：状态存 localStorage；头部用按钮以便键盘操作。 */
+  const LIB_COLLAPSE_KEY = 'mw.libCollapsed';
+  function libCollapsedMap() {
+    try { const v = JSON.parse(localStorage.getItem(LIB_COLLAPSE_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; }
+  }
+  function libSection(id, title, count, body, tools = '') {
+    const collapsed = !!libCollapsedMap()[id];
+    const n = count == null || count === '' ? '' : `<span class="n">${esc(String(count))}</span>`;
+    return `<section class="lib-section${collapsed ? ' is-collapsed' : ''}" data-lib-sec="${esc(id)}">
+      <div class="lib-section-head">
+        <button type="button" class="lib-sec-toggle" data-lib-toggle="${esc(id)}" aria-expanded="${!collapsed}"><span class="t">${esc(title)}</span></button>
+        ${tools}<span class="sp"></span>${n}
+      </div>
+      <div class="lib-section-body"${collapsed ? ' hidden' : ''}>${body}</div></section>`;
+  }
+  function toggleLibSection(id) {
+    if (!id) return;
+    const map = libCollapsedMap();
+    const collapsed = !map[id];
+    if (collapsed) map[id] = 1; else delete map[id];
+    try { localStorage.setItem(LIB_COLLAPSE_KEY, JSON.stringify(map)); } catch (e) {}
+    const sec = $('#libBody [data-lib-sec="' + String(id).replace(/"/g, '\\"') + '"]');
+    if (!sec) return;
+    sec.classList.toggle('is-collapsed', collapsed);
+    const btn = $('[data-lib-toggle]', sec), body = $('.lib-section-body', sec);
+    if (btn) btn.setAttribute('aria-expanded', String(!collapsed));
+    if (body) body.hidden = collapsed;
+  }
+
   function renderLibrary() {
     if(MW.S.mode!=='pro')return;
     const tab = MW.S.ui.libTab;
@@ -230,13 +259,11 @@
         </div>
       </div>`;
     }).join('');
-    return `<div class="lib-section"><div class="lib-section-head"><span class="t">角色 · Cast</span><span class="n">${names.length}</span></div>
-      <div class="cast-list">${cards}</div></div>
-      <div class="lib-section"><div class="lib-section-head"><span class="t">快速插入</span></div>
-      <div class="prop-grid">
+    return libSection('cast-char', '角色 · Cast', names.length, `<div class="cast-list">${cards}</div>`)
+      + libSection('cast-quick', '快速插入', 2, `<div class="prop-grid">
         <div class="prop-card" data-act="insert-dialog"><svg><use href="#i-bubble"/></svg>一句台词</div>
         <div class="prop-card" data-act="insert-narr"><svg><use href="#i-text"/></svg>旁白</div>
-      </div></div>`;
+      </div>`);
   }
 
   function sceneHTML() {
@@ -254,36 +281,33 @@
         <div class="meta"><span class="n">${esc(name)}</span><span class="k">${esc(path.split('.').pop().toUpperCase().slice(0, 4))}</span></div>
       </div>`;
     }).join('');
-    return `<div class="lib-section"><div class="lib-section-head"><span class="t">背景 · Scene</span><span class="n">${list.length}</span></div>
-      <div class="asset-grid">${cards}</div>
-      <div class="hint lib-hint">点选背景素材（不会直接改画面）；在时间轴片段右键选「从素材箱中替换」，或双击快速插入/替换当前行。</div>
-    </div>
-    <div class="lib-section"><div class="lib-section-head"><span class="t">镜头与天气</span></div>
-      <div class="prop-grid">
+    return libSection('scene-bg', '背景 · Scene', list.length, `<div class="asset-grid">${cards}</div>
+      <div class="hint lib-hint">点选背景素材（不会直接改画面）；在时间轴片段右键选「从素材箱中替换」，或双击快速插入/替换当前行。</div>`)
+      + libSection('scene-quick', '镜头与天气', 5, `<div class="prop-grid">
         <div class="prop-card" data-act="insert-weather"><svg><use href="#i-weather"/></svg>雨 / 雪</div>
         <div class="prop-card" data-act="insert-camera"><svg><use href="#i-camera"/></svg>镜头推近</div>
         <div class="prop-card" data-act="insert-fx"><svg><use href="#i-wand"/></svg>叠一个效果</div>
         <div class="prop-card" data-act="insert-hp"><svg><use href="#i-heart"/></svg>血量变化</div>
         <div class="prop-card" data-act="insert-dice"><svg><use href="#i-dice"/></svg>骰子检定</div>
-      </div></div>`;
+      </div>`);
   }
 
   function audioHTML() {
     const bgm = musics(), sfx = audios(), pick = libPick();
-    return `<button class="btn" data-act="magic"><svg><use href="#i-sliders-horizontal"/></svg>音效魔术与节奏音</button>
-      <div class="lib-section"><div class="lib-section-head"><span class="t">背景音乐 · BGM</span><span class="n">${bgm.length}</span></div>
-      <div class="audio-list">${bgm.map((n) => `<div class="audio-item ${pick?.kind==='bgm'&&pick.name===n?'selected':''}" draggable="true" data-act="bgm" data-name="${esc(n)}">
+    const bgmBody = `<div class="audio-grid">${bgm.map((n) => `<div class="audio-item ${pick?.kind==='bgm'&&pick.name===n?'selected':''}" draggable="true" data-act="bgm" data-name="${esc(n)}">
         <span class="waveform"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
         <span class="an">${esc(n)}</span>
         <button class="icon-btn play" data-act="preview" data-name="${esc(n)}"><svg><use href="#i-play"/></svg></button>
-      </div>`).join('') || '<div class="empty">没有 BGM</div>'}</div></div>
-      <div class="lib-section"><div class="lib-section-head"><span class="t">音效 · SFX</span><span class="n">${sfx.length}</span></div>
-      <div class="audio-list">${sfx.map((n) => `<div class="audio-item ${pick?.kind==='sfx'&&pick.name===n?'selected':''}" draggable="true" data-act="sfx" data-name="${esc(n)}">
+      </div>`).join('') || '<div class="empty">没有 BGM</div>'}</div>`;
+    const sfxBody = `<div class="audio-grid">${sfx.map((n) => `<div class="audio-item ${pick?.kind==='sfx'&&pick.name===n?'selected':''}" draggable="true" data-act="sfx" data-name="${esc(n)}">
         <span class="waveform is-sfx"><i></i><i></i><i></i><i></i><i></i></span>
         <span class="an">${esc(n)}</span>
         <button class="icon-btn play" data-act="preview" data-name="${esc(n)}"><svg><use href="#i-play"/></svg></button>
-      </div>`).join('') || '<div class="empty">没有音效</div>'}</div></div>
-      <div class="hint lib-hint">点选音频素材不会直接改剧本；在时间轴片段右键选「从素材箱中替换」，或双击插入当前句。</div>
+      </div>`).join('') || '<div class="empty">没有音效</div>'}</div>`;
+    return `<button class="btn" data-act="magic"><svg><use href="#i-sliders-horizontal"/></svg>音效魔术与节奏音</button>`
+      + libSection('audio-root', '音频素材', bgm.length + sfx.length,
+        libSection('audio-bgm', '背景音乐 · BGM', bgm.length, bgmBody) + libSection('audio-sfx', '音效 · SFX', sfx.length, sfxBody))
+      + `<div class="hint lib-hint">点选音频素材不会直接改剧本；在时间轴片段右键选「从素材箱中替换」，或双击插入当前句。</div>
       <div class="tip-card">声音默认静音。点右下角音量图标后，预览会播放真实 BGM 与语音。</div>`;
   }
 
@@ -298,13 +322,10 @@
       <div class="style-meta"><span class="n">${esc(l.name)}</span><svg class="check" style="width:11px;height:11px"><use href="#i-check"/></svg></div>
     </div>`).join('');
     const bubs = bubbles();
-    return `<div class="lib-section"><div class="lib-section-head"><span class="t">风格包 · Look</span></div>
-      <div class="style-grid">${cards}</div>
-      <div class="hint lib-hint">风格只改画面气质，不改剧本。真实工程使用自带对话框图时，气泡样式以原图为准。</div>
-    </div>
-    <div class="lib-section"><div class="lib-section-head"><span class="t">气泡样式</span><button class="btn small" data-sw-dialog>对话框设计</button><span class="n">${bubs.length}</span></div>
-      <div class="pill-row">${bubs.map((b) => `<button class="pill ${libPick()?.kind==='bubble'&&libPick().name===b?'active':''}" draggable="true" data-act="bubble" data-name="${esc(b)}">${esc(b)}</button>`).join('')}</div>
-    </div>`;
+    return libSection('style-look', '风格包 · Look', looks.length, `<div class="style-grid">${cards}</div>
+      <div class="hint lib-hint">风格只改画面气质，不改剧本。真实工程使用自带对话框图时，气泡样式以原图为准。</div>`)
+      + libSection('style-bubble', '气泡样式', bubs.length, `<div class="pill-row">${bubs.map((b) => `<button class="pill ${libPick()?.kind==='bubble'&&libPick().name===b?'active':''}" draggable="true" data-act="bubble" data-name="${esc(b)}">${esc(b)}</button>`).join('')}</div>`,
+        `<button class="btn small" data-sw-dialog>对话框设计</button>`);
   }
 
   function layersHTML() {
@@ -329,9 +350,8 @@
     if (sc.camera.push > 1.001) add('camera', '镜头 ' + sc.camera.push.toFixed(2) + '×', '', seg.line, 'var(--kind-perf)');
     if ((sc.weather.rain || 0) > 0) add('weather', '雨 ' + sc.weather.rain.toFixed(1), '', seg.line, 'var(--kind-fx)');
     if ((sc.weather.snow || 0) > 0) add('weather', '雪 ' + sc.weather.snow.toFixed(1), '', seg.line, 'var(--fg-2)');
-    return `<div class="lib-section"><div class="lib-section-head"><span class="t">当前画面 · Layers</span><span class="n">${seg.label.slice(0, 16)}</span></div>
-      <div class="audio-list">${rows.join('')}</div>
-      <div class="hint lib-hint">图层来自当前帧的场景状态。点任意一项可跳到对应剧本行。</div></div>`;
+    return libSection('layers-now', '当前画面 · Layers', rows.length, `<div class="audio-list">${rows.join('')}</div>
+      <div class="hint lib-hint">图层来自当前帧的场景状态（${esc(seg.label)}）。点任意一项可跳到对应剧本行。</div>`);
   }
 
   /* ---------------- 库交互 ---------------- */
@@ -404,6 +424,8 @@
   }
 
   function onLibClick(e) {
+    const toggle = e.target.closest('[data-lib-toggle]');
+    if (toggle) { toggleLibSection(toggle.dataset.libToggle); return; }
     const el = e.target.closest('[data-act]');
     if (!el) {
       const card = e.target.closest('[data-char]');
@@ -417,7 +439,6 @@
     else if (act === 'bg') selectLibAsset({ kind: 'bg', name: el.dataset.name });
     else if (act === 'bgm') selectLibAsset({ kind: 'bgm', name: el.dataset.name });
     else if (act === 'sfx') selectLibAsset({ kind: 'sfx', name: el.dataset.name });
-    else if (act === 'dub') MW.Dubbing.open();
     else if (act === 'preview') previewAudio(el.dataset.name);
     else if (act === 'look') { MW.mark('换风格包'); MW.S.doc.meta.look = el.dataset.id; MW.S.ui.dirty = true; MW.compileNow(); MW.toast('风格已切换'); }
     else if (act === 'bubble') selectLibAsset({ kind: 'bubble', name: el.dataset.name });
@@ -938,7 +959,6 @@
       ${(seg && seg.scene.sfx || []).map((s) => `<div class="audio-item"><span class="waveform is-sfx"><i></i><i></i><i></i><i></i></span><span class="an mono">${esc(s)}</span>
         <button class="icon-btn" data-act="preview" data-name="${esc(s)}"><svg><use href="#i-play"/></svg></button></div>`).join('') || '<div class="dim insp-dim">本句没有音效</div>'}
       <div class="pill-row" style="margin-top:8px">${sfx.slice(0, 6).map((n) => `<button class="pill" data-act="add-sfx" data-name="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>
-      <button class="btn" data-act="dub">打开配音台</button>
       <div class="form-note">预览播放真实语音需要打开右下角声音开关；首次播放会被浏览器要求先点一下。</div>
     </div>`;
   }
@@ -1037,7 +1057,6 @@
       if (MW.CharStage) MW.CharStage.openCharStudio(sp && sp.name);
     }
     else if (act === 'add-sfx') { if (line) applySfx(el.dataset.name); }
-    else if (act === 'dub') MW.Dubbing.open();
     else if (act === 'preview') previewAudio(el.dataset.name);
     else if (act === 'add-fx') { addFx(line, el.dataset.kind); }
     else if (act === 'line-fade-clear') MW.setLineFade(line,0);

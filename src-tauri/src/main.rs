@@ -8,31 +8,106 @@ mod updater;
 
 use tauri_plugin_dialog::DialogExt;
 
+/// 把原生筛选器字符串（`名称 (*.png;*.jpg)|*.png;*.jpg|所有文件 (*.*)|*.*`）解析成 rfd 所需的扩展名列表。
+fn filter_groups(raw: &str) -> Vec<(String, Vec<String>)> {
+    let parts: Vec<&str> = raw.split('|').collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 1 < parts.len() {
+        let name = parts[i].trim();
+        let mut exts: Vec<String> = Vec::new();
+        for pat in parts[i + 1].split(';') {
+            let p = pat.trim();
+            if p == "*.*" || p == "*" {
+                exts.clear();
+                exts.push("*".to_string());
+                break;
+            }
+            if let Some(ext) = p.strip_prefix("*.") {
+                let ext = ext.trim_start_matches('.');
+                if !ext.is_empty() {
+                    exts.push(ext.to_string());
+                }
+            }
+        }
+        if !name.is_empty() && !exts.is_empty() {
+            out.push((name.to_string(), exts));
+        }
+        i += 2;
+    }
+    out
+}
+
 /// 弹出系统原生文件选择框（资源管理器），返回选中的绝对路径。
+/// 运行在 Tauri 宿主进程内（rfd/IFileOpenDialog），毫秒级打开，不再每次启动 PowerShell。
 /// `kind`: image | audio | font | any；`multiple`: 是否多选。
 #[tauri::command]
-async fn pick_files(app: tauri::AppHandle, kind: String, multiple: bool) -> Vec<String> {
+async fn pick_files(
+    app: tauri::AppHandle,
+    kind: String,
+    multiple: bool,
+    title: Option<String>,
+    filter: Option<String>,
+    initial_dir: Option<String>,
+    default_name: Option<String>,
+) -> Vec<String> {
     // app.dialog().file() 本身就是 FileDialogBuilder，无需 begin()。
     // 官方推荐：在 #[tauri::command] async fn 里用 blocking_* 版本（运行于阻塞线程池）。
     let mut b = app.dialog().file();
-    b = b.set_title(match kind.as_str() {
+    let fallback_title = match kind.as_str() {
         "image" => "选择图片",
         "audio" => "选择音频",
         "font" => "选择字体",
         _ => "选择文件",
-    });
-    b = match kind.as_str() {
-        "image" => b.add_filter("图片", &["png", "jpg", "jpeg", "webp", "gif", "bmp"]),
-        "audio" => b.add_filter(
-            "音频",
-            &[
-                "mp3", "wav", "flac", "ogg", "m4a", "m4b", "aac", "opus", "wma", "aiff", "aif",
-            ],
-        ),
-        "font" => b.add_filter("字体", &["ttf", "otf", "ttc"]),
-        _ => b,
     };
-    let paths: Vec<PathBuf> = if multiple {
+    b = b.set_title(
+        title
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| fallback_title.to_string()),
+    );
+    let groups = filter
+        .as_deref()
+        .map(filter_groups)
+        .unwrap_or_default();
+    if !groups.is_empty() {
+        for (name, exts) in &groups {
+            let refs: Vec<&str> = exts.iter().map(String::as_str).collect();
+            b = b.add_filter(name.clone(), &refs);
+        }
+    } else {
+        b = match kind.as_str() {
+            "image" => b.add_filter("图片", &["png", "jpg", "jpeg", "webp", "gif", "bmp"]),
+            "audio" => b.add_filter(
+                "音频",
+                &[
+                    "mp3", "wav", "flac", "ogg", "m4a", "m4b", "aac", "opus", "wma", "aiff", "aif",
+                ],
+            ),
+            "font" => b.add_filter("字体", &["ttf", "otf", "ttc"]),
+            _ => b,
+        };
+    }
+    if let Some(raw) = initial_dir.filter(|s| !s.trim().is_empty()) {
+        let cleaned = raw.trim().trim_matches('"');
+        let p = PathBuf::from(cleaned);
+        let target = if p.is_dir() {
+            Some(p)
+        } else if p.is_file() {
+            p.parent().map(|pp| pp.to_path_buf())
+        } else {
+            p.parent().filter(|pp| pp.is_dir()).map(|pp| pp.to_path_buf())
+        };
+        if let Some(dir) = target {
+            b = b.set_directory(dir);
+        }
+    }
+    if let Some(name) = default_name.filter(|s| !s.trim().is_empty()) {
+        b = b.set_file_name(name.trim());
+    }
+    let paths: Vec<PathBuf> = if kind == "dir" {
+        b.blocking_pick_folder()
+            .and_then(|p| p.into_path().ok()).into_iter().collect()
+    } else if multiple {
         b.blocking_pick_files().unwrap_or_default()
             .into_iter().filter_map(|p| p.into_path().ok()).collect()
     } else {
@@ -85,6 +160,23 @@ fn main() {
             let frontend = [dir.join("frontend"), resource.join("frontend"), resource.join("_up_/frontend"),
                 dir.join("../frontend"), PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../frontend")]
                 .into_iter().find(|p| p.join("index.html").is_file()).ok_or("找不到 frontend/index.html")?;
+            // 随包内置的 FFmpeg：便携版在 exe 同级，安装包在 Tauri resources。
+            // 在启动服务线程前写入环境变量，服务端与内核的所有 ffmpeg/ffprobe 调用都会优先用它。
+            let tool_dirs = [
+                dir.to_path_buf(),
+                dir.join("resources"),
+                resource.clone(),
+                resource.join("resources"),
+                resource.join("_up_/resources"),
+                resource.join("_up_"),
+            ];
+            for (env_name, file_name) in [("MW_FFMPEG", "ffmpeg.exe"), ("MW_FFPROBE", "ffprobe.exe")] {
+                if std::env::var_os(env_name).is_none() {
+                    if let Some(p) = tool_dirs.iter().map(|d| d.join(file_name)).find(|p| p.is_file()) {
+                        std::env::set_var(env_name, p);
+                    }
+                }
+            }
             let mut data = dir.to_owned();
             if std::fs::create_dir_all(data.join("projects")).is_err()
                 || std::fs::create_dir_all(data.join(".webview")).is_err() {

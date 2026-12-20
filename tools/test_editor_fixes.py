@@ -5,7 +5,7 @@
 素材箱选中不直接改稿 + 时间轴右键替换；时间轴选中定位稳定；Ctrl+K 裁切 / Delete 删除；
 视频超级键（绿幕/自定义抠像 + 循环）与默认回声工坊主题；预览从不从头重播 BGM（按时间轴偏移、复用 <audio>）。
 """
-import gzip, json, os, re, socket, struct, subprocess, tempfile, time
+import gzip, json, os, re, shutil, socket, struct, subprocess, tempfile, time
 from pathlib import Path
 from urllib.request import urlopen
 from playwright.sync_api import sync_playwright
@@ -300,6 +300,203 @@ def test_superkey(page):
     print('PASS 超级键：绿幕 alpha 抠除、视频右键弹窗、循环播放、检查器状态', flush=True)
 
 
+def test_bgm_fade_effect(page):
+    """背景音乐淡入淡出：统一特效语法/中文映射、时间轴 cue、实时预览音量包络。"""
+    ev = page.evaluate
+    lines = [
+        '<BGM>:音乐_雪夜',
+        '<fx:fx.bgm.fade>:time=(0,30),mode=in',
+        '[柳在宽]:淡入之后测试台词。',
+        '<fx:fx.bgm.fade>:time=(0,30),mode=out',
+        '<BGM>:stop',
+        '[柳在宽]:第二句测试台词。',
+    ]
+    fresh(page, rgl=chr(10).join(lines))
+    ev("async()=>{await MW.setMode('pro');await MW.compileNow();}")
+    idle(page)
+    data = ev("""()=>{
+      const tl=MW.S.tl;
+      const cues=(tl.cues||[]).filter(c=>c.id==='fx.bgm.fade').map(c=>({id:c.id,kind:c.kind,start:c.start,frames:c.frames,mode:c.params.mode}));
+      MW.CommandZh.setLanguage('zh-CN',{emit:false});
+      const zh={in:MW.CommandZh.show('<fx:fx.bgm.fade>:time=(0,30),mode=in'),
+        out:MW.CommandZh.show('<fx:fx.bgm.fade>:time=(0,30),mode=out'),
+        bgmUpper:MW.CommandZh.show('<BGM>:音乐_雪夜'), bgmLower:MW.CommandZh.show('<bgm>:音乐_雪夜'),
+        readBack:MW.CommandZh.read('<背景音乐>:音乐_雪夜')};
+      return {cues,zh,audio:(tl.audio||[]).filter(a=>a.kind==='bgm').map(a=>({name:a.name,frame:a.frame}))};
+    }""")
+    cues = data['cues']
+    assert len(cues) == 2 and cues[0]['mode'] == 'in' and cues[1]['mode'] == 'out', data
+    assert cues[0]['start'] == 0 and cues[0]['frames'] == 30, data
+    assert data['zh']['in'] == '<特效:背景音乐淡入淡出>:时间=(0,30),方式=淡入', data['zh']
+    assert data['zh']['out'] == '<特效:背景音乐淡入淡出>:时间=(0,30),方式=淡出', data['zh']
+    assert data['zh']['bgmUpper'] == '<背景音乐>:音乐_雪夜' and data['zh']['bgmLower'] == '<背景音乐>:音乐_雪夜', data['zh']
+    assert data['zh']['readBack'] == '<BGM>:音乐_雪夜', data['zh']
+    assert '配乐' not in data['zh']['bgmUpper'] + data['zh']['bgmLower'], data['zh']
+    assert any(a['name'] == '音乐_雪夜' and a['frame'] == 0 for a in data['audio']), data['audio']
+    ev("""()=>{
+      if(!window.__origAudio)window.__origAudio=window.Audio;
+      window.__bgmAudios=[];
+      window.Audio=function(src){const a=new window.__origAudio(src);a.__src=String(src||'');window.__bgmAudios.push(a);return a;};
+      window.Audio.prototype=window.__origAudio.prototype;
+    }""")
+    try:
+        env = ev("""()=>{
+          const S=MW.S, Sound=MW.Sound, tl=S.tl;
+          const cues=(tl.cues||[]).filter(c=>c.id==='fx.bgm.fade');
+          const fin=cues.find(c=>c.params.mode==='in'), fout=cues.find(c=>c.params.mode==='out');
+          const was={sound:S.sound,playing:S.playing,time:S.time,volume:S.volume};
+          S.volume=1; S.sound=true; S.playing=true;
+          const volAt=(frame)=>{
+            S.time=frame; Sound.onSegment(MW.segAt(Math.min(frame,tl.totalFrames-1)));
+            const a=window.__bgmAudios.at(-1); return a?Number(a.volume):null;
+          };
+          const res={
+            in0:volAt(fin.start), inMid:volAt(fin.start+fin.frames/2), inAfter:volAt(fin.start+fin.frames+1),
+            outStart:volAt(fout.start+1), outMid:volAt(fout.start+fout.frames/2), outEnd:volAt(fout.start+fout.frames-1),
+          };
+          S.playing=was.playing; S.sound=was.sound; S.volume=was.volume; S.time=was.time;
+          MW.Sound.stopBgm(); MW.seekFrame(was.time,{select:false});
+          return res;
+        }""")
+        assert env['in0'] is not None and abs(env['in0']) < 0.02, env
+        assert abs(env['inMid'] - 0.45) < 0.08, env
+        assert abs(env['inAfter'] - 0.9) < 0.04, env
+        assert env['outStart'] > 0.8 and abs(env['outMid'] - 0.45) < 0.08 and env['outEnd'] < 0.06, env
+    finally:
+        ev("()=>{if(window.__origAudio){window.Audio=window.__origAudio;delete window.__origAudio;}delete window.__bgmAudios;}")
+    print('PASS 背景音乐淡入淡出：语法/中文映射/时间轴 cue/实时音量包络', flush=True)
+
+
+def test_video_asset_rename_and_superkey(page):
+    """普通模式视频页：改名并同步引用；超级键面板应用并同步现有引用/后续插入；抠像预览。"""
+    ev = page.evaluate
+    fresh(page)
+    ev("async()=>{await MW.setMode('normal');}")
+    page.wait_for_selector('#echoNormal')
+    page.wait_for_timeout(400)
+    page.locator('#echoNormal [data-open="media-Video"]').click()
+    page.wait_for_timeout(350)
+    ev("""async()=>{
+      const cv=document.createElement('canvas'),ctx=cv.getContext('2d');cv.width=96;cv.height=64;
+      const stream=cv.captureStream(10),rec=new MediaRecorder(stream,{mimeType:'video/webm'}),chunks=[];
+      rec.ondataavailable=e=>chunks.push(e.data);rec.start();
+      for(let i=0;i<5;i++){ctx.fillStyle='#00b140';ctx.fillRect(0,0,48,64);ctx.fillStyle='#e23a2e';ctx.fillRect(48,0,48,64);await new Promise(r=>setTimeout(r,110));}
+      await new Promise(r=>{rec.onstop=r;rec.stop()});stream.getTracks().forEach(t=>t.stop());
+      const file=new File(chunks,'短片.webm',{type:'video/webm'}),dt=new DataTransfer();dt.items.add(file);
+      const input=document.querySelector('#echoNormal [data-video-file]');input.files=dt.files;input.dispatchEvent(new Event('change'));
+    }""")
+    page.wait_for_selector('#echoNormal .en-video-card')
+    page.locator('#echoNormal .en-video-card').first.click()
+    page.wait_for_selector('#echoNormal #enVideoName')
+    bg = ev("""()=>{
+      const wrap=document.querySelector('.en-video-keyview');
+      const btns=[...document.querySelectorAll('button[data-video-bg]')];
+      const info=()=>({mode:wrap.dataset.videoBg,on:btns.filter(b=>b.classList.contains('on')).map(b=>b.dataset.videoBg)});
+      const before=info();
+      btns.find(b=>b.dataset.videoBg==='white').click();
+      const white={...info(),bg:getComputedStyle(wrap.querySelector('.en-video-preview')).backgroundColor};
+      btns.find(b=>b.dataset.videoBg==='black').click();
+      const black={...info(),bg:getComputedStyle(wrap.querySelector('.en-video-preview')).backgroundColor};
+      btns.find(b=>b.dataset.videoBg==='checker').click();
+      const checker={...info(),img:getComputedStyle(wrap.querySelector('.en-video-preview')).backgroundImage};
+      return {labels:btns.map(b=>b.textContent.trim()),before,white,black,checker,stored:localStorage.getItem('mw.video.previewBg')};
+    }""")
+    assert bg['labels'] == ['纯白底', '纯黑底', '棋盘透明格'], bg
+    assert bg['before']['mode'] == 'checker' and bg['before']['on'] == ['checker'], bg
+    assert bg['white']['mode'] == 'white' and bg['white']['on'] == ['white'] and bg['white']['bg'] == 'rgb(255, 255, 255)', bg
+    assert bg['black']['mode'] == 'black' and bg['black']['on'] == ['black'] and bg['black']['bg'] == 'rgb(0, 0, 0)', bg
+    assert bg['checker']['mode'] == 'checker' and 'gradient' in bg['checker']['img'], bg
+    assert bg['stored'] == 'checker', bg
+    meta = ev("""()=>({sel:MWEcho.state.videoSel,name:document.querySelector('#enVideoName').value,
+      key:document.querySelector('[data-video-key="key"]')?.value,apply:!!document.querySelector('[data-video-key-apply]'),
+      canvas:!!document.querySelector('canvas[data-video-keyed]')})""")
+    assert meta['sel'].startswith('@video/') and meta['key'] == 'none' and meta['apply'] and meta['canvas'], meta
+    old_path = meta['sel']
+    ev("""async(oldPath)=>{const d=MW.S.doc;
+      d.rgl='<fx:video.bg>:time=(0,30),src='+oldPath+',loop=1'+String.fromCharCode(10)+'[柳在宽]:测试';
+      await MW.compileNow();}""", old_path)
+    page.fill('#enVideoName', '开场视频')
+    page.locator('[data-video-rename]').click()
+    page.wait_for_function("()=>MWEcho.state.videoSel && MWEcho.state.videoSel.includes('开场视频')", timeout=10000)
+    page.wait_for_timeout(500)
+    rn = ev("()=>({sel:MWEcho.state.videoSel,name:document.querySelector('#enVideoName')?.value,line:MW.getLine(1)})")
+    assert rn['sel'] == '@video/开场视频.webm' and rn['name'] == '开场视频.webm', rn
+    assert 'src=@video/开场视频.webm' in rn['line'], rn
+    page.select_option('[data-video-key="key"]', 'green')
+    ev("""()=>{for(const [k,v] of [['tolerance','60'],['softness','18'],['spill','33']]){
+      const el=document.querySelector('[data-video-key="'+k+'"]');el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));}}""")
+    page.wait_for_timeout(220)
+    assert ev("document.querySelector('.en-video-keyview')?.classList.contains('is-keyed')") is True
+    page.locator('[data-video-key-apply]').click()
+    page.wait_for_function("()=>/key=green/.test(MW.getLine(1))", timeout=10000)
+    page.wait_for_timeout(450)
+    applied = ev("""()=>({line:MW.getLine(1),sk:MW.VideoLibrary.videos().find(v=>v.path===MWEcho.state.videoSel)?.superkey,
+      badge:document.querySelector('[data-video-key-badge]')?.textContent})""")
+    assert 'key=green' in applied['line'] and 'tolerance=60' in applied['line'] and 'spill=33' in applied['line'], applied
+    assert applied['sk'] and applied['sk']['key'] == 'green' and applied['sk']['tolerance'] == 60, applied
+    assert applied['badge'] == '已启用', applied
+    page.locator('[data-video-insert]').click()
+    page.wait_for_selector('#vdOk')
+    page.wait_for_timeout(250)
+    page.locator('#vdOk').click()
+    page.wait_for_timeout(1300)
+    lines = ev("MW.lines()")
+    assert any('src=@video/开场视频.webm' in line and 'key=green' in line and 'tolerance=60' in line for line in lines), lines
+    # 右键删除：菜单里有红色危险项；确认后磁盘文件删除，列表与缓存同步移除
+    page.locator('#echoNormal .en-video-card').first.click(button='right')
+    page.wait_for_selector('#ctxRoot .ctx-menu')
+    del_item = page.locator('#ctxRoot .ctx-item', has_text='删除视频')
+    assert del_item.count() == 1 and 'danger' in (del_item.get_attribute('class') or '')
+    del_item.click()
+    page.wait_for_selector('.native-dialog')
+    assert '磁盘' in page.locator('.native-dialog .nd-msg').inner_text()
+    page.locator('.native-dialog .btn.primary').click()
+    page.wait_for_function("()=>!document.querySelector('#echoNormal .en-video-card')", timeout=10000)
+    page.wait_for_timeout(350)
+    assert ev("()=>!MWEcho.state.videos.some(v=>v.name==='开场视频.webm') && !MW.VideoLibrary.videos().some(v=>v.name==='开场视频.webm')")
+    gone = ev("""async()=>{const r=await fetch('/api/asset?path='+encodeURIComponent('@video/开场视频.webm'));return r.status;}""")
+    assert gone == 404, gone
+    print('PASS 视频页改名同步引用 + 超级键面板/预览 + 现有引用与后续插入自动生效 + 右键删除文件', flush=True)
+
+
+def test_video_list_hides_exported_outputs(page, projects):
+    """媒体视频页只列用户导入/自备视频；离线出片生成的成片/黑白蒙版不进入列表。"""
+    ev = page.evaluate
+    fresh(page)
+    ev("async()=>{await MW.setMode('normal');}")
+    page.wait_for_selector('#echoNormal')
+    page.wait_for_timeout(300)
+    base = Path(projects)
+    (base / '.moworkshop' / 'videos').mkdir(parents=True, exist_ok=True)
+    (base / '.moworkshop' / 'videos' / '导入视频.mp4').write_bytes(b'imported-video')
+    (base / '成片').mkdir(exist_ok=True)
+    (base / '成片' / '黑白蒙版-7ac2aef92b78.mp4').write_bytes(b'exported')
+    (base / '成片' / '成片-7ac2aef92b78.mp4').write_bytes(b'exported')
+    (base / '成片' / '成片-7ac2aef92b78.alpha.mp4').write_bytes(b'exported')
+    (base / '成片-7ac2aef92b78.mp4').write_bytes(b'exported')
+    (base / '黑白蒙版-7ac2aef92b78.mp4').write_bytes(b'exported')
+    (base / '用户放入.mp4').write_bytes(b'user-video')
+    ev("""async()=>{
+      await MW.api.save('视频列表校验', MW.S.doc);
+      await MW.api.load('视频列表校验');
+    }""")
+    page.locator('#echoNormal [data-open="media-Video"]').click()
+    page.wait_for_timeout(350)
+    page.locator('#echoNormal [data-video-refresh]').click()
+    page.wait_for_function("()=>MWEcho.state.videos && MWEcho.state.videos.length >= 2", timeout=10000)
+    page.wait_for_timeout(250)
+    info = ev("""async()=>({
+      api:(await MW.api.perfVideos()).videos.map(v=>v.path),
+      cards:[...document.querySelectorAll('#echoNormal .en-video-card')].map(b=>b.dataset.videoCard),
+    })""")
+    paths = info['api']
+    assert '@video/导入视频.mp4' in paths and '@/用户放入.mp4' in paths, info
+    assert not any(('成片' in p or '黑白蒙版' in p) for p in paths), info
+    assert set(info['cards']) == set(paths), info
+    assert not any(('成片' in c or '黑白蒙版' in c) for c in info['cards']), info
+    print('PASS 视频媒体页隐藏成片/黑白蒙版等导出产物，只保留用户录入/导入的视频', flush=True)
+
+
 def script_fixture():
     rows = [f'# 行 {i+1}' for i in range(460)]
     rows[0] = rows[200] = ''
@@ -349,7 +546,7 @@ def check_script_interactions(page):
     page.evaluate("MW.emit('doc')");page.wait_for_timeout(300);match(201,'<wait>:30',top)
     key('Control+z');key('Control+z');match(201,'',top)
     key('Tab');key('End');key('Escape');match(201,'',top)
-    page.click('.rgl-rail [data-ract=tab]');page.get_by_role('option',name='切换背景',exact=True).click()
+    page.keyboard.press('Tab');page.get_by_role('option',name='切换背景',exact=True).click()
     match(201,'<background>:',top);key('Tab');key('Tab');match(201,'<background>:black',top)
     key('Alt+ArrowUp');match(200,'<background>:black',top)
     key('Alt+ArrowDown');match(201,'<background>:black',top)
@@ -359,7 +556,8 @@ def check_script_interactions(page):
     key('Control+y');match(201,'<background>:black',top)
     assert page.evaluate('''()=>{
       const buttons=Array.from(document.querySelectorAll('.rgl-rail button'));
-      return buttons.length===14 && buttons.some(b=>b.dataset.ract==="magic") && buttons.filter(b=>!b.tabIndex).length===1 &&
+      return buttons.length===11 && buttons.some(b=>b.dataset.ract==="magic") && buttons.filter(b=>!b.tabIndex).length===1 &&
+        !buttons.some(b=>['tab','synth','dub'].includes(b.dataset.ract)) &&
         buttons.every(b=>b.getAttribute('aria-label') && !b.textContent.trim() &&
           b.querySelector('svg')?.getBBox().width>0 && b.clientHeight>=26 && b.clientWidth>=28);
     }''')
@@ -375,7 +573,7 @@ def check_script_interactions(page):
     position(200);key('Control+f');page.fill('#rglFindQ','十分钟');key('Enter');key('Escape')
     assert state()['row']==199 and state()['focused'],state()
     assert page.evaluate("()=>{const t=document.querySelector('#rglInput');return t.value.slice(t.selectionStart,t.selectionEnd)}")== '十分钟'
-    print('PASS script: 460 rows, Tab/IME, focus, selection, scroll, history, redraw, line moves, find and 14 tools',flush=True)
+    print('PASS script: 460 rows, Tab/IME, focus, selection, scroll, history, redraw, line moves, find and 11 tools',flush=True)
 
 
 def test_script_interactions(page):
@@ -1504,11 +1702,19 @@ def test_xml_track_selection(page):
         page.locator('#expRun').click(); page.wait_for_timeout(180)
         assert ev('window.__exp.length') == 0, '未勾选任何轨道时不应发起导出'
         assert ev("document.querySelector('#expProgress').hidden") is True
+        assert page.locator('#expXmlSrt').count() == 1 and not page.locator('#expXmlSrt').is_checked()
+        assert '同时导出字幕 SRT' in page.locator('#expXmlOpts').inner_text()
         page.locator('#expXmlOpts [data-exp-track="bg"]').check()
         page.locator('#expRun').click()
         page.wait_for_function('()=>window.__exp.length===1', timeout=5000)
         call = ev('window.__exp[0]')
         assert call[1] == 'xml' and call[4] == ['bg'], call
+        # 勾选同时导出字幕：追加 srt 导出请求
+        page.locator('#expXmlSrt').check()
+        page.locator('#expRun').click()
+        page.wait_for_function('()=>window.__exp.length===3', timeout=5000)
+        extra = ev('window.__exp.slice(1)')
+        assert [x[1] for x in extra] == ['xml', 'srt'], extra
         ev("()=>MW.Dialogs.close()")
     finally:
         ev("()=>{if(window.__origExport)MW.api.exportDoc=window.__origExport;}")
@@ -1818,10 +2024,10 @@ def test_avg_shared_cards_and_interactions(page):
     for shared in ('定位剧本位置', '在下方插入台词', '给这行加效果', '创建副本'):
         assert any(shared in t for t in pro_labels) and any(shared in t for t in avg_labels), shared
     page.keyboard.press('Escape'); page.wait_for_timeout(120)
-    # 预览播放所选：从第 6 行开始
-    ev("()=>{MW.S.time=0;}")
+    # 预览播放所选：从第 6 行开始（用正常速度并等待进入第 6 行，避免高速播放跨到下一句造成时序抖动）
+    ev("()=>{MW.S.speed=1;MW.S.time=0;}")
     page.click('#avgInspector [data-avg-act="play-selected"]')
-    page.wait_for_timeout(180)
+    page.wait_for_function("()=>MW.S.playing && MW.segAt(MW.S.time)?.line===6", timeout=3000)
     st = ev("()=>{const s=MW.segAt(MW.S.time);return {playing:MW.S.playing,line:s?.line||0,preview:MW.AVG.state.preview.playing};}")
     assert st['playing'] and st['line'] == 6 and st['preview'], st
     ev("()=>MW.pause()"); page.wait_for_timeout(120)
@@ -1829,9 +2035,9 @@ def test_avg_shared_cards_and_interactions(page):
     page.locator('#avgBlocks .avg-blk[data-line="7"]').locator('.mw-card-text').click()
     page.wait_for_timeout(180)
     assert ev("()=>MW.AVG.state.selected.join(',')") == 'blk-7'
-    ev("()=>{MW.S.time=0;}")
+    ev("()=>{MW.S.speed=1;MW.S.time=0;}")
     ev("()=>document.querySelector('#avgPreviewPlay').click()")
-    page.wait_for_timeout(180)
+    page.wait_for_function("()=>MW.S.playing && MW.segAt(MW.S.time)?.line===7", timeout=3000)
     st2 = ev("()=>{const s=MW.segAt(MW.S.time);return {playing:MW.S.playing,line:s?.line||0};}")
     assert st2['playing'] and st2['line'] == 7, st2
     ev("()=>MW.pause()"); page.wait_for_timeout(120)
@@ -1964,17 +2170,32 @@ def test_inline_property_edit_and_audio_formats(page):
     inp3.press('Enter')
     page.wait_for_function("()=>MW.S.doc.media.includes('volume=80')", timeout=8000)
     page.wait_for_timeout(650)
-    # 点「选择」一次直接调用系统文件框（桩验证），返回路径也自动清洗引号/反斜杠
-    ev("""()=>{window.__pickCalls=0;window.__origDialogPick=MW.api.dialogPick;
-      MW.api.dialogPick=async()=>{window.__pickCalls++;return {ok:true,cancelled:false,path:'"E:\\\\素材\\\\新音效.flac"',paths:['"E:\\\\素材\\\\新音效.flac"']};};}""")
+    # 点「选择」打开内置资源管理器（秒开），选真实文件后路径自动清洗反斜杠
+    with tempfile.TemporaryDirectory(prefix='pick-', dir=TMP) as pick_root:
+        picked = Path(pick_root) / '新音效.flac'
+        picked.write_bytes(b'fLaC' + b'\x00' * 32)
+        page.click('#enProps [data-edit="pickFile:filepath"]')
+        page.wait_for_selector('.fx-explorer')
+        assert not ev("()=>!!document.querySelector('#nativeDialogRoot .native-dialog')")
+        page.fill('[data-fx-path]', str(picked))
+        page.press('[data-fx-path]', 'Enter')
+        page.wait_for_selector('.fx-row:has-text("新音效.flac")')
+        page.locator('.fx-row', has_text='新音效.flac').click()
+        page.click('[data-fx-ok]')
+        want_pick = str(picked).replace('\\', '/')
+        page.wait_for_function("(p)=>MW.S.doc.media.includes(p)", arg=want_pick, timeout=8000)
+        assert want_pick in ev("()=>MW.S.doc.media") and '\\' not in ev("()=>MW.S.doc.media")
+        assert not ev("()=>!!document.querySelector('#nativeDialogRoot .native-dialog')")
+        assert not ev("()=>!!document.querySelector('#enPathInput')"), '不应再弹旧的路径输入弹窗'
+    # 兼容：调用方返回带引号/反斜杠路径时仍自动清洗
+    ev("""()=>{window.__pickCalls=0;window.__origExplorerPick=MW.FileExplorer.pickFiles;
+      MW.FileExplorer.pickFiles=async()=>{window.__pickCalls++;return ['"E:\\\\素材\\\\新音效.flac"'];};}""")
     try:
         page.click('#enProps [data-edit="pickFile:filepath"]')
         page.wait_for_function("()=>MW.S.doc.media.includes('E:/素材/新音效.flac')", timeout=8000)
-        assert ev("()=>window.__pickCalls") == 1, '点击选择应只弹一次系统文件框'
-        assert not ev("()=>!!document.querySelector('#nativeDialogRoot .native-dialog')")
-        assert not ev("()=>!!document.querySelector('#enPathInput')"), '不应再弹旧的路径输入弹窗'
+        assert ev("()=>window.__pickCalls") == 1, '点击选择应只调用一次选择器'
     finally:
-        ev("()=>{if(window.__origDialogPick)MW.api.dialogPick=window.__origDialogPick;}")
+        ev("()=>{if(window.__origExplorerPick)MW.FileExplorer.pickFiles=window.__origExplorerPick;}")
     # 音频批量新增接受主流格式
     page.locator('#echoNormal footer.en-actions [data-newmedia="Audio"]').click(button='right')
     page.wait_for_selector('#batchFiles')
@@ -1983,6 +2204,231 @@ def test_inline_property_edit_and_audio_formats(page):
         assert '.' + ext in accept, (ext, accept)
     ev("()=>MW.Dialogs.close()")
     print('PASS 属性行内编辑：路径/媒体名/数值免弹窗 + 引号反斜杠路径清洗 + 选择直开文件框 + 音频格式白名单', flush=True)
+
+
+def test_media_toolbar_filter_controls(page):
+    """媒体工具条精简 + 类型筛选下拉：去掉隐藏异常名/正则/清除，音频/立绘/字体等按素材类型筛选。"""
+    ev = page.evaluate
+    media = "\n".join([
+        "音效A = Audio(filepath='@/a.wav')",
+        "音乐B = BGM(filepath='@/b.wav')",
+        "立绘C = Animation(filepath='@/c.png')",
+        "精灵D = Sprite(filepath='@/d.png')",
+        "字体E = Text(fontfile='@/e.ttf')",
+        "描边F = StrokeText(fontfile='@/f.ttf')",
+    ])
+    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\nA\tdefault\tNA\tNA\tNA\t0\t0"
+    fresh(page, media=media, chars=chars)
+    ev("async()=>{await MW.setMode('normal');await MWEcho.reload();MWEcho.open({id:'media-Audio',kind:'media',type:'Audio'});}")
+    page.wait_for_selector('#enFilter')
+    bar = ev("""()=>({normal:!!document.querySelector('#enNormal'),regex:!!document.querySelector('#enRegex'),
+      clear:!!document.querySelector('[data-act="searchClear"]'),
+      text:document.querySelector('.en-toolbar')?.innerText||'',
+      opts:[...document.querySelectorAll('#enFilter option')].map(o=>[o.value,o.textContent])})""")
+    assert not bar['normal'] and not bar['regex'] and not bar['clear'], bar
+    assert '隐藏异常名' not in bar['text'] and '正则' not in bar['text'] and '清除' not in bar['text'], bar
+    assert bar['opts'] == [['', '全部'], ['BGM', '背景音乐'], ['Audio', '音频']], bar['opts']
+    def titles():
+        return ev("()=>[...document.querySelectorAll('#echoNormal .en-card-title')].map(x=>x.textContent)")
+    assert set(titles()) == {'音效A', '音乐B'}, titles()
+    page.select_option('#enFilter', 'BGM'); page.wait_for_timeout(140)
+    assert titles() == ['音乐B'], titles()
+    page.select_option('#enFilter', 'Audio'); page.wait_for_timeout(140)
+    assert titles() == ['音效A'], titles()
+    ev("()=>MWEcho.open({id:'media-Animation',kind:'media',type:'Animation'})"); page.wait_for_timeout(200)
+    opts = ev("()=>[...document.querySelectorAll('#enFilter option')].map(o=>[o.value,o.textContent])")
+    assert opts == [['', '全部'], ['Animation', '立绘'], ['Sprite', '精灵'], ['GroupedAnimation', '组合立绘'], ['BuiltInAnimation', '内置动画']], opts
+    page.select_option('#enFilter', 'Sprite'); page.wait_for_timeout(160)
+    assert titles() == ['精灵D'], titles()
+    ev("()=>MWEcho.open({id:'media-Text',kind:'media',type:'Text'})"); page.wait_for_timeout(200)
+    opts = ev("()=>[...document.querySelectorAll('#enFilter option')].map(o=>[o.value,o.textContent])")
+    assert opts == [['', '全部'], ['Text', '字体'], ['StrokeText', '描边字体'], ['RichText', '富文本'], ['HPLabel', '血条标签']], opts
+    page.select_option('#enFilter', 'StrokeText'); page.wait_for_timeout(160)
+    assert titles() == ['描边F'], titles()
+    print('PASS 媒体工具条精简 + 下拉按素材类型筛选（背景音乐/音频/立绘/精灵/字体等）', flush=True)
+
+
+def test_builtin_file_explorer(page):
+    """内置素材资源管理器：秒开、类型过滤、图片/音频预览、搜索、多选、文件夹导航、错误路径、键盘、系统框回退、Tauri 进程内优先。"""
+    ev = page.evaluate
+    norm = lambda s: str(s).replace('\\', '/')
+    with tempfile.TemporaryDirectory(prefix='explorer-', dir=TMP) as root:
+        rootp = Path(root)
+        sub = rootp / '子目录'
+        sub.mkdir()
+        png = (ROOT / 'frontend' / 'assets' / 'echo' / 'canvas.png').read_bytes()
+        (rootp / 'fx-a.png').write_bytes(png)
+        (rootp / 'fx-b.png').write_bytes(png)
+        (rootp / 'fx-tone.wav').write_bytes(b'RIFF\x00\x00\x00\x00WAVEfmt ')
+        (rootp / 'fx-note.txt').write_text('note', 'utf-8')
+        (sub / 'fx-c.png').write_bytes(png)
+        ev("async()=>{await MW.replaceProject(()=>MW.api.sample());await MW.setMode('normal');}")
+        idle(page)
+        ms = ev("""async (dir)=>{
+          const t=performance.now();
+          window.__fxPick = MW.native.pickFiles('image', true, {title:'选择图片测试', initialDir:dir});
+          window.__fxPick.then(v=>window.__fxResult=v, e=>window.__fxError=String(e));
+          await new Promise(res=>{const c=()=>document.querySelector('.fx-explorer')?res():setTimeout(c,1);c();});
+          return performance.now()-t;
+        }""", str(rootp))
+        assert ms < 150, f'内置资源管理器应秒开，实际 {ms:.1f} ms'
+        page.wait_for_function("(p)=>{const el=document.querySelector('[data-fx-path]');return el && el.value.split(String.fromCharCode(92)).join('/')===p && !document.querySelector('.fx-explorer.is-loading')}", arg=norm(rootp))
+        names = page.locator('.fx-row .fx-filename').all_text_contents()
+        assert names == ['子目录', 'fx-a.png', 'fx-b.png'], names
+        # 图片预览
+        page.locator('.fx-row', has_text='fx-a.png').click()
+        page.wait_for_selector('.fx-pv-media img')
+        assert (page.get_attribute('.fx-pv-media img', 'src') or '').startswith('data:image/png;base64,')
+        assert (page.text_content('[data-fx-count]') or '').strip() == '已选：fx-a.png'
+        # 显示其他文件
+        assert page.is_visible('[data-fx-showall]')
+        page.check('[data-fx-showall]')
+        all_names = page.locator('.fx-row .fx-filename').all_text_contents()
+        assert set(all_names) == {'子目录', 'fx-a.png', 'fx-b.png', 'fx-tone.wav', 'fx-note.txt'}, all_names
+        page.uncheck('[data-fx-showall]')
+        # 搜索筛选
+        page.fill('[data-fx-search]', 'b.png')
+        page.wait_for_timeout(150)
+        assert page.locator('.fx-row .fx-filename').all_text_contents() == ['fx-b.png']
+        page.fill('[data-fx-search]', '')
+        page.wait_for_timeout(150)
+        # 双击文件夹进入 + 上一级
+        page.locator('.fx-row', has_text='子目录').dblclick()
+        page.wait_for_function("()=>document.querySelector('[data-fx-path]').value.split(String.fromCharCode(92)).join('/').endsWith('/子目录')")
+        page.wait_for_selector('.fx-row:has-text("fx-c.png")')
+        page.click('[data-fx-up]')
+        page.wait_for_function("(p)=>document.querySelector('[data-fx-path]').value.split(String.fromCharCode(92)).join('/')===p", arg=norm(rootp))
+        # 错误路径：状态提示且保留原列表
+        page.fill('[data-fx-path]', str(rootp / '不存在的目录-xyz'))
+        page.press('[data-fx-path]', 'Enter')
+        page.wait_for_function("()=>{const s=document.querySelector('[data-fx-status]');return s && (s.textContent.includes('无法打开文件夹') || s.textContent.includes('找不到文件夹'));}")
+        assert page.locator('.fx-row .fx-filename').all_text_contents() == ['子目录', 'fx-a.png', 'fx-b.png']
+        assert norm(page.input_value('[data-fx-path]')) == norm(rootp)
+        # 多选 checkbox + 确认
+        page.locator('.fx-row', has_text='fx-a.png').locator('input[type=checkbox]').check()
+        page.locator('.fx-row', has_text='fx-b.png').locator('input[type=checkbox]').check()
+        assert '已选 2 个文件' in (page.text_content('[data-fx-count]') or '')
+        assert (page.text_content('[data-fx-ok]') or '').strip() == '选择 2 个'
+        page.click('[data-fx-ok]')
+        page.wait_for_function("()=>Array.isArray(window.__fxResult)")
+        res = [norm(p) for p in ev("()=>window.__fxResult")]
+        assert res == [norm(rootp / 'fx-a.png'), norm(rootp / 'fx-b.png')], res
+        # 音频筛选 + 音频预览 + Esc 取消
+        ev("""async (dir)=>{
+          window.__fxPick2 = MW.native.pickFiles('audio', true, {title:'选择音频', initialDir:dir});
+          window.__fxPick2.then(v=>window.__fxResult2=v);
+        }""", str(rootp))
+        page.wait_for_selector('.fx-explorer')
+        page.wait_for_selector('.fx-row:has-text("fx-tone.wav")')
+        assert page.locator('.fx-row .fx-filename').all_text_contents() == ['子目录', 'fx-tone.wav']
+        page.locator('.fx-row', has_text='fx-tone.wav').click()
+        page.wait_for_selector('.fx-pv-audio')
+        assert (page.get_attribute('.fx-pv-audio', 'src') or '').startswith('data:audio/wav;base64,')
+        page.keyboard.press('Escape')
+        page.wait_for_function("()=>Array.isArray(window.__fxResult2)")
+        assert ev("()=>window.__fxResult2") == []
+        # 键盘：方向键移动 + Enter 确认
+        ev("""async (dir)=>{
+          window.__fxPick3 = MW.native.pickFiles('image', false, {title:'选择图片', initialDir:dir});
+          window.__fxPick3.then(v=>window.__fxResult3=v);
+        }""", str(rootp))
+        page.wait_for_selector('.fx-row')
+        page.keyboard.press('ArrowDown')
+        page.keyboard.press('ArrowDown')
+        page.keyboard.press('Enter')
+        page.wait_for_function("()=>Array.isArray(window.__fxResult3)")
+        res3 = [norm(p) for p in ev("()=>window.__fxResult3")]
+        assert res3 == [norm(rootp / 'fx-a.png')], res3
+        # 内置窗口里的「系统选择框」按钮回退到浏览器原生链路（这里用桩验证）
+        ev("""(dir)=>{window.__fxDlgCalls=0;window.__fxOrigDlg=MW.api.dialogPick;
+          MW.api.dialogPick=async()=>{window.__fxDlgCalls++;return {ok:true,cancelled:false,path:'E:/素材/外选.png',paths:['E:/素材/外选.png']};};
+          window.__fxPick4 = MW.native.pickFiles('image', false, {title:'系统框测试', initialDir:dir});
+          window.__fxPick4.then(v=>window.__fxResult4=v);
+        }""", str(rootp))
+        page.wait_for_selector('[data-fx-system]')
+        page.click('[data-fx-system]')
+        page.wait_for_function("()=>Array.isArray(window.__fxResult4)")
+        assert ev("()=>window.__fxDlgCalls") == 1
+        res4 = [norm(p) for p in ev("()=>window.__fxResult4")]
+        assert res4 == ['E:/素材/外选.png'], res4
+        ev("()=>{if(window.__fxOrigDlg)MW.api.dialogPick=window.__fxOrigDlg;}")
+        # Tauri 进程内原生优先：不再调用 /api/dialog/pick
+        native = ev("""async (dir)=>{
+          window.__tauriCalls=[];
+          window.__TAURI_INTERNALS__={invoke:async(cmd,args)=>{window.__tauriCalls.push({cmd,args});return ['E:/tauri/x.png'];}};
+          try { return await MW.native.pickFilesNative('image', false, {title:'原生', filter:'图片 (*.png)|*.png|所有文件 (*.*)|*.*', initialDir:dir}); }
+          finally { delete window.__TAURI_INTERNALS__; }
+        }""", str(rootp))
+        assert native == ['E:/tauri/x.png'], native
+        calls = ev("()=>window.__tauriCalls")
+        assert len(calls) == 1 and calls[0]['cmd'] == 'pick_files', calls
+        args = calls[0]['args']
+        assert args['kind'] == 'image' and args['multiple'] is False and args['title'] == '原生'
+        assert norm(args['initialDir']) == norm(rootp) and 'initial_dir' not in args, args
+    print('PASS 内置素材资源管理器：秒开/类型过滤/预览/搜索/多选/文件夹/错误路径/键盘/Esc/系统框回退/Tauri 进程内优先', flush=True)
+
+
+def test_drag_import_media_validation(page):
+    """从资源管理器拖入文件：按当前媒体库分类严格校验格式并直接入库，塞错格式给出警告。"""
+    ev = page.evaluate
+    ev("async()=>{await MW.replaceProject(()=>MW.api.sample()); await MW.setMode('normal');}")
+    idle(page)
+    ev("""()=>{
+      window.__mkDropFile = (spec) => {
+        const bin = atob(spec.b64); const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new File([bytes], spec.name, { type: spec.type || '' });
+      };
+      window.__dragFile = (specs, type) => {
+        const dt = new DataTransfer();
+        specs.forEach((s) => dt.items.add(window.__mkDropFile(s)));
+        const target = document.querySelector('#echoNormal') || document.body;
+        const ev = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt });
+        target.dispatchEvent(ev);
+        return { prevented: ev.defaultPrevented };
+      };
+    }""")
+    WAV = 'UklGRgAAAABXQVZFAAAAAA=='
+    PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'
+    # 音频页：拖入 wav 直接新增 Audio 素材，悬停提示列出允许格式
+    page.locator('[data-open="media-Audio"]').first.click()
+    page.wait_for_timeout(200)
+    r = ev("specs=>window.__dragFile(specs,'dragover')", [{'name': '拖入音效.wav', 'b64': WAV, 'type': 'audio/wav'}])
+    assert r['prevented']
+    hint = ev("()=>{const e=document.querySelector('#mwFileDropHint');return e?{t:e.querySelector('[data-hint-title]').textContent,s:e.querySelector('[data-hint-sub]').textContent}:null;}")
+    assert hint and '音效' in hint['t'] and '.mp3' in hint['s'], hint
+    ev("specs=>window.__dragFile(specs,'drop')", [{'name': '拖入音效.wav', 'b64': WAV, 'type': 'audio/wav'}])
+    page.wait_for_function("()=>MWEcho.state.media.some(m=>m.name==='拖入音效'&&m.type==='Audio'&&String(m.args.filepath).includes('拖入音效'))", timeout=8000)
+    idle(page)
+    # 音频页拖入图片：警告 + 不入库
+    ev("()=>{document.querySelector('#toastRoot').innerHTML='';}")
+    before = ev("()=>MWEcho.state.media.length")
+    ev("specs=>window.__dragFile(specs,'drop')", [{'name': '错图.png', 'b64': PNG, 'type': 'image/png'}])
+    page.wait_for_function("()=>document.querySelector('#toastRoot').innerText.includes('格式不匹配')", timeout=4000)
+    assert '只接受' in page.locator('#toastRoot').inner_text()
+    assert ev("()=>MWEcho.state.media.length") == before
+    # 立绘页：拖入图片新增 Animation；拖入音频被拒绝并警告
+    page.locator('[data-open="media-Animation"]').first.click()
+    page.wait_for_timeout(200)
+    ev("specs=>window.__dragFile(specs,'drop')", [{'name': '拖入立绘.png', 'b64': PNG, 'type': 'image/png'}])
+    page.wait_for_function("()=>MWEcho.state.media.some(m=>m.name==='拖入立绘'&&m.type==='Animation')", timeout=8000)
+    idle(page)
+    ev("()=>{document.querySelector('#toastRoot').innerHTML='';}")
+    before = ev("()=>MWEcho.state.media.length")
+    ev("specs=>window.__dragFile(specs,'drop')", [{'name': '错音.wav', 'b64': WAV, 'type': 'audio/wav'}])
+    page.wait_for_function("()=>document.querySelector('#toastRoot').innerText.includes('格式不匹配')", timeout=4000)
+    assert '只接受' in page.locator('#toastRoot').inner_text() and ev("()=>MWEcho.state.media.length") == before
+    # 位置分类不收文件；非媒体页签提示先切到媒体库分类
+    page.locator('[data-open="media-Pos"]').first.click()
+    page.wait_for_timeout(200)
+    ev("specs=>window.__dragFile(specs,'drop')", [{'name': '无处放.png', 'b64': PNG, 'type': 'image/png'}])
+    page.wait_for_function("()=>document.querySelector('#toastRoot').innerText.includes('位置类素材')", timeout=4000)
+    page.locator('[data-open^="script-"]').first.click()
+    page.wait_for_timeout(200)
+    ev("()=>{document.querySelector('#toastRoot').innerHTML='';}")
+    ev("specs=>window.__dragFile(specs,'drop')", [{'name': '无处放.png', 'b64': PNG, 'type': 'image/png'}])
+    page.wait_for_function("()=>document.querySelector('#toastRoot').innerText.includes('媒体库')", timeout=4000)
+    print('PASS 拖入文件：按媒体库分类校验格式直接入库（音频/立绘/位置/非媒体页），格式不符给出警告', flush=True)
 
 
 def test_sound_syntax_multilang_and_tab(page):
@@ -2295,6 +2741,177 @@ def test_pro_template_controls_and_slot_bindings(page):
     print('PASS 演出台：schemaVersion2 稳定编号 + 外部控制多属性联动 + 区域 + 素材槽当前差分/常驻对象', flush=True)
 
 
+def test_builtin_story_presets_and_templates(page):
+    """内置预设/模板：参考播放器参数条目可见、可渲染、可套用、不可删除，且不出现第三方项目名称。"""
+    ev = page.evaluate
+    rgl = "\n".join([
+        '<background>:bg_street',
+        '[柳在宽.default]:第一句用于套用内置演出模板。',
+        '',
+    ])
+    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tliu-normal\tNA\tNA\t0\t0"
+    fresh(page, rgl=rgl, chars=chars)
+    ev("async()=>{MW.S.doc.portraits={柳在宽:{default:'liu-normal'}};await MW.compileNow();MW.selectLine(2,{seek:false});}")
+    idle(page)
+    cat = ev("""async()=>{
+      const r=await MW.api.perfCatalog();
+      return {items:r.items.map(i=>({id:i.id,kind:i.kind,name:i.name,source:i.source||'',builtIn:!!i.builtIn,effectId:i.effectId,params:i.params,line:i.line}))};
+    }""")
+    presets = [i for i in cat['items'] if i['builtIn'] and i['kind'] == 'preset']
+    templates = [i for i in cat['items'] if i['builtIn'] and i['kind'] == 'template']
+    assert len(presets) >= 30 and len(templates) >= 8, (len(presets), len(templates))
+    assert {i['source'] for i in presets} == {'builtin'}, {i['source'] for i in presets}
+    assert {i['source'] for i in templates} == {'builtin'}, {i['source'] for i in templates}
+    assert all(p['id'].startswith(('preset.a.', 'preset.b.')) for p in presets)
+    assert all(t['id'].startswith(('template.a.', 'template.b.')) for t in templates)
+    blob = json.dumps(cat, ensure_ascii=False)
+    assert not any(bad in blob for bad in ('Story'+'Lite', 'Terra'+'Story', 'terra'+'story', 'Story'+'LitePlayer')), '内置目录不应出现第三方项目名称'
+    for p in presets:
+        line = ev("async(p)=>{const r=await MW.api.perfRender(p.effectId,p.params);return r.line;}", p)
+        assert line and line.startswith('<fx:'), (p['id'], line)
+    for t in templates:
+        info = ev("""line=>{try{const d=MW.SceneEngine.decode(line);return {n:d.n,layers:d.layers.length,missing:d.layers.filter(l=>!l.uid||!l.keys?.length).length};}catch(e){return {err:String(e&&e.message||e)}}}""", t['line'])
+        assert 'err' not in info and info['layers'] >= 1 and info['missing'] == 0, (t['id'], info)
+        render_err = ev("""line=>{try{const E=MW.SceneEngine,d=E.decode(line),c=document.createElement('canvas');c.width=320;c.height=180;E.render(c.getContext('2d'),d,Math.floor(d.n/2),false,'内置测试');return '';}catch(e){return String(e&&e.message||e);}}""", t['line'])
+        assert render_err == '', (t['id'], render_err)
+        zh = ev("line=>MW.CommandZh.show(line)", t['line'])
+        assert zh.startswith('<演出模板>'), (t['id'], zh[:80])
+
+    # 演出台：预设库显示内置预设、不能删除、点用能插入剧本
+    ev("async()=>{await MW.setMode('stage');}")
+    page.wait_for_function("()=>MW.Composer.active", timeout=8000)
+    ev("async()=>{await MW.Composer.quick();}")
+    page.wait_for_function("()=>MW.Perf.catalog && document.querySelector('#perfLib [data-pf-libtab=effects]')", timeout=10000)
+    # 左侧栏目页签：我的预设 / 我的指令（原下栏已移入左栏）；内置条目只读
+    assert page.locator('#perfMine').count() == 0, '旧下栏 #perfMine 应已移除'
+    page.locator('#perfLib [data-pf-libtab="presets"]').click()
+    page.wait_for_selector('#perfLib .pf-saved[data-builtin="1"]')
+    assert page.locator('#perfLib .pf-saved[data-builtin="1"]').count() >= 30
+    assert page.locator('#perfLib .pf-saved[data-builtin="1"] [data-pf-del]').count() == 0
+    left_text = page.locator('#perfLib').inner_text()
+    assert not any(bad in left_text for bad in ('Terra'+'Story', 'Story'+'Lite', 'terra'+'story')), '界面不应出现第三方项目名称'
+    page.locator('#perfLib [data-pf-libtab="commands"]').click()
+    page.wait_for_selector('#perfLib .pf-saved-actions [data-pf-act="import"]')
+    page.locator('#perfLib [data-pf-libtab="effects"]').click()
+    page.locator('#perfLib [data-pf-group=preset]').click()
+    page.wait_for_selector('#perfLib [data-pf-pick^="preset:"]')
+    assert page.locator('#perfLib .pf-item').count() >= 30
+    page.locator('#perfLib [data-pf-pick="preset:preset.a.grayscale"]').click()
+    page.wait_for_function("()=>MW.lines().some(l=>l.includes('<fx:fx.mono>'))", timeout=8000)
+    idle(page)
+    # 右栏“这段里已有的演出”粉框区块已删除；底部换成“本句时间轴与轨道预览”
+    assert '这段里已有的演出' not in page.locator('#perfParams').inner_text()
+    assert page.locator('#perfMini .pf-mini-head').count() == 1
+    assert page.locator('#perfMini .pf-mini-clip.fx').count() >= 1
+    ev("()=>MW.Perf.exit()")
+
+    # 清除试用插入的特效行，回到干净剧本后测试模板套用
+    ev("""async()=>{const lines=MW.lines().filter(l=>!l.startsWith('<fx:'));await MW.mutateScript(a=>{a.splice(0,a.length,...lines);return a;},'测试清理');}""")
+    idle(page)
+    ev("()=>{MW.selectLine(2,{seek:false});}")
+    ev("async()=>{await MW.Composer.enter();}")
+    page.wait_for_function("()=>MW.Composer.active && document.querySelector('#composer [data-cm=\"tab:我的模板\"]')", timeout=10000)
+    page.locator('#composer [data-cm="tab:我的模板"]').click()
+    page.wait_for_selector('#cmLibrary .cm-saved.builtin')
+    assert page.locator('#cmLibrary .cm-saved.builtin').count() >= 8
+    assert page.locator('#cmLibrary .cm-saved.builtin [data-cm^="delete:"]').count() == 0
+    assert '内置模板' in page.locator('#cmLibrary').inner_text()
+    row = page.locator('#cmLibrary .cm-saved.builtin', has_text='立绘右跌')
+    assert row.count() == 1
+    row.locator('[data-cm^="open:"]').click()
+    page.wait_for_function("()=>MW.Composer.doc && MW.Composer.doc.layers.some(l=>l.type==='角色')", timeout=8000)
+    binds = ev("()=>MW.Composer.doc.layers.map(l=>[l.type,l.extra&&l.extra['素材绑定']])")
+    assert ['场景', 'background'] in binds and ['角色', 'current_diff'] in binds, binds
+    page.locator('#composer [data-cm="apply"]').click()
+    page.wait_for_function("()=>MW.lines().some(l=>l.startsWith('<compose>') && l.includes('立绘右跌'))", timeout=12000)
+    page.wait_for_timeout(500)
+    idle(page)
+    applied = ev("()=>({rgl:MW.S.doc.rgl,compileError:MW.S.ui.compileError,lines:MW.lines().filter(l=>l.startsWith('<compose>:'))})")
+    assert applied['compileError'] is None and len(applied['lines']) == 1, applied
+    decoded = ev("line=>{const d=MW.SceneEngine.decode(line);return d.layers.map(l=>({type:l.type,src:l.src,bind:l.extra&&l.extra['素材绑定']}));}", applied['lines'][0])
+    assert any(l['type'] == '角色' and l['src'] for l in decoded), decoded
+    ev("()=>MW.Composer.exit()")
+    print('PASS 内置预设/模板（参考播放器参数转化）：可搜索/渲染/套用/不可删除', flush=True)
+
+
+def test_perf_mini_timeline_drag(page):
+    """演出台底部的本句时间轴：拖动演出条可把演出改到本句任意帧（写回 <at>）。"""
+    ev = page.evaluate
+    rgl = "\n".join(['<background>:bg_street', '[柳在宽.default]:这一句很长，用来给演出条留出足够的时间轴拖动空间。', ''])
+    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tliu-normal\tNA\tNA\t0\t0"
+    fresh(page, rgl=rgl, chars=chars)
+    ev("""async()=>{
+      MW.S.doc.overrides.lines['2']={duration:180};
+      await MW.compileNow();
+      MW.selectLine(2,{seek:false});
+      await MW.setMode('stage');
+    }""")
+    page.wait_for_function("()=>MW.Composer.active", timeout=8000)
+    ev("async()=>{await MW.Composer.quick();}")
+    page.wait_for_function("()=>MW.Perf.catalog && document.querySelector('#perfLib [data-pf-group=act]')", timeout=10000)
+    page.locator('#perfLib [data-pf-group=act]').click()
+    page.wait_for_selector('#perfLib [data-pf-pick="fx:act.sway"]')
+    page.locator('#perfLib [data-pf-pick="fx:act.sway"]').click()
+    page.wait_for_function("()=>MW.lines().some(l=>l.includes('<fx:act.sway>'))", timeout=8000)
+    idle(page)
+    page.wait_for_selector('#perfMini .pf-mini-clip.fx')
+    before = ev("""()=>{const line=MW.lines().findIndex(l=>l.includes('<fx:act.sway>'))+1;const st=MW.stmtOfLine(line);return {line,st:st&&{start:st.start,frames:st.frames,advances:st.advances},left:document.querySelector('#perfMini .pf-mini-clip.fx').style.left};}""")
+    clip = page.locator('#perfMini .pf-mini-clip.fx').first
+    track = page.locator('#perfMini .pf-mini-track[data-pf-mt-lane="fx"]')
+    cb, tb = clip.bounding_box(), track.bounding_box()
+    assert cb and tb and tb['width'] > 100, (cb, tb)
+    page.mouse.move(cb['x'] + cb['width'] / 2, cb['y'] + cb['height'] / 2)
+    page.mouse.down()
+    page.mouse.move(cb['x'] + cb['width'] / 2 + tb['width'] * 0.25, cb['y'] + cb['height'] / 2, steps=10)
+    page.mouse.up()
+    page.wait_for_function("()=>{const ls=MW.lines();const i=ls.findIndex(l=>l.includes('<fx:act.sway>'));return i>0&&ls[i-1].startsWith('<at>:time=(');}", timeout=10000)
+    idle(page)
+    after = ev("""()=>{const ls=MW.lines();const line=ls.findIndex(l=>l.includes('<fx:act.sway>'))+1;const at=ls[line-2];const st=MW.stmtOfLine(line);const anchorLine=ls.findIndex(l=>l.startsWith('[柳在宽'))+1;const anchor=MW.stmtOfLine(anchorLine);return {line,at,st:st&&{start:st.start,frames:st.frames,advances:st.advances},anchor:anchor&&{start:anchor.start,frames:anchor.frames},left:document.querySelector('#perfMini .pf-mini-clip.fx')?.style.left};}""")
+    delta = after['st']['start'] - after['anchor']['start']
+    assert after['at'].startswith('<at>:time=(') and 20 <= delta <= 150, (before, after)
+    assert after['st']['frames'] == before['st']['frames'] and after['st']['advances'] is False, (before, after)
+    assert after['anchor']['frames'] == 180 and after['anchor']['start'] == 0, after
+    assert after['left'] and after['left'] != before['left'], (before, after)
+    assert page.locator('#perfParams').inner_text().find('左右摇摆') >= 0, '拖动后仍应停留在该演出参数'
+    ev("()=>MW.Perf.exit()")
+    print('PASS 演出台本句时间轴：拖动演出条写回 <at> 精确开始帧、不改时长与台词', flush=True)
+
+
+def test_script_progress_bar_and_tlhead_scrollbar(page):
+    """播放/定位时当前剧本卡片底部显示进度条；专业时间轴顶部工具栏不出现占位滚动条。"""
+    ev = page.evaluate
+    rgl = "\n".join([
+        '<background>:bg_street',
+        '[柳在宽.default]:第一句剧本卡片进度条测试台词，长度足够撑满这一句的时间。',
+        '[柳在宽.default]:第二句剧本卡片进度条测试台词，长度也足够撑满这一句的时间。',
+        '[柳在宽.default]:第三句剧本卡片进度条测试台词，长度同样足够撑满这一句的时间。',
+        '',
+    ])
+    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tliu-normal\tNA\tNA\t0\t0"
+    fresh(page, rgl=rgl, chars=chars)
+    ev("""async()=>{
+      for(const n of ['2','3','4']) MW.S.doc.overrides.lines[n]={duration:90};
+      await MW.compileNow();
+      await MW.setMode('pro');
+      MW.S.ui.dock='script';
+      MW.selectLine(2,{seek:false});
+    }""")
+    idle(page)
+    page.wait_for_selector('#scriptList .srow[data-line="2"] .srow-progress', state='attached')
+    head = ev("""()=>{const h=document.querySelector('.tl-head'),r=h.getBoundingClientRect(),fit=document.querySelector('#tlFit')?.getBoundingClientRect();const cs=getComputedStyle(h);return {scrollbarWidth:cs.scrollbarWidth,overflowY:cs.overflowY,sw:h.scrollWidth,cw:h.clientWidth,fitRight:fit?.right,headRight:r.right};}""")
+    assert head['overflowY'] == 'hidden' and head['scrollbarWidth'] == 'none', head
+    assert head['fitRight'] is None or head['fitRight'] <= head['headRight'] + 1, head
+    ev("()=>{MW.seekFrame(45,{select:false});MW.emit('tick');}")
+    page.wait_for_timeout(120)
+    p1 = ev("""()=>{const rows=[...document.querySelectorAll('#scriptList .srow')];const row=rows.find(r=>r.dataset.line==='2');const bar=row?.querySelector('.srow-progress');const other=rows.filter(r=>r.dataset.line!=='2'&&r.querySelector('.srow-progress:not([hidden])')).map(r=>r.dataset.line);return {hidden:bar?.hidden,width:bar?.querySelector('i')?.style.width,cls:row?.classList.contains('is-progress'),other};}""")
+    assert p1['hidden'] is False and p1['cls'] is True and abs(float((p1['width'] or '0').rstrip('%')) - 50) < 0.1 and p1['other'] == [], p1
+    ev("()=>{MW.seekFrame(135,{select:false});MW.emit('tick');}")
+    page.wait_for_timeout(120)
+    p2 = ev("""()=>{const rows=[...document.querySelectorAll('#scriptList .srow')];const row=rows.find(r=>r.dataset.line==='3');const bar=row?.querySelector('.srow-progress');const old=rows.find(r=>r.dataset.line==='2')?.querySelector('.srow-progress');return {hidden:bar?.hidden,width:bar?.querySelector('i')?.style.width,cls:row?.classList.contains('is-progress'),oldHidden:old?.hidden,oldCls:rows.find(r=>r.dataset.line==='2')?.classList.contains('is-progress')};}""")
+    assert p2['hidden'] is False and p2['cls'] is True and abs(float((p2['width'] or '0').rstrip('%')) - 50) < 0.1 and p2['oldHidden'] is True and p2['oldCls'] is False, p2
+    print('PASS 剧本卡片播放进度条 + 时间轴顶部工具栏无滚动条裁切', flush=True)
+
+
 def test_pro_sequence_drag_and_conflicts(page):
     """总剪辑台：序列/全局片段可在时间轴直接拖动；多标记错误一次列全冲突清单，修正后可预览。"""
     ev = page.evaluate
@@ -2450,6 +3067,115 @@ def test_pro_timeline_sfx_drag_and_locate(page):
     print('PASS 专业模式：定位剧本不重置滚动 + 时间轴右键定位剧本 + 音效片段拖动改延迟/跨句移动', flush=True)
 
 
+def test_export_cards_and_subtitle_merge(page):
+    """导出弹窗精简格式卡，字幕并入视频/PR XML 勾选。"""
+    ev = page.evaluate
+    ev("async()=>{await MW.replaceProject(()=>MW.api.sample());await MW.compileNow();}")
+    idle(page)
+    ev("()=>MW.Dialogs.openExport()")
+    page.wait_for_selector('#moviePanel:not([hidden])')
+    cards = ev("()=>[...document.querySelectorAll('.export-card')].map(x=>x.dataset.fmt)")
+    assert cards == ['video', 'xml', 'rgpj', 'json', 'pack'], cards
+    removed = ev("""()=>['rgl','rgl-echo','srt','manifest','csv'].filter(id=>document.querySelector('.export-card[data-fmt="'+id+'"]')).length""")
+    assert removed == 0, removed
+    assert page.locator('#movieSrt').is_visible() and '字幕' in page.locator('#moviePanel').inner_text()
+    page.locator('.export-card[data-fmt="xml"]').click()
+    page.wait_for_selector('#expXmlOpts:not([hidden])')
+    assert page.locator('#expXmlSrt').count() == 1 and not page.locator('#expXmlSrt').is_checked()
+    assert '同时导出字幕 SRT' in page.locator('#expXmlOpts').inner_text()
+    ev("()=>MW.Dialogs.close()")
+    print('PASS 导出弹窗格式卡精简 + 字幕并入视频/PR 工程勾选', flush=True)
+
+
+def test_preview_autoplay_and_voice_chooser(page):
+    """右键预览自动播放本句台词（源码/专业卡片、录音优先/系统朗读兜底）；音源选择弹窗对齐回声工坊布局。"""
+    ev = page.evaluate
+    chars = ('Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n'
+             'NPC\tdefault\tNA\tNA\tAzure::zh-CN-XiaochenNeural:general:1.0:Default\t0\t0\n'
+             '柳在宽\tdefault\tNA\tNA\tNA\t0\t0')
+    fresh(page, rgl='[柳在宽]:第一句测试。\n[柳在宽]:第二句测试。', chars=chars)
+    ev("async()=>{await MW.setMode('normal');await MWEcho.reload();await MWEcho.openScript();}")
+    page.wait_for_selector('#rglInput:not([readonly])')
+    ev("""()=>{
+      window.__pvVoice=0; window.__pvAud=0; window.__pvCancel=0;
+      const S=MW.StageSound;
+      window.__pvOrig={speak:S.speakDialogue,tracks:S.tracks,aud:S.auditionVoice,cancel:S.cancelSpeak,stop:S.stopAudition};
+      S.speakDialogue=()=>{window.__pvVoice++;return true;};
+      S.cancelSpeak=()=>{window.__pvCancel++;};
+      S.stopAudition=()=>{};
+      MW.S.sound=true; MW.S.volume=1;
+    }""")
+    try:
+        # 源码区右键预览自动播放本句（无录音 → 系统朗读）
+        page.locator('#rglInput').click(button='right', position={'x': 80, 'y': 22})
+        page.wait_for_selector('#rglCtxMenu:not([hidden])')
+        page.locator('#rglCtxMenu .rgl-ctx-preview').click()
+        page.wait_for_selector('#rglLinePreview:not([hidden])')
+        assert ev('window.__pvVoice') == 1, ev('window.__pvVoice')
+        page.keyboard.press('Escape'); page.wait_for_timeout(100)
+        assert ev('window.__pvCancel') >= 1
+        # 专业模式卡片右键预览自动播放
+        ev("async()=>{await MW.setMode('pro');await MW.compileNow();}")
+        page.wait_for_selector('#scriptList .srow[data-line="1"]')
+        page.locator('#scriptList .srow[data-line="1"]').click(button='right')
+        page.wait_for_selector('#ctxRoot .ctx-menu .ctx-item')
+        page.locator('#ctxRoot .ctx-item').filter(has_text='预览第 1 行画面').click()
+        page.wait_for_selector('#rglLinePreview:not([hidden])')
+        assert ev('window.__pvVoice') == 2, ev('window.__pvVoice')
+        ev("()=>MW.Stage.hideLinePreview()")
+        # 有录音轨时优先播录音
+        ev("""()=>{
+          const S=MW.StageSound;
+          S.tracks=()=>Object.assign([{voice:true,name:'录音'}],{noSpeech:false});
+          S.auditionVoice=async()=>{window.__pvAud++;};
+        }""")
+        page.locator('#scriptList .srow[data-line="2"]').click(button='right')
+        page.wait_for_selector('#ctxRoot .ctx-menu .ctx-item')
+        page.locator('#ctxRoot .ctx-item').filter(has_text='预览第 2 行画面').click()
+        page.wait_for_selector('#rglLinePreview:not([hidden])')
+        assert ev('window.__pvAud') == 1, ev('window.__pvAud')
+        ev("()=>MW.Stage.hideLinePreview()")
+    finally:
+        ev("""()=>{const S=MW.StageSound,o=window.__pvOrig;if(!o)return;
+          S.speakDialogue=o.speak;S.tracks=o.tracks;S.auditionVoice=o.aud;S.cancelSpeak=o.cancel;S.stopAudition=o.stop;}""")
+    # 音源选择弹窗：对齐回声工坊布局与交互
+    ev("async()=>{await MW.setMode('normal');await MWEcho.reload();}")
+    page.wait_for_timeout(300)
+    ev("()=>MWEcho.debug.openVoice('NPC','default')")
+    page.wait_for_selector('.en-vc-dlg')
+    page.wait_for_timeout(120)
+    info = ev("""()=>{
+      const d=document.querySelector('.en-vc-dlg'), r=d.getBoundingClientRect();
+      const tabs=[...d.querySelectorAll('[data-vc-svc]')].map(b=>({t:b.textContent.trim(),on:b.classList.contains('on')}));
+      const active=d.querySelector('.en-vc-tab:not([hidden])');
+      const labels=[...active.querySelectorAll('.en-vc-label')].map(x=>({t:x.textContent.trim(),h:x.getBoundingClientRect().height,ws:getComputedStyle(x).whiteSpace}));
+      const sel=active.querySelector('[data-vc-voice]').getBoundingClientRect();
+      const btns=[...d.querySelectorAll('.en-vc-foot button')].map(b=>Math.round(b.getBoundingClientRect().width));
+      return {r:{w:r.width,h:r.height,x:r.x,y:r.y},tabs,active:active.dataset.vcTab,labels,selW:sel.width,selH:sel.height,btns,text:d.querySelector('[data-vc-sample]').value};
+    }""")
+    assert info['tabs'] == [{'t': '阿里云', 'on': False}, {'t': '微软Azure', 'on': True}, {'t': '腾讯云', 'on': False}, {'t': '节奏音', 'on': False}, {'t': '系统', 'on': False}], info['tabs']
+    assert info['active'] == 'Azure' and info['selW'] >= 200 and info['selH'] >= 28, info
+    assert all(l['ws'] == 'nowrap' and l['h'] <= 22 for l in info['labels']), info['labels']
+    assert len(info['btns']) == 4 and max(info['btns']) - min(info['btns']) <= 1 and min(info['btns']) >= 80, info['btns']
+    assert '在这里输入' in info['text'] and info['r']['w'] <= 660, info
+    page.locator('.en-vc-dlg [data-vc-svc="Aliyun"]').click()
+    assert ev("()=>document.querySelector('.en-vc-tab:not([hidden])').dataset.vcTab") == 'Aliyun'
+    assert ev("()=>document.querySelector('.en-vc-tab:not([hidden]) [data-vc-voice]').options.length") > 50
+    page.locator('.en-vc-dlg [data-vc-svc="System"]').click()
+    disabled = ev("""()=>{const t=document.querySelector('.en-vc-tab:not([hidden])');return [...t.querySelectorAll('[data-vc-rate],[data-vc-pitch],[data-vc-rate-num],[data-vc-pitch-num]')].every(x=>x.disabled);}""")
+    assert disabled, '系统音源应禁用语速/语调'
+    page.locator('.en-vc-dlg [data-vc-svc="Azure"]').click()
+    az = ev("""()=>{const t=document.querySelector('.en-vc-tab:not([hidden])');return {style:!!t.querySelector('[data-vc-style]'),degree:!!t.querySelector('[data-vc-degree]'),role:!!t.querySelector('[data-vc-role]')};}""")
+    assert az == {'style': True, 'degree': True, 'role': True}, az
+    chosen = ev("""()=>{const s=document.querySelector('.en-vc-tab:not([hidden]) [data-vc-voice]');s.selectedIndex=1;s.dispatchEvent(new Event('change',{bubbles:true}));return s.value;}""")
+    assert chosen and ev("()=>document.querySelector('.en-vc-tab:not([hidden]) [data-vc-key]').textContent") == chosen
+    page.locator('.en-vc-dlg [data-vc-ok]').click()
+    page.wait_for_function("()=>!document.querySelector('.en-vc-dlg')")
+    assert ev("()=>MW.S.doc.chars").split('\n')[1].split('\t')[4] == 'Azure::' + chosen + ':general:1.0:Default'
+    print('PASS 右键预览自动播放本句台词 + 音源选择弹窗布局/页签/Azure 写回', flush=True)
+
+
+
 def run():
     with tempfile.TemporaryDirectory(prefix='fixes-', dir=TMP) as projects:
         proc, url = start_server(projects)
@@ -2460,6 +3186,7 @@ def run():
                 errors = []
                 page.on('pageerror', lambda e: errors.append(str(e)))
                 page.set_default_timeout(12000)
+                page.add_init_script("localStorage.setItem('mw.tourDone','1')")
                 page.goto(url, wait_until='networkidle')
                 page.wait_for_selector('#coordsBtn')
                 page.evaluate("()=>{try{MW.Dialogs.close();}catch{}MW.Skin.setTheme('light');}")
@@ -2469,6 +3196,9 @@ def run():
                 test_timeline_selection_and_cut(page)
                 test_video_split(page)
                 test_superkey(page)
+                test_bgm_fade_effect(page)
+                test_video_asset_rename_and_superkey(page)
+                test_video_list_hides_exported_outputs(page, projects)
                 test_script_interactions(page)
                 test_viewport_stability(page)
                 test_sound_magic(page)
@@ -2488,12 +3218,20 @@ def run():
                 test_avg_shared_cards_and_interactions(page)
                 test_normal_char_page_echo_alignment(page)
                 test_inline_property_edit_and_audio_formats(page)
+                test_media_toolbar_filter_controls(page)
+                test_builtin_file_explorer(page)
+                test_drag_import_media_validation(page)
                 test_pro_template_controls_and_slot_bindings(page)
+                test_builtin_story_presets_and_templates(page)
+                test_perf_mini_timeline_drag(page)
+                test_script_progress_bar_and_tlhead_scrollbar(page)
                 test_pro_sequence_drag_and_conflicts(page)
                 test_pro_timeline_sfx_drag_and_locate(page)
                 test_fx_target_and_tab(page)
                 test_flash_color_script_and_override(page)
+                test_export_cards_and_subtitle_merge(page)
                 test_xml_track_selection(page)
+                test_preview_autoplay_and_voice_chooser(page)
                 test_interactive_slide_transition(page)
                 assert not errors, errors
                 browser.close()

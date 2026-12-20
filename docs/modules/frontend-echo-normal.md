@@ -5,6 +5,7 @@
 复刻回声工坊的「普通模式」工作台（左侧项目卡/媒体库/角色配置/剧本文件，中间多页签，右侧画布 + 属性面板，底部变体条），所有编辑与专业/AVG/演出台共用同一份 `MW.S.doc.rgl` / `doc.media` / `doc.chars` 和撤销事务。
 
 - 媒体库：19/20 类媒体的卡片网格、搜索/筛选/正则、新增/批量新增/复制/删除、排序/拖移、属性复制粘贴（Alt+V）、更名、正常/相对筛选。
+- 视频媒体页：只列用户导入/自备的视频，服务端 `list_videos` 自动跳过 `成片/` 目录与 `成片-<任务号>`/`黑白蒙版-<任务号>` 导出产物；右键菜单支持插入为背景/整屏/画中画、复制路径、删除视频（确认后调用 `/api/perf/delete-video` 删磁盘文件并清理超级键记录）；底部导入/刷新/插入/复制按钮统一 `.variant` 实心样式与图标。
 - 媒体定义文本的**前端直读/即时写入**：`parseMediaText`、`parseVal`/`ser`、`patchMediaText`、`makeMediaLine`、默认值表、浏览路径/上传（`/api/media/upload`）、素材探测/视频库。
 - 角色配置：角色与差分卡片、`CharTable` 增删改（`setCharCell`、`Animation`/`Bubble` 绑定、`Voice`/`SpeechRate`/`PitchRate`、自定义列）、差分预览、角色精灵分层。
 - 剧本页签：集切换、新建剧集（草稿）、`RGLEditor` 挂载（源码编辑、TAE 联想、右键菜单、诊断标红、行内预览）、行选中同步。
@@ -25,8 +26,7 @@
 | `frontend/js/rgl-editor.js` | 普通模式剧本页源码编辑器与 TAE 联想/右键菜单/诊断/行内预览（`MW.RGLEditor`） |
 | `frontend/js/char-stage.js` | 角色表情管理与语义站位（`MW.PosState`、`MW.CharStage`；注释 `# mw-pos:` 行） |
 | `frontend/js/diff-batch.js` | 角色总表/单角色批改弹窗（共用事务，`diff-batch`） |
-| `frontend/js/dubbing.js` | 配音台（本机/Beats/Azure/阿里云/腾讯云，走 MCP 工具，确认后一次回填） |
-| `frontend/js/dubbing.js` 依赖 `voices.js` | `frontend/js/voices.js` 内置音源库（283 条，`MW.voiceLib`） |
+| `frontend/js/voices.js` | 内置音源库（283 条，`MW.voiceLib`）；供音源选择弹窗 `openVoiceChooser` 使用（配音台 UI 已移除，服务端/MCP 配音能力保留） |
 | `frontend/js/casting.js` | 容器素材操作（换角只调图片容器内偏移，不改轨道） |
 | `frontend/js/global-search.js` | 全局搜索（Ctrl/⌘+K）跨模式定位真实剧本行 |
 
@@ -50,6 +50,7 @@
 8. **练习/示例隔离**：`MW.Atelier.practicing` 或 `MW.S.ui.previewDoc` 下禁止写入/保存/导出（`core.js` `WRITE_API` 与各入口守卫）；普通模式加载/切换工程需经 `MW.confirmReplace`/`MW.replaceProject`。
 9. **模式切换**：`echo-normal.js` 只在 `MW.S.mode === 'normal'` 或相应 DOM 可见时渲染/响应；`MW._normEditor` 随重建销毁，避免监听器泄漏；`window.MWEcho` 是测试/工具依赖的公开调试面（`debug` 方法）。
 10. **文件选择/浏览**：浏览器下用 `<input type=file>`/`webkitdirectory` 或服务端 `/api/dialog/pick`（Tauri/PowerShell）；本地路径仅经本地素材通道读取，不假装拥有任意文件系统权限。
+11. **视频删除属于写操作**：`/api/perf/delete-video` 必须走 `MW.api.videoDelete`（已纳入 `WRITE_API` 练习/示例隔离与同源检查），仅允许删除 `@video/` 素材库视频或当前工程根内的 `@/` 视频；删除后同步清理 `video_meta.json`，不自动改写引用它的剧本行（确认框已提示）。
 
 ## 测试与验证
 

@@ -22,6 +22,10 @@ assert.equal(z.read('<背景>:雪夜'),'<background>:雪夜');
 assert.equal(z.read('<AVG分段>'),'# mw-fragment');
 assert.equal(z.show(z.read('〈AVG分段〉：回忆')),'<AVG分段>:回忆');
 assert.equal(z.read('[甲]:说出<AVG分段>'),'[甲]:说出<AVG分段>');
+assert.equal(z.show('<bgm>:stop'),'<背景音乐>:停止播放','小写 bgm 中文显示为背景音乐');
+assert.equal(z.read('<背景音乐>:停止播放'),'<BGM>:stop','背景音乐回译到规范 BGM');
+assert.equal(z.read('<背景音乐>:雪夜'),'<BGM>:雪夜');
+assert.ok(!z.show('<BGM>:stop').includes('配乐') && !z.show('<bgm>:stop').includes('配乐'));
 let fields=0, options=0; const examples=[];
 function round(s,expected) {
   const zh=z.show(s);
@@ -40,6 +44,9 @@ for (const [line,zh] of [
   ['<fx:fx.bars>:size=(120,120)','<特效:电影黑边>:黑边高度=(120,120)'],
   ['<fx:video.insert>:time=(0,0),src="E:/电影，测试/a,b=snow_m.mp4",loop=1,volume=(32,32)'],
   ['<fx:video.play>:time=(0,40),src=E:/雪.mp4'],
+  ['<fx:fx.bgm.fade>:time=(0,30),mode=in','<特效:背景音乐淡入淡出>:时间=(0,30),方式=淡入'],
+  ['<fx:fx.bgm.fade>:time=(0,45),mode=out','<特效:背景音乐淡入淡出>:时间=(0,45),方式=淡出'],
+  ['<fx:fx.bgm.fade>:time=(0,60),mode=inout','<特效:背景音乐淡入淡出>:时间=(0,60),方式=淡入淡出'],
   ['<fx:act.nod>:time=(0,30),target=小雪'],
   ['<perf>:start,name=amount,click=wait,mustwatch=0'],
   ['<fx:prop.show>:name=怀表,pos=(1268,612)'],
@@ -49,7 +56,7 @@ for (const [line,zh] of [
   ['<set:flag_01>:amount，雪'],['<move:amount>:(30,100)'],['<table:snow_m.default.Name>:light'],
   ['[amount]<cross=5>:snow_m,amount=110<w2w=4>{x;3}'],['<background><black_pass_up_major=28>:snow_m'],
   ['[KP]:这句〈粒子〉：中雪，数量=80 和 <fx:particle.snow_m>:time=(0,0),amount=110,layer=front 都是台词'],
-  ['# [摸工坊扩展] <fx:weather.rain>:amount=(0.35,0.35)'],['<custom>:snow_m,amount=1'],['<BGM>:stop'],['<bgm>:stop'],
+  ['# [摸工坊扩展] <fx:weather.rain>:amount=(0.35,0.35)'],['<custom>:snow_m,amount=1'],['<BGM>:stop'],
   ['<全局:节奏音=键盘咔咔打字 每几轮播放一次节奏音=3 从第几句开始=3 模式=替换>','<全局:节奏音=键盘咔咔打字 每几轮播放一次节奏音=3 从第几句开始=3 模式=替换>'],
   ['<全局:音效魔术=机器人 强度=90 音高=0 回声=8 句数=5>','<全局:音效魔术=机器人 强度=90 音高=0 回声=8 句数=5>'],
   ['<音效预设:夜巡=机器人 强度=75 音高=-3 回声=20 节奏音=森林语 每几轮播放一次节奏音=3 从第几句开始=3 模式=替换>','<音效预设:夜巡=机器人 强度=75 音高=-3 回声=20 节奏音=森林语 每几轮播放一次节奏音=3 从第几句开始=3 模式=替换>'],
@@ -179,6 +186,7 @@ const showRoundtrip=[
   ...showExamples.map(x=>x[0]),
   '<fx:text.title>:time=(0,90),size=(72,72),text=你好,align=center,anim=fade',
   '<fx:video.insert>:time=(0,150),scale=(0.4,0.4),src=@/video/a.mp4',
+  '<fx:fx.bgm.fade>:time=(0,30),mode=in',
 ];
 for(const code of ['zh-TW','ja','ko','raw']) {
   z.setLanguage(code,{emit:false});

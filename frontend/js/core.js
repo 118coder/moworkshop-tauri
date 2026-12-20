@@ -57,18 +57,94 @@
         setTimeout(() => { const el = promptMode ? root.querySelector('#ndInput') : root.querySelector('.btn.primary'); if (el) { el.focus(); if (el.select) el.select(); } }, 40);
       });
     }
-    const hasTauri = () => !!(window.__TAURI_INVOKE__ || window.__TAURI__?.core?.invoke);
-    const invoke = (cmd, args) => window.__TAURI_INVOKE__
-      ? window.__TAURI_INVOKE__(cmd, args || {})
-      : window.__TAURI__.core.invoke(cmd, args || {});
+    const hasTauri = () => !!(window.__TAURI_INVOKE__ || window.__TAURI_INTERNALS__?.invoke || window.__TAURI__?.core?.invoke);
+    const invoke = (cmd, args) => {
+      const a = args || {};
+      if (window.__TAURI_INVOKE__) return window.__TAURI_INVOKE__(cmd, a);
+      if (window.__TAURI_INTERNALS__?.invoke) return window.__TAURI_INTERNALS__.invoke(cmd, a);
+      return window.__TAURI__.core.invoke(cmd, a);
+    };
+    const FILTERS = {
+      image: '图片文件 (*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp|所有文件 (*.*)|*.*',
+      audio: '音频文件 (*.mp3;*.wav;*.flac;*.ogg;*.m4a;*.m4b;*.aac;*.opus;*.wma;*.aiff;*.aif)|*.mp3;*.wav;*.flac;*.ogg;*.m4a;*.m4b;*.aac;*.opus;*.wma;*.aiff;*.aif|所有文件 (*.*)|*.*',
+      font: '字体文件 (*.ttf;*.otf;*.ttc)|*.ttf;*.otf;*.ttc|所有文件 (*.*)|*.*',
+      any: '所有文件 (*.*)|*.*',
+    };
+    const TITLES = { image: '选择图片', audio: '选择音频', font: '选择字体', any: '选择文件' };
+    /** 系统原生选择框（桌面版优先进程内 Tauri 对话框，毫秒级；浏览器版回退同源 /api/dialog/pick）。 */
+    async function pickNativeFiles(k, multiple, { title, filter, initialDir, defaultName }) {
+      let tauriErr = null;
+      let serverErr = null;
+      if (hasTauri()) {
+        try {
+          const paths = await invoke('pick_files', {
+            kind: k, multiple, title, filter,
+            initialDir: initialDir || '', defaultName: defaultName || '',
+          });
+          if (Array.isArray(paths)) return paths;
+        } catch (e) { tauriErr = e; }
+      }
+      if (MW.api?.dialogPick) {
+        try {
+          const r = await MW.api.dialogPick({ kind: multiple ? 'files' : 'open', title, filter, initialDir });
+          if (r && !r.cancelled) return (Array.isArray(r.paths) && r.paths.length ? r.paths : (r.path ? [r.path] : []));
+          return [];
+        } catch (e) { serverErr = e; }
+      }
+      if (tauriErr) throw new Error((tauriErr && tauriErr.message) || (serverErr && serverErr.message) || '无法打开系统文件选择框');
+      if (serverErr) throw serverErr;
+      return [];
+    }
     return {
       confirm: (message, title) => show({ message, title: title || '确认', kind: 'confirm' }),
       prompt: (message, defaultValue, title) => show({ message, defaultValue, title: title || '输入', kind: 'prompt' }),
       alert: (message, title) => show({ message, title: title || '提示', kind: 'confirm' }).then(() => undefined),
-      /** 系统原生文件选择（资源管理器）。Tauri 下弹原生框；浏览器下降级为 input。返回路径数组。 */
-      pickFiles: (kind = 'any', multiple = true) => {
-        if (!hasTauri()) return Promise.resolve([]);
-        return invoke('pick_files', { kind, multiple }).catch(() => []);
+      /**
+       * 选择本机文件。返回路径数组；取消返回 []。
+       * 默认打开内置素材资源管理器（前端模态 + 本地目录接口，零进程启动、秒开，可按素材类型过滤/预览/多选）；
+       * 传 `{native: true}` 或内置不可用时走系统原生选择框（桌面版为进程内 Tauri 对话框，不再是 PowerShell 冷启动）。
+       */
+      pickFiles: async (kind = 'any', multiple = true, opts = {}) => {
+        const k = ['image', 'audio', 'font'].includes(kind) ? kind : 'any';
+        const title = opts.title || TITLES[k];
+        const filter = opts.filter || FILTERS[k];
+        const initialDir = opts.initialDir || '';
+        if (!opts.native && MW.FileExplorer && typeof MW.FileExplorer.pickFiles === 'function') {
+          try {
+            const paths = await MW.FileExplorer.pickFiles({ kind: k, multiple, title, filter, initialDir });
+            return Array.isArray(paths) ? paths : [];
+          } catch (e) {
+            if (opts.strictBuiltin) throw e;
+          }
+        }
+        return await pickNativeFiles(k, multiple, { title, filter, initialDir, defaultName: opts.defaultName || '' });
+      },
+      pickFilesNative: (kind = 'any', multiple = true, opts = {}) => {
+        const k = ['image', 'audio', 'font'].includes(kind) ? kind : 'any';
+        return pickNativeFiles(k, multiple, {
+          title: opts.title || TITLES[k], filter: opts.filter || FILTERS[k],
+          initialDir: opts.initialDir || '', defaultName: opts.defaultName || '',
+        });
+      },
+      /** 选择本机文件夹（导出路径用）。桌面版走进程内 Tauri 文件夹框，浏览器版回退系统对话框；取消返回空字符串。 */
+      pickDirectory: async (opts = {}) => {
+        const title = opts.title || '选择文件夹';
+        const initialDir = opts.initialDir || '';
+        if (hasTauri()) {
+          try {
+            const paths = await invoke('pick_files', {
+              kind: 'dir', multiple: false, title, filter: '',
+              initialDir, defaultName: '',
+            });
+            return Array.isArray(paths) && paths.length ? paths[0] : '';
+          } catch (e) { /* 回退到服务端系统对话框 */ }
+        }
+        if (MW.api?.dialogPick) {
+          const r = await MW.api.dialogPick({ kind: 'dir', title, initialDir });
+          if (r && !r.cancelled) return (Array.isArray(r.paths) && r.paths[0]) || r.path || r.dir || '';
+          return '';
+        }
+        return '';
       },
       isNative: hasTauri,
     };
@@ -159,7 +235,7 @@
     return '';
   }
   // 演出台的「示例画面」只是临时换上来看的：这时候绝不能把示例当成用户的工程存盘或导出
-  const WRITE_API = /^\/api\/(project\/(save|pack|delete)|rgpj\/save|export|import|rename|remap|fix|video-to-mp4|movie|encode|frame-manifest)\b/;
+  const WRITE_API = /^\/api\/(project\/(save|pack|delete)|rgpj\/save|export|import|rename|remap|fix|video-to-mp4|movie|encode|frame-manifest|perf\/rename-video|perf\/delete-video|perf\/video-key)\b/;
   const http = MW.Infra.createHttp({
     baseURL,
     guard(path) {
@@ -256,6 +332,8 @@
     audioConvert: (path, format = 'wav') => request('/api/audio/convert', { path, format }, 60000),
     assetFrames: (path) => request('/api/asset/frames', { path }, 15000),
     dialogPick: (opts) => request('/api/dialog/pick', opts || {}, 120000),
+    fsList: (dir, kind = 'any', showHidden = false) => request('/api/fs/list', { dir: dir || '', kind, showHidden: !!showHidden }, 15000),
+    fsPreview: (path) => request('/api/fs/preview', { path }, 30000),
     ffmpeg: () => request('/api/ffmpeg', undefined, 10000),
     media: () => request('/api/media', undefined, 15000),
     relink: (doc,options) => request('/api/media/relink', {doc,source:S.source?.path||S.mediaSource,options}, 90000),
@@ -271,6 +349,9 @@
     perfDelete: (id) => request('/api/perf/delete', { id }, 8000),
     perfProbe: (path, fps) => request('/api/perf/probe', { path, fps }, 20000),
     perfVideos: () => request('/api/perf/videos', undefined, 15000),
+    videoRename: (path, newName) => request('/api/perf/rename-video', { path, newName }, 15000),
+    videoDelete: (path) => request('/api/perf/delete-video', { path }, 15000),
+    videoKeySet: (path, superkey) => request('/api/perf/video-key', { path, superkey }, 15000),
     sample: () => request('/api/sample', undefined, 15000),
   });
 

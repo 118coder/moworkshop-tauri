@@ -77,6 +77,28 @@
           const row=e.target.closest('button');if(!row||e.target.closest('b'))return;
           const v=videos[Array.from(list.children).indexOf(row)];if(v)MW.Timeline.openAddVideo('video.bg',v.path);
         };
+        list.oncontextmenu=e=>{
+          const row=e.target.closest('button');if(!row||!MW.showContext)return;
+          const v=videos[Array.from(list.children).indexOf(row)];if(!v)return;
+          e.preventDefault();
+          const copyPath=()=>{
+            const done=()=>MW.toast&&MW.toast('已复制视频路径','ok',1200);
+            if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(v.path).then(done).catch(()=>{});
+            else done();
+          };
+          MW.showContext(e.clientX,e.clientY,[
+            {label:'插入为背景视频',icon:'film',action:()=>MW.Timeline.openAddVideo('video.bg',v.path)},
+            {label:'插入为整屏视频',icon:'play',action:()=>MW.Timeline.openAddVideo('video.play',v.path)},
+            {label:'插入为画中画',icon:'copy',action:()=>MW.Timeline.openAddVideo('video.insert',v.path)},
+            {sep:true},
+            {label:'复制路径',icon:'copy',action:copyPath},
+            {label:'删除视频',icon:'trash',danger:true,action:async()=>{
+              if(!await MW.native.confirm(`删除视频「${v.name}」？\n会从磁盘删除这个视频文件，剧本里引用它的行不会自动改写。`,'删除视频'))return;
+              try{await remove(v.path);MW.toast&&MW.toast(`已删除视频「${v.name}」`,'ok',1800);}
+              catch(err){MW.toast&&MW.toast('删除视频失败：'+(err&&err.message?err.message:err),'err',3600);}
+            }},
+          ]);
+        };
       }catch(e){if(id===request)status.textContent='读取失败：'+e.message;}
     }
     root.refreshVideos=refresh;
@@ -94,7 +116,21 @@
     };
     refresh();
   }
+  async function remove(path){
+    await MW.api.videoDelete(path);
+    if(files)files=files.filter(v=>v.path!==path);
+    if(MW.S&&MW.S.ui&&MW.S.ui.libPick&&MW.S.ui.libPick.path===path)MW.S.ui.libPick=null;
+    document.querySelectorAll('.video-library').forEach(el=>el.refreshVideos?.());
+  }
   function refreshAll(){files=null;document.querySelectorAll('.video-library').forEach(el=>el.refreshVideos?.());}
+  function setSuperkey(path, superkey){
+    const list=files||[];
+    const hit=list.find(v=>v.path===path);
+    if(hit)hit.superkey={...superkey};
+    if(MW.S&&Array.isArray(MW.S.ui?.normalVideos)){
+      const item=MW.S.ui.normalVideos.find(v=>v.path===path);if(item)item.superkey={...superkey};
+    }
+  }
   MW.on('video-upload',refreshAll);MW.on('project',refreshAll);
-  MW.VideoLibrary={html,upload,mount,load,videos,refresh:()=>load(true),writeAssetDrag};
+  MW.VideoLibrary={html,upload,mount,load,videos,refresh:()=>load(true),writeAssetDrag,setSuperkey,remove};
 })(window.MW);

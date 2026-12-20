@@ -159,7 +159,7 @@
           const missed=(editBeat||alias())&&!off&&beat.first>Math.min(available,n||available);
           el('apply').disabled=!edits.length||invalid||!!missed||!!nameError;
           const note=invalid?'请检查句数。第一次响的位置应在一个周期之内。':missed?'范围太短，节奏音一次也不会响。请增加句数或提前首响。':
-            off&&!recording()?'这句没有录音，试听用森林语示范。变声适用于对白录音和节奏音，系统朗读请先在配音台生成 WAV。':
+            off&&!recording()?'这句没有录音，试听用森林语示范。变声适用于对白录音和节奏音；系统朗读请先生成并绑定 WAV 录音。':
             asset?'素材在命中的句首播放一次，最长到本句结束。':off?'变声只作用于对白录音，保留原文件和背景音乐。':
             `${inherited?'沿用剧本节奏，当前是第 '+active.ordinal+' 句。':'从第 '+beat.first+' 句开始，每 '+beat.every+' 句一轮播放一次节奏音（「从第几句开始」=每轮第几句开始响，「每几轮播放一次节奏音」=几句一轮）。'}只数对白，跳过注释和指令。${beat.mode==='空白'?'空白模式：有录音的句子保留原声，只给无声句补节奏。':beat.mode==='替换'?'替换模式：只播节奏音，原录音静音。':'叠加模式：保留原录音并叠加节奏音。'}`;
           el('note').textContent=nameError||note;

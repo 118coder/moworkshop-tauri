@@ -180,9 +180,9 @@
         };
         box.querySelector('#rgpjBrowse')?.addEventListener('click', async () => {
           try {
-            const r = await MW.api.dialogPick({ kind: 'open', title: '选择回声工坊工程 (.rgpj)', initialDir: pathValue(), filter: '回声工坊工程 (*.rgpj)|*.rgpj|所有文件 (*.*)|*.*' });
-            if (!r.cancelled && r.path) { pathEl.value = fileName(r.path); box.querySelector('#rgpjList').click(); }
-          } catch (e) { MW.toast('未能调用系统选择器：' + e.message, 'warn'); }
+            const paths = await MW.native.pickFiles('any', false, { title: '选择回声工坊工程 (.rgpj)', initialDir: pathValue(), filter: '回声工坊工程 (*.rgpj)|*.rgpj|所有文件 (*.*)|*.*' });
+            if (paths && paths[0]) { pathEl.value = fileName(paths[0]); box.querySelector('#rgpjList').click(); }
+          } catch (e) { MW.toast('未能调用系统选择器：' + (e && e.message ? e.message : e), 'warn'); }
         });
         box.querySelector('#rgpjOpen').onclick = () => list(null);
         function bindEps() {
@@ -411,7 +411,7 @@
     const $=s=>box.querySelector(s),panel=$('#moviePanel'),prefs=MW.Preferences.current;
     const total=MW.S.tl?.totalFrames||0,fps=MW.S.tl?.fps||30,head=Math.max(0,Math.min(total-1,Math.floor(MW.S.time||0)));
     panel.innerHTML=`<div class="movie-line"><strong>出片设置</strong>
-      <select class="select" id="movieFormat" aria-label="出片方式"><option value="mp4">MP4 · H.264 成片</option><option value="matte">MP4 · 黑白蒙版（按图层合成）</option><option value="audio">音频 · 独立混音轨 (MP3/WAV)</option><option value="png">PNG · 单帧</option><option value="quickMP4">MP4 · 快速录制 10 秒</option><option value="quickWebm">WebM · 快速录制 10 秒</option></select>
+      <select class="select" id="movieFormat" aria-label="出片方式"><option value="mp4">MP4 · H.264 成片</option><option value="matte">MP4 · 原视频 + 黑白蒙版（按图层合成）</option><option value="audio">音频 · 独立混音轨 (MP3/WAV)</option><option value="png">PNG · 单帧</option><option value="quickMP4">MP4 · 快速录制 10 秒</option><option value="quickWebm">WebM · 快速录制 10 秒</option></select>
       <output id="movieLength"></output></div>
       <fieldset id="movieControls"><div class="movie-line">
         <button class="btn small" data-span="all">整集</button><button class="btn small" data-span="clip">当前段</button><button class="btn small" data-span="head">从播放头开始</button>
@@ -424,8 +424,20 @@
           <label id="movieAudioFmtWrap" hidden>音频格式<select class="select" id="movieAudioFmt"><option value="mp3">MP3 (256kbps)</option><option value="wav">WAV (PCM 16-bit)</option></select></label>
         </div>
         <output id="movieTimes"></output>
-        <div data-film data-video class="movie-line"><label><input type="checkbox" id="movieAudio" checked> 混入配音、音效与音乐</label><label><input type="checkbox" id="movieSrt" ${prefs.movieSrt?'checked':''}> 另存同名字幕 SRT</label></div>
-        <div data-mp4only class="movie-line"><label><input type="checkbox" id="movieHw" ${prefs.hwaccels?'checked':''}> 启用硬件加速 (NVENC)</label><label><input type="checkbox" id="movieAlphaExp" ${prefs.alphaexp?'checked':''}> 同时导出 Alpha 蒙版 (.alpha.mp4)</label></div>
+        <div class="movie-outrow movie-line" id="movieOutRow">
+          <label for="movieOutDir">导出路径</label>
+          <input class="input mono" id="movieOutDir" type="text" spellcheck="false" autocomplete="off" placeholder="默认：工程项目本目录">
+          <button class="btn small" type="button" id="movieOutBrowse">浏览…</button>
+          <button class="btn small ghost" type="button" id="movieOutReset">恢复默认</button>
+        </div>
+        <div class="movie-outnote" id="movieOutNote"></div>
+        <div data-film data-video class="movie-line"><label><input type="checkbox" id="movieAudio" checked> 混入配音、音效与音乐</label><label><input type="checkbox" id="movieSrt" ${prefs.movieSrt?'checked':''}> 同时导出字幕 SRT</label></div>
+        <div class="movie-line" id="movieRendererRow">
+          <label>渲染算法<select class="select" id="movieRenderer" aria-label="渲染算法"><option value="echo">回声工坊原生算法</option><option value="voukoder">Voukoder 渲染（专业编码）</option></select></label>
+          <label data-vk hidden>编码<select class="select" id="movieVkCodec"><option value="h264">H.264 (x264)</option><option value="hevc">H.265 / HEVC (x265)</option></select></label>
+          <label data-vk hidden>质量预设<select class="select" id="movieVkPreset"></select></label>
+        </div>
+        <div class="movie-line" id="movieGpuRow"><label><input type="checkbox" id="movieHw" ${prefs.hwaccels?'checked':''}> GPU 高速渲染（硬件编码，自动选择可用显卡）</label><label data-mp4only><input type="checkbox" id="movieAlphaExp" ${prefs.alphaexp?'checked':''}> 同时导出 Alpha 蒙版 (.alpha.mp4)</label></div>
         <div data-transparent class="movie-layer-box" hidden>
           <b>蒙版 / 透明导出图层（MP4 黑白蒙版）</b>
           <label><input type="checkbox" data-movie-layer="bg"> 背景</label>
@@ -439,10 +451,59 @@
             <summary>逐槽位选择（可选）</summary>
             <div class="movie-slot-list" id="movieSlotList"></div>
           </details>
-          <span class="movie-layer-note">MP4 黑白蒙版：选中图层输出白色剪影、其余为黑色（H.264 小体积，替代大体积透明 MOV）；背景默认不勾选，避免整块蒙版遮住画面。</span>
+          <span class="movie-layer-note">导出两个视频：原视频（完整画面）＋ 黑白蒙版（选中图层白色剪影、其余黑色；H.264 小体积）。背景默认不勾选，避免整块蒙版遮住画面。</span>
         </div>
       </fieldset>`;
     const select=$('#movieFormat'),start=$('#movieIn'),end=$('#movieOut'),width=$('#movieWidth'),crf=$('#movieCrf');
+    const rendererSel=$('#movieRenderer'),vkCodecSel=$('#movieVkCodec'),vkPresetSel=$('#movieVkPreset');
+    const VK_PRESETS={
+      h264:[['general','通用（slow）'],['fast','快速（faster）'],['high','高压缩（veryslow）']],
+      hevc:[['general8','通用 8bit（推荐）'],['general10','通用 10bit（体积更小）'],['anime10','动漫 / 低帧率 10bit'],['high8','电影级高压缩 8bit（极慢）'],['high10','电影级高压缩 10bit（极慢）'],['fast','快速']],
+    };
+    function syncVkPresets(force){
+      const codec=vkCodecSel?.value||'h264';
+      if(!vkPresetSel||(!force&&vkPresetSel.dataset.codec===codec))return;
+      const prev=vkPresetSel.value,list=VK_PRESETS[codec]||VK_PRESETS.h264;
+      vkPresetSel.innerHTML=list.map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
+      vkPresetSel.dataset.codec=codec;
+      if(list.some(([v])=>v===prev))vkPresetSel.value=prev;
+    }
+    if(vkCodecSel)vkCodecSel.addEventListener('change',()=>{syncVkPresets(true);update();});
+    if(rendererSel)rendererSel.addEventListener('change',update);
+    const outDirInput=$('#movieOutDir');
+    const projectDir=()=>{
+      const src=String(MW.S.source?.path||'').trim();
+      if(src){const i=Math.max(src.lastIndexOf('\\'),src.lastIndexOf('/'));if(i>0)return src.slice(0,i);}
+      const bundle=String(MW.S.localBundle?.path||'').trim();
+      if(bundle){
+        const clean=bundle.replace(/[\\/]+$/,'');
+        // .emprojects / 旧 project.json 是单文件工程，导出默认目录取其所在文件夹。
+        if(/\.(?:emprojects|rgpj|json)$/i.test(clean)){const i=Math.max(clean.lastIndexOf('\\'),clean.lastIndexOf('/'));if(i>0)return clean.slice(0,i);}
+        return clean;
+      }
+      return String(MW.S.server?.projectsDir||'').replace(/[\\/]+$/,'');
+    };
+    const refreshOutNote=()=>{
+      const def=projectDir();
+      const note=$('#movieOutNote');
+      if(outDirInput)outDirInput.placeholder=def?`默认：${def}`:'默认：工程项目本目录';
+      if(note)note.textContent=outDirInput&&outDirInput.value.trim()?`将导出到：${outDirInput.value.trim()}`:(def?`留空则导出到工程项目本目录：${def}`:'留空则导出到工程项目本目录');
+    };
+    const pickOutDir=async()=>{
+      const initialDir=String(outDirInput.value.trim()||projectDir()||'').trim();
+      try{
+        // 导出面板本身是模态弹窗，不能再叠内置资源管理器（会替换掉当前弹窗），这里走系统文件夹选择框。
+        const picked=await MW.native.pickDirectory({title:'选择导出文件夹',initialDir});
+        const dir=Array.isArray(picked)?picked[0]:(typeof picked==='string'?picked:'');
+        if(dir){outDirInput.value=dir;refreshOutNote();}
+      }catch(e){MW.toast((e&&e.message)||'无法选择导出文件夹','warn');}
+    };
+    if(outDirInput){
+      outDirInput.addEventListener('input',refreshOutNote);
+      $('#movieOutBrowse').onclick=pickOutDir;
+      $('#movieOutReset').onclick=()=>{outDirInput.value='';refreshOutNote();outDirInput.focus();};
+      refreshOutNote();
+    }
     function buildSlotLayers(){
       const list=$('#movieSlotList'),details=$('#movieSlotDetails');
       if(!list||!details)return;
@@ -482,6 +543,16 @@
       $('#movieAudioFmtWrap').hidden=!au;
       const transparent=matte||(m==='mp4'&&$('#movieAlphaExp')?.checked);
       panel.querySelectorAll('[data-transparent]').forEach(el=>el.hidden=!transparent);
+      const gpuRow=$('#movieGpuRow');
+      if(gpuRow)gpuRow.hidden=still||au;
+      const alphaOn=mp4&&!!$('#movieAlphaExp')?.checked;
+      const rendererRow=$('#movieRendererRow');
+      if(rendererRow){
+        rendererRow.hidden=still||au||alphaOn;
+        const vk=!still&&!au&&!alphaOn&&rendererSel&&rendererSel.value==='voukoder';
+        panel.querySelectorAll('[data-vk]').forEach(el=>el.hidden=!vk);
+        if(vk)syncVkPresets();
+      }
       panel.querySelectorAll('[data-movie-slot]').forEach(el=>{
         const parent=panel.querySelector(`[data-movie-layer="${el.dataset.movieSlot}"]`);
         el.disabled=!!(parent&&!parent.checked);
@@ -494,7 +565,7 @@
       $('#movieTimes').textContent=!valid?'请填写有效的帧号':still?`时间点　${MW.fmtTime(a,fps)}`:`出片范围　${MW.fmtTime(a,fps)}  →  ${MW.fmtTime(b,fps)}`;
       const span=!valid?'':still?(a===head?'head':''):a===0&&b===total?'all':a===head&&b===total?'head':a===(seg?.stmtStart??seg?.start)&&b===(seg?.stmtEnd||seg?.end)?'clip':'';
       panel.querySelectorAll('[data-span]').forEach(el=>el.setAttribute('aria-pressed',String(span===el.dataset.span)));
-      $('#movieLength').textContent=quick?'从片头实时录制':still?'单张图片':au?'仅混录音频轨':matte?'MP4 黑白蒙版 · 按图层合成':n>0?`${n} 帧 · ${(n/fps).toFixed(2)} 秒 · ${fps} fps`:'请检查帧范围';
+      $('#movieLength').textContent=quick?'从片头实时录制':still?'单张图片':au?'仅混录音频轨':matte?'原视频 + MP4 黑白蒙版 · 按图层合成':n>0?`${n} 帧 · ${(n/fps).toFixed(2)} 秒 · ${fps} fps`:'请检查帧范围';
     }
     panel.oninput=update;
     const alphaExpEl=$('#movieAlphaExp'); if(alphaExpEl) alphaExpEl.addEventListener('change',update);
@@ -511,6 +582,11 @@
         const m=mode(),png=m==='png',au=m==='audio';
         for(const input of png?[start]:au?[start,end]:[start,end,crf])if(!input.value||!input.checkValidity()){input.focus();throw Error('请检查'+input.parentNode.textContent+'的范围和整数格式');}
         const opts={format:m,start:start.valueAsNumber};
+        const outDirRaw=String(outDirInput?.value||'').trim();
+        if(outDirRaw){
+          if(!/^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(outDirRaw)){outDirInput.focus();throw Error('导出路径要填完整绝对路径，例如 D:\\导出；留空则导出到项目目录');}
+          opts.outDir=outDirRaw;
+        }
         if(!au&&width.value)opts.width=+width.value;
         if(au)Object.assign(opts,{end:end.valueAsNumber,audio:true,audioFormat:$('#movieAudioFmt').value});
         else if(!png)Object.assign(opts,{
@@ -518,6 +594,12 @@
           hwaccels:$('#movieHw').checked,alphaexp:m==='mp4'&&$('#movieAlphaExp').checked,
         });
         if(!png&&!au){
+          const alphaOn=m==='mp4'&&!!$('#movieAlphaExp')?.checked;
+          if(!alphaOn&&rendererSel&&rendererSel.value==='voukoder'){
+            opts.renderer='voukoder';
+            opts.vkCodec=vkCodecSel?.value||'h264';
+            opts.vkPreset=vkPresetSel?.value||'';
+          }
           const transparent=m==='matte'||(m==='mp4'&&$('#movieAlphaExp').checked);
           if(transparent){
             opts.layers={};
@@ -542,26 +624,22 @@
         flushLogs(job);
         if(job.phase==='已取消'){set(0,'已停止','未生成文件');return;}
         if(!job.generated)throw Error(job.message||'未生成文件');
-        set(100,`完成 · ${job.width} × ${job.height} · ${job.frames} 帧`,[job.path,job.alphaPath,job.subtitle,...job.warnings].filter(Boolean).join('\n'));
-        const copy=$('#copyMovie');copy.hidden=false;copy.onclick=async()=>{try{await navigator.clipboard.writeText(job.path);MW.toast('路径已复制');}catch{MW.toast('请在上方选中路径复制','warn');}};
-        copy.scrollIntoView({block:'nearest'});exportDone();MW.toast(job.warnings.length?'已出片，请检查声音提醒':'已保存到成片目录');
+        const resultPaths=[job.colorPath,job.alphaPath,job.path,job.subtitle].filter(Boolean);
+        set(100,`完成 · ${job.width} × ${job.height} · ${job.frames} 帧`,resultPaths.join('\n'));
+        const copy=$('#copyMovie');copy.hidden=false;copy.onclick=async()=>{try{await navigator.clipboard.writeText(resultPaths.join('\n'));MW.toast('路径已复制');}catch{MW.toast('请在上方选中路径复制','warn');}};
+        copy.scrollIntoView({block:'nearest'});exportDone();MW.toast(job.warnings.length?'已出片，请检查声音提醒':(job.colorPath?'已导出原视频和黑白蒙版':'已保存到导出目录'));
       }catch(e){set(0,'无法完成出片',e.message);log.scrollIntoView({block:'nearest'});}
       finally{id='';exportingMovie=false;controls.forEach(el=>el.disabled=false);}
     }
     return {mode,run,stop,quickMP4:()=>select.value==='quickMP4',show(){update();panel.scrollIntoView({block:'nearest'});}};
   }
 
-  function openExport(initialFormat='rgl') {
+  function openExport(initialFormat='video') {
     const formats = [
-      { id: 'rgl', name: '剧本（普通）', desc: '保留全部摸工坊扩展指令，留给自己和以后的编辑用', ext: '.rgl', icon: 'code' },
-      { id: 'rgl-echo', name: '剧本（回声工坊）', desc: '回声工坊不认的语法标成注释；拿回摸工坊重新导入会自动还原', ext: '.rgl', icon: 'code' },
       { id: 'video', name: '视频', desc: '整集、选段、当前画面或 10 秒预览', ext: 'mp4 / png / webm', icon: 'film' },
       { id: 'xml', name: 'PR 工程 XML', desc: 'Premiere Pro / FCP7 多轨工程，可勾选只导出背景、立绘、气泡、音频等轨道', ext: '.xml', icon: 'film' },
-      { id: 'srt', name: '字幕 SRT', desc: '按句时间码，可再压进视频', ext: '.srt', icon: 'subtitles' },
       { id: 'rgpj', name: '回声工坊工程', desc: '写回原 .rgpj（先备份）；无原文件时导出新工程', ext: '.rgpj', icon: 'save' },
       { id: 'json', name: '摸工坊工程', desc: '完整工程 + 时间轴，便于归档', ext: '.mow.json', icon: 'save' },
-      { id: 'manifest', name: '渲染清单', desc: '给 ffmpeg / 自研渲染器的 JSON', ext: '.manifest.json', icon: 'layers' },
-      { id: 'csv', name: '台词表 CSV', desc: '给剪辑与配音用的对白表', ext: '.csv', icon: 'note' },
       { id: 'pack', name: '工程打包（含素材）', desc: '工程 + 全部用到的素材，按类型归类成 zip', ext: '.zip', icon: 'folder' },
     ];
     open({
@@ -569,7 +647,7 @@
       sub: '选择交付格式。视频可以只出当前画面、一个镜头，或整集。',
       body: `${MW.Atelier.matrix()}<div class="export-grid">${formats.map((f, i) => `<button class="export-card ${i === 0 ? 'active' : ''}" data-fmt="${f.id}">
         <div class="en"><svg><use href="#i-${f.icon}"/></svg>${f.name}</div><div class="ed">${f.desc}</div><div class="eb">${f.ext}</div></button>`).join('')}</div>
-        <section id="moviePanel" hidden></section><section id="swCompat" hidden></section><section id="expXmlOpts" hidden style="margin-top:8px">
+        <section id="moviePanel" hidden></section><section id="expXmlOpts" hidden style="margin-top:8px">
           <div class="exp-track-head"><b>导出轨道</b><span class="exp-track-acts"><button type="button" class="btn small ghost" data-exp-track-act="all">全选</button><button type="button" class="btn small ghost" data-exp-track-act="none">清空</button></span></div>
           <div class="exp-track-grid" role="group" aria-label="Premiere XML 导出轨道">
             <label><input type="checkbox" data-exp-track="bg" checked>背景轨 <code>BG</code></label>
@@ -583,6 +661,7 @@
           </div>
           <div class="form-note">只导出勾选的轨道；不勾选的轨道不会出现在 XML 里。</div>
           <label class="exp-track-force"><input type="checkbox" id="expForceSplit" ${MW.Preferences?.current?.forceSplitClip?'checked':''}> 强制在所有断句小节处切分 XML 图层 (force_split_clip)</label>
+          <label class="exp-track-force"><input type="checkbox" id="expXmlSrt"> 同时导出字幕 SRT（同名字幕文件）</label>
         </section><div id="expOptions" style="margin-top:12px">
           <div class="form-grid">
             <div class="field"><label>分辨率</label>
@@ -590,10 +669,9 @@
             <div class="field"><label>帧率</label>
               <div class="val mono">${(MW.S.tl ? MW.S.tl.fps : (MW.S.doc.config && MW.S.doc.config.frameRate) || 30)} fps（跟随工程）</div></div>
           </div>
-          <div class="form-note">跟随工程设置，可在设置里改</div>
-          <div class="form-note">两种剧本格式：普通剧本保留全部扩展指令；回声工坊剧本把对方不认的语法标成注释，拿回来导入会自动还原。</div>
+          <div class="form-note">跟随工程设置，可在设置里改；导出内容由 Rust 内核按当前时间轴生成。</div>
         </div>
-        <div class="export-note"><svg><use href="#i-help"/></svg><span id="expNote">离线出片使用本机 Edge / Chrome，MP4 还需要 FFmpeg。混入已绑定的素材，不会自动朗读。</span></div>
+        <div class="export-note"><svg><use href="#i-help"/></svg><span id="expNote">离线出片使用本机 Edge / Chrome，程序已内置 FFmpeg 并默认用它编码 MP4。混入已绑定的素材，不会自动朗读。</span></div>
         <div class="progress-wrap" id="expProgress" hidden>
           <div class="progress-top"><span id="expStep">准备中</span><span class="pct" id="expPct">0%</span></div>
           <div class="progress-bar"><i id="expBar"></i></div>
@@ -603,25 +681,19 @@
       footer: `<span class="tiny" id="expSummary">${MW.S.summary ? MW.S.summary.stats.dialogueCount + ' 句 · ' + MW.fmtTime(MW.S.summary.stats.totalFrames, MW.S.tl ? MW.S.tl.fps : 30) : ''}</span>
         <div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="expRun"><svg><use href="#i-export"/></svg>开始导出</button></div>`,
       mount(box) {
-        MW.Atelier.bindMatrix(box);let fmt = 'rgl';
+        MW.Atelier.bindMatrix(box);let fmt = 'video';
         const compat = false, movie=mountMovie(box);
         box.querySelectorAll('[data-fmt]').forEach((b) => b.onclick = () => {
           fmt = b.dataset.fmt;
-          b.closest('.export-grid').classList.toggle('video-mode',fmt==='video');
-          box.querySelectorAll('.export-card').forEach(el=>{el.title=fmt==='video'?el.querySelector('.ed').textContent:'';});
-          box.querySelector('#swCompat').hidden=fmt!=='rgl-echo';
           box.querySelector('#expXmlOpts').hidden=fmt!=='xml';
-          box.querySelector('#expOptions').hidden=fmt==='rgl-echo'||fmt==='video';
+          box.querySelector('#expOptions').hidden=fmt==='video';
           box.querySelector('#moviePanel').hidden=fmt!=='video';
           box.querySelector('#expProgress').hidden=true;
           if(fmt==='video')movie.show();else if(initialFormat==='video')box.querySelector('.modal-body').scrollTop=0;
-          if(fmt==='rgl-echo')MW.Atelier.compat(box);
           box.querySelectorAll('[data-fmt]').forEach((x) => x.classList.toggle('active', x === b));
-          box.querySelector('#expNote').textContent = fmt==='xml'?'生成 Premiere Pro / FCP7 多轨 XML (xmeml v4)，含 BG/Am/Bb/Text/BGM/SE/Voice 轨与关键帧；可在上方勾选只导出需要的轨道。':fmt === 'video'
-            ? '离线出片使用本机 Edge / Chrome，MP4 还需要 FFmpeg。混入已绑定的素材，不会自动朗读。'
-            : fmt === 'rgl' ? '普通剧本：原样保留全部摸工坊扩展指令，重新导入就是现在这个样子。'
-              : fmt === 'rgl-echo' ? '回声工坊剧本：对方不认的语法会写成「# [摸工坊扩展] 原行」，拿回摸工坊导入会自动还原。'
-                : '文本导出由 Rust 内核生成，和界面看到的时间轴完全同源。';
+          box.querySelector('#expNote').textContent = fmt==='xml'?'生成 Premiere Pro / FCP7 多轨 XML (xmeml v4)，含 BG/Am/Bb/Text/BGM/SE/Voice 轨与关键帧；可在上方勾选只导出需要的轨道，并选择是否同时导出字幕 SRT。':fmt === 'video'
+            ? '离线出片使用本机 Edge / Chrome，程序已内置 FFmpeg 并默认用它编码 MP4。混入已绑定的素材，不会自动朗读；字幕可在下方勾选另存 SRT。'
+            : '导出由 Rust 内核生成，和界面看到的时间轴完全同源。';
         });
         [...box.querySelectorAll('.export-card')].find(el=>el.dataset.fmt===initialFormat)?.click();
         box.querySelectorAll('[data-exp-track-act]').forEach((btn) => btn.onclick = () => {
@@ -660,7 +732,7 @@
               return;
             }
             if (fmt === 'rgpj') {
-              if(MW.S.source?.path&&!await MW.native.confirm(`写回原工程的「${MW.S.source.episode}」和共用素材表？\n${MW.S.source.path}\n写入前会备份。只想分享文本请改选「剧本（回声工坊）」。`)){prog.hidden=true;return;}
+              if(MW.S.source?.path&&!await MW.native.confirm(`写回原工程的「${MW.S.source.episode}」和共用素材表？\n${MW.S.source.path}\n写入前会备份。只想分享工程文件请改选「摸工坊工程」。`)){prog.hidden=true;return;}
               set(30, '整理工程结构');
               try {
                 const r = await MW.api.rgpjSave(MW.S.doc, (MW.S.source && MW.S.source.episode) || '');
@@ -711,15 +783,19 @@
             }
             set(12, '编译工程', '正在核对时间轴…');
             try {
-              const format = fmt === 'rgl-echo' ? 'rgl-echo' : fmt;
+              const format = fmt;
               const forceSplit = !!(format === 'xml' && box.querySelector('#expForceSplit')?.checked);
               const r = await MW.api.exportDoc(MW.S.doc, format, compat, forceSplit, format === 'xml' ? selectedTracks : undefined);
-              set(70, '生成文件', `${r.filename} · ${(r.bytes / 1024).toFixed(1)} KB`);
-              download(r.filename, r.content, r.mime);
+              const outputs = [r];
+              if (fmt === 'xml' && box.querySelector('#expXmlSrt')?.checked) {
+                set(60, '生成字幕', '正在生成同名字幕 SRT…');
+                outputs.push(await MW.api.exportDoc(MW.S.doc, 'srt', compat, false));
+              }
+              set(70, '生成文件', outputs.map(x=>`${x.filename} · ${(x.bytes / 1024).toFixed(1)} KB`).join(String.fromCharCode(10)));
+              for (const f of outputs) download(f.filename, f.content, f.mime);
               set(100, '完成');
               exportDone();
-              const extra = fmt === 'rgl-echo' && r.commented ? ` · ${r.commented} 行扩展语法已标成注释，重新导入会自动还原` : '';
-              MW.toast('导出完成' + extra, 'ok', 3000);
+              MW.toast(outputs.length > 1 ? `导出完成（XML + 字幕 SRT，共 ${outputs.length} 个文件）` : '导出完成', 'ok', 3000);
             } catch (e) { set(100, '失败'); log.textContent = e.message; MW.toast(e.message, 'err'); }
           } finally {
             if (cancelWrap) cancelWrap.hidden = true;
@@ -986,7 +1062,6 @@
             <div class="form-note">换皮肤只改界面外观，不动工程和剧本，选择会自动记住。想做一套自己的皮肤，见 tools/ui_skin/换肤手册.md。</div>
           </div>
           <div class="settings-pane" data-pane="play">
-            <div class="setting-line"><div class="sl"><div class="t">本机配音</div><div class="d">按角色或星标生成录音，试听后再回填</div></div><div class="sc"><button class="btn" id="setDub">打开配音台</button></div></div>
             <div class="setting-line"><div class="sl"><div class="t">默认音量</div><div class="d">BGM、语音与音效的总音量</div></div><div class="sc"><input type="range" id="setVol" min="0" max="1" step="0.05" value="${MW.S.volume}"></div></div>
             <div class="setting-line"><div class="sl"><div class="t">对白语音朗读（TTS）</div><div class="d">${MW.Sound.scriptSkipsSpeech() ? '本集不自动朗读，音乐、音效和已有配音照常播放。此开关只影响其他未限制的剧集。' : '有配音就播放原声，无配音时可使用系统语音。若某集只看文字，可在剧本第一行写 # [本集不自动朗读]。'}</div></div><div class="sc"><div class="toggle ${MW.S.tts ? 'on' : ''}" data-set="tts"></div></div></div>
             <div class="setting-line"><div class="sl"><div class="t">循环播放</div><div class="d">到片尾后从头再来</div></div><div class="sc"><div class="toggle ${MW.S.loop ? 'on' : ''}" data-set="loop"></div></div></div>
@@ -1094,7 +1169,6 @@
         // 关于页：手动检查更新（走 MW.Updater，与启动静默检查同一入口）
         const cu = box.querySelector('#aboutCheckUpdate');
         if (cu) cu.onclick = () => { if (window.MW.Updater) MW.Updater.check({ manual: true }); };
-        box.querySelector('#setDub').onclick = () => MW.Dubbing.open();
         box.querySelector('#setVol').oninput = (e) => {
           MW.S.volume = Number(e.target.value);
           MW.Sound.setVolume(MW.S.volume);
@@ -1629,7 +1703,7 @@
     const list = (items || []).filter(Boolean);
     if (!list.length) return;
     root.innerHTML = `<div class="ctx-menu" style="left:0;top:0;visibility:hidden">
-      ${list.map((it, i) => it.sep ? '<div class="ctx-sep"></div>' : `<button class="ctx-item ${it.danger ? 'danger' : ''}" data-i="${i}" ${it.disabled?'disabled':''}><svg><use href="#i-${it.icon || 'chevron-right'}"/></svg>${esc(it.label)}${it.kbd ? `<span class="k">${esc(it.kbd)}</span>` : ''}</button>`).join('')}
+      ${list.map((it, i) => it.sep ? '<div class="ctx-sep"></div>' : `<button class="ctx-item ${it.danger ? 'danger' : ''}" data-i="${i}"${it.act ? ` data-act="${esc(it.act)}"` : ''} ${it.disabled?'disabled':''}><svg><use href="#i-${it.icon || 'chevron-right'}"/></svg>${esc(it.label)}${it.kbd ? `<span class="k">${esc(it.kbd)}</span>` : ''}</button>`).join('')}
     </div>`;
     const menu = root.querySelector('.ctx-menu');
     // 用 offsetWidth/Height（不受 popIn 缩放动画影响）测量真实尺寸，

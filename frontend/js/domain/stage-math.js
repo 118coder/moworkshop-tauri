@@ -39,6 +39,33 @@
   function mediaGain(volume,age,length,fadeIn,fadeOut) {
     return volume*clamp(Math.min(fadeIn>0?age/fadeIn:1,fadeOut>0 && Number.isFinite(length)?(length-age)/fadeOut:1),0,1);
   }
+  // 背景音乐淡入淡出：按时间轴帧计算当前 BGM 的音量倍率（0..1）。
+  // fade 是内核排好的 fx.bgm.fade cue：in 从 0 升到 1，out 从 1 降到 0 并保持静音，
+  // inout 先升到 1 再降回 0；只作用于本段 BGM（cue.start 必须落在当前 BGM 起点之后）。
+  function bgmFadeFactor(cues, runStart, runEnd, frame) {
+    let gain = 1;
+    if (!Array.isArray(cues)) return gain;
+    const startRun = Math.max(0, num(runStart, 0));
+    const endRun = Number.isFinite(Number(runEnd)) ? Number(runEnd) : Infinity;
+    const f = num(frame, 0);
+    for (const c of cues) {
+      if (!c || c.muted || c.kind !== 'fx' || c.id !== 'fx.bgm.fade') continue;
+      const s = Math.max(0, num(c.start, 0));
+      const len = Math.max(1, num(c.frames, 0));
+      const e = s + len;
+      if (s < startRun || s >= endRun || e <= startRun || s >= endRun) continue;
+      if (f < s) continue;
+      const mode = String(c.params?.mode || 'out').toLowerCase();
+      let k;
+      if (f >= e) k = mode === 'in' ? 1 : 0;
+      else {
+        const p = clamp((f - s) / (e - s || 1), 0, 1);
+        k = mode === 'in' ? p : mode === 'inout' ? 1 - Math.abs(2 * p - 1) : 1 - p;
+      }
+      gain *= k;
+    }
+    return clamp(gain, 0, 1);
+  }
 
   function gradeFilter(grade, pal) {
     switch (grade) {
@@ -117,7 +144,7 @@
     num,
     mod,
     echoEase,
-    mediaTiming, mediaOffset, mediaGain,
+    mediaTiming, mediaOffset, mediaGain, bgmFadeFactor,
     gradeFilter,
     lensFilterString,
     spriteBlinkTick,

@@ -176,7 +176,9 @@ ok("黑白蒙版/透明导出逐槽位过滤与默认关背景",
    and "layerAllowedFor" in stage and "layerSlotKey" in stage and "ams1" in stage)
 ok("编辑器 UX：填充画布/恢复适配、时间轴图层隐藏聚焦、槽位徽标",
    "function cover(W, H, iw, ih)" in read(JS / "domain" / "canvas-fit.js")
-   and 'data-act="fitCover"' in echo and 'data-act="fitRestore"' in echo
+   and ("menuItem('填充画布大小', 'fitCover'" in echo or 'data-act="fitCover"' in echo)
+   and ("menuItem('恢复适配前位置', 'fitRestore'" in echo or 'data-act="fitRestore"' in echo)
+   and 'data-act="${esc(it.act)}"' in dialogs  # showContext 把 act 写到 data-act，供菜单定位/回归
    and "S.fitRestore" in echo and "CanvasFit.cover" in echo
    and "mw.tlLayerMode" in timeline_ui and "mw.tlLayerFocus" in timeline_ui
    and "data-layer-slot" in read(JS / "panels.js"))
@@ -890,7 +892,7 @@ ok("声音指令：英文原生语法 + 简中/繁中/日/韩五语言互译 + �
    and all(x in sound_studio_js for x in ("遇到原录音时", "从第", "句起先响", "空白：保留原录音"))
    and all(x in test_cmd_zh for x in ("英文原生语法", "声音指令映射", "<global:beat=键盘咔咔打字 every=3 first=3 mode=replace>", "節奏音"))
    and "test_sound_syntax_multilang_and_tab" in test_fixes
-   and "444 条词条" in mapping_doc and "声音指令（音效魔术 / 节奏音 / 音效预设）" in mapping_doc)
+   and "445 条词条" in mapping_doc and "声音指令（音效魔术 / 节奏音 / 音效预设）" in mapping_doc)
 
 # ---- 契约 32：全量指令审计补漏（内置声音名、互动别名/席位制、参数化方法、扩展标签补全、视频字段） ----
 perf_catalog_rs = read(RS / "features" / "perf" / "catalog_build.rs")
@@ -907,7 +909,7 @@ ok("指令审计补漏：内置声音名五语言别名 + 互动别名/席位制
    and 'if tag == "video" && kind != "stop" && !id.ends_with(".stop") {' in perf_catalog_rs
    and 'perf.params.entry("src".into()).or_insert(src);' in perf_parse_rs
    and "video_play_catalog_has_superkey_and_in_fields" in perf_tests_rs
-   and "444 条词条" in mapping_doc)
+   and "445 条词条" in mapping_doc)
 
 # ---- 契约 33：专业模式定位剧本修复 + 时间轴右键定位剧本 + 音效片段拖动改时间 ----
 main_js = read(JS / "main.js")
@@ -993,7 +995,7 @@ ok("节奏音参数改名：每几轮播放一次节奏音 / 从第几句开始�
                                       "every=3 first=3 mode=replace"))
    and all(x in test_fixes for x in ("每几轮播放一次节奏音=", "从第几句开始="))
    and all(x in mapping_doc for x in ("| 每几轮播放一次节奏音 | 每幾輪播放一次節奏音 | 何回ごとにリズム音を再生 | 몇주기마다리듬음재생 |",
-                                       "| 从第几句开始 | 從第幾句開始 | 何句目から | 몇번째문장부터 |", "444 条词条")))
+                                       "| 从第几句开始 | 從第幾句開始 | 何句目から | 몇번째문장부터 |", "445 条词条")))
 
 # ---- 契约 39：闪白颜色代码生效（剧本行 / 覆盖层 / 增量预览 / 检查器颜色输入） ----
 effects_rs = read(ROOT / "crates" / "kernel" / "src" / "features" / "timeline" / "effects.rs")
@@ -1019,11 +1021,22 @@ ok("随机打字音：最多5个音效随机池 + 确定性随机 + 英文 rando
    and all(x in test_cmd_zh for x in ("random(forest,woodfish)", "隨機打字音(森林語,木魚)",
                                       "ランダムタイプ音(森の言葉,木魚)", "랜덤타자음(숲의말,목어)"))
    and all(x in mapping_doc for x in ("随机打字音(音效1,音效2,音效3)", "random(sound1,sound2,sound3)",
-                                      "| 随机打字音 | 隨機打字音 | ランダムタイプ音 | 랜덤타자음 |", "444 条词条")))
+                                      "| 随机打字音 | 隨機打字音 | ランダムタイプ音 | 랜덤타자음 |", "445 条词条")))
 
 # ---- 契约 41：统一特效动作五语言往返 + 全效果 Tab 路径 + 文档/领域测试 ----
-ok("统一特效动作：112 个目录动作可组合 + 命名元组 时间/强度/颜色 + 5 语言往返 + 领域/浏览器回归",
+ok("统一特效动作：113 个目录动作可组合 + 背景音乐淡入淡出 + 命名元组 时间/强度/颜色 + 5 语言往返 + 领域/浏览器回归",
    "show syntax: named tuples / body state / action lookup" in (ROOT / "tests" / "frontend" / "test_frontend_domain.mjs").read_text(encoding="utf-8")
+   and "BGM:'背景音乐', bgm:'背景音乐'" in read(JS / "command-zh.js")
+   and "bgm:'配乐'" not in read(JS / "command-zh.js")
+   and not any("| 配乐 |" in line for line in mapping_doc.splitlines())
+   and all(x in mapping_doc for x in ("| 背景音乐淡入淡出 |", "| 淡出 | 淡出 | フェードアウト | 페이드아웃 |"))
+   and "bgm.fade" in read(RS / "features" / "perf" / "catalog_build.rs")
+   and "fx.bgm.fade" in read(RS / "features" / "perf" / "catalog_build.rs")
+   and "bgmFadeFactor" in read(JS / "domain" / "stage-math.js")
+   and "bgmFadeFactor" in read(JS / "stage.js")
+   and "bgmFadeFactor" in read(JS / "movie.js")
+   and all(x in test_cmd_zh for x in ("<fx:fx.bgm.fade>:time=(0,30),mode=in", "<特效:背景音乐淡入淡出>:时间=(0,30),方式=淡入",
+                                      "z.show('<bgm>:stop')", "背景音乐回译到规范 BGM"))
    and all(x in test_cmd_zh for x in ("统一特效动作", "<fx:fx.flash>:time=(0,18),amount=(0.8,0.8),color=#ff0000",
                                       "<特效:闪白>:时间=(0,18),强度=(0.8,0.8),颜色=#ff0000",
                                       "<fx:fx.shake=background>:time=(0,24),strength=(16,16),dir=xy",
@@ -1051,7 +1064,7 @@ ok("其他新增语法：定时 时间=(…),轨道=…；演出段 开始演出
    and all(x in test_cmd_zh for x in ("<定时>:时间=(30,70),轨道=1", "<演出段>:开始演出,名称=雨夜,后台循环=开,结束后=等待点击,强制必看=否",
                                       "<演出段>:演出结束", "<演出模板>:名称=夜雨,时间=(0,120),数据="))
    and all(x in mapping_doc for x in ("<定时>:时间=(30,70),轨道=1", "<演出段>:开始演出", "<演出模板>:名称=夜雨,时间=(0,120),数据={JSON}",
-                                      "| 时间 | 時間 | 時間 | 시간 |", "| 数据 | 資料 | データ | 데이터 |", "444 条词条"))
+                                      "| 时间 | 時間 | 時間 | 시간 |", "| 数据 | 資料 | データ | 데이터 |", "445 条词条"))
    and "atDisplay" in read(JS / "command-zh.js") and "test_fx_target_and_tab" in test_fixes)
 
 print(f"\n{passed} passed, {failed} failed")

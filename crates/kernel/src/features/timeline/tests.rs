@@ -2320,3 +2320,28 @@
         assert_eq!(music.frames, 90);
         assert!(tl.total_frames >= 180 + 2);
     }
+
+    #[test]
+    fn bgm_fade_effect_compiles_to_timed_audio_cue() {
+        let (tl, warnings) = build("<BGM>:A
+<fx:fx.bgm.fade>:time=(0,30),mode=in
+[柳在宽]:你好。");
+        assert!(warnings.is_empty(), "warnings: {warnings:?}");
+        let cue = tl
+            .cues
+            .iter()
+            .find(|c| c.id == "fx.bgm.fade")
+            .expect("背景音乐淡入淡出 cue");
+        assert_eq!(cue.kind, "fx");
+        assert_eq!(cue.start, 0);
+        assert_eq!(cue.frames, 30);
+        assert_eq!(cue.params.get("mode").map(String::as_str), Some("in"));
+        let bgm: Vec<&crate::model::AudioEvent> = tl
+            .audio
+            .iter()
+            .filter(|e| e.kind == "bgm")
+            .collect();
+        assert_eq!(bgm.len(), 1);
+        assert_eq!(bgm[0].name, "A");
+        assert_eq!(bgm[0].frame, 0);
+    }

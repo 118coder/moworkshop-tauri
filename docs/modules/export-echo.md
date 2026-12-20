@@ -12,7 +12,7 @@
   - `export_project_json` / `export_manifest`：工程 JSON（`.mow.json`）与渲染清单；
   - `export_premiere_xml_with_options` / `export_premiere_xml_with_tracks` / `PremiereTracks`：Premiere Pro / FCP7 多轨工程 XML（视频轨按 `effective_zorder` 逐层发轨：动态立绘 `Am1`–`Am10`、常驻立绘 `AmS1`–`AmS8` 每槽独立轨、常驻气泡 `BbS1`–`BbS8` 每槽独立轨；支持 `forceSplitClip` 与 `tracks` 轨道分组选择：`bg/am/ams/bb/bb_tx/bgm/se/voice`，不勾选的分组不生成轨道）。
 - **离线出片**（`crates/server/src/movie.rs` + `crates/kernel/src/render.rs`）：
-  - `/api/movie` / `moworkshop render` 支持整集/选段：`format` 为 `mp4`（H.264 + AAC）、`matte`（MP4 黑白蒙版，按图层/逐槽位白剪影）、`mov`（ProRes 4444 透明）、`audio`（MP3/WAV）、`png`（单帧）；`mp4` 可加 `alphaexp` 同时导出 `.alpha.mp4`，可选 `srt`、`layers`（组级 `bg/am/ams/bb/bbs/subtitle/fx` 与逐槽位 `am1..am10/ams1..ams8/bbs1..bbs8`）。透明/蒙版导出默认 `bg=false`，不透明 MP4 默认全部绘制；具体选项以界面为准。
+  - `/api/movie` / `moworkshop render` 支持整集/选段：`format` 为 `mp4`（H.264 + AAC）、`matte`（**同时导出原视频 `colorPath` 与黑白蒙版 `path` 两个 MP4**，蒙版按图层/逐槽位白剪影，共用同一遍取证与音频）、`mov`（ProRes 4444 透明）、`audio`（MP3/WAV）、`png`（单帧）；`mp4` 可加 `alphaexp` 同时导出 `.alpha.mp4`，可选 `srt`、`layers`（组级 `bg/am/ams/bb/bbs/subtitle/fx` 与逐槽位 `am1..am10/ams1..ams8/bbs1..bbs8`）。透明/蒙版导出默认 `bg=false`，不透明 MP4 默认全部绘制；`outDir` 自定义完整绝对路径，省略时默认导出到当前工程所在目录（未打开工程时回退工程库目录）。`renderer=echo`（默认）为回声工坊原生算法；`renderer=voukoder` 为 Voukoder 风格专业编码（PNG 帧输入，`vkCodec=h264|hevc`，`vkPreset` 对应现代 x264/x265 预设，HEVC 10bit 输出 `yuv420p10le`）；`hwaccels=true` 启用 GPU 高速渲染，运行时探测 NVENC/QSV/AMF 自动选择，不可用时回退软编码。具体选项以界面为准。
 - **回声工程 `.rgpj` 往返**（`crates/kernel/src/rgpj.rs`）：
   - `import_rgpj`：读取 JSON（`config`/`mediadef`/`chartab`/`logfile` 多集）→ `ProjectDoc` + 剧集列表/当前集/源路径/根目录；素材仍按原绝对路径引用，原文件不修改；
   - `export_rgpj(doc, base, episode)`：合并当前集与全局 `config`/`mediadef`/`chartab`，保留其它剧集原样；
@@ -35,7 +35,7 @@
 | `crates/kernel/src/boardcast.rs` | 更名广播 |
 | `crates/kernel/src/media.rs` | 媒体定义/角色表的规范化导出（`export_media_def`/`export_char_table_tsv`） |
 | `crates/kernel/src/render.rs` | 逐帧清单/ffmpeg 编码命令（与离线成片配合，见 `server-infra.md`） |
-| `crates/server/src/movie.rs` | 离线出片任务：无头浏览器出帧、混音、MP4/MP4 黑白蒙版/旧兼容 MOV/PNG/音频编码与发布 |
+| `crates/server/src/movie.rs` | 离线出片任务：无头浏览器出帧、混音、MP4/黑白蒙版双视频（原视频+蒙版）/旧兼容 MOV/PNG/音频编码与发布；导出目录 `outDir`/工程目录默认；回声原生与 Voukoder 风格编码、GPU 编码器探测缓存 |
 | `crates/server/src/infra/http/routes_core.rs` | HTTP 导出/离线出片/编译/打包路由 |
 | `crates/server/src/infra/http/routes_workshop.rs` | HTTP `.rgpj` 打开/写回、导入、重命名、助手路由 |
 | `crates/server/src/infra/http/get.rs` | HTTP 读取路由（含 `/api/media/export`、`/api/bootstrap`） |
@@ -65,7 +65,7 @@
 6. **回声默认值已对齐**：当前默认值见 `crates/kernel/src/timeline.rs::settings_default` 与 `crates/kernel/src/model.rs::GlobalOverride::default`——`bg/am/bb_method_default = replace=0`、`tx_method_default = all=0`、`bg/am/bb_dur_default = 10`、`tx_dur_default = 5`、`asterisk_pause = 20`、`secondary_alpha = 60`、`secondary_brightness = 100`、`speech_speed = 220`、`inline_method_apply = both`、`formula = linear`、`auto_hold = 0`（回声无额外句末停留，保持逐帧对齐）。旧文档中的 `cross=18 / asterisk_pause=12 / secondary_alpha=58` 已废弃，不再作为当前默认值。
 7. **路径与安全**：导出文件名经 `safe_name`；`/api/asset` 白名单与 `asset_roots` 限制读取；`.rgpj` 写回路径来自当前打开工程（或显式传入并由服务端校验/必须存在），不允许任意路径覆盖用户文件；跨站写/出片请求校验 `Origin`（`403 E_ORIGIN`）。
 8. **编码**：文本导出 UTF-8；`.rgpj` 是 JSON；CSV 注意 BOM/引号/换行转义由 `export_transcript_csv` 决定；XML 使用 `esc_attr` 转义。
-9. **离线出片格式**：`/api/movie` 与 `moworkshop render` 的 `format` 为 `mp4`（默认，H.264 + AAC）/`matte`（MP4 黑白蒙版，界面默认替代大体积透明 MOV；选中图层输出白色剪影、其余黑色，H.264/yuv420p）/`mov`（ProRes 4444 透明，仅留 CLI/API 兼容，界面无此选项）/`audio`/`png`；`mp4` 可加 `alphaexp` 输出 `.alpha.mp4`；`layers` 支持组级与逐槽位开关（`am1..am10`、`ams1..ams8`、`bbs1..bbs8`），`mov`/`matte`/`alphaexp` 默认 `bg=false`，不透明 MP4 默认全部绘制。`movie.js` 将选中图层 alpha 烘成黑底白剪影；输出在工程库「成片」子目录，不写回工程。
+9. **离线出片格式**：`/api/movie` 与 `moworkshop render` 的 `format` 为 `mp4`（默认）/`matte`（同时输出原视频 `成片-*.mp4` 与蒙版 `黑白蒙版-*.mp4`，结果 `colorPath`/`path`；界面默认替代大体积透明 MOV；选中图层在蒙版输出白色剪影、其余黑色）/`mov`（ProRes 4444 透明，仅留 CLI/API 兼容，界面无此选项）/`audio`/`png`；`mp4` 可加 `alphaexp` 输出 `.alpha.mp4`；`layers` 支持组级与逐槽位开关（`am1..am10`、`ams1..ams8`、`bbs1..bbs8`），`mov`/`matte`/`alphaexp` 默认 `bg=false`，不透明 MP4 默认全部绘制。`movie.js` 在蒙版导出时每帧同时提交完整画面与原视频/蒙版两路帧流，将选中图层 alpha 烘成黑底白剪影；`renderer=echo` 为回声工坊原生算法，`renderer=voukoder` 为 Voukoder 风格专业编码（现代 x264/x265 预设、HEVC 10bit），`hwaccels` 勾选后运行时探测并优先 NVENC/QSV/AMF，失败自动回退软编码。默认导出到当前工程所在目录（工程项目本目录；可用 `outDir` 覆盖为完整绝对路径），不写回工程。
 
 ## 测试与验证
 
@@ -87,7 +87,7 @@ cargo test -p moworkshop-kernel --test boardcast_parity   # 本机 golden，依�
 py -3 -B tools/test_headless.py <moworkshop.exe>       # 无头 CLI/MCP 契约（31 tools），含导出与写回保护
 py -3 -B tools/script_roundtrip.py --port 8787        # 剧本双向互转（服务需启动）
 py -3 -B tools/test_rgpj_copy.py <moworkshop-server.exe> # 在临时副本上测备份/写回
-py -3 -B tools/test_movie.py <moworkshop.exe>          # 离线出片回归（MP4/MP4 黑白蒙版/音频/SRT/逐槽位过滤等）
+py -3 -B tools/test_movie.py <moworkshop.exe>          # 离线出片回归（MP4/黑白蒙版双视频/自定义导出路径/音频/SRT/逐槽位过滤/Voukoder/GPU 回退等）
 py -3 -B tools/test_echo_layer_order.py                # 图层顺序与 10 角色/8 常驻槽位
 py -3 -B tools/test_editor_enhancements.py             # 画布适配与 MP4 黑白蒙版/Alpha 图层勾选、逐槽位
 py -3 -B tools/test_editor_ux.py                       # 填充/恢复适配、时间轴图层控制、槽位徽标

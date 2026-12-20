@@ -90,6 +90,7 @@
 | `tools/test_chat_window.mjs` | ChatWindow 真实画布验收（官方 film_memory + 自建右对齐头像窗） | 需服务 + 本机 Edge；脚本自己起临时服务/隔离工程（检查其参数） |
 | `tools/contract_review.py` | 语义契约门禁（内核真值字段 + 前端消费点静态断言，当前 50 项） | 纯 Python 读源码，无服务 |
 | `tools/test_release_paths.py` | `release_paths.py` 发布目录定位：日期/cloudRun/mtime 排序、过滤、`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 优先级与报错 | 纯 Python 临时目录，无服务 |
+| `tools/test_ffmpeg_bundle.py` | 内置 FFmpeg：`fetch_ffmpeg.py` zip 提取/防目录穿越、`ci_windows.py` 复制、`release_update.py` 绿色版打包；`--portable DIR --export` 校验真实便携目录 `/api/ffmpeg` 优先内置路径并精简 PATH 跑一次最小 MP4 出片 | 默认不联网；`--portable` 需真实便携目录与 Edge/Chrome |
 | `tools/sync_skill.py` | 维护技能 `skills/moworkshop-maintenance/` 与用户技能目录镜像同步（`--check` 校验） | `py -3 -B tools/sync_skill.py --check` |
 | `tools/test_parity_text_prefs.py` | Echo 文本/媒体/偏好对齐：`ProjConfig.Preference` 默认值与键名、`preferences.js` 默认值/迁移/旧别名/非法值回退/自有格式往返 | 需本机 `回声工坊源码参考/` 与 Node；`py -3 -B tools/test_parity_text_prefs.py` |
 | `tools/build_rules.py` | 构建 WASM（非测试） | Rust + wasm32 目标 |
@@ -174,7 +175,8 @@
 | `tools/cloud_branch.py` | 晴窗 Windows 云构建分支准备（默认列范围，`--publish` 才用已有 GitHub 凭据建分支；`--only` 可只补传部分路径）；同步上传清单已包含 `tests/frontend/test_frontend_domain.mjs`、`skills/**/*.md`、`docs/**/*.md` |
 | `tools/release_update.py` | 构建后发布 GitHub Release + `update-manifest.json`（供桌面更新）；CI 用 |
 | `tools/publish_cloud_portable.py` | CI 内便携包 Git 传输交付（临时方案） |
-| `tools/ci_windows.py` | 用已有 Windows 产物跑隔离服务自检 + 单窗 `--self-check` + 创建全新便携目录（不编译/不推送） |
+| `tools/ci_windows.py` | 用已有 Windows 产物跑隔离服务自检 + 单窗 `--self-check` + 创建全新便携目录（不编译/不推送）；`--ffmpeg-dir`/`--require-ffmpeg` 把内置 `ffmpeg.exe`/`ffprobe.exe` 复制到便携目录根 |
+| `tools/fetch_ffmpeg.py` | 云端构建用：下载 gyan.dev FFmpeg essentials zip，只提取 `ffmpeg.exe`/`ffprobe.exe`/许可证到 `--dest`（默认 `src-tauri/resources`）；`--from-dir` 离线复制 |
 | `tools/test_command_zh.mjs` | 见上（也用于 `ci_windows`/`check.py --live`） |
 
 ## 5. Rust 测试
@@ -194,8 +196,8 @@
 | 工作流 | 触发 | 主要检查/产物 |
 |---|---|---|
 | `.github/workflows/ci.yml` | push `tauri2` / PR / 手动 | 构建 WASM（`build_rules.py --online`）→ `cargo build --workspace` → `test_headless.py`/`test_smart.py`/`test_relink.py` → `cargo test -p moworkshop-kernel --lib` → `cargo build --release -p moworkshop-server` → 上传 server；另一 job 跑全部 `frontend/js/*.js` 语法与 `test_scene_roundtrip.mjs`/`test_scene_flip.mjs` |
-| `.github/workflows/codex-windows.yml` | push `codex/**` / 手动 | 前端递归 `node --check`；`cargo test --locked --workspace --lib --bins` + `snippets_context`；构建 WASM；release 构建 server/cli/tauri；`test_richtext_rules_ui.py`；`node tests/frontend/test_frontend_domain.mjs`（在语义契约/图层顺序步骤前）+ `contract_review.py` + `test_echo_layer_order.py` + `test_editor_enhancements.py` + `test_editor_ux.py` + `test_editor_fixes.py` + `test_editor_round8.py`；`ci_windows.py` 打包并上传 artifact |
-| `.github/workflows/build-tauri.yml` | push `tauri2`（src-tauri/crates/frontend 变更）/ 手动 | 构建 WASM；`npx tauri build` MSI+NSIS + 绿色版 exe + frontend；`release_update.py` 发布 Release/更新清单；上传 artifacts |
+| `.github/workflows/codex-windows.yml` | push `codex/**` / 手动 | 前端递归 `node --check`；`cargo test --locked --workspace --lib --bins` + `snippets_context`；构建 WASM；release 构建 server/cli/tauri；`test_richtext_rules_ui.py`；`node tests/frontend/test_frontend_domain.mjs`（在语义契约/图层顺序步骤前）+ `contract_review.py` + `test_echo_layer_order.py` + `test_editor_enhancements.py` + `test_editor_ux.py` + `test_editor_fixes.py` + `test_editor_round8.py`；desktop 任务下载内置 FFmpeg 后 `ci_windows.py --ffmpeg-dir src-tauri/resources --require-ffmpeg` 打包，再跑 `test_ffmpeg_bundle.py --portable portable --export` 验证内置 FFmpeg 默认出片；上传 artifact |
+| `.github/workflows/build-tauri.yml` | push `tauri2`（src-tauri/crates/frontend 变更）/ 手动 | 构建 WASM；`fetch_ffmpeg.py --dest src-tauri/resources` 后 `npx tauri build` MSI+NSIS（resources 携带 ffmpeg/ffprobe）+ 绿色版 exe + frontend + ffmpeg/ffprobe；`release_update.py` 发布 Release/更新清单；上传 artifacts |
 | `.github/workflows/cloud-ui-shots.yml` | push `tauri2`（frontend/tools 截图脚本）/ 手动 | 云端起服务，跑 `ui_preview.py` + 可选 `ui_snapshot.py`/`ui_scene.py`，上传 `MoWorkshop-UI-Shots-*` |
 | `.github/workflows/parity.yml` | push `tauri2`（tools/parity、crates、frontend、docs）/ 手动 / 每日定时 | 校验源码锁；生成清单/矩阵门禁；`run_cases.py`；`run_keyframes.py`；`ui_blink.py`；fuzz（push 60 / 夜间 200）并持久化台账；上传报告 |
 

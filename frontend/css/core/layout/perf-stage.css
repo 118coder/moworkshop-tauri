@@ -15,7 +15,7 @@
   z-index: 60;
   display: none;
   grid-template-columns: clamp(232px, 20vw, 290px) minmax(0, 1fr) clamp(272px, 24vw, 360px);
-  grid-template-rows: minmax(0, 1fr) 168px;
+  grid-template-rows: minmax(0, 1fr) 176px;
   gap: 0;
 }
 
@@ -52,7 +52,7 @@ body[data-mode="stage"] #perfParams {
   overflow: hidden;
 }
 
-body[data-mode="stage"] #perfMine {
+body[data-mode="stage"] #perfMini {
   grid-column: 2;
   grid-row: 2;
   display: flex;
@@ -501,4 +501,200 @@ body[data-mode="stage"] #perfMine {
 #proEffects h3{margin:16px 0 9px}#proEffects h3:first-child{margin-top:2px}
 #proEffects main div{display:grid;grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:7px}
 #proEffects button{min-height:35px;padding:6px 12px;overflow-wrap:anywhere}
+}
+
+@layer structure {
+/* ---------- 7. 左栏栏目页签 / 我的预设与指令列表 ---------- */
+.pf-lib-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px 10px;
+}
+
+.pf-ltab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+
+.pf-ltab .n {
+  flex: none;
+  min-width: 16px;
+  padding: 0 4px;
+  text-align: center;
+}
+
+.pf-saved-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  padding: 0 var(--s3) var(--s2);
+}
+
+.pf-saved-list {
+  gap: 6px;
+}
+
+.pf-saved {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+
+.pf-saved-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pf-saved-main b,
+.pf-saved-main small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pf-saved-ops {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pf-saved-ops .btn {
+  flex: 1 1 auto;
+}
+
+.pf-saved-ops .icon-btn {
+  flex: none;
+  width: var(--ctl-h-sm);
+  height: var(--ctl-h-sm);
+}
+
+/* ---------- 8. 下栏：本句时间轴与轨道预览 ---------- */
+.pf-mini-head {
+  flex-wrap: nowrap;
+}
+
+.pf-mini-meta {
+  white-space: nowrap;
+}
+
+.pf-mini-head .pf-hint {
+  white-space: nowrap;
+}
+
+.pf-mini-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px var(--s3) var(--s2);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pf-mini-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+
+.pf-mini-ruler-row {
+  min-height: 16px;
+}
+
+.pf-mini-gutter {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pf-mini-ticks {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.pf-mini-ticks span {
+  white-space: nowrap;
+}
+
+.pf-mini-track {
+  position: relative;
+  min-height: 30px;
+  min-width: 0;
+}
+
+.pf-mini-row-fx {
+  align-items: start;
+}
+
+.pf-mini-clip {
+  position: absolute;
+  top: 0;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 14px;
+  padding: 0 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.pf-mini-clip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.pf-mini-clip small {
+  flex: none;
+  pointer-events: none;
+}
+
+.pf-mini-clip.fx {
+  cursor: grab;
+  touch-action: none;
+}
+
+.pf-mini-clip.fx.dragging {
+  cursor: grabbing;
+  z-index: 3;
+}
+
+.pf-mini-clip.dialog {
+  cursor: default;
+}
+
+.pf-mini-empty {
+  display: block;
+  padding: 4px 0;
+}
+
+.pf-mini-empty-block {
+  padding: var(--s3);
+}
+
+.pf-mini-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  transform: translateX(-1px);
+  pointer-events: none;
+}
+
 }

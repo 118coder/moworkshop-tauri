@@ -2,7 +2,7 @@
 //! 仅由受同源保护的 POST `/api/dialog/pick` 触发，绝不接收任意 shell 片段。
 
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// 把字符串单引号转义为 PowerShell 单引号字面量。
@@ -134,7 +134,12 @@ pub fn pick(args: &Value) -> Result<Value, String> {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
         use std::os::windows::process::CommandExt;
         let encoded = encode_utf16le_base64(&script);
-        let out = Command::new("powershell.exe")
+        // 优先用绝对路径定位系统自带 Windows PowerShell，避免桌面版进程 PATH 被精简时找不到命令。
+        let ps = std::env::var_os("SystemRoot")
+            .map(|root| PathBuf::from(root).join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe"))
+            .filter(|p| p.is_file())
+            .unwrap_or_else(|| PathBuf::from("powershell.exe"));
+        let out = Command::new(ps)
             .args([
                 "-NoProfile",
                 "-NonInteractive",

@@ -15,10 +15,10 @@
 | `routes_core.rs` | `/api/media/relink`、`/api/movie`、`/api/rules`、`/api/compile`、`/api/export`、`/api/frame-manifest`、`/api/encode`、`/api/video-to-mp4`、`/api/project/pack` |
 | `routes_workshop.rs` | `/api/workshop/list`、`/api/workshop/publish`、`/api/workshop/apply`、`/api/workshop/delete`、`/api/import`、`/api/remap`、`/api/assistant`、`/api/rgpj/open`、`/api/rgpj/save`、`/api/rename` |
 | `routes_ai.rs` | `/api/ai/models`（识别外部接口模型列表）、`/api/ai/chat`（聊天代理，支持 Chat Completions / Anthropic Messages / Responses / Google Interactions / Google generateContent；绕开浏览器 CORS） |
-| `routes_perf.rs` | `/api/perf/render`、`/api/perf/parse`、`/api/perf/save`、`/api/perf/delete`、`/api/perf/probe`、`/api/snippets`、`/api/project/save`、`/api/project/delete`、`/api/fix`、`/api/audio/envelope`、`/api/audio/probe`、`/api/audio/convert`、`/api/asset/frames`、`/api/dialog/pick`、`/api/mcp` |
+| `routes_perf.rs` | `/api/perf/render`、`/api/perf/parse`、`/api/perf/save`、`/api/perf/delete`、`/api/perf/probe`、`/api/perf/rename-video`、`/api/perf/video-key`、`/api/snippets`、`/api/project/save`、`/api/project/delete`、`/api/fix`、`/api/audio/envelope`、`/api/audio/probe`、`/api/audio/convert`、`/api/asset/frames`、`/api/dialog/pick`、`/api/fs/list`、`/api/fs/preview`、`/api/mcp` |
 | `lib.rs`（流式上传，非 JSON） | `POST /api/media/upload?name=`、`POST /api/perf/upload-video?name=`、`POST /api/perf/upload-texture?name=`（请求体为原始字节，见 6.2） |
 
-跨站保护：`/api/movie`、`/api/media/relink`、`/api/dialog/pick`、`/api/audio/convert`、`/api/ai/models`、`/api/ai/chat`、部分 `/api/mcp` 写操作以及 `/api/media/scan`、`/api/media/check` 会校验 `Origin`（允许本机同端口、`tauri://localhost` 等 Tauri 来源），否则返回 `403 E_ORIGIN`。
+跨站保护：`/api/movie`、`/api/media/relink`、`/api/dialog/pick`、`/api/fs/list`、`/api/fs/preview`、`/api/audio/convert`、`/api/ai/models`、`/api/ai/chat`、`/api/perf/rename-video`、`/api/perf/video-key`、部分 `/api/mcp` 写操作以及 `/api/media/scan`、`/api/media/check` 会校验 `Origin`（允许本机同端口、`tauri://localhost` 等 Tauri 来源），否则返回 `403 E_ORIGIN`。
 
 ## 1. 读取
 
@@ -39,7 +39,14 @@
 | GET | `/api/mcp/tools` | MCP 工具清单（调试用，JSON 非 JSON-RPC；当前 31 个） |
 | GET | `/api/ffmpeg` | ffmpeg 可用性探测：`{available, path, ...}` |
 | GET | `/api/pack/download?name=` | 下载已打包的工程 zip（服务端 URL 解码 + 路径校验） |
-| GET | `/api/perf/videos`、`/api/perf/catalog` | 演出台视频列表、效果/指令/预设目录 |
+| GET | `/api/perf/videos`、`/api/perf/catalog` | 演出台/媒体视频列表（每项含已保存的 `superkey` 视频资产抠像设置；只列用户导入/工程内自备视频，自动排除 `成片/` 目录和 `成片-`/`黑白蒙版-` 导出产物）、效果/指令/预设模板目录（`items` 合并内置与用户条目；内置条目带 `builtIn:true`、`source:"builtin"` 与 `doc` 参数说明） |
+| POST | `/api/perf/rename-video` | 普通模式视频页改名：`{ path, newName }`；重命名工程视频文件并同步移动超级键元数据，返回 `{ path, name, oldPath }` |
+| POST | `/api/perf/delete-video` | 普通/专业视频库删除：`{ path }`（`@video/...` 素材库视频或工程内 `@/...` 视频，同源保护）；从磁盘删除视频文件并清理 `video_meta.json` 超级键记录，返回 `{ ok, path }` |
+| POST | `/api/perf/video-key` | 保存视频资产超级键：`{ path, key, keycolor, tolerance, softness, spill }` → `{ path, superkey }`（存储于 `projects/.moworkshop/video_meta.json`） |
+| POST | `/api/perf/save` | 保存用户预设/指令/演出模板：`{ item }`（`kind = preset / command / template`）；返回的 `items` 为内置条目与用户条目的合并结果（同 id 用户条目覆盖内置） |
+| POST | `/api/perf/delete` | 删除用户保存的预设/指令/模板：`{ id }`；内置条目且无用户覆盖时返回 `400 E_BUILTIN`，删除用户覆盖后内置版本自动恢复；返回合并后的 `items` |
+| POST | `/api/fs/list` | 内置资源管理器列目录（同源保护）：`{ dir, kind, showHidden }` → `{ ok, dir, parent, kind, entries:[{name,path,dir,ext,size,mtime}], roots, drives, truncated }`；目录优先、名称排序，最多 3000 项；`dir` 省略时打开当前素材类型默认目录 |
+| POST | `/api/fs/preview` | 内置资源管理器预览（同源保护）：`{ path }`；图片 ≤24MiB 返回 `data:image/...`，音频 ≤16MiB 返回 `data:audio/...`，其余返回 `{kind:"file",size,...}`；只读 |
 
 其余路由见第 0 节路由分组表；`/api/workshop/*`、`/api/perf/*`、`/api/audio/*`、`/api/dialog/pick` 等参数以对应源码为准。
 
@@ -253,7 +260,7 @@ $src = 'E:\网页小工具\摸工坊\内部测试\离线出片-十三分钟-2026
 .\moworkshop.exe render $src --projects 'E:\样片' --args '{"width":1280,"srt":true,"generate":true}'
 ```
 
-`render 文件` 等价于 `call render --project 文件`。若有多集，先 `episodes`，再传 `--episode`。默认 `--projects` 是运行目录下的 projects，出片文件都在其「成片」子目录；`--out` 仅保存命令返回的 JSON。便携包自动找同级 frontend，源码构建可传 `--frontend` 指向可信前端目录。未指定文件时 `call` 和 MCP 使用当前快照或内置示例。不要把不同工程的相对路径混用。
+`render 文件` 等价于 `call render --project 文件`。若有多集，先 `episodes`，再传 `--episode`。默认导出到当前工程所在目录（工程项目本目录；未打开工程时回退到 `--projects` 工程库目录），也可用 `outDir` 指定完整绝对路径；`--out` 仅保存命令返回的 JSON。便携包自动找同级 frontend，源码构建可传 `--frontend` 指向可信前端目录。未指定文件时 `call` 和 MCP 使用当前快照或内置示例。不要把不同工程的相对路径混用。
 
 `tools/call` 名称 `moworkshop_render`。**先预检，再决定是否执行**。例：
 
@@ -262,12 +269,12 @@ $src = 'E:\网页小工具\摸工坊\内部测试\离线出片-十三分钟-2026
 ```
 
 - `doc` 可选，只用于本次渲染，不换快照。`ifRevision` 对比当前会话快照；显式传 doc 时，返回的 revision 属于本次编译文档。需连续编辑就先 `get_project`，再 `set_project`，最后 `state` 获取版本。永不将成片回写工程。
-- 默认 `generate:false`，返回 `ready/missing`、`start/end/frames/fps/seconds`、`width/height`、`format`、`matte`、`alpha/alphaexp`、`layers`、`directory`。只检查工程编译、区间、程序路径，不事先解码所有媒体或探测编码器能力。`generate:true` 同步等待发布，成功看 `generated:true`、`path`、`alphaPath`（`mp4`+`alphaexp` 的 `.alpha.mp4`）、`subtitle`、`warnings`；无字幕时 subtitle 为空字符串。长片请放宽客户端超时，或用下方异步 HTTP。不要把超时当成没有生成文件而立即重试。
-- `format` 默认 `mp4`，可选 `mp4` / `matte` / `mov` / `audio` / `png`（以 `moworkshop.exe tools` 的 `moworkshop_render` schema 与界面为准）。`mp4` 为 H.264 + AAC 成片；`matte` 为 H.264 黑白蒙版 MP4（选中图层输出白色剪影、其余黑色，文件名前缀 `黑白蒙版-`）；`mov` 为 ProRes 4444 透明通道；`mp4` 可加 `alphaexp:true` 同时导出 `.alpha.mp4`；`audio` 只输出混音轨（`audioFormat`: `mp3` 默认 / `wav`）；`png` 仅一帧。区间 `[start,end)` 含起点、不含终点，默认整集；`png` 仅一帧，默认 `end=start+1`。`width` 默认工程宽，偶数 160–3840，高度按工程比例取偶数，限 90–3840。帧率跟随工程，1–120。`crf` 为整数 0–51，默认 18，越小越清晰。`audio:true` 混合已绑定录音、音乐、音效与可解码视频声音，`false` 不建音轨。`srt:true` 追加同名外置字幕，截入对白从选段零点开始。PNG 忽略音频、字幕与 CRF。`biaSize` 0.03–0.07、`heartGap` 0.0085–0.031；`biaFont/heartPic/heartShape` 与检定参数同第 6 节及 `moworkshop_render` schema。
+- 默认 `generate:false`，返回 `ready/missing`、`start/end/frames/fps/seconds`、`width/height`、`format`、`matte`、`alpha/alphaexp`、`layers`、`directory`。只检查工程编译、区间、程序路径，不事先解码所有媒体或探测编码器能力。`generate:true` 同步等待发布，成功看 `generated:true`、`path`、`alphaPath`（`mp4`+`alphaexp` 的 `.alpha.mp4`）、`colorPath`（`matte` 双导出时的原视频）、`subtitle`、`warnings`；无字幕时 subtitle 为空字符串。长片请放宽客户端超时，或用下方异步 HTTP。不要把超时当成没有生成文件而立即重试。
+- `format` 默认 `mp4`，可选 `mp4` / `matte` / `mov` / `audio` / `png`（以 `moworkshop.exe tools` 的 `moworkshop_render` schema 与界面为准）。`mp4` 为 H.264 + AAC 成片；`matte` **一次导出两个视频**：原视频（完整画面与声音，文件名前缀 `成片-`，结果字段 `colorPath`）和黑白蒙版（选中图层白色剪影、其余黑色，文件名前缀 `黑白蒙版-`，结果字段 `path`；两路共用同一遍浏览器取证和同一份音频，蒙版图层开关只影响蒙版）；`mov` 为 ProRes 4444 透明通道；`mp4` 可加 `alphaexp:true` 同时导出 `.alpha.mp4`；`audio` 只输出混音轨（`audioFormat`: `mp3` 默认 / `wav`）；`png` 仅一帧。`renderer` 默认 `echo`（回声工坊原生算法）；传 `voukoder` 切换 Voukoder 风格专业编码（PNG 帧输入；`vkCodec` 为 `h264` 或 `hevc`，`vkPreset` 在 h264 下为 `general/fast/high`、在 hevc 下为 `general8/general10/anime10/high8/high10/fast`，HEVC 10bit 输出 `yuv420p10le` 并写入 `hvc1` 标签）。`hwaccels:true` 为 GPU 高速渲染：运行时试编码探测并按 NVENC → QSV → AMF 自动选择可用硬件编码器，不可用自动回退软编码；编码器选择写入任务日志 `[Encoder]`。`outDir` 可填完整绝对路径自定义导出目录，省略时导出到当前工程所在目录（未打开工程时为工程库目录）；相对路径会被拒绝。区间 `[start,end)` 含起点、不含终点，默认整集；`png` 仅一帧，默认 `end=start+1`。`width` 默认工程宽，偶数 160–3840，高度按工程比例取偶数，限 90–3840。帧率跟随工程，1–120。`crf` 为整数 0–51，默认 18，越小越清晰。`audio:true` 混合已绑定录音、音乐、音效与可解码视频声音，`false` 不建音轨。`srt:true` 追加同名外置字幕，截入对白从选段零点开始。PNG 忽略音频、字幕与 CRF。`biaSize` 0.03–0.07、`heartGap` 0.0085–0.031；`biaFont/heartPic/heartShape` 与检定参数同第 6 节及 `moworkshop_render` schema。
 - `layers`（透明 / MP4 黑白蒙版导出）：对象或数组。组级键：`bg`、`am`、`ams`、`bb`、`bbs`、`subtitle`、`fx`；逐槽位键：`am1`–`am10`、`ams1`–`ams8`、`bbs1`–`bbs8`。对象中未写的键默认 `true`；数组按白名单处理（未列出为 `false`）。`mov` / `matte` / `mp4`+`alphaexp` 缺省 `bg=false`，避免背景盖住透明/蒙版画面；不透明 `mp4` 默认全部绘制并忽略 `layers`。
 - MCP 参数错误 `-32602`，版本冲突 `E_CONFLICT`，帧越界 `E_RANGE`，素材或渲染错误 `E_RENDER`。CLI 对工具错误返回 stderr JSON，读取 `error.code` 与 `error.message`；本地参数、文件读取等普通错误的 `error` 也可能是字符串，退出码 2。不要解析自然语言推断任务状态。
-- `POST /api/movie` 发 `{"action":"plan","options":{"doc":{"rgl":"<wait>:30"}}}`；把 `plan` 改为 `start` 开始异步任务，响应 `{ok:true, job}`。`options` 与 `moworkshop_render` 参数同型（含 `format` 与 `layers`），但必须给 `doc`，生成由 action 决定；HTTP 此处不校验会话版本，按传入的文档快照执行。可在顶层提供已登记工程的 `source` 路径用于解析 `@/`。再发 `{"action":"status","id":"启动返回的 job.id"}` 或 `cancel`，每 0.5–1 秒查询至 `job.terminal:true`。HTTP 成功只表示取回状态，须检查 `job.ok/generated/phase/message`；`done` 为已交画面数，不表示混音完成。取消不等于立即终止，发布后不撤回。请求错误为 `400 E_RENDER`，跨站出片请求 `403 E_ORIGIN`。同一服务一次一个任务，最多暂存 32 条，不能跨进程续传。
-- 出片用本机 Edge/Chrome（可设置 `MW_BROWSER` 绝对路径）临时无头实例；MP4 还需本机带 libx264、AAC 的 FFmpeg（可设置 `MW_FFMPEG`），未捆绑。输出盘须支持硬链接，建议本机 NTFS。CLI 限启动工程目录、该工程媒体表直接列出的本机文件及本机素材库；外部路径不可用时请先整理工程包。不要中途退出。画布以 1920×1080 合成后再缩放；实时系统朗读需先生成并回填 WAV。单个媒体文件超过 256 MiB 时不解码其音轨，视频记录警告，独立音频报错；先拆分或单独挂载音轨。8 秒分段混音仍需解码单个音频，长片要预留内存。
+- `POST /api/movie` 发 `{"action":"plan","options":{"doc":{"rgl":"<wait>:30"}}}`；把 `plan` 改为 `start` 开始异步任务，响应 `{ok:true, job}`。`options` 与 `moworkshop_render` 参数同型（含 `format`、`layers`、`outDir`、`renderer/vkCodec/vkPreset`、`hwaccels`），但必须给 `doc`，生成由 action 决定；HTTP 此处不校验会话版本，按传入的文档快照执行。可在顶层提供已登记工程的 `source` 路径用于解析 `@/`。再发 `{"action":"status","id":"启动返回的 job.id"}` 或 `cancel`，每 0.5–1 秒查询至 `job.terminal:true`。HTTP 成功只表示取回状态，须检查 `job.ok/generated/phase/message`；`done` 为已交画面数，不表示混音完成。取消不等于立即终止，发布后不撤回。请求错误为 `400 E_RENDER`，跨站出片请求 `403 E_ORIGIN`。同一服务一次一个任务，最多暂存 32 条，不能跨进程续传。
+- 出片用本机 Edge/Chrome（可设置 `MW_BROWSER` 绝对路径）临时无头实例；MP4 默认走程序内置的 FFmpeg（便携版与 `摸工坊.exe` 同级的 `ffmpeg.exe` / `ffprobe.exe`，安装包在 Tauri resources，构建时由 `tools/fetch_ffmpeg.py` 下载）。查找优先级：`MW_FFMPEG` 显式指定 > 程序内置 > 系统 PATH > 常见安装位置；`MW_FFPROBE` 同理。启动无头浏览器时会清掉继承的 `__COMPAT_LAYER` 并加 `--edge-skip-compat-layer-relaunch`，避免 Edge 兼容层引导进程以 0 退出被误判为「浏览器提前退出」。输出盘须支持硬链接，建议本机 NTFS。CLI 限启动工程目录、该工程媒体表直接列出的本机文件及本机素材库；外部路径不可用时请先整理工程包。不要中途退出。画布以 1920×1080 合成后再缩放；实时系统朗读需先生成并回填 WAV。单个媒体文件超过 256 MiB 时不解码其音轨，视频记录警告，独立音频报错；先拆分或单独挂载音轨。8 秒分段混音仍需解码单个音频，长片要预留内存。
 
 ## 素材找回：先看，再选，最后另存
 

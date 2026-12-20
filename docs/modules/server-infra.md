@@ -10,13 +10,14 @@
 |---|---|
 | `crates/server/src/lib.rs` | 服务核心（约 1.6k 行）：`App` 状态（`frontend`/`projects`/`last`/`asset_roots`/`source_files`/`search_roots`/`current_root`/`rgpj`/`started`）、请求解析与顶层分发、静态文件、`/api/asset` 白名单、项目保存/加载、共享辅助、`replay_build`、规则式助手、`Headless` 导出；`route_get`/`route_post` 委托 `infra/http/*` 路由组 |
 | `crates/server/src/infra/mod.rs`、`infra/http/mod.rs` | 基础设施/HTTP 适配层声明 |
-| `crates/server/src/infra/http/get.rs` | GET 路由组：health/bootstrap/catalog/projects/load/sample/media/check/scan/export/asset/frames/episodes/perf catalog/videos/ffmpeg/pack download/静态前端 |
+| `crates/server/src/infra/http/get.rs` | GET 路由组：health/bootstrap/catalog/projects/load/sample/media/check/scan/export/asset/frames/episodes/perf catalog/videos（catalog 的 `items` 经 `catalog_items` 合并内置预设/模板与用户条目）/ffmpeg/pack download/静态前端 |
 | `crates/server/src/infra/http/routes_core.rs` | POST 核心路由组：media/relink、movie、rules、compile、export、frame-manifest、encode、video-to-mp4、project/pack |
-| `crates/server/src/infra/http/routes_perf.rs` | POST 演出/音频/工程路由组：perf render/parse/save/delete/probe、snippets、project save/delete、fix、audio envelope/probe/convert、asset/frames、dialog/pick、mcp |
+| `crates/server/src/infra/http/routes_perf.rs` | POST 演出/音频/工程路由组：perf render/parse/save/delete/probe、video rename/key/delete、snippets、project save/delete、fix、audio envelope/probe/convert、asset/frames、dialog/pick、fs/list、fs/preview、mcp |
 | `crates/server/src/infra/http/routes_workshop.rs` | POST 工坊/工程路由组：workshop list/publish/apply/delete、import、remap、assistant、rgpj open/save、rename |
 | `crates/server/src/main.rs` | 独立 `moworkshop-server.exe` 入口：解析 `--port`/`--frontend`/`--projects`/`--open`；无参双击时显示 MessageBox 启停服务 |
 | `crates/server/src/mcp.rs` | HTTP `/api/mcp` 与 CLI stdio 共用 JSON-RPC 状态机；`mcp_tools()` 定义 31 个工具及输入/输出 schema；`Headless(App)` 快照、`revision`、`ifRevision` 写保护、参数校验；只读方法不写缓存 |
-| `crates/server/src/movie.rs` | 离线成片编排：临时回环端口（一次性 `X-Movie` secret）、无头 Edge/Chrome 启动、`movie.html` 协议（`/snapshot`、`/frames/N`、`/mix`、`/pcm`、`/done`、`/failed`）、ffmpeg 编码（H.264/AAC、PNG、MP4 黑白蒙版、旧兼容透明 MOV、纯音频）、任务状态/取消、成功才发布输出；`matte` 以 PNG 流编码 H.264/yuv420p 黑白蒙版 MP4，`layers` 支持组级与逐槽位（`am1..10`/`ams1..8`/`bbs1..8`） |
+| `crates/server/src/explorer.rs` | 内置素材资源管理器只读接口：列目录（目录优先、最多 3000 项、快速访问/磁盘）与图片/音频预览 data URL（24/16MiB 上限），同源保护 |
+| `crates/server/src/movie.rs` | 离线成片编排：临时回环端口（一次性 `X-Movie` secret）、无头 Edge/Chrome 启动、`movie.html` 协议（`/snapshot`、`/frames/N`、`/matte/N`、`/mix`、`/pcm`、`/done`、`/failed`）、ffmpeg 编码（H.264/AAC、PNG、原视频+黑白蒙版双视频 `matte`、旧兼容透明 MOV、纯音频）、`outDir`/默认工程目录导出、`renderer=echo|voukoder`（现代 x264/x265 预设、HEVC 10bit）、`hwaccels` 探测 NVENC/QSV/AMF 自动选择并回退、任务状态/取消、成功才发布输出；`layers` 支持组级与逐槽位（`am1..10`/`ams1..8`/`bbs1..8`） |
 | `crates/server/src/audio_ops.rs` | 音频 DSP/转换：SHA-1/SHA-256/HMAC、RFC3986、HTTPS 客户端（云端 TTS BYOK 签名用，零额外 Cargo 依赖）、Tencent TC3/Aliyun token/Azure SSML、WAV 解析/编码、解码文件、dBFS 包络、静音切片、Beats 合成、FFmpeg 转换、探测 |
 | `crates/server/src/dubbing.rs` | 配音：本机 Windows `SpeechSynthesis`（`windows` crate，MTA worker）、云端语音（Azure/Aliyun/Tencent BYOK）、`voice_catalog.tsv` 内置音源表、`plan`（待配音行/星标/跳过原因）、`take`/`synthesize`（生成 WAV、回填文本与时长） |
 | `crates/server/src/voice_catalog.tsv` | 内置音源目录数据（`include_str!` 进 `dubbing.rs`） |
@@ -25,7 +26,8 @@
 | `crates/server/src/relink.rs` | 素材找回：只索引缺失文件名，按目录扫描候选（限上限）；`run` 预览/应用替换、`linked_copy` 另存时重连素材、`check` 脱机检测；不按遍历顺序猜文件、不改磁盘原件 |
 | `crates/server/src/media_links.rs` | 文件引用索引：定位媒体表/剧本声音/音乐/视频/贴图/演出图层/立绘等引用到原字符串位置，供更名/重定位精确替换，避免全局替换 |
 | `crates/server/src/characters.rs` | 角色表物理行号操作：`character_rows` 查询与 `batch_characters` 批量预览/提交（保留表头、空行、自定义列；同步立绘映射） |
-| `crates/server/src/video_store.rs` | 本地素材库：媒体/视频/贴图流式上传写入 `projects/.moworkshop/{media,videos,textures}`；按名解析唯一文件；不编辑工程 |
+| `crates/server/src/video_store.rs` | 本地素材库：媒体/视频/贴图流式上传写入 `projects/.moworkshop/{media,videos,textures}`；按名解析唯一文件；视频改名/超级键/删除（清 `video_meta.json`）；不编辑工程 |
+| `crates/kernel/src/features/perf/builtin_items.rs` | 内置演出预设/模板（公开剧情播放器参数整理转化的 JSON 清单 `builtin_items()`，`source:"builtin"`、id 前缀 `preset.a/b.*` / `template.a/b.*`）；服务端 `catalog_items` 与用户 `presets.json` 合并，内置条目不可直接删除（`E_BUILTIN`） |
 | `crates/server/src/workshop.rs` | 创意工坊：模板包列表/发布/套用/删除；模板存 `projects/.moworkshop/templates/`，meta 兼容回声 `main.rgint` 字段 |
 | `crates/server/src/smart.rs` | 智能建项服务端：在 `--projects` 目录内独占新建多集 `.rgpj`（`smart_project`）；文件名合法性检查；不覆盖已有文件 |
 | `crates/server/src/xlsx.rs` | `.xlsx` 角色表 → 回声九列 TSV（zip+xml 最小解析，中英文列名别名，缺列补 `NA`/0） |
@@ -36,7 +38,7 @@
 - 服务启动：`crates/server/src/lib.rs` 的 `run(port, frontend, projects)`、`run_with_open(...)`、`run_on(listener, ...)`（桌面宿主传入已绑定 `TcpListener`）。`main.rs` 解析参数后调用。
 - 关键路由（完整表见 `docs/API.md` 与 `route_get`/`route_post`）：
   - GET：`/api/health`、`/api/bootstrap`、`/api/catalog`、`/api/projects`、`/api/project/load`、`/api/sample`、`/api/media`、`/api/media/check`、`/api/media/scan`、`/api/media/export`、`/api/asset`、`/api/asset/frames`（POST 也有 frames）、`/api/episodes`、`/api/perf/catalog`、`/api/perf/videos`、`/api/mcp/tools`、`/api/ffmpeg`、`/api/pack/download`、静态前端文件。
-  - POST：`/api/compile`、`/api/export`、`/api/rules`、`/api/frame-manifest`、`/api/encode`、`/api/video-to-mp4`、`/api/movie`、`/api/project/save`、`/api/project/delete`、`/api/project/pack`、`/api/rgpj/open`、`/api/rgpj/save`、`/api/remap`、`/api/rename`、`/api/import`、`/api/fix`、`/api/media/relink`、`/api/workshop/{list,publish,apply,delete}`、`/api/perf/{render,parse,save,delete,probe}`、`/api/audio/{envelope,probe,convert}`、`/api/snippets`、`/api/dialog/pick`、`/api/assistant`、`/api/mcp`、流式上传 `/api/perf/upload-video`、`/api/perf/upload-texture`、`/api/media/upload`。
+  - POST：`/api/compile`、`/api/export`、`/api/rules`、`/api/frame-manifest`、`/api/encode`、`/api/video-to-mp4`、`/api/movie`、`/api/project/save`、`/api/project/delete`、`/api/project/pack`、`/api/rgpj/open`、`/api/rgpj/save`、`/api/remap`、`/api/rename`、`/api/import`、`/api/fix`、`/api/media/relink`、`/api/workshop/{list,publish,apply,delete}`、`/api/perf/{render,parse,save,delete,probe,rename-video,video-key,delete-video}`、`/api/audio/{envelope,probe,convert}`、`/api/snippets`、`/api/dialog/pick`、`/api/assistant`、`/api/mcp`、流式上传 `/api/perf/upload-video`、`/api/perf/upload-texture`、`/api/media/upload`。
 - 路由实现位于 `crates/server/src/infra/http/*`：`lib.rs` 的 `route_get` 调 `get::route_get`，`route_post` 按 `routes_core::owns` → `routes_workshop::owns` → `routes_perf::owns` 分发到各 `handle`；路由组通过 `super::super::super::*` 复用 `lib.rs` 的 `pub(crate)` 辅助（`App`、`json_ok/json_err`、`asset_target`、保存函数等）。
 - 路由前置安全检查（`lib.rs::handle` 中）：流式上传限制方法/路径；静态/资产请求特殊处理（`Range` 支持）；`/api/mcp` 接受 POST（或特定 GET）；其他 unknown API 返回 404。
 
