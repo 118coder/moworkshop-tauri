@@ -17,6 +17,7 @@ mod audio_ops;
 mod characters;
 mod dialog;
 mod dubbing;
+mod explorer;
 mod media_links;
 mod movie;
 mod relink;
@@ -327,7 +328,7 @@ fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()> {
         };
         if (matches!(
             raw_path.split('?').next(),
-            Some("/api/movie" | "/api/media/relink" | "/api/dialog/pick" | "/api/audio/convert" | "/api/ai/models" | "/api/ai/chat")
+            Some("/api/movie" | "/api/media/relink" | "/api/dialog/pick" | "/api/audio/convert" | "/api/ai/models" | "/api/ai/chat" | "/api/perf/rename-video" | "/api/perf/delete-video" | "/api/perf/video-key" | "/api/fs/list" | "/api/fs/preview")
         ) || (matches!(
             v["params"]["name"].as_str(),
             Some(
@@ -1126,6 +1127,36 @@ fn load_presets(app: &App) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+/// 内置预设/模板 + 用户保存的预设/指令/模板；同 id 时用户版本覆盖内置（便于将来升级或改参数）。
+fn catalog_items(app: &App) -> Vec<Value> {
+    let user = load_presets(app);
+    let user_ids: std::collections::HashSet<&str> = user
+        .iter()
+        .filter_map(|x| x.get("id").and_then(Value::as_str))
+        .collect();
+    let mut out: Vec<Value> = perf::builtin_items()
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter(|x| {
+                    x.get("id")
+                        .and_then(Value::as_str)
+                        .is_some_and(|id| !user_ids.contains(id))
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    out.extend(user);
+    out
+}
+
+fn builtin_item_exists(id: &str) -> bool {
+    perf::builtin_items()
+        .as_array()
+        .is_some_and(|arr| arr.iter().any(|x| x.get("id").and_then(Value::as_str) == Some(id)))
+}
+
 fn save_presets(app: &App, items: &[Value]) -> Result<(), String> {
     let path = presets_path(app);
     if let Some(dir) = path.parent() {
@@ -1213,10 +1244,27 @@ fn is_video_file(path: &Path) -> bool {
     )
 }
 
+/// 离线出片生成的成片/黑白蒙版文件（`成片-<12位任务号>.mp4`、`黑白蒙版-<12位任务号>.mp4`，
+/// 可带 `.alpha`），属于导出产物，不算用户素材，媒体视频页不再列出。
+fn is_exported_video_name(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    let Some(stem) = lower.strip_suffix(".mp4") else {
+        return false;
+    };
+    let stem = stem.strip_suffix(".alpha").unwrap_or(stem);
+    ["成片-", "黑白蒙版-"].iter().any(|prefix| {
+        stem.strip_prefix(prefix).is_some_and(|id| {
+            id.len() == 12 && id.bytes().all(|b| b.is_ascii_hexdigit())
+        })
+    })
+}
+
 /// 工程目录里能直接用的视频文件（往下一两层找），给演出台和专业模式的「选视频」列出来。
 /// 只认最近打开的工程目录；没有就返回空，让用户自己填路径。
+/// 导出的 `成片/` 目录与自动生成的成片/黑白蒙版文件不列入，只保留用户自己录入/导入的视频。
 fn list_videos(app: &App, limit: usize) -> Vec<Value> {
     let mut out = video_store::list(app, limit);
+    video_store::merge_meta(app, &mut out);
     if out.len() >= limit {
         return out;
     }
@@ -1237,10 +1285,13 @@ fn list_videos(app: &App, limit: usize) -> Vec<Value> {
                 continue;
             }
             if p.is_dir() {
+                if name == "成片" {
+                    continue;
+                }
                 if depth < 2 {
                     stack.push((p, depth + 1));
                 }
-            } else if is_video_file(&p) {
+            } else if is_video_file(&p) && !is_exported_video_name(&name) {
                 let rel = p
                     .strip_prefix(&root)
                     .map(|r| r.to_string_lossy().replace('\\', "/"))
@@ -1262,6 +1313,7 @@ fn list_videos(app: &App, limit: usize) -> Vec<Value> {
             .unwrap_or("")
             .cmp(b.get("name").and_then(|v| v.as_str()).unwrap_or(""))
     });
+    video_store::merge_meta(app, &mut out);
     out
 }
 
@@ -2257,6 +2309,146 @@ mod path_tests {
         assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
         assert!(!file.exists());
         assert!(!same.exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+    #[test]
+    fn video_list_hides_export_outputs_and_delete_removes_file_and_meta() {
+        let base = std::env::temp_dir().join(format!("mw-video-list-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let projects = base.join("projects");
+        fs::create_dir_all(projects.join(".moworkshop").join("videos")).unwrap();
+        fs::create_dir_all(projects.join("成片")).unwrap();
+        fs::write(projects.join(".moworkshop/videos/用户导入.mp4"), b"imported").unwrap();
+        fs::write(projects.join("用户放入.mp4"), b"user").unwrap();
+        fs::write(projects.join("成片/黑白蒙版-7ac2aef92b78.mp4"), b"export").unwrap();
+        fs::write(projects.join("成片/成片-7ac2aef92b78.mp4"), b"export").unwrap();
+        fs::write(projects.join("成片/成片-7ac2aef92b78.alpha.mp4"), b"export").unwrap();
+        fs::write(projects.join("成片-0123456789ab.mp4"), b"export").unwrap();
+        fs::write(projects.join("黑白蒙版-0123456789ab.mp4"), b"export").unwrap();
+        fs::write(projects.join("黑白蒙版-0123456789ab.alpha.mp4"), b"export").unwrap();
+        let app = Arc::new(App {
+            frontend: base.clone(),
+            projects: projects.clone(),
+            last: Mutex::new(None),
+            preview: Default::default(),
+            asset_roots: Mutex::new(Vec::new()),
+            source_files: Mutex::new(std::collections::HashSet::new()),
+            search_roots: Vec::new(),
+            current_root: Mutex::new(Some(projects.clone())),
+            rgpj: Mutex::new(None),
+            started: Instant::now(),
+        });
+        let rows = list_videos(&app, 80);
+        let paths: Vec<&str> = rows.iter().filter_map(|v| v["path"].as_str()).collect();
+        assert!(paths.contains(&"@video/用户导入.mp4"), "{paths:?}");
+        assert!(paths.contains(&"@/用户放入.mp4"), "{paths:?}");
+        assert!(!paths.iter().any(|p| p.contains("成片") || p.contains("黑白蒙版")), "{paths:?}");
+        assert!(is_exported_video_name("成片-7ac2aef92b78.mp4"));
+        assert!(is_exported_video_name("黑白蒙版-7ac2aef92b78.alpha.mp4"));
+        assert!(!is_exported_video_name("我的成片-7ac2aef92b78.mp4"));
+        assert!(!is_exported_video_name("成片-7ac2.mp4"));
+
+        fs::write(
+            projects.join(".moworkshop/video_meta.json"),
+            serde_json::to_vec(&json!({"@video/用户导入.mp4": {"key": "green"}})).unwrap(),
+        )
+        .unwrap();
+        let (status, _, body) = route_post(
+            "/api/perf/delete-video",
+            json!({"path": "@video/用户导入.mp4"}),
+            &app,
+        );
+        assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+        assert!(!projects.join(".moworkshop/videos/用户导入.mp4").exists());
+        let meta: Value = serde_json::from_str(
+            &fs::read_to_string(projects.join(".moworkshop/video_meta.json")).unwrap(),
+        )
+        .unwrap();
+        assert!(meta.get("@video/用户导入.mp4").is_none(), "{meta}");
+        let (status2, _, _) = route_post(
+            "/api/perf/delete-video",
+            json!({"path": "@/用户放入.mp4"}),
+            &app,
+        );
+        assert_eq!(status2, 200);
+        assert!(!projects.join("用户放入.mp4").exists());
+        let (status3, _, _) = route_post(
+            "/api/perf/delete-video",
+            json!({"path": "@/../escape.mp4"}),
+            &app,
+        );
+        assert_eq!(status3, 400);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn perf_catalog_merges_builtin_items_and_user_overrides() {
+        let base = std::env::temp_dir().join(format!("mw-builtin-perf-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let projects = base.join("projects");
+        fs::create_dir_all(projects.join(".moworkshop")).unwrap();
+        let builtins = perf::builtin_items();
+        let arr = builtins.as_array().expect("内置预设/模板必须是数组");
+        assert!(arr.len() >= 50, "内置预设/模板数量不足：{}", arr.len());
+        let first_id = arr[0]["id"].as_str().unwrap().to_string();
+        let other_id = arr[1]["id"].as_str().unwrap().to_string();
+        fs::write(
+            projects.join(".moworkshop/presets.json"),
+            serde_json::to_vec(&json!({
+                "version": 1,
+                "items": [
+                    {"id": first_id, "kind": "preset", "name": "用户覆盖", "effectId": "fx.mono", "params": {"amount": "0.5"}, "line": "<fx:fx.mono>:amount=(0.5,0.5)"},
+                    {"id": "preset-user-1", "kind": "preset", "name": "我的预设", "effectId": "fx.mono", "params": {"amount": "1"}, "line": "<fx:fx.mono>:amount=(1,1)"}
+                ]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let app = Arc::new(App {
+            frontend: base.clone(),
+            projects: projects.clone(),
+            last: Mutex::new(None),
+            preview: Default::default(),
+            asset_roots: Mutex::new(Vec::new()),
+            source_files: Mutex::new(std::collections::HashSet::new()),
+            search_roots: Vec::new(),
+            current_root: Mutex::new(None),
+            rgpj: Mutex::new(None),
+            started: Instant::now(),
+        });
+        let items = catalog_items(&app);
+        let ids: Vec<&str> = items.iter().filter_map(|x| x["id"].as_str()).collect();
+        assert_eq!(ids.iter().filter(|x| **x == first_id).count(), 1, "用户覆盖必须只保留一项：{ids:?}");
+        let over = items.iter().find(|x| x["id"] == first_id.as_str()).unwrap();
+        assert_eq!(over["name"], "用户覆盖");
+        assert!(over.get("builtIn").is_none(), "用户覆盖不应标记为内置：{over}");
+        assert!(ids.contains(&"preset-user-1"));
+        assert_eq!(ids.iter().filter(|x| **x == other_id).count(), 1);
+        // 无法直接删除内置条目
+        let (status, _, body) = route_post("/api/perf/delete", json!({"id": other_id}), &app);
+        let res: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(status, 400, "{res}");
+        assert_eq!(res["error"]["code"], "E_BUILTIN", "{res}");
+        // 删除用户覆盖后内置版本回归
+        let (status2, _, body2) = route_post("/api/perf/delete", json!({"id": first_id}), &app);
+        let res2: Value = serde_json::from_slice(&body2).unwrap();
+        assert_eq!(status2, 200, "{res2}");
+        let restored = res2["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["id"] == first_id.as_str())
+            .unwrap();
+        assert_eq!(restored["builtIn"], true, "{restored}");
+        // /api/perf/catalog 输出合并后条目（含内置 + 用户）
+        let (st, _, cat_body) = route_get("/api/perf/catalog", &app);
+        let cat: Value = serde_json::from_slice(&cat_body).unwrap();
+        assert_eq!(st, 200, "{cat}");
+        assert_eq!(
+            cat["items"].as_array().unwrap().len(),
+            arr.len() + 1,
+            "catalog items 应合并内置与用户条目"
+        );
         let _ = fs::remove_dir_all(&base);
     }
 }

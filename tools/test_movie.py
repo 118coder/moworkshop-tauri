@@ -20,7 +20,8 @@ def render(**opts):
     data=json.loads(run(exe,'render',source,'--projects',tmp,'--frontend',front,'--args',json.dumps(opts)))
     assert data['ok'] and data['ready'] and not data['warnings'],data
     if opts.get('generate'):
-        p=Path(data['path']);assert p.parent==tmp/'成片' and p.is_file() and data['generated']
+        expected=Path(opts['outDir']) if opts.get('outDir') else tmp
+        p=Path(data['path']);assert p.parent==expected and p.is_file() and data['generated']
     return data
 
 
@@ -77,6 +78,36 @@ def check_builtin_audio(doc):
     print('PASS 内置 BGM/SFX 离线混合峰值（非零、无缺失警告）',bgm,sfx,flush=True)
 
 
+def check_bgm_fade(doc):
+    # 背景音乐淡入淡出：新特效 fx.bgm.fade 的 in/out 在离线混音里按时间轴包络生效。
+    media="BGM1 = BGM(filepath='@/tone.wav',volume=1,loop=True)"
+    d=dict(doc,media=media,config=dict(doc.get('config') or {'frameRate':10,'width':320,'height':180}))
+    d['config'].update(frameRate=10,width=320,height=180)
+    nl=chr(10)
+    d['rgl']=nl.join([
+        '<BGM>:BGM1',
+        '<fx:fx.bgm.fade>:time=(0,10),mode=in',
+        '[柳在宽]:第一句测试。',
+        '<fx:fx.bgm.fade>:time=(0,10),mode=out',
+        '<BGM>:stop',
+        '[柳在宽]:第二句测试。',
+    ])
+    fixture=tmp/'背景音乐淡入淡出.json';fixture.write_text(json.dumps(d,ensure_ascii=False),'utf8')
+    tl=json.loads(run(exe,'compile',fixture))['timeline']
+    cues=[c for c in tl['cues'] if c['id']=='fx.bgm.fade']
+    assert len(cues)==2 and cues[0]['frames']==10 and cues[1]['frames']==10,cues
+    out=render(doc=d,generate=True,format='audio',audioFormat='wav',width=320)
+    wave=array.array('h',run('ffmpeg','-v','error','-i',out['path'],'-ac','1','-ar','48000','-f','s16le','-'))
+    def peak(a,b):
+        part=wave[int(a*4800):int(b*4800)]
+        return max(map(abs,part)) if part else 0
+    start=peak(0,1);in_mid=peak(4,5);after=peak(12,14)
+    out_cue=cues[1]['start'];out_late=peak(out_cue+8,out_cue+10)
+    after_stop=peak(tl['totalFrames']-2,tl['totalFrames'])
+    assert start < in_mid < after and out_late < after and after_stop < 50,(start,in_mid,after,out_late,after_stop)
+    print('背景音乐淡入淡出离线混音通过',start,in_mid,after,out_late,after_stop,flush=True)
+
+
 def rgb(file):
     return run('ffmpeg','-v','error','-i',file,'-an','-vf','scale=32:18','-pix_fmt','rgb24','-f','rawvideo','-')
 
@@ -90,7 +121,7 @@ def rgba(file, w, h):
 
 
 def probe(file):
-    return json.loads(run('ffprobe','-v','error','-show_entries','stream=codec_name,width,height,duration,nb_frames,sample_rate','-of','json',file))['streams']
+    return json.loads(run('ffprobe','-v','error','-show_entries','stream=codec_name,width,height,duration,nb_frames,sample_rate,pix_fmt','-of','json',file))['streams']
 
 
 with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
@@ -100,7 +131,7 @@ with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
     doc=json.loads(run(exe,'call','get_project'))['doc'];doc['config']['frameRate']=10
     doc['rgl']="[柳在宽,崔允]:第一句测试。{'@/tone.wav';*2}\n[崔允,柳在宽]:延迟。{'@/tone.wav';5}\n<wait>:105"
     source.write_text(json.dumps(doc),'utf8');original=source.read_bytes()
-    plan=render();assert not plan['generated'] and not (tmp/'成片').exists() and plan['fps']==10
+    plan=render();assert not plan['generated'] and not (tmp/'成片').exists() and Path(plan['directory'])==tmp and plan['fps']==10
     print('预检无写入',plan['frames'],'帧',flush=True)
     still=dict(format='png',start=16,width=640,generate=True)
     img=Path(render(**still)['path'])
@@ -121,6 +152,7 @@ with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
     print('10.8 秒选段、108 帧、截入对白、延迟音效、同名 SRT 归零通过',flush=True)
     check_sound_magic(doc)
     check_builtin_audio(doc)
+    check_bgm_fade(doc)
     vd={'config':{'frameRate':10},'rgl':'<fx:video.play>:time=(0,15),src=@/test.mp4'}
     mov=render(doc=vd,generate=True,start=2,end=12,width=320);frames=rgb(mov['path']);assert len(set(frames[i:i+1728] for i in range(0,len(frames),1728)))>=8 and max(pcm(mov['path']))>800
     assert len(probe(render(doc=vd,generate=True,start=1,end=4,width=320,audio=False)['path']))==1
@@ -178,17 +210,23 @@ with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
         opts['layers']=layers
         out=render(**opts)
         assert Path(out['path']).suffix=='.mp4' and not Path(out['path']).with_suffix('.mov').exists(), out
-        return rgba(out['path'],320,180)
-    only_sprite=render_matte(**off,ams1=True,ams2=False)
+        assert out.get('colorPath') and Path(out['colorPath']).is_file() and Path(out['colorPath'])!=Path(out['path']), out
+        return out, rgba(out['path'],320,180), rgba(out['colorPath'],320,180)
+    only_out,only_sprite,only_color=render_matte(**off,ams1=True,ams2=False)
     assert black(px(only_sprite,300,150)), ('未勾选背景时蒙版外围应为黑色',px(only_sprite,300,150))
     assert white(px(only_sprite,80,80)), ('常驻立绘 AmS1 应为白色剪影',px(only_sprite,80,80))
     assert black(px(only_sprite,250,80)), ('未勾选 AmS2 时该槽位应为黑色',px(only_sprite,250,80))
-    both=render_matte(**off,ams1=True,ams2=True)
+    assert px(only_color,80,80)[0]>150 and px(only_color,80,80)[1]<90 and px(only_color,250,80)[0]>150, ('原视频应保留完整场景与红立绘',px(only_color,80,80),px(only_color,250,80))
+    assert len(probe(only_out['colorPath']))==1 and len(probe(only_out['path']))==1
+    both_out,both,both_color=render_matte(**off,ams1=True,ams2=True)
     assert white(px(both,80,80)) and white(px(both,250,80)), ('两个常驻槽位应同时为白色',px(both,80,80),px(both,250,80))
-    bg_only=render_matte(**{**off,'bg':True,'ams':False})
+    assert px(both_color,250,80)[0]>150 and px(both_color,250,80)[1]<90, ('原视频应包含两个立绘',px(both_color,250,80))
+    bg_out,bg_only,bg_color=render_matte(**{**off,'bg':True,'ams':False})
     assert white(px(bg_only,300,150)) and white(px(bg_only,80,80)), ('勾选背景应整幅白色',px(bg_only,300,150))
-    empty=render_matte(**{k:False for k in off},ams1=False,ams2=False)
+    assert px(bg_color,80,80)[0]>150, ('原视频不受蒙版图层过滤影响',px(bg_color,80,80))
+    empty_out,empty,empty_color=render_matte(**{k:False for k in off},ams1=False,ams2=False)
     assert all(black(px(empty,x,y)) for x,y in [(10,10),(80,80),(250,80),(300,150)]), '全部图层关闭应输出全黑'
+    assert px(empty_color,80,80)[0]>150 and px(empty_color,80,80)[1]<90 and px(empty_color,250,80)[0]>150, '原视频始终保留完整画面'
     default_doc={'config':{'frameRate':10,'width':320,'height':180},
                  'media':"AnimS = Animation(filepath='@/sprite.png',pos=(0,0),scale=8)",
                  'chars':alpha_doc['chars'],
@@ -196,7 +234,34 @@ with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
     default_out=render(doc=default_doc,generate=True,format='matte',start=0,end=1,width=320,audio=False)
     default_matte=rgba(default_out['path'],320,180)
     assert black(px(default_matte,300,150)) and white(px(default_matte,80,80)), ('缺省蒙版应默认不画背景',px(default_matte,300,150),px(default_matte,80,80))
-    print('MP4 黑白蒙版图层/逐槽位过滤：默认黑底 / 常驻槽位单选 / 仅背景 / 全关 / 缺省背景关闭通过',flush=True)
+    assert Path(default_out['colorPath']).is_file() and Path(default_out['colorPath'])!=Path(default_out['path'])
+    dual_audio=render(doc=default_doc,generate=True,format='matte',start=0,end=3,width=320)
+    assert all(any(s.get('codec_name')=='aac' for s in probe(p)) for p in (dual_audio['path'],dual_audio['colorPath']))
+    print('MP4 黑白蒙版图层/逐槽位过滤 + 原视频/蒙版双导出 + 双轨混音：默认黑底 / 常驻槽位单选 / 仅背景 / 全关 / 缺省背景关闭通过',flush=True)
+    # 导出路径：默认工程目录已验证；自定义绝对目录与相对路径拒绝。
+    custom_dir=tmp/'自定义导出'
+    custom=render(start=0,end=2,width=320,generate=True,audio=False,outDir=str(custom_dir))
+    assert Path(custom['path']).parent==custom_dir and Path(custom['path']).is_file()
+    bad=json.loads(run(exe,'render',source,'--projects',tmp,'--frontend',front,'--args',json.dumps(dict(format='mp4',start=0,end=1,width=320,generate=True,audio=False,outDir='相对目录/导出')),ok=False))['error']
+    assert bad['code']=='E_RENDER' and '绝对路径' in bad['message'], bad
+    print('PASS 导出路径：自定义绝对目录 / 相对路径拒绝',flush=True)
+    # 渲染算法：回声原生 / Voukoder 风格专业编码（H.264 预设、HEVC 10bit）+ GPU 高速渲染探测/回退。
+    vk_h264=render(doc=alpha_doc,generate=True,start=0,end=2,width=320,audio=False,renderer='voukoder',vkCodec='h264',vkPreset='fast')
+    vh=probe(vk_h264['path'])[0]
+    assert vh['codec_name']=='h264' and vh['pix_fmt']=='yuv420p',vh
+    assert px(rgba(vk_h264['path'],320,180),80,80)[0]>150
+    vk_hevc=render(doc=alpha_doc,generate=True,start=0,end=2,width=320,audio=False,renderer='voukoder',vkCodec='hevc',vkPreset='general10')
+    ve=probe(vk_hevc['path'])[0]
+    assert ve['codec_name']=='hevc' and '10' in str(ve.get('pix_fmt')),ve
+    assert px(rgba(vk_hevc['path'],320,180),80,80)[0]>150
+    vk_dual=render(doc=alpha_doc,generate=True,format='matte',start=0,end=2,width=320,audio=False,renderer='voukoder',vkCodec='h264',vkPreset='fast',layers={**off,'ams1':True,'ams2':False})
+    assert Path(vk_dual['colorPath']).is_file() and Path(vk_dual['path']).is_file()
+    assert probe(vk_dual['colorPath'])[0]['codec_name']=='h264' and probe(vk_dual['path'])[0]['codec_name']=='h264'
+    gpu_out=render(doc=alpha_doc,generate=True,start=0,end=2,width=320,audio=False,hwaccels=True)
+    gpu_logs=chr(10).join(gpu_out.get('logs') or [])
+    assert '[Encoder]' in gpu_logs and ('GPU 硬件编码' in gpu_logs or '自动回退软编码' in gpu_logs), gpu_logs
+    assert probe(gpu_out['path'])[0]['codec_name']=='h264'
+    print('PASS 渲染算法：回声原生 / Voukoder H.264 / Voukoder HEVC 10bit / 蒙版双导出 / GPU 探测回退日志',flush=True)
     # 同一个工程字体、同一个时间点，解码真实 PNG 和 H.264，比较文字墨迹而非文件哈希。
     (tmp/'title.ttf').write_bytes((Path(os.environ['WINDIR'])/'Fonts'/'arial.ttf').read_bytes())
     title=dict(config={'frameRate':10,'width':1920,'height':1080},chars=alpha_doc['chars'],
@@ -212,10 +277,10 @@ with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
     assert abs(sum(png_box[::2])/2-480)<5 and abs(sum(png_box[1::2])/2-44)<6,png_box
     assert max(abs(a-b) for a,b in zip(png_box,mp4_box))<=3,(png_box,mp4_box)
     print('PASS 工程字体 PNG 与 MP4 解码边界',png_box,mp4_box,flush=True)
-    before=set((tmp/'成片').iterdir())
+    before=set(tmp.iterdir())
     for args in [dict(start=3,end=3),dict(doc={'rgl':'<fx:video.play>:time=(0,10),src=@/不存在.mp4'}),dict(doc={'rgl':"[柳在宽]:试音。{'@/丢失.wav';*1}",'chars':doc['chars'],'media':doc['media']},end=20)]:
         error=json.loads(run(exe,'render',source,'--projects',tmp,'--frontend',front,'--args',json.dumps(dict(args,generate=True)),ok=False))['error']
         assert error['code']==('E_RANGE' if 'start' in args else 'E_RENDER') and error['message'],error
         print('错误保护',error['message'][:90])
-    assert source.read_bytes()==original and set((tmp/'成片').iterdir())==before and not list(tmp.rglob('.tmp-*'))
+    assert source.read_bytes()==original and set(tmp.iterdir())==before and not list(tmp.rglob('.tmp-*'))
     print('未覆盖原件、无半成品、已清理临时工作区')

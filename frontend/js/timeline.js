@@ -1629,22 +1629,38 @@
     }
     if (res.requiresSfxTarget) {
       const lines = MW.lines();
-      const dialogStmts = stmts.filter((st) => MW.parseLine(lines[st.line - 1] || '').type === 'dialog');
+      const dialogStmts = stmts.filter((st) => st.frames > 0 && MW.parseLine(lines[st.line - 1] || '').type === 'dialog');
       if (!dialogStmts.length) { MW.toast('时间轴里还没有台词行，音效要先挂到台词上', 'warn'); return false; }
-      const target = dialogStmts.find((st) => st.start >= frame) || dialogStmts[dialogStmts.length - 1];
-      const raw = lines[target.line - 1] || '';
-      const next = LD.appendSfxToLine(raw, res.sfx.name);
+      // 落在哪一句台词上就挂到哪一句，并按落点相对句首的帧数写延迟；落点不在台词内时退到最近句并夹到句内。
+      const seg = dialogSegmentAtFrame(frame);
+      let targetLine = 0, base = 0, span = 1;
+      if (seg && Number.isFinite(Number(seg.line))) {
+        targetLine = Number(seg.line);
+        base = Number(seg.stmtStart ?? seg.start) || 0;
+        span = Math.max(1, Number(seg.frames) || 1);
+      } else {
+        const target = dialogStmts.find((st) => st.start >= frame) || dialogStmts[dialogStmts.length - 1];
+        targetLine = target.line; base = target.start; span = Math.max(1, target.frames || 1);
+      }
+      const st = MW.stmtOfLine(targetLine);
+      if (st) { base = st.start; span = Math.max(1, st.frames || span); }
+      const delay = clamp(Math.round(frame - base), 0, Math.max(0, span - 1));
+      const placed = base + delay;
+      const raw = lines[targetLine - 1] || '';
+      const next = LD.appendSfxToLine(raw, res.sfx.name, delay);
       if (!next) { MW.toast('无法把音效挂到这一行', 'warn'); return false; }
-      if (next === raw) { MW.toast('这一行已经有这个音效', 'ok', 1500); return true; }
-      await MW.replaceLine(target.line, next, '拖入音效');
+      if (next === raw) { MW.toast('这一行同一位置已经有这个音效', 'ok', 1500); return true; }
+      await MW.replaceLine(targetLine, next, '拖入音效');
       expandedNodes.set('root', true); expandedNodes.set('sfx', true);
-      MW.toast('已把音效挂到台词行', 'ok');
+      MW.seekFrame(frame, { select: false });
+      MW.toast(`已把音效放在 ${fmtTime(placed, fps)}${delay > 0 ? `（第 ${targetLine} 句 +${delay} 帧）` : `（第 ${targetLine} 句）`}`, 'ok');
       return true;
     }
     if (!res.text) return false;
     const off = startOffsetAt(beforeLine, frame, stmts).offset;
     const hold = Math.max(1, Math.round(res.durationFrames || LD.defaultDurationFrames(fps)));
-    const atLine = off > 0 ? `<at>:time=(${off},${off + hold})` : `<at>:duration=${hold}`;
+    // 始终写 time=(偏移,结束)，即使偏移为 0 也固定起点，避免被内核当成主时间线推进而拱动后面的台词。
+    const atLine = `<at>:time=(${off},${off + hold})`;
     const expand = inferDropGroup(res.kind);
     await insertDroppedScript([atLine, res.text], beforeLine, { label: '拖入' + LD.assetLabel(pick), duration: hold, expand });
     MW.seekFrame(frame, { select: false });
@@ -2451,6 +2467,25 @@
             if (!ok.isConnected || !box.closest('.open') || MW.S.doc !== doc) return;
             const params = { src, in:String(clamp(Number($('#vdIn').value),0,36000)), rate:$('#vdRate').value, dur: String(Math.max(1, Math.round(seconds * fps))), loop: loop ? '1' : '0', volume: String(Number(vol.value)) };
             if (mode === 'video.insert') Object.assign(params, { scale, x:'1500', y:'300' });
+            // 视频资产在普通模式视频页保存过「超级键」时，新插入的引用自动带上同一套抠像参数。
+            try {
+              let videos = MW.VideoLibrary?.videos?.() || [];
+              const findVideo = (list) => list.find(v => v.path === src) || list.find(v => v.name === String(src).split(/[\/]/).pop());
+              let asset = findVideo(videos);
+              if (!asset) {
+                const r = await MW.api.perfVideos();
+                videos = r.videos || [];
+                asset = findVideo(videos);
+              }
+              const sk = asset?.superkey;
+              if (sk && sk.key && sk.key !== 'none') Object.assign(params, {
+                key: sk.key,
+                keycolor: sk.keycolor || '#00b140',
+                tolerance: String(sk.tolerance ?? 35),
+                softness: String(sk.softness ?? 12),
+                spill: String(sk.spill ?? 40),
+              });
+            } catch (_) {}
             const stmts=MW.S.tl.stmts;
             const main=stmts.filter(s=>s.block==null && s.advances && s.frames>0 && s.start<=head).at(-1);
             const block=MW.S.tl.blocks?.find(b=>!b.background && b.start<=head && head<b.end);

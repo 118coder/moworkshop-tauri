@@ -19,7 +19,7 @@
   const onOff = (k, d) => pref(k, d ? '1' : '0') === '1';
 
   const P = (S.perf = S.perf || {
-    group: 'cmd', q: '', simple: true, stack: false, place: 'auto', loop: true, demo: false,
+    group: 'cmd', libTab: 'effects', q: '', simple: true, stack: false, place: 'auto', loop: true, demo: false,
     trial: [],            // 试用中的剧本行：[{ line, text, id, name, params, advance, frames, advance0 }]
     edit: null,           // 正在修改的剧本里已有的一行演出
     anchor: 0,            // 锚点：效果插在这句台词旁边
@@ -27,6 +27,7 @@
     videos: null,
   });
   if (GROUPS.includes(pref('group', 'cmd'))) P.group = pref('group', 'cmd');
+  if (['effects', 'presets', 'commands'].includes(pref('libTab', 'effects'))) P.libTab = pref('libTab', 'effects');
   P.simple = onOff('simple', true);
   P.stack = onOff('stack', false);
   P.place = ['auto', 'before', 'after'].includes(pref('place', 'auto')) ? pref('place', 'auto') : 'auto';
@@ -34,16 +35,17 @@
 
   let CAT = null;                 // 内核给的目录：{ groups, effects, commands, items }
   const byId = new Map();
-  let libEl, viewEl, paramEl, mineEl;
+  let libEl, viewEl, paramEl, miniEl;
   let built = false, active = false;
   let mirrorRAF = 0;
   let loopA = 0, loopB = 0;       // 循环播放的那一段
   let gesture = false;            // 一次拖动只记一条撤销
-  let near = [];                  // 锚点附近剧本里已有的演出
+  let miniDrag = null;            // 本句时间轴：正在拖动的演出片段
+  let near = [];                  // 锚点附近剧本里已有的演出（供内部参考，不在右栏展示）
   let sampleDoc = null, savedReal = null;
   let seq = 0;
 
-  const GNAME = { cmd: '组合指令', preset: '我的预设' };
+  const GNAME = { cmd: '组合指令', preset: '预设库' };
   const GICON = { cmd: 'command', preset: 'pin', lens: 'wand', flash: 'sparkle', mood: 'image', camera: 'camera', particle: 'weather',
     curtain: 'layers', transition: 'refresh', act: 'user', text: 'text', video: 'film', flow: 'clock' };
   // 示例画面：剧本还是空的（或想看中性画面）时，拿示例工程当舞台
@@ -114,7 +116,7 @@
     MW.pause();
     const st = MW.stmtOfLine(P.anchor);
     if(active){ MW.seekFrame(st ? st.start : 0, { select: false }); S.selection.line = P.anchor; }
-    renderView(); renderParams();
+    renderView(); renderParams(); renderMiniTimeline();
     loadNear().then(() => { if (!cur()) renderParams(); });
   }
 
@@ -341,15 +343,6 @@
       <input type="range" ${on} value="${esc(value)}" min="${p.min}" max="${p.max}" step="${p.step}" aria-label="${esc(p.name)}">${hint}</div>`;
   }
 
-  function nearHTML() {
-    const own = new Set(P.trial.map((t) => t.line));
-    const list = near.filter((n) => !own.has(n.line));
-    if (!list.length) return '';
-    return `<div class="pf-sec"><div class="pf-sec-title">这段里已有的演出</div><div class="pf-chips">${list.map((n) => `<span class="pf-chip">
-      <button class="pf-chip-main${P.edit && P.edit.line === n.line ? ' active' : ''}" data-pf-near="${n.line}" title="第 ${n.line} 行 · ${esc(MW.CommandZh.show(n.text))}">${esc(n.name || n.id || '演出')}</button>
-      <button class="pf-chip-x" data-pf-near-del="${n.line}" aria-label="删除第 ${n.line} 行的演出" title="删掉第 ${n.line} 行">${svgIn('close')}</button></span>`).join('')}</div>
-      <small class="pf-hint">点一下就能在这里改参数。</small></div>`;
-  }
   function startEdit(line) {
     const text = MW.getLine(line), doc = S.doc;
     if (!text) return;
@@ -368,8 +361,7 @@
     const c = cur(), def = curDef();
     if (!c) {
       paramEl.innerHTML = `<div class="pf-head"><b>参数</b></div><div class="pf-body">
-        <div class="pf-empty">从左边挑一个效果，它会插到锚点那句台词旁边并开始循环播放。<br>再点其它的会替换；打开「叠加」可以几条一起用。</div>
-        ${nearHTML()}</div>`;
+        <div class="pf-empty">从左边挑一个效果，它会插到锚点那句台词旁边并开始循环播放。<br>再点其它的会替换；打开「叠加」可以几条一起用。</div></div>`;
       return;
     }
     const fields = def ? (P.simple ? def.macroParams : def.macroParams.concat(def.params)) : [];
@@ -397,7 +389,6 @@
           <button class="btn small ghost" data-pf-act="copy-lines">复制指令</button>
         </div>
         ${P.trial.length ? `<div class="pf-trialbar pf-side">${trialItemsHTML()}</div>` : ''}
-        ${nearHTML()}
       </div>`;
     paramEl.querySelectorAll('input[type="range"]').forEach(paint);
   }
@@ -471,7 +462,7 @@
     const hit = (o) => !q || `${o.id} ${o.tag||''} ${o.name} ${o.doc || ''} ${o.category || ''}`.toLowerCase().includes(q);
     const cmds = () => CAT.commands.map((c) => ({ kind: 'cmd', id: c.id, name: c.name, doc: c.doc, category: c.category, n: c.lines.length }))
       .concat(CAT.items.filter((i) => i.kind === 'command').map((i) => ({ kind: 'command', id: i.id, name: i.name, doc: (i.lines || []).map(MW.CommandZh.show).join('  '), n: (i.lines || []).length })));
-    const presets = () => CAT.items.filter((i) => i.kind !== 'command').map((i) => ({ kind: 'preset', id: i.id, name: i.name, doc: (byId.get(i.effectId) || {}).name || '' }));
+    const presets = () => CAT.items.filter((i) => i.kind !== 'command').map((i) => ({ kind: 'preset', id: i.id, name: i.name, doc: i.doc || (byId.get(i.effectId) || {}).name || '', builtIn: !!i.builtIn }));
     const fxs = (list) => list.map((e) => ({ kind: 'fx', id: e.id, name: e.name, doc: e.doc, group: e.group, frames: e.frames, advance: e.advance, timing: e.timing }));
     if (q) return fxs(CAT.effects.filter(hit)).concat(cmds().filter(hit)).concat(presets().filter(hit));
     if (P.group === 'cmd') return cmds();
@@ -483,7 +474,7 @@
     if (!list.length) return '<div class="pf-empty">没有匹配的内容。</div>';
     const picked = new Set(P.trial.filter((t) => t.id).map((t) => t.id));
     return list.map((r) => {
-      const meta = r.kind !== 'fx' ? (r.n ? `${r.n} 行` : '预设')
+      const meta = r.kind !== 'fx' ? (r.n ? `${r.n} 行` : (r.builtIn ? '内置预设' : '预设'))
         : r.timing === 'instant' ? '即时'
           : r.advance ? '占时'
             : r.timing === 'persist' ? '常驻' : '叠加';
@@ -492,21 +483,67 @@
         <span class="txt"><b>${esc(r.name)}</b><small>${esc(MW.CommandZh.help(r.doc || ''))}</small></span><span class="meta">${meta}</span></button>`;
     }).join('');
   }
+  function savedItems() {
+    if (!CAT) return { presets: [], cmds: [] };
+    return {
+      presets: CAT.items.filter((i) => i.kind !== 'command'),
+      cmds: CAT.items.filter((i) => i.kind === 'command'),
+    };
+  }
+  function savedListHTML(tab) {
+    const q = P.q.trim().toLowerCase();
+    const items = (tab === 'commands' ? savedItems().cmds : savedItems().presets)
+      .filter((i) => !q || `${i.name} ${i.doc || ''} ${i.line || ''} ${(i.lines || []).join(' ')}`.toLowerCase().includes(q));
+    if (!items.length) return `<div class="pf-empty">${q ? '没有匹配的内容。' : tab === 'commands'
+      ? '在参数面板里点「存为指令」，常用的多行组合就会出现在这里。'
+      : '在参数面板里点「存为预设」，调好的效果就会出现在这里。'}</div>`;
+    return items.map((i) => {
+      const kind = i.kind === 'command' ? 'command' : 'preset';
+      const sub = kind === 'command' ? `${(i.lines || []).length} 行指令`
+        : (i.builtIn ? '内置 · ' : '') + ((byId.get(i.effectId) || {}).name || '预设');
+      const manage = i.builtIn ? '' : `<button class="icon-btn" data-pf-share="${esc(i.id)}" data-tip="分享码" aria-label="分享码">${svgIn('command')}</button>
+      <button class="icon-btn" data-pf-del="${esc(i.id)}" data-tip="删除" aria-label="删除">${svgIn('trash')}</button>`;
+      return `<div class="pf-saved${i.builtIn ? ' builtin' : ''}" data-builtin="${i.builtIn ? '1' : '0'}">
+        <div class="pf-saved-main" title="${esc(MW.CommandZh.showScript(kind === 'command' ? (i.lines || []).join('\n') : i.line || ''))}"><b>${esc(i.name)}</b><small>${esc(sub)}</small></div>
+        <div class="pf-saved-ops"><button class="btn small ghost" data-pf-use="${esc(i.id)}">用</button>${kind !== 'command' ? `<button class="btn small ghost" data-pf-tune="${esc(i.id)}" title="调参数后再存">调</button>` : ''}${manage}</div></div>`;
+    }).join('');
+  }
+  function libTabsHTML() {
+    const s = savedItems();
+    const tab = (id, name, n) => `<button class="pf-ltab${P.libTab === id ? ' active' : ''}" role="tab" aria-selected="${P.libTab === id}" data-pf-libtab="${id}">${name}<span class="n">${n}</span></button>`;
+    return `<div class="pf-head pf-lib-tabs" role="tablist" aria-label="演出台栏目">
+      <button class="pf-ltab pf-ltab-compose" data-pf-act="compose">模板制作</button>
+      ${tab('effects', '单句效果', CAT.effects.length)}
+      ${tab('presets', '我的预设', s.presets.length)}
+      ${tab('commands', '我的指令', s.cmds.length)}
+    </div>`;
+  }
+  function listForCurrentTab() {
+    if (!CAT) return '';
+    if (P.libTab === 'presets' || P.libTab === 'commands') return savedListHTML(P.libTab);
+    return listHTML();
+  }
   function renderLib() {
     if (!libEl || !CAT) return;
     const count = (g) => (g === 'cmd' ? CAT.commands.length + CAT.items.filter((i) => i.kind === 'command').length
       : g === 'preset' ? CAT.items.filter((i) => i.kind !== 'command').length : CAT.effects.filter((e) => e.group === g).length);
-    const groups = [{ id: 'cmd', name: GNAME.cmd, doc: '几行搭配好的现成写法' }, { id: 'preset', name: GNAME.preset, doc: '自己存的效果' }].concat(CAT.groups);
-    libEl.innerHTML = `<div class="pf-head"><button class="btn small" data-pf-act="compose">← 模板制作</button><b>单句效果</b><span class="sp"></span><span class="pf-count">${CAT.effects.length} 种效果</span></div>
-      <div class="pf-search">${svgIn('search')}<input type="text" class="input" id="pfSearch" placeholder="搜效果、指令…" value="${esc(P.q)}" aria-label="搜索效果"></div>
-      <div class="pf-groups" role="tablist" aria-label="效果分类">${groups.map((g) => `<button class="pf-group${P.group === g.id && !P.q.trim() ? ' active' : ''}" role="tab" aria-selected="${P.group === g.id && !P.q.trim()}" data-pf-group="${g.id}" title="${esc(g.doc || '')}">
-        ${svgIn(GICON[g.id] || 'wand')}<span>${esc(g.name)}</span><span class="n">${count(g.id)}</span></button>`).join('')}</div>
-      <div class="pf-list">${listHTML()}</div>`;
+    const groups = [{ id: 'cmd', name: GNAME.cmd, doc: '几行搭配好的现成写法' }, { id: 'preset', name: GNAME.preset, doc: '内置与自存的效果预设' }].concat(CAT.groups);
+    const savedTab = P.libTab === 'presets' || P.libTab === 'commands';
+    const placeholder = P.libTab === 'commands' ? '搜我的指令…' : P.libTab === 'presets' ? '搜我的预设…' : '搜效果、指令…';
+    const middle = savedTab
+      ? `<div class="pf-saved-actions"><button class="btn small ghost" data-pf-act="import">${svgIn('import')}导入分享码</button><button class="btn small ghost" data-pf-act="export-all" ${CAT.items.some((i) => !i.builtIn) ? '' : 'disabled'}>${svgIn('external')}导出全部</button></div>`
+      : `<div class="pf-groups" role="tablist" aria-label="效果分类">${groups.map((g) => `<button class="pf-group${P.group === g.id && !P.q.trim() ? ' active' : ''}" role="tab" aria-selected="${P.group === g.id && !P.q.trim()}" data-pf-group="${g.id}" title="${esc(g.doc || '')}">
+        ${svgIn(GICON[g.id] || 'wand')}<span>${esc(g.name)}</span><span class="n">${count(g.id)}</span></button>`).join('')}</div>`;
+    libEl.innerHTML = `${libTabsHTML()}
+      <div class="pf-search">${svgIn('search')}<input type="text" class="input" id="pfSearch" placeholder="${placeholder}" value="${esc(P.q)}" aria-label="搜索"></div>
+      ${middle}
+      <div class="pf-list${savedTab ? ' pf-saved-list' : ''}">${listForCurrentTab()}</div>`;
     const input = $('#pfSearch', libEl);
     if (input) input.addEventListener('input', debounce(() => {
       P.q = input.value;
-      $('.pf-list', libEl).innerHTML = listHTML();
-      libEl.querySelectorAll('.pf-group').forEach((b) => { const on = b.dataset.pfGroup === P.group && !P.q.trim(); b.classList.toggle('active', on); b.setAttribute('aria-selected', on); });
+      const list = $('.pf-list', libEl);
+      if (list) list.innerHTML = listForCurrentTab();
+      if (P.libTab === 'effects') libEl.querySelectorAll('.pf-group').forEach((b) => { const on = b.dataset.pfGroup === P.group && !P.q.trim(); b.classList.toggle('active', on); b.setAttribute('aria-selected', on); });
     }, 90));
   }
   async function pick(kind, id, insert=applyLines) {
@@ -597,17 +634,216 @@
     mirrorRAF = requestAnimationFrame(tick);
   }
 
-  /* ---------------- 下栏：我的预设 / 指令 ---------------- */
-  function renderMine() {
-    if (!mineEl || !CAT) return;
-    const presets = CAT.items.filter((i) => i.kind !== 'command'), cmds = CAT.items.filter((i) => i.kind === 'command');
-    const card = (i, kind) => `<div class="pf-card"><div class="pf-card-name" title="${esc(MW.CommandZh.showScript(kind === 'command' ? (i.lines || []).join('\n') : i.line || ''))}"><b>${esc(i.name)}</b><small>${kind === 'command' ? `${(i.lines || []).length} 行指令` : esc((byId.get(i.effectId) || {}).name || '预设')}</small></div>
-      <div class="ops"><button class="btn small ghost" data-pf-use="${esc(i.id)}">用</button>${kind !== 'command' ? '<button class="btn small ghost" data-pf-tune="' + esc(i.id) + '" title="调参数后再存">调</button>' : ''}
-      <button class="icon-btn" data-pf-share="${esc(i.id)}" data-tip="分享码" aria-label="分享码">${svgIn('command')}</button>
-      <button class="icon-btn" data-pf-del="${esc(i.id)}" data-tip="删除" aria-label="删除">${svgIn('trash')}</button></div></div>`;
-    mineEl.innerHTML = `<div class="pf-head"><b>我的预设</b><span class="pf-count">${presets.length}</span><b class="pf-gap">我的指令</b><span class="pf-count">${cmds.length}</span>
-        <span class="sp"></span><button class="btn small ghost" data-pf-act="import">${svgIn('import')}导入分享码</button><button class="btn small ghost" data-pf-act="export-all" ${CAT.items.length ? '' : 'disabled'}>${svgIn('external')}导出全部</button></div>
-      <div class="pf-mine-body">${presets.map((i) => card(i, 'preset')).join('') + cmds.map((i) => card(i, 'command')).join('') || '<div class="pf-empty">在参数面板里点「存为预设」或「存为指令」，常用的效果就会出现在这里，一点就能用。</div>'}</div>`;
+  /* ---------------- 下栏：本句时间轴与轨道预览 ---------------- */
+  function miniAtBefore(arr, line) {
+    let prev = line - 2;
+    while (prev >= 0 && /^\s*(?:#|$)/.test(arr[prev])) prev--;
+    const t = arr[prev]?.trim() || '';
+    return t.startsWith('<at>:') ? { idx: prev, body: t.slice(5) } : null;
+  }
+  function miniAtTokens(body) {
+    const S = MW.ShowSyntax;
+    return S ? S.splitTop(body || '', ',，').map((t) => t.trim()).filter(Boolean) : String(body || '').split(',').map((t) => t.trim()).filter(Boolean);
+  }
+  function miniAtSetTime(tokens, offset, dur) {
+    const S = MW.ShowSyntax, out = [];
+    let hit = false;
+    for (const tok of tokens) {
+      const eq = S?.splitEq(tok);
+      const key = eq ? eq[0].trim() : '';
+      if (key === 'time' || key === '时间') { out.push(`time=(${offset},${offset + dur})`); hit = true; }
+      else if (key === 'duration' || key === '时长') { out.push(`time=(${offset},${offset + dur})`); hit = true; }
+      else if (key === 'hold' || key === '持续帧数') { /* 旧键丢弃，统一 time=(开始,结束) */ }
+      else out.push(tok);
+    }
+    if (!hit) out.unshift(`time=(${offset},${offset + dur})`);
+    return out;
+  }
+  function miniClipName(c) {
+    return c.name || (c.id && (byId.get(c.id) || {}).name) || '演出';
+  }
+  function miniClips() {
+    if (!S.doc || !S.tl) return [];
+    const out = [];
+    P.trial.forEach((t, i) => {
+      if (!t.id) return;
+      const st = MW.stmtOfLine(t.line);
+      if (st) out.push({ kind: 'trial', idx: i, entry: t, st, name: miniClipName(t), active: !P.edit && i === P.sel });
+    });
+    if (P.edit) {
+      const st = MW.stmtOfLine(P.edit.line);
+      if (st) out.push({ kind: 'edit', idx: -1, entry: P.edit, st, name: miniClipName(P.edit), active: true });
+    }
+    return out;
+  }
+  function updateMiniPlayhead() {
+    if (!miniEl || !miniEl._range) return;
+    const ph = miniEl.querySelector('.pf-mini-playhead');
+    if (!ph) return;
+    const { A, minRel, span } = miniEl._range;
+    const rel = (S.time || 0) - A;
+    if (rel < minRel || rel > minRel + span) { ph.hidden = true; return; }
+    ph.hidden = false;
+    ph.style.left = clamp(((rel - minRel) / span) * 100, 0, 100) + '%';
+  }
+  function renderMiniTimeline() {
+    if (!miniEl) return;
+    if (!active || !S.doc || !S.tl) { miniEl.innerHTML = ''; miniEl._range = null; return; }
+    const fps = S.tl.fps || 30;
+    const anchor = MW.stmtOfLine(P.anchor);
+    if (!anchor) {
+      miniEl.innerHTML = `<div class="pf-head pf-mini-head"><b>本句时间轴</b><span class="pf-mini-meta">还没有可用的锚点台词</span></div><div class="pf-mini-empty pf-mini-empty-block">先在剧本里选中一句台词。</div>`;
+      miniEl._range = null;
+      return;
+    }
+    if (!(anchor.frames > 0)) {
+      miniEl.innerHTML = `<div class="pf-head pf-mini-head"><b>本句时间轴</b><span class="pf-mini-meta">第 ${P.anchor} 行没有时长</span></div><div class="pf-mini-empty pf-mini-empty-block">这一句不占时间，先在专业时间轴里给它时长，就能在这里拖动演出条。</div>`;
+      miniEl._range = null;
+      return;
+    }
+    const A = anchor.start, D = anchor.frames;
+    const clips = miniClips();
+    let minRel = 0, maxRel = D;
+    for (const c of clips) {
+      c.rel = c.st.start - A;
+      c.dur = Math.max(1, c.st.frames || c.entry.frames || 1);
+      minRel = Math.min(minRel, c.rel);
+      maxRel = Math.max(maxRel, c.rel + c.dur);
+    }
+    const span = Math.max(1, maxRel - minRel);
+    const pct = (f) => clamp(((f - minRel) / span) * 100, 0, 100);
+    const ticks = [0, 1, 2, 3, 4].map((i) => `<span>${esc(fmtTime(Math.max(0, A + minRel + (span * i) / 4), fps))}</span>`).join('');
+    const rows = [];
+    const placed = clips.slice().sort((a, b) => a.rel - b.rel).map((c) => {
+      let r = rows.findIndex((end) => end <= c.rel);
+      if (r < 0) { r = rows.length; rows.push(0); }
+      rows[r] = c.rel + c.dur;
+      c.row = r;
+      return c;
+    });
+    const fxHeight = Math.max(30, rows.length * 30);
+    const clipHTML = (c) => {
+      const rr = Math.round(c.rel);
+      return `<button type="button" class="pf-mini-clip fx${c.active ? ' active' : ''}" data-pf-mt-kind="${c.kind}" data-pf-mt-idx="${c.idx}" style="left:${pct(c.rel)}%;width:${Math.max(2, (c.dur / span) * 100)}%;top:${c.row * 30}px" title="${esc(c.name)} · 第 ${c.entry.line} 行 · 相对本句 ${rr >= 0 ? '+' : ''}${rr} 帧 · 拖动调整开始时间"><span>${esc(c.name)}</span><small>${rr >= 0 ? '+' : ''}${rr}f</small></button>`;
+    };
+    const empty = `<span class="pf-mini-empty">还没有演出片段：从左边挑一个效果，它会出现在这里，可左右拖动调整出现时间。</span>`;
+    const lineText = MW.getLine(P.anchor) || '';
+    miniEl.innerHTML = `<div class="pf-head pf-mini-head"><b>本句时间轴</b><span class="pf-mini-meta">第 ${P.anchor} 行 · ${D} 帧 · ${(D / fps).toFixed(2)} 秒</span><span class="sp"></span><span class="pf-hint">拖动演出条调整开始时间</span></div>
+      <div class="pf-mini-body">
+        <div class="pf-mini-row pf-mini-ruler-row"><span class="pf-mini-gutter"></span><div class="pf-mini-ticks">${ticks}</div></div>
+        <div class="pf-mini-row"><span class="pf-mini-gutter">台词</span><div class="pf-mini-track" data-pf-mt-lane="main"><div class="pf-mini-clip dialog" style="left:${pct(0)}%;width:${Math.max(2, (D / span) * 100)}%" title="${esc(lineText)}">${esc(lineLabel(lineText))}</div></div></div>
+        <div class="pf-mini-row pf-mini-row-fx"><span class="pf-mini-gutter">演出</span><div class="pf-mini-track" data-pf-mt-lane="fx" style="min-height:${fxHeight}px">${placed.length ? placed.map(clipHTML).join('') : empty}<div class="pf-mini-playhead" hidden></div></div></div>
+      </div>`;
+    miniEl._range = { A, minRel, span, fps };
+    updateMiniPlayhead();
+  }
+  async function moveMiniEffect(kind, entry, rel) {
+    const anchor = MW.stmtOfLine(P.anchor);
+    if (!anchor || !entry) return;
+    const st = MW.stmtOfLine(entry.line);
+    if (!st) return;
+    const offset = clamp(Math.round(rel), 0, Math.max(0, (anchor.frames || 1) - 1));
+    const target = anchor.start + offset;
+    if (!Number.isFinite(target) || target === st.start) { renderMiniTimeline(); return; }
+    const stmts = (S.tl && S.tl.stmts) || [];
+    const block = st.block == null ? null : ((S.tl.blocks || [])[st.block] || null);
+    let anchorStart = block ? block.start : 0;
+    if (!block) for (let n = entry.line - 1; n >= 1; n--) {
+      const s = stmts[n - 1];
+      if (s && s.block == null && s.advances && s.frames > 0) { anchorStart = s.start; break; }
+    }
+    const atOffset = Math.max(0, target - anchorStart);
+    const dur = Math.max(0, st.frames || entry.frames || 0);
+    const all = MW.lines();
+    const at = miniAtBefore(all, entry.line);
+    const tokens = at ? miniAtTokens(at.body) : [];
+    const nextAt = miniAtSetTime(tokens, atOffset, dur);
+    const delta = at ? 0 : 1;
+    const atIdx = at ? at.idx : entry.line - 1;
+    const line = entry.line;
+    try {
+      await MW.mutateScript((arr) => {
+        const text = '<at>:' + nextAt.join(',');
+        if (at) arr[atIdx] = text; else arr.splice(atIdx, 0, text);
+      }, '调整演出开始时间', { select: line + delta, relocate: (n) => (delta && n >= line ? n + 1 : n) });
+    } catch (e) {
+      MW.toast('调整演出时间失败：' + (e && e.message || e), 'warn');
+      renderMiniTimeline();
+      return;
+    }
+    entry.line = line + delta;
+    if (kind === 'edit' && P.edit === entry) P.edit.line = entry.line;
+    if (delta && P.anchor >= line) P.anchor += 1;
+    computeLoop();
+    MW.seekFrame(target, { select: false });
+    if (!active) return;
+    renderTrialStrip();
+    renderMiniTimeline();
+  }
+  function bindMiniTimeline() {
+    if (!miniEl) return;
+    miniEl.addEventListener('pointerdown', (e) => {
+      if (!active || e.button !== 0) return;
+      const clipEl = e.target.closest('.pf-mini-clip.fx');
+      if (clipEl) {
+        const kind = clipEl.dataset.pfMtKind, idx = Number(clipEl.dataset.pfMtIdx);
+        const entry = kind === 'trial' ? P.trial[idx] : P.edit;
+        const anchor = MW.stmtOfLine(P.anchor), st = entry && MW.stmtOfLine(entry.line);
+        const track = clipEl.closest('.pf-mini-track'), r = miniEl._range;
+        if (!entry || !anchor || !st || !track || !r) return;
+        e.preventDefault();
+        if (MW.S.playing) MW.pause();
+        const rect = track.getBoundingClientRect();
+        miniDrag = { kind, idx, entry, clip: clipEl, startX: e.clientX, origRel: st.start - anchor.start, span: r.span, minRel: r.minRel, laneW: Math.max(1, rect.width), lastRel: st.start - anchor.start, moved: false };
+        try { clipEl.setPointerCapture(e.pointerId); } catch (err) {}
+        clipEl.classList.add('dragging');
+        return;
+      }
+      const lane = e.target.closest('.pf-mini-track');
+      if (lane && miniEl._range) {
+        const r = miniEl._range, rect = lane.getBoundingClientRect();
+        if (!rect.width) return;
+        const frac = clamp((e.clientX - rect.left) / rect.width, 0, 1);
+        MW.pause();
+        MW.seekFrame(Math.round(r.A + r.minRel + frac * r.span), { select: false });
+      }
+    });
+    miniEl.addEventListener('pointermove', (e) => {
+      if (!miniDrag) return;
+      const d = miniDrag, dx = e.clientX - d.startX;
+      if (Math.abs(dx) > 2) d.moved = true;
+      if (!d.moved) return;
+      const anchor = MW.stmtOfLine(P.anchor);
+      const maxRel = Math.max(0, (anchor ? anchor.frames || 1 : 1) - 1);
+      const rel = clamp(Math.round(d.origRel + (dx / d.laneW) * d.span), 0, maxRel);
+      d.lastRel = rel;
+      d.clip.style.left = clamp(((rel - d.minRel) / d.span) * 100, 0, 100) + '%';
+      const sm = d.clip.querySelector('small');
+      if (sm) sm.textContent = `+${rel}f`;
+      d.clip.title = `${miniClipName(d.entry)} · 第 ${d.entry.line} 行 · 相对本句 +${rel} 帧 · 松开应用`;
+    });
+    const finish = async (e, cancel) => {
+      if (!miniDrag) return;
+      const d = miniDrag;
+      miniDrag = null;
+      try { if (d.clip.hasPointerCapture && d.clip.hasPointerCapture(e.pointerId)) d.clip.releasePointerCapture(e.pointerId); } catch (err) {}
+      d.clip.classList.remove('dragging');
+      if (cancel || !d.moved) {
+        if (!cancel) {
+          if (d.kind === 'trial') { P.sel = d.idx; P.edit = null; }
+          else if (P.edit) P.edit = d.entry;
+          renderParams();
+          renderTrialStrip();
+        } else renderMiniTimeline();
+        return;
+      }
+      if (d.kind === 'trial') { P.sel = d.idx; P.edit = null; }
+      else if (P.edit) P.edit = d.entry;
+      if (Math.round(d.lastRel) === Math.round(d.origRel)) { renderParams(); renderTrialStrip(); return; }
+      await moveMiniEffect(d.kind, d.entry, d.lastRel);
+    };
+    miniEl.addEventListener('pointerup', (e) => { void finish(e, false); });
+    miniEl.addEventListener('pointercancel', (e) => { void finish(e, true); });
   }
 
   async function saveItem(kind) {
@@ -629,7 +865,7 @@
     try {
       const r = await MW.api.perfSave(item);
       CAT.items = (r.items || CAT.items).filter(i=>i.kind!=='template');
-      renderMine(); renderLib(); renderQuickbar();
+      renderLib(); renderQuickbar();
       MW.toast(`已存为${item.kind === 'command' ? '指令' : '预设'}「${item.name}」`, 'ok');
     } catch (e) { MW.toast('保存失败：' + e.message, 'err'); }
   }
@@ -701,7 +937,7 @@
             const items = decodeItems(ta.value);
             for (const it of items) await MW.api.perfSave(it);
             MW.Dialogs.close();
-            await refreshItems(); renderMine(); renderLib();
+            await refreshItems(); renderLib();
             MW.toast(`已导入 ${items.length} 条`, 'ok');
           } catch (e) { note.hidden = false; note.textContent = e.message; }
         };
@@ -774,8 +1010,9 @@
     const root = $('#perfStudio');
     if (!root) return;
     built = true;
-    libEl = $('#perfLib'); viewEl = $('#perfView'); paramEl = $('#perfParams'); mineEl = $('#perfMine');
+    libEl = $('#perfLib'); viewEl = $('#perfView'); paramEl = $('#perfParams'); miniEl = $('#perfMini');
     root.addEventListener('click', onClick);
+    bindMiniTimeline();
     paramEl.addEventListener('input', (e) => onParam(e, true));
     paramEl.addEventListener('change', async e=>{
       if(e.target.id==='pfRaw')return trackEdit(onRaw());
@@ -799,6 +1036,7 @@
       if (!active) return;
       relink(P.trial);
       computeLoop();
+      renderMiniTimeline();
       loadNear().then(() => { if (active) { renderTrialStrip(); if (!cur()) renderParams(); } });
     });
   }
@@ -809,8 +1047,9 @@
     const side = $('.pf-trialbar.pf-side', paramEl);
     if (side) { if (P.trial.length) side.innerHTML = trialItemsHTML(); else side.remove(); }
     paramEl.querySelectorAll('[data-pf-sel]').forEach((b) => { const on = Number(b.dataset.pfSel) === P.sel && !P.edit; if (b.classList.contains('active') !== on) b.classList.toggle('active', on); });
+    renderMiniTimeline();
   }
-  function renderAll() { if (active) { renderLib(); renderView(); renderParams(); renderMine(); } }
+  function renderAll() { if (active) { renderLib(); renderView(); renderParams(); renderMiniTimeline(); } }
 
   function onTick() {
     if (!active) return;
@@ -819,6 +1058,7 @@
     const t = $('#pfTime', viewEl), scrub = $('#pfScrub', viewEl);
     if (t) t.textContent = fmtTime(S.time, (S.tl && S.tl.fps) || 30);
     if (scrub && loopB > loopA && document.activeElement !== scrub) { scrub.value = clamp((S.time - loopA) / (loopB - loopA) * 1000, 0, 1000); paint(scrub); }
+    updateMiniPlayhead();
   }
 
   async function onClick(e) {
@@ -826,8 +1066,10 @@
     if (!active) return;
     const pickBtn = e.target.closest('[data-pf-pick]');
     if (pickBtn) { const [kind, id] = pickBtn.dataset.pfPick.split(/:(.+)/); await pick(kind, id); return; }
+    const lt = e.target.closest('[data-pf-libtab]');
+    if (lt) { P.libTab = ['effects', 'presets', 'commands'].includes(lt.dataset.pfLibtab) ? lt.dataset.pfLibtab : 'effects'; P.q = ''; savePref('libTab', P.libTab); renderLib(); return; }
     const g = e.target.closest('[data-pf-group]');
-    if (g) { P.group = g.dataset.pfGroup; P.q = ''; savePref('group', P.group); renderLib(); return; }
+    if (g) { P.libTab = 'effects'; P.group = g.dataset.pfGroup; P.q = ''; savePref('libTab', P.libTab); savePref('group', P.group); renderLib(); return; }
     const sel = e.target.closest('[data-pf-sel]');
     if (sel) {
       P.sel = Number(sel.dataset.pfSel); P.edit = null; gesture = false;
@@ -854,8 +1096,9 @@
     const rm = e.target.closest('[data-pf-del]');
     if (rm) {
       const it = item(rm.dataset.pfDel);
+      if (it && it.builtIn) { MW.toast('内置预设不能删除', 'warn', 1800); return; }
       if (it && await MW.native.confirm(`删除「${it.name}」？`)) {
-        try { const r = await MW.api.perfDelete(it.id); CAT.items = (r.items || []).filter(i=>i.kind!=='template'); renderMine(); renderLib(); } catch (err) { MW.toast('删除失败：' + err.message, 'err'); }
+        try { const r = await MW.api.perfDelete(it.id); CAT.items = (r.items || []).filter(i=>i.kind!=='template'); renderLib(); } catch (err) { MW.toast('删除失败：' + err.message, 'err'); }
       }
       return;
     }
@@ -882,7 +1125,11 @@
       case 'save-command': await saveItem('command'); break;
       case 'copy-lines': { const c = cur(); if (c) copyText(MW.CommandZh.showScript(P.trial.includes(c) ? P.trial.map((t) => t.text).join('\n') : c.text)); break; }
       case 'import': importDialog(); break;
-      case 'export-all': if (CAT.items.length) showCode('我的分享码', `一共 ${CAT.items.length} 条预设和指令`, encodeItems(CAT.items), '发给别人，对方点「导入分享码」就能全部拿到。'); break;
+      case 'export-all': {
+        const shareItems = CAT.items.filter((i) => !i.builtIn);
+        if (shareItems.length) showCode('我的分享码', `一共 ${shareItems.length} 条预设和指令`, encodeItems(shareItems), '发给别人，对方点「导入分享码」就能全部拿到。');
+        break;
+      }
     }
   }
 

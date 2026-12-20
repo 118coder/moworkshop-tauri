@@ -38,7 +38,7 @@
   const dict = (obj) => dictEntries(Object.entries(obj));
   const tagName = dict({cine:'光影卷',compose:'演出模板',interactive:'互动',particle:'粒子', fx:'特效', camera:'镜头', act:'立绘动作', transition:'转场', curtain:'幕布',
     title:'标题', video:'视频', at:'定时', perf:'演出段', weather:'天气', prop:'道具', background:'背景', animation:'立绘',
-    bubble:'气泡', BGM:'背景音乐', bgm:'配乐', set:'设置', table:'角色表', move:'移动', clear:'清空聊天窗',
+    bubble:'气泡', BGM:'背景音乐', bgm:'背景音乐', set:'设置', table:'角色表', move:'移动', clear:'清空聊天窗',
     hitpoint:'血量', dice:'骰子', wait:'等待'});
   const setting = dict({am_method_default:'默认立绘切换',bb_method_default:'默认气泡切换',bg_method_default:'默认背景切换',
     tx_method_default:'默认文字效果',speech_speed:'语速',asterisk_pause:'句间停顿',inline_method_apply:'行内效果对象',

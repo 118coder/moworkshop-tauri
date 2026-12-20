@@ -195,7 +195,7 @@ def repeat():
  run('export','source.json','--format','no',code=2);run('validate','missing',code=2)
  print('tools',len(covered),'responses',len(rows),'requests incl. notification + parse error',len(requests)+1,'saved and reopened; errors and revision guards OK')
  # 临时工程和出片预检目录需要规范化（同时在 text 和 structuredContent 中）。
- assert Path(data[83]['directory'])==Path(tmp,'copies/成片')
+ assert Path(data[83]['directory'])==Path(tmp)
  assert Path(data[94]['target'])==Path(tmp,'copies/临时演示.rgpj') and len(data[94]['planId'])==16
  return raw.replace(Path(tmp).name,'$TEMP').replace(data[94]['planId'],'$PLAN_BOUND_TO_TEMP')
 results=[]

@@ -34,6 +34,30 @@
   font-size: var(--fs-1);
   color: var(--line-2);
 }
+.lib-sec-toggle[aria-expanded="false"] .t::before {
+  content: "▸ ";
+}
+.lib-sec-toggle {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.lib-sec-toggle:hover .t,
+.lib-sec-toggle:focus-visible .t {
+  color: var(--fg-1);
+}
+.lib-sec-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+  border-radius: var(--r-1);
+}
+.lib-section[data-lib-sec="audio-root"] > .lib-section-head {
+  background: var(--accent-soft);
+}
+.lib-section[data-lib-sec="audio-root"] > .lib-section-head .t,
+.lib-section[data-lib-sec="audio-root"] > .lib-section-head .n {
+  color: var(--accent-ink);
+}
 .lib-section-head .n {
   font-family: var(--font-mono);
   font-size: var(--fs-1);
@@ -177,6 +201,17 @@
 }
 .audio-item .waveform.is-sfx {
   color: var(--kind-sfx);
+}
+.audio-item .waveform i {
+  background: currentColor;
+  border-radius: var(--r-1);
+}
+.audio-grid .audio-item .play {
+  opacity: .62;
+}
+.audio-grid .audio-item:hover .play,
+.audio-grid .audio-item .play:focus-visible {
+  opacity: 1;
 }
 .audio-item .an {
   font-size: var(--fs-2);

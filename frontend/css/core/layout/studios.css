@@ -46,7 +46,9 @@ body[data-mode="pro"]:not([data-focus="script"],[data-focus="stage"],[data-focus
 #proQuick :is(.qhint,.divider) {display:none}
 body[data-mode="pro"] .dock-head {overflow-x:auto;white-space:nowrap;gap:4px;padding:0 6px}
 body[data-mode="pro"] .dock-head>* {flex:none}
-body[data-mode="pro"] .tl-head {height:38px;overflow-x:auto;white-space:nowrap}
+body[data-mode="pro"] .tl-head {height:30px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;gap:4px;padding:0 8px}
+body[data-mode="pro"] .tl-head>* {flex:none;min-width:0}
+body[data-mode="pro"] .tl-head #tlJump {flex:1 1 120px;min-width:64px;width:auto}
 body[data-mode="pro"] .tl-gutter {width:134px;flex-basis:134px}
 body[data-mode="pro"] .lane-label {flex-shrink:0}
 body[data-mode="pro"] #workspace {--lane-h:32px}

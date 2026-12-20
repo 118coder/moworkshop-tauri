@@ -1,6 +1,6 @@
 /* ============================================================
    组件层 · perf-stage（演出台）
-   四块面板：效果库 / 预览 / 参数 / 我的预设与指令。
+   四块面板：效果库（含我的预设/指令页签） / 预览 / 参数 / 本句时间轴。
    位置与尺寸在 core/layout/perf-stage.css，这里只放视觉，只用契约 token。
    ============================================================ */
 @layer components {
@@ -22,7 +22,7 @@ body[data-mode="stage"] #perfView {
   border-right: 1px solid var(--line-1);
 }
 
-body[data-mode="stage"] #perfMine {
+body[data-mode="stage"] #perfMini {
   border-top: 1px solid var(--line-1);
 }
 
@@ -365,4 +365,161 @@ body[data-mode="stage"] #perfMine {
 #proEffects header b{font-size:var(--fs-4)}#proEffects header span,#proEffects h3{font-size:var(--fs-2);color:var(--fg-3)}
 #proEffects :is(input,button){font:inherit;background:var(--bg-sunken);border:1px solid var(--line-1);border-radius:var(--r-2);color:var(--fg-1)}
 #proEffects button{cursor:pointer}#proEffects button:is(:hover,:focus-visible){color:var(--accent-ink);border-color:var(--accent-line);background:var(--accent-soft)}
+}
+
+@layer components {
+.pf-card.builtin { border-color: var(--accent-line); }
+.pf-card.builtin .pf-card-name small { color: var(--accent-ink); }
+
+/* ---------- 6. 左栏栏目页签 / 我的预设与指令 ---------- */
+.pf-lib-tabs {
+  padding-bottom: 6px;
+}
+
+.pf-ltab {
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+  color: var(--fg-2);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: background-color var(--dur) var(--ease-out), color var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out);
+}
+
+.pf-ltab:hover {
+  background: var(--hover);
+  color: var(--fg-1);
+}
+
+.pf-ltab.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: var(--fw-semibold);
+}
+
+.pf-ltab .n {
+  border-radius: var(--r-pill);
+  background: var(--bg-surface);
+  color: var(--fg-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+}
+
+.pf-ltab.active .n {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent-ink);
+}
+
+.pf-ltab-compose {
+  color: var(--fg-3);
+}
+
+.pf-saved-actions .btn {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.pf-saved {
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-3);
+  background: var(--bg-surface);
+  transition: border-color var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
+}
+
+.pf-saved:hover {
+  border-color: var(--line-2);
+  box-shadow: var(--shadow-1);
+}
+
+.pf-saved.builtin {
+  border-color: var(--accent-line);
+}
+
+.pf-saved-main b {
+  color: var(--fg-1);
+  font-size: var(--fs-2);
+  font-weight: var(--fw-semibold);
+}
+
+.pf-saved-main small {
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+}
+
+.pf-saved.builtin .pf-saved-main small {
+  color: var(--accent-ink);
+}
+
+/* ---------- 7. 下栏：本句时间轴与轨道预览 ---------- */
+.pf-mini-gutter,
+.pf-mini-ticks,
+.pf-mini-meta,
+.pf-mini-empty {
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+}
+
+.pf-mini-ticks,
+.pf-mini-gutter {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-mini-track {
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+}
+
+.pf-mini-clip {
+  border-radius: var(--r-2);
+  border: 1px solid var(--line-2);
+  background: var(--bg-surface);
+  color: var(--fg-2);
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+}
+
+.pf-mini-clip.dialog {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.pf-mini-clip.fx {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.pf-mini-clip.fx:hover,
+.pf-mini-clip.fx:focus-visible {
+  background: color-mix(in srgb, var(--accent) 20%, var(--bg-surface));
+}
+
+.pf-mini-clip.fx.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--fg-on-accent);
+}
+
+.pf-mini-clip.fx.dragging {
+  box-shadow: var(--shadow-2);
+}
+
+.pf-mini-clip small {
+  opacity: .78;
+  font-family: var(--font-mono);
+}
+
+.pf-mini-playhead {
+  background: var(--playhead);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--playhead) 22%, transparent);
+}
+
+.pf-mini-empty-block {
+  color: var(--fg-3);
+  font-size: var(--fs-2);
+}
 }

@@ -26,6 +26,8 @@
 mod catalog;
 #[path = "features/perf/catalog_build.rs"]
 mod catalog_build;
+#[path = "features/perf/builtin_items.rs"]
+mod builtin_items;
 #[path = "features/perf/parse.rs"]
 mod parse;
 #[path = "features/perf/mark.rs"]
@@ -45,6 +47,7 @@ mod apply_camera;
 mod tests;
 
 pub use apply::{apply, Ctx, Open};
+pub use builtin_items::builtin_items;
 pub use catalog::{
     builtin_commands, catalog, catalog_json, defaults, find, find_kind, groups, is_perf_tag,
     EffectDef, GroupDef, OptionDef, ParamDef,

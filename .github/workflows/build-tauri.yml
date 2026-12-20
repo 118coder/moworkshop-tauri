@@ -45,6 +45,9 @@ jobs:
       - name: Install Tauri CLI (prebuilt npm)
         run: npm install -g @tauri-apps/cli@latest
 
+      - name: Fetch bundled FFmpeg
+        run: python -B tools/fetch_ffmpeg.py --dest src-tauri/resources
+
       - name: Build Tauri app (release, MSI + NSIS)
         run: npx tauri build --target x86_64-pc-windows-msvc
         working-directory: src-tauri
@@ -60,8 +63,13 @@ jobs:
           # 免安装绿色版 exe（可直接双击，无需安装）
           $rel = "src-tauri/target/x86_64-pc-windows-msvc/release/moworkshop-app.exe"
           if (Test-Path $rel) { Copy-Item $rel "artifacts/MoWorkshop-portable.exe" }
-          # 绿色版需要同目录的 frontend（HTTP 服务从磁盘读前端）
+          # 绿色版需要同目录的 frontend（HTTP 服务从磁盘读前端）与内置 FFmpeg
           Copy-Item -Recurse -Force "frontend" "artifacts/frontend"
+          Copy-Item -Force "src-tauri/resources/ffmpeg.exe" "artifacts/ffmpeg.exe"
+          Copy-Item -Force "src-tauri/resources/ffprobe.exe" "artifacts/ffprobe.exe"
+          if (Test-Path "src-tauri/resources/FFMPEG-LICENSE.txt") {
+            Copy-Item -Force "src-tauri/resources/FFMPEG-LICENSE.txt" "artifacts/FFMPEG-LICENSE.txt"
+          }
           Get-ChildItem artifacts | Select-Object Name,Length
 
       - name: Publish GitHub Release + update manifest

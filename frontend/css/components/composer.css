@@ -84,3 +84,8 @@
 #composer .cm-region-band.fixed,#composer .cm-region-band.enter,#composer .cm-region-band.exit{background:color-mix(in srgb,var(--ok) 20%,transparent);border-color:var(--ok);color:var(--fg-1)}
 #composer .cm-region-band.loop{background:color-mix(in srgb,var(--warn) 22%,transparent);border-color:var(--warn)}
 }
+
+@layer components {
+#composer .cm-saved.builtin b { color: var(--accent-ink); }
+#composer .cm-built-in { padding: 1px 6px; border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent-ink); font-size: var(--fs-1); font-weight: var(--fw-medium); }
+}

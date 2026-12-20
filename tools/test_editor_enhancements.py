@@ -72,11 +72,11 @@ def media_green_box_and_fit(page):
     cv = page.locator('#enCanvas')
     box = page.evaluate('''()=>{const r=document.querySelector('#cvInner').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};}''')
     page.mouse.click(box['x'], box['y'], button='right')
-    page.wait_for_selector('#echoNormal .en-menu [data-act="fitCanvas"]')
-    menu_text = page.locator('#echoNormal .en-menu').inner_text()
+    page.wait_for_selector('#ctxRoot .ctx-menu [data-act="fitCanvas"]')
+    menu_text = page.locator('#ctxRoot .ctx-menu').inner_text()
     assert '适配画布大小' in menu_text, menu_text
     shot(page, '媒体预览-右键适配菜单.png', '#echoNormal')
-    page.locator('#echoNormal .en-menu [data-act="fitCanvas"]').click()
+    page.locator('#ctxRoot .ctx-menu [data-act="fitCanvas"]').click()
     W, H = 1920, 1080
     scale = max(0.01, round(min(W / info['iw'], H / info['ih']), 3))
     pos = [round((W - info['iw'] * scale) / 2), round((H - info['ih'] * scale) / 2)]
@@ -114,6 +114,35 @@ def movie_layer_dialog(page):
     assert not bg.is_checked(), '背景默认仍不勾选'
     page.locator('#movieAlphaExp').uncheck()
     assert not box.is_visible(), '取消 Alpha 后隐藏'
+    # 导出路径：默认留空走工程目录，可自定义/恢复默认；渲染算法与 GPU 高速渲染选项。
+    assert page.locator('#movieOutDir').count() == 1 and page.locator('#movieOutDir').input_value() == ''
+    assert '默认' in page.locator('#movieOutDir').get_attribute('placeholder')
+    assert '工程项目本目录' in page.locator('#movieOutNote').inner_text()
+    page.locator('#movieOutDir').fill(r'D:\导出A')
+    assert r'D:\导出A' in page.locator('#movieOutNote').inner_text()
+    page.locator('#movieOutReset').click()
+    assert page.locator('#movieOutDir').input_value() == ''
+    page.evaluate("()=>{window.__origPickDir=MW.native.pickDirectory;MW.native.pickDirectory=async()=> 'D:/素材导出';}")
+    page.locator('#movieOutBrowse').click()
+    page.wait_for_function("()=>document.querySelector('#movieOutDir').value==='D:/素材导出'")
+    assert 'D:/素材导出' in page.locator('#movieOutNote').inner_text()
+    page.evaluate("()=>{if(window.__origPickDir)MW.native.pickDirectory=window.__origPickDir;}")
+    page.locator('#movieOutReset').click()
+    assert page.locator('#movieRendererRow').is_visible()
+    assert page.locator('#movieHw').is_visible() and 'GPU 高速渲染' in page.locator('#moviePanel').inner_text()
+    assert not page.locator('#movieVkCodec').is_visible(), '原生算法不显示 Voukoder 编码项'
+    page.select_option('#movieRenderer', 'voukoder')
+    assert page.locator('#movieVkCodec').is_visible() and page.locator('#movieVkPreset').is_visible()
+    opts = page.locator('#movieVkPreset option').all_inner_texts()
+    assert any('通用' in t for t in opts) and any('快速' in t for t in opts), opts
+    page.select_option('#movieVkCodec', 'hevc')
+    opts2 = page.locator('#movieVkPreset option').all_inner_texts()
+    assert any('10bit' in t for t in opts2) and any('动漫' in t for t in opts2), opts2
+    page.locator('#movieAlphaExp').check()
+    assert not page.locator('#movieRendererRow').is_visible(), 'Alpha 蒙版导出保持原生算法，隐藏 Voukoder 选项'
+    page.locator('#movieAlphaExp').uncheck()
+    assert page.locator('#movieRendererRow').is_visible()
+    page.select_option('#movieRenderer', 'echo')
     page.evaluate("()=>MW.closeModal&&MW.closeModal()")
     page.wait_for_timeout(150)
     print('PASS 透明导出图层勾选：背景默认不勾选，MP4黑白蒙版 / Alpha 蒙版显示，普通 MP4 隐藏且无 MOV 选项', flush=True)

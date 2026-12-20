@@ -31,7 +31,7 @@
     autoConvert:{echo:'Edit.auto_convert',label:'非 WAV 音频自动转换',def:'ask',opts:{ask:'每次询问',yes:'自动转为 WAV',no:'保持原格式'}},
     renameBroadcast:{echo:'Edit.rename_boardcast',label:'更名同步广播引用',def:'ask',opts:{ask:'每次询问',yes:'自动同步更新',no:'仅改当前定义'}},
     asteriskImport:{echo:'Edit.asterisk_import',label:'星标文件导入自动计时',def:true,opts:bool},
-    hwaccels:{echo:'Export.hwaccels',label:'优先硬件加速编码 (NVENC)',def:false,opts:bool},
+    hwaccels:{echo:'Export.hwaccels',label:'GPU 高速渲染（硬件编码，自动选择可用显卡）',def:false,opts:bool},
     alphaexp:{echo:'Export.alpha_export',echoAliases:['Export.alphaexp'],label:'MP4 同时导出透明蒙版轨 (.alpha.mp4)',def:false,opts:bool},
     forceSplitClip:{echo:'Export.force_split_clip',label:'Premiere XML 在所有断句切分片段',def:false,opts:bool}
   };
@@ -165,9 +165,15 @@
     box.querySelectorAll('[data-pick-pref]').forEach(btn=>btn.onclick=async()=>{
       const k=btn.dataset.pickPref,kind=btn.dataset.pickKind||'dir';
       try{
-        const r=await MW.api.dialogPick({kind,title:fields[k].label,initialDir:current[k]||'',filter:'图像文件 (*.png;*.jpg;*.webp;*.gif)|*.png;*.jpg;*.jpeg;*.webp;*.gif|所有文件 (*.*)|*.*'});
-        if(!r.cancelled&&r.path){const base=snapshot();commit({...base,[k]:encode(r.path)},base);}
-      }catch(e){MW.toast('未能调用系统选择器：'+e.message,'warn');}
+        if(kind==='dir'){
+          const r=await MW.api.dialogPick({kind,title:fields[k].label,initialDir:current[k]||''});
+          if(!r.cancelled&&r.path){const base=snapshot();commit({...base,[k]:encode(r.path)},base);}
+        }else{
+          const filter='图像文件 (*.png;*.jpg;*.webp;*.gif)|*.png;*.jpg;*.jpeg;*.webp;*.gif|所有文件 (*.*)|*.*';
+          const paths=await MW.native.pickFiles('image',false,{title:fields[k].label,initialDir:current[k]||'',filter});
+          if(paths&&paths[0]){const base=snapshot();commit({...base,[k]:encode(paths[0])},base);}
+        }
+      }catch(e){MW.toast('未能调用系统选择器：'+(e&&e.message?e.message:e),'warn');}
     });
     $('#prefOpen').onclick=()=>file.click();
     file.onchange=async()=>{

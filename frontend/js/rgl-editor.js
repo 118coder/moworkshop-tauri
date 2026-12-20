@@ -849,8 +849,8 @@
   // 从上到下：编辑、播放与配音、输出、批量操作。图标、朗读名称与按键说明只维护一份。
   const railGroups = [
     [['save','save','保存工程','Ctrl+S'], ['undo','undo','撤销','Ctrl+Z'], ['redo','redo','重做','Ctrl+Y'],
-      ['find','search','查找与替换','Ctrl+F'], ['tab','wand','插入指令或补全','Tab']],
-    [['preview','play','在专业模式播放预览'], ['synth','volume','试听当前台词'], ['magic','sliders-horizontal','音效魔术与节奏音'], ['dub','audio-lines','打开配音台']],
+      ['find','search','查找与替换','Ctrl+F']],
+    [['preview','play','在专业模式播放预览'], ['magic','sliders-horizontal','音效魔术与节奏音']],
     [['exportpr','cut-list','导出 PR 工程（XML）'], ['exportvideo','film','导出视频']],
     [['asteriskAdd','star-add','添加语音合成星标'], ['asteriskDel','star-remove','移除语音合成星标'],
       ['intelImport','import','智能导入剧本']],
@@ -1424,7 +1424,7 @@
         ev.preventDefault();
         const line = ctxLine || activeLine || 1;
         ctxMenu.hidden = true;
-        showLinePreview(e, line, { pinned: true });
+        showLinePreview(e, line, { pinned: true, playVoice: true });
       };
       ctxMenu.querySelector('.rgl-ctx-preview').onclick = triggerPreview;
       ctxMenu.querySelector('button[data-ci="previewFrame"]').onclick = triggerPreview;
@@ -1451,6 +1451,7 @@
           x: (e?.clientX ?? 220) + 14,
           y: (e?.clientY ?? 120) + 12,
           pinned: previewPinned,
+          playVoice: !!opts.playVoice,
           onClose: clearPreviewGutter,
         });
       }
@@ -1564,11 +1565,7 @@
       if (!b || readOnly || b.getAttribute('aria-disabled')==='true') return;
       hideHint(); closePopup();
       const a=b.dataset.ract;
-      if (a==='tab') {
-        input.focus({preventScroll:true});
-        if (!tryTab()) root.toast?.('这里没有可补全的内容。可以在空行插入指令。');
-      }
-      else if (a==='find') openFind();
+      if (a==='find') openFind();
       else if (a === 'save') root.saveProject && root.saveProject();
       else if (a === 'undo') applyHistory(-1);
       else if (a === 'redo') applyHistory(1);
@@ -1578,25 +1575,6 @@
         if (root.S.mode==='pro' && !root.S.playing) root.play();
       }
       else if(a==='magic')openSoundStudio();
-      else if(a==='dub'){updateActiveLine();root.Dubbing.open(()=>openSoundStudio(true));}
-      else if (a === 'synth') {
-        // 试听当前句保留节奏中的静句，只有未配音的普通对白才退回系统朗读。
-        const ln = lineNumber(input.selectionStart);
-        const p = root.parseLine ? root.parseLine(root.getLine(ln)) : null;
-        if (!p || p.type !== 'dialog') return root.toast && root.toast('这一句不是台词，没有可朗读的正文', 'warn');
-        if (!root.S.sound || !root.S.volume) return root.toast('请先在设置里打开声音、调高音量','warn');
-        root.Sound.stopAudition();root.Sound.cancelSpeak();
-        const seg=root.segmentOfLine(ln);
-        if(seg?.dialogue){
-          const tracks=root.Sound.tracks(seg),voices=tracks.filter(c=>c.voice);
-          if(voices.length)return root.Sound.auditionVoice(voices,(seg.stmtEnd-seg.stmtStart||seg.frames)/(root.S.tl.fps||30)).catch(e=>root.toast(e.message,'warn'));
-          if(tracks.noSpeech)return root.toast('节奏间隔，这句保持安静');
-        }
-        if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') return root.toast && root.toast('当前浏览器不支持语音朗读', 'warn');
-        const sp = p.speakers?.[0]||{};
-        if (!root.Sound?.speakDialogue(p,true)) return root.toast('没有可用的语音，请检查系统语音设置','warn');
-        root.toast && root.toast(`朗读：${sp.name || '旁白'} · ${MW.plain(p.text).slice(0, 20)}`, 'ok', 1500);
-      }
       else if (a === 'exportpr') root.Dialogs.openExport('xml');
       else if (a === 'exportvideo') root.Dialogs.openExport('video');
       else if (a === 'asteriskAdd') addAsterisk();
@@ -1612,7 +1590,7 @@
     });
     gutter.addEventListener('contextmenu', (e) => {
       const ln = e.target.closest('.ln'); if (!ln) return;
-      e.preventDefault(); e.stopPropagation(); showLinePreview(e, +ln.dataset.line, { pinned: true });
+      e.preventDefault(); e.stopPropagation(); showLinePreview(e, +ln.dataset.line, { pinned: true, playVoice: true });
     });
     gutter.addEventListener('mousemove', (e) => {
       if (previewPinned) return;

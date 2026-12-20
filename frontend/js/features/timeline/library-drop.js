@@ -89,22 +89,11 @@
     return text(name).replace(/^(['"])([\s\S]*)\1$/, '$2');
   }
 
-  function soundNamesInSuffix(suffix) {
-    const out = [];
-    const re = /\{([^{}]*)\}/g;
-    let m;
-    while ((m = re.exec(suffix || ''))) {
-      const first = String(m[1]).split(';')[0].trim();
-      out.push(cleanSoundName(first));
-    }
-    return out;
-  }
-
   /**
-   * 在台词行尾追加 `{音效}`，保留原行文本、富文本标记、尾部演出标签和已有音效框。
-   * 已在尾部音效框中存在同名音效时原样返回（幂等）；空行/非台词/非法名字返回 null。
+   * 在台词行尾追加 `{音效}` 或 `{音效;延迟帧}`，保留原行文本、富文本标记、尾部演出标签和已有音效框。
+   * 同一个音效同一延迟已存在时原样返回（幂等）；空行/非台词/非法名字返回 null。
    */
-  function appendSfxToLine(raw, sfxName) {
+  function appendSfxToLine(raw, sfxName, delay) {
     const line = typeof raw === 'string' ? raw : '';
     const name = text(sfxName);
     if (!line.trim() || !name || /[{};\r\n]/.test(name)) return null;
@@ -114,8 +103,17 @@
     const m = body.match(DIALOG_RE);
     if (!m) return null;
     const suffix = m[3] || '';
-    if (soundNamesInSuffix(suffix).includes(cleanSoundName(name))) return line;
-    return body + `{${name}}` + ws;
+    const d = Math.max(0, Math.round(Number(delay) || 0));
+    const want = cleanSoundName(name);
+    const re = /\{([^{}]*)\}/g;
+    let hit;
+    while ((hit = re.exec(suffix))) {
+      const parts = String(hit[1]).split(';');
+      const boxName = cleanSoundName(parts[0] || '');
+      const boxDelay = Math.max(0, Math.round(Number(parts[1]) || 0));
+      if (boxName === want && boxDelay === d) return line;
+    }
+    return body + `{${name}${d > 0 ? ';' + d : ''}}` + ws;
   }
 
   /** 默认片段时长：3 秒，按项目帧率取整（30fps → 90 帧；非法帧率回退 30）。 */

@@ -275,12 +275,12 @@ body[data-mode="normal"] .workspace {
 .en-tabbar {
   flex: 0 0 auto;
   display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 31px;
-  padding: 0 8px;
-  overflow-x: auto;
-  overflow-y: hidden;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 2px;
+  min-height: 31px;
+  padding: 2px 8px;
+  overflow: visible;
 }
 
 .en-tab {
@@ -316,7 +316,7 @@ body[data-mode="normal"] .workspace {
   flex: 0 0 auto;
   width: 24px;
   height: 24px;
-  margin-bottom: 2px;
+  margin-bottom: 0;
   display: grid;
   place-items: center;
 }

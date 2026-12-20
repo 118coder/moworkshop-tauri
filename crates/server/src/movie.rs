@@ -16,6 +16,16 @@ type Result<T> = std::result::Result<T, String>;
 fn err(e: std::io::Error) -> String {
     e.to_string()
 }
+fn clean_abs(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        p.to_path_buf()
+    }
+}
 fn nonce() -> String {
     #[cfg(windows)]
     if let Ok(id) = windows::core::GUID::new() {
@@ -105,32 +115,206 @@ struct Job {
     edge: PathBuf,
     task: Arc<Task>,
 }
-fn probe_nvenc(ffmpeg: &Path) -> bool {
-    static HAS_NVENC: OnceLock<bool> = OnceLock::new();
-    *HAS_NVENC.get_or_init(|| {
-        let Ok(out) = krender::media_command(ffmpeg)
-            .args([
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                "color=c=black:s=128x128:d=0.04",
-                "-frames:v",
-                "1",
-                "-c:v",
-                "h264_nvenc",
-                "-f",
-                "null",
-                "-",
-            ])
-            .output()
-        else {
-            return false;
-        };
-        out.status.success()
-    })
+#[derive(Clone, Copy)]
+struct VkPreset {
+    preset: &'static str,
+    pix_fmt: &'static str,
+    params: &'static str,
+}
+const X265_GENERAL: &str = "ctu=64:min-cu-size=16:ref=3:me=umh:subme=5:merange=48:weightb=1:bframes=11:b-adapt=2:aq-mode=4:aq-motion=1:qg-size=16:rd=3:rdoq-level=1:rect=1:fades=1:limit-sao=1:sao-non-deblock=1:open-gop=0";
+const X265_ANIME: &str = "ctu=64:min-cu-size=16:ref=3:me=umh:subme=3:merange=48:weightb=1:bframes=16:b-adapt=2:keyint=480:min-keyint=3:aq-mode=1:aq-strength=0.9:qg-size=8:rd=3:rdoq-level=2:rskip=1:rect=1:amp=1:psy-rd=1.5:fades=1:limit-sao=1:sao-non-deblock=1:open-gop=0";
+const X265_HIGH: &str = "ctu=64:min-cu-size=16:ref=3:me=star:subme=5:merange=48:weightb=1:bframes=14:b-adapt=2:keyint=480:min-keyint=3:aq-mode=4:aq-strength=0.9:qg-size=8:rd=3:rdoq-level=2:psy-rd=1.6:rskip=0:rect=1:amp=1:fades=1:limit-sao=1:sao-non-deblock=1:open-gop=0";
+
+fn normalize_vk_preset(codec: &str, raw: &str) -> String {
+    let allowed: &[&str] = if codec == "hevc" {
+        &["general8", "general10", "anime10", "high8", "high10", "fast"]
+    } else {
+        &["general", "fast", "high"]
+    };
+    if allowed.contains(&raw) {
+        raw.to_string()
+    } else if codec == "hevc" {
+        "general8".to_string()
+    } else {
+        "general".to_string()
+    }
+}
+
+fn vk_hevc_preset(name: &str) -> VkPreset {
+    match name {
+        "general10" => VkPreset { preset: "slow", pix_fmt: "yuv420p10le", params: X265_GENERAL },
+        "anime10" => VkPreset { preset: "slow", pix_fmt: "yuv420p10le", params: X265_ANIME },
+        "high8" => VkPreset { preset: "slow", pix_fmt: "yuv420p", params: X265_HIGH },
+        "high10" => VkPreset { preset: "slow", pix_fmt: "yuv420p10le", params: X265_HIGH },
+        "fast" => VkPreset { preset: "faster", pix_fmt: "yuv420p", params: "" },
+        _ => VkPreset { preset: "slow", pix_fmt: "yuv420p", params: X265_GENERAL },
+    }
+}
+
+fn vk_h264_preset(name: &str) -> &'static str {
+    match name {
+        "fast" => "faster",
+        "high" => "veryslow",
+        _ => "slow",
+    }
+}
+
+/// 对单个硬件编码器做一次约 0.3 秒的试编码，结果按 ffmpeg 路径缓存。
+/// 编码器列表有名字不代表驱动/显卡真的可用，必须实测后才会启用。
+fn probe_encoder(ffmpeg: &Path, id: &str) -> bool {
+    static CACHE: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+    let key = format!("{}|{}", ffmpeg.display(), id);
+    if let Some(v) = CACHE
+        .get_or_init(Default::default)
+        .lock()
+        .ok()
+        .and_then(|m| m.get(&key).copied())
+    {
+        return v;
+    }
+    let mut cmd = krender::media_command(ffmpeg);
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=128x128:d=0.04",
+        "-frames:v",
+        "1",
+        "-c:v",
+        id,
+        "-f",
+        "null",
+        "-",
+    ]);
+    let ok = match cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(mut child) => {
+            let deadline = Instant::now() + Duration::from_secs(8);
+            loop {
+                match child.try_wait() {
+                    Ok(Some(st)) => break st.success(),
+                    Ok(None) => {
+                        if Instant::now() > deadline {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            break false;
+                        }
+                        thread::sleep(Duration::from_millis(60));
+                    }
+                    Err(_) => break false,
+                }
+            }
+        }
+        Err(_) => false,
+    };
+    if let Ok(mut map) = CACHE.get_or_init(Default::default).lock() {
+        map.insert(key, ok);
+    }
+    ok
+}
+
+fn pick_gpu_encoder(ffmpeg: &Path, codec: &str) -> Option<&'static str> {
+    let list: &[&'static str] = if codec == "hevc" {
+        &["hevc_nvenc", "hevc_qsv", "hevc_amf"]
+    } else {
+        &["h264_nvenc", "h264_qsv", "h264_amf"]
+    };
+    for id in list {
+        if probe_encoder(ffmpeg, id) {
+            return Some(*id);
+        }
+    }
+    None
+}
+
+fn codec_args(
+    encoder: &str,
+    crf: u64,
+    is_vk: bool,
+    want_hevc: bool,
+    vk_preset: &str,
+) -> Vec<String> {
+    let mut a: Vec<String> = vec!["-c:v".into(), encoder.into()];
+    if encoder == "libx265" {
+        let p = vk_hevc_preset(vk_preset);
+        a.extend([
+            "-preset".into(),
+            p.preset.into(),
+            "-pix_fmt".into(),
+            p.pix_fmt.into(),
+            "-crf".into(),
+            crf.to_string(),
+        ]);
+        if !p.params.is_empty() {
+            a.extend(["-x265-params".into(), p.params.into()]);
+        }
+        a.extend(["-tag:v".into(), "hvc1".into()]);
+    } else if encoder == "libx264" {
+        if is_vk {
+            a.extend(["-preset".into(), vk_h264_preset(vk_preset).into()]);
+        } else {
+            a.extend(["-preset".into(), "veryfast".into(), "-threads".into(), "4".into()]);
+        }
+        a.extend(["-crf".into(), crf.to_string(), "-pix_fmt".into(), "yuv420p".into()]);
+    } else if encoder.contains("nvenc") {
+        a.extend([
+            "-preset".into(),
+            "p5".into(),
+            "-tune".into(),
+            "hq".into(),
+            "-rc".into(),
+            "vbr".into(),
+            "-cq".into(),
+            crf.to_string(),
+            "-b:v".into(),
+            "0".into(),
+            "-spatial-aq".into(),
+            "1".into(),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
+        ]);
+        if want_hevc {
+            a.extend(["-tag:v".into(), "hvc1".into()]);
+        }
+    } else if encoder.contains("qsv") {
+        a.extend([
+            "-preset".into(),
+            "medium".into(),
+            "-global_quality".into(),
+            crf.to_string(),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
+        ]);
+        if want_hevc {
+            a.extend(["-tag:v".into(), "hvc1".into()]);
+        }
+    } else if encoder.contains("amf") {
+        a.extend([
+            "-rc".into(),
+            "cqp".into(),
+            "-qp_i".into(),
+            crf.to_string(),
+            "-qp_p".into(),
+            crf.to_string(),
+            "-qp_b".into(),
+            crf.saturating_add(2).min(51).to_string(),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
+        ]);
+        if want_hevc {
+            a.extend(["-tag:v".into(), "hvc1".into()]);
+        }
+    } else {
+        a.extend(["-crf".into(), crf.to_string()]);
+    }
+    a
 }
 
 pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -> Result<Value> {
@@ -150,6 +334,15 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
     let audio_only = fmt == "audio";
     let alphaexp = fmt == "mp4" && a["alphaexp"] == true;
     let hwaccels = a["hwaccels"] == true;
+    let renderer = match a["renderer"].as_str().unwrap_or("echo") {
+        "voukoder" => "voukoder",
+        _ => "echo",
+    };
+    let vk_codec = match a["vkCodec"].as_str().unwrap_or("h264") {
+        "hevc" => "hevc",
+        _ => "h264",
+    };
+    let vk_preset = normalize_vk_preset(vk_codec, a["vkPreset"].as_str().unwrap_or(""));
     let audio_format = match a["audioFormat"].as_str().unwrap_or("mp3") {
         "wav" => "wav",
         _ => "mp3",
@@ -196,11 +389,44 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
     if !front.join("movie.html").is_file() {
         missing.push("缺少 frontend/movie.html，请使用完整便携包或 --frontend");
     }
-    let mut dir = app.projects.clone();
-    if !dir.is_absolute() {
-        dir = std::env::current_dir().map_err(err)?.join(dir);
-    }
-    dir.push("成片");
+    let out_raw = a["outDir"]
+        .as_str()
+        .map(crate::clean_user_path)
+        .unwrap_or_default();
+    let dir = if !out_raw.is_empty() {
+        let p = PathBuf::from(&out_raw);
+        if !p.is_absolute() {
+            return Err("导出路径必须是完整绝对路径（例如 D:\\导出）".into());
+        }
+        if p.exists() && !p.is_dir() {
+            return Err(format!("导出路径不是文件夹：{out_raw}"));
+        }
+        p
+    } else {
+        // 默认：当前工程所在目录（工程项目本目录）；未打开工程时为工程库目录。
+        let base = a["_root"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                app.current_root
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.clone())
+            })
+            .unwrap_or_else(|| app.projects.clone());
+        let base = if base.is_absolute() {
+            base
+        } else {
+            std::env::current_dir().map_err(err)?.join(base)
+        };
+        if base.is_file() {
+            base.parent().map(Path::to_path_buf).unwrap_or(base)
+        } else {
+            base
+        }
+    };
+    let dir = clean_abs(&std::path::absolute(&dir).map_err(err)?);
     let id = nonce();
     let use_audio = if audio_only {
         true
@@ -264,6 +490,9 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
         "matte": matte,
         "alphaexp": alphaexp,
         "layers": layers,
+        "renderer": renderer,
+        "vkCodec": vk_codec,
+        "vkPreset": vk_preset,
         "hwaccels": hwaccels,
         "audioOnly": audio_only,
         "audioFormat": audio_format,
@@ -280,6 +509,7 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
         "directory": dir,
         "path": "",
         "alphaPath": "",
+        "colorPath": "",
         "subtitle": "",
         "warnings": [],
         "logs": [],
@@ -394,11 +624,12 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
         let mut v = task.status.lock().unwrap();
         v["terminal"] = json!(true);
         match result {
-            Ok((movie, alpha_out, srt, warn)) => {
+            Ok((movie, alpha_out, srt, warn, color_out)) => {
                 v["generated"] = json!(true);
                 v["phase"] = json!("完成");
                 v["path"] = json!(movie);
                 v["alphaPath"] = json!(alpha_out);
+                v["colorPath"] = json!(color_out);
                 v["subtitle"] = json!(srt);
                 v["warnings"] = warn;
             }
@@ -452,19 +683,54 @@ impl Drop for Process {
     }
 }
 impl Job {
-    fn encoder(&self, dir: &Path, audio: bool) -> Result<Process> {
+    fn encoder(&self, dir: &Path, audio: bool, matte_target: bool) -> Result<Process> {
         let fmt = self.plan["format"].as_str().unwrap_or("mp4");
         let mov = fmt == "mov";
         let matte = fmt == "matte";
         let audio_only = fmt == "audio";
         let alphaexp = fmt == "mp4" && self.plan["alphaexp"] == true;
-        let use_nvenc =
-            !mov && !audio_only && self.plan["hwaccels"] == true && probe_nvenc(&self.ffmpeg);
-        if !audio && !mov && !audio_only && self.plan["hwaccels"] == true && !use_nvenc {
+        let crf = self.plan["crf"].as_u64().unwrap_or(18);
+        let hw_requested = self.plan["hwaccels"] == true;
+        let renderer = self.plan["renderer"].as_str().unwrap_or("echo");
+        let vk_codec = self.plan["vkCodec"].as_str().unwrap_or("h264");
+        let vk_preset = self.plan["vkPreset"].as_str().unwrap_or("");
+        let is_vk_main = !matte_target
+            && renderer == "voukoder"
+            && !mov
+            && !audio_only
+            && !alphaexp
+            && (fmt == "mp4" || fmt == "matte");
+        let want_hevc = is_vk_main && vk_codec == "hevc";
+        let software = if want_hevc { "libx265" } else { "libx264" };
+        let gpu = if !audio && hw_requested && !mov && !audio_only {
+            pick_gpu_encoder(&self.ffmpeg, if want_hevc { "hevc" } else { "h264" })
+        } else {
+            None
+        };
+        let use_gpu = gpu.is_some();
+        let v_codec = gpu.unwrap_or(software);
+        if !audio && !audio_only && !mov {
+            let target = if matte_target {
+                "黑白蒙版".to_string()
+            } else if is_vk_main {
+                if want_hevc {
+                    format!("Voukoder 渲染 · HEVC 预设 {vk_preset}")
+                } else {
+                    format!("Voukoder 渲染 · H.264 预设 {vk_preset}")
+                }
+            } else {
+                "回声工坊原生算法".to_string()
+            };
+            let codec_note = if use_gpu {
+                format!("GPU 硬件编码 {v_codec}")
+            } else if hw_requested {
+                format!("{v_codec}（硬件不可用，自动回退软编码）")
+            } else {
+                v_codec.to_string()
+            };
             self.task
-                .log("\x1b[33m[hwaccels]\x1b[0m h264_nvenc 不可用，已自动回退 libx264");
+                .log(format!("\x1b[36m[Encoder]\x1b[0m {target} · {codec_note}"));
         }
-        let v_codec = if use_nvenc { "h264_nvenc" } else { "libx264" };
         let mut cmd = krender::media_command(&self.ffmpeg);
         cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]);
         if audio_only {
@@ -477,16 +743,23 @@ impl Job {
                     .arg(dir.join("movie.mp3"));
             }
         } else if audio {
-            let silent = dir.join(if mov { "silent.mov" } else { "silent.mp4" });
+            let (silent_name, out_name) = if matte_target {
+                ("matte-silent.mp4", "matte.mp4")
+            } else if mov {
+                ("silent.mov", "movie.mov")
+            } else {
+                ("silent.mp4", "movie.mp4")
+            };
+            let silent = dir.join(silent_name);
             cmd.arg("-i").arg(silent).args([
                 "-f", "f32le", "-ar", "48000", "-ac", "2", "-i", "pipe:0", "-map", "0:v:0", "-map",
                 "1:a:0", "-c:v", "copy",
             ]);
             if mov {
-                cmd.args(["-c:a", "pcm_s16le"]).arg(dir.join("movie.mov"));
+                cmd.args(["-c:a", "pcm_s16le"]).arg(dir.join(out_name));
             } else {
                 cmd.args(["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"])
-                    .arg(dir.join("movie.mp4"));
+                    .arg(dir.join(out_name));
             }
         } else if mov {
             cmd.args([
@@ -511,8 +784,8 @@ impl Job {
             } else {
                 "silent.mov"
             }));
-        } else if matte {
-            // MP4 黑白蒙版：浏览器把选中图层的透明通道烘成黑底白剪影 PNG，
+        } else if matte && matte_target {
+            // 黑白蒙版：浏览器把选中图层烘成黑底白剪影 PNG，
             // 这里用 H.264 yuv420p 压成小体积 MP4（不再需要庞大的 ProRes MOV）。
             cmd.args([
                 "-f",
@@ -524,25 +797,16 @@ impl Job {
                 "-i",
                 "pipe:0",
                 "-an",
-                "-c:v",
-                v_codec,
-                "-pix_fmt",
-                "yuv420p",
             ]);
-            if !use_nvenc {
-                cmd.args(["-preset", "veryfast", "-threads", "4", "-crf"]);
-            } else {
-                cmd.args(["-cq"]);
-            }
-            cmd.arg(self.plan["crf"].to_string());
+            cmd.args(codec_args(v_codec, crf, false, false, ""));
             let finished = self.plan["audio"] == false;
             if finished {
                 cmd.args(["-movflags", "+faststart"]);
             }
             cmd.arg(dir.join(if finished {
-                "movie.mp4"
+                "matte.mp4"
             } else {
-                "silent.mp4"
+                "matte-silent.mp4"
             }));
         } else if alphaexp {
             cmd.args([
@@ -559,50 +823,38 @@ impl Job {
                 "-map",
                 "[vrgb]",
                 "-an",
-                "-c:v",
-                v_codec,
-                "-crf",
-                &self.plan["crf"].to_string(),
             ]);
+            cmd.args(codec_args(v_codec, crf, false, false, ""));
             let finished = self.plan["audio"] == false;
             if finished {
                 cmd.args(["-movflags", "+faststart"]);
             }
             cmd.arg(dir.join(if finished { "movie.mp4" } else { "silent.mp4" }))
-                .args([
-                    "-map",
-                    "[va]",
-                    "-an",
-                    "-c:v",
-                    v_codec,
-                    "-crf",
-                    &self.plan["crf"].to_string(),
-                    "-movflags",
-                    "+faststart",
-                ])
+                .args(["-map", "[va]", "-an"])
+                .args(codec_args(v_codec, crf, false, false, ""))
+                .args(["-movflags", "+faststart"])
                 .arg(dir.join("alpha.mp4"));
         } else {
+            // 常规 MP4 或黑白蒙版的原视频流：回声原生用 JPEG 帧；Voukoder 渲染用 PNG 帧避免二次压缩。
+            let input_codec = if is_vk_main { "png" } else { "mjpeg" };
             cmd.args([
                 "-f",
                 "image2pipe",
                 "-framerate",
                 &self.plan["fps"].to_string(),
                 "-vcodec",
-                "mjpeg",
+                input_codec,
                 "-i",
                 "pipe:0",
                 "-an",
-                "-c:v",
-                v_codec,
-                "-pix_fmt",
-                "yuv420p",
             ]);
-            if !use_nvenc {
-                cmd.args(["-preset", "veryfast", "-threads", "4", "-crf"]);
-            } else {
-                cmd.args(["-cq"]);
-            }
-            cmd.arg(self.plan["crf"].to_string());
+            cmd.args(codec_args(
+                v_codec,
+                crf,
+                is_vk_main,
+                want_hevc,
+                vk_preset,
+            ));
             let finished = self.plan["audio"] == false;
             if finished {
                 cmd.args(["-movflags", "+faststart"]);
@@ -634,7 +886,7 @@ impl Job {
         }
         Ok(())
     }
-    fn execute(&self) -> Result<(PathBuf, String, String, Value)> {
+    fn execute(&self) -> Result<(PathBuf, String, String, Value, String)> {
         let id = self.plan["id"].as_str().unwrap();
         let token = nonce();
         let fmt = self.plan["format"].as_str().unwrap_or("mp4");
@@ -643,7 +895,8 @@ impl Job {
         let matte = fmt == "matte";
         let audio_only = fmt == "audio";
         let alphaexp = fmt == "mp4" && self.plan["alphaexp"] == true;
-        let is_png_stream = mov || alphaexp || matte;
+        let voukoder = self.plan["renderer"].as_str() == Some("voukoder");
+        let is_png_stream = mov || alphaexp || (voukoder && (fmt == "mp4" || matte));
         let audio_ext = self.plan["audioFormat"].as_str().unwrap_or("mp3");
         let audio = self.plan["audio"] == true;
         let frames = self.plan["frames"].as_u64().unwrap();
@@ -670,9 +923,14 @@ impl Job {
                     "--disable-renderer-backgrounding",
                     "--mute-audio",
                     "--disable-features=msEdgeFirstRunExperience,msImportOnLaunch",
+                    // 父进程若带着兼容层（如 __COMPAT_LAYER），Edge 会先启动一个引导进程再带着
+                    // --edge-skip-compat-layer-relaunch 重新拉起真正的无头进程，引导进程立刻以 0 退出。
+                    // 直接跳过兼容层重启并清掉继承的兼容层环境变量，避免误判「浏览器提前退出」。
+                    "--edge-skip-compat-layer-relaunch",
                 ])
                 .arg(format!("--user-data-dir={}", dir.join("browser").display()))
                 .arg(format!("http://{addr}/movie.html#{token}"))
+                .env_remove("__COMPAT_LAYER")
                 .env("TMP", dir)
                 .env("TEMP", dir)
                 .stdout(Stdio::null())
@@ -683,10 +941,17 @@ impl Job {
         let mut proc = if png || audio_only {
             None
         } else {
-            Some(self.encoder(dir, false)?)
+            Some(self.encoder(dir, false, false)?)
+        };
+        // 黑白蒙版导出同时编码原视频与蒙版两条流，共用同一份浏览器画面与音频。
+        let mut mproc = if matte {
+            Some(self.encoder(dir, false, true)?)
+        } else {
+            None
         };
         let (tx, rx) = mpsc::sync_channel::<Packet>(2);
         let mut n = 0;
+        let mut n_matte = 0u64;
         let mut pcm = 0u64;
         let mut mixing = false;
         let mut last = Instant::now();
@@ -750,9 +1015,19 @@ impl Job {
                             .collect::<String>()
                     ))
                 }
-                "/mix" if (n == frames || audio_only) && audio && !mixing => {
+                "/mix" if (n == frames || audio_only)
+                    && (!matte || n_matte == frames)
+                    && audio
+                    && !mixing =>
+                {
                     self.finish(&mut proc, dir)?;
-                    proc = Some(self.encoder(dir, true)?);
+                    if matte {
+                        self.finish(&mut mproc, dir)?;
+                    }
+                    proc = Some(self.encoder(dir, true, false)?);
+                    if matte {
+                        mproc = Some(self.encoder(dir, true, true)?);
+                    }
                     mixing = true;
                     n = frames;
                     self.task.update("混合声音", n);
@@ -762,8 +1037,14 @@ impl Job {
                 "/pcm" if mixing && bytes.len() % 8 == 0 => {
                     pcm += bytes.len() as u64 / 8;
                     write_pipe(&mut proc, &bytes, dir)?;
+                    if matte {
+                        write_pipe(&mut mproc, &bytes, dir)?;
+                    }
                 }
-                "/done" if n == frames && audio == mixing => {
+                "/done" if n == frames
+                    && (!matte || n_matte == frames)
+                    && audio == mixing =>
+                {
                     if audio && pcm != (frames * 48000 + fps / 2) / fps {
                         return Err(format!("声音长度不一致，实际 {pcm} 个采样"));
                     }
@@ -771,6 +1052,9 @@ impl Job {
                         warnings = Value::Array(list);
                     }
                     self.finish(&mut proc, dir)?;
+                    if matte {
+                        self.finish(&mut mproc, dir)?;
+                    }
                     self.task.check()?;
                     self.task.log("\x1b[32m[Done]\x1b[0m 编码封包完成");
                     let _ = send_bytes(&mut socket, "text/plain", b"ok");
@@ -788,11 +1072,7 @@ impl Job {
                         fs::write(dir.join("movie.png"), bytes).map_err(err)?;
                     } else if is_png_stream {
                         if !bytes.starts_with(b"\x89PNG") {
-                            return Err(if matte {
-                                "蒙版帧不是有效 PNG".into()
-                            } else {
-                                "透明通道帧不是有效 PNG".into()
-                            });
+                            return Err("画面帧不是有效 PNG".into());
                         }
                         write_pipe(&mut proc, &bytes, dir)?;
                     } else {
@@ -811,6 +1091,17 @@ impl Job {
                             (n as f64 / frames.max(1) as f64) * 100.0
                         ));
                     }
+                }
+                _ if kind.starts_with("/matte/") && matte && !mixing => {
+                    let count = kind[7..].parse::<u64>().map_err(|_| "蒙版批次格式错误")?;
+                    if !(1..=16).contains(&count) || n_matte + count > frames {
+                        return Err("蒙版帧数异常".into());
+                    }
+                    if !bytes.starts_with(b"\x89PNG") {
+                        return Err("蒙版帧不是有效 PNG".into());
+                    }
+                    write_pipe(&mut mproc, &bytes, dir)?;
+                    n_matte += count;
                 }
                 _ => return Err(format!("出片数据顺序错误：{kind}")),
             }
@@ -839,9 +1130,35 @@ impl Job {
             _ => "mp4",
         };
         let out = self.dir.join(format!("{name}.{ext}"));
-        let src = dir.join(format!("movie.{ext}"));
+        let src = dir.join(if matte {
+            "matte.mp4".to_string()
+        } else {
+            format!("movie.{ext}")
+        });
         if fs::metadata(&src).map_err(err)?.len() == 0 {
             return Err("生成了空文件".into());
+        }
+        let mut subtitle = String::new();
+        if self.plan["srt"] == true {
+            let s = self.dir.join(format!("{name}.srt"));
+            fs::write(dir.join("movie.srt"), &self.srt).map_err(err)?;
+            fs::hard_link(dir.join("movie.srt"), &s).map_err(err)?;
+            subtitle = s.to_string_lossy().into_owned();
+        }
+        let mut color_out = String::new();
+        if matte {
+            let color_src = dir.join("movie.mp4");
+            if fs::metadata(&color_src).map_err(err)?.len() == 0 {
+                return Err("生成了空的原视频文件".into());
+            }
+            let color_dst = self.dir.join(format!("成片-{}.mp4", &id[..12]));
+            if let Err(e) = fs::hard_link(&color_src, &color_dst) {
+                if !subtitle.is_empty() {
+                    let _ = fs::remove_file(&subtitle);
+                }
+                return Err(format!("无法发布原视频（请用支持硬链接的本机磁盘）：{e}"));
+            }
+            color_out = color_dst.to_string_lossy().into_owned();
         }
         let mut alpha_out = String::new();
         if alphaexp {
@@ -853,13 +1170,6 @@ impl Job {
                 alpha_out = alpha_dst.to_string_lossy().into_owned();
             }
         }
-        let mut subtitle = String::new();
-        if self.plan["srt"] == true {
-            let s = self.dir.join(format!("{name}.srt"));
-            fs::write(dir.join("movie.srt"), &self.srt).map_err(err)?;
-            fs::hard_link(dir.join("movie.srt"), &s).map_err(err)?;
-            subtitle = s.to_string_lossy().into_owned();
-        }
         if let Err(e) = fs::hard_link(src, &out) {
             if !subtitle.is_empty() {
                 let _ = fs::remove_file(&subtitle);
@@ -867,9 +1177,12 @@ impl Job {
             if !alpha_out.is_empty() {
                 let _ = fs::remove_file(&alpha_out);
             }
+            if !color_out.is_empty() {
+                let _ = fs::remove_file(&color_out);
+            }
             return Err(format!("无法发布成片（请用支持硬链接的本机磁盘）：{e}"));
         }
-        Ok((out, alpha_out, subtitle, warnings))
+        Ok((out, alpha_out, subtitle, warnings, color_out))
     }
 }
 fn codec_error(dir: &Path) -> String {
@@ -1112,7 +1425,7 @@ mod tests {
         let dir_mov = root.join("mov");
         fs::create_dir_all(&dir_mov).unwrap();
         let jm = mk_job("mov", json!({}));
-        let mut pm = Some(jm.encoder(&dir_mov, false).unwrap());
+        let mut pm = Some(jm.encoder(&dir_mov, false, false).unwrap());
         write_pipe(&mut pm, &png, &dir_mov).unwrap();
         write_pipe(&mut pm, &png, &dir_mov).unwrap();
         jm.finish(&mut pm, &dir_mov).unwrap();
@@ -1122,7 +1435,7 @@ mod tests {
         let dir_alp = root.join("alp");
         fs::create_dir_all(&dir_alp).unwrap();
         let ja = mk_job("mp4", json!({ "alphaexp": true }));
-        let mut pa = Some(ja.encoder(&dir_alp, false).unwrap());
+        let mut pa = Some(ja.encoder(&dir_alp, false, false).unwrap());
         write_pipe(&mut pa, &png, &dir_alp).unwrap();
         write_pipe(&mut pa, &png, &dir_alp).unwrap();
         ja.finish(&mut pa, &dir_alp).unwrap();
@@ -1133,7 +1446,7 @@ mod tests {
         let dir_au = root.join("au");
         fs::create_dir_all(&dir_au).unwrap();
         let jau = mk_job("audio", json!({ "audioFormat": "mp3" }));
-        let mut pau = Some(jau.encoder(&dir_au, true).unwrap());
+        let mut pau = Some(jau.encoder(&dir_au, true, false).unwrap());
         let pcm = vec![0u8; 4800 * 8];
         write_pipe(&mut pau, &pcm, &dir_au).unwrap();
         jau.finish(&mut pau, &dir_au).unwrap();

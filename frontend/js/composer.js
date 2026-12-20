@@ -328,7 +328,11 @@
         <h3>从示例开始</h3><button class="cm-battle" data-cm="battle"><span>战斗模板：对碰</span><small>双角色 · 两次碰撞 · 视频特效</small>${icon('chevron-right')}</button>
         <p class="cm-guide">移动播放头，再拖动立绘，自动记录关键帧。圆点旋转，方块缩放。</p></div>`;
     }else if(group==='我的模板'){
-      left.innerHTML=menu+`<div class="cm-list"><h3>已保存 · ${templates.length}</h3>${templates.map((item,i)=>`<div class="cm-saved"><b>${esc(item.name)}</b><div>${btn('open:'+i,'打开')}${btn('reuse:'+i,'套用副本')}${btn('cast:'+i,'换角套用','','on')}${btn('delete:'+i,'','trash','','删除模板')}</div></div>`).join('')||'<p>保存后会出现在这里。使用「套用副本」换素材，不会改动原模板。</p>'}
+      const rows=templates.map((item,i)=>({item,i}));
+      const tplRow=({item,i})=>`<div class="cm-saved${item.builtIn?' builtin':''}" data-builtin="${item.builtIn?'1':'0'}"><b>${esc(item.name)}${item.builtIn?' <small class="cm-built-in">内置</small>':''}</b><div>${btn('open:'+i,item.builtIn?'复制打开':'打开')}${btn('reuse:'+i,'套用副本')}${btn('cast:'+i,'换角套用','','on')}${item.builtIn?'':btn('delete:'+i,'','trash','','删除模板')}</div></div>`;
+      const builtin=rows.filter(r=>r.item.builtIn), mine=rows.filter(r=>!r.item.builtIn);
+      left.innerHTML=menu+`<div class="cm-list"><h3>内置模板 · ${builtin.length}</h3>${builtin.map(tplRow).join('')||'<p>暂无内置模板。</p>'}
+        <h3>我的模板 · ${mine.length}</h3>${mine.map(tplRow).join('')||'<p>保存后会出现在这里。使用「套用副本」换素材，不会改动原模板。</p>'}
         <h3>导入和导出</h3>${btn('download','导出当前模板','download')}${btn('import','导入模板','import')}<p>模板文件包含动作与素材引用，不包含外部图片和视频文件。</p>
         <h3>剧本中的模板</h3>${MW.lines().map((s,i)=>s.trim().startsWith('<compose>:')?`<button class="cm-slot" data-cm="edit:${i+1}">第 ${i+1} 行 · ${esc(nameOf(s))}</button>`:'').join('')||'<p>点「应用到剧本」后，可从这里重新打开。</p>'}</div>`;
     }else{
@@ -345,8 +349,11 @@
       return choices.length?`<h3>${esc(g.name)} <small>${choices.length}</small></h3><div class="cm-presets">${choices.map(e=>btn('fx:'+e.id,e.name,'','',MW.CommandZh.help(e.doc))).join('')}</div>`:'';
     });
     if(['我的预设','全部'].includes(section)){
-      const mine=cat.items.map((e,i)=>e.kind==='preset'&&hit(e)&&defs.has(e.effectId)?btn('mine:'+i,esc(e.name)):'').join('');
-      if(mine)list.unshift(`<h3>我的预设</h3><div class="cm-presets">${mine}</div>`);
+      const presetRows=cat.items.map((e,i)=>({e,i})).filter(({e})=>e.kind==='preset'&&hit(e)&&defs.has(e.effectId));
+      const builtin=presetRows.filter(({e})=>e.builtIn).map(({e,i})=>btn('mine:'+i,esc(e.name))).join('');
+      const mine=presetRows.filter(({e})=>!e.builtIn).map(({e,i})=>btn('mine:'+i,esc(e.name))).join('');
+      const pheads=[builtin?`<h3>内置预设</h3><div class="cm-presets">${builtin}</div>`:'',mine?`<h3>我的预设</h3><div class="cm-presets">${mine}</div>`:''].join('');
+      if(pheads)list.unshift(pheads);
     }
     $('#cmEffects').innerHTML=list.join('')||'<p>没有找到匹配的预设。</p>';MW.Cine.swatches($('#cmEffects'));
   }
@@ -738,9 +745,9 @@
       case 'slot':case 'select':select(l);if(cmd==='slot')$('#cmSource')?.focus();return;
       case 'recast':return cast.wizard();
       case 'cast':return cast.wizard(fromTemplate(templates[i]),true);
-      case 'open':case 'reuse':return replace(fromTemplate(templates[i]),cmd==='open'?templates[i].id:'');
+      case 'open':case 'reuse':{const item=templates[i];return replace(fromTemplate(item),cmd==='open'&&!item.builtIn?item.id:'');}
       case 'delete':{
-        const item=templates[i];if(!await MW.native.confirm(`删除模板「${item.name}」？已插入剧本的演出不受影响。`))return;
+        const item=templates[i];if(item.builtIn)return MW.toast('内置模板不能删除', 'warn', 1800);if(!await MW.native.confirm(`删除模板「${item.name}」？已插入剧本的演出不受影响。`))return;
         const r=await MW.api.perfDelete(item.id);templates=r.items.filter(x=>x.kind==='template');if(selectedTemplate===item.id)selectedTemplate='';render();return;
       }
       case 'save':case 'saveAs':return MW.Atelier.practicing?MW.Atelier.finish():save(cmd==='saveAs');

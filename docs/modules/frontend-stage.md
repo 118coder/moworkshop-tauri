@@ -8,6 +8,7 @@
 - **专业画布编辑辅助（`stage-pro.js`）**：坐标可视化/构图检查/智能吸附/多选与组合变换/图层锁定/跨屏浮动工作区（副屏预览+时间轴）；检查器只读提示，只有用户主动拖动/对齐/缩放/改锁定时才写回媒体参数；覆盖层不进入导出/校样。
 - **演出模板 v1（`scene-engine.js`）**：`<compose>:name=名称,time=(0,帧数),data={JSON}` 编解码（保留未知字段）、关键帧插值/采样（`pose`）、容器/分组校验（`validateGroups`）、裁剪/变速（`retimeRegion`/`retime`/`map_time`）、翻转轨道（`flipState`/`setFlipKey`/`trimFlipKeys`）、`project`/`framePlan`/`render`/`playCue` 等；通过 `MW.Rules` 调 WASM 共享规则。
 - **演出台 / 模板编辑（`perf-stage.js`、`composer.js`、`containers.js`、`motion-tools.js`、`casting.js`、`reel.js`、`workbench.js`）**：效果库/参数/试用/插入/存预设（`MW.Perf`）、演出模板草稿与 `<compose>` 插入/更新（`MW.Composer`）、容器设置（上场/候场）、动作编辑器、镜头本、可拖拽面板拼桌（`MW.Workbench`）。
+- **内置预设/模板（`crates/kernel/src/features/perf/builtin_items.rs`）**：由公开剧情播放器的立绘、背景与舞台演出参数整理转化（只取行为/参数/公式，不复制源码或素材；界面、代码与文档不出现来源项目名称），随 `/api/perf/catalog` 的 `items` 合并下发：42 个单效果预设（`preset.a.*` / `preset.b.*`）+ 11 个 `<compose>` 模板（`template.a.*` / `template.b.*`，角色/背景素材槽按 `current_diff` / `background` 绑定）。`MW.Perf` 预设库标识「内置预设」且不可删除；`MW.Composer` 模板列表分「内置模板 / 我的模板」，内置模板“复制打开”后另存为用户模板，删除内置条目由服务端返回 `E_BUILTIN` 拒绝。
 - **光学/色彩/氛围预设（`optics.js`、`cine.js`、`film-color.js`、`lens-pixels.js`）**：镜头与后期参数、光影卷/分镜/文字演出预设、调色表（3D LUT 生成）、WebGL 像素通道（grade/lut/distort/sharpen/heat/ripple/crt/outline/halftone/dither/grain，2D 回退）。
 - **图层/槽位规则消费（`echo-order.js`）**：默认 zorder、槽位解析、`effective`/`list`/`ensure`/`previewLayers`/`stagePhases`/`spriteLayer`/`bubbleLayer`，供舞台/缩略图/时间轴/普通模式预览共用。
 - **离线出片绘制（`movie.js` + `movie.html`）**：隔离页面只做画面与混音，通过一次性 secret 通道接收快照、逐帧提交 PNG/JPEG 批次、提交 PCM 并报告完成/失败；不启动编辑器或自动保存。
@@ -59,6 +60,8 @@
 11. **离线出片协议**：`movie.js` 只接受 `#<32位hex>` secret；通过 `X-Movie` 头与 `X-Sequence` 序号与临时服务通信；逐帧 `Stage.movieFrame` 并把帧批次按大小/数量阈值提交；`format=matte` 把选中图层 alpha 烘成黑底白剪影 H.264 MP4（界面无 MOV）；音频按 `[start,end)` 混音并保持变速/循环/淡入淡出/全局轨语义（通过 `Sound.tracks` 消费内核 `AudioEvent` 延迟/分类）；失败/取消不产出半成品；不启动编辑器/自动保存/实时播放。
 12. **性能/渲染开关**：`S.view.quality`/`forceFullRes`/`targetScale` 决定预览缓冲分辨率（出片/全质量 1.0，否则约 0.5）；`gpu-mode.js` 只切合成层（`html[data-gpu]`），不改变任何工程数据/坐标/导出结果。
 13. **WebGL 回退**：`lens-pixels.js` 每个预览尺寸复用离屏上下文；显卡不可用时 2D 路径仍能回放（文件头）。
+14. **内置预设/模板只读**：内置条目来自内核静态清单，不写入用户 `projects/.moworkshop/presets.json`；用户同 id 保存可覆盖内置，删除覆盖后内置恢复；前端对 `builtIn:true` 条目隐藏删除/分享入口并提示「内置预设/模板不能删除」。
+15. **演出台布局（2026-12-21）**：左栏顶部为 2×2 栏目页签「模板制作 / 单句效果 / 我的预设 / 我的指令」；我的预设/我的指令用竖排卡片列表并可导入分享码/导出全部，原底栏 `#perfMine` 移除。右栏参数底部不再渲染“这段里已有的演出”。中栏下方 `#perfMini` 为本句时间轴与轨道预览：显示锚点台词时长、时间刻度、台词轨与演出轨（试用/正在修改的演出片段按实际开始帧排布，重叠自动分多行），拖动演出条会通过 `MW.mutateScript` 在对应行前维护 `<at>:time=(偏移,结束)` 写回剧本（保留 `track` 等参数），播放头与 `S.time` 同步，点击轨道空白可定位。
 
 ## 测试与验证
 

@@ -3445,9 +3445,19 @@
       return recordDest ? recordDest.stream : null;
     }
     function unlock() { const a = ensure(); if (a && a.state === 'suspended') a.resume(); }
+    function bgmGainAt(frame) {
+      if (!currentBgm) return 1;
+      const tl = MW.S.tl;
+      const runStart = bgmRunStart(currentBgm, frame);
+      return StageDomain.bgmFadeFactor(tl?.cues, runStart, Infinity, frame);
+    }
+    function updateBgmVolume(frame = MW.S.time) {
+      if (!bgmAudio) return;
+      bgmAudio.volume = clamp((MW.S.volume || 0) * 0.9 * bgmGainAt(frame), 0, 1);
+    }
     function setVolume(v) {
       if (master) master.gain.value = v * 0.55;
-      if (bgmAudio) bgmAudio.volume = clamp(v * 0.9, 0, 1);
+      updateBgmVolume(MW.S.time);
     }
     // 同一首 BGM 在时间轴上从哪一帧开始生效：内核把 <BGM> 的生效帧写进 tl.audio 的 bgm 事件；
     // 同名连续重设算同一段（与连续播放、离线出片一致）。只在开始/跳转 BGM 时计算，不进逐帧热路径。
@@ -3534,7 +3544,7 @@
         }
         bgmAudio = audio;
         audio.loop = true;audio.playbackRate=playingRate();
-        audio.volume = clamp(MW.S.volume * 0.9, 0, 1);
+        audio.volume = clamp(MW.S.volume * 0.9 * bgmGainAt(MW.S.time), 0, 1);
         seekBgm(audio, bgmOffsetAt(name, MW.S.time));
         if (MW.S.playing && MW.S.sound) audio.play().catch(() => {});
         return;
@@ -3780,6 +3790,7 @@
     function onSegment(seg){
       const {S}=MW;
       if(!S.playing||!S.sound||!seg)return;
+      updateBgmVolume(S.time);
       const frame=S.time,fps=S.tl?.fps||30,start=seg.stmtStart??seg.start;
       const jumped=lastFrame>=0&&(frame<lastFrame-.1||frame-lastFrame>Math.max(6,fps*.24*playingRate()));
       const changed=!current||current.start!==start||current.doc!==S.doc||current.raw!==seg.raw||jumped;
@@ -3992,6 +4003,33 @@
         : Math.min(s1 - 0.05, mid);
       return { seg, frame, start: s0, exact: seg.line === n };
     },
+    /** 右键预览本句时自动播放本句台词：有录音播录音，无录音退回系统朗读；关闭预览即停。 */
+    hidePreviewVoice() {
+      const snd = MW.StageSound;
+      try { snd?.stopAudition?.(); snd?.cancelSpeak?.(); } catch (e) {}
+    },
+    playPreviewVoice(info) {
+      const snd = MW.StageSound;
+      if (!snd || !info?.seg || !info.exact || !info.seg.dialogue) return false;
+      if (!MW.S.sound || !MW.S.volume) { MW.toast?.('试听本句需要先打开声音并调高音量', 'warn', 1600); return false; }
+      this.hidePreviewVoice?.();
+      const seg = info.seg;
+      const tracks = typeof snd.tracks === 'function' ? snd.tracks(seg) : [];
+      const voices = (tracks || []).filter((c) => c && c.voice);
+      if (voices.length) {
+        const fps = MW.S.tl?.fps || 30;
+        const start = seg.stmtStart ?? seg.start ?? 0;
+        const end = seg.stmtEnd ?? seg.end ?? start;
+        const seconds = Math.max(0.2, ((end - start) || seg.frames || 0) / fps);
+        try {
+          const p = snd.auditionVoice(voices, seconds);
+          if (p && typeof p.catch === 'function') p.catch((e) => MW.toast?.(e?.message || String(e), 'warn'));
+        } catch (e) { MW.toast?.(e?.message || String(e), 'warn'); }
+        return true;
+      }
+      if (tracks?.noSpeech) return false;
+      try { return !!snd.speakDialogue?.(seg.dialogue, true); } catch (e) { return false; }
+    },
     showLinePreview(lineNo, opts = {}) {
       let box = document.querySelector('#rglLinePreview');
       if (!box) {
@@ -4021,6 +4059,7 @@
           if (ev.key === 'Escape' && !box.hidden) MW.Stage.hideLinePreview();
         });
       }
+      if (box._previewState?.voice) MW.Stage.hidePreviewVoice();
       const n = Math.max(1, Number(lineNo) || 1);
       const info = MW.Stage.resolveLineFrame(n);
       const fps = MW.S.tl?.fps || 30;
@@ -4029,7 +4068,7 @@
         ? `${info.exact ? '' : `延续第 ${info.seg.line} 行 · `}句首帧 ${Math.round(info.start)} · 整句预览帧 ${Math.round(info.frame)} · ${fmtTime(info.frame, fps)}`
         : '暂无画面段';
       const pinned = opts.pinned !== false;
-      box._previewState = { lineNo: n, frame: info.frame, start: info.start, pinned, onClose: opts.onClose || null };
+      box._previewState = { lineNo: n, frame: info.frame, start: info.start, pinned, voice: false, onClose: opts.onClose || null };
       box.classList.toggle('pinned', pinned);
       box.innerHTML = `
         <div class="lp-head">
@@ -4050,6 +4089,7 @@
       const y = clamp((opts.y ?? 120), 12, Math.max(12, window.innerHeight - rect.height - 12));
       box.style.left = x + 'px';
       box.style.top = y + 'px';
+      if (opts.playVoice) box._previewState.voice = !!MW.Stage.playPreviewVoice(info);
       box.querySelectorAll('[data-lp]').forEach((btn) => {
         btn.onclick = async (ev) => {
           ev.stopPropagation();
@@ -4069,6 +4109,7 @@
       const box = document.querySelector('#rglLinePreview');
       if (!box) return;
       const onClose = box._previewState?.onClose;
+      if (box._previewState?.voice) MW.Stage.hidePreviewVoice();
       box.hidden = true;
       box.classList.remove('pinned');
       box._previewState = null;

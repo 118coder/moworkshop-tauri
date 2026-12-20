@@ -3,7 +3,7 @@
 //! 分工：
 //! - 前端 Canvas 负责像素渲染（预览 = 导出，消费同一份 Timeline）
 //! - 本模块负责确定性帧清单 + ffmpeg 命令编排 + 音频混合
-//! - ffmpeg 从 PATH 或常见 Windows 安装位置查找；不自带二进制（避免体积/许可问题）
+//! - ffmpeg 查找顺序：MW_FFMPEG > 程序内置（exe 同目录 / resources）> PATH > 常见 Windows 安装位置
 
 use crate::error::{EfError, EfResult};
 use crate::model::Timeline;
@@ -51,7 +51,7 @@ impl Default for ExportSpec {
     }
 }
 
-/// 找到可用的 ffmpeg：优先 PATH，其次本机常见安装位置
+/// 找到可用的 ffmpeg：MW_FFMPEG 显式指定 > 程序内置（exe 同目录 / resources）> PATH > 本机常见安装位置
 pub fn find_ffmpeg() -> Option<PathBuf> {
     static FOUND: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     if let Some(p) = FOUND.get() {
@@ -62,33 +62,72 @@ pub fn find_ffmpeg() -> Option<PathBuf> {
     Some(p)
 }
 
+fn ffmpeg_name() -> &'static str {
+    if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" }
+}
+
+fn ffmpeg_works(p: &Path) -> bool {
+    media_command(p)
+        .arg("-version")
+        .output()
+        .map(|out| out.status.success())
+        .unwrap_or(false)
+}
+
+/// 程序内置 ffmpeg 的候选位置：优先可执行文件同目录，其次常见随包资源目录。
+/// 便携版把 ffmpeg.exe 放在 摸工坊.exe 同级；安装包由 Tauri resources 携带。
+fn bundled_ffmpeg_candidates() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(exe) = std::env::current_exe() else {
+        return out;
+    };
+    let Some(dir) = exe.parent() else {
+        return out;
+    };
+    let name = ffmpeg_name();
+    for rel in [
+        PathBuf::new(),
+        PathBuf::from("bin"),
+        PathBuf::from("tools"),
+        PathBuf::from("resources"),
+    ] {
+        out.push(dir.join(&rel).join(name));
+    }
+    if let Some(parent) = dir.parent() {
+        for rel in [PathBuf::new(), PathBuf::from("resources")] {
+            out.push(parent.join(&rel).join(name));
+        }
+    }
+    out
+}
+
 fn detect_ffmpeg() -> Option<PathBuf> {
     let explicit = std::env::var("MW_FFMPEG").unwrap_or_default();
-    let mut candidates: Vec<String> = Vec::new();
     if !explicit.is_empty() {
-        candidates.push(explicit);
+        let p = PathBuf::from(&explicit);
+        if p.is_file() && ffmpeg_works(&p) {
+            return Some(p);
+        }
     }
-    candidates.push("ffmpeg".into());
-    candidates.push(r"C:\Program Files\FFmpeg\bin\ffmpeg.exe".into());
-    candidates.push(r"C:\Program Files\FFmpeg\ffmpeg.exe".into());
-    candidates.push(r"C:\ffmpeg\bin\ffmpeg.exe".into());
-    candidates.push(r"E:\ffmpeg\bin\ffmpeg.exe".into());
-    for c in candidates {
-        if c == "ffmpeg" {
-            if let Ok(out) = media_command("ffmpeg").arg("-version").output() {
-                if out.status.success() {
-                    return Some(PathBuf::from("ffmpeg"));
-                }
-            }
-        } else {
-            let p = PathBuf::from(&c);
-            if p.exists() {
-                if let Ok(out) = media_command(&p).arg("-version").output() {
-                    if out.status.success() {
-                        return Some(p);
-                    }
-                }
-            }
+    // 内置（随程序分发）的 ffmpeg 默认优先于系统 PATH 里的旧版本。
+    for p in bundled_ffmpeg_candidates() {
+        if p.is_file() && ffmpeg_works(&p) {
+            return Some(p);
+        }
+    }
+    if ffmpeg_works(Path::new("ffmpeg")) {
+        return Some(PathBuf::from("ffmpeg"));
+    }
+    let common = [
+        r"C:\Program Files\FFmpeg\bin\ffmpeg.exe",
+        r"C:\Program Files\FFmpeg\ffmpeg.exe",
+        r"C:\ffmpeg\bin\ffmpeg.exe",
+        r"E:\ffmpeg\bin\ffmpeg.exe",
+    ];
+    for c in common {
+        let p = PathBuf::from(c);
+        if p.is_file() && ffmpeg_works(&p) {
+            return Some(p);
         }
     }
     None
@@ -215,6 +254,18 @@ mod tests {
     #[test]
     fn find_ffmpeg_graceful() {
         let _ = find_ffmpeg(); // 有则返回，无也不 panic
+    }
+
+    #[test]
+    fn bundled_ffmpeg_candidates_prefer_exe_directory() {
+        let c = bundled_ffmpeg_candidates();
+        assert!(!c.is_empty(), "应从当前 exe 目录推导内置 ffmpeg 候选路径");
+        assert!(c.iter().all(|p| p.is_absolute()));
+        let name = ffmpeg_name();
+        let exe_dir = std::env::current_exe().unwrap();
+        let exe_dir = exe_dir.parent().unwrap();
+        assert_eq!(c[0], exe_dir.join(name));
+        assert!(c.contains(&exe_dir.join("resources").join(name)));
     }
 
     #[test]

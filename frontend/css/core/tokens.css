@@ -116,6 +116,10 @@
   --kind-title: #a9761a;
   --kind-dice: #c62828;
 
+  /* ---------- 视频透明底预览 ---------- */
+  --preview-bg-white: #ffffff;
+  --preview-bg-black: #000000;
+
   /* ---------- 数据图形 ---------- */
   --playhead: #d93a55;       /* 播放头 */
   --wave: var(--accent);     /* 波形 */

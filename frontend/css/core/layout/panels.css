@@ -13,29 +13,67 @@
 .lib-section-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 6px;
   margin: 2px 2px 8px;
+  min-height: 26px;
+  padding: 0 6px;
+}
+
+.lib-sec-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lib-section-head .sp {
+  flex: 1 1 auto;
+}
+
+.lib-section-body[hidden] {
+  display: none;
+}
+
+.lib-section[data-lib-sec="audio-root"] > .lib-section-body {
+  margin-top: 2px;
+  padding-left: 2px;
+}
+
+.lib-section[data-lib-sec="audio-root"] .lib-section {
+  margin-bottom: 10px;
 }
 
 .cast-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .cast-card {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
-  gap: 9px;
-  align-items: center;
-  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: stretch;
+  padding: 6px;
   cursor: pointer;
   position: relative;
+  min-width: 0;
+}
+
+.cast-card .add-speaker {
+  position: absolute;
+  right: 4px;
+  top: 4px;
 }
 
 .cast-face {
-  width: 44px;
-  height: 52px;
+  width: 100%;
+  height: 72px;
   overflow: hidden;
   position: relative;
 }
@@ -169,6 +207,56 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.audio-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.audio-grid .audio-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "wave play" "an an";
+  align-items: center;
+  gap: 5px 6px;
+  min-width: 0;
+  padding: 6px 7px;
+}
+
+.audio-grid .audio-item .waveform {
+  grid-area: wave;
+  width: 34px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.audio-grid .audio-item .an {
+  grid-area: an;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.audio-grid .audio-item .play {
+  grid-area: play;
+  width: var(--ctl-h-sm);
+  height: var(--ctl-h-sm);
+  flex: none;
+}
+
+/* 专业素材库里的视频也用双列网格，避免长列表占满整列 */
+#libBody .video-files {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+#libBody .video-files button {
+  padding: 7px 8px;
+  min-width: 0;
 }
 
 .style-grid {

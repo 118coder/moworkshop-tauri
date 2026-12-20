@@ -1,0 +1,343 @@
+/* ============================================================
+   结构层 · file-explorer（内置素材资源管理器）
+   只管位置、尺寸、排列、层级；视觉规则在 components/file-explorer.css。
+   ============================================================ */
+@layer structure {
+.fx-explorer {
+  display: flex;
+  height: min(68vh, 600px);
+  min-height: 420px;
+  overflow: hidden;
+}
+
+.fx-side {
+  width: 184px;
+  flex: 0 0 184px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 8px;
+  overflow-y: auto;
+}
+
+.fx-side-title {
+  padding: 8px 8px 4px;
+}
+
+.fx-places {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fx-place {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.fx-place svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+
+.fx-place span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fx-side-empty {
+  padding: 4px 8px;
+}
+
+.fx-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fx-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 10px 12px 8px;
+}
+
+.fx-ico {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.fx-ico svg {
+  width: 15px;
+  height: 15px;
+}
+
+.fx-path {
+  flex: 1 1 auto;
+  min-width: 100px;
+  height: 30px;
+}
+
+.fx-search {
+  position: relative;
+  width: 188px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+.fx-search > span {
+  position: absolute;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.fx-search > span svg {
+  width: 14px;
+  height: 14px;
+}
+
+.fx-search .input {
+  width: 100%;
+  height: 30px;
+  padding-left: 28px;
+}
+
+.fx-crumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  flex: 0 0 auto;
+  min-height: 24px;
+  padding: 0 12px 8px;
+}
+
+.fx-crumb {
+  max-width: 220px;
+  padding: 2px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fx-crumb-sep {
+  flex: 0 0 auto;
+}
+
+.fx-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.fx-listwrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fx-listhead,
+.fx-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 86px 132px;
+  align-items: center;
+  column-gap: 8px;
+  padding: 0 12px;
+}
+
+.fx-listhead {
+  flex: 0 0 auto;
+  height: 30px;
+}
+
+.fx-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 6px 8px;
+}
+
+.fx-row {
+  min-height: 34px;
+  padding: 0 6px;
+  user-select: none;
+}
+
+.fx-checkcol {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fx-namecol {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fx-fileicon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.fx-fileicon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.fx-filename,
+.fx-sizecol,
+.fx-timecol {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fx-status {
+  flex: 0 0 auto;
+  min-height: 22px;
+  padding: 4px 12px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fx-preview {
+  width: 224px;
+  flex: 0 0 224px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  overflow: auto;
+}
+
+.fx-pv-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.fx-pv-media {
+  flex: 1 1 auto;
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.fx-pv-media img {
+  display: block;
+  max-width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+}
+
+.fx-pv-empty,
+.fx-pv-file {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 8px;
+  text-align: center;
+}
+
+.fx-pv-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fx-pv-icon svg {
+  width: 30px;
+  height: 30px;
+}
+
+.fx-pv-audio-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.fx-pv-audio {
+  width: 100%;
+}
+
+.fx-empty {
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 36px 16px;
+  text-align: center;
+}
+
+.fx-empty-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.fx-foot {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fx-showall {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.fx-showall[hidden] {
+  display: none;
+}
+
+.fx-count {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fx-sp {
+  flex: 1 1 auto;
+}
+}

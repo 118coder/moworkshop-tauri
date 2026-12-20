@@ -62,16 +62,25 @@ def sha256(path: Path) -> str:
 
 
 def package_portable(artifacts: Path, version: str) -> Path:
-    """把 artifacts 里的 portable exe + frontend 打成绿色版 zip。"""
+    """把 artifacts 里的 portable exe + frontend + 内置 FFmpeg 打成绿色版 zip。"""
     exe = artifacts / 'MoWorkshop-portable.exe'
     frontend = artifacts / 'frontend'
     if not exe.is_file():
         raise RuntimeError('缺少 MoWorkshop-portable.exe')
     if not frontend.is_dir():
         raise RuntimeError('缺少 frontend 目录')
+    tools = [artifacts / name for name in ('ffmpeg.exe', 'ffprobe.exe')]
+    missing = [p.name for p in tools if not p.is_file()]
+    if missing:
+        raise RuntimeError('绿色版缺少内置 FFmpeg：' + '、'.join(missing))
+    license_file = artifacts / 'FFMPEG-LICENSE.txt'
     zpath = artifacts / f'MoWorkshop-{version}-portable.zip'
     with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         z.write(exe, 'MoWorkshop-portable.exe')
+        for p in tools:
+            z.write(p, p.name)
+        if license_file.is_file():
+            z.write(license_file, license_file.name)
         for p in sorted(frontend.rglob('*')):
             if p.is_file():
                 z.write(p, 'frontend/' + p.relative_to(frontend).as_posix())

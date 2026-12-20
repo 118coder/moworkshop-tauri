@@ -26,6 +26,7 @@
 <link rel="stylesheet" href="css/core/layout/timeline.css">
 <link rel="stylesheet" href="css/core/layout/panels.css">
 <link rel="stylesheet" href="css/core/layout/dialogs.css">
+<link rel="stylesheet" href="css/core/layout/file-explorer.css">
 <link rel="stylesheet" href="css/core/layout/echo-ui.css">
 <link rel="stylesheet" href="css/core/layout/echo-normal.css">
 <link rel="stylesheet" href="css/core/layout/ui-buttons.css">
@@ -53,6 +54,7 @@
 <link rel="stylesheet" href="css/components/script-card.css">
 <link rel="stylesheet" href="css/components/panels.css">
 <link rel="stylesheet" href="css/components/dialogs.css">
+<link rel="stylesheet" href="css/components/file-explorer.css">
 <link rel="stylesheet" href="css/core/layout/sound-studio.css">
 <link rel="stylesheet" href="css/components/sound-studio.css">
 <link rel="stylesheet" href="css/components/echo-normal.css">
@@ -648,7 +650,7 @@
       <div class="lib-tabs" id="libTabs">
         <button class="lib-tab active" data-tab="cast"><svg><use href="#i-user"/></svg>角色立绘</button>
         <button class="lib-tab" data-tab="scene"><svg><use href="#i-image"/></svg>场景</button>
-        <button class="lib-tab" data-tab="audio"><svg><use href="#i-music"/></svg>声音</button>
+        <button class="lib-tab" data-tab="audio" title="音频素材：背景音乐与音效"><svg><use href="#i-music"/></svg>音频素材</button>
         <button class="lib-tab" data-tab="video"><svg><use href="#i-film"/></svg>视频</button>
         <button class="lib-tab" data-tab="style"><svg><use href="#i-wand"/></svg>风格</button>
         <button class="lib-tab" data-tab="layers"><svg><use href="#i-layers"/></svg>图层</button>
@@ -866,13 +868,13 @@
   <aside id="avgInspector"></aside>
 </div>
 
-<!-- 演出台：效果库 / 预览 / 参数 / 我的预设与指令（内容由 js/perf-stage.js 按内核给的目录画出来） -->
+<!-- 演出台：效果库 / 预览 / 参数 / 本句时间轴（内容由 js/perf-stage.js 按内核给的目录画出来） -->
 <section id="composer" aria-label="演出模板制作台"></section>
 <div id="perfStudio" aria-label="演出台">
   <aside id="perfLib"></aside>
   <section id="perfView"></section>
   <aside id="perfParams"></aside>
-  <div id="perfMine"></div>
+  <div id="perfMini" aria-label="本句时间轴与轨道预览"></div>
 </div>
 
 <div class="modal-root" id="modalRoot" aria-hidden="true">
@@ -914,9 +916,9 @@
 <script src="js/panels.js"></script>
 <script src="js/preferences.js"></script>
 <script src="js/dialogs.js"></script>
+<script src="js/file-explorer.js"></script>
 <script src="js/sound-studio.js"></script>
 <script src="js/updater.js"></script>
-<script src="js/dubbing.js"></script>
 <script src="js/char-stage.js"></script>
 <script src="js/global-search.js"></script>
 <script src="js/project-home.js"></script>

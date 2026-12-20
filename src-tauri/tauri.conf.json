@@ -27,7 +27,8 @@
     "copyright": "MoWorkshop contributors, GPL-3.0-or-later",
     "category": "Productivity",
     "resources": {
-      "../frontend/": "frontend/"
+      "../frontend/": "frontend/",
+      "resources/": "resources/"
     }
   }
 }

@@ -125,7 +125,7 @@ py -3 -B tools/ui_snapshot.py --base http://127.0.0.1:8787 --out "E:\moworkshop-
 | 流程 | 脚本/工作流 | 产物 |
 |---|---|---|
 | 云端状态/触发/下载 | `py -3 -B tools/cloud.py status`、`shots`、`build`、`watch <run_id>`、`download <run_id> <目录> --name <关键字>` | 需 `GITHUB_TOKEN`/`GH_TOKEN` 或 origin 自带凭据 |
-| 晴窗 Windows 单窗便携构建 | `.github/workflows/codex-windows.yml`；`py -3 -B tools/cloud_branch.py` 仅预检（`--only` 可限定补传范围），`--publish` 才用已有 GitHub 凭据建分支 | Artifact `MoWorkshop-Windows-<sha>` → 解压/校验到 `bin/摸工坊-*`，含 `摸工坊.exe`、`moworkshop.exe`、`moworkshop-server.exe`、`frontend/`、`build-manifest.json` |
+| 晴窗 Windows 单窗便携构建 | `.github/workflows/codex-windows.yml`；`py -3 -B tools/cloud_branch.py` 仅预检（`--only` 可限定补传范围），`--publish` 才用已有 GitHub 凭据建分支；云端 desktop 任务先用 `py -3 -B tools/fetch_ffmpeg.py --dest src-tauri/resources` 下载内置 FFmpeg | Artifact `MoWorkshop-Windows-<sha>` → 解压/校验到 `bin/摸工坊-*`，含 `摸工坊.exe`、`moworkshop.exe`、`moworkshop-server.exe`、`frontend/`、`ffmpeg.exe`、`ffprobe.exe`（内置编码器）、`build-manifest.json` |
 | Tauri 安装包 | `.github/workflows/build-tauri.yml`（或 `cloud.py build`） | MSI + NSIS + 绿色版 |
 | 前端设计图 | `.github/workflows/cloud-ui-shots.yml`（或 `cloud.py shots`） | Artifact `MoWorkshop-UI-Shots-<序号>` |
 | 常规 CI | `.github/workflows/ci.yml`、`parity.yml` | 门禁，不产出文件 |

@@ -310,6 +310,49 @@ fn builtin_commands_are_valid_lines() {
 }
 
 #[test]
+fn builtin_presets_and_templates_are_valid() {
+    let items = builtin_items();
+    let arr = items.as_array().expect("内置预设/模板必须是数组");
+    assert!(arr.len() >= 12, "内置预设/模板太少：{}", arr.len());
+    let mut ids = std::collections::BTreeSet::new();
+    let mut presets = 0;
+    let mut templates = 0;
+    for item in arr {
+        let id = item["id"].as_str().unwrap_or("");
+        assert!(!id.is_empty() && ids.insert(id.to_string()), "内置条目 id 重复/为空：{id}");
+        assert_eq!(item["builtIn"], true, "{id} 缺少 builtIn");
+        assert!(!item["name"].as_str().unwrap_or("").is_empty(), "{id} 缺少名称");
+        match item["kind"].as_str().unwrap_or("") {
+            "preset" => {
+                presets += 1;
+                let effect_id = item["effectId"].as_str().expect("预设缺少 effectId");
+                find(effect_id).unwrap_or_else(|| panic!("{id} 引用了不存在的效果：{effect_id}"));
+                let mut params = BTreeMap::new();
+                if let Some(obj) = item["params"].as_object() {
+                    for (k, v) in obj {
+                        let val = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
+                        params.insert(k.clone(), val);
+                    }
+                }
+                let line = render_line(effect_id, &params)
+                    .unwrap_or_else(|e| panic!("{id} 预设参数无法生成行：{e}"));
+                assert_eq!(item["line"].as_str().unwrap_or(""), line, "{id} 的 line 与参数不一致");
+                assert!(parse_line(&line).is_some(), "{id} 生成的行无法解析：{line}");
+            }
+            "template" => {
+                templates += 1;
+                let line = item["line"].as_str().expect("模板缺少 line");
+                let body = line.strip_prefix("<compose>:").unwrap_or_else(|| panic!("{id} 模板不是 compose 行"));
+                assert!(composition(body).is_some(), "{id} 模板无法通过 composition 校验");
+                assert!(crate::rules::decode(line).is_ok(), "{id} 模板无法通过 rules::decode：{:?}", crate::rules::decode(line).err());
+            }
+            other => panic!("{id} 未知内置条目类型：{other}"),
+        }
+    }
+    assert!(presets >= 6 && templates >= 3, "内置预设/模板数量不足：presets={presets}, templates={templates}");
+}
+
+#[test]
 fn every_catalog_effect_renders_and_parses_back() {
     for e in catalog() {
         let mut params = defaults(e);
@@ -562,4 +605,27 @@ fn unified_show_syntax_expands_to_legacy_actions() {
     assert!(crate::syntax::parse_rgl("<fx:fx.shake>:time=(30,10),strength=(1,1)").is_err());
     assert!(parse_line("<fx:fx.flash=background>:time=(0,10),amount=(1,1)").is_none());
     assert!(parse_line("<fx:fx.shake>:time=(30,10),strength=(1,1)").is_none());
+}
+
+#[test]
+fn bgm_fade_catalog_and_show_syntax() {
+    let def = crate::perf::find("fx.bgm.fade").expect("缺少背景音乐淡入淡出");
+    assert_eq!(def.name, "背景音乐淡入淡出");
+    assert_eq!(def.group, "audio");
+    assert_eq!(def.timing, "timed");
+    assert_eq!(def.default_dur, 30);
+    let line = crate::perf::render_line("fx.bgm.fade", &crate::perf::defaults(def)).unwrap();
+    assert_eq!(line, "<fx:fx.bgm.fade>:time=(0,30)");
+    let parsed = parse_line(&line).expect("默认 BGM 淡入淡出行应能解析");
+    assert_eq!(parsed["id"], "fx.bgm.fade");
+    assert_eq!(parsed["params"]["dur"], "30");
+    let out = parse_line("<fx:fx.bgm.fade>:time=(10,40),mode=out").expect("淡出行");
+    assert_eq!(out["id"], "fx.bgm.fade");
+    assert_eq!(out["params"]["at"], "10");
+    assert_eq!(out["params"]["dur"], "30");
+    assert_eq!(out["params"]["mode"], "out");
+    let expanded = crate::perf::expand_show_line("<fx:fx.bgm.fade>:time=(0,30),mode=in")
+        .expect("是统一动作行")
+        .expect("应展开成功");
+    assert_eq!(expanded, "<fx>:bgm.fade");
 }

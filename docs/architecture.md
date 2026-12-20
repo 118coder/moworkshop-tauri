@@ -4,7 +4,7 @@
 
 ## 1. 系统定位与总体形态
 
-摸工坊把「剧本 / 媒体定义 / 角色表」编译成统一时间轴，前端用它做实时预览和编辑，后端用它导出 RGL / SRT / CSV / JSON / 渲染清单 / Premiere XML / `.rgpj`，并可驱动无头浏览器 + ffmpeg 做离线 MP4 / MP4 黑白蒙版 / PNG / 音频成片（旧 `mov` 透明格式仅留 API 兼容）。
+摸工坊把「剧本 / 媒体定义 / 角色表」编译成统一时间轴，前端用它做实时预览和编辑，后端用它导出 RGL / SRT / CSV / JSON / 渲染清单 / Premiere XML / `.rgpj`，并可驱动无头浏览器 + ffmpeg 做离线 MP4 / 原视频+MP4 黑白蒙版双导出 / PNG / 音频成片（可选回声原生或 Voukoder 风格专业编码与 GPU 高速渲染；旧 `mov` 透明格式仅留 API 兼容）。
 
 ```
                     ┌──────────────────────────────────────────────┐
@@ -73,7 +73,7 @@ entrypoints (server main/lib, cli, desktop, src-tauri)
 | 层 | 目录 / 文件 | 职责 | 依赖规则 |
 |---|---|---|---|
 | 入口 / 控制器 | `frontend/index.html`、`frontend/movie.html`、`frontend/js/main.js`、`core.js`、`echo-shell.js`、`echo-normal.js`、`stage.js`、`timeline.js`、`editor.js`、`panels.js`、`dialogs.js`、`perf-stage.js`、`avg-studio.js`、`composer.js`、`movie.js`、`ui-gallery.js`、`ui-audit.js` | 页面启动、DOM 绑定、模式切换、状态/事件调度、调用 API 和领域函数 | 协调者；不复制业务规则；通过 `MW.*` 公共入口协作 |
-| 功能模块 | `stage-pro.js`、`workbench.js`、`reel.js`、`sequences.js`、`studio-camera.js`、`char-stage.js`、`casting.js`、`containers.js`、`motion-tools.js`、`avg-tools.js`、`dialog-design.js`、`dubbing.js`、`smart-project.js`、`diff-batch.js`、`project-home.js`、`global-search.js`、`video-library.js`、`echo-order.js`、`command-zh.js`、`rgl-editor.js` 等；`frontend/js/features/echo-normal/{media-ops,char-ops,ipw-geometry}.js`、`frontend/js/features/stage/{background-painters,bubble-geometry}.js` | 单个可独立描述的编辑/展示能力；普通模式与舞台相关代码已拆分到 `features/echo-normal/`、`features/stage/`（控制器 `echo-normal.js`/`stage.js` 保留入口与公开对象） | 通过 `MW.api`、`MW.Rules`、`MW.EchoOrder`、`MW.S` 公共数据契约与事件交互；不直接依赖另一功能的私有变量 |
+| 功能模块 | `stage-pro.js`、`workbench.js`、`reel.js`、`sequences.js`、`studio-camera.js`、`char-stage.js`、`casting.js`、`containers.js`、`motion-tools.js`、`avg-tools.js`、`dialog-design.js`、`smart-project.js`、`diff-batch.js`、`project-home.js`、`global-search.js`、`video-library.js`、`echo-order.js`、`command-zh.js`、`rgl-editor.js` 等；`frontend/js/features/echo-normal/{media-ops,char-ops,ipw-geometry}.js`、`frontend/js/features/stage/{background-painters,bubble-geometry}.js` | 单个可独立描述的编辑/展示能力；普通模式与舞台相关代码已拆分到 `features/echo-normal/`、`features/stage/`（控制器 `echo-normal.js`/`stage.js` 保留入口与公开对象） | 通过 `MW.api`、`MW.Rules`、`MW.EchoOrder`、`MW.S` 公共数据契约与事件交互；不直接依赖另一功能的私有变量 |
 | 领域（纯规则/数据） | `frontend/js/echo-order.js`、`frame-layout.js`（坐标入口，委托 `MW.Rules`）、`scene-engine.js`（演出模板 v1 的编解码/插值/分组/裁剪/翻转/渲染）、`command-zh.js`、`film-color.js`、`optics.js`、`cine.js`、`voices.js`、`frontend/js/domain/{canvas-fit,media-codec,stage-math}.js` | 纯规则、格式编解码、参数表、颜色/效果预设；浏览器无法独立完成的测量交给渲染器/Canvas | 不直接 `fetch`；不直接操作工程外 DOM（`scene-engine.js` 绘制用到 Canvas 上下文，属于渲染边界） |
 | 基础设施适配 | `frontend/js/infra/http.js`、`kernel-rules.js`（WASM 规则加载与 JSON 编解码）、`core.js` 内 `MW.api`（HTTP 封装，复用 `MW.Infra.createHttp`）、`native-chrome.js`、`preferences.js`、`skin.js`、`updater.js`、`ai-remote.js`、`gpu-mode.js`、`lens-pixels.js`（WebGL 像素通道）、`movie.js`（离线出片专用通道） | 浏览器能力、存储、网络、WASM/WebGL、Tauri 桥接、桌面宿主命令 | 把外部依赖封装为 Promise / 数据对象；不回写业务状态机 |
 | 最小共享层 | `frontend/js/shared/utils.js`（`MW.Shared = {clamp, roundTo, finiteNumber}`）、`frontend/js/shared/script-card.js`（`MW.ScriptCard`：卡片模型/头、正文富文本 `bodyHTML`、左侧分类小图标 `leadHTML`、共享内联编辑 `inlineEdit`、右键菜单 `menuItems`）；`core.js` 中的 `MW.$`、`MW.$$`、`MW.esc`、`MW.clamp`、`MW.clone`、`MW.debounce`、`MW.fmtTime`、`MW.icon`、`MW.escapeRe`、`MW.on`/`MW.emit`、`MW.S`、`MW.api`、`MW.update/undo` 等；`preferences.js` 的公开规则 | 跨模块通用工具、事件与状态约定、偏好键、静态目录 | 只放通用能力；具体业务规则放领域或功能层 |
@@ -82,7 +82,7 @@ entrypoints (server main/lib, cli, desktop, src-tauri)
 
 1. 启动前：内联 GPU 标记、`css/core/reset.css`（声明 CSS 层序）、`css/core/tokens.css`、`skins/index.js`（皮肤登记表）。
 2. 基础设施/领域规则：`js/shared/utils.js` → `js/shared/script-card.js` → `js/infra/http.js` → `core.js` → `gpu-mode.js` → `echo-order.js` → `kernel-rules.js` → `native-chrome.js` → `domain/command-languages.js` → `domain/sound-syntax.js` → `command-zh.js` → `frame-layout.js` → `js/domain/stage-math.js` → `js/features/stage/background-painters.js` → `js/features/stage/bubble-geometry.js` → `stage.js` → `stage-pro.js` → `sequences.js` → `video-library.js`。
-3. 工作台：`timeline.js` → `editor.js` → `panels.js` → `preferences.js` → `dialogs.js` → `updater.js` → `dubbing.js` → `char-stage.js` → `global-search.js` → `project-home.js` → `main.js`。
+3. 工作台：`timeline.js` → `editor.js` → `panels.js` → `preferences.js` → `dialogs.js` → `updater.js` → `char-stage.js` → `global-search.js` → `project-home.js` → `main.js`。
 4. 模式与编辑能力：`rgl-editor.js` → `diff-batch.js` → `voices.js` → `js/domain/media-codec.js` → `js/domain/canvas-fit.js` → `js/features/echo-normal/ipw-geometry.js` → `js/features/echo-normal/media-ops.js` → `js/features/echo-normal/char-ops.js` → `echo-normal.js` → `ai-remote.js` → `ui-gallery.js` → `echo-shell.js` → `avg-studio.js` → `perf-stage.js` → `film-color.js` → `lens-pixels.js` → `optics.js` → `cine.js` → `scene-engine.js` → `containers.js` → `atelier.js` → `smart-project.js` → `dialog-design.js` → `avg-tools.js` → `studio-camera.js` → `casting.js` → `motion-tools.js` → `composer.js` → `workbench.js` → `reel.js` → `skin.js` → `ui-audit.js`。
 
 > 上述顺序为最终集成后的脚本加载顺序（与 `frontend/index.html`/`movie.html` 一致）；新增/移动脚本时以 `frontend/index.html` 实际 `<script>` 顺序为准，并同步更新本列表与 `docs/FILE_MAP.md`。
@@ -138,7 +138,7 @@ entrypoints (server main/lib, cli, desktop, src-tauri)
 | AVG 工作台 | 无独立 Rust 模块（复用编译/导出） | `avg-studio.js`、`avg-tools.js`、`studio-camera.js` | 卡片绑定真实剧本行；卡片正文/左侧小图标/内联编辑/右键菜单与专业模式共用 `MW.ScriptCard`（右键统一 `MW.showContext`/`#ctxRoot .ctx-menu`）；写操作走同一事务；机位存为可忽略注释 |
 | 导出 / 往返 | `kernel::export`、`kernel::rgpj`、`kernel::render` | `dialogs.js`（导出 UI/录制）、`core.js` `exportDoc` | 导出格式生成在内核；前端不修改文本语义；`.rgpj` 写回只走显式接口并先备份 |
 | 工程与资源管理 | `server::lib`（保存/加载/白名单）、`package.rs`、`relink.rs`、`workshop.rs`、`video_store.rs`、`media_links.rs`、`xlsx.rs` | `dialogs.js`、`panels.js`、`echo-normal.js`、`project-home.js`、`video-library.js`、`smart-project.js` | 路径校验、防穿越、只读白名单在服务端；前端只用 API 与 `@/` 相对路径 |
-| 配音 / 语音 | `server::dubbing`、`audio_ops`、`mcp.rs` 工具 | `dubbing.js`、`voices.js`、`char-stage.js`、`panels.js` | 本机 Windows SAPI 与云端 BYOK 适配隔离在服务端；剧本只写引用/时长，密钥不落盘 |
+| 配音 / 语音 | `server::dubbing`、`audio_ops`、`mcp.rs` 工具 | `voices.js`、`char-stage.js`、`echo-normal.js`（音源选择弹窗）、`stage.js`（预览自动播/录音试听） | 本机 Windows SAPI 与云端 BYOK 适配隔离在服务端；配音台 UI 已移除，保留 CLI/MCP 能力；剧本只写引用/时长，密钥不落盘 |
 | 离线出片 | `server::movie` + `kernel::render` 编码命令 + 前端 `movie.html`/`movie.js`/`stage.js`/`scene-engine.js` | `dialogs.js` 发起 `/api/movie` 并轮询；`movie.js` 在隔离页面逐帧绘制与混音 | 服务端用临时回环端口 + 一次性 secret 给隔离浏览器提供静态文件和素材；帧/PCM 分批写入编码器，只有全部成功才发布输出 |
 | MCP / CLI 自动化 | `server::mcp`（HTTP 与 stdio 共用状态机）、`Headless(App)`；`kernel::smart`；`cli` | 无（编辑器可选调用 MCP 工具，如配音） | 工具契约（30 个工具）由 `mcp.rs` 定义；写操作校验 `ifRevision`，只操作会话/副本 |
 | 共享规则（原生 + 浏览器） | `kernel::rules` → `/api/rules`；`crates/rules-wasm` → `frontend/assets/moworkshop-rules.wasm` | `kernel-rules.js`、`frame-layout.js`、`scene-engine.js` | 同一 `rules::dispatch` 与 `revision()`；浏览器加载时必须与原生 `/api/rules` 的 revision 一致 |

@@ -1,0 +1,152 @@
+/* ============================================================
+   组件层 · file-explorer（内置素材资源管理器）
+   使用契约 token，不写死颜色。结构见 core/layout/file-explorer.css。
+   ============================================================ */
+@layer components {
+
+.fx-explorer:focus { outline: none; }
+.fx-explorer {
+  background: var(--bg-raised);
+  color: var(--fg-1);
+  font-family: var(--font-ui);
+  font-size: var(--fs-2);
+}
+
+.fx-side {
+  background: var(--bg-sunken);
+  border-right: 1px solid var(--line-1);
+}
+
+.fx-side-title {
+  font-size: var(--fs-1);
+  font-weight: var(--fw-semibold);
+  color: var(--fg-3);
+  letter-spacing: .06em;
+}
+
+.fx-place {
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: var(--fg-2);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.fx-place:hover { background: var(--hover); color: var(--fg-1); }
+.fx-place svg { color: var(--fg-3); }
+.fx-place:focus-visible,
+.fx-ico:focus-visible,
+.fx-crumb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.fx-side-empty { color: var(--fg-3); font-size: var(--fs-1); }
+
+.fx-toolbar { border-bottom: 1px solid var(--line-1); }
+
+.fx-ico {
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-2);
+  background: var(--bg-surface);
+  color: var(--fg-2);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.fx-ico:hover:not(:disabled) { background: var(--hover); color: var(--fg-1); }
+.fx-ico:disabled { color: var(--fg-disabled); opacity: .55; cursor: default; }
+
+.fx-path {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-2);
+  color: var(--fg-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  padding: 0 8px;
+}
+.fx-path:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.fx-search > span { color: var(--fg-3); }
+.fx-search .input {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-2);
+  color: var(--fg-1);
+  font-size: var(--fs-1);
+}
+.fx-search .input:focus { border-color: var(--accent); outline: none; }
+
+.fx-crumbs { border-bottom: 1px solid var(--line-1); }
+.fx-crumb {
+  border: none;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--fg-2);
+  font-size: var(--fs-1);
+  cursor: pointer;
+}
+button.fx-crumb:hover { background: var(--hover); color: var(--fg-1); }
+.fx-crumb.current { color: var(--fg-1); font-weight: var(--fw-medium); }
+.fx-crumb-sep { color: var(--fg-disabled); font-size: var(--fs-1); }
+
+.fx-list { outline: none; }
+.fx-listhead {
+  color: var(--fg-3);
+  font-size: var(--fs-1);
+  border-bottom: 1px solid var(--line-1);
+}
+
+.fx-row {
+  border: 1px solid transparent;
+  border-radius: var(--r-2);
+  color: var(--fg-1);
+  cursor: default;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.fx-row:hover { background: var(--hover); }
+.fx-row.is-selected { background: var(--accent-soft); border-color: var(--accent-line); }
+.fx-row.is-active { box-shadow: inset 2px 0 0 var(--accent); }
+.fx-row.is-dir .fx-filename { font-weight: var(--fw-medium); }
+.fx-explorer.is-loading .fx-list { opacity: .72; }
+
+.fx-fileicon { color: var(--fg-3); }
+.fx-cat-dir { color: var(--accent); }
+.fx-cat-image { color: var(--info); }
+.fx-cat-audio { color: var(--ok); }
+.fx-cat-font { color: var(--warn); }
+.fx-cat-video { color: var(--accent-2); }
+
+.fx-checkcol input { accent-color: var(--accent); }
+.fx-sizecol, .fx-timecol { color: var(--fg-3); font-size: var(--fs-1); font-variant-numeric: tabular-nums; }
+.fx-status { color: var(--fg-3); font-size: var(--fs-1); }
+.fx-status.is-error { color: var(--danger); }
+
+.fx-preview {
+  background: var(--bg-sunken);
+  border-left: 1px solid var(--line-1);
+}
+.fx-pv-name { color: var(--fg-1); font-size: var(--fs-2); font-weight: var(--fw-medium); }
+.fx-pv-meta, .fx-pv-when, .fx-pv-loading, .fx-pv-hint { color: var(--fg-3); font-size: var(--fs-1); }
+.fx-pv-hint { word-break: break-all; }
+.fx-pv-error { color: var(--danger); font-size: var(--fs-1); }
+.fx-pv-icon { color: var(--fg-3); }
+.fx-pv-media {
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-3);
+  background: repeating-conic-gradient(var(--bg-surface) 0 25%, var(--bg-sunken) 0 50%) 50% / 16px 16px;
+}
+.fx-pv-empty, .fx-pv-file { color: var(--fg-3); font-size: var(--fs-2); }
+
+.fx-empty { color: var(--fg-3); font-size: var(--fs-2); }
+.fx-empty.fx-error-state { color: var(--danger); }
+
+.fx-foot { color: var(--fg-2); font-size: var(--fs-1); }
+.fx-showall { color: var(--fg-2); cursor: pointer; }
+.fx-showall input { accent-color: var(--accent); }
+.fx-foot .fx-count { color: var(--fg-3); }
+
+}

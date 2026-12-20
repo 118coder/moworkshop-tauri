@@ -9,6 +9,10 @@
 /* ---------- 时间轴主体与左栏 ---------- */
 .tl-body { background: var(--bg-surface); }
 
+/* 专业模式顶部工具栏：窄宽度仍可横向滑动，但不显示占位滚动条，避免压住右侧“适应”按钮 */
+body[data-mode="pro"] .tl-head { scrollbar-width: none; }
+body[data-mode="pro"] .tl-head::-webkit-scrollbar { display: none; }
+
 .tl-gutter {
   background: var(--bg-surface);
   border-right: 1px solid var(--line-1);

@@ -46,7 +46,9 @@
     const matte=p.format==='matte';
     const surface=document.getElementById('stageCanvas'),g=dest.getContext('2d',{alpha:useAlpha});
     g.imageSmoothingQuality='high';
-    const png=p.format==='png'||p.format==='mov'||matte||!!p.alphaexp;
+    const voukoder=p.renderer==='voukoder';
+    const png=p.format==='png'||p.format==='mov'||!!p.alphaexp;
+    const mainPng=png||voukoder;
     // MP4 黑白蒙版：先在透明画布上渲染选中图层，再把 alpha 烘成「黑底白剪影」不透明帧。
     // 输出 H.264/yuv420p MP4，体积远小于 ProRes 4444 MOV。
     const matteMask=matte?document.createElement('canvas'):null;
@@ -54,11 +56,18 @@
     if(matteMask){matteMask.width=p.width;matteMask.height=p.height;matteCut.width=p.width;matteCut.height=p.height;}
     const matteCtx=matteMask?matteMask.getContext('2d'):null;
     const cutCtx=matteCut?matteCut.getContext('2d'):null;
-    let batch=[];
+    let batch=[],matteBatch=[];
+    const flushFrames=async()=>{
+      if(!batch.length)return;
+      await send('frames/'+batch.length,new Blob(batch));
+      if(matte&&matteBatch.length)await send('matte/'+matteBatch.length,new Blob(matteBatch));
+      batch=[];matteBatch=[];
+    };
     if(!p.audioOnly){
       for(let t=p.start;t<p.end;t++){
         S.time=t;
-        const used=await Stage.movieFrame(surface,t,{transparent:useAlpha,layers:p.layers||null});
+        // 黑白蒙版双导出：主画面按完整场景不透明渲染；蒙版按选中图层透明渲染。
+        const used=await Stage.movieFrame(surface,t,{transparent:matte?false:useAlpha,layers:matte?null:(p.layers||null)});
         for(const rec of used){
           const a=rec.movieAudio,prev=active.get(rec);
           if(!p.audio||!a?.volume)continue;
@@ -66,10 +75,15 @@
              prev.rate===a.rate&&prev.volume===a.volume&&Math.abs(prev.elapsed+(t-prev.start)*a.rate/tl.fps-a.elapsed)<.001){prev.end++;continue;}
           const clip={...a,start:t,end:t+1,video:!!rec.el.videoWidth};active.set(rec,clip);clips.push(clip);
         }
-        g.clearRect(0,0,p.width,p.height);
-        g.drawImage(surface,0,0,p.width,p.height);
-        let blob;
+        let colorBlob=null,matteBlob=null;
         if(matte){
+          g.clearRect(0,0,p.width,p.height);
+          g.drawImage(surface,0,0,p.width,p.height);
+          colorBlob=await new Promise(resolve=>dest.toBlob(resolve,mainPng?'image/png':'image/jpeg',.975));
+          if(!colorBlob)throw Error('浏览器未返回画面');
+          await Stage.movieFrame(surface,t,{transparent:true,layers:p.layers||null});
+          g.clearRect(0,0,p.width,p.height);
+          g.drawImage(surface,0,0,p.width,p.height);
           // 白底 + 选中图层 alpha 得白色剪影，再铺到黑底。
           cutCtx.globalCompositeOperation='source-over';
           cutCtx.clearRect(0,0,p.width,p.height);
@@ -79,12 +93,18 @@
           cutCtx.globalCompositeOperation='source-over';
           matteCtx.fillStyle='#000000'; matteCtx.fillRect(0,0,p.width,p.height);
           matteCtx.drawImage(matteCut,0,0);
-          blob=await new Promise(resolve=>matteMask.toBlob(resolve,'image/png'));
+          matteBlob=await new Promise(resolve=>matteMask.toBlob(resolve,'image/png'));
+          if(!matteBlob)throw Error('浏览器未返回蒙版');
         }else{
-          blob=await new Promise(resolve=>dest.toBlob(resolve,png?'image/png':'image/jpeg',.975));
+          g.clearRect(0,0,p.width,p.height);
+          g.drawImage(surface,0,0,p.width,p.height);
+          colorBlob=await new Promise(resolve=>dest.toBlob(resolve,mainPng?'image/png':'image/jpeg',.975));
+          if(!colorBlob)throw Error('浏览器未返回画面');
         }
-        if(!blob)throw Error('浏览器未返回画面');batch.push(blob);
-        if(batch.length>=8||t===p.end-1||batch.reduce((n,b)=>n+b.size,0)>24000000){await send('frames/'+batch.length,new Blob(batch));batch=[];}
+        batch.push(colorBlob);
+        if(matte)matteBatch.push(matteBlob);
+        const totalBytes=batch.reduce((n,b)=>n+b.size,0)+matteBatch.reduce((n,b)=>n+b.size,0);
+        if(batch.length>=8||t===p.end-1||totalBytes>24000000)await flushFrames();
       }
     }
     if(p.audio){
@@ -98,13 +118,14 @@
         const src=c.params.src, url=MW.movieURL(Stage.videoURL(src));
         clips.push({...timing,src,url,video:c.kind==='video',start:c.start,end:c.start+c.frames});
       }
+      const bgmFadeCues=Array.isArray(tl.cues)?tl.cues.filter(c=>!c.muted&&c.id==='fx.bgm.fade'):[];
       let music=null;
       for(const seg of tl.segments){
         if(!seg.frames)continue;
         const name=seg.scene.music;
         if(!music||music.src!==name){
           if(music)music.end=seg.start;
-          music=name?{src:name,url:Sound.assetURLFor(name),start:seg.start,end:tl.totalFrames,volume:.9,loop:true}:null;
+          music=name?{src:name,url:Sound.assetURLFor(name),start:seg.start,end:tl.totalFrames,volume:.9,loop:true,fadeCues:bgmFadeCues}:null;
           if(music)clips.push(music);
         }
         if(seg.start!==(seg.stmtStart??seg.start))continue;
@@ -155,7 +176,20 @@
           if(offset>=buf.duration)continue;
           const source=ctx.createBufferSource(),amp=ctx.createGain();source.buffer=buf;source.playbackRate.value=speed;
           source.loop=!!c.loop;source.loopStart=origin;source.loopEnd=buf.duration; amp.gain.value=c.volume;
-          if(c.fadeIn||c.fadeOut){
+          if(c.fadeCues?.length&&!c.fadeIn&&!c.fadeOut){
+            const frameAt=s=>p.start+s*p.fps/rate;
+            const gainAt=f=>c.volume*StageDomain.bgmFadeFactor(c.fadeCues,c.start,c.end,f);
+            amp.gain.setValueAtTime(gainAt(frameAt(from)),0);
+            const first=Math.floor(frameAt(from))+1,last=Math.ceil(frameAt(until));
+            let prevT=0;
+            for(let f=first;f<=last;f++){
+              const smp=sample(f);
+              if(smp<=from||smp>until)continue;
+              const t=(smp-i)/rate;
+              if(t<=prevT)continue;
+              amp.gain.linearRampToValueAtTime(gainAt(f),t);prevT=t;
+            }
+          }else if(c.fadeIn||c.fadeOut){
             const a=sample(c.start),b=sample(c.end),d=Math.round((c.fadeIn||0)*rate/p.fps),e=Math.round((c.fadeOut||0)*rate/p.fps);
             const level=t=>StageDomain.mediaGain(c.volume,t-a,b-a,d,e);
             amp.gain.setValueAtTime(level(from),(from-i)/rate);

@@ -351,6 +351,104 @@ def test_library_drop_and_edge_trim(page):
     assert after_l['ov'] and after_l['ov'].get('duration') and after_l['ov']['duration'] < after_r['ov']['duration'], after_l
     print('PASS 素材箱拖入时间轴默认3秒 + 左右边缘PR式裁剪并写回剧本/卡片', flush=True)
 
+def test_library_drop_uses_line_position(page):
+    """拖入背景/立绘/音效必须落在拖拽提示线对应的帧：0 帧不推进主线，句中音效写相对延迟。"""
+    long_text = '很长' * 18
+    rgl = '\n'.join(['<background>:bg_street', f'[柳在宽.default]:第一句{long_text}', f'[柳在宽.default]:第二句{long_text}', f'[柳在宽.default]:第三句{long_text}'])
+
+    def prepare():
+        fresh(page, rgl=rgl)
+        page.evaluate("async()=>{for(let i=2;i<=4;i++)MW.S.doc.overrides.lines[String(i)]={duration:180};await MW.compileNow();MW.Timeline.setZoom(120);MW.Timeline.render();}")
+        idle(page); full_tracks(page)
+
+    def drop(sel, frame, tab, index=0):
+        page.evaluate(f"async()=>{{MW.S.ui.libTab='{tab}';MW.Panels.renderLibrary();}}")
+        idle(page)
+        return page.evaluate("""({sel,frame,index})=>{
+          const cards=[...document.querySelectorAll(sel)];
+          const card=cards[index]||cards[0];
+          if(!card) return {missing:sel};
+          const lane=document.querySelector('#tlLanes .tl-lane[data-lane="main"]');
+          const rect=document.querySelector('#tlContent').getBoundingClientRect();
+          const ppf=120/30, x=rect.left+frame*ppf, y=lane.getBoundingClientRect().top+lane.getBoundingClientRect().height/2;
+          const dt=new DataTransfer();
+          const fire=(el,type)=>el.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer:dt,clientX:x,clientY:y}));
+          fire(card,'dragstart'); fire(lane,'dragenter'); fire(lane,'dragover');
+          const hint=document.querySelector('.tl-drop-line');
+          const hintLeft=hint&&!hint.hidden?hint.style.left:'';
+          fire(lane,'drop'); fire(card,'dragend');
+          return {name:card.dataset.name||card.dataset.char||'',hintLeft,frame};
+        }""", {'sel': sel, 'frame': frame, 'index': index})
+
+    # 1) 在 0 帧拖入背景：必须固定在 0 帧、不把后面三句台词整体往后拱 90 帧
+    prepare()
+    r = drop('#libBody .asset-card[data-act="bg"]', 0, 'scene', 1)
+    assert 'missing' not in r and r['hintLeft'] in ('0px', '0'), r
+    page.wait_for_timeout(650); idle(page)
+    st = page.evaluate("()=>({stmts:MW.S.tl.stmts.map(s=>({line:s.line,start:s.start,frames:s.frames,advances:s.advances})),lines:MW.lines()})")
+    dialog_lines = [i + 1 for i, l in enumerate(st['lines']) if l.startswith('[')]
+    dlg = [s for s in st['stmts'] if s['line'] in dialog_lines]
+    assert [s['start'] for s in dlg] == [0, 180, 360], ('0 帧拖入背景不应推进主线', st)
+    assert any(s['frames'] == 90 and s['start'] == 0 and not s['advances'] for s in st['stmts']), st
+    assert any(l.startswith('<at>:time=(0,90)') for l in st['lines']), st
+
+    # 2) 在句中 250 帧拖入背景：落点就是 250 帧，不改变其它台词起点
+    prepare()
+    r = drop('#libBody .asset-card[data-act="bg"]', 250, 'scene', 1)
+    assert 'missing' not in r and r['hintLeft'] == '1000px', r
+    page.wait_for_timeout(650); idle(page)
+    st = page.evaluate("()=>({stmts:MW.S.tl.stmts.map(s=>({line:s.line,start:s.start,frames:s.frames})),lines:MW.lines(),clips:[...document.querySelectorAll('#tlLanes .clip.bg')].map(e=>({left:e.style.left,label:e.textContent}))})")
+    assert any(s['start'] == 250 and s['frames'] == 90 for s in st['stmts']), st
+    dialog_lines = [i + 1 for i, l in enumerate(st['lines']) if l.startswith('[')]
+    assert [s['start'] for s in st['stmts'] if s['line'] in dialog_lines] == [0, 180, 360], st
+    assert st['lines'][4] == '<background>:' + r['name'], st
+    assert any(c['left'] == '1000px' for c in st['clips']), st
+
+    # 3) 在句中 250 帧拖入音效：挂到覆盖 250 帧的第三句，并写 {音效;70} 延迟；片段显示在 250 帧
+    prepare()
+    r = drop('#libBody .audio-item[data-act="sfx"]', 250, 'audio')
+    assert 'missing' not in r and r['hintLeft'] == '1000px', r
+    page.wait_for_timeout(650); idle(page)
+    st = page.evaluate("()=>({lines:MW.lines(),stmts:MW.S.tl.stmts.map(s=>({line:s.line,start:s.start,frames:s.frames})),sfx:[...document.querySelectorAll('#tlLanes .clip.sfx')].map(e=>({left:e.style.left,label:e.textContent,line:e.dataset.line}))})")
+    assert ('{' + r['name'] + ';70}') in st['lines'][2], ('音效应按 250-180=70 帧延迟挂到第三句', r, st)
+    assert any(c['left'] == '1000px' and c['line'] == '3' and r['name'] in c['label'] for c in st['sfx']), st
+    print('PASS 拖入素材按提示线落点：0帧背景不拱主线、句中背景/音效落在精确帧', flush=True)
+
+
+def test_pro_library_collapse_and_grid(page):
+    """专业素材库：分组可折叠（记忆状态）+ 场景/角色/声音使用双列网格。"""
+    fresh(page, rgl='<background>:bg_street\n[柳在宽.default]:素材库折叠与网格测试台词。\n')
+    page.evaluate("async()=>{await MW.setMode('pro');localStorage.removeItem('mw.libCollapsed');MW.S.ui.libTab='scene';MW.Panels.renderLibrary();}")
+    idle(page)
+    page.wait_for_selector('#libBody [data-lib-sec="scene-bg"] .asset-card[data-act="bg"]')
+    cols = page.evaluate("()=>getComputedStyle(document.querySelector('#libBody .asset-grid')).gridTemplateColumns.split(' ').filter(Boolean).length")
+    assert cols == 2, ('场景应为双列网格', cols)
+    page.locator('#libBody [data-lib-toggle="scene-bg"]').click()
+    assert page.locator('#libBody [data-lib-sec="scene-bg"] .lib-section-body').is_hidden()
+    assert page.evaluate("()=>JSON.parse(localStorage.getItem('mw.libCollapsed')||'{}')['scene-bg']") == 1
+    page.locator('#libBody [data-lib-toggle="scene-bg"]').click()
+    assert page.locator('#libBody [data-lib-sec="scene-bg"] .lib-section-body').is_visible()
+    # 音频素材：音频素材 → 背景音乐 / 音效 → 双列网格卡片
+    page.evaluate("()=>{MW.S.ui.libTab='audio';MW.Panels.renderLibrary();}")
+    page.wait_for_selector('#libBody [data-lib-sec="audio-root"] [data-lib-sec="audio-bgm"] .audio-grid')
+    assert page.locator('#libBody [data-lib-sec="audio-root"] [data-lib-sec="audio-sfx"]').count() == 1
+    assert page.locator('#libBody [data-lib-sec="audio-bgm"] .audio-item[data-act="bgm"]').count() >= 1
+    assert page.locator('#libBody [data-lib-sec="audio-sfx"] .audio-item[data-act="sfx"]').count() >= 1
+    acols = page.evaluate("()=>getComputedStyle(document.querySelector('#libBody .audio-grid')).gridTemplateColumns.split(' ').filter(Boolean).length")
+    assert acols == 2, ('声音应为双列网格', acols)
+    page.locator('#libBody [data-lib-toggle="audio-sfx"]').click()
+    assert page.locator('#libBody [data-lib-sec="audio-sfx"] .lib-section-body').is_hidden()
+    page.locator('#libBody [data-lib-toggle="audio-sfx"]').click()
+    assert page.locator('#libBody [data-lib-sec="audio-sfx"] .lib-section-body').is_visible()
+    # 角色立绘：双列网格
+    page.evaluate("()=>{MW.S.ui.libTab='cast';MW.Panels.renderLibrary();}")
+    page.wait_for_selector('#libBody .cast-card[data-char]')
+    ccols = page.evaluate("()=>getComputedStyle(document.querySelector('#libBody .cast-list')).gridTemplateColumns.split(' ').filter(Boolean).length")
+    assert ccols == 2, ('角色立绘应为双列网格', ccols)
+    page.evaluate("()=>localStorage.removeItem('mw.libCollapsed')")
+    print('PASS 专业素材库：分组折叠状态记忆 + 场景/角色/背景音乐/音效双列网格', flush=True)
+
+
 def run():
     with tempfile.TemporaryDirectory(prefix='round8-', dir=TMP) as projects:
         proc, url = start_server(projects)
@@ -371,6 +469,8 @@ def run():
                 test_timeline_hierarchy_and_order(page)
                 test_timeline_sync_trim_delete(page)
                 test_library_drop_and_edge_trim(page)
+                test_library_drop_uses_line_position(page)
+                test_pro_library_collapse_and_grid(page)
                 assert not errors, errors
                 browser.close()
         finally:

@@ -70,15 +70,15 @@
   };
 
   const S = {
-    media: [], q: '', qRegex: false, charQ: '',
+    media: [], q: '', charQ: '',
     tabs: [], active: '', sel: null, selDiff: null,
-    filter: '', normalOnly: false, swapFrom: null,
+    filter: '', swapFrom: null,
     audioMagic: {},
     pickPos: false, pickKey: 'pos', lineSel: 0,
     charOpen: {}, fold: {}, groupFold: {}, menu: null, ready: false,
     ipwSel: null, multi: [], attrClip: null, clipMedia: [], fixed: null, canvasFull: false,
     fitRestore: {},
-    videos: [], videoSel: '', videoDoc: null, videoPending: null,
+    videos: [], videoSel: '', videoDoc: null, videoPending: null, videoKeyDraft: {},
   };
   let root = null;
   let drag = null;
@@ -214,6 +214,142 @@
         };
       }});
   }
+  /* ---------------- 从资源管理器拖入文件：按当前媒体库分类校验并直接入库 ---------------- */
+  const DROP_IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
+  const DROP_AUDIO_EXTS = ['mp3', 'wav', 'flac', 'ogg', 'm4a', 'm4b', 'aac', 'opus', 'wma', 'aiff', 'aif'];
+  const DROP_FONT_EXTS = ['ttf', 'otf'];
+  const DROP_VIDEO_EXTS = ['mp4', 'm4v', 'webm', 'mov', 'mkv'];
+  let fileDropHint = null;
+
+  function dropFileExt(name) { return (String(name || '').split('.').pop() || '').toLowerCase(); }
+  function fileDropRule(t) {
+    if (!MW.S.doc) return { ok: false, message: '还没有打开工程，不能导入素材' };
+    if (!t || t.kind !== 'media') return { ok: false, message: '请先在左侧媒体库打开要导入的分类（音频 / 立绘 / 背景等）再拖入文件' };
+    if (t.type === 'Video') return { ok: true, video: true, editor: 'Video', label: '视频', exts: DROP_VIDEO_EXTS, acceptText: DROP_VIDEO_EXTS.map((x) => '.' + x).join(' / ') };
+    const types = (EDITORS.find((e) => e.key === t.type)?.types || []).filter((x) => MEDIA_DEFAULTS[x]?.some(([k]) => k === 'filepath' || k === 'fontfile'));
+    if (!types.length) return { ok: false, message: '位置类素材不支持拖入文件' };
+    const first = (NEW_BUTTONS[t.type] || []).map((x) => x.t).find((x) => types.includes(x)) || types[0];
+    const meta = TYPE_META[first] || {};
+    const editor = meta.editor || t.type;
+    let exts;
+    if (editor === 'Audio') exts = DROP_AUDIO_EXTS;
+    else if (editor === 'Text') exts = DROP_FONT_EXTS;
+    else if (['Animation', 'Bubble', 'Background'].includes(editor)) exts = DROP_IMAGE_EXTS;
+    else return { ok: false, message: '当前分类不支持拖入文件' };
+    return { ok: true, target: first, editor, label: meta.label || t.type, exts, acceptText: exts.map((x) => '.' + x).join(' / ') };
+  }
+  function isExternalFilesDrag(e) {
+    const dt = e && e.dataTransfer;
+    if (!dt) return false;
+    const types = Array.from(dt.types || []);
+    if (types.includes('application/x-mw-asset') || types.includes('application/mw-tile')) return false;
+    return types.includes('Files') || !!(dt.files && dt.files.length);
+  }
+  function showFileDropHint(info) {
+    if (!fileDropHint || !fileDropHint.isConnected) {
+      fileDropHint = document.createElement('div');
+      fileDropHint.id = 'mwFileDropHint';
+      fileDropHint.style.cssText = 'position:fixed;left:50%;bottom:40px;transform:translateX(-50%);z-index:1000001;pointer-events:none;padding:10px 18px;border-radius:10px;font:14px/1.5 var(--font-ui,system-ui),sans-serif;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.28);max-width:min(760px,92vw);text-align:center;';
+      fileDropHint.innerHTML = '<div data-hint-title style="font-weight:600"></div><div data-hint-sub style="font-size:12px;opacity:.88;margin-top:2px"></div>';
+      document.body.appendChild(fileDropHint);
+    }
+    fileDropHint.style.background = info.ok ? 'rgba(31,111,235,.96)' : 'rgba(180,35,24,.96)';
+    fileDropHint.querySelector('[data-hint-title]').textContent = info.ok ? `松开即可导入到「${info.label}」` : '不能导入到此位置';
+    fileDropHint.querySelector('[data-hint-sub]').textContent = info.ok ? `只接受 ${info.acceptText}` : info.message;
+    fileDropHint.style.display = '';
+  }
+  function hideFileDropHint() {
+    if (fileDropHint && fileDropHint.isConnected) fileDropHint.remove();
+    fileDropHint = null;
+  }
+  async function importDroppedVideos(rule, files) {
+    const bad = [], good = [];
+    for (const file of files) {
+      const ext = dropFileExt(file.name);
+      if (!ext || !rule.exts.includes(ext)) bad.push(file.name || '未命名文件'); else good.push(file);
+    }
+    if (bad.length) MW.toast(`格式不匹配，已拒绝：${bad.slice(0, 3).join('、')}${bad.length > 3 ? ` 等 ${bad.length} 个` : ''}。「${rule.label}」只接受 ${rule.acceptText}`, 'warn', 4600);
+    if (!good.length) return;
+    let done = 0; const failed = [];
+    for (const file of good) {
+      try { await MW.VideoLibrary.upload(file); done++; }
+      catch (e) { failed.push(`${file.name}（${(e && e.message) || e}）`); }
+    }
+    if (done) { await refreshVideoList(true); render(); MW.toast(`已导入 ${done} 个视频`, 'ok', 2200); }
+    if (failed.length) MW.toast(`部分视频导入失败：${failed.slice(0, 2).join('、')}${failed.length > 2 ? ` 等 ${failed.length} 个` : ''}`, 'warn', 4200);
+  }
+  async function importDroppedFiles(rule, files) {
+    const doc = MW.S.doc;
+    if (!doc) return;
+    const accepted = [], rejected = [];
+    for (const file of files) {
+      const ext = dropFileExt(file.name);
+      if (!ext || !rule.exts.includes(ext)) { rejected.push({ name: file.name || '未命名文件', why: '格式不匹配' }); continue; }
+      if (file.size > 256 * 1024 * 1024) { rejected.push({ name: file.name, why: '超过 256 MB' }); continue; }
+      if (rule.editor === 'Animation' || rule.editor === 'Bubble' || rule.editor === 'Background') {
+        try { const bm = await createImageBitmap(file); bm.close(); }
+        catch { rejected.push({ name: file.name, why: '图片内容无效' }); continue; }
+      }
+      if (MW.S.doc !== doc) { MW.toast('工程已切换，已取消本次拖入导入', 'warn', 3200); return; }
+      try {
+        const res = await fetch('/api/media/upload?name=' + encodeURIComponent(file.name), { method: 'POST', headers: { 'X-MW-Video': '1' }, body: file });
+        const r = await res.json().catch(() => ({}));
+        if (!res.ok || !r.ok) throw new Error((r.error && (r.error.message || r.error.code)) || ('复制失败（HTTP ' + res.status + '）'));
+        accepted.push({ path: r.path, name: fileStem(file.name) });
+      } catch (e) { rejected.push({ name: file.name, why: (e && e.message) || String(e) }); }
+    }
+    if (MW.S.doc !== doc) { MW.toast('工程已切换，已取消本次拖入导入', 'warn', 3200); return; }
+    if (rejected.length) {
+      const sample = rejected.slice(0, 3).map((x) => `${x.name}（${x.why}）`).join('、');
+      const tail = rejected.length > 3 ? ` 等 ${rejected.length} 个` : '';
+      const onlyFormat = rejected.every((x) => x.why === '格式不匹配');
+      const msg = onlyFormat
+        ? `格式不匹配，已拒绝：${sample}${tail}。「${rule.label}」只接受 ${rule.acceptText}`
+        : `已跳过 ${rejected.length} 个文件：${sample}${tail}`;
+      MW.toast(msg, 'warn', 4600);
+    }
+    if (!accepted.length) return;
+    const used = new Set(S.media.map((m) => m.name));
+    const made = accepted.map(({ path, name }) => {
+      let n = name, base = name;
+      for (let i = 2; used.has(n); i++) n = base + '_' + i;
+      used.add(n);
+      return makeMediaLine(rule.target, n, path);
+    }).filter(Boolean);
+    if (!made.length) return;
+    MW.mark('拖入导入' + rule.label);
+    doc.media = [String(doc.media || '').trimEnd(), ...made.map((m) => m.text)].filter(Boolean).join('\n');
+    MW.S.ui.dirty = true;
+    syncMedia();
+    S.sel = S.media.find((m) => m.name === made.at(-1).name) || S.sel;
+    MW.emit('doc');
+    if (MW.compileNow) MW.compileNow();
+    render();
+    MW.toast(`已导入 ${made.length} 个「${rule.label}」素材`, 'ok', 2200);
+  }
+  function onFileDragOver(e) {
+    if (!isExternalFilesDrag(e) || e.defaultPrevented) return;
+    if (MW.S?.mode !== 'normal' || !root || !MW.S.ready) return;
+    if (document.querySelector('#modalRoot.open')) return;
+    const info = fileDropRule(activeTab());
+    e.preventDefault();
+    if (e.dataTransfer) { try { e.dataTransfer.dropEffect = info.ok ? 'copy' : 'none'; } catch (_) {} }
+    showFileDropHint(info);
+  }
+  function onFileDrop(e) {
+    if (!isExternalFilesDrag(e) || e.defaultPrevented) return;
+    if (MW.S?.mode !== 'normal' || !root || !MW.S.ready) return;
+    if (document.querySelector('#modalRoot.open')) return;
+    e.preventDefault();
+    hideFileDropHint();
+    const files = Array.from(e.dataTransfer?.files || []);
+    if (!files.length) return;
+    const info = fileDropRule(activeTab());
+    if (!info.ok) return MW.toast(info.message, 'warn', 3600);
+    if (MW.S.ui?.previewDoc || MW.Atelier?.practicing) return MW.toast('正在看示例画面或练习中，不能导入素材。请先切回自己的工程。', 'warn', 3400);
+    void (info.video ? importDroppedVideos(info, files) : importDroppedFiles(info, files));
+  }
+
   /** 官方容器 Ctrl+C：复制元素（不是属性；属性在 Alt+V / 右键里） */
   function copyElements() {
     const mediaTab = activeTab();
@@ -809,6 +945,8 @@
     if(S.videoPending && !force) return S.videoPending;
     S.videoPending = MW.VideoLibrary.load(force).then(list => {
       S.videos = list || []; S.videoDoc = MW.S.doc; S.videoPending = null;
+      const fresh = new Set(S.videos.map((v) => v.path));
+      for (const k of Object.keys(S.videoKeyDraft)) if (!fresh.has(k)) delete S.videoKeyDraft[k];
       if (activeTab()?.type === 'Video' && root) render();
     }).catch(e => {
       S.videoPending = null;
@@ -822,20 +960,228 @@
     const url = MW.assetURL ? MW.assetURL(p) : '';
     return url || ('/api/asset?path=' + encodeURIComponent(p.replace(/\\/g, '/')));
   }
+  const VIDEO_KEY_DEFAULTS = { key: 'none', keycolor: '#00b140', tolerance: 35, softness: 12, spill: 40 };
+  function videoKeyParams(v) {
+    const sk = (v && v.superkey) || {};
+    const key = ['none', 'green', 'blue', 'custom'].includes(sk.key) ? sk.key : 'none';
+    const color = /^#[0-9a-f]{6}$/i.test(String(sk.keycolor || '')) ? String(sk.keycolor).toLowerCase() : VIDEO_KEY_DEFAULTS.keycolor;
+    const int = (raw, d) => { const n = Number(raw); return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : d; };
+    return { key, keycolor: color, tolerance: int(sk.tolerance, 35), softness: int(sk.softness, 12), spill: int(sk.spill, 40) };
+  }
+  function videoKeyDraftOf(v) {
+    if (!v) return null;
+    if (!S.videoKeyDraft[v.path]) S.videoKeyDraft[v.path] = videoKeyParams(v);
+    return S.videoKeyDraft[v.path];
+  }
+  const VIDEO_BG_MODES = [['white', '纯白底'], ['black', '纯黑底'], ['checker', '棋盘透明格']];
+  function videoBgMode() {
+    return ['white', 'black', 'checker'].includes(S.videoBg) ? S.videoBg : 'checker';
+  }
+  function setVideoPreviewBg(mode) {
+    if (!['white', 'black', 'checker'].includes(mode)) return;
+    S.videoBg = mode;
+    try { localStorage.setItem('mw.video.previewBg', mode); } catch (e) {}
+    const wrap = root && root.querySelector('.en-video-keyview');
+    if (wrap) wrap.dataset.videoBg = mode;
+    if (root) root.querySelectorAll('button[data-video-bg]').forEach((b) => {
+      const on = b.dataset.videoBg === mode;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  function normVideoRef(p) { return String(p == null ? '' : p).trim().replace(/\\/g, '/').toLowerCase(); }
+  function sameVideoRef(a, b) { return normVideoRef(a) === normVideoRef(b); }
+  /** 把剧本里引用该视频的 <fx:video.*> 行改成新的参数；返回新行，未命中返回原行。 */
+  function patchVideoLine(raw, matchSrc, patch) {
+    const Sx = MW.ShowSyntax;
+    const a = Sx?.parseInternalLine?.(raw);
+    if (!a || !String(a.action || '').startsWith('video.') || a.action === 'video.stop') return raw;
+    const tokens = Sx.splitTop(a.body || '', ',，').map((t) => t.trim()).filter(Boolean);
+    if (!tokens.length) return raw;
+    const srcTok = tokens.find((tok) => { const eq = Sx.splitEq(tok); return eq && eq[0].trim() === 'src'; });
+    if (!srcTok) return raw;
+    const srcEq = Sx.splitEq(srcTok);
+    if (!matchSrc(Sx.decodeVal(srcEq[1]))) return raw;
+    const out = [], seen = new Set();
+    for (const tok of tokens) {
+      const eq = Sx.splitEq(tok), k = eq ? eq[0].trim() : '';
+      if (k && Object.hasOwn(patch, k)) { out.push(k + '=' + Sx.quoteVal(patch[k])); seen.add(k); continue; }
+      out.push(tok);
+    }
+    for (const k of Object.keys(patch)) if (!seen.has(k)) out.push(k + '=' + Sx.quoteVal(patch[k]));
+    return Sx.internalLine(a.def, a.target, out.join(','));
+  }
+  async function patchVideoScripts(matchSrc, patch, label) {
+    const arr = MW.lines();
+    let count = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const next = patchVideoLine(arr[i], matchSrc, patch);
+      if (next !== arr[i]) { arr[i] = next; count++; }
+    }
+    if (count) await MW.mutateScript((lines) => { for (let i = 0; i < arr.length; i++) lines[i] = arr[i]; return lines; }, label);
+    return count;
+  }
+  async function renameVideo(oldPath, rawName) {
+    const v = (S.videos || []).find((x) => x.path === oldPath);
+    if (!v) return;
+    let name = String(rawName == null ? '' : rawName).trim();
+    if (!name) return MW.toast('视频名称不能为空', 'warn');
+    const oldName = v.name;
+    if (!/\.[A-Za-z0-9]{2,5}$/.test(name)) {
+      const ext = (oldName.match(/\.[^.]+$/) || ['.mp4'])[0];
+      name += ext;
+    }
+    if (name === oldName) return MW.toast('名称没有变化', 'ok', 1200);
+    let r;
+    try { r = await MW.api.videoRename(oldPath, name); }
+    catch (e) { MW.toast('视频改名失败：' + (e && e.message ? e.message : e), 'err', 3600); return; }
+    if (r.unchanged) { MW.toast('名称没有变化', 'ok', 1200); return; }
+    const newPath = r.path || oldPath;
+    const count = await patchVideoScripts((src) => sameVideoRef(src, oldPath), { src: newPath }, '重命名视频并同步引用');
+    const draft = S.videoKeyDraft[oldPath];
+    if (draft) { S.videoKeyDraft[newPath] = draft; delete S.videoKeyDraft[oldPath]; }
+    S.videoSel = newPath;
+    S.videoDoc = null;
+    await refreshVideoList(true);
+    render();
+    MW.toast(`已重命名为「${r.name}」` + (count ? `，并同步 ${count} 处剧本引用` : ''), 'ok', 2600);
+  }
+  async function deleteVideo(path) {
+    const v = (S.videos || []).find((x) => x.path === path) || selectedVideo();
+    if (!v) return;
+    if (!await MW.native.confirm(`删除视频「${v.name}」？\n会从磁盘删除这个视频文件，剧本里引用它的行不会自动改写。`, '删除视频')) return;
+    try {
+      if (MW.VideoLibrary?.remove) await MW.VideoLibrary.remove(v.path);
+      else await MW.api.videoDelete(v.path);
+    } catch (e) { MW.toast('删除视频失败：' + (e && e.message ? e.message : e), 'err', 3600); return; }
+    if (S.videoSel === v.path) S.videoSel = '';
+    delete S.videoKeyDraft[v.path];
+    S.videoDoc = null;
+    await refreshVideoList(true);
+    render();
+    MW.toast(`已删除视频「${v.name}」`, 'ok', 1800);
+  }
+  async function applyVideoSuperkey() {
+    const v = selectedVideo();
+    if (!v) return MW.toast('请先选中一个视频', 'warn');
+    const d = videoKeyDraftOf(v);
+    const sk = {
+      key: d.key, keycolor: d.keycolor,
+      tolerance: Math.round(Number(d.tolerance) || 0),
+      softness: Math.round(Number(d.softness) || 0),
+      spill: Math.round(Number(d.spill) || 0),
+    };
+    let saved = sk;
+    try {
+      const r = await MW.api.videoKeySet(v.path, sk);
+      if (r && r.superkey) saved = r.superkey;
+    } catch (e) { MW.toast('保存超级键失败：' + (e && e.message ? e.message : e), 'err', 3600); return; }
+    v.superkey = { ...saved };
+    S.videoKeyDraft[v.path] = videoKeyParams(v);
+    MW.VideoLibrary?.setSuperkey?.(v.path, v.superkey);
+    const patch = {
+      key: saved.key,
+      keycolor: saved.keycolor,
+      tolerance: String(saved.tolerance),
+      softness: String(saved.softness),
+      spill: String(saved.spill),
+    };
+    const count = await patchVideoScripts((src) => sameVideoRef(src, v.path), patch, '应用视频超级键');
+    const label = saved.key === 'none' ? '已关闭超级键' : `超级键已应用 · ${{ green: '绿幕', blue: '蓝幕', custom: '自定义' }[saved.key] || saved.key}`;
+    MW.toast(label + (count ? `，同步 ${count} 处引用` : ''), 'ok', 2400);
+    render();
+  }
+  let videoKeyPreview = null;
+  function videoKeyPaint() {
+    const st = videoKeyPreview;
+    if (!st) return;
+    const { video, canvas, v } = st;
+    if (!video.isConnected) { cancelAnimationFrame(st.raf); videoKeyPreview = null; return; }
+    const d = videoKeyDraftOf(v);
+    const keyed = !!(d && d.key && d.key !== 'none');
+    const wrap = video.closest('.en-video-keyview');
+    if (wrap) wrap.classList.toggle('is-keyed', keyed);
+    canvas.hidden = !keyed;
+    const btn = wrap && wrap.querySelector('[data-video-keyplay]');
+    if (btn) { btn.hidden = !keyed; btn.innerHTML = icon(video.paused || video.ended ? 'play' : 'pause'); }
+    if (!keyed) return;
+    const vw = video.videoWidth || 0, vh = video.videoHeight || 0;
+    if (!vw || !vh) return;
+    if (canvas.width !== vw) canvas.width = vw;
+    if (canvas.height !== vh) canvas.height = vh;
+    const rec = video.__mwKeyRec || (video.__mwKeyRec = { el: video });
+    let out = video;
+    try {
+      if (MW.Stage?.compositeTools?.keyedVideo) out = MW.Stage.compositeTools.keyedVideo(rec, video, {
+        key: d.key, keycolor: d.keycolor, tolerance: d.tolerance, softness: d.softness, spill: d.spill,
+      });
+    } catch (e) { out = video; }
+    const g = canvas.getContext('2d');
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    try { g.drawImage(out, 0, 0, canvas.width, canvas.height); } catch (e) {}
+  }
+  function videoKeyLoop() {
+    const st = videoKeyPreview;
+    if (!st) return;
+    if (!st.video.isConnected) { videoKeyPreview = null; return; }
+    videoKeyPaint();
+    if (!st.video.paused && !st.video.ended) st.raf = requestAnimationFrame(videoKeyLoop);
+    else st.raf = 0;
+  }
+  function setupVideoKeyPreview() {
+    if (videoKeyPreview) cancelAnimationFrame(videoKeyPreview.raf);
+    videoKeyPreview = null;
+    const wrap = root && root.querySelector('.en-video-keyview');
+    const v = selectedVideo();
+    if (!wrap || !v) return;
+    const video = wrap.querySelector('video.en-video-preview');
+    const canvas = wrap.querySelector('canvas.en-video-keyed');
+    if (!video || !canvas) return;
+    wrap.dataset.videoBg = videoBgMode();
+    videoKeyPreview = { video, canvas, v, raf: 0 };
+    const kick = () => {
+      const st = videoKeyPreview;
+      if (!st || st.video !== video) return;
+      cancelAnimationFrame(st.raf); st.raf = 0;
+      videoKeyPaint();
+      if (!video.paused && !video.ended) st.raf = requestAnimationFrame(videoKeyLoop);
+    };
+    for (const ev of ['loadedmetadata', 'loadeddata', 'seeked', 'play', 'pause', 'timeupdate', 'progress', 'error']) video.addEventListener(ev, kick);
+    const toggle = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (video.paused || video.ended) video.play().catch(() => {});
+      else video.pause();
+    };
+    canvas.addEventListener('click', toggle);
+    const btn = wrap.querySelector('[data-video-keyplay]');
+    if (btn) btn.addEventListener('click', toggle);
+    kick();
+  }
+  function refreshVideoKeyControls() {
+    const v = selectedVideo();
+    if (!v) return;
+    const d = videoKeyDraftOf(v);
+    const select = root.querySelector('[data-video-key="key"]');
+    if (select) select.value = d.key;
+    const color = root.querySelector('[data-video-key="keycolor"]');
+    if (color) { color.value = d.keycolor; color.disabled = d.key !== 'custom'; }
+    for (const k of ['tolerance', 'softness', 'spill']) {
+      const el = root.querySelector(`[data-video-key="${k}"]`);
+      if (el) el.value = String(d[k]);
+      const out = root.querySelector(`[data-video-key-val="${k}"]`);
+      if (out) out.textContent = String(d[k]);
+    }
+    const badge = root.querySelector('[data-video-key-badge]');
+    if (badge) badge.textContent = d.key === 'none' ? '未启用' : '已启用';
+    videoKeyPaint();
+  }
   function videoList(){
     let list = S.videos || [];
     const q = (S.q || '').trim();
     if (q) {
-      if (S.qRegex) {
-        try { const re = new RegExp(q); list = list.filter(v => re.test(String(v.name)) || re.test(String(v.path))); }
-        catch (e) { list = []; }
-      } else {
-        const low = q.toLowerCase();
-        list = list.filter(v => String(v.name).toLowerCase().includes(low) || String(v.path || '').toLowerCase().includes(low));
-      }
+      const low = q.toLowerCase();
+      list = list.filter(v => String(v.name).toLowerCase().includes(low) || String(v.path || '').toLowerCase().includes(low));
     }
-    if (S.filter) list = list.filter(v => String(v.name || '').split('_')[0] === S.filter);
-    if (S.normalOnly) list = list.filter(v => !/异常|失效|缺失|error|broken/i.test(v.name || ''));
     return list;
   }
   function selectedVideo(){ return videoList().find(v => v.path === S.videoSel) || null; }
@@ -858,71 +1204,86 @@
   }
   function videoPropsHTML(t, v){
     if (!v) return group('基本信息', [row('类型', "'Video'"), row('提示', '从中间选一个视频')]);
+    const d = videoKeyDraftOf(v);
+    const keyOpts = [['none', '不抠像'], ['green', '绿幕'], ['blue', '蓝幕'], ['custom', '自定义颜色']];
+    const rangeRow = (label, key) => `<div class="en-row"><label>${esc(label)}</label>
+      <input class="en-range" type="range" min="0" max="100" step="1" data-video-key="${key}" value="${esc(String(d[key]))}">
+      <span class="val mono" data-video-key-val="${key}">${esc(String(d[key]))}</span></div>`;
     return group('基本信息', [
       row('类型', "'Video'"),
-      row('名称', v.name),
+      `<div class="en-row en-video-rename-row"><label>名称</label>
+        <input class="en-input en-video-name" id="enVideoName" value="${esc(v.name)}" maxlength="120" aria-label="视频名称" title="修改后点「应用」；不写扩展名会自动沿用原扩展名">
+        <button class="mini primary" data-video-rename title="保存名称，并同步剧本里对这个视频的引用">应用</button></div>`,
       row('路径', v.path),
       row('大小', v.mb ? `${v.mb} MB` : '—'),
       row('提示', '双击卡片预览播放，再双击停止；插入用右键或下方「插入视频」'),
+      `<div class="en-row en-video-bg-row"><label>预览背景</label><span class="en-video-bgseg" role="group" aria-label="视频预览底色">${VIDEO_BG_MODES.map(([val, label]) => `<button type="button" class="mini${videoBgMode() === val ? ' on' : ''}" data-video-bg="${val}" aria-pressed="${videoBgMode() === val ? 'true' : 'false'}" title="切换透明底预览底色">${label}</button>`).join('')}</span></div>`,
+    ]) + group('超级键 · Ultra Key', [
+      `<div class="en-row"><label>状态</label><span class="en-video-key-badge" data-video-key-badge>${d.key === 'none' ? '未启用' : '已启用'}</span></div>`,
+      `<div class="en-row"><label>抠像方式</label><select class="en-select" data-video-key="key">${keyOpts.map(([v0, t0]) => `<option value="${v0}" ${d.key === v0 ? 'selected' : ''}>${t0}</option>`).join('')}</select></div>`,
+      `<div class="en-row"><label>抠像颜色</label><input class="en-input en-video-keycolor" type="color" data-video-key="keycolor" value="${esc(d.keycolor)}" ${d.key === 'custom' ? '' : 'disabled'}></div>`,
+      rangeRow('容差', 'tolerance'),
+      rangeRow('柔边', 'softness'),
+      rangeRow('溢色抑制', 'spill'),
+      `<div class="en-row"><label>操作</label><span class="en-video-key-actions"><button class="mini primary" data-video-key-apply>应用超级键</button><button class="mini" data-video-key-clear>关闭超级键</button></span></div>`,
+      '<div class="form-note">应用后会把超级键写进这个视频，并同步到剧本里已引用的视频行；以后插入这个视频也会自动带上。只影响预览与出片，不改原视频文件。</div>',
     ]);
   }
   function videoRightHTML(t){
     const v = selectedVideo();
+    const d = v ? videoKeyDraftOf(v) : null;
+    const keyed = !!(d && d.key && d.key !== 'none');
     return `<aside class="en-right">
       <div class="en-canvas en-video-canvas" id="enCanvas">
-        <div class="cv-viewport">
-          ${v ? `<video class="en-video-preview" controls preload="metadata" playsinline src="${esc(videoURL(v))}"></video>` : `<div class="cv-empty">选一个视频后在此预览</div>`}
+        <div class="cv-viewport en-video-keyview${keyed ? ' is-keyed' : ''}" data-video-bg="${videoBgMode()}">
+          ${v ? `<video class="en-video-preview" controls preload="metadata" playsinline src="${esc(videoURL(v))}"></video>
+            <canvas class="en-video-keyed" data-video-keyed ${keyed ? '' : 'hidden'}></canvas>
+            <button type="button" class="en-video-keyplay" data-video-keyplay ${keyed ? '' : 'hidden'} title="播放/暂停抠像预览">${icon('play')}</button>` : `<div class="cv-empty">选一个视频后在此预览</div>`}
         </div>
-        <div class="cv-hint">${v ? esc(v.name) : '视频预览'}</div>
+        <div class="cv-hint">${v ? esc(v.name) + (keyed ? ' · 超级键预览（点击画面播放/暂停）' : '') : '视频预览'}</div>
       </div>
       <div class="en-props" id="enProps">${videoPropsHTML(t, v)}</div>
     </aside>`;
   }
 
   function toolbarHTML(t, count, placeholder) {
+    const opts = filterOptions(t);
+    const cur = opts.some((o) => o.value === S.filter) ? S.filter : '';
     return `<div class="en-toolbar">
-      <label class="en-check" title="名字里带“异常/失效/缺失/error/broken”的材料默认也能看到"><input type="checkbox" id="enNormal" ${S.normalOnly ? 'checked' : ''}><span>隐藏异常名</span></label>
       <div class="en-search">
         <input id="enSearch" placeholder="${esc(placeholder || '搜索材料名…')}" value="${esc(S.q)}">
         <button data-act="search">搜索</button>
       </div>
-      <label class="en-check" title="按正则表达式搜索"><input type="checkbox" id="enRegex" ${S.qRegex ? 'checked' : ''}><span>正则</span></label>
-      <button data-act="searchClear" title="清空搜索与筛选">清除</button>
-      <select class="en-filter" id="enFilter" title="按名称首段筛选">
-        <option value="">(无)</option>
-        ${filterOptions(t).map((o) => `<option value="${esc(o)}" ${S.filter === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}
-      </select>
+      ${opts.length ? `<select class="en-filter" id="enFilter" title="按素材类型筛选">
+        <option value="">全部</option>
+        ${opts.map((o) => `<option value="${esc(o.value)}" ${cur === o.value ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+      </select>` : ''}
       <span class="en-count">${count}</span>
     </div>`;
   }
   function filterOptions(t) {
-    if (t.kind === 'char') return [];
-    if (t.type === 'Video') {
-      const names = new Set();
-      (S.videos || []).forEach((v) => { const base = String(v.name || '').split('_')[0]; if (base) names.add(base); });
-      return Array.from(names).slice(0, 40);
-    }
-    const list = mediaOf(t);
-    const names = new Set();
-    list.forEach((m) => {
-      const base = String(m.name).split('_')[0];
-      if (base) names.add(base);
-    });
-    return Array.from(names).slice(0, 40);
+    if (t.kind === 'char' || t.type === 'Video') return [];
+    const ed = EDITORS.find((e) => e.key === t.type);
+    if (!ed || !ed.types.length) return [];
+    if (t.type === 'Audio') return [{ value: 'BGM', label: '背景音乐' }, { value: 'Audio', label: '音频' }];
+    const labels = {
+      Pos: { Pos: '固定点', FreePos: '自由点', PosGrid: '点网格', BezierCurve: '曲线' },
+      Text: { Text: '字体', StrokeText: '描边字体', RichText: '富文本', HPLabel: '血条标签' },
+      Bubble: { Bubble: '气泡', Balloon: '气球', DynamicBubble: '动态气泡', ChatWindow: '聊天窗' },
+      Animation: { Animation: '立绘', Sprite: '精灵', GroupedAnimation: '组合立绘', BuiltInAnimation: '内置动画' },
+      Background: { Background: '背景' },
+    }[t.type] || {};
+    const order = Object.keys(labels);
+    const types = order.length ? order.filter((type) => ed.types.includes(type)) : ed.types;
+    return types.filter((type) => TYPE_META[type]).map((type) => ({ value: type, label: labels[type] || TYPE_META[type].label || type }));
   }
 
   function mediaOf(t) {
     const ed = EDITORS.find((e) => e.key === t.type) || { types: [] };
     let list = S.media.filter((m) => ed.types.indexOf(m.type) >= 0);
     const q = (S.q || '').trim();
-    if (q) {
-      if (S.qRegex) {
-        try { const re = new RegExp(q); list = list.filter((m) => re.test(String(m.name))); }
-        catch (e) { list = []; MW.toast && MW.toast('正则表达式无效'); }
-      } else list = list.filter((m) => String(m.name).indexOf(q) >= 0);
-    }
-    if (S.filter) list = list.filter((m) => String(m.name).split('_')[0] === S.filter);
-    if (S.normalOnly) list = list.filter((m) => !/异常|失效|缺失|error|broken/i.test(m.name));
+    if (q) list = list.filter((m) => String(m.name).indexOf(q) >= 0);
+    if (S.filter && filterOptions(t).some((o) => o.value === S.filter)) list = list.filter((m) => m.type === S.filter);
     return list;
   }
 
@@ -2119,8 +2480,8 @@
         <button class="variant primary" data-video-upload title="选择本机视频导入，进度在页面内提示">${icon('film')}导入视频</button>
         <button class="variant" data-video-refresh title="重新读取工程目录里的视频">${icon('refresh')}刷新</button>
         <span class="sp"></span>
-        ${v ? `<button data-video-insert title="把选中视频插入当前时间轴">${icon('plus')}插入视频</button>
-        <button data-video-copy title="复制视频路径">复制路径</button>` : ''}
+        ${v ? `<button class="variant" data-video-insert title="把选中视频插入当前时间轴">${icon('plus')}插入视频</button>
+        <button class="variant" data-video-copy title="复制视频路径">${icon('copy')}复制路径</button>` : ''}
         <span class="status">${v ? '已选：' + esc(v.name) : '未选视频'}</span>
       </footer>`;
     }
@@ -2264,6 +2625,7 @@
           { label: '插入为画中画', icon: 'copy', action: () => MW.Timeline?.openAddVideo?.('video.insert', v.path) },
           { sep: true },
           { label: '复制路径', icon: 'copy', action: () => copyText(v.path) },
+          { label: '删除视频', icon: 'trash', kbd: 'Delete', danger: true, action: () => deleteVideo(path) },
         ]);
       };
     });
@@ -2294,6 +2656,48 @@
     if (videoInsert && videoSelected) videoInsert.onclick = () => MW.Timeline?.openAddVideo?.('video.bg', videoSelected.path);
     const videoCopy = root.querySelector('[data-video-copy]');
     if (videoCopy && videoSelected) videoCopy.onclick = () => copyText(videoSelected.path);
+    const videoNameInput = root.querySelector('#enVideoName');
+    const videoRenameBtn = root.querySelector('[data-video-rename]');
+    if (videoNameInput && videoRenameBtn && videoSelected) {
+      const submitRename = () => { if (videoRenameBtn.dataset.busy) return; videoRenameBtn.dataset.busy = '1'; renameVideo(videoSelected.path, videoNameInput.value).finally(() => { delete videoRenameBtn.dataset.busy; }); };
+      videoRenameBtn.onclick = submitRename;
+      videoNameInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); submitRename(); }
+        else if (e.key === 'Escape') { videoNameInput.value = videoSelected.name; videoNameInput.blur(); }
+      });
+    }
+    root.querySelectorAll('[data-video-key]').forEach((el) => {
+      const update = () => {
+        const v = selectedVideo(); if (!v) return;
+        const d = videoKeyDraftOf(v), k = el.dataset.videoKey;
+        if (k === 'key') d.key = el.value;
+        else if (k === 'keycolor') d.keycolor = el.value;
+        else d[k] = Math.max(0, Math.min(100, Math.round(Number(el.value) || 0)));
+        refreshVideoKeyControls();
+      };
+      el.addEventListener('input', update);
+      el.addEventListener('change', update);
+    });
+    const videoKeyApply = root.querySelector('[data-video-key-apply]');
+    if (videoKeyApply) videoKeyApply.onclick = () => {
+      if (videoKeyApply.dataset.busy) return;
+      videoKeyApply.dataset.busy = '1';
+      applyVideoSuperkey().finally(() => { delete videoKeyApply.dataset.busy; });
+    };
+    const videoKeyClear = root.querySelector('[data-video-key-clear]');
+    if (videoKeyClear) videoKeyClear.onclick = () => {
+      const v = selectedVideo(); if (!v) return;
+      const d = videoKeyDraftOf(v);
+      d.key = 'none';
+      refreshVideoKeyControls();
+      if (videoKeyClear.dataset.busy) return;
+      videoKeyClear.dataset.busy = '1';
+      applyVideoSuperkey().finally(() => { delete videoKeyClear.dataset.busy; });
+    };
+    root.querySelectorAll('button[data-video-bg]').forEach((btn) => {
+      btn.onclick = () => setVideoPreviewBg(btn.dataset.videoBg);
+    });
+    setupVideoKeyPreview();
     root.querySelectorAll('[data-edit]').forEach((b) => {
       b.onclick = () => {
         const action = b.dataset.edit;
@@ -2365,20 +2769,13 @@
         // 位置类（Pos/Grid/Curve）没有文件，仍走新建默认对象。
         const hasFile = (MEDIA_DEFAULTS[type] || []).some(([k]) => ['filepath', 'fontfile'].includes(k));
         if (hasFile) {
-          if (MW.native?.isNative?.()) {
-            const kind = meta.editor === 'Text' ? 'font' : (type === 'Audio' || type === 'BGM' ? 'audio' : 'image');
-            const paths = await MW.native.pickFiles(kind, true);
-            if (!paths.length) return;
-            return importMediaPaths(type, paths);
-          }
-          // 浏览器/本地服务模式也直接弹系统资源管理器，不再先建空素材再让用户找路径。
+          // 直接弹系统资源管理器选择本机文件（浏览器版与桌面版共用同一套原生选择器）。
           const spec = filePickerSpec(type, meta.editor === 'Text' ? 'fontfile' : 'filepath');
           try {
-            const r = await MW.api.dialogPick({ kind: 'files', title: spec.title, filter: spec.filter });
-            const paths = (r && !r.cancelled && (r.paths || (r.path ? [r.path] : []))) || [];
+            const paths = await MW.native.pickFiles(spec.kind, true, { title: spec.title, filter: spec.filter });
             if (paths.length) return importMediaPaths(type, paths);
             return;
-          } catch (e) { return MW.toast('未能打开文件选择框：' + e.message, 'warn'); }
+          } catch (e) { return MW.toast('未能打开文件选择框：' + (e && e.message ? e.message : e), 'warn'); }
         }
         const nm = addMedia(type);
         if (!nm) return;
@@ -2392,10 +2789,6 @@
     root.querySelectorAll('[data-act]').forEach((b) => {
       b.onclick = (e) => { e.stopPropagation(); act(b.dataset.act); };
     });
-    const normal = root.querySelector('#enNormal');
-    if (normal) normal.onchange = () => { S.normalOnly = normal.checked; render(); };
-    const regex = root.querySelector('#enRegex');
-    if (regex) regex.onchange = () => { S.qRegex = regex.checked; render(); };
     const filter = root.querySelector('#enFilter');
     if (filter) filter.onchange = () => { S.filter = filter.value; render(); };
     const search = root.querySelector('#enSearch');
@@ -2588,39 +2981,30 @@
   }
 
   /* ---------------- 右键菜单 ---------------- */
-  function menuAt(e, items) {
-    const rect = root.getBoundingClientRect();
-    S.menu = {
-      x: Math.min(e.clientX - rect.left, rect.width - 190),
-      y: Math.min(e.clientY - rect.top, rect.height - 160),
-      items,
-    };
-    render();
-    root.querySelectorAll('.en-menu [data-act]').forEach((b) => {
-      b.onclick = (ev) => { ev.stopPropagation(); S.menu = null; act(b.dataset.act); };
-    });
+  function menuItem(label, action, opts = {}) {
+    return { label, act: action, icon: opts.icon || '', kbd: opts.kbd || '', danger: !!opts.danger, action: () => act(action) };
   }
   function openCardMenu(e) {
     const m = S.sel;
     const items = [];
-    if (m) items.push(`<button data-act="apply">${icon('plus')}插入到第 ${lineOrOne()} 行后</button>`);
-    if (m && (m.type === 'Audio' || m.type === 'BGM')) items.push(`<button data-act="preview">${icon('play')}试听</button>`);
-    items.push(`<button data-act="copyName">${icon('copy')}复制名称</button>`);
-    items.push(`<button data-act="copyPath">${icon('copy')}复制路径</button>`);
-    items.push(`<button data-act="copySyntax">${icon('code')}复制语法</button>`);
-    items.push(`<div class="sep"></div>`);
-    items.push(`<button data-act="copyAttrs">${icon('copy')}复制属性</button>`);
-    items.push(`<button data-act="pasteAttrs">${icon('plus')}粘贴属性 <kbd>Alt+V</kbd></button>`);
-    items.push(`<button data-act="sortByName">${icon('filter')}按名称排序</button>`);
-    items.push(`<button data-act="sortByType">${icon('filter')}按类型排序</button>`);
-    items.push(`<button data-act="sortByLabel">${icon('filter')}按标签色排序</button>`);
-    items.push(`<div class="sep"></div>`);
-    if (m) items.push(`<button data-act="fixPreview">${icon('eye')}${S.fixed === m.name ? '解除固定预览' : '固定预览'} <kbd>Ctrl+E/Q</kbd></button>`);
-    items.push(`<button data-act="canvasFull">${icon('fullscreen')}画布全屏 <kbd>Tab</kbd></button>`);
-    if (m) items.push(`<button data-act="dupMedia">${icon('copy')}复制一份 <kbd>Ctrl+V</kbd></button>`);
-    if (m) items.push(`<button data-act="deleteMedia">${icon('trash')}删除 <kbd>Delete</kbd></button>`);
-    items.push(`<button data-act="pro">${icon('settings')}去专业模式</button>`);
-    menuAt(e, items.join(''));
+    if (m) items.push(menuItem(`插入到第 ${lineOrOne()} 行后`, 'apply', { icon: 'plus' }));
+    if (m && (m.type === 'Audio' || m.type === 'BGM')) items.push(menuItem('试听', 'preview', { icon: 'play' }));
+    items.push(menuItem('复制名称', 'copyName', { icon: 'copy' }));
+    items.push(menuItem('复制路径', 'copyPath', { icon: 'copy' }));
+    items.push(menuItem('复制语法', 'copySyntax', { icon: 'code' }));
+    items.push({ sep: true });
+    items.push(menuItem('复制属性', 'copyAttrs', { icon: 'copy' }));
+    items.push(menuItem('粘贴属性', 'pasteAttrs', { icon: 'plus', kbd: 'Alt+V' }));
+    items.push(menuItem('按名称排序', 'sortByName', { icon: 'filter' }));
+    items.push(menuItem('按类型排序', 'sortByType', { icon: 'filter' }));
+    items.push(menuItem('按标签色排序', 'sortByLabel', { icon: 'filter' }));
+    items.push({ sep: true });
+    if (m) items.push(menuItem(S.fixed === m.name ? '解除固定预览' : '固定预览', 'fixPreview', { icon: 'eye', kbd: 'Ctrl+E/Q' }));
+    items.push(menuItem('画布全屏', 'canvasFull', { icon: 'fullscreen', kbd: 'Tab' }));
+    if (m) items.push(menuItem('复制一份', 'dupMedia', { icon: 'copy', kbd: 'Ctrl+V' }));
+    if (m) items.push(menuItem('删除', 'deleteMedia', { icon: 'trash', kbd: 'Delete', danger: true }));
+    items.push(menuItem('去专业模式', 'pro', { icon: 'settings' }));
+    MW.showContext(e.clientX, e.clientY, items);
   }
   function openCanvasMenu(e) {
     const obj = canvasTarget();
@@ -2628,14 +3012,14 @@
     const fitTypes = ['Animation', 'Sprite', 'Background', 'Bubble', 'Balloon', 'DynamicBubble'];
     const items = [];
     if (fitTypes.includes(obj.type)) {
-      items.push(`<button data-act="fitCanvas">${icon('fullscreen')}适配画布大小</button>`);
-      items.push(`<button data-act="fitCover">${icon('fullscreen')}填充画布大小</button>`);
-      if (S.fitRestore[obj.name]) items.push(`<button data-act="fitRestore">${icon('refresh')}恢复适配前位置</button>`);
+      items.push(menuItem('适配画布大小', 'fitCanvas', { icon: 'fullscreen' }));
+      items.push(menuItem('填充画布大小', 'fitCover', { icon: 'fullscreen' }));
+      if (S.fitRestore[obj.name]) items.push(menuItem('恢复适配前位置', 'fitRestore', { icon: 'refresh' }));
     }
-    if (items.length) items.push('<div class="sep"></div>');
-    items.push(`<button data-act="fixPreview">${icon('eye')}${S.fixed === obj.name ? '解除固定预览' : '固定预览'} <kbd>Ctrl+E/Q</kbd></button>`);
-    items.push(`<button data-act="canvasFull">${icon('fullscreen')}画布全屏 <kbd>Tab</kbd></button>`);
-    menuAt(e, items.join(''));
+    if (items.length) items.push({ sep: true });
+    items.push(menuItem(S.fixed === obj.name ? '解除固定预览' : '固定预览', 'fixPreview', { icon: 'eye', kbd: 'Ctrl+E/Q' }));
+    items.push(menuItem('画布全屏', 'canvasFull', { icon: 'fullscreen', kbd: 'Tab' }));
+    MW.showContext(e.clientX, e.clientY, items);
   }
   function lineOrOne() { return (MW.S.selection && MW.S.selection.line) || 1; }
   function openSoundStudioWithAudio() {
@@ -2682,7 +3066,6 @@
       case 'allDiffs': batchCharacters(null);break;
       case 'batchDiff': if(t?.kind==='char')batchCharacters(t.name);break;
       case 'search': render(); break;
-      case 'searchClear': S.q = ''; S.filter = ''; render(); break;
       case 'swap': toggleSwap(); break;
       case 'apply': doApply(); break;
       case 'applyDiff': doApplyDiff(); break;
@@ -3025,12 +3408,8 @@
   }
   /** 点击“选择”直接弹系统资源管理器（选择按钮 → 选文件，最多两次点击）；取消保持原路径。 */
   async function pickNativePath(spec, initialDir = '') {
-    if (MW.native?.isNative?.()) {
-      const paths = await MW.native.pickFiles(spec.kind, false);
-      return paths && paths[0] ? paths[0] : null;
-    }
-    const r = await MW.api.dialogPick({ kind: 'open', title: spec.title, filter: spec.filter, initialDir: initialDir || '' });
-    return r && !r.cancelled && r.path ? r.path : null;
+    const paths = await MW.native.pickFiles(spec.kind, false, { title: spec.title, filter: spec.filter, initialDir });
+    return paths && paths[0] ? paths[0] : null;
   }
   async function pickPathFor(key) {
     const m = S.sel;
@@ -3097,9 +3476,10 @@
           ? '音频文件 (*.mp3;*.wav;*.flac;*.ogg;*.m4a;*.aac;*.opus;*.wma;*.aiff;*.aif;*.m4b)|*.mp3;*.wav;*.flac;*.ogg;*.m4a;*.aac;*.opus;*.wma;*.aiff;*.aif;*.m4b|所有文件 (*.*)|*.*'
           : '媒体文件 (*.png;*.jpg;*.webp;*.gif;*.mp4;*.webm)|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.mp4;*.webm|所有文件 (*.*)|*.*';
       try {
-        const r = await MW.api.dialogPick({ kind: 'open', title: `选择 ${m.type} · ${key}`, filter });
-        if (!r.cancelled && r.path) host.querySelector('#enPathInput').value = MW.cleanPath ? MW.cleanPath(r.path) : r.path;
-      } catch (e) { MW.toast('未能调用系统选择器：' + e.message, 'warn'); }
+        const kind = key === 'fontfile' ? 'font' : (m.type === 'Audio' || m.type === 'BGM' ? 'audio' : 'image');
+        const paths = await MW.native.pickFiles(kind, false, { title: `选择 ${m.type} · ${key}`, filter });
+        if (paths && paths[0]) host.querySelector('#enPathInput').value = MW.cleanPath ? MW.cleanPath(paths[0]) : paths[0];
+      } catch (e) { MW.toast('未能调用系统选择器：' + (e && e.message ? e.message : e), 'warn'); }
     };
     host.querySelector('#enPathOk').onclick = async () => {
       let v = MW.cleanPath ? MW.cleanPath(host.querySelector('#enPathInput').value) : host.querySelector('#enPathInput').value.trim();
@@ -3282,7 +3662,7 @@
   function openVoiceChooser(name, subtype) {
     const cur = charField(name, subtype, 'Voice') || 'NA';
     const parts = cur === 'NA' ? ['Aliyun', ''] : (cur.indexOf('::') >= 0 ? cur.split('::') : ['Aliyun', cur]);
-    const engine = parts[0] || 'Aliyun';
+    const engine = ['Aliyun', 'Azure', 'Tencent', 'Beats', 'System'].includes(parts[0]) ? parts[0] : 'Aliyun';
     const rest = (parts[1] || '').split(':');
     let speaker = engine === 'System' ? cur.slice('System::'.length) : rest[0] || '';
     const style = rest[1] || 'general';
@@ -3305,36 +3685,69 @@
       return list;
     };
     const host = document.createElement('div');
-    host.className = 'en-dlg';
+    host.className = 'en-dlg en-vc-host';
     host.style.cssText = 'position:fixed;inset:0;z-index:9500;pointer-events:auto';
     // 系统声音（本机 speechSynthesis）
     const synth = window.speechSynthesis;
     const sysVoices = () => (synth?.getVoices?.() || []).map(v => ({ service:'System', voice:v.name, desc:v.name, lang:v.lang, styles:'', roles:'' }));
+    const optsHTML = (list, chosen) => list.length
+      ? list.map(v => `<option value="${esc(v.voice)}" ${v.voice === chosen ? 'selected' : ''}>${esc(v.desc)}</option>`).join('')
+      : '<option value="">（暂无可用音源）</option>';
     const tabHTML = SERVICES.map(([svc, label]) => {
       const list = svc === 'System' ? sysVoices() : voicesOf(svc);
-      const opts = list.map(v => `<option value="${esc(v.voice)}" ${v.voice === speaker ? 'selected' : ''}>${esc(v.desc)}</option>`).join('');
+      const chosen = list.some(v => v.voice === speaker) ? speaker : (list[0]?.voice || '');
+      const chosenVoice = list.find(v => v.voice === chosen) || {};
       const noRate = svc === 'Beats' || svc === 'System';   // 节奏音/系统禁用语速语调
       const noPitch = svc === 'System' || svc === 'Beats' || svc === 'Tencent';
       const rateVal = noRate ? 0 : rate, pitchVal = noPitch ? 0 : pitch;
+      const styleList = [...new Set(['general', ...String(chosenVoice.styles || '').split(',').filter(Boolean)])];
+      const roleList = [...new Set(['Default', ...String(chosenVoice.roles || '').split(',').filter(Boolean)])];
+      const rawStyle = chosen === speaker ? style : 'general';
+      const rawRole = chosen === speaker ? roleplay : 'Default';
       const azure = svc === 'Azure' ? `
-        <div class="en-dlg-field"><label>风格<select class="select en-dlg-control" data-vc-style><option>general</option>${(list.find(v=>v.voice===speaker)?.styles||'').split(',').filter(Boolean).map(s=>`<option ${s===style?'selected':''}>${esc(s)}</option>`).join('')}</select></label></div>
-        <div class="en-dlg-field"><label>强度<input class="input en-dlg-control" type="number" step="0.1" min="0.1" max="2" data-vc-degree value="${esc(degree)}"></label></div>
-        <div class="en-dlg-field"><label>扮演<select class="select en-dlg-control" data-vc-role><option>Default</option>${(list.find(v=>v.voice===speaker)?.roles||'').split(',').filter(Boolean).map(s=>`<option ${s===roleplay?'selected':''}>${esc(s)}</option>`).join('')}</select></label></div>` : '';
-      return `<div class="en-vc-tab" data-vc-tab="${svc}" style="display:${svc === engine ? '' : 'none'}">
-        <div class="en-dlg-field en-vc-voice"><label>音源名：<select class="select en-dlg-control" data-vc-voice>${opts}</select></label><span class="en-vc-key" data-vc-key>${esc(speaker)}</span></div>
+        <div class="en-vc-row en-vc-split-row">
+          <label class="en-vc-label">风格：</label>
+          <select class="select en-vc-ctrl en-vc-style" data-vc-style>${styleList.map(x => `<option value="${esc(x)}" ${x === rawStyle ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+          <label class="en-vc-label en-vc-inline-label">强度：</label>
+          <input class="input en-vc-num" type="number" step="0.1" min="0.1" max="2" data-vc-degree value="${esc(degree)}">
+        </div>
+        <div class="en-vc-row">
+          <label class="en-vc-label">扮演：</label>
+          <select class="select en-vc-ctrl" data-vc-role>${roleList.map(x => `<option value="${esc(x)}" ${x === rawRole ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+          <span class="en-vc-key" data-vc-role-key></span>
+        </div>` : '';
+      return `<div class="en-vc-tab" data-vc-tab="${svc}" ${svc === engine ? '' : 'hidden'}>
+        <div class="en-vc-row en-vc-voice-row">
+          <label class="en-vc-label">音源名：</label>
+          <select class="select en-vc-ctrl" data-vc-voice>${optsHTML(list, chosen)}</select>
+          <span class="en-vc-key" data-vc-key>${esc(chosen)}</span>
+        </div>
         ${azure}
-        <div class="en-dlg-field"><label>语速：<input type="range" min="-500" max="500" step="10" value="${rateVal}" data-vc-rate ${noRate?'disabled':''}></label><input class="input en-dlg-control en-vc-num" type="number" min="-500" max="500" step="10" value="${rateVal}" data-vc-rate-num ${noRate?'disabled':''}></div>
-        <div class="en-dlg-field"><label>语调：<input type="range" min="-500" max="500" step="10" value="${pitchVal}" data-vc-pitch ${noPitch?'disabled':''}></label><input class="input en-dlg-control en-vc-num" type="number" min="-500" max="500" step="10" value="${pitchVal}" data-vc-pitch-num ${noPitch?'disabled':''}></div>
+        <div class="en-vc-row">
+          <label class="en-vc-label">语速：</label>
+          <input class="en-vc-range" type="range" min="-500" max="500" step="10" value="${rateVal}" data-vc-rate ${noRate?'disabled':''}>
+          <input class="input en-vc-num" type="number" min="-500" max="500" step="10" value="${rateVal}" data-vc-rate-num ${noRate?'disabled':''}>
+        </div>
+        <div class="en-vc-row">
+          <label class="en-vc-label">语调：</label>
+          <input class="en-vc-range" type="range" min="-500" max="500" step="10" value="${pitchVal}" data-vc-pitch ${noPitch?'disabled':''}>
+          <input class="input en-vc-num" type="number" min="-500" max="500" step="10" value="${pitchVal}" data-vc-pitch-num ${noPitch?'disabled':''}>
+        </div>
       </div>`;
     }).join('');
     host.innerHTML = `<div class="attr-mask" data-close="1"></div>
-      <div class="attr-dlg en-vc-dlg" role="dialog" aria-label="选择音源" style="width:min(560px,92vw)">
-        <div class="attr-head"><b>选择音源</b><span>${esc(name)} · ${esc(subtype)}</span><button data-close="1">×</button></div>
-        <div class="en-vc-services">${SERVICES.map(([svc, label]) => `<button data-vc-svc="${svc}" class="${svc === engine ? 'on' : ''}">${label}</button>`).join('')}</div>
-        <div class="en-vc-pad">${tabHTML}</div>
-        <fieldset class="en-vc-preview"><legend>测试文本</legend><textarea class="input" data-vc-sample rows="5" placeholder="在这里输入你想要合成的文本！">在这里输入你想要合成的文本！</textarea></fieldset>
-        <div class="tiny en-vc-notice" data-vc-notice></div>
-        <div class="attr-foot en-vc-foot"><button data-vc-ok class="primary">确定</button><button data-vc-play>试听</button><button data-vc-save>保存</button><button data-vc-copy>复制</button></div>
+      <div class="attr-dlg en-vc-dlg" role="dialog" aria-modal="true" aria-label="选择音源">
+        <div class="en-vc-head">
+          <div class="en-vc-title"><b>选择音源</b><span class="en-vc-sub">${esc(name)} · ${esc(subtype)}</span></div>
+          <button type="button" class="en-vc-close" data-close="1" aria-label="关闭">×</button>
+        </div>
+        <div class="en-vc-body">
+          <div class="en-vc-tabs" role="tablist" aria-label="音源服务">${SERVICES.map(([svc, label]) => `<button type="button" role="tab" data-vc-svc="${svc}" aria-selected="${svc === engine ? 'true' : 'false'}" class="${svc === engine ? 'on' : ''}">${label}</button>`).join('')}</div>
+          <div class="en-vc-panel">${tabHTML}</div>
+          <fieldset class="en-vc-preview"><legend>测试文本</legend><textarea class="input" data-vc-sample rows="5" placeholder="在这里输入你想要合成的文本！">在这里输入你想要合成的文本！</textarea></fieldset>
+          <div class="en-vc-notice" data-vc-notice role="status"></div>
+        </div>
+        <div class="en-vc-foot"><button type="button" data-vc-ok class="primary">确定</button><button type="button" data-vc-play>试听</button><button type="button" data-vc-save>保存</button><button type="button" data-vc-copy>复制</button></div>
       </div>`;
     document.body.appendChild(host);
     const notice = host.querySelector('[data-vc-notice]');
@@ -3342,24 +3755,37 @@
     const tab = (s) => host.querySelector(`[data-vc-tab="${s}"]`);
     const sel = (s) => tab(s)?.querySelector('[data-vc-voice]');
     const key = (s) => tab(s)?.querySelector('[data-vc-key]');
+    const fillAzure = (voiceId, preferStyle, preferRole) => {
+      const t = tab('Azure'); if (!t) return;
+      const v = voicesOf('Azure').find(x => x.voice === voiceId);
+      const st = t.querySelector('[data-vc-style]'), ro = t.querySelector('[data-vc-role]');
+      if (!st || !ro) return;
+      const styleList = [...new Set(['general', ...String(v?.styles || '').split(',').filter(Boolean)])];
+      const roleList = [...new Set(['Default', ...String(v?.roles || '').split(',').filter(Boolean)])];
+      const curStyle = styleList.includes(preferStyle) ? preferStyle : (styleList.includes(st.value) ? st.value : 'general');
+      const curRole = roleList.includes(preferRole) ? preferRole : (roleList.includes(ro.value) ? ro.value : 'Default');
+      st.innerHTML = styleList.map(x => `<option value="${esc(x)}" ${x === curStyle ? 'selected' : ''}>${esc(x)}</option>`).join('');
+      ro.innerHTML = roleList.map(x => `<option value="${esc(x)}" ${x === curRole ? 'selected' : ''}>${esc(x)}</option>`).join('');
+    };
     const clickSvc = (s) => {
       svc = s;
-      host.querySelectorAll('[data-vc-svc]').forEach(b => b.classList.toggle('on', b.dataset.vcSvc === s));
-      host.querySelectorAll('[data-vc-tab]').forEach(p => p.style.display = p.dataset.vcTab === s ? '' : 'none');
-      notice.textContent = s === 'System' ? '系统音源：试听用本机语音；不连接外部服务。'
-        : s === 'Beats' ? '节奏音：用音效名（SE-音效）或节奏音；语速语调固定。'
-        : '此引擎只保存参数；试听使用系统默认语音，不连接外部配音服务。';
+      host.querySelectorAll('[data-vc-svc]').forEach(b => { const on = b.dataset.vcSvc === s; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+      host.querySelectorAll('[data-vc-tab]').forEach(p => { p.hidden = p.dataset.vcTab !== s; });
+      const cur = sel(s)?.value || '';
+      if (key(s)) key(s).textContent = cur;
+      notice.textContent = s === 'System' ? '系统音源：试听使用本机语音，不连接外部配音服务。'
+        : s === 'Beats' ? '节奏音：使用内置节奏音或音效名；语速、语调固定。'
+        : '当前引擎保存音源与参数；试听使用本机系统语音，不连接外部配音服务。';
     };
     host.querySelectorAll('[data-vc-svc]').forEach(b => b.onclick = () => clickSvc(b.dataset.vcSvc));
     // 音源下拉 → 显示 key + 刷新 Azure 风格/扮演
     host.querySelectorAll('[data-vc-voice]').forEach(s => s.onchange = () => {
       const s0 = s.closest('[data-vc-tab]').dataset.vcTab;
-      key(s0).textContent = s.value;
+      if (key(s0)) key(s0).textContent = s.value;
       if (s0 === 'Azure') {
-        const v = voicesOf('Azure').find(x => x.voice === s.value);
-        const st = tab('Azure').querySelector('[data-vc-style]'), ro = tab('Azure').querySelector('[data-vc-role]');
-        st.innerHTML = '<option>general</option>' + (v?.styles||'').split(',').filter(Boolean).map(x=>`<option>${esc(x)}</option>`).join('');
-        ro.innerHTML = '<option>Default</option>' + (v?.roles||'').split(',').filter(Boolean).map(x=>`<option>${esc(x)}</option>`).join('');
+        const dg = tab('Azure')?.querySelector('[data-vc-degree]');
+        if (dg) dg.value = '1.0';
+        fillAzure(s.value, 'general', 'Default');
       }
     });
     // 滑块 ↔ 数字框同步
@@ -3389,22 +3815,34 @@
       }
       return `${svc}::${v}`;
     };
-    const close = () => { synth?.removeEventListener?.('voiceschanged', clickSvc); if (played) MW.Sound.cancelSpeak(); host.remove(); };
-    host.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
-    synth?.addEventListener?.('voiceschanged', () => { // 系统声音异步到达时刷新「系统」标签
+    const refreshSystem = () => {
       const s = tab('System'); if (!s) return;
-      const list = sysVoices(), box = s.querySelector('[data-vc-voice]');
-      box.innerHTML = list.map(v => `<option value="${esc(v.voice)}">${esc(v.desc)}</option>`).join('');
-      if (list.length) { box.value = list[0].voice; key('System').textContent = list[0].voice; }
-    });
+      const list = sysVoices(), box = s.querySelector('[data-vc-voice]'); if (!list.length) return;
+      const prev = box.value;
+      const pick = list.some(v => v.voice === prev) ? prev : (list.some(v => v.voice === speaker) ? speaker : list[0].voice);
+      box.innerHTML = optsHTML(list, pick);
+      box.value = pick;
+      if (key('System')) key('System').textContent = pick;
+    };
+    const onKey = (e) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); close(); } };
+    const close = () => {
+      synth?.removeEventListener?.('voiceschanged', refreshSystem);
+      document.removeEventListener('keydown', onKey, true);
+      if (played) MW.Sound?.cancelSpeak?.();
+      host.remove();
+    };
+    document.addEventListener('keydown', onKey, true);
+    host.querySelectorAll('[data-close]').forEach(b => b.onclick = close);
+    synth?.addEventListener?.('voiceschanged', refreshSystem);
     clickSvc(engine);
+    setTimeout(() => { if (host.isConnected) (sel(engine) || host.querySelector('[data-vc-ok]'))?.focus({ preventScroll: true }); }, 0);
     host.querySelector('[data-vc-ok]').onclick = () => {
       const v = build(); if (!v) return MW.toast('音源不能为空', 'warn');
       setCharCell(name, subtype, 'Voice', v); close(); render(); MW.toast('语音已写入角色表', 'ok', 1500);
     };
     host.querySelector('[data-vc-copy]').onclick = () => {
       const v = build() || cur;
-      copyText(v + '\t' + (tab(svc)?.querySelector('[data-vc-rate-num]')?.value || 0) + '\t' + (tab(svc)?.querySelector('[data-vc-pitch-num]')?.value || 0));
+      copyText([v, tab(svc)?.querySelector('[data-vc-rate-num]')?.value || 0, tab(svc)?.querySelector('[data-vc-pitch-num]')?.value || 0].join('\t'));
     };
     host.querySelector('[data-vc-play]').onclick = () => {
       const text = host.querySelector('[data-vc-sample]').value.trim();
@@ -3418,7 +3856,7 @@
     host.querySelector('[data-vc-save]').onclick = () => {
       const text = host.querySelector('[data-vc-sample]').value.trim();
       if (!text) return notice.textContent = '请先填写试听内容。';
-      notice.textContent = '保存功能：请用「复制」取得参数，在配音台生成录音文件。';
+      notice.textContent = '保存功能：请点「复制」取得音源参数，再粘贴到外部配音工具生成录音文件。';
     };
   }
 
@@ -3574,12 +4012,8 @@
       const spec = { title: '选择图标文件（可多选）', filter: '图片文件 (*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp|所有文件 (*.*)|*.*' };
       let picked = [];
       try {
-        if (MW.native?.isNative?.()) picked = await MW.native.pickFiles('image', true);
-        else {
-          const r = await MW.api.dialogPick({ kind: 'files', title: spec.title, filter: spec.filter });
-          picked = (r && !r.cancelled && (r.paths || (r.path ? [r.path] : []))) || [];
-        }
-      } catch (e) { return MW.toast('未能打开文件选择框：' + e.message, 'warn'); }
+        picked = await MW.native.pickFiles('image', true, { title: spec.title, filter: spec.filter });
+      } catch (e) { return MW.toast('未能打开文件选择框：' + (e && e.message ? e.message : e), 'warn'); }
       if (!picked.length) return;
       const vals = picked.map((p) => normalizePropertyPath(p)).filter(Boolean);
       if (!vals.length) return;
@@ -4032,8 +4466,15 @@
     if (!root || MW.Home.active || MW.S.mode !== 'normal') return;
     if(document.querySelector('#modalRoot.open'))return;
     const t0 = activeTab();
-    if(t0?.type==='Video')return;
     const tag = (e.target && e.target.tagName) || '';
+    if (t0?.type === 'Video') {
+      if (e.key === 'Delete' && !e.ctrlKey && !e.altKey && !e.metaKey && S.videoSel
+          && tag !== 'INPUT' && tag !== 'TEXTAREA' && !(e.target && e.target.isContentEditable)) {
+        e.preventDefault();
+        void deleteVideo(S.videoSel);
+      }
+      return;
+    }
     if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
     if (e.key === 'Escape') {
       if(t0?.kind==='char' && pickedDiffs.size){pickedDiffs.clear();diffAnchor='';render();return;}
@@ -4202,6 +4643,10 @@
     document.addEventListener('click', onDocClick);
     document.addEventListener('pointermove', onDragMove);
     document.addEventListener('pointerup', onDragEnd);
+    document.addEventListener('dragover', onFileDragOver);
+    document.addEventListener('drop', onFileDrop);
+    document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) hideFileDropHint(); });
+    window.addEventListener('blur', hideFileDropHint);
     if (MW.on) {
       MW.on('project',({keepTabs}={})=>{
         stopAllPlayback();
@@ -4263,9 +4708,6 @@
     if (m) m.remove();
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
-  else mount();
-
   window.MWEcho = {
     reload: () => load(),
     locateMedia: () => openRelocateDialog(),
@@ -4298,4 +4740,8 @@
       openVoice: (name, subtype) => openVoiceChooser(name, subtype),
     },
   };
+
+  // 先挂载公开调试接口，再启动界面挂载；即使首屏挂载出现异常也不会丢掉 MWEcho。
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
+  else mount();
 })();
