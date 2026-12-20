@@ -794,17 +794,39 @@ body[data-mode="normal"] .workspace {
   margin-top: 10px;
 }
 
+.en-group-headbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 5px;
+  margin-bottom: 7px;
+  border-width: 0 0 1.5px 0;
+  border-style: solid;
+}
+
 .en-group-head {
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   gap: 5px;
-  width: 100%;
-  padding: 4px 0 5px;
-  margin-bottom: 7px;
+  width: auto;
+  padding: 0;
+  margin: 0;
   text-align: left;
   cursor: pointer;
-  border-width: 0 0 1.5px 0;
-  border-style: solid;
+  border: 0;
+}
+
+.en-group-acts {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.en-group-acts .mini {
+  height: 22px;
+  padding: 0 7px;
 }
 
 .en-row {

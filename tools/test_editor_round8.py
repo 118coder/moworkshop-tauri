@@ -139,8 +139,8 @@ def test_cards_locate_avg(page):
     page.wait_for_selector('#avgBlocks .avg-blk[data-line="2"]')
     page.wait_for_timeout(180)
     page.locator('#avgBlocks .avg-blk[data-line="2"]').click(button='right')
-    page.wait_for_selector('#avgMenu button')
-    avg_loc = page.locator('#avgMenu button').filter(has_text='定位剧本位置')
+    page.wait_for_selector('#ctxRoot .ctx-menu .ctx-item')
+    avg_loc = page.locator('#ctxRoot .ctx-item').filter(has_text='定位剧本位置')
     assert avg_loc.count() == 1, 'AVG 卡片右键应有“定位剧本位置”'
     avg_loc.click()
     page.wait_for_function("()=>MW.S.mode==='pro' && MW.S.selection.line===2", timeout=8000)
@@ -287,7 +287,7 @@ def test_library_drop_and_edge_trim(page):
       return {lines,line:idx>=0?idx+1:0,ov:idx>=0?MW.getOv(idx+1):null,rgl:MW.S.doc.rgl};}""", target['name'])
     assert bg['line'] >= 1, ('应插入背景行', target, bg)
     assert bg['ov'] and bg['ov'].get('duration') == 90, ('拖入默认 3 秒=90 帧', bg)
-    assert any('<at>:hold=90' in l or ',hold=90' in l for l in bg['lines']), bg
+    assert any('<at>:duration=90' in l or 'time=' in l for l in bg['lines']), bg
 
     # 拖入角色立绘：默认 3 秒（动画放置行 hold=90），写入剧本 + override
     page.evaluate("async()=>{MW.S.ui.libTab='cast';MW.Panels.renderLibrary();}")

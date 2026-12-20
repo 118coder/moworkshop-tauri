@@ -340,7 +340,7 @@
       <div class="srow-avatar">${avatar}</div>
       <div class="srow-main">
         ${header}
-        <div class="srow-text" data-edit="${line}">${MW.richHTML(m.text).replace(/\^/g, '<br>')}</div>
+        ${MW.ScriptCard.bodyHTML(m, { cls: 'srow-text' })}
         ${diagHTML}
       </div>
       <div class="srow-actions">${rowActions(line)}</div>
@@ -359,7 +359,7 @@
     return `<div class="${cls}" data-line="${line}">
       <div class="srow-gutter">${line}</div>
       <div class="srow-rail"></div>
-      <div class="cmd-icon"><svg><use href="#i-note"/></svg></div>
+      ${MW.ScriptCard.leadHTML(m)}
       <div class="srow-main">
         ${header}
         ${diagHTML}
@@ -370,7 +370,6 @@
 
   function commandRow(line, raw, p, diag, ov, cls, diagHTML, m) {
     m = m || MW.ScriptCard.model({ line, raw, parsed: p, ov });
-    const icon = m.icon || 'settings';
     const fps = m.fps || 30;
     const tags = [];
     if (p.method) tags.push(`<span class="tag">${esc(MW.CommandZh.method(p.method))}</span>`);
@@ -387,7 +386,7 @@
     return `<div class="${cls}" data-line="${line}">
       <div class="srow-gutter">${line}</div>
       <div class="srow-rail"></div>
-      <div class="cmd-icon"><svg><use href="#i-${icon}"/></svg></div>
+      ${MW.ScriptCard.leadHTML(m)}
       <div class="srow-main">
         ${header}
         ${diagHTML}
@@ -440,32 +439,18 @@
     const parts = MW.dialogParts(raw);
     if (!parts) return;
     editing = { line, el };
-    const ta = document.createElement('textarea');
-    ta.className = 'inline-edit textarea';
-    ta.value = parts.text;
-    ta.style.cssText = 'width:100%;min-height:52px;resize:vertical;';
-    ta.title = 'Enter 保存，Esc 取消，Shift+Enter 换行（写入 ^）';
-    el.replaceWith(ta);
-    ta.focus({preventScroll:true});
-    ta.setSelectionRange(ta.value.length, ta.value.length);
-    const done = (save) => {
-      if (!editing) return;
-      const v = ta.value.replace(/\n/g, '^');
-      editing = null; if(page)page.html=null;
-      if (save && v !== parts.text) {
+    MW.ScriptCard.inlineEdit(el, {
+      line, raw, text: parts.text, label: '改台词',
+      commit: (v) => {
         MW.setLineText(line, v, { label: '改台词' });
         if (MW.markSimpleDone) MW.markSimpleDone('line');
-      }
-      render({ soft: false });
-    };
-    ta.addEventListener('keydown', (e) => {
-      if(e.isComposing||e.keyCode===229)return;
-      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); done(true); }
-      else if (e.key === 'Escape') { e.preventDefault(); done(false); }
-      else if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); ta.setRangeText('\n',ta.selectionStart,ta.selectionEnd,'end'); }
+      },
+      done: () => {
+        editing = null;
+        if (page) page.html = null;
+        render({ soft: false });
+      },
     });
-    ta.addEventListener('blur', () => done(true));
-    ta.addEventListener('click', (e) => e.stopPropagation());
   }
 
   /* ---------------- 列表交互 ---------------- */
@@ -516,21 +501,19 @@
 
   function openRowMenu(anchor, line) {
     const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor;
-    const idx = line || MW.S.selection.line || 0;
-    MW.showContext(r.left, r.bottom || r.top, [
-      { label: '预览当帧画面', icon: 'eye', action: () => MW.Stage.showLinePreview?.(idx, { x: r.left + 14, y: (r.bottom || r.top) + 6, pinned: true }) },
-      { label: '定位剧本位置', icon: 'crosshair', action: () => MW.locateScriptLine(idx) },
-      { sep: true },
-      { label: '在下方插入台词', icon: 'bubble', action: () => MW.insertLine(idx, '[崔允.冷淡]:新台词', '插入台词') },
-      { label: '插入背景切换', icon: 'image', action: () => MW.insertLine(idx, '<background>:bg_study', '插入背景') },
-      { label: '给这行加效果', icon: 'wand', action: () => (MW.Perf && MW.Perf.openAt ? MW.Perf.openAt(idx) : MW.Dialogs.openFxPalette(idx)) },
-      { sep: true },
-      { label: '复制这行', icon: 'copy', action: () => MW.duplicateLine(idx) },
-      { label: '上移', icon: 'arrow-up', action: () => MW.moveLine(idx, -1) },
-      { label: '下移', icon: 'arrow-down', action: () => MW.moveLine(idx, 1) },
-      { sep: true },
-      { label: '删除这行', icon: 'trash', danger: true, action: () => MW.deleteLine(idx) },
-    ]);
+    const idx = line || MW.selection.line || 0;
+    const items = MW.ScriptCard.menuItems({
+      line: idx,
+      previewFrame: (n) => MW.Stage.showLinePreview?.(n, { x: r.left + 14, y: (r.bottom || r.top) + 6, pinned: true }),
+      locate: (n) => MW.locateScriptLine(n),
+      insertLine: (n) => MW.insertLine(n + 1, '[崔允.冷淡]:新台词', '插入台词'),
+      insertBg: (n) => MW.insertLine(n + 1, '<background>:bg_study', '插入背景'),
+      fx: (n) => (MW.Perf && MW.Perf.openAt ? MW.Perf.openAt(n) : MW.Dialogs.openFxPalette(n)),
+      duplicate: () => MW.duplicateLine(idx),
+      move: (dir) => MW.moveLine(idx, dir),
+      remove: () => MW.deleteLine(idx),
+    });
+    MW.showContext(r.left, r.bottom || r.top, items);
   }
 
   function openInsertMenu() {
@@ -541,13 +524,13 @@
       { label: '旁白', icon: 'text', action: () => MW.insertLine(at, '[旁白]:新旁白', '插入旁白') },
       { label: 'AVG 分段', icon: 'book', action: () => MW.insertLine(at, '# mw-fragment', '插入 AVG 分段') },
       { label: '背景切换', icon: 'image', action: () => MW.insertLine(at, '<background>:bg_study', '插入背景') },
-      { label: '天气', icon: 'weather', action: () => MW.insertLine(at, '<weather>:rain=heavy', '插入天气') },
-      { label: '镜头', icon: 'camera', action: () => MW.insertLine(at, '<camera>:push=1.12', '插入镜头') },
-      { label: '效果', icon: 'wand', action: () => MW.insertLine(at, '<fx>:vignette=0.45', '插入效果') },
+      { label: '天气', icon: 'weather', action: () => MW.insertLine(at, '<fx:weather.rain>:amount=(1,1)', '插入天气') },
+      { label: '镜头', icon: 'camera', action: () => MW.insertLine(at, '<fx:camera.push>:time=(0,30),amount=(1.12,1.12)', '插入镜头') },
+      { label: '效果', icon: 'wand', action: () => MW.insertLine(at, '<fx:fx.vignette>:amount=(0.45,0.45)', '插入效果') },
       { label: '等待', icon: 'clock', action: () => MW.insertLine(at, '<wait>:30', '插入等待') },
       { label: '骰子', icon: 'dice', action: () => MW.insertLine(at, '<dice>:(侦查,100,45,17)', '插入骰子') },
       { label: '血量', icon: 'heart', action: () => MW.insertLine(at, '<hitpoint>:(角色,12,11,7)', '插入血量') },
-      { label: '新章节', icon: 'book', action: () => MW.insertLine(at, '#s 新章节\n<title>:新章节|90', '插入章节') },
+      { label: '新章节', icon: 'book', action: () => MW.insertLine(at, '#s 新章节\n<fx:text.title>:time=(0,90),text=新章节', '插入章节') },
     ]);
   }
 
@@ -723,7 +706,11 @@
     if (MW.Workbench && MW.Workbench.key === 'pro' && typeof MW.Workbench.reveal === 'function') {
       try { MW.Workbench.reveal('lines'); } catch (e) {}
     }
-    try { if (typeof MW.setDockCollapsed === 'function') MW.setDockCollapsed(false); } catch (e) {}
+    // 只在真正收起时展开；自由布局下重复调用会重排面板并把列表滚动位置清零。
+    const dockEl = document.getElementById('scriptDock');
+    if (dockEl && dockEl.classList.contains('collapsed')) {
+      try { if (typeof MW.setDockCollapsed === 'function') MW.setDockCollapsed(false); } catch (e) {}
+    }
     if (MW.S.ui && (MW.S.ui.search || MW.S.ui.filterIssues)) {
       MW.S.ui.search = '';
       MW.S.ui.filterIssues = false;
@@ -735,10 +722,20 @@
     }
     MW.selectLine(target, { seek: true });
     if (MW.Editor && typeof MW.Editor.scrollToLine === 'function') MW.Editor.scrollToLine(target);
-    const row = document.querySelector(`#scriptList .srow[data-line="${target}"]`);
-    if (row) {
-      row.classList.add('locate-flash');
-      setTimeout(() => { if (row.isConnected) row.classList.remove('locate-flash'); }, 1200);
+    const flashRow = () => {
+      const row = document.querySelector(`#scriptList .srow[data-line="${target}"]`);
+      if (row) {
+        row.classList.add('locate-flash');
+        setTimeout(() => { if (row.isConnected) row.classList.remove('locate-flash'); }, 1200);
+      }
+      return !!row;
+    };
+    if (!flashRow() && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        if (MW.S.selection.line !== target || !MW.Editor) return;
+        if (typeof MW.Editor.scrollToLine === 'function') MW.Editor.scrollToLine(target);
+        flashRow();
+      });
     }
     return true;
   }

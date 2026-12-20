@@ -36,7 +36,7 @@
     });
     let held=null;
     rows.forEach((row,i)=>{
-      if(/^\s*<camera>:\s*(?:reset|clear)\b/i.test(row))held=null;
+      if(/^\s*<fx:camera\.reset\b/i.test(row))held=null;
       if(!/^\s*\[/.test(row))return;
       if(held)before.set(i+1,held);
       const own=marks.get(i+1);

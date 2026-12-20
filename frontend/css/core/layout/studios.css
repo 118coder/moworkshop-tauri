@@ -62,6 +62,12 @@ body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk .hd {grid-column:1/-1;displ
 body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk .bd {min-width:0;align-self:center}
 body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk .ft {align-self:center;margin:0}
 body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk .blk-text {width:100%;padding:3px 4px}
+body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk.has-lead {grid-template-columns:28px minmax(0,1fr) auto}
+body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk.has-lead .hd {grid-column:2/-1}
+body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk.has-lead .bd {grid-column:2}
+body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk.has-lead .ft {grid-column:3}
+body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk.has-lead > .cmd-icon {grid-column:1;grid-row:1 / span 2;align-self:start;margin-top:1px}
+body[data-mode="avg"] #avgStudio #avgBlocks .avg-blk .blk-rich {display:block;min-height:29px;padding:3px 4px}
 body[data-mode="avg"] #avgStudio #avgBlocks .avg-block-list {padding:12px;overflow:auto}
 #avgStudio .avg-insert {max-width:calc(100vw - 20px);max-height:75vh;overflow:auto}
 body[data-mode="stage"] #perfStudio {grid-template-columns:clamp(308px,25vw,438px) minmax(0,1fr) clamp(296px,23vw,400px);grid-template-rows:minmax(0,1fr) clamp(120px,18vh,208px)}

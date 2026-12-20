@@ -304,13 +304,17 @@ fn load(path: &Path, episode: Option<&str>) -> Result<ProjectDoc, String> {
         }
         return load(&path.join("script.rgl"), episode);
     }
-    let s = read(path)?;
-    match path
+    let ext = path
         .extension()
         .and_then(|x| x.to_str())
         .unwrap_or_default()
-        .to_lowercase()
-        .as_str()
+        .to_lowercase();
+    if ext == "emprojects" {
+        let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        return moworkshop_server::load_project_doc_bytes(&bytes, episode);
+    }
+    let s = read(path)?;
+    match ext.as_str()
     {
         "rgpj" => {
             let absolute = std::path::absolute(path).map_err(|e| e.to_string())?;

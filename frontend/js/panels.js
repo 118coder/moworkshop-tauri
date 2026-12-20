@@ -423,8 +423,8 @@
     else if (act === 'bubble') selectLibAsset({ kind: 'bubble', name: el.dataset.name });
     else if (act === 'insert-dialog') MW.insertLine(MW.S.selection.line, '[崔允.冷淡]:新台词', '插入台词');
     else if (act === 'insert-narr') MW.insertLine(MW.S.selection.line, '[旁白]:新旁白', '插入旁白');
-    else if (act === 'insert-weather') { MW.insertLineBefore(MW.S.selection.line || 1, '<weather>:rain=heavy', '插入天气'); markDone('fx'); }
-    else if (act === 'insert-camera') { MW.insertLineBefore(MW.S.selection.line || 1, '<camera>:push=1.12', '插入镜头'); markDone('fx'); }
+    else if (act === 'insert-weather') { MW.insertLineBefore(MW.S.selection.line || 1, '<fx:weather.rain>:amount=(1,1)', '插入天气'); markDone('fx'); }
+    else if (act === 'insert-camera') { MW.insertLineBefore(MW.S.selection.line || 1, '<fx:camera.push>:time=(0,30),amount=(1.12,1.12)', '插入镜头'); markDone('fx'); }
     else if (act === 'insert-fx') (MW.Perf && MW.Perf.openAt ? MW.Perf.openAt(MW.S.selection.line) : MW.Dialogs.openFxPalette(MW.S.selection.line));
     else if (act === 'insert-dice') MW.insertLine(MW.S.selection.line, '<dice>:(侦查,100,45,17)', '插入骰子');
     else if (act === 'insert-hp') MW.insertLine(MW.S.selection.line, '<hitpoint>:(角色,12,11,7)', '插入血量');
@@ -554,7 +554,7 @@
     const key = String(name || '').replace(/^(['"])(.*)\1$/, '$2');
     const p = assetPath(key);
     const url = p && MW.assetURL ? MW.assetURL(p) : '';
-    const playable = /\.(wav|mp3|ogg|opus|flac|aac|m4a)$/i.test(p) || MW.isFilePath(p) || /^(?:blob:|https?:|data:|\/api\/asset)/i.test(url);
+    const playable = /\.(wav|mp3|ogg|opus|flac|aac|m4a|wma|aiff|aif|m4b)$/i.test(p) || MW.isFilePath(p) || /^(?:blob:|https?:|data:|\/api\/asset)/i.test(url);
     if (!p || !url || !playable) return MW.toast('这个素材没有可播放文件', 'warn');
     try {
       const a = new Audio(url);
@@ -689,14 +689,20 @@
   }
   /** 更新某一视频行的参数（超级键 / 循环 / 位置等），保留其它参数与顺序。 */
   function setVideoParams(line, patch) {
-    const raw = MW.getLine(line);
-    if (!raw || !/^\s*<video>/i.test(raw)) return false;
+    const raw = MW.getLine(line), S = MW.ShowSyntax;
+    const a = S?.parseInternalLine(raw);
+    if (!a || !a.action.startsWith('video.') || a.action === 'video.stop') return false;
     const keys = Object.keys(patch);
     if (!keys.length) return false;
-    const parts = raw.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/);
-    const next = parts.filter((x, i) => !i || !keys.some(k => x.trim().startsWith(k + '=')))
-      .concat(keys.map(k => `${k}=${patch[k]}`));
-    MW.replaceLine(line, next.join(','), '调整视频超级键');
+    const out = [], seen = new Set();
+    for (const tok of S.splitTop(a.body || '', ',，').map(t => t.trim()).filter(Boolean)) {
+      const eq = S.splitEq(tok), k = eq ? eq[0].trim() : '';
+      if (k && Object.hasOwn(patch, k)) { out.push(k + '=' + S.quoteVal(patch[k])); seen.add(k); }
+      else out.push(tok);
+    }
+    for (const k of keys) if (!seen.has(k)) out.push(k + '=' + S.quoteVal(patch[k]));
+    const next = S.internalLine(a.def, a.target, out.join(','));
+    MW.replaceLine(line, next, '调整视频超级键');
     return true;
   }
   MW.setVideoParams = setVideoParams;
@@ -748,9 +754,9 @@
     MW.replaceLine(line,next,dice?'调整检定':'调整血量');
   }
   function contentHTML(line, raw, p, seg, diag) {
-    if(p.cmd==='compose')return `<div class="insp-sec"><b>${esc(p.body.split('|')[0])}</b><div class="form-note">演出模板 · ${Number(p.body.split('|')[1])||0} 帧。图层和动作随剧本保存。</div><p>${esc(MW.SceneEngine.describe(raw))}</p><button class="btn primary" data-act="compose">编辑图层和关键帧</button></div>`;
+    if(p.cmd==='compose'){const c=MW.ShowSyntax?.composeInfo(raw);return `<div class="insp-sec"><b>${esc(c?.name||'')}</b><div class="form-note">演出模板 · ${c?.frames||0} 帧。图层和动作随剧本保存。</div><p>${esc(MW.SceneEngine.describe(raw))}</p><button class="btn primary" data-act="compose">编辑图层和关键帧</button></div>`;}
     const video=MW.S.tl?.cues.find(c=>c.kind==='video' && c.line===line);
-    if(video && p.cmd==='video') return videoHTML(video,raw);
+    if(video) return videoHTML(video,raw);
     if (p.type === 'dialog') {
       const first = p.speakers[0] || {};
       const info = MW.charInfo(first.name, first.subtype) || {};
@@ -833,11 +839,12 @@
         <div class="form-note">${(Number(p.body) / (MW.S.tl.fps || 30)).toFixed(2)} 秒</div></div>`;
     }
     if (p.type==='dice'||p.type==='hitpoint')return replayEditor(line,raw,p);
-    if (p.type === 'fx') {
-      const title = { fx: '特效', camera: '镜头', weather: '天气', prop: '道具', title: '标题' }[p.kind] || p.kind;
-      return `<div class="insp-sec"><div class="insp-sec-head"><span class="t">${title}</span><span class="tiny">摸工坊扩展</span></div>
-        <div class="field"><label>参数</label><input class="input mono" value="${esc(MW.CommandZh.body(p.kind,p.body))}" data-raw-body="extension"></div>
-        <div class="form-note">写法：<span class="mono">${esc(MW.CommandZh.body('camera','push=1.15,shake=4'))}</span> 或 <span class="mono">${esc(MW.CommandZh.body('weather','rain=heavy'))}</span>。导出兼容剧本时，这一行会转成注释。</div></div>`;
+    if (p.type === 'fx' && p.action) {
+      const S = MW.ShowSyntax, def = S?.find(p.action);
+      const title = def ? (S.displayName(def, 'zh-CN') || def.name) : '特效';
+      return `<div class="insp-sec"><div class="insp-sec-head"><span class="t">${esc(title)}</span><span class="tiny">统一特效动作</span></div>
+        <div class="field"><label>整行指令（可继续 Tab 补全）</label><input class="input mono" value="${esc(MW.CommandZh.show(raw))}" data-raw-body="showline"></div>
+        <div class="form-note">写法：<span class="mono">${esc(MW.CommandZh.show('<fx:fx.shake>:time=(0,24),strength=(16,16),dir=xy'))}</span>。参数写成 键=值 / 键=(起始,结束)。</div></div>`;
     }
     if (p.type === 'comment') {
       return `<div class="insp-sec"><div class="insp-sec-head"><span class="t">注释</span></div>
@@ -875,6 +882,7 @@
     const presets = (MW.S.catalog && MW.S.catalog.presets) || [];
     const fxRow = (f, i) => `<div class="fx-item"><span class="fx-ico"><svg><use href="#i-${fxIcon(f.kind)}"/></svg></span>
       <span class="fx-name">${esc(fxName(f.kind))}</span>
+      ${f.kind === 'flash' ? `<input class="input fx-color" type="text" value="${esc(/^#([0-9a-f]{3,8})$/i.test(f.color || '') ? f.color : '#fff8ea')}" data-fx-color="${i}" maxlength="24" title="闪白颜色代码，例如 #fff8ea 或 #ff0000" aria-label="闪白颜色代码" style="width:76px;height:24px;padding:0 4px;font-size:11px">` : ''}
       <input type="range" min="0" max="${f.kind === 'shake' ? 24 : 1.6}" step="${f.kind === 'shake' ? 1 : 0.05}" value="${f.amount}" data-fx-index="${i}" data-fx-kind="${esc(f.kind)}">
       <span class="fx-amt">${Number(f.amount).toFixed(2)}</span>
       <button class="icon-btn" data-act="remove-fx" data-index="${i}"><svg><use href="#i-close"/></svg></button></div>`;
@@ -1111,6 +1119,20 @@
       upsertFx(line, k, amount);
       return;
     }
+    if (el.dataset.fxColor != null) {
+      const fxs = [...(MW.getOv(line).fx || [])];
+      const idx = Number(el.dataset.fxColor), value = el.value.trim();
+      if (!fxs[idx]) return;
+      if (!/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value) && !/^(?:rgb|rgba|hsl|hsla)\([^)]*\)$/i.test(value) && !/^[a-z]+$/i.test(value)) {
+        MW.toast('请填写颜色代码，例如 #fff8ea 或 #ff0000', 'warn');
+        renderInspector();
+        return;
+      }
+      fxs[idx].color = value;
+      MW.setOv(line, { fx: fxs }, { label: '改闪白颜色' });
+      markDone('fx');
+      return;
+    }
     if (el.dataset.fxIndex != null) {
       const fxs = [...(MW.getOv(line).fx || [])];
       const idx = Number(el.dataset.fxIndex);
@@ -1245,6 +1267,8 @@
       } else if (kind === 'extension') {
         const m = raw.match(/^<(\w+)>:/);
         next = m ? MW.CommandZh.read(`<${m[1]}>:${el.value}`) : raw;
+      } else if (kind === 'showline') {
+        next = MW.CommandZh.read(el.value);
       } else if (kind === 'animation') {
         const m = raw.match(/^<animation>(<[^>]+>)?:/);
         next = `<animation>${m && m[1] ? m[1] : ''}:${el.value}`;

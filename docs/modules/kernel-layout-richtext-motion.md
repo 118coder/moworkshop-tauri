@@ -40,7 +40,7 @@
 4. **富文本输出协议**：`TextSpan`/`richText` 输出包含文本与 `bold/italic/underline/strike/fg/bg/fs/icon` 等字段；前端 `core.js` 的 `parseRich`/`richHTML` 与舞台绘制消费同一语义；`rules.rs::richText` 先去除行内事件并处理图标字形。新增标签必须同步 `richtext.rs`、`core.js`、`stage.js`、`contract_review.py`。**未知方括号原文保留**：`parse_rich_with_glyphs` 只有 `[内容]` 命中图标字形映射表时才替换为图标，像 `[xxx,xxx]` 这类普通方括号文本按原样输出，避免 AVG/剧本编辑时显示空白（测试 `unknown_square_bracket_text_is_not_swallowed_by_glyph_map`）。
 5. **运动序列对齐回声**：`motion.rs` 的关键字组合语义严格对齐 `Motion.py`（alpha/motion/direction/scale/cut）；`formulas.rs` 与 `Formulas.py` 对齐；修改默认值或边界（如 dur=0、越界 clamp）要更新 Rust 单测与 parity 用例。
 6. **演出目录唯一来源**：效果有哪些、分组、参数、默认值、剧本行生成/解析、占帧/是否等待都在 `perf.rs`；前端 `perf-stage.js` 只读 `/api/perf/catalog`、`/api/perf/render`、`/api/perf/parse`，不自己写死效果清单（`perf.rs` 文件头与 `perf-stage.js` 文件头）。
-7. **演出模板 v1**：`<compose>:名称|帧数|JSON` 的编解码/求值由 `scene-engine.js` + `rules.rs` 负责；未知字段必须原样保留；版本不符/未知效果给诊断；帧坐标整数、区间左闭右开；分组/容器关系有环检测（`validateGroups`）；翻转轨道 x/y 独立且按时间离散切换。
+7. **演出模板 v1**：`<compose>:name=名称,time=(0,帧数),data={JSON}` 的编解码/求值由 `scene-engine.js` + `rules.rs` 负责；未知字段必须原样保留；版本不符/未知效果给诊断；帧坐标整数、区间左闭右开；分组/容器关系有环检测（`validateGroups`）；翻转轨道 x/y 独立且按时间离散切换。
 8. **文字样式真值**：`rules.rs::textStyle` 的 `strokeWidth`、`strokeColor`、`dx/dy`、`projection` 由 Rust 统一计算；前端 `stage.js`/`echo-normal.js` 不得各自重算偏移（`contract_review.py` 契约 1/2 等）。
 9. **互动演出状态**：`interactive.rs` 仅在对话/互动指令影响下更新精灵状态（入场/退场/激活/弱化/中途切换），不修改原文；前端 `frame-layout.js` 的 `ivState`/`motion` 必须按同一帧与开关顺序渲染。
 

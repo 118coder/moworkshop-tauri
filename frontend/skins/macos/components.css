@@ -368,4 +368,20 @@ body[data-mode="avg"] #avgBlocks .avg-tab.active {
   .topbar #mcpBtn,
   .topbar .top-actions .sep { display: none; }
 }
+
+/* 角色差分列表对齐回声工坊：列表行 + 绿色标题条（覆盖通用卡片头样式） */
+#echoNormal .en-diff-card .en-diff-head,
+#echoNormal .en-diff-card.sel .en-diff-head {
+  background: var(--kind-logic, #51b858);
+  color: #fff;
+}
+#echoNormal .en-diff-card .en-card-title,
+#echoNormal .en-diff-card.sel .en-card-title { color: #fff; }
+#echoNormal .en-diff-card.sel {
+  background: var(--bg-surface);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+#echoNormal .en-diff-card:hover { transform: none; }
+#echoNormal .en-group-head { border-bottom: 0; }
+#echoNormal .en-group-headbar { border-bottom-color: var(--accent); }
 }

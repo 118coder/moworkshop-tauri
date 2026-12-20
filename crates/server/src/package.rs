@@ -41,8 +41,11 @@ fn file_like(s: &str) -> bool {
                             | "ogg"
                             | "wav"
                             | "m4a"
+                            | "m4b"
                             | "flac"
                             | "aac"
+                            | "aiff"
+                            | "aif"
                             | "ttf"
                             | "otf"
                             | "ttc"
@@ -95,7 +98,7 @@ fn portable_key(src: &str, i: usize) -> String {
         .to_string_lossy()
         .to_ascii_lowercase();
     let group = match ext.as_str() {
-        "mp3" | "ogg" | "wav" | "m4a" | "flac" | "aac" | "opus" | "wma" => "声音",
+        "mp3" | "ogg" | "wav" | "m4a" | "m4b" | "flac" | "aac" | "opus" | "wma" | "aiff" | "aif" => "声音",
         "ttf" | "otf" | "ttc" | "woff" | "woff2" => "字体",
         "mp4" | "mkv" | "webm" | "mov" | "avi" | "ogv" | "m4v" => "视频",
         _ => "图片",

@@ -5,17 +5,43 @@ use super::parse::{class, parse_any, raw_frames, Class, Perf};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-/// 无外部模板库依赖：一行即一个实例。路径与文字可包含竖线。
-pub fn composition(body: &str) -> Option<(&str, u64, &str)> {
-    let mut parts = body.splitn(3, '|');
-    let title = parts.next()?.trim();
-    let frames = parts.next()?.parse::<u64>().ok()?;
-    let data = parts.next()?;
-    if title.is_empty() || !(1..=144000).contains(&frames) || data.len() > 2_000_000 {
+/// 演出模板新语法：`name=夜雨,time=(0,120),data={...}`。
+pub fn composition(body: &str) -> Option<(String, u64, String)> {
+    let tokens = super::show::split_top(body.trim(), &[',', '，']);
+    let mut name: Option<String> = None;
+    let mut frames: Option<u64> = None;
+    let mut data: Option<String> = None;
+    for tok in tokens {
+        if tok.is_empty() {
+            continue;
+        }
+        let (key, raw) = super::show::split_eq(&tok)?;
+        match key.trim() {
+            "name" => name = Some(super::show::decode_value(raw)),
+            "time" => {
+                let tuple = super::show::parse_tuple(raw)?;
+                if tuple.len() != 2 {
+                    return None;
+                }
+                let start = tuple[0].trim().parse::<u64>().ok()?;
+                let end = tuple[1].trim().parse::<u64>().ok()?;
+                if start != 0 || end == 0 || end > 144000 {
+                    return None;
+                }
+                frames = Some(end);
+            }
+            "data" => data = Some(raw.trim().to_string()),
+            _ => return None,
+        }
+    }
+    let name = name?;
+    let frames = frames?;
+    let data = data?;
+    if name.is_empty() || !(1..=144000).contains(&frames) || data.len() > 2_000_000 {
         return None;
     }
-    crate::rules::decode(&format!("<compose>:{body}")).ok()?;
-    Some((title, frames, data))
+    crate::rules::decode(&format!("<compose>:{}", body.trim())).ok()?;
+    Some((name, frames, data))
 }
 
 // ============================================================================
@@ -23,7 +49,7 @@ pub fn composition(body: &str) -> Option<(&str, u64, &str)> {
 // ============================================================================
 
 /// 效果 + 参数 → 一行剧本。和默认值相同的参数不写进行剧本，结果稳定（按键名排序）。
-pub fn render_line(id: &str, params: &BTreeMap<String, String>) -> Result<String, String> {
+pub(super) fn render_internal_line(id: &str, params: &BTreeMap<String, String>) -> Result<String, String> {
     let def = find(id).ok_or_else(|| format!("效果目录里没有「{}」", id))?;
     let fields: Vec<&ParamDef> = def.macro_params.iter().chain(def.params.iter()).collect();
     let default_of = |k: &str| {
@@ -40,8 +66,11 @@ pub fn render_line(id: &str, params: &BTreeMap<String, String>) -> Result<String
             if v.is_empty() || skip.contains(&k.as_str()) {
                 continue;
             }
-            let known =
-                fields.iter().any(|p| p.key == *k) || matches!(k.as_str(), "at" | "hold" | "track");
+            let base = k.strip_suffix("To").unwrap_or(k);
+            let known = fields.iter().any(|p| p.key == *k)
+                || fields.iter().any(|p| p.key == base)
+                || matches!(k.as_str(), "at" | "hold" | "track")
+                || (def.id == "fx.shake" && k == "target");
             if !known {
                 continue;
             }
@@ -119,9 +148,61 @@ pub fn render_line(id: &str, params: &BTreeMap<String, String>) -> Result<String
     Ok(line)
 }
 
+/// 效果 + 参数 → 统一新语法行（Demo 版唯一对外写法）。
+pub fn render_line(id: &str, params: &BTreeMap<String, String>) -> Result<String, String> {
+    let def = find(id).ok_or_else(|| format!("效果目录里没有「{}」", id))?;
+    match def.tag.as_str() {
+        "at" => render_at_line(params),
+        "perf" => render_internal_line(id, params),
+        _ => super::show::render_show(id, params),
+    }
+}
+
+fn render_at_line(params: &BTreeMap<String, String>) -> Result<String, String> {
+    let num = |k: &str| {
+        params
+            .get(k)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .and_then(|s| s.parse::<f64>().ok())
+    };
+    let start = num("at").map(|v| v.max(0.0).round() as u64);
+    let hold = num("hold").map(|v| v.max(1.0).round() as u64);
+    let track = num("track").map(|v| v.max(0.0).round() as u64);
+    let mut parts: Vec<String> = vec![];
+    if let Some(s) = start {
+        parts.push(format!("time=({},{})", s, s + hold.unwrap_or(0)));
+    } else if let Some(h) = hold {
+        parts.push(format!("duration={}", h));
+    }
+    if let Some(t) = track {
+        parts.push(format!("track={}", t));
+    }
+    if parts.is_empty() {
+        return Err("定时指令至少要写时间、时长或轨道中的一项".into());
+    }
+    Ok(format!("<at>:{}", parts.join(",")))
+}
+
 /// 一行剧本 → 效果 + 参数（检查器用）。不是演出指令就返回 None。
 fn split_perf_line(text: &str) -> Option<(String, String)> {
-    let t = text.trim();
+    let original = text.trim();
+    let expanded;
+    let from_show = crate::perf::expand_show_line(original).is_some();
+    let t = if let Some(res) = crate::perf::expand_show_line(original) {
+        expanded = res.ok()?;
+        expanded.trim()
+    } else {
+        if original.starts_with("<fx:") || original.starts_with("<fx>:")
+            || ["camera", "particle", "curtain", "transition", "act", "title", "video", "weather", "prop"]
+                .iter()
+                .any(|tag| original.starts_with(&format!("<{}>:", tag)))
+        {
+            return None;
+        }
+        original
+    };
+    let _ = from_show;
     if !t.starts_with('<') {
         return None;
     }
@@ -147,7 +228,8 @@ fn split_perf_line(text: &str) -> Option<(String, String)> {
             return Some(("fx".to_string(), combined));
         }
     }
-    Some((head.trim().to_string(), body.to_string()))
+    let tag = head.trim().to_string();
+    Some((tag, body.to_string()))
 }
 
 pub fn parse_line(text: &str) -> Option<Value> {
@@ -155,6 +237,18 @@ pub fn parse_line(text: &str) -> Option<Value> {
     let (tag, body) = split_perf_line(t)?;
     if !is_perf_tag(&tag) {
         return None;
+    }
+    if tag == "at" {
+        let a = crate::perf::parse_at_checked(&body).ok()?;
+        let mut params: BTreeMap<String, String> = BTreeMap::new();
+        if let Some(v) = a.start { params.insert("at".into(), v.to_string()); }
+        if let Some(v) = a.hold { params.insert("hold".into(), v.to_string()); }
+        if let Some(v) = a.track { params.insert("track".into(), v.to_string()); }
+        return Some(json!({
+            "tag": tag, "kind": "", "legacy": false,
+            "id": "flow.at", "name": "定时", "params": params,
+            "frames": 0, "advance": false,
+        }));
     }
     let perf = parse_any(&tag, &body);
     let def = match tag.as_str() {
@@ -209,6 +303,9 @@ pub fn parse_line(text: &str) -> Option<Value> {
 pub fn line_timing(text: &str) -> Option<(u64, bool)> {
     let (tag, body) = split_perf_line(text)?;
     if !is_perf_tag(&tag) {
+        return None;
+    }
+    if tag == "at" && crate::perf::parse_at_checked(&body).is_err() {
         return None;
     }
     Some(line_timing_parts(&tag, &body, &parse_any(&tag, &body)))

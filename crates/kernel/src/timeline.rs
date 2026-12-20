@@ -241,7 +241,11 @@ fn build_dialog_audio_events(
             || lower.ends_with(".m4a")
             || lower.ends_with(".flac")
             || lower.ends_with(".aac")
-            || lower.ends_with(".opus");
+            || lower.ends_with(".opus")
+            || lower.ends_with(".wma")
+            || lower.ends_with(".aiff")
+            || lower.ends_with(".aif")
+            || lower.ends_with(".m4b");
         let kind = if is_media {
             "se"
         } else if looks_path {

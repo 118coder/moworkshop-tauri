@@ -205,7 +205,7 @@
 
   /**
    * 时长写回计划（纯声明式，不操作 DOM/不写稿）：
-   *   - video：时长写在 <video> 行的 dur= 参数（scriptEdit.param = 'dur'）。
+   *   - video：时长写在 <fx:video.*> 行的 time=(0,帧数) 里（scriptEdit.param = 'dur'）。
    *   - cast / bubble：放置行可用覆盖层 duration，或前一行 <at>:hold；两者内核都认（hold 优先）。
    *   - bg / bgm：指令行默认占 0 帧，视觉/听觉持续到下一次切换；要固定时长需有切点/转场（requiresSceneCut）。
    *   - sfx：附着在台词尾部 {name}，时长由音频决定，不写时长元数据。
@@ -243,7 +243,7 @@
         ...base,
         mode: 'video-dur',
         scriptEdit: { param: 'dur', value: f, line: lineNo },
-        note: '视频时长写进 <video> 行的 dur= 参数；可替换已有 dur= 或追加 ,dur=帧数。',
+        note: '视频时长写进 <fx:video.*> 行的 time=(开始,结束)；可替换时间元组或追加 time=。',
       };
     }
     if (p.kind === 'cast' || p.kind === 'bubble') {
@@ -251,8 +251,8 @@
         ...base,
         mode: 'line-duration',
         overridePatch: { duration: f },
-        atLine: `<at>:hold=${f}`,
-        note: '立绘/气泡放置行本身占 1 帧，可用覆盖层 duration 或前一行 <at>:hold 写时长（内核 hold 优先）。',
+        atLine: `<at>:duration=${f}`,
+        note: '立绘/气泡放置行本身占 1 帧，可用覆盖层 duration 或前一行 <at>:duration=时长 写时长（内核时长优先）。',
       };
     }
     if (p.kind === 'bg') {
@@ -260,7 +260,7 @@
         ...base,
         mode: 'scene-span',
         requiresSceneCut: true,
-        note: '背景行默认占 0 帧，画面持续到下一次背景切换；固定时长需插入下一张背景/切点；带 <transition> 或有时长的方法时可用前一行 <at>:hold 或覆盖层 duration。',
+        note: '背景行默认占 0 帧，画面持续到下一次背景切换；固定时长需插入下一张背景/切点；带 <fx:trans.*> 转场或有时长的方法时可用前一行 <at>:duration=时长 或覆盖层 duration。',
       };
     }
     if (p.kind === 'bgm') {

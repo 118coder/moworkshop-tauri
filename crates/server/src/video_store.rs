@@ -63,6 +63,12 @@ pub(super) fn is_import(p: &Path) -> bool {
             | "wav"
             | "flac"
             | "m4a"
+            | "m4b"
+            | "aac"
+            | "opus"
+            | "wma"
+            | "aiff"
+            | "aif"
             | "otf"
             | "ttf"
     )
@@ -74,10 +80,13 @@ fn media_signature(ext: &str, sig: &[u8; 12]) -> bool {
         "webp" => sig.starts_with(b"RIFF") && &sig[8..] == b"WEBP",
         "gif" => sig.starts_with(b"GIF87a") || sig.starts_with(b"GIF89a"),
         "wav" => sig.starts_with(b"RIFF") && &sig[8..] == b"WAVE",
-        "ogg" => sig.starts_with(b"OggS"),
+        "ogg" | "opus" => sig.starts_with(b"OggS"),
         "flac" => sig.starts_with(b"fLaC"),
         "mp3" => sig.starts_with(b"ID3") || (sig[0] == 255 && sig[1] & 224 == 224),
-        "m4a" => &sig[4..8] == b"ftyp",
+        "aac" => sig.starts_with(b"ID3") || (sig[0] == 255 && sig[1] & 0xF6 == 0xF0) || &sig[4..8] == b"ftyp",
+        "m4a" | "m4b" => &sig[4..8] == b"ftyp",
+        "wma" => sig.starts_with(&[0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11, 0xA6, 0xD9, 0x00, 0xAA]),
+        "aiff" | "aif" => sig.starts_with(b"FORM") && (&sig[8..12] == b"AIFF" || &sig[8..12] == b"AIFC"),
         "otf" | "ttf" => sig.starts_with(b"OTTO") || sig.starts_with(&[0, 1, 0, 0]),
         _ => false,
     }

@@ -409,8 +409,8 @@ pub enum StatementKind {
     Wait {
         frames: u64,
     },
-    /// 摸工坊扩展：<fx> / <camera> / <weather> / <prop> / <title>，
-    /// 以及演出扩展 <particle> / <curtain> / <transition> / <act> / <video> / <at> / <perf>
+    /// 摸工坊统一特效动作解析后展开出的内部扩展标签（fx / camera / particle / video 等），
+    /// 以及 at / perf / compose / interactive；对外脚本只写统一新语法。
     Extension {
         name: String,
         body: String,

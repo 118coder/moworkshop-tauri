@@ -36,16 +36,12 @@ static_re!(
 );
 static_re!(re_float, r"^-?\d+(?:\.\d+)?$");
 static_re!(
-    re_extension,
-    r"^<(fx|camera|weather|prop|title|particle|curtain|transition|act|video|at|perf|compose|interactive)>:(.+)$"
-);
-static_re!(
     re_interactive_cmd,
     r"^<interactive:([A-Za-z][A-Za-z0-9_-]*)(?::([A-Za-z][A-Za-z0-9_-]*))?>(?::(.*))?$"
 );
 static_re!(
-    re_fx_scoped,
-    r"^<fx:([A-Za-z][A-Za-z0-9_-]*)(?:[=＝]([^<>:：]+))?>:(.+)$"
+    re_show,
+    r"^<fx:([A-Za-z0-9_]+\.[A-Za-z0-9_.-]+)(?:[=＝]([^<>:：]+))?>:(.*)$"
 );
 
 /// 解析 `<method>` 或 `<method=30>`。兼容 `default` 写法。
@@ -385,15 +381,23 @@ pub fn parse_rgl_with_diags(text: &str) -> (Vec<Statement>, Diagnostics) {
 // 声音标签仅在角色头中有意义。正文、文字效果、星标及媒体路径原样保留。
 // 声音计划读原稿。这里只抽取排版所需的行，不能把音效当成视觉 method。
 pub(crate) fn sound_header(line: &str) -> Option<String> {
-    static_re!(directive, r"^<(?:全局\s*[:：]\s*(?:音效魔术|节奏音)\s*[=＝]|音效预设\s*[:：])[^<>]+>$");
+    static_re!(directive, r"^<(?:全局\s*[:：]\s*(?:音效魔术|节奏音)\s*[=＝]|音效预设\s*[:：]|(?i:global)\s*[:：]\s*(?i:soundmagic|beat)\s*[=＝]|(?i:soundpreset)\s*[:：])[^<>]+>$");
     static_re!(head, r"^(\[[^\]]+\])((?:<[^<>]+>)*)\\?[:：]");
-    static_re!(sound, r"<(?:音效魔术|节奏音)\s*[=＝][^<>]+>");
+    static_re!(sound, r"<(?:音效魔术|节奏音|(?i:soundmagic)|(?i:beat))\s*[=＝][^<>]+>");
     let t = line.trim();
     if t.starts_with('<') && directive().is_match(t) {
         return Some(format!("# {t}"));
     }
-    if !t.starts_with('[') || !t.contains("音效魔术") && !t.contains("节奏音")
-        && !t.contains('：') && !t.contains("\\:") {
+    let lower = t.to_ascii_lowercase();
+    if !t.starts_with('[')
+        || !t.contains("音效魔术")
+            && !t.contains("节奏音")
+            && !lower.contains("soundmagic")
+            && !lower.contains("soundpreset")
+            && !lower.contains("beat")
+            && !t.contains('：')
+            && !t.contains("\\:")
+    {
         return None;
     }
     let caps = head().captures(t)?;
@@ -559,31 +563,44 @@ fn parse_line(t: &str, diag: &mut Diagnostics, line: usize) -> EfResult<Statemen
             body,
         });
     }
-    // 带目标的特效：<fx:shake=background>:strength=16,dur=24（只震背景）。
-    // 内部统一写成 fx 的 target 参数，后续排期/渲染与普通 <fx>:shake 走同一条管线。
-    if let Some(c) = re_fx_scoped().captures(t) {
-        let kind = c.get(1).unwrap().as_str().trim();
-        let mut body = kind.to_string();
-        if let Some(scope) = c.get(2).map(|m| m.as_str().trim()).filter(|s| !s.is_empty()) {
-            body.push_str(",target=");
-            body.push_str(scope);
-        }
-        let rest = c.get(3).map(|m| m.as_str().trim()).unwrap_or("");
-        if !rest.is_empty() {
-            body.push(',');
-            body.push_str(rest);
-        }
+    // 统一动作语法：<fx:fx.flash=background>:(0,24),(0.9,0.9),color=#fff8ea
+    // 动作编号来自效果目录（如 fx.flash / camera.push / particle.snow_m），展开成旧扩展行。
+    if let Some(c) = re_show().captures(t) {
+        let action = c.get(1).unwrap().as_str().trim();
+        let target = c.get(2).map(|m| m.as_str().trim()).filter(|s| !s.is_empty());
+        let body = c.get(3).map(|m| m.as_str()).unwrap_or("");
+        let (name, body) = crate::perf::expand_show(action, target, body)
+            .map_err(|msg| EfError::new("E_SHOW", msg).at(line))?;
+        return Ok(StatementKind::Extension { name, body });
+    }
+    // 定时命名语法：<at>:time=(30,70),track=1（Demo 只接受这一种写法）。
+    if let Some(rest) = t.strip_prefix("<at>:") {
+        crate::perf::parse_at_checked(rest)
+            .map_err(|msg| EfError::new("E_AT", msg).at(line))?;
         return Ok(StatementKind::Extension {
-            name: "fx".to_string(),
-            body,
+            name: "at".to_string(),
+            body: rest.trim().to_string(),
         });
     }
-    // 摸工坊扩展命令：<fx> / <camera> / <weather> / <prop> / <title>
-    // 以及演出扩展：<particle> / <curtain> / <transition> / <act> / <video> / <at> / <perf>（见 perf.rs）
-    if let Some(c) = re_extension().captures(t) {
+    // 演出模板：<compose>:name=夜雨,time=(0,120),data={...}（Demo 只接受新命名格式）。
+    if let Some(rest) = t.strip_prefix("<compose>:") {
+        if crate::perf::composition(rest.trim()).is_none() {
+            return Err(EfError::new(
+                "E_COMPOSE",
+                "演出模板格式不正确，应写成 <compose>:name=名称,time=(0,帧数),data={...}",
+            )
+            .at(line));
+        }
         return Ok(StatementKind::Extension {
-            name: c.get(1).unwrap().as_str().to_string(),
-            body: c.get(2).unwrap().as_str().trim().to_string(),
+            name: "compose".to_string(),
+            body: rest.trim().to_string(),
+        });
+    }
+    // 演出段：<perf>:start/end/stop,...（保持新阅读写法；旧扩展标签已移除）。
+    if let Some(rest) = t.strip_prefix("<perf>:") {
+        return Ok(StatementKind::Extension {
+            name: "perf".to_string(),
+            body: rest.trim().to_string(),
         });
     }
     // <set|move|table:...>
@@ -693,6 +710,19 @@ mod tests {
         assert!(matches!(&stmts[4].kind, StatementKind::Dialog {text, ..} if text == "正文<音效魔术=机器人>在此"));
         let log = crate::rgpj::log_struct(text).unwrap();
         assert!(log["2"]["content"].as_str().unwrap().contains(&stmts[2].raw));
+    }
+
+    #[test]
+    fn english_sound_headers_keep_dialogue_and_line_numbers() {
+        let text = "<soundpreset:nightwatch=机器人 mix=80>\n<global:soundmagic=nightwatch>\n[小明]<soundmagic=机器人><cross=3><beat=森林语 every=3 mode=replace>:你好<w2w=2>{'@/试音.wav';*2}\n[小青]\\:照常\n[甲]:正文<beat=森林语>在此";
+        let stmts = parse_rgl(text).unwrap();
+        assert_eq!(stmts.len(), 5);
+        assert_eq!(stmts[2].line, 3);
+        let plain = parse_rgl("[小明]<cross=3>:你好<w2w=2>{'@/试音.wav';*2}").unwrap();
+        assert_eq!(stmts[2].kind, plain[0].kind);
+        assert_eq!(stmts[2].echo, plain[0].echo);
+        assert_eq!(stmts[3].kind, parse_rgl("[小青]:照常").unwrap()[0].kind);
+        assert!(matches!(&stmts[4].kind, StatementKind::Dialog {text, ..} if text == "正文<beat=森林语>在此"));
     }
 
     #[test]
@@ -846,9 +876,8 @@ mod tests {
                 other => panic!("{line} 应为 interactive 扩展，实际 {other:?}"),
             }
         }
-        // 旧写法继续兼容
-        let old = parse_script_line("<interactive>:mode=host,host=甲", 1, &mut Diagnostics::default());
-        assert!(matches!(old.kind, StatementKind::Extension { ref name, ref body } if name == "interactive" && body == "mode=host,host=甲"));
+        // 旧的无子命令写法已移除
+        assert!(crate::syntax::parse_rgl("<interactive>:mode=host,host=甲").is_err());
     }
 
 }

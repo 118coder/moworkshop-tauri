@@ -6,7 +6,7 @@
 
 核心流程（`crates/kernel/src/timeline.rs` 文件头）：
 
-1. **排时间（`plan`）**：给每条剧本指令计算起点、时长、轨道。普通指令顺序排时间；粒子、背景视频、立绘小动作等叠加效果不占主线时间；`<at>:N` 相对前一条占用时间的指令延迟；`<perf>:start` … `<perf>:end` 演出段内指令可并行排期。
+1. **排时间（`plan`）**：给每条剧本指令计算起点、时长、轨道。普通指令顺序排时间；粒子、背景视频、立绘小动作等叠加效果不占主线时间；`<at>:time=(偏移,结束),track=轨道` 相对前一条占用时间的指令延迟（旧位置参数已移除）；`<perf>:start` … `<perf>:end` 演出段内指令可并行排期。
 2. **扫描（`Sweep`）**：按时间顺序执行指令，在时间边界切出 `Segment`，每段带「这一刻的完整画面」；有过程的效果（镜头补间、幕布、粒子、转场等）记入 `Cue`（演出事件）。
 3. **收尾**：`assign_scene_layers` 写入逐槽位 `layer`；`validate` 做基本校验。
 
@@ -51,7 +51,7 @@
   - 对话气泡 → `Bb`，`<bubble>` 常驻气泡 → `BbS1` … `BbS8`。
   前端 `MW.EchoOrder` 直接消费 `layer`，旧编译产物才回退 `persistent`/`slot`。
 - **角色上限**：一行对话最多 10 个角色（`MAX_DYNAMIC_CHARACTERS = 10`，槽位 `Am1`…`Am10`）；超过 10 个由 `syntax.rs` 报 `E_CHAR_MAX`（原版回声仅 3 个并报 `2muchChara`，摸工坊扩展至 10 且不会把超出 3 人的角色偷换成常驻立绘）。常驻立绘第 9 个、常驻气泡第 9 个会被拒绝；对应测试见 `features/timeline/tests.rs` 的 `ten_characters_and_eight_persistent_slots_extend_without_promoting`、`ninth_persistent_animation_and_bubble_are_rejected`。
-- **显式时长占位**：`<background>` / `<BGM>` 默认 0 帧并持续到下一次切换；若时间轴写入显式 `<at>:hold=N` 或行覆盖 `duration=N`，`stmt_frames` 允许它们占 N 帧（便于拖入/裁剪成 3 秒片段），其它 0 帧控制行仍保持 0；测试 `explicit_hold_gives_background_and_music_a_timed_clip`。
+- **显式时长占位**：`<background>` / `<BGM>` 默认 0 帧并持续到下一次切换；若时间轴写入显式 `<at>:duration=N` / `<at>:time=(开始,结束)` 或行覆盖 `duration=N`，`stmt_frames` 允许它们占 N 帧（便于拖入/裁剪成 3 秒片段），其它 0 帧控制行仍保持 0；测试 `explicit_hold_gives_background_and_music_a_timed_clip`。
 - **常驻立绘替换（对齐回声）**：`dispatch.rs` 的 `PlaceKind::Animation` 解析放置分组 `(众人合照,常驻立绘层)` 的成员后，后续放置同名层或与任意旧槽位成员重叠时，先清掉旧槽位里被移出/重叠的成员再复用槽位；因此先 `(众人合照,常驻立绘层)` 再 `(常驻立绘层)` 只剩 `常驻立绘层`，不再残留 `众人合照`（测试 `replacing_group_persistent_animation_drops_removed_members`）。
 - **聊天窗历史**：`ChatWindow` 按母窗保存消息历史，`ChatHistory` 是 `chatWindows` 下标快照；`<bubble>:母窗(...)` 追加、`<clear>` 清空、无效子键报 `W_CHAT_KEY`/`E_CHAT_KEY`；`message` 含 `startFrame/effect/effectFrames` 以支持任意帧复现。
 - **效果不占时间但记 Cue**：粒子/天气/小动作/背景视频等叠加项在 `plan` 中标记 `advances=false` 或独立排期，`Sweep` 记录起止帧供前端每帧查当前段 `cues`。

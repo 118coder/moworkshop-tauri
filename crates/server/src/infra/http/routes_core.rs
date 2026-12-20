@@ -30,9 +30,13 @@ pub(crate) fn handle(
                 {
                     return Err("版本冲突：素材或剧本已修改，请重新检测".into());
                 }
-                let root = app.current_root.lock().unwrap().clone();
                 if let Some(src) = req["source"].as_str().filter(|s| !s.is_empty()) {
-                    if Path::new(src).parent().and_then(canonical) != root {
+                    let Some(parent) = Path::new(src).parent().and_then(canonical) else {
+                        return Err("版本冲突：请先重开当前工程".into());
+                    };
+                    // 打开 .rgpj 后保存为 projects/.emprojects，切集读取会把 current_root 指到
+                    // projects；原工程目录仍在已登记的素材根里，素材找回仍然可用。
+                    if !media_roots(app).contains(&parent) {
                         return Err("版本冲突：请先重开当前工程".into());
                     }
                 }

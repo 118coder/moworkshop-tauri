@@ -1,26 +1,24 @@
 //! 演出效果：效果目录、剧本行的解析与生成、编译进时间轴。
 //!
-//! 这里是演出效果的唯一事实来源——有哪些效果、各自有哪些参数、默认值是多少、
-//! 剧本里怎么写、编译后在时间轴上占多久，全都只在解决这个问题的地方定义一次。
-//! 前端的演出台只读目录来画面板，舞台只按编译结果来画，不含任何效果逻辑。
+//! Demo 版对外统一语法（详见 `docs/原生指令统一语法.md`）：
 //!
-//! 剧本里的演出指令都是扩展行 `<标签>:种类,键=值,键=值`（分隔符 `,` 和 `|` 等价）：
+//! | 写法 | 说明 |
+//! |---|---|
+//! | `<fx:camera.push>:time=(0,30),amount=(1.2,1.2)` | 镜头动作（推拉摇移/聚焦/复位） |
+//! | `<fx:fx.flash>:time=(0,24),amount=(0.9,0.9),color=#fff8ea` | 滤镜、氛围、瞬时特效 |
+//! | `<fx:particle.snow_m>:time=(0,120),amount=(80,80)` | 粒子；`<fx:particle.stop>:` 停止 |
+//! | `<fx:curtain.close>:time=(0,24),mode=full` | 幕布 |
+//! | `<fx:trans.iris>:time=(0,30)` | 下一次换背景的转场 |
+//! | `<fx:act.jump>:time=(0,24)` | 立绘小动作与情绪符号 |
+//! | `<fx:video.play>:time=(0,150),src=...` | 视频（整屏/背景/画中画） |
+//! | `<fx:text.title>:time=(0,90),text=...` | 标题与浮动文字 |
+//! | `<fx:weather.rain>:amount=(0.35,0.35)` / `<fx:prop.show>:name=...` | 天气与道具动作 |
+//! | `<compose>:name=名称,time=(0,帧数),data={JSON}` | 独立演出模板 |
+//! | `<at>:time=(30,70),track=1` | 下一句的开始时间/时长/轨道 |
+//! | `<perf>:start,name=雨夜` … `<perf>:end` | 演出段 |
 //!
-//! | 标签 | 例子 | 作用 |
-//! |---|---|---|
-//! | `<camera>` | `<camera>:push,amount=1.2,dur=30` | 镜头补间（推近 / 拉远 / 平移 / 聚焦 / 复位） |
-//! | `<fx>` | `<fx>:film`、`<fx>:flash,color=#fff` | 持续滤镜、氛围、瞬时特效 |
-//! | `<particle>` | `<particle>:sakura,amount=80,dur=300` | 粒子；`<particle>:stop` 停止 |
-//! | `<curtain>` | `<curtain>:close,mode=bars,dur=24` | 幕布（合上 / 打开 / 合上再打开） |
-//! | `<transition>` | `<transition>:iris,frames=24` | 下一次换背景用的转场（22 种） |
-//! | `<act>` | `<act>:jump,target=角色,dur=24` | 立绘小动作和情绪符号 |
-//! | `<video>` | `<video>:xxx.mp4,dur=150` | 视频（剧情暂停 / 背景 / 画中画） |
-//! | `<title>` | `<title>:文字|90|anim=pop` | 标题和浮动文字 |
-//! | `<compose>` | `<compose>:名称\|帧数\|图层 JSON` | 自带关键帧、素材引用和预设的独立场景 |
-//! | `<at>` | `<at>:45,hold=90,track=2` | 下一句的开始时间 / 时长 / 轨道 |
-//! | `<perf>` | `<perf>:start,name=雨夜` … `<perf>:end` | 演出段 |
-//!
-//! 最早的 `<camera>:push=1.12`、`<fx>:rain` 这种「键=值」写法继续有效。
+//! 旧 `<fx>/<camera>/<particle>/…` 标签、旧位置参数、旧裸元组和旧模板格式在 Demo 版均已移除；
+//! 内部仍把展开后的 `(tag, body)` 交给原时间轴/舞台管线消费。
 
 // 演出效果能力子模块：保持 `perf.rs` 作为公共入口/控制器，
 // 所有原 `crate::perf::*` 公共路径继续可用。
@@ -34,6 +32,8 @@ mod parse;
 mod mark;
 #[path = "features/perf/render.rs"]
 mod render;
+#[path = "features/perf/show.rs"]
+mod show;
 #[path = "features/perf/apply.rs"]
 mod apply;
 #[path = "features/perf/apply_fx.rs"]
@@ -49,6 +49,7 @@ pub use catalog::{
     builtin_commands, catalog, catalog_json, defaults, find, find_kind, groups, is_perf_tag,
     EffectDef, GroupDef, OptionDef, ParamDef,
 };
-pub use mark::{inline_at, parse_at, parse_perf_mark, AtDirective, PerfMark};
+pub use mark::{inline_at, parse_at, parse_at_checked, parse_perf_mark, AtDirective, PerfMark};
 pub use parse::{class, parse_any, parse_body, raw_frames, Class, Perf};
 pub use render::{composition, line_timing, parse_line, render_line};
+pub use show::{expand_show, expand_show_line, is_show_action};

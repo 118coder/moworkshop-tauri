@@ -6,7 +6,23 @@
   const rule=(op,args)=>MW.Rules.call(op,args);
   const finite=(value,d,lo,hi)=>rule('finite',{value,d,lo,hi});
   const frame=(value,n)=>rule('frame',{value,n});
-  const numKey=(t,x=960,y=540,s=100,r=0,o=100,e='平滑')=>({t,x,y,s,r,o,e});
+  // schemaVersion 2：对象/效果（效果本身就是图层）与关键帧都有稳定编号；旧 v1 解码时补齐。
+  let idSeq=0;
+  const newId=prefix=>{
+    try{if(globalThis.crypto?.randomUUID)return prefix+'-'+globalThis.crypto.randomUUID();}catch{}
+    return prefix+'-'+Date.now().toString(36)+'-'+(++idSeq).toString(36);
+  };
+  function seal(doc){
+    if(!doc||typeof doc!=='object')return doc;
+    if(!doc.docId)doc.docId=newId('doc');
+    doc.schemaVersion=2;doc.version=2;
+    for(const l of doc.layers||[]){
+      if(!l.uid)l.uid=newId('layer');
+      if(Array.isArray(l.keys))for(const k of l.keys)if(!k.kid)k.kid=newId('key');
+    }
+    return doc;
+  }
+  const numKey=(t,x=960,y=540,s=100,r=0,o=100,e='平滑')=>({t,x,y,s,r,o,e,kid:newId('key')});
   const sampledPoses=new WeakMap();
   // 保留可编辑的原关键帧对象。只裁传输窗口，不插值、不取整时间、不缓存编辑中的值。
   function keyWindow(keys,t,flip=false){
@@ -35,10 +51,14 @@
     catch(e){if(e.message==='规则请求过大')return null;throw e;}
   }
   function setKey(layer,key){
+    if(!layer.uid)layer.uid=newId('layer');
+    const old=layer.keys.find(k=>k.t===key.t);
+    if(!key.kid)key.kid=old?.kid||newId('key');
     const next=rule('setKey',{layer:{keys:layer.keys},key});
     // Editors retain a reference to the inserted key and then attach parameter values.
     const previous=new Map(layer.keys.map(k=>[k.t,k]));previous.set(key.t,key);
     layer.keys=next.keys.map(k=>Object.assign(previous.get(k.t)||{},k));
+    for(const k of layer.keys)if(!k.kid)k.kid=newId('key');
   }
   const setFlipKey=(layer,t,x,y)=>Object.assign(layer,rule('setFlipKey',{layer:{flipKeys:layer.flipKeys},t,x:x??null,y:y??null}));
   const trimFlipKeys=(layer,a,b)=>Object.assign(layer,rule('trimFlipKeys',{layer:{flip:layer.flip,flipKeys:layer.flipKeys},a,b}));
@@ -49,7 +69,7 @@
   function retime(doc,n){return MW.Rules.apply(doc,rule('retime',{doc,n:clamp(Math.round(n),1,144000)}));}
   // 阵容和未采用的表情仅属于模板，不随剧本实例传出。
   function project(doc){return {...doc,lineups:undefined,layers:doc.layers.filter(l=>MW.Containers.enabled(l,doc)).map(l=>({...l,variants:undefined}))};}
-  const encode=doc=>rule('encode',{doc});
+  const encode=doc=>rule('encode',{doc:seal(doc)});
   const validateGroups=layers=>rule('validateGroups',{layers});
   function duplicate(doc,layer,park=false){
     const ids=new Set([layer.id]);
@@ -58,11 +78,15 @@
     let next=Math.max(0,...doc.layers.map(l=>l.id),...(doc.lineups||[]).flatMap(x=>x.ids));
     const map=new Map([...ids].map(id=>[id,++next]));
     const copies=structuredClone(doc.layers.filter(l=>ids.has(l.id)));
-    for(const c of copies){c.id=map.get(c.id);c.target=map.get(c.target)??c.target;c.parent=map.get(c.parent)??c.parent;}
+    for(const c of copies){
+      c.id=map.get(c.id);c.target=map.get(c.target)??c.target;c.parent=map.get(c.parent)??c.parent;
+      c.uid=newId('layer');
+      for(const k of c.keys||[])k.kid=newId('key');
+    }
     const copy=copies.find(l=>l.id===map.get(layer.id));copy.name+=' 副本';copy.lock=false;copy.off=park;
     doc.layers.splice(doc.layers.indexOf(layer)+1,0,...copies);return copy;
   }
-  const decode=line=>rule('decode',{line});
+  const decode=line=>seal(rule('decode',{line}));
   const size=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;return c.getContext('2d');};
   let scratch,solo,black,player;
   const cache=new WeakMap();
@@ -338,7 +362,10 @@
   function cueDoc(c){
     let doc=cache.get(c);
     if(doc===undefined){
-      try{doc=decode(`<compose>:${c.params.name}|${c.params.frames}|${c.params.data}`);}catch{doc=null;}
+      try{
+        const name=/[,"]/.test(c.params.name)?JSON.stringify(c.params.name):c.params.name;
+        doc=decode(`<compose>:name=${name},time=(0,${c.params.frames}),data=${c.params.data}`);
+      }catch{doc=null;}
       cache.set(c,doc);
     }
     return doc;
@@ -369,5 +396,5 @@
       return parts.join(' · ');
     }catch{return '模板格式异常，请保留原稿';}
   }
-  MW.SceneEngine={retimeRegion,describe,validateGroups,duplicate,flipState,setFlipKey,trimFlipKeys,framePlan,cueDoc,cueTime,project,types,curves,blends,pose,setKey,retime,encode,decode,render,playCue,numKey,frame};
+  MW.SceneEngine={retimeRegion,describe,validateGroups,duplicate,flipState,setFlipKey,trimFlipKeys,framePlan,cueDoc,cueTime,project,types,curves,blends,pose,setKey,retime,encode,decode,render,playCue,numKey,frame,newId,seal};
 })(window.MW);

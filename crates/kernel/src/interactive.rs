@@ -449,7 +449,7 @@ impl PortraitManager {
         }
 
         // 新语法：<interactive:turn>:on / :off / <interactive:turn:settings>:参数。
-        // 旧写法 <interactive>:mode=turn,... 与 <interactive:turn>:major=left 继续兼容。
+        // 旧写法 <interactive>:mode=... 已移除，只接受子命令写法。
         let old_mode = self.cfg.mode;
         let mut mode_cmd: Option<InteractiveMode> = p.get("mode").and_then(InteractiveMode::parse);
         let mut set_seats: Option<usize> = None;

@@ -50,13 +50,13 @@
 `timeline` 包含 `segments[]`、`chapters[]`、`cues[]`、`chatWindows[]` 等；`segments[]` 每段至少有 `{ line, start, end, frames, kind, label, chapter, track, block, scene, transition, dialogue, cues }`。`scene` 含 `background, sprites, bubbles, props, music, sfx, camera, weather, grade, flash, shake, glitch, dim, vignette, hp, dice, title, style` 以及 `flashColor, lens, curtain, titleFx, lensParams, fxParams` 等。完整字段以实际返回为准。
 
 ### POST /api/export
-请求 `{ doc, format, compat?, episode?, forceSplitClip?, diceMode?, diceThreshold? }`
+请求 `{ doc, format, compat?, episode?, forceSplitClip?, tracks?, diceMode?, diceThreshold? }`
 `format`: `rgl` | `rgl-echo`（别名 `rgl-safe`）| `rgpj` | `media` | `chars` | `srt` | `csv` | `json` | `manifest` | `xml`（别名 `premiere`）
 → `{ ok, filename, content, mime, bytes, diagnostics?, stats?, commented? }`
 - `rgl-echo`：回声工坊不认的扩展指令变成 `# [摸工坊扩展] ...` 标记注释，返回 `commented` 数量；保留注释才能还原。`rgl` 的 `compat=true` 是旧式规范化，不等同于 `rgl-echo`。
 - `rgpj`：需 `episode`（缺省 `剧本`）只回内容，不是写回；写回用 `/api/rgpj/save`。
 - `media` / `chars`：解析后再规范导出，只返回对应文本（`media` 附 `diagnostics`）。
-- `xml`/`premiere`：可用 `forceSplitClip`；按 `effective_zorder()` 逐层发轨，是剪辑点/轨道清单，不是完整 PR 工程。
+- `xml`/`premiere`：可用 `forceSplitClip`；按 `effective_zorder()` 逐层发轨。可选 `tracks` 数组只导出勾选轨道（`bg` 背景、`am` 动态立绘、`ams` 常驻立绘、`bb` 气泡底图、`bb_tx` 气泡文字、`bgm` 音乐、`se` 音效、`voice` 配音）；省略=全部，空数组/未知轨道返回 `400 E_TRACKS`。
 - 顶层 `diceMode`/`diceThreshold` 影响本次编译；非法值返回 `400 E_DICE_RULE`。
 
 ### POST /api/remap
@@ -78,9 +78,9 @@
 
 > 导出 → 视频：整集、选段、当前画面是独立选项；10 秒快速录制（MP4/WebM）仅作预览。离线出片统一走 `/api/movie`，详见第 8 节。
 
-特效指令支持目标语法：`<fx:shake=background>:strength=16,dur=24`（中文显示 `<特效:震屏=背景>:力度=16,时长=24`），当前用于只让背景震动；省略 `=background` 时仍为整屏震动 `<fx>:shake,strength=16,dur=24`。
+特效指令统一写成 `<fx:动作编号=目标>:time=(开始,结束),参数=(起始,结束),参数=值`（中文显示 `<特效:震屏=背景>:时间=(0,24),力度=(16,16),方向=乱抖`）；目标写在动作头，`=background` 用于只让背景震动，省略时为整屏。旧 `<fx>/<camera>/<video>/…` 标签与旧裸元组、位置参数在 Demo 版已移除。
 
-视频指令 `<video>:mode,src,...` 的循环与超级键参数（内核 `perf` 目录提供默认值，前端舞台/出片按同一套逻辑处理）：
+视频动作 `<fx:video.play|video.bg|video.insert>:time=(开始,结束),src=...,...` 的循环与超级键参数（内核 `perf` 目录提供默认值，前端舞台/出片按同一套逻辑处理）：
 
 - `loop=1|0`：循环播放（背景视频默认开，整屏/画中画可按需设置）。
 - `key=none|green|blue|custom`：超级键背景抠除（默认 `none`）；`keycolor=#rrggbb`（自定义色键基色，默认 `#00b140`）、`tolerance`（容差 0–100，默认 35）、`softness`（柔化 0–100，默认 12）、`spill`（溢色抑制 0–100，默认 40）。
@@ -90,7 +90,7 @@
 
 | 方法 | 路径 | 请求 | 说明 |
 |---|---|---|---|
-| POST | `/api/project/save` | `{ name, doc, mediaSource?, episode?, episodes?, originPath? }` | 写入单文件 `projects\<name>.emprojects`；带 `episode/episodes/originPath` 时写完整多集封套 `{format:"emprojects",version:1,episode,episodes,docs,doc}`（`docs` 为全部剧集 ProjectDoc，从只读 `originPath` 的 `.rgpj` 补齐），不覆盖原 `.rgpj`；返回 `{path,name,episode,episodes,bundle?}` |
+| POST | `/api/project/save` | `{ name, doc, mediaSource?, episode?, episodes?, originPath? }` | 写入单文件 `projects\<name>.emprojects`；带 `episode/episodes/originPath` 时写完整多集封套 `{format:"emprojects",version:1,episode,episodes,docs,doc}`（`docs` 为全部剧集 ProjectDoc，从只读 `originPath` 的 `.rgpj` 补齐），不覆盖原 `.rgpj`；带 `originPath` 时按原 `.rgpj` 目录重链相对素材，切集后继续保存仍认可该来源；返回 `{path,name,episode,episodes,bundle?}` |
 | POST | `/api/project/episodes` | `{ name, action:"reorder"|"delete", order?, episode? }` | 对本地完整 `.emprojects` 调整 `episodes` 顺序或删除整集（至少保留一集），返回 `{name, episodes, changed, removed}` |
 | POST | `/api/project/delete` | `{ name }` | 删除 `projects\<name>.emprojects`，同时清理同名旧版文件夹工程 |
 | POST | `/api/project/pack` | `{ doc? }` | 工程 + 引用素材按类型归类打包成 zip；返回 `{path, files, bytes, skipped, downloadUrl}` |
@@ -192,7 +192,7 @@
 
 ### 6.2 普通模式多选文件
 
-网页内同源请求 `POST /api/media/upload?name=<经编码的文件名>`，请求头 `X-MW-Video: 1`，请求体为单个文件的原始字节。单文件上限 256 MiB，图片 PNG、JPEG、WebP、GIF，音频 WAV、OGG、MP3、M4A、FLAC，字体 TTF、OTF。返回 `{ok:true,path}`；这一步只将文件复制到 `.moworkshop/media`，不编辑工程。界面按选中顺序逐个复制，再整批写入素材表。中断时已复制的文件保留。手工粘贴路径只创建引用，不复制文件，也不保证可访问。
+网页内同源请求 `POST /api/media/upload?name=<经编码的文件名>`，请求头 `X-MW-Video: 1`，请求体为单个文件的原始字节。单文件上限 256 MiB，图片 PNG、JPEG、WebP、GIF，音频 MP3、WAV、FLAC、OGG、M4A、M4B、AAC、OPUS、WMA、AIFF、AIF，字体 TTF、OTF。返回 `{ok:true,path}`；这一步只将文件复制到 `.moworkshop/media`，不编辑工程。界面按选中顺序逐个复制，再整批写入素材表。中断时已复制的文件保留。手工粘贴路径只创建引用，不复制文件，也不保证可访问。上述音频格式同时用于文件选择、预览、MIME、工程打包与时间轴识别。
 
 ### 6.3 角色总表：预览、提交与回读
 
@@ -301,7 +301,7 @@ if ($item) {
 - 空参数返回 `checked / unsupported / missing / root / revision`。媒体表、台词直引声音、音乐、视频、粒子贴图、演出非文字素材与图层差分、独立立绘和单句音乐使用相同的检查和打包定位。`line` 从 1 起，独立立绘的 `line=0`。不检查无扩展名别名、序列通配符、未知格式和网络路径；不验证解码或内容是否一致。
 - `missing[].group` 是 `candidates` 的小写文件名键；`missing` 无候选，`unique` 完整扫描且只有一处原路径与一份候选，`choose` 需要人工判断。不同旧路径同名时，即使只找到一份也不代选。`changes` 是新旧值，预览不写；提交必须再次给目录、`choices`、`ifRevision`、`apply:true`。返回的缺失列表描述**提交前**，提交后请重新检查。`E_RELINK` 检查类型、候选、特殊符号、重复选择和目录权限；`E_CONFLICT` 重新读取与预览；`E_SAVE` 换新副本名。单独视频或粒子指令路径不能有逗号、等号或竖线。
 - MCP 工具名为 `moworkshop_relink_media`。在同一 stdio 会话检查、预览、提交，只改快照；再调用 `moworkshop_save_project`，参数 `name`、`linkMedia:true`、提交后的 `ifRevision`。CLI `relink` 带 `apply:true` 必须同时用 `--copy`，自动开启 `linkMedia`。已有相对文件在副本中指向原文件绝对位置；不搬文件、不能据此删除原目录。跨电脑应发工程包，连同 `projects/.moworkshop` 内引用的库文件一起带走。
-- 工作台 `POST /api/media/relink` 接收 `{doc,source?,options}`，`source` 为当前文件，`options` 同上述参数；用户可手填有效本机路径。确认后 `updated` 返回媒体表、剧本、立绘和覆盖层，不代写磁盘。`GET /api/project/load` 的 `mediaSource` 可随 `POST /api/project/save` 传回，异目录另存时保持在线相对资源。`GET /api/media/check`、`GET /api/media/scan?dir=...&names=...` 为兼容接口。新集与旧集可能共用媒体表，写回 `.rgpj` 前请单独核对。
+- 工作台 `POST /api/media/relink` 接收 `{doc,source?,options}`，`source` 为当前文件（允许位于已登记素材根 `asset_roots`，含原 `.rgpj` 目录），`options` 同上述参数；用户可手填有效本机路径。确认后 `updated` 返回媒体表、剧本、立绘和覆盖层，不代写磁盘。`GET /api/project/load` 的 `mediaSource` 可随 `POST /api/project/save` 传回，异目录另存时保持在线相对资源。`GET /api/media/check`、`GET /api/media/scan?dir=...&names=...` 为兼容接口。新集与旧集可能共用媒体表，写回 `.rgpj` 前请单独核对。
 
 
 ## 从稿件新建多集工程（smart）和只读选集（project_library）

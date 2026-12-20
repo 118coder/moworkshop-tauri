@@ -358,7 +358,7 @@ def test(page, url):
     page.wait_for_selector('#crDetails [data-sys="amount"]')
     page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent.includes('老电影')")
     line = sys_text(page, '#crDetails [data-sys-line]')
-    assert line == '<特效>:老电影', line   # 全用系统默认值时不写多余参数，与内核默认等价
+    assert line == '<特效:老电影>:强度=(0.7,0.7)', line   # 统一特效命名语法（全默认值也按主值元组输出）
     assert page.input_value('#crDetails [data-sys="amount"]') == '0.7'
     page.fill('#crDetails [data-sys="grain"]', '0.9')
     page.locator('#crDetails [data-sys="grain"]').blur()
@@ -368,7 +368,7 @@ def test(page, url):
     page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-state]').textContent==='系统默认值'")
     assert page.input_value('#crDetails [data-sys="grain"]') == '0.6'
     page.evaluate("(n)=>MW.selectLine(n,{seek:false})", target + 1)
-    write_and_wait(page, target + 2, '<fx>:film')
+    write_and_wait(page, target + 2, '<fx:fx.film>:amount=(0.7,0.7)')
     print('PASS 目录自动面板：老电影参数、还原默认、写入剧本')
 
     # ---- 6. 互动席位制面板：同场单席制（默认）/ 同场双席制 ----

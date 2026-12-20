@@ -79,7 +79,7 @@ def main():
     print('可生成并解析的效果', len(parsed), '内置组合', len(catalog['commands']))
     for command in catalog['commands']:
         lines.extend(command['lines'])
-    lines.extend(['# [摸工坊扩展] 作者原注', '  # [摸工坊原注] 作者原注', '  <fx>:flash  ',
+    lines.extend(['# [摸工坊扩展] 作者原注', '  # [摸工坊原注] 作者原注', '  <fx:fx.flash>:time=(0,24)  ',
                   '[KP]:文字  ', '@say KP:内容', '<set:flag_01>:1', '# mw-track:2 mute=1 lock=0',
                   '# mw-pos:8 dist=near pos=cright', '', ''])
     doc['rgl'] += '\n\n' + '\n'.join(lines)

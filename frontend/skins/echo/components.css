@@ -300,4 +300,20 @@ body[data-mode="normal"] .rgl-popup .rgl-head { background: var(--ec-n-head-bg);
 .mw-card.kind-note { --k: var(--ec-lbl-note-bg); }
 .mw-card.kind-extend { --k: var(--ec-lbl-extend-bg); }
 .mw-card.kind-raw { --k: var(--ec-lbl-raw-bg); }
+
+/* 角色差分列表对齐回声工坊：列表行 + 绿色标题条（覆盖通用卡片头样式） */
+#echoNormal .en-diff-card .en-diff-head,
+#echoNormal .en-diff-card.sel .en-diff-head {
+  background: var(--kind-logic, #51b858);
+  color: #fff;
+}
+#echoNormal .en-diff-card .en-card-title,
+#echoNormal .en-diff-card.sel .en-card-title { color: #fff; }
+#echoNormal .en-diff-card.sel {
+  background: var(--bg-surface);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+#echoNormal .en-diff-card:hover { transform: none; }
+#echoNormal .en-group-head { border-bottom: 0; }
+#echoNormal .en-group-headbar { border-bottom-color: var(--accent); }
 }

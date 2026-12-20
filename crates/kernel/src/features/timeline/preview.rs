@@ -190,6 +190,7 @@ impl Preview {
             apply_override(&mut scene, &after);
             // 一次性闪光、震屏和故障不向后继承。
             s.scene.flash = scene.flash;
+            s.scene.flash_color = scene.flash_color.clone();
             s.scene.shake = scene.shake;
             s.scene.glitch = scene.glitch;
             inherit_look(&mut s.scene, &scene);
@@ -291,6 +292,8 @@ fn inherit_look(target: &mut Scene, from: &Scene) {
     target.grade.clone_from(&from.grade);
     target.dim = from.dim;
     target.vignette = from.vignette;
+    // 闪白颜色随场景继承；增量预览的后缀段落必须与完整重编译一致。
+    target.flash_color.clone_from(&from.flash_color);
 }
 
 /// 必须先通过 linear 依赖检查。对应浏览器的后缀展开；不改变帧率或插值。

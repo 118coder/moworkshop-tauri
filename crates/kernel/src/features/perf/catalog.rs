@@ -189,9 +189,9 @@ pub fn builtin_commands() -> Value {
             "黑场换景",
             "幕布合上 → 换背景 → 幕布打开",
             &[
-                "<curtain>:close,mode=full,dur=20",
+                "<fx:curtain.close>:time=(0,20),mode=full",
                 "<background>:背景名",
-                "<curtain>:open,mode=full,dur=24"
+                "<fx:curtain.open>:time=(0,24),mode=full"
             ]
         ),
         c(
@@ -199,14 +199,14 @@ pub fn builtin_commands() -> Value {
             "转场",
             "眨眼回神",
             "闭眼再睁开，表示切换意识或回忆结束",
-            &["<curtain>:blink"]
+            &["<fx:curtain.blink>:time=(0,8)"]
         ),
         c(
             "cmd.iris",
             "转场",
             "圆形展开",
             "下一张背景从一个圆撑开",
-            &["<transition>:iris,frames=30"]
+            &["<fx:trans.iris>:time=(0,30)"]
         ),
         c(
             "cmd.storm",
@@ -214,9 +214,9 @@ pub fn builtin_commands() -> Value {
             "暴雨危机",
             "暴雨 + 冷调 + 轻微手持晃动",
             &[
-                "<particle>:rain_l,dur=0",
-                "<fx>:grade,grade=cold",
-                "<camera>:handheld,strength=3"
+                "<fx:particle.rain_l>:time=(0,0)",
+                "<fx:fx.grade>:grade=cold",
+                "<fx:camera.handheld>:strength=(3,3)"
             ]
         ),
         c(
@@ -224,14 +224,14 @@ pub fn builtin_commands() -> Value {
             "氛围",
             "萤火夏夜",
             "萤火虫 + 柔光",
-            &["<particle>:firefly,dur=0", "<fx>:bloom,amount=0.5"]
+            &["<fx:particle.firefly>:time=(0,0)", "<fx:fx.bloom>:amount=(0.5,0.5)"]
         ),
         c(
             "cmd.sakura",
             "氛围",
             "樱花飘落",
             "樱花 + 缓慢横移",
-            &["<particle>:sakura,dur=0", "<camera>:drift,dx=120,dur=180"]
+            &["<fx:particle.sakura>:time=(0,0)", "<fx:camera.drift>:time=(0,180),dx=(120,120)"]
         ),
         c(
             "cmd.shock",
@@ -239,9 +239,9 @@ pub fn builtin_commands() -> Value {
             "震惊",
             "急推特写 + 闪白 + 震屏",
             &[
-                "<camera>:quick,amount=1.4",
-                "<fx>:flash,amount=0.7,dur=12",
-                "<fx>:shake,strength=16,dur=24"
+                "<fx:camera.quick>:time=(0,8),amount=(1.4,1.4)",
+                "<fx:fx.flash>:time=(0,12),amount=(0.7,0.7)",
+                "<fx:fx.shake>:time=(0,24),strength=(16,16)"
             ]
         ),
         c(
@@ -250,9 +250,9 @@ pub fn builtin_commands() -> Value {
             "受击",
             "立绘受击 + 震屏 + 冲击波",
             &[
-                "<act>:hit",
-                "<fx>:shake,strength=20,dur=20",
-                "<fx>:shockwave,dur=36"
+                "<fx:act.hit>:time=(0,30)",
+                "<fx:fx.shake>:time=(0,20),strength=(20,20)",
+                "<fx:fx.shockwave>:time=(0,36)"
             ]
         ),
         c(
@@ -260,14 +260,14 @@ pub fn builtin_commands() -> Value {
             "强调",
             "回忆切入",
             "闪白 + 回忆氛围，用在回忆开始的地方",
-            &["<fx>:flash,amount=1,dur=16", "<fx>:memory"]
+            &["<fx:fx.flash>:time=(0,16),amount=(1,1)", "<fx:fx.memory>:amount=(1,1)"]
         ),
         c(
             "cmd.enter",
             "强调",
             "登场",
             "集中线爆发 + 立绘弹一下",
-            &["<fx>:rays,dur=30", "<act>:pop"]
+            &["<fx:fx.rays>:time=(0,30)", "<fx:act.pop>:time=(0,20)"]
         ),
         c(
             "cmd.spot",
@@ -275,9 +275,9 @@ pub fn builtin_commands() -> Value {
             "聚光独白",
             "镜头推近 + 聚光蒙层",
             &[
-                "<camera>:push,amount=1.2,dur=45",
-                "<fx>:mask,amount=1,target=",
-                "<fx>:dim,amount=0.3"
+                "<fx:camera.push>:time=(0,45),amount=(1.2,1.2)",
+                "<fx:fx.mask>:",
+                "<fx:fx.dim>:amount=(0.3,0.3)"
             ]
         ),
         c(
@@ -285,7 +285,7 @@ pub fn builtin_commands() -> Value {
             "镜头",
             "电影感",
             "宽银幕黑边 + 轻微暗角",
-            &["<fx>:bars,size=120", "<fx>:vignette,amount=0.4"]
+            &["<fx:fx.bars>:size=(120,120)", "<fx:fx.vignette>:amount=(0.4,0.4)"]
         ),
         c(
             "cmd.reset",
@@ -293,11 +293,11 @@ pub fn builtin_commands() -> Value {
             "全部复位",
             "镜头、滤镜、天气、幕布一起回到初始",
             &[
-                "<camera>:reset",
-                "<fx>:clear",
-                "<curtain>:open",
-                "<particle>:stop",
-                "<video>:stop"
+                "<fx:camera.reset>:time=(0,0)",
+                "<fx:fx.clear>:",
+                "<fx:curtain.open>:time=(0,24)",
+                "<fx:particle.stop>:",
+                "<fx:video.stop>:"
             ]
         ),
     ])

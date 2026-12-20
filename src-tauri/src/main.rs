@@ -23,8 +23,13 @@ async fn pick_files(app: tauri::AppHandle, kind: String, multiple: bool) -> Vec<
     });
     b = match kind.as_str() {
         "image" => b.add_filter("图片", &["png", "jpg", "jpeg", "webp", "gif", "bmp"]),
-        "audio" => b.add_filter("音频", &["wav", "ogg", "mp3", "m4a", "flac"]),
-        "font" => b.add_filter("字体", &["ttf", "otf"]),
+        "audio" => b.add_filter(
+            "音频",
+            &[
+                "mp3", "wav", "flac", "ogg", "m4a", "m4b", "aac", "opus", "wma", "aiff", "aif",
+            ],
+        ),
+        "font" => b.add_filter("字体", &["ttf", "otf", "ttc"]),
         _ => b,
     };
     let paths: Vec<PathBuf> = if multiple {

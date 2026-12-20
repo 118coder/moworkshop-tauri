@@ -10,7 +10,7 @@
   - `export_srt`：按时间轴生成字幕（`Timeline`）；
   - `export_transcript_csv`：台词表 CSV；
   - `export_project_json` / `export_manifest`：工程 JSON（`.mow.json`）与渲染清单；
-  - `export_premiere_xml_with_options` / `export_premiere_xml`：Premiere XML 剪辑清单（视频轨按 `effective_zorder` 逐层发轨：动态立绘 `Am1`–`Am10`、常驻立绘 `AmS1`–`AmS8` 每槽独立轨、常驻气泡 `BbS1`–`BbS8` 每槽独立轨，支持 `forceSplitClip` 等选项）。
+  - `export_premiere_xml_with_options` / `export_premiere_xml_with_tracks` / `PremiereTracks`：Premiere Pro / FCP7 多轨工程 XML（视频轨按 `effective_zorder` 逐层发轨：动态立绘 `Am1`–`Am10`、常驻立绘 `AmS1`–`AmS8` 每槽独立轨、常驻气泡 `BbS1`–`BbS8` 每槽独立轨；支持 `forceSplitClip` 与 `tracks` 轨道分组选择：`bg/am/ams/bb/bb_tx/bgm/se/voice`，不勾选的分组不生成轨道）。
 - **离线出片**（`crates/server/src/movie.rs` + `crates/kernel/src/render.rs`）：
   - `/api/movie` / `moworkshop render` 支持整集/选段：`format` 为 `mp4`（H.264 + AAC）、`matte`（MP4 黑白蒙版，按图层/逐槽位白剪影）、`mov`（ProRes 4444 透明）、`audio`（MP3/WAV）、`png`（单帧）；`mp4` 可加 `alphaexp` 同时导出 `.alpha.mp4`，可选 `srt`、`layers`（组级 `bg/am/ams/bb/bbs/subtitle/fx` 与逐槽位 `am1..am10/ams1..ams8/bbs1..bbs8`）。透明/蒙版导出默认 `bg=false`，不透明 MP4 默认全部绘制；具体选项以界面为准。
 - **回声工程 `.rgpj` 往返**（`crates/kernel/src/rgpj.rs`）：
@@ -59,7 +59,7 @@
 4. **格式语义**：
    - `rgl` / `rgl-echo` / `rgpj` 只回内容，不写盘；
    - `media`/`chars` 导出是「解析后再规范导出」，保证与工程真实语义一致（媒体格式会规范化，见 `boardcast.rs` 说明与 parity 记录）；
-   - `srt`/`csv`/`json`/`manifest`/`xml` 基于 `Timeline`/`Project` 生成；`xml` 是剪辑点清单，不是完整 PR 工程；
+   - `srt`/`csv`/`json`/`manifest`/`xml` 基于 `Timeline`/`Project` 生成；`xml` 是带媒体链接与关键帧的 Premiere 多轨工程 XML，可按轨道分组勾选过滤；
    - Premiere XML 视频轨按 `normalize_zorder(config.zorder)` / `effective_zorder()` 发轨：旧默认 zorder `BG2,BG1,Am3,Am2,Am1,AmS,Bb,BbS` 自动展开为 `BG2,BG1,Am10…Am4,Am3,Am2,Am1,AmS1…AmS8,Bb,BbS1…BbS8`；动态立绘 `Am1`–`Am10`，常驻立绘 `AmS1`–`AmS8` 每槽独立视频轨，常驻气泡 `BbS1`–`BbS8` 每槽独立底图/文字轨；`zorder` 未显式写出的扩展槽位按 `effective_zorder` 补齐。互动模式重排需处理。
 5. **更名广播一致性**：`rename_*` 同时改 `media`/`chars`/`rgl` 三段，返回计数与 Python 原版口径一致；前端不得本地全局字符串替换。
 6. **回声默认值已对齐**：当前默认值见 `crates/kernel/src/timeline.rs::settings_default` 与 `crates/kernel/src/model.rs::GlobalOverride::default`——`bg/am/bb_method_default = replace=0`、`tx_method_default = all=0`、`bg/am/bb_dur_default = 10`、`tx_dur_default = 5`、`asterisk_pause = 20`、`secondary_alpha = 60`、`secondary_brightness = 100`、`speech_speed = 220`、`inline_method_apply = both`、`formula = linear`、`auto_hold = 0`（回声无额外句末停留，保持逐帧对齐）。旧文档中的 `cross=18 / asterisk_pause=12 / secondary_alpha=58` 已废弃，不再作为当前默认值。

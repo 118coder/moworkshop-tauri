@@ -176,6 +176,7 @@ name = "moworkshop-server"
 version = "0.3.0"
 dependencies = [
  "base64",
+ "flate2",
  "moworkshop-kernel",
  "serde",
  "serde_json",

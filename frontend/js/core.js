@@ -350,7 +350,7 @@
     }
     // 字体文件同样是可读素材：相对路径的 .otf/.ttf(.woff2) 必须走本地素材通道，
     // 否则会被误拼成 assets/portraits/*.png 导致 FontFace 加载失败、预览字体不一致。
-    if (/\.(png|jpe?g|webp|gif|bmp|wav|mp3|ogg|m4a|flac|aac|opus|mp4|webm|mov|otf|ttf|woff2?)$/i.test(k)) return '/api/asset?path=' + encodeURIComponent(k.replace(/\\/g, '/'));
+    if (/\.(png|jpe?g|webp|gif|bmp|wav|mp3|ogg|m4a|flac|aac|opus|wma|aiff|aif|m4b|mp4|webm|mov|otf|ttf|woff2?)$/i.test(k)) return '/api/asset?path=' + encodeURIComponent(k.replace(/\\/g, '/'));
     return 'assets/portraits/' + k + '.png';
   };
   MW.isFilePath = (key) => {
@@ -614,9 +614,18 @@
     }, label, {relocate:n=>n<line?n:n<=last?0:n-(last-line+1)});
   };
   MW.copyScriptLine=raw=>{
-    const match=raw.match(/^(\s*<compose>:[^|]+\|\d+\||\s*#\s*mw-(?:sequence|global):)(.+)$/);
+    if(/^s*<compose>:/.test(raw)){
+      const cut=raw.indexOf(',data=');
+      if(cut<0)return raw;
+      try{
+        const head=raw.slice(0,cut+6),data=JSON.parse(raw.slice(cut+6));
+        data.实例编号=newLineIdentity();
+        return head+JSON.stringify(data);
+      }catch{return raw;}
+    }
+    const match=raw.match(/^(s*#s*mw-(?:sequence|global):)(.+)$/);
     if(!match)return raw;
-    try{const data=JSON.parse(match[2]);data[match[1].includes('<compose>')?'实例编号':'id']=newLineIdentity();return match[1]+JSON.stringify(data);}catch{return raw;}
+    try{const data=JSON.parse(match[2]);data.id=newLineIdentity();return match[1]+JSON.stringify(data);}catch{return raw;}
   };
   MW.duplicateLine = (line) => {
     const copied=clone(MW.getOv(line));
@@ -733,8 +742,8 @@
     if (m) return { type: 'place', what: m[1], method: m[2] || null, target: m[3].trim(), raw };
     m = t.match(/^<(dice|hitpoint)>:([\s\S]*)$/);
     if (m) return { type: m[1], body: m[2], raw };
-    m = t.match(/^<(fx|camera|weather|prop|title)>:([\s\S]*)$/);
-    if (m) return { type: 'fx', kind: m[1], body: m[2], raw };
+    m = t.match(/^<fx:([A-Za-z0-9_]+\.[A-Za-z0-9_.-]+)(?:=([^<>]*))?>:([\s\S]*)$/);
+    if (m) return { type: 'fx', kind: 'fx', action: m[1], target: m[2] || '', body: m[3], raw };
     m = t.match(/^<([A-Za-z]+|set|move|table)(?::([^>]+))?>:([\s\S]*)$/);
     if (m) return { type: 'command', cmd: m[1], target: m[2] || '', body: m[3], raw };
     return { type: 'raw', text: t, raw };
@@ -918,10 +927,10 @@
           ||!Number.isInteger(p.through)||p.through<=s.index||p.through>p.length
           ||old.segments[s.index].line!==s.line||!s.scene.camera||!s.scene.weather)return null;
       // 仅传递内核标记为持续生效的画面参数。单次闪光、震屏和人物透明度留在本句。
-      const {camera,weather,grade,dim,vignette}=s.scene;
+      const {camera,weather,grade,dim,vignette,flashColor}=s.scene;
       for(let i=s.index+1;i<p.through;i++){
         const item=segs[i];
-        segs[i]={...item,scene:{...item.scene,camera:{...camera},weather:{...weather},grade,dim,vignette}};
+        segs[i]={...item,scene:{...item.scene,camera:{...camera},weather:{...weather},grade,dim,vignette,flashColor}};
       }
     }
     if(p.shift){

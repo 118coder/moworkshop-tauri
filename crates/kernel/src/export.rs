@@ -120,7 +120,14 @@ pub fn export_statement(s: &Statement, compat: bool) -> String {
         }
         StatementKind::Wait { frames } => format!("<wait>:{}", frames),
         StatementKind::Extension { name, body } => {
-            if compat {
+            let raw = s.raw.trim_end();
+            if raw.starts_with('<') {
+                if compat {
+                    format!("{ECHO_MARK}{raw}")
+                } else {
+                    raw.to_string()
+                }
+            } else if compat {
                 format!("# [摸工坊扩展] <{}>:{}", name, body)
             } else {
                 format!("<{}>:{}", name, body)
@@ -2597,14 +2604,14 @@ mod tests {
 
     #[test]
     fn echo_export_comments_every_line_echo_does_not_know() {
-        let src = "[KP]:你好\n<camera>:push,amount=1.2,dur=30\n<particle>:sakura,dur=0\n@say KP: 你好\n<wait>:10\n这行谁都不认";
+        let src = "[KP]:你好\n<fx:camera.push>:time=(0,30),amount=(1.2,1.2)\n<fx:particle.sakura>:time=(0,0)\n@say KP: 你好\n<wait>:10\n这行谁都不认";
         let p = project_of(src);
         let out = export_echo_safe_rgl(&p);
         let lines: Vec<&str> = out.lines().collect();
         assert!(lines[0].starts_with("# 由摸工坊导出"));
         assert_eq!(lines[1], "[KP]:你好", "回声工坊认得的行原样保留");
-        assert_eq!(lines[2], "# [摸工坊扩展] <camera>:push,amount=1.2,dur=30");
-        assert_eq!(lines[3], "# [摸工坊扩展] <particle>:sakura,dur=0");
+        assert_eq!(lines[2], "# [摸工坊扩展] <fx:camera.push>:time=(0,30),amount=(1.2,1.2)");
+        assert_eq!(lines[3], "# [摸工坊扩展] <fx:particle.sakura>:time=(0,0)");
         // 语法糖展开成回声工坊认得的标准写法，不再丢功能
         assert_eq!(lines[4], "[KP]:你好", "语法糖展开成回声工坊认得的标准写法");
         assert_eq!(lines[5], "<wait>:10");
@@ -2618,7 +2625,7 @@ mod tests {
     fn script_line_settings_roundtrip_and_drift_guard() {
         let mut doc = crate::project::sample_doc();
         doc.rgl =
-            "[KP]:出发\r\n<camera>:push,amount=1.2,dur=30\n# [摸工坊行演出 v1] 作者原注".into();
+            "[KP]:出发\r\n<fx:camera.push>:time=(0,30),amount=(1.2,1.2)\n# [摸工坊行演出 v1] 作者原注".into();
         doc.overrides.lines.clear();
         doc.overrides.lines.insert(
             "1".into(),
@@ -2645,7 +2652,7 @@ mod tests {
 
     #[test]
     fn editor_text_survives_multiple_round_trips() {
-        let src = "#s 秋\n[KP]:出发\n  <video>:bg,@video/file.mp4\n# [摸工坊扩展] 作者的话\n# 由摸工坊导出（备注）\n<at>:0,track=2\n\n";
+        let src = "#s 秋\n[KP]:出发\n  <fx:video.bg>:time=(0,0),src=@video/file.mp4\n# [摸工坊扩展] 作者的话\n# 由摸工坊导出（备注）\n<at>:time=(0,0),track=2\n\n";
         for echo in [true, false] {
             let exported = export_script_text(src, echo);
             let (back, count) = restore_rgl(&exported);
@@ -2657,7 +2664,7 @@ mod tests {
 
     #[test]
     fn template_and_mixed_windows_line_endings_round_trip() {
-        let src = "#s 冬夜\r\n<compose>:对碰|150|{\"版本\":1,\"图层\":[]}\r\n[KP]:落幕\n# [摸工坊原注] 测试\r\n#e\r\n";
+        let src = "#s 冬夜\r\n<compose>:name=对碰,time=(0,150),data={\"版本\":1,\"图层\":[]}\r\n[KP]:落幕\n# [摸工坊原注] 测试\r\n#e\r\n";
         for echo in [true, false] {
             let out = export_script_text(src, echo);
             assert_eq!(out.contains("# [摸工坊扩展] <compose>"), echo);
@@ -2667,12 +2674,12 @@ mod tests {
 
     #[test]
     fn restore_brings_the_original_lines_back() {
-        let marked = "# 由摸工坊导出（回声工坊兼容：……）\n[KP]:你好\n# [摸工坊扩展] <camera>:push,amount=1.2,dur=30\n# 普通注释\n  # [摸工坊扩展]<fx>:rain\r\n";
+        let marked = "# 由摸工坊导出（回声工坊兼容：……）\n[KP]:你好\n# [摸工坊扩展] <fx:camera.push>:time=(0,30),amount=(1.2,1.2)\n# 普通注释\n  # [摸工坊扩展]<fx:weather.snow>:amount=(1,1)\r\n";
         let (back, n) = restore_rgl(marked);
         assert_eq!(n, 2);
         assert_eq!(
             back,
-            "[KP]:你好\n<camera>:push,amount=1.2,dur=30\n# 普通注释\n<fx>:rain\n"
+            "[KP]:你好\n<fx:camera.push>:time=(0,30),amount=(1.2,1.2)\n# 普通注释\n<fx:weather.snow>:amount=(1,1)\n"
         );
         // 没有标记的文本进出不变
         let plain = "[KP]:一\n# 注释\n<wait>:5\n";
@@ -2681,7 +2688,7 @@ mod tests {
 
     #[test]
     fn echo_export_round_trips_losslessly() {
-        let src = "#s 第一章\n[KP]:第一句\n<camera>:push,amount=1.2,dur=30\n<at>:10\n<fx>:shockwave,dur=12\n<particle>:sakura,dur=0\n<curtain>:closeopen,mode=eye\n<transition>:iris,frames=30\n<video>:bg,@/video/op.mp4\n<perf>:start,name=雨夜\n[柳在宽]:一起走\n<perf>:end\n[KP]:第二句\n";
+        let src = "#s 第一章\n[KP]:第一句\n<fx:camera.push>:time=(0,30),amount=(1.2,1.2)\n<at>:time=(10,10)\n<fx:fx.shockwave>:time=(0,12)\n<fx:particle.sakura>:time=(0,0)\n<fx:curtain.closeopen>:time=(0,24),mode=eye\n<fx:trans.iris>:time=(0,30)\n<fx:video.bg>:time=(0,0),src=@/video/op.mp4\n<perf>:start,name=雨夜\n[柳在宽]:一起走\n<perf>:end\n[KP]:第二句\n";
         let p = project_of(src);
         let (back, n) = restore_rgl(&export_echo_safe_rgl(&p));
         assert_eq!(n, 9);
@@ -2690,13 +2697,13 @@ mod tests {
         assert_eq!(export_rgl(&p, true), export_echo_safe_rgl(&p));
         // 普通剧本导出保留全部扩展指令，不加注释
         let native = export_rgl(&p, false);
-        assert!(native.contains("<particle>:sakura,dur=0"));
+        assert!(native.contains("<fx:particle.sakura>:time=(0,0)"));
         assert!(!native.contains("[摸工坊扩展]"));
     }
 
     #[test]
     fn srt_lists_each_line_once_even_when_effects_overlap_it() {
-        let p = project_of("[KP]:第一句\n<at>:10\n<fx>:shockwave,dur=20\n[KP]:第二句\n");
+        let p = project_of("[KP]:第一句\n<at>:time=(10,10)\n<fx:fx.shockwave>:time=(0,20)\n[KP]:第二句\n");
         let mut d = Diagnostics::default();
         let tl = crate::timeline::compile(&p, &mut d);
         let srt = export_srt(&tl);

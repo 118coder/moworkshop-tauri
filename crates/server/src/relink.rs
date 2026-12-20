@@ -16,7 +16,7 @@ fn local(s: &str) -> bool {
 fn file_kind(path: &str) -> Option<&'static str> {
     match path.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
         "png" | "webp" | "jpg" | "jpeg" | "bmp" | "gif" | "avif" | "apng" => Some("image"),
-        "wav" | "mp3" | "ogg" | "m4a" | "aac" | "flac" | "opus" | "wma" => Some("audio"),
+        "wav" | "mp3" | "ogg" | "m4a" | "m4b" | "aac" | "flac" | "opus" | "wma" | "aiff" | "aif" => Some("audio"),
         "ttf" | "otf" | "ttc" | "woff" | "woff2" => Some("font"),
         "mp4" | "webm" | "mov" | "mkv" | "avi" | "m4v" | "ogv" => Some("video"),
         _ => None,
@@ -135,8 +135,8 @@ fn relative(p: &Path, root: Option<&Path>) -> String {
         .map(|tail| format!("@/{}", clean(tail)))
         .unwrap_or_else(|| clean(p))
 }
-fn references(app: &App, doc: &ProjectDoc) -> impl Iterator<Item = Link> {
-    let bound = characters::bound_portraits(doc, current(app).as_deref());
+fn references(doc: &ProjectDoc, root: Option<&Path>) -> impl Iterator<Item = Link> {
+    let bound = characters::bound_portraits(doc, root);
     media_links::collect(doc).into_iter().filter(move |l| {
         !l.portrait()
             .is_some_and(|(n, s)| bound.contains(&(n.into(), s.into())))
@@ -157,7 +157,7 @@ fn missing(app: &App, doc: &ProjectDoc) -> (usize, Vec<Link>, usize) {
     let mut checked = 0;
     let mut skipped = 0;
     let mut rows = vec![];
-    for item in references(app, doc) {
+    for item in references(doc, current(app).as_deref()) {
         let path = item.value.as_str();
         if path.is_empty()
             || path.eq_ignore_ascii_case("none")
@@ -403,9 +403,19 @@ pub(super) fn legacy_scan(app: &App, dir: &str, names: &[String]) -> Value {
 
 /// 另存到新目录时，保留旧工程中本来就在线的相对资源。默认保存行为不变。
 pub(super) fn linked_copy(app: &App, doc: &ProjectDoc) -> Result<ProjectDoc, String> {
+    let root = current(app);
+    linked_copy_at(app, doc, root.as_deref())
+}
+
+/// 按指定基准目录把相对资源重链成绝对路径；不修改 `app.current_root`（可安全并发）。
+pub(super) fn linked_copy_at(
+    app: &App,
+    doc: &ProjectDoc,
+    root: Option<&Path>,
+) -> Result<ProjectDoc, String> {
     let mut copy = doc.clone();
     let mut mapped = BTreeMap::new();
-    let links: Vec<_> = references(app, doc).collect();
+    let links: Vec<_> = references(doc, root).collect();
     for entry in links.into_iter().rev() {
         let raw = entry.value.as_str();
         if Path::new(raw).is_absolute()
@@ -415,7 +425,7 @@ pub(super) fn linked_copy(app: &App, doc: &ProjectDoc) -> Result<ProjectDoc, Str
         {
             continue;
         }
-        let Ok(path) = asset_target(app, raw) else {
+        let Ok(path) = asset_target_with(app, root, raw) else {
             continue;
         };
         if !path.is_file() {
@@ -430,6 +440,6 @@ pub(super) fn linked_copy(app: &App, doc: &ProjectDoc) -> Result<ProjectDoc, Str
         }
         entry.replace(&mut copy, target);
     }
-    characters::relink_portraits(&mut copy, &mapped, current(app).as_deref());
+    characters::relink_portraits(&mut copy, &mapped, root);
     Ok(copy)
 }

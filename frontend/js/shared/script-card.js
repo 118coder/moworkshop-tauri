@@ -117,8 +117,9 @@
     if (/^<(background|bubble)>/i.test(raw)) return 'scene';
     if (p.cmd === 'compose') return 'perf';
     if (p.cmd && String(p.cmd).toLowerCase() === 'bgm') return 'perf';
-    if (/^<(fx|camera|weather|animation|act|title|curtain|transition|particle|video|perf|at)>/i.test(raw)) return 'perf';
-    if (/^<(set|dice|hitpoint|table|move|title|prop|clear|wait)(?:>|:)/i.test(raw)) return 'logic';
+    if (p.type === 'fx' && p.action) return 'perf';
+    if (/^<(animation|perf|at|compose)[>:]/i.test(raw)) return 'perf';
+    if (/^<(set|dice|hitpoint|table|move|clear|wait)(?:>|:)/i.test(raw)) return 'logic';
     if (p.type === 'comment' || (i.seg && i.seg.kind === 'comment')) return 'note';
     if (p.type === 'command' && /^(at|perf|particle|transition|curtain|video)$/i.test(p.cmd || '')) return 'perf';
     if (!raw.trim()) return 'note';
@@ -150,7 +151,7 @@
     } else if (p.type === 'command') {
       const cmd = p.cmd || '';
       if (cmd === 'compose') {
-        title = '演出模板'; text = String(p.body || '').split('|', 1)[0]; icon = 'settings';
+        title = '演出模板'; text = MW.ShowSyntax?.composeInfo(raw)?.name || ''; icon = 'settings';
       } else if (String(cmd).toLowerCase() === 'bgm') {
         title = '背景音乐'; text = p.body || ''; icon = ICO.music;
       } else {
@@ -159,14 +160,14 @@
         icon = ICO[cmd] || (cmd === 'compose' ? 'settings' : 'settings');
         text = p.body || '';
       }
-      const body = cmd === 'compose' ? String(p.body || '').split('|', 1)[0] : zhBody(cmd, p.body || '', p.target || '');
+      const body = cmd === 'compose' ? (MW.ShowSyntax?.composeInfo(raw)?.name || '') : zhBody(cmd, p.body || '', p.target || '');
       arg = p.target ? `${zhTarget(cmd, p.target)} = ${body}` : body;
     } else if (p.type === 'fx') {
-      const map = { fx: '特效', camera: '镜头', weather: '天气', prop: '道具', title: '标题' };
-      title = map[p.kind] || p.kind || '特效';
+      const S = MW.ShowSyntax, def = p.action ? S?.find(p.action) : null;
+      title = def ? (S.displayName(def, 'zh-CN') || def.name) : '特效';
       text = p.body || '';
-      arg = zhBody(p.kind || '', p.body || '');
-      icon = ICO[p.kind] || 'wand';
+      arg = zhShow(raw.trim());
+      icon = (def && (ICO[def.icon] || ICO[def.group])) || 'wand';
     } else if (p.type === 'dice') {
       title = '骰子检定'; text = p.body || '';
       arg = String(p.body || '').replace(/[()]/g, ' ').trim(); icon = 'dice';
@@ -285,6 +286,126 @@
     return `<div class="${headClass}"><span class="kind srow-kind">${escHtml(label)}</span><b class="${titleClass}"${titleStyle}>${escHtml(title)}</b>${sub}${arg}<span class="sp"></span>${before}<span class="meta">${tags}${duration}${time}${line}</span>${after}</div>`;
   }
 
+  /** 卡片左侧小图标：非对白卡（指令/备注/演出…）与专业模式共用同一套图标和样式 */
+  function leadHTML(m) {
+    const card = m && m.kind ? m : model(m || {});
+    if (card.isDialog) return '';
+    const icon = card.icon || (card.kind === 'note' ? 'note' : 'settings');
+    return `<div class="cmd-icon mw-card-icon" aria-hidden="true"><svg><use href="#i-${escHtml(icon)}"/></svg></div>`;
+  }
+
+  /**
+   * 卡片正文（富文本）：[fg:#色] / [b] / [fs:…] 等渲染成同专业模式一致的颜色与样式。
+   * 带 data-edit 行号供双击进入共享内联编辑；空白/原文卡仍由各模式自己处理。
+   */
+  function bodyHTML(m, opts) {
+    const o = opts || {};
+    const card = m && m.kind ? m : model(m || {});
+    const cls = ['mw-card-text', o.cls || ''].filter(Boolean).join(' ');
+    const text = String(card.text == null ? '' : card.text);
+    const html = (typeof MW.richHTML === 'function' ? MW.richHTML(text) : escHtml(text)).replace(/\^/g, '<br>');
+    const title = o.title ? ` title="${escHtml(o.title)}"` : '';
+    const edit = o.editable === false ? '' : ` data-edit="${escHtml(String(card.line == null ? '' : card.line))}"`;
+    return `<div class="${cls}"${edit}${title}>${html}</div>`;
+  }
+
+  /**
+   * 共享内联编辑：把正文区替换成 textarea，Enter 保存 / Esc 取消 / Shift+Enter 换行写入 ^。
+   * opts: line/raw/text/label/title/commit(v,line,parts)/done(save,v,changed)
+   */
+  function inlineEdit(el, opts) {
+    const o = opts || {};
+    if (!el || el.closest('.inline-edit')) return null;
+    const holder = el.closest('[data-line]');
+    const line = Number(o.line != null ? o.line : (el.dataset && el.dataset.edit) || (holder && holder.dataset.line) || 0);
+    if (!line) return null;
+    const raw = typeof o.raw === 'string' ? o.raw : (typeof MW.getLine === 'function' ? MW.getLine(line) : '');
+    const parts = typeof MW.dialogParts === 'function' ? MW.dialogParts(raw) : null;
+    const text = o.text != null ? String(o.text) : (parts ? parts.text : raw);
+    const ta = document.createElement('textarea');
+    ta.className = 'inline-edit textarea';
+    ta.value = text;
+    ta.style.cssText = 'width:100%;min-height:52px;resize:vertical;';
+    ta.title = o.title || 'Enter 保存，Esc 取消，Shift+Enter 换行（写入 ^）';
+    el.replaceWith(ta);
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+    let finished = false;
+    const finish = (save) => {
+      if (finished) return;
+      finished = true;
+      const v = ta.value.replace(/\n/g, '^');
+      const changed = !!save && v !== text;
+      if (changed) {
+        if (typeof o.commit === 'function') o.commit(v, line, parts);
+        else if (parts && typeof MW.setLineText === 'function') MW.setLineText(line, v, { label: o.label || '改台词' });
+      }
+      if (ta.isConnected) ta.remove();
+      if (typeof o.done === 'function') o.done(save, v, changed);
+    };
+    ta.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+      else if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); ta.setRangeText('\n', ta.selectionStart, ta.selectionEnd, 'end'); }
+    });
+    ta.addEventListener('blur', () => finish(true));
+    ta.addEventListener('click', (e) => e.stopPropagation());
+    return ta;
+  }
+
+  /**
+   * 卡片右键菜单：专业模式与 AVG 共用同一套条目，差异通过回调或 middle 扩展项注入。
+   * ctx: line/lines, previewPlay, previewFrame, locate, insertLine, insertBg, fx,
+   *      middle[], duplicate(duplicateKbd), move(moveKbd), copyProps/pasteProps/pasteDisabled,
+   *      shortcuts, remove
+   */
+  function menuItems(ctx) {
+    const c = ctx || {};
+    const list = (Array.isArray(c.lines) ? c.lines : c.line != null ? [c.line] : [])
+      .map((n) => Number(n))
+      .filter((n) => Number.isFinite(n) && n > 0)
+      .sort((a, b) => a - b);
+    const n = list.length;
+    const first = list[0] || Number(c.line) || 0;
+    const last = list[n - 1] || first;
+    const at = last || first;
+    const items = [];
+    if (typeof c.previewPlay === 'function' && n > 1) {
+      items.push({ label: `预览播放所选 ${n} 张`, icon: 'play', action: () => c.previewPlay() });
+    }
+    items.push(
+      { label: first ? `预览第 ${first} 行画面` : '预览当帧画面', icon: 'eye', disabled: !first, action: () => c.previewFrame && c.previewFrame(first) },
+      { label: '定位剧本位置', icon: 'crosshair', disabled: !first, action: () => c.locate && c.locate(first) },
+      { sep: true },
+      { label: '在下方插入台词', icon: 'bubble', action: () => c.insertLine && c.insertLine(at) },
+      { label: '插入背景切换', icon: 'image', action: () => c.insertBg && c.insertBg(at) },
+      { label: '给这行加效果', icon: 'wand', action: () => c.fx && c.fx(at) },
+      { sep: true },
+    );
+    if (Array.isArray(c.middle) && c.middle.length) {
+      items.push(...c.middle.filter(Boolean), { sep: true });
+    }
+    items.push(
+      { label: '创建副本', icon: 'copy', kbd: c.duplicateKbd || '', action: () => c.duplicate && c.duplicate() },
+      { label: '上移', icon: 'arrow-up', kbd: c.moveKbd ? 'Alt+↑' : '', action: () => c.move && c.move(-1) },
+      { label: '下移', icon: 'arrow-down', kbd: c.moveKbd ? 'Alt+↓' : '', action: () => c.move && c.move(1) },
+      { sep: true },
+    );
+    if (typeof c.copyProps === 'function' || typeof c.pasteProps === 'function') {
+      items.push(
+        { label: '复制属性', icon: 'copy', action: () => c.copyProps && c.copyProps() },
+        { label: '粘贴属性', icon: 'layers', disabled: !!c.pasteDisabled, action: () => c.pasteProps && c.pasteProps() },
+        { sep: true },
+      );
+    }
+    if (typeof c.shortcuts === 'function') {
+      items.push({ label: '快捷键清单', icon: 'help', action: () => c.shortcuts() }, { sep: true });
+    }
+    items.push({ label: n > 1 ? `已选 ${n} 个 · 批量删除` : '删除这行', icon: 'trash', danger: true, action: () => c.remove && c.remove() });
+    return items;
+  }
+
   MW.ScriptCard = {
     KIND_LABEL,
     speakerNames,
@@ -294,5 +415,9 @@
     kindOf,
     model,
     headerHTML,
+    leadHTML,
+    bodyHTML,
+    inlineEdit,
+    menuItems,
   };
 })();

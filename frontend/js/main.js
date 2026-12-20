@@ -149,7 +149,13 @@
     if(collapsed&&document.body.dataset.workbench==='pro')return MW.toast('自由布局中，可把「剧本」拖到另一面板中央收为标签页。');
     const dock = $('#scriptDock');
     if (!dock) return;
-    dockCollapsed = !!collapsed;
+    const want = !!collapsed;
+    // 已经是目标状态时不要重写高度/display；自由布局下会触发布局刷新并把剧本列表滚回顶部。
+    if (dockCollapsed === want && dock.classList.contains('collapsed') === want) {
+      if (viaKey) MW.toast(want ? '剧本坞已收起 · Alt+D 展开' : '剧本坞已展开', 'ok', 1400);
+      return;
+    }
+    dockCollapsed = want;
     dock.classList.toggle('collapsed', dockCollapsed);
     const bodyEl = dock.querySelector('.dock-body');
     if (bodyEl) bodyEl.style.display = dockCollapsed ? 'none' : '';
@@ -744,7 +750,6 @@
     const chip = $('#projectChip');
     if (chip) chip.classList.toggle('dirty', !!S.ui.dirty);
     $('#projectName').textContent = S.doc.meta.name;
-    const fmt = $('#projectChip .fmt'); if (fmt) fmt.textContent = S.source ? '.rgpj' : '.rgl';
     const stProject = $('#stProject');
     if (stProject && st) stProject.textContent = `${st.lines} 行 · ${st.dialogueCount} 句 · ${fmtTime(st.totalFrames, S.tl ? S.tl.fps : 30)}`;
     const sel = S.selection.line;
@@ -955,15 +960,25 @@
     add('timeline clips', $$('#tlLanes .clip').length > 0, $$('#tlLanes .clip').length + ' clips');
     add('inspector', !!$('#inspBody').innerHTML.trim());
     add('library', $$('#libBody .cast-card, #libBody .asset-card').length > 0);
-    // 画布确实画了东西
+    // 画布确实画了东西：云构建首次加载图片较慢，给解码/绘制留一点重试窗口，避免误报。
     const c = $('#stageCanvas');
     let painted = false, nz = 0;
-    try {
-      const g = c.getContext('2d');
-      const d = g.getImageData(0, 0, 40, 40).data;
-      for (let i = 0; i < d.length; i += 4) if (d[i] > 8 || d[i + 1] > 8 || d[i + 2] > 8) nz++;
-      painted = nz > 0;
-    } catch (e) {}
+    const samplePainted = () => {
+      try {
+        MW.Stage.draw(MW.S.time);
+        const g = c.getContext('2d');
+        const d = g.getImageData(0, 0, 40, 40).data;
+        nz = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i] > 8 || d[i + 1] > 8 || d[i + 2] > 8) nz++;
+        painted = nz > 0;
+      } catch (e) {}
+      return painted;
+    };
+    samplePainted();
+    for (let i = 0; !painted && i < 40; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      samplePainted();
+    }
     add('stage painted', painted, `非黑像素 ${nz} · 第 ${Math.round(MW.S.time)} 帧`);
     // 控件存在
     ['#playBtn', '#aiBtn', '#mcpBtn', '#exportBtn', '#problemsBtn', '#modeSwitch'].forEach((s) => add('ui ' + s, !!$(s)));

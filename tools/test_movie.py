@@ -121,12 +121,12 @@ with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
     print('10.8 秒选段、108 帧、截入对白、延迟音效、同名 SRT 归零通过',flush=True)
     check_sound_magic(doc)
     check_builtin_audio(doc)
-    vd={'config':{'frameRate':10},'rgl':'<video>:@/test.mp4,dur=15'}
+    vd={'config':{'frameRate':10},'rgl':'<fx:video.play>:time=(0,15),src=@/test.mp4'}
     mov=render(doc=vd,generate=True,start=2,end=12,width=320);frames=rgb(mov['path']);assert len(set(frames[i:i+1728] for i in range(0,len(frames),1728)))>=8 and max(pcm(mov['path']))>800
     assert len(probe(render(doc=vd,generate=True,start=1,end=4,width=320,audio=False)['path']))==1
     print('视频定位、画面变化、内嵌音轨、静音 MP4 通过',flush=True)
     # 内置 WebM 走静态目录而非上传接口。单帧冷启动与连续导出都不能卡在 0 秒。
-    builtin={'config':{'frameRate':30},'rgl':'<video>:@builtin/impact.webm,dur=21,volume=0'}
+    builtin={'config':{'frameRate':30},'rgl':'<fx:video.play>:time=(0,21),src=@builtin/impact.webm,volume=0'}
     first=rgb(render(doc=builtin,generate=True,format='png',start=0,width=320)['path'])
     later=rgb(render(doc=builtin,generate=True,format='png',start=9,width=320)['path'])
     assert first!=later
@@ -138,7 +138,7 @@ with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
             {'类型':'场景','编号':2,'所属组合':1,'素材':'white','关键帧':[[0,960,540]]},
             {'类型':'效果','编号':3,'预设':'color.exposure','对象':2,'参数':{'value':0},
              '关键帧':[[0,960,540,100,0,100,'匀速',{'value':0}],[9,960,540,100,0,100,'匀速',{'value':-2}]]}]
-    scene={'config':{'frameRate':10},'rgl':'<compose>:组合调色|10|'+json.dumps({'版本':2,'帧率':10,'图层':layers},ensure_ascii=False,separators=(',',':'))}
+    scene={'config':{'frameRate':10},'rgl':'<compose>:name=组合调色,time=(0,10),data='+json.dumps({'版本':2,'帧率':10,'图层':layers},ensure_ascii=False,separators=(',',':'))}
     frames=rgb(render(doc=scene,generate=True,start=0,end=10,width=320,audio=False,crf=10)['path'])
     centers=[frames[i*1728+912] for i in range(10)]
     assert len(frames)==10*1728 and centers[0]>245 and 54<=centers[-1]<=74 and all(x>y for x,y in zip(centers,centers[1:])),centers
@@ -213,7 +213,7 @@ with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
     assert max(abs(a-b) for a,b in zip(png_box,mp4_box))<=3,(png_box,mp4_box)
     print('PASS 工程字体 PNG 与 MP4 解码边界',png_box,mp4_box,flush=True)
     before=set((tmp/'成片').iterdir())
-    for args in [dict(start=3,end=3),dict(doc={'rgl':'<video>:@/不存在.mp4,dur=10'}),dict(doc={'rgl':"[柳在宽]:试音。{'@/丢失.wav';*1}",'chars':doc['chars'],'media':doc['media']},end=20)]:
+    for args in [dict(start=3,end=3),dict(doc={'rgl':'<fx:video.play>:time=(0,10),src=@/不存在.mp4'}),dict(doc={'rgl':"[柳在宽]:试音。{'@/丢失.wav';*1}",'chars':doc['chars'],'media':doc['media']},end=20)]:
         error=json.loads(run(exe,'render',source,'--projects',tmp,'--frontend',front,'--args',json.dumps(dict(args,generate=True)),ok=False))['error']
         assert error['code']==('E_RANGE' if 'start' in args else 'E_RENDER') and error['message'],error
         print('错误保护',error['message'][:90])

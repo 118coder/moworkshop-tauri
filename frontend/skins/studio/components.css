@@ -376,4 +376,20 @@ body[data-mode=pro] .stage-topbar .stage-badge :is(span,b){color:var(--fg-1)}
 /* 普通模式源码编辑器：归档皮肤把强调字写死成浅粉，亮色下与选中底几乎同色。改回跟随本皮肤色板。 */
 #echoNormal .rgl-editor{--echo-pink:var(--kind-music);--echo-white:var(--pr-stage-ink)}
 /* AVG 类型标签的写死颜色已从 parts/daybreak.css 里去掉，改由应用组件层按本块类型取色。 */
+
+/* 角色差分列表对齐回声工坊：列表行 + 绿色标题条（覆盖通用卡片头样式） */
+#echoNormal .en-diff-card .en-diff-head,
+#echoNormal .en-diff-card.sel .en-diff-head {
+  background: var(--kind-logic, #51b858);
+  color: #fff;
+}
+#echoNormal .en-diff-card .en-card-title,
+#echoNormal .en-diff-card.sel .en-card-title { color: #fff; }
+#echoNormal .en-diff-card.sel {
+  background: var(--bg-surface);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+#echoNormal .en-diff-card:hover { transform: none; }
+#echoNormal .en-group-head { border-bottom: 0; }
+#echoNormal .en-group-headbar { border-bottom-color: var(--accent); }
 }

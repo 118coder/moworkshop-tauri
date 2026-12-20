@@ -76,12 +76,12 @@ entrypoints (server main/lib, cli, desktop, src-tauri)
 | 功能模块 | `stage-pro.js`、`workbench.js`、`reel.js`、`sequences.js`、`studio-camera.js`、`char-stage.js`、`casting.js`、`containers.js`、`motion-tools.js`、`avg-tools.js`、`dialog-design.js`、`dubbing.js`、`smart-project.js`、`diff-batch.js`、`project-home.js`、`global-search.js`、`video-library.js`、`echo-order.js`、`command-zh.js`、`rgl-editor.js` 等；`frontend/js/features/echo-normal/{media-ops,char-ops,ipw-geometry}.js`、`frontend/js/features/stage/{background-painters,bubble-geometry}.js` | 单个可独立描述的编辑/展示能力；普通模式与舞台相关代码已拆分到 `features/echo-normal/`、`features/stage/`（控制器 `echo-normal.js`/`stage.js` 保留入口与公开对象） | 通过 `MW.api`、`MW.Rules`、`MW.EchoOrder`、`MW.S` 公共数据契约与事件交互；不直接依赖另一功能的私有变量 |
 | 领域（纯规则/数据） | `frontend/js/echo-order.js`、`frame-layout.js`（坐标入口，委托 `MW.Rules`）、`scene-engine.js`（演出模板 v1 的编解码/插值/分组/裁剪/翻转/渲染）、`command-zh.js`、`film-color.js`、`optics.js`、`cine.js`、`voices.js`、`frontend/js/domain/{canvas-fit,media-codec,stage-math}.js` | 纯规则、格式编解码、参数表、颜色/效果预设；浏览器无法独立完成的测量交给渲染器/Canvas | 不直接 `fetch`；不直接操作工程外 DOM（`scene-engine.js` 绘制用到 Canvas 上下文，属于渲染边界） |
 | 基础设施适配 | `frontend/js/infra/http.js`、`kernel-rules.js`（WASM 规则加载与 JSON 编解码）、`core.js` 内 `MW.api`（HTTP 封装，复用 `MW.Infra.createHttp`）、`native-chrome.js`、`preferences.js`、`skin.js`、`updater.js`、`ai-remote.js`、`gpu-mode.js`、`lens-pixels.js`（WebGL 像素通道）、`movie.js`（离线出片专用通道） | 浏览器能力、存储、网络、WASM/WebGL、Tauri 桥接、桌面宿主命令 | 把外部依赖封装为 Promise / 数据对象；不回写业务状态机 |
-| 最小共享层 | `frontend/js/shared/utils.js`（`MW.Shared = {clamp, roundTo, finiteNumber}`）；`core.js` 中的 `MW.$`、`MW.$$`、`MW.esc`、`MW.clamp`、`MW.clone`、`MW.debounce`、`MW.fmtTime`、`MW.icon`、`MW.escapeRe`、`MW.on`/`MW.emit`、`MW.S`、`MW.api`、`MW.update/undo` 等；`preferences.js` 的公开规则 | 跨模块通用工具、事件与状态约定、偏好键、静态目录 | 只放通用能力；具体业务规则放领域或功能层 |
+| 最小共享层 | `frontend/js/shared/utils.js`（`MW.Shared = {clamp, roundTo, finiteNumber}`）、`frontend/js/shared/script-card.js`（`MW.ScriptCard`：卡片模型/头、正文富文本 `bodyHTML`、左侧分类小图标 `leadHTML`、共享内联编辑 `inlineEdit`、右键菜单 `menuItems`）；`core.js` 中的 `MW.$`、`MW.$$`、`MW.esc`、`MW.clamp`、`MW.clone`、`MW.debounce`、`MW.fmtTime`、`MW.icon`、`MW.escapeRe`、`MW.on`/`MW.emit`、`MW.S`、`MW.api`、`MW.update/undo` 等；`preferences.js` 的公开规则 | 跨模块通用工具、事件与状态约定、偏好键、静态目录 | 只放通用能力；具体业务规则放领域或功能层 |
 
 前端脚本按 `frontend/index.html` 的 `<script>` 顺序同步执行，依赖关系由加载顺序保证：
 
 1. 启动前：内联 GPU 标记、`css/core/reset.css`（声明 CSS 层序）、`css/core/tokens.css`、`skins/index.js`（皮肤登记表）。
-2. 基础设施/领域规则：`js/shared/utils.js` → `js/infra/http.js` → `core.js` → `gpu-mode.js` → `echo-order.js` → `kernel-rules.js` → `native-chrome.js` → `command-zh.js` → `frame-layout.js` → `js/domain/stage-math.js` → `js/features/stage/background-painters.js` → `js/features/stage/bubble-geometry.js` → `stage.js` → `stage-pro.js` → `sequences.js` → `video-library.js`。
+2. 基础设施/领域规则：`js/shared/utils.js` → `js/shared/script-card.js` → `js/infra/http.js` → `core.js` → `gpu-mode.js` → `echo-order.js` → `kernel-rules.js` → `native-chrome.js` → `domain/command-languages.js` → `domain/sound-syntax.js` → `command-zh.js` → `frame-layout.js` → `js/domain/stage-math.js` → `js/features/stage/background-painters.js` → `js/features/stage/bubble-geometry.js` → `stage.js` → `stage-pro.js` → `sequences.js` → `video-library.js`。
 3. 工作台：`timeline.js` → `editor.js` → `panels.js` → `preferences.js` → `dialogs.js` → `updater.js` → `dubbing.js` → `char-stage.js` → `global-search.js` → `project-home.js` → `main.js`。
 4. 模式与编辑能力：`rgl-editor.js` → `diff-batch.js` → `voices.js` → `js/domain/media-codec.js` → `js/domain/canvas-fit.js` → `js/features/echo-normal/ipw-geometry.js` → `js/features/echo-normal/media-ops.js` → `js/features/echo-normal/char-ops.js` → `echo-normal.js` → `ai-remote.js` → `ui-gallery.js` → `echo-shell.js` → `avg-studio.js` → `perf-stage.js` → `film-color.js` → `lens-pixels.js` → `optics.js` → `cine.js` → `scene-engine.js` → `containers.js` → `atelier.js` → `smart-project.js` → `dialog-design.js` → `avg-tools.js` → `studio-camera.js` → `casting.js` → `motion-tools.js` → `composer.js` → `workbench.js` → `reel.js` → `skin.js` → `ui-audit.js`。
 
@@ -133,9 +133,9 @@ entrypoints (server main/lib, cli, desktop, src-tauri)
 | 剧本解析与 IR | `kernel::syntax`、`kernel::echo_log`、`kernel::media`、`kernel::model` | `core.js`（文本行/覆盖层辅助）、`rgl-editor.js`（编辑体验） | 内核解析是唯一权威；前端 `parseLine` 只做展示/快速交互，不替代编译 |
 | 编译与时间轴 | `kernel::project::compile_doc` → `kernel::timeline::compile`（含 `layout`、`motion`、`perf`、`interactive`、`sequence`） | `core.js` `compileNow`、`stage.js` 消费 `S.tl`、`timeline.js` 展示轨道/片段 | 预览、时间轴、缩略图、离线出片共用同一 `Timeline`；前端不重算时间 |
 | 场景渲染与编辑 | 无像素渲染（仅几何/语义/帧数据） | `stage.js`（Canvas 2D 合成/命中/播放）、`stage-pro.js`（编辑辅助）、`scene-engine.js`（演出模板合成）、`frame-layout.js`（坐标） | 字形/像素测量与绘制在浏览器；坐标/模板/关键帧规则逐步收敛到 `rules.rs` |
-| 普通模式（回声工作台） | 服务端 `/api/media`、`/api/rename`、`/api/snippets`、`/api/import` 等 | `echo-normal.js`、`rgl-editor.js`、`char-stage.js`、`diff-batch.js`、`rgl-editor.js` | 媒体/角色/剧本文本写入走文档事务和撤销；更名/解析/联想由内核提供 |
+| 普通模式（回声工作台） | 服务端 `/api/media`、`/api/rename`、`/api/snippets`、`/api/import`、`/api/dialog/pick` 等 | `echo-normal.js`、`rgl-editor.js`、`char-stage.js`、`diff-batch.js`、`rgl-editor.js` | 媒体/角色/剧本文本写入走文档事务和撤销；角色差分页对齐回声工坊（列表式分组、底部【角色差分】、完整右键菜单），路径类“选择”直接调用系统选择器（取消不改）；音频页保留【音效】【背景音乐】【音效魔术师】并支持主流音频格式（上传/选择/预览/MIME/打包/时间轴一致）；更名/解析/联想由内核提供 |
 | 演出台 / 演出模板 | `kernel::perf`（效果目录、行生成/解析、排期）、`kernel::rules`（模板协议） | `perf-stage.js`、`composer.js`、`scene-engine.js`、`containers.js`、`motion-tools.js`、`optics.js`、`cine.js` | 效果清单/参数/写法只在内核 `perf.rs`；前端只渲染目录与做临时预览；“剧本是唯一事实来源”，模板在确认后才写成 `<compose>` 行 |
-| AVG 工作台 | 无独立 Rust 模块（复用编译/导出） | `avg-studio.js`、`avg-tools.js`、`studio-camera.js` | 卡片绑定真实剧本行；写操作走同一事务；机位存为可忽略注释 |
+| AVG 工作台 | 无独立 Rust 模块（复用编译/导出） | `avg-studio.js`、`avg-tools.js`、`studio-camera.js` | 卡片绑定真实剧本行；卡片正文/左侧小图标/内联编辑/右键菜单与专业模式共用 `MW.ScriptCard`（右键统一 `MW.showContext`/`#ctxRoot .ctx-menu`）；写操作走同一事务；机位存为可忽略注释 |
 | 导出 / 往返 | `kernel::export`、`kernel::rgpj`、`kernel::render` | `dialogs.js`（导出 UI/录制）、`core.js` `exportDoc` | 导出格式生成在内核；前端不修改文本语义；`.rgpj` 写回只走显式接口并先备份 |
 | 工程与资源管理 | `server::lib`（保存/加载/白名单）、`package.rs`、`relink.rs`、`workshop.rs`、`video_store.rs`、`media_links.rs`、`xlsx.rs` | `dialogs.js`、`panels.js`、`echo-normal.js`、`project-home.js`、`video-library.js`、`smart-project.js` | 路径校验、防穿越、只读白名单在服务端；前端只用 API 与 `@/` 相对路径 |
 | 配音 / 语音 | `server::dubbing`、`audio_ops`、`mcp.rs` 工具 | `dubbing.js`、`voices.js`、`char-stage.js`、`panels.js` | 本机 Windows SAPI 与云端 BYOK 适配隔离在服务端；剧本只写引用/时长，密钥不落盘 |
@@ -185,12 +185,12 @@ frontend/index.html
 
 ### 5.3 导出与工程保存
 
-- 导出：`MW.api.exportDoc(doc, format, compat, forceSplitClip)` → `POST /api/export` → 内核：
+- 导出：`MW.api.exportDoc(doc, format, compat, forceSplitClip, tracks)` → `POST /api/export` → 内核：
   - `media`/`chars`：解析后规范导出三件套；
   - `rgl` / `rgl-echo`：剧本导出，回声不支持的扩展行以 `# [摸工坊扩展] ...` 注释保留，可 `restore_doc_script` 还原；
-  - `srt` / `csv` / `json`（`.mow.json`）/ `manifest` / `xml`（Premiere XML，按 `config.zorder` 逐层发轨）；
+  - `srt` / `csv` / `json`（`.mow.json`）/ `manifest` / `xml`（Premiere XML，按 `config.zorder` 逐层发轨，可选 `tracks` 只导出背景/立绘/气泡/BGM/SE/配音等分组）；
   - `rgpj`：仅返回内容，不写盘（真正的写回走 `/api/rgpj/save`）。
-- 保存：`MW.saveProject()` → `/api/project/save`；单文档保存 `save_project`，打开 `.rgpj` 或已有多集本地工程时保存为**单个完整 `.emprojects`**（`{format:"emprojects",version:1,episode,episodes,docs,doc}`，`docs` 含全部剧集；服务端从只读 `originPath` 的 `.rgpj` 补齐其他集，不覆盖原 `.rgpj`），文件名取工程名（不再按集拆成多份）。旧版 `projects/<name>/project.json` 文件夹仍可列出/读取，同名时优先单文件，删除时一并清理。另存副本时若素材来源目录变化会走 `relink::linked_copy`。自动保存仅在有 `dirty`、非练习/示例预览时触发（`core.js` `MW.autosave`）。本地完整工程切换剧集走 `/api/project/load?name=&episode=`，排序/删除走 `/api/project/episodes`（写回同一 `.emprojects`）；`.rgpj` 的剧本顺序/删除走 `/api/rgpj/episodes`，写前备份。
+- 保存：`MW.saveProject()` → `/api/project/save`；单文档保存 `save_project`，打开 `.rgpj` 或已有多集本地工程时保存为**单个完整 `.emprojects`**（`{format:"emprojects",version:1,episode,episodes,docs,doc}`，`docs` 含全部剧集；服务端从只读 `originPath` 的 `.rgpj` 补齐其他集，不覆盖原 `.rgpj`），文件名取工程名（不再按集拆成多份）。保存带 `originPath` 时以原 `.rgpj` 目录为基准重链相对素材（`relink::linked_copy_at`），`mediaSource` 校验认可该来源，切集读取后仍可继续保存；`/api/media/relink` 的 `source` 校验允许已登记素材根（`asset_roots`）。旧版 `projects/<name>/project.json` 文件夹仍可列出/读取，同名时优先单文件，删除时一并清理。另存副本时若素材来源目录变化会走 `relink::linked_copy`。自动保存仅在有 `dirty`、非练习/示例预览时触发（`core.js` `MW.autosave`）。本地完整工程切换剧集走 `/api/project/load?name=&episode=`，排序/删除走 `/api/project/episodes`（写回同一 `.emprojects`）；`.rgpj` 的剧本顺序/删除走 `/api/rgpj/episodes`，写前备份。
 - `.rgpj` 打开：`/api/rgpj/open` → `import_and_register`（`rgpj::import_rgpj` + 登记 `asset_roots`/`source_files`/`current_root`/`rgpj` 状态）。
 - `.rgpj` 写回：`/api/rgpj/save` 先读原文件、检查 `createOnly`、用 `rgpj::export_rgpj` 合并当前集与全局字段、`backup_rgpj` 备份，再写 `.tmp` 并重命名覆盖；备份失败即中止。
 
@@ -247,8 +247,8 @@ dialogs.js 导出成片 / MCP render / CLI render
 5. **富文本与文字外观**：标记解析（`[b]/[i]/[u]/[x]/[fg]/[bg]/[fs]/[a]`、行内事件、图标字形）以 `kernel::richtext` / `rules.rs` 为准；`textStyle` 的描边宽度/偏移由 `rules.rs` 给出，前端只负责字体加载、字形测量和 Canvas 绘制（`kernel/src/layout.rs` 注释：测量交给前端 Canvas）。
 6. **时间基准**：剧本行号 1 起，帧 0 起；事件/片段区间 `[start, end)`；`Timeline` 记录 `fps`/`totalFrames`；台词计时遵循回声来源标记（`meta.author == "回声工坊工程"` 时角色表 `SpeechRate` 不作为字数速度）、行覆盖、语音真实时长/手填帧数的优先级（`core.js` `echoCast`/`timingInput` 与 `timeline.rs`）。
 7. **透明/黑白蒙版导出过滤层**：`stage.js` 的 `activeLayers` 支持组级（`bg/am/ams/bb/bbs/subtitle/fx`）与逐槽位（`am1..10`/`ams1..8`/`bbs1..8`，`layerAllowedFor`）过滤，只把选中的层画进透明导出/MP4 黑白蒙版/校样，透明/蒙版格式默认不画背景；不改工程数据、不影响普通预览。界面透明导出已从大体积 MOV 改为 H.264 黑白蒙版 MP4（`movie.js` 把 alpha 烘成黑底白剪影），`format=mov` 仅留 API 兼容。
-8. **模型/模板兼容**：演出模板 v1（`<compose>:名字|帧数|JSON`）未知字段必须保留（`scene-engine.js` `encode` 往返测试）；`frame` 坐标整数、区间左闭右开、未知版本/效果给诊断而非静默丢失；`rules.rs` 的 `decode/encode` 也做同样保守往返。
-9. **`.rgpj` 只读导入默认，写回显式且可恢复**：只有 `/api/rgpj/save` 写回原路径，先备份，支持 `createOnly` 防覆盖同名剧集；普通保存只写入 `projects/`。
+8. **模型/模板兼容**：演出模板（`<compose>:name=名字,time=(0,帧数),data={JSON}`）未知字段必须保留（`scene-engine.js` `encode` 往返测试）；`frame` 坐标整数、区间左闭右开、未知版本/效果给诊断而非静默丢失；`rules.rs` 的 `decode/encode` 也做同样保守往返。
+9. **`.rgpj` 只读导入默认，写回显式且可恢复**：只有 `/api/rgpj/save` 写回原路径，先备份，支持 `createOnly` 防覆盖同名剧集；普通保存只写入 `projects/`（完整多集 `.emprojects`，`originPath` 用于按原 `.rgpj` 目录重链素材，不改写原 `.rgpj`）。
 10. **本地安全边界**：`/api/asset` 仅白名单根目录（`asset_roots`/`source_files`/工程根）可读，路径清洗并拒绝越界；媒体上传只写入工程 `.moworkshop/`；文件名经 `safe_name`；不把任意 shell 片段交给系统；MCP/HTTP 写操作校验 `ifRevision`；MCP `revision` 与前端预览快照不是双向控制。
 11. **规则一致性**：任何修改 `rules.rs`/`richtext.rs`/`layout.rs`/`model.rs` 中影响共享规则的代码后，必须重建 WASM（`py -3 tools/build_rules.py`），并验证 `/api/rules` 与 WASM revision 相同；`tools/test_kernel_rules.mjs` 会直接比对源码哈希。
 12. **CSS 分层契约**：`reset.css` 的 `@layer` 声明必须第一；structure 层不得出现视觉字面量；components 不写死颜色；皮肤只改 tokens/`@layer skin`；`skin_registry.py --check` 与 `skin_lint.py --strict --warn-as-error` 必须通过。

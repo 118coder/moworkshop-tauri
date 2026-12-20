@@ -315,7 +315,7 @@
             ),
             ("<hitpoint>:(甲,12,11,7)", "<hitpoint>:(甲,12,7,10)"),
         ] {
-            let mut p = project_of(&format!("{long}\n<at>:5\n{short}\n<wait>:2"));
+            let mut p = project_of(&format!("{long}\n<at>:time=(5,5)\n{short}\n<wait>:2"));
             p.overrides.lines.entry("3".into()).or_default().duration = Some(12);
             let tl = compile(&p, &mut Diagnostics::default());
             let at = |t| &tl.segment_at(t).unwrap().scene;
@@ -390,7 +390,7 @@
 
     #[test]
     fn composed_scene_is_timed_and_self_contained() {
-        let raw = r#"<compose>:战斗模板：对碰|150|{"版本":1,"帧率":30,"图层":[{"素材":"a|b,track=4","关键帧":[[0,900,540]]}]}"#;
+        let raw = r#"<compose>:name=战斗模板：对碰,time=(0,150),data={"版本":1,"帧率":30,"图层":[{"素材":"a|b,track=4","关键帧":[[0,900,540]]}]}"#;
         let (tl, warnings) = build(&format!("{}\n<wait>:20", raw));
         assert!(!warnings.iter().any(|s| s == "W_COMPOSE"));
         assert_eq!(stmt(&tl, 2).start, 150);
@@ -398,21 +398,21 @@
         assert_eq!(tl.cues[0].track, 0);
         assert_eq!(tl.cues[0].params["name"], "战斗模板：对碰");
         assert_eq!(tl.cues[0].frames, 150);
-        let v2 = r#"<compose>:翻转|12|{"版本":2,"帧率":30,"图层":[{"编号":1,"类型":"文字","入点":0,"出点":12,"翻转轨道":[[3,true,null],[6,null,true]],"关键帧":[[0,960,540,100,0,100,"匀速"]]}]}"#;
+        let v2 = r#"<compose>:name=翻转,time=(0,12),data={"版本":2,"帧率":30,"图层":[{"编号":1,"类型":"文字","入点":0,"出点":12,"翻转轨道":[[3,true,null],[6,null,true]],"关键帧":[[0,960,540,100,0,100,"匀速"]]}]}"#;
         let (v2_tl, v2_warnings) = build(v2);
         assert!(!v2_warnings.iter().any(|s| s == "W_COMPOSE"));
         assert_eq!(
             v2_tl.cues[0].params["data"],
-            v2.splitn(3, '|').nth(2).unwrap()
+            crate::perf::composition(v2.strip_prefix("<compose>:").unwrap()).unwrap().2
         );
-        let (bad, warnings) = build("<compose>:错|20|{}");
-        assert!(bad.cues.is_empty() && warnings.iter().any(|s| s == "W_COMPOSE"));
+        let bad = crate::syntax::parse_rgl("<compose>:name=错,time=(0,20),data={}");
+        assert!(bad.as_ref().is_err_and(|e| e.code == "E_COMPOSE"));
     }
 
     #[test]
     fn muted_track_marks_cues_but_keeps_time() {
         // 第 2 行是并行演出（<particle> 自动上轨道 1）；把轨道 1 停用
-        let rgl = "# mw-track:1 mute=1 lock=0\n[KP]:第一句\n<particle>:rain_m,dur=24\n[KP]:第二句";
+        let rgl = "# mw-track:1 mute=1 lock=0\n[KP]:第一句\n<fx:particle.rain_m>:time=(0,24)\n[KP]:第二句";
         let (tl, _) = build(rgl);
         let pc: Vec<_> = tl.cues.iter().filter(|c| c.kind == "particle").collect();
         assert!(!pc.is_empty(), "粒子事件应该存在（时间照常占着）");
@@ -422,7 +422,7 @@
         );
         assert!(stmt(&tl, 3).frames > 0, "静音轨的指令仍要占时间");
         // 对照组：不停用时 muted=false
-        let (tl2, _) = build("[KP]:第一句\n<particle>:rain_m,dur=24\n[KP]:第二句");
+        let (tl2, _) = build("[KP]:第一句\n<fx:particle.rain_m>:time=(0,24)\n[KP]:第二句");
         assert!(tl2
             .cues
             .iter()
@@ -433,16 +433,19 @@
     #[test]
     fn assigned_track_reserves_its_slot() {
         let (tl, _) = build(
-            "<particle>:snow_m,dur=90,track=1\n<video>:insert,@video/test.mp4,dur=90\n[KP]:对白",
+            "<at>:track=1
+<fx:particle.snow_m>:time=(0,90)
+<fx:video.insert>:time=(0,90),src=@video/test.mp4
+[KP]:对白",
         );
-        assert_eq!(tl.stmts[0].track, 1);
-        assert_eq!(tl.stmts[1].track, 2);
+        assert_eq!(tl.stmts[1].track, 1);
+        assert_eq!(tl.stmts[2].track, 2);
     }
 
     #[test]
     fn pip_overlaps_dialogue_and_video_trim_reaches_cue() {
         let (tl, _) = build(
-            "<at>:hold=21,track=3\n<video>:insert,@/demo.mp4,dur=120\n[KP]:同时播放\n<video>:stop",
+            "<at>:duration=21,track=3\n<fx:video.insert>:time=(0,120),src=@/demo.mp4\n[KP]:同时播放\n<fx:video.stop>:",
         );
         assert_eq!(stmt(&tl, 3).start, 0);
         assert_eq!(stmt(&tl, 4).frames, 1);
@@ -451,7 +454,7 @@
 
     #[test]
     fn short_interruption_returns_to_original_dialog() {
-        let mut p = project_of("<bubble>:地点(\"\",\"夜\")\n[柳在宽]:长句\n<at>:5\n[柳在宽]:插话");
+        let mut p = project_of("<bubble>:地点(\"\",\"夜\")\n[柳在宽]:长句\n<at>:time=(5,5)\n[柳在宽]:插话");
         p.characters.rows[0]
             .fields
             .insert("Bubble".into(), "对白".into());
@@ -644,7 +647,7 @@
     fn overlay_effects_do_not_delay_the_story() {
         // 粒子、立绘小动作叠在后面的台词上，不占时间
         let (tl, _) =
-            build("[KP]:第一句\n<particle>:sakura\n<act>:jump,target=柳在宽\n[KP]:第二句");
+            build("[KP]:第一句\n<fx:particle.sakura>:time=(0,0)\n<fx:act.jump>:time=(0,24),target=柳在宽\n[KP]:第二句");
         let a = stmt(&tl, 1).end;
         let b = stmt(&tl, 4);
         assert_eq!(b.start, a, "第二句应该紧跟着第一句");
@@ -665,7 +668,7 @@
         assert!(stmt(&tl, 2).track >= 1, "叠加的指令不在主线上");
         assert_eq!(stmt(&tl, 4).track, 0);
         // <particle>:stop 把它截断
-        let (tl, _) = build("<particle>:snow_m\n[KP]:第一句\n<particle>:stop\n[KP]:第二句");
+        let (tl, _) = build("<fx:particle.snow_m>:time=(0,0)\n[KP]:第一句\n<fx:particle.stop>:\n[KP]:第二句");
         let stop_at = stmt(&tl, 3).start;
         assert_eq!(tl.cues[0].start, 0);
         assert_eq!(tl.cues[0].frames, stop_at);
@@ -673,7 +676,7 @@
 
     #[test]
     fn legacy_weather_no_longer_pauses_the_timeline() {
-        let (tl, _) = build("[KP]:第一句\n<fx>:rain\n<fx>:vignette=0.5\n[KP]:第二句");
+        let (tl, _) = build("[KP]:第一句\n<fx:weather.rain>:amount=(1,1)\n<fx:fx.vignette>:amount=(0.5,0.5)\n[KP]:第二句");
         assert_eq!(stmt(&tl, 4).start, stmt(&tl, 1).end);
         let seg = tl.segment_at(stmt(&tl, 4).start).unwrap();
         assert!(seg.scene.weather.rain > 0.0);
@@ -682,7 +685,7 @@
 
     #[test]
     fn camera_tween_is_a_cue_and_the_rest_state_is_the_destination() {
-        let (tl, _) = build("<camera>:push,amount=1.3,dur=20,ease=out\n[KP]:第一句");
+        let (tl, _) = build("<fx:camera.push>:time=(0,20),amount=(1.3,1.3),ease=out\n[KP]:第一句");
         assert_eq!(stmt(&tl, 1).frames, 20);
         assert_eq!(tl.cues.len(), 1);
         let c = &tl.cues[0];
@@ -695,17 +698,14 @@
         let seg = tl.segment_at(5).unwrap();
         assert!((seg.scene.camera.push - 1.3).abs() < 1e-9);
         assert!(seg.cues.contains(&0));
-        // 旧写法立刻到位，不产生演出事件，时长不变
-        let (tl, _) = build("<camera>:push=12\n[KP]:第一句");
-        assert!(tl.cues.is_empty());
-        assert_eq!(stmt(&tl, 1).frames, 45);
-        assert!((tl.segment_at(0).unwrap().scene.camera.push - 1.12).abs() < 1e-9);
+// 旧扩展写法不再接受
+        assert!(crate::syntax::parse_rgl("<camera>:push=12").is_err());
     }
 
     #[test]
     fn curtain_closes_and_opens() {
         let (tl, _) = build(
-            "<curtain>:close,mode=bars,dur=10\n[KP]:第一句\n<curtain>:open,dur=8\n[KP]:第二句",
+            "<fx:curtain.close>:time=(0,10),mode=bars\n[KP]:第一句\n<fx:curtain.open>:time=(0,8)\n[KP]:第二句",
         );
         assert_eq!(stmt(&tl, 1).frames, 10);
         let closed = tl.segment_at(stmt(&tl, 2).start).unwrap();
@@ -714,7 +714,7 @@
         let open = tl.segment_at(stmt(&tl, 4).start).unwrap();
         assert!(!open.scene.curtain.closed);
         // 合上、停留、打开各是一条演出事件
-        let (tl, _) = build("<curtain>:closeopen,dur=10,hold=6");
+        let (tl, _) = build("<fx:curtain.closeopen>:time=(0,10),hold=6");
         let kinds: Vec<&str> = tl
             .cues
             .iter()
@@ -728,7 +728,7 @@
 
     #[test]
     fn transition_applies_to_the_next_background() {
-        let (tl, _) = build("<transition>:iris,frames=30\n<background>:教室\n[KP]:第一句");
+        let (tl, _) = build("<fx:trans.iris>:time=(0,30)\n<background>:教室\n[KP]:第一句");
         let seg = tl.segment_at(0).unwrap();
         assert_eq!(seg.line, 2, "转场指令自己不占时间，第一段就是换背景");
         assert_eq!(seg.transition.effect, "iris");
@@ -739,7 +739,7 @@
 
     #[test]
     fn at_overlay_runs_during_the_previous_line() {
-        let (tl, _) = build("[KP]:第一句\n<at>:5\n<fx>:shockwave,dur=10\n[KP]:第二句");
+        let (tl, _) = build("[KP]:第一句\n<at>:time=(5,5)\n<fx:fx.shockwave>:time=(0,10)\n[KP]:第二句");
         assert_eq!(stmt(&tl, 3).start, 5);
         assert_eq!(stmt(&tl, 4).start, stmt(&tl, 1).end, "第二句不被冲击波拖慢");
         assert_eq!(tl.cues[0].start, 5);
@@ -753,7 +753,7 @@
 
     #[test]
     fn performance_block_plays_in_parallel() {
-        let rgl = "<perf>:start,name=测试\n[KP]:第一句\n<at>:10\n<camera>:push,amount=1.2,dur=20\n[KP]:第二句\n<perf>:end\n[KP]:之后";
+        let rgl = "<perf>:start,name=测试\n[KP]:第一句\n<at>:time=(10,10)\n<fx:camera.push>:time=(0,20),amount=(1.2,1.2)\n[KP]:第二句\n<perf>:end\n[KP]:之后";
         let (tl, warns) = build(rgl);
         assert!(
             !warns.iter().any(|w| w.starts_with("W_PERF")),
@@ -799,7 +799,7 @@
 
     #[test]
     fn background_loop_does_not_hold_the_story_and_stops_on_command() {
-        let rgl = "<perf>:start,name=雪,loop=1\n<particle>:snow_m\n<perf>:end\n[KP]:第一句\n<perf>:stop,name=雪\n[KP]:第二句";
+        let rgl = "<perf>:start,name=雪,loop=1\n<fx:particle.snow_m>:time=(0,0)\n<perf>:end\n[KP]:第一句\n<perf>:stop,name=雪\n[KP]:第二句";
         let (tl, _) = build(rgl);
         assert_eq!(stmt(&tl, 4).start, 0, "后台循环不占主线时间");
         assert!(tl.blocks[0].background);
@@ -807,19 +807,19 @@
         let stop_at = stmt(&tl, 5).start;
         assert_eq!(tl.cues[0].end, stop_at, "停止后台演出后不再循环");
         // 换章也会停
-        let (tl, _) = build("<perf>:start,name=雪,loop=1\n<particle>:snow_m\n<perf>:end\n[KP]:第一句\n#s 第二章\n[KP]:第二句");
+        let (tl, _) = build("<perf>:start,name=雪,loop=1\n<fx:particle.snow_m>:time=(0,0)\n<perf>:end\n[KP]:第一句\n#s 第二章\n[KP]:第二句");
         let chapter_at = stmt(&tl, 5).start;
         assert_eq!(tl.cues[0].end, chapter_at);
     }
 
     #[test]
     fn video_as_background_keeps_the_story_going() {
-        let (tl, _) = build("<video>:bg,@/video/op.mp4\n[KP]:第一句\n<video>:stop");
+        let (tl, _) = build("<fx:video.bg>:time=(0,0),src=@/video/op.mp4\n[KP]:第一句\n<fx:video.stop>:");
         assert_eq!(tl.cues[0].kind, "video");
         assert_eq!(tl.cues[0].params["mode"], "bg");
         assert_eq!(tl.cues[0].params["src"], "@/video/op.mp4");
         assert_eq!(stmt(&tl, 2).start, 0);
-        let (tl, _) = build("<video>:op.mp4,dur=120\n[KP]:第一句");
+        let (tl, _) = build("<fx:video.play>:time=(0,120),src=op.mp4\n[KP]:第一句");
         assert_eq!(stmt(&tl, 1).frames, 120);
         assert_eq!(stmt(&tl, 2).start, 120, "整屏播放时剧情等它播完");
         assert_eq!(tl.cues[0].params["src"], "@/op.mp4");
@@ -828,7 +828,7 @@
     #[test]
     fn one_shot_effects_end_with_their_own_line() {
         // 标题显示 30 帧；后面 10 帧处开始的冲击波不会把标题提前清掉
-        let (tl, _) = build("<title>:标题|30\n<at>:10\n<fx>:shockwave,dur=10\n[KP]:第一句");
+        let (tl, _) = build("<fx:text.title>:time=(0,30),text=标题\n<at>:time=(10,10)\n<fx:fx.shockwave>:time=(0,10)\n[KP]:第一句");
         let at_5 = tl.segment_at(5).unwrap();
         assert_eq!(at_5.scene.title.as_deref(), Some("标题"));
         let at_15 = tl.segment_at(15).unwrap();
@@ -844,14 +844,14 @@
     #[test]
     fn interactive_turn_host_mirror_and_mid_switch() {
         let mut p = project_of(
-            "<interactive>:mode=turn,weaken=dim,back=40,down=25,in_dur=12,out_dur=12,dist=50\n\
-             <interactive>:mirror,side=left,flip=1\n\
+            "<interactive:turn>:weaken=dim,back=40,down=25,in_dur=12,out_dur=12,dist=50\n\
+             <interactive:mirror>:side=left,flip=1\n\
              [甲.正常]:你好\\S[开心]\\D[1,4,2,10]世界！\n\
              [乙.正常]:我来接话。\n\
              [甲.正常]:我又回来说话了。\n\
-             <interactive>:mode=host,host=甲,major=right,weaken=blur\n\
+             <interactive:host>:host=甲,major=right,weaken=blur\n\
              [乙.正常]:客席发言。\n\
-             <interactive>:clear",
+             <interactive:clear>:",
         );
         // 用字符表造两个带立绘的角色甲、乙（含甲.开心）
         let chars_tsv = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n\
@@ -921,10 +921,10 @@
 
         // 回声兼容导出/导入无损还原
         let echo_rgl = crate::export::export_echo_safe_rgl(&p);
-        assert!(echo_rgl.contains("# [摸工坊扩展] <interactive>:mode=turn"));
+        assert!(echo_rgl.contains("# [摸工坊扩展] <interactive:turn>:weaken=dim"));
         let (restored, n) = crate::export::restore_rgl(&echo_rgl);
         assert!(n >= 4);
-        assert!(restored.contains("<interactive>:mode=turn"));
+        assert!(restored.contains("<interactive:turn>:weaken=dim"));
     }
 
     #[test]
@@ -2307,9 +2307,9 @@
     #[test]
     fn explicit_hold_gives_background_and_music_a_timed_clip() {
         let src = [
-            "<at>:hold=90",
+            "<at>:duration=90",
             "<background>:bg_demo",
-            "<at>:hold=90",
+            "<at>:duration=90",
             "<BGM>:bgm_demo",
             "[柳在宽]:测试",
         ].join("\n");

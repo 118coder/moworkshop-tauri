@@ -114,55 +114,55 @@ fn align_lines(a: &[&str], b: &[&str]) -> Vec<(usize, usize)> {
 
 pub fn sample_doc() -> ProjectDoc {
     let rgl = r#"#s 第一幕 · 雪夜来访
-<title>:第一幕 · 雪夜来访|100
+<fx:text.title>:time=(0,100),text=第一幕 · 雪夜来访
 <background>:bg_street
 <BGM>:音乐_雪夜
-<weather>:snow=light
+<fx:weather.snow>:amount=(0.35,0.35)
 [KP]:雪落在旧宅的屋檐上，像有人在外头轻轻叩门。{音效_门;10}
 [KP]:柳在宽站在街灯下，呼出的白气很快散掉。他没带伞。
 [柳在宽.default]:……门是虚掩的。
 [柳在宽.生气]:崔允，你最好解释一下。书房里为什么会有第二组脚印？
 [崔允.冷淡]:先进去。外面太冷，我不想在雪里跟你吵。
 <background><cross=24>:bg_hall
-<prop>:怀表
+<fx:prop.show>:name=怀表
 [崔允.思考]:玄关的钟停在十一点四十七分。我上次来，它还走着。
 [柳在宽.default]:钟摆上有血。[b]很新。[/b]
 <dice>:(侦查,100,45,17)
 [KP]:骰子滚过地板，停在[b][fg:#E8B45A]17[/fg][/b]。成功。你注意到钟摆后面卡着一小片深色布料。
 [崔允.害怕]:那不是我的。
-<prop>:clear
+<fx:prop.clear>:
 <background><black_pass_up_major=28>:bg_study
 <BGM>:音乐_弦乐
-<prop>:手电筒@(1268,612)
-<fx>:dust=light,vignette=0.45
+<fx:prop.show>:name=手电筒,pos=(1268,612)
+<fx:fx.vignette>:amount=(0.45,0.45)
 [KP]:书房里没有开灯。只有书桌上一盏绿罩台灯，把两个人的影子拉得很长。
 [柳在宽.default]:<w2w=4>你听见了吗？
 <wait>:20
 [KP]:阁楼上传来一声很轻的响动，像有人把箱子合上。
 [崔允.冷淡]:……老管家说他今晚不在城里。
 [老管家]:少爷，门我没有锁。
-<camera>:push=1.18,shake=3
-<fx>:flash=0.55
+<fx:camera.push>:time=(0,45),amount=(1.18,1.18)
+<fx:fx.flash>:time=(0,45),amount=(0.55,0.55)
 [KP]:雷声落下来的那一瞬，窗玻璃上映出第三个人影。
-<prop>:clear
+<fx:prop.clear>:
 <background><cross=20>:bg_window
-<weather>:rain=heavy
+<fx:weather.rain>:amount=(1,1)
 <BGM>:stop
 [柳在宽.生气]:跑。{音效_雷;6}
 <wait>:30
 #s 第二幕 · 阁楼
 <background><cross=30>:bg_study
 <BGM>:音乐_弦乐
-<weather>:clear
-<fx>:vignette=0.35
-<prop>:旧照片
+<fx:weather.clear>:
+<fx:fx.vignette>:amount=(0.35,0.35)
+<fx:prop.show>:name=旧照片
 [KP]:照片上是二十年前的旧宅，门口站着四个人。第四个被剪掉了。
 [崔允.思考]:剪口很整齐。不是临时起意。
 [柳在宽.释然]:……我知道是谁了。
 <dice>:(灵感,100,60,52)
 [KP]:灵感成功。你想起老管家那句话里的破绽：他说“门我没有锁”，可他今晚根本不该有钥匙。
-<camera>:reset
-<fx>:dust=0,vignette=0.6
+<fx:camera.reset>:time=(0,0)
+<fx:fx.vignette>:amount=(0.6,0.6)
 [柳在宽.default]:<l2l>所以，第三个人一直在这栋房子里。
 [KP]:[b]第一幕 · 完[/b]
 #e
@@ -261,6 +261,6 @@ pub fn troubleshooting_doc() -> ProjectDoc {
     if let Some(p) = d.portraits.get_mut("崔允") {
         p.remove("害怕");
     }
-    d.rgl = d.rgl.replace("<prop>:怀表", "<animation>:遗失的怀表");
+    d.rgl = d.rgl.replace("<fx:prop.show>:name=怀表", "<animation>:遗失的怀表");
     d
 }

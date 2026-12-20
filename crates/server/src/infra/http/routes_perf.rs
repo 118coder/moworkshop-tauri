@@ -209,44 +209,6 @@ pub(crate) fn handle(
                     Ok(d) => d,
                     Err(e) => return json_err(400, "E_DOC", format!("{}", e)),
                 };
-            // 另存只调整副本的文件引用，不切换内存稿的根目录，也不改写导入的剧本。
-            let doc = if let Some(src) = req["mediaSource"].as_str().filter(|p| !p.is_empty()) {
-                let Some(root) = Path::new(src).parent().and_then(canonical) else {
-                    return json_err(409, "E_CONFLICT", "素材来源已失效，请重新打开工程");
-                };
-                if app
-                    .current_root
-                    .lock()
-                    .ok()
-                    .and_then(|g| g.clone())
-                    .as_ref()
-                    != Some(&root)
-                {
-                    return json_err(409, "E_CONFLICT", "工程来源已变化，请重新打开后再保存");
-                }
-                // 单文件工程都在 projects 根目录；来自旧文件夹或 .rgpj 的副本要把相对素材转绝对路径。
-                if canonical(&app.projects).as_ref() != Some(&root) {
-                    let copy = match relink::linked_copy(app, &doc) {
-                        Ok(v) => v,
-                        Err(e) => return json_err(400, "E_RELINK", e),
-                    };
-                    if app
-                        .current_root
-                        .lock()
-                        .ok()
-                        .and_then(|g| g.clone())
-                        .as_ref()
-                        != Some(&root)
-                    {
-                        return json_err(409, "E_CONFLICT", "另存期间切换了工程，请重试");
-                    }
-                    copy
-                } else {
-                    doc
-                }
-            } else {
-                doc
-            };
             let req_episode = req
                 .get("episode")
                 .and_then(|v| v.as_str())
@@ -268,11 +230,52 @@ pub(crate) fn handle(
                 .unwrap_or("")
                 .trim()
                 .to_string();
+            // 原 .rgpj 所在目录：相对素材仍以它为基准重链，不依赖当前 current_root。
+            let origin_root = (!origin_path.is_empty())
+                .then(|| Path::new(&origin_path).parent())
+                .flatten()
+                .and_then(canonical);
+            let projects_root = canonical(&app.projects);
+            // 另存只调整副本的文件引用，不切换内存稿的根目录，也不改写导入的剧本。
+            let doc = if let Some(src) = req["mediaSource"].as_str().filter(|p| !p.is_empty()) {
+                let Some(root) = Path::new(src).parent().and_then(canonical) else {
+                    return json_err(409, "E_CONFLICT", "素材来源已失效，请重新打开工程");
+                };
+                let before_root = app.current_root.lock().ok().and_then(|g| g.clone());
+                let from_origin = origin_root.as_ref() == Some(&root);
+                let in_projects = projects_root.as_ref() == Some(&root);
+                // 打开 .rgpj 保存后，工程落到 projects/ 下的完整 .emprojects；切集读取会把
+                // current_root 指向 projects。此时继续按原 .rgpj 作为素材来源保存是合法的，
+                // 只要它仍是本次请求的 originPath（原稿被移动/删除后目录也仍可作为重链基准）。
+                if before_root.as_ref() != Some(&root) && !from_origin && !in_projects {
+                    return json_err(409, "E_CONFLICT", "工程来源已变化，请重新打开后再保存");
+                }
+                // 来自旧文件夹或 .rgpj 的相对素材一律转绝对路径；本机 projects 内单文件工程保持原样。
+                let relink_root = origin_root
+                    .clone()
+                    .or_else(|| (!in_projects).then(|| root.clone()));
+                if let Some(base) = relink_root {
+                    let copy = match relink::linked_copy_at(app, &doc, Some(&base)) {
+                        Ok(v) => v,
+                        Err(e) => return json_err(400, "E_RELINK", e),
+                    };
+                    let after_root = app.current_root.lock().ok().and_then(|g| g.clone());
+                    if after_root != before_root {
+                        return json_err(409, "E_CONFLICT", "另存期间切换了工程，请重试");
+                    }
+                    copy
+                } else {
+                    doc
+                }
+            } else {
+                doc
+            };
             let file_path = emproject_path(&app.projects, name);
             let existing = file_path
                 .is_file()
-                .then(|| fs::read_to_string(&file_path).ok())
+                .then(|| fs::read(&file_path).ok())
                 .flatten()
+                .and_then(|b| decode_emproject_container(&b).ok())
                 .and_then(|t| parse_project_bundle(&t).ok());
             let bundle_mode = !req_episode.is_empty()
                 || req.get("episodes").is_some()
@@ -301,8 +304,13 @@ pub(crate) fn handle(
                                 if let Ok(imp) =
                                     rgpj::import_rgpj(&text, &origin_path, Some(ep_name))
                                 {
-                                    let converted =
-                                        relink::linked_copy(app, &imp.doc).unwrap_or(imp.doc);
+                                    let converted = match origin_root.as_deref() {
+                                        Some(base) => {
+                                            relink::linked_copy_at(app, &imp.doc, Some(base))
+                                        }
+                                        None => relink::linked_copy(app, &imp.doc),
+                                    }
+                                    .unwrap_or(imp.doc);
                                     docs.insert(ep_name.clone(), converted);
                                 }
                             }

@@ -57,13 +57,13 @@ def test(page, url):
           const input=document.querySelector('#echoNormal [data-video-file]');input.files=dt.files;input.dispatchEvent(new Event('change'));
         }''')
         loc('#echoNormal .en-video-card').first.wait_for()
-        assert '<video>' not in page.evaluate('MW.S.doc.rgl')
+        assert '<fx:video.' not in page.evaluate('MW.S.doc.rgl')
         mode('pro');loc('#libTabs [data-tab=video]').click()
         loc('#libBody .video-files button span').first.click()
         assert loc('#vdSrc').count()==0 and loc('#libBody .video-files button.selected').count()==1
         loc('#libBody .video-files button b').first.click()
         assert loc('#vdSrc').input_value().endswith('.webm');loc('[data-vmode="video.play"]').click();loc('#vdOk').click()
-        page.wait_for_function('MW.S.doc.rgl.includes("<video>") && MW.S.tl.cues.some(c=>c.id==="video.play")')
+        page.wait_for_function('MW.S.doc.rgl.includes("<fx:video.play>") && MW.S.tl.cues.some(c=>c.id==="video.play")')
         loc('#libRoot').click();assert not loc('#libTabs').is_visible();loc('#libRoot').click()
         print('PASS 真实 WebM 导入、跨模式复用、插入整屏视频、文件夹折叠')
         page.goto(url+'?mode=pro&shot=pro',wait_until='networkidle')
