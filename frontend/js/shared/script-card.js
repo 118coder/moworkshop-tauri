@@ -1,7 +1,7 @@
 /* Layer: shared
  * Responsibility: 剧本卡片（专业模式 / AVG）共用的类型标签、角色名、模型与卡片头。
  * Depends on: window.MW (parseLine / CommandZh / esc 在调用时取，不要求加载顺序)。
- * Exposes: MW.ScriptCard = { KIND_LABEL, speakerNames, speakerLabel, speakerField, normalizeSpeakers, kindOf, model, headerHTML }.
+ * Exposes: MW.ScriptCard = { KIND_LABEL, speakerNames, speakerLabel, speakerField, normalizeSpeakers, kindOf, sentenceRange, model, headerHTML }.
  */
 (function () {
   'use strict';
@@ -131,6 +131,62 @@
   function kindOf(rawOrInput, parsed, seg) {
     return kindOfInput(normalizeInput(rawOrInput, parsed, seg));
   }
+
+  // 归下一句的标记：定时、段落结束、站位 / 轨道 / 对话框 / 分段备注都贴着它下面那一行
+  const SENTENCE_PREFIX = /^\s*(?:<at>:|#e\b|#\s*mw-(?:pos|track|dialog|fragment)\b)/i;
+  function isSentenceAnchor(raw) {
+    const p = typeof MW.parseLine === 'function' ? MW.parseLine(raw) : null;
+    return !!p && (p.type === 'dialog' || (p.type === 'place' && p.what === 'background'));
+  }
+  function sentenceOwnerAll(raw) {
+    return isSentenceAnchor(raw) || SENTENCE_PREFIX.test(raw) || kindOf(raw) === 'perf';
+  }
+
+  /**
+   * 「一句」在源码里占哪些行：台词 / 换背景这一行，加上归它的演出行。定位剧本位置时整句高亮。
+   * 演出行按排程归句：在下一句开始之后才生效的算下一句的（放在台词前的雨、滤镜），否则算上一句的
+   * （台词后要占时间的闪白、镜头）；没有排程结果时一律算上一句的。
+   * 返回 { lines: 升序行号, from, to, anchor: 归属的锚点行（没有锚点时为 0） }。
+   */
+  function sentenceRange(line) {
+    const all = typeof MW.lines === 'function' ? MW.lines() : [];
+    const n = all.length;
+    const target = Math.max(1, Math.min(Number(line) || 1, Math.max(1, n)));
+    const pack = (lines, anchor) => {
+      const rows = [...new Set(lines)].filter((k) => k >= 1 && k <= n).sort((a, b) => a - b);
+      return { lines: rows, from: rows[0] || target, to: rows[rows.length - 1] || target, anchor: anchor || 0 };
+    };
+    if (!n) return pack([target], 0);
+    const stmts = (MW.S && MW.S.tl && Array.isArray(MW.S.tl.stmts) && MW.S.tl.stmts.length === n) ? MW.S.tl.stmts : null;
+    // 每一行之后（含自己）最近的锚点行，0 = 没有
+    const nextAnchor = new Array(n + 2).fill(0);
+    for (let k = n; k >= 1; k--) nextAnchor[k] = isSentenceAnchor(all[k - 1]) ? k : nextAnchor[k + 1];
+    const ownerOf = (k, prev) => {
+      if (isSentenceAnchor(all[k - 1])) return k;
+      if (!stmts) return SENTENCE_PREFIX.test(all[k - 1]) ? nextAnchor[k] || prev : prev;
+      const st = stmts[k - 1], na = nextAnchor[k];
+      return st && na && stmts[na - 1] && st.start >= stmts[na - 1].start ? na : prev;
+    };
+    let prev = 0, owner = 0;
+    for (let k = 1; k <= target; k++) if (isSentenceAnchor(all[k - 1])) prev = k;
+    owner = ownerOf(target, prev);
+    if (!owner) {
+      // 前后都没有锚点：只标这一行和它上面的标记
+      let head = target;
+      while (head > 1 && SENTENCE_PREFIX.test(all[head - 2])) head--;
+      return pack(range(head, target), 0);
+    }
+    const rows = [];
+    prev = 0;
+    for (let k = 1; k <= n; k++) {
+      const raw = all[k - 1];
+      if (isSentenceAnchor(raw)) { prev = k; if (k === owner) rows.push(k); continue; }
+      if (!sentenceOwnerAll(raw)) continue;
+      if (ownerOf(k, prev) === owner) rows.push(k);
+    }
+    return pack(rows, owner);
+  }
+  function range(a, b) { const out = []; for (let k = a; k <= b; k++) out.push(k); return out; }
 
   function commandInfo(i) {
     const p = i.parsed || {};
@@ -413,6 +469,7 @@
     speakerField,
     normalizeSpeakers,
     kindOf,
+    sentenceRange,
     model,
     headerHTML,
     leadHTML,

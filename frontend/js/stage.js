@@ -710,7 +710,39 @@
       if (c.style.bg) { g.fillStyle = c.style.bg; g.fillRect(x + ox - 1, y - c.size * .82 + oy, c.w + 2, c.size * 1.1); }
       g.fillStyle = c.style.fg || opts.color || '#221E1A';
       const appearance=opts.textStyle||{};
-      if(appearance.strokeWidth>0){g.lineJoin='round';g.miterLimit=2;g.lineWidth=appearance.strokeWidth*2;g.strokeStyle=appearance.strokeColor;g.strokeText(c.ch,x+ox+(appearance.dx||0),y+oy+(appearance.dy||0));}
+      if(appearance.blend && appearance.blend!=='source-over') g.globalCompositeOperation = appearance.blend;
+      if(appearance.opacity!=null && appearance.opacity<100) g.globalAlpha *= clamp(appearance.opacity/100,0,1);
+      // 多重描边：从最外圈到最内圈依次画，再画文字本体；没有 strokes 时退回旧的单描边字段
+      const strokes = Array.isArray(appearance.strokes) && appearance.strokes.length
+        ? appearance.strokes : (appearance.strokeWidth>0 ? [{color:appearance.strokeColor,width:appearance.strokeWidth,dx:appearance.dx||0,dy:appearance.dy||0,opacity:100}] : []);
+      if(strokes.length){
+        g.lineJoin='round';g.miterLimit=2;
+        const ordered=[...strokes].sort((a,b)=>(+b.width||0)-(+a.width||0));
+        for(const st of ordered){
+          if(!(st.width>0)) continue;
+          g.save();
+          g.globalAlpha *= clamp((st.opacity==null?100:+st.opacity)/100,0,1);
+          g.lineWidth=st.width*2;g.strokeStyle=st.color;g.strokeText(c.ch,x+ox+(st.dx||0),y+oy+(st.dy||0));
+          g.restore();
+        }
+      }
+      const glow=appearance.glow;
+      if(glow && glow.size>0){
+        g.save();
+        g.globalAlpha *= clamp((glow.opacity==null?100:+glow.opacity)/100,0,1);
+        g.shadowColor=glow.color;g.shadowBlur=glow.size;g.lineJoin='round';
+        g.lineWidth=Math.max(1,glow.size*.35);g.strokeStyle=glow.color;g.strokeText(c.ch,x+ox,y+oy);
+        g.restore();
+      }
+      const shade=appearance.shadow;
+      if(shade && (shade.dx||shade.dy||shade.blur)){
+        // 文字本体填充时带上投影：阴影颜色里的透明度再乘一次避免叠在描边上过重
+        g.save();
+        g.shadowColor=shade.color;g.shadowBlur=shade.blur||0;
+        g.shadowOffsetX=shade.dx||0;g.shadowOffsetY=shade.dy||0;
+        g.fillText(c.ch, x + ox, y + oy);
+        g.restore();
+      }
       g.fillText(c.ch, x + ox, y + oy);
       if (c.style.underline) { g.strokeStyle = g.fillStyle; g.lineWidth = Math.max(1, c.size * .04); g.beginPath(); g.moveTo(x + ox, y + 4); g.lineTo(x + ox + c.w, y + 4); g.stroke(); }
       if (c.style.strike) { g.strokeStyle = g.fillStyle; g.lineWidth = Math.max(1, c.size * .04); g.beginPath(); g.moveTo(x + ox, y - c.size * .3); g.lineTo(x + ox + c.w, y - c.size * .3); g.stroke(); }
@@ -1404,14 +1436,15 @@
   /** 此刻的幕布：盖住画面的比例 0..1 */
   function curtainAt(scene, live) {
     const cu = scene.curtain || {};
-    let cover = cu.closed ? 1 : 0, mode = cu.mode || 'full';
+    let cover = cu.closed ? 1 : 0, mode = cu.mode || 'full', soft = 0;
     for (const { c, p } of live) {
       if (c.kind !== 'curtain') continue;
       const a = c.params.action;
       mode = c.params.mode || mode;
+      soft = num(c.params.soft, soft);
       cover = a === 'close' ? ease(c.ease, p) : a === 'hold' ? 1 : 1 - ease(c.ease, p);
     }
-    return { cover, mode, color: cu.color || '#000000', size: cu.size || 0 };
+    return { cover, mode, color: cu.color || '#000000', size: cu.size || 0, soft };
   }
 
   function drawCurtain(g, cur) {
@@ -1442,10 +1475,30 @@
         g.fillRect(0, 0, W, m); g.fillRect(0, H - m, W, m); g.fillRect(0, 0, m, H); g.fillRect(W - m, 0, m, H);
         break;
       }
-      case 'eye': {                                     // 眼帘：上下两片带弧形的幕向中间合拢
-        const h = H / 2 * c;
-        g.beginPath(); g.moveTo(0, 0); g.lineTo(W, 0); g.lineTo(W, h * .82); g.quadraticCurveTo(W / 2, h * 1.24, 0, h * .82); g.closePath(); g.fill();
-        g.beginPath(); g.moveTo(0, H); g.lineTo(W, H); g.lineTo(W, H - h * .82); g.quadraticCurveTo(W / 2, H - h * 1.24, 0, H - h * .82); g.closePath(); g.fill();
+      case 'eye': {                                     // 自然眨眼：柔边眼睑从上下向中间合拢，边缘带模糊过渡
+        const e = ease(c), color = cur.color || '#000';
+        if (e >= .995) { g.fillStyle = color; g.fillRect(0, 0, W, H); break; }
+        const soft = clamp(cur.soft > 0 ? cur.soft : H * (.045 + .035 * Math.sin(Math.PI * e)), 2, H * .25);
+        const drawLid = (fromTop, reach, bulge) => {
+          const y0 = fromTop ? 0 : H, dir = fromTop ? 1 : -1, lead = y0 + dir * reach;
+          g.beginPath();
+          g.moveTo(-W * .2, y0 - dir * H * .3);
+          g.lineTo(W * 1.2, y0 - dir * H * .3);
+          g.lineTo(W * 1.2, lead - dir * bulge * .55);
+          // 中间弧顶略微前探，像真实眼睑盖下来，而不是两片圆片硬贴
+          g.bezierCurveTo(W * .74, lead + dir * bulge * .9, W * .26, lead + dir * bulge * .9, -W * .2, lead - dir * bulge * .55);
+          g.closePath(); g.fill();
+        };
+        g.save();
+        g.fillStyle = color;
+        if ('filter' in g) g.filter = `blur(${soft.toFixed(1)}px)`;
+        drawLid(true, H * .56 * e, H * (.07 + .05 * e));
+        drawLid(false, H * .50 * e, H * (.05 + .05 * e));
+        if ('filter' in g) g.filter = 'none';
+        // 快合上时补一层柔和暗幕，让两片眼睑融合成完整的黑场
+        const veil = clamp((e - .84) / .16, 0, 1);
+        if (veil > 0) { g.globalAlpha = veil; g.fillStyle = color; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
+        g.restore();
         break;
       }
       default: g.globalAlpha = c; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
@@ -1711,10 +1764,10 @@
     const fps = (MW.S.tl && MW.S.tl.fps) || 30;
     const dur = el.duration || 0;
     const timing=StageDomain.mediaTiming(P,rec.timing ||= {});
-    const {rate,from,loop,volume,fadeIn,fadeOut}=timing;
+    const {rate,from,loop,loopMode,volume,fadeIn,fadeOut}=timing;
     const end=Math.max(0,dur-.025);
     // 图像取帧中心，PCM 从该帧的样本边界衔接；只有画面需要停在最后一个可解码帧。
-    const sourceTime=StageDomain.mediaOffset(from,(lt+.5)*rate/fps,dur,loop);
+    const sourceTime=StageDomain.mediaOffset(from,(lt+.5)*rate/fps,dur,loopMode);
     const at=loop && sourceTime<dur ? sourceTime : Math.min(sourceTime,end);
     const playbackRate = clamp(rate * (MW.S.playing && !MW.Composer?.active ? MW.S.speed || 1 : 1), .125, 8);
     if (el.playbackRate !== playbackRate) el.playbackRate = playbackRate;
@@ -1722,17 +1775,22 @@
     const vol=MW.S.sound && sourceTime<dur ? MW.S.volume*gain : 0;
     if (vol > 0) { Sound.routeElement(el); el.muted = false; el.volume = clamp(vol, 0, 1); } else { el.muted = true; }
     const drift = Math.abs((el.currentTime || 0) - at);
+    // 倒退循环的返程：浏览器视频不支持负速率，暂停并逐帧跳位，形成倒放效果
+    const span=dur-from, back=loopMode==='pingpong' && span>0 && ((Math.max(0,(lt+.5)*rate/fps)%(span*2))>span);
     // 视频跳到某一帧要花点时间，跳完得重画一次（拖进度条时才不会停在上一帧）
     const seek = (time) => {
       if (!el.seeking) el.currentTime = time;
     };
     if(offline){
-      rec.movieAudio=cue.id==='global.video'?{volume:0}:{url:el.src,src:rec.src,from,rate,loop,volume,elapsed:lt*rate/fps};
+      rec.movieAudio=cue.id==='global.video'?{volume:0}:{url:el.src,src:rec.src,from,rate,loop:loopMode,volume,elapsed:lt*rate/fps};
       if(drift>.0005&&!el.seeking)seek(at);
       return;
     }
     if(rec.proof){if(drift>.0005)seek(at);return;}
-    if (playing && at < end) {
+    if (playing && at < end && back) {
+      if (!el.paused) el.pause();
+      if (drift > .001) seek(at);
+    } else if (playing && at < end) {
       if (el.paused) { if (drift > .04) seek(at); el.play().catch(() => {}); }
       else if (drift > .2) seek(at);
     } else {
@@ -1860,8 +1918,9 @@
     for (const cu of live) {
       if (cu.c.kind !== 'video' || !cu.c.params || !cu.c.params.src) continue;
       const P = cu.c.params;
-      // 背景视频画在立绘后面；整屏播放和画中画画在立绘前面
-      const want = P.mode === 'bg' || (P.mode === 'insert' && P.layer === 'back') ? 'back' : 'front';
+      // 背景视频画在立绘后面；整屏播放和画中画画在立绘前面；自定义轨道上的视频按层级阶段画
+      const customTrack = (MW.S.tl?.customTracks || []).some((t) => t.track === (cu.c.track || 0));
+      const want = customTrack ? ('X' + (cu.c.track || 0)) : (P.mode === 'bg' || (P.mode === 'insert' && P.layer === 'back') ? 'back' : 'front');
       if (want !== layer) continue;
       const rec = getVideo(P.src, cu.c.line);
       syncVideo(rec, cu.c, cu.lt, playing);
@@ -1895,6 +1954,27 @@
         g.shadowBlur = 0; g.strokeStyle = 'rgba(237,231,218,.35)'; g.lineWidth = 3; g.strokeRect(x - dw / 2, y - dh / 2, dw, dh);
         g.restore();
       }
+    }
+  }
+
+  /** 自定义轨道上的图片：按 x/y/scale/alpha 画在对应层级阶段。 */
+  function imageLayer(g, live, t, layerKey) {
+    if (!String(layerKey || '').startsWith('X')) return;
+    const trackN = Number(String(layerKey).slice(1));
+    for (const cu of live) {
+      const c = cu.c;
+      if (c.kind !== 'image' || (c.track || 0) !== trackN) continue;
+      const P = c.params || {};
+      const rec = P.src ? getImage(P.src) : null;
+      if (!rec || !rec.ready) continue;
+      const img = rec.img, iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+      if (!iw || !ih) continue;
+      const s = Math.max(0.01, num(P.scale, 1));
+      const x = num(P.x, W / 2), y = num(P.y, H / 2);
+      g.save();
+      g.globalAlpha *= clamp(num(P.alpha, 100) / 100, 0, 1);
+      g.drawImage(img, x - iw * s / 2, y - ih * s / 2, iw * s, ih * s);
+      g.restore();
     }
   }
 
@@ -2235,6 +2315,9 @@
         if(i===mattesAt && layerAllowedFor(isPersistentActor(ph.key)?'ams':'am',ph.key))paintMattes(g,frame.mattes,fixed,null,prevScene,transP);
       }
       else if(ph.key==='Bb'||ph.key==='BbS'||ph.key.startsWith('BbS'))drawBubbles(ph.key);
+      else if(/^X\d+$/.test(ph.key)){
+        if(showFx){ imageLayer(g,live,t,ph.key); videoLayer(g,live,t,ph.key); }
+      }
       if(i===lastBgPos && showFx)drawBackEffects();
       if(i===lastActorPos && showFx)drawProps();
     });
@@ -3787,10 +3870,43 @@
     }
     MW.on('project',()=>{decoded.clear();stopAudition();});
     MW.on('asset-loaded',url=>decoded.delete(url));
+    // 自定义轨道上的音频 cue：进入片段时播放，离开/暂停时停下
+    const cueAudios = new Map();
+    function stopCueAudios() {
+      for (const it of cueAudios.values()) { try { it.a.pause(); } catch (e) {} }
+      cueAudios.clear();
+    }
+    function syncCueAudio(frame) {
+      const tl = MW.S.tl, list = (tl && tl.cues) || [], fps = (tl && tl.fps) || 30;
+      const live = new Set();
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        if (c.kind !== 'audio' || c.muted) continue;
+        const len = Math.max(1, c.frames || 0);
+        if (frame < c.start || frame >= c.start + len) continue;
+        const P = c.params || {};
+        const url = assetURLFor(P.src) || '';
+        if (!url) continue;
+        const key = i + ':' + P.src;
+        live.add(key);
+        let it = cueAudios.get(key);
+        if (!it) { const a = new Audio(url); a.crossOrigin = 'anonymous'; routeElement(a); it = { a }; cueAudios.set(key, it); }
+        const a = it.a, timing = StageDomain.mediaTiming(P);
+        a.volume = clamp((MW.S.volume || 0) * timing.volume, 0, 1);
+        a.playbackRate = clamp(timing.rate * playingRate(), .125, 8);
+        a.loop = timing.loopMode === 'loop';
+        const dur = Number.isFinite(a.duration) ? a.duration : 0;
+        const offset = StageDomain.mediaOffset(timing.from, (frame - c.start) / fps * timing.rate, dur, timing.loopMode);
+        if (dur > 0 && Math.abs((a.currentTime || 0) - offset) > 0.35) { try { a.currentTime = offset; } catch (e) {} }
+        if (a.paused) a.play().catch(() => {});
+      }
+      for (const [key, it] of cueAudios) if (!live.has(key)) { try { it.a.pause(); } catch (e) {} cueAudios.delete(key); }
+    }
     function onSegment(seg){
       const {S}=MW;
       if(!S.playing||!S.sound||!seg)return;
       updateBgmVolume(S.time);
+      syncCueAudio(S.time);
       const frame=S.time,fps=S.tl?.fps||30,start=seg.stmtStart??seg.start;
       const jumped=lastFrame>=0&&(frame<lastFrame-.1||frame-lastFrame>Math.max(6,fps*.24*playingRate()));
       const changed=!current||current.start!==start||current.doc!==S.doc||current.raw!==seg.raw||jumped;
@@ -3828,6 +3944,7 @@
       if(playing||!S.sound)stopAudition();
       if(!playing||!S.sound){
         bgmAudio?.pause();if(bgmNodes.length)stopBgm();
+        for(const it of cueAudios.values()){try{it.a.pause();}catch(e){}}
         stopMagic();if(current)current.resumeMagic=true;
         for(const a of voices)a.pause();
         if(currentUtter)try{window.speechSynthesis.pause();}catch{cancelSpeak();}
@@ -3846,7 +3963,7 @@
       onSegment(seg);
     }
     function restart(){
-      current=null;lastFrame=-1;stopVoices();stopBgm();
+      current=null;lastFrame=-1;stopVoices();stopBgm();stopCueAudios();
     }
     MW.on('project', () => { restart(); releaseBgm(); });
     MW.on('doc', () => { if (currentUtter && scriptSkipsSpeech()) cancelSpeak(); });
@@ -3870,7 +3987,11 @@
     const glyphs=Object.fromEntries((a.sub_key||[]).map((key,i)=>[key,(a.sub_icon||[])[i]||'']));
     const spans=MW.parseRich(text,obj.type==='RichText'?glyphs:undefined),limit=Math.max(1,Number(a.line_limit)||20);
     const lines=layoutText(g,spans,fs,Math.min(8192,fs*limit),limit,Number(a.scale)||1,family);
-    const pad=Math.ceil(appearance.strokeWidth*2+fs*.3),heights=lines.map(l=>Math.max(fs,...l.chars.map(c=>c.size))*1.5);
+    const strokes=Array.isArray(appearance.strokes)&&appearance.strokes.length?appearance.strokes:[{width:appearance.strokeWidth||0,dx:appearance.dx||0,dy:appearance.dy||0}];
+    const maxStroke=Math.max(0,...strokes.map(st=>Math.max(0,+st.width||0)*2));
+    const shadeP=appearance.shadow?Math.max(Math.abs(appearance.shadow.dx||0),Math.abs(appearance.shadow.dy||0))+ (appearance.shadow.blur||0):0;
+    const glowP=appearance.glow?Math.max(0,appearance.glow.size||0):0;
+    const pad=Math.ceil(maxStroke+shadeP+glowP+fs*.3+4),heights=lines.map(l=>Math.max(fs,...l.chars.map(c=>c.size))*1.5);
     canvas.width=Math.min(8192,Math.max(1,Math.ceil(Math.max(1,...lines.map(l=>l.width))+pad*2)));
     canvas.height=Math.min(8192,Math.max(1,Math.ceil(heights.reduce((a,b)=>a+b,0)+pad*2)));
     let y=pad,before=0;for(let i=0;i<lines.length;i++){drawRichChars(g,lines[i],pad,y+heights[i]*.6,null,before,{family,color:appearance.color,textStyle:appearance});y+=heights[i];before+=lines[i].chars.length;}
@@ -3880,7 +4001,9 @@
   function paintBubbleSample(canvas,b){
     const g=canvas.getContext('2d');
     const {rows,family}=bubblePlan(g,b);
-    const pad=Math.ceil(b.fontSize+(b.textStyle?.strokeWidth||0)*2);
+    const ts=b.textStyle||{};
+    const tsStrokes=Array.isArray(ts.strokes)&&ts.strokes.length?ts.strokes:[{width:ts.strokeWidth||0}];
+    const pad=Math.ceil(b.fontSize+Math.max(0,...tsStrokes.map(st=>Math.max(0,+st.width||0)*2))+(ts.glow?.size||0)+(ts.shadow?Math.abs(ts.shadow.dx||0)+Math.abs(ts.shadow.dy||0)+(ts.shadow.blur||0):0));
     const x=Math.floor(Math.min(0,...rows.map(r=>r.x)))-pad;
     const y=Math.floor(Math.min(0,...rows.map(r=>r.y)))-pad;
     const w=Math.ceil(Math.max(1,...rows.map(r=>r.x+r.line.width)))+pad-x;
@@ -4057,7 +4180,7 @@
         });
         document.addEventListener('keydown', (ev) => {
           if (ev.key === 'Escape' && !box.hidden) MW.Stage.hideLinePreview();
-        });
+        }, true);
       }
       if (box._previewState?.voice) MW.Stage.hidePreviewVoice();
       const n = Math.max(1, Number(lineNo) || 1);

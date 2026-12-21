@@ -79,6 +79,7 @@
     ipwSel: null, multi: [], attrClip: null, clipMedia: [], fixed: null, canvasFull: false,
     fitRestore: {},
     videos: [], videoSel: '', videoDoc: null, videoPending: null, videoKeyDraft: {},
+    mixPanel: {},
   };
   let root = null;
   let drag = null;
@@ -462,9 +463,9 @@
     Pos: ['pos', 'label_color'], FreePos: ['pos', 'label_color'],
     PosGrid: ['pos', 'end', 'x_step', 'y_step', 'label_color'],
     BezierCurve: ['pos', 'control_left', 'control_right', 'anchor', 'frame_point', 'speed_formula', 'label_color'],
-    Text: ['fontfile', 'fontsize', 'color', 'line_limit', 'label_color'],
-    StrokeText: ['fontfile', 'fontsize', 'color', 'line_limit', 'edge_color', 'edge_width', 'projection', 'label_color'],
-    RichText: ['fontfile', 'fontsize', 'color', 'line_limit', 'edge_color', 'edge_width', 'projection', 'scale', 'sub_key', 'sub_icon', 'label_color'],
+    Text: ['fontfile', 'fontsize', 'color', 'line_limit', 'label_color', 'fx_strokes', 'fx_shadow', 'fx_glow', 'fx_blend', 'fx_opacity'],
+    StrokeText: ['fontfile', 'fontsize', 'color', 'line_limit', 'edge_color', 'edge_width', 'projection', 'label_color', 'fx_strokes', 'fx_shadow', 'fx_glow', 'fx_blend', 'fx_opacity'],
+    RichText: ['fontfile', 'fontsize', 'color', 'line_limit', 'edge_color', 'edge_width', 'projection', 'scale', 'sub_key', 'sub_icon', 'label_color', 'fx_strokes', 'fx_shadow', 'fx_glow', 'fx_blend', 'fx_opacity'],
     HPLabel: ['fontfile', 'fontsize', 'color', 'marker', 'fg_path', 'bg_path', 'align', 'width', 'repeat', 'label_color'],
     Bubble: ['filepath', 'scale', 'Main_Text', 'Header_Text', 'pos', 'mt_pos', 'mt_rotate', 'ht_pos', 'ht_rotate', 'ht_target', 'align', 'vertical_align', 'head_align', 'line_distance', 'line_num_est', 'label_color'],
     Balloon: ['filepath', 'scale', 'Main_Text', 'Header_Text', 'pos', 'mt_pos', 'mt_rotate', 'ht_pos', 'ht_rotate', 'ht_target', 'align', 'vertical_align', 'head_align', 'line_distance', 'line_num_est', 'label_color'],
@@ -966,7 +967,8 @@
     const key = ['none', 'green', 'blue', 'custom'].includes(sk.key) ? sk.key : 'none';
     const color = /^#[0-9a-f]{6}$/i.test(String(sk.keycolor || '')) ? String(sk.keycolor).toLowerCase() : VIDEO_KEY_DEFAULTS.keycolor;
     const int = (raw, d) => { const n = Number(raw); return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : d; };
-    return { key, keycolor: color, tolerance: int(sk.tolerance, 35), softness: int(sk.softness, 12), spill: int(sk.spill, 40) };
+    const loop = ['none', 'loop', 'pingpong'].includes(sk.loop) ? sk.loop : (sk.loop === true || sk.loop === '1' ? 'loop' : sk.loop === '2' ? 'pingpong' : 'none');
+    return { key, keycolor: color, tolerance: int(sk.tolerance, 35), softness: int(sk.softness, 12), spill: int(sk.spill, 40), mute: !!sk.mute, loop };
   }
   function videoKeyDraftOf(v) {
     if (!v) return null;
@@ -1070,6 +1072,7 @@
       tolerance: Math.round(Number(d.tolerance) || 0),
       softness: Math.round(Number(d.softness) || 0),
       spill: Math.round(Number(d.spill) || 0),
+      mute: !!d.mute, loop: d.loop || 'none',
     };
     let saved = sk;
     try {
@@ -1077,6 +1080,7 @@
       if (r && r.superkey) saved = r.superkey;
     } catch (e) { MW.toast('保存超级键失败：' + (e && e.message ? e.message : e), 'err', 3600); return; }
     v.superkey = { ...saved };
+    v.mute = !!saved.mute; v.loop = saved.loop || 'none';
     S.videoKeyDraft[v.path] = videoKeyParams(v);
     MW.VideoLibrary?.setSuperkey?.(v.path, v.superkey);
     const patch = {
@@ -1090,6 +1094,35 @@
     const label = saved.key === 'none' ? '已关闭超级键' : `超级键已应用 · ${{ green: '绿幕', blue: '蓝幕', custom: '自定义' }[saved.key] || saved.key}`;
     MW.toast(label + (count ? `，同步 ${count} 处引用` : ''), 'ok', 2400);
     render();
+  }
+  /** 保存视频素材的静音/循环设置，并同步到剧本里已引用的视频行。 */
+  async function saveVideoAssetPrefs(v, label) {
+    const d = videoKeyDraftOf(v);
+    const sk = {
+      key: d.key, keycolor: d.keycolor,
+      tolerance: Math.round(Number(d.tolerance) || 0),
+      softness: Math.round(Number(d.softness) || 0),
+      spill: Math.round(Number(d.spill) || 0),
+      mute: !!d.mute, loop: d.loop || 'none',
+    };
+    let saved = sk;
+    try {
+      const r = await MW.api.videoKeySet(v.path, sk);
+      if (r && r.superkey) saved = r.superkey;
+    } catch (e) { MW.toast('保存视频设置失败：' + (e && e.message ? e.message : e), 'err', 3600); return null; }
+    v.superkey = { ...saved }; v.mute = !!saved.mute; v.loop = saved.loop || 'none';
+    S.videoKeyDraft[v.path] = videoKeyParams(v);
+    MW.VideoLibrary?.setSuperkey?.(v.path, v.superkey);
+    const patch = {
+      mute: saved.mute ? '1' : '0',
+      loop: saved.loop === 'pingpong' ? '2' : saved.loop === 'loop' ? '1' : '0',
+    };
+    if (saved.mute) patch.volume = '0';
+    const count = await patchVideoScripts((src) => sameVideoRef(src, v.path), patch, label || '保存视频播放设置');
+    const modeLabel = { none: '不循环', loop: '从头循环', pingpong: '倒退循环' }[saved.loop] || '不循环';
+    MW.toast((saved.mute ? '已静音' : '保留声音') + ' · ' + modeLabel + (count ? `，同步 ${count} 处引用` : ''), 'ok', 2400);
+    render();
+    return { saved, count };
   }
   let videoKeyPreview = null;
   function videoKeyPaint() {
@@ -1189,7 +1222,7 @@
     const sel = S.videoSel === v.path ? 'sel' : '';
     const url = videoURL(v);
     return `<button class="en-card en-video-card ${sel}" data-video-card="${esc(v.path)}" draggable="true" title="${esc(v.path)}">
-      <div class="head en-card-head"><span class="en-card-kind" style="--kind:${(TYPE_META.Video || {}).color || '#d4529c'}"></span><span class="en-card-title">${esc(v.name)}</span>${v.mb ? `<span class="en-video-meta">${esc(String(v.mb))} MB</span>` : ''}</div>
+      <div class="head en-card-head"><span class="en-card-kind" style="--kind:${(TYPE_META.Video || {}).color || '#d4529c'}"></span><span class="en-card-title">${esc(v.name)}</span>${v.mb ? `<span class="en-video-meta">${esc(String(v.mb))} MB</span>` : ''}${v.mute ? '<span class="en-video-meta">静音</span>' : ''}${v.loop === 'pingpong' ? '<span class="en-video-meta">倒退循环</span>' : v.loop === 'loop' ? '<span class="en-video-meta">从头循环</span>' : ''}</div>
       <div class="body"><video muted preload="metadata" playsinline src="${esc(url)}#t=0.1" tabindex="-1"></video><span class="en-video-play">${icon('play')}</span></div>
     </button>`;
   }
@@ -1218,6 +1251,10 @@
       row('大小', v.mb ? `${v.mb} MB` : '—'),
       row('提示', '双击卡片预览播放，再双击停止；插入用右键或下方「插入视频」'),
       `<div class="en-row en-video-bg-row"><label>预览背景</label><span class="en-video-bgseg" role="group" aria-label="视频预览底色">${VIDEO_BG_MODES.map(([val, label]) => `<button type="button" class="mini${videoBgMode() === val ? ' on' : ''}" data-video-bg="${val}" aria-pressed="${videoBgMode() === val ? 'true' : 'false'}" title="切换透明底预览底色">${label}</button>`).join('')}</span></div>`,
+    ]) + group('播放设置', [
+      `<div class="en-row"><label>静音</label><label class="en-video-mute"><input type="checkbox" data-video-asset="mute" ${d.mute ? 'checked' : ''}> 拖入时间轴后始终静音</label></div>`,
+      `<div class="en-row"><label>循环</label><select class="en-select" data-video-asset="loop">${[['none', '不循环'], ['loop', '从头循环'], ['pingpong', '倒退循环']].map(([val, label]) => `<option value="${val}" ${d.loop === val ? 'selected' : ''}>${label}</option>`).join('')}</select></div>`,
+      '<div class="form-note">设置会写进这个视频素材：拖入时间轴或插入时自动带上；不循环=播一遍，倒退循环=播到末尾倒放再正放往复，从头循环=播完从头重播。选择循环后可把片段往右无限拉长。</div>',
     ]) + group('超级键 · Ultra Key', [
       `<div class="en-row"><label>状态</label><span class="en-video-key-badge" data-video-key-badge>${d.key === 'none' ? '未启用' : '已启用'}</span></div>`,
       `<div class="en-row"><label>抠像方式</label><select class="en-select" data-video-key="key">${keyOpts.map(([v0, t0]) => `<option value="${v0}" ${d.key === v0 ? 'selected' : ''}>${t0}</option>`).join('')}</select></div>`,
@@ -1747,7 +1784,9 @@
   const ECHO_EMPTY_KEYS = new Set(['', 'empty', 'none', 'na', 'transparent']);
   function textAppearanceCSS(obj){
     const style=MW.Rules.call('textStyle',{type:obj.type,args:obj.args||{}}),family=MW.Stage?.fontFamily?.(style.font)||'';
-    const stroke=style.strokeWidth>0?`-webkit-text-stroke:${style.strokeWidth*2}px ${style.strokeColor};paint-order:stroke fill;`:'';
+    const ws=Array.isArray(style.strokes)&&style.strokes.length?style.strokes:[];
+    const widest=ws.length?ws.reduce((a,b)=>(+b.width||0)>(+a.width||0)?b:a):{width:style.strokeWidth,color:style.strokeColor};
+    const stroke=widest.width>0?`-webkit-text-stroke:${widest.width*2}px ${widest.color};paint-order:stroke fill;`:'';
     return `color:${style.color};${family?'font-family:'+family+';':''}${stroke}text-shadow:none;`;
   }
   // 只造测试内容，不在 CSS 重算宽高、行距、旋转或字体。真实字形在 bindCanvas 内绘制。
@@ -2099,6 +2138,80 @@
     return row(label, fmtPos(value), [btn('选择', `pickPos:${key}`)]);
   }
 
+  /* ---------------- 文字混合选项（Photoshop 风格：多重描边 / 投影 / 外发光 / 混合模式） ---------------- */
+  const FX_BLENDS = [['source-over', '正常'], ['multiply', '正片叠底'], ['screen', '滤色'], ['overlay', '叠加'], ['darken', '变暗'], ['lighten', '变亮'], ['color-dodge', '颜色减淡'], ['soft-light', '柔光'], ['hard-light', '强光'], ['difference', '差值'], ['lighter', '相加']];
+  const FX_PROJ = [['C', '居中'], ['E', '东'], ['W', '西'], ['N', '北'], ['S', '南'], ['NE', '东北'], ['NW', '西北'], ['SE', '东南'], ['SW', '西南']];
+  function fxRgba(v, fb) {
+    if (Array.isArray(v) && v.length >= 3) return [Number(v[0]) || 0, Number(v[1]) || 0, Number(v[2]) || 0, v[3] == null ? 255 : Number(v[3])];
+    return fb.slice();
+  }
+  function fxHex(rgba) {
+    return '#' + rgba.slice(0, 3).map((x) => Math.max(0, Math.min(255, Math.round(Number(x) || 0))).toString(16).padStart(2, '0')).join('');
+  }
+  function fxStrokesOf(a) {
+    const raw = Array.isArray(a.fx_strokes) ? a.fx_strokes : [];
+    return raw.map((s) => Array.isArray(s) ? [fxRgba(s[0], [255, 255, 255, 255]), Math.max(0, Number(s[1]) || 0), String(s[2] || 'C'), s[3] == null ? 100 : Math.max(0, Math.min(100, Number(s[3]) || 0))] : null).filter(Boolean);
+  }
+  function mixOptionsHTML(m) {
+    const a = m.args || {};
+    const strokes = fxStrokesOf(a);
+    const shadow = Array.isArray(a.fx_shadow) ? a.fx_shadow : null;
+    const glow = Array.isArray(a.fx_glow) ? a.fx_glow : null;
+    const panel = S.mixPanel[m.name] || (strokes.length ? 'stroke' : (shadow ? 'shadow' : (glow ? 'glow' : 'all')));
+    const show = (k) => panel === 'all' || panel === k;
+    const rows = [];
+    rows.push(`<div class="en-row"><label>混合选项</label><select class="en-select" data-mix-panel title="选择要编辑的混合效果">
+      ${[['all', '完整混合选项'], ['stroke', '多重描边'], ['shadow', '投影'], ['glow', '外发光'], ['blend', '混合模式与不透明度']].map(([v, t]) => `<option value="${v}" ${panel === v ? 'selected' : ''}>${t}</option>`).join('')}
+    </select></div>`);
+    if (show('stroke')) {
+      rows.push('<div class="en-mix-sec"><div class="en-mix-title">多重描边 <span class="en-mix-hint">从外圈到内圈依次绘制</span></div>');
+      if (!strokes.length) rows.push('<div class="form-note">还没有额外描边；点下方「添加描边」可叠加多层描边（例如外层黑边 + 内层白边）。</div>');
+      strokes.forEach((st, i) => {
+        rows.push(`<div class="en-row en-mix-stroke" data-mix-stroke="${i}">
+          <label>描边 ${i + 1}</label>
+          <input type="color" class="en-mix-color" data-mix-stroke-color="${i}" value="${fxHex(st[0])}" title="描边颜色">
+          <input type="number" class="en-input en-mix-num" data-mix-stroke-width="${i}" value="${st[1]}" min="0" max="128" step="0.5" title="描边宽度">
+          <select class="en-select en-mix-sel" data-mix-stroke-proj="${i}" title="投影方向">${FX_PROJ.map(([v, t]) => `<option value="${v}" ${st[2] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+          <input type="number" class="en-input en-mix-num" data-mix-stroke-opacity="${i}" value="${st[3]}" min="0" max="100" step="1" title="不透明度 %">
+          <button class="mini" data-mix-stroke-del="${i}" title="删除这一层描边">删除</button>
+        </div>`);
+      });
+      rows.push('<div class="en-row en-mix-actions"><label></label><button class="mini primary" data-mix-stroke-add>＋ 添加描边</button></div></div>');
+    }
+    if (show('shadow')) {
+      const sh = shadow ? [fxRgba(shadow[0], [0, 0, 0, 180]), Number(shadow[1]) || 0, Number(shadow[2]) || 0, shadow[3] == null ? 6 : Number(shadow[3]), shadow[4] == null ? 100 : Number(shadow[4])] : null;
+      rows.push(`<div class="en-mix-sec"><div class="en-mix-title">投影</div>
+        <div class="en-row"><label>启用投影</label><label class="en-check"><input type="checkbox" data-mix-shadow-toggle ${sh ? 'checked' : ''}> 在文字背后加投影</label></div>`);
+      if (sh) rows.push(`<div class="en-row en-mix-stroke"><label>投影参数</label>
+        <input type="color" class="en-mix-color" data-mix-shadow-color value="${fxHex(sh[0])}" title="投影颜色">
+        <input type="number" class="en-input en-mix-num" data-mix-shadow="1" value="${sh[1]}" step="1" title="水平偏移">
+        <input type="number" class="en-input en-mix-num" data-mix-shadow="2" value="${sh[2]}" step="1" title="垂直偏移">
+        <input type="number" class="en-input en-mix-num" data-mix-shadow="3" value="${sh[3]}" min="0" max="128" step="1" title="模糊">
+        <input type="number" class="en-input en-mix-num" data-mix-shadow="4" value="${sh[4]}" min="0" max="100" step="1" title="不透明度 %">
+      </div>`);
+      rows.push('</div>');
+    }
+    if (show('glow')) {
+      const gl = glow ? [fxRgba(glow[0], [255, 255, 255, 200]), glow[1] == null ? 8 : Number(glow[1]), glow[2] == null ? 100 : Number(glow[2])] : null;
+      rows.push(`<div class="en-mix-sec"><div class="en-mix-title">外发光</div>
+        <div class="en-row"><label>启用外发光</label><label class="en-check"><input type="checkbox" data-mix-glow-toggle ${gl ? 'checked' : ''}> 在文字周围加柔光</label></div>`);
+      if (gl) rows.push(`<div class="en-row en-mix-stroke"><label>发光参数</label>
+        <input type="color" class="en-mix-color" data-mix-glow-color value="${fxHex(gl[0])}" title="发光颜色">
+        <input type="number" class="en-input en-mix-num" data-mix-glow="1" value="${gl[1]}" min="0" max="128" step="1" title="大小">
+        <input type="number" class="en-input en-mix-num" data-mix-glow="2" value="${gl[2]}" min="0" max="100" step="1" title="不透明度 %">
+      </div>`);
+      rows.push('</div>');
+    }
+    if (show('blend')) {
+      const blend = FX_BLENDS.some(([v]) => v === a.fx_blend) ? a.fx_blend : 'source-over';
+      const op = a.fx_opacity == null ? 100 : Math.max(0, Math.min(100, Number(a.fx_opacity) || 0));
+      rows.push(`<div class="en-mix-sec"><div class="en-mix-title">混合模式与不透明度</div>
+        <div class="en-row"><label>混合模式</label><select class="en-select" data-mix-blend>${FX_BLENDS.map(([v, t]) => `<option value="${v}" ${blend === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="en-row"><label>不透明度</label><input class="en-input en-mix-num" type="number" data-mix-opacity value="${op}" min="0" max="100" step="1"><span class="val mono">%</span></div></div>`);
+    }
+    return group('混合选项', rows);
+  }
+
   function propsHTML(t) {
     if (t && t.kind === 'char') return diffPropsHTML(t);
     if (!S.sel) {
@@ -2146,6 +2259,7 @@
         colorRow('颜色', 'color', a.color),
         numRow('单行字数', a.line_limit, 'line_limit', 1),
       ]));
+      if (ty !== 'HPLabel') groups.push(mixOptionsHTML(m));
       if (ty === 'StrokeText' || ty === 'RichText') {
         groups.push(group('描边', [
           colorRow('描边颜色', 'edge_color', a.edge_color ?? [255,255,255,255]),
@@ -2678,6 +2792,15 @@
       el.addEventListener('input', update);
       el.addEventListener('change', update);
     });
+    root.querySelectorAll('[data-video-asset]').forEach((el) => {
+      el.onchange = () => {
+        const v = selectedVideo(); if (!v) return;
+        const d = videoKeyDraftOf(v), k = el.dataset.videoAsset;
+        if (k === 'mute') d.mute = !!el.checked;
+        else if (k === 'loop') d.loop = ['none', 'loop', 'pingpong'].includes(el.value) ? el.value : 'none';
+        saveVideoAssetPrefs(v, '保存视频播放设置');
+      };
+    });
     const videoKeyApply = root.querySelector('[data-video-key-apply]');
     if (videoKeyApply) videoKeyApply.onclick = () => {
       if (videoKeyApply.dataset.busy) return;
@@ -2748,6 +2871,132 @@
         if (JSON.stringify(m.args[k]) === JSON.stringify(v)) return;
         patchMedia(m.name, { [k]: v }, '设置' + k);
         render();
+      };
+    });
+    /* 混合选项：下拉框切换面板 + 多重描边/投影/外发光/混合模式编辑 */
+    root.querySelectorAll('[data-mix-panel]').forEach((sel) => {
+      sel.onchange = () => {
+        const m = S.sel; if (!m) return;
+        S.mixPanel[m.name] = sel.value;
+        render();
+      };
+    });
+    const mixPatch = (patch, label) => {
+      const m = S.sel; if (!m) return;
+      patchMedia(m.name, patch, label || '修改混合选项');
+      render();
+    };
+    root.querySelectorAll('[data-mix-stroke-color]').forEach((el) => {
+      el.onchange = () => {
+        const m = S.sel; if (!m) return;
+        const strokes = fxStrokesOf(m.args), i = Number(el.dataset.mixStrokeColor);
+        if (!strokes[i]) return;
+        const hex = el.value.replace('#', ''), rgb = [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
+        strokes[i][0] = rgb.concat([strokes[i][0][3] == null ? 255 : strokes[i][0][3]]);
+        mixPatch({ fx_strokes: strokes }, '设置描边颜色');
+      };
+    });
+    const mixStrokeNum = (attr, idx) => {
+      root.querySelectorAll(`[${attr}]`).forEach((el) => {
+        el.onchange = () => {
+          const m = S.sel; if (!m) return;
+          const strokes = fxStrokesOf(m.args), i = Number(el.getAttribute(attr));
+          if (!strokes[i]) return;
+          const n = Number(el.value);
+          if (!Number.isFinite(n)) { render(); return; }
+          strokes[i][idx] = idx === 1 ? Math.max(0, Math.min(128, n)) : Math.max(0, Math.min(100, n));
+          mixPatch({ fx_strokes: strokes }, '调整多重描边');
+        };
+      });
+    };
+    mixStrokeNum('data-mix-stroke-width', 1);
+    mixStrokeNum('data-mix-stroke-opacity', 3);
+    root.querySelectorAll('[data-mix-stroke-proj]').forEach((el) => {
+      el.onchange = () => {
+        const m = S.sel; if (!m) return;
+        const strokes = fxStrokesOf(m.args), i = Number(el.dataset.mixStrokeProj);
+        if (!strokes[i]) return;
+        strokes[i][2] = el.value;
+        mixPatch({ fx_strokes: strokes }, '调整描边方向');
+      };
+    });
+    root.querySelectorAll('[data-mix-stroke-del]').forEach((b) => {
+      b.onclick = () => {
+        const m = S.sel; if (!m) return;
+        const strokes = fxStrokesOf(m.args), i = Number(b.dataset.mixStrokeDel);
+        strokes.splice(i, 1);
+        mixPatch({ fx_strokes: strokes.length ? strokes : null }, '删除描边');
+      };
+    });
+    root.querySelectorAll('[data-mix-stroke-add]').forEach((b) => {
+      b.onclick = () => {
+        const m = S.sel; if (!m) return;
+        const a = m.args || {}, strokes = fxStrokesOf(a);
+        const col = fxRgba(a.edge_color, [255, 255, 255, 255]);
+        strokes.push([col, Math.max(2, Number(a.edge_width) || 4), 'C', 100]);
+        mixPatch({ fx_strokes: strokes }, '添加描边');
+      };
+    });
+    root.querySelectorAll('[data-mix-shadow-toggle]').forEach((el) => {
+      el.onchange = () => {
+        const m = S.sel; if (!m) return;
+        mixPatch({ fx_shadow: el.checked ? [[0, 0, 0, 180], 4, 4, 6, 100] : null }, '切换投影');
+      };
+    });
+    root.querySelectorAll('[data-mix-shadow-color]').forEach((el) => {
+      el.onchange = () => {
+        const m = S.sel; if (!m) return;
+        const cur = Array.isArray(m.args.fx_shadow) ? [...m.args.fx_shadow] : [[0, 0, 0, 180], 4, 4, 6, 100];
+        const hex = el.value.replace('#', ''), rgb = [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
+        cur[0] = rgb.concat([fxRgba(cur[0], [0, 0, 0, 180])[3]]);
+        mixPatch({ fx_shadow: cur }, '设置投影颜色');
+      };
+    });
+    root.querySelectorAll('[data-mix-shadow]').forEach((el) => {
+      el.onchange = () => {
+        const m = S.sel; if (!m) return;
+        const cur = Array.isArray(m.args.fx_shadow) ? [...m.args.fx_shadow] : [[0, 0, 0, 180], 4, 4, 6, 100];
+        const n = Number(el.value);
+        if (!Number.isFinite(n)) { render(); return; }
+        const idx = Number(el.dataset.mixShadow);
+        cur[idx] = idx === 3 ? Math.max(0, Math.min(128, n)) : idx === 4 ? Math.max(0, Math.min(100, n)) : n;
+        mixPatch({ fx_shadow: cur }, '调整投影');
+      };
+    });
+    root.querySelectorAll('[data-mix-glow-toggle]').forEach((el) => {
+      el.onchange = () => {
+        const m = S.sel; if (!m) return;
+        mixPatch({ fx_glow: el.checked ? [[255, 255, 255, 200], 8, 100] : null }, '切换外发光');
+      };
+    });
+    root.querySelectorAll('[data-mix-glow-color]').forEach((el) => {
+      el.onchange = () => {
+        const m = S.sel; if (!m) return;
+        const cur = Array.isArray(m.args.fx_glow) ? [...m.args.fx_glow] : [[255, 255, 255, 200], 8, 100];
+        const hex = el.value.replace('#', ''), rgb = [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
+        cur[0] = rgb.concat([fxRgba(cur[0], [255, 255, 255, 200])[3]]);
+        mixPatch({ fx_glow: cur }, '设置发光颜色');
+      };
+    });
+    root.querySelectorAll('[data-mix-glow]').forEach((el) => {
+      el.onchange = () => {
+        const m = S.sel; if (!m) return;
+        const cur = Array.isArray(m.args.fx_glow) ? [...m.args.fx_glow] : [[255, 255, 255, 200], 8, 100];
+        const n = Number(el.value);
+        if (!Number.isFinite(n)) { render(); return; }
+        const idx = Number(el.dataset.mixGlow);
+        cur[idx] = idx === 1 ? Math.max(0, Math.min(128, n)) : Math.max(0, Math.min(100, n));
+        mixPatch({ fx_glow: cur }, '调整外发光');
+      };
+    });
+    root.querySelectorAll('[data-mix-blend]').forEach((el) => {
+      el.onchange = () => mixPatch({ fx_blend: el.value }, '设置混合模式');
+    });
+    root.querySelectorAll('[data-mix-opacity]').forEach((el) => {
+      el.onchange = () => {
+        const n = Number(el.value);
+        if (!Number.isFinite(n)) { render(); return; }
+        mixPatch({ fx_opacity: Math.max(0, Math.min(100, Math.round(n))) }, '设置不透明度');
       };
     });
     root.querySelectorAll('[data-audio-magic]').forEach((sel) => {

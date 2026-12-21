@@ -2,7 +2,7 @@
 use super::super::super::*;
 
 pub(crate) fn owns(path: &str) -> bool {
-    matches!(path, "/api/perf/render" | "/api/perf/parse" | "/api/perf/save" | "/api/perf/delete" | "/api/perf/probe" | "/api/perf/rename-video" | "/api/perf/delete-video" | "/api/perf/video-key" | "/api/snippets" | "/api/project/save" | "/api/project/delete" | "/api/project/episodes" | "/api/fix" | "/api/audio/envelope" | "/api/audio/probe" | "/api/audio/convert" | "/api/asset/frames" | "/api/dialog/pick" | "/api/fs/list" | "/api/fs/preview" | "/api/mcp")
+    matches!(path, "/api/perf/render" | "/api/perf/parse" | "/api/perf/save" | "/api/perf/delete" | "/api/perf/probe" | "/api/perf/rename-video" | "/api/perf/delete-video" | "/api/perf/video-key" | "/api/media/file-rename" | "/api/media/file-delete" | "/api/snippets" | "/api/project/save" | "/api/project/delete" | "/api/project/episodes" | "/api/fix" | "/api/audio/envelope" | "/api/audio/probe" | "/api/audio/convert" | "/api/asset/frames" | "/api/dialog/pick" | "/api/fs/list" | "/api/fs/preview" | "/api/mcp")
 }
 
 pub(crate) fn handle(
@@ -170,6 +170,22 @@ pub(crate) fn handle(
         "/api/perf/video-key" => match video_store::set_key(app, req) {
             Ok(v) => json_ok(v),
             Err(e) => json_err(400, "E_VIDEO_KEY", e),
+        },
+        // 专业素材库右键「重命名 / 删除」：只改工程内和上传库里的文件，外部原件不动
+        "/api/media/file-rename" => {
+            let path = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            let name = req.get("newName").and_then(|v| v.as_str()).unwrap_or("");
+            match asset_files::rename(app, path, name) {
+                Ok(v) => json_ok(v),
+                Err(e) => json_err(400, "E_ASSET_RENAME", e),
+            }
+        },
+        "/api/media/file-delete" => {
+            let path = req.get("path").and_then(|v| v.as_str()).unwrap_or("");
+            match asset_files::delete(app, path) {
+                Ok(v) => json_ok(v),
+                Err(e) => json_err(400, "E_ASSET_DELETE", e),
+            }
         },
         "/api/perf/probe" => {
             // 量一量视频多长（需要 ffprobe；没有就返回空，让界面按默认时长算）

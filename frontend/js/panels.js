@@ -58,6 +58,12 @@
     $('#libBody').addEventListener('dragstart', onLibDragStart);
     $('#libBody').addEventListener('dragend', onLibDragEnd);
     $('#libFoot').addEventListener('click', onLibFoot);
+    // 从资源管理器把文件拖进素材库：落在哪个文件夹就按那个文件夹的规矩收（音频文件夹不收图片…）
+    const lib = $('#library');
+    lib.addEventListener('dragenter', onLibFileDrag);
+    lib.addEventListener('dragover', onLibFileDrag);
+    lib.addEventListener('dragleave', onLibFileLeave);
+    lib.addEventListener('drop', onLibFileDrop);
     $('#inspTabs').addEventListener('click', (e) => {
       const t = e.target.closest('.insp-tab');
       if (!t) return;
@@ -494,6 +500,9 @@
       MW.showContext(e.clientX, e.clientY, [
         { label: '已选中：背景素材', icon: 'image', disabled: true, action: () => {} },
         { label: '应用到当前句（插入或替换背景）', icon: 'plus', action: () => applyBackground(name) },
+        { sep: true },
+        { label: '重命名', icon: 'pencil-line', action: () => renameAsset(name) },
+        { label: '删除', icon: 'trash', danger: true, action: () => deleteAsset(name) },
       ]);
       return;
     }
@@ -505,8 +514,229 @@
       MW.showContext(e.clientX, e.clientY, [
         { label: kind === 'bgm' ? '已选中：BGM' : '已选中：音效', icon: 'music', disabled: true, action: () => {} },
         { label: kind === 'bgm' ? '插入/替换当前 BGM' : '加到当前台词音效', icon: 'plus', action: () => kind === 'bgm' ? applyMusic(name) : applySfx(name) },
+        { sep: true },
+        { label: '重命名', icon: 'pencil-line', action: () => renameAsset(name) },
+        { label: '删除', icon: 'trash', danger: true, action: () => deleteAsset(name) },
+      ]);
+      return;
+    }
+    const bub = e.target.closest('.pill[data-act="bubble"]');
+    if (bub) {
+      e.preventDefault();
+      const name = bub.dataset.name;
+      selectLibAsset({ kind: 'bubble', name });
+      MW.showContext(e.clientX, e.clientY, [
+        { label: '已选中：气泡', icon: 'bubble', disabled: true, action: () => {} },
+        { label: '用到当前句', icon: 'plus', action: () => useBubble(name) },
+        { sep: true },
+        { label: '重命名', icon: 'pencil-line', action: () => renameAsset(name) },
+        { label: '删除', icon: 'trash', danger: true, action: () => deleteAsset(name) },
       ]);
     }
+  }
+
+  /* ---------------- 素材改名 / 删除：名字和剧本里的引用一起改，工程内的文件才动磁盘 ---------------- */
+  function managedContext() {
+    const src = MW.S.source && MW.S.source.path ? String(MW.S.source.path).replace(/\\/g, '/') : '';
+    return { projectsDir: (MW.S.server && MW.S.server.projectsDir) || '', projectRoot: src.includes('/') ? src.slice(0, src.lastIndexOf('/')) : '' };
+  }
+  function mediaPathOf(name) {
+    const path = assetPath(name);
+    return MW.isBuiltinMedia && MW.isBuiltinMedia(path) ? '' : path;
+  }
+  async function renameAsset(oldName) {
+    const doc = MW.S.doc;
+    if (!doc || !MW.Features.Library) return;
+    const typed = await MW.native.prompt(`给素材「${oldName}」换个名字\n剧本、角色表里用到它的地方会一起改。`, oldName, '重命名素材');
+    if (typed == null) return;
+    const check = MW.Features.Library.renameCheck(oldName, typed, MW.MediaCodec.parseMediaText(doc.media).map((m) => m.name));
+    if (!check.ok) { if (!check.same) MW.toast(check.message, 'warn', 2600); return; }
+    const path = mediaPathOf(oldName);
+    const media = MW.MediaCodec.parseMediaText(doc.media).find((m) => m.name === oldName);
+    let r;
+    try { r = await MW.api.rename(doc, 'media', oldName, check.name, { mediaType: media ? media.type : '' }); }
+    catch (e) { return MW.toast('更名失败：' + (e && e.message ? e.message : e), 'err', 4200); }
+    if (MW.S.doc !== doc) return MW.toast('工程已切换，这次改名没有写入', 'warn', 3200);
+    MW.mark('重命名素材');
+    doc.media = r.media; doc.rgl = r.rgl; doc.chars = r.chars;
+    // 立绘映射（doc.portraits）是摸工坊扩展数据，内核广播不知道，前端自己跟着改
+    Object.values(doc.portraits || {}).forEach((m) => { Object.keys(m).forEach((d) => { if (m[d] === oldName) m[d] = check.name; }); });
+    MW.S.ui.dirty = true;
+    if (MW.S.ui.libPick && MW.S.ui.libPick.name === oldName) MW.S.ui.libPick = { ...MW.S.ui.libPick, name: check.name };
+    // 工程内 / 上传库里的文件跟着改名；别的素材定义引用同一个文件时路径一起改
+    let note = '';
+    if (path && MW.Features.Library.isManagedPath(path, managedContext())) {
+      try {
+        const f = await MW.api.assetFileRename(path, check.name);
+        if (!f.unchanged && f.path && f.path !== path) {
+          doc.media = String(doc.media || '').split(path).join(f.path);
+          Object.values(doc.portraits || {}).forEach((m) => { Object.keys(m).forEach((d) => { if (m[d] === path) m[d] = f.path; }); });
+          note = `，文件改名为 ${f.name}`;
+        }
+      } catch (e) { note = `；文件没有改名（${e && e.message ? e.message : e}）`; }
+    }
+    MW.compileNow();
+    MW.emit('doc');
+    MW.toast(`已改名为「${check.name}」${note}`, note.startsWith('；') ? 'warn' : 'ok', 3000);
+  }
+  async function deleteAsset(name) {
+    const doc = MW.S.doc;
+    if (!doc || !MW.Features.Library) return;
+    const path = mediaPathOf(name);
+    const managed = !!path && MW.Features.Library.isManagedPath(path, managedContext());
+    const tip = managed
+      ? `会同时删除素材文件：\n${path}\n剧本里用到它的地方会提示素材缺失。`
+      : '它引用的是工程外的文件：只从素材库移除，不删除磁盘上的文件。';
+    if (!await MW.native.confirm(`删除素材「${name}」？\n\n${tip}`, '删除素材')) return;
+    const lines = String(doc.media || '').split('\n');
+    const idx = lines.findIndex((l) => { const m = l.match(/^([^=]+?)\s*=/); return m && m[1].trim() === name; });
+    if (idx < 0) return MW.toast('找不到这个素材的定义', 'warn');
+    MW.mark('删除素材');
+    lines.splice(idx, 1);
+    doc.media = lines.join('\n');
+    MW.S.ui.dirty = true;
+    if (MW.S.ui.libPick && MW.S.ui.libPick.name === name) MW.S.ui.libPick = null;
+    if (managed) {
+      try { await MW.api.assetFileDelete(path); }
+      catch (e) { MW.toast(`素材已移除，但文件没有删除：${e && e.message ? e.message : e}`, 'warn', 4600); }
+    }
+    MW.compileNow();
+    MW.emit('doc');
+    MW.toast(managed ? `已删除「${name}」和它的文件` : `已从素材库移除「${name}」`, 'ok', 2200);
+  }
+  function useBubble(name) {
+    const line = MW.S.selection.line;
+    if (!line) return MW.toast('先选中一句台词', 'warn');
+    return MW.setOv(line, { bubble: name }, { label: '换气泡' });
+  }
+
+  /* ---------------- 从窗口外拖文件进素材库：落在哪个文件夹就按那个文件夹的规矩收 ---------------- */
+  function isExternalFilesDrag(e) {
+    const dt = e && e.dataTransfer;
+    if (!dt) return false;
+    const types = Array.from(dt.types || []);
+    if (types.includes('application/x-mw-asset') || types.includes('application/mw-tile')) return false;
+    return types.includes('Files') || !!(dt.files && dt.files.length);
+  }
+  /** 指针下的目标文件夹：落在背景音乐 / 音效哪个分组里，或哪个页签上；都没有就按当前页签算 */
+  function dropFolder(e) {
+    const sec = e.target.closest('[data-lib-sec]');
+    const sub = sec && /^audio-(bgm|sfx)$/.test(sec.dataset.libSec) ? sec.dataset.libSec.slice(6) : '';
+    const tabEl = e.target.closest('#libTabs .lib-tab');
+    return { tab: tabEl ? tabEl.dataset.tab : (MW.S.ui.libTab || ''), sub, switchTo: !!tabEl };
+  }
+  let dropHint = null, dropTarget = null;
+  function showDropHint(info) {
+    if (!dropHint || !dropHint.isConnected) {
+      dropHint = document.createElement('div');
+      dropHint.id = 'libDropHint';
+      dropHint.className = 'lib-drop-hint';
+      dropHint.setAttribute('aria-live', 'polite');
+      dropHint.innerHTML = '<div class="box"><b></b><small></small></div>';
+      $('#library').appendChild(dropHint);
+    }
+    dropHint.classList.toggle('is-blocked', !info.ok);
+    dropHint.querySelector('b').textContent = info.title;
+    dropHint.querySelector('small').textContent = info.sub;
+    dropHint.hidden = false;
+  }
+  function hideDropHint() {
+    if (dropHint) dropHint.hidden = true;
+    if (dropTarget) { dropTarget.removeAttribute('data-drop-target'); dropTarget = null; }
+  }
+  function onLibFileDrag(e) {
+    if (!isExternalFilesDrag(e) || MW.S.mode !== 'pro' || !MW.S.doc || e.defaultPrevented) return;
+    const L = MW.Features.Library;
+    if (!L) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const folder = dropFolder(e);
+    const rule = L.folderRule(folder.tab, folder.sub);
+    if (e.dataTransfer) { try { e.dataTransfer.dropEffect = 'copy'; } catch (_) {} }
+    const target = e.target.closest('#libTabs .lib-tab, [data-lib-sec]');
+    if (dropTarget && dropTarget !== target) dropTarget.removeAttribute('data-drop-target');
+    dropTarget = rule.ok ? target : null;
+    if (dropTarget) dropTarget.setAttribute('data-drop-target', '1');
+    // 悬停时只知道拖来的是图片还是音频：类型不对就提前把提示变红
+    const pre = rule.ok ? L.previewCheck(rule, L.dragKinds(e.dataTransfer)) : { ok: false, rejected: [] };
+    if (!rule.ok) showDropHint({ ok: false, title: '这里不接收文件', sub: rule.message });
+    else if (!pre.ok && !pre.unknown) showDropHint({ ok: false, title: `不接收${pre.rejected.map((k) => L.KIND_NAME[k] || k).join('、')}`, sub: `「${rule.label}」是${rule.noun}文件夹，只收：${rule.acceptText}` });
+    else showDropHint({ ok: true, title: `松开即可导入到「${rule.label}」`, sub: `只收：${rule.acceptText}` });
+  }
+  function onLibFileLeave(e) {
+    const lib = $('#library');
+    if (!lib || !lib.contains(e.relatedTarget)) hideDropHint();
+  }
+  async function onLibFileDrop(e) {
+    const L = MW.Features.Library;
+    if (!L || !isExternalFilesDrag(e) || MW.S.mode !== 'pro' || !MW.S.doc) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const folder = dropFolder(e);
+    hideDropHint();
+    const files = Array.from(e.dataTransfer?.files || []);
+    if (!files.length) return;
+    const rule = L.folderRule(folder.tab, folder.sub);
+    if (!rule.ok) return MW.toast(rule.message, 'warn', 4200);
+    const check = L.checkFiles(rule, files);
+    if (check.message) MW.toast(check.message, 'warn', 5600);
+    const good = files.filter((f) => check.accepted.some((a) => a.name === f.name));
+    if (!good.length) return;
+    if (MW.S.ui.previewDoc || MW.Atelier?.practicing) return MW.toast('正在看示例画面或练习中，不能导入素材。请先切回自己的工程。', 'warn', 3400);
+    if (rule.video) return importDroppedVideos(rule, good);
+    return importDroppedMedia(rule, good, folder);
+  }
+  async function importDroppedVideos(rule, files) {
+    let done = 0; const failed = [];
+    for (const file of files) {
+      try { await MW.VideoLibrary.upload(file); done++; }
+      catch (err) { failed.push(`${file.name}（${(err && err.message) || err}）`); }
+    }
+    MW.VideoLibrary.refresh();
+    if (done) MW.toast(`已导入 ${done} 个视频`, 'ok', 2200);
+    if (failed.length) MW.toast(`部分视频导入失败：${failed.slice(0, 2).join('、')}${failed.length > 2 ? ` 等 ${failed.length} 个` : ''}`, 'warn', 4200);
+  }
+  async function importDroppedMedia(rule, files, folder) {
+    const L = MW.Features.Library;
+    const doc = MW.S.doc;
+    const taken = MW.MediaCodec.parseMediaText(doc.media).map((m) => m.name);
+    const made = [], rejected = [];
+    const pickOf = (type) => (type === 'BGM' ? 'bgm' : type === 'Audio' ? 'sfx' : type === 'Background' ? 'bg' : type === 'Bubble' ? 'bubble' : '');
+    for (const file of files) {
+      const type = rule.kinds[L.kindOfName(file.name)];
+      if (!type) { rejected.push({ name: file.name, why: '不支持新建这类素材' }); continue; }
+      // 损坏的图片不入库：先在本地解一遍
+      if (/\.(?:png|jpe?g|webp|gif|bmp)$/i.test(file.name)) {
+        try { const bm = await createImageBitmap(file); bm.close(); }
+        catch { rejected.push({ name: file.name, why: '图片内容无效' }); continue; }
+      }
+      if (MW.S.doc !== doc) return MW.toast('工程已切换，已取消本次拖入导入', 'warn', 3200);
+      let path;
+      try {
+        const res = await fetch('/api/media/upload?name=' + encodeURIComponent(file.name), { method: 'POST', headers: { 'X-MW-Video': '1' }, body: file });
+        const r = await res.json().catch(() => ({}));
+        if (!res.ok || !r.ok) throw new Error((r.error && (r.error.message || r.error.code)) || ('复制失败（HTTP ' + res.status + '）'));
+        path = r.path;
+      } catch (err) { rejected.push({ name: file.name, why: (err && err.message) || String(err) }); continue; }
+      const line = L.makeMediaLine(MW.MediaCodec, type, L.uniqueName(L.fileStem(file.name), taken), path);
+      if (!line) { rejected.push({ name: file.name, why: '不支持新建这类素材' }); continue; }
+      taken.push(line.name);
+      made.push({ ...line, pick: pickOf(type) });
+    }
+    if (made.length) {
+      MW.mark('拖入导入' + rule.label.replace(' · ', ''));
+      doc.media = [String(doc.media || '').trimEnd(), ...made.map((m) => m.text)].filter(Boolean).join('\n');
+      MW.S.ui.dirty = true;
+      // 拖到别的页签头上：导完切过去，直接看到结果
+      if (folder.switchTo && MW.S.ui.libTab !== folder.tab) MW.S.ui.libTab = folder.tab;
+      const last = made[made.length - 1];
+      MW.S.ui.libPick = last.pick ? { kind: last.pick, name: last.name } : null;
+      MW.compileNow();
+      MW.emit('doc');
+      const extra = folder.tab === 'cast' ? '，在角色上右键「绑定立绘」就能用' : '';
+      MW.toast(`已导入 ${made.length} 个「${rule.label}」素材${extra}`, 'ok', 2600);
+    }
+    if (rejected.length) MW.toast(`已跳过 ${rejected.length} 个文件：${rejected.slice(0, 3).map((x) => `${x.name}（${x.why}）`).join('、')}${rejected.length > 3 ? ' 等' : ''}`, 'warn', 4600);
   }
 
   function onLibFoot(e) {
@@ -692,7 +922,8 @@
           <div class="insp-sec-head"><span class="t">超级键 · Ultra Key</span><span class="avg-badge">${key==='none'?'未启用':'已启用'}</span></div>
           <div class="form-note">视频绿幕/蓝幕背景抠除；循环播放可让选中视频在片段内反复播放。</div>
           <div class="field-row">
-            <label class="field">播放方式<select class="select" data-video-field="loop"><option value="0">播放一次</option><option value="1" ${p.loop==='1'?'selected':''}>循环播放</option></select></label>
+            <label class="field">循环方式<select class="select" data-video-field="loop"><option value="0" ${p.loop!=='1'&&p.loop!=='2'?'selected':''}>不循环</option><option value="1" ${p.loop==='1'?'selected':''}>从头循环</option><option value="2" ${p.loop==='2'?'selected':''}>倒退循环</option></select></label>
+            <label class="field">静音<select class="select" data-video-field="mute"><option value="0" ${p.mute!=='1'?'selected':''}>保留声音</option><option value="1" ${p.mute==='1'?'selected':''}>始终静音</option></select></label>
             <label class="field">抠像方式<select class="select" data-video-field="key">${keyOpts.map(([v,n])=>`<option value="${v}" ${key===v?'selected':''}>${n}</option>`).join('')}</select></label>
           </div>
           <div class="field-row">

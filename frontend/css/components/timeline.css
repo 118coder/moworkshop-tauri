@@ -266,3 +266,22 @@ body[data-mode="pro"] .tl-head::-webkit-scrollbar { display: none; }
  #tlViewport.choosing{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 28%,var(--bg-surface))}
  #timelineWrap .tl-zoom .v{width:36px;font-variant-numeric:tabular-nums}
 }
+
+@layer components {
+  .trk-layer-badge {
+    flex: none;
+    padding: 1px 5px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--r-pill);
+    background: var(--bg-surface);
+    color: var(--fg-2);
+    font-size: 10px;
+    line-height: 1.4;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .trk-layer-badge:hover { border-color: var(--accent); color: var(--accent-ink); }
+  .lane-label[data-custom-track] { cursor: grab; }
+  .lane-label.trk-drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+  .lane-label.trk-drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+}

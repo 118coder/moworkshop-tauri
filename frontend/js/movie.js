@@ -112,11 +112,12 @@
       // 同一对白被并行效果切片时不重放；跨区间截取保持音频原偏移。
       // 作品轨按绝对时间混音，纯音频和视频导出共享。片段裁切不重启淡入。
       for(const c of tl.cues){
-        if(c.muted||!['global.music','global.video'].includes(c.id))continue;
+        const layerAudio=c.kind==='audio';
+        if(c.muted||(!layerAudio&&!['global.music','global.video'].includes(c.id)))continue;
         const timing=StageDomain.mediaTiming(c.params);
         if(!timing.volume)continue;
         const src=c.params.src, url=MW.movieURL(Stage.videoURL(src));
-        clips.push({...timing,src,url,video:c.kind==='video',start:c.start,end:c.start+c.frames});
+        clips.push({...timing,src,url,video:layerAudio?false:c.kind==='video',start:c.start,end:c.start+c.frames});
       }
       const bgmFadeCues=Array.isArray(tl.cues)?tl.cues.filter(c=>!c.muted&&c.id==='fx.bgm.fade'):[];
       let music=null;
@@ -155,6 +156,18 @@
         while(cache.size>1&&[...cache.values()].reduce((s,v)=>s+(v?.length||0)*(v?.numberOfChannels||0)*4,0)>96*1024*1024)cache.delete(cache.keys().next().value);
         return value;
       };
+      const revCache=new WeakMap();
+      const reversedBuffer=buf=>{
+        let r=revCache.get(buf);
+        if(r)return r;
+        const out=new AudioBuffer({numberOfChannels:buf.numberOfChannels,length:buf.length,sampleRate:buf.sampleRate});
+        for(let ch=0;ch<buf.numberOfChannels;ch++){
+          const src=buf.getChannelData(ch),dst=out.getChannelData(ch),n=src.length;
+          for(let j=0;j<n;j++)dst[j]=src[n-1-j];
+        }
+        revCache.set(buf,out);
+        return out;
+      };
       const sample=t=>Math.round((t-p.start)*rate/p.fps);
       const cues=clips.filter(c=>c.end>p.start&&c.start<p.end).sort((a,b)=>a.start-b.start);
       let next=0,running=[];
@@ -172,10 +185,17 @@
             source.connect(ctx.destination);source.start((from-i)/rate);continue;
           }
           const speed=c.rate||1,origin=c.from||0,age=(c.elapsed||0)+(from-sample(c.start))*speed/rate;
-          const offset=StageDomain.mediaOffset(origin,age,buf.duration,c.loop);
+          const ping=c.loop==='pingpong'&&buf.duration>origin;
+          let offset=StageDomain.mediaOffset(origin,age,buf.duration,c.loop);
           if(offset>=buf.duration)continue;
-          const source=ctx.createBufferSource(),amp=ctx.createGain();source.buffer=buf;source.playbackRate.value=speed;
-          source.loop=!!c.loop;source.loopStart=origin;source.loopEnd=buf.duration; amp.gain.value=c.volume;
+          // 倒退循环：后半周期改用倒放缓冲，从末尾往回放
+          let playBuf=buf;
+          if(ping){
+            const span=buf.duration-origin;
+            if((age%(span*2))>span){playBuf=reversedBuffer(buf);offset=Math.max(0,buf.duration-offset);}
+          }
+          const source=ctx.createBufferSource(),amp=ctx.createGain();source.buffer=playBuf;source.playbackRate.value=speed;
+          source.loop=c.loop==='loop';source.loopStart=origin;source.loopEnd=buf.duration; amp.gain.value=c.volume;
           if(c.fadeCues?.length&&!c.fadeIn&&!c.fadeOut){
             const frameAt=s=>p.start+s*p.fps/rate;
             const gainAt=f=>c.volume*StageDomain.bgmFadeFactor(c.fadeCues,c.start,c.end,f);

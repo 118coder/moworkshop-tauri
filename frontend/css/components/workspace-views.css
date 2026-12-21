@@ -29,10 +29,14 @@ body[data-home] #app .topbar {grid-column:1;grid-row:1}
 .video-library {min-height:0;overflow:auto;padding:8px}
 .en-center .video-library {padding:18px;flex:1}
 .video-library p {margin:10px 0}
-.video-files {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:6px}
-.video-files button {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:10px;text-align:left;min-width:0}
+.video-files {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:6px}
+.video-file-row {display:flex;flex-direction:column;gap:4px;padding:6px;border:1px solid var(--line-1);border-radius:8px;background:var(--bg-sunken);min-width:0}
+.video-file-row.selected {border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 3px var(--focus)}
+.video-file-row .video-file-main {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 6px;text-align:left;min-width:0;border:0;background:transparent;border-radius:6px}
 .video-files span {overflow-wrap:anywhere}
 .video-files b {flex:none}
+.video-file-row .video-file-mute {display:flex;align-items:center;gap:4px;color:var(--fg-2);font-size:12px;cursor:pointer}
+.video-file-row .video-file-loop {width:100%;min-width:0;font-size:12px;padding:3px 6px}
 /* 剧本、画面并排；独立的自由布局不受预设覆盖。 */
 body[data-mode=pro]:not([data-workbench=pro],[data-focus=script],[data-focus=stage],[data-focus=timeline]) #workspace {
  grid-template-columns:clamp(190px,16vw,292px) clamp(230px,20vw,410px) minmax(0,1fr) clamp(242px,19vw,364px);
@@ -75,7 +79,7 @@ body[data-mode=pro][data-focus=stage] {
 #recentList button {color:var(--fg-1);border-top:1px solid var(--line-1);cursor:pointer}
 #recentList :is(p,span),.video-library p {color:var(--fg-2);font-size:12px}
 #recentList button:hover,.home-actions button:hover,.video-files button:hover{background:var(--accent-soft);color:var(--accent-ink)}
-.video-files button.selected{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink);box-shadow:0 0 0 3px var(--focus)}
+.video-file-row.selected .video-file-main{color:var(--accent-ink)}
 #library #libBody {border-left:1px solid var(--line-1)}
 #libRoot {cursor:pointer;color:var(--fg-1)}
 #proQuick [data-pro]{font-size:13px}
@@ -83,6 +87,6 @@ body[data-mode=pro][data-focus=stage] :is(#stageArea,#stageFrame,#stageShell){ba
 }
 
 @layer components {
-.video-files button[draggable="true"] { cursor: grab; }
-.video-files button.is-dragging { cursor: grabbing; opacity: .55; }
+.video-files [draggable="true"] { cursor: grab; }
+.video-files .is-dragging { cursor: grabbing; opacity: .55; }
 }

@@ -15,6 +15,7 @@
 - **弹窗与全局 UI（`dialogs.js`）**：统一模态系统（焦点陷阱、焦点恢复、Esc、遮罩、`MW.native` 原生风格确认/输入）、打开回声工程/剧集切换、导入（剧本/媒体/角色表/日志/xlsx/rgpj）、导出（字幕/CSV/JSON/清单/XML/RGL/三件套/录屏 WebM→MP4/整集离线出片；视频格式含 MP4 / MP4 黑白蒙版，无透明 MOV 选项，蒙版/Alpha 支持组级与逐槽位勾选、背景默认不勾、子槽位随父组禁用；视频超级键弹窗 `openSuperKey` 管理 key/keycolor/tolerance/softness/spill 与循环播放）、问题清单、历史、设置（外观/皮肤、AI 接口、MCP、工程路径等）、角色立绘/媒体/角色表/效果库、AI/MCP 面板、工程管理（新建/打开/删除/打包）、右键菜单、命令面板（Ctrl+K）、快捷键引导、首启引导、创意工坊；`MW.Dialogs = {init, open, close, openNewProject, openRgpj, ...}`、`MW.showContext`、`MW.installNativeContextMenu`。
 - **面板（`panels.js`）**：素材库与检查器（角色资料/媒体/台词/覆盖层属性）；素材箱单击只选中并高亮（`MW.S.ui.libPick`/`MW.selectLibAsset`），双击或明确按钮可快速投放，不因单纯点选改图片/时间轴；检查器视频参数含超级键字段并写回 `setVideoParams`；图层行显示槽位徽标 `Am1…Am10` / `AmS1…AmS8` / `BbS1…BbS8` / `Bb`（`data-layer-slot`），`MW.Panels = {init, renderLibrary, renderInspector}`。
 - **外壳与状态周边**：`echo-shell.js`（左侧图标栏/专业快捷条）、`preferences.js`（本机首选项键与读写）、`skin.js`（皮肤运行时/明暗/增强器）、`updater.js`（Tauri 更新浮窗）、`native-chrome.js`（浏览器外壳快捷键/拖入拦截）、`gpu-mode.js`（GPU 合成模式）、`project-home.js`（首页/最近工程）、`atelier.js`（练习/新建向导共用操作）、`smart-project.js`（智能建项）、`avg-studio.js`/`avg-tools.js`/`studio-camera.js`（AVG 工作台）、`rgl-editor.js`（普通模式源码编辑器）、`ui-gallery.js`/`ui-audit.js`（调试页/运行时审计）。
+- **第九轮交互（2026-12-21）**：剧本卡片声音条目（`features/editor/sound-chips.js`：名称 · 时长，最多 3 条，时长全应用共用 `MW.SoundDuration` 缓存）；时间轴音效块按音频实际长度铺开（`timeline.js` 用同一份时长）；演出台「结尾还原」开关（`features/perf/restore-at-end.js` 纯逻辑，`perf-stage.js` 把复位行写成真实剧本行并跟演出一起撤销 / 移动 / 改时间）与效果栏目带内置预设；专业素材库窗口外拖入与右键重命名 / 删除（`features/library/library-files.js` 规则 + `panels.js` 的 `onLibFileDrag/onLibFileDrop/importDroppedMedia/renameAsset/deleteAsset`，视频库也有「重命名」）；右键「定位剧本位置」落到各自的源码并高亮整句（专业：剧本坞源码页 `#codeLocateBand`；AVG：`MW.AVG.locateSource` 切「源码」视图）；预览倍速到 3×；各模式记住自己的位置（`MW.ModeMemory`）。
 
 ## 入口文件
 
@@ -83,6 +84,7 @@ py -3 -B tools/test_editor_enhancements.py
 py -3 -B tools/test_editor_ux.py
 py -3 -B tools/test_editor_fixes.py
 py -3 -B tools/test_editor_round8.py
+py -3 -B tools/test_editor_round9.py
 py -3 -B tools/test_richtext_rules_ui.py
 node tools/test_command_zh.mjs 8787
 py -3 -B tools/script_roundtrip.py --port 8787

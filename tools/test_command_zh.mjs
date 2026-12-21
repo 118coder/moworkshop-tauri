@@ -94,6 +94,7 @@ for (const e of cat.effects) {
   }
   if(e.tag==='title') params.text='测试，amount';
   if(e.tag==='video') params.src='op,1.mp4';
+  if(e.tag==='layer') params.src='clip.png';
   if(e.tag==='at') params.at='40';
   const {line}=await api('perf/render',{id:e.id,params});
   const zh=round(line);

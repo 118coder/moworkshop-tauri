@@ -237,6 +237,7 @@ py -3 -B tools/test_echo_layer_order.py                    # 6 项：层序契�
 py -3 -B tools/test_editor_enhancements.py                 # 3 项：矩形框/适配画布/黑白蒙版/10 角色 8 槽位
 py -3 -B tools/test_editor_fixes.py                        # 6 项：AVG/素材箱替换/裁切/Delete/超级键
 py -3 -B tools/test_editor_round8.py                       # 5 组：卡片/定位/层级轨道/拖入裁剪/跟随系统
+py -3 -B tools/test_editor_round9.py                    # 8 条：声音条目/音效长度/结尾还原/预设并栏/素材库拖入与改名删除/倍速 3×/定位到源码/模式位置记忆
 py -3 -B tools/test_workspace_views.py                     # 工作区三视图/窄屏/皮肤
 py -3 -B tools/test_richtext_rules_ui.py                   # 富文本/描边/对齐（必须 MW_TEST_SERVER + 建议 MW_TEST_OUT）
 py -3 -B tools/test_scene_ui.py                            # 演出台翻转/淡入/稳定 ID/大工程

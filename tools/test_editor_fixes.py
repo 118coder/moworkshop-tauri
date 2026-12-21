@@ -2177,9 +2177,13 @@ def test_inline_property_edit_and_audio_formats(page):
         page.click('#enProps [data-edit="pickFile:filepath"]')
         page.wait_for_selector('.fx-explorer')
         assert not ev("()=>!!document.querySelector('#nativeDialogRoot .native-dialog')")
+        # 初始文件夹载入完成后路径框才稳定（否则异步载入会把刚填的路径覆盖回原目录）
+        page.wait_for_function("()=>{const c=document.querySelector('[data-fx-count]');return c&&!/正在准备/.test(c.textContent||'');}", timeout=10000)
+        page.wait_for_timeout(200)
         page.fill('[data-fx-path]', str(picked))
         page.press('[data-fx-path]', 'Enter')
-        page.wait_for_selector('.fx-row:has-text("新音效.flac")')
+        page.wait_for_function("()=>document.querySelector('[data-fx-path]')?.value.endsWith('新音效.flac')", timeout=10000)
+        page.wait_for_selector('.fx-row:has-text("新音效.flac")', timeout=20000)
         page.locator('.fx-row', has_text='新音效.flac').click()
         page.click('[data-fx-ok]')
         want_pick = str(picked).replace('\\', '/')
@@ -3009,7 +3013,7 @@ def test_pro_timeline_sfx_drag_and_locate(page):
     full_tracks(page)
     ev("async()=>{await MW.replaceLine(2,'[柳在宽]:第 2 句比较长一些用来测试音效拖动。{提示}', '加音效');}")
     idle(page)
-    # 1) 剧本卡片右键“定位剧本位置”：不能把列表滚回顶部
+    # 1) 剧本卡片右键“定位剧本位置”：直接落到源码并高亮整句；切回卡片时不丢原来的滚动位置
     ev("()=>{MW.Editor.setMode('script');MW.selectLine(20,{seek:true});}")
     page.wait_for_timeout(350)
     before = ev("()=>{const l=document.querySelector('#scriptList'),r=l?.querySelector('.srow[data-line=\"20\"]');return {scroll:l?.scrollTop||0,rowTop:r?Math.round(r.getBoundingClientRect().top):-1,listTop:l?Math.round(l.getBoundingClientRect().top):-1}}")
@@ -3017,11 +3021,15 @@ def test_pro_timeline_sfx_drag_and_locate(page):
     page.locator('#scriptList .srow[data-line="20"]').click(button='right')
     page.wait_for_selector('#ctxRoot .ctx-menu')
     page.locator('#ctxRoot .ctx-item').filter(has_text='定位剧本位置').first.click()
-    page.wait_for_function("()=>document.querySelector('#scriptList .srow[data-line=\"20\"]')?.classList.contains('locate-flash')", timeout=5000)
-    page.wait_for_timeout(250)
+    page.wait_for_function("()=>MW.S.ui.dock==='code' && document.querySelector('#codeGutter .ln.locate')?.textContent==='20'", timeout=6000)
+    page.wait_for_timeout(150)
+    code = ev("()=>({sel:MW.S.selection.line,band:!document.querySelector('#codeLocateBand').hidden,text:document.querySelector('#codeHighlight span.locate')?.textContent||''})")
+    assert code['sel'] == 20 and code['band'] and '第 20 句比较长一些用来测试音效拖动。' in code['text'], code
+    ev("()=>{MW.Editor.setMode('script');}")
+    page.wait_for_timeout(300)
     after = ev("()=>{const l=document.querySelector('#scriptList'),r=l?.querySelector('.srow[data-line=\"20\"]');const lr=l.getBoundingClientRect(),rr=r.getBoundingClientRect();return {scroll:l.scrollTop,rowTop:Math.round(rr.top),listTop:Math.round(lr.top),listBottom:Math.round(lr.bottom)}}")
     assert after['scroll'] > 0 and after['rowTop'] >= after['listTop'] and after['rowTop'] < after['listBottom'], after
-    # 2) 时间轴片段右键新增“定位剧本位置”，直接定位到上方剧本卡片
+    # 2) 时间轴片段右键“定位剧本位置”：同样落到源码并高亮这一句
     mainclip = page.locator('.tl-lane[data-lane="main"] .clip[data-line="2"]').first
     mainclip.scroll_into_view_if_needed(); page.wait_for_timeout(150)
     mainclip.click(button='right')
@@ -3029,8 +3037,9 @@ def test_pro_timeline_sfx_drag_and_locate(page):
     items = page.locator('#ctxRoot .ctx-item').all_text_contents()
     assert '定位剧本位置' in items, items[:8]
     page.locator('#ctxRoot .ctx-item').filter(has_text='定位剧本位置').first.click()
-    page.wait_for_function("()=>document.querySelector('#scriptList .srow[data-line=\"2\"]')?.classList.contains('locate-flash')", timeout=5000)
+    page.wait_for_function("()=>MW.S.ui.dock==='code' && document.querySelector('#codeGutter .ln.locate')?.textContent==='2'", timeout=6000)
     assert ev("()=>MW.S.selection.line") == 2
+    ev("()=>{MW.Editor.setMode('script');}")
     page.wait_for_timeout(300)
     # 3) 音效片段拖动：本句内拖右改延迟；拖到第 3 句把音效改挂到第 3 句
     sfx = page.locator('.tl-lane[data-lane="sfx"] .clip.sfx[data-line="2"]').first

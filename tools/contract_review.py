@@ -912,12 +912,20 @@ ok("指令审计补漏：内置声音名五语言别名 + 互动别名/席位制
    and "445 条词条" in mapping_doc)
 
 # ---- 契约 33：专业模式定位剧本修复 + 时间轴右键定位剧本 + 音效片段拖动改时间 ----
+# 2026-12-21 起「定位剧本位置」改为直接落到源码并高亮整句：专业模式切「源码」页签，AVG 切自己的「源码」视图，
+# 都不再跳到专业卡片视图；卡片列表的滚动位置在切走 / 切回时保留。
 main_js = read(JS / "main.js")
 editor_js = read(JS / "editor.js")
 timeline_js = read(JS / "timeline.js")
-ok("专业模式：定位剧本位置不重置滚动 + 时间轴右键定位剧本位置 + 音效片段可拖动改延迟/跨句",
+script_card_js = read(JS / "shared" / "script-card.js")
+avg_studio_js = read(JS / "avg-studio.js")
+ok("专业模式：定位剧本位置落到源码并高亮整句 + 时间轴右键定位剧本位置 + 音效片段可拖动改延迟/跨句",
    all(x in main_js for x in ("const want = !!collapsed;", "dockCollapsed === want && dock.classList.contains('collapsed') === want"))
-   and all(x in editor_js for x in ("const dockEl = document.getElementById('scriptDock');", "const flashRow = () =>", "MW.locateScriptLine = locateScriptLine"))
+   and all(x in editor_js for x in ("const dockEl = document.getElementById('scriptDock');", "MW.locateScriptLine = locateScriptLine",
+                                    "locateMark = MW.ScriptCard.sentenceRange(target);", "if (MW.S.ui.dock !== 'code') setMode('code');",
+                                    "function paintLocateBand()", "if (mode === 'script') locateMark = null;"))
+   and all(x in script_card_js for x in ("function sentenceRange(line)", "sentenceRange,", "const SENTENCE_PREFIX ="))
+   and all(x in avg_studio_js for x in ("function locateSource(line)", "A.view = 'text';", "handleKey, handleEsc, locateSource,"))
    and all(x in timeline_js for x in ("label: '定位剧本位置'", "const sfxDrag = !trim && sfxToken != null", "kind: trim ? 'trim' : (sfxDrag ? 'sfx' : 'clip')",
                                       "function soundBoxes(", "function updateSoundBoxDelay(", "function appendSoundBox(", "function dialogSegmentAtFrame(",
                                       "data-sfx=\"${boxIdx}\"", "sfxTargetLine", "dragging.clip.style.transform = `translateX(${(placed - origAbs) * ppf}px)`"))
@@ -1066,6 +1074,87 @@ ok("其他新增语法：定时 时间=(…),轨道=…；演出段 开始演出
    and all(x in mapping_doc for x in ("<定时>:时间=(30,70),轨道=1", "<演出段>:开始演出", "<演出模板>:名称=夜雨,时间=(0,120),数据={JSON}",
                                       "| 时间 | 時間 | 時間 | 시간 |", "| 数据 | 資料 | データ | 데이터 |", "445 条词条"))
    and "atDisplay" in read(JS / "command-zh.js") and "test_fx_target_and_tab" in test_fixes)
+
+# ---- 契约 43（2026-12-21 第九轮）：卡片声音条目 + 演出台结尾还原 / 内置预设并栏 + 素材库拖入与右键改名删除 + 倍速 3× ----
+perf_stage_js = read(JS / "perf-stage.js")
+panels_js = read(JS / "panels.js")
+server_rs = ROOT / "crates" / "server" / "src"
+test_round9 = read(ROOT / "tools" / "test_editor_round9.py")
+ok("剧本卡片列出本句声音的名称和时长（最多 3 条，其余 +N；时长先问浏览器，解不了再问服务端）",
+   all(x in read(JS / "features" / "editor" / "sound-chips.js") for x in ("function createSoundChips(MW)", "const MAX_CHIPS = 3", "function formatSeconds(sec)",
+       "for (const ev of (tl && tl.audio) || [])", "el.preload = 'metadata';", "MW.api.audioProbe(path)", "function hydrate(root)"))
+   and all(x in editor_js for x in ("const SoundChips = MW.Features.Editor.createSoundChips(MW);", "const sounds = SoundChips.chipHTML(line);",
+       "${header}\n        ${sounds}", "SoundChips.hydrate(list);"))
+   and "🔊" not in editor_js and "test_sound_chips" in test_round9)
+ok("演出台「结尾还原」：复位行按演出前的画面状态生成（镜头之前推过就写回原值；氛围关掉会清零滤镜，所以逐项写回），跟演出一起插 / 撤 / 改时间",
+   all(x in read(JS / "features" / "perf" / "restore-at-end.js") for x in ("function createRestore({ find } = {})", "function supports(id)", "function plan(info, text, before, prev)",
+       "function cameraLines(cam, span)", "timed('camera.reset')", "'<fx:particle.stop>:'", "time=(${r},${r + 1})", "def.timing !== 'persist'",
+       "function lensBack(p)", "const LENS_BACK = [", ".concat(lensBack(p))", "p.dim / 0.9"))
+   and all(x in perf_stage_js for x in ("const Restore = MW.Features.Perf.createRestore(", "P.restore = onOff('restore', false);", "function insertRestoreLines(a, fromIdx, anchorIdx, texts)",
+       "function stateBefore(frame)", "function trialEntry(line, x)", "function restoreFixes(c)", "async function retimeRestores(c, label)", "async function setRestore(c, on)",
+       "async function toggleRestore()", 'role="switch" tabindex="0" aria-checked="${restoreOn}" aria-label="结尾还原" data-pf-restore', "function lastEffect()"))
+   and "fn restore_at_end_lines_return_the_picture_to_before()" in read(RS / "features" / "timeline" / "tests.rs")
+   and 'radius <= 0.0' in read(RS / "features" / "perf" / "apply_fx.rs")
+   and "test_restore_at_end" in test_round9)
+ok("演出台各效果栏目带上内置 / 自存预设（按所属效果归类，内置排前面）",
+   "function presetsOf(group)" in perf_stage_js and ".concat(presetsOf(P.group));" in perf_stage_js
+   and "CAT.effects.filter((e) => e.group === g).length + presetsOf(g).length" in perf_stage_js and "test_presets_in_columns" in test_round9)
+ok("专业素材库：窗口外拖文件按文件夹规矩收（类型不对提示「…是音频文件夹，不接收图片」）+ 右键重命名 / 删除（外部原件不动）",
+   all(x in read(JS / "features" / "library" / "library-files.js") for x in ("function folderRule(tab, sub)", "function checkFiles(rule, files)", "function previewCheck(rule, kinds)",
+       "是${rule.noun}文件夹，不接收${kinds}", "function isManagedPath(path, ctx)", "function renameCheck(oldName, newName, takenNames)"))
+   and all(x in panels_js for x in ("function onLibFileDrag(e)", "function onLibFileDrop(e)", "async function importDroppedMedia(rule, files, folder)",
+       "async function renameAsset(oldName)", "async function deleteAsset(name)", "{ label: '重命名', icon: 'pencil-line'", "{ label: '删除', icon: 'trash', danger: true",
+       "只从素材库移除，不删除磁盘上的文件"))
+   and all(x in read(server_rs / "asset_files.rs") for x in ("pub(super) fn managed(app: &App, raw: &str)", "pub(super) fn rename(app: &App, raw: &str, new_name: &str)",
+       "pub(super) fn delete(app: &App, raw: &str)", "fn outside_files_and_odd_paths_are_refused()", "fn rename_keeps_extension_and_reports_paths_the_way_they_came()"))
+   and all(x in read(server_rs / "lib.rs") for x in ('"/api/media/file-rename" | "/api/media/file-delete"'))
+   and all(x in read(server_rs / "infra" / "http" / "routes_perf.rs") for x in ('"/api/media/file-rename" =>', '"/api/media/file-delete" =>'))
+   and all(x in read(JS / "core.js") for x in ("assetFileRename: (path, newName)", "assetFileDelete: (path)", "media\\/file-rename|media\\/file-delete"))
+   and "test_library_drop_and_file_ops" in test_round9)
+ok("预览倍速支持到 3×（0.5 / 1 / 1.5 / 2 / 2.5 / 3）",
+   "const speeds = [0.5, 1, 1.5, 2, 2.5, 3];" in main_js and "test_speed_chip" in test_round9)
+
+# ---- 契约 44（2026-12-21 第十轮）：中键拖动 / 眨眼柔边 / 文字混合选项多重描边 / 自定义轨道 / 视频静音与循环 ----
+test_round10 = read(ROOT / "tools" / "test_editor_round10.py")
+ok("鼠标中键拖动：窗口捕获阶段拦下 mousedown/auxclick 默认行为（不触发自动滚动、不把整页拉到底），时间轴中键拖动平移",
+   all(x in main_js for x in ("function bindMiddleButtonGuard()", "if (e.button !== 1) return;", "e.preventDefault();", "window.addEventListener('auxclick'"))
+   and "bindMiddleButtonGuard();" in main_js
+   and all(x in read(JS / "timeline.js") for x in ("scrollEl.classList.add('is-panning')", "scrollEl.scrollLeft=pan.l+pan.x-e.clientX", "const endPan=()=>"))
+   and "test_middle_button" in test_round10)
+ok("眨眼回神：柔边眼睑（贝塞尔曲线 + blur 滤镜 + 合拢暗幕过渡），幕布 cue 带 soft 柔边参数",
+   all(x in read(JS / "stage.js") for x in ("const e = ease(c), color = cur.color", "g.filter = `blur(${soft.toFixed(1)}px)`", "drawLid(true, H * .56 * e", "drawLid(false, H * .50 * e", "const veil = clamp((e - .84) / .16, 0, 1);"))
+   and "soft = num(c.params.soft, soft)" in read(JS / "stage.js")
+   and 'p("soft", "柔边（像素）"' in read(RS / "features" / "perf" / "catalog_build.rs")
+   and "test_blink_soft" in test_round10)
+ok("文字「混合选项」：字体下方下拉框 + 多重描边（外→内绘制）+ 投影 / 外发光 / 混合模式与不透明度",
+   all(x in read(RS / "rules.rs") for x in ('args.get("fx_strokes")', '"strokes":strokes', '"shadow":shadow', '"glow":glow', '"blend":blend', '"opacity":opacity'))
+   and all(x in read(JS / "stage.js") for x in ("const strokes = Array.isArray(appearance.strokes)", "const ordered=[...strokes].sort", "const glow=appearance.glow;", "const shade=appearance.shadow;", "g.globalCompositeOperation = appearance.blend"))
+   and all(x in read(JS / "echo-normal.js") for x in ("function mixOptionsHTML(m)", "data-mix-panel", "data-mix-stroke-add", "data-mix-stroke-width", "data-mix-shadow-toggle", "data-mix-glow-toggle", "data-mix-blend", "data-mix-opacity"))
+   and "if (ty !== 'HPLabel') groups.push(mixOptionsHTML(m));" in read(JS / "echo-normal.js")
+   and "test_text_mixed_options" in test_round10)
+ok("时间轴自定义轨道：添加 / 改名 / 改层级（背景上方、立绘下方等）/ 拖动排序 / 删除；放图片、视频、音频，层级写进 config.zorder",
+   all(x in read(JS / "timeline.js") for x in ("const CUSTOM_LAYERS = [['below-bg', '背景下方']", "function syncCustomZorder(doc)", "async addCustom(name, layer)", "async removeCustom(n)", "async reorderCustom(ns)", "function dropOnCustomTrack(pick, frame, trackN)", "data-custom-track", "data-trk-layer-menu", "trk-drop-before"))
+   and "function imageLayer(g, live, t, layerKey)" in read(JS / "stage.js")
+   and "const customTrack = (MW.S.tl?.customTracks || [])" in read(JS / "stage.js")
+   and "function syncCueAudio(frame)" in read(JS / "stage.js")
+   and "const layerAudio=c.kind==='audio';" in read(JS / "movie.js")
+   and "isKnownStageLayer" in read(JS / "echo-order.js") and "/^X\\d+$/" in read(JS / "echo-order.js")
+   and all(x in read(RS / "features" / "perf" / "catalog_build.rs") for x in ('"layer.image"', '"layer.audio"'))
+   and all(x in read(RS / "features" / "perf" / "apply.rs") for x in ('"layer" => {', "resolve_asset(ctx.project", '"image"', '"audio"'))
+   and all(x in read(RS / "features" / "timeline" / "plan.rs") for x in ("percent_decode", "custom_tracks", "custom="))
+   and "pub struct CustomTrack" in read(RS / "model.rs")
+   and "test_custom_tracks" in test_round10)
+ok("媒体库视频静音 + 循环（不循环 / 从头循环 / 倒退循环）：素材保存、拖入自动带上、倒退循环往返、可无限拉伸",
+   all(x in read(ROOT / "crates" / "server" / "src" / "video_store.rs") for x in ('"mute": mute', '"loop": loop_mode', '"pingpong" | "2" => "pingpong"', 'item["mute"]', 'item["loop"]'))
+   and all(x in read(RS / "features" / "perf" / "catalog_build.rs") for x in ('("2", "倒退循环（播完倒放再正放）")', '"mute",'))
+   and all(x in read(JS / "domain" / "stage-math.js") for x in ("out.loopMode=loopMode", "out.muted=params.mute==='1'", "const ping=loop===2"))
+   and "back=loopMode==='pingpong'" in read(JS / "stage.js")
+   and "const ping=c.loop==='pingpong'&&buf.duration>origin" in read(JS / "movie.js") and "const reversedBuffer=buf=>" in read(JS / "movie.js")
+   and all(x in read(JS / "echo-normal.js") for x in ("function saveVideoAssetPrefs(v, label)", "data-video-asset=\"mute\"", "data-video-asset=\"loop\"", "pingpong"))
+   and all(x in read(JS / "video-library.js") for x in ("data-video-mute", "data-video-loop", "倒退循环"))
+   and all(x in read(JS / "timeline.js") for x in ("function videoAssetPrefsAsync", "if (asset.mute) params.mute = '1'", "loopSel = $('#vdLoopMode')", "muteBox = $('#vdMute')"))
+   and all(x in panels_js for x in ('data-video-field="loop"', 'data-video-field="mute"', "倒退循环"))
+   and "test_video_mute_loop" in test_round10)
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

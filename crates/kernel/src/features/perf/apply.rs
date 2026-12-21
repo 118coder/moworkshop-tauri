@@ -200,6 +200,34 @@ pub(super) fn resolve_video(project: &Project, src: &str) -> String {
     format!("@/{}", s)
 }
 
+/// 自定义轨道素材解析：素材名 -> 文件路径；相对路径按工程目录（`@/`）理解。
+pub(super) fn resolve_asset(project: &Project, src: &str) -> String {
+    let s = unquote(src);
+    if s.is_empty() {
+        return String::new();
+    }
+    if let Some(m) = project.media.iter().find(|m| m.name == s) {
+        if let Some(fp) = m.s("filepath").or_else(|| m.s("image")) {
+            if !fp.is_empty() && fp != "None" {
+                return fp.replace('\\', "/");
+            }
+        }
+    }
+    let s = s.replace('\\', "/");
+    let absolute = s.len() >= 3 && s.as_bytes()[1] == b':'
+        || s.starts_with('/')
+        || s.starts_with("@/")
+        || s.starts_with("@video/")
+        || s.starts_with("@builtin/")
+        || s.starts_with("http://")
+        || s.starts_with("https://");
+    if absolute {
+        return s;
+    }
+    let s = s.trim_start_matches("./");
+    format!("@/{}", s)
+}
+
 /// 把一条演出扩展行作用到画面上。返回「待用的转场」（`<transition>` 行才有）。
 pub fn apply(
     name: &str,
@@ -496,6 +524,37 @@ pub fn apply(
         }
         "prop" => {
             crate::timeline::add_prop(scene, ctx.project, body);
+            None
+        }
+        "layer" => {
+            let perf = parse_body(body);
+            let def = find_kind("layer", &perf.kind);
+            let Some(def) = def else {
+                unknown(diag);
+                return None;
+            };
+            let src = perf.text(Some(def), "src");
+            if src.trim().is_empty() {
+                unknown(diag);
+                return None;
+            }
+            let key = resolve_asset(ctx.project, &src);
+            let mut params = defaults(def);
+            for (k, v) in &perf.params {
+                params.insert(k.clone(), v.clone());
+            }
+            params.insert("src".into(), key);
+            let kind = if def.kind == "audio" { "audio" } else { "image" };
+            cues.push(Cue {
+                id: def.id.clone(),
+                line: ctx.line,
+                start: ctx.start,
+                frames: ctx.frames,
+                kind: kind.into(),
+                params,
+                loop_frames: loop_of(ctx),
+                ..Default::default()
+            });
             None
         }
         _ => None,

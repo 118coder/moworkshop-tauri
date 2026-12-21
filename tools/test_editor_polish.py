@@ -123,6 +123,9 @@ def test(page, url, mock_ai):
             const title=card.querySelector('.mw-card-title');
             if(!badge)continue;
             const wasSel=card.classList.contains('selected');
+            // 取色时先关掉过渡：去掉 selected 的一瞬间 background-color 正在过渡，浏览器会给出 oklab 插值而不是最终色
+            const wasTr=card.style.transition;
+            card.style.transition='none';
             if(wasSel)card.classList.remove('selected');
             const bc=getComputedStyle(badge), cc=getComputedStyle(card), tc=title?getComputedStyle(title):null;
             const row={
@@ -131,6 +134,7 @@ def test(page, url, mock_ai):
               titleColor:tc?tc.color:null, titleFs:tc?tc.fontSize:null, titleFw:tc?tc.fontWeight:null, titleFf:tc?tc.fontFamily:null,
             };
             if(wasSel)card.classList.add('selected');
+            card.style.transition=wasTr;
             out[kind]=row;
           }
           return out;

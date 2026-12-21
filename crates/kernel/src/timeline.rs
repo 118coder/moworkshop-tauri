@@ -800,6 +800,8 @@ pub(crate) struct Plan {
     muted_tracks: std::collections::BTreeSet<u32>,
     /// 语义站位：行号 -> (距离, 位置)；mw-pos 注释
     positions: std::collections::BTreeMap<u32, (String, String)>,
+    /// 自定义轨道（mw-track 注释里的 custom/name/layer/order）
+    custom_tracks: Vec<CustomTrack>,
 }
 
 // ============================================================================
@@ -1619,6 +1621,7 @@ pub fn compile(project: &Project, diag: &mut Diagnostics) -> Timeline {
         chat_windows: sw.chat_store,
         audio,
         max_track,
+        custom_tracks: sw.plan.custom_tracks,
         ..Default::default()
     }
 }

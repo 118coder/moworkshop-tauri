@@ -319,7 +319,22 @@
     updateChrome();
   }
 
+  /* 鼠标中键（滚轮键）只用来拖动平移，不让系统/内核把它当成「自动滚动」或整页拉到最底。
+     捕获阶段拦下默认行为；auxclick 也拦住，避免中键松开时触发浏览器默认动作。 */
+  function bindMiddleButtonGuard() {
+    window.addEventListener('mousedown', (e) => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+    }, true);
+    window.addEventListener('auxclick', (e) => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+  }
+
   function bindAll() {
+    bindMiddleButtonGuard();
     // 模式
     $$('#modeSwitch button').forEach((b) => b.onclick = () => MW.setMode(b.dataset.mode));
     // 顶栏
@@ -356,8 +371,9 @@
     $('#prevBtn').onclick = () => MW.gotoSeg(-1);
     $('#nextBtn').onclick = () => MW.gotoSeg(1);
     $('#loopBtn').onclick = () => { MW.S.loop = !MW.S.loop; MW.pref('loop', MW.S.loop ? '1' : '0'); updateTransport(); };
+    $('#speedChip').title = '播放速度：0.5× → 1× → 1.5× → 2× → 2.5× → 3×';
     $('#speedChip').onclick = () => {
-      const speeds = [0.5, 1, 1.5, 2];
+      const speeds = [0.5, 1, 1.5, 2, 2.5, 3];
       const i = speeds.indexOf(MW.S.speed);
       MW.S.speed = speeds[(i + 1) % speeds.length];
       updateTransport();
@@ -847,6 +863,32 @@
     }
   }
   let switchRequest = 0;
+  // 每个编辑页面（普通 / 专业 / AVG）记住自己的位置：切走时记下停在哪一行、哪一帧，切回来回到那里，而不是跟着别的模式改过的选中行。
+  // 例：专业模式停在第 100 句 → 去普通模式改第 1 句 → 切回专业模式仍在第 100 句（普通模式再切回来也仍在第 1 句）。
+  // 演出台不记：它始终跟着进来时选中的那一句（「加效果」就是给当前这句加）。
+  // 换了工程 / 剧集就作废；上次那一行已经被删掉时不动，沿用当前选中行。
+  const modeMemory = new Map();
+  const MEMORY_MODES = ['normal', 'pro', 'avg'];
+  MW.on('project', () => modeMemory.clear());
+  const projectKey = () => `${(MW.S.source && MW.S.source.path) || ''}|${(MW.S.source && MW.S.source.episode) || (MW.S.doc && MW.S.doc.meta && MW.S.doc.meta.name) || ''}`;
+  function rememberModePosition(mode) {
+    if (!MEMORY_MODES.includes(mode) || !MW.S.doc) return;
+    const line = Number(MW.S.selection.line) || 0;
+    // 行锚跟着剧本增删迁移：在别的模式里删了几行，回来还落在原来那一句上
+    modeMemory.set(mode, { line, time: Number(MW.S.time) || 0, project: projectKey(), ref: line && MW.lineRef ? MW.lineRef(line) : null });
+  }
+  /** 回到这个模式上次停的位置（只改状态，不在这里发事件：随后统一的 mode 事件会让各模式按新位置重画）；返回是否回去了 */
+  function restoreModePosition(mode) {
+    const mem = modeMemory.get(mode);
+    if (!mem || mem.project !== projectKey() || !(mem.line > 0)) return false;
+    // 记着行锚的按行锚找：找不到 = 那一句已经被删（或换了剧本），就不回，沿用当前选中行
+    const line = mem.ref && MW.locateRef ? MW.locateRef(mem.ref) : mem.line;
+    if (!(line > 0) || MW.getLine(line) == null) return false;
+    MW.S.selection.line = line;
+    if (MW.S.tl) MW.seekFrame(mem.time, { select: false });
+    return true;
+  }
+  MW.ModeMemory = { remember: rememberModePosition, restore: restoreModePosition, get: (mode) => modeMemory.get(mode) || null, clear: () => modeMemory.clear() };
   MW.setMode = (mode) => {
     if (!MODES.includes(mode)) return;
     const prev = MW.S.mode;
@@ -855,13 +897,17 @@
       return MW.Perf.pending.then(() => { if (request===switchRequest) return MW.setMode(mode); });
     }
     rememberPanes(prev);
+    if (prev !== mode && MEMORY_MODES.includes(prev)) rememberModePosition(prev);
     if(prev==='avg'&&MW.Composer?.active)MW.Composer.exit();
     if (prev === 'avg' && mode !== 'avg' && MW.AVG) MW.AVG.exit();
     if (prev === 'stage' && mode !== 'stage') { MW.Composer.exit(); MW.Perf.exit(); }
-    // 切模式清除所有焦点态；暂停播放但保留 time 与选中行
+    // 切模式清除所有焦点态；暂停播放。位置按模式记忆：回得到就回到这个模式上次停的那一行、那一帧
+    // 切模式时收起悬着的行预览：它是某一行在某个模式里的临时浮窗，跟着模式走不会串到别的界面
+    try { MW.Stage?.hideLinePreview?.(); } catch (e) {}
     clearFocus();
     MW.pause();
     MW.S.mode = mode;
+    if (prev !== mode && MEMORY_MODES.includes(mode)) restoreModePosition(mode);
     localStorage.setItem('mw.mode', mode);
     document.body.dataset.mode = mode;
     $$('#modeSwitch button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));

@@ -143,6 +143,13 @@
   let avgLogs = [];
   let built = false, cardView=null, revealBlock=false;
   let followLineNo = 0, pendingFollow = 0, previewRange = null;
+  // 「定位剧本位置」在 AVG 源码视图里高亮的整句；剧本一改就作废
+  let locateMark = null, locateDoc = null;
+  function locateHit(line) {
+    if (!locateMark) return false;
+    if (locateDoc !== (S.doc && S.doc.rgl)) { locateMark = null; return false; }
+    return line >= locateMark.from && line <= locateMark.to;
+  }
   // 只滚动目标所在的窗格。浏览器 scrollIntoView 还会带动外层工作区。
   function revealIn(box,row,horizontal=false){
     if(!row||!box)return;
@@ -614,7 +621,7 @@
         && b.kind === 'dialog' && prev.speaker && prev.speaker === b.speaker && prev.title === b.title ? 'cont-next' : '';
       if (A.view === 'text') {
         // 源码视图就是对应剧本的 RGL 原文：每行都能直接改，写回同一行真实剧本。
-        return `<div class="avg-blk-text ${sel ? 'selected' : ''}" data-blk="${esc(b.id)}" data-line="${b.line}" tabindex="0" role="option" aria-selected="${sel}">
+        return `<div class="avg-blk-text ${sel ? 'selected' : ''}${locateHit(b.line) ? ' locate' : ''}" data-blk="${esc(b.id)}" data-line="${b.line}" tabindex="0" role="option" aria-selected="${sel}">
           <span class="bt-kind">${esc(KIND_LABEL[b.kind] || b.kind)}</span>
           <input class="bt-input bt-raw" data-avg-raw="${b.line}" value="${esc(MW.CommandZh.show(b.raw))}" aria-label="第 ${b.line} 行剧本源码" title="第 ${b.line} 行剧本源码：回车或失焦写回剧本" spellcheck="false" ${A.debug ? 'readonly' : ''}>
         </div>`;
@@ -1118,6 +1125,27 @@
     A.view = id;
     try { localStorage.setItem('mw.avgView', id); } catch (e) {}
     renderSoon();
+  }
+  /** 「定位剧本位置」：切到 AVG 自己的源码视图，打开这一句所在的页签，滚过去并把整句高亮 */
+  function locateSource(line) {
+    const target = Math.max(1, Number(line) || 0);
+    if (!S.doc || target > MW.lines().length) return false;
+    buildModel();
+    const mark = MW.ScriptCard.sentenceRange(target);
+    const row = blocks.find((b) => b.line >= mark.from && b.line <= mark.to) || blockByLine(target);
+    if (row) {
+      if (!searchText) followLine(row);
+      A.selected = [row.id]; A.anchor = A.preview.blockId = row.id;
+    }
+    locateMark = mark; locateDoc = S.doc.rgl;
+    // 切到「源码」视图看高亮；这是一次性的导航，不改用户保存的视图偏好
+    A.view = 'text';
+    MW.selectLine(row ? row.line : target, { seek: true });
+    render();
+    const list = $('.avg-block-list', blocksEl);
+    const el = list && list.querySelector('.avg-blk-text.locate');
+    if (list && el) revealIn(list, el);
+    return true;
   }
   function setLayout(layout) {
     if (layout !== 'basic' && layout !== 'advanced') return;
@@ -1701,7 +1729,7 @@
       A.selected=blocks.filter(b=>chosen?chosen.has(b.line):b.line>=start&&b.line<=end).map(b=>b.id);
       A.anchor=A.preview.blockId=first.id;followLine(first);renderSoon();
     },
-    setDebug, setPerf, setLayout, setView, cycleView, handleKey, handleEsc,
+    setDebug, setPerf, setLayout, setView, cycleView, handleKey, handleEsc, locateSource,
     openInsertMenu: (x, y) => { if (S.mode === 'avg' && built) openInsertMenu(x, y); },
     setTlView,
     layoutChanged: () => { if (S.mode === 'avg' && built) { renderSoon(); } },

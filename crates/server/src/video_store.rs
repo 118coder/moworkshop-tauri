@@ -246,6 +246,8 @@ pub(super) fn merge_meta(app: &App, list: &mut [Value]) {
             continue;
         };
         item["superkey"] = sk.clone();
+        item["mute"] = serde_json::json!(sk.get("mute").and_then(Value::as_bool).unwrap_or(false));
+        item["loop"] = serde_json::json!(sk.get("loop").and_then(Value::as_str).unwrap_or("none"));
     }
 }
 
@@ -403,8 +405,11 @@ pub(super) fn set_key(app: &App, req: &Value) -> Result<Value, String> {
         return Err("找不到这个视频".into());
     }
     let sk = req.get("superkey").unwrap_or(req);
-    let key = match sk
-        .get("key")
+    let mut meta = read_meta(app);
+    let existing = meta.get(path).cloned().unwrap_or(Value::Null);
+    let existing = existing.as_object();
+    let field = |name: &str| sk.get(name).or_else(|| req.get(name)).or_else(|| existing.and_then(|m| m.get(name)));
+    let key = match field("key")
         .and_then(Value::as_str)
         .unwrap_or("none")
         .trim()
@@ -416,13 +421,21 @@ pub(super) fn set_key(app: &App, req: &Value) -> Result<Value, String> {
         "custom" => "custom",
         _ => "none",
     };
-    let keycolor = normalize_hex(sk.get("keycolor").and_then(Value::as_str).unwrap_or("#00b140"));
+    let keycolor = normalize_hex(field("keycolor").and_then(Value::as_str).unwrap_or("#00b140"));
     let int_of = |name: &str, default: i64| -> i64 {
-        let v = sk.get(name);
+        let v = field(name);
         let parsed = v
             .and_then(|x| x.as_i64().or_else(|| x.as_str().and_then(|s| s.trim().parse::<i64>().ok())))
             .unwrap_or(default);
         parsed.clamp(0, 100)
+    };
+    let mute = field("mute")
+        .and_then(|v| v.as_bool().or_else(|| v.as_str().map(|s| s == "1" || s == "true")))
+        .unwrap_or(false);
+    let loop_mode = match field("loop").and_then(Value::as_str).unwrap_or("none").trim() {
+        "loop" | "1" => "loop",
+        "pingpong" | "2" => "pingpong",
+        _ => "none",
     };
     let value = serde_json::json!({
         "key": key,
@@ -430,9 +443,10 @@ pub(super) fn set_key(app: &App, req: &Value) -> Result<Value, String> {
         "tolerance": int_of("tolerance", 35),
         "softness": int_of("softness", 12),
         "spill": int_of("spill", 40),
+        "mute": mute,
+        "loop": loop_mode,
     });
-    let mut meta = read_meta(app);
     meta.insert(path.to_string(), value.clone());
-    write_meta(app, &meta).map_err(|e| format!("保存超级键失败：{e}"))?;
+    write_meta(app, &meta).map_err(|e| format!("保存视频设置失败：{e}"))?;
     Ok(serde_json::json!({"ok": true, "path": path, "superkey": value}))
 }

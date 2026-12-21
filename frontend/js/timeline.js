@@ -108,34 +108,165 @@
    * mute = 停用预览演出，保留位置；lock = 禁止时间轴修改。 */
   const TRACK_LIMIT = 64;
   const TRACK_MARK = /^\s*#\s*mw-track:(\d+)(.*)$/i;
+  // 自定义轨道可以放到的舞台层级
+  const CUSTOM_LAYERS = [['below-bg', '背景下方'], ['above-bg', '背景上方'], ['below-sprite', '立绘下方'], ['above-sprite', '立绘上方'], ['above-bubble', '气泡上方'], ['top', '最顶层']];
+  const CUSTOM_LAYER_LABEL = Object.fromEntries(CUSTOM_LAYERS);
+  function trackDecodeName(raw) { try { return decodeURIComponent(raw || ''); } catch (e) { return raw || ''; } }
+  function parseTrackBody(body) {
+    const out = { mute: /\bmute=1\b/.test(body), lock: /\block=1\b/.test(body), custom: false, name: '', layer: '', order: 0 };
+    String(body || '').split(/\s+/).forEach((tok) => {
+      const eq = tok.indexOf('=');
+      if (eq < 0) return;
+      const k = tok.slice(0, eq), v = tok.slice(eq + 1);
+      if (k === 'custom') out.custom = v === '1' || v === 'true';
+      else if (k === 'name') out.name = trackDecodeName(v);
+      else if (k === 'layer') out.layer = v;
+      else if (k === 'order') out.order = Number(v) || 0;
+    });
+    return out;
+  }
+  function trackMarker(n, st) {
+    const base = `# mw-track:${n} mute=${st.mute ? 1 : 0} lock=${st.lock ? 1 : 0}`;
+    if (!st.custom) return base;
+    return `${base} custom=1 name=${encodeURIComponent(st.name || ('自定义轨道 ' + n))} layer=${st.layer || 'above-bg'} order=${Number(st.order) || 0}`;
+  }
+  /** 把自定义轨道按层级插入 config.zorder（X<轨道号>），保证舞台按所选层级绘制。 */
+  function syncCustomZorder(doc) {
+    if (!doc) return;
+    doc.config = doc.config || {};
+    const base = (MW.EchoOrder?.list?.(doc) || ['BG2', 'BG1', 'Am3', 'Am2', 'Am1', 'AmS', 'Bb', 'BbS']).filter((k) => !/^X\d+$/.test(k));
+    const custom = TrackState.customTracks();
+    const groups = { 'below-bg': [], 'above-bg': [], 'below-sprite': [], 'above-sprite': [], 'above-bubble': [], 'top': [] };
+    for (const ct of custom) {
+      const layer = groups[ct.layer] ? ct.layer : 'above-bg';
+      groups[layer].push('X' + ct.n);
+    }
+    const isBg = (k) => k === 'BG2' || k === 'BG1';
+    const isAm = (k) => /^Am/.test(k);
+    const isBb = (k) => /^Bb/.test(k);
+    const bgIdx = base.map((k, i) => isBg(k) ? i : -1).filter((i) => i >= 0);
+    const amIdx = base.map((k, i) => isAm(k) ? i : -1).filter((i) => i >= 0);
+    const bbIdx = base.map((k, i) => isBb(k) ? i : -1).filter((i) => i >= 0);
+    const firstBg = bgIdx.length ? bgIdx[0] : -1, lastBg = bgIdx.length ? bgIdx[bgIdx.length - 1] : -1;
+    const firstAm = amIdx.length ? amIdx[0] : -1, lastAm = amIdx.length ? amIdx[amIdx.length - 1] : -1;
+    const lastBb = bbIdx.length ? bbIdx[bbIdx.length - 1] : -1;
+    const out = [], seen = {};
+    const add = (name) => { if (seen[name]) return; seen[name] = true; out.push(...groups[name]); };
+    for (let i = 0; i < base.length; i++) {
+      if (i === firstBg) add('below-bg');
+      if (i === firstAm) add('below-sprite');
+      out.push(base[i]);
+      if (i === lastBg) add('above-bg');
+      if (i === lastAm) add('above-sprite');
+      if (i === lastBb) add('above-bubble');
+    }
+    add('below-bg'); add('above-bg'); add('below-sprite'); add('above-sprite'); add('above-bubble'); add('top');
+    doc.config.zorder = out;
+  }
   const TrackState = (MW.TrackState = {
+    CUSTOM_LAYERS,
     read() {
       const map = {};
       (MW.lines() || []).forEach((raw, i) => {
         const m = String(raw).match(TRACK_MARK);
         if (!m) return;
         const n = Number(m[1]), body = m[2] || '';
-        const mute = /\bmute=1\b/.test(body), lock = /\block=1\b/.test(body);
-        map[n] = { mute, lock, line: i + 1 };
+        const info = parseTrackBody(body);
+        map[n] = { ...info, n, line: i + 1 };
       });
       return map;
     },
-    get(n) { return this.read()[n] || { mute: false, lock: false, line: 0 }; },
-    /** 设置某轨道的 mute/lock，保留该轨道已有状态；一条撤销。 */
+    get(n) { return this.read()[n] || { mute: false, lock: false, custom: false, name: '', layer: '', order: 0, line: 0 }; },
+    /** 设置某轨道的 mute/lock，保留该轨道已有状态（包括自定义轨道信息）；一条撤销。 */
     set(n, key, val) {
       const state = this.read();
-      const cur = state[n] || { mute: false, lock: false, line: 0 };
+      const cur = state[n] || { mute: false, lock: false, custom: false, name: '', layer: '', order: 0, line: 0 };
       cur[key] = !!val;
-      const text = `# mw-track:${n} mute=${cur.mute ? 1 : 0} lock=${cur.lock ? 1 : 0}`;
+      const text = trackMarker(n, cur);
       return MW.mutateScript((a) => {
         if (cur.line && cur.line <= a.length) a[cur.line - 1] = text;
         else a.push(text);
         return a;
       }, `${val ? '开启' : '关闭'}轨道 ${n} ${key === 'mute' ? '停用' : '锁定'}`);
     },
+    /** 修改自定义轨道元数据（名称/层级/顺序）；同时同步 config.zorder。 */
+    setMeta(n, patch) {
+      const cur = this.get(n);
+      const next = { ...cur, ...patch };
+      if (!next.line) return Promise.resolve();
+      const text = trackMarker(n, next);
+      const doc = MW.S.doc;
+      if (doc) { syncCustomZorder(doc); MW.S.ui.dirty = true; }
+      return MW.mutateScript((a) => {
+        if (next.line <= a.length) a[next.line - 1] = text;
+        return a;
+      }, '修改自定义轨道');
+    },
+    /** 添加一条自定义轨道（图片/视频/音频），返回新轨道号；失败返回 0。 */
+    async addCustom(name, layer) {
+      if (!MW.S.doc) return 0;
+      const state = this.read();
+      const tl = MW.S.tl || {};
+      const used = Math.max(0, ...Object.keys(state).map(Number), ...((tl.stmts || []).map((x) => x.track || 0)), tl.maxTrack || 0);
+      const n = used + 1;
+      if (n > TRACK_LIMIT) { MW.toast('最多 64 条轨道', 'warn'); return 0; }
+      const orders = Object.values(state).filter((x) => x.custom).map((x) => Number(x.order) || 0);
+      const order = orders.length ? Math.max(...orders) + 1 : 0;
+      const st = { mute: false, lock: false, custom: true, name: String(name || '').trim() || ('自定义轨道 ' + n), layer: CUSTOM_LAYER_LABEL[layer] ? layer : 'above-bg', order };
+      const text = trackMarker(n, st);
+      const doc = MW.S.doc;
+      // 先把 zorder 更新好，再写注释触发编译
+      if (doc) {
+        const base = (MW.EchoOrder?.list?.(doc) || []).filter((k) => !/^X\d+$/.test(k));
+        if (!base.includes('X' + n)) base.push('X' + n);
+        doc.config = doc.config || {};
+        doc.config.zorder = base;
+      }
+      await MW.mutateScript((a) => { a.push(text); return a; }, '添加自定义轨道');
+      syncCustomZorder(doc);
+      if (doc) { MW.S.ui.dirty = true; if (MW.compileNow) await MW.compileNow(); }
+      return n;
+    },
+    /** 删除自定义轨道（连同轨道上的片段行）。 */
+    async removeCustom(n) {
+      const cur = this.get(n);
+      if (!cur.line) return;
+      const doc = MW.S.doc;
+      await MW.mutateScript((a) => {
+        const mark = trackMarker(n, cur);
+        for (let i = a.length - 1; i >= 0; i--) {
+          if (String(a[i]).match(TRACK_MARK)?.[1] === String(n)) { a.splice(i, 1); continue; }
+          const m = String(a[i]).match(/^\s*<at>:(.*)$/i);
+          if (m && new RegExp('(?:^|,)\\s*track=' + n + '(?:,|$)').test(m[1])) {
+            const next = a[i + 1];
+            if (next && !/^\s*(?:#|$|<at>)/i.test(next)) a.splice(i, 2);
+            else a.splice(i, 1);
+          }
+        }
+        return a;
+      }, '删除自定义轨道');
+      syncCustomZorder(doc);
+      if (doc) { MW.S.ui.dirty = true; if (MW.compileNow) await MW.compileNow(); }
+    },
+    /** 按给定轨道号顺序重排自定义轨道。 */
+    async reorderCustom(ns) {
+      const state = this.read();
+      const list = ns.map((n) => state[n]).filter((x) => x && x.custom);
+      if (list.length < 2) return;
+      await MW.mutateScript((a) => {
+        list.forEach((st, i) => {
+          if (st.line && st.line <= a.length) a[st.line - 1] = trackMarker(st.n, { ...st, order: i });
+        });
+        return a;
+      }, '调整自定义轨道顺序');
+    },
+    customTracks() {
+      return Object.values(this.read()).filter((x) => x.custom).sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0) || a.n - b.n);
+    },
     isLocked(n) { return this.get(n).lock; },
     isMuted(n) { return this.get(n).mute; },
   });
+  MW.syncCustomZorder = syncCustomZorder;
 
   // 音频分类沿用播放器。内核会按并行事件切开同一句，录音只铺一次。
   const audioCache=new WeakMap();
@@ -149,6 +280,23 @@
   }
   /* ---------------- 台词行内音效框 `{名字}` / `{名字;延迟帧}` ---------------- */
   const cleanSoundName = (s) => String(s == null ? '' : s).trim().replace(/^(['"])([\s\S]*)\1$/, '$2');
+  /* 音效块按音频实际长度铺开：时长由 MW.SoundDuration 按素材缓存（和剧本卡片共用一份）。
+     没量到之前先画最窄的占位，量到后重画一次；量不出来（没有文件 / 格式解不了）保持原来的 0.28 秒窄条。 */
+  let soundSubscribed = false;
+  function soundSeconds(name) {
+    const SD = MW.SoundDuration;
+    if (!SD) return 0;
+    const path = SD.pathOf(name);
+    const known = SD.seconds(path);
+    if (known || !path) return known;
+    if (!soundSubscribed) {
+      soundSubscribed = true;
+      SD.subscribe(MW.debounce(() => { if (MW.S.mode === 'pro') render(); }, 180));
+    }
+    SD.measure(path);
+    return 0;
+  }
+  const soundLength = (seconds) => (seconds ? ` · 长 ${MW.Features.Editor.formatSoundSeconds ? MW.Features.Editor.formatSoundSeconds(seconds) : seconds.toFixed(1) + 's'}` : '');
   const isVoiceSound = (box) => { const nm = cleanSoundName(box.name); return box.star || /^@?voice[:/]/i.test(nm) || nm.startsWith('@/voice') || nm.startsWith('@/convert') || nm.includes('/') || nm.includes('\\'); };
   function soundBoxes(raw) {
     const out = [];
@@ -356,12 +504,19 @@
 
     // 根轨道（主线片段 + 可折叠子轨道/分组）
     const maxTrack = (tl && tl.maxTrack) || 0;
-    const marked = Math.max(0, ...Object.keys(TrackState.read()).map(Number).filter((n) => n <= TRACK_LIMIT));
+    const trackMap = TrackState.read();
+    const customTracks = TrackState.customTracks();
+    const customSet = new Set(customTracks.map((c) => c.n));
+    const marked = Math.max(0, ...Object.keys(trackMap).map(Number).filter((n) => n <= TRACK_LIMIT));
     const rootChildren = [];
-    const hasParallel = maxTrack > 0 || marked > 0 || (tl?.stmts || []).some((s) => (s.track || 0) > 0);
+    const hasParallel = maxTrack > 0 || marked > 0 || customTracks.length > 0 || (tl?.stmts || []).some((s) => (s.track || 0) > 0);
     if (hasParallel) {
       for (let t = 1; t <= Math.min(TRACK_LIMIT, Math.max(maxTrack, marked, 1)); t++) {
+        if (customSet.has(t)) continue;
         rootChildren.push(leafLane('trk:' + t, '轨道 ' + t, 'layers', 30, { track: t }));
+      }
+      for (const ct of customTracks) {
+        rootChildren.push(leafLane('trk:' + ct.n, ct.name || ('自定义轨道 ' + ct.n), 'layers', 30, { track: ct.n, custom: true, customLayer: ct.layer || 'above-bg' }));
       }
     }
     if (tl?.segments.some((s) => s.scene.dice || Object.keys(s.scene.hp || {}).length)) {
@@ -394,6 +549,8 @@
     if (p.cmd==='compose') { const c=MW.ShowSyntax?.composeInfo(MW.getLine(line)); return '模板 · '+(c?.name||''); }
     const raw = MW.CommandZh.show(MW.getLine(line).trim());
     if (p.cmd==='video') { const c=MW.S.tl.cues.find(c=>c.kind==='video' && c.line===line); if(c)return cueLabel(c); }
+    const layerCue = (MW.S.tl?.cues || []).find((c) => c.line === line && (c.kind === 'image' || c.kind === 'audio' || c.kind === 'video'));
+    if (layerCue && /^\s*<fx:layer\./i.test(MW.getLine(line))) return cueLabel(layerCue);
     return raw.length > max ? raw.slice(0, max) + '…' : raw || '空行';
   }
 
@@ -493,6 +650,8 @@
     if (c.id === 'line.fade') return '句子演出 · 立绘淡入';
     if(c.kind==='compose') return ['模板',P.name,MW.SceneEngine.describe(MW.getLine(c.line))].filter(Boolean).join(' · ');
     if(c.kind==='video') return (({insert:'画中画',bg:'背景',play:'整屏'})[P.mode]||'视频')+' · '+String(P.src||'').split(/[\\/]/).pop().replace(/-[a-f0-9]{16}(?=\.)/i,'');
+    if(c.kind==='image') return '图片 · '+String(P.src||'').split(/[\\/]/).pop().replace(/-[a-f0-9]{16}(?=\.)/i,'');
+    if(c.kind==='audio') return '声音 · '+String(P.src||'').split(/[\\/]/).pop().replace(/-[a-f0-9]{16}(?=\.)/i,'');
     const names = { particle: '粒子', camera: '镜头', act: '立绘', fx: '特效', curtain: '幕布', video: '视频', title: '文字' };
     const base = P.preset || P.mode || (c.kind === 'video' ? String(P.src || '').split(/[\\/]/).pop() : '') || String(c.id || '').split('.').pop();
     return (names[c.kind] || MW.CommandZh.tag(c.kind)) + ' · ' + MW.CommandZh.effect(c.kind,base,c.id);
@@ -564,7 +723,12 @@
   function pxPerFrame() { return zoom / (MW.S.tl ? MW.S.tl.fps : 30); }
   function frameToX(f) { return f * pxPerFrame(); }
   function xToFrame(x) { return Math.round(x / pxPerFrame()); }
-  function contentWidth() { return Math.max(scrollEl.clientWidth, frameToX(totalFrames()) + 160); }
+  function contentWidth() {
+    // 自定义轨道上的循环视频可以拉得比剧情长：内容宽度要跟着最晚片段延伸
+    const tl = MW.S.tl;
+    const last = Math.max(totalFrames(), ...((tl && tl.cues) || []).map((c) => (c.start || 0) + (c.frames || 0) + 30));
+    return Math.max(scrollEl.clientWidth, frameToX(last) + 160);
+  }
 
   /* ---------------- 吸附 ---------------- */
   // 候选：播放头 + 每个片段的起止帧；阈值按 6px 折算成帧，所以缩放越小吸附范围越大
@@ -889,8 +1053,11 @@
       </span>` : '';
       const layerAttrs = isLayer
         ? ` data-layer-key="${esc(l.layerKey)}" data-layer-group="${esc(l.layerGroup || 'layer')}" title="${esc((l.layerHint || l.name) + ' · 点击只看此层')}"`
+        : (isTrk && st.custom ? ` data-custom-track="${n}" title="自定义轨道 · 拖动调整顺序 · 右键改层级/名称"` : '');
+      const customBadge = isTrk && st.custom
+        ? `<span class="trk-layer-badge" data-trk-layer-menu="${n}" role="button" tabindex="0" title="更改层级位置">${esc(CUSTOM_LAYER_LABEL[st.layer] || '背景上方')}</span>`
         : '';
-      return `<div class="lane-label ${st.mute ? 'trk-muted' : ''} ${st.lock ? 'trk-locked' : ''}${focused ? ' layer-focused' : ''}"${hiddenAttr} style="${layout}"${layerAttrs}>${icon(l.icon)}<span>${esc(l.name)}</span>${ctl}${layerCtl}</div>`;
+      return `<div class="lane-label ${st.mute ? 'trk-muted' : ''} ${st.lock ? 'trk-locked' : ''}${focused ? ' layer-focused' : ''}"${hiddenAttr} style="${layout}"${layerAttrs}>${icon(l.icon)}<span>${esc(l.name)}</span>${customBadge}${ctl}${layerCtl}</div>`;
     }).join('');
 
     if(gutterEl._source!==gutter){gutterEl.innerHTML=gutter;gutterEl._source=gutter;}
@@ -1000,6 +1167,13 @@
       const t = Number(lane.slice(4));
       const st = TrackState.get(t);
       const cls = `clip fx movable${st.mute ? ' trk-muted' : ''}${st.lock ? ' trk-locked' : ''}`;
+      if (st.custom) {
+        return (tl.cues || []).map((c, i) => ({ c, i })).filter(({ c }) => (c.track || 0) === t && ['image', 'audio', 'video'].includes(c.kind) && inWindow(c)).map(({ c, i }) => {
+          const frames = c.frames || (c.end > c.start ? c.end - c.start : 30);
+          return `<div class="${cls}" data-line="${c.line}" data-track="${t}" data-cue="${i}" style="left:${frameToX(c.start)}px;width:${Math.max(10, frameToX(frames))}px" title="${esc(cueLabel(c))} · 轨道 ${t}${st.mute ? ' · 已停用' : ''}${st.lock ? ' · 已锁定' : ''}">
+            <span class="cl-label">${esc(cueLabel(c))}</span>${st.lock ? '' : trimHandleHTML()}</div>`;
+        }).join('');
+      }
       return (tl.stmts || []).filter((s) => s.track === t && s.frames>0 && inWindow(s)).map((s) => `<div class="${cls}" data-line="${s.line}" data-track="${s.track}" style="left:${frameToX(s.start)}px;width:${Math.max(8, frameToX(Math.max(1, s.frames || 2)))}px" title="${esc(lineLabel(s.line, 40))} · 轨道 ${s.track}${st.mute ? ' · 已停用' : ''}${st.lock ? ' · 已锁定' : ''}${s.frames ? ' · ' + esc(fmtTime(s.start, fps)) : ''}">
         <span class="cl-label">${esc(lineLabel(s.line))}</span>${st.lock ? '' : trimHandleHTML()}</div>`).join('');
     }
@@ -1153,7 +1327,9 @@
           const delay = boxIdx >= 0 ? boxes[boxIdx].delay : (t.delay || 0);
           const maxDelay = Math.max(0, (MW.stmtOfLine(s.line)?.frames ?? s.frames ?? 1) - 1);
           const drag = boxIdx >= 0 ? ` data-sfx="${boxIdx}" data-sfx-name="${esc(boxes[boxIdx].nameRaw)}" data-sfx-base="${s.start}" data-sfx-delay="${delay}" data-sfx-max="${maxDelay}"` : '';
-          out.push(`<div class="clip sfx" data-line="${s.line}"${drag} style="left:${frameToX(start)}px;width:${Math.max(6, zoom * (t.seconds || .28))}px" title="音效 ${esc(t.name)} · ${esc(fmtTime(start, fps))} · 可左右拖动调整时间"><span class="cl-label">${esc(t.name)}</span></div>`);
+          // 星标配音用标注的秒数；普通音效用音频文件的实际长度
+          const seconds = t.seconds || soundSeconds(t.name);
+          out.push(`<div class="clip sfx" data-line="${s.line}"${drag} style="left:${frameToX(start)}px;width:${Math.max(6, zoom * (seconds || .28))}px" title="音效 ${esc(t.name)} · ${esc(fmtTime(start, fps))}${esc(soundLength(seconds))} · 可左右拖动调整时间"><span class="cl-label">${esc(t.name)}</span></div>`);
         }
         if (!Array.isArray(s.audio) && !tracks.length && (s.scene?.sfx || []).length) {
           for (const rawName of s.scene.sfx) {
@@ -1163,7 +1339,8 @@
             seen.add(key);
             const boxIdx = claimBox(rawName);
             const drag = boxIdx >= 0 ? ` data-sfx="${boxIdx}" data-sfx-name="${esc(boxes[boxIdx].nameRaw)}" data-sfx-base="${s.start}" data-sfx-delay="0" data-sfx-max="${Math.max(0, (MW.stmtOfLine(s.line)?.frames ?? s.frames ?? 1) - 1)}"` : '';
-            out.push(`<div class="clip sfx" data-line="${s.line}"${drag} style="left:${frameToX(s.start)}px;width:${Math.max(6, zoom * .28)}px" title="音效 ${esc(name)} · ${esc(fmtTime(s.start, fps))} · 可左右拖动调整时间"><span class="cl-label">${esc(name)}</span></div>`);
+            const seconds = soundSeconds(name);
+            out.push(`<div class="clip sfx" data-line="${s.line}"${drag} style="left:${frameToX(s.start)}px;width:${Math.max(6, zoom * (seconds || .28))}px" title="音效 ${esc(name)} · ${esc(fmtTime(s.start, fps))}${esc(soundLength(seconds))} · 可左右拖动调整时间"><span class="cl-label">${esc(name)}</span></div>`);
           }
         }
       }
@@ -1604,18 +1781,82 @@
     render();
     return targetLine;
   }
+  /** 从视频素材的保存设置里取静音/循环（找不到就按默认：换行循环=从头循环，静音）。 */
+  function videoAssetPrefs(path, name) {
+    let list = (MW.VideoLibrary?.videos?.() || []);
+    const hit = list.find(v => v.path === path) || list.find(v => v.name === String(name || '').split(/[\/]/).pop());
+    const sk = hit?.superkey || {};
+    const loop = sk.loop === 'pingpong' || sk.loop === '2' ? '2' : sk.loop === 'none' || sk.loop === '0' ? '0' : (hit && hit.loop === 'none' ? '0' : '1');
+    const mute = !!(hit && (hit.mute || sk.mute));
+    return { mute, loop, volume: mute ? '0' : '0' };
+  }
+  async function videoAssetPrefsAsync(path, name) {
+    let list = (MW.VideoLibrary?.videos?.() || []);
+    let hit = list.find(v => v.path === path) || list.find(v => v.name === String(name || '').split(/[\/]/).pop());
+    if (!hit) {
+      try { const r = await MW.api.perfVideos(); list = r.videos || []; hit = list.find(v => v.path === path) || list.find(v => v.name === String(name || '').split(/[\/]/).pop()); } catch (_) {}
+    }
+    const sk = hit?.superkey || {};
+    const loopRaw = sk.loop !== undefined ? sk.loop : hit?.loop;
+    const loop = loopRaw === 'pingpong' || loopRaw === '2' ? '2' : loopRaw === 'none' || loopRaw === '0' ? '0' : loopRaw === 'loop' || loopRaw === '1' ? '1' : '1';
+    const mute = !!((hit && (hit.mute || sk.mute)) || sk.mute);
+    return { mute, loop };
+  }
+
+  /** 把素材箱里的图片 / 视频 / 音频放到自定义轨道上。 */
+  async function dropOnCustomTrack(pick, frame, trackN) {
+    const LD = MW.LibraryDrop, fps = (MW.S.tl && MW.S.tl.fps) || 30;
+    const kind = pick && pick.kind;
+    if (!['video', 'bg', 'bgm', 'sfx'].includes(kind)) { MW.toast('自定义轨道支持放入图片、视频、音频', 'warn'); return false; }
+    const { beforeLine, stmts } = insertionPoint(frame);
+    const off = startOffsetAt(beforeLine, frame, stmts).offset;
+    const hold = Math.max(1, Math.round(LD.defaultDurationFrames(fps)));
+    try {
+      let made;
+      if (kind === 'video') {
+        const asset = await videoAssetPrefsAsync(pick.path, pick.name);
+        const params = { src: pick.path, in: '0', rate: '1', dur: String(hold), loop: asset.loop, volume: '0' };
+        if (asset.mute) params.mute = '1';
+        made = await MW.api.perfRender('video.bg', params);
+      } else if (kind === 'bg') {
+        const nm = String(pick.name || '').trim();
+        if (!nm || /^(?:black|white|empty|none|transparent)$/i.test(nm)) { MW.toast('请选择一张图片素材', 'warn'); return false; }
+        made = await MW.api.perfRender('layer.image', { src: nm, dur: String(hold), x: '960', y: '540', scale: '1', alpha: '100' });
+      } else {
+        made = await MW.api.perfRender('layer.audio', { src: pick.name, dur: String(hold), volume: '100', loop: '0' });
+      }
+      if (!made || !made.line) throw new Error('没有生成素材行');
+      const atLine = `<at>:time=(${off},${off + hold}),track=${trackN}`;
+      await insertDroppedScript([atLine, made.line], beforeLine, { label: '拖入' + (LD.assetLabel ? LD.assetLabel(pick) : '素材'), duration: hold });
+      expandedNodes.set('root', true);
+      MW.seekFrame(frame, { select: false });
+      MW.toast(`已放到自定义轨道 · ${(hold / fps).toFixed(1)} 秒`, 'ok');
+      return true;
+    } catch (e) {
+      MW.toast(e.message || '放到自定义轨道失败', 'warn');
+      return false;
+    }
+  }
+
   async function dropLibraryAsset(pick, frame, laneHint) {
     const LD = MW.LibraryDrop;
     if (!LD || !pick) return false;
     const fps = (MW.S.tl && MW.S.tl.fps) || 30;
     const targetLane = laneHint && laneHint !== 'main' ? laneHint : '';
+    const cm = /^trk:(\d+)$/.exec(targetLane);
+    if (cm) {
+      const ct = TrackState.get(Number(cm[1]));
+      if (ct.custom) return dropOnCustomTrack(pick, frame, Number(cm[1]));
+    }
     const res = LD.lineForPick(pick, { fps, startFrame: frame, lane: targetLane || null });
     if (!res) return false;
     const { beforeLine, stmts } = insertionPoint(frame);
     if (res.requiresVideoDialog) {
       const off = startOffsetAt(beforeLine, frame, stmts).offset;
       try {
-        const params = { src: res.video.path, in: '0', rate: '1', dur: String(res.durationFrames), loop: '1', volume: '0' };
+        const asset = videoAssetPrefs(res.video.path, res.video.name);
+        const params = { src: res.video.path, in: '0', rate: '1', dur: String(res.durationFrames), loop: asset.loop, volume: asset.volume };
+        if (asset.mute) params.mute = '1';
         if (off) params.at = String(off);
         const made = await MW.api.perfRender('video.bg', params);
         if (!made || !made.line) throw new Error('没有生成视频行');
@@ -1728,9 +1969,23 @@
     MW.$('#tlFocus').onclick=()=>{const st=MW.stmtOfLine(MW.S.selection.line);if(!st?.frames)return MW.toast('请先选一段有时长的内容','warn');setZoom(scrollEl.clientWidth*.76*MW.S.tl.fps/st.frames);locate(st.start);scrollEl.scrollLeft=Math.max(0,frameToX(st.start)-scrollEl.clientWidth*.1);};
     bindMap();
     let pan=null;
-    scrollEl.addEventListener('pointerdown',e=>{if(e.button!==1)return;e.preventDefault();e.stopPropagation();scrollEl.setPointerCapture(e.pointerId);pan={x:e.clientX,y:e.clientY,l:scrollEl.scrollLeft,t:scrollEl.scrollTop};},true);
-    scrollEl.addEventListener('pointermove',e=>{if(pan){scrollEl.scrollLeft=pan.l+pan.x-e.clientX;scrollEl.scrollTop=pan.t+pan.y-e.clientY;}});
-    scrollEl.addEventListener('lostpointercapture',()=>{pan=null;});
+    scrollEl.addEventListener('pointerdown',e=>{
+      if(e.button!==1)return;
+      e.preventDefault();e.stopPropagation();
+      try{scrollEl.setPointerCapture(e.pointerId);}catch(err){}
+      pan={x:e.clientX,y:e.clientY,l:scrollEl.scrollLeft,t:scrollEl.scrollTop};
+      scrollEl.classList.add('is-panning');
+    },true);
+    scrollEl.addEventListener('pointermove',e=>{
+      if(!pan)return;
+      e.preventDefault();
+      scrollEl.scrollLeft=pan.l+pan.x-e.clientX;
+      scrollEl.scrollTop=pan.t+pan.y-e.clientY;
+    });
+    const endPan=()=>{if(!pan)return;pan=null;scrollEl.classList.remove('is-panning');};
+    scrollEl.addEventListener('pointerup',endPan);
+    scrollEl.addEventListener('pointercancel',endPan);
+    scrollEl.addEventListener('lostpointercapture',endPan);
     rulerEl.addEventListener('pointercancel',()=>{dragging=null;});
     gutterEl.addEventListener('wheel',e=>{if(scrollEl.scrollHeight>scrollEl.clientHeight){e.preventDefault();scrollEl.scrollTop+=e.deltaY}},{passive:false});
     // 标尺：点击/拖动定位
@@ -1753,6 +2008,18 @@
 
     // 轨道头：小眼睛（停用）/ 锁 / 图层聚焦
     if (gutterEl) gutterEl.addEventListener('click', (e) => {
+      const layerBadge = e.target.closest('[data-trk-layer-menu]');
+      if (layerBadge) {
+        e.preventDefault(); e.stopPropagation();
+        const n = Number(layerBadge.dataset.trkLayerMenu);
+        const cur = TrackState.get(n);
+        const r = layerBadge.getBoundingClientRect();
+        MW.showContext(r.left, r.bottom, CUSTOM_LAYERS.map(([val, label]) => ({
+          label: (cur.layer === val ? '✓ ' : '') + label,
+          action: () => TrackState.setMeta(n, { layer: val }),
+        })));
+        return;
+      }
       const focusBtn = e.target.closest('.layer-focus');
       if (focusBtn) {
         e.preventDefault(); e.stopPropagation();
@@ -1940,7 +2207,7 @@
         showTip(dragging.clip, `音效 ${fmtTime(placed, MW.S.tl.fps)}${where} · 延迟 ${newDelay}f`);
         return;
       }
-      if (dragging.kind !== 'clip' || (dragging.cue && dragging.cue.kind !== 'video')) return;
+      if (dragging.kind !== 'clip' || (dragging.cue && !['video', 'image', 'audio'].includes(dragging.cue.kind))) return;
       // 上下拖：换轨道（拖到空轨上就是新建一条轨道）
       if (dragging.track != null && Math.abs(dy) > Math.abs(dx) + 4) {
         dragging.vertical = true;
@@ -2137,8 +2404,46 @@
     gutterEl.title='右键添加轨道';
     gutterEl.oncontextmenu=e=>{
       e.preventDefault();e.stopPropagation();
-      MW.showContext(e.clientX,e.clientY,[{label:'添加轨道',icon:'plus',action:addTrack}]);
+      const lbl = e.target.closest('.lane-label[data-custom-track]');
+      if (lbl) {
+        const n = Number(lbl.dataset.customTrack);
+        const cur = TrackState.get(n);
+        MW.showContext(e.clientX,e.clientY,[
+          { label: '重命名自定义轨道', icon: 'pencil-line', action: async () => {
+            const typed = await MW.native.prompt('自定义轨道名称', cur.name || ('自定义轨道 ' + n), '重命名自定义轨道');
+            if (typed == null) return;
+            const name = String(typed).trim();
+            if (name) await TrackState.setMeta(n, { name });
+          } },
+          ...CUSTOM_LAYERS.map(([val, label]) => ({ label: (cur.layer === val ? '✓ ' : '') + '放到：' + label, action: () => TrackState.setMeta(n, { layer: val }) })),
+          { sep: true },
+          { label: '删除自定义轨道', icon: 'trash', danger: true, action: async () => {
+            if (!await MW.native.confirm(`删除自定义轨道「${cur.name || n}」？\n轨道上的片段会一起删除。`, '删除自定义轨道')) return;
+            await TrackState.removeCustom(n);
+          } },
+        ]);
+        return;
+      }
+      MW.showContext(e.clientX,e.clientY,[
+        { label: '添加轨道', icon: 'plus', action: addTrack },
+        { label: '添加自定义轨道（图片 / 视频 / 音频）', icon: 'layers', action: addCustomTrack },
+      ]);
     };
+    async function addCustomTrack(){
+      if (!MW.S.doc) return;
+      const typed = await MW.native.prompt('自定义轨道名称（可放图片、视频、音频）', '自定义轨道', '添加自定义轨道');
+      if (typed == null) return;
+      const name = String(typed).trim() || '自定义轨道';
+      MW.S.ui.timelineMode = 'pro';
+      expandedNodes.set('root', true);
+      const n = await TrackState.addCustom(name, 'above-bg');
+      if (!n) return;
+      render();
+      const target = lanesEl.querySelector(`[data-lane="trk:${n}"]`);
+      if (target) scrollEl.scrollTop = Math.max(0, target.offsetTop - scrollEl.clientHeight / 2);
+      MW.toast(`已添加自定义轨道「${name}」 · 默认放在背景上方（右键轨道名可改层级）`, 'ok', 2400);
+    }
+    if (MW.Timeline) MW.Timeline.addCustomTrack = addCustomTrack;
     async function addTrack(){
       if (!MW.S.doc) return;
       const n = Math.max(0, ...lanes().map((l) => l.track || 0), ...Object.keys(TrackState.read()).map(Number).filter((t) => t <= TRACK_LIMIT));
@@ -2150,6 +2455,46 @@
       if (target) scrollEl.scrollTop = Math.max(0, target.offsetTop - scrollEl.clientHeight / 2);
       MW.toast(`已加轨道 ${n + 1}`);
     };
+    // 自定义轨道：在轨道头上按住上下拖动调整顺序
+    let customDrag = null;
+    gutterEl.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest('button, [data-trk-layer-menu], .trk-ctl, .layer-ctl')) return;
+      const lbl = e.target.closest('.lane-label[data-custom-track]');
+      if (!lbl) return;
+      customDrag = { n: Number(lbl.dataset.customTrack), startY: e.clientY, moved: false, lbl, target: null, after: false };
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!customDrag) return;
+      if (!customDrag.moved && Math.abs(e.clientY - customDrag.startY) < 4) return;
+      customDrag.moved = true;
+      const labels = [...gutterEl.querySelectorAll('.lane-label[data-custom-track]')];
+      labels.forEach((l) => l.classList.remove('trk-drop-before', 'trk-drop-after'));
+      const target = labels.find((l) => { const r = l.getBoundingClientRect(); return e.clientY >= r.top && e.clientY <= r.bottom; });
+      if (target && target !== customDrag.lbl) {
+        const r = target.getBoundingClientRect();
+        customDrag.after = e.clientY >= r.top + r.height / 2;
+        target.classList.add(customDrag.after ? 'trk-drop-after' : 'trk-drop-before');
+        customDrag.target = target;
+      } else customDrag.target = null;
+      if (e.cancelable) e.preventDefault();
+    }, true);
+    window.addEventListener('pointerup', async () => {
+      const d = customDrag; customDrag = null;
+      if (!d) return;
+      gutterEl.querySelectorAll('.lane-label').forEach((l) => l.classList.remove('trk-drop-before', 'trk-drop-after'));
+      if (!d.moved || !d.target) return;
+      const cur = TrackState.customTracks().map((t) => t.n);
+      const from = cur.indexOf(d.n);
+      const tgtN = Number(d.target.dataset.customTrack);
+      if (from < 0 || tgtN === d.n) return;
+      cur.splice(from, 1);
+      let to = cur.indexOf(tgtN);
+      if (to < 0) to = cur.length - 1;
+      if (d.after) to += 1;
+      cur.splice(Math.max(0, Math.min(cur.length, to)), 0, d.n);
+      await TrackState.reorderCustom(cur);
+    });
     scrollEl.addEventListener('wheel', (e) => {
       // Ctrl / ⌘ + 滚轮 = 缩放；普通滚轮 = 横移（Shift 加速 3×）
       if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(zoom * (e.deltaY > 0 ? .9 : 1/.9), e.clientX-scrollEl.getBoundingClientRect().left); return; }
@@ -2387,18 +2732,34 @@
         <div class="field"><label>时长（秒）</label><div class="row"><input type="number" class="input" id="vdSec" value="5" min="0.1" max="36000" step="0.1"><button class="btn small ghost" id="vdProbe" title="用 ffprobe 量一下视频多长">量一下</button></div></div>
         <div class="field" id="vdScaleWrap" hidden><label>画中画大小</label><div class="seg seg-mini" id="vdScale" role="group" aria-label="画中画大小">${scaleOpts.map(([v, n], i) => `<button data-vscale="${v}" class="${i === 1 ? 'active' : ''}" aria-pressed="${i === 1}">${n}</button>`).join('')}</div></div>
         <div class="field"><label>声音</label><div class="row"><input type="range" id="vdVol" min="0" max="100" step="5" value="0"><span class="val mono" id="vdVolVal">静音</span></div></div>
+        <div class="field"><label>静音</label><label class="vd-mute"><input type="checkbox" id="vdMute"> 拖入时间轴后始终静音</label></div>
+        <div class="field"><label for="vdLoopMode">循环方式</label><select class="select" id="vdLoopMode"><option value="0">不循环（播一遍）</option><option value="1">从头循环</option><option value="2">倒退循环（播完倒放再正放）</option></select></div>
       </div>
       <div class="form-grid"><div class="field"><label for="vdIn">素材入点（秒）</label><input class="input" type="number" id="vdIn" value="0" min="0" step="0.1"></div>
       <div class="field"><label for="vdRate">播放速度</label><select class="select" id="vdRate">${[.25,.5,.75,1,1.25,1.5,2,3,4].map(n=>`<option value="${n}" ${n===1?'selected':''}>${n}×</option>`).join('')}</select></div></div>
       <div class="form-note" id="vdNote">背景视频不占剧情时间；整屏视频会占时间（剧情停下等它播完）；画中画也不占。</div>
-      <div class="toggle-row" style="margin-top:6px"><div><div class="t">循环播放</div><div class="d">播完从头再来（背景视频常用）</div></div><div class="toggle on" id="vdLoop" role="switch" aria-checked="true"></div></div>`,
+      <div class="form-note" id="vdLoopNote" style="margin-top:6px">不循环=播一遍；从头循环=播完从头重播；倒退循环=播到末尾倒放再正放往复。选循环后片段可在时间轴上无限拉长。</div>`,
       footer: '<div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="vdOk">插入视频</button></div>',
       mount(box) {
-        let mode = 'video.bg', loop = true, scale = '0.5';
+        let mode = 'video.bg', loopMode = '1', scale = '0.5', mute = false;
         const $ = (s) => box.querySelector(s);
         const sec = $('#vdSec'), vol = $('#vdVol'), volVal = $('#vdVolVal');
         const source = $('#vdSrc'), fileInput = $('#vdFile'), ok = $('#vdOk');
+        const loopSel = $('#vdLoopMode'), muteBox = $('#vdMute');
         source.value=existing;
+        const applyPrefs = (prefs) => {
+          if (!prefs) return;
+          loopMode = prefs.loop; mute = !!prefs.mute;
+          loopSel.value = loopMode;
+          muteBox.checked = mute;
+        };
+        const prefsFor = async (p) => {
+          if (!p) return;
+          const prefs = await videoAssetPrefsAsync(p, String(p).split(/[\/]/).pop());
+          if (source.value.trim() === p || (!source.value.trim() && !fileInput.files[0])) applyPrefs(prefs);
+        };
+        prefsFor(existing);
+        source.addEventListener('change', () => prefsFor(source.value.trim()));
         let loading = false;
         source.addEventListener('input', () => { fileInput.value = ''; });
         fileInput.onchange = () => {
@@ -2428,11 +2789,8 @@
           scale = b.dataset.vscale;
           box.querySelectorAll('[data-vscale]').forEach((x) => { const on = x === b; x.classList.toggle('active', on); x.setAttribute('aria-pressed', on); });
         });
-        $('#vdLoop').onclick = () => {
-          loop = !loop;
-          $('#vdLoop').classList.toggle('on', loop);
-          $('#vdLoop').setAttribute('aria-checked', String(loop));
-        };
+        loopSel.onchange = () => { loopMode = loopSel.value; };
+        muteBox.onchange = () => { mute = !!muteBox.checked; if (mute) { vol.value = '0'; paintVol(); } };
         box.querySelector(`[data-vmode="${modes.some(([k])=>k===preferred)?preferred:'video.bg'}"]`)?.click();
         // 工程目录里的视频列出来当候选
         MW.api.perfVideos().then((r) => {
@@ -2465,7 +2823,8 @@
               fileInput.value = ''; source.value = src;
             }
             if (!ok.isConnected || !box.closest('.open') || MW.S.doc !== doc) return;
-            const params = { src, in:String(clamp(Number($('#vdIn').value),0,36000)), rate:$('#vdRate').value, dur: String(Math.max(1, Math.round(seconds * fps))), loop: loop ? '1' : '0', volume: String(Number(vol.value)) };
+            const params = { src, in:String(clamp(Number($('#vdIn').value),0,36000)), rate:$('#vdRate').value, dur: String(Math.max(1, Math.round(seconds * fps))), loop: loopMode, volume: mute ? '0' : String(Number(vol.value)) };
+            if (mute) params.mute = '1';
             if (mode === 'video.insert') Object.assign(params, { scale, x:'1500', y:'300' });
             // 视频资产在普通模式视频页保存过「超级键」时，新插入的引用自动带上同一套抠像参数。
             try {
@@ -2514,6 +2873,7 @@
 
   MW.Timeline = {
     init, render, tick, setZoom, fit, enterSequence, layoutChanged, rulerWindow, openAddVideo, trimLine, moveLineStart, setLineTrack,
+    TrackState,
     splitSelectedClip, deleteSelectedClip,
     get zoom() { return zoom; },
   };

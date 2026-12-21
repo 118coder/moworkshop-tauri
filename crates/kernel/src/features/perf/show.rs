@@ -537,6 +537,12 @@ pub fn render_show(id: &str, params: &BTreeMap<String, String>) -> Result<String
             return Err("还没选视频文件".into());
         }
     }
+    if def.tag == "layer" {
+        let src = params.get("src").map(|s| s.trim()).unwrap_or("");
+        if src.is_empty() {
+            return Err("还没选素材".into());
+        }
+    }
     if def.kind == "stop" || def.kind == "clear" {
         // 停止/清除类没有额外参数
     } else {

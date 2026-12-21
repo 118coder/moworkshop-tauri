@@ -412,6 +412,20 @@ body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-raw {
   font-family: var(--font-mono);
 }
 
+/* 「定位剧本位置」高亮的整句（源码视图）：浅色底 + 左侧色条，剧本一改就消失；选中态优先级更高 */
+body[data-mode="avg"] #avgBlocks .avg-blk-text.locate {
+  background: color-mix(in srgb, var(--info-soft) 60%, var(--bg-surface));
+  border-left-color: var(--info);
+}
+body[data-mode="avg"] #avgBlocks .avg-blk-text.locate .bt-input {
+  background: color-mix(in srgb, var(--info-soft) 40%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--info) 34%, transparent);
+}
+body[data-mode="avg"] #avgBlocks .avg-blk-text.locate .bt-kind {
+  background: var(--info-soft);
+  color: var(--info-ink);
+}
+
 body[data-mode="avg"] #avgBlocks .avg-blk-text.selected {
   background: var(--accent-soft);
   border-left-color: var(--accent);

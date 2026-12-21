@@ -125,7 +125,7 @@ def test(page, url):
         page.wait_for_function('MW.S.doc.rgl.includes("# mw-fragment 重逢")')
         page.evaluate('MW.compileNow()');mode('avg');snap('avg')
         rows=loc('#avgTree .avg-fr');print(rows.all_text_contents());assert rows.count()==4 and '重逢' in rows.nth(1).inner_text()
-        rows.nth(1).click();assert '山下' in loc('#avgBlocks').inner_text() or '山下' in loc('#avgBlocks').inner_html()
+        rows.nth(1).click();page.wait_for_function("()=>{const b=document.querySelector('#avgBlocks');return b&&(b.innerText.includes('山下')||b.innerHTML.includes('山下'));}",timeout=4000)
         print('PASS 长段不切分、新旧中文指令、手动及背景分段和跳转')
         summary=page.evaluate(r"""async()=>{
             const doc=structuredClone(MW.S.doc),path='分段往返';doc.meta.name=path;

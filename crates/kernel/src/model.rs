@@ -1483,9 +1483,26 @@ pub struct Timeline {
     /// 全时间轴音频事件（按帧排序；与各段 `audio` 同源，方便导出/预览逐帧消费）
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub audio: Vec<AudioEvent>,
+    /// 自定义轨道定义（来自剧本 `# mw-track:N ... custom=1` 注释）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_tracks: Vec<CustomTrack>,
     /// 占时间的段在 segments 里的下标（不下发；反序列化后第一次查询时重算）
     #[serde(skip)]
     pub real: std::sync::OnceLock<Vec<u32>>,
+}
+
+/// 自定义轨道：用户自己加的时间轴图层轨，可放在背景上方 / 立绘下方等层级。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CustomTrack {
+    /// 轨道号（1..=64），和 `<at>:track=N` 对应
+    pub track: u32,
+    /// 显示名称
+    pub name: String,
+    /// 层级位置：below-bg / above-bg / below-sprite / above-sprite / above-bubble / top
+    pub layer: String,
+    /// 同层级内的先后顺序
+    pub order: i32,
 }
 
 impl Timeline {

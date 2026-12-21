@@ -23,17 +23,28 @@
   function mediaTiming(params, out={}) {
     out.rate=clamp(num(params.rate,1),.25,4);
     out.from=Math.max(0,num(params.in,0));
-    out.loop=params.loop==='1';
+    const loopMode=params.loop==='2'||params.loop==='pingpong'?'pingpong':params.loop==='1'||params.loop==='loop'?'loop':'none';
+    out.loopMode=loopMode;
+    out.loop=loopMode!=='none';
     out.volume=clamp(num(params.volume,80)/100,0,1);
+    out.muted=params.mute==='1'||params.mute==='true';
+    if(out.muted)out.volume=0;
     out.fadeIn=Math.max(0,num(params.fadeIn,0));
     out.fadeOut=Math.max(0,num(params.fadeOut,0));
     return out;
   }
-  // elapsed 是已经乘过速率的源秒数。循环只重复裁切后的区间；到达 duration 代表音频耗尽。
+  // elapsed 是已经乘过速率的源秒数。loop 可传 true/'1'（从头循环）、'2'/'pingpong'（倒退循环），
+  // 或 mediaTiming 给出的 loopMode；到达 duration 代表音频耗尽。
   function mediaOffset(from,elapsed,duration,loop) {
     if (duration<=from) return duration;
-    const age=Math.max(0,elapsed);
-    return loop ? from+age%(duration-from) : Math.min(duration,from+age);
+    const age=Math.max(0,elapsed), span=duration-from;
+    const ping=loop===2||loop==='2'||loop==='pingpong'||loop==='ping';
+    if (ping) {
+      const cycle=age%(span*2);
+      return from+(cycle<=span?cycle:span*2-cycle);
+    }
+    const repeat=loop===true||loop===1||loop==='1'||loop==='loop';
+    return repeat ? from+age%span : Math.min(duration,from+age);
   }
   // 四个时间量必须同单位。预览传帧，离线混音传样本下标，均以原片段开始为零。
   function mediaGain(volume,age,length,fadeIn,fadeOut) {

@@ -12,7 +12,7 @@
 | 契约门禁（静态） | 语义/样式契约断言 | `tools/contract_review.py`、`tools/ui_skin/skin_lint.py`、`skin_registry.py --check` | 纯 Python 读源码；防止内核真值被前端各自解释/样式契约破坏 |
 | 无头 CLI/MCP | 子进程 + JSON 断言 | `tools/test_headless.py`、`test_smart.py`、`test_relink.py`、`test_dubbing.py`、`test_movie.py`、`test_rgpj_copy.py` | 不需要浏览器/窗口（`test_movie` 需要浏览器+ffmpeg） |
 | 服务 API 回归 | 临时服务 + 请求 | `tools/script_roundtrip.py`、`test_command_zh.mjs`、`test_chat_window.mjs` | 只读/隔离工程；不污染用户项目 |
-| 浏览器 UI 回归 | Playwright/Edge headless + 临时服务 | `tools/test_stage_*.py`、`test_free_workspace.py`、`test_drag_gpu.py`、`test_echo_layer_order.py`、`test_editor_enhancements.py`、`test_editor_ux.py`、`test_editor_fixes.py`、`test_editor_round8.py`、`test_workspace_views.py`、`test_richtext_rules_ui.py`、`test_scene_ui.py`、`ui_test.py` | 需 Playwright + 本机 Edge；默认经 `tools/release_paths.py` 选最新 `bin/摸工坊-*`，可用 `MW_TEST_SERVER`/`MW_TEST_FRONTEND` 覆盖；脚本通常自起临时服务与临时 `projects` |
+| 浏览器 UI 回归 | Playwright/Edge headless + 临时服务 | `tools/test_stage_*.py`、`test_free_workspace.py`、`test_drag_gpu.py`、`test_echo_layer_order.py`、`test_editor_enhancements.py`、`test_editor_ux.py`、`test_editor_fixes.py`、`test_editor_round8.py`、`test_editor_round9.py`、`test_workspace_views.py`、`test_richtext_rules_ui.py`、`test_scene_ui.py`、`ui_test.py` | 需 Playwright + 本机 Edge；默认经 `tools/release_paths.py` 选最新 `bin/摸工坊-*`，可用 `MW_TEST_SERVER`/`MW_TEST_FRONTEND` 覆盖；脚本通常自起临时服务与临时 `projects` |
 | 视觉/截图 | 无头浏览器截图与审计 | `tools/ui_snapshot.py`、`ui_preview.py`、`ui_skin/ui_audit.py`、`ui_a11y.py`、`ui_scene.py` | 直接调用 Edge；需已启动服务；`check.py --live` 跑审计 |
 | 回声 parity | 与原版 Python 双端对照 | `tools/parity/*.py` | 需本机回声源码/依赖；CI `parity.yml`；非日常快速门禁 |
 | 桌面集成 | 单窗自检 + 便携目录 | `tools/ci_windows.py`、`cargo build --manifest-path src-tauri/Cargo.toml`、GitHub Actions | 需要 Tauri 构建产物（通常云端 MSVC） |
@@ -56,7 +56,7 @@
 
 - 纯领域与语法：`node tests/frontend/test_frontend_domain.mjs`（`MediaCodec`/`CanvasFit` 等 6 个纯领域用例）；`node --check` 单文件语法；`tools/check.py` 已递归扫描 `frontend/js/**/*.js` 并运行该回归。
 - 源码断言：`node tools/test_bubble_font.mjs`、`node tools/test_insert_anchor.mjs`。
-- 浏览器：`py -3 -B tools/ui_test.py --base ...`（普通模式页签/媒体/剧本/预览自检）、`test_echo_layer_order.py`（角色预览层序/槽位）、`test_editor_enhancements.py`（矩形框/适配/MP4 黑白蒙版逐槽位）、`test_editor_ux.py`（填充/恢复适配/槽位徽标）、`test_editor_fixes.py`（AVG/素材箱替换/裁切/超级键）、`test_editor_round8.py`（主题/共享卡片/层级轨道/拖入裁剪）、`test_richtext_rules_ui.py`、`test_chat_window.mjs`、`test_command_zh.mjs`、`test_free_workspace.py`。
+- 浏览器：`py -3 -B tools/ui_test.py --base ...`（普通模式页签/媒体/剧本/预览自检）、`test_echo_layer_order.py`（角色预览层序/槽位）、`test_editor_enhancements.py`（矩形框/适配/MP4 黑白蒙版逐槽位）、`test_editor_ux.py`（填充/恢复适配/槽位徽标）、`test_editor_fixes.py`（AVG/素材箱替换/裁切/超级键）、`test_editor_round8.py`（主题/共享卡片/层级轨道/拖入裁剪）、`test_editor_round9.py`（声音条目/音效实际长度/结尾还原/预设并栏/素材库拖入与改名删除/倍速 3×/定位到源码/模式位置记忆）、`test_richtext_rules_ui.py`、`test_chat_window.mjs`、`test_command_zh.mjs`、`test_free_workspace.py`。
 - 截图/审计：`ui_snapshot.py --only normal`、`ui_preview.py --only normal-char,normal-script`、`ui_audit.py`。
 
 ### frontend-domain / 前端纯领域与共享层
@@ -67,7 +67,7 @@
 ### frontend-stage / 舞台、专业画布、模板、演出台、出片
 
 - 纯 Node：`tests/frontend/test_frontend_domain.mjs`（含 `domain/stage-math.js` 与 `canvas-fit.js` 的 contain/height-anchor/cover 用例）、`test_kernel_rules.mjs`、`test_scene_roundtrip.mjs`、`test_scene_flip.mjs`、`test_coordinate_contract.mjs`、`test_bubble_font.mjs`。
-- 浏览器：`test_stage_coordinates.py`、`test_stage_editing.py`、`test_free_workspace.py`、`test_drag_gpu.py`、`test_echo_layer_order.py`、`test_editor_enhancements.py`、`test_editor_ux.py`、`test_editor_fixes.py`、`test_editor_round8.py`、`test_scene_ui.py`、`test_richtext_rules_ui.py`。
+- 浏览器：`test_stage_coordinates.py`、`test_stage_editing.py`、`test_free_workspace.py`、`test_drag_gpu.py`、`test_echo_layer_order.py`、`test_editor_enhancements.py`、`test_editor_ux.py`、`test_editor_fixes.py`、`test_editor_round8.py`、`test_editor_round9.py`、`test_scene_ui.py`、`test_richtext_rules_ui.py`。
 - 出片：`test_movie.py`（隔离页面 + ffmpeg/Edge，含 MP4 黑白蒙版逐槽位过滤）。
 - 视觉：`ui_snapshot.py --only pro` / `ui_preview.py`（舞台/演出台/AVG 视图）/ `ui_skin/ui_stage.mjs`。
 

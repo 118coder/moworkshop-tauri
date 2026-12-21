@@ -127,6 +127,7 @@
 | `tools/test_editor_ux.py` | 3 项：填充画布/恢复适配前位置/撤销清空；图层面板槽位徽标；时间轴图层隐藏/聚焦/持久化 | 默认走 `release_paths`；需新前端与含 `layer` 字段的服务端 |
 | `tools/test_editor_fixes.py` | 6 项：AVG 方括号/源码/剧本列表/时长、专业卡片+默认主题、素材箱选择/替换、时间轴定位/Ctrl+K/Delete、背景视频裁切起点、超级键抠像/循环/检查器 | 默认走 `release_paths`；必须新服务端+工作区前端；已进 CI 与云上传清单 |
 | `tools/test_editor_round8.py` | 5 组：默认主题跟随系统；共享卡片/多角色“旁白，山崎”/右键定位；AVG 下方面板移除；层级轨道分组/全轨道/zorder 排序联动；拖入默认 3 秒+左右边缘裁剪并同步剧本/卡片 | 默认走 `release_paths`；需含背景/音乐显式 hold 的新服务端；已进 CI 与云上传清单 |
+| `tools/test_editor_round9.py` | 8 条：卡片声音条目；时间轴音效实际长度；演出台结尾还原；效果栏目带预设；素材库拖入 / 改名 / 删除；倍速 3×；定位到各自源码；各模式位置记忆 | 默认走 `release_paths`；已进云端 `editor` 回归组与云上传清单；每条独立跑，失败截图进 `qa-report/` |
 | `tools/test_workspace_views.py` | 三专业视图、窄屏 900×560、三皮肤、首页/视频库/AVG 分段/右键轨道等 | 默认走 `release_paths` |
 | `tools/test_richtext_rules_ui.py` | 富文本/描边/对齐/字体卡片真实浏览器回归 | 默认走 `release_paths`；`MW_TEST_OUT=交接文档/验收截图-...` 时务必指向临时目录 |
 | `tools/test_scene_ui.py` | 演出台翻转/容器淡入/单句淡入/稳定 ID/复制/大工程/调色像素 | 默认走 `release_paths`；偶发瞬时失败先重试/看日志 |
@@ -210,7 +211,7 @@ py -3 -B tools/build_rules.py --online --target-dir "<ci-temp>"   # 仅云端 CI
   3. `python -B tools/build_rules.py --online --target-dir "${{ runner.temp }}/mw-rules-target"`（先 `rustup target add wasm32-unknown-unknown`）；
   4. `cargo build --locked --release -p moworkshop-server -p moworkshop-cli` + `cargo build --locked --release --manifest-path src-tauri/Cargo.toml`；
   5. 安装 Playwright 1.61.0 → `python -B tools/test_richtext_rules_ui.py`（`MW_TEST_SERVER=target/release/moworkshop-server.exe`）；
-  6. `node tests/frontend/test_frontend_domain.mjs` → `test_release_paths.py` → `contract_review.py` → `test_echo_layer_order.py` → `test_editor_enhancements.py` → `test_editor_ux.py` → `test_editor_fixes.py` → `test_editor_round8.py`（带 `MW_TEST_SERVER`/`MW_TEST_FRONTEND`）；
+  6. `node tests/frontend/test_frontend_domain.mjs` → `test_release_paths.py` → `contract_review.py` → `test_echo_layer_order.py` → `test_editor_enhancements.py` → `test_editor_ux.py` → `test_editor_fixes.py` → `test_editor_round8.py` → `test_editor_round9.py`（带 `MW_TEST_SERVER`/`MW_TEST_FRONTEND`）；
   7. `python -B tools/ci_windows.py`（隔离服务健康/中文指令/剧本往返 + 单窗 `--self-check` + 建 `portable/`）；
   8. 上传 artifact `MoWorkshop-Windows-<github.sha>`（`portable/`，保留 10 天）。
 - 观察/下载：

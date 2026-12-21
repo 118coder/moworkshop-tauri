@@ -254,8 +254,8 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-#libBody .video-files button {
-  padding: 7px 8px;
+#libBody .video-files .video-file-row {
+  padding: 5px 6px;
   min-width: 0;
 }
 
@@ -754,6 +754,15 @@ body[data-mode="pro"] #scriptList .srow.blank {
   resize: none;
   user-select: text;
   overflow: auto;
+}
+
+/* 源码里「定位剧本位置」的整句色带：铺在高亮层下面，跟着一起滚 */
+.code-locate-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  pointer-events: none;
 }
 
 /* ============ 检查器 ============ */

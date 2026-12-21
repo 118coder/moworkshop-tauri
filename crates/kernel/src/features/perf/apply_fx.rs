@@ -47,9 +47,11 @@ pub(super) fn apply_fx(
                     scene.lens.bars = perf.val(def, "size", 120.0).max(0.0);
                 }
                 "mask" => {
-                    scene.lens.mask = if off { 0.0 } else { amount.max(0.4) };
+                    // 半径写到 0 也有「关掉」的意思：演出台「结尾还原」靠它撤掉聚光蒙层（蒙层没有 amount 参数）
+                    let radius = perf.val(def, "radius", 420.0);
+                    scene.lens.mask = if off || radius <= 0.0 { 0.0 } else { amount.max(0.4) };
                     scene.lens.mask_target = perf.text(def, "target").trim().to_string();
-                    scene.lens.mask_r = perf.val(def, "radius", 420.0);
+                    scene.lens.mask_r = radius;
                     scene.lens.mask_soft = perf.val(def, "soft", 240.0);
                     let (w, h) = (
                         ctx.project.config.width as f64,
