@@ -1406,15 +1406,16 @@
   /** 此刻的幕布：盖住画面的比例 0..1 */
   function curtainAt(scene, live) {
     const cu = scene.curtain || {};
-    let cover = cu.closed ? 1 : 0, mode = cu.mode || 'full', soft = 0;
+    let cover = cu.closed ? 1 : 0, mode = cu.mode || 'full', color = cu.color || '#000000', soft = 0;
     for (const { c, p } of live) {
       if (c.kind !== 'curtain') continue;
       const a = c.params.action;
       mode = c.params.mode || mode;
+      color = c.params.color || color;
       soft = num(c.params.soft, soft);
       cover = a === 'close' ? ease(c.ease, p) : a === 'hold' ? 1 : 1 - ease(c.ease, p);
     }
-    return { cover, mode, color: cu.color || '#000000', size: cu.size || 0, soft };
+    return { cover, mode, color, size: cu.size || 0, soft };
   }
 
   function drawCurtain(g, cur) {
@@ -1446,7 +1447,7 @@
         break;
       }
       case 'eye': {                                     // 自然眨眼：柔边眼睑从上下向中间合拢，边缘带模糊过渡
-        const e = ease(c), color = cur.color || '#000';
+        const e = ease('inout', c), color = cur.color || '#000';
         if (e >= .995) { g.fillStyle = color; g.fillRect(0, 0, W, H); break; }
         const soft = clamp(cur.soft > 0 ? cur.soft : H * (.045 + .035 * Math.sin(Math.PI * e)), 2, H * .25);
         const drawLid = (fromTop, reach, bulge) => {
@@ -1500,16 +1501,16 @@
           break;
         }
         case 'mirror': break;
-        case 'jump': a.dy = -46 * s * Math.abs(Math.sin(p * Math.PI * 2)) * (1 - p * .3); break;          // 蹦两下
-        case 'sway': a.dx = 26 * s * Math.sin(p * Math.PI * 4) * fade; a.rot = .035 * s * Math.sin(p * Math.PI * 4) * fade; break;
-        case 'tremble': a.dx = (seeded(lt, 21) - .5) * 9 * s; a.dy = (seeded(lt, 22) - .5) * 6 * s; break;
-        case 'hit': a.dx = -70 * s * Math.exp(-5 * p) * Math.cos(9 * p) * Math.min(1, p / .05); a.rot = -.05 * s * Math.exp(-4 * p); break;
-        case 'nod': a.dy = 16 * s * Math.abs(Math.sin(p * Math.PI * 3)) * fade; break;
-        case 'tilt': a.rot = .14 * s * Math.sin(p * Math.PI); break;
-        case 'lean': a.scale = 1 + .07 * s * Math.sin(p * Math.PI); a.dy = 14 * s * Math.sin(p * Math.PI); break;
-        case 'pop': a.scale = 1 + .2 * s * Math.sin(p * Math.PI) * (1 - p); break;
-        case 'zoom': a.scale = 1 + .55 * s * Math.min(1, p * 4) * (1 - smooth(p, .72, 1)); break;
-        case 'flash': a.flash = Math.sin(p * Math.PI)*num(c.params.opacity,1); break;
+        case 'jump': a.dy += -46 * s * Math.abs(Math.sin(p * Math.PI * 2)) * (1 - p * .3); break;          // 蹦两下
+        case 'sway': a.dx += 26 * s * Math.sin(p * Math.PI * 4) * fade; a.rot += .035 * s * Math.sin(p * Math.PI * 4) * fade; break;
+        case 'tremble': a.dx += (seeded(lt, 21) - .5) * 9 * s; a.dy += (seeded(lt, 22) - .5) * 6 * s; break;
+        case 'hit': a.dx += -70 * s * Math.exp(-5 * p) * Math.cos(9 * p) * Math.min(1, p / .05); a.rot += -.05 * s * Math.exp(-4 * p); break;
+        case 'nod': a.dy += 16 * s * Math.abs(Math.sin(p * Math.PI * 3)) * fade; break;
+        case 'tilt': a.rot += .14 * s * Math.sin(p * Math.PI); break;
+        case 'lean': a.scale *= 1 + .07 * s * Math.sin(p * Math.PI); a.dy += 14 * s * Math.sin(p * Math.PI); break;
+        case 'pop': a.scale *= 1 + .2 * s * Math.sin(p * Math.PI) * (1 - p); break;
+        case 'zoom': a.scale *= 1 + .55 * s * Math.min(1, p * 4) * (1 - smooth(p, .72, 1)); break;
+        case 'flash': a.flash = Math.max(a.flash, Math.sin(p * Math.PI)*num(c.params.opacity,1)); break;
         case 'emo': a.emo = { kind: c.params.emo || 'sweat', p,opacity:num(c.params.opacity,1) }; break;
         default: break;
       }

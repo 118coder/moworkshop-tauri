@@ -18,6 +18,7 @@ mod audio_ops;
 mod characters;
 mod dialog;
 mod dubbing;
+mod emproject_v3;
 mod explorer;
 mod media_links;
 mod movie;
@@ -283,7 +284,7 @@ fn register_active_doc(app: &App, doc: &ProjectDoc, root: &Path) {
 }
 
 fn project_kind_name(bytes: &[u8], filename: &str) -> &'static str {
-    if bytes.starts_with(EMPROJECT_MAGIC) {
+    if emproject_v3::is_emproject_magic(bytes) {
         return "emprojects";
     }
     if let Ok(text) = std::str::from_utf8(bytes) {
@@ -397,45 +398,50 @@ fn write_local_project_bytes(
     Err("无法为工程创建本地副本：同名工程过多".into())
 }
 
-/// 把外部 `.emprojects` 复制到本机 projects 目录；有原目录时顺带把相对素材重链成绝对路径。
+/// 把外部 `.emprojects` 复制到本机 projects 目录；有原目录时用 v3 多级自愈找回素材并保留便携清单。
 fn save_bundle_copy(
     app: &App,
     hint: &str,
     title: &str,
     bytes: &[u8],
     base_dir: Option<&Path>,
-) -> Result<String, String> {
+) -> Result<(String, emproject_v3::PortabilityReport), String> {
     let mut out = bytes.to_vec();
-    if let Some(base) = base_dir.filter(|p| !p.as_os_str().is_empty()) {
-        let text = decode_emproject_container(bytes)?;
-        let mut bundle = parse_project_bundle(&text)?;
+    let (text, meta) = emproject_v3::decode_container(bytes)?;
+    let mut bundle = parse_project_bundle(&text)?;
+    let report = if let Some(base) = base_dir.filter(|p| !p.as_os_str().is_empty()) {
         add_asset_root(app, base);
+        let prev_manifest = bundle.manifest.clone();
+        let res = emproject_v3::auto_resolve_bundle(&mut bundle, &prev_manifest, Some(base), true);
+        emproject_v3::register_resolved(app, &res);
+        for d in bundle.docs.values() {
+            add_doc_asset_roots(app, d);
+        }
+        add_doc_asset_roots(app, &bundle.doc);
         if !bundle.docs.is_empty() {
-            let mut docs = std::collections::BTreeMap::new();
-            for (name, d) in &bundle.docs {
-                let next = relink::linked_copy_at(app, d, Some(base)).unwrap_or_else(|_| d.clone());
-                add_doc_asset_roots(app, &next);
-                docs.insert(name.clone(), next);
-            }
             let cur_ep = bundle.episode.clone();
-            if let Some(d) = docs.get(&cur_ep) {
+            if let Some(d) = bundle.docs.get(&cur_ep) {
                 bundle.doc = d.clone();
             }
-            bundle.docs = docs;
-            out = emproject_bundle_bytes(
+            out = emproject_bundle_bytes_with_manifest(
                 &bundle.doc,
                 &bundle.episode,
                 &bundle.episodes,
                 &bundle.docs,
+                Some(base),
+                Some(&prev_manifest),
             )?;
         } else {
-            let next = relink::linked_copy_at(app, &bundle.doc, Some(base))
-                .unwrap_or_else(|_| bundle.doc.clone());
-            bundle.doc = next;
-            out = emproject_bytes(&bundle.doc)?;
+            out = emproject_bytes_with_manifest(&bundle.doc, Some(base), Some(&prev_manifest))?;
         }
-    }
-    write_local_project_bytes(app, hint, title, &out)
+        res.report.with_container(&meta)
+    } else {
+        let prev_manifest = bundle.manifest.clone();
+        let res = emproject_v3::auto_resolve_bundle(&mut bundle, &prev_manifest, None, false);
+        res.report.with_container(&meta)
+    };
+    let local_name = write_local_project_bytes(app, hint, title, &out)?;
+    Ok((local_name, report))
 }
 
 fn build_bundle_response(
@@ -443,9 +449,10 @@ fn build_bundle_response(
     source_path: &Path,
     bundle: &ProjectBundle,
     kind: &str,
+    portability: Option<&emproject_v3::PortabilityReport>,
 ) -> Value {
     let b = kernel_build(&bundle.doc);
-    json!({
+    let mut obj = json!({
         "ok": true,
         "kind": kind,
         "doc": bundle.doc,
@@ -457,7 +464,12 @@ fn build_bundle_response(
         "episodes": bundle.episodes,
         "bundle": true,
         "sourcePath": source_path.to_string_lossy(),
-    })
+    });
+    if let Some(p) = portability {
+        obj["version"] = json!(p.version);
+        obj["portability"] = p.to_value();
+    }
+    obj
 }
 
 fn open_local_bundle_response(
@@ -465,19 +477,39 @@ fn open_local_bundle_response(
     local_name: &str,
     episode: Option<&str>,
     kind: &str,
+    override_report: Option<emproject_v3::PortabilityReport>,
 ) -> Result<Value, String> {
-    let mut bundle = load_project_bundle(&app.projects, local_name, episode)?;
+    let (mut bundle, meta) = load_project_bundle_with_meta(&app.projects, local_name, episode)?;
     let (ep_out, eps_out) = bundle_episode_list(&bundle, &bundle.episode);
     bundle.episode = ep_out;
     bundle.episodes = eps_out;
     let (root, source) = project_source_path(&app.projects, local_name);
+    let report = if let Some(r) = override_report {
+        r
+    } else {
+        let manifest_copy = bundle.manifest.clone();
+        let res = emproject_v3::auto_resolve_bundle(
+            &mut bundle,
+            &manifest_copy,
+            Some(root.as_path()),
+            true,
+        );
+        emproject_v3::register_resolved(app, &res);
+        res.report.with_container(&meta)
+    };
     for d in bundle.docs.values() {
         add_doc_asset_roots(app, d);
         relink::register(app, d);
     }
     add_doc_asset_roots(app, &bundle.doc);
     register_active_doc(app, &bundle.doc, &root);
-    Ok(build_bundle_response(local_name, &source, &bundle, kind))
+    Ok(build_bundle_response(
+        local_name,
+        &source,
+        &bundle,
+        kind,
+        Some(&report),
+    ))
 }
 
 fn open_emproject_path(
@@ -486,7 +518,7 @@ fn open_emproject_path(
     episode: Option<&str>,
 ) -> Result<Value, String> {
     let bytes = fs::read(path).map_err(|e| format!("读不到工程文件：{e}"))?;
-    let text = decode_emproject_container(&bytes)?;
+    let (text, _meta) = emproject_v3::decode_container(&bytes)?;
     let bundle = parse_project_bundle(&text)?;
     let _ = pick_bundle_episode(&bundle, episode)?;
     let stem = project_file_stem(&path.to_string_lossy());
@@ -494,13 +526,14 @@ fn open_emproject_path(
     let proj_dir = canonical(&app.projects).unwrap_or_else(|| app.projects.clone());
     let direct = path.parent().and_then(canonical).as_deref() == Some(proj_dir.as_path())
         && canonical(&emproject_path(&app.projects, &stem)).as_deref() == canonical(path).as_deref();
-    let local_name = if direct {
-        safe_name(&stem)
+    if direct {
+        let local_name = safe_name(&stem);
+        open_local_bundle_response(app, &local_name, episode, "emprojects", None)
     } else {
         let base_dir = path.parent().filter(|p| !p.as_os_str().is_empty());
-        save_bundle_copy(app, &stem, &title, &bytes, base_dir)?
-    };
-    open_local_bundle_response(app, &local_name, episode, "emprojects")
+        let (local_name, report) = save_bundle_copy(app, &stem, &title, &bytes, base_dir)?;
+        open_local_bundle_response(app, &local_name, episode, "emprojects", Some(report))
+    }
 }
 
 fn inspect_project_path(path: &Path, episode: Option<&str>) -> Result<Value, String> {
@@ -508,13 +541,23 @@ fn inspect_project_path(path: &Path, episode: Option<&str>) -> Result<Value, Str
     let kind = project_kind_name(&bytes, &path.to_string_lossy());
     match kind {
         "emprojects" => {
-            let text = decode_emproject_container(&bytes)?;
-            let bundle = parse_project_bundle(&text)?;
+            let (text, meta) = emproject_v3::decode_container(&bytes)?;
+            let mut bundle = parse_project_bundle(&text)?;
             let picked = pick_bundle_episode(&bundle, episode)?;
             let (ep, eps) = bundle_episode_list(&bundle, &picked);
+            let manifest_copy = bundle.manifest.clone();
+            let res = emproject_v3::auto_resolve_bundle(
+                &mut bundle,
+                &manifest_copy,
+                path.parent().filter(|p| !p.as_os_str().is_empty()),
+                false,
+            );
+            let report = res.report.with_container(&meta);
             Ok(json!({
                 "ok": true, "kind": "emprojects", "title": bundle.doc.meta.name,
                 "episodes": eps, "episode": ep,
+                "version": report.version,
+                "portability": report.to_value(),
                 "sourcePath": path.to_string_lossy(),
             }))
         }
@@ -572,13 +615,18 @@ fn open_project_bytes(
     if inspect_only {
         return match kind {
             "emprojects" => {
-                let text = decode_emproject_container(bytes)?;
-                let bundle = parse_project_bundle(&text)?;
+                let (text, meta) = emproject_v3::decode_container(bytes)?;
+                let mut bundle = parse_project_bundle(&text)?;
                 let picked = pick_bundle_episode(&bundle, episode)?;
                 let (ep, eps) = bundle_episode_list(&bundle, &picked);
+                let manifest_copy = bundle.manifest.clone();
+                let res = emproject_v3::auto_resolve_bundle(&mut bundle, &manifest_copy, None, false);
+                let report = res.report.with_container(&meta);
                 Ok(json!({
                     "ok": true, "kind": "emprojects", "title": bundle.doc.meta.name,
                     "episodes": eps, "episode": ep, "filename": filename,
+                    "version": report.version,
+                    "portability": report.to_value(),
                 }))
             }
             _ => {
@@ -593,12 +641,12 @@ fn open_project_bytes(
         };
     }
     if kind == "emprojects" {
-        let text = decode_emproject_container(bytes)?;
+        let (text, _meta) = emproject_v3::decode_container(bytes)?;
         let bundle = parse_project_bundle(&text)?;
         let _ = pick_bundle_episode(&bundle, episode)?;
         let title = bundle.doc.meta.name.clone();
         let local_name = write_local_project_bytes(app, &stem, &title, bytes)?;
-        return open_local_bundle_response(app, &local_name, episode, "emprojects");
+        return open_local_bundle_response(app, &local_name, episode, "emprojects", None);
     }
     let text = String::from_utf8(bytes.to_vec())
         .map_err(|_| "工程文件不是有效的 UTF-8 文本（.rgpj 应为 JSON 文本）".to_string())?;
@@ -635,7 +683,7 @@ fn open_project_bytes(
     };
     let bytes = emproject_bundle_bytes(&doc, &current_ep, &out_eps, &out_docs)?;
     let local_name = write_local_project_bytes(app, &stem, &doc.meta.name, &bytes)?;
-    open_local_bundle_response(app, &local_name, Some(&current_ep), "rgpj")
+    open_local_bundle_response(app, &local_name, Some(&current_ep), "rgpj", None)
 }
 
 fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()> {
@@ -1898,9 +1946,10 @@ fn normalize_project_doc(mut doc: ProjectDoc) -> ProjectDoc {
     doc
 }
 
-const EMPROJECT_MAGIC: &[u8] = b"EMPROJ2\n";
+#[allow(dead_code)]
+const EMPROJECT_MAGIC: &[u8] = emproject_v3::MAGIC_V3;
 
-/// v2 文件共享区：整个工程的项目信息、画布配置、媒体表、角色表与立绘映射只在这里存一份。
+/// v2/v3 文件共享区：整个工程的项目信息、画布配置、媒体表、角色表与立绘映射只在这里存一份。
 fn emproject_shared(doc: &ProjectDoc) -> Value {
     json!({
         "meta": doc.meta,
@@ -1911,85 +1960,73 @@ fn emproject_shared(doc: &ProjectDoc) -> Value {
     })
 }
 
-/// `.emprojects` v2 容器：魔数 + 未压缩头（标题/剧集/是否有剧本，列表无需解压正文）+ gzip 正文。
-fn encode_emproject_container(payload: &Value, header: &Value) -> Result<Vec<u8>, String> {
-    let h = serde_json::to_vec(header).map_err(|e| e.to_string())?;
-    let raw = serde_json::to_vec(payload).map_err(|e| e.to_string())?;
-    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(6));
-    enc.write_all(&raw).map_err(|e| e.to_string())?;
-    let gz = enc.finish().map_err(|e| e.to_string())?;
-    let mut out = Vec::with_capacity(12 + h.len() + gz.len());
-    out.extend_from_slice(EMPROJECT_MAGIC);
-    out.extend_from_slice(&(h.len() as u32).to_le_bytes());
-    out.extend_from_slice(&h);
-    out.extend_from_slice(&gz);
-    Ok(out)
+/// `.emprojects` v3 容器：魔数 + Flags + 长度/CRC32/解压上限 + 未压缩头 + gzip 正文。
+fn encode_emproject_container(
+    payload: &Value,
+    header: &Value,
+    has_manifest: bool,
+) -> Result<Vec<u8>, String> {
+    emproject_v3::encode_v3(payload, header, has_manifest)
 }
 
 fn decode_emproject_container(bytes: &[u8]) -> Result<String, String> {
-    if bytes.starts_with(EMPROJECT_MAGIC) {
-        if bytes.len() < 12 {
-            return Err("工程文件损坏：头部不完整".into());
-        }
-        let n = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
-        if n > 16 * 1024 * 1024 || bytes.len() < 12 + n {
-            return Err("工程文件损坏：头部长度无效".into());
-        }
-        let mut dec = flate2::read::GzDecoder::new(&bytes[12 + n..]);
-        let mut raw = Vec::new();
-        dec.read_to_end(&mut raw)
-            .map_err(|e| format!("工程文件解压失败：{e}"))?;
-        if raw.len() > 128 * 1024 * 1024 {
-            return Err("工程文件解压后过大".into());
-        }
-        String::from_utf8(raw).map_err(|e| format!("工程文件编码无效：{e}"))
-    } else {
-        String::from_utf8(bytes.to_vec()).map_err(|e| format!("工程文件编码无效：{e}"))
-    }
+    emproject_v3::decode_container(bytes).map(|(text, _)| text)
 }
 
+#[allow(dead_code)]
 fn emproject_header(bytes: &[u8]) -> Option<Value> {
-    if !bytes.starts_with(EMPROJECT_MAGIC) || bytes.len() < 12 {
-        return None;
-    }
-    let n = u32::from_le_bytes(bytes[8..12].try_into().ok()?) as usize;
-    if n > 16 * 1024 * 1024 || bytes.len() < 12 + n {
-        return None;
-    }
-    serde_json::from_slice(&bytes[12..12 + n]).ok()
+    emproject_v3::read_header_bytes(bytes)
 }
 
-fn emproject_bytes(doc: &ProjectDoc) -> Result<Vec<u8>, String> {
+fn emproject_bytes_with_manifest(
+    doc: &ProjectDoc,
+    base_dir: Option<&Path>,
+    prev_manifest: Option<&[emproject_v3::AssetEntry]>,
+) -> Result<Vec<u8>, String> {
     let normalized = normalize_project_doc(doc.clone());
+    let manifest = emproject_v3::build_asset_manifest(
+        std::iter::once(&normalized),
+        base_dir,
+        prev_manifest,
+    );
+    let has_manifest = !manifest.is_empty();
     let payload = json!({
         "format": "emprojects",
-        "version": 2,
+        "version": 3,
         "encoding": "gzip",
         "episode": "",
         "episodes": [],
         "project": emproject_shared(&normalized),
         "doc": { "rgl": normalized.rgl, "overrides": normalized.overrides },
+        "assetManifest": manifest,
     });
     let header = json!({
         "format": "emprojects",
-        "version": 2,
+        "version": 3,
         "encoding": "gzip",
         "title": normalized.meta.name,
         "episode": "",
         "episodes": [],
         "episodeCount": 0,
         "hasScript": !normalized.rgl.trim().is_empty(),
+        "assetCount": manifest.len(),
+        "portable": true,
     });
-    encode_emproject_container(&payload, &header)
+    encode_emproject_container(&payload, &header, has_manifest)
 }
 
-/// 完整多集工程封套：project 为全工程共享区，docs 每集只保存 rgl / overrides。
+fn emproject_bytes(doc: &ProjectDoc) -> Result<Vec<u8>, String> {
+    emproject_bytes_with_manifest(doc, None, None)
+}
+
+/// 完整多集工程封套：project 为全工程共享区，docs 每集只保存 rgl / overrides，manifest 记录便携素材清单。
 #[derive(Default)]
 struct ProjectBundle {
     doc: ProjectDoc,
     episode: String,
     episodes: Vec<String>,
     docs: std::collections::BTreeMap<String, ProjectDoc>,
+    manifest: Vec<emproject_v3::AssetEntry>,
 }
 
 fn v2_episode_doc(shared: &ProjectDoc, item: &Value) -> ProjectDoc {
@@ -2090,19 +2127,23 @@ fn parse_project_bundle(text: &str) -> Result<ProjectBundle, String> {
     } else {
         doc
     };
+    let manifest = emproject_v3::parse_manifest(&value);
     Ok(ProjectBundle {
         doc: current,
         episode,
         episodes,
         docs,
+        manifest,
     })
 }
 
-fn emproject_bundle_bytes(
+fn emproject_bundle_bytes_with_manifest(
     doc: &ProjectDoc,
     episode: &str,
     episodes: &[String],
     docs: &std::collections::BTreeMap<String, ProjectDoc>,
+    base_dir: Option<&Path>,
+    prev_manifest: Option<&[emproject_v3::AssetEntry]>,
 ) -> Result<Vec<u8>, String> {
     let normalized = normalize_project_doc(doc.clone());
     let current_ep = if episode.trim().is_empty() {
@@ -2131,6 +2172,7 @@ fn emproject_bundle_bytes(
         }
     }
     let mut ep_docs = serde_json::Map::new();
+    let mut normalized_docs: Vec<ProjectDoc> = Vec::with_capacity(order.len());
     let mut has_script = false;
     for name in &order {
         if let Some(d) = all_docs.get(name) {
@@ -2142,28 +2184,47 @@ fn emproject_bundle_bytes(
                 name.clone(),
                 json!({ "rgl": d.rgl, "overrides": d.overrides }),
             );
+            normalized_docs.push(d);
         }
     }
+    let manifest = emproject_v3::build_asset_manifest(
+        normalized_docs.iter(),
+        base_dir,
+        prev_manifest,
+    );
+    let has_manifest = !manifest.is_empty();
     let payload = json!({
         "format": "emprojects",
-        "version": 2,
+        "version": 3,
         "encoding": "gzip",
         "episode": current_ep,
         "episodes": order,
         "project": emproject_shared(&normalized),
         "docs": Value::Object(ep_docs),
+        "assetManifest": manifest,
     });
     let header = json!({
         "format": "emprojects",
-        "version": 2,
+        "version": 3,
         "encoding": "gzip",
         "title": normalized.meta.name,
         "episode": current_ep,
         "episodes": order,
         "episodeCount": order.len(),
         "hasScript": has_script,
+        "assetCount": manifest.len(),
+        "portable": true,
     });
-    encode_emproject_container(&payload, &header)
+    encode_emproject_container(&payload, &header, has_manifest)
+}
+
+fn emproject_bundle_bytes(
+    doc: &ProjectDoc,
+    episode: &str,
+    episodes: &[String],
+    docs: &std::collections::BTreeMap<String, ProjectDoc>,
+) -> Result<Vec<u8>, String> {
+    emproject_bundle_bytes_with_manifest(doc, episode, episodes, docs, None, None)
 }
 
 fn parse_project_text(text: &str) -> Result<ProjectDoc, String> {
@@ -2222,9 +2283,9 @@ fn list_projects(dir: &Path) -> Vec<Value> {
                 if stem.is_empty() || stem.starts_with('.') {
                     continue;
                 }
-                let bytes = fs::read(&path).ok();
-                let head = bytes.as_deref().and_then(emproject_header);
-                let (title, has_script) = if let Some(h) = head {
+                // 有界头部读取：仅读 v3/v2 头部字节，不解压、不读取多 MB 正文。
+                let head = emproject_v3::read_header_file(&path);
+                let (title, has_script, version, asset_count, portable) = if let Some(h) = head {
                     let title = h
                         .get("title")
                         .and_then(Value::as_str)
@@ -2232,13 +2293,13 @@ fn list_projects(dir: &Path) -> Vec<Value> {
                         .map(str::to_string)
                         .unwrap_or_else(|| stem.clone());
                     let has = h.get("hasScript").and_then(Value::as_bool).unwrap_or(false);
-                    (title, has)
+                    let ver = h.get("version").and_then(Value::as_u64).unwrap_or(2);
+                    let ac = h.get("assetCount").and_then(Value::as_u64).unwrap_or(0);
+                    let port = h.get("portable").and_then(Value::as_bool).unwrap_or(false);
+                    (title, has, ver, ac, port)
                 } else {
-                    // 旧 v1 纯文本 .emprojects：只有不是 v2 容器时才按文本解析。
-                    let text = bytes
-                        .as_deref()
-                        .and_then(|b| std::str::from_utf8(b).ok())
-                        .map(|t| t.trim_start_matches('\u{feff}').to_string());
+                    // 旧 v1 纯文本 .emprojects：有界读取小型明文文件（<= 2 MiB）。
+                    let text = emproject_v3::read_v1_list_text(&path);
                     let doc = text.as_deref().and_then(|t| parse_project_text(t).ok());
                     let meta: Option<Value> =
                         text.as_deref().and_then(|t| serde_json::from_str(t).ok());
@@ -2247,7 +2308,7 @@ fn list_projects(dir: &Path) -> Vec<Value> {
                         .map(|v| project_title(v, &stem))
                         .unwrap_or_else(|| stem.clone());
                     let has = doc.as_ref().is_some_and(|d| !d.rgl.trim().is_empty());
-                    (title, has)
+                    (title, has, 1, 0, false)
                 };
                 let updated = e
                     .metadata()
@@ -2266,6 +2327,9 @@ fn list_projects(dir: &Path) -> Vec<Value> {
                     "updated": updated,
                     "hasScript": has_script,
                     "format": "emprojects",
+                    "version": version,
+                    "assetCount": asset_count,
+                    "portable": portable,
                     "file": format!("{}.{}", stem, EMPROJECT_EXT),
                 }));
             } else if is_dir {
@@ -2328,10 +2392,40 @@ fn write_emproject_atomic(dir: &Path, name: &str, bytes: &[u8]) -> Result<String
 }
 
 fn save_project(dir: &Path, name: &str, doc: &ProjectDoc) -> Result<String, String> {
-    let bytes = emproject_bytes(doc)?;
+    let existing_manifest = emproject_path(dir, name)
+        .is_file()
+        .then(|| fs::read(emproject_path(dir, name)).ok())
+        .flatten()
+        .and_then(|b| decode_emproject_container(&b).ok())
+        .and_then(|t| parse_project_bundle(&t).ok())
+        .map(|b| b.manifest);
+    let bytes = emproject_bytes_with_manifest(doc, None, existing_manifest.as_deref())?;
     write_emproject_atomic(dir, name, &bytes)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn save_project_bundle_with_manifest(
+    dir: &Path,
+    name: &str,
+    doc: &ProjectDoc,
+    episode: &str,
+    episodes: &[String],
+    docs: &std::collections::BTreeMap<String, ProjectDoc>,
+    base_dir: Option<&Path>,
+    prev_manifest: Option<&[emproject_v3::AssetEntry]>,
+) -> Result<String, String> {
+    let bytes = emproject_bundle_bytes_with_manifest(
+        doc,
+        episode,
+        episodes,
+        docs,
+        base_dir,
+        prev_manifest,
+    )?;
+    write_emproject_atomic(dir, name, &bytes)
+}
+
+#[allow(dead_code)]
 fn save_project_bundle(
     dir: &Path,
     name: &str,
@@ -2340,8 +2434,23 @@ fn save_project_bundle(
     episodes: &[String],
     docs: &std::collections::BTreeMap<String, ProjectDoc>,
 ) -> Result<String, String> {
-    let bytes = emproject_bundle_bytes(doc, episode, episodes, docs)?;
-    write_emproject_atomic(dir, name, &bytes)
+    let existing_manifest = emproject_path(dir, name)
+        .is_file()
+        .then(|| fs::read(emproject_path(dir, name)).ok())
+        .flatten()
+        .and_then(|b| decode_emproject_container(&b).ok())
+        .and_then(|t| parse_project_bundle(&t).ok())
+        .map(|b| b.manifest);
+    save_project_bundle_with_manifest(
+        dir,
+        name,
+        doc,
+        episode,
+        episodes,
+        docs,
+        None,
+        existing_manifest.as_deref(),
+    )
 }
 
 /// MCP/新建副本：只新建 `.emprojects`，同名文件已存在时拒绝，不覆盖。
@@ -2368,11 +2477,11 @@ fn create_project(dir: &Path, name: &str, doc: &ProjectDoc) -> Result<String, St
     Ok(path.to_string_lossy().to_string())
 }
 
-fn load_project_bundle(
+fn load_project_bundle_with_meta(
     dir: &Path,
     name: &str,
     episode: Option<&str>,
-) -> Result<ProjectBundle, String> {
+) -> Result<(ProjectBundle, emproject_v3::ContainerMeta), String> {
     let file = emproject_path(dir, name);
     let bytes = if file.is_file() {
         fs::read(&file).map_err(|_| "工程不存在".to_string())?
@@ -2380,7 +2489,7 @@ fn load_project_bundle(
         let folder = dir.join(safe_name(name));
         fs::read(folder.join("project.json")).map_err(|_| "工程不存在".to_string())?
     };
-    let text = decode_emproject_container(&bytes)?;
+    let (text, meta) = emproject_v3::decode_container(&bytes)?;
     let mut bundle = parse_project_bundle(&text)?;
     if let Some(want) = episode.filter(|s| !s.trim().is_empty()) {
         if let Some(doc) = bundle.docs.get(want).cloned() {
@@ -2390,7 +2499,15 @@ fn load_project_bundle(
             return Err(format!("剧集不存在：{want}"));
         }
     }
-    Ok(bundle)
+    Ok((bundle, meta))
+}
+
+fn load_project_bundle(
+    dir: &Path,
+    name: &str,
+    episode: Option<&str>,
+) -> Result<ProjectBundle, String> {
+    load_project_bundle_with_meta(dir, name, episode).map(|(b, _)| b)
 }
 
 #[allow(dead_code)]
@@ -2735,14 +2852,15 @@ mod path_tests {
         assert!(file.is_file());
         assert!(!projects.join("单文件工程").exists());
         let raw_bytes = fs::read(&file).unwrap();
-        assert!(raw_bytes.starts_with(EMPROJECT_MAGIC), "新工程应是压缩人眼可辨的 v2 容器");
-        assert!(emproject_header(&raw_bytes).is_some(), "v2 头部应可不压缩读取");
-        let plain_json = serde_json::to_string(&json!({"format":"emprojects","version":2,"project":emproject_shared(&doc),"doc":{"rgl":doc.rgl,"overrides":doc.overrides}})).unwrap();
+        assert!(raw_bytes.starts_with(EMPROJECT_MAGIC), "新工程应是压缩且带校验的 v3 容器");
+        assert!(emproject_header(&raw_bytes).is_some(), "v3 头部应可不解压读取");
+        assert_eq!(emproject_header(&raw_bytes).unwrap()["version"], 3);
+        let plain_json = serde_json::to_string(&json!({"format":"emprojects","version":3,"project":emproject_shared(&doc),"doc":{"rgl":doc.rgl,"overrides":doc.overrides}})).unwrap();
         assert!(raw_bytes.len() < plain_json.len(), "压缩后应小于明文 JSON");
         let envelope: Value =
             serde_json::from_str(&decode_emproject_container(&raw_bytes).unwrap()).unwrap();
         assert_eq!(envelope["format"], "emprojects");
-        assert_eq!(envelope["version"], 2);
+        assert_eq!(envelope["version"], 3);
         assert_eq!(envelope["encoding"], "gzip");
         assert_eq!(envelope["project"]["meta"]["name"], "单文件工程");
         assert_eq!(envelope["doc"]["rgl"], "[KP]:单文件测试\n");
@@ -2831,6 +2949,211 @@ mod path_tests {
         assert!(!same.exists());
         let _ = fs::remove_dir_all(&base);
     }
+
+    #[test]
+    fn emproject_v3_crc32_corruption_v2_compat_and_zip_bomb_guard() {
+        assert_eq!(emproject_v3::crc32(b"123456789"), 0xCBF4_3926);
+
+        let doc = kproject::sample_doc();
+        let mut bytes = emproject_bytes(&doc).unwrap();
+        assert!(bytes.starts_with(emproject_v3::MAGIC_V3));
+
+        // 破坏头部 1 bit 必须报错
+        let mut bad_hdr = bytes.clone();
+        bad_hdr[emproject_v3::HEADER_PREFIX_V3] ^= 0x01;
+        assert!(emproject_v3::decode_container(&bad_hdr)
+            .unwrap_err()
+            .contains("头部校验和"));
+        assert!(emproject_v3::read_header_bytes(&bad_hdr).is_none());
+
+        // 破坏正文 1 bit 必须报错，但头部仍可独立读取
+        let last = bytes.len() - 1;
+        let mut bad_body = bytes.clone();
+        bad_body[last] ^= 0x01;
+        assert!(emproject_v3::decode_container(&bad_body)
+            .unwrap_err()
+            .contains("正文校验和"));
+        assert!(emproject_v3::read_header_bytes(&bad_body).is_some());
+
+        // 伪造超大解压大小 U (> 128 MiB) 必须拒绝
+        let huge = (emproject_v3::MAX_UNCOMPRESSED_BYTES as u64) + 1;
+        bytes[24..32].copy_from_slice(&huge.to_le_bytes());
+        assert!(emproject_v3::decode_container(&bytes)
+            .unwrap_err()
+            .contains("128 MiB"));
+
+        // 手工构造旧版 EMPROJ2 容器，验证无损向后兼容与有界头部读取
+        let base = std::env::temp_dir().join(format!("mw-emproj-v2compat-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let v2_header = serde_json::to_vec(&json!({
+            "format": "emprojects", "version": 2, "encoding": "gzip",
+            "title": "旧版V2工程", "hasScript": true
+        }))
+        .unwrap();
+        let v2_payload = serde_json::to_vec(&json!({
+            "format": "emprojects", "version": 2, "encoding": "gzip",
+            "project": emproject_shared(&doc),
+            "doc": { "rgl": "[KP]:来自V2\n", "overrides": doc.overrides }
+        }))
+        .unwrap();
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(6));
+        enc.write_all(&v2_payload).unwrap();
+        let gz = enc.finish().unwrap();
+        let mut v2_bytes = Vec::new();
+        v2_bytes.extend_from_slice(emproject_v3::MAGIC_V2);
+        v2_bytes.extend_from_slice(&(v2_header.len() as u32).to_le_bytes());
+        v2_bytes.extend_from_slice(&v2_header);
+        v2_bytes.extend_from_slice(&gz);
+        let v2_file = base.join("legacy_v2.emprojects");
+        fs::write(&v2_file, &v2_bytes).unwrap();
+        let (decoded, meta) = emproject_v3::decode_container(&v2_bytes).unwrap();
+        assert_eq!(meta.version, 2);
+        assert_eq!(meta.integrity, "legacy-no-checksum");
+        assert!(decoded.contains("来自V2"));
+        assert_eq!(
+            emproject_v3::read_header_file(&v2_file).unwrap()["title"],
+            "旧版V2工程"
+        );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn emproject_v3_portable_auto_relink_across_tiers_and_fingerprint() {
+        let base = std::env::temp_dir().join(format!("mw-emproj-v3-relink-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let src_dir = base.join("machine_a");
+        let dst_dir = base.join("usb_stick");
+        let projects = base.join("local_projects");
+        fs::create_dir_all(src_dir.join("assets/bg")).unwrap();
+        fs::create_dir_all(src_dir.join("assets/bgm")).unwrap();
+        fs::create_dir_all(src_dir.join("assets/char")).unwrap();
+        fs::create_dir_all(&projects).unwrap();
+
+        let bg_bytes = b"PNG-MOCK-BG-UNIQUE-CONTENT-ALPHA-0001".to_vec();
+        let bgm_bytes = b"MP3-MOCK-BGM-UNIQUE-CONTENT-BETA-0002".to_vec();
+        let char_bytes = b"PNG-MOCK-CHAR-UNIQUE-CONTENT-GAMMA-0003".to_vec();
+        let src_bg = src_dir.join("assets/bg/hall.png");
+        let src_bgm = src_dir.join("assets/bgm/theme.mp3");
+        let src_char = src_dir.join("assets/char/hero.png");
+        fs::write(&src_bg, &bg_bytes).unwrap();
+        fs::write(&src_bgm, &bgm_bytes).unwrap();
+        fs::write(&src_char, &char_bytes).unwrap();
+
+        let mut doc = kproject::sample_doc();
+        doc.meta.name = "便携工程".into();
+        doc.media = format!(
+            "大厅背景 = Background(filepath='{}')\n主角立绘 = Animation(filepath='{}')\n",
+            src_bg.to_string_lossy().replace('\\', "/"),
+            src_char.to_string_lossy().replace('\\', "/")
+        );
+        doc.rgl = format!(
+            "<BGM>:'{}'\n[KP]:欢迎回来\n",
+            src_bgm.to_string_lossy().replace('\\', "/")
+        );
+
+        let v3_bytes = emproject_bytes_with_manifest(&doc, Some(&src_dir), None).unwrap();
+        let src_proj = src_dir.join("便携工程.emprojects");
+        fs::write(&src_proj, &v3_bytes).unwrap();
+
+        // 模拟用户把工程带到另一台电脑/U 盘，并删掉原目录（绝对路径全部失效）
+        fs::create_dir_all(dst_dir.join("assets/bg")).unwrap();
+        fs::create_dir_all(dst_dir.join("renamed_audio")).unwrap();
+        fs::create_dir_all(dst_dir.join("renamed_char")).unwrap();
+        fs::write(dst_dir.join("assets/bg/hall.png"), &bg_bytes).unwrap(); // Tier 1: 相对路径
+        fs::write(dst_dir.join("renamed_audio/theme.mp3"), &bgm_bytes).unwrap(); // Tier 2: 改目录名，同名唯一
+        fs::write(dst_dir.join("renamed_char/hero_final_v2.png"), &char_bytes).unwrap(); // Tier 3: 改名 + 改目录
+        let dst_proj = dst_dir.join("便携工程.emprojects");
+        fs::write(&dst_proj, &v3_bytes).unwrap();
+        fs::remove_dir_all(&src_dir).unwrap();
+
+        let app = Arc::new(App {
+            frontend: base.clone(),
+            projects: projects.clone(),
+            last: Mutex::new(None),
+            preview: Default::default(),
+            asset_roots: Mutex::new(Vec::new()),
+            source_files: Mutex::new(std::collections::HashSet::new()),
+            search_roots: Vec::new(),
+            current_root: Mutex::new(None),
+            rgpj: Mutex::new(None),
+            started: Instant::now(),
+        });
+
+        let res = open_emproject_path(&app, &dst_proj, None).unwrap();
+        assert_eq!(res["ok"], true);
+        assert_eq!(res["version"], 3);
+        assert_eq!(res["portability"]["integrity"], "crc32-ok");
+        assert_eq!(res["portability"]["assetsTotal"], 3, "{res}");
+        assert_eq!(res["portability"]["online"], 3, "{res}");
+        assert_eq!(res["portability"]["autoRelinked"], 3, "{res}");
+        assert_eq!(res["portability"]["relinkedByName"], 1, "{res}");
+        assert_eq!(res["portability"]["relinkedByFingerprint"], 1, "{res}");
+        assert_eq!(res["portability"]["missing"], 0, "{res}");
+
+        let opened_media = res["doc"]["media"].as_str().unwrap();
+        let opened_rgl = res["doc"]["rgl"].as_str().unwrap();
+        assert!(opened_media.contains("hall.png"), "{opened_media}");
+        assert!(opened_media.contains("hero_final_v2.png"), "{opened_media}");
+        assert!(opened_rgl.contains("renamed_audio/theme.mp3"), "{opened_rgl}");
+        assert!(!opened_media.contains("machine_a"), "{opened_media}");
+        assert!(!opened_rgl.contains("machine_a"), "{opened_rgl}");
+
+        // 绝不改写用户 U 盘上的原 .emprojects
+        assert_eq!(fs::read(&dst_proj).unwrap(), v3_bytes);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn emproject_v3_disambiguates_duplicate_basename_and_large_fingerprint() {
+        let base = std::env::temp_dir().join(format!("mw-emproj-v3-dup-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let src = base.join("src");
+        let dst = base.join("dst");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(dst.join("folder_a")).unwrap();
+        fs::create_dir_all(dst.join("folder_b")).unwrap();
+
+        // > 256 KiB 文件确保触发三窗采样指纹路径，且改动中间字节会改变指纹
+        let mut real_data = vec![0x42u8; 300 * 1024];
+        real_data[150 * 1024] = 0x77;
+        let mut decoy_data = vec![0x42u8; 300 * 1024];
+        decoy_data[150 * 1024] = 0x99;
+        let orig = src.join("bg.png");
+        fs::write(&orig, &real_data).unwrap();
+        let fp_real = emproject_v3::fast_fingerprint(&orig).unwrap();
+
+        let decoy_file = dst.join("folder_a/bg.png");
+        let target_file = dst.join("folder_b/bg.png");
+        fs::write(&decoy_file, &decoy_data).unwrap();
+        fs::write(&target_file, &real_data).unwrap();
+        assert_ne!(
+            fp_real.1,
+            emproject_v3::fast_fingerprint(&decoy_file).unwrap().1
+        );
+
+        let mut doc = kproject::sample_doc();
+        doc.media = format!(
+            "背景 = Background(filepath='{}')\n",
+            orig.to_string_lossy().replace('\\', "/")
+        );
+        let manifest = emproject_v3::build_asset_manifest(std::iter::once(&doc), Some(&src), None);
+        fs::remove_dir_all(&src).unwrap();
+
+        let mut bundle = ProjectBundle {
+            doc,
+            episode: String::new(),
+            episodes: vec![],
+            docs: std::collections::BTreeMap::new(),
+            manifest: manifest.clone(),
+        };
+        let res = emproject_v3::auto_resolve_bundle(&mut bundle, &manifest, Some(&dst), true);
+        assert_eq!(res.report.online, 1);
+        assert_eq!(res.report.relinked_by_fingerprint, 1);
+        assert!(bundle.doc.media.contains("folder_b/bg.png"), "{}", bundle.doc.media);
+        let _ = fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn video_list_hides_export_outputs_and_delete_removes_file_and_meta() {
         let base = std::env::temp_dir().join(format!("mw-video-list-test-{}", std::process::id()));

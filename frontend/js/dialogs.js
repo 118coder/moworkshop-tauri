@@ -189,7 +189,11 @@
             if(r.kind === 'rgpj') MW.Atelier?.save('lastRgpj',r.sourcePath||path);
             else MW.Home?.remember({name:r.name||r.doc.meta.name,title:r.doc.meta.name||r.name,episode:r.episode||''});
             close();
-            MW.toast(`已打开${kindText(r.kind)}「${r.doc.meta.name}」`);
+            const pt = r.portability;
+            const healed = pt && pt.autoRelinked > 0
+              ? `（已自动找回 ${pt.autoRelinked} 个素材${pt.relinkedByFingerprint > 0 ? `，其中 ${pt.relinkedByFingerprint} 个按内容指纹识别` : ''}）`
+              : (pt && pt.missing > 0 ? `（仍有 ${pt.missing} 个素材待定位）` : '');
+            MW.toast(`已打开${kindText(r.kind)}「${r.doc.meta.name}」${healed}`, pt && pt.missing > 0 ? 'warn' : 'ok');
           } catch (e) {
             err.hidden = false;
             err.innerHTML = `<svg><use href="#i-warning"/></svg><span>${esc(e.message)}</span>`;
@@ -1328,9 +1332,10 @@
               </div>
               <div class="ai-cfg-foot">
                 <button class="btn small primary" id="aiTest" type="button">测试连接</button>
+                <button class="btn small ghost" id="aiPresetBailian" type="button" title="填入阿里云百炼兼容地址与 deepseek-v4.1-flash-1214，需自行粘贴 API Key">填入阿里云百炼</button>
                 <span class="form-note" id="aiTestOut" role="status"></span>
               </div>
-              <div class="form-note">配置只保存在本机浏览器存储；API Key 只随请求经本机服务发送到你填写的接口，不经过摸工坊服务器，也不写入工程或日志。AI 只会返回「插入哪一行、插什么」，点「应用」才写入剧本；未配置、停用或调用失败时自动使用离线规则。</div>
+              <div class="form-note">配置只保存在本机浏览器存储；API Key 只随请求经本机服务发送到你填写的接口，不经过摸工坊服务器，也不写入工程或日志。AI 支持直接插入、替换润色与删除行，应用前会展示改动 Diff 且随时可 Ctrl+Z 撤销；未配置、停用或调用失败时自动使用离线规则。</div>
             </div>
           </div>
           <div class="settings-pane" data-pane="engine">
@@ -1442,6 +1447,20 @@
           return cfg;
         };
         const aiEnabled = box.querySelector('#aiEnabled');
+        const aiPresetBailian = box.querySelector('#aiPresetBailian');
+        if (aiPresetBailian) aiPresetBailian.onclick = () => {
+          box.querySelector('#aiBase').value = 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1';
+          box.querySelector('#aiFormat').value = 'chat';
+          box.querySelector('#aiModel').value = 'deepseek-v4.1-flash-1214';
+          if (aiEnabled && !aiEnabled.classList.contains('on')) {
+            aiEnabled.classList.add('on');
+            aiEnabled.setAttribute('aria-checked', 'true');
+          }
+          aiSave();
+          box.querySelector('#aiKey')?.focus();
+          const out = box.querySelector('#aiTestOut');
+          if (out) out.textContent = '已填入阿里云百炼参数，请粘贴 API Key 后点「测试连接」。';
+        };
         const aiToggle = () => {
           if (!aiEnabled) return;
           const on = !aiEnabled.classList.contains('on');
@@ -1667,16 +1686,17 @@
 
   /* ---------------- AI ---------------- */
   function openAI() {
-    if (!aiHistory.length) aiHistory = [{ role: 'bot', text: '我是摸工坊的助手。可以帮你加天气、推镜头、震屏、改语速、插旁白、开新章节或检查问题。\n\n所有改动会先给你看补丁，点「应用」才写入。' }];
+    if (!aiHistory.length) aiHistory = [{ role: 'bot', text: '我是摸工坊的助手。可以直接帮你润色台词、续写剧情、加天气/镜头/眨眼、补音效、修复报错或检查问题。\n\n所有改动会先给你看 Diff 补丁，点「应用」才写入（随时 Ctrl+Z 撤销）。也可点右上角「MCP 工具」接入外部 AI。' }];
     open({
-      title: 'AI 助手', eyebrow: 'Assistant', size: 'wide', noPad: true,
+      title: 'AI 助手', eyebrow: 'AI & MCP', size: 'wide', noPad: true,
       body: `<div class="ai-wrap">
         <div class="ai-top"><div class="ai-orb"><svg><use href="#i-sparkle"/></svg></div><div><div class="who">摸工坊 · 编剧助理</div><div class="st">${window.MWAIRemote && MWAIRemote.enabled() ? '在线模型 · ' + esc(MWAIRemote.get().model) : '离线规则模式 · 通过 /api/assistant'}</div></div>
-          <button class="btn small ghost" data-ai-setup style="margin-left:auto">接口</button>
+          <button class="btn small ghost" data-ai-mcp style="margin-left:auto" title="打开 MCP 工具台，供外部 AI 或本地调试调用">MCP 工具</button>
+          <button class="btn small ghost" data-ai-setup>接口</button>
           <span class="badge soft">可撤销</span></div>
         <div class="ai-chat" id="aiChat">${renderAIMessages()}</div>
-        <div class="ai-sugg">${['这里加暴雨', '镜头推近', '把语速改慢', '检查有没有问题', '开一个新章节'].map((s) => `<button data-ask="${s}">${s}</button>`).join('')}</div>
-        <div class="ai-input"><input class="input" id="aiInput" placeholder="用一句话说你想怎么改…" autocomplete="off"><button class="send" id="aiSend"><svg><use href="#i-send"/></svg></button></div>
+        <div class="ai-sugg">${['润色选中句', '续写 3 句对白', '这里加暴雨', '镜头推近', '修复当前报错', '检查有没有问题'].map((s) => `<button data-ask="${s}">${s}</button>`).join('')}</div>
+        <div class="ai-input"><input class="input" id="aiInput" placeholder="直接说你想写什么、改哪句或加什么演出…" autocomplete="off"><button class="send" id="aiSend"><svg><use href="#i-send"/></svg></button></div>
       </div>`,
       mount(box) {
         const chat = box.querySelector('#aiChat');
@@ -1696,10 +1716,11 @@
               try {
                 const rr = await MWAIRemote.chat(text, MW.S.doc, MW.S.selection.line);
                 const newRgl = MWAIRemote.applyEditsToRgl(MW.S.doc.rgl, rr.edits, MW.S.selection.line);
+                const diffText = MWAIRemote.formatEditsDiff ? MWAIRemote.formatEditsDiff(MW.S.doc.rgl, rr.edits, MW.S.selection.line) : '';
                 r = {
                   reply: rr.reply,
-                  patch: (rr.edits && rr.edits.length) ? { rgl: newRgl } : null,
-                  actions: ['在线模型 ' + rr.model, (rr.edits && rr.edits.length) ? `插入 ${rr.edits.length} 处改动` : '无改动'],
+                  patch: (rr.edits && rr.edits.length) ? { rgl: newRgl, diff: diffText, editCount: rr.edits.length } : null,
+                  actions: ['在线模型 ' + rr.model, (rr.edits && rr.edits.length) ? `${rr.edits.length} 处改动` : '无改动'],
                 };
               } catch (eRemote) {
                 r = await MW.api.assistant(text, MW.S.doc, MW.S.selection.line);
@@ -1727,6 +1748,8 @@
         box.querySelector('#aiSend').onclick = () => send();
         box.querySelector('#aiInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
         box.querySelectorAll('[data-ask]').forEach((b) => b.onclick = () => send(b.dataset.ask));
+        const mcpBtn = box.querySelector('[data-ai-mcp]');
+        if (mcpBtn) mcpBtn.onclick = () => { close(); openMCP(); };
         const setup = box.querySelector('[data-ai-setup]');
         if (setup) setup.onclick = () => { close(); openSettings('ai'); };
         chat.querySelectorAll('[data-apply]').forEach((b) => b.onclick = async () => {
@@ -1740,8 +1763,8 @@
     return aiHistory.map((m, i) => m.role === 'user'
       ? `<div class="msg user"><div class="avatar">你</div><div><div class="bubble">${esc(m.text)}</div></div></div>`
       : `<div class="msg bot"><div class="avatar">AI</div><div><div class="bubble">${esc(m.text)}</div>
-          ${m.patch ? `<div class="patch-card"><div class="pc-head"><svg><use href="#i-code"/></svg>将写入 ${m.patch.rgl.split('\n').length} 行剧本</div>
-            <pre>${esc(MW.CommandZh.showScript(m.patch.rgl.split('\n').slice(0, 8).join('\n')))}${m.patch.rgl.split('\n').length > 8 ? '\n…' : ''}</pre>
+          ${m.patch ? `<div class="patch-card"><div class="pc-head"><svg><use href="#i-code"/></svg>${m.patch.editCount ? `${m.patch.editCount} 处改动` : `将写入 ${m.patch.rgl.split('\n').length} 行剧本`}</div>
+            <pre>${esc(m.patch.diff || MW.CommandZh.showScript(m.patch.rgl.split('\n').slice(0, 8).join('\n')))}${!m.patch.diff && m.patch.rgl.split('\n').length > 8 ? '\n…' : ''}</pre>
             <div class="pc-actions"><button class="btn small ghost" data-apply="${i}">应用</button></div></div>` : ''}
           ${m.actions && m.actions.length ? `<div class="meta">${m.actions.map((a) => esc(a)).join(' · ')}</div>` : ''}</div></div>`).join('');
   }

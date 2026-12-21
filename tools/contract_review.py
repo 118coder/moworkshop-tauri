@@ -505,15 +505,20 @@ server_lib = read(ROOT / "crates" / "server" / "src" / "lib.rs")
 routes_perf_js = read(ROOT / "crates" / "server" / "src" / "infra" / "http" / "routes_perf.rs")
 get_rs = read(ROOT / "crates" / "server" / "src" / "infra" / "http" / "get.rs")
 mcp_rs = read(ROOT / "crates" / "server" / "src" / "mcp.rs")
-ok("本机工程单文件 .emprojects：v2 魔数+gzip 容器、共享工程区、头部快读与旧明文兼容",
+emproj_v3 = read(ROOT / "crates" / "server" / "src" / "emproject_v3.rs")
+ok("本机工程单文件 .emprojects：v3 魔数+CRC32+gzip 容器、便携清单、有界头部快读与 v2/v1 兼容",
    all(x in server_lib for x in ('const EMPROJECT_EXT: &str = "emprojects";', "fn emproject_path(",
                                  "fn project_source_path(", "fn emproject_bytes(", "fn parse_project_text(",
-                                 "const EMPROJECT_MAGIC: &[u8] = b\"EMPROJ2\\n\";",
+                                 "const EMPROJECT_MAGIC: &[u8] = emproject_v3::MAGIC_V3;",
                                  "fn emproject_shared(", "fn encode_emproject_container(",
                                  "fn decode_emproject_container(", "fn emproject_header(",
-                                 '"format": "emprojects"', '"version": 2', '"encoding": "gzip"',
-                                 "flate2::write::GzEncoder", "fn create_project(",
+                                 '"format": "emprojects"', '"version": 3', '"encoding": "gzip"',
+                                 '"assetManifest": manifest', "fn create_project(",
                                  "emprojects_save_load_list_delete_and_legacy_fallback"))
+   and all(x in emproj_v3 for x in ('b"EMPROJ3\\n"', 'b"EMPROJ2\\n"', "fn crc32(", "fn encode_v3(",
+                                    "fn decode_container(", "fn read_header_file(",
+                                    "fn fast_fingerprint(", "fn build_asset_manifest<",
+                                    "fn auto_resolve_bundle(", "MAX_UNCOMPRESSED_BYTES"))
    and 'flate2 = { version = "1", default-features = false, features = ["rust_backend"] }' in read(ROOT / "crates" / "server" / "Cargo.toml")
    and "flate2" in read(ROOT / "Cargo.lock")
    and all(x in routes_perf_js for x in ("let from_origin = origin_root.as_ref() == Some(&root);",
@@ -613,21 +618,24 @@ ok("PR 工程 XML 可勾选导出轨道：内核过滤、API/MCP/CLI 与导出�
 
 # ---- 契约 23：完整多集工程 .emprojects（旧 .rgpj 保存为一个完整工程，不覆盖原稿） ----
 routes_perf_rs = read(ROOT / "crates" / "server" / "src" / "infra" / "http" / "routes_perf.rs")
-ok("完整多集 .emprojects v2：全剧共享 project 区（素材/角色只存一份）+ 每集 rgl/overrides + gzip 容器",
+ok("完整多集 .emprojects v3：全剧共享 project 区 + 每集 rgl/overrides + assetManifest 便携清单 + CRC32/gzip 容器",
    all(x in server_lib for x in ("struct ProjectBundle", "fn parse_project_bundle",
                                  "fn emproject_bundle_bytes", "fn save_project_bundle",
                                  "fn load_project_bundle", "fn update_project_bundle_episodes",
                                  "fn write_emproject_atomic", "fn v2_episode_doc",
                                  '"project": emproject_shared(&normalized)', '"docs": Value::Object(ep_docs)',
                                  'json!({ "rgl": d.rgl, "overrides": d.overrides })', '"episodes": order',
-                                 '"encoding": "gzip"'))
+                                 '"encoding": "gzip"', '"assetManifest": manifest', '"portable": true'))
    and all(x in server_lib for x in ('"hasScript": has_script', '"episodeCount": order.len()'))
-   and all(x in routes_perf_rs for x in ("bundle_mode", '"originPath"', "save_project_bundle(",
+   and all(x in routes_perf_rs for x in ("bundle_mode", '"originPath"', "save_project_bundle_with_manifest(",
                                          "/api/project/episodes", "update_project_bundle_episodes("))
    and all(x in get_rs for x in ("load_project_bundle(&app.projects, &name, wanted_episode.as_deref())",
                                  '"episodes": bundle.episodes', '"bundle": !bundle.docs.is_empty()'))
    and all(x in core for x in ("localBundle: null", "MW.currentEpisode =", "extra.originPath",
                                "S.localBundle=", "projectEpisodes:"))
+   and all(x in server_lib for x in ("emproject_v3_crc32_corruption_v2_compat_and_zip_bomb_guard",
+                                     "emproject_v3_portable_auto_relink_across_tiers_and_fingerprint",
+                                     "emproject_v3_disambiguates_duplicate_basename_and_large_fingerprint"))
    and "test_complete_emprojects_bundle" in test_fixes
    and "test_emprojects_shared_assets_and_compression" in test_fixes
    and "完整工程 .emprojects" in test_fixes)
@@ -1127,9 +1135,11 @@ ok("鼠标中键拖动：窗口捕获阶段拦下 mousedown/auxclick 默认行�
    and "bindMiddleButtonGuard();" in main_js
    and all(x in read(JS / "timeline.js") for x in ("scrollEl.classList.add('is-panning')", "scrollEl.scrollLeft=pan.l+pan.x-e.clientX", "const endPan=()=>"))
    and "test_middle_button" in test_round10)
-ok("眨眼回神：柔边眼睑（贝塞尔曲线 + blur 滤镜 + 合拢暗幕过渡），幕布 cue 带 soft 柔边参数",
-   all(x in read(JS / "stage.js") for x in ("const e = ease(c), color = cur.color", "g.filter = `blur(${soft.toFixed(1)}px)`", "drawLid(true, H * .56 * e", "drawLid(false, H * .50 * e", "const veil = clamp((e - .84) / .16, 0, 1);"))
+ok("眨眼回神：柔边眼睑（贝塞尔曲线 + blur 滤镜 + 合拢暗幕过渡），幕布 cue 带 soft 柔边参数且往返结束后不黑屏",
+   all(x in read(JS / "stage.js") for x in ("const e = ease('inout', c), color = cur.color", "g.filter = `blur(${soft.toFixed(1)}px)`", "drawLid(true, H * .56 * e", "drawLid(false, H * .50 * e", "const veil = clamp((e - .84) / .16, 0, 1);"))
    and "soft = num(c.params.soft, soft)" in read(JS / "stage.js")
+   and "color = c.params.color || color;" in read(JS / "stage.js")
+   and "scene.curtain.closed = false;" in read(RS / "features" / "perf" / "apply.rs")
    and 'p("soft", "柔边（像素）"' in read(RS / "features" / "perf" / "catalog_build.rs")
    and "test_blink_soft" in test_round10)
 ok("文字「混合选项」：字体下方下拉框 + 多重描边（外→内绘制）+ 投影 / 外发光 / 混合模式与不透明度",

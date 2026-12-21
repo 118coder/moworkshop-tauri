@@ -27,7 +27,7 @@ button,input,textarea,select{font-family:inherit}button{letter-spacing:normal}
 #app :is(.input,.select,.textarea):not(:focus),#modalRoot :is(.input,.select,.textarea):not(:focus),#composer :is(input,select):not(:focus,[type=range],[type=checkbox]){background-color:var(--bg-sunken);border-color:var(--line-2);color:var(--fg-1)}
 #app :is(#library,#scriptDock,#timelineWrap,#inspector,#avgBlocks,#avgTree,#avgInspector,#cmLibrary,#cmControls,.cm-bottom,.en-left,.en-right,.en-center):focus-within{outline:1px solid var(--cut-ring);outline-offset:-1px}
 /* 普通模式不碰网格、编辑器镜像或字号设置。 */
-:root[data-theme] body[data-mode=normal] #echoNormal{--echo-paper:var(--bg-sunken);--echo-white:var(--bg-surface);--echo-text:var(--fg-1);--echo-muted:var(--line-1);--echo-orange:var(--accent-soft);--echo-blue:var(--accent-ink);--echo-tab:var(--cut-bar);--echo-code:#1a1c20;--echo-pink:var(--kind-music);--fg-2:inherit}
+:root[data-theme] body[data-mode=normal] #echoNormal{--echo-paper:var(--bg-sunken);--echo-white:var(--bg-surface);--echo-text:var(--fg-1);--echo-muted:var(--line-1);--echo-orange:var(--accent-soft);--echo-blue:var(--pr-accent-ink);--echo-tab:var(--cut-bar);--echo-code:#1a1c20;--echo-pink:var(--kind-music);--accent:var(--pr-accent);--accent-ink:var(--pr-accent-ink);--fg-2:inherit}
 #echoNormal .en-banner{background:var(--cut-bar);border-bottom:1px solid var(--line-1)}#echoNormal .en-banner:before,#echoNormal .en-banner:after{display:none}
 #echoNormal .bn-name,#echoNormal .bn-sub{color:var(--fg-1);max-width:calc(100% - 28px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:none}
 #echoNormal .bn-sub{color:var(--fg-3)}#echoNormal .en-banner .bn-art{opacity:.15}

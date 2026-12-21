@@ -57,10 +57,15 @@ def verify(tmp):
     assert rows[7]['_meta']['code']=='E_CONFLICT' and rows[5]['structuredContent']['ok']
     assert rows[4]['structuredContent']['timeline']['segments'][0]['frames']>=int(secs*30)
     assert json.loads(cli('call','get_script','--project',tmp/'库'/'配音副本.emprojects'))['text']==out
+    import zlib
     raw=(tmp/'库'/'配音副本.emprojects').read_bytes()
-    assert raw.startswith(b'EMPROJ2\n')
-    n=struct.unpack('<I',raw[8:12])[0]
-    assert json.loads(gzip.decompress(raw[12+n:]).decode('utf8'))['doc']['rgl']==out
+    assert raw.startswith(b'EMPROJ3\n')
+    flags,hlen,hcrc,pcrc,rlen=struct.unpack('<IIIIQ',raw[8:32])
+    hdr=raw[32:32+hlen];body=raw[32+hlen:]
+    assert (zlib.crc32(hdr)&0xffffffff)==hcrc and (zlib.crc32(body)&0xffffffff)==pcrc
+    data_raw=gzip.decompress(body) if (flags&1) else body
+    assert len(data_raw)==rlen
+    assert json.loads(data_raw.decode('utf8'))['doc']['rgl']==out
     assert not (tmp/'库'/'配音副本').exists(), '单文件工程不应再生成同名文件夹'
     assert json.loads(source.read_bytes()) == doc
     print('Windows',voice['language'],'real voice, specified speech, timing, effects, CRLF, save/reopen, duplicate, unknown voice, conflict and quiet guards: OK')

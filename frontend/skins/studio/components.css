@@ -150,7 +150,7 @@ body[data-mode=pro] .stage-topbar .stage-badge :is(span,b){color:var(--pr-stage-
 #tlJump,#cmClock,.frame-tag,#badgeTime{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
 
 /* ---------- 普通模式：把旧回声工作台压进同一套 Adobe 层次 ---------- */
-:root[data-theme] body[data-mode=normal] #echoNormal{--echo-paper:var(--bg-sunken);--echo-white:var(--bg-surface);--echo-text:var(--fg-1);--echo-muted:var(--line-1);--echo-orange:var(--accent-soft);--echo-blue:var(--accent-ink);--echo-tab:var(--pr-panel-head);--echo-code:var(--pr-stage);--echo-pink:var(--kind-music);--fg-2:var(--fg-2);background:var(--bg-app)}
+:root[data-theme] body[data-mode=normal] #echoNormal{--echo-paper:var(--bg-sunken);--echo-white:var(--bg-surface);--echo-text:var(--fg-1);--echo-muted:var(--line-1);--echo-orange:var(--accent-soft);--echo-blue:var(--pr-accent-ink);--echo-tab:var(--pr-panel-head);--echo-code:var(--pr-stage);--echo-pink:var(--kind-music);--accent:var(--pr-accent);--accent-ink:var(--pr-accent-ink);--fg-2:var(--fg-2);background:var(--bg-app)}
 #echoNormal .en-left,#echoNormal .en-right{background:var(--bg-surface)}
 #echoNormal .en-center{background:var(--bg-sunken)}
 #echoNormal .en-center.full{background:var(--bg-sunken)}

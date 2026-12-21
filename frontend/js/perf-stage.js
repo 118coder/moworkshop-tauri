@@ -33,6 +33,7 @@
   P.place = ['auto', 'before', 'after'].includes(pref('place', 'auto')) ? pref('place', 'auto') : 'auto';
   P.loop = onOff('loop', true);
   P.restore = onOff('restore', false);
+  P.overlay = onOff('overlay', false);
 
   let CAT = null;                 // 内核给的目录：{ groups, effects, commands, items }
   const byId = new Map();
@@ -95,14 +96,19 @@
     if (CAT) return CAT;
     const r = await MW.api.perfCatalog();
     MW.CommandZh.install(r);
-    CAT = { groups: r.groups || [], effects: r.effects || [], commands: r.commands || [], items: (r.items || []).filter(i=>i.kind!=='template') };
+    const allItems = r.items || [];
+    CAT = { groups: r.groups || [], effects: r.effects || [], commands: r.commands || [], items: allItems.filter(i=>i.kind!=='template'), templates: allItems.filter(i=>i.kind==='template') };
     byId.clear();
     CAT.effects.forEach((e) => byId.set(e.id, e));
     return CAT;
   }
   async function refreshItems() {
     if (!CAT) return;
-    try { CAT.items = ((await MW.api.perfCatalog()).items || []).filter(i=>i.kind!=='template'); } catch (e) {}
+    try {
+      const allItems = (await MW.api.perfCatalog()).items || [];
+      CAT.items = allItems.filter(i=>i.kind!=='template');
+      CAT.templates = allItems.filter(i=>i.kind==='template');
+    } catch (e) {}
   }
 
   /* ---------------- 锚点：效果插在哪句台词旁边 ---------------- */
@@ -161,6 +167,13 @@
     const st = MW.stmtOfLine(P.anchor);
     const placedAfter = P.place === 'after' || (P.place === 'auto' && infos.some((x) => x && x.advance));
     const prev = st ? stateBefore(placedAfter ? st.end - 1 : st.start - 1) : {};
+    // 并行叠加模式：为占时单行效果自动前置 <at>:time=(0,frames)，让它落在并行覆盖轨上，不推挤后续对白与音频
+    const finalTexts = P.overlay ? texts.map((text, i) => {
+      const inf = infos[i];
+      if (!inf || !inf.advance || /^\s*<at>/i.test(text) || /^<fx:trans\./i.test(text)) return text;
+      const dur = Math.max(1, Number(inf.frames) || 24);
+      return `<at>:time=(0,${dur})${text}`;
+    }) : texts;
     const rows = [], tail = [];
     let tailAt = [];
     try {
@@ -171,21 +184,21 @@
         if (stack) {
           // 叠加：接在上一条试用后面；但如果这次的效果要占时间，而上一条在台词前面，就放到台词后面
           const last = kept[kept.length - 1].line - olds.filter((n) => n < kept[kept.length - 1].line).length;
-          idx = clamp(infos.some((x) => x && x.advance) && last < anchor ? anchor : last, 0, a.length);
-        } else idx = autoIndex(a, anchor, infos);
+          idx = clamp(infos.some((x) => x && x.advance) && !P.overlay && last < anchor ? anchor : last, 0, a.length);
+        } else idx = autoIndex(a, anchor, P.overlay ? infos.map((x) => (x ? Object.assign({}, x, { advance: false }) : x)) : infos);
         first = idx + 1;
         // 紧跟演出的复位行（end）和放到这一句末尾的复位行（persist）
         const endRows = [], tailRows = [];
         if (P.restore) {
           const before = a[idx - 1] || '';
-          texts.forEach((text, i) => {
+          finalTexts.forEach((text, i) => {
             const plan = Restore.plan(infos[i], text, before, prev);
             if (!plan) return;
             for (const line of plan.lines) (plan.when === 'end' ? endRows : tailRows).push({ text: line, effect: i, restore: true, plan });
           });
         }
         rows.length = 0; tail.length = 0;
-        texts.forEach((text, i) => {
+        finalTexts.forEach((text, i) => {
           rows.push({ text, info: infos[i], effect: i, restore: false, prev });
           rows.push(...endRows.filter((x) => x.effect === i));
         });
@@ -533,8 +546,9 @@
     // 结尾还原：只给结束后会在画面上留下东西的演出（镜头 / 滤镜 / 粒子 / 合上的幕布 / 背景视频）；闪白、跳动这类自己会退场的不显示
     const canRestore = mine && !c.restore && !!c.id && !!Restore.supports(c.id);
     const restoreOn = !!(c.restores && c.restores.length);
-    const restoreHTML = canRestore ? `<div class="pf-sec pf-restore"><div class="pf-sec-title">演完之后</div>
-        <div class="toggle-row"><div class="tr-text"><div class="t">结尾还原</div><div class="d">${esc(restoreHint(c.id))}</div></div><div class="toggle ${restoreOn ? 'on' : ''}" role="switch" tabindex="0" aria-checked="${restoreOn}" aria-label="结尾还原" data-pf-restore></div></div></div>` : '';
+    const restoreHTML = `<div class="pf-sec pf-restore"><div class="pf-sec-title">时间轴与演完之后</div>
+        <div class="toggle-row"><div class="tr-text"><div class="t">并行叠加（不推挤时间轴）</div><div class="d">插入时自动加 &lt;at&gt; 并行时间，不推后后面的台词与配音</div></div><div class="toggle ${P.overlay ? 'on' : ''}" role="switch" tabindex="0" aria-checked="${P.overlay}" aria-label="并行叠加不推挤时间轴" data-pf-overlay></div></div>
+        ${canRestore ? `<div class="toggle-row"><div class="tr-text"><div class="t">结尾还原</div><div class="d">${esc(restoreHint(c.id))}</div></div><div class="toggle ${restoreOn ? 'on' : ''}" role="switch" tabindex="0" aria-checked="${restoreOn}" aria-label="结尾还原" data-pf-restore></div></div>` : ''}</div>`;
     paramEl.innerHTML = `<div class="pf-head"><b>参数</b><span class="sp"></span><span class="badge soft">${P.edit ? `改第 ${c.line} 行` : `试用中 · 第 ${c.line} 行`}</span></div>
       <div class="pf-body">
         <div class="pf-doc"><b>${esc(c.name || (def ? def.name : '演出指令'))}</b>${def && def.doc ? `<span>${esc(MW.CommandZh.help(def.doc))}</span>` : ''}</div>
@@ -550,6 +564,7 @@
           <button class="btn small ghost" data-pf-act="trial-undo" title="去掉最后加的一条">撤销上一条</button>
           <button class="btn small ghost" data-pf-act="trial-clear" title="把这次试的全部去掉">清空试用</button>` : `<button class="btn small" data-pf-act="edit-done">改好了</button><button class="btn small ghost" data-pf-act="edit-del">删掉这行</button>`}
           <button class="btn small ghost" data-pf-act="save-preset" ${def ? '' : 'disabled'}>存为预设</button>
+          <button class="btn small ghost" data-pf-act="to-container" ${def ? '' : 'disabled'} title="把当前效果包装为带滑块和封闭作用域的可调演出容器">转为可调容器</button>
           <button class="btn small ghost" data-pf-act="save-command" ${P.trial.length ? '' : 'disabled'}>存为指令</button>
           <button class="btn small ghost" data-pf-act="copy-lines">复制指令</button>
         </div>
@@ -630,8 +645,23 @@
   }
 
   /* ---------------- 左栏：效果库 ---------------- */
+  function presetParamHint(item) {
+    const p = (item && item.params) || {};
+    const parts = [];
+    if (p.amount != null && p.amount !== '') parts.push(`强度${p.amount}`);
+    if (p.strength != null && p.strength !== '') parts.push(`幅${p.strength}`);
+    if (p.dir) parts.push(String(p.dir));
+    if (p.size != null && p.size !== '') parts.push(`${p.size}px`);
+    if (p.y != null && p.y !== '') parts.push(`y=${p.y}`);
+    const d = p.dur ?? p.frames;
+    if (d != null && d !== '' && Number(d) > 0) parts.push(`${d}帧`);
+    return parts.join(' · ');
+  }
+  function templateRows() {
+    return (CAT.templates || []).map((t) => ({ kind: 'template', id: t.id, name: t.name, doc: t.doc || '多层演出容器模板', builtIn: !!t.builtIn, group: 'preset' }));
+  }
   function presetRows() {
-    return CAT.items.filter((i) => i.kind !== 'command').map((i) => ({ kind: 'preset', id: i.id, name: i.name, doc: i.doc || (byId.get(i.effectId) || {}).name || '', builtIn: !!i.builtIn, group: (byId.get(i.effectId) || {}).group || '' }));
+    return CAT.items.filter((i) => i.kind !== 'command').map((i) => ({ kind: 'preset', id: i.id, name: i.name, doc: presetParamHint(i) || i.doc || (byId.get(i.effectId) || {}).name || '', builtIn: !!i.builtIn, group: (byId.get(i.effectId) || {}).group || '' }));
   }
   // 每个效果栏目后面带上基于这一类效果的预设：内置的排前面（带「内置」标），自己存的跟在后面
   function presetsOf(group) {
@@ -643,9 +673,9 @@
     const cmds = () => CAT.commands.map((c) => ({ kind: 'cmd', id: c.id, name: c.name, doc: c.doc, category: c.category, n: c.lines.length }))
       .concat(CAT.items.filter((i) => i.kind === 'command').map((i) => ({ kind: 'command', id: i.id, name: i.name, doc: (i.lines || []).map(MW.CommandZh.show).join('  '), n: (i.lines || []).length })));
     // 预设行按所属效果归栏目（presetsOf 在左栏计数和列表里共用）
-    const presets = () => presetRows();
+    const presets = () => presetRows().concat(templateRows());
     const fxs = (list) => list.map((e) => ({ kind: 'fx', id: e.id, name: e.name, doc: e.doc, group: e.group, frames: e.frames, advance: e.advance, timing: e.timing }));
-    if (q) return fxs(CAT.effects.filter(hit)).concat(cmds().filter(hit)).concat(presetRows().filter(hit));
+    if (q) return fxs(CAT.effects.filter(hit)).concat(cmds().filter(hit)).concat(presetRows().filter(hit)).concat(templateRows().filter(hit));
     if (P.group === 'cmd') return cmds();
     if (P.group === 'preset') return presets();
     return fxs(CAT.effects.filter((e) => e.group === P.group)).concat(presetsOf(P.group));
@@ -655,7 +685,8 @@
     if (!list.length) return '<div class="pf-empty">没有匹配的内容。</div>';
     const picked = new Set(P.trial.filter((t) => t.id).map((t) => t.id));
     return list.map((r) => {
-      const meta = r.kind !== 'fx' ? (r.n ? `${r.n} 行` : (r.builtIn ? '内置预设' : '预设'))
+      const meta = r.kind === 'template' ? '模板'
+        : r.kind !== 'fx' ? (r.n ? `${r.n} 行` : (r.builtIn ? '内置预设' : '预设'))
         : r.timing === 'instant' ? '即时'
           : r.advance ? '占时'
             : r.timing === 'persist' ? '常驻' : '叠加';
@@ -680,8 +711,9 @@
       : '在参数面板里点「存为预设」，调好的效果就会出现在这里。'}</div>`;
     return items.map((i) => {
       const kind = i.kind === 'command' ? 'command' : 'preset';
+      const ph = kind === 'command' ? '' : presetParamHint(i);
       const sub = kind === 'command' ? `${(i.lines || []).length} 行指令`
-        : (i.builtIn ? '内置 · ' : '') + ((byId.get(i.effectId) || {}).name || '预设');
+        : [(i.builtIn ? '内置' : ''), ((byId.get(i.effectId) || {}).name || '预设'), ph].filter(Boolean).join(' · ');
       const manage = i.builtIn ? '' : `<button class="icon-btn" data-pf-share="${esc(i.id)}" data-tip="分享码" aria-label="分享码">${svgIn('command')}</button>
       <button class="icon-btn" data-pf-del="${esc(i.id)}" data-tip="删除" aria-label="删除">${svgIn('trash')}</button>`;
       return `<div class="pf-saved${i.builtIn ? ' builtin' : ''}" data-builtin="${i.builtIn ? '1' : '0'}">
@@ -695,7 +727,7 @@
     return `<div class="pf-head pf-lib-tabs" role="tablist" aria-label="演出台栏目">
       <button class="pf-ltab pf-ltab-compose" data-pf-act="compose">模板制作</button>
       ${tab('effects', '单句效果', CAT.effects.length)}
-      ${tab('presets', '我的预设', s.presets.length)}
+      ${tab('presets', '预设库', s.presets.length)}
       ${tab('commands', '我的指令', s.cmds.length)}
     </div>`;
   }
@@ -707,10 +739,10 @@
   function renderLib() {
     if (!libEl || !CAT) return;
     const count = (g) => (g === 'cmd' ? CAT.commands.length + CAT.items.filter((i) => i.kind === 'command').length
-      : g === 'preset' ? CAT.items.filter((i) => i.kind !== 'command').length : CAT.effects.filter((e) => e.group === g).length + presetsOf(g).length);
+      : g === 'preset' ? CAT.items.filter((i) => i.kind !== 'command').length + (CAT.templates || []).length : CAT.effects.filter((e) => e.group === g).length + presetsOf(g).length);
     const groups = [{ id: 'cmd', name: GNAME.cmd, doc: '几行搭配好的现成写法' }, { id: 'preset', name: GNAME.preset, doc: '内置与自存的效果预设' }].concat(CAT.groups);
     const savedTab = P.libTab === 'presets' || P.libTab === 'commands';
-    const placeholder = P.libTab === 'commands' ? '搜我的指令…' : P.libTab === 'presets' ? '搜我的预设…' : '搜效果、指令…';
+    const placeholder = P.libTab === 'commands' ? '搜我的指令…' : P.libTab === 'presets' ? '搜内置或我的预设…' : '搜效果、指令…';
     const middle = savedTab
       ? `<div class="pf-saved-actions"><button class="btn small ghost" data-pf-act="import">${svgIn('import')}导入分享码</button><button class="btn small ghost" data-pf-act="export-all" ${CAT.items.some((i) => !i.builtIn) ? '' : 'disabled'}>${svgIn('external')}导出全部</button></div>`
       : `<div class="pf-groups" role="tablist" aria-label="效果分类">${groups.map((g) => `<button class="pf-group${P.group === g.id && !P.q.trim() ? ' active' : ''}" role="tab" aria-selected="${P.group === g.id && !P.q.trim()}" data-pf-group="${g.id}" title="${esc(g.doc || '')}">
@@ -731,6 +763,11 @@
     if (!CAT || !S.doc) return;
     const render = async (def, params) => { try { return (await MW.api.perfRender(def.id, params)).line; } catch (e) { MW.toast(e.message, 'warn'); return null; } };
     let lines = null, name = '';
+    if (kind === 'template') {
+      const tpl = (CAT.templates || []).find((t) => t.id === id);
+      if (tpl && MW.Composer?.openTemplate) return MW.Composer.openTemplate(tpl);
+      return;
+    }
     if (kind === 'fx') {
       const def = byId.get(id);
       if (!def) return;
@@ -1217,6 +1254,7 @@
     paramEl.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && e.target.id === 'pfRaw') { e.preventDefault(); trackEdit(onRaw()); }
       // 开关用键盘也能切：空格 / 回车落在开关上时归开关，不触发播放
+      if ((e.key === ' ' || e.key === 'Enter') && e.target.closest('[data-pf-overlay]')) { e.preventDefault(); e.stopPropagation(); P.overlay = !P.overlay; savePref('overlay', P.overlay ? '1' : '0'); renderParams(); }
       if ((e.key === ' ' || e.key === 'Enter') && e.target.closest('[data-pf-restore]')) { e.preventDefault(); e.stopPropagation(); toggleRestore(); }
     });
     MW.on('command-language', renderAll);
@@ -1292,6 +1330,8 @@
       }
       return;
     }
+    const ovl = e.target.closest('[data-pf-overlay]');
+    if (ovl) { P.overlay = !P.overlay; savePref('overlay', P.overlay ? '1' : '0'); renderParams(); return; }
     const rst = e.target.closest('[data-pf-restore]');
     if (rst) { await toggleRestore(); return; }
     const place = e.target.closest('[data-pf-place]');
@@ -1314,6 +1354,14 @@
       case 'edit-del': { const line = P.edit && P.edit.line; if (line) { P.edit = null; await removeLines([line], '删除演出', true); } break; }
       case 'compose': MW.Composer.enter();break;
       case 'save-preset': await saveItem('preset'); break;
+      case 'to-container': {
+        const c = cur();
+        const def = c && c.id ? byId.get(c.id) : null;
+        if (def && MW.Composer?.openPresetContainer) {
+          await MW.Composer.openPresetContainer({ id: def.id, name: c.name || def.name, def, params: c.params || {} });
+        }
+        break;
+      }
       case 'save-command': await saveItem('command'); break;
       case 'copy-lines': { const c = cur(); if (c) copyText(MW.CommandZh.showScript(P.trial.includes(c) ? P.trial.slice().sort((x, y) => x.line - y.line).map((t) => t.text).join('\n') : c.text)); break; }
       case 'import': importDialog(); break;

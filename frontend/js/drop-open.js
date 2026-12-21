@@ -153,7 +153,11 @@
       if (!r) return;
       const openedTitle = (r.doc && r.doc.meta && r.doc.meta.name) || title;
       MW.Home?.remember?.({ name: r.name || openedTitle, title: openedTitle, episode: r.episode || '' });
-      MW.toast(`已打开${kindName}「${openedTitle}」`, 'ok');
+      const pt = r.portability;
+      const healed = pt && pt.autoRelinked > 0
+        ? `（已自动找回 ${pt.autoRelinked} 个素材${pt.relinkedByFingerprint > 0 ? `，其中 ${pt.relinkedByFingerprint} 个按内容指纹识别` : ''}）`
+        : (pt && pt.missing > 0 ? `（仍有 ${pt.missing} 个素材待定位）` : '');
+      MW.toast(`已打开${kindName}「${openedTitle}」${healed}`, pt && pt.missing > 0 ? 'warn' : 'ok');
     } catch (e) {
       hideOverlay();
       MW.toast('打开失败：' + (e && e.message ? e.message : e), 'err');

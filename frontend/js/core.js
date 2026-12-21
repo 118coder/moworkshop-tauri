@@ -1405,7 +1405,12 @@
     try {
       if(!await MW.confirmReplace())return;
       const r=await MW.replaceProject(()=>API.load(name));
-      if(r){MW.Home?.remember({name,title:r.doc.meta.name||name});MW.toast(`已打开「${r.doc.meta.name || name}」`);}
+      if(r){
+        MW.Home?.remember({name,title:r.doc.meta.name||name});
+        const pt=r.portability;
+        const healed=pt&&pt.autoRelinked>0?`（已自动找回 ${pt.autoRelinked} 个素材${pt.relinkedByFingerprint>0?`，其中 ${pt.relinkedByFingerprint} 个按内容指纹识别`:''}）`:(pt&&pt.missing>0?`（仍有 ${pt.missing} 个素材待定位）`:'');
+        MW.toast(`已打开「${r.doc.meta.name || name}」${healed}`,pt&&pt.missing>0?'warn':'ok');
+      }
     } catch (e) { MW.toast('打开失败：' + e.message, 'err'); }
   };
   MW.autosave = debounce(() => {

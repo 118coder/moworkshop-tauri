@@ -382,7 +382,7 @@
     $('#undoBtn').onclick = () => MW.Composer?.active ? MW.Composer.undo() : MW.undo();
     $('#redoBtn').onclick = () => MW.Composer?.active ? MW.Composer.redo() : MW.redo();
     $('#aiBtn').onclick = () => MW.Dialogs.openAI();
-    $('#mcpBtn').onclick = () => MW.Dialogs.openMCP();
+    $('#mcpBtn').onclick = () => MW.Dialogs.openAI();
     $('#settingsBtn').onclick = () => MW.Dialogs.openSettings();
     $('#exportBtn').onclick = () => MW.Dialogs.openExport();
     $('#importBtn').onclick = () => MW.S.ui.libTab==='video' ? $('#libBody [data-upload]')?.click() : MW.Dialogs.openImport();

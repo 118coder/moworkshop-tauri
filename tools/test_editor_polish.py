@@ -109,6 +109,7 @@ def test(page, url, mock_ai):
 
     # ---- 专业模式与 AVG 类型标签同色 ----
     def badges(mode):
+        page.mouse.move(0, 0)
         page.evaluate("m=>MW.setMode(m)", mode)
         page.wait_for_function("m=>MW.S.mode===m", arg=mode)
         page.wait_for_timeout(350)
