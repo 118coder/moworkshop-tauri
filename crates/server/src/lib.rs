@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+mod asset_files;
 mod audio_ops;
 mod characters;
 mod dialog;
@@ -328,7 +329,7 @@ fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()> {
         };
         if (matches!(
             raw_path.split('?').next(),
-            Some("/api/movie" | "/api/media/relink" | "/api/dialog/pick" | "/api/audio/convert" | "/api/ai/models" | "/api/ai/chat" | "/api/perf/rename-video" | "/api/perf/delete-video" | "/api/perf/video-key" | "/api/fs/list" | "/api/fs/preview")
+            Some("/api/movie" | "/api/media/relink" | "/api/dialog/pick" | "/api/audio/convert" | "/api/ai/models" | "/api/ai/chat" | "/api/perf/rename-video" | "/api/perf/delete-video" | "/api/perf/video-key" | "/api/media/file-rename" | "/api/media/file-delete" | "/api/fs/list" | "/api/fs/preview")
         ) || (matches!(
             v["params"]["name"].as_str(),
             Some(

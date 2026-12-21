@@ -187,6 +187,46 @@
     font-family: var(--font-mono);
   }
 
+  /* 本句声音：卡片头下面一行，列出音效 / 配音的名称和时长（最多 3 条，其余折成 +N） */
+  .mw-card .srow-sounds {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 3px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .mw-card .tag.srow-snd {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    max-width: 48%;
+    color: var(--fg-2);
+    font-family: var(--font-ui);
+  }
+  .mw-card .srow-snd svg {
+    flex: 0 0 auto;
+    width: 11px;
+    height: 11px;
+    color: var(--accent-ink);
+  }
+  .mw-card .srow-snd.is-voice svg { color: var(--kind-sfx); }
+  .mw-card .srow-snd b {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: var(--fw-medium);
+  }
+  .mw-card .srow-snd .dur {
+    flex: 0 0 auto;
+    font-style: normal;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-3);
+  }
+  .mw-card .srow-snd.is-more { flex: 0 0 auto; font-family: var(--font-mono); }
+
   /* 卡片左侧分类小图标（专业模式 / AVG 共用） */
   .mw-card .cmd-icon,
   .mw-card .mw-card-icon {

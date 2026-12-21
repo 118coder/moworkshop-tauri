@@ -8,15 +8,36 @@ use super::*;
 /// 注释在 parse 阶段已被识别为 Comment，text 是去掉 `#` 后的内容。
 /// - `# mw-track:2 mute=1 lock=0`
 /// - `# mw-pos:3 dist=near pos=cright`
-fn read_editor_marks(
-    project: &Project,
-) -> (
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok();
+            if let Some(v) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+type EditorMarks = (
     std::collections::BTreeSet<u32>,
     std::collections::BTreeMap<u32, (String, String)>,
-) {
+    Vec<crate::model::CustomTrack>,
+);
+
+fn read_editor_marks(project: &Project) -> EditorMarks {
     use std::collections::{BTreeMap, BTreeSet};
     let mut muted = BTreeSet::new();
     let mut positions = BTreeMap::new();
+    let mut tracks: Vec<crate::model::CustomTrack> = Vec::new();
     for stmt in &project.script {
         let text = match &stmt.kind {
             StatementKind::Comment { text, .. } => text.as_str(),
@@ -29,8 +50,25 @@ fn read_editor_marks(
                 .next()
                 .unwrap_or("");
             if let Ok(track) = n.parse::<u32>() {
-                if rest.split_whitespace().any(|kv| kv == "mute=1") {
-                    muted.insert(track);
+                let mut custom = false;
+                let mut name = String::new();
+                let mut layer = String::new();
+                let mut order = 0i32;
+                for kv in rest.split_whitespace() {
+                    if kv == "mute=1" {
+                        muted.insert(track);
+                    } else if let Some(v) = kv.strip_prefix("custom=") {
+                        custom = v == "1" || v.eq_ignore_ascii_case("true");
+                    } else if let Some(v) = kv.strip_prefix("name=") {
+                        name = percent_decode(v.trim_matches(','));
+                    } else if let Some(v) = kv.strip_prefix("layer=") {
+                        layer = v.trim_matches(',').to_string();
+                    } else if let Some(v) = kv.strip_prefix("order=") {
+                        order = v.trim_matches(',').parse().unwrap_or(0);
+                    }
+                }
+                if custom || !layer.is_empty() {
+                    tracks.push(crate::model::CustomTrack { track, name, layer, order });
                 }
             }
         } else if let Some(rest) = t.strip_prefix("mw-pos:") {
@@ -55,7 +93,8 @@ fn read_editor_marks(
             }
         }
     }
-    (muted, positions)
+    tracks.sort_by(|a, b| a.order.cmp(&b.order).then(a.track.cmp(&b.track)));
+    (muted, positions, tracks)
 }
 
 /// 语义站位 -> 1920×1080 设计基准的画面坐标 (x, y) 与高度倍率。
@@ -97,7 +136,7 @@ pub(crate) fn plan(project: &Project, script: &[Statement], diag: &mut Diagnosti
     let n = script.len();
     let mut blocks: Vec<Block> = vec![];
     let mut max_track = 0u32;
-    let (muted_tracks, positions) = read_editor_marks(project);
+    let (muted_tracks, positions, custom_tracks) = read_editor_marks(project);
 
     let mut cursor: u64 = 0; // 主线走到哪
     let mut anchor: u64 = 0; // 上一条占时间指令的起点（段外 `<at>` 的基准）
@@ -399,5 +438,6 @@ pub(crate) fn plan(project: &Project, script: &[Statement], diag: &mut Diagnosti
         max_track,
         muted_tracks,
         positions,
+        custom_tracks,
     }
 }

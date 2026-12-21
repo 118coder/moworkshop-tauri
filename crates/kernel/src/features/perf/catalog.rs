@@ -88,6 +88,7 @@ pub fn groups() -> Vec<GroupDef> {
         ("act", "立绘演出", "让立绘跳一下、抖一下"),
         ("text", "文字", "标题和浮动文字"),
         ("video", "视频", "整屏播放、背景视频、画中画"),
+        ("layer", "自定义轨道", "自定义轨道上放的图片和声音"),
         ("audio", "声音", "背景音乐的淡入与淡出"),
         ("flow", "时间与流程", "定时、轨道、演出段"),
     ]
@@ -149,6 +150,7 @@ pub fn is_perf_tag(name: &str) -> bool {
             | "transition"
             | "act"
             | "video"
+            | "layer"
             | "title"
             | "at"
             | "perf"

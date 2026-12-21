@@ -1789,3 +1789,18 @@ body[data-mode="normal"] #echoNormal .en-video-keyplay {
 body[data-mode="normal"] #echoNormal .en-video-keyplay[hidden] { display: none; }
 body[data-mode="normal"] #echoNormal .en-video-keyplay svg { width: 18px; height: 18px; }
 }
+
+@layer components {
+/* 文字混合选项：多重描边 / 投影 / 外发光 / 混合模式 */
+.en-mix-sec { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 6px; padding: 6px; border: 1px solid var(--line-1); border-radius: var(--r-2); background: var(--bg-sunken); }
+.en-mix-title { display: flex; align-items: baseline; gap: 6px; color: var(--fg-1); font-size: var(--fs-2); font-weight: var(--fw-semibold); }
+.en-mix-hint { color: var(--fg-3); font-size: var(--fs-1); font-weight: normal; }
+.en-mix-stroke { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.en-mix-stroke > label { flex: 0 0 44px; }
+.en-mix-color { flex: 0 0 28px; width: 28px; height: 24px; padding: 0; border: 1px solid var(--line-2); border-radius: var(--r-1); background: transparent; cursor: pointer; }
+.en-mix-num { flex: 0 0 52px; width: 52px; min-width: 0; padding: 2px 4px; font-size: var(--fs-1); }
+.en-mix-sel { flex: 0 0 58px; width: 58px; min-width: 0; padding: 2px 4px; font-size: var(--fs-1); }
+.en-mix-stroke .mini { flex: 0 0 auto; padding: 2px 6px; }
+.en-mix-actions { justify-content: flex-start; }
+.en-check { display: flex; align-items: center; gap: 4px; color: var(--fg-2); font-size: var(--fs-2); cursor: pointer; }
+}

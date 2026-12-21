@@ -610,6 +610,24 @@ body[data-mode="pro"] #scriptList .srow.cmd .cmd-line {
 .code-highlight .warnline {
   background: var(--warn-soft);
 }
+/* 「定位剧本位置」高亮的整句：一条横贯的色带先闪一下再留浅底，改源码或切回卡片视图才消失 */
+.code-locate-band {
+  pointer-events: none;
+  background: color-mix(in srgb, var(--info-soft) 55%, var(--bg-surface));
+  box-shadow: inset 3px 0 0 var(--info);
+  animation: mw-locate-band 1.3s var(--ease-out);
+}
+.code-locate-band[hidden] { display: none; }
+@keyframes mw-locate-band {
+  from { background-color: color-mix(in srgb, var(--info) 36%, transparent); }
+}
+.code-highlight .locate {
+  color: var(--fg-1);
+}
+.code-gutter .ln.locate {
+  color: var(--info-ink);
+  font-weight: var(--fw-semibold);
+}
 
 /* ============================================================
    6. 检查器内容
@@ -909,6 +927,41 @@ body[data-focus-insp="1"][data-insp-has-sel="1"] .inspector::after {
   font-size: var(--fs-1);
   color: var(--fg-3);
   line-height: var(--lh);
+}
+
+/* 拖文件进素材库时的提示：能收是强调色，类型不对变红（「音频素材是音频文件夹，不接收图片」） */
+.lib-drop-hint {
+  background: color-mix(in srgb, var(--bg-sunken) 45%, transparent);
+}
+.lib-drop-hint .box {
+  background: var(--bg-surface);
+  color: var(--fg-1);
+  border: 1px solid var(--accent);
+  border-radius: var(--r-4);
+  box-shadow: var(--shadow-2);
+  font-size: var(--fs-2);
+  line-height: var(--lh);
+}
+.lib-drop-hint b {
+  display: block;
+  margin-bottom: 4px;
+  font-size: var(--fs-3);
+  color: var(--accent-ink);
+}
+.lib-drop-hint small {
+  font-size: var(--fs-1);
+  color: var(--fg-3);
+}
+.lib-drop-hint.is-blocked .box {
+  border-color: var(--danger);
+}
+.lib-drop-hint.is-blocked b,
+.lib-drop-hint.is-blocked small {
+  color: var(--danger-ink);
+}
+.lib-tab[data-drop-target],
+.lib-section[data-drop-target] > .lib-section-head {
+  outline-color: var(--accent);
 }
 
 /* 检查器引用卡第二行 */

@@ -51,35 +51,63 @@
         const pick=MW.libPick&&MW.libPick();
         const picked=path=>pick&&pick.kind==='video'&&(pick.path===path||pick.name===videos.find(v=>v.path===path)?.name);
         status.textContent=videos.length?`${videos.length} 个视频 · 点选后可在时间轴片段右键「从素材箱中替换」，点「插入」添加新片段`:'还没有视频，导入后可重复使用。';
-        list.innerHTML=videos.map(v=>`<button draggable="true" class="${picked(v.path)?'selected':''}" title="${MW.esc(v.path)}"><span>${MW.esc(v.name)}</span><b>插入</b></button>`).join('');
+        const loopOf=v=>['loop','pingpong'].includes(v.loop)?v.loop:(v.superkey&&v.superkey.loop)||'none';
+        list.innerHTML=videos.map(v=>`<div class="video-file-row${picked(v.path)?' selected':''}" data-video-row="${MW.esc(v.path)}">
+          <button draggable="true" class="video-file-main${picked(v.path)?' selected':''}" title="${MW.esc(v.path)}"><span>${MW.esc(v.name)}</span><b>插入</b></button>
+          <label class="video-file-mute" title="拖入时间轴后始终静音"><input type="checkbox" data-video-mute ${(v.mute||(v.superkey&&v.superkey.mute))?'checked':''}> 静音</label>
+          <select class="select video-file-loop" data-video-loop title="循环方式">
+            <option value="none" ${loopOf(v)==='none'?'selected':''}>不循环</option>
+            <option value="loop" ${loopOf(v)==='loop'?'selected':''}>从头循环</option>
+            <option value="pingpong" ${loopOf(v)==='pingpong'?'selected':''}>倒退循环</option>
+          </select>
+        </div>`).join('');
+        const savePref=async(row,el)=>{
+          const path=row.dataset.videoRow,v=videos.find(x=>x.path===path);if(!v)return;
+          const mute=!!row.querySelector('[data-video-mute]')?.checked;
+          const loop=row.querySelector('[data-video-loop]')?.value||'none';
+          const prev=v.superkey||{};
+          const superkey={key:prev.key||'none',keycolor:prev.keycolor||'#00b140',tolerance:prev.tolerance??35,softness:prev.softness??12,spill:prev.spill??40,mute,loop};
+          try{
+            const r=await MW.api.videoKeySet(path,superkey);
+            v.superkey=r?.superkey||superkey;v.mute=!!v.superkey.mute;v.loop=v.superkey.loop||'none';
+            if(MW.S&&Array.isArray(MW.S.ui?.normalVideos)){const item=MW.S.ui.normalVideos.find(x=>x.path===path);if(item){item.superkey={...v.superkey};item.mute=v.mute;item.loop=v.loop;}}
+            MW.emit&&MW.emit('video-prefs',{path});
+          }catch(err){MW.toast&&MW.toast('保存视频设置失败：'+(err&&err.message?err.message:err),'err',3600);}
+        };
+        list.querySelectorAll('[data-video-row]').forEach(row=>{
+          row.querySelector('[data-video-mute]')?.addEventListener('change',e=>{e.stopPropagation();savePref(row,e.target);});
+          row.querySelector('[data-video-loop]')?.addEventListener('change',e=>{e.stopPropagation();savePref(row,e.target);});
+        });
+        const rowOf=el=>{const row=el.target.closest('[data-video-row]');return row?videos.find(x=>x.path===row.dataset.videoRow):null;};
         list.ondragstart=e=>{
-          const row=e.target.closest('button');if(!row)return;
-          const v=videos[Array.from(list.children).indexOf(row)];if(!v)return;
+          const row=e.target.closest('.video-file-main');if(!row)return;
+          const v=rowOf(e);if(!v)return;
           const asset={kind:'video',name:v.name,path:v.path};
           if(!writeAssetDrag(e,asset))return;
           dragPick=asset;row.classList.add('is-dragging');
         };
         list.ondragend=e=>{
-          const row=e.target.closest('button');if(row)row.classList.remove('is-dragging');
+          const row=e.target.closest('.video-file-main');if(row)row.classList.remove('is-dragging');
           const asset=dragPick;dragPick=null;if(!asset)return;
           setTimeout(()=>{if(MW.S&&MW.S.ui&&MW.S.ui.dragAsset===asset)MW.S.ui.dragAsset=null;},80);
         };
         list.onclick=e=>{
-          const row=e.target.closest('button');if(!row)return;
-          const v=videos[Array.from(list.children).indexOf(row)];if(!v)return;
+          if(e.target.closest('[data-video-mute],[data-video-loop]'))return;
+          const row=e.target.closest('.video-file-main');if(!row)return;
+          const v=rowOf(e);if(!v)return;
           if(e.target.closest('b')) return MW.Timeline.openAddVideo('video.bg',v.path);
           MW.S.ui.libPick={kind:'video',name:v.name,path:v.path};
-          [...list.children].forEach(x=>x.classList.toggle('selected',x===row));
+          [...list.querySelectorAll('[data-video-row]')].forEach(x=>{const on=x===row.parentElement;x.classList.toggle('selected',on);x.querySelector('.video-file-main')?.classList.toggle('selected',on);});
           status.textContent=`已选中视频「${v.name}」· 右键时间轴片段可替换，双击或点「插入」添加新片段`;
           MW.emit('lib-pick',MW.S.ui.libPick);
         };
         list.ondblclick=e=>{
-          const row=e.target.closest('button');if(!row||e.target.closest('b'))return;
-          const v=videos[Array.from(list.children).indexOf(row)];if(v)MW.Timeline.openAddVideo('video.bg',v.path);
+          const row=e.target.closest('.video-file-main');if(!row||e.target.closest('b'))return;
+          const v=rowOf(e);if(v)MW.Timeline.openAddVideo('video.bg',v.path);
         };
         list.oncontextmenu=e=>{
-          const row=e.target.closest('button');if(!row||!MW.showContext)return;
-          const v=videos[Array.from(list.children).indexOf(row)];if(!v)return;
+          const row=e.target.closest('[data-video-row]');if(!row||!MW.showContext)return;
+          const v=rowOf(e);if(!v)return;
           e.preventDefault();
           const copyPath=()=>{
             const done=()=>MW.toast&&MW.toast('已复制视频路径','ok',1200);
@@ -92,6 +120,21 @@
             {label:'插入为画中画',icon:'copy',action:()=>MW.Timeline.openAddVideo('video.insert',v.path)},
             {sep:true},
             {label:'复制路径',icon:'copy',action:copyPath},
+            {label:'重命名',icon:'pencil-line',action:async()=>{
+              const typed=await MW.native.prompt(`给视频「${v.name}」换个名字\n剧本里引用它的地方会一起改。`,v.name,'重命名视频');
+              if(typed==null)return;let name=String(typed).trim();if(!name)return;
+              if(!/\.[A-Za-z0-9]{2,5}$/.test(name))name+=(v.name.match(/\.[^.]+$/)||['.mp4'])[0];
+              try{
+                const r=await MW.api.videoRename(v.path,name);
+                if(r&&!r.unchanged){
+                  // 剧本里引用这个视频的行同步到新路径（一次撤销）
+                  const doc=MW.S&&MW.S.doc,before=doc&&doc.rgl;
+                  if(before&&before.includes(v.path)&&MW.mark){MW.mark('重命名视频并同步引用');doc.rgl=before.split(v.path).join(r.path);MW.S.ui.dirty=true;if(MW.compileNow)MW.compileNow();if(MW.emit)MW.emit('doc');}
+                  MW.toast&&MW.toast(`已重命名为「${r.name}」`,'ok',1800);
+                }
+              }catch(err){MW.toast&&MW.toast('视频改名失败：'+(err&&err.message?err.message:err),'err',3600);}
+              refreshAll();
+            }},
             {label:'删除视频',icon:'trash',danger:true,action:async()=>{
               if(!await MW.native.confirm(`删除视频「${v.name}」？\n会从磁盘删除这个视频文件，剧本里引用它的行不会自动改写。`,'删除视频'))return;
               try{await remove(v.path);MW.toast&&MW.toast(`已删除视频「${v.name}」`,'ok',1800);}
@@ -126,9 +169,9 @@
   function setSuperkey(path, superkey){
     const list=files||[];
     const hit=list.find(v=>v.path===path);
-    if(hit)hit.superkey={...superkey};
+    if(hit){hit.superkey={...superkey};hit.mute=!!superkey.mute;hit.loop=superkey.loop||'none';}
     if(MW.S&&Array.isArray(MW.S.ui?.normalVideos)){
-      const item=MW.S.ui.normalVideos.find(v=>v.path===path);if(item)item.superkey={...superkey};
+      const item=MW.S.ui.normalVideos.find(v=>v.path===path);if(item){item.superkey={...superkey};item.mute=!!superkey.mute;item.loop=superkey.loop||'none';}
     }
   }
   MW.on('video-upload',refreshAll);MW.on('project',refreshAll);

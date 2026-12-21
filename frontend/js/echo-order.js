@@ -40,7 +40,7 @@
     return s === 'Bb' || persistentBubbleLayer(s) > 0 || s === 'BbS';
   }
   function isKnownStageLayer(layer) {
-    return layer === 'BG2' || layer === 'BG1' || isActorLayer(layer) || isBubbleLayer(layer);
+    return layer === 'BG2' || layer === 'BG1' || isActorLayer(layer) || isBubbleLayer(layer) || /^X\d+$/.test(String(layer || ''));
   }
 
   function list(docOrCfg) {

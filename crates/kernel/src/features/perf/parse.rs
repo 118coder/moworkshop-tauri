@@ -304,6 +304,16 @@ pub fn raw_frames(name: &str, body: &str) -> u64 {
                 _ => 150,
             }
         }
+        "layer" => {
+            let perf = parse_body(body);
+            if let Some(n) = frames_param(&perf) {
+                return n;
+            }
+            match perf.kind.as_str() {
+                "video" => 150,
+                _ => 90,
+            }
+        }
         "at" | "perf" => 0,
         "interactive" => 1,
         _ => 1,
@@ -325,7 +335,7 @@ pub enum Class {
 
 pub fn class(name: &str, body: &str) -> Class {
     match name {
-        "particle" | "act" => Class::Overlay,
+        "particle" | "act" | "layer" => Class::Overlay,
         "curtain" | "compose" => Class::Timed,
         "video" => {
             let perf = parse_video(body);

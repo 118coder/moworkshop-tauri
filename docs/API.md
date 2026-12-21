@@ -15,10 +15,11 @@
 | `routes_core.rs` | `/api/media/relink`、`/api/movie`、`/api/rules`、`/api/compile`、`/api/export`、`/api/frame-manifest`、`/api/encode`、`/api/video-to-mp4`、`/api/project/pack` |
 | `routes_workshop.rs` | `/api/workshop/list`、`/api/workshop/publish`、`/api/workshop/apply`、`/api/workshop/delete`、`/api/import`、`/api/remap`、`/api/assistant`、`/api/rgpj/open`、`/api/rgpj/save`、`/api/rename` |
 | `routes_ai.rs` | `/api/ai/models`（识别外部接口模型列表）、`/api/ai/chat`（聊天代理，支持 Chat Completions / Anthropic Messages / Responses / Google Interactions / Google generateContent；绕开浏览器 CORS） |
-| `routes_perf.rs` | `/api/perf/render`、`/api/perf/parse`、`/api/perf/save`、`/api/perf/delete`、`/api/perf/probe`、`/api/perf/rename-video`、`/api/perf/video-key`、`/api/snippets`、`/api/project/save`、`/api/project/delete`、`/api/fix`、`/api/audio/envelope`、`/api/audio/probe`、`/api/audio/convert`、`/api/asset/frames`、`/api/dialog/pick`、`/api/fs/list`、`/api/fs/preview`、`/api/mcp` |
+| `routes_perf.rs` | `/api/perf/render`、`/api/perf/parse`、`/api/perf/save`、`/api/perf/delete`、`/api/perf/probe`、`/api/perf/rename-video`、`/api/perf/video-key`、`/api/media/file-rename`、`/api/media/file-delete`、`/api/snippets`、`/api/project/save`、`/api/project/delete`、`/api/fix`、`/api/audio/envelope`、`/api/audio/probe`、`/api/audio/convert`、`/api/asset/frames`、`/api/dialog/pick`、`/api/fs/list`、`/api/fs/preview`、`/api/mcp` |
+| `asset_files.rs` | 素材库文件的改名 / 删除规则（只动「应用管得到」的文件：上传进 `projects/.moworkshop/media` 的和当前工程目录里的；工程外的外部文件一律拒绝），供上面两个 `/api/media/file-*` 路由调用 |
 | `lib.rs`（流式上传，非 JSON） | `POST /api/media/upload?name=`、`POST /api/perf/upload-video?name=`、`POST /api/perf/upload-texture?name=`（请求体为原始字节，见 6.2） |
 
-跨站保护：`/api/movie`、`/api/media/relink`、`/api/dialog/pick`、`/api/fs/list`、`/api/fs/preview`、`/api/audio/convert`、`/api/ai/models`、`/api/ai/chat`、`/api/perf/rename-video`、`/api/perf/video-key`、部分 `/api/mcp` 写操作以及 `/api/media/scan`、`/api/media/check` 会校验 `Origin`（允许本机同端口、`tauri://localhost` 等 Tauri 来源），否则返回 `403 E_ORIGIN`。
+跨站保护：`/api/movie`、`/api/media/relink`、`/api/media/file-rename`、`/api/media/file-delete`、`/api/dialog/pick`、`/api/fs/list`、`/api/fs/preview`、`/api/audio/convert`、`/api/ai/models`、`/api/ai/chat`、`/api/perf/rename-video`、`/api/perf/video-key`、部分 `/api/mcp` 写操作以及 `/api/media/scan`、`/api/media/check` 会校验 `Origin`（允许本机同端口、`tauri://localhost` 等 Tauri 来源），否则返回 `403 E_ORIGIN`。
 
 ## 1. 读取
 
@@ -42,6 +43,8 @@
 | GET | `/api/perf/videos`、`/api/perf/catalog` | 演出台/媒体视频列表（每项含已保存的 `superkey` 视频资产抠像设置；只列用户导入/工程内自备视频，自动排除 `成片/` 目录和 `成片-`/`黑白蒙版-` 导出产物）、效果/指令/预设模板目录（`items` 合并内置与用户条目；内置条目带 `builtIn:true`、`source:"builtin"` 与 `doc` 参数说明） |
 | POST | `/api/perf/rename-video` | 普通模式视频页改名：`{ path, newName }`；重命名工程视频文件并同步移动超级键元数据，返回 `{ path, name, oldPath }` |
 | POST | `/api/perf/delete-video` | 普通/专业视频库删除：`{ path }`（`@video/...` 素材库视频或工程内 `@/...` 视频，同源保护）；从磁盘删除视频文件并清理 `video_meta.json` 超级键记录，返回 `{ ok, path }` |
+| POST | `/api/media/file-rename` | 专业素材库右键「重命名」：`{ path, newName }`（`@/...` 工程内相对写法或素材库 / 工程目录内的绝对路径，同源保护）；只改应用管得到的文件，文件名里的非法字符换成下划线、没写扩展名自动补原扩展名；返回 `{ ok, unchanged, path, name, oldPath }`（传进来是 `@/` 写法，返回的 `path` 也是 `@/`）；同名已存在 / 工程外文件 / 非素材扩展名返回 `400` |
+| POST | `/api/media/file-delete` | 专业素材库右键「删除」：`{ path }`（规则同上）；从磁盘删除该素材文件，返回 `{ ok, path }`；工程外的外部文件拒绝（前端只解除引用、不碰原件） |
 | POST | `/api/perf/video-key` | 保存视频资产超级键：`{ path, key, keycolor, tolerance, softness, spill }` → `{ path, superkey }`（存储于 `projects/.moworkshop/video_meta.json`） |
 | POST | `/api/perf/save` | 保存用户预设/指令/演出模板：`{ item }`（`kind = preset / command / template`）；返回的 `items` 为内置条目与用户条目的合并结果（同 id 用户条目覆盖内置） |
 | POST | `/api/perf/delete` | 删除用户保存的预设/指令/模板：`{ id }`；内置条目且无用户覆盖时返回 `400 E_BUILTIN`，删除用户覆盖后内置版本自动恢复；返回合并后的 `items` |

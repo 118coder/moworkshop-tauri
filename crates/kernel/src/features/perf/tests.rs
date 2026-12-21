@@ -362,6 +362,9 @@ fn every_catalog_effect_renders_and_parses_back() {
         if e.tag == "video" {
             params.insert("src".into(), "op.mp4".into());
         }
+        if e.tag == "layer" {
+            params.insert("src".into(), "clip.png".into());
+        }
         if e.id == "fx.mask" {
             params.remove("target");
         }

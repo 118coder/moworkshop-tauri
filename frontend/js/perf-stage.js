@@ -19,8 +19,8 @@
   const onOff = (k, d) => pref(k, d ? '1' : '0') === '1';
 
   const P = (S.perf = S.perf || {
-    group: 'cmd', libTab: 'effects', q: '', simple: true, stack: false, place: 'auto', loop: true, demo: false,
-    trial: [],            // 试用中的剧本行：[{ line, text, id, name, params, advance, frames, advance0 }]
+    group: 'cmd', libTab: 'effects', q: '', simple: true, stack: false, place: 'auto', loop: true, demo: false, restore: false,
+    trial: [],            // 试用中的剧本行：[{ line, text, id, name, params, advance, frames, advance0, restore?, restoreOf?, restores? }]
     edit: null,           // 正在修改的剧本里已有的一行演出
     anchor: 0,            // 锚点：效果插在这句台词旁边
     sel: -1,              // 参数面板正在编辑试用里的第几条
@@ -32,9 +32,12 @@
   P.stack = onOff('stack', false);
   P.place = ['auto', 'before', 'after'].includes(pref('place', 'auto')) ? pref('place', 'auto') : 'auto';
   P.loop = onOff('loop', true);
+  P.restore = onOff('restore', false);
 
   let CAT = null;                 // 内核给的目录：{ groups, effects, commands, items }
   const byId = new Map();
+  /** 结尾还原：按效果目录判断要补哪些复位行、补在哪（纯逻辑在 features/perf/restore-at-end.js） */
+  const Restore = MW.Features.Perf.createRestore({ find: (id) => byId.get(id) || null });
   let libEl, viewEl, paramEl, miniEl;
   let built = false, active = false;
   let mirrorRAF = 0;
@@ -133,7 +136,7 @@
     return infos.some((x) => x && x.advance) ? clamp(anchor, 0, arr.length) : clamp(anchor - 1, 0, arr.length);
   }
 
-  /** 把几行演出指令写进剧本（默认替换掉上一次试用；打开了「叠加」就接着往后加） */
+  /** 把几行演出指令写进剧本（默认替换掉上一次试用；打开了「叠加」就接着往后加；打开了「结尾还原」就给会留下画面的演出补复位行） */
   async function applyLines(texts, label) {
     if (!S.doc || !CAT) return null;
     relink(P.trial);
@@ -147,6 +150,12 @@
     const anchorText = MW.getLine(P.anchor);
     const expectAnchor = P.anchor - olds.filter((n) => n <= P.anchor).length;
     let first = 0;
+    // 结尾还原：演出前的画面状态决定复位行怎么写（镜头之前推过就写回推近值，滤镜之前开着就写回强度）
+    const st = MW.stmtOfLine(P.anchor);
+    const placedAfter = P.place === 'after' || (P.place === 'auto' && infos.some((x) => x && x.advance));
+    const prev = st ? stateBefore(placedAfter ? st.end - 1 : st.start - 1) : {};
+    const rows = [], tail = [];
+    let tailAt = [];
     try {
       await MW.mutateScript((a) => {
         olds.forEach((n) => { if (n >= 1 && n <= a.length) a.splice(n - 1, 1); });
@@ -158,7 +167,28 @@
           idx = clamp(infos.some((x) => x && x.advance) && last < anchor ? anchor : last, 0, a.length);
         } else idx = autoIndex(a, anchor, infos);
         first = idx + 1;
-        a.splice(idx, 0, ...texts);
+        // 紧跟演出的复位行（end）和放到这一句末尾的复位行（persist）
+        const endRows = [], tailRows = [];
+        if (P.restore) {
+          const before = a[idx - 1] || '';
+          texts.forEach((text, i) => {
+            const plan = Restore.plan(infos[i], text, before, prev);
+            if (!plan) return;
+            for (const line of plan.lines) (plan.when === 'end' ? endRows : tailRows).push({ text: line, effect: i, restore: true, plan });
+          });
+        }
+        rows.length = 0; tail.length = 0;
+        texts.forEach((text, i) => {
+          rows.push({ text, info: infos[i], effect: i, restore: false, prev });
+          rows.push(...endRows.filter((x) => x.effect === i));
+        });
+        a.splice(idx, 0, ...rows.map((x) => x.text));
+        if (tailRows.length) {
+          // 这一句末尾：台词行（或放在它后面的演出行）之后，到下一句 / 它的定时前缀之前
+          const anchorIdx = Math.max(0, anchor - 1 + (idx < anchor ? rows.length : 0));
+          tail.push(...tailRows);
+          tailAt = insertRestoreLines(a, Math.max(anchorIdx, idx), anchorIdx, tailRows.map((x) => x.text)).map((k) => k + 1);
+        }
         S.selection.line = first;
       }, label || (stack ? '演出台：叠加效果' : '演出台：加效果'), { select: null });
     } catch (e) { MW.toast('写入失败：' + e.message, 'err'); return null; }
@@ -172,16 +202,116 @@
       }
       P.anchor = hit || computeAnchor();
     }
-    const entries = texts.map((text, i) => {
-      const it = infos[i] || {};
-      return { line: first + i, text, id: it.id || null, name: it.name || '', params: it.params || {}, advance: !!it.advance, frames: it.frames || 0, advance0: !!it.advance };
-    });
+    const entries = rows.map((x, k) => trialEntry(first + k, x)).concat(tail.map((x, k) => trialEntry(tailAt[k], x)));
+    entries.sort((x, y) => x.line - y.line);
+    for (const e of entries) if (e.restore) {
+      const owner = entries.find((x) => !x.restore && x.effect === e.effect);
+      if (owner) { e.restoreOf = owner; (owner.restores || (owner.restores = [])).push(e); }
+    }
     relink(kept);
     P.trial = kept.concat(entries);
     P.edit = null;
-    P.sel = P.trial.findIndex((t, i) => i >= kept.length && t.id);
+    P.sel = P.trial.findIndex((t, i) => i >= kept.length && t.id && !t.restore);
     await afterScriptChange();
-    return entries;
+    return entries.filter((e) => !e.restore);
+  }
+
+  /* ---------------- 结尾还原：复位行跟演出一起插、一起撤、一起改时间 ---------------- */
+  const ATTACHED_PREFIX = /^\s*(?:<at>:|#e\b|#\s*mw-(?:pos|track|dialog|fragment)\b)/i;
+  function isAnchorText(t) {
+    const p = MW.parseLine(t);
+    return p.type === 'dialog' || (p.type === 'place' && p.what === 'background');
+  }
+  /** 归这一句的行：演出指令；空行 / 注释 / 下一句台词 / 下一句的定时前缀都不算 */
+  function isAttachedLine(raw) {
+    const t = String(raw || '').trim();
+    return !!t && !t.startsWith('#') && !ATTACHED_PREFIX.test(t) && !isAnchorText(t) && !/^(?:<background>|<animation>|<bubble>)/i.test(t);
+  }
+  /** 把「这一句结束时」的复位行放到这一句末尾；返回新插入行的下标（0 起） */
+  function insertRestoreLines(a, fromIdx, anchorIdx, texts) {
+    let end = Math.max(0, fromIdx, anchorIdx);
+    while (end + 1 < a.length && isAttachedLine(a[end + 1])) end++;
+    a.splice(end + 1, 0, ...texts);
+    return texts.map((_, k) => end + 1 + k);
+  }
+  /** 演出前的画面状态：这一帧之前最后一个画面段里的镜头 / 滤镜 / 色调 */
+  function stateBefore(frame) {
+    const seg = frame >= 0 && MW.segAt ? MW.segAt(frame) : null;
+    const sc = (seg && seg.scene) || {};
+    return { camera: sc.camera || {}, lens: sc.lens || {}, grade: sc.grade || '', vignette: sc.vignette || 0, dim: sc.dim || 0 };
+  }
+  function stateBeforeLine(line) {
+    const s = MW.stmtOfLine(line);
+    return s ? stateBefore(s.start - 1) : {};
+  }
+  /** 这条演出现在实际长多少帧：剧本里这一行还是记下的原文时信编译结果，否则信用试用条目记的 */
+  function framesOf(c) {
+    const st = c && MW.stmtOfLine(c.line);
+    return st && MW.getLine(c.line) === c.text ? st.frames : (c ? c.frames : 0) || 0;
+  }
+  function trialEntry(line, x) {
+    if (x.restore) {
+      const id = Restore.idOf(x.text), def = id ? byId.get(id) : null;
+      return { line, text: x.text, id: def ? id : null, name: def ? `↺ ${def.name}` : '↺ 结尾还原', params: {}, advance: false, frames: 0, advance0: false, restore: true, effect: x.effect, plan: x.plan };
+    }
+    const it = x.info || {};
+    return { line, text: x.text, id: it.id || null, name: it.name || '', params: it.params || {}, advance: !!it.advance, frames: it.frames || 0, advance0: !!it.advance, effect: x.effect, prev: x.prev || {} };
+  }
+  /** 演出的时长 / 定时变了之后，紧跟它的复位行该改成什么；没变化返回空数组 */
+  function restoreFixes(c) {
+    if (!c || c.restore || !c.restores) return [];
+    const rs = c.restores.filter((r) => r.restore && r.plan && r.plan.when === 'end' && MW.getLine(r.line) === r.text);
+    const plan = Restore.plan({ id: c.id, frames: framesOf(c) }, c.text, MW.getLine(c.line - 1), c.prev || {});
+    if (!plan || plan.lines.length !== rs.length) return [];
+    return rs.map((r, i) => ({ r, text: plan.lines[i] })).filter((f) => f.text !== f.r.text);
+  }
+  /** 复位行的时刻跟着演出走（在剧本里拖动演出条、改定时之后调用） */
+  async function retimeRestores(c, label) {
+    const fixes = restoreFixes(c);
+    if (!fixes.length) return;
+    try {
+      await MW.mutateScript((a) => { fixes.forEach((f) => { if (a[f.r.line - 1] === f.r.text) { a[f.r.line - 1] = f.text; f.r.text = f.text; } }); }, label || '调整结尾还原时刻', { select: null });
+    } catch (e) { MW.toast('结尾还原没有跟着改：' + e.message, 'err'); }
+  }
+  /** 给正在试用的这一条开 / 关结尾还原；开着的也作为之后新加演出的默认 */
+  async function setRestore(c, on) {
+    if (!c || c.restore || !c.id) return false;
+    if (!on) {
+      if (c.restores && c.restores.length) await removeLines(c.restores.map((r) => r.line), '演出台：取消结尾还原', true);
+      return true;
+    }
+    const plan = Restore.plan({ id: c.id, frames: framesOf(c) }, c.text, MW.getLine(c.line - 1), c.prev && Object.keys(c.prev).length ? c.prev : stateBeforeLine(c.line));
+    if (!plan) { MW.toast('这条演出结束时会自己恢复，不需要结尾还原', 'warn', 2200); return false; }
+    const prev = c.prev && Object.keys(c.prev).length ? c.prev : stateBeforeLine(c.line);
+    let at = [];
+    try {
+      await MW.mutateScript((a) => {
+        if (a[c.line - 1] !== c.text) return a;
+        const anchorIdx = Math.max(0, (P.anchor || 1) - 1);
+        at = plan.when === 'end'
+          ? (a.splice(c.line, 0, ...plan.lines), plan.lines.map((_, k) => c.line + k))
+          : insertRestoreLines(a, c.line - 1, anchorIdx, plan.lines);
+        S.selection.line = c.line;
+      }, '演出台：结尾还原', { select: c.line });
+    } catch (e) { MW.toast('写入失败：' + e.message, 'err'); return false; }
+    const entries = at.map((k) => trialEntry(k + 1, { text: MW.getLine(k + 1), restore: true, plan }));
+    c.prev = prev;
+    (c.restores || (c.restores = [])).push(...entries);
+    entries.forEach((e) => { e.restoreOf = c; });
+    P.trial.push(...entries);
+    P.trial.sort((x, y) => x.line - y.line);
+    if (P.sel >= 0) P.sel = P.trial.indexOf(c);
+    computeLoop(); await loadNear();
+    return true;
+  }
+  function restoreHint(id) {
+    const [tag, kind] = String(id).split('.');
+    if (tag === 'camera') return (kind === 'handheld' || kind === 'pulse') ? '这一句结束时停掉这个镜头晃动。' : '演出结束时镜头回到加这条演出之前的位置。';
+    if (tag === 'particle') return '这一句结束时停掉粒子（当时在下的粒子会一起停）。';
+    if (tag === 'curtain') return '幕布合上之后接着打开。';
+    if (tag === 'video') return '这一句结束时停掉背景视频。';
+    const def = byId.get(id);
+    return def && def.group === 'mood' ? '这一句结束时撤掉这套氛围。' : '这一句结束时关掉这个滤镜。';
   }
 
   /** 试用行是哪一行：优先信自己记的行号，对不上就按原文在附近找 */
@@ -199,8 +329,12 @@
   }
 
   async function removeLines(victim, label, keepRest) {
-    victim = victim.filter((n) => n >= 1).sort((a, b) => a - b);
+    // 撤掉一条演出时，它的结尾还原行一起走
+    const hit = new Set(victim);
+    const extra = P.trial.filter((t) => t.restore && t.restoreOf && hit.has(t.restoreOf.line)).map((t) => t.line);
+    victim = [...new Set(victim.concat(extra))].filter((n) => n >= 1).sort((a, b) => a - b);
     const rest = P.trial.filter((t) => !victim.includes(t.line));
+    for (const t of rest) if (t.restores) t.restores = t.restores.filter((r) => !victim.includes(r.line));
     if (victim.length) {
       const anchorText = MW.getLine(P.anchor);
       await MW.mutateScript((a) => {
@@ -212,8 +346,13 @@
     relink(rest);
     P.trial = keepRest ? rest : [];
     if (P.edit && victim.includes(P.edit.line)) P.edit = null;
-    if (!P.trial.some((t, i) => i === P.sel)) P.sel = P.trial.findIndex((t) => t.id);
+    if (!P.trial.some((t, i) => i === P.sel && !t.restore)) P.sel = P.trial.findIndex((t) => t.id && !t.restore);
     await afterScriptChange();
+  }
+  /** 试用里最后一条演出（跳过它带的结尾还原行）：「撤销上一条」撤的就是它 */
+  function lastEffect() {
+    for (let i = P.trial.length - 1; i >= 0; i--) if (P.trial[i] && !P.trial[i].restore) return P.trial[i];
+    return null;
   }
 
   async function afterScriptChange() {
@@ -266,20 +405,27 @@
     await loadNear();
     renderTrialStrip();
   }
-  /** 参数改到「要不要占时间」变了：这行该待的位置也变了（台词前 ↔ 台词后），挪一下 */
+  /** 参数改到「要不要占时间」变了：这行该待的位置也变了（台词前 ↔ 台词后），挪一下；紧跟它的结尾还原行跟着走 */
   async function ensurePlacement(c) {
     if (MW.getLine(c.line) !== c.text) return;
     const after = c.line > P.anchor;
     if (after === c.advance) { c.advance0 = c.advance; return; }
     const text = c.text, line = c.line;
+    const followers = (c.restores || []).filter((r) => r.restore && r.line > line && r.plan && r.plan.when === 'end')
+      .sort((x, y) => x.line - y.line).map((r) => ({ r, text: r.text }));
     await MW.mutateScript((a) => {
       if (a[line - 1] !== text) return a;
-      a.splice(line - 1, 1);
-      const anchor = P.anchor > line ? P.anchor - 1 : P.anchor;
-      a.splice(clamp(c.advance ? anchor : anchor - 1, 0, a.length), 0, text);
+      // 复位行紧挨在演出后面才一起搬；中间隔着别的东西就只搬演出这一行
+      const together = followers.every((f, k) => a[line + k] === f.text) ? 1 + followers.length : 1;
+      const moved = a.splice(line - 1, together);
+      const anchor = P.anchor > line ? P.anchor - together : P.anchor;
+      a.splice(clamp(c.advance ? anchor : anchor - 1, 0, a.length), 0, ...moved);
     }, '调整演出位置');
     const at = MW.lines().indexOf(text);
-    if (at >= 0) c.line = at + 1;
+    if (at >= 0) {
+      c.line = at + 1;
+      followers.forEach((f, k) => { if (MW.getLine(at + 2 + k) === f.text) f.r.line = at + 2 + k; });
+    }
     c.advance0 = c.advance;
     computeLoop();
   }
@@ -316,7 +462,13 @@
       arr[c.line - 1] = c.text; S.doc.rgl = arr.join('\n'); S.ui.dirty = true;
       MW.scheduleCompile(40);
     } else {
-      await MW.mutateScript((a) => { if (a[c.line - 1] != null) a[c.line - 1] = c.text; return a; }, '调整演出');
+      const fixes = restoreFixes(c);
+      await MW.mutateScript((a) => {
+        if (a[c.line - 1] != null) a[c.line - 1] = c.text;
+        // 结尾还原的时刻跟着新的结束时间走
+        fixes.forEach((f) => { if (a[f.r.line - 1] === f.r.text) { a[f.r.line - 1] = f.text; f.r.text = f.text; } });
+        return a;
+      }, '调整演出');
       computeLoop(); loadNear();
     }
     updateRaw();
@@ -371,12 +523,18 @@
     const placeHTML = mine ? `<div class="pf-sec"><div class="pf-sec-title">放在哪</div>
         <div class="seg seg-mini pf-seg" role="group" aria-label="插入位置">${[['auto', '自动'], ['before', '这句之前'], ['after', '这句之后']].map(([k, n]) => `<button data-pf-place="${k}" class="${P.place === k ? 'active' : ''}" aria-pressed="${P.place === k}">${n}</button>`).join('')}</div>
         <small class="pf-hint">${c.advance ? '这一条要占剧情时间：后面的指令会等它播完。' : '这一条不占剧情时间：叠在台词上，后面的照常进行。'}</small></div>` : '';
+    // 结尾还原：只给结束后会在画面上留下东西的演出（镜头 / 滤镜 / 粒子 / 合上的幕布 / 背景视频）；闪白、跳动这类自己会退场的不显示
+    const canRestore = mine && !c.restore && !!c.id && !!Restore.supports(c.id);
+    const restoreOn = !!(c.restores && c.restores.length);
+    const restoreHTML = canRestore ? `<div class="pf-sec pf-restore"><div class="pf-sec-title">演完之后</div>
+        <div class="toggle-row"><div class="tr-text"><div class="t">结尾还原</div><div class="d">${esc(restoreHint(c.id))}</div></div><div class="toggle ${restoreOn ? 'on' : ''}" role="switch" tabindex="0" aria-checked="${restoreOn}" aria-label="结尾还原" data-pf-restore></div></div></div>` : '';
     paramEl.innerHTML = `<div class="pf-head"><b>参数</b><span class="sp"></span><span class="badge soft">${P.edit ? `改第 ${c.line} 行` : `试用中 · 第 ${c.line} 行`}</span></div>
       <div class="pf-body">
         <div class="pf-doc"><b>${esc(c.name || (def ? def.name : '演出指令'))}</b>${def && def.doc ? `<span>${esc(MW.CommandZh.help(def.doc))}</span>` : ''}</div>
         ${def ? `<div class="seg seg-mini pf-seg" role="group" aria-label="参数多少"><button data-pf-simple="1" class="${P.simple ? 'active' : ''}" aria-pressed="${P.simple}">简单</button><button data-pf-simple="0" class="${P.simple ? '' : 'active'}" aria-pressed="${!P.simple}">详细</button></div>` : ''}
         ${rows || (def ? '<div class="pf-empty">这条指令没有可调的参数。</div>' : '<div class="pf-empty">这不是效果目录里的指令，只能改原文。</div>')}
         ${placeHTML}
+        ${restoreHTML}
         <div class="pf-sec"><div class="pf-sec-title">${(MW.CommandLanguages?.LANGS?.[MW.CommandZh.language?.()]?.short)||(MW.CommandZh.enabled?'中文指令':'指令原文')}</div>
           <input type="text" class="input pf-raw" id="pfRaw" value="${esc(MW.CommandZh.show(c.text))}" spellcheck="false" aria-label="编辑演出指令"><div class="pf-note" id="pfNote" hidden></div></div>
         <datalist id="pfVideoList">${(P.videos || []).map((v) => `<option value="${esc(v.path)}">${esc(v.name)}${v.mb != null ? ` · ${v.mb} MB` : ''}</option>`).join('')}</datalist>
@@ -452,22 +610,38 @@
     if (!it || !it.id) { showNote('这一行内核不认，剧本没有改。可以照上面的参数改。'); return; }
     hideNote();
     c.text = text; c.id = it.id; c.name = it.name || c.name; c.params = it.params || {}; c.advance = !!it.advance; c.frames = it.frames || 0; c.advance0 = c.advance;
-    await MW.mutateScript((a) => { if (a[c.line - 1] != null) a[c.line - 1] = text; return a; }, '修改演出指令');
+    const fixes = restoreFixes(c);
+    await MW.mutateScript((a) => {
+      if (a[c.line - 1] != null) a[c.line - 1] = text;
+      fixes.forEach((f) => { if (a[f.r.line - 1] === f.r.text) { a[f.r.line - 1] = f.text; f.r.text = f.text; } });
+      return a;
+    }, '修改演出指令');
+    // 手改成了会自己退场的效果、不再需要结尾还原：把原来带的复位行撤掉
+    const still = Restore.plan({ id: c.id, frames: framesOf(c) }, c.text, MW.getLine(c.line - 1), c.prev || {});
+    if (c.restores && c.restores.length && !still) await removeLines(c.restores.map((r) => r.line), '演出台：取消结尾还原', true);
     computeLoop(); await loadNear(); renderParams();
   }
 
   /* ---------------- 左栏：效果库 ---------------- */
+  function presetRows() {
+    return CAT.items.filter((i) => i.kind !== 'command').map((i) => ({ kind: 'preset', id: i.id, name: i.name, doc: i.doc || (byId.get(i.effectId) || {}).name || '', builtIn: !!i.builtIn, group: (byId.get(i.effectId) || {}).group || '' }));
+  }
+  // 每个效果栏目后面带上基于这一类效果的预设：内置的排前面（带「内置」标），自己存的跟在后面
+  function presetsOf(group) {
+    return presetRows().filter((p) => p.group === group).sort((a, b) => Number(b.builtIn) - Number(a.builtIn));
+  }
   function rows() {
     const q = P.q.trim().toLowerCase();
     const hit = (o) => !q || `${o.id} ${o.tag||''} ${o.name} ${o.doc || ''} ${o.category || ''}`.toLowerCase().includes(q);
     const cmds = () => CAT.commands.map((c) => ({ kind: 'cmd', id: c.id, name: c.name, doc: c.doc, category: c.category, n: c.lines.length }))
       .concat(CAT.items.filter((i) => i.kind === 'command').map((i) => ({ kind: 'command', id: i.id, name: i.name, doc: (i.lines || []).map(MW.CommandZh.show).join('  '), n: (i.lines || []).length })));
-    const presets = () => CAT.items.filter((i) => i.kind !== 'command').map((i) => ({ kind: 'preset', id: i.id, name: i.name, doc: i.doc || (byId.get(i.effectId) || {}).name || '', builtIn: !!i.builtIn }));
+    // 预设行按所属效果归栏目（presetsOf 在左栏计数和列表里共用）
+    const presets = () => presetRows();
     const fxs = (list) => list.map((e) => ({ kind: 'fx', id: e.id, name: e.name, doc: e.doc, group: e.group, frames: e.frames, advance: e.advance, timing: e.timing }));
-    if (q) return fxs(CAT.effects.filter(hit)).concat(cmds().filter(hit)).concat(presets().filter(hit));
+    if (q) return fxs(CAT.effects.filter(hit)).concat(cmds().filter(hit)).concat(presetRows().filter(hit));
     if (P.group === 'cmd') return cmds();
     if (P.group === 'preset') return presets();
-    return fxs(CAT.effects.filter((e) => e.group === P.group));
+    return fxs(CAT.effects.filter((e) => e.group === P.group)).concat(presetsOf(P.group));
   }
   function listHTML() {
     const list = rows();
@@ -526,7 +700,7 @@
   function renderLib() {
     if (!libEl || !CAT) return;
     const count = (g) => (g === 'cmd' ? CAT.commands.length + CAT.items.filter((i) => i.kind === 'command').length
-      : g === 'preset' ? CAT.items.filter((i) => i.kind !== 'command').length : CAT.effects.filter((e) => e.group === g).length);
+      : g === 'preset' ? CAT.items.filter((i) => i.kind !== 'command').length : CAT.effects.filter((e) => e.group === g).length + presetsOf(g).length);
     const groups = [{ id: 'cmd', name: GNAME.cmd, doc: '几行搭配好的现成写法' }, { id: 'preset', name: GNAME.preset, doc: '内置与自存的效果预设' }].concat(CAT.groups);
     const savedTab = P.libTab === 'presets' || P.libTab === 'commands';
     const placeholder = P.libTab === 'commands' ? '搜我的指令…' : P.libTab === 'presets' ? '搜我的预设…' : '搜效果、指令…';
@@ -576,8 +750,10 @@
 
   /* ---------------- 中栏：预览 ---------------- */
   function trialItemsHTML() {
-    return P.trial.map((t, i) => `<button class="pf-chip-main pf-trial${i === P.sel && !P.edit ? ' active' : ''}${t.id ? '' : ' plain'}" data-pf-sel="${i}" title="第 ${t.line} 行 · ${esc(MW.CommandZh.show(t.text))}">${esc(t.name || '指令')}</button>`).join('')
-      + `<span class="pf-hint">在第 ${P.anchor || '—'} 行旁边${P.trial.length > 1 ? ' · 点名字改哪一条' : ''}</span>`;
+    return P.trial.map((t, i) => t.restore
+      ? `<span class="pf-chip-main pf-trial is-restore" title="结尾还原 · 第 ${t.line} 行 · ${esc(MW.CommandZh.show(t.text))}">${esc(t.name || '↺ 结尾还原')}</span>`
+      : `<button class="pf-chip-main pf-trial${i === P.sel && !P.edit ? ' active' : ''}${t.id ? '' : ' plain'}" data-pf-sel="${i}" title="第 ${t.line} 行 · ${esc(MW.CommandZh.show(t.text))}">${esc(t.name || '指令')}</button>`).join('')
+      + `<span class="pf-hint">在第 ${P.anchor || '—'} 行旁边${P.trial.filter((t) => !t.restore).length > 1 ? ' · 点名字改哪一条' : ''}</span>`;
   }
   function renderView() {
     if (!viewEl) return;
@@ -666,7 +842,7 @@
     if (!S.doc || !S.tl) return [];
     const out = [];
     P.trial.forEach((t, i) => {
-      if (!t.id) return;
+      if (!t.id || t.restore) return;     // 结尾还原行不在这里拖：它跟着自己的演出走
       const st = MW.stmtOfLine(t.line);
       if (st) out.push({ kind: 'trial', idx: i, entry: t, st, name: miniClipName(t), active: !P.edit && i === P.sel });
     });
@@ -773,10 +949,11 @@
     }
     entry.line = line + delta;
     if (kind === 'edit' && P.edit === entry) P.edit.line = entry.line;
-    if (delta && P.anchor >= line) P.anchor += 1;
+    if (delta) { if (P.anchor >= line) P.anchor += 1; for (const t of P.trial) if (t !== entry && t.line >= line) t.line += 1; }
     computeLoop();
     MW.seekFrame(target, { select: false });
     if (!active) return;
+    if (kind === 'trial') await retimeRestores(entry, '调整结尾还原时刻');
     renderTrialStrip();
     renderMiniTimeline();
   }
@@ -854,11 +1031,13 @@
       if (!name) return;
       await putItem({ kind: 'preset', name, effectId: c.id, params: c.params, line: c.text });
     } else {
-      if (!P.trial.length) return MW.toast('没有可保存的试用效果', 'warn');
-      const names = [...new Set(P.trial.map((t) => t.name).filter(Boolean))];
+      const ordered = P.trial.slice().sort((x, y) => x.line - y.line);
+      if (!ordered.length) return MW.toast('没有可保存的试用效果', 'warn');
+      const names = [...new Set(ordered.filter((t) => !t.restore).map((t) => t.name).filter(Boolean))];
       const name = await askText('存为指令', '给它起个名字', names.join(' + ').slice(0, 18) || '我的指令');
       if (!name) return;
-      await putItem({ kind: 'command', name, lines: P.trial.map((t) => t.text) });
+      // 结尾还原行也是指令的一部分，按剧本里的顺序一起存
+      await putItem({ kind: 'command', name, lines: ordered.map((t) => t.text) });
     }
   }
   async function putItem(item) {
@@ -1028,7 +1207,11 @@
       } catch(err) {MW.toast(err.message,'warn')}
     });
     paramEl.addEventListener('focusout', (e) => { if (['text', 'number'].includes(e.target.type) && e.target.dataset.pfK) endGesture(); });
-    paramEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'pfRaw') { e.preventDefault(); trackEdit(onRaw()); } });
+    paramEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.id === 'pfRaw') { e.preventDefault(); trackEdit(onRaw()); }
+      // 开关用键盘也能切：空格 / 回车落在开关上时归开关，不触发播放
+      if ((e.key === ' ' || e.key === 'Enter') && e.target.closest('[data-pf-restore]')) { e.preventDefault(); e.stopPropagation(); toggleRestore(); }
+    });
     MW.on('command-language', renderAll);
     MW.on('tick', onTick);
     MW.on('playing', () => { if (active) updatePlayBtn(); });
@@ -1102,6 +1285,8 @@
       }
       return;
     }
+    const rst = e.target.closest('[data-pf-restore]');
+    if (rst) { await toggleRestore(); return; }
     const place = e.target.closest('[data-pf-place]');
     if (place) { P.place = place.dataset.pfPlace; savePref('place', P.place); renderParams(); return; }
     const simple = e.target.closest('[data-pf-simple]');
@@ -1115,7 +1300,7 @@
       case 'anchor-next': stepAnchor(1); break;
       case 'replay': playFromStart(); break;
       case 'stack': P.stack = !P.stack; savePref('stack', P.stack ? '1' : '0'); updatePlayBtn(); if (cur()) renderParams(); break;
-      case 'trial-undo': await removeLines(P.trial.length ? [P.trial[P.trial.length - 1].line] : [], '演出台：撤销上一条', true); break;
+      case 'trial-undo': { const last = lastEffect(); await removeLines(last ? [last.line] : [], '演出台：撤销上一条', true); break; }
       case 'trial-clear': await removeLines(P.trial.map((t) => t.line), '演出台：清空试用', false); break;
       case 'trial-keep': { const n = P.trial.length; P.trial = []; P.sel = -1; computeLoop(); await loadNear(); renderAll(); MW.toast(`已保留 ${n} 条演出指令`, 'ok'); break; }
       case 'edit-done': P.edit = null; renderParams(); renderTrialStrip(); break;
@@ -1123,7 +1308,7 @@
       case 'compose': MW.Composer.enter();break;
       case 'save-preset': await saveItem('preset'); break;
       case 'save-command': await saveItem('command'); break;
-      case 'copy-lines': { const c = cur(); if (c) copyText(MW.CommandZh.showScript(P.trial.includes(c) ? P.trial.map((t) => t.text).join('\n') : c.text)); break; }
+      case 'copy-lines': { const c = cur(); if (c) copyText(MW.CommandZh.showScript(P.trial.includes(c) ? P.trial.slice().sort((x, y) => x.line - y.line).map((t) => t.text).join('\n') : c.text)); break; }
       case 'import': importDialog(); break;
       case 'export-all': {
         const shareItems = CAT.items.filter((i) => !i.builtIn);
@@ -1133,14 +1318,27 @@
     }
   }
 
+  /** 参数面板里的「结尾还原」开关：管正在试用的这一条，同时作为之后新加演出的默认 */
+  async function toggleRestore() {
+    const c = cur();
+    if (!c || c.restore || !c.id) return;
+    const on = !(c.restores && c.restores.length);
+    if (!(await setRestore(c, on))) { if (active) renderParams(); return; }
+    P.restore = on; savePref('restore', on ? '1' : '0');
+    if (!active) return;
+    renderParams(); renderTrialStrip();
+    if (on) playFromStart();
+  }
+
   /** 演出台里的快捷键：返回 true 表示已经处理 */
   function handleKey(e) {
     if (!active) return false;
     const tag = (e.target.tagName || '').toLowerCase();
     if (['input', 'textarea', 'select'].includes(tag) || e.target.isContentEditable) return false;
     if (e.key === 'Delete' || e.key === 'Backspace') {
-      if (!P.trial.length) return false;
-      e.preventDefault(); removeLines([P.trial[P.trial.length - 1].line], '演出台：撤销上一条', true);
+      const last = lastEffect();
+      if (!last) return false;
+      e.preventDefault(); removeLines([last.line], '演出台：撤销上一条', true);
       return true;
     }
     if (e.key === '[') { e.preventDefault(); stepAnchor(-1); return true; }

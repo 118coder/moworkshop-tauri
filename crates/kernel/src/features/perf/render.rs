@@ -194,7 +194,7 @@ fn split_perf_line(text: &str) -> Option<(String, String)> {
         expanded.trim()
     } else {
         if original.starts_with("<fx:") || original.starts_with("<fx>:")
-            || ["camera", "particle", "curtain", "transition", "act", "title", "video", "weather", "prop"]
+            || ["camera", "particle", "curtain", "transition", "act", "title", "video", "layer", "weather", "prop"]
                 .iter()
                 .any(|tag| original.starts_with(&format!("<{}>:", tag)))
         {
@@ -334,6 +334,7 @@ pub(super) fn default_timing(id: &str) -> Option<(u64, bool)> {
     let placeholder = match def.tag.as_str() {
         "title" => Some(("text", "占位")),
         "video" => Some(("src", "clip.mp4")),
+        "layer" => Some(("src", "clip.png")),
         "at" => Some(("at", "0")),
         _ => None,
     };

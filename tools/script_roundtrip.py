@@ -67,6 +67,8 @@ def main():
             params['text'] = '测试'
         if effect['tag'] == 'video':
             params['src'] = 'op.mp4'
+        if effect['tag'] == 'layer':
+            params['src'] = 'clip.png'
         if effect['id'] == 'fx.mask':
             params.pop('target', None)
         if effect['id'] == 'flow.at':

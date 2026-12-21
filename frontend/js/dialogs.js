@@ -2064,12 +2064,30 @@
         <div class="field"><label>柔边：<span id="skSoftVal">${Number(p.softness??12)}</span></label><input type="range" id="skSoft" min="0" max="100" step="1" value="${Number(p.softness??12)}"></div>
         <div class="field"><label>溢色抑制：<span id="skSpillVal">${Number(p.spill??40)}</span></label><input type="range" id="skSpill" min="0" max="100" step="1" value="${Number(p.spill??40)}"></div>
       </div>
-      <div class="toggle-row" style="margin-top:4px"><div><div class="t">循环播放</div><div class="d">片段时长没走完时，视频从头继续播放</div></div><div class="toggle ${p.loop==='1'?'on':''}" id="skLoop" role="switch" aria-checked="${p.loop==='1'}"></div></div>
+      <div class="form-grid" style="margin-top:4px">
+        <div class="field"><label for="skLoopMode">循环方式</label><select class="select" id="skLoopMode">
+          ${[['0','不循环（播一遍）'],['1','从头循环'],['2','倒退循环（播完倒放再正放）']].map(([v,t])=>`<option value="${v}" ${(p.loop==='2'?'2':p.loop==='1'?'1':'0')===v?'selected':''}>${t}</option>`).join('')}
+        </select></div>
+        <div class="field"><label>静音</label><div class="toggle-row"><div class="t">始终静音</div><div class="toggle ${p.mute==='1'?'on':''}" id="skMute" role="switch" aria-checked="${p.mute==='1'}"></div></div></div>
+      </div>
+      <div class="toggle-row" style="margin-top:4px"><div><div class="t">循环播放</div><div class="d">片段时长没走完时，视频自动从头或倒退继续播放；选循环后可在时间轴上无限拉长</div></div><div class="toggle ${p.loop==='1'||p.loop==='2'?'on':''}" id="skLoop" role="switch" aria-checked="${p.loop==='1'||p.loop==='2'}"></div></div>
       <p class="form-note">超级键只影响绘制结果，不改原视频文件；绿幕/蓝幕推荐用纯色均匀背景。容差越大抠除范围越宽，柔边控制边缘过渡。</p>`,
       footer: '<button class="btn ghost" data-close="1">取消</button><div class="right"><button class="btn primary" id="skApply">应用超级键</button></div>',
       mount(box) {
-        let loop = p.loop === '1';
+        let loop = p.loop === '1' || p.loop === '2';
+        let loopMode = p.loop === '2' ? '2' : p.loop === '1' ? '1' : '0';
+        let mute = p.mute === '1';
         const $ = s => box.querySelector(s);
+        const syncLoopUi = () => {
+          const on = loopMode !== '0';
+          $('#skLoop').classList.toggle('on', on);
+          $('#skLoop').setAttribute('aria-checked', String(on));
+          $('#skLoopMode').value = loopMode;
+          $('#skLoopMode').disabled = !on;
+        };
+        syncLoopUi();
+        $('#skLoopMode').onchange = () => { loopMode = $('#skLoopMode').value; loop = loopMode !== '0'; syncLoopUi(); };
+        $('#skMute').onclick = () => { mute = !mute; $('#skMute').classList.toggle('on', mute); $('#skMute').setAttribute('aria-checked', String(mute)); };
         const syncColor = () => { $('#skColor').disabled = $('#skKey').value !== 'custom'; };
         syncColor();
         $('#skKey').onchange = syncColor;
@@ -2078,8 +2096,8 @@
         }
         $('#skLoop').onclick = () => {
           loop = !loop;
-          $('#skLoop').classList.toggle('on', loop);
-          $('#skLoop').setAttribute('aria-checked', String(loop));
+          if (loop) loopMode = loopMode === '0' ? '1' : loopMode; else loopMode = '0';
+          syncLoopUi();
         };
         $('#skApply').onclick = async () => {
           if (!MW.setVideoParams) return MW.toast('检查器尚未就绪', 'warn');
@@ -2089,11 +2107,14 @@
             tolerance: String(Math.round(+$('#skTol').value)),
             softness: String(Math.round(+$('#skSoft').value)),
             spill: String(Math.round(+$('#skSpill').value)),
-            loop: loop ? '1' : '0',
+            loop: loop ? (loopMode === '2' ? '2' : '1') : '0',
+            mute: mute ? '1' : '0',
           };
+          if (mute) patch.volume = '0';
           close();
           MW.setVideoParams(n, patch);
-          MW.toast(patch.key === 'none' ? '已关闭超级键' + (loop ? ' · 循环播放' : '') : '超级键已应用 · ' + ({green:'绿幕',blue:'蓝幕',custom:'自定义'}[patch.key] || patch.key), 'ok');
+          const loopLabel = patch.loop === '2' ? '倒退循环' : patch.loop === '1' ? '从头循环' : '';
+          MW.toast(patch.key === 'none' ? '已关闭超级键' + (loopLabel ? ' · ' + loopLabel : '') : '超级键已应用 · ' + ({green:'绿幕',blue:'蓝幕',custom:'自定义'}[patch.key] || patch.key), 'ok');
         };
       },
     });

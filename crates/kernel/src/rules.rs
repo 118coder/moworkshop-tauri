@@ -1061,21 +1061,73 @@ pub fn text_style(typ: &str, args: &Value) -> Value {
         0.
     };
     let projection = text(args, "projection", "C");
-    let dx = if projection.contains('E') {
-        width
-    } else if projection.contains('W') {
-        -width
-    } else {
-        0.
+    let delta = |p: &str, w: f64| -> (f64, f64) {
+        let dx = if p.contains('E') { w } else if p.contains('W') { -w } else { 0. };
+        let dy = if p.contains('S') { w } else if p.contains('N') { -w } else { 0. };
+        (dx, dy)
     };
-    let dy = if projection.contains('S') {
-        width
-    } else if projection.contains('N') {
-        -width
-    } else {
-        0.
+    let (dx, dy) = delta(projection, width);
+    // 混合选项：多重描边（从外到内）、投影、外发光、混合模式与不透明度
+    let mut strokes: Vec<Value> = Vec::new();
+    if let Some(list) = args.get("fx_strokes").and_then(|v| v.as_array()) {
+        for item in list {
+            let Some(a) = item.as_array() else { continue };
+            let w = number(a.get(1), 1.).clamp(0., 128.);
+            let p = a.get(2).and_then(|x| x.as_str()).unwrap_or("C");
+            let (sdx, sdy) = delta(p, w);
+            strokes.push(json!({
+                "color": color(a.first().unwrap_or(&Value::Null), "rgba(0,0,0,1)"),
+                "width": w,
+                "dx": sdx,
+                "dy": sdy,
+                "opacity": number(a.get(3), 100.).clamp(0., 100.),
+            }));
+        }
+    }
+    if strokes.is_empty() && width > 0. {
+        strokes.push(json!({
+            "color": color(&args["edge_color"], "rgba(255,255,255,1)"),
+            "width": width,
+            "dx": dx,
+            "dy": dy,
+            "opacity": 100.,
+        }));
+    }
+    let shadow = args.get("fx_shadow").and_then(|v| v.as_array()).and_then(|a| {
+        (a.len() >= 4).then(|| {
+            json!({
+                "color": color(a.first().unwrap_or(&Value::Null), "rgba(0,0,0,0.55)"),
+                "dx": number(a.get(1), 4.),
+                "dy": number(a.get(2), 4.),
+                "blur": number(a.get(3), 6.).clamp(0., 128.),
+                "opacity": number(a.get(4), 100.).clamp(0., 100.),
+            })
+        })
+    });
+    let glow = args.get("fx_glow").and_then(|v| v.as_array()).and_then(|a| {
+        (a.len() >= 2).then(|| {
+            json!({
+                "color": color(a.first().unwrap_or(&Value::Null), "rgba(255,255,255,0.8)"),
+                "size": number(a.get(1), 8.).clamp(0., 128.),
+                "opacity": number(a.get(2), 100.).clamp(0., 100.),
+            })
+        })
+    });
+    let blend = match text(args, "fx_blend", "normal").trim().to_ascii_lowercase().as_str() {
+        "multiply" => "multiply",
+        "screen" => "screen",
+        "overlay" => "overlay",
+        "darken" => "darken",
+        "lighten" => "lighten",
+        "color-dodge" => "color-dodge",
+        "soft-light" => "soft-light",
+        "hard-light" => "hard-light",
+        "difference" => "difference",
+        "lighter" | "add" => "lighter",
+        _ => "source-over",
     };
-    json!({"color":color(&args["color"],"rgba(0,0,0,1)"),"strokeColor":color(&args["edge_color"],"rgba(255,255,255,1)"),"strokeWidth":width,"dx":dx,"dy":dy,"projection":projection,"font":text(args,"fontfile",text(args,"font_file",""))})
+    let opacity = finite(args.get("fx_opacity"), 100., 0., 100.);
+    json!({"color":color(&args["color"],"rgba(0,0,0,1)"),"strokeColor":color(&args["edge_color"],"rgba(255,255,255,1)"),"strokeWidth":width,"dx":dx,"dy":dy,"projection":projection,"font":text(args,"fontfile",text(args,"font_file","")),"strokes":strokes,"shadow":shadow,"glow":glow,"blend":blend,"opacity":opacity})
 }
 fn rich_text(raw: &str, glyphs: &Value) -> Value {
     let clean = crate::richtext::extract_inline_events(raw).clean_raw;

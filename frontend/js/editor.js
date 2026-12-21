@@ -9,6 +9,9 @@
   let codeTouched = false;
   let followLineNo = 0;
   let progressLine = 0, progressBar = null;
+  // 本句声音条目（名称 + 时长）与「定位剧本位置」的高亮范围都在这里维护
+  const SoundChips = MW.Features.Editor.createSoundChips(MW);
+  MW.SoundChips = SoundChips;
 
   const ICO = {
     background: 'image', animation: 'user', bubble: 'bubble', music: 'music',
@@ -19,9 +22,16 @@
 
   function init() {
     new ResizeObserver(() => {
-      if(page && MW.S.mode==='pro' && !editing && page.list.clientWidth){page.lo=page.hi=-1;drawPage();}
+      const list = $('#scriptList');
+      if (!page || MW.S.mode !== 'pro' || editing || !list.clientWidth) return;
+      // 切回专业模式时列表会先按旧布局排一遍、再被压成最终高度，中间浏览器可能把滚动清零；
+      // 这里记着「回来要落在哪一句」，尺寸稳定后重新落位，不跳回第一行
+      const jump = pendingReveal; pendingReveal = 0;
+      page.lo = page.hi = -1;
+      drawPage(jump);
     }).observe($('#scriptList'));
     $('#scriptList').addEventListener('scroll',()=>{
+      if($('#scriptList').scrollTop > 0) pendingReveal = 0;
       if(!scrollRAF)scrollRAF=requestAnimationFrame(()=>{scrollRAF=0;drawPage();});
     },{passive:true});
     $('#scriptList').addEventListener('click', onListClick);
@@ -68,7 +78,7 @@
       }
       render({soft:false});
     });
-    MW.on('project',()=>{page=null;});
+    MW.on('project',()=>{page=null;SoundChips.forget();locateMark=null;});
     MW.on('selection',event=>{
       if(editing||MW.S.mode!=='pro'||MW.S.ui.dock!=='script')return;
       if(event?.reveal && MW.S.selection.line)revealLine(MW.S.selection.line);
@@ -79,6 +89,10 @@
       render({soft:false});
     });
     MW.on('mode', () => {
+      if (MW.S.mode==='pro' && MW.S.ui.dock==='script' && MW.S.selection.line) {
+        pendingReveal = MW.S.selection.line;
+        setTimeout(() => { if (pendingReveal) { pendingReveal = 0; if (MW.S.mode==='pro' && MW.S.ui.dock==='script' && page) { page.lo=page.hi=-1; drawPage(MW.S.selection.line); } } }, 500);
+      }
       render({soft:false,jump:page?.selected!==MW.S.selection.line?MW.S.selection.line:0});
       syncFollowBtn();
       if (MW.S.mode==='pro' && MW.S.playing && MW.S.ui.dock==='script') followToLine(MW.FollowPlay?.line());
@@ -105,23 +119,28 @@
   }
 
   function setMode(mode) {
+    const list = $('#scriptList');
+    // 切走卡片视图前记下滚动位置：display:none 会把它清零，切回来时接着看
+    if (MW.S.ui.dock === 'script' && mode !== 'script' && list) savedScroll = list.scrollTop;
     MW.S.ui.dock = mode;
     $$('.dock-tab').forEach((b) => b.classList.toggle('active', b.dataset.dock === mode));
     $('#scriptView').hidden = mode !== 'script';
     $('#codeView').hidden = mode !== 'code';
     if (mode === 'code') renderCode();
     else {
-      render({ soft: false });
+      if (mode === 'script') locateMark = null;
+      render({ soft: false, restoreScroll: mode === 'script' ? savedScroll : null });
       if (MW.S.mode==='pro' && MW.S.playing && MW.FollowPlay?.on) followToLine(MW.FollowPlay.line());
       else paintFollow();
     }
     syncFollowBtn();
     MW.Stage.resize();
   }
+  let savedScroll = null;
 
   /* ---------------- 段落视图 ---------------- */
   // 提词板上只挂可视行附近的卡片。保留完整行号和筛选结果，快速滚动、跨模式跳行都能定位原文。
-  let page, scrollRAF=0;
+  let page, scrollRAF=0, pendingReveal=0;
   // 未上屏的卡片按种类估算，已经浏览的用真实高度。二分找行，不能用同一行高去除滚动量。
   function offsets(rows) {
     const sums = new Float64Array(rows.length + 1);
@@ -166,6 +185,7 @@
     if(!el)return false;
     el.outerHTML=cardHTML(row);
     const card=list.children[index-lo+1];
+    SoundChips.hydrate(card);
     card.classList.toggle('selected',line===MW.S.selection.line);
     card.classList.toggle('follow-current', MW.S.playing && (MW.FollowPlay?.on!==false) && followLineNo===line);
     if (line === progressLine) { progressLine = 0; progressBar = null; }
@@ -229,6 +249,7 @@
       const pad='<div data-pad aria-hidden="true"></div>';
       list.innerHTML=pad+center+pad;
       page.html=center;
+      SoundChips.hydrate(list);
     }
     const cards=list.querySelectorAll('.srow');
     cards.forEach((el,i)=>{
@@ -303,6 +324,11 @@
     page={list,rows,q,onlyIssues,selected:MW.S.selection.line,doc:MW.S.doc,sums:offsets(rows),lo:-1,hi:-1,html:same?page.html:null};
     if(!same)list.scrollTop=0;
     drawPage(opts.jump||(!same&&!q&&!onlyIssues?MW.S.selection.line:0),anchorTop);
+    if (opts.restoreScroll != null && list && opts.restoreScroll > 0) {
+      const max = Math.max(0, list.scrollHeight - list.clientHeight);
+      if (opts.restoreScroll <= max) list.scrollTop = opts.restoreScroll;
+      else drawPage(rows.length);
+    }
     updateCount(rawLines.length);
     markSelected();
   }
@@ -361,7 +387,8 @@
     const tags = [];
     if (p.method) tags.push(`<span class="tag">${esc(MW.CommandZh.method(p.method))}</span>`);
     if (p.effect) tags.push(`<span class="tag">${esc(MW.CommandZh.method(p.effect))}</span>`);
-    if (p.sounds && p.sounds.length) tags.push(`<span class="tag">🔊 ${esc(p.sounds.length)}</span>`);
+    // 音效不再只报个数：卡片头下面单独一行列出名称和时长（最多 3 条，其余折成 +N）
+    const sounds = SoundChips.chipHTML(line);
     if (ov.duration) tags.push(`<span class="tag">时长 ${(ov.duration / fps).toFixed(1)}s</span>`);
     if (ov.hidden) tags.push(`<span class="tag">已隐藏</span>`);
     if (Number(ov.fade?.frames) > 0) tags.push(`<span class="tag" title="仅本句说话角色淡入">立绘淡入 ${Math.round(Number(ov.fade.frames))}帧</span>`);
@@ -380,6 +407,7 @@
       <div class="srow-avatar">${avatar}</div>
       <div class="srow-main">
         ${header}
+        ${sounds}
         ${MW.ScriptCard.bodyHTML(m, { cls: 'srow-text' })}
         ${diagHTML}
       </div>
@@ -616,6 +644,8 @@
     if (e.isComposing) { paintCode(); return; }
     if (!MW.S.doc) return;
     if (!codeTouched) { codeTouched = true; }
+    // 一动源码行号就可能变，定位高亮不再可信
+    if (locateMark) { locateMark = null; }
     MW.commitSource($('#codeInput'));
     MW.S.ui.dirty = true;
     paintCode();
@@ -645,16 +675,19 @@
     (MW.S.diags.warnings || []).forEach((e) => { if (e.line) { const a = dmap.get(e.line) || { e: 0, w: 0 }; a.w++; dmap.set(e.line, a); } });
     const hl=$('#codeHighlight'),gutter=$('#codeGutter');
     const same=hl.childElementCount===lines.length&&gutter.childElementCount===lines.length&&paintedCode.length===lines.length;
+    const mark=locateMark;
     let h='',g='';
     lines.forEach((line,i)=>{
-      const n=i+1,d=dmap.get(n),cls=d?.e?'err':d?.w?'warn':'';
+      const n=i+1,d=dmap.get(n),base=d?.e?'err':d?.w?'warn':'';
+      const hit=!!mark&&n>=mark.from&&n<=mark.to;
+      const cls=(base+(hit?' locate':'')).trim();
       const old=paintedCode[i];
       if(same&&old?.line===line&&old.cls===cls)return;
-      const name=cls?cls+'line':'';
+      const name=[base?base+'line':'',hit?'locate':''].filter(Boolean).join(' ');
       if(same){
         const el=hl.children[i];
         if(old?.line!==line)el.innerHTML=tokenize(line);
-        el.className=name;gutter.children[i].className='ln '+cls;
+        el.className=name;gutter.children[i].className=('ln '+cls).trim();
       }else{
         h+=`<span class="${name}">${tokenize(line)}</span>\n`;
         g+=`<div class="ln ${cls}">${n}</div>`;
@@ -685,6 +718,21 @@
     $('#codeHighlight').scrollTop = ta.scrollTop;
     $('#codeHighlight').scrollLeft = ta.scrollLeft;
     $('#codeGutter').scrollTop = ta.scrollTop;
+    paintLocateBand();
+  }
+
+  /** 源码里「定位剧本位置」的整句底色：一整条横贯的色带，跟着源码一起滚动 */
+  function paintLocateBand() {
+    const band = $('#codeLocateBand'), hl = $('#codeHighlight');
+    if (!band || !hl) return;
+    const mark = locateMark;
+    if (!mark || MW.S.ui.dock !== 'code') { band.hidden = true; return; }
+    const style = getComputedStyle(hl);
+    const lh = parseFloat(style.lineHeight) || 21;
+    const padTop = parseFloat(style.paddingTop) || 0;
+    band.hidden = false;
+    band.style.height = `${Math.max(1, mark.to - mark.from + 1) * lh}px`;
+    band.style.transform = `translateY(${padTop + (mark.from - 1) * lh - hl.scrollTop}px)`;
   }
 
   function markSelected() {
@@ -727,7 +775,8 @@
     paintFollow();
   }
 
-  /** 统一定位剧本行：AVG/演出台切到专业模式卡片视图；普通模式打开剧本；专业模式确保剧本坞可见并滚动选中 */
+  /** 统一定位剧本行：AVG 切到 AVG 自己的源码视图；专业模式切到源码页签；两种模式都把整句高亮。
+   *  普通模式打开剧本；其它模式先回专业模式再定位。 */
   async function locateScriptLine(line) {
     const target = Number(line) || (MW.S.selection && MW.S.selection.line) || 0;
     if (!target || !MW.S.doc) return false;
@@ -741,6 +790,7 @@
       if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
       return true;
     }
+    if (mode === 'avg' && MW.AVG && typeof MW.AVG.locateSource === 'function') return MW.AVG.locateSource(target);
     if (mode !== 'pro') {
       try { await MW.setMode('pro'); } catch (e) {}
     }
@@ -760,29 +810,35 @@
       const search = $('#scriptSearch'); if (search) search.value = '';
       const filter = $('#filterToggle'); if (filter) filter.classList.remove('active');
     }
-    if (MW.Editor && typeof MW.Editor.setMode === 'function' && MW.S.ui && MW.S.ui.dock !== 'script') {
-      MW.Editor.setMode('script');
-    }
     MW.selectLine(target, { seek: true });
-    if (MW.Editor && typeof MW.Editor.scrollToLine === 'function') MW.Editor.scrollToLine(target);
-    const flashRow = () => {
-      const row = document.querySelector(`#scriptList .srow[data-line="${target}"]`);
-      if (row) {
-        row.classList.add('locate-flash');
-        setTimeout(() => { if (row.isConnected) row.classList.remove('locate-flash'); }, 1200);
-      }
-      return !!row;
-    };
-    if (!flashRow() && typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => {
-        if (MW.S.selection.line !== target || !MW.Editor) return;
-        if (typeof MW.Editor.scrollToLine === 'function') MW.Editor.scrollToLine(target);
-        flashRow();
-      });
-    }
+    // 直接落到源码：整句（这一行 + 归它的演出行）高亮，看得见它在剧本里的位置
+    locateMark = MW.ScriptCard.sentenceRange(target);
+    if (MW.S.ui.dock !== 'code') setMode('code');
+    else paintCode();
+    revealCode(locateMark);
     return true;
   }
   MW.locateScriptLine = locateScriptLine;
+
+  /** 「定位剧本位置」要高亮的整句范围（源码视图）；改源码或切回卡片视图就清掉 */
+  let locateMark = null;
+  /** 把源码滚到能看见这一句：已经在视野里就不动，不打断用户自己的滚动 */
+  function revealCode(mark) {
+    const ta = $('#codeInput');
+    if (!ta || !mark) return;
+    const style = getComputedStyle(ta);
+    const lh = parseFloat(style.lineHeight) || 21;
+    const padTop = parseFloat(style.paddingTop) || 0;
+    const top = padTop + (mark.from - 1) * lh, bottom = padTop + mark.to * lh;
+    const view = ta.clientHeight, cur = ta.scrollTop;
+    if (top >= cur && bottom <= cur + view) { syncCodeScroll(); return; }
+    ta.scrollTop = clamp(top - view * 0.35, 0, Math.max(0, ta.scrollHeight - view));
+    syncCodeScroll();
+  }
+  MW.EditorLocate = { reveal: revealCode,
+    get range() { return locateMark; },
+    /** 给源码视图换了一篇剧本后重新套用高亮（行号可能变了） */
+    refresh() { if (locateMark) { paintCode(); revealCode(locateMark); } } };
 
   function revealLine(line){
     drawPage(line);

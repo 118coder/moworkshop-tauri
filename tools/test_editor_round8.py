@@ -124,17 +124,19 @@ def test_cards_locate_avg(page):
     assert pro['title'] == '旁白，山崎', pro
     assert pro['hasShared'] and pro['shared'], pro
     assert pro['radius'] == avg['radius'] and pro['left'] == avg['left'], (avg, pro)
-    # 右键定位（专业卡片）
+    # 右键定位（专业卡片）：直接落到专业模式自己的源码并高亮整句
     page.locator('#scriptList .srow[data-line="3"]').click(button='right')
     page.wait_for_selector('#ctxRoot .ctx-menu .ctx-item')
     loc_item = page.locator('#ctxRoot .ctx-item').filter(has_text='定位剧本位置')
     assert loc_item.count() == 1, '专业卡片右键应有“定位剧本位置”'
     loc_item.click()
-    page.wait_for_function('()=>MW.S.selection.line===3', timeout=6000)
+    page.wait_for_function("()=>MW.S.mode==='pro' && MW.S.selection.line===3 && MW.S.ui.dock==='code' && document.querySelector('#codeGutter .ln.locate')?.textContent==='3'", timeout=8000)
     idle(page)
-    assert page.locator('#scriptList .srow[data-line="3"]').is_visible(), '定位后对应卡片应可见'
+    hit = page.evaluate("()=>({code:!document.querySelector('#codeView').hidden,band:!document.querySelector('#codeLocateBand').hidden,text:document.querySelector('#codeHighlight span.locate')?.textContent||''})")
+    assert hit['code'] and hit['band'] and '方括号原文' in hit['text'], ('定位后应在源码里高亮这一句', hit)
+    page.evaluate("()=>{MW.Editor.setMode('script');}")
 
-    # AVG 卡片右键定位 -> 跳转到专业模式对应剧本行
+    # AVG 卡片右键定位 -> 落到 AVG 自己的源码视图并高亮这一句（不再跳去专业模式）
     page.evaluate("async()=>{MW.selectLine(1,{seek:false});await MW.setMode('avg');MW.AVG.enter();}")
     page.wait_for_selector('#avgBlocks .avg-blk[data-line="2"]')
     page.wait_for_timeout(180)
@@ -143,11 +145,10 @@ def test_cards_locate_avg(page):
     avg_loc = page.locator('#ctxRoot .ctx-item').filter(has_text='定位剧本位置')
     assert avg_loc.count() == 1, 'AVG 卡片右键应有“定位剧本位置”'
     avg_loc.click()
-    page.wait_for_function("()=>MW.S.mode==='pro' && MW.S.selection.line===2", timeout=8000)
-    idle(page)
-    page.wait_for_timeout(250)
-    assert page.locator('#scriptList .srow[data-line="2"]').is_visible(), 'AVG 定位后应跳到专业模式对应卡片'
-    print('PASS 共享卡片样式/多角色名“旁白，山崎”/卡片右键定位剧本位置/AVG 下方面板已移除', flush=True)
+    page.wait_for_function("()=>MW.S.mode==='avg' && MW.S.selection.line===2 && document.querySelectorAll('#avgBlocks .avg-blk-text.locate').length>0", timeout=8000)
+    avg_hit = page.evaluate("()=>({view:MW.AVG.state.view,lines:[...document.querySelectorAll('#avgBlocks .avg-blk-text.locate')].map(x=>+x.dataset.line)})")
+    assert avg_hit == {'view': 'text', 'lines': [2]}, ('AVG 定位后应落到 AVG 源码并高亮这一句', avg_hit)
+    print('PASS 共享卡片样式/多角色名“旁白，山崎”/卡片右键定位到各自的源码/AVG 下方面板已移除', flush=True)
 
 
 def test_timeline_hierarchy_and_order(page):

@@ -379,6 +379,15 @@ body[data-mode="stage"] #perfMini {
   border-top-style: solid;
 }
 
+/* 「演完之后 · 结尾还原」开关：文字占满剩余宽度，开关留在右侧 */
+.pf-restore .tr-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pf-restore .toggle {
+  flex: 0 0 auto;
+}
+
 
 .pf-actions {
   display: grid;

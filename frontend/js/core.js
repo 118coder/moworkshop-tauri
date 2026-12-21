@@ -235,7 +235,7 @@
     return '';
   }
   // 演出台的「示例画面」只是临时换上来看的：这时候绝不能把示例当成用户的工程存盘或导出
-  const WRITE_API = /^\/api\/(project\/(save|pack|delete)|rgpj\/save|export|import|rename|remap|fix|video-to-mp4|movie|encode|frame-manifest|perf\/rename-video|perf\/delete-video|perf\/video-key)\b/;
+  const WRITE_API = /^\/api\/(project\/(save|pack|delete)|rgpj\/save|export|import|rename|remap|fix|video-to-mp4|movie|encode|frame-manifest|perf\/rename-video|perf\/delete-video|perf\/video-key|media\/file-rename|media\/file-delete)\b/;
   const http = MW.Infra.createHttp({
     baseURL,
     guard(path) {
@@ -352,6 +352,9 @@
     videoRename: (path, newName) => request('/api/perf/rename-video', { path, newName }, 15000),
     videoDelete: (path) => request('/api/perf/delete-video', { path }, 15000),
     videoKeySet: (path, superkey) => request('/api/perf/video-key', { path, superkey }, 15000),
+    // 专业素材库右键：改 / 删工程内和上传库里的素材文件（外部原件服务端会拒绝）
+    assetFileRename: (path, newName) => request('/api/media/file-rename', { path, newName }, 15000),
+    assetFileDelete: (path) => request('/api/media/file-delete', { path }, 15000),
     sample: () => request('/api/sample', undefined, 15000),
   });
 

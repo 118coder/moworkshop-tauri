@@ -169,7 +169,7 @@ ok('media clock: editable cue, rate, trim, loop and exhausted audio', () => {
   const {mediaTiming,mediaOffset}=MW.StageDomain;
   const params={in:'1.25',rate:'2',volume:'35',loop:'1',fadeIn:'12',fadeOut:'24'};
   const slot=mediaTiming(params);
-  assert.deepEqual(plain(slot),{from:1.25,rate:2,volume:.35,loop:true,fadeIn:12,fadeOut:24});
+  assert.deepEqual(plain(slot),{from:1.25,rate:2,volume:.35,loop:true,loopMode:'loop',muted:false,fadeIn:12,fadeOut:24});
   assert.equal(mediaOffset(slot.from,0,2,slot.loop),1.25);
   assert.equal(mediaOffset(slot.from,.75,2,slot.loop),1.25);
   // 8 秒 PCM 块边界，切入、倍速与循环余数不能在下一块归零。
@@ -178,7 +178,7 @@ ok('media clock: editable cue, rate, trim, loop and exhausted audio', () => {
   assert.equal(mediaOffset(2,8,2,true),2);
   assert.equal(mediaOffset(4,8,2,true),2);
   assert.equal(mediaTiming({rate:'9',in:'-1',volume:'0'},slot),slot);
-  assert.deepEqual(plain(slot),{from:0,rate:4,volume:0,loop:false,fadeIn:0,fadeOut:0});
+  assert.deepEqual(plain(slot),{from:0,rate:4,volume:0,loop:false,loopMode:'none',muted:false,fadeIn:0,fadeOut:0});
   assert.equal(mediaTiming({}).volume,.8);
 });
 

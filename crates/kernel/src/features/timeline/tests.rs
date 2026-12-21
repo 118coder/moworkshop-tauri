@@ -2345,3 +2345,101 @@
         assert_eq!(bgm[0].name, "A");
         assert_eq!(bgm[0].frame, 0);
     }
+
+    /// 演出台「结尾还原」写出的复位行：每一组都要把画面真正还原到加演出之前，并且复位本身不占剧情时间。
+    #[test]
+    fn restore_at_end_lines_return_the_picture_to_before() {
+        // 镜头：推近结束那一刻复位，镜头回到默认，后面的台词不被复位推迟
+        let (tl, _) = build("[KP]:第一句\n<fx:camera.push>:time=(0,20),amount=(1.3,1.3)\n<fx:camera.reset>:time=(20,21)\n[KP]:第二句");
+        assert_eq!(stmt(&tl, 4).start, stmt(&tl, 2).end);
+        assert!(!stmt(&tl, 3).advances, "复位镜头不占剧情时间");
+        let seg = tl.segment_at(stmt(&tl, 4).start).unwrap();
+        assert!(seg.scene.camera.push <= 1.0 + 1e-9, "推近结束后应复位：{}", seg.scene.camera.push);
+
+        // 这一句之前镜头就已经推近 + 平移：写回原值，而不是一律复位
+        let (tl, _) = build(concat!(
+            "<fx:camera.push>:time=(0,10),amount=(1.1,1.1)\n",
+            "<fx:camera.pan>:time=(0,0),x=(40,40),y=(0,0)\n",
+            "[柳在宽]:第一句\n",
+            "<fx:camera.push>:time=(0,20),amount=(1.3,1.3)\n",
+            "<fx:camera.push>:time=(20,21),amount=(1.1,1.1)\n",
+            "<fx:camera.pan>:time=(20,21),x=(40,40),y=(0,0)\n",
+            "[柳在宽]:第二句\n"
+        ));
+        let seg = tl.segment_at(stmt(&tl, 7).start).unwrap();
+        assert!((seg.scene.camera.push - 1.1).abs() < 1e-9, "推近应写回 1.1：{}", seg.scene.camera.push);
+        assert!((seg.scene.camera.pan_x - 40.0).abs() < 1e-9, "平移应写回 40：{}", seg.scene.camera.pan_x);
+        assert_eq!(stmt(&tl, 7).start, stmt(&tl, 4).end, "写回镜头的两行不占剧情时间");
+
+        // 滤镜 / 聚光蒙层：一直生效的演出放在台词前面（这一句期间生效），复位行跟在台词后面，强度 / 半径写回之前的值
+        let (tl, _) = build(concat!(
+            "<fx:fx.blur>:amount=(0.2,0.2)\n",
+            "<fx:fx.bars>:size=(120,120)\n",
+            "<fx:fx.mask>:radius=(420,420)\n",
+            "<fx:fx.grade>:grade=cold\n",
+            "[柳在宽]:第零句\n",
+            "<fx:fx.blur>:amount=(0.6,0.6)\n",
+            "<fx:fx.mask>:radius=(300,300)\n",
+            "[柳在宽]:第一句\n",
+            "<fx:fx.blur>:amount=(0.2,0.2)\n",
+            "<fx:fx.mask>:radius=(420,420)\n",
+            "[柳在宽]:第二句\n"
+        ));
+        let mid = tl.segment_at(stmt(&tl, 8).start).unwrap();
+        assert!((mid.scene.lens.blur - 0.6).abs() < 1e-9, "演出期间滤镜 0.6：{}", mid.scene.lens.blur);
+        assert!((mid.scene.lens.mask_r - 300.0).abs() < 1e-9, "演出期间蒙层半径 300：{}", mid.scene.lens.mask_r);
+        assert_eq!(stmt(&tl, 11).start, stmt(&tl, 8).end, "复位行不占剧情时间");
+        let end = tl.segment_at(stmt(&tl, 11).start).unwrap();
+        assert!((end.scene.lens.blur - 0.2).abs() < 1e-9, "滤镜应写回 0.2：{}", end.scene.lens.blur);
+        assert!((end.scene.lens.mask_r - 420.0).abs() < 1e-9 && end.scene.lens.mask > 0.9, "蒙层应写回原半径");
+        assert!((end.scene.lens.bars - 120.0).abs() < 1e-9, "没动过的滤镜不受影响");
+
+        // 氛围 = 一整套滤镜：关掉（amount=0）会把模糊 / 泛光 / 暗角一并清零、色调仍留在这套氛围上，
+        // 所以复位要先关氛围，再把演出前开着的滤镜逐项写回（压暗写回时除掉内核乘的 0.9）
+        let (tl, _) = build(concat!(
+            "<fx:fx.blur>:amount=(0.2,0.2)\n",
+            "<fx:fx.bars>:size=(120,120)\n",
+            "<fx:fx.vignette>:amount=(0.3,0.3)\n",
+            "<fx:fx.dim>:amount=(0.5,0.5)\n",
+            "<fx:fx.grade>:grade=cold\n",
+            "[柳在宽]:第零句\n",
+            "<fx:fx.memory>:amount=(1,1)\n",
+            "[柳在宽]:第一句\n",
+            "<fx:fx.memory>:amount=(0,0)\n",
+            "<fx:fx.blur>:amount=(0.2,0.2)\n",
+            "<fx:fx.bars>:size=(120,120)\n",
+            "<fx:fx.vignette>:amount=(0.3,0.3)\n",
+            "<fx:fx.dim>:amount=(0.5,0.5)\n",
+            "<fx:fx.grade>:grade=cold\n",
+            "[柳在宽]:第二句\n"
+        ));
+        let before = tl.segment_at(stmt(&tl, 6).start).unwrap();
+        let mid = tl.segment_at(stmt(&tl, 8).start).unwrap();
+        assert!((mid.scene.lens.blur - 0.16).abs() < 1e-9, "氛围期间模糊 0.16：{}", mid.scene.lens.blur);
+        assert!((mid.scene.vignette - 0.5).abs() < 1e-9 && mid.scene.grade == "warm", "氛围期间暗角 0.5 + 暖色调");
+        assert_eq!(stmt(&tl, 15).start, stmt(&tl, 8).end, "复位行不占剧情时间");
+        let end = tl.segment_at(stmt(&tl, 15).start).unwrap();
+        assert!((end.scene.lens.blur - 0.2).abs() < 1e-9, "只关氛围会把模糊清零，要写回 0.2：{}", end.scene.lens.blur);
+        assert!((end.scene.lens.bloom - before.scene.lens.bloom).abs() < 1e-9 && end.scene.lens.mono.abs() < 1e-9, "氛围带的泛光 / 黑白应撤掉");
+        assert!((end.scene.vignette - 0.3).abs() < 1e-9, "暗角应写回 0.3：{}", end.scene.vignette);
+        assert!((end.scene.dim - 0.45).abs() < 1e-9, "压暗应写回 0.45：{}", end.scene.dim);
+        assert!((end.scene.lens.bars - 120.0).abs() < 1e-9, "黑边不受影响");
+        assert_eq!(end.scene.grade, "cold", "氛围顺手定色调，还原时写回之前的色调");
+
+        // 半径写到 0 = 关掉聚光蒙层（蒙层没有 amount 参数）
+        let (tl, _) = build("<fx:fx.mask>:radius=(420,420)\n[柳在宽]:第一句\n<fx:fx.mask>:radius=(0,0)\n[柳在宽]:第二句");
+        let seg = tl.segment_at(stmt(&tl, 4).start).unwrap();
+        assert!(seg.scene.lens.mask.abs() < 1e-9, "radius=0 应关掉蒙层：{}", seg.scene.lens.mask);
+
+        // 手持晃动、粒子：这一句结束时停掉
+        let (tl, _) = build("<fx:camera.handheld>:strength=(4,4)\n<fx:particle.sakura>:time=(0,0)\n[柳在宽]:第一句\n<fx:camera.handheld>:strength=(0,0)\n<fx:particle.stop>:\n[柳在宽]:第二句");
+        let seg = tl.segment_at(stmt(&tl, 6).start).unwrap();
+        assert!(seg.scene.camera.handheld.abs() < 1e-9);
+        let stop_at = stmt(&tl, 5).start;
+        assert_eq!(stmt(&tl, 6).start, stmt(&tl, 3).end, "停掉晃动 / 粒子不占剧情时间");
+        assert!(tl.cues.iter().filter(|c| c.id == "particle.sakura").all(|c| c.start + c.frames == stop_at));
+
+        // 幕布：合上之后接着打开，两句台词之间不被幕布挡住
+        let (tl, _) = build("[柳在宽]:第一句\n<fx:curtain.close>:time=(0,10)\n<fx:curtain.open>:time=(0,12)\n[柳在宽]:第二句");
+        assert_eq!(stmt(&tl, 4).start, stmt(&tl, 3).end);
+    }
