@@ -44,7 +44,7 @@ body[data-mode="normal"] .rgl-findinfo {
 
 .rgl-linepreview {
   position: fixed;
-  z-index: 9600;
+  z-index: var(--z-popover);
   width: min(420px, 92vw);
   min-width: 280px;
   max-width: 440px;
@@ -254,12 +254,56 @@ body[data-mode="normal"] .rgl-tool-hint {
 
 body[data-mode="normal"] .rgl-popup {
   position: fixed;
-  z-index: 5000;
-  min-width: min(180px, calc(100vw - 16px));
-  max-width: min(260px, calc(100vw - 16px));
+  z-index: var(--z-popup);
+  display: flex;
+  flex-direction: column;
+  min-width: min(240px, calc(100vw - 16px));
+  max-width: min(360px, calc(100vw - 16px));
   box-sizing: border-box;
   overscroll-behavior: contain;
-  max-height: 320px;
+  max-height: 390px;
+  overflow: hidden;
+  padding: 0;
+}
+
+body[data-mode="normal"] .rgl-popup .rgl-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+}
+
+body[data-mode="normal"] .rgl-popup .rgl-doc {
+  flex: 0 0 auto;
+  padding: 7px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+body[data-mode="normal"] .rgl-popup .rgl-doc[hidden] {
+  display: none;
+}
+
+body[data-mode="normal"] .rgl-popup .rgl-doc-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+body[data-mode="normal"] .rgl-popup .rgl-doc-ex {
+  padding: 1px 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+body[data-mode="normal"] .rgl-popup.rgl-ctx {
+  display: block;
   overflow-y: auto;
   padding: 6px;
 }
@@ -451,7 +495,7 @@ body[data-mode="normal"] .ipw-legend i {
 body[data-mode="normal"] .attr-mask {
   position: fixed;
   inset: 0;
-  z-index: 9001;
+  z-index: calc(var(--z-cmdk) + 1);
 }
 
 body[data-mode="normal"] .attr-dlg {
@@ -463,7 +507,7 @@ body[data-mode="normal"] .attr-dlg {
   max-height: 70vh;
   display: flex;
   flex-direction: column;
-  z-index: 9002;
+  z-index: calc(var(--z-cmdk) + 2);
 }
 
 body[data-mode="normal"] .attr-head {

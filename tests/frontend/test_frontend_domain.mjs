@@ -8,7 +8,7 @@ import vm from 'node:vm';
 import {installRules} from '../../tools/rules_harness.mjs';
 
 const root = new URL('../../', import.meta.url);
-const sandbox = { window: { MW: {} }, console, Blob, URL };
+const sandbox = { window: { MW: {} }, console, Blob, URL, AbortController };
 sandbox.MW = sandbox.window.MW;
 for (const file of [
   'frontend/js/shared/utils.js',
@@ -18,6 +18,9 @@ for (const file of [
   'frontend/js/domain/sound-syntax.js',
   'frontend/js/domain/sound-magic.js',
   'frontend/js/domain/command-languages.js',
+  'frontend/js/domain/command-docs.js',
+  'frontend/js/domain/commands.js',
+  'frontend/js/domain/echo-labels.js',
   'frontend/js/domain/show-syntax.js',
 ]) {
   vm.runInNewContext(readFileSync(new URL(file, root), 'utf8'), sandbox, { filename: file });
@@ -26,6 +29,7 @@ const MW = sandbox.window.MW;
 await installRules(MW);
 // vm 里创建的对象/数组原型与宿主不同，deepStrictEqual 前先序列化成同 realm 的普通值。
 const plain = (v) => JSON.parse(JSON.stringify(v));
+const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${b}`);
 
 let passed = 0;
 function ok(name, fn) {
@@ -191,22 +195,71 @@ ok('media clock: preview frames match 48k PCM envelope after cropping', () => {
   assert.equal(gain(.8,3,undefined,0,5),.8);
 });
 
-ok('bgm fade envelope: in / out / inout and run scoping', () => {
-  const F=MW.StageDomain.bgmFadeFactor;
+ok('bgm fade envelope: global / smooth cosine / continuous, no hard cuts', () => {
+  const D=MW.StageDomain, F=D.bgmFadeFactor;
   const cue=(mode,start,frames)=>({id:'fx.bgm.fade',kind:'fx',start,frames,params:{mode}});
-  assert.equal(F([cue('in',0,30)],0,Infinity,0),0);
-  assert.equal(F([cue('in',0,30)],0,Infinity,15),.5);
-  assert.equal(F([cue('in',0,30)],0,Infinity,30),1);
-  assert.equal(F([cue('out',10,20)],0,Infinity,10),1);
-  assert.equal(F([cue('out',10,20)],0,Infinity,20),.5);
-  assert.equal(F([cue('out',10,20)],0,Infinity,30),0);
-  assert.equal(F([cue('inout',0,40)],0,Infinity,10),.5);
-  assert.equal(F([cue('inout',0,40)],0,Infinity,20),1);
-  assert.equal(F([cue('inout',0,40)],0,Infinity,30),.5);
-  assert.equal(F([cue('out',0,10)],0,Infinity,20),0);
-  assert.equal(F([{...cue('out',0,10),muted:true}],0,Infinity,5),1);
-  assert.equal(F([cue('out',0,10)],20,Infinity,5),1);
-  assert.equal(F([cue('in',30,30)],0,Infinity,15),1);
+  assert.equal(F([cue('in',0,30)],0),0);
+  near(F([cue('in',0,30)],15),.5);
+  assert.equal(F([cue('in',0,30)],30),1);
+  assert.equal(F([cue('out',10,20)],5),1);
+  assert.equal(F([cue('out',10,20)],10),1);
+  near(F([cue('out',10,20)],20),.5);
+  assert.equal(F([cue('out',10,20)],30),0);
+  assert.equal(F([cue('out',10,20)],35),0);
+  assert.equal(F([cue('inout',0,40)],0),0);
+  near(F([cue('inout',0,40)],10),.5);
+  near(F([cue('inout',0,40)],20),1);
+  near(F([cue('inout',0,40)],30),.5);
+  assert.equal(F([cue('inout',0,40)],40),0);
+  // 多条指令连续叠加：先淡入再淡出再淡入。
+  near(F([cue('in',0,10),cue('out',20,10),cue('in',40,10)],15),1);
+  near(F([cue('in',0,10),cue('out',20,10),cue('in',40,10)],25),.5);
+  near(F([cue('in',0,10),cue('out',20,10),cue('in',40,10)],35),0);
+  near(F([cue('in',0,10),cue('out',20,10),cue('in',40,10)],45),.5);
+  // 全局作用域：不再按 runStart 过滤；指令之前保持原电平，指令后保持生效。
+  near(F([cue('out',0,10)],5),.5);
+  assert.equal(F([cue('in',30,30)],15),1);
+  assert.equal(F([{...cue('out',0,10),muted:true}],5),1);
+  // 余弦曲线在边界处变化率为 0：起点/终点不突变，中途淡入从当前电平平滑上升（不会满音量硬切到 0）。
+  const edge=F([cue('out',30,30)],29.999);
+  assert.ok(Math.abs(edge-1)<1e-6);
+  assert.ok(Math.abs(F([cue('in',30,30)],30)-1)<1e-9);
+  assert.equal(F([cue('out',30,30)],30),1);
+  assert.ok(Math.abs(F([cue('out',30,30)],30.001)-1)<1e-6);
+});
+
+ok('bgm crossfade plan: music1 -> music2 overlaps smoothly when fade directive exists', () => {
+  const D=MW.StageDomain;
+  const cue=(mode,start,frames)=>({id:'fx.bgm.fade',kind:'fx',start,frames,params:{mode}});
+  const runs=[{name:'音乐1',start:0,end:60},{name:'音乐2',start:60,end:120}];
+  const plan=D.bgmPlan([cue('out',30,30)],runs);
+  const a=plan.tracks[0], b=plan.tracks[1];
+  assert.equal(a.name,'音乐1'); assert.equal(b.name,'音乐2');
+  // 淡出窗口贴着切换点：旧曲延长到切换点，新曲提前在淡出窗口起点淡入，两首同时可听、平滑过渡。
+  assert.equal(a.audioStart,0); assert.equal(a.audioEnd,60);
+  // 末段结束点若没有贴边指令，按全局设置用最近指令时长收尾淡出。
+  assert.equal(b.audioStart,30); assert.equal(b.audioEnd,150);
+  assert.ok(Math.abs(D.bgmTrackGain(b,135)-.5)<1e-9);
+  assert.equal(D.bgmTrackGain(b,150),0);
+  assert.equal(a.fadeOut.start,30); assert.equal(a.fadeOut.end,60);
+  assert.equal(b.fadeIn.start,30); assert.equal(b.fadeIn.end,60);
+  assert.equal(D.bgmTrackGain(a,30),1); assert.equal(D.bgmTrackGain(b,30),0);
+  assert.ok(Math.abs(D.bgmTrackGain(a,45)-.5)<1e-9);
+  assert.ok(Math.abs(D.bgmTrackGain(b,45)-.5)<1e-9);
+  assert.ok(D.bgmTrackGain(a,59)<.01 && D.bgmTrackGain(b,59)>.99);
+  // 切换点之后旧曲消失、新曲满音量；不会有硬切。
+  assert.equal(D.bgmTrackGain(a,60),0); assert.equal(D.bgmTrackGain(b,60),1);
+  // 任意 fade 指令存在时，没有贴着切换点的换曲也用最近指令时长自动交叉淡化。
+  const auto=D.bgmPlan([cue('in',0,30)],runs);
+  const aa=auto.tracks[0], ab=auto.tracks[1];
+  assert.equal(aa.audioEnd,90); assert.equal(ab.audioStart,60);
+  assert.equal(aa.fadeOut.start,60); assert.equal(aa.fadeOut.end,90);
+  assert.equal(ab.fadeIn.start,60); assert.equal(ab.fadeIn.end,90);
+  assert.ok(Math.abs(D.bgmTrackGain(aa,75)-.5)<1e-9 && Math.abs(D.bgmTrackGain(ab,75)-.5)<1e-9);
+  // 没有 fade 指令时保持原来的直切行为。
+  const none=D.bgmPlan([],runs);
+  assert.equal(none.tracks[0].audioEnd,60); assert.equal(none.tracks[1].audioStart,60);
+  assert.equal(D.bgmTrackGain(none.tracks[0],59),1); assert.equal(D.bgmTrackGain(none.tracks[1],60),1);
 });
 
 ok('sound magic: builtin audio blobs and rule parsing', () => {
@@ -351,6 +404,61 @@ ok('show syntax: named tuples / body state / action lookup for unified effects',
   assert.equal(S.resolveActionToken('闪白', 'zh-CN').id, 'fx.flash');
   assert.equal(S.resolveActionToken('fx.flash', 'zh-CN').id, 'fx.flash');
   assert.equal(S.displayName(flash, 'zh-CN'), '闪白');
+});
+
+ok('echo labels: 16 canonical colors, bilingual lookup, and WCAG-AA contrast >= 4.5:1', () => {
+  const L = MW.EchoLabels;
+  assert.equal(L.LIST.length, 16);
+  assert.equal(L.labelZh('Caribbean'), '加勒比海绿');
+  assert.equal(L.resolve('森林绿').key, 'Forest');
+  assert.equal(L.resolve('天青').key, 'Cerulean');
+  assert.equal(L.options().length, 16);
+  const lum = (hex) => {
+    const c = hex.replace('#', '');
+    const ch = [0, 2, 4].map((i) => {
+      const v = parseInt(c.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  };
+  for (const it of L.LIST) {
+    const l1 = Math.max(lum(it.hex), lum(it.ink));
+    const l2 = Math.min(lum(it.hex), lum(it.ink));
+    const ratio = (l1 + 0.05) / (l2 + 0.05);
+    assert.ok(ratio >= 4.5, `${it.key} contrast ${ratio.toFixed(2)} < 4.5`);
+  }
+});
+
+ok('commands & lifecycle: register, conflict detection, dispatch, and AbortController scope', () => {
+  const C = MW.Commands;
+  C.clear();
+  let hit = 0;
+  assert.ok(C.register({ id: 't.open', title: '打开', scope: 'global', keys: ['Ctrl+Shift+L'], run: () => { hit++; } }));
+  assert.equal(C.conflicts().length, 0);
+  C.register({ id: 't.dup', title: '冲突项', scope: 'pro', keys: ['Mod+Shift+L'], run: () => {} });
+  assert.equal(C.conflicts().length, 1);
+  let prevented = false, stopped = false;
+  const ev = { ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, key: 'l', preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } };
+  assert.equal(C.dispatch(ev, 'global'), true);
+  assert.equal(hit, 1);
+  assert.equal(prevented && stopped, true);
+  assert.equal(C.list({ q: '打开' }).length, 1);
+  assert.equal(C.formatKey('mod+shift+l'), 'Ctrl+Shift+L');
+  C.clear();
+
+  const sc = MW.Lifecycle.createScope();
+  assert.equal(sc.aborted, false);
+  sc.dispose();
+  assert.equal(sc.aborted, true);
+});
+
+ok('command docs: 104 static docs non-empty and dynamic context helpers return descriptions', () => {
+  const D = MW.CommandDocs;
+  const keys = Object.keys(D.COMMAND_DOCS);
+  assert.ok(keys.length >= 100, `expected >= 100 docs, got ${keys.length}`);
+  for (const k of keys) assert.ok(D.COMMAND_DOCS[k] && D.COMMAND_DOCS[k].desc, `empty doc for ${k}`);
+  assert.ok(D.docForItem({ type: 'charactor' }, { label: 'KP', snippet: 'KP' }).desc.includes('KP'));
+  assert.ok(D.docForItem({ type: 'at_time' }, { label: '时长=', snippet: 'duration=' }).desc.includes('duration='));
 });
 
 console.log(`

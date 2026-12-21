@@ -125,6 +125,7 @@
 | `tools/test_editor_fixes.py` | 编辑器修复回归：AVG 方括号/源码/剧本列表/时长文案、专业模式剧本卡片与默认回声工坊主题、素材箱选中不改稿+右键替换、时间轴稳定定位/Ctrl+K 裁切/Delete、背景视频裁切起点、超级键抠像与循环 | 需 Playwright + msedge；`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向新版本 |
 | `tools/test_editor_round8.py` | 第二轮回归：默认主题跟随系统、共享卡片/多角色“旁白，山崎”/右键定位、AVG 下方面板移除、层级轨道分组/全轨道/zorder 排序联动、裁剪删除同步、素材拖入默认 3 秒+左右边缘裁剪 | 需 Playwright + msedge；需含背景/音乐显式 hold 的新服务端与工作区前端 |
 | `test_editor_round10.py` | 第十轮回归（5 条独立用例，失败截图进 `qa-report/`）：鼠标中键拦截默认自动滚动 + 时间轴中键平移、眨眼回神柔边眼睑、文字混合选项（多重描边/投影/外发光/混合模式/不透明度）、时间轴自定义轨道（添加/改层级/排序/删除，放图片视频音频）、视频静音 + 循环（不循环/从头/倒退）、插入弹窗与素材库 UI | 需 Playwright + msedge；需含 `layer.*` 指令与 `/api/perf/video-key` 新服务端 |
+| `test_editor_round11.py` | 第十一轮回归（3 条独立用例，失败截图进 `qa-report/`）：媒体音量设置持久化并作用于试听/舞台 BGM/音效/工程重开；资源改名同步音效框与节奏音指令、不误改同名普通文字/其他资源、校验失败不改动并明确提示；切换剧本期数先写回 `.emprojects`、来回切换保留编辑且不误弹“未保存” | 需 Playwright + msedge；需含 `rename_media_checked` 与 `/api/rename` 校验的新服务端 |
 | `test_editor_round9.py` | 第九轮回归（8 条独立用例，失败截图进 `qa-report/`）：剧本卡片声音条目（名称 + 时长，最多 3 条）、时间轴音效块按音频实际长度、演出台「结尾还原」、效果栏目带内置预设、专业素材库窗口外拖入 + 右键重命名 / 删除、倍速到 3×、右键定位到各自的源码、各模式记住自己的位置 | 需 Playwright + msedge；需含 `/api/media/file-*` 的新服务端 |
 | `tools/test_workspace_views.py` | 工作区视图切换回归 | 需 Playwright + msedge |
 | `tools/test_richtext_rules_ui.py` | 共享规则/文字外观/输入对齐真实浏览器回归 | 需 Playwright + msedge；`MW_TEST_OUT` 默认写 `交接文档/验收截图-...`，建议临时目录 |

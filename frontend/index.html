@@ -740,6 +740,7 @@
             <div class="code-gutter" id="codeGutter"></div>
             <div class="code-area">
               <div class="code-locate-band" id="codeLocateBand" aria-hidden="true" hidden></div>
+              <div class="code-follow-band" id="codeFollowBand" aria-hidden="true" hidden><i></i></div>
               <pre class="code-highlight" id="codeHighlight" aria-hidden="true"></pre>
               <textarea class="code-input" id="codeInput" spellcheck="false" autocomplete="off"></textarea>
             </div>
@@ -786,7 +787,8 @@
           <button class="btn small ghost" id="tlSequenceScope" hidden>收起剧本</button>
           <select id="tlFilter" aria-label="时间轴轨道筛选" class="btn small ghost"><option value="">全部轨道</option><option value="main,dialog,voice">对白配音</option><option value="cast,location,bg">角色与常驻</option><option value="event,video,global.video,global.marker">演出视频</option><option value="audio,voice,global.music,global.subtitle">声音字幕</option></select>
           <select id="tlLayerMode" aria-label="图层轨道显示方式" class="btn small ghost" title="图层轨道：全部 / 隐藏常驻辅助层 / 只看某一层" hidden><option value="all">全部图层</option><option value="hide">隐藏辅助层</option></select>
-          <input id="tlJump" type="text" autocomplete="off" placeholder="时间 / 行 / 搜索" aria-label="定位时间、行或对白" title="输入 02:15、00:02:15:12、#48、150f 或台词、角色、地点、待配音。Enter 下一处，Shift + Enter 上一处">
+          <button class="btn small ghost" id="tlMarkBtn" title="在播放头打标记（M）；双击标尺也能打标；Shift+M 下一处">打标</button>
+          <input id="tlJump" type="text" autocomplete="off" placeholder="时间 / 行 / 标记 / 搜索" aria-label="定位时间、行、标记或对白" title="输入 02:15、00:02:15:12、#48、150f、标记名称或台词、角色、地点、待配音。Enter 下一处，Shift + Enter 上一处">
           <button class="btn small ghost" id="tlFocus" title="将选中片段放大到窗口">选段</button>
           <div class="tl-tools">
             <button class="icon-btn" id="snapBtn" data-tip="吸附" aria-label="吸附"><svg><use href="#i-pin"/></svg></button>
@@ -800,6 +802,8 @@
         </div>
         <div class="tl-map">
           <select id="tlChapters" aria-label="按章节定位" title="按章节定位（同名按行号区分）"><option value="">全片导航</option></select>
+          <select id="tlMarkList" aria-label="按标记定位" title="按标记快速跳转（M 打标 · Shift+M 下一处 · Ctrl+Shift+M 上一处）"><option value="">标记跳转</option></select>
+          <button type="button" id="tlQuickJumpBtn" class="tl-qj-btn" title="快速定位目标轨道（Alt+G）" aria-haspopup="dialog" aria-expanded="false">定位轨道</button>
           <div class="tl-overview-track" title="拖动定位 · Shift 拖动框选放大 · 双击适应全片">
             <div id="tlViewport" aria-hidden="true"></div>
             <input id="tlOverview" aria-label="拖动定位全片，Shift 拖动框选放大，双击适应全片" type="range" min="0" max="1" value="0">
@@ -893,12 +897,15 @@
 <script src="js/shared/script-card.js"></script>
 <script src="js/infra/http.js"></script>
 <script src="js/core.js"></script>
+<script src="js/runtime-log.js"></script>
 <script src="js/gpu-mode.js"></script>
 <script src="js/echo-order.js"></script>
 <script src="js/kernel-rules.js"></script>
 <!-- 浏览器外壳拦截：尽早挂上，挡掉刷新/开发者工具/拖文件导航；业务快捷键靠 defaultPrevented 让路 -->
+<script src="js/domain/commands.js"></script>
 <script src="js/native-chrome.js"></script>
 <script src="js/domain/command-languages.js"></script>
+<script src="js/domain/command-docs.js"></script>
 <script src="js/domain/sound-syntax.js"></script>
 <script src="js/domain/show-syntax.js"></script>
 <script src="js/command-zh.js"></script>
@@ -911,6 +918,8 @@
 <script src="js/stage-pro.js"></script>
 <script src="js/sequences.js"></script>
 <script src="js/features/timeline/library-drop.js"></script>
+<script src="js/features/timeline/quick-jump.js"></script>
+<script src="js/features/timeline/clip-editor.js"></script>
 <script src="js/video-library.js"></script>
 <script src="js/timeline.js"></script>
 <script src="js/features/editor/sound-chips.js"></script>
@@ -926,10 +935,12 @@
 <script src="js/global-search.js"></script>
 <script src="js/project-home.js"></script>
 <script src="js/main.js"></script>
+<script src="js/drop-open.js"></script>
 <script src="js/rgl-editor.js"></script>
 <script src="js/diff-batch.js"></script>
 <script src="js/voices.js"></script>
 <script src="js/domain/media-codec.js"></script>
+<script src="js/domain/echo-labels.js"></script>
 <script src="js/domain/canvas-fit.js"></script>
 <script src="js/features/echo-normal/ipw-geometry.js"></script>
 <script src="js/features/echo-normal/media-ops.js"></script>

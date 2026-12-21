@@ -432,13 +432,16 @@ ok("首页最近项目按工程归并：.rgpj 一行、本地副本并入、纯�
                                                     "?.base===slot.base", "rows,slotName,slotParts"))
    and "首页最近项目按工程归并" in read(ROOT / "tools" / "test_system_containers.py"))
 
-# ---- 契约 14：预览从任意句/跳转开始，BGM 按时间轴对齐且复用同一 <audio> ----
-ok("预览不把 BGM 从头重播：按 BGM 生效帧对齐偏移、循环取模、同址复用 <audio>",
-   all(x in stage_js for x in ("function bgmRunStart(", "function bgmOffsetAt(", "function seekBgm(",
-                               "ev.kind !== 'bgm'", "seconds % d", "bgmSrc === url", "releaseBgm()"))
-   and "seekBgm(bgmAudio,bgmOffsetAt(music,frame))" in stage_js
+# ---- 契约 14：预览从任意句/跳转开始，BGM 按时间轴对齐且复用同一 <audio>，存在 fade 指令时交叉淡化 ----
+ok("预览不把 BGM 从头重播：按全局 BGM 计划对齐偏移、循环取模、同址复用 <audio>、fade 指令下交叉淡化",
+   all(x in stage_js for x in ("function bgmPlanFor(", "function syncBgmLayers(", "function seekBgm(",
+                               "StageDomain.bgmPlan", "StageDomain.bgmTrackGain",
+                               "seconds % d", "bgmSrc === url", "releaseBgm()", "syncBgmLayers(S.time)"))
    and "audio = new Audio(url)" in stage_js
-   and "test_bgm_preview_alignment" in read(ROOT / "tools" / "test_editor_fixes.py"))
+   and all(x in read(JS / "domain" / "stage-math.js") for x in ("function bgmRunsFromTimeline(", "ev.kind === 'bgm'",
+                                                                "function bgmPlan(", "function bgmTrackGain("))
+   and "test_bgm_preview_alignment" in read(ROOT / "tools" / "test_editor_fixes.py")
+   and "test_bgm_global_crossfade_preview" in read(ROOT / "tools" / "test_editor_fixes.py"))
 
 # ---- 契约 15：互动新语法（开/关/设置）、同场单/双席制（默认单席制）与系统容器附加指令 ----
 ok("互动新语法：开/关/设置、<互动:设置>:同场单/双席制、默认单席制（老互动模式）",
@@ -1040,9 +1043,12 @@ ok("统一特效动作：113 个目录动作可组合 + 背景音乐淡入淡出
    and all(x in mapping_doc for x in ("| 背景音乐淡入淡出 |", "| 淡出 | 淡出 | フェードアウト | 페이드아웃 |"))
    and "bgm.fade" in read(RS / "features" / "perf" / "catalog_build.rs")
    and "fx.bgm.fade" in read(RS / "features" / "perf" / "catalog_build.rs")
-   and "bgmFadeFactor" in read(JS / "domain" / "stage-math.js")
-   and "bgmFadeFactor" in read(JS / "stage.js")
-   and "bgmFadeFactor" in read(JS / "movie.js")
+   and all(x in read(JS / "domain" / "stage-math.js") for x in ("bgmFadeFactor", "bgmEase", "bgmEnvelopeAt", "bgmRunsFromTimeline", "bgmPlan", "bgmTrackGain"))
+   and all(x in read(JS / "stage.js") for x in ("StageDomain.bgmPlan", "StageDomain.bgmTrackGain", "syncBgmLayers"))
+   and all(x in read(JS / "movie.js") for x in ("StageDomain.bgmPlan", "StageDomain.bgmTrackGain", "bgmTrack"))
+   and "bgm crossfade plan" in (ROOT / "tests" / "frontend" / "test_frontend_domain.mjs").read_text(encoding="utf-8")
+   and "check_bgm_crossfade" in read(ROOT / "tools" / "test_movie.py")
+   and all(x in (ROOT / "docs" / "原生指令统一语法.md").read_text(encoding="utf-8") for x in ("全局设置", "交叉淡化", "余弦"))
    and all(x in test_cmd_zh for x in ("<fx:fx.bgm.fade>:time=(0,30),mode=in", "<特效:背景音乐淡入淡出>:时间=(0,30),方式=淡入",
                                       "z.show('<bgm>:stop')", "背景音乐回译到规范 BGM"))
    and all(x in test_cmd_zh for x in ("统一特效动作", "<fx:fx.flash>:time=(0,18),amount=(0.8,0.8),color=#ff0000",
@@ -1155,6 +1161,181 @@ ok("媒体库视频静音 + 循环（不循环 / 从头循环 / 倒退循环）�
    and all(x in read(JS / "timeline.js") for x in ("function videoAssetPrefsAsync", "if (asset.mute) params.mute = '1'", "loopSel = $('#vdLoopMode')", "muteBox = $('#vdMute')"))
    and all(x in panels_js for x in ('data-video-field="loop"', 'data-video-field="mute"', "倒退循环"))
    and "test_video_mute_loop" in test_round10)
+
+# ---- 契约 45（2026-12-21 第十一轮）：媒体音量持久化 / 改名同步引用与校验 / 切期数不误弹未保存 ----
+test_round11 = read(ROOT / "tools" / "test_editor_round11.py")
+ok("媒体音量持久化：属性面板确认写回媒体定义，试听/舞台 BGM/音效/离线出片统一按媒体音量响度",
+   all(x in read(JS / "core.js") for x in ("function mediaGainNumber(v)", "MW.mediaVolumeGain =", "if (m.type === 'Audio' || m.type === 'BGM')"))
+   and all(x in read(JS / "stage.js") for x in ("MW.mediaVolumeGain ? MW.mediaVolumeGain(v.name) : 1", "MW.mediaVolumeGain ? MW.mediaVolumeGain(name) : 1",
+                                                   "(MW.S.volume || 0) * 0.9 * mediaGain * StageDomain.bgmTrackGain", "MW.mediaVolumeGain(c.name)", "MW.S.volume*mediaGain"))
+   and all(x in read(JS / "movie.js") for x in ("MW.mediaVolumeGain?.(track.name)", "MW.mediaVolumeGain?.(c.name)", "const magicGain=Number(c.volume)||1"))
+   and "MW.mediaVolumeGain(S.sel.name)" in read(JS / "echo-normal.js")
+   and "MW.mediaVolumeGain(key)" in panels_js
+   and '<script src="js/domain/media-codec.js"></script><script src="js/core.js"></script>' in read(ROOT / "frontend" / "movie.html")
+   and all(x in test_round11 for x in ("test_media_volume_persist_and_playback", "volume=80", "MW.mediaVolumeGain")))
+ok("改名同步剧本引用 + 校验：音效框与节奏音指令精确替换，同名普通文字/其他资源不改，失败不改动并明确提示",
+   all(x in read(RS / "boardcast.rs") for x in ("pub fn rename_media_checked", "fn validate_media_rename(", "fn validate_media_rename_result(",
+       "fn rewrite_audio_refs_in_line(", "fn first_remaining_audio_ref(", "未做任何修改", "BUILTIN_BEATS", "export_rgl_preserving"))
+   and "kboardcast::rename_media_checked(&mut doc, media_type, old, new)" in read(server_rs / "infra" / "http" / "routes_workshop.rs")
+   and "未做任何修改" in read(JS / "echo-normal.js") and "未做任何修改" in panels_js
+   and "function replaceMediaPathExact(" in read(JS / "features" / "library" / "library-files.js")
+   and "replaceMediaPathExact(String(doc.media || ''), path, f.path)" in panels_js
+   and all(x in read(JS / "core.js") for x in ("MW.renameVideoScriptPlan =", "function patchVideoLine(raw, matchSrc, patch)", "无法确认视频引用"))
+   and "renameVideoScriptPlan" in read(JS / "video-library.js")
+   and all(x in test_round11 for x in ("test_media_rename_sync_and_validation", "节奏音=下雨2音效", "未做任何修改", "replaceMediaPathExact")))
+ok("切换剧本期数：先写回当前集再切，编辑内容保留，只对真实未保存改动提示",
+   all(x in read(JS / "core.js") for x in ("function docSignature(doc)", "MW.hasUnsavedDocChanges =", "MW.confirmReplace", "savedSig = docSignature(owner)"))
+   and "MW.markSaved?.(MW.S.doc)" in main_js
+   and all(x in read(JS / "echo-normal.js") for x in ("MW.hasUnsavedDocChanges?.()", "await MW.saveProject(true);", "切集前保存当前剧本失败"))
+   and all(x in test_round11 for x in ("test_episode_switch_preserves_edits_no_false_prompt", "第二期的新编辑内容", "MW.S.ui.dirty=true")))
+
+# ---- 契约 46（2026-12-21 第十二轮）：同一视频可重复插入 + PR 式时间轴快捷键 ----
+test_round12 = read(ROOT / "tools" / "test_editor_round12.py")
+timeline_js = read(JS / "timeline.js")
+ok("同一视频可重复插入：整屏/背景视频都按播放头落位，不再依赖过期 selection 甩到末尾",
+   all(x in timeline_js for x in ("function duplicateClipLineAt(", "function addEditAtPlayhead(",
+                                  "while(beforeLine>1 && /^\\s*<at>:/i.test(MW.getLine(beforeLine-1)||'')) beforeLine--;",
+                                  "params.at=String(off);", "else at=main.line;", "off===0"))
+   and "同一视频重复插入：整屏视频按 0:30 / 25:00 落位" in test_round12)
+ok("PR 式时间轴快捷键：Ctrl+K 添加编辑点 / Ctrl+Shift+K 多轨 / 点击片段不跳播放头 / Alt 拖拽复制 / Ctrl+C/V / S 吸附 / 缩放 / 全局搜索迁到 Ctrl+Shift+P",
+   all(x in timeline_js for x in ("addEditAtPlayhead(e.shiftKey)", "if (e.altKey) dragging.copy = true;",
+                                  "if (d.copy || e.altKey)", "duplicateClipLineAt(targetLine",
+                                  "pasteTimelineClip()", "k === 's'", "e.key === '+' || e.key === '='",
+                                  "e.key === '-'", "e.key === '\\\\'"))
+   and "Ctrl+Shift+P" in main_js and "k === 'p'" in main_js
+   and "if (mod && k === 'k' && MW.S.mode !== 'pro')" in main_js
+   and all(x in test_round12 for x in ("test_video_same_source_twice", "test_pr_add_edit_shortcuts",
+                                        "test_alt_drag_copy_and_clipboard", "test_global_search_shortcut_moved"))
+   and "test_editor_round12.py" in read(ROOT / "tools" / "cloud_branch.py")
+   and "editor_round12" in read(ROOT / "tools" / "cloud_regression.py"))
+
+# ---- 契约 47（2026-12-22 第十三轮）：源码视图同步播放进度 + 时间轴打标 + 气泡换行修复 ----
+test_round13 = read(ROOT / "tools" / "test_editor_round13.py")
+editor_js = read(JS / "editor.js")
+avg_js = read(JS / "avg-studio.js")
+ok("专业模式源码视图跟随播放：当前行高亮、自动滚动、行底进度条，跟随按钮可开关",
+   all(x in editor_js for x in ("let codeFollowLine = 0;", "function codeFollowActive()", "function paintCodeFollow(",
+                                 "function revealCodeFollow(", "function paintCodeFollowBand(",
+                                 "playing?'follow':''", "paintCodeFollow();", "paintCodeFollow(true)"))
+   and 'id="codeFollowBand"' in read(ROOT / "frontend" / "index.html")
+   and "code-follow-band" in read(ROOT / "frontend" / "css" / "components" / "panels.css")
+   and "code-follow-band" in read(ROOT / "frontend" / "css" / "core" / "layout" / "panels.css")
+   and "test_source_follow_pro" in test_round13)
+ok("AVG 模式源码视图跟随播放：当前行高亮/滚动 + 行底进度条，随播放与跟随开关同步",
+   all(x in avg_js for x in ("function paintAvgProgress()", "blk-progress", "paintAvgProgress();", "avgProgressLine"))
+   and all(x in read(ROOT / "frontend" / "css" / "components" / "avg-studio.css") for x in (".blk-progress", ".blk-progress i"))
+   and "test_source_follow_avg" in test_round13)
+ok("时间轴打标：标尺小旗/下拉跳转、M/Shift+M/Ctrl+Shift+M、搜索、双击编辑、右键删除、撤销与工程持久化",
+   all(x in timeline_js for x in ("const MARK_COLORS =", "function sanitizeMarkers(", "function writeMarkers(",
+                                   "function jumpToMarker(", "function jumpMarker(", "function addMarkerAt(",
+                                   "function updateMarker(", "function removeMarker(", "function editMarker(",
+                                   "markerFlagHTML", "class=\"tl-mark\"", "tlMarkList", "jumpMarker(-1)",
+                                   "jumpMarker(1)", "addMarkerAt(MW.S.time)", "MW.on('markers'"))
+   and 'id="tlMarkBtn"' in read(ROOT / "frontend" / "index.html")
+   and 'id="tlMarkList"' in read(ROOT / "frontend" / "index.html")
+   and all(x in rgpj for x in ('entry.get("markers")', 'settings.insert(', "!doc.overrides.markers.is_empty()", "timeline_markers_survive_rgpj_roundtrip"))
+   and all(x in read(RS / "export.rs") for x in ('"markers":ov.markers', 'restored.markers'))
+   and "pub struct TimelineMarker" in model and "pub markers: Vec<TimelineMarker>" in model
+   and "markers: overrides.markers.clone()" in read(RS / "project.rs")
+   and all(x in test_round13 for x in ("test_timeline_markers", "test_markers_persist_save_reload", "高潮开始", "关键转折"))
+   and 'M / Shift+M / Ctrl+Shift+M' in read(JS / "dialogs.js"))
+ok("气泡文字换行严格遵守预览：按 line_limit 单行字数顺序填满，不再均衡借字或标点悬挂",
+   all(x in stage for x in ("按 line_limit 单行字数", "const hard = maxChars && line.chars.length >= maxChars;",
+                            "const over = maxW && line.width + c.w > maxW + 0.01;", "if (!manual && (hard || over) && line.chars.length) pushLine();"))
+   and all(x not in stage for x in ("借字", "paragraphStart", "line.hang", "hangAllow"))
+   and "test_bubble_wrap_respects_preview" in test_round13)
+
+# ---- 契约 48（2026-12-22 第十四轮）：两种工程统一打开 + 拖拽打开 ----
+test_round14 = read(ROOT / "tools" / "test_editor_round14.py")
+drop_open = read(JS / "drop-open.js")
+server_lib_src = (ROOT / "crates" / "server" / "src" / "lib.rs").read_text(encoding="utf-8")
+routes_ws_src = (ROOT / "crates" / "server" / "src" / "infra" / "http" / "routes_workshop.rs").read_text(encoding="utf-8")
+ok("打开工程文件统一支持摸工坊 .emprojects 与回声工坊 .rgpj：按内容识别，不再误报 UTF-8 错误",
+   all(x in server_lib_src for x in ("fn project_kind_name(", "fn open_project_bytes(", "fn open_emproject_path(",
+                                     "fn inspect_project_path(", "fn open_project_path(", "EMPROJECT_MAGIC"))
+   and all(x in routes_ws_src for x in ('"/api/rgpj/open"', '"/api/project/open-bytes"', "inspect_project_path(&path, ep)",
+                                         "open_project_path(app, &path, ep)", "open_project_bytes(app, filename, &bytes, episode, inspect_only)"))
+   and all(x in dialogs for x in ("title: '打开工程文件'", ".emprojects / .rgpj", "请先填写工程文件路径（.emprojects 或 .rgpj）"))
+   and "打开回声工坊工程" not in dialogs
+   and all(x in core for x in ("projectOpenBytes:", "r.kind !== 'emprojects'"))
+   and all(x in test_round14 for x in ("test_open_dialog_accepts_both", "伪装后缀.rgpj", "摸工坊工程打开测试内容")))
+ok("拖拽打开工程：拖入 .emprojects/.rgpj 自动识别并确认，取消不改稿，非工程文件不抢占",
+   all(x in drop_open for x in ("window.addEventListener('drop', onDrop, true)", "stopImmediatePropagation",
+                                 "松开打开工程", "识别到${kindName}", "要现在打开吗？", "projectOpenBytes(",
+                                 "const PROJECT_RE = /\\.(emprojects|rgpj)$/i;", "MW.Home?.remember"))
+   and '<script src="js/drop-open.js"></script>' in read(ROOT / "frontend" / "index.html")
+   and all(x in test_round14 for x in ("test_drop_emprojects_home", "test_drop_rgpj", "dataTransfer:dt", "未保存改动"))
+   and "tools/test_editor_round14.py" in read(ROOT / "tools" / "cloud_branch.py")
+   and "editor_round14" in read(ROOT / "tools" / "cloud_regression.py"))
+
+# ---- 契约 49（2026-12-22 第十五轮）：导出视频多选批量 + 项目-剧本-时间命名与独立子文件夹 ----
+test_round15 = read(ROOT / "tools" / "test_editor_round15.py")
+test_movie_src = (ROOT / "tools" / "test_movie.py").read_text(encoding="utf-8")
+mcp_src = (ROOT / "crates" / "server" / "src" / "mcp.rs").read_text(encoding="utf-8")
+server_lib_src2 = (ROOT / "crates" / "server" / "src" / "lib.rs").read_text(encoding="utf-8")
+ok("导出视频支持多选剧本批量导出：蒙版/Alpha/SRT 随每个剧本执行，每个剧本独立子文件夹，名称=项目名-剧本名-时间",
+   all(x in server_movie for x in ("fn clean_export_part(", "fn clean_export_stamp(", "fn unique_export_dir(",
+                                    "fn export_now_stamp(", "base_name: String", "\"baseName\": base_name",
+                                    "\"projectName\"", "\"episodeName\"", "format!(\"{base}-黑白蒙版\")",
+                                    "format!(\"{base}.alpha.mp4\")", "format!(\"{base}.srt\")",
+                                    "let dir = unique_export_dir(&root, &base_name);"))
+   and all(x in mcp_src for x in ("\"projectName\":", "\"episodeName\":", "\"stamp\":", "baseName:string"))
+   and all(x in core for x in ("const movieOptions=", "movieDoc:", "source:source||undefined"))
+   and all(x in dialogs for x in ("data-movie-episode", "id=\"movieEpAll\"", "id=\"movieEpNone\"",
+                                   "function selectedEpisodes()", "const exportStamp=", "movieDoc('start',doc,jobOpts)",
+                                   "episodeName:label,stamp", "每个勾选的剧本单独建一个子文件夹"))
+   and all(x in server_lib_src2 for x in ("fn has_export_stamp(", "old || has_export_stamp(stem)"))
+   and all(x in test_movie_src for x in ("项目-剧本-时间子文件夹", "测试项目-第一集-", "-黑白蒙版.mp4", ".alpha.mp4"))
+   and all(x in test_round15 for x in ("test_multiselect_batch_export", "test_multiselect_validation_and_single",
+                                        "data-movie-episode", "movieDoc", "子文件夹"))
+   and "tools/test_editor_round15.py" in read(ROOT / "tools" / "cloud_branch.py")
+   and "editor_round15" in read(ROOT / "tools" / "cloud_regression.py"))
+
+# ---- 契约 50（2026-12-22 第十六轮）：预览播放防卡死 + 运行日志 + 导出日志 ----
+test_round16 = read(ROOT / "tools" / "test_editor_round16.py")
+logging_rs = (ROOT / "crates" / "server" / "src" / "logging.rs").read_text(encoding="utf-8")
+routes_logs_rs = (ROOT / "crates" / "server" / "src" / "infra" / "http" / "routes_logs.rs").read_text(encoding="utf-8")
+runtime_log_js = read(JS / "runtime-log.js")
+main_js = read(JS / "main.js")
+ok("预览播放防卡死：主循环异常保护/自动暂停/看门狗恢复，播放时自动拉起主循环",
+   all(x in main_js for x in ("function schedulePreviewLoop()", "function startPreviewLoop()", "预览主循环异常（已保护继续运行）",
+                               "连续 3 次播放异常，已自动暂停", "预览播放时间超过 2 秒没有推进", "MW.__kickPreviewLoop",
+                               "MW.__resetPreviewClock", "schedulePreviewLoop();", "startPreviewLoop();"))
+   and all(x in core for x in ("MW.__resetPreviewClock?.(); MW.__kickPreviewLoop?.();", "MW.Log?.error('api'"))
+   and all(x in test_round16 for x in ("test_playback_survives_errors", "测试绘制异常", "连续 3 次播放异常")))
+
+ok("运行日志与导出日志：前端事件/异常落盘、服务端日志文件、运行日志弹窗、导出诊断日志并下载",
+   all(x in logging_rs for x in ("pub(crate) fn log_event(", "pub(crate) fn read_recent(", "pub(crate) fn export_diagnostic(",
+                                  "runtime-{date}.log", "诊断日志-", "===== 前端运行日志 ====="))
+   and all(x in routes_logs_rs for x in ('"/api/logs/client"', '"/api/logs/read"', '"/api/logs/export"'))
+   and all(x in read(ROOT / "crates" / "server" / "src" / "lib.rs") for x in ("mod logging;", "routes_logs::handle", "logging::log_event"))
+   and all(x in runtime_log_js for x in ("MW.Log = Log", "window.addEventListener('error'", "unhandledrejection",
+                                          "exportLogs", "readServer", "function flush()", "logClient"))
+   and all(x in core for x in ("logClient:", "logRead:", "logExport:"))
+   and all(x in dialogs for x in ('id="logExport"', "MW.Log?.exportLogs", "id=\"logCopy\"", "id=\"logHint\"",
+                                   'id="aboutLogs"', "运行日志 / 导出日志"))
+   and '<script src="js/runtime-log.js"></script>' in read(ROOT / "frontend" / "index.html")
+   and all(x in test_round16 for x in ("test_runtime_logs_and_export", "运行日志标记-播放测试", "诊断日志-", "已保存："))
+   and all(x in read(ROOT / "crates" / "server" / "src" / "movie.rs") for x in ("出片开始：", "出片完成：", "出片失败："))
+   and "tools/test_editor_round16.py" in read(ROOT / "tools" / "cloud_branch.py")
+   and "editor_round16" in read(ROOT / "tools" / "cloud_regression.py"))
+
+# ---- 契约 51（2026-12-22 第十七轮）：定时 Tab 补全 duration + 运行日志复制日志按钮 ----
+test_round17 = read(ROOT / "tools" / "test_editor_round17.py")
+ok("定时 Tab 补全改用规范 duration（不再生成旧 hold=）+ 运行日志窗口「复制日志」按钮（含剪贴板降级）",
+   all(x in rgl_editor_js for x in ("hasDuration", "keyOf", "snippet: ',duration='", "snippet: ',track='"))
+   and "snippet: ',hold='" not in rgl_editor_js
+   and all(x in read(JS / "command-zh.js") for x in ("parts.push('duration=' + v)", "parts.push('track=' + v)", "showText('时长', lang) + '=' + v"))
+   and all(x in dialogs for x in ('id="logCopy"', ">复制日志</button>", "async function copyText(text)", "navigator.clipboard",
+                                  "document.execCommand('copy')", "已复制当前窗口日志", "copyText,"))
+   and all(x in test_round17 for x in ("test_at_duration_tab_and_compile", "test_runtime_log_copy_button",
+                                       "test_stage_command_placeholders", "<at>:duration=59", "<定时>:时长=30",
+                                       "复制日志按钮标记", "===== 本地服务日志 =====", "cmd.cut", "背景名"))
+   and all(x in read(JS / "perf-stage.js") for x in ("function fillCommandPlaceholders(texts)", "fillCommandPlaceholders(item.lines || [])",
+                                                      "lines = fillCommandPlaceholders(lines);", "media.Background || [])[0] || 'black'"))
+   and "时长" in (ROOT / "docs" / "原生指令统一语法.md").read_text(encoding="utf-8")
+   and "tools/test_editor_round17.py" in read(ROOT / "tools" / "cloud_branch.py")
+   and "editor_round17" in read(ROOT / "tools" / "cloud_regression.py"))
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

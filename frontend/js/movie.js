@@ -119,20 +119,21 @@
         const src=c.params.src, url=MW.movieURL(Stage.videoURL(src));
         clips.push({...timing,src,url,video:layerAudio?false:c.kind==='video',start:c.start,end:c.start+c.frames});
       }
-      const bgmFadeCues=Array.isArray(tl.cues)?tl.cues.filter(c=>!c.muted&&c.id==='fx.bgm.fade'):[];
-      let music=null;
+      // 背景音乐按全局计划切层：带淡入淡出时旧曲尾巴与新曲淡入重叠，输出与预览同一包络。
+      const bgmRuns=StageDomain.bgmRunsFromTimeline?StageDomain.bgmRunsFromTimeline(tl):[];
+      const bgmPlan=StageDomain.bgmPlan?StageDomain.bgmPlan(tl.cues,bgmRuns):{tracks:[]};
+      for(const track of bgmPlan.tracks){
+        if(!track.name||!(track.audioEnd>track.audioStart))continue;
+        clips.push({src:track.name,url:Sound.assetURLFor(track.name),start:track.audioStart,end:track.audioEnd,
+          volume:.9*(MW.mediaVolumeGain?.(track.name)??1),loop:true,bgmTrack:track});
+      }
       for(const seg of tl.segments){
         if(!seg.frames)continue;
-        const name=seg.scene.music;
-        if(!music||music.src!==name){
-          if(music)music.end=seg.start;
-          music=name?{src:name,url:Sound.assetURLFor(name),start:seg.start,end:tl.totalFrames,volume:.9,loop:true,fadeCues:bgmFadeCues}:null;
-          if(music)clips.push(music);
-        }
         if(seg.start!==(seg.stmtStart??seg.start))continue;
         for(const c of Sound.tracks(seg)){
           const start=seg.start+c.delay,end=seg.stmtEnd||seg.end;
-          if(end>start)clips.push({src:c.name,url:Sound.trackURL(c),start,end,volume:1,voice:c.voice,magic:c.magic});
+          const mediaGain=MW.mediaVolumeGain?.(c.name)??1;
+          if(end>start)clips.push({src:c.name,url:Sound.trackURL(c),start,end,volume:mediaGain,voice:c.voice,magic:c.magic});
         }
       }
       const rate=48000,total=Math.round(p.frames*rate/p.fps),cache=new Map();
@@ -182,7 +183,10 @@
           if(c.magic){
             const source=ctx.createBufferSource();
             source.buffer=MW.SoundMagic.render(ctx,c.magic,buf,from-sample(c.start),until-from);
-            source.connect(ctx.destination);source.start((from-i)/rate);continue;
+            const magicGain=Number(c.volume)||1;
+            if(Math.abs(magicGain-1)>1e-4){const g=ctx.createGain();g.gain.value=magicGain;source.connect(g).connect(ctx.destination);}
+            else source.connect(ctx.destination);
+            source.start((from-i)/rate);continue;
           }
           const speed=c.rate||1,origin=c.from||0,age=(c.elapsed||0)+(from-sample(c.start))*speed/rate;
           const ping=c.loop==='pingpong'&&buf.duration>origin;
@@ -195,10 +199,10 @@
             if((age%(span*2))>span){playBuf=reversedBuffer(buf);offset=Math.max(0,buf.duration-offset);}
           }
           const source=ctx.createBufferSource(),amp=ctx.createGain();source.buffer=playBuf;source.playbackRate.value=speed;
-          source.loop=c.loop==='loop';source.loopStart=origin;source.loopEnd=buf.duration; amp.gain.value=c.volume;
-          if(c.fadeCues?.length&&!c.fadeIn&&!c.fadeOut){
+          source.loop=c.loop==='loop'||c.loop===true;source.loopStart=origin;source.loopEnd=buf.duration; amp.gain.value=c.volume;
+          if(c.bgmTrack){
             const frameAt=s=>p.start+s*p.fps/rate;
-            const gainAt=f=>c.volume*StageDomain.bgmFadeFactor(c.fadeCues,c.start,c.end,f);
+            const gainAt=f=>c.volume*StageDomain.bgmTrackGain(c.bgmTrack,f);
             amp.gain.setValueAtTime(gainAt(frameAt(from)),0);
             const first=Math.floor(frameAt(from))+1,last=Math.ceil(frameAt(until));
             let prevT=0;

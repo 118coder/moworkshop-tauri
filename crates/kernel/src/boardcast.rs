@@ -31,7 +31,9 @@ use crate::media::{
 };
 use crate::model::{CharacterTable, MediaObject, ProjectDoc, Statement};
 use crate::syntax;
+use regex::Regex;
 use serde_json::{json, Value};
+use std::sync::OnceLock;
 
 /// 原版 `counter` 字典：`{'mediadef','chartab','logfile'}`。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -109,9 +111,9 @@ pub fn rename_media(doc: &mut ProjectDoc, media_type: &str, old: &str, new: &str
             counts.logfile += rewrite_rgl(doc, |stmts| broadcast_background(stmts, old, new));
             counts.logfile += rewrite_rgl(doc, |stmts| broadcast_move(stmts, old, new, false));
         }
-        // 音效：rgl 的 dialog.sound_set.*.sound
+        // 音效：rgl 的 dialog.sound_set.*.sound + 全局/预设/行内节奏音指令里的素材名
         "Audio" => {
-            counts.logfile += rewrite_rgl(doc, |stmts| broadcast_sound(stmts, old, new));
+            counts.logfile += rewrite_rgl_audio(doc, old, new);
         }
         // 背景音乐：rgl 的 music.value
         "BGM" => {
@@ -172,6 +174,177 @@ pub fn rename_custom(doc: &mut ProjectDoc, old: &str, new: &str) -> RenameCounts
     rename_target(doc, old, new)
 }
 
+/// 带前置校验与原子提交的更名：任何一项校验失败都不修改文档，并返回明确原因。
+///
+/// 校验内容：
+/// 1. 新名字合法、不与其他素材定义重名、与内置节奏音不冲突；
+/// 2. 旧素材定义存在且唯一、类型与请求一致；
+/// 3. 三段文本可解析，含旧名但解析失败的行会被拒绝（无法确认引用归属）；
+/// 4. 改写后重新解析无新增错误、行数不变、正文未被误改、旧引用无残留。
+pub fn rename_media_checked(
+    doc: &mut ProjectDoc,
+    media_type: &str,
+    old: &str,
+    new: &str,
+) -> Result<RenameCounts, String> {
+    if old.is_empty() {
+        return Err("缺少旧名字；未做任何修改".into());
+    }
+    if new.is_empty() {
+        return Err("缺少新名字；未做任何修改".into());
+    }
+    if old == new {
+        return Err("新名字和旧名字相同；未做任何修改".into());
+    }
+    validate_media_rename(doc, media_type, old, new)?;
+    let before = doc.clone();
+    let mut next = before.clone();
+    let counts = rename_media(&mut next, media_type, old, new);
+    validate_media_rename_result(&before, &next, media_type, old, new)?;
+    *doc = next;
+    Ok(counts)
+}
+
+const BUILTIN_BEATS: &[&str] = &[
+    "关闭", "森林语", "泡泡语", "低声咕哝", "哒哒哒", "木鱼", "机械键盘", "像素跳音", "风铃",
+    "电报码", "水滴",
+];
+
+fn validate_media_rename(
+    doc: &ProjectDoc,
+    media_type: &str,
+    old: &str,
+    new: &str,
+) -> Result<(), String> {
+    if new.trim() != new
+        || new
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '=' | '{' | '}' | '<' | '>'))
+    {
+        return Err(format!(
+            "新名字「{new}」包含不能用于脚本引用的字符（等号、花括号、尖括号或换行）；未做任何修改"
+        ));
+    }
+    let media = parse_media_def(&doc.media)
+        .map_err(|e| format!("媒体定义无法解析（{e}），不能安全改名；未做任何修改"))?;
+    let mut found = media
+        .iter()
+        .filter(|m| m.media_type != "comment" && m.name == old);
+    let Some(def) = found.next() else {
+        return Err(format!(
+            "找不到名为「{old}」的素材定义，无法确认要改名的资源；未做任何修改"
+        ));
+    };
+    if found.next().is_some() {
+        return Err(format!(
+            "有多个名为「{old}」的素材定义，无法确认改哪一个；未做任何修改"
+        ));
+    }
+    let actual_type = def.media_type.as_str();
+    if !media_type.is_empty() && actual_type != media_type {
+        return Err(format!(
+            "素材「{old}」的类型是 {actual_type}，不是 {media_type}；未做任何修改"
+        ));
+    }
+    if media
+        .iter()
+        .any(|m| m.media_type != "comment" && m.name == new)
+    {
+        return Err(format!(
+            "已经有叫「{new}」的素材了，改名会与现有资源冲突；未做任何修改"
+        ));
+    }
+    if actual_type == "Audio" && (BUILTIN_BEATS.contains(&old) || BUILTIN_BEATS.contains(&new)) {
+        let clash = if BUILTIN_BEATS.contains(&old) { old } else { new };
+        return Err(format!(
+            "「{clash}」与内置节奏音重名，无法确认剧本里引用的是素材还是内置音；未做任何修改"
+        ));
+    }
+    if parse_char_table_tsv(&doc.chars).is_err() {
+        return Err("角色表无法解析（格式可能损坏），不能安全同步引用；未做任何修改".into());
+    }
+    let (stmts, _diag) = syntax::parse_rgl_with_diags(&doc.rgl);
+    let mut bad_lines = Vec::new();
+    for st in &stmts {
+        if matches!(st.echo, None | Some(RglSection::Exception { .. })) && st.raw.contains(old) {
+            bad_lines.push(st.line.to_string());
+        }
+    }
+    if !bad_lines.is_empty() {
+        return Err(format!(
+            "剧本第 {} 行无法解析，不能确认「{old}」在其中的引用是否属于该资源；未做任何修改",
+            bad_lines.join("、")
+        ));
+    }
+    Ok(())
+}
+
+fn validate_media_rename_result(
+    before: &ProjectDoc,
+    after: &ProjectDoc,
+    media_type: &str,
+    old: &str,
+    new: &str,
+) -> Result<(), String> {
+    let media = parse_media_def(&after.media)
+        .map_err(|e| format!("改名后的媒体定义无法解析（{e}），已中止；未做任何修改"))?;
+    if media
+        .iter()
+        .any(|m| m.media_type != "comment" && m.name == old)
+    {
+        return Err(format!(
+            "改名后仍存在旧名「{old}」的素材定义，已中止；未做任何修改"
+        ));
+    }
+    if !media
+        .iter()
+        .any(|m| m.media_type != "comment" && m.name == new)
+    {
+        return Err(format!(
+            "改名后没有找到新名「{new}」的素材定义，已中止；未做任何修改"
+        ));
+    }
+    if parse_char_table_tsv(&after.chars).is_err() {
+        return Err("改名后的角色表无法解析，已中止；未做任何修改".into());
+    }
+    let (before_stmts, before_diag) = syntax::parse_rgl_with_diags(&before.rgl);
+    let (after_stmts, after_diag) = syntax::parse_rgl_with_diags(&after.rgl);
+    if before_stmts.len() != after_stmts.len() {
+        return Err("改名会改变剧本行数，无法保证引用安全，已中止；未做任何修改".into());
+    }
+    if after_diag.errors.len() > before_diag.errors.len() {
+        return Err("改名会让剧本产生新的语法错误，已中止；未做任何修改".into());
+    }
+    if media_type == "Audio" {
+        for (b, a) in before_stmts.iter().zip(after_stmts.iter()) {
+            if let (
+                Some(RglSection::Dialog { content: bc, .. }),
+                Some(RglSection::Dialog { content: ac, .. }),
+            ) = (&b.echo, &a.echo)
+            {
+                if bc != ac {
+                    return Err("改名会影响剧本正文内容，已中止；未做任何修改".into());
+                }
+            }
+        }
+        if let Some(line) = first_remaining_audio_ref(&after.rgl, old) {
+            return Err(format!(
+                "剧本第 {line} 行仍有无法确认归属的「{old}」引用，已中止；未做任何修改"
+            ));
+        }
+    }
+    // 再跑一次同类型广播：仍有命中说明存在没被安全识别的旧引用，宁可中止也不半改。
+    let mut probe = after.clone();
+    let leftovers = rename_media(&mut probe, media_type, old, "__mw_rename_probe__");
+    if leftovers.total() > 0 {
+        return Err(format!(
+            "仍有 {} 处对「{old}」的引用无法确认归属，已中止；未做任何修改",
+            leftovers.total()
+        ));
+    }
+    Ok(())
+}
+
 // ============================================================================
 // 三段文本的「改了就写回」包装
 // ============================================================================
@@ -207,7 +380,7 @@ fn normalize_all(doc: &mut ProjectDoc) {
         doc.chars = export_char_table_tsv(&table);
     }
     let (stmts, _) = syntax::parse_rgl_with_diags(&doc.rgl);
-    doc.rgl = export_rgl_keep_unparsed(&stmts);
+    doc.rgl = export_rgl_preserving(&stmts, None).0;
 }
 
 fn rewrite_media(doc: &mut ProjectDoc, mut f: impl FnMut(&mut Vec<MediaObject>) -> usize) -> usize {
@@ -233,20 +406,551 @@ fn rewrite_chars(doc: &mut ProjectDoc, mut f: impl FnMut(&mut CharacterTable) ->
 fn rewrite_rgl(doc: &mut ProjectDoc, mut f: impl FnMut(&mut Vec<Statement>) -> usize) -> usize {
     let (mut stmts, _diag) = syntax::parse_rgl_with_diags(&doc.rgl);
     let n = f(&mut stmts);
-    doc.rgl = export_rgl_keep_unparsed(&stmts);
-    n
+    let (text, extra) = export_rgl_preserving(&stmts, None);
+    doc.rgl = text;
+    n + extra
 }
 
-/// 逐行还原 RGL；原版解析不了的行（`Exception` / 缺 section）按原文保留，保证不丢行。
-fn export_rgl_keep_unparsed(stmts: &[Statement]) -> String {
-    stmts
-        .iter()
-        .map(|st| match &st.echo {
-            Some(RglSection::Exception { .. }) | None => st.raw.clone(),
-            Some(section) => export_section(section).unwrap_or_default(),
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+fn rewrite_rgl_audio(doc: &mut ProjectDoc, old: &str, new: &str) -> usize {
+    let (mut stmts, _diag) = syntax::parse_rgl_with_diags(&doc.rgl);
+    let n = broadcast_sound(&mut stmts, old, new);
+    let (text, extra) = export_rgl_preserving(&stmts, Some((old, new)));
+    doc.rgl = text;
+    n + extra
+}
+
+/// 逐行还原 RGL：
+/// - 解析不了的行按原文保留，保证不丢行；
+/// - `<全局:…>` / `<音效预设:…>` 指令沿用原版规范化（导出为 `# <…>`）；
+/// - 角色头里的 `<节奏音=…>` / `<音效魔术=…>` 标签不会在导出时丢失；
+/// - Audio 改名时额外改写指令/角色头里的节奏音素材名，正文里的普通文字不动。
+fn export_rgl_preserving(
+    stmts: &[Statement],
+    audio: Option<(&str, &str)>,
+) -> (String, usize) {
+    let mut out = Vec::with_capacity(stmts.len());
+    let mut extra = 0usize;
+    for st in stmts {
+        let mut raw = st.raw.clone();
+        if let Some((old, new)) = audio {
+            let (next, n) = rewrite_audio_refs_in_line(&raw, old, new);
+            if n > 0 {
+                raw = next;
+                extra += n;
+            }
+        }
+        let line = match &st.echo {
+            None | Some(RglSection::Exception { .. }) => raw,
+            Some(section) => {
+                let t = raw.trim_start();
+                let was_sound_header = syntax::sound_header(&raw).is_some();
+                if t.starts_with('<') && was_sound_header {
+                    format!("# {}", raw.trim())
+                } else if t.starts_with('[') && was_sound_header {
+                    let mut exported = export_section(section).unwrap_or_default();
+                    let tags = header_sound_tags(&raw);
+                    if !tags.is_empty() {
+                        if let Some(pos) = exported.find(']') {
+                            exported.insert_str(pos + 1, &tags.join(""));
+                        }
+                    }
+                    exported
+                } else if matches!(section, RglSection::Comment { .. }) && raw != st.raw {
+                    raw
+                } else {
+                    export_section(section).unwrap_or_default()
+                }
+            }
+        };
+        out.push(line);
+    }
+    (out.join("\n"), extra)
+}
+
+fn is_directive_line(t: &str) -> bool {
+    let lower = t.to_ascii_lowercase();
+    t.starts_with('<')
+        && (t.starts_with("<全局")
+            || lower.starts_with("<global")
+            || t.starts_with("<音效预设")
+            || lower.starts_with("<soundpreset"))
+}
+
+/// 改写一行里“确认属于音频资源引用”的节奏音素材名；普通正文/其他标签一律不碰。
+fn rewrite_audio_refs_in_line(raw: &str, old: &str, new: &str) -> (String, usize) {
+    let trimmed = raw.trim_start();
+    if trimmed.is_empty() {
+        return (raw.to_string(), 0);
+    }
+    let lead_len = raw.len() - trimmed.len();
+    if let Some(after_hash) = trimmed.strip_prefix('#') {
+        let rest = after_hash.trim_start();
+        let off = lead_len + 1 + (after_hash.len() - rest.len());
+        if is_directive_line(rest) {
+            let (next, n) = rewrite_directive_line(rest, old, new);
+            return if n > 0 {
+                (format!("{}{}", &raw[..off], next), n)
+            } else {
+                (raw.to_string(), 0)
+            };
+        }
+        if let Some(vs) = legacy_beat_value_start(rest) {
+            let end = beat_token_end(rest, vs);
+            let (repl, n) = rewrite_beat_token(&rest[vs..end], old, new);
+            if n > 0 {
+                return (
+                    format!("{}{}{}{}", &raw[..off], &rest[..vs], repl, &rest[end..]),
+                    n,
+                );
+            }
+        }
+        return (raw.to_string(), 0);
+    }
+    if is_directive_line(trimmed) {
+        let (next, n) = rewrite_directive_line(trimmed, old, new);
+        return if n > 0 {
+            (format!("{}{}", &raw[..lead_len], next), n)
+        } else {
+            (raw.to_string(), 0)
+        };
+    }
+    if trimmed.starts_with('[') {
+        if let Some(colon) = header_colon_pos(trimmed) {
+            let (prefix, n) = rewrite_beat_assignments(&trimmed[..colon], old, new);
+            if n > 0 {
+                return (
+                    format!("{}{}{}", &raw[..lead_len], prefix, &trimmed[colon..]),
+                    n,
+                );
+            }
+        }
+    }
+    (raw.to_string(), 0)
+}
+
+fn rewrite_directive_line(t: &str, old: &str, new: &str) -> (String, usize) {
+    let lower = t.to_ascii_lowercase();
+    let preset = t.starts_with("<音效预设") || lower.starts_with("<soundpreset");
+    if preset {
+        // 预设名后面第一个等号起才是变声/节奏音参数，避免把预设名当成节奏音名。
+        if let Some((idx, ch)) = t.char_indices().find(|(_, c)| *c == '=' || *c == '＝') {
+            let eq = idx + ch.len_utf8();
+            let (tail, n) = rewrite_beat_assignments(&t[eq..], old, new);
+            if n > 0 {
+                return (format!("{}{}", &t[..eq], tail), n);
+            }
+        }
+        return (t.to_string(), 0);
+    }
+    rewrite_beat_assignments(t, old, new)
+}
+
+fn legacy_beat_value_start(t: &str) -> Option<usize> {
+    let lower = t.to_ascii_lowercase();
+    let klen = if t.starts_with("节奏音") {
+        "节奏音".len()
+    } else if lower.starts_with("beat") {
+        4
+    } else {
+        return None;
+    };
+    let mut i = klen;
+    while let Some(ch) = t[i..].chars().next() {
+        if ch.is_whitespace() {
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    let ch = t[i..].chars().next()?;
+    if ch != ':' && ch != '：' {
+        return None;
+    }
+    i += ch.len_utf8();
+    while let Some(ch) = t[i..].chars().next() {
+        if ch.is_whitespace() {
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    Some(i)
+}
+
+fn header_colon_pos(t: &str) -> Option<usize> {
+    let close = t.find(']')?;
+    let start = close + 1;
+    let mut in_angle = false;
+    let mut prev = '\0';
+    for (off, ch) in t[start..].char_indices() {
+        let pos = start + off;
+        if ch == '<' && !in_angle {
+            in_angle = true;
+        } else if ch == '>' && in_angle {
+            in_angle = false;
+        } else if !in_angle && (ch == ':' || ch == '：') && prev != '\\' {
+            return Some(pos);
+        }
+        prev = ch;
+    }
+    None
+}
+
+fn header_sound_tags(raw: &str) -> Vec<String> {
+    let t = raw.trim_start();
+    if !t.starts_with('[') {
+        return Vec::new();
+    }
+    let Some(close) = t.find(']') else {
+        return Vec::new();
+    };
+    let mut i = close + 1;
+    let mut out = Vec::new();
+    while i < t.len() && t[i..].starts_with('<') {
+        let Some(rel) = t[i + 1..].find('>') else {
+            break;
+        };
+        let end = i + 1 + rel + 1;
+        let tag = &t[i..end];
+        if is_sound_tag(tag) {
+            out.push(tag.to_string());
+        }
+        i = end;
+    }
+    out
+}
+
+fn is_sound_tag(tag: &str) -> bool {
+    let inner = tag.trim_start_matches('<').trim_end_matches('>');
+    let head = inner.split(['=', '＝']).next().unwrap_or("").trim();
+    head == "音效魔术"
+        || head == "节奏音"
+        || head.eq_ignore_ascii_case("soundmagic")
+        || head.eq_ignore_ascii_case("beat")
+}
+
+fn inside_quotes(text: &str, pos: usize) -> bool {
+    let mut quote = None;
+    let mut esc = false;
+    for ch in text[..pos].chars() {
+        if let Some(q) = quote {
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == q {
+                quote = None;
+            }
+        } else if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+        }
+    }
+    quote.is_some()
+}
+
+fn rewrite_beat_assignments(text: &str, old: &str, new: &str) -> (String, usize) {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"(?:节奏音|\b(?i:beat)\b)\s*[=＝]\s*").expect("valid beat assignment regex")
+    });
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    let mut count = 0usize;
+    for m in re.find_iter(text) {
+        if m.start() < last || inside_quotes(text, m.start()) {
+            continue;
+        }
+        let tok_end = beat_token_end(text, m.end());
+        out.push_str(&text[last..m.end()]);
+        let (repl, n) = rewrite_beat_token(&text[m.end()..tok_end], old, new);
+        out.push_str(&repl);
+        count += n;
+        last = tok_end;
+    }
+    out.push_str(&text[last..]);
+    (out, count)
+}
+
+fn beat_token_end(text: &str, start: usize) -> usize {
+    if start >= text.len() {
+        return start;
+    }
+    let first = text[start..].chars().next().unwrap();
+    if first == '"' || first == '\'' {
+        let q = first;
+        let mut i = start + q.len_utf8();
+        let mut esc = false;
+        while i < text.len() {
+            let ch = text[i..].chars().next().unwrap();
+            i += ch.len_utf8();
+            if esc {
+                esc = false;
+                continue;
+            }
+            if ch == '\\' {
+                esc = true;
+                continue;
+            }
+            if ch == q {
+                break;
+            }
+        }
+        return i;
+    }
+    let rest = &text[start..];
+    let lower = rest.to_ascii_lowercase();
+    let plen = if rest.starts_with("随机打字音") {
+        Some("随机打字音".len())
+    } else if lower.starts_with("random") {
+        Some(6)
+    } else {
+        None
+    };
+    if let Some(plen) = plen {
+        let after = &rest[plen..];
+        let ws = after.len() - after.trim_start().len();
+        if let Some(open) = after[ws..].chars().next() {
+            if open == '(' || open == '（' {
+                let close = if open == '(' { ')' } else { '）' };
+                let mut i = start + plen + ws + open.len_utf8();
+                let mut depth = 1i32;
+                let mut quote: Option<char> = None;
+                let mut esc = false;
+                while i < text.len() {
+                    let ch = text[i..].chars().next().unwrap();
+                    i += ch.len_utf8();
+                    if let Some(q) = quote {
+                        if esc {
+                            esc = false;
+                        } else if ch == '\\' {
+                            esc = true;
+                        } else if ch == q {
+                            quote = None;
+                        }
+                        continue;
+                    }
+                    if ch == '"' || ch == '\'' {
+                        quote = Some(ch);
+                        continue;
+                    }
+                    if ch == open {
+                        depth += 1;
+                    } else if ch == close {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                }
+                return i;
+            }
+        }
+    }
+    let mut i = start;
+    while i < text.len() {
+        let ch = text[i..].chars().next().unwrap();
+        if ch.is_whitespace() || matches!(ch, '>' | '<' | ',' | '，' | '}' | ';') {
+            break;
+        }
+        i += ch.len_utf8();
+    }
+    i
+}
+
+fn needs_quote_beat(name: &str) -> bool {
+    name.chars().any(|c| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                ',' | '，' | '"' | '\\' | '<' | '>' | '(' | ')' | '（' | '）'
+            )
+    })
+}
+
+fn quote_beat_with(q: Option<char>, name: &str) -> String {
+    if let Some('\'') = q {
+        format!("'{}'", name.replace('\\', "\\\\").replace('\'', "\\'"))
+    } else if q.is_some() || needs_quote_beat(name) {
+        serde_json::to_string(name)
+            .unwrap_or_else(|_| format!("\"{}\"", name.replace('"', "\\\"")))
+    } else {
+        name.to_string()
+    }
+}
+
+fn unquote_beat(trimmed: &str) -> (String, Option<char>) {
+    let mut chars = trimmed.chars();
+    let first = chars.next();
+    if (first == Some('"') || first == Some('\'')) && trimmed.len() >= 2 {
+        let q = first.unwrap();
+        if trimmed.ends_with(q) {
+            if q == '"' {
+                if let Ok(s) = serde_json::from_str::<String>(trimmed) {
+                    return (s, Some(q));
+                }
+            }
+            let inner = &trimmed[q.len_utf8()..trimmed.len() - q.len_utf8()];
+            let mut out = String::new();
+            let mut it = inner.chars();
+            while let Some(c) = it.next() {
+                if c == '\\' {
+                    match it.next() {
+                        Some('\\') => out.push('\\'),
+                        Some('\'') if q == '\'' => out.push('\''),
+                        Some('"') if q == '"' => out.push('"'),
+                        Some(other) => {
+                            out.push('\\');
+                            out.push(other);
+                        }
+                        None => out.push('\\'),
+                    }
+                } else {
+                    out.push(c);
+                }
+            }
+            return (out, Some(q));
+        }
+    }
+    (trimmed.to_string(), None)
+}
+
+fn rewrite_single_pool_item(item: &str, old: &str, new: &str) -> (String, usize) {
+    let lead_len = item.len() - item.trim_start().len();
+    let trail_len = item.len() - item.trim_end().len();
+    if lead_len + trail_len >= item.len() {
+        return (item.to_string(), 0);
+    }
+    let core = &item[lead_len..item.len() - trail_len];
+    let (name, q) = unquote_beat(core);
+    if name != old {
+        return (item.to_string(), 0);
+    }
+    let repl = quote_beat_with(q, new);
+    (
+        format!(
+            "{}{}{}",
+            &item[..lead_len],
+            repl,
+            &item[item.len() - trail_len..]
+        ),
+        1,
+    )
+}
+
+fn rewrite_pool_items(inner: &str, old: &str, new: &str) -> (String, usize) {
+    let mut out = String::with_capacity(inner.len());
+    let mut start = 0usize;
+    let mut count = 0usize;
+    let mut quote: Option<char> = None;
+    let mut esc = false;
+    for (idx, ch) in inner.char_indices() {
+        if let Some(q) = quote {
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+            continue;
+        }
+        if ch == ',' || ch == '，' {
+            let (repl, n) = rewrite_single_pool_item(&inner[start..idx], old, new);
+            out.push_str(&repl);
+            out.push(ch);
+            count += n;
+            start = idx + ch.len_utf8();
+        }
+    }
+    let (repl, n) = rewrite_single_pool_item(&inner[start..], old, new);
+    out.push_str(&repl);
+    count += n;
+    (out, count)
+}
+
+fn rewrite_beat_token(token: &str, old: &str, new: &str) -> (String, usize) {
+    if token.is_empty() {
+        return (token.to_string(), 0);
+    }
+    let lead_len = token.len() - token.trim_start().len();
+    let trail_len = token.len() - token.trim_end().len();
+    if lead_len + trail_len >= token.len() {
+        return (token.to_string(), 0);
+    }
+    let core = &token[lead_len..token.len() - trail_len];
+    let lead = &token[..lead_len];
+    let trail = &token[token.len() - trail_len..];
+    let lower = core.to_ascii_lowercase();
+    let pool_prefix = if core.starts_with("随机打字音") {
+        Some("随机打字音".len())
+    } else if lower.starts_with("random") {
+        Some(6)
+    } else {
+        None
+    };
+    if let Some(plen) = pool_prefix {
+        let rest = &core[plen..];
+        let ws = rest.len() - rest.trim_start().len();
+        if let Some(open) = rest[ws..].chars().next() {
+            if open == '(' || open == '（' {
+                let close = if open == '(' { ')' } else { '）' };
+                if core.ends_with(close) {
+                    let open_idx = plen + ws + open.len_utf8();
+                    let close_idx = core.len() - close.len_utf8();
+                    if open_idx <= close_idx {
+                        let inner = &core[open_idx..close_idx];
+                        let (new_inner, count) = rewrite_pool_items(inner, old, new);
+                        if count > 0 {
+                            return (
+                                format!(
+                                    "{}{}{}{}{}",
+                                    lead,
+                                    &core[..open_idx],
+                                    new_inner,
+                                    &core[close_idx..],
+                                    trail
+                                ),
+                                count,
+                            );
+                        }
+                        return (token.to_string(), 0);
+                    }
+                }
+            }
+        }
+    }
+    let (name, q) = unquote_beat(core);
+    if name == old {
+        let repl = quote_beat_with(q, new);
+        return (format!("{}{}{}", lead, repl, trail), 1);
+    }
+    (token.to_string(), 0)
+}
+
+fn first_remaining_audio_ref(text: &str, old: &str) -> Option<usize> {
+    let (stmts, _) = syntax::parse_rgl_with_diags(text);
+    for st in &stmts {
+        if let Some(RglSection::Dialog { sound_set, .. }) = &st.echo {
+            for (_, entry) in sound_set.iter() {
+                match entry {
+                    RglSoundEntry::Eff(e) if e.sound.as_str() == old => return Some(st.line),
+                    RglSoundEntry::Asterisk(a) if a.sound.as_deref() == Some(old) => {
+                        return Some(st.line)
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let (_, n) = rewrite_audio_refs_in_line(&st.raw, old, "__mw_rename_probe__");
+        if n > 0 {
+            return Some(st.line);
+        }
+    }
+    None
 }
 
 // ============================================================================
@@ -838,5 +1542,89 @@ B\tdefault\tNA\t框\n";
         let mut d = doc(media, chars, rgl);
         assert_eq!(rename_target(&mut d, "主", "正文源"), counts(0, 0, 1));
         assert!(d.media.contains("ht_target=正文源"));
+    }
+
+    #[test]
+    fn audio_rename_checked_syncs_directives_and_keeps_plain_text() {
+        let media = "下雨音效 = Audio(filepath='@/audio/rain.wav',volume=100)\n\
+下雨音效2 = Audio(filepath='@/audio/rain2.wav',volume=100)\n";
+        let chars = "Name\tSubtype\tAnimation\tBubble\n旁白\tdefault\tNA\tNA\n";
+        let rgl = "[旁白]:窗外下雨音效真好听，下雨音效2也不错。{下雨音效;5}{下雨音效2}\n\
+<全局:节奏音=下雨音效 每几轮播放一次节奏音=2 从第几句开始=1 模式=叠加>\n\
+<音效预设:夜雨=机器人 强度=80 节奏音=下雨音效 句数=3>\n\
+[旁白]<节奏音=下雨音效>:正文里也提到了下雨音效\n\
+# 节奏音:下雨音效 每几轮播放一次节奏音=3\n\
+[旁白]:随机{下雨音效}\n";
+        let mut d = doc(media, chars, rgl);
+        let c = rename_media_checked(&mut d, "Audio", "下雨音效", "下雨2音效").unwrap();
+        // 2 条对话音效 + 全局节奏音 + 音效预设 + 角色头节奏音 + 旧注释节奏音
+        assert_eq!(c.logfile, 6, "counts={c:?}\nrgl={}", d.rgl);
+        assert_eq!(c.mediadef, 0);
+        assert!(d.media.contains("下雨2音效 = Audio(filepath='@/audio/rain.wav'"));
+        assert!(d.media.contains("下雨音效2 = Audio(filepath='@/audio/rain2.wav'"));
+        // 普通正文里的同名文字、前缀相同的其他资源都不能被改
+        assert!(d.rgl.contains("窗外下雨音效真好听，下雨音效2也不错"), "{}", d.rgl);
+        assert!(d.rgl.contains("{下雨音效2}"), "{}", d.rgl);
+        assert!(d.rgl.contains("正文里也提到了下雨音效"), "{}", d.rgl);
+        assert!(d.rgl.contains("{下雨2音效;5}"), "{}", d.rgl);
+        assert!(d.rgl.contains("{下雨2音效}"), "{}", d.rgl);
+        assert!(d.rgl.contains("节奏音=下雨2音效 每几轮"), "{}", d.rgl);
+        assert!(d.rgl.contains("节奏音=下雨2音效 句数=3"), "{}", d.rgl);
+        assert!(d.rgl.contains("[旁白]<节奏音=下雨2音效>:"), "{}", d.rgl);
+        assert!(d.rgl.contains("节奏音:下雨2音效 每几轮"), "{}", d.rgl);
+    }
+
+    #[test]
+    fn audio_rename_checked_handles_random_pool_and_rejects_unsafe_cases() {
+        let media = "雨声 = Audio(filepath='@/a.wav',volume=100)\n雨声2 = Audio(filepath='@/b.wav',volume=100)\n";
+        let chars = "Name\tSubtype\tAnimation\tBubble\n旁白\tdefault\tNA\tNA\n";
+        let rgl = "<全局:节奏音=随机打字音(雨声,雨声2) 每几轮播放一次节奏音=2 模式=叠加>\n\
+[旁白]:普通文本里的雨声和雨声2。\n";
+        let mut d = doc(media, chars, rgl);
+        let c = rename_media_checked(&mut d, "Audio", "雨声", "雨声新").unwrap();
+        assert_eq!(c.logfile, 1, "rgl={}", d.rgl);
+        assert!(d.rgl.contains("随机打字音(雨声新,雨声2)"), "{}", d.rgl);
+        assert!(d.rgl.contains("普通文本里的雨声和雨声2"), "{}", d.rgl);
+
+        // 新名与其他素材冲突：拒绝且不改动
+        let mut d = doc(media, chars, rgl);
+        let before = d.clone();
+        let err = rename_media_checked(&mut d, "Audio", "雨声", "雨声2").unwrap_err();
+        assert!(err.contains("已经有叫"), "{err}");
+        assert_eq!(d, before);
+        // 非法字符
+        let err = rename_media_checked(&mut d, "Audio", "雨声", "坏=名").unwrap_err();
+        assert!(err.contains("不能用于脚本引用"), "{err}");
+        assert_eq!(d, before);
+        // 找不到旧定义
+        let err = rename_media_checked(&mut d, "Audio", "不存在", "新名").unwrap_err();
+        assert!(err.contains("找不到"), "{err}");
+        assert_eq!(d, before);
+        // 与内置节奏音重名：引用归属有歧义，拒绝
+        let media2 = "木鱼 = Audio(filepath='@/m.wav',volume=100)\n";
+        let mut d = doc(media2, chars, "[旁白]:{木鱼}\n");
+        let before = d.clone();
+        let err = rename_media_checked(&mut d, "Audio", "木鱼", "木鱼2").unwrap_err();
+        assert!(err.contains("内置节奏音"), "{err}");
+        assert_eq!(d, before);
+        // 含旧名但无法解析的行：无法确认引用归属，拒绝
+        let mut d = doc(media, chars, "这一行解析不了 {雨声}\n");
+        let before = d.clone();
+        let err = rename_media_checked(&mut d, "Audio", "雨声", "雨声新").unwrap_err();
+        assert!(err.contains("第 1 行"), "{err}");
+        assert_eq!(d, before);
+    }
+
+    #[test]
+    fn sound_header_tags_survive_other_renames() {
+        let mut d = doc(
+            "A_正常 = Animation(filepath='a.png')\n",
+            "Name\tSubtype\tAnimation\tBubble\nA\tdefault\tA_正常\tNA\n",
+            "[A]<节奏音=木鱼>:你好\n",
+        );
+        let c = rename_media(&mut d, "Animation", "A_正常", "A_喜");
+        assert_eq!(c.chartab, 1);
+        assert!(d.rgl.contains("<节奏音=木鱼>"), "{}", d.rgl);
+        assert!(d.rgl.starts_with("[A]"), "{}", d.rgl);
     }
 }

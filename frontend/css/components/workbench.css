@@ -39,7 +39,7 @@ body[data-workbench=pro] #workspace #transport .icon-btn{width:26px;height:26px}
 }
 #swWork{display:inline-flex;flex:none;align-items:center;gap:5px;font-size:12px;font-weight:550;padding-inline:8px;border:1px solid transparent;background:transparent;color:var(--fg-2);box-shadow:none}
 #swWork svg{width:17px;height:17px}#swWork:is(:hover,[aria-expanded=true],[aria-pressed=true]){color:var(--accent-ink);background:var(--accent-soft)}
-#wbMenu{position:fixed;z-index:170;width:min(375px,96vw);max-height:calc(100dvh - var(--top-h) - 24px);overflow:auto;padding:16px 17px;border-radius:var(--r-4);border:1px solid var(--line-1);background:var(--bg-surface);box-shadow:var(--shadow-2);font-size:13px;color:var(--fg-1)}
+#wbMenu{position:fixed;z-index:calc(var(--z-popup) - 10);width:min(375px,96vw);max-height:calc(100dvh - var(--top-h) - 24px);overflow:auto;padding:16px 17px;border-radius:var(--r-4);border:1px solid var(--line-1);background:var(--bg-surface);box-shadow:var(--shadow-2);font-size:13px;color:var(--fg-1)}
 #wbMenu :is(header,form,.wb-list>div,.wb-controls){display:flex;align-items:center;gap:6px}#wbMenu header b{font-size:15px;flex:1}
 #wbMenu button:not(.btn){display:flex;align-items:center;gap:8px;font-size:12px;padding:6px 8px;background:none;color:var(--fg-2);border:0;border-radius:var(--r-2);cursor:pointer}
 #wbMenu button:not(.btn):enabled:hover{color:var(--accent-ink);background:var(--accent-soft)}#wbMenu button[data-sure]{color:var(--danger)}#wbMenu button:disabled{opacity:.46;cursor:default}

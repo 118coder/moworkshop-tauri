@@ -112,7 +112,7 @@
 .tour-tip .tf .dots i.on { background: var(--accent); }
 
 /* ---------- 原生 UI 对话框（替代浏览器 confirm/prompt/alert） ---------- */
-.native-dialog { position: fixed; inset: 0; z-index: 100001; display: grid; place-items: center; padding: 24px; }
+.native-dialog { position: fixed; inset: 0; z-index: calc(var(--z-dialog) + 1); display: grid; place-items: center; padding: 24px; }
 .native-dialog .nd-mask { position: absolute; inset: 0; background: var(--scrim); backdrop-filter: blur(3px); }
 .native-dialog .nd-box {
   position: relative; width: min(440px, 100%);
@@ -127,7 +127,7 @@
 
 /* ---------- 检查更新：非模态小浮窗（右下角） ---------- */
 .update-root {
-  position: fixed; right: 20px; bottom: 20px; z-index: 9000;
+  position: fixed; right: 20px; bottom: 20px; z-index: var(--z-toast);
   pointer-events: none;
 }
 .update-card {
@@ -155,5 +155,56 @@
 .update-card.busy .uc-ico svg { animation: pulse 1.2s var(--ease-in-out) infinite; }
 .update-card.err .uc-ico { background: var(--danger-soft); color: var(--danger-ink); }
 @keyframes updateIn { from { opacity: 0; transform: translateY(16px) scale(.96); } }
+
+.mw-diag-banner {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: calc(var(--z-dialog) + 5);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(760px, calc(100vw - 32px));
+  padding: 7px 12px;
+  border: 1px solid var(--warn);
+  border-radius: var(--r-2);
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  font-family: var(--font-ui);
+  font-size: var(--fs-2);
+  box-shadow: var(--shadow-2);
+}
+.mw-diag-banner button {
+  flex: none;
+  padding: 2px 9px;
+  border: 1px solid var(--warn);
+  border-radius: var(--r-2);
+  background: var(--bg-raised);
+  color: var(--fg-1);
+  font: inherit;
+  font-size: var(--fs-1);
+  cursor: pointer;
+}
+.mw-diag-banner button:hover { background: var(--hover); }
+.mw-boot-fail {
+  padding: 32px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-4);
+  color: var(--fg-1);
+  background: var(--bg-app);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.mw-boot-fail button {
+  padding: 6px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-2);
+  background: var(--accent);
+  color: var(--fg-on-accent);
+  cursor: pointer;
+}
 
 }

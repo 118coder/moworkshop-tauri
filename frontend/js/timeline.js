@@ -7,9 +7,179 @@
   let zoom = clamp(Number(localStorage.getItem('mw.tlZoom')) || 64, .001, 220);
   let rulerEl, lanesEl, gutterEl, contentEl, playheadEl, scrollEl;
   let dragging = null;
-  let selectedClip = null,sequenceScope=null;
+  let selectedClip = null, sequenceScope = null, clipClipboard = null;
   let timelineActive = false, suppressClipClick = false;
   let dropHintEl = null;
+  let markListSig = '';
+
+  /* ---------------- 时间轴打标（工程级，随 .emprojects / .rgpj 保存） ----------------
+   * 标记只记录帧位置、名称、颜色，用于快速跳转；不改剧本、不参与编译和画面。 */
+  const MARK_COLORS = ['#e8b55b', '#e06c75', '#61afef', '#98c379', '#c678dd', '#56b6c2'];
+  function markerColor(raw, i = 0) {
+    const c = String(raw || '').trim();
+    return /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : MARK_COLORS[i % MARK_COLORS.length];
+  }
+  function sanitizeMarkers(list) {
+    const src = Array.isArray(list) ? list : [];
+    const seen = new Set();
+    const out = [];
+    src.forEach((raw, i) => {
+      if (!raw || typeof raw !== 'object') return;
+      const frame = Math.round(Number(raw.frame));
+      if (!Number.isFinite(frame)) return;
+      let id = String(raw.id || '').trim();
+      if (!id) id = 'mk-' + Math.max(0, frame) + '-' + i;
+      while (seen.has(id)) id += '-' + (i + 1);
+      seen.add(id);
+      let name = String(raw.name == null ? '' : raw.name).replace(/\s+/g, ' ').trim().slice(0, 40);
+      if (!name) name = '标记 ' + (out.length + 1);
+      out.push({ id, frame: Math.max(0, frame), name, color: markerColor(raw.color, i) });
+    });
+    out.sort((a, b) => a.frame - b.frame || a.id.localeCompare(b.id));
+    return out;
+  }
+  function markersOf(doc = MW.S.doc) {
+    return sanitizeMarkers(doc && doc.overrides && doc.overrides.markers);
+  }
+  function maxMarkerFrame() { return Math.max(0, totalFrames() - 1); }
+  function markerFps() { return (MW.S.tl && MW.S.tl.fps) || 30; }
+  function markerTimeText(m) { return fmtTime(clamp(m.frame, 0, maxMarkerFrame()), markerFps()); }
+  function nextMarkerName(list) {
+    const used = new Set(list.map(m => m.name));
+    let n = list.length + 1;
+    while (used.has('标记 ' + n)) n++;
+    return '标记 ' + n;
+  }
+  function writeMarkers(next, label) {
+    const doc = MW.S.doc;
+    if (!doc) return [];
+    const clean = sanitizeMarkers(next);
+    if (JSON.stringify(markersOf(doc)) === JSON.stringify(clean)) return clean;
+    MW.mark(label || '时间轴标记');
+    doc.overrides = doc.overrides || {};
+    doc.overrides.markers = clean;
+    MW.S.ui.dirty = true;
+    MW.emit('markers', { count: clean.length });
+    MW.emit('save-state');
+    MW.autosave?.();
+    return clean;
+  }
+  function markerById(id) { return markersOf().find(m => m.id === id) || null; }
+  function jumpToMarker(id, opts = {}) {
+    const m = markerById(id);
+    if (!m) return false;
+    const max = maxMarkerFrame();
+    const frame = clamp(m.frame, 0, max);
+    locate(frame);
+    const seg = MW.segAt ? MW.segAt(frame) : null;
+    if (seg) MW.selectLine(seg.line, { seek: false });
+    if (!opts.silent) MW.toast(`已跳到标记「${m.name}」· ${fmtTime(frame, markerFps())}`, 'ok', 1500);
+    return true;
+  }
+  function jumpMarker(dir = 1) {
+    const list = markersOf();
+    if (!list.length) return MW.toast('还没有标记 · 按 M 在播放头打标', 'warn', 1800);
+    const cur = Number(MW.S.time) || 0;
+    const hit = dir > 0
+      ? (list.find(m => m.frame > cur) || list[0])
+      : ([...list].reverse().find(m => m.frame < cur) || list[list.length - 1]);
+    return jumpToMarker(hit.id);
+  }
+  function addMarkerAt(frame, opts = {}) {
+    if (!MW.S.doc) return null;
+    const f = clamp(Math.round(Number(frame) || 0), 0, maxMarkerFrame());
+    const list = markersOf();
+    const existing = list.find(m => m.frame === f);
+    if (existing) {
+      if (opts.edit) { editMarker(existing.id); return existing; }
+      jumpToMarker(existing.id, { silent: true });
+      MW.toast(`这一帧已有标记「${existing.name}」`, 'warn', 1800);
+      return existing;
+    }
+    const m = {
+      id: 'mk-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+      frame: f,
+      name: nextMarkerName(list),
+      color: MARK_COLORS[list.length % MARK_COLORS.length],
+    };
+    writeMarkers([...list, m], '添加标记');
+    if (opts.jump !== false) {
+      locate(f);
+      const seg = MW.segAt ? MW.segAt(f) : null;
+      if (seg) MW.selectLine(seg.line, { seek: false });
+    }
+    if (opts.edit) editMarker(m.id);
+    else MW.toast(`已打标「${m.name}」· ${fmtTime(f, markerFps())} · 双击可改名 · Shift+M 下一处`, 'ok', 2000);
+    return m;
+  }
+  function updateMarker(id, patch = {}) {
+    const list = markersOf();
+    const idx = list.findIndex(m => m.id === id);
+    if (idx < 0) return null;
+    const cur = list[idx];
+    const nextName = patch.name != null ? String(patch.name).replace(/\s+/g, ' ').trim().slice(0, 40) : cur.name;
+    const nextFrame = patch.frame != null ? Math.round(Number(patch.frame)) : cur.frame;
+    if (!Number.isFinite(nextFrame)) return null;
+    const next = list.map((m, i) => i === idx ? {
+      ...m,
+      name: nextName || cur.name,
+      frame: clamp(nextFrame, 0, maxMarkerFrame()),
+      color: patch.color != null ? markerColor(patch.color, i) : markerColor(m.color, i),
+    } : m);
+    writeMarkers(next, '修改标记');
+    return next.find(m => m.id === id) || null;
+  }
+  function removeMarker(id) {
+    const m = markerById(id);
+    if (!m) return false;
+    writeMarkers(markersOf().filter(x => x.id !== id), '删除标记');
+    MW.toast(`已删除标记「${m.name}」· Ctrl+Z 可撤销`, 'ok', 1800);
+    return true;
+  }
+  function editMarker(id) {
+    const m = markerById(id);
+    if (!m) return;
+    const max = maxMarkerFrame(), fps = markerFps();
+    let color = m.color;
+    MW.Dialogs.open({
+      title: '编辑标记', eyebrow: '时间轴', size: 'narrow',
+      body: `<div class="form-grid">
+        <div class="field"><label for="mkName">标记名称</label><input class="input" id="mkName" maxlength="40" value="${esc(m.name)}" placeholder="例如：第一次登场"></div>
+        <div class="field"><label for="mkFrame">所在帧（0 – ${max}）</label><input class="input" id="mkFrame" type="number" min="0" max="${max}" step="1" value="${m.frame}"></div>
+        <div class="field"><label>颜色</label><div class="mk-colors" role="group" aria-label="标记颜色">${MARK_COLORS.map(c => `<button type="button" class="mk-color${c === color ? ' active' : ''}" data-mk-color="${c}" style="background:${c}" aria-label="标记颜色 ${c}" aria-pressed="${c === color}"></button>`).join('')}</div></div>
+        <div class="form-note">当前帧 ${clamp(m.frame, 0, max)} 对应 ${esc(fmtTime(clamp(m.frame, 0, max), fps))}；标记只用于时间轴跳转，不影响剧本和画面。</div>
+      </div>`,
+      footer: '<div class="right"><button class="btn ghost" id="mkDelete" title="删除这个标记">删除</button><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="mkSave">保存标记</button></div>',
+      mount(box) {
+        box.querySelectorAll('.mk-color').forEach(b => b.onclick = () => {
+          color = b.dataset.mkColor;
+          box.querySelectorAll('.mk-color').forEach(x => {
+            const on = x === b;
+            x.classList.toggle('active', on);
+            x.setAttribute('aria-pressed', on);
+          });
+        });
+        box.querySelector('#mkSave').onclick = () => {
+          const name = String(box.querySelector('#mkName').value || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+          const frame = Math.round(Number(box.querySelector('#mkFrame').value));
+          if (!Number.isFinite(frame) || frame < 0 || frame > max) return MW.toast(`帧号请填 0 到 ${max} 之间的整数`, 'warn');
+          const saved = updateMarker(id, { name: name || m.name, frame, color });
+          MW.Dialogs.close();
+          if (saved) MW.toast(`已更新标记「${saved.name}」`, 'ok', 1600);
+        };
+        box.querySelector('#mkDelete').onclick = () => {
+          MW.Dialogs.close();
+          removeMarker(id);
+        };
+      },
+    });
+  }
+  function markerFlagHTML(m, tl) {
+    const frame = clamp(m.frame, 0, Math.max(0, (tl?.totalFrames || 0) - 1));
+    const fps = tl?.fps || 30;
+    const short = m.name.length > 6 ? m.name.slice(0, 6) + '…' : m.name;
+    return `<button type="button" class="tl-mark" data-marker-id="${esc(m.id)}" style="left:${frameToX(frame)}px" title="${esc(m.name)} · ${esc(fmtTime(frame, fps))}（单击跳转 · 双击编辑 · 右键更多）" aria-label="标记 ${esc(m.name)}，${esc(fmtTime(frame, fps))}"><span class="tl-mark-flag" style="background:${m.color};color:#1b1712">${esc(short)}</span></button>`;
+  }
 
   /* ---------------- 图层轴显示模式（只记忆在 localStorage，不写剧本） ----------------
    * all   = 显示全部已有图层轨道（默认，保持与既有验收一致）
@@ -396,6 +566,18 @@
   function leafLane(id, name, icon, h, extra = {}) {
     return { kind: 'lane', id, name, icon, h, ...extra };
   }
+  /** 可扩展轨道提供器注册表：未来新增音频波形轨/口型轨/镜头曲线轨等均无需改写 core render()。 */
+  const laneProviders = [];
+  function registerLaneProvider(provider) {
+    if (!provider || typeof provider.build !== 'function' || !provider.id) return false;
+    const idx = laneProviders.findIndex((p) => p.id === provider.id);
+    if (idx >= 0) laneProviders[idx] = provider;
+    else laneProviders.push(provider);
+    laneProviders.sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
+    if (MW.S.mode === 'pro' && lanesEl) render();
+    return true;
+  }
+
   /**
    * 构建完整轨道树：
    * - outer：总剪辑台/全局字幕等置顶轨道（保持既有行为）
@@ -501,6 +683,18 @@
       children: specialChildren,
     };
     const groups = [specialGroup, ...dynamicGroups, sfxGroup, musicGroup];
+    for (const provider of laneProviders) {
+      try {
+        const extra = provider.build({ tl, doc: MW.S.doc, order, rank });
+        if (Array.isArray(extra)) {
+          for (const g of extra) if (g && g.id) groups.push(g);
+        } else if (extra && extra.id) {
+          groups.push(extra);
+        }
+      } catch (err) {
+        console.warn('[Timeline.laneProvider]', provider.id, err);
+      }
+    }
 
     // 根轨道（主线片段 + 可折叠子轨道/分组）
     const maxTrack = (tl && tl.maxTrack) || 0;
@@ -679,7 +873,8 @@
     bind();
     MW.on('compiled', onCompiled);
     let lastSelection=null;
-    MW.on('project',()=>{lastSelection=null;manualPan=false;});
+    MW.on('project',()=>{lastSelection=null;manualPan=false;markListSig='';});
+    MW.on('markers',()=>{if(MW.S.mode==='pro')render();});
     MW.on('playing',()=>{manualPan=false;});
     // 播放时主动翻看别处，直到下次播放或明确定位才继续跟随。
     const hold=()=>{if(MW.S.playing)manualPan=true;};
@@ -701,21 +896,59 @@
     MW.on('command-language', render);
     MW.on('view', render);
     document.addEventListener('pointerdown', (e) => {
-      if (!(e.target && e.target.closest && e.target.closest('#timelineWrap'))) timelineActive = false;
+      timelineActive = !!(e.target && e.target.closest && e.target.closest('#timelineWrap'));
     }, true);
     document.addEventListener('keydown', (e) => {
-      if (MW.S.mode !== 'pro' || !timelineActive || !selectedClip || e.defaultPrevented || e.isComposing) return;
+      if (MW.S.mode !== 'pro' || e.defaultPrevented || e.isComposing) return;
       const tag = (e.target && e.target.tagName || '').toLowerCase();
       if (['input', 'textarea', 'select'].includes(tag) || (e.target && e.target.isContentEditable)) return;
       if (e.target && e.target.closest && e.target.closest('#modalRoot.open,#cmdkRoot')) return;
       const mod = e.ctrlKey || e.metaKey, k = String(e.key).toLowerCase();
-      if (mod && !e.shiftKey && !e.altKey && k === 'k') {
-        e.preventDefault(); e.stopPropagation(); splitSelectedClip(); return;
+      // 打标：M 在播放头打标；Shift+M 下一处；Ctrl+Shift+M 上一处（循环）。
+      if (mod && e.shiftKey && !e.altKey && k === 'm') { e.preventDefault(); e.stopPropagation(); jumpMarker(-1); return; }
+      if (!mod && !e.altKey && e.shiftKey && k === 'm') { e.preventDefault(); e.stopPropagation(); jumpMarker(1); return; }
+      if (!mod && !e.altKey && !e.shiftKey && k === 'm') { e.preventDefault(); e.stopPropagation(); addMarkerAt(MW.S.time); return; }
+      // PR：Ctrl+K = 添加编辑点（切播放头所在片段；选中片段在播放头下则只切它）；Ctrl+Shift+K = 所有轨全切。
+      if (mod && !e.altKey && k === 'k') {
+        e.preventDefault(); e.stopPropagation(); addEditAtPlayhead(e.shiftKey); return;
       }
-      if (!mod && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) {
-        e.preventDefault(); e.stopPropagation(); deleteSelectedClip();
+      const inTimeline = timelineActive || (e.target && e.target.closest && e.target.closest('#timelineWrap'));
+      if (!inTimeline) return;
+      if (mod && !e.altKey && !e.shiftKey && k === 'c') {
+        if (selectedClip) { e.preventDefault(); e.stopPropagation(); copySelectedClip(); }
+        return;
+      }
+      if (mod && !e.altKey && !e.shiftKey && k === 'x') {
+        if (selectedClip) { e.preventDefault(); e.stopPropagation(); copySelectedClip(); deleteSelectedClip(); }
+        return;
+      }
+      if (mod && !e.altKey && !e.shiftKey && k === 'v') {
+        if (clipClipboard) { e.preventDefault(); e.stopPropagation(); pasteTimelineClip(); }
+        return;
+      }
+      if (!mod && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace') && selectedClip) {
+        e.preventDefault(); e.stopPropagation(); deleteSelectedClip(); return;
+      }
+      if (!mod && !e.altKey && !e.shiftKey && k === 's') {
+        e.preventDefault(); e.stopPropagation();
+        const btn = MW.$('#snapBtn'); if (btn) btn.click();
+        return;
+      }
+      if (!mod && !e.altKey && !e.shiftKey && (e.key === '+' || e.key === '=')) {
+        e.preventDefault(); e.stopPropagation(); setZoom(zoom * 1.25); return;
+      }
+      if (!mod && !e.altKey && !e.shiftKey && e.key === '-') {
+        e.preventDefault(); e.stopPropagation(); setZoom(zoom / 1.25); return;
+      }
+      if (!mod && !e.altKey && !e.shiftKey && e.key === '\\') {
+        e.preventDefault(); e.stopPropagation(); fit(); return;
+      }
+      if (!mod && !e.altKey && !e.shiftKey && k === 'g') {
+        e.preventDefault(); e.stopPropagation(); openQuickJump(); return;
       }
     }, true);
+    const qjBtn = MW.$('#tlQuickJumpBtn');
+    if (qjBtn) qjBtn.onclick = () => openQuickJump();
     render();
   }
 
@@ -823,7 +1056,21 @@
       (tl?.chapters||[]).forEach((c,i)=>pick.add(new Option(`${i+1} · ${c.title || '未命名'}　#${c.line}　${fmtTime(c.start,tl.fps)}`,String(i))));
       pick.disabled=!tl?.chapters?.length;
     }
+    updateMarkerSelect(tl);
     showViewport(snapshot);
+  }
+  function updateMarkerSelect(tl) {
+    const pick = MW.$('#tlMarkList');
+    if (!pick) return;
+    const fps = tl?.fps || 30;
+    const list = markersOf();
+    const sig = JSON.stringify(list.map(m => [m.id, m.frame, m.name, m.color])) + '|' + fps;
+    if (sig === markListSig) return;
+    markListSig = sig;
+    pick.replaceChildren(new Option('标记跳转', ''));
+    list.forEach(m => pick.add(new Option(`${m.name} · ${fmtTime(clamp(m.frame, 0, Math.max(0, (tl?.totalFrames || 0) - 1)), fps)}`, m.id)));
+    pick.disabled = !list.length;
+    if (!list.length) pick.value = '';
   }
   function bindMap() {
     const input=MW.$('#tlOverview'), pick=MW.$('#tlChapters'), back=MW.$('#tlBack');
@@ -832,6 +1079,13 @@
       if(pick.value==='')return;
       const chapter=MW.S.tl?.chapters?.[Number(pick.value)];pick.value='';
       if(chapter){locate(chapter.start);MW.selectLine(chapter.line,{seek:false});}
+    };
+    const markPick = MW.$('#tlMarkList');
+    if (markPick) markPick.onchange = () => {
+      const id = markPick.value;
+      if (!id) return;
+      markPick.value = '';
+      jumpToMarker(id);
     };
     input.oninput=e=>{if(!mapRange)locate(+e.target.value);};
     input.ondblclick=fit;
@@ -914,14 +1168,15 @@
     }
     return layerLaneVisible(node, mode) ? node : null;
   }
-  function collectRows(node, hidden, depth, allTracks, out) {
+  function collectRows(node, hidden, depth, allTracks, out, parentGroup = '') {
     if (!node) return;
     const isParent = node.kind === 'root' || node.kind === 'group';
     const expanded = isParent ? nodeExpanded(node, allTracks) : true;
-    out.push({ node, hidden, depth, expanded, isParent });
+    const curGroup = node.group || parentGroup;
+    out.push({ node, hidden, depth, expanded, isParent, parentGroup: curGroup });
     if (node.children) {
       const childHidden = hidden || !expanded;
-      for (const child of node.children) collectRows(child, childHidden, depth + 1, allTracks, out);
+      for (const child of node.children) collectRows(child, childHidden, depth + 1, allTracks, out, curGroup);
     }
   }
 
@@ -934,6 +1189,7 @@
       if(ww<22)return; // 过短的章节可从全片导航选择，不让文字挤压相邻章节。
       ticks += `<div class="chapter-span" style="left:${x}px;width:${ww}px">${esc(c.title)}</div>`;
     });
+    markersOf().forEach((m) => { ticks += markerFlagHTML(m, tl); });
     rulerEl.innerHTML = ticks;
     refreshTicks=rulerWindow(scrollEl,rulerEl.firstElementChild,tl.totalFrames/tl.fps,step,zoom,(s,i)=>{
       const major=i%2===0;
@@ -1054,10 +1310,11 @@
       const layerAttrs = isLayer
         ? ` data-layer-key="${esc(l.layerKey)}" data-layer-group="${esc(l.layerGroup || 'layer')}" title="${esc((l.layerHint || l.name) + ' · 点击只看此层')}"`
         : (isTrk && st.custom ? ` data-custom-track="${n}" title="自定义轨道 · 拖动调整顺序 · 右键改层级/名称"` : '');
+      const groupRefAttr = ` data-lane-id="${esc(l.id)}" data-lane-group-ref="${esc(st.custom ? 'custom' : (r.parentGroup || 'root'))}"`;
       const customBadge = isTrk && st.custom
         ? `<span class="trk-layer-badge" data-trk-layer-menu="${n}" role="button" tabindex="0" title="更改层级位置">${esc(CUSTOM_LAYER_LABEL[st.layer] || '背景上方')}</span>`
         : '';
-      return `<div class="lane-label ${st.mute ? 'trk-muted' : ''} ${st.lock ? 'trk-locked' : ''}${focused ? ' layer-focused' : ''}"${hiddenAttr} style="${layout}"${layerAttrs}>${icon(l.icon)}<span>${esc(l.name)}</span>${customBadge}${ctl}${layerCtl}</div>`;
+      return `<div class="lane-label ${st.mute ? 'trk-muted' : ''} ${st.lock ? 'trk-locked' : ''}${focused ? ' layer-focused' : ''}"${hiddenAttr} style="${layout}"${layerAttrs}${groupRefAttr}>${icon(l.icon)}<span>${esc(l.name)}</span>${customBadge}${ctl}${layerCtl}</div>`;
     }).join('');
 
     if(gutterEl._source!==gutter){gutterEl.innerHTML=gutter;gutterEl._source=gutter;}
@@ -1092,10 +1349,11 @@
     if(followOnOpen&&scrollEl.clientWidth){followOnOpen=false;scrollToSelection();}
     refreshTicks();markSelected();markCutSelection();
     tick();
+    updateFoldHint();
     // 轨道名在 .tl-gutter、轨道条在 .tl-scroll，两个兄弟节点：纵向滚动必须同步，否则名与条错行
     if (!scrollEl._syncBound) {
       scrollEl._syncBound = true;
-      scrollEl.addEventListener('scroll', () => { if (gutterEl) gutterEl.scrollTop = scrollEl.scrollTop; refreshTicks?.();showViewport();refreshWindow(); }, { passive: true });
+      scrollEl.addEventListener('scroll', () => { if (gutterEl) gutterEl.scrollTop = scrollEl.scrollTop; refreshTicks?.();showViewport();refreshWindow();updateFoldHint(); }, { passive: true });
     }
   }
 
@@ -1408,7 +1666,74 @@
   function markSelected() {
     const line = MW.S.selection.line;
     MW.$$('.clip', lanesEl).forEach((el) => el.classList.toggle('selected', Number(el.dataset.line) === line));
+    const activeLanes = new Set();
+    if (selectedClip && selectedClip.lane) activeLanes.add(selectedClip.lane);
+    if (line > 0 && lanesEl) {
+      lanesEl.querySelectorAll('.clip.selected').forEach((el) => {
+        const lid = el.closest('.tl-lane')?.dataset.lane;
+        if (lid) activeLanes.add(lid);
+      });
+    }
+    if (lanesEl) lanesEl.querySelectorAll('.tl-lane').forEach((ln) => ln.classList.toggle('is-active-lane', activeLanes.has(ln.dataset.lane || '')));
+    if (gutterEl) gutterEl.querySelectorAll('.lane-label').forEach((lb) => {
+      const id = lb.dataset.laneId || (lb.dataset.group === 'root' ? 'main' : '');
+      lb.classList.toggle('is-active-lane', !!id && activeLanes.has(id));
+    });
   }
+
+  /* ---------------- 任务 4：下方轨道提示 / 快速定位 / 片段快捷编辑（已抽离至 features/timeline/） ---------------- */
+  function countItemsForLane(laneId) {
+    const tl = MW.S.tl;
+    if (!tl) return 0;
+    if (laneId === 'main') return (tl.stmts || []).filter((s) => s.track === 0 && s.frames > 0).length;
+    if (laneId.startsWith('trk:')) {
+      const t = Number(laneId.slice(4));
+      const st = TrackState.get(t);
+      if (st.custom) return (tl.cues || []).filter((c) => (c.track || 0) === t && ['image', 'audio', 'video'].includes(c.kind)).length;
+      return (tl.stmts || []).filter((s) => s.track === t && s.frames > 0).length;
+    }
+    if (laneId === 'event') return (tl.cues || []).filter((c) => c.kind !== 'video' && !c.id.startsWith('global.')).length;
+    if (laneId === 'video') return (tl.cues || []).filter((c) => c.kind === 'video' && !c.id.startsWith('global.')).length;
+    if (laneId === 'music') return (tl.segments || []).filter((s) => s.scene?.bgm).length;
+    if (laneId === 'sfx') return (tl.segments || []).filter((s) => (s.audio || []).length > 0).length;
+    if (laneId === 'bg') return (tl.segments || []).filter((s) => s.scene?.bg).length;
+    if (laneId === 'voice') return (tl.segments || []).filter((s) => { const si = soundInfo(s); return si.recorded || si.pending; }).length;
+    if (laneId === 'cast') return (tl.segments || []).filter((s) => (s.scene?.sprites || []).some((sp) => (sp.alpha ?? 100) > 0)).length;
+    if (laneId.startsWith('layer:')) {
+      const key = laneId.slice(6);
+      let n = 0;
+      for (const seg of tl.segments || []) if (seg.frames && layerContent(seg.scene, key)) n++;
+      return n;
+    }
+    return 0;
+  }
+
+  const quickJumpCtrl = MW.Features?.Timeline?.createQuickJump
+    ? MW.Features.Timeline.createQuickJump({
+        $: MW.$, esc, clamp,
+        getScrollEl: () => scrollEl,
+        getLanesEl: () => lanesEl,
+        getGutterEl: () => gutterEl,
+        buildHierarchy, nodeExpanded, expandedNodes,
+        readLayerMode, writeLayerMode, isAuxLayerKey,
+        TrackState, countItemsForLane, render,
+        onAddCustomTrack: () => MW.Timeline.addCustomTrack?.(),
+      })
+    : { updateFoldHint() {}, open() { return false; }, close() {}, jumpToLane() { return false; }, flashLane() {}, dispose() {} };
+
+  const clipEditorCtrl = MW.Features?.Timeline?.createClipEditor
+    ? MW.Features.Timeline.createClipEditor({
+        $: MW.$, esc, clamp, fmtTime, lineLabel,
+        TRACK_LIMIT, TrackState,
+        findSelectedClipEl, trimLine, moveLineStart, setLineTrack,
+        onDeleteClip: (line) => { selectedClip = null; MW.deleteLine(line); },
+      })
+    : { open() { return false; }, close() {}, dispose() {} };
+
+  const updateFoldHint = () => quickJumpCtrl.updateFoldHint();
+  const openQuickJump = (query = '') => quickJumpCtrl.open(query);
+  const quickJump = (target) => (typeof target === 'string' && target.trim() ? quickJumpCtrl.jumpToLane(target) : quickJumpCtrl.open(''));
+  const openClipEditor = (lineNo, anchorEl = null) => clipEditorCtrl.open(lineNo, anchorEl);
   function findSelectedClipEl() {
     if (!selectedClip || !lanesEl) return null;
     const line = Number(selectedClip.line), lane = selectedClip.lane || '';
@@ -1549,23 +1874,52 @@
   }
   MW.canReplaceTimelineClip = canReplaceTimelineClip;
   MW.replaceTimelineClipFromLibrary = replaceTimelineClipFromLibrary;
-  async function splitSelectedClip() {
-    if (!selectedClip) return MW.toast('请先在时间轴选中一个片段', 'warn');
-    const line = Number(selectedClip.line), raw = MW.getLine(line) || '';
-    const span = selectedTimeSpan();
-    if (!span) return MW.toast('当前片段没有可裁切的时长', 'warn');
-    const cut = Math.round(MW.S.time);
-    if (cut <= span.start || cut >= span.end) return MW.toast('请先把播放头放到选中片段中间', 'warn');
-    const st = MW.stmtOfLine(line);
-    if (st && TrackState.isLocked(st.track)) return MW.toast('轨道已锁定，无法裁切', 'warn');
-    const text = raw.trim();
-    if (!text || text.startsWith('#')) return MW.toast('该片段不支持裁切', 'warn');
-    const p = MW.parseLine(raw);
-    if (p.type !== 'dialog' && !isVideoLine(raw) && !(st && st.frames > 0)) {
-      return MW.toast('该片段没有可裁切的时长', 'warn');
+  function lineTimeSpan(line) {
+    const tl = MW.S.tl;
+    if (!tl || !line) return null;
+    const raw = MW.getLine(line) || '';
+    if (isVideoLine(raw)) {
+      const cue = (tl.cues || []).find(x => x.kind === 'video' && x.line === line);
+      if (cue) return { line, start: cue.start, end: cue.start + Math.max(1, cue.frames || 1), kind: 'video', cue };
     }
+    const st = MW.stmtOfLine(line);
+    if (st && st.frames > 0) return { line, start: st.start, end: st.start + st.frames, kind: 'stmt', stmt: st };
+    const cue = (tl.cues || []).find(x => x.line === line && x.frames > 0);
+    if (cue) return { line, start: cue.start, end: cue.start + Math.max(1, cue.frames || 1), kind: 'cue', cue };
+    return null;
+  }
+  /** 找播放头正在穿过、且可裁切的片段行（主轴台词/等待/演出 + 视频/图层轨道片段）。 */
+  function splittableLinesAt(cut) {
+    const tl = MW.S.tl;
+    const out = [], seen = new Set();
+    if (!tl) return out;
+    const add = (n) => { n = Number(n); if (n > 0 && !seen.has(n)) { seen.add(n); out.push(n); } };
+    for (const c of tl.cues || []) {
+      if (c.kind !== 'video' || !(cut > c.start && cut < c.start + Math.max(1, c.frames || 1))) continue;
+      add(c.line);
+    }
+    for (const st of tl.stmts || []) {
+      if (!st || !(st.frames > 0) || !(cut > st.start && cut < st.start + st.frames)) continue;
+      const line = Number(st.line);
+      if (!line || seen.has(line)) continue;
+      const raw = (MW.getLine(line) || '').trim();
+      if (!raw || raw.startsWith('#')) continue;
+      add(line);
+    }
+    return out.sort((a, b) => a - b);
+  }
+  function splitSpecForLine(line, cut) {
+    const raw = MW.getLine(line) || '';
+    const text = raw.trim();
+    if (!text || text.startsWith('#')) return null;
+    const st = MW.stmtOfLine(line);
+    if (st && TrackState.isLocked(st.track)) return { locked: true, line };
+    const span = lineTimeSpan(line);
+    if (!span || cut <= span.start || cut >= span.end) return null;
+    const p = MW.parseLine(raw);
+    if (p.type !== 'dialog' && !isVideoLine(raw) && !(st && st.frames > 0)) return null;
     const fps = (MW.S.tl && MW.S.tl.fps) || 30;
-    const a = cut - span.start, b = span.end - cut, total = a + b;
+    const a = cut - span.start, b = span.end - cut, total = Math.max(1, a + b);
     let raw1 = raw, raw2 = raw;
     if (p.type === 'dialog') {
       const d = MW.dialogParts(raw);
@@ -1585,7 +1939,7 @@
         }
       }
     } else if (isVideoLine(raw)) {
-      const cue = (MW.S.tl.cues || []).find(x => x.kind === 'video' && x.line === line);
+      const cue = span.cue || (MW.S.tl.cues || []).find(x => x.kind === 'video' && x.line === line);
       const rate = clamp(Number(cue && cue.params && cue.params.rate) || 1, .25, 4);
       const curIn = Number(cue && cue.params && cue.params.in) || 0;
       raw2 = replaceVideoInParam(raw, curIn + (a / fps) * rate);
@@ -1595,12 +1949,10 @@
     const ov2 = { ...ov0, duration: b };
     delete ov2.id;
     if (ov2.fade) { ov2.fade = { ...ov2.fade }; delete ov2.fade.id; }
-    const oldLane = selectedClip.lane || '';
-    // 背景视频/画中画这类「不推进剧情时间」的片段：直接插在下一行会仍从同一时刻开始，
-    // 需要在第二段前补一行 <at>:N，让后半段从裁切点开始（和移动片段同一套锚点算法）。
-    const nonAdvancing = !!(st && st.advances === false) && span.kind !== 'dom';
-    let atLine = '';
-    let secondLine = line + 1;
+    // 背景视频/画中画/固定时间演出不推进主线：第二段前补 <at> 让它从裁切点开始；
+    // 主轴上真正的推进句（台词/等待等）直接按顺序接上，时长由覆盖层各管一段。
+    const nonAdvancing = !!(st && st.advances === false);
+    let atLine = '', insertCount = 1;
     if (nonAdvancing) {
       const block = st.block == null ? null : ((MW.S.tl && MW.S.tl.blocks) || [])[st.block];
       const stmts = (MW.S.tl && MW.S.tl.stmts) || [];
@@ -1613,27 +1965,83 @@
       }
       const offset = Math.max(0, cut - anchorStart);
       atLine = '<at>:time=(' + offset + ',' + offset + ')';
-      secondLine = line + 2;
+      insertCount = 2;
     }
-    await MW.mutateScript(arr => {
-      arr[line - 1] = raw1;
-      if (atLine) arr.splice(line, 0, atLine, raw2);
-      else arr.splice(line, 0, raw2);
-      return arr;
+    return { line, raw1, raw2, atLine, insertCount, ov1, ov2, span };
+  }
+  async function applySplitSpecs(specs, cut) {
+    const changes = specs.filter((s) => s && s.raw2).sort((x, y) => x.line - y.line);
+    if (!changes.length) return 0;
+    const shiftBefore = (n) => changes.reduce((sum, c) => sum + (c.line < n ? c.insertCount : 0), 0);
+    for (const c of changes) {
+      c.finalFirst = c.line + shiftBefore(c.line);
+      c.finalSecond = c.finalFirst + (c.atLine ? 2 : 1);
+    }
+    const selLine = selectedClip ? Number(selectedClip.line) : 0;
+    const selectChange = changes.find((c) => c.line === selLine) || changes[0];
+    const oldLane = (selectedClip && Number(selectedClip.line) === selectChange.line ? selectedClip.lane : '') || '';
+    // 多轨同时裁切时从后往前插，避免前面的插入移动后面的行号；覆盖层行号用 relocate 统一迁移。
+    await MW.mutateScript((arr) => {
+      for (let i = changes.length - 1; i >= 0; i--) {
+        const c = changes[i];
+        arr[c.line - 1] = c.raw1;
+        if (c.atLine) arr.splice(c.line, 0, c.atLine, c.raw2);
+        else arr.splice(c.line, 0, c.raw2);
+      }
     }, '裁切片段', {
-      select: line,
-      relocate: n => n > line ? n + (atLine ? 2 : 1) : n,
+      select: selectChange.finalFirst,
+      relocate: (n) => n + shiftBefore(n),
       afterApply: () => {
-        const ovs = (MW.S.doc.overrides = MW.S.doc.overrides || { lines: {} });
+        const doc = MW.S.doc; if (!doc) return;
+        const ovs = (doc.overrides = doc.overrides || { lines: {} });
         ovs.lines = ovs.lines || {};
-        ovs.lines[String(line)] = ov1;
-        ovs.lines[String(secondLine)] = ov2;
+        for (const c of changes) {
+          ovs.lines[String(c.finalFirst)] = c.ov1;
+          ovs.lines[String(c.finalSecond)] = c.ov2;
+        }
         MW.S.ui.dirty = true;
+        MW.emit('overrides', {});
       },
     });
-    selectedClip = { line, lane: oldLane, cue: null };
-    MW.selectLine(line, { seek: false });
-    MW.toast(`已在 ${(cut / fps).toFixed(2)} 秒处裁切片段`, 'ok');
+    selectedClip = { line: selectChange.finalFirst, lane: oldLane, cue: null };
+    timelineActive = true;
+    MW.selectLine(selectChange.finalFirst, { seek: false });
+    const fps = (MW.S.tl && MW.S.tl.fps) || 30;
+    MW.toast(changes.length === 1 ? `已在 ${(cut / fps).toFixed(2)} 秒处裁切片段` : `已在 ${(cut / fps).toFixed(2)} 秒处裁切 ${changes.length} 个片段`, 'ok');
+    return changes.length;
+  }
+  async function splitSelectedClip() {
+    if (!selectedClip) return MW.toast('请先在时间轴选中一个片段', 'warn');
+    const line = Number(selectedClip.line), span = selectedTimeSpan();
+    if (!span) return MW.toast('当前片段没有可裁切的时长', 'warn');
+    const cut = Math.round(MW.S.time);
+    if (cut <= span.start || cut >= span.end) return MW.toast('请先把播放头放到选中片段中间', 'warn');
+    const spec = splitSpecForLine(line, cut);
+    if (!spec) return MW.toast('该片段没有可裁切的时长', 'warn');
+    if (spec.locked) return MW.toast('轨道已锁定，无法裁切', 'warn');
+    await applySplitSpecs([spec], cut);
+  }
+  /** PR 的「添加编辑点」：选中片段在播放头下就切它，否则切播放头穿过的所有片段；forceAll 强制多轨全切。 */
+  async function addEditAtPlayhead(forceAll = false) {
+    if (!MW.S.tl) return MW.toast('时间轴还没准备好', 'warn');
+    if (MW.S.playing) MW.pause();
+    const cut = Math.round(MW.S.time);
+    const candidates = splittableLinesAt(cut);
+    if (!candidates.length) return MW.toast('播放头没有落在可裁切的片段中间', 'warn');
+    let linesToSplit = candidates;
+    if (!forceAll) {
+      const sel = selectedClip ? Number(selectedClip.line) : 0;
+      if (sel && candidates.includes(sel)) linesToSplit = [sel];
+    }
+    const specs = []; let locked = false;
+    for (const line of linesToSplit) {
+      const spec = splitSpecForLine(line, cut);
+      if (!spec) continue;
+      if (spec.locked) { locked = true; continue; }
+      specs.push(spec);
+    }
+    if (!specs.length) return MW.toast(locked ? '轨道已锁定，无法裁切' : '播放头没有落在可裁切的片段中间', 'warn');
+    await applySplitSpecs(specs, cut);
   }
   function deleteSelectedClip() {
     if (!selectedClip) return MW.toast('请先在时间轴选中一个片段', 'warn');
@@ -1694,6 +2102,13 @@
     const term=q.toLowerCase(),matches=[],seen=new Set();
     for(const c of tl.cues)if(c.id?.startsWith('global.')&&(c.params.text||c.params.src||'').toLowerCase().includes(term))matches.push(c);
     for(const c of tl.sequences||[])for(const [name,,t] of c.markers)if(name.toLowerCase().includes(term))matches.push({start:c.start+t,line:c.firstLine});
+    for(const m of markersOf()){
+      const f=clamp(m.frame,0,maxMarkerFrame());
+      if(m.name.toLowerCase().includes(term)||fmtTime(f,tl.fps).toLowerCase().includes(term)){
+        const seg=MW.segAt?MW.segAt(f):null;
+        matches.push({start:f,line:seg?seg.line:0,marker:m});
+      }
+    }
     for(const s of tl.segments){
       if(!s.frames||seen.has(s.line))continue;
       seen.add(s.line);
@@ -1705,7 +2120,9 @@
     matches.sort((a,b)=>a.start-b.start);
     const hit=reverse?(matches.findLast(s=>s.start<MW.S.time)||matches.at(-1)):(matches.find(s=>s.start>MW.S.time)||matches[0]);
     if(!hit)return MW.toast('没有找到这段文字','warn');
-    locate(hit.start);MW.selectLine(hit.line,{seek:false});
+    locate(hit.start);
+    if(hit.line)MW.selectLine(hit.line,{seek:false});
+    if(hit.marker)return MW.toast(`已跳到标记「${hit.marker.name}」· ${fmtTime(hit.start,tl.fps)}`,'ok',1400);
     MW.toast(`第 ${matches.indexOf(hit)+1} / ${matches.length} 处 · 行 ${hit.line}`,'ok',1200);
   }
   /* ---------------- 素材箱拖入时间轴 ---------------- */
@@ -1966,6 +2383,7 @@
     scrollEl.addEventListener('dragleave', (e) => { if (!scrollEl.contains(e.relatedTarget)) clearDropHint(); });
     scrollEl.addEventListener('drop', onAssetDrop);
     MW.$('#tlJump').onkeydown=e=>{e.stopPropagation();if(!e.isComposing&&e.key==='Enter')jump(e.target.value.trim(),e.shiftKey);};
+    MW.$('#tlMarkBtn').onclick=()=>addMarkerAt(MW.S.time);
     MW.$('#tlFocus').onclick=()=>{const st=MW.stmtOfLine(MW.S.selection.line);if(!st?.frames)return MW.toast('请先选一段有时长的内容','warn');setZoom(scrollEl.clientWidth*.76*MW.S.tl.fps/st.frames);locate(st.start);scrollEl.scrollLeft=Math.max(0,frameToX(st.start)-scrollEl.clientWidth*.1);};
     bindMap();
     let pan=null;
@@ -1991,6 +2409,7 @@
     // 标尺：点击/拖动定位
     rulerEl.addEventListener('pointerdown', (e) => {
       if (e.button!==0) return;
+      if (e.target.closest('.tl-mark')) return; // 标记单独处理单击/双击/右键，不拖动播放头
       // ruler 是 sticky，left 已在 content 内；改用 content 坐标
       const cx = e.clientX - contentEl.getBoundingClientRect().left;
       const frame = clamp(xToFrame(cx), 0, Math.max(0, totalFrames() - 1));
@@ -1998,6 +2417,38 @@
       MW.seekFrame(frame);
       dragging = { kind: 'seek' };
       rulerEl.setPointerCapture(e.pointerId);
+    });
+    rulerEl.addEventListener('click', (e) => {
+      const mark = e.target.closest('.tl-mark');
+      if (!mark) return;
+      e.preventDefault(); e.stopPropagation();
+      jumpToMarker(mark.dataset.markerId);
+    });
+    rulerEl.addEventListener('dblclick', (e) => {
+      const mark = e.target.closest('.tl-mark');
+      if (mark) {
+        e.preventDefault(); e.stopPropagation();
+        editMarker(mark.dataset.markerId);
+        return;
+      }
+      if (!MW.S.doc || !totalFrames()) return;
+      const cx = e.clientX - contentEl.getBoundingClientRect().left;
+      const frame = clamp(xToFrame(cx), 0, maxMarkerFrame());
+      e.preventDefault();
+      addMarkerAt(frame);
+    });
+    rulerEl.addEventListener('contextmenu', (e) => {
+      const mark = e.target.closest('.tl-mark');
+      if (!mark) return;
+      e.preventDefault(); e.stopPropagation();
+      const m = markerById(mark.dataset.markerId);
+      if (!m) return;
+      MW.showContext(e.clientX, e.clientY, [
+        { label: '跳到这个标记', icon: 'crosshair', action: () => jumpToMarker(m.id) },
+        { label: '编辑标记…', icon: 'pencil-line', action: () => editMarker(m.id) },
+        { sep: true },
+        { label: '删除标记', icon: 'trash', danger: true, action: () => removeMarker(m.id) },
+      ]);
     });
     rulerEl.addEventListener('pointermove', (e) => {
       if (!dragging || dragging.kind !== 'seek') return;
@@ -2094,14 +2545,12 @@
       const clipTrack = clip.dataset.track != null ? Number(clip.dataset.track) : null;
       const locked = clipTrack != null && TrackState.isLocked(clipTrack);
       const video=MW.S.tl.cues.find(c=>c.kind==='video' && c.line===line);
-      if (video) {
-        MW.S.ui.inspTab='content';
-        MW.seekFrame(clamp(xToFrame(e.clientX-contentEl.getBoundingClientRect().left),video.start,video.start+video.frames-1),{select:false});
-      }
+      if (video) MW.S.ui.inspTab='content';
       if(MW.S.tl.cues[clip.dataset.cue]?.id==='line.fade'){
         MW.S.ui.inspTab='fx';MW.S.ui.opacityLine=line;
       }
-      MW.selectLine(line, {seek: !video});
+      // 对标 Premiere：点选片段只选中，不把播放头拉回片段头；播放头由标尺/跳转控制，Ctrl+K 才能按预期位置切。
+      MW.selectLine(line, {seek:false});
       if (locked) {
         MW.toast(`轨道 ${clipTrack} 已锁定，先点轨道头的锁解开`, 'warn', 1600);
         return;
@@ -2126,22 +2575,23 @@
         trimSide: trim ? ((trim.dataset.trim === 'left' || trim.classList.contains('trim-l')) ? 'left' : 'right') : null,
         origLeftPx, origWidthPx, origStart, origFrames,
         track: clip.dataset.track != null ? Number(clip.dataset.track) : null,
-        cue, trackNew: null, vertical: false, frameNew: null,
+        cue, trackNew: null, vertical: false, frameNew: null, copy: !!e.altKey,
         sfxToken, sfxDelay: Number(clip.dataset.sfxDelay) || 0, sfxBase: Number(clip.dataset.sfxBase) || 0,
         sfxTargetLine: line, sfxNewDelay: null, sfxTargetFrame: null,
       };
       clip.setPointerCapture(e.pointerId);
-      if (cue && !video) MW.seekFrame(cue.start,{select:false});
     });
     lanesEl.addEventListener('pointermove', (e) => {
       if (!dragging) return;
       const dx = e.clientX - dragging.startX, dy = e.clientY - dragging.startY;
       if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragging.moved = true;
       if (!dragging.moved) return;
+      if (e.altKey) dragging.copy = true;
       if (dragging.kind === 'sequence') {
         const ppf=pxPerFrame();
         const rawStart=Math.max(0,Math.round(dragging.origStart+dx/ppf));
-        const newStart=Math.max(0,e.altKey?rawStart:snapFrames(rawStart));
+        const bypassSnap=e.ctrlKey||e.metaKey;
+        const newStart=Math.max(0,bypassSnap?rawStart:snapFrames(rawStart));
         const over=document.elementsFromPoint(e.clientX,e.clientY).map(el=>el.closest&&el.closest('.tl-lane')).find(Boolean);
         const laneId=over?.dataset?.lane||'';
         const newTrack=laneId.startsWith('seq:')?Number(laneId.slice(4)):dragging.origTrack;
@@ -2154,7 +2604,7 @@
       if (dragging.kind === 'global') {
         const ppf=pxPerFrame();
         const rawStart=Math.max(0,Math.round(dragging.origStart+dx/ppf));
-        const newStart=Math.max(0,e.altKey?rawStart:snapFrames(rawStart));
+        const newStart=Math.max(0,(e.ctrlKey||e.metaKey)?rawStart:snapFrames(rawStart));
         dragging.newStart=newStart;
         dragging.clip.style.transform=`translateX(${(newStart-dragging.origStart)*ppf}px)`;
         showTip(dragging.clip,`全局片段起点 ${newStart} 帧`);
@@ -2188,7 +2638,7 @@
         const ppf = pxPerFrame();
         const origAbs = dragging.sfxBase + dragging.sfxDelay;
         const rawAbs = Math.max(0, Math.round((dragging.origLeftPx + dx) / ppf));
-        const targetAbs = Math.max(0, e.altKey ? rawAbs : snapFrames(rawAbs));
+        const targetAbs = Math.max(0, (e.ctrlKey||e.metaKey) ? rawAbs : snapFrames(rawAbs));
         const seg = dialogSegmentAtFrame(targetAbs);
         let targetLine = dragging.line, newDelay = dragging.sfxDelay, placed = targetAbs;
         if (seg) {
@@ -2224,8 +2674,8 @@
       dragging.clip.style.transform = `translateX(${dx}px)`;
       const start = (MW.stmtOfLine(dragging.dragLine || dragging.line) || {}).start || 0;
       const target = start + xToFrame(dx);
-      const delta = (e.altKey ? target : snapFrames(target)) - start;
-      showTip(dragging.clip, (delta >= 0 ? '+' : '') + delta + 'f');
+      const delta = ((e.ctrlKey||e.metaKey) ? target : snapFrames(target)) - start;
+      showTip(dragging.clip, (dragging.copy ? '复制 ' : '') + (delta >= 0 ? '+' : '') + delta + 'f');
       dragging.frameNew = delta;
     });
     lanesEl.addEventListener('pointercancel', () => {
@@ -2330,9 +2780,35 @@
         return;
       }
       if (d.vertical && d.trackNew!=null && TrackState.isLocked(d.trackNew)) {render();return MW.toast('目标轨道已锁定','warn');}
+      // PR 的 Alt 拖拽：原片段保留，在目标位置复制一份新片段；普通拖拽仍是移动。
+      if (d.copy || e.altKey) {
+        if (d.vertical && d.trackNew == null) { render(); return; }
+        try {
+          await duplicateClipLineAt(targetLine, {
+            delta: d.vertical ? 0 : (d.frameNew || 0),
+            track: d.vertical ? d.trackNew : null,
+          });
+          const parts = [];
+          if (d.vertical && d.trackNew != null) parts.push('轨道 ' + (d.trackNew || '主线'));
+          if (!d.vertical && d.frameNew) parts.push((d.frameNew > 0 ? '+' : '') + d.frameNew + ' 帧');
+          MW.toast('已复制片段' + (parts.length ? ' · ' + parts.join(' · ') : '') + ' · 原片段保留', 'ok');
+        } catch (err) { MW.toast('复制片段失败：' + (err?.message || err), 'warn'); }
+        return;
+      }
       if (d.vertical && d.trackNew != null && d.trackNew !== d.track && !TrackState.isLocked(d.trackNew)) { setLineTrack(targetLine, d.trackNew); return; }
       if (!d.vertical && d.frameNew) { moveLineStart(targetLine, d.frameNew); return; }
       render();
+    });
+
+    lanesEl.addEventListener('dblclick', (e) => {
+      const clip = e.target.closest('.clip');
+      if (!clip || clip.hasAttribute('data-sequence') || clip.hasAttribute('data-global-line')) return;
+      const line = Number(clip.dataset.dragLine || clip.dataset.line);
+      if (!line) return;
+      e.preventDefault(); e.stopPropagation();
+      selectedClip = { line, lane: clip.closest('.tl-lane')?.dataset.lane || '', cue: clip.dataset.cue ?? null };
+      MW.selectLine(line, { seek: false });
+      openClipEditor(line, clip);
     });
 
     lanesEl.addEventListener('contextmenu', (e) => {
@@ -2375,6 +2851,7 @@
         ? (replaceable ? `从素材箱中替换（${pick.name || pick.path || ''}）` : '从素材箱中替换（素材类型不匹配）')
         : '从素材箱中替换（先在素材箱选中素材）';
       MW.showContext(x, y, [
+        line > 0 ? { label: '快捷编辑片段…', icon: 'pencil-line', kbd: '双击', action: () => openClipEditor(line, clip) } : null,
         { label: replaceLabel, icon: 'swap', disabled: !replaceable, action: () => replaceable && replaceTimelineClipFromLibrary(line, pick, clipLane) },
         isVideo ? { label: '超级键 · 抠像与循环播放', icon: 'film', action: () => MW.Dialogs.openSuperKey?.(line) } : null,
         line > 0 ? { label: '定位剧本位置', icon: 'crosshair', action: () => { MW.selectLine(line, { seek: true }); MW.locateScriptLine?.(line); } } : null,
@@ -2599,6 +3076,124 @@
   function setLineTrack(line,track){
     if(track>TRACK_LIMIT || TrackState.isLocked(track)) return MW.toast('目标轨道无法编辑','warn');
     return timing(line,'track',track||null,'修改轨道');
+  }
+  /** PR 的 Alt 拖拽复制：保留原片段不动，在目标时间/轨道生成一份新片段（带独立覆盖层和排程）。 */
+  async function duplicateClipLineAt(line, opts = {}) {
+    const st = MW.stmtOfLine(line);
+    if (!st) throw new Error('找不到源片段');
+    const raw = MW.getLine(line) || '';
+    if (!raw.trim() || raw.trim().startsWith('#')) throw new Error('该片段不支持复制');
+    if (TrackState.isLocked(st.track)) throw new Error('源轨道已锁定，无法复制');
+    const wantTrack = opts.track != null ? Number(opts.track) : st.track;
+    if (TrackState.isLocked(wantTrack)) throw new Error('目标轨道已锁定，无法复制');
+    const tl = MW.S.tl, all = MW.lines();
+    const info = showAction(raw), def = info ? MW.ShowSyntax?.find(info.id) : null;
+    const timedShow = !!(info && def && def.timing === 'timed');
+    const cur = timedShow ? showTime(raw) : null;
+    const delta = Math.round(Number(opts.delta) || 0);
+    const block = st.block == null ? null : ((tl.blocks || [])[st.block]);
+    let anchorStart = block ? block.start : 0;
+    if (!block) {
+      const stmts = tl.stmts || [];
+      for (let n = line - 1; n >= 1; n--) {
+        const s = stmts[n - 1];
+        if (s && s.block == null && s.advances && s.frames > 0) { anchorStart = s.start; break; }
+      }
+    }
+    const wantStart = Math.max(anchorStart, Math.round(st.start + delta));
+    // 副本插在源行后面：源行若本身推进主线，副本的 <at> 基准就是源行起点；否则沿用源行的基准。
+    const copyAnchor = block ? block.start : (st.advances && st.frames > 0 ? st.start : anchorStart);
+    const offset = Math.max(0, wantStart - copyAnchor);
+    const ovSrc = MW.clone ? MW.clone(MW.getOv(line)) : JSON.parse(JSON.stringify(MW.getOv(line) || {}));
+    const dur = Math.max(1, timedShow ? (cur ? cur.dur : (st.frames || 1)) : (Number(ovSrc.duration) || st.frames || Math.max(1, st.end - st.start)));
+    let copyRaw = MW.copyScriptLine(raw);
+    if (timedShow && cur) copyRaw = setShowTime(copyRaw, offset, dur);
+    const at = atBefore(all, line), tokens = at ? atTokens(at.body) : [];
+    let nextAt = atTime(tokens, offset, dur);
+    // 片段副本固定落在目标轨道（含明确 track=0，避免被自动分到并行轨）。
+    nextAt = nextAt.filter((tok) => {
+      const eq = MW.ShowSyntax?.splitEq(tok); const key = eq ? eq[0].trim() : '';
+      return key !== 'track' && key !== '轨道';
+    });
+    nextAt.push('track=' + (wantTrack || 0));
+    const atLine = '<at>:' + nextAt.join(',');
+    const newLineNo = line + 2;
+    await MW.mutateScript((arr) => {
+      arr.splice(line, 0, atLine, copyRaw);
+    }, '复制片段', {
+      select: newLineNo,
+      relocate: (n) => n > line ? n + 2 : n,
+      afterApply: () => {
+        if (ovSrc.fade) ovSrc.fade = { ...ovSrc.fade };
+        delete ovSrc.id;
+        if (ovSrc.fade) delete ovSrc.fade.id;
+        MW.cloneLineOverrideTo(newLineNo, ovSrc);
+        selectedClip = { line: newLineNo, lane: opts.lane || (selectedClip && selectedClip.lane) || '', cue: null };
+        timelineActive = true;
+      },
+    });
+    MW.selectLine(newLineNo, { seek: false });
+    render();
+    return newLineNo;
+  }
+  function copySelectedClip() {
+    if (!selectedClip) return MW.toast('请先在时间轴选中一个片段', 'warn');
+    const line = Number(selectedClip.line);
+    const raw = MW.getLine(line) || '';
+    if (!raw.trim() || raw.trim().startsWith('#')) return MW.toast('该片段不支持复制', 'warn');
+    const span = lineTimeSpan(line) || selectedTimeSpan();
+    const ov = MW.clone ? MW.clone(MW.getOv(line)) : JSON.parse(JSON.stringify(MW.getOv(line) || {}));
+    clipClipboard = {
+      raw, ov,
+      frames: span ? Math.max(1, span.end - span.start) : 30,
+      track: span && span.stmt ? (span.stmt.track || 0) : (span && span.cue ? (span.cue.track || 0) : 0),
+      lane: selectedClip.lane || '',
+    };
+    MW.toast('已复制片段 · Ctrl+V 粘贴到播放头', 'ok', 1600);
+  }
+  async function pasteTimelineClip() {
+    if (!clipClipboard) return MW.toast('时间轴剪贴板是空的，先选中片段按 Ctrl+C', 'warn');
+    const tl = MW.S.tl;
+    if (!tl) return MW.toast('时间轴还没准备好', 'warn');
+    const target = Math.max(0, Math.round(MW.S.time));
+    const wantTrack = Number(clipClipboard.track) || 0;
+    if (TrackState.isLocked(wantTrack)) return MW.toast('目标轨道已锁定，无法粘贴', 'warn');
+    const data = clipClipboard;
+    const stmts = tl.stmts || [];
+    const main = stmts.filter((s) => s.block == null && s.advances && s.frames > 0 && s.start <= target).at(-1);
+    const block = (tl.blocks || []).find((b) => !b.background && b.start <= target && target < b.end);
+    let insertAt, anchor;
+    if (block) { insertAt = block.firstLine; anchor = block.start; }
+    else if (main) { insertAt = main.line; anchor = main.start; }
+    else { insertAt = 0; anchor = 0; }
+    const offset = Math.max(0, target - anchor);
+    const info = showAction(data.raw), def = info ? MW.ShowSyntax?.find(info.id) : null;
+    const timedShow = !!(info && def && def.timing === 'timed');
+    const cur = timedShow ? showTime(data.raw) : null;
+    const dur = Math.max(1, Number(data.ov?.duration) || (timedShow ? (cur ? cur.dur : 1) : (data.frames || 1)));
+    let copyRaw = MW.copyScriptLine(data.raw);
+    if (timedShow && cur) copyRaw = setShowTime(copyRaw, offset, dur);
+    const atLine = '<at>:time=(' + offset + ',' + (offset + dur) + '),track=' + (wantTrack || 0);
+    const newLineNo = insertAt + 2;
+    await MW.mutateScript((arr) => {
+      arr.splice(insertAt, 0, atLine, copyRaw);
+    }, '粘贴片段', {
+      select: newLineNo,
+      relocate: (n) => n > insertAt ? n + 2 : n,
+      afterApply: () => {
+        const ov = MW.clone ? MW.clone(data.ov) : JSON.parse(JSON.stringify(data.ov || {}));
+        if (ov.fade) ov.fade = { ...ov.fade };
+        delete ov.id;
+        if (ov.fade) delete ov.fade.id;
+        MW.cloneLineOverrideTo(newLineNo, ov);
+        selectedClip = { line: newLineNo, lane: data.lane || '', cue: null };
+        timelineActive = true;
+      },
+    });
+    MW.selectLine(newLineNo, { seek: false });
+    render();
+    MW.toast('已粘贴片段到播放头', 'ok', 1600);
+    return newLineNo;
   }
   function trimLine(line,frames){return timing(line,'hold',clamp(Math.round(frames),1,2160000),'裁剪片段');}
 
@@ -2848,13 +3443,24 @@
             const stmts=MW.S.tl.stmts;
             const main=stmts.filter(s=>s.block==null && s.advances && s.frames>0 && s.start<=head).at(-1);
             const block=MW.S.tl.blocks?.find(b=>!b.background && b.start<=head && head<b.end);
-            let at=main?.line||0;
-            if (mode!=='video.play') {
-              if(block){at=block.firstLine; params.at=String(head-block.start);}
-              else params.at=String(head-(main?.start||0));
-            }else {
-              at=Math.max(0,(selection||main?.line||1)-1);
-              while(at && /^\s*<at>:/i.test(MW.getLine(at)))at--;
+            // 三种视频都按播放头定位：挂在当前主线片段之后，用偏移时间落进它内部（内核会把等待/剧情段
+            // 在视频处切开再续上，不再依赖可能过期的 selection，也不会把第二次插入甩到时间轴末尾）。
+            let at;
+            if (block) {
+              at=block.firstLine; params.at=String(Math.max(0,head-block.start));
+            } else if (main) {
+              const off=Math.max(0,head-main.start);
+              params.at=String(off);
+              if (off===0) {
+                // 播放头正好在主线片段开头：插到该片段（连同它前面的 <at> 排程）之前，
+                // 偏移 0 的定时视频才会从这一刻开始，而不是被排到该片段结束之后。
+                let beforeLine=main.line;
+                while(beforeLine>1 && /^\s*<at>:/i.test(MW.getLine(beforeLine-1)||'')) beforeLine--;
+                at=Math.max(0,beforeLine-1);
+              } else at=main.line;
+            } else {
+              const ip=insertionPoint(head);
+              at=Math.max(0,ip.beforeLine-1); params.at=String(Math.max(0,head));
             }
             const { line } = await MW.api.perfRender(mode, params);
             if (!ok.isConnected || !box.closest('.open') || MW.S.doc!==doc) return;
@@ -2874,7 +3480,9 @@
   MW.Timeline = {
     init, render, tick, setZoom, fit, enterSequence, layoutChanged, rulerWindow, openAddVideo, trimLine, moveLineStart, setLineTrack,
     TrackState,
-    splitSelectedClip, deleteSelectedClip,
+    splitSelectedClip, deleteSelectedClip, addEditAtPlayhead,
+    markers: markersOf, addMarkerAt, jumpToMarker, jumpMarker, editMarker, updateMarker, removeMarker,
+    quickJump, openClipEditor, registerLaneProvider,
     get zoom() { return zoom; },
   };
 })();

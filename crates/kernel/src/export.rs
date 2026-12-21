@@ -217,10 +217,10 @@ fn source_stamp(text: &str) -> String {
 pub fn export_doc_script(doc: &ProjectDoc, echo: bool) -> String {
     let text = export_script_text(&doc.rgl, echo);
     let ov = &doc.overrides;
-    if ov.lines.is_empty() && ov.line_conflicts.is_empty() {
+    if ov.lines.is_empty() && ov.line_conflicts.is_empty() && ov.markers.is_empty() {
         return text;
     }
-    let meta = serde_json::json!({"source":source_stamp(&doc.rgl),"lines":ov.lines,"lineConflicts":ov.line_conflicts});
+    let meta = serde_json::json!({"source":source_stamp(&doc.rgl),"lines":ov.lines,"lineConflicts":ov.line_conflicts,"markers":ov.markers});
     format!("{LINE_META}{meta}\n{text}")
 }
 
@@ -248,8 +248,16 @@ pub fn restore_doc_script(text: &str) -> Result<(String, usize, Option<Overrides
     if data["source"] != source_stamp(&script) {
         return Err(err.into());
     }
+    let markers: Vec<TimelineMarker> = data
+        .get("markers")
+        .cloned()
+        .filter(|v| !v.is_null())
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|_| err)?
+        .unwrap_or_default();
     let ov: Overrides = serde_json::from_value(
-        serde_json::json!({"lines":data["lines"],"lineConflicts":data["lineConflicts"]}),
+        serde_json::json!({"lines":data["lines"],"lineConflicts":data["lineConflicts"],"markers":markers}),
     )
     .map_err(|_| err)?;
     let count = script.split('\n').count();
@@ -2638,13 +2646,21 @@ mod tests {
                 ..Default::default()
             },
         );
+        doc.overrides.markers = vec![TimelineMarker {
+            id: "mk-1".into(),
+            frame: 42,
+            name: "开场".into(),
+            color: "#e8b55b".into(),
+        }];
         for echo in [true, false] {
             let text = export_doc_script(&doc, echo);
             let (back, n, ov) = restore_doc_script(&text).unwrap();
             assert_eq!(back, doc.rgl);
             assert_eq!(restore_doc_script(&format!("{text}\n")).unwrap().0, doc.rgl);
             assert_eq!(n, usize::from(echo));
-            assert_eq!(ov.unwrap().lines, doc.overrides.lines);
+            let restored = ov.unwrap();
+            assert_eq!(restored.lines, doc.overrides.lines);
+            assert_eq!(restored.markers, doc.overrides.markers);
             assert!(restore_doc_script(&text.replace("出发", "另一句")).is_err());
             assert!(restore_doc_script(&text.replacen("v1]", "v3]", 1)).is_err());
         }

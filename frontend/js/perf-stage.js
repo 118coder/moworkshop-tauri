@@ -73,6 +73,13 @@
     return p.type === 'place' ? `场景 · ${p.target || ''}` : '指令';
   };
   const svgIn = (ico) => `<svg><use href="#i-${ico}"/></svg>`;
+  /** 内置组合指令里的占位名换成工程里已定义的第一个背景 / 背景音乐，避免插入后变成 W_MEDIA_404。 */
+  function fillCommandPlaceholders(texts) {
+    const media = (S.summary && S.summary.mediaByType) || {};
+    const bg = (media.Background || [])[0] || 'black';
+    const bgm = (media.BGM || [])[0] || 'stop';
+    return texts.map((text) => String(text).replace(/背景名/g, bg).replace(/音乐名/g, bgm));
+  }
 
   function castNames() {
     const out = [];
@@ -743,7 +750,7 @@
         if (!def) return MW.toast('这个预设对应的效果已经不在目录里了', 'warn');
         const line = await render(def, item.params || {});
         if (line) lines = [line];
-      } else lines = item.lines || [];
+      } else lines = fillCommandPlaceholders(item.lines || []);
     }
     if (lines && lines.length) return insert(lines, `演出台：${name}`);
   }
@@ -1351,6 +1358,7 @@
   /** 把几行演出指令插到选中台词旁边（按「占不占时间」自动决定前后），选中的那一行保持不变 */
   async function quickInsert(lines, label) {
     if (!lines || !lines.length || !S.doc) return false;
+    lines = fillCommandPlaceholders(lines);
     const keep = (S.selection && S.selection.line) || 0;
     let infos = [];
     try { infos = (await MW.api.perfParse(lines)).items || []; } catch (e) {}

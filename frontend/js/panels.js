@@ -555,7 +555,10 @@
     const media = MW.MediaCodec.parseMediaText(doc.media).find((m) => m.name === oldName);
     let r;
     try { r = await MW.api.rename(doc, 'media', oldName, check.name, { mediaType: media ? media.type : '' }); }
-    catch (e) { return MW.toast('更名失败：' + (e && e.message ? e.message : e), 'err', 4200); }
+    catch (e) {
+      const msg = String(e && e.message ? e.message : e);
+      return MW.toast('更名失败：' + msg + (/未做任何修改/.test(msg) ? '' : '（未做任何修改）'), 'err', 4200);
+    }
     if (MW.S.doc !== doc) return MW.toast('工程已切换，这次改名没有写入', 'warn', 3200);
     MW.mark('重命名素材');
     doc.media = r.media; doc.rgl = r.rgl; doc.chars = r.chars;
@@ -563,14 +566,17 @@
     Object.values(doc.portraits || {}).forEach((m) => { Object.keys(m).forEach((d) => { if (m[d] === oldName) m[d] = check.name; }); });
     MW.S.ui.dirty = true;
     if (MW.S.ui.libPick && MW.S.ui.libPick.name === oldName) MW.S.ui.libPick = { ...MW.S.ui.libPick, name: check.name };
-    // 工程内 / 上传库里的文件跟着改名；别的素材定义引用同一个文件时路径一起改
+    // 工程内 / 上传库里的文件跟着改名；只替换媒体参数里恰好等于旧路径的值，避免误伤同名子串。
     let note = '';
     if (path && MW.Features.Library.isManagedPath(path, managedContext())) {
       try {
         const f = await MW.api.assetFileRename(path, check.name);
         if (!f.unchanged && f.path && f.path !== path) {
-          doc.media = String(doc.media || '').split(path).join(f.path);
-          Object.values(doc.portraits || {}).forEach((m) => { Object.keys(m).forEach((d) => { if (m[d] === path) m[d] = f.path; }); });
+          const norm = (s) => String(s == null ? '' : s).trim().replace(/\\/g, '/').toLowerCase();
+          const oldNorm = norm(path);
+          const rep = MW.Features.Library.replaceMediaPathExact(String(doc.media || ''), path, f.path);
+          if (rep.changed) doc.media = rep.text;
+          Object.values(doc.portraits || {}).forEach((m) => { Object.keys(m).forEach((d) => { if (norm(m[d]) === oldNorm) m[d] = f.path; }); });
           note = `，文件改名为 ${f.name}`;
         }
       } catch (e) { note = `；文件没有改名（${e && e.message ? e.message : e}）`; }
@@ -809,7 +815,8 @@
     if (!p || !url || !playable) return MW.toast('这个素材没有可播放文件', 'warn');
     try {
       const a = new Audio(url);
-      a.volume = clamp(MW.S.volume, 0, 1);
+      const mediaGain = MW.mediaVolumeGain ? MW.mediaVolumeGain(key) : 1;
+      a.volume = clamp((MW.S.volume || 0) * mediaGain, 0, 1);
       a.play().catch(() => MW.toast('浏览器拦截了播放，先打开声音开关', 'warn'));
     } catch (e) { MW.toast('试听失败', 'err'); }
   }

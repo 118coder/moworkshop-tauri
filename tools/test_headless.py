@@ -1,5 +1,5 @@
 """Offline contract regression: no browser, HTTP, desktop, or test server."""
-import gzip, json, struct, subprocess, sys, tempfile, hashlib
+import gzip, json, re, struct, subprocess, sys, tempfile, hashlib
 from pathlib import Path
 exe=Path(sys.argv[1]).resolve()
 root=Path(__file__).resolve().parents[1]
@@ -195,9 +195,11 @@ def repeat():
  run('export','source.json','--format','no',code=2);run('validate','missing',code=2)
  print('tools',len(covered),'responses',len(rows),'requests incl. notification + parse error',len(requests)+1,'saved and reopened; errors and revision guards OK')
  # 临时工程和出片预检目录需要规范化（同时在 text 和 structuredContent 中）。
- assert Path(data[83]['directory'])==Path(tmp)
+ assert Path(data[83]['directory']).parent==Path(tmp)
+ assert re.search(r'-当前剧本-\d{8}-\d{6}$', data[83]['baseName'] or '')
  assert Path(data[94]['target'])==Path(tmp,'copies/临时演示.rgpj') and len(data[94]['planId'])==16
- return raw.replace(Path(tmp).name,'$TEMP').replace(data[94]['planId'],'$PLAN_BOUND_TO_TEMP')
+ normalized=raw.replace(Path(tmp).name,'$TEMP').replace(data[94]['planId'],'$PLAN_BOUND_TO_TEMP')
+ return re.sub(r'\d{8}-\d{6}', '$STAMP', normalized)
 results=[]
 for _ in range(2):
  with tempfile.TemporaryDirectory(dir=base) as tmp:results.append(repeat())

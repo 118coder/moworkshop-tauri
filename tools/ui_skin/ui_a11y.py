@@ -7,7 +7,7 @@
   modal-trap     弹窗开着时，Tab 只在弹窗里绕圈，不会跑到被遮住的界面上
   toggle-keys    开关能用键盘走到，空格 / 回车能切换，状态读得出来，且不会误触播放
   close-restore  键盘关掉弹窗后，焦点回到打开前的位置
-  cmdk-keys      命令面板：Ctrl+K 打开、Tab 不跑出去、方向键换高亮、回车执行、Esc 关闭
+  cmdk-keys      命令面板/全局搜索：Ctrl+Shift+P 打开、Tab 不跑出去、方向键换高亮、回车执行、Esc 关闭
   focus-ring     弹窗里每个能聚焦的控件，键盘走到时都有焦点环
   page-tab       不开弹窗时在主界面走 40 步 Tab：每一步都有焦点环，不会停到没开的弹窗里，焦点不丢
   focus-sweep    六个页面里每一个看得见、能聚焦的控件，键盘聚焦时都有焦点环（逐个聚焦量出来的；滑块另算）
@@ -40,7 +40,7 @@ MUTATED = []         # 哪些场景在按键时改动了剧本（出现就是测
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIVE = os.path.join(HERE, "ui_live.mjs")
 ROOT = os.path.dirname(os.path.dirname(HERE))
-ALL = ("modal-trap", "toggle-keys", "close-restore", "cmdk-keys", "focus-ring", "page-tab", "focus-sweep", "slider-ring", "reduce-motion", "narrow")
+ALL = ("modal-trap", "toggle-keys", "close-restore", "cmdk-keys", "focus-ring", "page-tab", "focus-sweep", "slider-ring", "reduce-motion", "echo-contrast", "narrow")
 SWEEP_PAGES = (("pro", "?shot=pro&mode=pro"), ("normal", "?shot=normal&media=Background"), ("echo", "?shot=normal&tab=script&line=120"),
                ("pro-script", "?mode=pro&shot=pro&dock=script"), ("avg", "?shot=avg&mode=avg"), ("avg-debug", "?shot=avg&mode=avg&avgview=debug"))
 
@@ -411,24 +411,23 @@ def check_sliders(args, rep, only):
 
 
 def check_cmdk(args, rep, only):
-    """全局搜索（Ctrl+K）：打开 → Tab 留在输入框 → 方向键换高亮 → 回车定位到剧本行；再单独验 Esc 关弹窗。
-    Ctrl+K 已从旧命令面板升级为全局搜索（搜索章节/台词/指令/角色），输入框 id=gsInput。
-    分两段跑：每一步的状态在松键后马上记；最后一步的结果等一会儿再读（动作里可能有异步的部分）。"""
+    """全局搜索（Ctrl+Shift+P；专业模式 Ctrl+K 留给时间轴添加编辑点）：打开 → Tab 留在输入框 → 方向键换高亮 → 回车定位到剧本行；再单独验 Esc 关弹窗。
+    输入框 id=gsInput。分两段跑：每一步的状态在松键后马上记；最后一步的结果等一会儿再读（动作里可能有异步的部分）。"""
     name = "cmdk-keys"
     if name not in only:
         return
-    res, _png, _ = run(args, name, "?shot=pro&mode=pro", keys="Ctrl+k,Tab,ArrowDown,Enter", wait=300, after=700, shot=False)
+    res, _png, _ = run(args, name, "?shot=pro&mode=pro", keys="Ctrl+Shift+p,Tab,ArrowDown,Enter", wait=300, after=700, shot=False)
     if not res or len(res["log"]) < 4:
         rep.nodata(name)
         return
     k, tab, down, enter = res["log"][:4]
-    ok = (k["cmdk"] and ("gsInput" in k["el"] or "cmdkInput" in k["el"])   # Ctrl+K 打开后焦点在搜索框
+    ok = (k["cmdk"] and ("gsInput" in k["el"] or "cmdkInput" in k["el"])   # Ctrl+Shift+P 打开后焦点在搜索框
           and tab["cmdk"] and ("gsInput" in tab["el"] or "cmdkInput" in tab["el"])  # Tab 不跑出面板
           and down["cmdk"] and down["cmdkSel"] and down["cmdkSel"] != tab["cmdkSel"]  # 方向键换了高亮项
           and not enter["cmdk"]                                       # 回车执行后全局搜索面板关掉
           and res["playCalls"] == 0 and not res["errors"])
     if ok:
-        rep.ok(name, "Ctrl+K 打开全局搜索 → Tab 留在输入框 → ↓ 换到「%s」→ 回车定位到剧本行，全程没触发播放；回车后结果=%s" %
+        rep.ok(name, "Ctrl+Shift+P 打开全局搜索 → Tab 留在输入框 → ↓ 换到「%s」→ 回车定位到剧本行，全程没触发播放；回车后结果=%s" %
                (down["cmdkSel"], enter["el"]))
     else:
         rep.fail(name, " ".join("%s→%s(面板=%s 弹窗=%s 高亮=%s)" % (x["key"], x["el"], x["cmdk"], x["modal"], x["cmdkSel"]) for x in res["log"]) +
@@ -474,6 +473,41 @@ def check_motion(args, rep, only):
         rep.info("截图：%s" % png)
 
 
+def check_echo_contrast(args, rep, only):
+    if "echo-contrast" not in only:
+        return
+    js = r"""(() => {
+      const lum = (c) => {
+        const m = String(c || '').match(/[\d.]+/g);
+        if (!m || m.length < 3) return null;
+        const ch = m.slice(0, 3).map(v => { const x = +v / 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+        return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+      };
+      const ratio = (a, b) => { const la = lum(a), lb = lum(b); if (la == null || lb == null) return 99; return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05); };
+      const bad = [];
+      for (const it of (window.MW?.EchoLabels?.LIST || [])) {
+        const hex2rgb = (h) => { const s = h.replace('#',''); return [0,2,4].map(i=>parseInt(s.slice(i,i+2),16)).join(','); };
+        const r = ratio(hex2rgb(it.hex), hex2rgb(it.ink));
+        if (r < 4.5) bad.push(`${it.key}:${r.toFixed(2)}`);
+      }
+      for (const sel of ['#tlQuickJumpBtn', '#tlFoldHint', '#rglPopupDoc']) {
+        const el = document.querySelector(sel);
+        if (!el || el.hidden) continue;
+        const cs = getComputedStyle(el);
+        const r = ratio(cs.color, cs.backgroundColor);
+        if (r < 4.5) bad.push(`${sel}:${r.toFixed(2)}`);
+      }
+      return { bad, labels: (window.MW?.EchoLabels?.LIST || []).length };
+    })()"""
+    res, _, _ = run(args, "echo-contrast", "?shot=pro&mode=pro&skin=echo&theme=" + (args.theme or "light"), state=js, wait=700)
+    if not res:
+        rep.fail("echo-contrast", "未拿到对比度检查结果")
+    elif res.get("bad"):
+        rep.fail("echo-contrast", "对比度不足 4.5:1：%s" % ", ".join(res["bad"]))
+    else:
+        rep.ok("echo-contrast", "%d 个回声标签色及新增浮层控件对比度均 ≥ 4.5:1" % res.get("labels", 0))
+
+
 def check_narrow(args, rep, only):
     if "narrow" not in only:
         return
@@ -514,6 +548,7 @@ def main():
     check_sweep(args, rep, only)
     check_sliders(args, rep, only)
     check_motion(args, rep, only)
+    check_echo_contrast(args, rep, only)
     check_narrow(args, rep, only)
     if MUTATED:
         rep.fail("no-mutation", "这些场景在按键过程中改动了剧本（测试不该动文档）：%s" % sorted(set(MUTATED)))

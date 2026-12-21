@@ -1,5 +1,5 @@
 """离线出片回归。参数：CLI 可执行文件 [frontend]。自制素材，临时目录，零窗口。"""
-import array, hashlib, json, os, subprocess, sys, tempfile, time
+import array, hashlib, json, math, os, subprocess, sys, tempfile, time
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -21,7 +21,7 @@ def render(**opts):
     assert data['ok'] and data['ready'] and not data['warnings'],data
     if opts.get('generate'):
         expected=Path(opts['outDir']) if opts.get('outDir') else tmp
-        p=Path(data['path']);assert p.parent==expected and p.is_file() and data['generated']
+        p=Path(data['path']);assert p.parent.parent==expected and p.is_file() and data['generated'], (p, expected)
     return data
 
 
@@ -108,6 +108,45 @@ def check_bgm_fade(doc):
     print('背景音乐淡入淡出离线混音通过',start,in_mid,after,out_late,after_stop,flush=True)
 
 
+def check_bgm_crossfade(doc):
+    # 全局淡入淡出开启时，音乐1→音乐2在离线混音里也交叉淡化：切点前旧曲、切点中两首同时可听、切点后新曲。
+    run('ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=880:duration=1.6','tone2.wav')
+    media="BGM1 = BGM(filepath='@/tone.wav',volume=0.5,loop=True)\nBGM2 = BGM(filepath='@/tone2.wav',volume=0.5,loop=True)"
+    d=dict(doc,media=media,config=dict(doc.get('config') or {'frameRate':10,'width':320,'height':180}))
+    d['config'].update(frameRate=10,width=320,height=180)
+    nl=chr(10)
+    d['rgl']=nl.join([
+        '<BGM>:BGM1',
+        '<fx:fx.bgm.fade>:time=(0,10),mode=in',
+        '[柳在宽]:第一句测试。',
+        '<BGM>:BGM2',
+        '[柳在宽]:第二句测试。',
+        '<wait>:30',
+    ])
+    fixture=tmp/'背景音乐交叉淡化.json';fixture.write_text(json.dumps(d,ensure_ascii=False),'utf8')
+    tl=json.loads(run(exe,'compile',fixture))['timeline']
+    bgm=[a for a in (tl.get('audio') or []) if a.get('kind')=='bgm']
+    assert len(bgm)==2 and bgm[0]['name']=='BGM1' and bgm[1]['name']=='BGM2',bgm
+    switch=bgm[1]['frame'];fps=tl['fps']
+    out=render(doc=d,generate=True,format='audio',audioFormat='wav',width=320)
+    wave=array.array('h',run('ffmpeg','-v','error','-i',out['path'],'-ac','1','-ar','48000','-f','s16le','-'))
+    rate=48000;spf=rate//fps;n=spf*2
+    def tone_amp(freq,frame0):
+        start=int(frame0)*spf;seg=wave[start:start+n]
+        re=im=0.0
+        for i,v in enumerate(seg):
+            ang=2*math.pi*freq*i/rate
+            re+=v*math.cos(ang);im+=v*math.sin(ang)
+        return 2*math.hypot(re,im)/max(1,len(seg))
+    before=(tone_amp(580,switch-10),tone_amp(880,switch-10))
+    mid=(tone_amp(580,switch+4),tone_amp(880,switch+4))
+    after=(tone_amp(580,switch+15),tone_amp(880,switch+15))
+    assert before[0]>1000 and before[1]<80,before
+    assert mid[0]>500 and mid[1]>500,mid
+    assert after[0]<80 and after[1]>1000,after
+    print('背景音乐交叉淡化离线混音通过',round(before[0]),round(before[1]),round(mid[0]),round(mid[1]),round(after[0]),round(after[1]),flush=True)
+
+
 def rgb(file):
     return run('ffmpeg','-v','error','-i',file,'-an','-vf','scale=32:18','-pix_fmt','rgb24','-f','rawvideo','-')
 
@@ -131,7 +170,7 @@ with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
     doc=json.loads(run(exe,'call','get_project'))['doc'];doc['config']['frameRate']=10
     doc['rgl']="[柳在宽,崔允]:第一句测试。{'@/tone.wav';*2}\n[崔允,柳在宽]:延迟。{'@/tone.wav';5}\n<wait>:105"
     source.write_text(json.dumps(doc),'utf8');original=source.read_bytes()
-    plan=render();assert not plan['generated'] and not (tmp/'成片').exists() and Path(plan['directory'])==tmp and plan['fps']==10
+    plan=render();assert not plan['generated'] and not (tmp/'成片').exists() and Path(plan['directory']).parent==tmp and not Path(plan['directory']).exists() and plan['fps']==10
     print('预检无写入',plan['frames'],'帧',flush=True)
     still=dict(format='png',start=16,width=640,generate=True)
     img=Path(render(**still)['path'])
@@ -153,6 +192,7 @@ with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
     check_sound_magic(doc)
     check_builtin_audio(doc)
     check_bgm_fade(doc)
+    check_bgm_crossfade(doc)
     vd={'config':{'frameRate':10},'rgl':'<fx:video.play>:time=(0,15),src=@/test.mp4'}
     mov=render(doc=vd,generate=True,start=2,end=12,width=320);frames=rgb(mov['path']);assert len(set(frames[i:i+1728] for i in range(0,len(frames),1728)))>=8 and max(pcm(mov['path']))>800
     assert len(probe(render(doc=vd,generate=True,start=1,end=4,width=320,audio=False)['path']))==1
@@ -241,10 +281,26 @@ with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
     # 导出路径：默认工程目录已验证；自定义绝对目录与相对路径拒绝。
     custom_dir=tmp/'自定义导出'
     custom=render(start=0,end=2,width=320,generate=True,audio=False,outDir=str(custom_dir))
-    assert Path(custom['path']).parent==custom_dir and Path(custom['path']).is_file()
+    assert Path(custom['path']).parent.parent==custom_dir and Path(custom['path']).is_file()
     bad=json.loads(run(exe,'render',source,'--projects',tmp,'--frontend',front,'--args',json.dumps(dict(format='mp4',start=0,end=1,width=320,generate=True,audio=False,outDir='相对目录/导出')),ok=False))['error']
     assert bad['code']=='E_RENDER' and '绝对路径' in bad['message'], bad
-    print('PASS 导出路径：自定义绝对目录 / 相对路径拒绝',flush=True)
+    # 导出名称统一为 项目名-剧本名-YYYYMMDD-HHMMSS，每个任务独立子文件夹；原视频/黑白蒙版/Alpha/字幕同基名。
+    fixed='20261222-013500'
+    named=render(start=0,end=2,width=320,generate=True,audio=False,projectName='测试项目',episodeName='第一集',stamp=fixed)
+    nb=f'测试项目-第一集-{fixed}'
+    np=Path(named['path'])
+    assert np.name==f'{nb}.mp4' and np.parent.name==nb and np.parent.parent==tmp, (np,named)
+    assert named.get('baseName')==nb and Path(named['directory'])==np.parent, named
+    matte_named=render(doc=alpha_doc,generate=True,format='matte',start=0,end=1,width=320,audio=False,srt=True,projectName='测试项目',episodeName='第二集',stamp=fixed)
+    mb=f'测试项目-第二集-{fixed}';mp=Path(matte_named['path']);mc=Path(matte_named['colorPath'])
+    assert mp.name==f'{mb}-黑白蒙版.mp4' and mc.name==f'{mb}.mp4' and mp.parent==mc.parent and mp.parent.name==mb, (mp,mc,matte_named)
+    assert Path(matte_named['subtitle']).name==f'{mb}.srt' and Path(matte_named['subtitle']).parent==mp.parent, matte_named
+    alpha_named=render(doc=alpha_doc,generate=True,start=0,end=1,width=320,audio=False,alphaexp=True,projectName='测试项目',episodeName='第三集',stamp=fixed)
+    ab=f'测试项目-第三集-{fixed}';ap=Path(alpha_named['path']);aa=Path(alpha_named['alphaPath'])
+    assert ap.name==f'{ab}.mp4' and aa.name==f'{ab}.alpha.mp4' and aa.parent==ap.parent and ap.parent.name==ab, (ap,aa,alpha_named)
+    log_files=list((tmp/'.moworkshop'/'logs').glob('runtime-*.log'))
+    assert log_files and any('出片完成' in f.read_text(encoding='utf-8') for f in log_files), log_files
+    print('PASS 导出路径与命名：自定义根目录 / 相对路径拒绝 / 项目-剧本-时间子文件夹 / 蒙版与Alpha同基名 / 导出日志落盘',flush=True)
     # 渲染算法：回声原生 / Voukoder 风格专业编码（H.264 预设、HEVC 10bit）+ GPU 高速渲染探测/回退。
     vk_h264=render(doc=alpha_doc,generate=True,start=0,end=2,width=320,audio=False,renderer='voukoder',vkCodec='h264',vkPreset='fast')
     vh=probe(vk_h264['path'])[0]

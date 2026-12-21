@@ -402,7 +402,8 @@
   async function renameMedia(oldName, newName) {
     const doc = MW.S.doc;
     if (!doc || !newName || newName === oldName) return;
-    if (S.media.some((m) => m.name === newName)) return MW.toast('已有同名素材：' + newName, 'warn');
+    if (/^\s|\s$|[=\r\n{}<>]/.test(newName)) return MW.toast('新名字不能包含等号、花括号、尖括号、换行或首尾空格；未做任何修改', 'warn', 3200);
+    if (S.media.some((m) => m.name === newName)) return MW.toast('已有同名素材：' + newName + '；未做任何修改', 'warn', 3000);
     const followRename = () => {
       if (S.sel && S.sel.name === oldName) S.sel = { ...S.sel, name: newName };
       if (Array.isArray(S.multi)) S.multi = S.multi.map((n) => (n === oldName ? newName : n));
@@ -428,7 +429,8 @@
     try {
       r = await MW.api.rename(doc, 'media', oldName, newName, { mediaType: ty });
     } catch (e) {
-      MW.toast('更名失败：' + (e && e.message ? e.message : e), 'err', 4200);
+      const msg = String(e && e.message ? e.message : e);
+      MW.toast('更名失败：' + msg + (/未做任何修改/.test(msg) ? '' : '（未做任何修改）'), 'err', 4200);
       return;
     }
     doc.media = r.media;
@@ -553,6 +555,7 @@
       if (!MW.S.doc) {
         const r = await MW.api.bootstrap();
         MW.S.doc = r.doc; MW.S.summary = r.summary; MW.S.catalog = r.catalog;
+        MW.markSaved?.(MW.S.doc);
         MW.EchoOrder?.ensure?.(MW.S.doc);
       }
       syncMedia();
@@ -576,6 +579,11 @@
     if (t.kind === 'media') return '媒体-' + (EDITORS.find((e) => e.key === t.type) || {}).label;
     if (t.kind === 'char') return '角色-' + t.name;
     return t.ep ? '剧本-' + t.ep : '当前剧本';
+  }
+  function tabIcon(t) {
+    if (t.kind === 'media') return (EDITORS.find((e) => e.key === t.type) || {}).icon || 'layers';
+    if (t.kind === 'char') return 'user';
+    return 'note';
   }
   function activateScript(ep){
     const id='script-'+ep;
@@ -927,7 +935,8 @@
   /* ---------------- 中：页签 + 主体 ---------------- */
   function centerHTML(t) {
     const bar = `<div class="en-tabbar">
-      ${S.tabs.map((x) => `<div class="en-tab ${x.id === S.active ? 'active' : ''}" data-tab="${esc(x.id)}">
+      ${S.tabs.map((x) => `<div class="en-tab ${x.id === S.active ? 'active' : ''}" data-tab="${esc(x.id)}" title="${esc(tabTitle(x))}（右键查看更多页签操作）">
+        ${icon(tabIcon(x), 'en-tab-ico')}
         <span>${esc(tabTitle(x))}</span>
         <button class="x" data-close="${esc(x.id)}" title="关闭">${icon('close')}</button>
       </div>`).join('')}
@@ -1034,12 +1043,25 @@
       name += ext;
     }
     if (name === oldName) return MW.toast('名称没有变化', 'ok', 1200);
+    // 改名文件前先校验剧本引用：无法确认属于该视频的引用行存在时，不改文件也不改剧本。
+    const pre = MW.renameVideoScriptPlan ? MW.renameVideoScriptPlan(MW.S.doc?.rgl || '', oldPath, oldPath + '.__rename__') : { ok: true };
+    if (!pre.ok) { MW.toast(pre.error || '剧本引用校验失败，未做任何修改', 'err', 4200); return; }
     let r;
     try { r = await MW.api.videoRename(oldPath, name); }
     catch (e) { MW.toast('视频改名失败：' + (e && e.message ? e.message : e), 'err', 3600); return; }
     if (r.unchanged) { MW.toast('名称没有变化', 'ok', 1200); return; }
     const newPath = r.path || oldPath;
-    const count = await patchVideoScripts((src) => sameVideoRef(src, oldPath), { src: newPath }, '重命名视频并同步引用');
+    const plan = MW.renameVideoScriptPlan ? MW.renameVideoScriptPlan(MW.S.doc?.rgl || '', oldPath, newPath) : null;
+    let count = 0;
+    if (plan && !plan.ok) {
+      MW.toast(plan.error || '剧本引用校验失败，剧本未做修改', 'err', 4200);
+    } else if (plan && plan.changed.length) {
+      await MW.mutateScript((lines) => {
+        for (const ln of plan.changed) if (ln >= 1 && ln <= lines.length) lines[ln - 1] = plan.lines[ln - 1];
+        return lines;
+      }, '重命名视频并同步引用');
+      count = plan.changed.length;
+    }
     const draft = S.videoKeyDraft[oldPath];
     if (draft) { S.videoKeyDraft[newPath] = draft; delete S.videoKeyDraft[oldPath]; }
     S.videoSel = newPath;
@@ -1643,7 +1665,7 @@
       const sample=MW.Stage.textSample(m,'测试文本 Aa 123');
       body = `<div class="card-text-preview"><img data-font-card="${esc(m.name)}" alt="测试文本 Aa 123" src="${sample.url}" width="${sample.width}" height="${sample.height}" draggable="false"></div>`;
     } else if (['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow'].includes(m.type)) {
-      body = `<div class="card-bubble-preview">测试气泡</div>`;
+      body = `<div class="card-bubble-preview">${icon('bubble')}<span>${esc(meta.label)} · 测试气泡</span></div>`;
     } else if (m.type === 'PosGrid') {
       body = `<div class="card-grid-preview"></div>`;
     } else if (m.type === 'BezierCurve') {
@@ -1653,8 +1675,11 @@
     } else {
       body = `<div class="ph">${icon(meta.icon)}</div>`;
     }
+    const lbl = MW.EchoLabels?.resolve ? MW.EchoLabels.resolve(m.args?.label_color) : null;
+    const headAttr = lbl ? ` data-label-color="${esc(lbl.key)}" style="background:${lbl.hex};color:${lbl.ink}" title="标色：${esc(lbl.zh)}（${esc(lbl.key)}）"` : '';
+    const dot = lbl ? '' : `<span class="en-card-kind" style="--kind:${meta.color}"></span>`;
     return `<button class="en-card ${sel}" data-card="${i}">
-      <div class="head en-card-head"><span class="en-card-kind" style="--kind:${meta.color}"></span><span class="en-card-title">${esc(m.name)}</span></div>
+      <div class="head en-card-head"${headAttr}>${dot}<span class="en-card-title">${esc(m.name)}</span></div>
       <div class="body">${body}</div>
     </button>`;
   }
@@ -1959,6 +1984,30 @@
         else if (kind === 'bubble' && bubbleBox) stageLayers.push(bubbleBox);
       }
     } else if (box) stageLayers.push(box);
+    const isAudioObj = !!(obj && (obj.type === 'Audio' || obj.type === 'BGM'));
+    if (isAudioObj) {
+      const playingThis = !!(previewAudio && !previewAudio.paused && !previewAudio.ended);
+      const srcPath = String(obj.args?.filepath || obj.args?.audio || '（未设置文件）');
+      const vol = obj.args?.volume != null ? obj.args.volume : 1;
+      const loopTxt = obj.type === 'BGM' ? (obj.args?.loop !== false ? ' · 循环播放' : ' · 单次播放') : '';
+      return `<div class="en-canvas ${S.canvasFull ? 'full' : ''}" id="enCanvas">
+        <div class="cv-viewport" id="cvViewport">
+          <div class="cv-audio-panel">
+            <div class="cv-audio-ico">${icon(obj.type === 'BGM' ? 'music' : 'volume')}</div>
+            <div class="cv-audio-name" title="${esc(obj.name)}">${esc(obj.name)}</div>
+            <div class="cv-audio-meta" title="${esc(srcPath)}">${esc(srcPath)}</div>
+            <div class="cv-audio-meta">${obj.type === 'BGM' ? '背景音乐' : '音效'} · 音量 ${esc(String(vol))}${loopTxt}</div>
+            <div class="cv-audio-actions">
+              <button type="button" class="primary" data-act="preview">${icon('play')}试听</button>
+              <button type="button" data-act="stopPreview">${icon('pause')}${playingThis ? '停止' : '静音/停止'}</button>
+            </div>
+          </div>
+        </div>
+        <div class="cv-hint">双击左侧音频卡片也可快速试听 · 再双击停止所有播放</div>
+        <div class="cv-zoom">${obj.type === 'BGM' ? 'BGM' : 'SFX'}</div>
+      </div>`;
+    }
+    const emptyMsg = isCharPage ? '该差分暂未绑定立绘或气泡' : '选一个材料后在此预览';
     return `<div class="en-canvas ${S.pickPos ? 'picking' : ''} ${S.canvasFull ? 'full' : ''}" id="enCanvas">
       <div class="cv-viewport" id="cvViewport">
         <div class="cv-inner" id="cvInner" style="width:${W}px;height:${H}px">
@@ -1966,7 +2015,7 @@
           ${stageLayers.join('\n          ')}
           ${ipwHTML(obj)}
         </div>
-        ${obj ? '' : `<div class="cv-empty">选一个材料后在此预览</div>`}
+        ${obj || bubbleBox ? '' : `<div class="cv-empty">${emptyMsg}</div>`}
       </div>
       <div class="cv-hint">${obj ? (S.pickPos ? '在画布上点一下设置位置（Esc 取消）' : `${S.fixed ? '已固定预览 · Ctrl+Q 解除' : '拖彩色点调位置 · Ctrl+E 固定预览'} · Tab 全屏${S.canvasFull ? '（再按退出）' : ''}`) : '1920×1080 舞台'}</div>
       <div class="cv-zoom">${W}×${H}${obj ? ` · ${Math.round(scale * 100)}%` : ''}</div>
@@ -2086,7 +2135,20 @@
   }
 
   /* ===== 官方字段控件（GUI_ElementEdit：数值/下拉/色块/文件/复选） ===== */
-  const LABEL_COLORS = ['Violet', 'Iris', 'Caribbean', 'Lavender', 'Cerulean', 'Forest', 'Rose', 'Mango', 'Purple', 'Blue', 'Teal', 'Magenta', 'Tan', 'Green', 'Brown', 'Yellow'];
+  const LABEL_COLORS = MW.EchoLabels?.keys ? MW.EchoLabels.keys() : ['Violet', 'Iris', 'Caribbean', 'Lavender', 'Cerulean', 'Forest', 'Rose', 'Mango', 'Purple', 'Blue', 'Teal', 'Magenta', 'Tan', 'Green', 'Brown', 'Yellow'];
+  function labelColorRow(value) {
+    const hit = MW.EchoLabels?.resolve ? MW.EchoLabels.resolve(value) : null;
+    const shown = hit || (MW.EchoLabels?.resolve ? MW.EchoLabels.resolve('Lavender') : null);
+    const cur = shown ? shown.key : (value || 'Lavender');
+    const opts = MW.EchoLabels?.options ? MW.EchoLabels.options() : LABEL_COLORS.map((k) => ({ v: k, t: k }));
+    const dotStyle = shown ? `background:${shown.hex}` : '';
+    const dotTitle = shown ? `${shown.zh}（${shown.key}）${hit ? '' : ' · 默认'}` : cur;
+    return `<div class="en-row"><label>标色</label>
+      <div class="en-lbl-wrap"><i class="en-lbl-dot" style="${dotStyle}" title="${esc(dotTitle)}"></i>
+      <select class="en-select" data-set="label_color" data-kind="str" title="选择回声工坊 16 色标签，整条卡片标题会同步着色">
+        ${opts.map((o) => `<option value="${esc(o.v)}" ${String(o.v) === String(cur) ? 'selected' : ''}>${esc(o.t)}</option>`).join('')}
+      </select></div></div>`;
+  }
   function selectRow(label, key, value, options, kind) {
     const cur = value == null ? '' : String(value);
     return `<div class="en-row"><label>${esc(label)}</label>
@@ -2226,7 +2288,7 @@
     groups.push(group('基本信息', [
       row('类型', `'${ty}'`, [btn('帮助', `help:${ty}`)]),
       row('媒体名', m.name, [btn('输入', 'rename')]),
-      selectRow('标色', 'label_color', a.label_color || 'Lavender', LABEL_COLORS),
+      labelColorRow(a.label_color),
     ]));
 
     // 官方各类型字段（ScriptParser.type_keyword_position）
@@ -2661,6 +2723,58 @@
         S.active = b.dataset.tab; S.sel = null; S.selDiff = null; S.menu = null;
         render();
       };
+      b.oncontextmenu = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        openTabMenu(e, b.dataset.tab);
+      };
+    });
+    root.querySelectorAll('.en-type[data-open^="media-"]').forEach((b) => {
+      b.oncontextmenu = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const typeKey = b.dataset.open.slice(6);
+        const ed = EDITORS.find((x) => x.key === typeKey);
+        const news = (NEW_BUTTONS[typeKey] || []).map((v) => ({
+          label: `新增${v.n}`, icon: 'plus',
+          action: () => {
+            openTab({ id: 'media-' + typeKey, kind: 'media', type: typeKey });
+            const btn = root.querySelector(`[data-newmedia="${v.t}"]`);
+            if (btn) btn.click();
+          },
+        }));
+        MW.showContext(e.clientX, e.clientY, [
+          { label: `打开「${ed?.label || typeKey}」`, icon: ed?.icon || 'layers', action: () => openTab({ id: 'media-' + typeKey, kind: 'media', type: typeKey }) },
+          ...(news.length ? [{ sep: true }, ...news] : []),
+        ]);
+      };
+    });
+    root.querySelectorAll('.en-char[data-open^="char-"]').forEach((b) => {
+      b.oncontextmenu = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const cname = b.dataset.open.slice(5);
+        MW.showContext(e.clientX, e.clientY, [
+          { label: `打开角色「${cname}」`, icon: 'user', action: () => openTab({ id: 'char-' + cname, kind: 'char', name: cname }) },
+          { label: '新增角色差分', icon: 'plus', action: () => { openTab({ id: 'char-' + cname, kind: 'char', name: cname }); void act('newDiff'); } },
+          { label: '跨角色总表', icon: 'list-checks', action: () => batchCharacters(null) },
+          { sep: true },
+          { label: '删除角色', icon: 'trash', danger: true, action: () => { openTab({ id: 'char-' + cname, kind: 'char', name: cname }); void act('delChar'); } },
+        ]);
+      };
+    });
+    root.querySelectorAll('.en-grid-wrap').forEach((gw) => {
+      gw.oncontextmenu = (e) => {
+        if (e.target.closest('.en-card, .en-video-card')) return;
+        const t = activeTab();
+        if (!t || t.kind !== 'media') return;
+        e.preventDefault(); e.stopPropagation();
+        MW.showContext(e.clientX, e.clientY, [
+          { label: '按名称排序', icon: 'filter', action: () => act('sortByName') },
+          { label: '按类型排序', icon: 'filter', action: () => act('sortByType') },
+          { label: '按标签色排序', icon: 'filter', action: () => act('sortByLabel') },
+          { sep: true },
+          { label: '刷新媒体库', icon: 'refresh', action: () => act('reload') },
+          { label: '新开媒体页签', icon: 'plus', action: () => act('newTab') },
+        ]);
+      };
     });
     root.querySelectorAll('[data-close]').forEach((b) => {
       b.onclick = (e) => { e.stopPropagation(); closeTab(b.dataset.close); };
@@ -3064,6 +3178,8 @@
     }
     // 画布
     bindCanvas();
+    const activeTabEl = root.querySelector('.en-tab.active');
+    if (activeTabEl && activeTabEl.scrollIntoView) activeTabEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   function refocus(sel) {
@@ -3233,11 +3349,26 @@
   function menuItem(label, action, opts = {}) {
     return { label, act: action, icon: opts.icon || '', kbd: opts.kbd || '', danger: !!opts.danger, action: () => act(action) };
   }
+  function openTabMenu(e, tabId) {
+    const idx = S.tabs.findIndex((x) => x.id === tabId);
+    if (idx < 0) return;
+    const hasOthers = S.tabs.length > 1;
+    const hasRight = idx < S.tabs.length - 1;
+    MW.showContext(e.clientX, e.clientY, [
+      { label: '关闭此页签', icon: 'close', disabled: S.tabs.length <= 1, action: () => closeTab(tabId) },
+      { label: '关闭其他页签', icon: 'close', disabled: !hasOthers, action: () => { S.tabs = [S.tabs[idx]]; S.active = tabId; render(); } },
+      { label: '关闭右侧页签', icon: 'chevron-right', disabled: !hasRight, action: () => { S.tabs = S.tabs.slice(0, idx + 1); if (!S.tabs.some((x) => x.id === S.active)) S.active = tabId; render(); } },
+      { sep: true },
+      { label: '新开媒体页签', icon: 'plus', action: () => pickNewTab() },
+    ]);
+  }
   function openCardMenu(e) {
     const m = S.sel;
     const items = [];
     if (m) items.push(menuItem(`插入到第 ${lineOrOne()} 行后`, 'apply', { icon: 'plus' }));
     if (m && (m.type === 'Audio' || m.type === 'BGM')) items.push(menuItem('试听', 'preview', { icon: 'play' }));
+    if (m) items.push(menuItem('重命名', 'rename', { icon: 'pencil-line', kbd: 'F2' }));
+    if (m) items.push(menuItem('设置标色…', 'pickLabelColor', { icon: 'palette' }));
     items.push(menuItem('复制名称', 'copyName', { icon: 'copy' }));
     items.push(menuItem('复制路径', 'copyPath', { icon: 'copy' }));
     items.push(menuItem('复制语法', 'copySyntax', { icon: 'code' }));
@@ -3319,6 +3450,7 @@
       case 'apply': doApply(); break;
       case 'applyDiff': doApplyDiff(); break;
       case 'preview': previewSound(); break;
+      case 'stopPreview': stopAllPlayback(); render(); MW.toast('已停止试听', 'ok', 1200); break;
       case 'openSoundStudio': openSoundStudioWithAudio(); break;
       case 'openAudioMagic': openSoundStudioWithAudio(); break;
       case 'copyName': copyText(S.sel && S.sel.name); break;
@@ -4319,8 +4451,13 @@
       }
       case 'pickLabelColor': {
         if (!m) return;
-        const v = await MW.native.prompt('标色名（如 Lavender / 薰衣草粉）', m.args.label_color || 'Lavender');
-        if (v) patchMedia(m.name, { label_color: v }, '设置标色');
+        const hint = MW.EchoLabels?.LIST ? MW.EchoLabels.LIST.map((x) => `${x.zh}`).join(' / ') : 'Lavender / Violet / Forest';
+        const curLbl = MW.EchoLabels?.resolve ? MW.EchoLabels.resolve(m.args.label_color) : null;
+        const v = await MW.native.prompt(`输入标色名（可选：${hint}）`, curLbl ? curLbl.zh : (m.args.label_color || '薰衣草粉'));
+        if (v) {
+          const hit = MW.EchoLabels?.resolve ? MW.EchoLabels.resolve(v) : null;
+          patchMedia(m.name, { label_color: hit ? hit.key : v }, '设置标色');
+        }
         break;
       }
       case 'browsePath': case 'browseFont': {
@@ -4533,7 +4670,8 @@
     const a = new Audio(url);
     previewAudio = a;
     a.addEventListener('ended', () => { if (previewAudio === a) previewAudio = null; }, { once: true });
-    a.volume = (MW.S.volume != null ? MW.S.volume : 0.7);
+    const mediaGain = MW.mediaVolumeGain ? MW.mediaVolumeGain(S.sel.name) : 1;
+    a.volume = Math.max(0, Math.min(1, (MW.S.volume != null ? MW.S.volume : 0.7) * mediaGain));
     a.play().catch(() => {
       if (previewAudio === a) previewAudio = null;
       MW.toast('浏览器拦截了播放，先点一下页面再试', 'warn');
@@ -4674,7 +4812,7 @@
       render();
       return;
     }
-    const canBundle = !!(bundle?.name && (!bundle.episodes?.length || bundle.episodes.includes(ep)));
+    let canBundle = !!(bundle?.name && (!bundle.episodes?.length || bundle.episodes.includes(ep)));
     const canRgpj = !!(src && src.path);
     if (!canBundle && !canRgpj) {
       MW.toast('当前文档不是多剧本工程，只能查看当前剧本', 'warn', 2600);
@@ -4683,7 +4821,20 @@
       render();
       return;
     }
-    if(!opts.skipConfirm && !await MW.confirmReplace())return;
+    if(!opts.skipConfirm){
+      // 各期剧本都在同一份 .emprojects 工程文件里：切集前把当前集的改动静默写回工程，
+      // 这样来回切集不会误弹“工程未保存”，也不会丢掉刚编辑的内容。
+      if (MW.hasUnsavedDocChanges?.() && MW.S.doc && !MW.S.ui.previewDoc) {
+        try {
+          await MW.saveProject(true);
+          const lb = MW.S.localBundle;
+          canBundle = !!(lb?.name && (!lb.episodes?.length || lb.episodes.includes(ep)));
+        } catch (e) {
+          MW.toast('切集前保存当前剧本失败：' + (e && e.message ? e.message : e), 'warn', 3600);
+        }
+      }
+      if(!await MW.confirmReplace())return;
+    }
     MW.toast('正在切换到 ' + ep + ' …', 'ok', 1500);
     // 切集前把当前集页签的内容存成快照（多页签并存，读旧集不乱）
     if (cur && MW.S.doc) {
@@ -4691,8 +4842,9 @@
       if (oldTab) oldTab.rgl = MW.S.doc.rgl;
     }
     try {
+      const bundleName = MW.S.localBundle?.name || bundle?.name || '';
       const r = canBundle
-        ? await MW.replaceProject(()=>MW.api.load(bundle.name,ep),{keepTabs:true,keepSource:canRgpj})
+        ? await MW.replaceProject(()=>MW.api.load(bundleName,ep),{keepTabs:true,keepSource:canRgpj})
         : await MW.replaceProject(()=>MW.api.rgpjOpen(src.path,ep),{source:true,keepTabs:true});
       if(!r)return;
       const realEp = r.episode || ep;
@@ -4725,6 +4877,10 @@
       return;
     }
     if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
+    if (e.key === 'F2' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (t0?.kind === 'media' && S.sel) { e.preventDefault(); void act('rename'); return; }
+      if (t0?.kind === 'char' && S.selDiff) { e.preventDefault(); void act('renameDiff'); return; }
+    }
     if (e.key === 'Escape') {
       if(t0?.kind==='char' && pickedDiffs.size){pickedDiffs.clear();diffAnchor='';render();return;}
       if (S.canvasFull) { S.canvasFull = false; render(); return; }

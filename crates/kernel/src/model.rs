@@ -462,6 +462,16 @@ pub struct ProjectSource {
 
 // ---------------- 覆盖层（界面可调，不污染剧本） ----------------
 
+/// 时间轴打标：只用于快速跳转到指定帧，不影响剧本编译和画面。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TimelineMarker {
+    pub id: String,
+    pub frame: u64,
+    pub name: String,
+    pub color: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Overrides {
@@ -471,6 +481,9 @@ pub struct Overrides {
     /// 无法自动判定重复对白身份时暂存的覆盖数据，防止错绑。
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub line_conflicts: Vec<LineIdentityConflict>,
+    /// 时间轴标记（帧位置 + 名称 + 颜色），随工程保存。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<TimelineMarker>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
