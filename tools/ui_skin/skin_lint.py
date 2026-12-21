@@ -143,6 +143,8 @@ def check_structure(rep):
                     continue
                 if p.startswith("text-") and not p.startswith(("text-shadow", "text-decoration", "text-emphasis", "text-fill", "text-stroke")):
                     continue  # text-align / text-overflow / text-indent 属于排版结构
+                if p.lower() == "z-index" and re.fullmatch(r"\d+", v.strip()) and int(v.strip()) >= 100:
+                    rep.err(rel(path), "B 骨架层不得硬编码 z-index >= 100（%s），请使用 var(--z-*)" % v.strip())
                 if p in VISUAL_EXACT or (p.startswith(VISUAL_PREFIX) and p not in STRUCT_OK):
                     rep.err(rel(path), "B 骨架层出现视觉属性 %s: %s（应放组件层）" % (d.prop, " ".join(v.split())[:40]))
         for n in parse_file(path):
@@ -200,6 +202,8 @@ def check_components(rep, tokens):
                         rep.err(rel(path), "C 组件层写死颜色 %s: %s（请用契约 token）" % (d.prop, " ".join(v.split())[:50]))
                     elif NAMED.search(re.sub(r"var\([^)]*\)|transparent|currentColor|none", "", v)):
                         rep.err(rel(path), "C 组件层写死颜色名 %s: %s" % (d.prop, " ".join(v.split())[:50]))
+                if p == "z-index" and re.fullmatch(r"\d+", v.strip()) and int(v.strip()) >= 100:
+                    rep.err(rel(path), "C 组件层不得硬编码 z-index >= 100（%s），请使用 var(--z-*)" % v.strip())
                 for name in VAR_USE.findall(v):
                     if name not in allowed:
                         rep.err(rel(path), "C 引用了未知变量 %s（%s: %s）——不是契约 token，也不是本层声明的局部变量" % (name, d.prop, " ".join(v.split())[:40]))

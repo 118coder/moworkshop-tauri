@@ -26,6 +26,122 @@ fn clean_abs(p: &Path) -> PathBuf {
         p.to_path_buf()
     }
 }
+
+fn export_now_stamp() -> String {
+    #[cfg(windows)]
+    {
+        #[allow(dead_code)]
+        #[repr(C)]
+        struct SystemTime {
+            year: u16,
+            month: u16,
+            day_of_week: u16,
+            day: u16,
+            hour: u16,
+            minute: u16,
+            second: u16,
+            milliseconds: u16,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetLocalTime(lp_system_time: *mut SystemTime);
+        }
+        let mut st = SystemTime {
+            year: 0,
+            month: 0,
+            day_of_week: 0,
+            day: 0,
+            hour: 0,
+            minute: 0,
+            second: 0,
+            milliseconds: 0,
+        };
+        unsafe {
+            GetLocalTime(&mut st);
+        }
+        format!(
+            "{:04}{:02}{:02}-{:02}{:02}{:02}",
+            st.year, st.month, st.day, st.hour, st.minute, st.second
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let days = (secs / 86400) as i64;
+        let rem = secs % 86400;
+        let z = days + 719468;
+        let era = if z >= 0 { z } else { z - 146096 } / 146097;
+        let doe = (z - era * 146097) as u64;
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+        let y = yoe as i64 + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = doy - (153 * mp + 2) / 5 + 1;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 };
+        let y = y + if m <= 2 { 1 } else { 0 };
+        format!(
+            "{:04}{:02}{:02}-{:02}{:02}{:02}",
+            y,
+            m,
+            d,
+            rem / 3600,
+            (rem % 3600) / 60,
+            rem % 60
+        )
+    }
+}
+
+fn clean_export_part(raw: &str, fallback: &str) -> String {
+    let mut out = String::new();
+    for c in raw.trim().chars() {
+        if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+            out.push('-');
+        } else {
+            out.push(c);
+        }
+    }
+    let trimmed = out
+        .trim_matches(|c: char| c == '.' || c == ' ' || c == '-')
+        .chars()
+        .take(48)
+        .collect::<String>();
+    let trimmed = trimmed.trim_matches(|c: char| c == '.' || c == ' ' || c == '-');
+    if trimmed.is_empty() {
+        fallback.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn clean_export_stamp(raw: Option<&str>) -> String {
+    let s = raw.unwrap_or("").trim();
+    let ok = !s.is_empty()
+        && s.len() <= 32
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if ok {
+        s.to_string()
+    } else {
+        export_now_stamp()
+    }
+}
+
+fn unique_export_dir(root: &Path, base: &str) -> PathBuf {
+    for n in 0..1000u32 {
+        let name = if n == 0 {
+            base.to_string()
+        } else {
+            format!("{base}-{}", n + 1)
+        };
+        let p = root.join(name);
+        if !p.exists() {
+            return p;
+        }
+    }
+    root.join(format!("{base}-{}", &nonce()[..8]))
+}
 fn nonce() -> String {
     #[cfg(windows)]
     if let Ok(id) = windows::core::GUID::new() {
@@ -111,6 +227,7 @@ struct Job {
     plan: Value,
     srt: String,
     dir: PathBuf,
+    base_name: String,
     ffmpeg: PathBuf,
     edge: PathBuf,
     task: Arc<Task>,
@@ -426,7 +543,24 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
             base
         }
     };
-    let dir = clean_abs(&std::path::absolute(&dir).map_err(err)?);
+    let project = clean_export_part(
+        a["projectName"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(doc.meta.name.as_str()),
+        "未命名工程",
+    );
+    let episode = clean_export_part(
+        a["episodeName"]
+            .as_str()
+            .or_else(|| a["episode"].as_str())
+            .unwrap_or(""),
+        "当前剧本",
+    );
+    let stamp = clean_export_stamp(a["stamp"].as_str());
+    let base_name = format!("{project}-{episode}-{stamp}");
+    let root = clean_abs(&std::path::absolute(&dir).map_err(err)?);
+    let dir = unique_export_dir(&root, &base_name);
     let id = nonce();
     let use_audio = if audio_only {
         true
@@ -507,6 +641,7 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
         "srt": !png && !audio_only && a["srt"] == true,
         "crf": a["crf"].as_u64().unwrap_or(18),
         "directory": dir,
+        "baseName": base_name,
         "path": "",
         "alphaPath": "",
         "colorPath": "",
@@ -608,23 +743,50 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
         }
         all.insert(id.clone(), task.clone());
     }
+    logging::log_event(
+        app,
+        "INFO",
+        "export",
+        format!(
+            "出片开始：{} · format={} · {}×{} · {} 帧 · 目录 {}",
+            base_name,
+            fmt,
+            width,
+            height,
+            end - start,
+            dir.display()
+        ),
+    );
     let job = Job {
         app: view,
         payload,
         plan: plan.clone(),
         srt: sub,
         dir,
+        base_name,
         ffmpeg: ffmpeg.unwrap_or_default(),
         edge: edge.unwrap(),
         task: task.clone(),
     };
     let work = move || {
+        let started = Instant::now();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.execute()))
             .unwrap_or_else(|_| Err("渲染进程异常退出".to_string()));
         let mut v = task.status.lock().unwrap();
         v["terminal"] = json!(true);
         match result {
             Ok((movie, alpha_out, srt, warn, color_out)) => {
+                logging::log_event(
+                    &job.app,
+                    "INFO",
+                    "export",
+                    format!(
+                        "出片完成：{} · {}（{} ms）",
+                        job.base_name,
+                        movie.display(),
+                        started.elapsed().as_millis()
+                    ),
+                );
                 v["generated"] = json!(true);
                 v["phase"] = json!("完成");
                 v["path"] = json!(movie);
@@ -634,6 +796,17 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
                 v["warnings"] = warn;
             }
             Err(e) => {
+                logging::log_event(
+                    &job.app,
+                    "ERROR",
+                    "export",
+                    format!(
+                        "出片失败：{} · {}（{} ms）",
+                        job.base_name,
+                        e,
+                        started.elapsed().as_millis()
+                    ),
+                );
                 v["ok"] = json!(false);
                 v["phase"] = json!(if task.cancel.load(Ordering::Relaxed) {
                     "已取消"
@@ -901,8 +1074,14 @@ impl Job {
         let audio = self.plan["audio"] == true;
         let frames = self.plan["frames"].as_u64().unwrap();
         let fps = self.plan["fps"].as_u64().unwrap();
-        fs::create_dir_all(&self.dir).map_err(err)?;
-        let path = self.dir.join(format!(".tmp-{id}"));
+        // 临时工作区放在导出根目录；真正成功发布时才创建「项目名-剧本名-时间」子文件夹。
+        let work_root = self
+            .dir
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| self.dir.clone());
+        fs::create_dir_all(&work_root).map_err(err)?;
+        let path = work_root.join(format!(".tmp-{id}"));
         fs::create_dir(&path).map_err(err)?;
         let tmp = Scratch(path);
         let dir = &tmp.0;
@@ -1110,19 +1289,12 @@ impl Job {
         }
         drop(browser);
         self.task.check()?;
-        let name = format!(
-            "{}-{}",
-            if png {
-                "单帧"
-            } else if audio_only {
-                "音频"
-            } else if matte {
-                "黑白蒙版"
-            } else {
-                "成片"
-            },
-            &id[..12]
-        );
+        let base = self.base_name.as_str();
+        let name = if matte {
+            format!("{base}-黑白蒙版")
+        } else {
+            base.to_string()
+        };
         let ext = match fmt {
             "png" => "png",
             "mov" => "mov",
@@ -1138,9 +1310,10 @@ impl Job {
         if fs::metadata(&src).map_err(err)?.len() == 0 {
             return Err("生成了空文件".into());
         }
+        fs::create_dir_all(&self.dir).map_err(err)?;
         let mut subtitle = String::new();
         if self.plan["srt"] == true {
-            let s = self.dir.join(format!("{name}.srt"));
+            let s = self.dir.join(format!("{base}.srt"));
             fs::write(dir.join("movie.srt"), &self.srt).map_err(err)?;
             fs::hard_link(dir.join("movie.srt"), &s).map_err(err)?;
             subtitle = s.to_string_lossy().into_owned();
@@ -1151,11 +1324,12 @@ impl Job {
             if fs::metadata(&color_src).map_err(err)?.len() == 0 {
                 return Err("生成了空的原视频文件".into());
             }
-            let color_dst = self.dir.join(format!("成片-{}.mp4", &id[..12]));
+            let color_dst = self.dir.join(format!("{base}.mp4"));
             if let Err(e) = fs::hard_link(&color_src, &color_dst) {
                 if !subtitle.is_empty() {
                     let _ = fs::remove_file(&subtitle);
                 }
+                let _ = fs::remove_dir(&self.dir);
                 return Err(format!("无法发布原视频（请用支持硬链接的本机磁盘）：{e}"));
             }
             color_out = color_dst.to_string_lossy().into_owned();
@@ -1163,7 +1337,7 @@ impl Job {
         let mut alpha_out = String::new();
         if alphaexp {
             let alpha_src = dir.join("alpha.mp4");
-            let alpha_dst = self.dir.join(format!("{name}.alpha.mp4"));
+            let alpha_dst = self.dir.join(format!("{base}.alpha.mp4"));
             if fs::metadata(&alpha_src).is_ok_and(|m| m.len() > 0)
                 && fs::hard_link(&alpha_src, &alpha_dst).is_ok()
             {
@@ -1180,6 +1354,7 @@ impl Job {
             if !color_out.is_empty() {
                 let _ = fs::remove_file(&color_out);
             }
+            let _ = fs::remove_dir(&self.dir);
             return Err(format!("无法发布成片（请用支持硬链接的本机磁盘）：{e}"));
         }
         Ok((out, alpha_out, subtitle, warnings, color_out))
@@ -1412,6 +1587,7 @@ mod tests {
                 plan: plan.clone(),
                 srt: String::new(),
                 dir: root.clone(),
+                base_name: "测试工程-测试剧本-20260101-000000".into(),
                 ffmpeg: ffmpeg.clone(),
                 edge: PathBuf::from("msedge.exe"),
                 task: Arc::new(Task {

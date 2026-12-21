@@ -765,6 +765,23 @@ body[data-mode="pro"] #scriptList .srow.blank {
   pointer-events: none;
 }
 
+/* 播放跟随时当前源码行的底带 + 行底进度条（颜色在组件层） */
+.code-follow-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.code-follow-band i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 0;
+}
+
 /* ============ 检查器 ============ */
 .ov-group {
   display: flex;

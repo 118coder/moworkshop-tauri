@@ -124,13 +124,25 @@
               const typed=await MW.native.prompt(`给视频「${v.name}」换个名字\n剧本里引用它的地方会一起改。`,v.name,'重命名视频');
               if(typed==null)return;let name=String(typed).trim();if(!name)return;
               if(!/\.[A-Za-z0-9]{2,5}$/.test(name))name+=(v.name.match(/\.[^.]+$/)||['.mp4'])[0];
+              // 先校验：只同步 <fx:video.*> 的 src= 恰好指向该视频的行；校验失败不改文件也不改剧本。
+              const curDoc=MW.S&&MW.S.doc,before=curDoc&&curDoc.rgl||'';
+              const pre=MW.renameVideoScriptPlan?MW.renameVideoScriptPlan(before,v.path,String(v.path)+'.__rename__'):{ok:true};
+              if(!pre.ok){MW.toast&&MW.toast(pre.error||'剧本引用校验失败，未做任何修改','err',4200);return;}
               try{
                 const r=await MW.api.videoRename(v.path,name);
                 if(r&&!r.unchanged){
-                  // 剧本里引用这个视频的行同步到新路径（一次撤销）
-                  const doc=MW.S&&MW.S.doc,before=doc&&doc.rgl;
-                  if(before&&before.includes(v.path)&&MW.mark){MW.mark('重命名视频并同步引用');doc.rgl=before.split(v.path).join(r.path);MW.S.ui.dirty=true;if(MW.compileNow)MW.compileNow();if(MW.emit)MW.emit('doc');}
-                  MW.toast&&MW.toast(`已重命名为「${r.name}」`,'ok',1800);
+                  const newPath=r.path||v.path;
+                  const plan=MW.renameVideoScriptPlan?MW.renameVideoScriptPlan(before,v.path,newPath):null;
+                  let count=0;
+                  if(plan&&!plan.ok){MW.toast&&MW.toast(plan.error||'剧本引用校验失败，剧本未做修改','err',4200);}
+                  else if(plan&&plan.changed.length&&MW.mutateScript){
+                    await MW.mutateScript((lines)=>{
+                      for(const ln of plan.changed)if(ln>=1&&ln<=lines.length)lines[ln-1]=plan.lines[ln-1];
+                      return lines;
+                    },'重命名视频并同步引用');
+                    count=plan.changed.length;
+                  }
+                  MW.toast&&MW.toast(`已重命名为「${r.name}」`+(count?`，并同步 ${count} 处剧本引用`:''),'ok',2200);
                 }
               }catch(err){MW.toast&&MW.toast('视频改名失败：'+(err&&err.message?err.message:err),'err',3600);}
               refreshAll();

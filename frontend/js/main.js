@@ -211,9 +211,46 @@
     }, { passive: true });
   }
 
+  function showWasmMismatchBanner(info) {
+    if (!info || document.getElementById('wasmMismatchBanner')) return;
+    const bar = document.createElement('div');
+    bar.id = 'wasmMismatchBanner';
+    bar.className = 'mw-diag-banner';
+    bar.setAttribute('role', 'alert');
+    const txt = document.createElement('span');
+    txt.textContent = info.message || '规则内核修订号不一致，建议重建规则包。';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = '知道了';
+    close.onclick = () => bar.remove();
+    bar.append(txt, close);
+    document.body.appendChild(bar);
+    MW.Log?.warn?.('rules', info.message || 'wasm mismatch', info);
+  }
+
+  function registerCoreCommands() {
+    if (!MW.Commands?.registerBulk) return;
+    MW.Commands.registerBulk([
+      { id: 'app.console', title: '打开运行日志', desc: '查看前端事件与本地服务诊断日志', category: '诊断', scope: 'global', keys: ['Ctrl+Shift+L'], run: () => MW.Dialogs?.openConsole?.() },
+      { id: 'app.shortcuts', title: '查看快捷键总表', desc: '列出全部全局与工作区快捷键', category: '帮助', scope: 'global', keys: ['F1'], run: () => MW.Dialogs?.openShortcuts?.() },
+      { id: 'app.cmdk', title: '命令 / 全局搜索', category: '导航', scope: 'global', keys: ['Ctrl+Shift+P'] },
+      { id: 'app.save', title: '保存工程', category: '工程', scope: 'global', keys: ['Ctrl+S'] },
+      { id: 'app.togglePlay', title: '播放 / 暂停', category: '播放', scope: 'global', keys: ['Space'] },
+      { id: 'timeline.quickJump', title: '快速定位轨道', desc: '搜索并跳转至任意折叠或视口下方轨道', category: '时间轴', scope: 'pro', keys: ['Alt+G'] },
+      { id: 'timeline.split', title: '在播放头裁切片段', category: '时间轴', scope: 'pro', keys: ['Ctrl+K'] },
+      { id: 'timeline.splitAll', title: '多轨全切', category: '时间轴', scope: 'pro', keys: ['Ctrl+Shift+K'] },
+      { id: 'timeline.marker.add', title: '在播放头打标记', category: '时间轴', scope: 'pro', keys: ['M'] },
+      { id: 'timeline.marker.next', title: '下一个标记', category: '时间轴', scope: 'pro', keys: ['Shift+M'] },
+      { id: 'timeline.marker.prev', title: '上一个标记', category: '时间轴', scope: 'pro', keys: ['Ctrl+Shift+M'] },
+      { id: 'normal.rename', title: '重命名选中媒体/差分', category: '普通模式', scope: 'normal', keys: ['F2'] },
+    ]);
+  }
+
   async function boot() {
-    try { await MW.Rules.init(); }
-    catch(e){const panel=document.createElement('div');panel.style.cssText='padding:32px;font:16px sans-serif';panel.textContent='规则内核加载失败，工程尚未打开。'+e.message;const retry=document.createElement('button');retry.textContent='重新加载';retry.onclick=()=>location.reload();panel.appendChild(retry);document.body.replaceChildren(panel);console.error(e);return;}
+    try { await MW.Rules.init(undefined, { allowMismatch: true }); }
+    catch(e){const panel=document.createElement('div');panel.className='mw-boot-fail';panel.textContent='规则内核加载失败，工程尚未打开。'+e.message;const retry=document.createElement('button');retry.textContent='重新加载';retry.onclick=()=>location.reload();panel.appendChild(retry);document.body.replaceChildren(panel);console.error(e);return;}
+    if (MW.Rules.mismatch) showWasmMismatchBanner(MW.Rules.mismatch);
+    registerCoreCommands();
 
     const isDesktop = new URLSearchParams(location.search).get('desktop') === '1';
     setupShell();
@@ -232,7 +269,7 @@
     MW.Panels.init();
     MW.Dialogs.init();
     bindAll();
-    requestAnimationFrame(loop);
+    startPreviewLoop();
     try {
       MW.CommandZh.bind($('#commandLanguage'));
       const [r, dictionary] = await Promise.all([MW.api.bootstrap(), MW.api.perfCatalog().catch(()=>null)]);
@@ -247,6 +284,7 @@
         return;
       }
       MW.S.doc = r.doc;
+      MW.markSaved?.(MW.S.doc);
       MW.EchoOrder?.ensure?.(MW.S.doc);
       MW.S.summary = r.summary;
       MW.S.diags = r.diagnostics || { errors: [], warnings: [] };
@@ -538,6 +576,7 @@
       if (!w || !maxBtn) return;
       try {
         maximized = !!(await w.isMaximized());
+        document.body.dataset.maximized = maximized ? '1' : '0';
         const use = maxBtn.querySelector('use');
         if (use) use.setAttribute('href', maximized ? '#i-win-restore' : '#i-win-max');
         maxBtn.dataset.tip = maximized ? '向下还原' : '最大化';
@@ -639,7 +678,11 @@
     if (typing && mod && ['z', 'y', 'f'].includes(k)) return;
     // AVG 的 Ctrl+Enter 调试允许从输入框直接进入（其余组合在下面统一拦）
     if (mod && k === 'enter' && MW.S.mode === 'avg' && MW.AVG && MW.AVG.handleKey(e)) return;
-    if (mod && k === 'k') { e.preventDefault(); if (MW.GlobalSearch) MW.GlobalSearch.open(); else MW.Dialogs.openCmdk(); return; }
+    // 对标 Premiere：专业模式 Ctrl+K 是时间轴「添加编辑点」（由 timeline.js 捕获处理）；
+    // 全局搜索/命令面板改到 Ctrl+Shift+P，非专业模式仍保留 Ctrl+K 兼容。
+    if (mod && e.shiftKey && !e.altKey && k === 'p') { e.preventDefault(); if (MW.GlobalSearch) MW.GlobalSearch.open(); else MW.Dialogs.openCmdk(); return; }
+    if (MW.Commands?.dispatch?.(e, 'global')) return;
+    if (mod && k === 'k' && MW.S.mode !== 'pro') { e.preventDefault(); if (MW.GlobalSearch) MW.GlobalSearch.open(); else MW.Dialogs.openCmdk(); return; }
     if (mod && k === 's') { e.preventDefault(); MW.saveProject(); return; }
     if (mod && k === 'e') {
       // 普通模式媒体页的 Ctrl+E 是官方的“固定预览”，交给 echo-normal 处理
@@ -681,8 +724,8 @@
     const fps = MW.S.tl ? MW.S.tl.fps : 30;
     // 普通模式没有可见走带和舞台：Space/方向键等不能悄悄驱动被隐藏的时间轴或删掉剧本行。
     if (e.key === ' ') { if (normal) return; e.preventDefault(); MW.togglePlay(); }
-    else if (e.key === 'ArrowLeft') { if (normal) return; e.preventDefault(); MW.pause(); MW.seekFrame(MW.S.time - (e.altKey ? fps * 5 : e.shiftKey ? fps : 1)); }
-    else if (e.key === 'ArrowRight') { if (normal) return; e.preventDefault(); MW.pause(); MW.seekFrame(MW.S.time + (e.altKey ? fps * 5 : e.shiftKey ? fps : 1)); }
+    else if (e.key === 'ArrowLeft') { if (normal) return; e.preventDefault(); MW.pause(); MW.seekFrame(MW.S.time - (e.altKey ? fps * 5 : e.shiftKey ? 5 : 1)); }
+    else if (e.key === 'ArrowRight') { if (normal) return; e.preventDefault(); MW.pause(); MW.seekFrame(MW.S.time + (e.altKey ? fps * 5 : e.shiftKey ? 5 : 1)); }
     else if (e.key === 'ArrowUp') { if (normal) return; e.preventDefault(); MW.gotoSeg(-1); }
     else if (e.key === 'ArrowDown') { if (normal) return; e.preventDefault(); MW.gotoSeg(1); }
     else if (e.key === 'Home') { if (normal) return; e.preventDefault(); MW.seekFrame(0); }
@@ -707,36 +750,160 @@
 
   /* ---------------- 循环 ---------------- */
   let last = performance.now(), editPresented=false;
-  function loop(now) {
-    editPresented=false;
-    const dt = Math.min(0.08, (now - last) / 1000);
-    last = now;
-    const S = MW.S;
-    if (!S.doc) { requestAnimationFrame(loop);return; }
-    if (S.playing && S.tl && S.tl.totalFrames > 0) {
-      const before=S.time, preview=S.mode==='avg' && (MW.AVG?.state.debug || MW.AVG?.state.perfFullscreen);
-      const section=preview && S.tl.blocks?.find(b=>!b.background && before>=b.start && before<b.end);
-      S.time += dt * S.tl.fps * (section?.mustWatch?Math.min(1,S.speed):S.speed);
-      if(section?.waitClick && S.time>=section.end){S.time=section.end;MW.pause();MW.toast('演出结束 · 点击预览或按空格继续');}
-      const total = S.tl.totalFrames;
-      if (S.time >= total) {
-        if (S.loop) { S.time = 0; MW.Sound.restart(); }
-        else { S.time = Math.max(0, total - 1); S.playing = false; MW.emit('playing'); }
-      }
-      MW.emit('tick');
-    }
-    if (S.tl) {
-      const seg = MW.segAt(S.time);
-      if (S.playing) MW.Sound.onSegment(seg);
-      if (seg && seg.line !== lastLine) {
-        lastLine = seg.line;
-        if (S.playing) MW.emit('playhead-line', seg);
-      }
-    }
-    if (MW.Composer?.active) { MW.Composer.tick(now,MW.Stage.dirty); MW.Stage.clearDirty(); }
-    else if (S.playing || MW.Stage.dirty) { MW.Stage.clearDirty(); MW.Stage.draw(S.time, S.playing); }
+  let loopScheduled = false, loopFailures = 0, lastLoopErrorAt = 0, lastDrawWarnAt = 0;
+  function schedulePreviewLoop() {
+    if (loopScheduled) return;
+    loopScheduled = true;
     requestAnimationFrame(loop);
   }
+  function startPreviewLoop() {
+    loopScheduled = false;
+    schedulePreviewLoop();
+  }
+  function loop(now) {
+    loopScheduled = false;
+    const frameStart = performance.now();
+    MW.__loopBeatAt = frameStart;
+    editPresented = false;
+    const dt = Math.min(0.08, Math.max(0, (now - last) / 1000));
+    last = now;
+    const S = MW.S;
+    if (!S.doc) { schedulePreviewLoop(); return; }
+    try {
+      if (S.playing && S.tl && S.tl.totalFrames > 0) {
+        const before = S.time;
+        const preview = S.mode === 'avg' && (MW.AVG?.state.debug || MW.AVG?.state.perfFullscreen);
+        const section = preview && S.tl.blocks?.find(b => !b.background && before >= b.start && before < b.end);
+        S.time += dt * S.tl.fps * (section?.mustWatch ? Math.min(1, S.speed) : S.speed);
+        if (section?.waitClick && S.time >= section.end) { S.time = section.end; MW.pause(); MW.toast('演出结束 · 点击预览或按空格继续'); }
+        const total = S.tl.totalFrames;
+        if (S.time >= total) {
+          if (S.loop) { S.time = 0; MW.Sound.restart(); }
+          else { S.time = Math.max(0, total - 1); S.playing = false; MW.emit('playing'); }
+        }
+        MW.emit('tick');
+      }
+      if (S.tl) {
+        const seg = MW.segAt(S.time);
+        if (S.playing && MW.Sound) {
+          try { MW.Sound.onSegment(seg); }
+          catch (e) {
+            const ms = performance.now();
+            if (ms - lastLoopErrorAt > 1200) {
+              lastLoopErrorAt = ms;
+              MW.Log?.warn('play', '声音同步异常（已继续画面播放）', {
+                message: e?.message || String(e),
+                mode: S.mode,
+                time: Math.round(Number(S.time) || 0),
+              });
+            }
+          }
+        }
+        if (seg && seg.line !== lastLine) {
+          lastLine = seg.line;
+          if (S.playing) MW.emit('playhead-line', seg);
+        }
+      }
+      if (MW.Composer?.active) { MW.Composer.tick(now, MW.Stage.dirty); MW.Stage.clearDirty(); }
+      else if (S.playing || MW.Stage.dirty) {
+        const drawStart = performance.now();
+        MW.Stage.clearDirty();
+        MW.Stage.draw(S.time, S.playing);
+        const drawMs = performance.now() - drawStart;
+        if (drawMs > 800 && performance.now() - lastDrawWarnAt > 3000) {
+          lastDrawWarnAt = performance.now();
+          MW.Log?.warn('play', '预览单帧绘制耗时过长', {
+            ms: Math.round(drawMs),
+            mode: S.mode,
+            time: Math.round(Number(S.time) || 0),
+            playing: !!S.playing,
+          });
+        }
+      }
+      loopFailures = 0;
+    } catch (e) {
+      loopFailures++;
+      const ms = performance.now();
+      if (ms - lastLoopErrorAt > 800 || loopFailures <= 2) {
+        lastLoopErrorAt = ms;
+        MW.Log?.error('play', '预览主循环异常（已保护继续运行）', {
+          message: e?.message || String(e),
+          stack: String(e?.stack || '').slice(0, 2500),
+          mode: S.mode,
+          time: Math.round(Number(S.time) || 0),
+          playing: !!S.playing,
+          failures: loopFailures,
+        });
+      }
+      if (S.playing && loopFailures >= 3) {
+        S.playing = false;
+        try { MW.emit('playing'); } catch (_) {}
+        try { MW.toast('预览播放异常，已自动暂停。可在设置 → 关于 → 运行日志与导出日志里排查。', 'err', 4800); } catch (_) {}
+        MW.Log?.error('play', '连续 3 次播放异常，已自动暂停', { mode: S.mode, time: Math.round(Number(S.time) || 0) });
+        loopFailures = 0;
+      }
+    } finally {
+      schedulePreviewLoop();
+    }
+  }
+  MW.__kickPreviewLoop = () => {
+    loopScheduled = false;
+    schedulePreviewLoop();
+  };
+  MW.__resetPreviewClock = () => { last = performance.now(); };
+
+  // 看门狗：主循环异常丢失或播放时间停滞时记录日志并尝试恢复，避免预览像“卡死”一样没反应。
+  let lastPlayingTime = null, stalledPlayback = 0, lastStallWarn = 0;
+  setInterval(() => {
+    if (document.hidden || !MW.S || !MW.S.doc) {
+      lastPlayingTime = null;
+      stalledPlayback = 0;
+      return;
+    }
+    const nowMs = performance.now();
+    if (nowMs - (MW.__loopBeatAt || 0) > 1500) {
+      MW.Log?.warn('play', '预览主循环超过 1.5 秒无响应，尝试恢复', {
+        mode: MW.S.mode,
+        playing: !!MW.S.playing,
+        time: Math.round(Number(MW.S.time) || 0),
+      });
+      try { MW.__kickPreviewLoop(); } catch (e) {
+        MW.Log?.error('play', '恢复预览主循环失败', { message: e?.message || String(e) });
+      }
+      MW.__loopBeatAt = nowMs;
+      last = nowMs;
+    }
+    if (MW.S.playing && MW.S.tl && MW.S.tl.totalFrames > 0) {
+      const t = Number(MW.S.time) || 0;
+      if (lastPlayingTime !== null && Math.abs(t - lastPlayingTime) < 0.01) {
+        stalledPlayback++;
+        if (stalledPlayback >= 2) {
+          if (nowMs - lastStallWarn > 4000) {
+            lastStallWarn = nowMs;
+            MW.Log?.error('play', '预览播放时间超过 2 秒没有推进', {
+              mode: MW.S.mode,
+              time: Math.round(t),
+              speed: MW.S.speed,
+              fps: MW.S.tl.fps,
+            });
+          }
+          try { MW.__resetPreviewClock(); MW.__kickPreviewLoop(); } catch (_) {}
+          if (stalledPlayback >= 4) {
+            MW.Log?.error('play', '预览播放疑似卡死，已自动暂停', { mode: MW.S.mode, time: Math.round(t) });
+            try { MW.pause(); MW.toast('预览播放卡住了，已自动暂停。可在设置 → 关于 → 运行日志与导出日志里查看。', 'err', 5200); } catch (_) {}
+            stalledPlayback = 0;
+            lastPlayingTime = null;
+          }
+        }
+      } else {
+        stalledPlayback = 0;
+        lastPlayingTime = t;
+      }
+    } else {
+      stalledPlayback = 0;
+      lastPlayingTime = null;
+    }
+  }, 1000);
 
   /* ---------------- 外壳状态 ---------------- */
   function updateChrome() {

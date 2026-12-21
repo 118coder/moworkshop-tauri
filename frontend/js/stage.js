@@ -638,48 +638,18 @@
     });
     const lines = [];
     let line = { chars: [], width: 0 };
-    // 自动折行只在本段内借字。先找句号/逗号，其次平衡行宽；手工换行和富文本顺序不变。
-    let paragraphStart = 0;
-    const pushLine = (endParagraph = false) => {
-      if (endParagraph && lines.length > paragraphStart && line.chars.length) {
-        const prev = lines.at(-1);
-        if (line.width < prev.width * .42 && prev.chars.length >= 5) {
-          let move = 0, width = 0, best = Infinity, moved = 0;
-          for (let n = 1; n <= prev.chars.length - 2; n++) {
-            const first = prev.chars.at(-n), last = prev.chars.at(-n - 1);
-            width += first.w;
-            if (width + line.width > maxW || (maxChars && n + line.chars.length > maxChars)) break;
-            if (CJK_START.test(first.ch) || /^[「『【（〈《“‘(\[]$/.test(last.ch)) continue;
-            if (/\w/.test(first.ch) && /\w/.test(last.ch)) continue;
-            const score = Math.abs(prev.width - line.width - 2 * width) - (/[。！？；，：、,.!?;:]/.test(last.ch) ? prev.width * .28 : 0);
-            if (score < best) { best = score; move = n; moved = width; }
-          }
-          if (move) {
-            line.chars = prev.chars.splice(-move).concat(line.chars);
-            prev.width -= moved; line.width += moved;
-          }
-        }
-      }
-      lines.push(line); line = { chars: [], width: 0 };
-      if (endParagraph) paragraphStart = lines.length;
-    };
+    // 严格对齐文本媒体/气泡预览的排版规则：手动换行优先；自动换行按 line_limit 单行字数
+    // （图标占 1 字）与字符像素宽度截断，整行填满再换行，不做行尾均分或标点悬挂。
+    const pushLine = () => { lines.push(line); line = { chars: [], width: 0 }; };
     for (let i = 0; i < chars.length; i++) {
       const c = chars[i];
-      if (c.ch === '\n') { pushLine(true); continue; }
+      if (c.ch === '\n') { pushLine(); continue; }
       const hard = maxChars && line.chars.length >= maxChars;
-      const over = line.width + c.w > maxW;
-      if (!manual && (hard || over) && line.chars.length) {
-        // 避免行首标点：把上一个字带下来
-        if (CJK_START.test(c.ch) && line.chars.length > 1 && line.chars.at(-1).w+c.w<=maxW) {
-          const prev = line.chars.pop();
-          line.width -= prev.w;
-          pushLine();
-          line.chars.push(prev); line.width = prev.w;
-        } else pushLine();
-      }
+      const over = maxW && line.width + c.w > maxW + 0.01;
+      if (!manual && (hard || over) && line.chars.length) pushLine();
       line.chars.push(c); line.width += c.w;
     }
-    if (line.chars.length) pushLine(true);
+    if (line.chars.length) pushLine();
     if (cache.size >= 6) cache.delete(cache.keys().next().value);
     cache.set(key, { lines, font: spans.some(sp => !sp.icon) ? g.font : null });
     return lines;
@@ -3476,6 +3446,9 @@
     let ac = null, master = null, bgmNodes = [], currentBgm = null, currentUrl = '';
     // bgmAudio 常驻复用（同一 URL 不重新 new Audio，避免每次预览重新加载/解码）；bgmSrc 记录它对应的地址。
     let bgmAudio = null, bgmSrc = '';
+    // 全局 BGM 计划：同一时间轴可同时有旧曲淡出、新曲淡入两个 <audio> 交叉淡化。
+    const bgmVoices = new Map(); // track -> { audio, url, name, track, lastFrame }
+    let bgmPlanTl = null, bgmPlanData = null, bgmSynthName = '', bgmSynthGain = null;
     let voices = [];
     let current=null, delayed=[], lastFrame=-1, playbackRate=1;
     const playingRate=()=>clamp(Number(MW.S.speed)||1,.25,4);
@@ -3528,63 +3501,25 @@
       return recordDest ? recordDest.stream : null;
     }
     function unlock() { const a = ensure(); if (a && a.state === 'suspended') a.resume(); }
-    function bgmGainAt(frame) {
-      if (!currentBgm) return 1;
-      const tl = MW.S.tl;
-      const runStart = bgmRunStart(currentBgm, frame);
-      return StageDomain.bgmFadeFactor(tl?.cues, runStart, Infinity, frame);
+    function bgmPlanFor(tl) {
+      if (bgmPlanTl !== tl) {
+        bgmPlanTl = tl;
+        bgmPlanData = StageDomain.bgmPlan
+          ? StageDomain.bgmPlan(tl?.cues, StageDomain.bgmRunsFromTimeline(tl))
+          : { cues: [], tracks: [] };
+        // 新时间轴/新计划出现后旧的 track 对象不再匹配；声音按 URL 复用，逐帧同步时再清理不再活跃的层。
+      }
+      return bgmPlanData;
     }
     function updateBgmVolume(frame = MW.S.time) {
-      if (!bgmAudio) return;
-      bgmAudio.volume = clamp((MW.S.volume || 0) * 0.9 * bgmGainAt(frame), 0, 1);
+      for (const v of bgmVoices.values()) {
+        const mediaGain = MW.mediaVolumeGain ? MW.mediaVolumeGain(v.name) : 1;
+        v.audio.volume = clamp((MW.S.volume || 0) * 0.9 * mediaGain * StageDomain.bgmTrackGain(v.track, frame), 0, 1);
+      }
     }
     function setVolume(v) {
       if (master) master.gain.value = v * 0.55;
       updateBgmVolume(MW.S.time);
-    }
-    // 同一首 BGM 在时间轴上从哪一帧开始生效：内核把 <BGM> 的生效帧写进 tl.audio 的 bgm 事件；
-    // 同名连续重设算同一段（与连续播放、离线出片一致）。只在开始/跳转 BGM 时计算，不进逐帧热路径。
-    let bgmRuns = null, bgmRunsTl = null, bgmRunFallback = false;
-    function bgmRunStart(name, frame) {
-      const tl = MW.S.tl;
-      if (!tl) return frame;
-      if (bgmRunsTl !== tl) {
-        bgmRunsTl = tl; bgmRuns = []; bgmRunFallback = !Array.isArray(tl.audio) || !tl.audio.length;
-        if (!bgmRunFallback) {
-          let last = '';
-          for (const ev of tl.audio) {
-            if (ev.kind !== 'bgm' || ev.name === last) continue;
-            bgmRuns.push({ name: ev.name, frame: ev.frame }); last = ev.name;
-          }
-          if (!bgmRuns.length) bgmRunFallback = true;
-        }
-      }
-      if (!bgmRunFallback) {
-        for (let i = bgmRuns.length - 1; i >= 0; i--) {
-          const run = bgmRuns[i];
-          if (run.frame > frame) continue;
-          if (run.name === name) return run.frame;
-          break;
-        }
-      }
-      // 旧产物没有 tl.audio、或该变化不是 <BGM> 语句触发的（如行内覆盖 music）：从当前段往回找 scene.music 连续相同的起点。
-      const seg = MW.segAt(frame), segs = tl.segments || [];
-      if (seg && seg.scene && seg.scene.music === name) {
-        let start = seg.start;
-        for (let i = segs.indexOf(seg) - 1; i >= 0; i--) {
-          const s = segs[i];
-          if (!(s.frames > 0)) continue;
-          if (s.scene?.music !== name) break;
-          start = s.start;
-        }
-        return start;
-      }
-      return frame;
-    }
-    // 当前播放位置对应的 BGM 偏移（秒）。循环曲由 seekBgm 对总长取模。
-    function bgmOffsetAt(name, frame) {
-      const fps = Number(MW.S.tl?.fps) || 30;
-      return Math.max(0, (Number(frame) - bgmRunStart(name, frame)) / fps);
     }
     function seekBgm(audio, seconds) {
       // 元数据未到时先记下「默认起始位置」，加载完再按真实时长取模；连续的定位只让最后一次生效。
@@ -3599,46 +3534,38 @@
       apply();
       if (!(audio.readyState >= 1 && Number.isFinite(audio.duration))) audio.addEventListener('loadedmetadata', apply, { once: true });
     }
-    function stopBgm() {
-      if (bgmAudio) { try { bgmAudio.pause(); } catch (e) {} }
+    function stopSynth() {
       bgmNodes.forEach((n) => { try { n.stop ? n.stop() : n.disconnect(); } catch (e) {} });
-      bgmNodes = []; currentBgm = null; currentUrl = '';
+      bgmNodes = []; bgmSynthName = ''; bgmSynthGain = null;
+    }
+    function stopBgm() {
+      for (const v of bgmVoices.values()) { try { v.audio.pause(); } catch (e) {} }
+      bgmVoices.clear();
+      if (bgmAudio) { try { bgmAudio.pause(); } catch (e) {} }
+      stopSynth(); currentBgm = null; currentUrl = '';
     }
     function releaseBgm() {
       stopBgm();
       if (bgmAudio) { try { bgmAudio.pause(); bgmAudio.removeAttribute('src'); bgmAudio.load(); } catch (e) {} }
       bgmAudio = null; bgmSrc = '';
     }
-    function startBgm(name) {
-      stopBgm();
-      currentBgm = name;
-      if(silent(name))return;
-      const url = assetURLFor(name);
-      if (url) {
-        currentUrl = url;
-        // 同一地址直接复用现有 <audio> 并定位到时间轴对应偏移，不重新创建/加载。
-        let audio = bgmAudio && bgmSrc === url ? bgmAudio : null;
-        if (!audio) {
-          if (bgmAudio) { try { bgmAudio.pause(); bgmAudio.removeAttribute('src'); bgmAudio.load(); } catch (e) {} }
-          audio = new Audio(url);
-          audio.crossOrigin = 'anonymous';
-          bgmSrc = url;
-          routeElement(audio);
-        }
-        bgmAudio = audio;
-        audio.loop = true;audio.playbackRate=playingRate();
-        audio.volume = clamp(MW.S.volume * 0.9 * bgmGainAt(MW.S.time), 0, 1);
-        seekBgm(audio, bgmOffsetAt(name, MW.S.time));
-        if (MW.S.playing && MW.S.sound) audio.play().catch(() => {});
+    function disposeAudio(audio) {
+      if (!audio) return;
+      try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {}
+    }
+    function ensureSynth(name, track, frame) {
+      if (bgmNodes.length && bgmSynthName === name) {
+        const mediaGain = MW.mediaVolumeGain ? MW.mediaVolumeGain(name) : 1;
+        if (bgmSynthGain) bgmSynthGain.gain.value = clamp(0.11 * mediaGain * StageDomain.bgmTrackGain(track, frame), 0, 1);
         return;
       }
-      if(MW.echoCast())return;  // 真实工程未找到音乐时不凭空添加嗡鸣。
-      // 演示素材：合成氛围垫
+      stopSynth();
+      if (MW.echoCast()) return; // 真实工程未找到音乐时不凭空添加嗡鸣。
       const a = ensure(); if (!a) return;
       const roots = { '音乐_雪夜': 146.83, '音乐_弦乐': 110.0, 'bgm:snow': 146.83, 'bgm:tension': 110.0 };
       const root = roots[name] || 130.81;
       const filter = a.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 520; filter.Q.value = .7;
-      const g = a.createGain(); g.gain.value = 0; g.gain.linearRampToValueAtTime(0.11, a.currentTime + 1.6);
+      const g = a.createGain(); g.gain.value = 0;
       filter.connect(g); g.connect(master);
       [1, 1.5, 2.01].forEach((m, i) => {
         const o = a.createOscillator(); o.type = i === 0 ? 'sawtooth' : 'triangle'; o.frequency.value = root * m; o.detune.value = i * 4 - 4;
@@ -3646,7 +3573,91 @@
         const lg = a.createGain(); lg.gain.value = 2.2; lfo.connect(lg); lg.connect(o.detune); lfo.start();
         o.connect(filter); o.start(); bgmNodes.push(o, lfo);
       });
-      bgmNodes.push(g);
+      bgmNodes.push(g); bgmSynthName = name; bgmSynthGain = g;
+      const mediaGain = MW.mediaVolumeGain ? MW.mediaVolumeGain(name) : 1;
+      g.gain.value = clamp(0.11 * mediaGain * StageDomain.bgmTrackGain(track, frame), 0, 1);
+    }
+    // 按全局 BGM 计划同步所有正在发声的音乐层：旧曲尾巴、新曲淡入同时存在，每层独立音量。
+    // 同一地址优先复用已有 <audio>（含暂停后重新起播），避免重新创建/解码；跳转时重新对齐到当前时间轴偏移。
+    function syncBgmLayers(frame = MW.S.time, forceSeek = false) {
+      const tl = MW.S.tl;
+      if (!tl) return;
+      const plan = bgmPlanFor(tl);
+      const fps = Number(tl.fps) || 30, speed = playingRate(), now = Number(frame) || 0;
+      const active = plan.tracks.filter((t) => {
+        const a = Math.max(0, Number(t.audioStart) || 0);
+        return now >= a - 1e-6 && (!Number.isFinite(t.audioEnd) || now < Number(t.audioEnd) - 1e-6);
+      });
+      const oldVoices = [...bgmVoices.values()];
+      const oldByAudio = new Map(oldVoices.map((v) => [v.audio, v]));
+      const usedAudios = new Set();
+      const chosen = new Map(); // track -> voice
+      let synthTrack = null;
+      const seekThreshold = Math.max(6, fps * 0.24 * speed);
+      const pick = (t, url) => {
+        let v = oldVoices.find((x) => x.track === t && x.url === url && !usedAudios.has(x.audio));
+        if (!v) v = oldVoices.find((x) => x.url === url && !usedAudios.has(x.audio));
+        if (!v && bgmAudio && bgmSrc === url && !usedAudios.has(bgmAudio)) {
+          v = oldByAudio.get(bgmAudio) || { audio: bgmAudio, url, name: t.name, track: t, lastFrame: null };
+          v.url = url;
+        }
+        let fresh = false;
+        if (!v) {
+          const audio = new Audio(url);
+          audio.crossOrigin = 'anonymous';
+          routeElement(audio);
+          v = { audio, url, name: t.name, track: t, lastFrame: null };
+          fresh = true;
+        }
+        usedAudios.add(v.audio);
+        const trackChanged = v.track !== t;
+        const last = v.lastFrame;
+        const jumped = last === null || Math.abs(now - last) > seekThreshold || now < last - 0.1;
+        v.track = t; v.name = t.name; v.url = url; v.lastFrame = now;
+        if (fresh || trackChanged || jumped || forceSeek) {
+          seekBgm(v.audio, Math.max(0, (now - Math.max(0, Number(t.audioStart) || 0)) / fps));
+        }
+        v.audio.loop = true;
+        v.audio.playbackRate = speed;
+        const mediaGain = MW.mediaVolumeGain ? MW.mediaVolumeGain(t.name) : 1;
+        v.audio.volume = clamp((MW.S.volume || 0) * 0.9 * mediaGain * StageDomain.bgmTrackGain(t, now), 0, 1);
+        if (MW.S.playing && MW.S.sound && v.audio.paused) v.audio.play().catch(() => {});
+        return v;
+      };
+      for (const t of active) {
+        const url = assetURLFor(t.name) || '';
+        if (url) chosen.set(t, pick(t, url));
+        else synthTrack = { name: t.name, track: t };
+      }
+      // 当前名义曲目：优先当前所在段（含跨段淡化的新曲），没有则取最后一个活跃层。
+      const nominal = active.filter((t) => now >= t.start - 1e-6 && (!Number.isFinite(t.end) || now < t.end - 1e-6)).pop() || active[active.length - 1];
+      const primary = nominal && chosen.get(nominal) || [...chosen.values()].pop() || null;
+      for (const v of oldVoices) {
+        if (!usedAudios.has(v.audio)) {
+          try { v.audio.pause(); } catch (e) {}
+          const keep = primary ? v.audio === primary.audio : v.audio === bgmAudio;
+          if (!keep) disposeAudio(v.audio);
+        }
+      }
+      if (primary) {
+        if (bgmAudio && bgmAudio !== primary.audio && !usedAudios.has(bgmAudio)) disposeAudio(bgmAudio);
+        bgmAudio = primary.audio; bgmSrc = primary.url;
+        currentBgm = primary.name; currentUrl = primary.url;
+      } else if (!active.length) {
+        if (bgmAudio) { try { bgmAudio.pause(); } catch (e) {} }
+        currentBgm = null; currentUrl = '';
+      }
+      if (synthTrack) {
+        currentBgm = synthTrack.name; currentUrl = '';
+        ensureSynth(synthTrack.name, synthTrack.track, now);
+      } else stopSynth();
+      bgmVoices.clear();
+      for (const [t, v] of chosen) bgmVoices.set(t, v);
+    }
+    // 兼容手工入口：BGM 播放统一由时间轴计划同步。
+    function startBgm(name) {
+      if (name !== undefined && silent(name)) { stopBgm(); return; }
+      syncBgmLayers(MW.S.time);
     }
     function noise(dur, freq, gain, type = 'sine') {
       const a = ensure(); if (!a) return;
@@ -3678,7 +3689,8 @@
       if (!url) { if(!MW.echoCast()&&offset<.25)synthSfx(String(name));return; }
       try {
         const a=new Audio(url);
-        a.crossOrigin='anonymous';a.volume=clamp(MW.S.volume,0,1);a.playbackRate=playingRate();
+        const mediaGain=MW.mediaVolumeGain?MW.mediaVolumeGain(name):1;
+        a.crossOrigin='anonymous';a.volume=clamp(MW.S.volume*mediaGain,0,1);a.playbackRate=playingRate();
         routeElement(a);voices.push(a);
         const release=()=>{voices=voices.filter(x=>x!==a);};
         a.onended=a.onerror=release;
@@ -3835,7 +3847,11 @@
           const count=Math.min(end-cursor,rate/2);
           const node=ac.createBufferSource();
           node.buffer=magic.render(ac,c.magic||{},buf,cursor,count);
-          node.playbackRate.value=speed;node.connect(master);job.nodes.add(node);
+          node.playbackRate.value=speed;
+          const mediaGain=MW.mediaVolumeGain?MW.mediaVolumeGain(c.name):1;
+          if(Math.abs(mediaGain-1)>1e-4){const g=ac.createGain();g.gain.value=mediaGain;node.connect(g).connect(master);job.nodes.add(g);}
+          else node.connect(master);
+          job.nodes.add(node);
           node.onended=()=>{job.nodes.delete(node);if(!job.nodes.size&&cursor>=end)jobs.delete(job);};
           node.start(at+(cursor-first)/rate/speed);cursor+=count;
         }
@@ -3905,12 +3921,11 @@
     function onSegment(seg){
       const {S}=MW;
       if(!S.playing||!S.sound||!seg)return;
-      updateBgmVolume(S.time);
+      syncBgmLayers(S.time);
       syncCueAudio(S.time);
       const frame=S.time,fps=S.tl?.fps||30,start=seg.stmtStart??seg.start;
       const jumped=lastFrame>=0&&(frame<lastFrame-.1||frame-lastFrame>Math.max(6,fps*.24*playingRate()));
       const changed=!current||current.start!==start||current.doc!==S.doc||current.raw!==seg.raw||jumped;
-      const music=seg.scene.music;
       if(changed||current.tl!==S.tl||current.line!==seg.line){
         // 画面参数触发重编译时，正在播放的声音仍按原位置继续。
         const next=tracks(seg),signature=JSON.stringify([fps,seg.stmtEnd||seg.end,!!next.noSpeech,next]);
@@ -3920,10 +3935,8 @@
           if(S.tts&&seg.dialogue&&!next.noSpeech&&!scriptSkipsSpeech()&&!next.some(x=>x.voice&&trackURL(x)))speakDialogue(seg.dialogue);
         }
         current={line:seg.line,start,doc:S.doc,raw:seg.raw,tl:S.tl,signature,resumeMagic:!reset&&current.resumeMagic};
-        if(music!==currentBgm){if(music)startBgm(music);else stopBgm();}
       }
-      // 播放中跳到同一首曲子的别处：同一元素 seek 到新位置对应的偏移，不重建也不从头播。
-      if(jumped&&music&&music===currentBgm&&bgmAudio)seekBgm(bgmAudio,bgmOffsetAt(music,frame));
+      // 逐帧同步会按全局 BGM 计划处理换曲/交叉淡化；同一曲目跳转时复用同一元素并重新对齐。
       if(current.resumeMagic||playbackRate!==playingRate()){
         stopMagic();current.resumeMagic=false;
         delayed=delayed.filter(c=>!c.magic).concat(tracks(seg).filter(c=>c.magic));
@@ -3937,13 +3950,15 @@
       });
       lastFrame=frame;
       const speed=playingRate();
-      if(playbackRate!==speed){playbackRate=speed;if(bgmAudio)bgmAudio.playbackRate=speed;for(const a of voices)a.playbackRate=speed;}
+      if(playbackRate!==speed){playbackRate=speed;for(const v of bgmVoices.values())v.audio.playbackRate=speed;for(const a of voices)a.playbackRate=speed;}
     }
     function setPlaying(playing){
       const {S}=MW;
       if(playing||!S.sound)stopAudition();
       if(!playing||!S.sound){
-        bgmAudio?.pause();if(bgmNodes.length)stopBgm();
+        for(const v of bgmVoices.values()){try{v.audio.pause();}catch(e){}}
+        bgmAudio?.pause();
+        if(bgmNodes.length)stopSynth();
         for(const it of cueAudios.values()){try{it.a.pause();}catch(e){}}
         stopMagic();if(current)current.resumeMagic=true;
         for(const a of voices)a.pause();
@@ -3957,8 +3972,6 @@
       if(current){
         if(currentUtter)try{window.speechSynthesis.resume();}catch{cancelSpeak();}
         for(const a of voices)if(a.paused&&!a.ended)a.play().catch(()=>{});
-        if(seg?.scene.music&&!currentBgm)startBgm(seg.scene.music);
-        else if(currentBgm&&seg?.scene.music===currentBgm&&bgmAudio?.paused)bgmAudio.play().catch(()=>{});
       }
       onSegment(seg);
     }

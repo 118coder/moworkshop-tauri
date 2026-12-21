@@ -333,7 +333,7 @@
     const tag = m[1].trim();
     if (!['at', showText('定时', lang), '定时'].includes(tag)) return null;
     const tokens = S.splitTop(m[2] || '', ',，').filter((t) => t.trim() !== '');
-    let start = null, hold = null, track = null;
+    const parts = [];
     for (const tok of tokens) {
       const eq = S.splitEq(tok);
       if (!eq) return null;
@@ -341,19 +341,18 @@
       if (S.isTimeKey(k)) {
         const t = S.parseTuple(v);
         if (!t || t.length !== 2) return null;
-        start = Number(t[0]); hold = Number(t[1]) - Number(t[0]);
-        if (!(hold > 0)) hold = null;
+        const a = Number(t[0]), b = Number(t[1]);
+        if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return null;
+        parts.push(showText('时间', lang) + '=(' + a + ',' + b + ')');
       } else if (k === 'duration' || labelIs('时长', k, lang) || labelIs('持续帧数', k, lang)) {
-        if (!Number.isFinite(Number(v))) return null;
-        hold = Number(v);
+        if (v !== '' && !Number.isFinite(Number(v))) return null;
+        parts.push(showText('时长', lang) + '=' + v);
       } else if (k === 'track' || labelIs('轨道', k, lang)) {
-        track = v;
+        if (v !== '' && !Number.isFinite(Number(v))) return null;
+        parts.push(showText('轨道', lang) + '=' + v);
       } else return null;
     }
-    const parts = [];
-    if (start != null) parts.push(showText('时间', lang) + '=(' + start + ',' + (start + (hold || 0)) + ')');
-    else if (hold != null) parts.push(showText('时长', lang) + '=' + hold);
-    if (track != null) parts.push(showText('轨道', lang) + '=' + track);
+    if (!parts.length) return null;
     return '<' + showText('定时', lang) + '>:' + parts.join(',');
   }
   function atInternal(s, lang) {
@@ -364,7 +363,7 @@
     const tag = m[1].trim();
     if (!['at', showText('定时', lang), '定时'].includes(tag)) return null;
     const tokens = S.splitTop(m[2] || '', ',，').filter((t) => t.trim() !== '');
-    let start = null, hold = null, track = null;
+    const parts = [];
     for (const tok of tokens) {
       const eq = S.splitEq(tok);
       if (!eq) return null;
@@ -372,21 +371,17 @@
       if (S.isTimeKey(k)) {
         const t = S.parseTuple(v);
         if (!t || t.length !== 2) return null;
-        start = Number(t[0]); const e = Number(t[1]);
-        if (!Number.isFinite(start) || !Number.isFinite(e) || e < start) return null;
-        hold = e > start ? e - start : null;
-      } else if (labelIs('时长', k, lang) || labelIs('持续帧数', k, lang)) {
-        if (!Number.isFinite(Number(v))) return null;
-        hold = Number(v);
-      } else if (labelIs('轨道', k, lang)) {
-        if (!Number.isFinite(Number(v))) return null;
-        track = v;
+        const a = Number(t[0]), b = Number(t[1]);
+        if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return null;
+        parts.push('time=(' + a + ',' + b + ')');
+      } else if (k === 'duration' || labelIs('时长', k, lang) || labelIs('持续帧数', k, lang)) {
+        if (v === '' || !Number.isFinite(Number(v))) return null;
+        parts.push('duration=' + v);
+      } else if (k === 'track' || labelIs('轨道', k, lang)) {
+        if (v === '' || !Number.isFinite(Number(v))) return null;
+        parts.push('track=' + v);
       } else return null;
     }
-    const parts = [];
-    if (start != null) parts.push('time=(' + start + ',' + (start + (hold || 0)) + ')');
-    else if (hold != null) parts.push('duration=' + hold);
-    if (track != null) parts.push('track=' + track);
     if (!parts.length) return null;
     return '<at>:' + parts.join(',');
   }

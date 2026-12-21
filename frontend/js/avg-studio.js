@@ -142,7 +142,7 @@
   let mirrorRAF = 0, renderRAF = 0, paintedBlocks=[];
   let avgLogs = [];
   let built = false, cardView=null, revealBlock=false;
-  let followLineNo = 0, pendingFollow = 0, previewRange = null;
+  let followLineNo = 0, pendingFollow = 0, previewRange = null, avgProgressLine = 0;
   // 「定位剧本位置」在 AVG 源码视图里高亮的整句；剧本一改就作废
   let locateMark = null, locateDoc = null;
   function locateHit(line) {
@@ -439,6 +439,30 @@
     const target = list.scrollTop + (b.top - a.top) - Math.max(0, (a.height - b.height) * 0.32);
     list.scrollTop = Math.max(0, Math.min(list.scrollHeight - list.clientHeight, target));
   }
+  /** AVG 源码视图当前播放行底部的细进度条（播放/定位时同步，只改 DOM 不改数据）。 */
+  function paintAvgProgress() {
+    const list = blocksEl && $('.avg-block-list', blocksEl);
+    if (!list) return;
+    let seg = null;
+    if (A.view === 'text' && S.playing && followEnabled() && !A.debug && !A.perfFullscreen) {
+      const t = Number(S.time) || 0;
+      const hit = MW.segAt ? MW.segAt(t) : null;
+      seg = hit && hit.frames > 0 && t >= hit.start && t < hit.start + hit.frames ? hit : null;
+    }
+    const line = seg ? seg.line : 0;
+    if (line !== avgProgressLine) avgProgressLine = line;
+    let bar = null;
+    if (line) {
+      const row = list.querySelector(`.avg-blk-text[data-line="${line}"]`);
+      bar = row && row.querySelector('.blk-progress');
+    }
+    for (const el of list.querySelectorAll('.blk-progress')) el.hidden = el !== bar;
+    if (bar && seg) {
+      const pct = clamp((Number(S.time) - seg.start) / Math.max(1, seg.frames), 0, 1) * 100;
+      const fill = bar.firstElementChild;
+      if (fill) fill.style.width = pct.toFixed(2) + '%';
+    }
+  }
   function followPlayback(line) {
     line = Number(line) || 0;
     if (!line || !avgFollowReady()) return;
@@ -605,6 +629,7 @@
     syncAvgFollowBtn();
     syncPreviewPlayBtn();
     paintAvgFollow();
+    paintAvgProgress();
   }
 
   /* ---------------- 中栏：卡片四视图 ---------------- */
@@ -624,6 +649,7 @@
         return `<div class="avg-blk-text ${sel ? 'selected' : ''}${locateHit(b.line) ? ' locate' : ''}" data-blk="${esc(b.id)}" data-line="${b.line}" tabindex="0" role="option" aria-selected="${sel}">
           <span class="bt-kind">${esc(KIND_LABEL[b.kind] || b.kind)}</span>
           <input class="bt-input bt-raw" data-avg-raw="${b.line}" value="${esc(MW.CommandZh.show(b.raw))}" aria-label="第 ${b.line} 行剧本源码" title="第 ${b.line} 行剧本源码：回车或失焦写回剧本" spellcheck="false" ${A.debug ? 'readonly' : ''}>
+          <div class="blk-progress" hidden><i></i></div>
         </div>`;
       }
       const header = MW.ScriptCard.headerHTML(b.model || b, {
@@ -1607,6 +1633,7 @@
     MW.on('tick', () => {
       if (S.mode !== 'avg') return;
       A.preview.frame = S.time; updatePreviewTime();
+      paintAvgProgress();
       // 试播只播当前选择的本段：到本段末尾自动停在该段最后一帧。
       if (S.playing && A.preview.playing && previewRange && !A.debug && !A.perfFullscreen && S.time >= previewRange.to) {
         S.time = clamp(Math.max(previewRange.from, previewRange.to - 1), 0, Math.max(0, (S.tl?.totalFrames || 1) - 1));
@@ -1630,7 +1657,7 @@
       followPlayback(seg.line);
     });
     MW.on('playing', () => {
-      syncAvgFollowBtn(); syncPreviewPlayBtn();
+      syncAvgFollowBtn(); syncPreviewPlayBtn(); paintAvgProgress();
       if (S.mode === 'avg' && S.playing && !A.debug && !A.perfFullscreen) {
         if (!A.preview.playing) {
           A.preview.playing = true;
@@ -1650,7 +1677,7 @@
       }
     });
     MW.on('follow-play', () => {
-      syncAvgFollowBtn();
+      syncAvgFollowBtn(); paintAvgProgress();
       if (S.mode !== 'avg') return;
       if (avgFollowReady()) {
         const line = MW.FollowPlay?.line() || 0;

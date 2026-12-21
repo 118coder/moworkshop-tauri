@@ -64,6 +64,7 @@ fn apply_dice(build: &mut moworkshop_kernel::Build, mode: &str, edge: f64) {
 mod preview;
 mod package;
 mod infra;
+mod logging;
 
 #[derive(Clone)]
 struct RgpjState {
@@ -120,6 +121,18 @@ pub fn run_on(listener: TcpListener, frontend: PathBuf, projects: PathBuf, open:
         rgpj: Mutex::new(None),
         started: Instant::now(),
     });
+    logging::log_event(
+        &app,
+        "INFO",
+        "server",
+        format!(
+            "服务启动 v{} · 端口 {} · 工程目录 {} · 前端 {}",
+            APP_VERSION,
+            port,
+            app.projects.display(),
+            app.frontend.display()
+        ),
+    );
     if let Some(p) = open {
         match import_and_register(&app, &p, None) {
             Ok(state) => println!(
@@ -149,7 +162,10 @@ pub fn run_on(listener: TcpListener, frontend: PathBuf, projects: PathBuf, open:
 }
 
 fn import_and_register(app: &App, path: &Path, episode: Option<&str>) -> Result<RgpjState, String> {
-    let text = fs::read_to_string(path).map_err(|e| format!("读不到工程文件：{}", e))?;
+    let bytes = fs::read(path).map_err(|e| format!("读不到工程文件：{}", e))?;
+    let text = String::from_utf8(bytes).map_err(|_| {
+        "工程文件不是有效的 UTF-8 文本（回声工坊 .rgpj 应为 JSON 文本）".to_string()
+    })?;
     let imported = rgpj::import_rgpj(&text, &path.to_string_lossy(), episode)?;
     if episode.is_some_and(|v| v != imported.episode) {
         return Err("剧集不存在，请重新读取剧集".into());
@@ -205,6 +221,421 @@ fn import_and_register(app: &App, path: &Path, episode: Option<&str>) -> Result<
         *guard = Some(state.clone());
     }
     Ok(state)
+}
+
+fn add_asset_root(app: &App, path: &Path) {
+    if let Ok(mut guard) = app.asset_roots.lock() {
+        let c = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        if !guard.iter().any(|x| x == &c) {
+            guard.push(c);
+        }
+    }
+}
+
+/// 把媒体与引用里出现的绝对路径父目录加入本次工程可读白名单。
+fn add_doc_asset_roots(app: &App, doc: &ProjectDoc) {
+    let mut roots = Vec::new();
+    let mut push_parent = |raw: &str| {
+        let clean_p = clean_user_path(raw);
+        let p = Path::new(&clean_p);
+        if p.is_absolute() {
+            if let Some(parent) = p.parent().filter(|d| d.parent().is_some()) {
+                let buf = parent.to_path_buf();
+                if !roots.contains(&buf) {
+                    roots.push(buf);
+                }
+            }
+        }
+    };
+    if let Ok(media) = moworkshop_kernel::media::parse_media_def(&doc.media) {
+        for m in media {
+            if let Some(fp) = m.s("filepath").or_else(|| m.s("image")) {
+                push_parent(fp);
+            }
+        }
+    }
+    for link in media_links::collect(doc) {
+        push_parent(&link.value);
+    }
+    if let Ok(mut guard) = app.asset_roots.lock() {
+        for r in roots {
+            let c = fs::canonicalize(&r).unwrap_or(r);
+            if !guard.iter().any(|x| x == &c) {
+                guard.push(c);
+            }
+        }
+    }
+}
+
+fn register_active_doc(app: &App, doc: &ProjectDoc, root: &Path) {
+    relink::register(app, doc);
+    let canon = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    if let Ok(mut guard) = app.current_root.lock() {
+        *guard = Some(canon.clone());
+    }
+    add_asset_root(app, &canon);
+    if let Ok(mut guard) = app.last.lock() {
+        *guard = Some(doc.clone());
+    }
+    if let Ok(mut guard) = app.rgpj.lock() {
+        *guard = None;
+    }
+}
+
+fn project_kind_name(bytes: &[u8], filename: &str) -> &'static str {
+    if bytes.starts_with(EMPROJECT_MAGIC) {
+        return "emprojects";
+    }
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        let t = text.trim_start_matches('\u{feff}').trim_start();
+        if t.starts_with('{') {
+            if let Ok(v) = serde_json::from_str::<Value>(t) {
+                let looks_em = v.get("format").and_then(Value::as_str) == Some("emprojects");
+                if looks_em {
+                    return "emprojects";
+                }
+                if v.get("logfile").is_some() || v.get("config").is_some() {
+                    return "rgpj";
+                }
+            }
+        }
+    }
+    let lower = filename.to_ascii_lowercase();
+    if lower.ends_with(".emprojects") {
+        "emprojects"
+    } else if lower.ends_with(".rgpj") {
+        "rgpj"
+    } else {
+        "unknown"
+    }
+}
+
+fn project_file_stem(filename: &str) -> String {
+    let cleaned = clean_user_path(filename);
+    Path::new(&cleaned)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+fn pick_bundle_episode(bundle: &ProjectBundle, want: Option<&str>) -> Result<String, String> {
+    if let Some(w) = want.map(str::trim).filter(|s| !s.is_empty()) {
+        if bundle.docs.contains_key(w) || bundle.episodes.iter().any(|e| e == w) {
+            return Ok(w.to_string());
+        }
+        return Err(format!("剧集不存在：{w}"));
+    }
+    if !bundle.episode.trim().is_empty() {
+        return Ok(bundle.episode.clone());
+    }
+    Ok(bundle
+        .episodes
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "当前剧本".to_string()))
+}
+
+fn bundle_episode_list(bundle: &ProjectBundle, chosen: &str) -> (String, Vec<String>) {
+    let ep = if chosen.trim().is_empty() {
+        if !bundle.episode.trim().is_empty() {
+            bundle.episode.clone()
+        } else if let Some(first) = bundle.episodes.first() {
+            first.clone()
+        } else {
+            "当前剧本".to_string()
+        }
+    } else {
+        chosen.to_string()
+    };
+    let mut eps = if bundle.episodes.is_empty() {
+        vec![ep.clone()]
+    } else {
+        bundle.episodes.clone()
+    };
+    if !eps.iter().any(|x| x == &ep) {
+        eps.push(ep.clone());
+    }
+    (ep, eps)
+}
+
+fn write_local_project_bytes(
+    app: &App,
+    hint: &str,
+    title: &str,
+    bytes: &[u8],
+) -> Result<String, String> {
+    let stem = safe_name(hint);
+    let raw = if hint.trim().is_empty() || stem == "未命名工程" {
+        let t = safe_name(title);
+        if t == "未命名工程" {
+            "拖入工程".to_string()
+        } else {
+            t
+        }
+    } else {
+        stem
+    };
+    for n in 0..100u32 {
+        let cand = if n == 0 {
+            raw.clone()
+        } else {
+            format!("{}-{}", raw, n + 1)
+        };
+        let path = emproject_path(&app.projects, &cand);
+        if !path.exists() {
+            write_emproject_atomic(&app.projects, &cand, bytes)?;
+            return Ok(cand);
+        }
+        if let Ok(existing) = fs::read(&path) {
+            if existing == bytes {
+                return Ok(cand);
+            }
+        }
+    }
+    Err("无法为工程创建本地副本：同名工程过多".into())
+}
+
+/// 把外部 `.emprojects` 复制到本机 projects 目录；有原目录时顺带把相对素材重链成绝对路径。
+fn save_bundle_copy(
+    app: &App,
+    hint: &str,
+    title: &str,
+    bytes: &[u8],
+    base_dir: Option<&Path>,
+) -> Result<String, String> {
+    let mut out = bytes.to_vec();
+    if let Some(base) = base_dir.filter(|p| !p.as_os_str().is_empty()) {
+        let text = decode_emproject_container(bytes)?;
+        let mut bundle = parse_project_bundle(&text)?;
+        add_asset_root(app, base);
+        if !bundle.docs.is_empty() {
+            let mut docs = std::collections::BTreeMap::new();
+            for (name, d) in &bundle.docs {
+                let next = relink::linked_copy_at(app, d, Some(base)).unwrap_or_else(|_| d.clone());
+                add_doc_asset_roots(app, &next);
+                docs.insert(name.clone(), next);
+            }
+            let cur_ep = bundle.episode.clone();
+            if let Some(d) = docs.get(&cur_ep) {
+                bundle.doc = d.clone();
+            }
+            bundle.docs = docs;
+            out = emproject_bundle_bytes(
+                &bundle.doc,
+                &bundle.episode,
+                &bundle.episodes,
+                &bundle.docs,
+            )?;
+        } else {
+            let next = relink::linked_copy_at(app, &bundle.doc, Some(base))
+                .unwrap_or_else(|_| bundle.doc.clone());
+            bundle.doc = next;
+            out = emproject_bytes(&bundle.doc)?;
+        }
+    }
+    write_local_project_bytes(app, hint, title, &out)
+}
+
+fn build_bundle_response(
+    name: &str,
+    source_path: &Path,
+    bundle: &ProjectBundle,
+    kind: &str,
+) -> Value {
+    let b = kernel_build(&bundle.doc);
+    json!({
+        "ok": true,
+        "kind": kind,
+        "doc": bundle.doc,
+        "summary": kernel_summary(&b),
+        "diagnostics": b.diagnostics,
+        "name": name,
+        "mediaSource": source_path.to_string_lossy(),
+        "episode": bundle.episode,
+        "episodes": bundle.episodes,
+        "bundle": true,
+        "sourcePath": source_path.to_string_lossy(),
+    })
+}
+
+fn open_local_bundle_response(
+    app: &App,
+    local_name: &str,
+    episode: Option<&str>,
+    kind: &str,
+) -> Result<Value, String> {
+    let mut bundle = load_project_bundle(&app.projects, local_name, episode)?;
+    let (ep_out, eps_out) = bundle_episode_list(&bundle, &bundle.episode);
+    bundle.episode = ep_out;
+    bundle.episodes = eps_out;
+    let (root, source) = project_source_path(&app.projects, local_name);
+    for d in bundle.docs.values() {
+        add_doc_asset_roots(app, d);
+        relink::register(app, d);
+    }
+    add_doc_asset_roots(app, &bundle.doc);
+    register_active_doc(app, &bundle.doc, &root);
+    Ok(build_bundle_response(local_name, &source, &bundle, kind))
+}
+
+fn open_emproject_path(
+    app: &App,
+    path: &Path,
+    episode: Option<&str>,
+) -> Result<Value, String> {
+    let bytes = fs::read(path).map_err(|e| format!("读不到工程文件：{e}"))?;
+    let text = decode_emproject_container(&bytes)?;
+    let bundle = parse_project_bundle(&text)?;
+    let _ = pick_bundle_episode(&bundle, episode)?;
+    let stem = project_file_stem(&path.to_string_lossy());
+    let title = bundle.doc.meta.name.clone();
+    let proj_dir = canonical(&app.projects).unwrap_or_else(|| app.projects.clone());
+    let direct = path.parent().and_then(canonical).as_deref() == Some(proj_dir.as_path())
+        && canonical(&emproject_path(&app.projects, &stem)).as_deref() == canonical(path).as_deref();
+    let local_name = if direct {
+        safe_name(&stem)
+    } else {
+        let base_dir = path.parent().filter(|p| !p.as_os_str().is_empty());
+        save_bundle_copy(app, &stem, &title, &bytes, base_dir)?
+    };
+    open_local_bundle_response(app, &local_name, episode, "emprojects")
+}
+
+fn inspect_project_path(path: &Path, episode: Option<&str>) -> Result<Value, String> {
+    let bytes = fs::read(path).map_err(|e| format!("读不到工程文件：{e}"))?;
+    let kind = project_kind_name(&bytes, &path.to_string_lossy());
+    match kind {
+        "emprojects" => {
+            let text = decode_emproject_container(&bytes)?;
+            let bundle = parse_project_bundle(&text)?;
+            let picked = pick_bundle_episode(&bundle, episode)?;
+            let (ep, eps) = bundle_episode_list(&bundle, &picked);
+            Ok(json!({
+                "ok": true, "kind": "emprojects", "title": bundle.doc.meta.name,
+                "episodes": eps, "episode": ep,
+                "sourcePath": path.to_string_lossy(),
+            }))
+        }
+        "rgpj" => {
+            let text = String::from_utf8(bytes)
+                .map_err(|_| "工程文件不是有效的 UTF-8 文本（.rgpj 应为 JSON 文本）".to_string())?;
+            let r = rgpj::import_rgpj(&text, &path.to_string_lossy(), episode)?;
+            Ok(json!({
+                "ok": true, "kind": "rgpj", "title": r.doc.meta.name,
+                "episodes": r.episodes, "episode": r.episode, "sourcePath": r.source_path,
+            }))
+        }
+        _ => Err("无法识别工程文件：只支持摸工坊 .emprojects 与回声工坊 .rgpj".into()),
+    }
+}
+
+fn open_project_path(app: &App, path: &Path, episode: Option<&str>) -> Result<Value, String> {
+    let bytes = fs::read(path).map_err(|e| format!("读不到工程文件：{e}"))?;
+    let kind = project_kind_name(&bytes, &path.to_string_lossy());
+    match kind {
+        "emprojects" => open_emproject_path(app, path, episode),
+        "rgpj" => {
+            let state = import_and_register(app, path, episode)?;
+            let doc = app
+                .last
+                .lock()
+                .ok()
+                .and_then(|g| g.clone())
+                .unwrap_or_default();
+            let b = kernel_build(&doc);
+            Ok(json!({
+                "ok": true, "kind": "rgpj", "doc": doc, "summary": kernel_summary(&b),
+                "diagnostics": b.diagnostics, "episodes": state.episodes,
+                "episode": state.episode, "sourcePath": state.source_path,
+                "title": doc.meta.name,
+            }))
+        }
+        _ => Err("无法识别工程文件：只支持摸工坊 .emprojects 与回声工坊 .rgpj".into()),
+    }
+}
+
+/// 拖拽打开：直接把浏览器/WebView 读到的文件字节交给本机服务识别并载入。
+fn open_project_bytes(
+    app: &App,
+    filename: &str,
+    bytes: &[u8],
+    episode: Option<&str>,
+    inspect_only: bool,
+) -> Result<Value, String> {
+    let kind = project_kind_name(bytes, filename);
+    if kind == "unknown" {
+        return Err("无法识别工程文件：只支持摸工坊 .emprojects 与回声工坊 .rgpj".into());
+    }
+    let stem = project_file_stem(filename);
+    if inspect_only {
+        return match kind {
+            "emprojects" => {
+                let text = decode_emproject_container(bytes)?;
+                let bundle = parse_project_bundle(&text)?;
+                let picked = pick_bundle_episode(&bundle, episode)?;
+                let (ep, eps) = bundle_episode_list(&bundle, &picked);
+                Ok(json!({
+                    "ok": true, "kind": "emprojects", "title": bundle.doc.meta.name,
+                    "episodes": eps, "episode": ep, "filename": filename,
+                }))
+            }
+            _ => {
+                let text = String::from_utf8(bytes.to_vec())
+                    .map_err(|_| "工程文件不是有效的 UTF-8 文本（.rgpj 应为 JSON 文本）".to_string())?;
+                let r = rgpj::import_rgpj(&text, filename, episode)?;
+                Ok(json!({
+                    "ok": true, "kind": "rgpj", "title": r.doc.meta.name,
+                    "episodes": r.episodes, "episode": r.episode, "filename": filename,
+                }))
+            }
+        };
+    }
+    if kind == "emprojects" {
+        let text = decode_emproject_container(bytes)?;
+        let bundle = parse_project_bundle(&text)?;
+        let _ = pick_bundle_episode(&bundle, episode)?;
+        let title = bundle.doc.meta.name.clone();
+        let local_name = write_local_project_bytes(app, &stem, &title, bytes)?;
+        return open_local_bundle_response(app, &local_name, episode, "emprojects");
+    }
+    let text = String::from_utf8(bytes.to_vec())
+        .map_err(|_| "工程文件不是有效的 UTF-8 文本（.rgpj 应为 JSON 文本）".to_string())?;
+    let imported = rgpj::import_rgpj(&text, filename, None)?;
+    let episodes = imported.episodes.clone();
+    let current_ep = if let Some(w) = episode.map(str::trim).filter(|s| !s.is_empty()) {
+        if episodes.iter().any(|e| e == w) {
+            w.to_string()
+        } else {
+            return Err(format!("剧集不存在：{w}"));
+        }
+    } else if !imported.episode.is_empty() {
+        imported.episode.clone()
+    } else {
+        episodes.first().cloned().unwrap_or_else(|| "剧本".to_string())
+    };
+    let mut docs = std::collections::BTreeMap::new();
+    for name in &episodes {
+        let doc = rgpj::import_rgpj(&text, filename, Some(name))
+            .map(|r| r.doc)
+            .unwrap_or_else(|_| imported.doc.clone());
+        docs.insert(name.clone(), doc);
+    }
+    let doc = docs.get(&current_ep).cloned().unwrap_or_else(|| imported.doc.clone());
+    let out_eps: Vec<String> = if episodes.is_empty() {
+        vec![current_ep.clone()]
+    } else {
+        episodes
+    };
+    let out_docs = if docs.is_empty() {
+        std::collections::BTreeMap::from([(current_ep.clone(), doc.clone())])
+    } else {
+        docs
+    };
+    let bytes = emproject_bundle_bytes(&doc, &current_ep, &out_eps, &out_docs)?;
+    let local_name = write_local_project_bytes(app, &stem, &doc.meta.name, &bytes)?;
+    open_local_bundle_response(app, &local_name, Some(&current_ep), "rgpj")
 }
 
 fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()> {
@@ -315,7 +746,7 @@ fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()> {
                 json!({"ok":false,"error":{"code":"E_ORIGIN","message":"请从本机工作台发起操作"}}),
             );
         }
-        route_get(&raw_path, &app)
+        route_get_logged(&raw_path, &app)
     } else if method == "POST" {
         let v: Value = match serde_json::from_slice(&raw_body) {
             Ok(v) => v,
@@ -582,26 +1013,92 @@ fn json_err(status: u16, code: &str, msg: impl Into<String>) -> (u16, &'static s
     )
 }
 
+fn api_error_detail(body: &[u8]) -> String {
+    serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|v| {
+            let err = &v["error"];
+            let code = err["code"].as_str().unwrap_or("");
+            let msg = err["message"]
+                .as_str()
+                .or_else(|| v["message"].as_str())
+                .unwrap_or("");
+            if code.is_empty() && msg.is_empty() {
+                None
+            } else {
+                Some(format!(" · {code}: {msg}"))
+            }
+        })
+        .unwrap_or_default()
+        .chars()
+        .take(600)
+        .collect()
+}
+
 fn route_get(raw_path: &str, app: &App) -> (u16, &'static str, Vec<u8>) {
     infra::http::get::route_get(raw_path, app)
+}
+
+fn route_get_logged(raw_path: &str, app: &App) -> (u16, &'static str, Vec<u8>) {
+    let t0 = Instant::now();
+    let res = route_get(raw_path, app);
+    let path = raw_path.split('?').next().unwrap_or(raw_path);
+    if path.starts_with("/api/") && !path.starts_with("/api/asset") && res.0 >= 400 {
+        logging::log_event(
+            app,
+            if res.0 >= 500 { "ERROR" } else { "WARN" },
+            "api",
+            format!(
+                "GET {} -> HTTP {}（{}ms）{}",
+                path,
+                res.0,
+                t0.elapsed().as_millis(),
+                api_error_detail(&res.2)
+            ),
+        );
+    }
+    res
 }
 
 fn route_post(raw_path: &str, req: Value, app: &App) -> (u16, &'static str, Vec<u8>) {
     let t0 = Instant::now();
     let path = raw_path.split('?').next().unwrap_or(raw_path);
-    if infra::http::routes_core::owns(path) {
-        return infra::http::routes_core::handle(path, &req, app, t0);
+    let res = if infra::http::routes_core::owns(path) {
+        infra::http::routes_core::handle(path, &req, app, t0)
+    } else if infra::http::routes_workshop::owns(path) {
+        infra::http::routes_workshop::handle(path, &req, app)
+    } else if infra::http::routes_perf::owns(path) {
+        infra::http::routes_perf::handle(path, &req, app)
+    } else if infra::http::routes_ai::owns(path) {
+        infra::http::routes_ai::handle(path, &req, app)
+    } else if infra::http::routes_logs::owns(path) {
+        infra::http::routes_logs::handle(path, &req, app)
+    } else {
+        json_err(404, "E_API_404", "未知接口")
+    };
+    let ms = t0.elapsed().as_millis();
+    if res.0 >= 400 {
+        logging::log_event(
+            app,
+            if res.0 >= 500 { "ERROR" } else { "WARN" },
+            "api",
+            format!(
+                "POST {} -> HTTP {}（{}ms）{}",
+                path,
+                res.0,
+                ms,
+                api_error_detail(&res.2)
+            ),
+        );
+    } else if ms >= 5000 && !path.starts_with("/api/logs") {
+        logging::log_event(
+            app,
+            "WARN",
+            "api",
+            format!("POST {} 耗时 {}ms", path, ms),
+        );
     }
-    if infra::http::routes_workshop::owns(path) {
-        return infra::http::routes_workshop::handle(path, &req, app);
-    }
-    if infra::http::routes_perf::owns(path) {
-        return infra::http::routes_perf::handle(path, &req, app);
-    }
-    if infra::http::routes_ai::owns(path) {
-        return infra::http::routes_ai::handle(path, &req, app);
-    }
-    json_err(404, "E_API_404", "未知接口")
+    res
 }
 
 /// 官方 MediaObj.cmap 里的内置色名，不是磁盘文件，检查时视为可用。
@@ -685,7 +1182,7 @@ pub(crate) fn clean_user_path(raw: &str) -> String {
         .to_string()
 }
 
-/// 解析用户传入的 `.rgpj` 路径；若指向包含唯一 `.rgpj` 的文件夹则自动定位该工程文件。
+/// 解析用户传入的工程文件路径（`.rgpj` 或 `.emprojects`）；指向文件夹时自动定位其中唯一的工程文件。
 fn resolve_rgpj_path(raw: &str) -> Result<Option<PathBuf>, String> {
     let cleaned = clean_user_path(raw);
     if cleaned.is_empty() {
@@ -698,19 +1195,23 @@ fn resolve_rgpj_path(raw: &str) -> Result<Option<PathBuf>, String> {
             for ent in rd.flatten() {
                 let p = ent.path();
                 if p.is_file()
-                    && p.extension()
-                        .and_then(|e| e.to_str())
-                        .is_some_and(|e| e.eq_ignore_ascii_case("rgpj"))
+                    && p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                        e.eq_ignore_ascii_case("rgpj") || e.eq_ignore_ascii_case("emprojects")
+                    })
                 {
                     found.push(p);
                 }
             }
         }
+        found.sort();
         return match found.len() {
             1 => Ok(found.into_iter().next()),
-            0 => Err(format!("文件夹里未找到 .rgpj 工程文件：{}", path.display())),
+            0 => Err(format!(
+                "文件夹里未找到 .rgpj 或 .emprojects 工程文件：{}",
+                path.display()
+            )),
             n => Err(format!(
-                "该文件夹里有 {n} 个 .rgpj 文件，请选择具体的 .rgpj 工程文件"
+                "该文件夹里有 {n} 个工程文件（.rgpj / .emprojects），请选择具体的工程文件"
             )),
         };
     }
@@ -1245,19 +1746,37 @@ fn is_video_file(path: &Path) -> bool {
     )
 }
 
-/// 离线出片生成的成片/黑白蒙版文件（`成片-<12位任务号>.mp4`、`黑白蒙版-<12位任务号>.mp4`，
-/// 可带 `.alpha`），属于导出产物，不算用户素材，媒体视频页不再列出。
+fn has_export_stamp(stem: &str) -> bool {
+    let b = stem.as_bytes();
+    let mut i = 0usize;
+    while i + 16 <= b.len() {
+        if b[i] == b'-'
+            && b[i + 9] == b'-'
+            && b[i + 1..i + 9].iter().all(|c| c.is_ascii_digit())
+            && b[i + 10..i + 16].iter().all(|c| c.is_ascii_digit())
+        {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// 离线出片生成的成片/黑白蒙版/Alpha/字幕，属于导出产物，不算用户素材，媒体视频页不再列出。
+/// 兼容旧命名 `成片-<12位任务号>.mp4` / `黑白蒙版-<12位任务号>.mp4`，以及新命名
+/// `项目名-剧本名-YYYYMMDD-HHMMSS(.alpha|-黑白蒙版)?.mp4`。
 fn is_exported_video_name(name: &str) -> bool {
     let lower = name.trim().to_ascii_lowercase();
     let Some(stem) = lower.strip_suffix(".mp4") else {
         return false;
     };
     let stem = stem.strip_suffix(".alpha").unwrap_or(stem);
-    ["成片-", "黑白蒙版-"].iter().any(|prefix| {
+    let old = ["成片-", "黑白蒙版-"].iter().any(|prefix| {
         stem.strip_prefix(prefix).is_some_and(|id| {
             id.len() == 12 && id.bytes().all(|b| b.is_ascii_hexdigit())
         })
-    })
+    });
+    old || has_export_stamp(stem)
 }
 
 /// 工程目录里能直接用的视频文件（往下一两层找），给演出台和专业模式的「选视频」列出来。

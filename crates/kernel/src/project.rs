@@ -71,6 +71,7 @@ pub fn remap_overrides(old: &str, new: &str, overrides: &Overrides) -> Overrides
         global: overrides.global.clone(),
         line_conflicts: overrides.line_conflicts.clone(),
         lines: BTreeMap::new(),
+        markers: overrides.markers.clone(),
     };
     for (oi, ni) in pairs {
         if let Some(v) = overrides.lines.get(&(oi + 1).to_string()) {

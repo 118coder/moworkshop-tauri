@@ -11,12 +11,26 @@
 
 html, body {
   height: 100%;
+  overscroll-behavior: none;
 }
 
 body {
   margin: 0;
   overflow: hidden;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
+
+img:not([draggable="true"]), svg, a:not([draggable="true"]) {
+  -webkit-user-drag: none;
+}
+
+input, textarea, [contenteditable="true"], [contenteditable=""], pre, code,
+.selectable, .mcp-res, #taskOutput, #expLog, .error-banner {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 button {

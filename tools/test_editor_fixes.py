@@ -359,12 +359,80 @@ def test_bgm_fade_effect(page):
           return res;
         }""")
         assert env['in0'] is not None and abs(env['in0']) < 0.02, env
-        assert abs(env['inMid'] - 0.45) < 0.08, env
-        assert abs(env['inAfter'] - 0.9) < 0.04, env
-        assert env['outStart'] > 0.8 and abs(env['outMid'] - 0.45) < 0.08 and env['outEnd'] < 0.06, env
+        # 示例曲「音乐_雪夜」媒体定义 volume=0.5（50%），淡入淡出包络再乘这条默认音量。
+        assert abs(env['inMid'] - 0.225) < 0.05, env
+        assert abs(env['inAfter'] - 0.45) < 0.03, env
+        assert env['outStart'] > 0.4 and abs(env['outMid'] - 0.225) < 0.05 and env['outEnd'] < 0.03, env
     finally:
         ev("()=>{if(window.__origAudio){window.Audio=window.__origAudio;delete window.__origAudio;}delete window.__bgmAudios;}")
     print('PASS 背景音乐淡入淡出：语法/中文映射/时间轴 cue/实时音量包络', flush=True)
+
+
+def test_bgm_global_crossfade_preview(page):
+    """背景音乐全局淡入淡出：存在 fx.bgm.fade 时，音乐1→音乐2自动交叉淡化，旧曲尾巴与新曲同时可听，不硬切。"""
+    ev = page.evaluate
+    rgl = '\n'.join([
+        '<BGM>:音乐_雪夜',
+        '<fx:fx.bgm.fade>:time=(0,30),mode=in',
+        '[柳在宽]:第一段测试。',
+        '<BGM>:音乐_弦乐',
+        '[柳在宽]:第二段测试。',
+        '<wait>:30',
+    ])
+    fresh(page, rgl=rgl)
+    ev("async()=>{await MW.setMode('pro');await MW.compileNow();}")
+    idle(page)
+    data = ev("""()=>{
+      const S=MW.S, Sound=MW.Sound, tl=S.tl, D=MW.StageDomain;
+      if(!window.__origAudio)window.__origAudio=window.Audio;
+      window.__bgmAudios=[];
+      window.Audio=function(src){const a=new window.__origAudio(src);a.__src=String(src||'');window.__bgmAudios.push(a);return a;};
+      window.Audio.prototype=window.__origAudio.prototype;
+      const bgm=(tl.audio||[]).filter(a=>a.kind==='bgm');
+      const F=bgm[1]&&bgm[1].frame;
+      const plan=D.bgmPlan(tl.cues,D.bgmRunsFromTimeline(tl));
+      const was={sound:S.sound,playing:S.playing,time:S.time,volume:S.volume};
+      S.volume=1;S.sound=true;S.playing=true;
+      const snap=(frame)=>{
+        S.time=frame; Sound.onSegment(MW.segAt(Math.min(frame,tl.totalFrames-1)));
+        return window.__bgmAudios.map(a=>({vol:Number(a.volume),paused:a.paused,t:Number(a.currentTime)}));
+      };
+      const res={F,
+        plan:plan.tracks.map(t=>({name:t.name,aS:t.audioStart,aE:t.audioEnd,fi:t.fadeIn,fo:t.fadeOut})),
+        baseOld:.9*(MW.mediaVolumeGain?MW.mediaVolumeGain('音乐_雪夜'):1),
+        baseNew:.9*(MW.mediaVolumeGain?MW.mediaVolumeGain('音乐_弦乐'):1),
+        before:snap(Math.max(0,F-2)), mid:snap(F+15), after:snap(F+32)};
+      S.playing=was.playing;S.sound=was.sound;S.volume=was.volume;S.time=was.time;
+      Sound.stopBgm();Sound.restart();
+      window.Audio=window.__origAudio;delete window.__origAudio;delete window.__bgmAudios;
+      return res;
+    }""")
+    try:
+        assert data['F'] and isinstance(data['F'], int) and data['F'] > 0, data
+        plan = data['plan']
+        assert len(plan) == 2, plan
+        # 全局指令存在时：切点处旧曲自动延长淡出、新曲从切点淡入，窗口对齐切点。
+        old, new = plan[0], plan[1]
+        assert old['fo'] and old['fo']['start'] == data['F'] and old['fo']['end'] == data['F'] + 30, plan
+        assert new['fi'] and new['fi']['start'] == data['F'] and new['fi']['end'] == data['F'] + 30, plan
+        # 切点前：只有旧曲、满音量。
+        b = data['before']
+        assert len(b) == 1 and abs(b[0]['vol'] - data['baseOld']) < 0.01, (b, data['baseOld'])
+        # 切点中段：两首曲子同时在播，音量都接近各自满音量的一半（平滑交叉淡化，不是硬切）。
+        m = data['mid']
+        assert len(m) == 2, m
+        assert abs(m[0]['vol'] - data['baseOld'] * 0.5) < 0.03, (m, data['baseOld'])
+        assert abs(m[1]['vol'] - data['baseNew'] * 0.5) < 0.03, (m, data['baseNew'])
+        assert not m[0]['paused'] and not m[1]['paused'], m
+        # 新旧曲各自按自己的时间轴起点对齐：旧曲从原曲起点继续走，新曲从切点 0 秒开始走。
+        assert m[0]['t'] > 2.0 and 0.3 < m[1]['t'] < 0.8, m
+        # 淡化结束：旧曲停止，新曲回到满音量。
+        a = data['after']
+        assert len(a) == 2 and a[0]['paused'] and not a[1]['paused'], a
+        assert abs(a[1]['vol'] - data['baseNew']) < 0.01, (a, data['baseNew'])
+    finally:
+        ev("()=>{try{MW.Sound.stopBgm();MW.Sound.restart();}catch{}if(window.__origAudio){window.Audio=window.__origAudio;delete window.__origAudio;}delete window.__bgmAudios;}")
+    print('PASS 背景音乐全局交叉淡化：音乐1→音乐2旧曲淡出延长、新曲提前淡入、双方同时发声且自然过渡', flush=True)
 
 
 def test_video_asset_rename_and_superkey(page):
@@ -2182,7 +2250,7 @@ def test_inline_property_edit_and_audio_formats(page):
         page.wait_for_timeout(200)
         page.fill('[data-fx-path]', str(picked))
         page.press('[data-fx-path]', 'Enter')
-        page.wait_for_function("()=>document.querySelector('[data-fx-path]')?.value.endsWith('新音效.flac')", timeout=10000)
+        # 服务端会把文件路径落到所在文件夹；等目标文件行出现再点选，避免与异步目录刷新竞态。
         page.wait_for_selector('.fx-row:has-text("新音效.flac")', timeout=20000)
         page.locator('.fx-row', has_text='新音效.flac').click()
         page.click('[data-fx-ok]')
@@ -3206,6 +3274,7 @@ def run():
                 test_video_split(page)
                 test_superkey(page)
                 test_bgm_fade_effect(page)
+                test_bgm_global_crossfade_preview(page)
                 test_video_asset_rename_and_superkey(page)
                 test_video_list_hides_exported_outputs(page, projects)
                 test_script_interactions(page)

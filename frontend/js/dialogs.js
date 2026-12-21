@@ -45,6 +45,9 @@
 
   function open(opts) {
     if(exportingMovie)return MW.toast('请等出片结束，或先停止出片','warn');
+    MW.NativeChrome?.closeTransientPopups?.();
+    MW.Stage?.hideLinePreview?.();
+    const ctxRoot = $('#ctxRoot'); if (ctxRoot) ctxRoot.innerHTML = '';
     const { title, sub, eyebrow, size = '', body = '', footer = '', mount, onClose } = opts;
     // 记住弹窗打开前焦点在哪，关掉后回去；弹窗套弹窗时别把「弹窗里的东西」记成去处
     if (!modal.root.contains(document.activeElement)) modal.prevFocus = document.activeElement;
@@ -99,6 +102,28 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   }
 
+  /** 复制文本到剪贴板；优先 Clipboard API，失败时退回隐藏 textarea + execCommand。 */
+  async function copyText(text) {
+    const value = String(text == null ? '' : text);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(value);
+        return true;
+      }
+    } catch {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = value;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.focus(); ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch { return false; }
+  }
+
   /** 导出/演出完成回调：四步引导已移除，保留空壳以兼容调用点 */
   function exportDone() {}
   function fxDone() {}
@@ -113,7 +138,7 @@
   }
   MW.applyRgl = applyRgl;
 
-  /* ---------------- 打开回声工程 ---------------- */
+  /* ---------------- 打开工程（摸工坊 .emprojects / 回声工坊 .rgpj 统一入口） ---------------- */
   function openRgpj(initial) {
     const fileName = (s) => (MW.cleanPath ? MW.cleanPath(s) : String(s || '').trim().replace(/^["“](.*)["”]$/, '$1').trim());
     const picked = typeof initial === 'string' ? fileName(initial) : '';
@@ -121,24 +146,25 @@
     const def = fileName(picked || cur.path || MW.Atelier?.pref('lastRgpj','') || '');
     const episodes = picked?[]:MW.S.episodes || [];
     open({
-      title: '打开回声工坊工程', eyebrow: '兼容 · .rgpj', size: 'wide',
-      sub: '直接读取原工程的剧本、媒体定义、角色表与立绘路径；不改动原文件。',
+      title: '打开工程文件', eyebrow: '摸工坊 · .emprojects / 回声工坊 · .rgpj', size: 'wide',
+      sub: '两种工程都支持，按文件内容自动识别。读取剧本、媒体、角色表与立绘路径；只读原文件。',
       body: `
-        <div class="field"><label>工程文件路径（.rgpj）</label>
+        <div class="field"><label>工程文件路径（.emprojects / .rgpj）</label>
           <div style="display:flex;gap:8px;align-items:center">
-            <input class="input mono" id="rgpjPath" value="${esc(def)}" placeholder="D:/.../工程.rgpj" spellcheck="false" style="flex:1">
+            <input class="input mono" id="rgpjPath" value="${esc(def)}" placeholder="D:/.../工程.emprojects 或 工程.rgpj" spellcheck="false" style="flex:1">
             <button type="button" class="btn small" id="rgpjBrowse">浏览…</button>
           </div></div>
-        <div class="form-note">点「浏览…」调用本机资源管理器，或复制路径粘贴后按回车查看剧集。路径只交给本机服务读取。</div>
+        <div class="form-note">点「浏览…」选择摸工坊工程（.emprojects）或回声工坊工程（.rgpj），也可以直接拖文件进窗口；粘贴路径后按回车查看剧集。</div>
         <div class="section-label">剧集<span class="line"></span></div>
         <div class="pill-row" id="rgpjEps">${episodes.length ? episodes.map((e) => `<button class="pill ${cur.episode === e ? 'active' : ''}" data-ep="${esc(e)}">${esc(e)}</button>`).join('') : '<span class="dim">输入路径后点「读取剧集」</span>'}</div>
         <div class="error-banner dlg-error-inline" id="rgpjErr" hidden></div>
         <div class="section-label">会发生什么<span class="line"></span></div>
         <div class="kv-table"><table>
-          <tr><td>剧本</td><td>按集转换，保留注释、演出方法、音效与语音时间</td></tr>
+          <tr><td>识别</td><td>摸工坊工程 .emprojects 与回声工坊工程 .rgpj 都可以直接打开，不再看后缀猜格式</td></tr>
+          <tr><td>剧本</td><td>按集读取，保留注释、演出方法、音效与语音时间</td></tr>
           <tr><td>媒体</td><td>保留原参数（位置、缩放、字体、颜色），背景与立绘仍用原文件</td></tr>
           <tr><td>角色</td><td>角色表差分、显示名、语速等列全部保留</td></tr>
-          <tr><td>保存</td><td>保存为 projects 目录下的单个完整 .emprojects（含本工程全部剧集）；不会覆盖原 .rgpj。只有在导出面板确认「写回」后才会改原文件。</td></tr>
+          <tr><td>保存</td><td>摸工坊工程打开后保存到 projects 目录下的 .emprojects；回声工坊工程保留原文件，只有确认「写回」才会改原 .rgpj。</td></tr>
         </table></div>`,
       footer: `<button class="btn small ghost" data-close="1">取消</button>
         <div class="right"><button class="btn ghost" id="rgpjList">读取剧集</button>
@@ -149,18 +175,21 @@
         let seq=0;
         const pathValue=()=>{const path=fileName(pathEl.value);pathEl.value=path;return path;};
         pathEl.oninput=()=>{seq++;err.hidden=true;box.querySelector('#rgpjEps').textContent='读取剧集后可指定打开哪一集';};
+        const kindText = (kind) => kind === 'rgpj' ? '回声工坊工程' : '摸工坊工程';
         pathEl.onpaste=()=>{setTimeout(()=>{const cleaned=fileName(pathEl.value);if(cleaned!==pathEl.value)pathEl.value=cleaned;},0);};
         pathEl.onblur=()=>{const cleaned=fileName(pathEl.value);if(cleaned!==pathEl.value)pathEl.value=cleaned;};
         pathEl.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();box.querySelector('#rgpjList').click();}};
         const list = async (ep) => {
-          const path=pathValue();if(!path){pathEl.focus();return MW.toast('请先粘贴 .rgpj 工程路径','warn');}
+          const path=pathValue();if(!path){pathEl.focus();return MW.toast('请先填写工程文件路径（.emprojects 或 .rgpj）','warn');}
           if (!await confirmDiscard()) return;
           err.hidden = true;
           try {
             const r = await MW.replaceProject(()=>MW.api.rgpjOpen(path,ep||null),{source:true});
-            if(!r)return;MW.Atelier?.save('lastRgpj',r.sourcePath||path);
+            if(!r)return;
+            if(r.kind === 'rgpj') MW.Atelier?.save('lastRgpj',r.sourcePath||path);
+            else MW.Home?.remember({name:r.name||r.doc.meta.name,title:r.doc.meta.name||r.name,episode:r.episode||''});
             close();
-            MW.toast(`已打开「${r.doc.meta.name}」`);
+            MW.toast(`已打开${kindText(r.kind)}「${r.doc.meta.name}」`);
           } catch (e) {
             err.hidden = false;
             err.innerHTML = `<svg><use href="#i-warning"/></svg><span>${esc(e.message)}</span>`;
@@ -169,18 +198,18 @@
         box.querySelector('#rgpjList').onclick = async () => {
           err.hidden = true;
           try {
-            const path=pathValue();if(!path){pathEl.focus();return MW.toast('请先粘贴 .rgpj 工程路径','warn');}
+            const path=pathValue();if(!path){pathEl.focus();return MW.toast('请先填写工程文件路径（.emprojects 或 .rgpj）','warn');}
             const n=++seq;const r=await MW.api.rgpjOpen(path,null,true);
             if(n!==seq||!pathEl.isConnected||fileName(pathEl.value)!==path)return;
             const found = r.episodes || [];
             box.querySelector('#rgpjEps').innerHTML = found.map((e) => `<button class="pill ${r.episode === e ? 'active' : ''}" data-ep="${esc(e)}">${esc(e)}</button>`).join('');
             bindEps();
-            MW.toast(`找到 ${found.length} 集`);
+            MW.toast(`找到 ${found.length} 集 · ${kindText(r.kind)}`);
           } catch (e) { err.hidden = false; err.innerHTML = `<svg><use href="#i-warning"/></svg><span>${esc(e.message)}</span>`; }
         };
         box.querySelector('#rgpjBrowse')?.addEventListener('click', async () => {
           try {
-            const paths = await MW.native.pickFiles('any', false, { title: '选择回声工坊工程 (.rgpj)', initialDir: pathValue(), filter: '回声工坊工程 (*.rgpj)|*.rgpj|所有文件 (*.*)|*.*' });
+            const paths = await MW.native.pickFiles('any', false, { title: '选择工程文件（.emprojects / .rgpj）', initialDir: pathValue(), filter: '工程文件 (*.emprojects;*.rgpj)|*.emprojects;*.rgpj|摸工坊工程 (*.emprojects)|*.emprojects|回声工坊工程 (*.rgpj)|*.rgpj|所有文件 (*.*)|*.*' });
             if (paths && paths[0]) { pathEl.value = fileName(paths[0]); box.querySelector('#rgpjList').click(); }
           } catch (e) { MW.toast('未能调用系统选择器：' + (e && e.message ? e.message : e), 'warn'); }
         });
@@ -198,7 +227,7 @@
     const eps = MW.S.episodes || [];
     if (!eps.length) return openRgpj();
     open({
-      title: '选择剧集', size: 'narrow', eyebrow: `回声工坊工程 · 共 ${eps.length} 集`,
+      title: '选择剧集', size: 'narrow', eyebrow: `${MW.S.source?.kind === 'rgpj' ? '回声工坊工程' : '摸工坊工程'} · 共 ${eps.length} 集`,
       body: `<div class="episode-list">${eps.map((e,i) => {
         const current = ((MW.currentEpisode && MW.currentEpisode()) || MW.S.source?.episode || '') === e;
         return `<button type="button" data-ep="${esc(e)}" aria-current="${current}">
@@ -222,11 +251,11 @@
   function openImport() {
     open({
       title: '导入素材与剧本', eyebrow: 'Import', size: 'wide',
-      sub: '回声工坊三件套、聊天日志，或直接打开 .rgpj 工程。',
+      sub: '回声工坊三件套、聊天日志，或直接打开摸工坊 / 回声工坊工程。',
       body: `<div class="import-source">
         <button class="choice-card active" data-src="echo"><div class="ci"><svg><use href="#i-import"/></svg></div><div class="cn">回声工坊三件套</div><div class="cd">剧本 .rgl + 媒体定义 + 角色表</div></button>
         <button class="choice-card" data-src="log"><div class="ci"><svg><use href="#i-note"/></svg></div><div class="cn">聊天日志</div><div class="cd">QQ / 海豹骰 → 台词</div></button>
-        <button class="choice-card" data-src="rgpj"><div class="ci"><svg><use href="#i-folder"/></svg></div><div class="cn">.rgpj 工程</div><div class="cd">直接打开完整工程</div></button>
+        <button class="choice-card" data-src="rgpj"><div class="ci"><svg><use href="#i-folder"/></svg></div><div class="cn">.emprojects / .rgpj 工程</div><div class="cd">两种工程自动识别打开</div></button>
       </div>
       <div class="import-pane active" data-pane="echo">
         <div class="form-grid">
@@ -249,7 +278,7 @@
       <div class="import-pane dlg-import-pane-center" data-pane="rgpj">
         <div class="ci dlg-import-icon"><svg><use href="#i-folder"/></svg></div>
         <div class="dlg-import-desc">直接读取完整工程，保留媒体、角色、剧集</div>
-        <button class="btn primary" id="impOpenRgpj" style="margin-top:14px">打开 .rgpj 工程</button>
+        <button class="btn primary" id="impOpenRgpj" style="margin-top:14px">打开工程文件</button>
       </div>`,
       mount(box) {
         let src = 'echo', merge = 'replace';
@@ -416,6 +445,16 @@
       <fieldset id="movieControls"><div class="movie-line">
         <button class="btn small" data-span="all">整集</button><button class="btn small" data-span="clip">当前段</button><button class="btn small" data-span="head">从播放头开始</button>
         <span id="movieRangeNote">从第 0 帧计，结束帧不包含在内</span></div>
+        <div class="movie-line" id="movieEpisodesRow">
+          <strong>导出剧本（可多选）</strong>
+          <span class="tiny" id="movieEpSummary"></span>
+          <button type="button" class="btn tiny ghost" id="movieEpAll">全选</button>
+          <button type="button" class="btn tiny ghost" id="movieEpNone">清空</button>
+        </div>
+        <div class="movie-layer-box" id="movieEpisodesBox">
+          <div class="movie-slot-list" id="movieEpList"></div>
+          <span class="movie-layer-note" id="movieEpNote">每个勾选的剧本单独建一个子文件夹；文件夹和导出文件名为「项目名-剧本名-时间」。</span>
+        </div>
         <div class="movie-fields">
           <label>起始帧<input class="input" id="movieIn" type="number" min="0" max="${total-1}" value="0"></label>
           <label data-film>结束帧<input class="input" id="movieOut" type="number" min="1" max="${total}" value="${total}"></label>
@@ -454,6 +493,38 @@
           <span class="movie-layer-note">导出两个视频：原视频（完整画面）＋ 黑白蒙版（选中图层白色剪影、其余黑色；H.264 小体积）。背景默认不勾选，避免整块蒙版遮住画面。</span>
         </div>
       </fieldset>`;
+    const epList=$('#movieEpList');
+    const curEp=String((MW.currentEpisode&&MW.currentEpisode())||'');
+    const allEps=[...new Set((MW.S.episodes||[]).map(x=>String(x||'').trim()).filter(Boolean))];
+    const epChoices=allEps.length?allEps:[curEp||'当前剧本'];
+    const defaultEp=allEps.length?(allEps.includes(curEp)?curEp:allEps[0]):epChoices[0];
+    function selectedEpisodes(){
+      if(!epList)return [curEp||'当前剧本'];
+      return [...epList.querySelectorAll('[data-movie-episode]')].filter(x=>x.checked).map(x=>x.dataset.movieEpisode);
+    }
+    if(epList){
+      epList.innerHTML=epChoices.map(ep=>{
+        const on=ep===defaultEp;
+        const isCur=ep===curEp||(allEps.length<=1&&!curEp);
+        return `<label class="movie-slot-item"><input type="checkbox" data-movie-episode="${esc(ep)}" value="${esc(ep)}" ${on?'checked':''}> ${esc(ep)}${isCur?' <span class="tiny">(当前)</span>':''}</label>`;
+      }).join('');
+      const refreshEpSummary=()=>{
+        const all=[...epList.querySelectorAll('[data-movie-episode]')];
+        const sel=all.filter(x=>x.checked).length;
+        const sum=$('#movieEpSummary');if(sum)sum.textContent=`已选 ${sel} / ${all.length} 个剧本`;
+        const allBtn=$('#movieEpAll'),noneBtn=$('#movieEpNone');
+        if(allBtn)allBtn.disabled=sel===all.length;
+        if(noneBtn)noneBtn.disabled=sel===0;
+      };
+      epList.addEventListener('change',refreshEpSummary);
+      $('#movieEpAll').onclick=()=>{epList.querySelectorAll('[data-movie-episode]').forEach(x=>x.checked=true);refreshEpSummary();};
+      $('#movieEpNone').onclick=()=>{epList.querySelectorAll('[data-movie-episode]').forEach(x=>x.checked=false);refreshEpSummary();};
+      refreshEpSummary();
+    }
+    const exportStamp=()=>{
+      const d=new Date(),p=n=>String(n).padStart(2,'0');
+      return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+    };
     const select=$('#movieFormat'),start=$('#movieIn'),end=$('#movieOut'),width=$('#movieWidth'),crf=$('#movieCrf');
     const rendererSel=$('#movieRenderer'),vkCodecSel=$('#movieVkCodec'),vkPresetSel=$('#movieVkPreset');
     const VK_PRESETS={
@@ -487,7 +558,9 @@
       const def=projectDir();
       const note=$('#movieOutNote');
       if(outDirInput)outDirInput.placeholder=def?`默认：${def}`:'默认：工程项目本目录';
-      if(note)note.textContent=outDirInput&&outDirInput.value.trim()?`将导出到：${outDirInput.value.trim()}`:(def?`留空则导出到工程项目本目录：${def}`:'留空则导出到工程项目本目录');
+      if(note)note.textContent=outDirInput&&outDirInput.value.trim()
+        ? `导出到：${outDirInput.value.trim()}（每个剧本各自新建「项目名-剧本名-时间」子文件夹）`
+        : (def?`留空则导出到工程项目本目录：${def}（每个剧本各自新建「项目名-剧本名-时间」子文件夹）`:'留空则导出到工程项目本目录（每个剧本各自新建「项目名-剧本名-时间」子文件夹）');
     };
     const pickOutDir=async()=>{
       const initialDir=String(outDirInput.value.trim()||projectDir()||'').trim();
@@ -581,6 +654,8 @@
       try{
         const m=mode(),png=m==='png',au=m==='audio';
         for(const input of png?[start]:au?[start,end]:[start,end,crf])if(!input.value||!input.checkValidity()){input.focus();throw Error('请检查'+input.parentNode.textContent+'的范围和整数格式');}
+        const episodes=selectedEpisodes();
+        if(!episodes.length)throw Error('请至少勾选一个要导出的剧本');
         const opts={format:m,start:start.valueAsNumber};
         const outDirRaw=String(outDirInput?.value||'').trim();
         if(outDirRaw){
@@ -608,30 +683,102 @@
         }
         exportingMovie=true;stopping=false;controls.forEach(el=>el.disabled=true);
         set(0,'正在准备…');cancel.scrollIntoView({block:'nearest'});
-        let job=await MW.api.movie('start',opts);id=job.id;
-        let failures=0,seenLogs=0;
-        const flushLogs=(j)=>{
-          const list=Array.isArray(j.logs)?j.logs:[];
-          while(seenLogs<list.length){const line=list[seenLogs++];logTask(line);log.append(ansi(line),document.createTextNode('\n'));}
+        const projectName=String(MW.S.doc?.meta?.name||'未命名工程').trim()||'未命名工程';
+        const total=episodes.length;
+        try{MW.Log?.info?.('export',`开始导出视频（${total} 个剧本）`,{format:m,project:projectName,outDir:String(opts.outDir||''),srt:!!opts.srt,matte:m==='matte',alphaexp:!!opts.alphaexp,layers:opts.layers||null});}catch(e){}
+        const resultPaths=[],failures=[];
+        let succeeded=0,sawWarnings=0,lastJob=null,cancelled=false;
+        const loadDoc=async(ep)=>{
+          const current=String((MW.currentEpisode&&MW.currentEpisode())||'');
+          const isSingle=!MW.S.episodes?.length;
+          if(isSingle||ep===current||ep==='当前剧本')return {doc:MW.S.doc,label:ep};
+          const lb=MW.S.localBundle;
+          if(lb?.name&&(!lb.episodes?.length||lb.episodes.includes(ep))){
+            const r=await MW.api.load(lb.name,ep);
+            return {doc:r.doc,label:r.episode||ep};
+          }
+          if(MW.S.source?.path){
+            const r=await MW.api.rgpjOpen(MW.S.source.path,ep);
+            return {doc:r.doc,label:r.episode||ep};
+          }
+          throw Error('当前工程无法读取剧本「'+ep+'」');
         };
-        flushLogs(job);
-        while(!job.terminal){
-          set(Math.min(99,job.done/Math.max(1,job.frames)*100),stopping?'正在停止…':`${job.phase} · ${job.done} / ${job.frames} 帧`);
-          await new Promise(r=>setTimeout(r,450));
-          try{job=await MW.api.movie(stopping?'cancel':'status',id);failures=0;flushLogs(job);}
-          catch(e){if(++failures>=3)throw Error(`查询中断，任务可能仍在继续。请检查 ${job.directory}。${e.message}`);}
+        const showCopy=()=>{
+          const copy=$('#copyMovie');copy.hidden=false;
+          copy.onclick=async()=>{try{await navigator.clipboard.writeText(resultPaths.join('\n'));MW.toast('路径已复制');}catch{MW.toast('请在上方选中路径复制','warn');}};
+        };
+        for(let i=0;i<total;i++){
+          const ep=episodes[i];
+          if(stopping){cancelled=true;break;}
+          const prefix=total>1?`[${i+1}/${total}] ${ep} · `:'';
+          try{
+            set(Math.min(99,Math.round((i/total)*100)),prefix+'读取剧本…');
+            const {doc,label}=await loadDoc(ep);
+            if(stopping){cancelled=true;break;}
+            const stamp=exportStamp();
+            const jobOpts={...opts,projectName,episodeName:label,stamp};
+            try{MW.Log?.info?.('export',`出片开始：${label}`,{format:m,project:projectName,episode:label,stamp});}catch(e){}
+            let job=await MW.api.movieDoc('start',doc,jobOpts);
+            id=job.id;
+            let failuresCount=0,seenLogs=0;
+            const flushLogs=(j)=>{
+              const list=Array.isArray(j.logs)?j.logs:[];
+              while(seenLogs<list.length){const line=list[seenLogs++];logTask(line);log.append(ansi(line),document.createTextNode('\n'));}
+            };
+            flushLogs(job);
+            while(!job.terminal){
+              const frac=job.done/Math.max(1,job.frames);
+              set(Math.min(99,Math.round(((i+frac)/total)*100)),prefix+(stopping?'正在停止…':`${job.phase} · ${job.done} / ${job.frames} 帧`));
+              await new Promise(r=>setTimeout(r,450));
+              try{job=await MW.api.movie(stopping?'cancel':'status',id);failuresCount=0;flushLogs(job);}
+              catch(e){if(++failuresCount>=3)throw Error(`查询中断，任务可能仍在继续。请检查 ${job.directory}。${e.message}`);}
+            }
+            flushLogs(job);
+            if(job.phase==='已取消'||stopping){cancelled=true;break;}
+            if(!job.generated)throw Error(job.message||'未生成文件');
+            const paths=[job.colorPath,job.alphaPath,job.path,job.subtitle].filter(Boolean);
+            resultPaths.push(...paths);
+            if(Array.isArray(job.warnings)&&job.warnings.length)sawWarnings++;
+            succeeded++;lastJob=job;
+            if(i+1<total)set(Math.round(((i+1)/total)*100),`${prefix}完成 · ${job.width} × ${job.height} · ${job.frames} 帧`);
+            else set(99,`${prefix}完成 · ${job.width} × ${job.height} · ${job.frames} 帧`);
+            try{MW.Log?.info?.('export',`出片完成：${label}`,{paths,warnings:Array.isArray(job.warnings)?job.warnings.length:0});}catch(e){}
+            logTask(`[${label}] 完成：${paths.join(' · ')}`);
+          }catch(e){
+            failures.push(`${ep}：${e&&e.message?e.message:e}`);
+            try{MW.Log?.error?.('export',`出片失败：${ep}`,{error:e&&e.message?e.message:String(e)});}catch(_){}
+            logTask(`[${ep}] 失败：${e&&e.message?e.message:e}`);
+          }finally{id='';}
         }
-        flushLogs(job);
-        if(job.phase==='已取消'){set(0,'已停止','未生成文件');return;}
-        if(!job.generated)throw Error(job.message||'未生成文件');
-        const resultPaths=[job.colorPath,job.alphaPath,job.path,job.subtitle].filter(Boolean);
-        set(100,`完成 · ${job.width} × ${job.height} · ${job.frames} 帧`,resultPaths.join('\n'));
-        const copy=$('#copyMovie');copy.hidden=false;copy.onclick=async()=>{try{await navigator.clipboard.writeText(resultPaths.join('\n'));MW.toast('路径已复制');}catch{MW.toast('请在上方选中路径复制','warn');}};
-        copy.scrollIntoView({block:'nearest'});exportDone();MW.toast(job.warnings.length?'已出片，请检查声音提醒':(job.colorPath?'已导出原视频和黑白蒙版':'已保存到导出目录'));
-      }catch(e){set(0,'无法完成出片',e.message);log.scrollIntoView({block:'nearest'});}
+        if(cancelled){
+          try{MW.Log?.info?.('export','已停止导出',{completed:succeeded,total});}catch(e){}
+          if(resultPaths.length){set(100,`已停止 · 已完成 ${succeeded} 个剧本`,resultPaths.join('\n'));showCopy();}
+          else set(0,'已停止','未生成文件');
+          return;
+        }
+        if(!resultPaths.length)throw Error(failures.join('\n')||'未生成文件');
+        showCopy();
+        if(failures.length){
+          set(100,`部分完成 · 成功 ${succeeded} / ${total} 个剧本`,resultPaths.join('\n')+'\n\n失败：\n'+failures.join('\n'));
+          exportDone();
+          MW.toast(`批量导出完成，但有 ${failures.length} 个剧本失败`,'warn',4200);
+        }else if(total>1){
+          set(100,`完成 · ${total} 个剧本 · 共 ${resultPaths.length} 个文件`,resultPaths.join('\n'));
+          exportDone();
+          MW.toast(sawWarnings?`已批量导出 ${total} 个剧本，请检查声音提醒`:`已批量导出 ${total} 个剧本，共 ${resultPaths.length} 个文件`,'ok',3600);
+        }else{
+          const step=lastJob?`完成 · ${lastJob.width} × ${lastJob.height} · ${lastJob.frames} 帧`:'完成';
+          set(100,step,resultPaths.join('\n'));
+          exportDone();
+          MW.toast(sawWarnings?'已出片，请检查声音提醒':(lastJob&&lastJob.colorPath?'已导出原视频和黑白蒙版':'已保存到导出子文件夹'),sawWarnings?'warn':'ok');
+        }
+      }catch(e){
+        try{MW.Log?.error?.('export','导出无法完成',{error:e&&e.message?e.message:String(e)});}catch(_){}
+        set(0,'无法完成出片',e.message);log.scrollIntoView({block:'nearest'});
+      }
       finally{id='';exportingMovie=false;controls.forEach(el=>el.disabled=false);}
     }
-    return {mode,run,stop,quickMP4:()=>select.value==='quickMP4',show(){update();panel.scrollIntoView({block:'nearest'});}};
+    return {mode,run,stop,selected:selectedEpisodes,quickMP4:()=>select.value==='quickMP4',show(){update();panel.scrollIntoView({block:'nearest'});}};
   }
 
   function openExport(initialFormat='video') {
@@ -722,6 +869,7 @@
           const bar = box.querySelector('#expBar'), pct = box.querySelector('#expPct'), step = box.querySelector('#expStep'), log = box.querySelector('#expLog');
           const set = (p, s, line) => { if(line||p===100)logTask(line||s);bar.style.width = p + '%'; pct.textContent = Math.round(p) + '%'; if (s) step.textContent = s; if (line) log.textContent += line + '\n'; };
           try {
+            MW.Log?.info?.('export',`开始导出：${fmt}`,{format:fmt,mode:fmt==='video'?movie.mode():''});
             if (fmt === 'video') {
               const mode=movie.mode();
               log.textContent='';
@@ -796,7 +944,7 @@
               set(100, '完成');
               exportDone();
               MW.toast(outputs.length > 1 ? `导出完成（XML + 字幕 SRT，共 ${outputs.length} 个文件）` : '导出完成', 'ok', 3000);
-            } catch (e) { set(100, '失败'); log.textContent = e.message; MW.toast(e.message, 'err'); }
+            } catch (e) { MW.Log?.error?.('export','导出失败',{format:fmt,error:e&&e.message?e.message:String(e)}); set(100, '失败'); log.textContent = e.message; MW.toast(e.message, 'err'); }
           } finally {
             if (cancelWrap) cancelWrap.hidden = true;
             btn.disabled = false;
@@ -900,8 +1048,10 @@
   /* ---------------- 问题 ---------------- */
   const taskLog=[];
   function logTask(message){
-    taskLog.push(String(message).slice(0,4000));if(taskLog.length>300)taskLog.shift();
-    const el=document.querySelector('#taskOutput');if(el){el.append(ansi(message),document.createTextNode('\n'));el.scrollTop=el.scrollHeight;}
+    const raw=String(message).slice(0,4000);
+    taskLog.push(raw);if(taskLog.length>300)taskLog.shift();
+    try{ const plain=raw.replace(/\x1b\[[\d;]*m/g,''); MW.Log?.info?.('task',plain); }catch(e){}
+    const el=document.querySelector('#taskOutput');if(el){el.append(ansi(raw),document.createTextNode('\n'));el.scrollTop=el.scrollHeight;}
   }
   function ansi(line){
     const frag=document.createDocumentFragment();let color='',bold=false;
@@ -919,13 +1069,87 @@
     for(const issue of [...(d.errors||[]),...(d.warnings||[])])logTask(`\x1b[${issue.code?.startsWith('E')?31:33}m${issue.code} · ${issue.line||'-'} 行\x1b[0m ${issue.message}`);
   });
   function openConsole(){
-    open({title:'运行日志',size:'wide',sub:'本次工程的编译和导出记录，最多保留 300 条。只可停止本窗口播放或正在进行的录制。',body:'<pre class="mcp-res" id="taskOutput"></pre>',
-      footer:'<button class="btn ghost" id="logClear">清空记录</button><button class="btn ghost" id="logStop">停止播放或录制</button><button class="btn primary" data-close="1">关闭</button>',mount(box){
-        const pre=box.querySelector('#taskOutput');for(const line of taskLog)pre.append(ansi(line),document.createTextNode('\n'));pre.scrollTop=pre.scrollHeight;
-        box.querySelector('#logClear').onclick=()=>{pre.textContent='';taskLog.length=0;};
+    let closed=false, refreshTimer=0, refreshing=false, serverText='', showServer=true, boxRef=null;
+    const plainLocal=()=>MW.Log?MW.Log.snapshotText():taskLog.map(x=>String(x).replace(/\x1b\[[\d;]*m/g,'')).join('\n');
+    const buildCombined=()=>{
+      const parts=[];
+      const local=plainLocal();
+      if(local)parts.push(local);
+      if(showServer&&serverText)parts.push('===== 本地服务日志 =====\n'+serverText);
+      return parts.join('\n\n');
+    };
+    const render=()=>{if(!boxRef)return;const pre=boxRef.querySelector('#taskOutput');if(!pre)return;pre.textContent=buildCombined();pre.scrollTop=pre.scrollHeight;};
+    const refresh=async(manual=false)=>{
+      if(!MW.Log||refreshing)return;refreshing=true;
+      try{
+        const r=await MW.Log.readServer(1200);
+        if(closed)return;
+        if(r&&r.ok){
+          serverText=r.text||'';showServer=true;
+          const fileHint=boxRef?.querySelector('#logFile');if(fileHint)fileHint.textContent='本地日志文件：'+(r.file||'');
+        }else if(manual){MW.toast?.('读取本地服务日志失败：'+(r?.error||''),'warn');}
+      }finally{refreshing=false;if(!closed)render();}
+    };
+    open({
+      title:'运行日志',size:'wide',
+      sub:'实时记录界面操作、预览播放、编译、导出、接口和异常；「导出日志」会把前端与服务端日志打包保存，方便排查 BUG。',
+      body:`<div class="row gap-6" style="flex-wrap:wrap;margin-bottom:8px">
+        <button class="btn small primary" type="button" id="logExport">导出日志</button>
+        <button class="btn small ghost" type="button" id="logCopy" title="复制当前运行日志窗口里的全部内容">复制日志</button>
+        <button class="btn small ghost" type="button" id="logRefresh">刷新</button>
+        <button class="btn small ghost" type="button" id="logClear">清空本窗口</button>
+        <button class="btn small ghost" type="button" id="logStop">停止播放或录制</button>
+        <span class="tiny" id="logHint" style="margin-left:auto"></span>
+      </div><pre class="mcp-res" id="taskOutput"></pre>`,
+      footer:'<span class="tiny" id="logFile">日志文件保存在 projects/.moworkshop/logs/；导出日志会同时下载一份文本</span><div class="right"><button class="btn primary" data-close="1">关闭</button></div>',
+      onClose(){closed=true;if(refreshTimer)clearInterval(refreshTimer);refreshTimer=0;},
+      mount(box){
+        boxRef=box;render();
+        const hint=box.querySelector('#logHint');
+        const exportBtn=box.querySelector('#logExport');
+        exportBtn.onclick=async()=>{
+          if(exportBtn.disabled)return;exportBtn.disabled=true;
+          try{
+            const r=await MW.Log?.exportLogs?.();
+            if(closed)return;
+            if(r&&r.path){hint.textContent='已保存：'+r.path;MW.toast?.('日志已导出：'+r.path,'ok',3600);}
+            else {hint.textContent='已下载本窗口日志'+(r&&r.filename?'：'+r.filename:'');MW.toast?.(r&&r.ok?'日志已导出':'已下载本窗口日志',r&&r.ok?'ok':'warn',3200);}
+            await refresh(true);
+          }catch(e){MW.toast?.('导出日志失败：'+(e&&e.message?e.message:e),'err');}
+          finally{exportBtn.disabled=false;}
+        };
+        const copyBtn=box.querySelector('#logCopy');
+        copyBtn.onclick=async()=>{
+          if(copyBtn.disabled)return;copyBtn.disabled=true;
+          try{
+            await refresh(false);
+            const text=buildCombined()||'（暂无日志）';
+            const ok=await copyText(text);
+            if(ok){
+              if(hint)hint.textContent='已复制当前窗口日志';
+              MW.toast?.('日志已复制','ok',1800);
+            }else{
+              const pre=box.querySelector('#taskOutput');
+              if(pre){try{const range=document.createRange();range.selectNodeContents(pre);const sel=getSelection();sel.removeAllRanges();sel.addRange(range);}catch{}}
+              MW.toast?.('复制失败，已选中日志，请按 Ctrl+C','warn',3200);
+            }
+          }finally{copyBtn.disabled=false;}
+        };
+        box.querySelector('#logRefresh').onclick=()=>{showServer=true;refresh(true);};
+        box.querySelector('#logClear').onclick=()=>{
+          MW.Log?.clearLocal?.();taskLog.length=0;serverText='';showServer=false;
+          if(hint)hint.textContent='本窗口记录已清空（服务端日志文件保留）';
+          render();
+        };
         const stop=box.querySelector('#logStop');stop.disabled=!recording&&!MW.S.playing;
-        stop.onclick=()=>{if(recording){recordCancelled=true;recording=false;if(activeRec?.state==='recording')activeRec.stop();}MW.pause();logTask('已停止');stop.disabled=true;};
-      }});
+        stop.onclick=()=>{
+          if(recording){recordCancelled=true;recording=false;if(activeRec?.state==='recording')activeRec.stop();}
+          MW.pause();logTask('已手动停止播放/录制');stop.disabled=true;render();
+        };
+        refresh(false);
+        refreshTimer=setInterval(()=>{if(!closed&&!refreshing)refresh(false);},1800);
+      },
+    });
   }
 
   function openProblems() {
@@ -1043,7 +1267,7 @@
         <div class="settings-panes">
           <div class="settings-pane active" data-pane="general">
             <div class="setting-line"><div class="sl"><div class="t">自动保存</div><div class="d">改动后 1.6 秒写入 projects 目录</div></div><div class="sc"><div class="toggle ${localStorage.getItem('mw.autosave') !== 'off' ? 'on' : ''}" data-set="autosave"></div></div></div>
-            <div class="setting-line"><div class="sl"><div class="t">工程名</div><div class="d">同时用于导出文件名</div></div><div class="sc"><input class="input" id="setName" value="${esc(MW.S.doc.meta.name)}"></div></div>
+            <div class="setting-line"><div class="sl"><div class="t">工程名</div><div class="d">${MW.S.doc ? '同时用于导出文件名' : '打开工程后可修改'}</div></div><div class="sc"><input class="input" id="setName" value="${esc(MW.S.doc?.meta?.name || '')}" ${MW.S.doc ? '' : 'disabled placeholder="未打开工程"'}></div></div>
             ${Object.entries(readingOptions).map(([key,[label,options]])=>`<label class="setting-line"><span class="sl"><span class="t">${label}</span></span><span class="sc"><select class="select" data-reading="${key}">${Object.entries(options).sort(([a],[b])=>Number(b==='auto')-Number(a==='auto')).map(([v,t])=>`<option value="${v}" ${document.documentElement.dataset[key]===v?'selected':''}>${t}</option>`).join('')}</select></span></label>`).join('')}
             <div class="setting-actions"><button class="btn small ghost" id="readingReset" type="button">恢复阅读设置</button></div>
             <div class="setting-line"><div class="sl"><div class="t">界面语言</div><div class="d">当前只有简体中文</div></div><div class="sc"><select class="select"><option>简体中文</option></select></div></div>
@@ -1132,6 +1356,7 @@
             <div class="welcome-hero" style="padding:6px 0 0"><div class="mark"><svg><use href="#i-logo"/></svg></div>
               <h2>摸工坊</h2><p>跑团 Replay 工作台 · ${esc(MW.PRODUCT_VERSION)}<br>Rust 内核 · 四种工作模式 · 兼容回声工坊 .rgl / .rgpj</p></div>
             <div class="setting-actions" style="justify-content:center;margin-top:12px"><button class="btn small" type="button" data-open-preview="1">UI 样式预览与导出模式</button>
+              <button class="btn small" type="button" id="aboutLogs">运行日志与导出日志</button>
               <button class="btn small primary" type="button" id="aboutCheckUpdate">检查更新</button></div>
             <div class="form-note" id="aboutUpdateState" style="text-align:center;margin-top:8px">当前版本 ${esc(MW.PRODUCT_VERSION)}</div>
             <div class="form-note" style="text-align:center;margin-top:14px">剧本是唯一事实来源；界面只做覆盖层。<br>仅确认写回 .rgpj 时更新原文件，并先备份。</div>
@@ -1169,6 +1394,8 @@
         // 关于页：手动检查更新（走 MW.Updater，与启动静默检查同一入口）
         const cu = box.querySelector('#aboutCheckUpdate');
         if (cu) cu.onclick = () => { if (window.MW.Updater) MW.Updater.check({ manual: true }); };
+        const al = box.querySelector('#aboutLogs');
+        if (al) al.onclick = () => openConsole();
         box.querySelector('#setVol').oninput = (e) => {
           MW.S.volume = Number(e.target.value);
           MW.Sound.setVolume(MW.S.volume);
@@ -1650,7 +1877,7 @@
       <div class="project-list">${projects.map((p) => `<div class="project-row" data-name="${esc(p.name)}">
         <div class="pr-cover"></div><div><div class="pr-name">${esc(p.title)}</div><div class="pr-meta">${esc(p.file || p.name)}${p.format === 'legacy' ? ' · 旧版文件夹' : ''} · ${p.updated ? new Date(p.updated * 1000).toLocaleDateString() : ''}</div></div>
         <button class="btn small ghost pr-open">打开</button><button class="icon-btn" data-del="${esc(p.name)}"><svg><use href="#i-trash"/></svg></button></div>`).join('') || '<div class="empty">还没有保存过工程</div>'}</div>`,
-      footer: `<button class="btn small ghost" id="projOpenRgpj"><svg><use href="#i-folder"/></svg>打开 .rgpj</button>${((MW.currentEpisode && MW.currentEpisode()) || MW.S.source?.episode)?'<button class="btn small" id="projEpisodes">切换剧集 · '+esc((MW.currentEpisode && MW.currentEpisode()) || MW.S.source.episode)+'</button>':''}<div class="right"><button class="btn ghost" data-close="1">关闭</button></div>`,
+      footer: `<button class="btn small ghost" id="projOpenRgpj"><svg><use href="#i-folder"/></svg>打开工程文件</button>${((MW.currentEpisode && MW.currentEpisode()) || MW.S.source?.episode)?'<button class="btn small" id="projEpisodes">切换剧集 · '+esc((MW.currentEpisode && MW.currentEpisode()) || MW.S.source.episode)+'</button>':''}<div class="right"><button class="btn ghost" data-close="1">关闭</button></div>`,
       mount(box) {
         if(MW.Home.active)box.querySelector('#projName').closest('.form-grid').remove();
         box.querySelectorAll('[data-book]').forEach(b=>b.onclick=()=>openRgpj(b.dataset.book));
@@ -1702,12 +1929,17 @@
     if (!root) return;
     const list = (items || []).filter(Boolean);
     if (!list.length) return;
-    root.innerHTML = `<div class="ctx-menu" style="left:0;top:0;visibility:hidden">
-      ${list.map((it, i) => it.sep ? '<div class="ctx-sep"></div>' : `<button class="ctx-item ${it.danger ? 'danger' : ''}" data-i="${i}"${it.act ? ` data-act="${esc(it.act)}"` : ''} ${it.disabled?'disabled':''}><svg><use href="#i-${it.icon || 'chevron-right'}"/></svg>${esc(it.label)}${it.kbd ? `<span class="k">${esc(it.kbd)}</span>` : ''}</button>`).join('')}
+    root.innerHTML = `<div class="ctx-menu" role="menu" style="left:0;top:0;visibility:hidden">
+      ${list.map((it, i) => it.sep ? '<div class="ctx-sep" role="separator"></div>' : `<button type="button" role="menuitem" class="ctx-item ${it.danger ? 'danger' : ''}" data-i="${i}"${it.act ? ` data-act="${esc(it.act)}"` : ''} ${it.disabled?'disabled':''}><svg aria-hidden="true"><use href="#i-${it.icon || 'chevron-right'}"/></svg>${esc(it.label)}${it.kbd ? `<span class="k">${esc(it.kbd)}</span>` : ''}</button>`).join('')}
     </div>`;
     const menu = root.querySelector('.ctx-menu');
-    // 用 offsetWidth/Height（不受 popIn 缩放动画影响）测量真实尺寸，
-    // 否则 getBoundingClientRect 拿到动画中的缩放值会算错边界、在底部被截断。
+    const buttons = Array.from(menu.querySelectorAll('button.ctx-item:enabled'));
+    let activeIdx = -1;
+    const setActiveBtn = (idx) => {
+      if (!buttons.length) return;
+      activeIdx = ((idx % buttons.length) + buttons.length) % buttons.length;
+      buttons[activeIdx].focus({ preventScroll: true });
+    };
     const place = () => {
       const w = menu.offsetWidth, h = menu.offsetHeight;
       const vw = window.innerWidth, vh = window.innerHeight;
@@ -1718,7 +1950,6 @@
     };
     menu.style.visibility = 'visible';
     place();
-    // 字体/图标可能在首帧后改变高度，下一帧再校正一次，保证底部不越界。
     requestAnimationFrame(place);
     let ctxClosed = false;
     const closeCtx = () => {
@@ -1731,8 +1962,21 @@
       window.removeEventListener('resize', closeCtx);
     };
     const onDown = (ev) => { if (!menu.contains(ev.target)) closeCtx(); };
-    const onKey = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeCtx(); } };
-    // Esc 必须同步注册并拦住后续处理器，否则极快按键会先被 AVG 等下层当“清除选中”。
+    const onKey = (ev) => {
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeCtx(); return; }
+      if (!buttons.length) return;
+      if (ev.key === 'ArrowDown') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(activeIdx < 0 ? 0 : activeIdx + 1); }
+      else if (ev.key === 'ArrowUp') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(activeIdx < 0 ? buttons.length - 1 : activeIdx - 1); }
+      else if (ev.key === 'Home') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(0); }
+      else if (ev.key === 'End') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(buttons.length - 1); }
+      else if (ev.key === 'Tab') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(ev.shiftKey ? activeIdx - 1 : activeIdx + 1); }
+    };
+    menu.addEventListener('pointermove', (ev) => {
+      const b = ev.target.closest('button.ctx-item:enabled');
+      if (!b) return;
+      const idx = buttons.indexOf(b);
+      if (idx >= 0 && idx !== activeIdx) activeIdx = idx;
+    });
     document.addEventListener('keydown', onKey, true);
     setTimeout(() => {
       if (ctxClosed) return;
@@ -1859,17 +2103,23 @@
         items.push({ label: '复制', kbd: 'Ctrl+C', icon: 'copy', action: async () => { if (!(await copyToClipboard(pageSel, null))) MW.toast && MW.toast('复制失败', 'warn'); } });
         items.push({ sep: true });
       }
-      const playing = !!(MW.S && MW.S.playing);
-      items.push({ label: playing ? '暂停' : '播放', kbd: 'Space', icon: playing ? 'pause' : 'play', action: () => MW.togglePlay && MW.togglePlay() });
-      if (MW.S && (MW.S.mode === 'pro' || MW.S.mode === 'avg')) {
-        items.push({ label: '上一句', kbd: '↑', icon: 'prev', action: () => MW.gotoSeg && MW.gotoSeg(-1) });
-        items.push({ label: '下一句', kbd: '↓', icon: 'next', action: () => MW.gotoSeg && MW.gotoSeg(1) });
+      const hasDoc = !!(MW.S && MW.S.doc);
+      if (hasDoc) {
+        const playing = !!MW.S.playing;
+        items.push({ label: playing ? '暂停' : '播放', kbd: 'Space', icon: playing ? 'pause' : 'play', action: () => MW.togglePlay && MW.togglePlay() });
+        if (MW.S.mode === 'pro' || MW.S.mode === 'avg') {
+          items.push({ label: '上一句', kbd: '↑', icon: 'prev', action: () => MW.gotoSeg && MW.gotoSeg(-1) });
+          items.push({ label: '下一句', kbd: '↓', icon: 'next', action: () => MW.gotoSeg && MW.gotoSeg(1) });
+        }
+        items.push({ sep: true });
+        items.push({ label: '保存工程', kbd: 'Ctrl+S', icon: 'save', action: () => MW.saveProject && MW.saveProject() });
+        items.push({ label: '导出…', kbd: 'Ctrl+E', icon: 'export', action: () => MW.Dialogs && MW.Dialogs.openExport && MW.Dialogs.openExport() });
+        items.push({ sep: true });
+        items.push({ label: '重绘当前画面', icon: 'refresh', action: () => { if (MW.Stage) { MW.Stage.invalidate && MW.Stage.invalidate(); MW.Stage.draw && MW.S && MW.Stage.draw(MW.S.time); } } });
       }
-      items.push({ sep: true });
-      items.push({ label: '保存工程', kbd: 'Ctrl+S', icon: 'save', action: () => MW.saveProject && MW.saveProject() });
-      items.push({ label: '导出…', kbd: 'Ctrl+E', icon: 'export', action: () => MW.Dialogs && MW.Dialogs.openExport && MW.Dialogs.openExport() });
-      items.push({ sep: true });
-      items.push({ label: '重绘当前画面', icon: 'refresh', action: () => { if (MW.Stage) { MW.Stage.invalidate && MW.Stage.invalidate(); MW.Stage.draw && MW.S && MW.Stage.draw(MW.S.time); } } });
+      items.push({ label: '命令 / 全局搜索', kbd: 'Ctrl+Shift+P', icon: 'search', action: () => (MW.GlobalSearch ? MW.GlobalSearch.open() : openCmdk()) });
+      items.push({ label: '运行日志…', kbd: 'Ctrl+Shift+L', icon: 'terminal', action: () => openConsole() });
+      items.push({ label: '快捷键…', kbd: 'F1', icon: 'help', action: () => openShortcuts() });
       items.push({ label: '设置…', icon: 'settings', action: () => MW.Dialogs && MW.Dialogs.openSettings && MW.Dialogs.openSettings() });
       showContext(x, y, items);
     }, false);
@@ -1882,7 +2132,7 @@
       { n: '导出', g: '文件', i: 'export', run: openExport },
       { n: '保存工程', g: '文件', i: 'save', run: () => MW.saveProject() },
       { n: '找回素材 · 重定位脱机文件', g: '文件', i: 'folder', run: async () => { await MW.setMode('normal'); if(MW.S.mode==='normal')await window.MWEcho.locateMedia(); } },
-      { n: '打开回声工坊工程', g: '文件', i: 'folder', run: openRgpj },
+      { n: '打开工程文件（摸工坊 / 回声工坊）', g: '文件', i: 'folder', run: openRgpj },
       { n: '从稿件新建工程 · 智能分集', g: '文件', i: 'import', run: ()=>MW.Dialogs.openSmart() },
       { n: '导入剧本文本', g: '文件', i: 'import', run: openImport },
       { n: '问题清单', g: '编辑', i: 'warning', run: openProblems },
@@ -1892,6 +2142,7 @@
       { n: '切换专业模式', g: '视图', i: 'layers', run: () => MW.setMode('pro') },
       { n: '切换 AVG 模式', g: '视图', i: 'code', run: () => MW.setMode('avg') },
       { n: '设置', g: '应用', i: 'settings', run: openSettings },
+      { n: '运行日志 / 导出日志', g: '帮助', i: 'help', run: openConsole },
       { n: '快捷键', g: '帮助', i: 'help', run: openShortcuts },
     ];
     const root = $('#cmdkRoot');
@@ -1926,12 +2177,19 @@
     open({
       title: '快捷键', eyebrow: 'Shortcuts', size: 'narrow',
       body: `<div class="kv-table"><table>${list.map(([k, d]) => `<tr><td><span class="kbd">${esc(k)}</span></td><td>${esc(d)}</td></tr>`).join('')}
-        <tr><td><span class="kbd">Ctrl+K</span></td><td>命令面板</td></tr>
+        <tr><td><span class="kbd">Ctrl+Shift+P</span></td><td>全局搜索 / 命令面板</td></tr>
+        <tr><td><span class="kbd">Ctrl+K</span></td><td>时间轴：在播放头添加编辑点（裁切片段）</td></tr>
+        <tr><td><span class="kbd">Ctrl+Shift+K</span></td><td>时间轴：裁切播放头穿过的所有轨道片段</td></tr>
+        <tr><td><span class="kbd">Alt+拖拽</span></td><td>时间轴：复制片段并移动到目标位置（原片段保留）</td></tr>
+        <tr><td><span class="kbd">Ctrl+C / X / V</span></td><td>时间轴：复制 / 剪切选中片段，Ctrl+V 粘贴到播放头</td></tr>
+        <tr><td><span class="kbd">M / Shift+M / Ctrl+Shift+M</span></td><td>时间轴：在播放头打标记 / 跳到下一标记 / 上一标记（双击标尺也能打标）</td></tr>
+        <tr><td><span class="kbd">S</span></td><td>时间轴：开关吸附（拖动时按住 Ctrl 临时取消吸附）</td></tr>
+        <tr><td><span class="kbd">+ / - / \</span></td><td>时间轴：放大 / 缩小 / 适应全片</td></tr>
         <tr><td><span class="kbd">Ctrl+S</span></td><td>保存工程</td></tr>
         <tr><td><span class="kbd">Ctrl+E</span></td><td>导出</td></tr>
         <tr><td><span class="kbd">Ctrl+Z</span></td><td>撤销（在输入框里是浏览器原生撤销）</td></tr>
         <tr><td><span class="kbd">Ctrl+Shift+Z</span></td><td>重做</td></tr>
-        <tr><td><span class="kbd">Alt+←→</span></td><td>前后 5 秒（Shift+←→ 前后 1 秒）</td></tr>
+        <tr><td><span class="kbd">←→ / Shift+←→</span></td><td>前后 1 帧 / 5 帧；Alt+←→ 前后 5 秒</td></tr>
         <tr><td><span class="kbd">1 / 2 / 3 / 4</span></td><td>普通 / 专业 / AVG / 演出台</td></tr>
         <tr><td><span class="kbd">?</span></td><td>按住查看当前可用的快捷键，Esc 返回</td></tr></table></div>`,
     });
@@ -2123,7 +2381,7 @@
   MW.Dialogs = {
     init, open, close, openNewProject, openRgpj, openEpisodes, openImport, openExport, openProblems, openHistory,
     openSettings, openPortrait, openMedia, openChars, openFxPalette, openAI, openMCP, openProject,
-    openCmdk, openShortcuts, openTour, openAbout, openWorkshop, openSuperKey, download,
+    openConsole, openCmdk, openShortcuts, openTour, openAbout, openWorkshop, openSuperKey, download, copyText,
     /** 收起新手引导（别的模式要抢用屏幕时用；收过一次就不再自动弹） */
     closeTour: () => { const r = $('#tourRoot'); if (r && r.innerHTML) { r.innerHTML = ''; MW.pref('tourDone', '1'); } },
   };

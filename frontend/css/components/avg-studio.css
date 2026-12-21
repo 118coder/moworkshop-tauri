@@ -439,6 +439,17 @@ body[data-mode="avg"] #avgBlocks .avg-blk-text.follow-current {
   box-shadow: 0 0 0 2px var(--focus);
 }
 
+body[data-mode="avg"] #avgBlocks .avg-blk-text .blk-progress {
+  border-radius: 0 0 var(--r-2) var(--r-2);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+body[data-mode="avg"] #avgBlocks .avg-blk-text .blk-progress i {
+  background: var(--accent);
+}
+body[data-mode="avg"] #avgBlocks .avg-blk-text .blk-progress i {
+  transition: width 70ms linear;
+}
+
 /* Ren'Py / JSON 只读视图 */
 body[data-mode="avg"] #avgBlocks .avg-code-note {
   font-size: var(--fs-1);

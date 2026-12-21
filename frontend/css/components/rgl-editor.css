@@ -271,6 +271,28 @@ body[data-mode="normal"] .rgl-popup .rgl-sep {
   background: var(--line-1);
 }
 
+body[data-mode="normal"] .rgl-popup .rgl-doc {
+  background: var(--bg-sunken);
+  border-top: 1px solid var(--line-1);
+  color: var(--fg-2);
+  font-size: var(--fs-1);
+  line-height: 1.4;
+}
+
+body[data-mode="normal"] .rgl-popup .rgl-doc-ex {
+  background: var(--bg-raised);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-1);
+  color: var(--fg-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+}
+
+body[data-mode="normal"] .rgl-popup .rgl-doc-next {
+  color: var(--accent-ink);
+  font-weight: var(--fw-semibold);
+}
+
 /* ---------- 5. 行内预览浮层（普通/专业剧本共用） ---------- */
 .rgl-linepreview {
   background: var(--bg-raised);

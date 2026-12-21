@@ -2,7 +2,7 @@
 use super::super::super::*;
 
 pub(crate) fn owns(path: &str) -> bool {
-    matches!(path, "/api/workshop/list" | "/api/workshop/publish" | "/api/workshop/apply" | "/api/workshop/delete" | "/api/import" | "/api/remap" | "/api/assistant" | "/api/rgpj/open" | "/api/rgpj/save" | "/api/rgpj/episodes" | "/api/rename")
+    matches!(path, "/api/workshop/list" | "/api/workshop/publish" | "/api/workshop/apply" | "/api/workshop/delete" | "/api/import" | "/api/remap" | "/api/assistant" | "/api/rgpj/open" | "/api/rgpj/save" | "/api/rgpj/episodes" | "/api/project/open-bytes" | "/api/rename")
 }
 
 pub(crate) fn handle(
@@ -148,7 +148,9 @@ pub(crate) fn handle(
             let path = match req.get("path").and_then(|v| v.as_str()) {
                 Some(raw) => match resolve_rgpj_path(raw) {
                     Ok(Some(p)) => p,
-                    Ok(None) => return json_err(400, "E_NO_PATH", "请提供 .rgpj 的完整路径"),
+                    Ok(None) => {
+                        return json_err(400, "E_NO_PATH", "请提供工程文件路径（.emprojects / .rgpj）")
+                    }
                     Err(e) => return json_err(400, "E_RGPJ", e),
                 },
                 None => match app
@@ -159,36 +161,53 @@ pub(crate) fn handle(
                     .map(|s| PathBuf::from(s.source_path))
                 {
                     Some(p) => p,
-                    None => return json_err(400, "E_NO_PATH", "请提供 .rgpj 的完整路径"),
+                    None => {
+                        return json_err(400, "E_NO_PATH", "请提供工程文件路径（.emprojects / .rgpj）")
+                    }
                 },
             };
-            let ep = req.get("episode").and_then(|v| v.as_str());
+            let ep = req
+                .get("episode")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
             if req["inspectOnly"] == true {
-                return match fs::read_to_string(&path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|s| rgpj::import_rgpj(&s, &path.to_string_lossy(), ep))
-                {
-                    Ok(r) => json_ok(
-                        json!({"ok":true,"episodes":r.episodes,"episode":r.episode,"sourcePath":r.source_path}),
-                    ),
+                return match inspect_project_path(&path, ep) {
+                    Ok(v) => json_ok(v),
                     Err(e) => json_err(400, "E_RGPJ", e),
                 };
             }
-            match import_and_register(app, &path, ep) {
-                Ok(state) => {
-                    let doc = app
-                        .last
-                        .lock()
-                        .ok()
-                        .and_then(|g| g.clone())
-                        .unwrap_or_default();
-                    let b = kernel_build(&doc);
-                    json_ok(json!({
-                        "ok": true, "doc": doc, "summary": kernel_summary(&b), "diagnostics": b.diagnostics,
-                        "episodes": state.episodes, "episode": state.episode, "sourcePath": state.source_path,
-                    }))
-                }
+            match open_project_path(app, &path, ep) {
+                Ok(v) => json_ok(v),
                 Err(e) => json_err(400, "E_RGPJ", e),
+            }
+        },
+        "/api/project/open-bytes" => {
+            use base64::Engine;
+            let filename = req
+                .get("filename")
+                .and_then(|v| v.as_str())
+                .unwrap_or("工程");
+            let b64 = req.get("data").and_then(|v| v.as_str()).unwrap_or("");
+            if b64.is_empty() {
+                return json_err(400, "E_ARGS", "缺少工程文件内容");
+            }
+            if b64.len() > 256 * 1024 * 1024 {
+                return json_err(400, "E_SIZE", "工程文件过大，无法直接拖入打开");
+            }
+            let bytes = match base64::engine::general_purpose::STANDARD.decode(b64) {
+                Ok(b) => b,
+                Err(_) => return json_err(400, "E_B64", "工程文件数据不是合法 base64"),
+            };
+            let episode = req
+                .get("episode")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let inspect_only = req["inspectOnly"] == true;
+            match open_project_bytes(app, filename, &bytes, episode, inspect_only) {
+                Ok(v) => json_ok(v),
+                Err(e) => json_err(400, "E_PROJECT", e),
             }
         },
         "/api/rgpj/save" => {
@@ -412,7 +431,10 @@ pub(crate) fn handle(
                 return json_err(400, "E_ARGS", "缺少 new（新名字）");
             }
             let counts = match kind {
-                "media" => kboardcast::rename_media(&mut doc, media_type, old, new),
+                "media" => match kboardcast::rename_media_checked(&mut doc, media_type, old, new) {
+                    Ok(counts) => counts,
+                    Err(e) => return json_err(400, "E_RENAME", e),
+                },
                 "character" => kboardcast::rename_character(&mut doc, old, new),
                 "subtype" => {
                     if old.eq_ignore_ascii_case("default") || new.eq_ignore_ascii_case("default") {

@@ -618,6 +618,19 @@ body[data-mode="pro"] #scriptList .srow.cmd .cmd-line {
   animation: mw-locate-band 1.3s var(--ease-out);
 }
 .code-locate-band[hidden] { display: none; }
+/* 播放跟随当前行：浅强调底色 + 左侧强调条 + 底部进度条 */
+.code-follow-band {
+  background: color-mix(in srgb, var(--accent-soft) 52%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.code-follow-band[hidden] { display: none; }
+.code-follow-band i { background: var(--accent);
+  transition: width 70ms linear; }
+.code-highlight .follow { color: var(--fg-1); }
+.code-gutter .ln.follow {
+  color: var(--accent-ink);
+  font-weight: var(--fw-semibold);
+}
 @keyframes mw-locate-band {
   from { background-color: color-mix(in srgb, var(--info) 36%, transparent); }
 }

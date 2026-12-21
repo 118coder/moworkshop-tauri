@@ -8,6 +8,7 @@
   let codeBaseline = null;
   let codeTouched = false;
   let followLineNo = 0;
+  let codeFollowLine = 0;
   let progressLine = 0, progressBar = null;
   // 本句声音条目（名称 + 时长）与「定位剧本位置」的高亮范围都在这里维护
   const SoundChips = MW.Features.Editor.createSoundChips(MW);
@@ -97,22 +98,26 @@
       syncFollowBtn();
       if (MW.S.mode==='pro' && MW.S.playing && MW.S.ui.dock==='script') followToLine(MW.FollowPlay?.line());
       else paintFollow();
+      paintCodeFollow(true);
     });
     MW.on('playhead-line', seg => {
-      if (!seg || MW.S.mode!=='pro' || MW.S.ui.dock!=='script') return;
-      followToLine(seg.line);
+      if (!seg || MW.S.mode!=='pro') return;
+      if (MW.S.ui.dock==='script') followToLine(seg.line);
+      else if (MW.S.ui.dock==='code') paintCodeFollow(true);
     });
     MW.on('playing', () => {
       syncFollowBtn();
       if (MW.S.playing && MW.S.mode==='pro' && MW.S.ui.dock==='script') followToLine(MW.FollowPlay?.line());
       else paintFollow();
       paintProgress();
+      paintCodeFollow(true);
     });
-    MW.on('tick', paintProgress);
+    MW.on('tick', () => { paintProgress(); paintCodeFollow(); });
     MW.on('follow-play', () => {
       syncFollowBtn();
       if (MW.S.playing && MW.S.mode==='pro' && MW.S.ui.dock==='script' && MW.FollowPlay?.on) followToLine(MW.FollowPlay.line());
       else paintFollow();
+      paintCodeFollow(true);
     });
     syncFollowBtn();
     render({ soft: false });
@@ -132,6 +137,7 @@
       render({ soft: false, restoreScroll: mode === 'script' ? savedScroll : null });
       if (MW.S.mode==='pro' && MW.S.playing && MW.FollowPlay?.on) followToLine(MW.FollowPlay.line());
       else paintFollow();
+      paintCodeFollow(mode === 'code');
     }
     syncFollowBtn();
     MW.Stage.resize();
@@ -638,6 +644,7 @@
     if (document.activeElement !== ta) MW.CommandZh.switchInput(ta,MW.S.doc.rgl);
     paintCode();
     syncCodeScroll();
+    paintCodeFollow();
   }
 
   function onCodeInput(e) {
@@ -676,14 +683,16 @@
     const hl=$('#codeHighlight'),gutter=$('#codeGutter');
     const same=hl.childElementCount===lines.length&&gutter.childElementCount===lines.length&&paintedCode.length===lines.length;
     const mark=locateMark;
+    const followLine = codeFollowActive() ? codeFollowLine : 0;
     let h='',g='';
     lines.forEach((line,i)=>{
       const n=i+1,d=dmap.get(n),base=d?.e?'err':d?.w?'warn':'';
       const hit=!!mark&&n>=mark.from&&n<=mark.to;
-      const cls=(base+(hit?' locate':'')).trim();
+      const playing=!!followLine&&n===followLine;
+      const cls=(base+(hit?' locate':'')+(playing?' follow':'')).trim();
       const old=paintedCode[i];
       if(same&&old?.line===line&&old.cls===cls)return;
-      const name=[base?base+'line':'',hit?'locate':''].filter(Boolean).join(' ');
+      const name=[base?base+'line':'',hit?'locate':'',playing?'follow':''].filter(Boolean).join(' ');
       if(same){
         const el=hl.children[i];
         if(old?.line!==line)el.innerHTML=tokenize(line);
@@ -719,6 +728,7 @@
     $('#codeHighlight').scrollLeft = ta.scrollLeft;
     $('#codeGutter').scrollTop = ta.scrollTop;
     paintLocateBand();
+    paintCodeFollowBand();
   }
 
   /** 源码里「定位剧本位置」的整句底色：一整条横贯的色带，跟着源码一起滚动 */
@@ -733,6 +743,67 @@
     band.hidden = false;
     band.style.height = `${Math.max(1, mark.to - mark.from + 1) * lh}px`;
     band.style.transform = `translateY(${padTop + (mark.from - 1) * lh - hl.scrollTop}px)`;
+  }
+
+  /* ---------------- 源码视图跟随播放（专业模式） ----------------
+   * 播放时当前正在读的剧本行跟着播放头高亮、自动滚动到视口约三分之一处，
+   * 并在行底画进度条；顶部【剧本跟随播放】关掉即停止跟随，方便自由修改别的行。 */
+  function codeFollowActive() {
+    return !!(MW.S.mode === 'pro' && MW.S.ui.dock === 'code' && MW.S.playing && followEnabled() && !MW.S.ui.previewDoc);
+  }
+  function playingSeg() {
+    if (!MW.S.tl || !MW.segAt) return null;
+    const t = Number(MW.S.time) || 0;
+    const seg = MW.segAt(t);
+    return seg && seg.frames > 0 && t >= seg.start && t < seg.start + seg.frames ? seg : null;
+  }
+  function paintCodeFollow(forceScroll = false) {
+    const ta = $('#codeInput');
+    if (!ta) return;
+    if (!codeFollowActive()) {
+      if (codeFollowLine) { codeFollowLine = 0; paintCode(); }
+      paintCodeFollowBand();
+      return;
+    }
+    const seg = playingSeg();
+    const line = seg ? seg.line : 0;
+    const changed = line !== codeFollowLine;
+    if (changed) {
+      codeFollowLine = line;
+      paintCode();
+    }
+    if (line && (changed || forceScroll)) revealCodeFollow(line);
+    else syncCodeScroll();
+    const pct = line && seg ? clamp((Number(MW.S.time) - seg.start) / Math.max(1, seg.frames), 0, 1) * 100 : 0;
+    paintCodeFollowBand(pct);
+  }
+  function revealCodeFollow(line) {
+    const ta = $('#codeInput');
+    if (!ta || !line) return;
+    const style = getComputedStyle(ta);
+    const lh = parseFloat(style.lineHeight) || 21;
+    const padTop = parseFloat(style.paddingTop) || 0;
+    const top = padTop + (line - 1) * lh, bottom = top + lh;
+    const view = ta.clientHeight, cur = ta.scrollTop;
+    if (view > 0 && (top < cur + view * 0.08 || bottom > cur + view * 0.78)) {
+      ta.scrollTop = clamp(top - view * 0.35, 0, Math.max(0, ta.scrollHeight - view));
+    }
+    syncCodeScroll();
+  }
+  function paintCodeFollowBand(pct) {
+    const band = $('#codeFollowBand'), hl = $('#codeHighlight'), ta = $('#codeInput');
+    if (!band || !hl || !ta) return;
+    if (!codeFollowActive() || !codeFollowLine) { band.hidden = true; return; }
+    const lines = ta.value.split('\n').length;
+    if (codeFollowLine > lines) { band.hidden = true; return; }
+    const style = getComputedStyle(hl);
+    const lh = parseFloat(style.lineHeight) || 21;
+    const padTop = parseFloat(style.paddingTop) || 0;
+    band.hidden = false;
+    band.style.height = lh + 'px';
+    band.style.transform = `translateY(${padTop + (codeFollowLine - 1) * lh - hl.scrollTop}px)`;
+    const fill = band.firstElementChild;
+    if (fill && pct != null) fill.style.width = clamp(pct, 0, 100).toFixed(2) + '%';
   }
 
   function markSelected() {

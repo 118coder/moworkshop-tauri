@@ -247,7 +247,27 @@
       }
     },
   });
-  const request = http.request;
+  const request = (path, body, timeout) => {
+    const started = performance.now();
+    return http.request(path, body, timeout).then(
+      (r) => {
+        const ms = performance.now() - started;
+        if (ms > 5000 && !/^\/api\/(?:logs|movie|encode)\b/.test(String(path || ''))) {
+          MW.Log?.warn('api', `接口响应较慢：${String(path || '').split('?')[0]} ${Math.round(ms)}ms`);
+        }
+        return r;
+      },
+      (e) => {
+        if (!/^\/api\/logs\//.test(String(path || ''))) {
+          MW.Log?.error('api', `请求失败：${String(path || '').split('?')[0]}`, {
+            status: e?.status || 0,
+            message: e?.message || String(e),
+          });
+        }
+        throw e;
+      }
+    );
+  };
   // 回声角色表的 SpeechRate 是合成语音的相对调节量，不是每分钟字数。
   // 普通摸工坊工程仍沿用绝对字速；回声手工定时、配音时长、行覆盖优先。
   MW.echoCast = (doc = S.doc) => doc?.overrides?.global?.echoTiming ?? (doc?.meta?.author === '回声工坊工程' || (doc === S.doc && S.source?.kind === 'rgpj'));
@@ -270,6 +290,16 @@
     });
     return affected?{...doc,chars:lines.join('\n')}:doc;
   }
+  const movieOptions=(doc, data={})=>({
+    ...data,
+    doc:MW.SoundMagic.compatible(timingInput(doc),true),
+    ...MW.Preferences.rules(),
+    biaSize:MW.Preferences.current.biaSize,
+    heartGap:MW.Preferences.current.heartGap,
+    biaFont:MW.Preferences.current.biaFont,
+    heartPic:MW.Preferences.current.heartPic,
+    heartShape:MW.Preferences.current.heartShape,
+  });
   const exportRaw=(doc,format,compat,forceSplitClip,tracks)=>request('/api/export',{doc,format,compat:!!compat,forceSplitClip:!!forceSplitClip,...(Array.isArray(tracks)?{tracks}:{}),...MW.Preferences.rules()},30000);
   async function compileForPreview(doc,previewOptions){
     // 新服务解析原稿。旧服务仅在编译副本中拆出声音头，刷新时还原。
@@ -312,21 +342,19 @@
     assistant: (message, doc, line) => request('/api/assistant', { message, doc, line }, 20000),
     mcp: (payload, timeout = 20000) => request('/api/mcp', payload, timeout),
     rgpjOpen: (path, episode, inspectOnly=false) => request('/api/rgpj/open', { path, episode, inspectOnly }, 60000),
+    logClient: (entries) => request('/api/logs/client', { entries }, 8000),
+    logRead: (tail=1000) => request('/api/logs/read', { tail }, 15000),
+    logExport: (uiText, meta) => request('/api/logs/export', { uiText, meta }, 30000),
+    projectOpenBytes: (filename, data, episode, inspectOnly=false) => request('/api/project/open-bytes', { filename, data, episode, inspectOnly }, 60000),
     rgpjSave: (doc, episode) => request('/api/rgpj/save', { doc, episode, path:S.source?.path||'',createOnly:!!S.source?.draft }, 60000),
     rgpjEpisodes: (action, data={}) => request('/api/rgpj/episodes', { action, path:S.source?.path||'', ...data }, 60000),
     episodes: () => request('/api/episodes', undefined, 10000),
     movie: (action, data) => request('/api/movie', typeof data==='string' ? {action,id:data} : {
-      action, source:S.source?.path, options:{
-        ...data,
-        doc:MW.SoundMagic.compatible(timingInput(S.doc),true),
-        ...MW.Preferences.rules(),
-        biaSize:MW.Preferences.current.biaSize,
-        heartGap:MW.Preferences.current.heartGap,
-        biaFont:MW.Preferences.current.biaFont,
-        heartPic:MW.Preferences.current.heartPic,
-        heartShape:MW.Preferences.current.heartShape,
-      }
+      action, source:S.source?.path, options:movieOptions(S.doc, data)
     }, 60000).then(r=>r.job),
+    movieDoc: (action, doc, data={}, source=S.source?.path) => request('/api/movie',
+      action==='status' || action==='cancel' ? {action,id:data}
+        : {action, source:source||undefined, options:movieOptions(doc, data)}, 60000).then(r=>r.job),
     audioEnvelope: (path, fps = 30, tick = 1) => request('/api/audio/envelope', { path, fps, tick }, 20000),
     audioProbe: (path) => request('/api/audio/probe', { path }, 15000),
     audioConvert: (path, format = 'wav') => request('/api/audio/convert', { path, format }, 60000),
@@ -698,7 +726,7 @@
     }, label, {relocate:n=>n<line?n:n<=last?0:n-(last-line+1)});
   };
   MW.copyScriptLine=raw=>{
-    if(/^s*<compose>:/.test(raw)){
+    if(/^\s*<compose>:/.test(raw)){
       const cut=raw.indexOf(',data=');
       if(cut<0)return raw;
       try{
@@ -707,7 +735,7 @@
         return head+JSON.stringify(data);
       }catch{return raw;}
     }
-    const match=raw.match(/^(s*#s*mw-(?:sequence|global):)(.+)$/);
+    const match=raw.match(/^(\s*#\s*mw-(?:sequence|global):)(.+)$/);
     if(!match)return raw;
     try{const data=JSON.parse(match[2]);data.id=newLineIdentity();return match[1]+JSON.stringify(data);}catch{return raw;}
   };
@@ -1137,6 +1165,7 @@
   MW.play = () => {
     if (!S.tl || S.tl.totalFrames <= 0) return MW.toast('还没有可播放的内容', 'warn');
     S.playing = true;
+    try { MW.__resetPreviewClock?.(); MW.__kickPreviewLoop?.(); } catch (e) {}
     MW.emit('playing');
   };
   MW.pause = () => { S.playing = false; MW.emit('playing'); };
@@ -1150,9 +1179,116 @@
     if (segs[next]) MW.seekFrame(segs[next].start);
   };
 
+  /* ---------------- 媒体音量（媒体定义里的 volume，播放/试听/出片共用） ----------------
+   * 回声工坊写 0–100 百分比；旧示例工程里用 0–1 小数（0.5 = 50%）。默认（缺省）按 100% 处理。 */
+  function mediaGainNumber(v) {
+    if (v == null || v === '') return 1;
+    const n = Number(v);
+    if (!Number.isFinite(n)) return 1;
+    if (n <= 1) return Math.max(0, n);
+    return Math.max(0, n / 100);
+  }
+  let mediaVolKey = null, mediaVolMap = new Map();
+  MW.mediaVolumeGain = (name) => {
+    const raw = String(name == null ? '' : name).trim().replace(/^(['"])(.*)\1$/, '$2');
+    if (!raw) return 1;
+    const text = (S.doc && S.doc.media) || '';
+    if (mediaVolKey !== text) {
+      mediaVolKey = text;
+      mediaVolMap = new Map();
+      try {
+        for (const m of (MW.MediaCodec?.parseMediaText?.(text) || [])) {
+          if (m.type === 'Audio' || m.type === 'BGM') {
+            mediaVolMap.set(m.name, mediaGainNumber(m.args && m.args.volume));
+          }
+        }
+      } catch (e) { /* 解析失败时按默认音量处理 */ }
+    }
+    return mediaVolMap.has(raw) ? mediaVolMap.get(raw) : 1;
+  };
+
+  /* ---------------- 视频引用同步（重命名视频路径时只改 <fx:video.*> 的 src=…） ----------------
+   * 普通正文、其他视频（含前缀相同的路径）和无法确认的视频行都不会被改动；
+   * 计划失败时调用方必须不修改文件和工程，并给出明确提示。 */
+  function videoRefNorm(p) { return String(p == null ? '' : p).trim().replace(/\\/g, '/').toLowerCase(); }
+  function sameVideoRef(a, b) { return videoRefNorm(a) === videoRefNorm(b); }
+  function patchVideoLine(raw, matchSrc, patch) {
+    const Sx = MW.ShowSyntax;
+    const a = Sx?.parseInternalLine?.(raw);
+    if (!a || !String(a.action || '').startsWith('video.') || a.action === 'video.stop') return raw;
+    const tokens = Sx.splitTop(a.body || '', ',，').map((t) => t.trim()).filter(Boolean);
+    if (!tokens.length) return raw;
+    const srcTok = tokens.find((tok) => { const eq = Sx.splitEq(tok); return eq && eq[0].trim() === 'src'; });
+    if (!srcTok) return raw;
+    const srcEq = Sx.splitEq(srcTok);
+    if (!matchSrc(Sx.decodeVal(srcEq[1]))) return raw;
+    const out = [], seen = new Set();
+    for (const tok of tokens) {
+      const eq = Sx.splitEq(tok), k = eq ? eq[0].trim() : '';
+      if (k && Object.hasOwn(patch, k)) { out.push(k + '=' + Sx.quoteVal(patch[k])); seen.add(k); continue; }
+      out.push(tok);
+    }
+    for (const k of Object.keys(patch)) if (!seen.has(k)) out.push(k + '=' + Sx.quoteVal(patch[k]));
+    return Sx.internalLine(a.def, a.target, out.join(','));
+  }
+  MW.sameVideoRef = sameVideoRef;
+  MW.renameVideoScriptPlan = (text, oldPath, newPath) => {
+    const src = String(text || '');
+    const lines = src.split('\n');
+    const changed = [], failed = [];
+    const matchSrc = (p) => sameVideoRef(p, oldPath);
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i];
+      const Sx = MW.ShowSyntax;
+      const a = Sx?.parseInternalLine?.(raw);
+      if (a && String(a.action || '').startsWith('video.') && a.action !== 'video.stop') {
+        const tokens = Sx.splitTop(a.body || '', ',，').map((t) => t.trim()).filter(Boolean);
+        const srcTok = tokens.find((tok) => { const eq = Sx.splitEq(tok); return eq && eq[0].trim() === 'src'; });
+        if (!srcTok) continue;
+        const srcEq = Sx.splitEq(srcTok);
+        if (!matchSrc(Sx.decodeVal(srcEq[1]))) continue;
+        const next = patchVideoLine(raw, matchSrc, { src: newPath });
+        let ok = next !== raw;
+        if (ok) {
+          const check = Sx.parseInternalLine(next);
+          const t2 = check ? Sx.splitTop(check.body || '', ',，').map((t) => t.trim()).filter(Boolean) : [];
+          const s2 = t2.find((tok) => { const eq = Sx.splitEq(tok); return eq && eq[0].trim() === 'src'; });
+          ok = !!check && String(check.action || '').startsWith('video.') &&
+            !!s2 && sameVideoRef(Sx.decodeVal(Sx.splitEq(s2)[1]), newPath);
+        }
+        if (!ok) failed.push(i + 1);
+        else { lines[i] = next; changed.push(i + 1); }
+      } else if (/<\s*fx\s*[:：]\s*video/i.test(raw) && raw.includes(oldPath)) {
+        // 看起来是视频指令但解析失败、又提到旧路径：不能确认是否属于该视频引用，宁可失败不改。
+        failed.push(i + 1);
+      }
+    }
+    if (failed.length) {
+      return { ok: false, lines: src.split('\n'), changed: [], error: `剧本第 ${failed.slice(0, 5).join('、')} 行无法确认视频引用，未做任何修改` };
+    }
+    return { ok: true, lines, changed };
+  };
+
   /* ---------------- 工程 ---------------- */
   // 当前剧集名：打开 .rgpj 时来自 source，打开本地完整 .emprojects 时来自 localBundle。
   MW.currentEpisode = () => S.source?.episode || S.localBundle?.episode || '';
+  // 最近一次载入/保存的文档指纹：用来区分“确实改过”与只亮着脏标记的旧状态。
+  function docSignature(doc) {
+    if (!doc) return '';
+    try {
+      return JSON.stringify([doc.meta, doc.config, doc.media, doc.chars, doc.rgl, doc.overrides, doc.portraits]);
+    } catch (e) { return ''; }
+  }
+  let savedSig = '';
+  MW.markSaved = (doc) => { savedSig = docSignature(doc); };
+  MW.hasUnsavedDocChanges = () => {
+    if (!S.ui.dirty || !S.doc) return false;
+    if (savedSig && docSignature(S.doc) === savedSig) {
+      S.ui.dirty = false; MW.emit('save-state');
+      return false;
+    }
+    return true;
+  };
   // .rgpj 的所有集共享 config.Name。本机存档要区分来源和剧集，但不能改坏原工程抬头。
   function localSlot(title,source){
     if(!source?.episode)return title;
@@ -1175,6 +1311,7 @@
       const name=asName||S.localBundle?.name||title;
       const owner=S.doc, revision=S._seq, raw=owner.rgl;
       const copy=name===title?owner:{...owner,meta:{...owner.meta,name}};
+      const sentSig=docSignature(copy);
       const extra={};
       if(episode)extra.episode=episode;
       if(episodes.length)extra.episodes=episodes;
@@ -1182,7 +1319,12 @@
       const r = await API.save(name,copy,S.source?.path || S.localBundle?.path || S.mediaSource,extra);
       if(owner!==S.doc)return r;
       if(revision!==S._seq || raw!==owner.rgl){
-        // 保存网络请求落后于输入时，不能给较新的修改盖上“已保存”。
+        // 保存期间只是触发了一次编译刷新（内容与发送时一致）时仍算已保存；
+        // 只有真的有新输入才不能给较新的修改盖上“已保存”。
+        if(docSignature(owner)===sentSig){
+          savedSig=sentSig;S.ui.dirty=false;S.ui.lastSaved=Date.now();S.ui.saveError=null;MW.emit('save-state');
+          return r;
+        }
         S.ui.dirty=true;MW.autosave();if(!silent)MW.toast('上一次已保存，新修改还未保存','warn');return r;
       }
       if(r.bundle||r.episodes){
@@ -1192,6 +1334,7 @@
         S.localBundle={name:r.name||name,path:r.path||'',episode:r.episode||episode,episodes:next};
       }
       S.ui.dirty = false;
+      savedSig = docSignature(owner);
       S.ui.lastSaved = Date.now();
       MW.Home?.remember({name:r.name||name,title:name});
       S.ui.saveError = null;
@@ -1209,7 +1352,8 @@
   // 切工程不是普通编辑。不能从上一本撤销回来，也不能借服务端上一次探测的路径写回。
   MW.confirmReplace = async () => {
     if(MW.Atelier?.practicing){MW.Atelier.finish();return false;}
-    const what=[S.ui.dirty?'工程改动':'',MW.Composer?.unsaved?'演出草稿或候场内容':''].filter(Boolean);
+    const docDirty = MW.hasUnsavedDocChanges();
+    const what=[docDirty?'工程改动':'',MW.Composer?.unsaved?'演出草稿或候场内容':''].filter(Boolean);
     return !what.length || await MW.native.confirm(what.join('、')+'还未保存。继续会丢弃这些改动。要继续吗？', '未保存改动');
   };
   let replacing=false;
@@ -1228,8 +1372,9 @@
       if(MW.Composer?.pending)await MW.Composer.pending;
       MW.Composer?.suspend();
       const eps=r.episodes||[];
-      S.mediaSource=r.mediaSource || (source?r.sourcePath:null);
-      if(source){
+      const asSource=!!source && r.kind !== 'emprojects';
+      S.mediaSource=r.mediaSource || (asSource?r.sourcePath:null);
+      if(asSource){
         S.source={kind:'rgpj',path:r.sourcePath,episode:r.episode,episodes:eps};
         S.episodes=eps;S.localBundle=null;
       }else if(keepSource&&prevSource){
@@ -1243,6 +1388,8 @@
         S.localBundle=(r.bundle||eps.length)?{name:r.name||'',path:r.mediaSource||r.path||'',episode:r.episode||'',episodes:eps}:null;
       }
       S.doc=r.doc;S.undo=[];S.redo=[];S.time=0;S.selection.line=0;
+      // 新建/应用工坊等以“未保存草稿”打开时不能把当前内容记成已保存，否则关闭会漏问。
+      savedSig = dirty ? '' : docSignature(r.doc);
       MW.EchoOrder?.ensure?.(S.doc);
       S.tl=null;S.summary=r.summary||null;S.diags=r.diagnostics||{errors:[],warnings:[]};
       Object.assign(S.ui,{dirty,saveError:null,lastSaved:0,search:'',filterIssues:false});

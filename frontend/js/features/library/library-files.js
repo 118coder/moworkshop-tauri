@@ -150,8 +150,52 @@
     return { ok: true, name };
   }
 
+  /**
+   * 素材文件改名后，只把媒体定义里“恰好等于旧路径”的路径参数换掉。
+   * 不做全文替换：同名子串、正文文本和其他资源不会被误改。返回 { text, changed }。
+   */
+  function replaceMediaPathExact(mediaText, oldPath, newPath) {
+    const text = String(mediaText == null ? '' : mediaText);
+    const codec = MW.MediaCodec;
+    if (!codec || !oldPath || !newPath || oldPath === newPath || !text) return { text, changed: 0 };
+    const norm = (s) => String(s == null ? '' : s).trim().replace(/\\/g, '/').toLowerCase();
+    const target = norm(oldPath);
+    const pathKeys = new Set(['filepath', 'fontfile', 'eyepath', 'mouthpath', 'fg_path', 'bg_path', 'sub_icon']);
+    const lines = text.split('\n');
+    let changed = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const m = line.match(/^([^=]+?)\s*=\s*([A-Za-z_]\w*)\s*\((.*)\)\s*$/);
+      if (!m) continue;
+      const open = line.indexOf('(');
+      if (open < 0) continue;
+      const bodyStart = open + 1, bodyEnd = line.lastIndexOf(')');
+      if (bodyEnd < bodyStart) continue;
+      const args = codec.mediaArgs(line.slice(bodyStart, bodyEnd), m[2]);
+      const edits = [];
+      for (const arg of args) {
+        if (!arg.key || !pathKeys.has(arg.key)) continue;
+        const val = codec.parseVal(arg.raw);
+        let next = null, hit = false;
+        if (typeof val === 'string' && norm(val) === target) { next = newPath; hit = true; }
+        else if (Array.isArray(val) && val.some((x) => typeof x === 'string' && norm(x) === target)) {
+          next = val.map((x) => (typeof x === 'string' && norm(x) === target ? newPath : x));
+          hit = true;
+        }
+        if (hit) edits.push({ start: bodyStart + arg.start, end: bodyStart + arg.end, text: codec.ser(next) });
+      }
+      if (!edits.length) continue;
+      edits.sort((a, b) => b.start - a.start);
+      let out = line;
+      for (const e of edits) out = out.slice(0, e.start) + e.text + out.slice(e.end);
+      lines[i] = out;
+      changed++;
+    }
+    return { text: lines.join('\n'), changed };
+  }
+
   MW.Features.Library = {
     EXT, KIND_NAME, MAX_BYTES, extOf, kindOfName, folderRule, checkFiles, previewCheck, dragKinds, fileStem, uniqueName,
-    makeMediaLine, isManagedPath, renameCheck,
+    makeMediaLine, isManagedPath, renameCheck, replaceMediaPathExact,
   };
 })();

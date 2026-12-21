@@ -449,6 +449,22 @@ body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-input {
   padding: 0 8px;
 }
 
+body[data-mode="avg"] #avgBlocks .avg-blk-text .blk-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  overflow: hidden;
+  pointer-events: none;
+}
+body[data-mode="avg"] #avgBlocks .avg-blk-text .blk-progress[hidden] { display: none; }
+body[data-mode="avg"] #avgBlocks .avg-blk-text .blk-progress i {
+  display: block;
+  height: 100%;
+  width: 0;
+}
+
 /* Ren'Py / JSON 只读视图 */
 body[data-mode="avg"] #avgBlocks .avg-code-note {
   padding: 8px 0;
@@ -472,7 +488,7 @@ body[data-mode="avg"] #avgBlocks .avg-code {
 
 #avgStudio .avg-insert {
   position: absolute;
-  z-index: 120;
+  z-index: calc(var(--z-popup) - 60);
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
   max-width: min(1180px, calc(100vw - 80px));
@@ -494,7 +510,7 @@ body[data-mode="avg"] #avgBlocks .avg-code {
 
 #avgStudio .avg-menu {
   position: fixed;
-  z-index: 200;
+  z-index: var(--z-modal);
   min-width: 190px;
   padding: 4px;
 }

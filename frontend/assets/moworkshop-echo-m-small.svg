@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <!-- 小尺寸任务栏/托盘专用：粗轮廓、高饱和、正面大号多彩 M + 顶部场记条 -->
+    <linearGradient id="smM" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2fbfde"/>
+      <stop offset="30%" stop-color="#29d698"/>
+      <stop offset="56%" stop-color="#eda63b"/>
+      <stop offset="80%" stop-color="#f76fa4"/>
+      <stop offset="100%" stop-color="#a690e0"/>
+    </linearGradient>
+    <clipPath id="smCap">
+      <rect x="6" y="6" width="52" height="12" rx="4"/>
+    </clipPath>
+  </defs>
+  <!-- 外框底板（深炭描边 + 白底场记板轮廓，确保亮/暗任务栏均锐利） -->
+  <rect x="4" y="4" width="56" height="56" rx="11" fill="#ffffff" stroke="#181a1f" stroke-width="4.5"/>
+  <!-- 顶部浓缩黑白斜纹场记条 -->
+  <g clip-path="url(#smCap)">
+    <rect x="6" y="6" width="52" height="12" fill="#2d3138"/>
+    <polygon points="10,6 22,6 16,18 4,18" fill="#ffffff"/>
+    <polygon points="30,6 42,6 36,18 24,18" fill="#ffffff"/>
+    <polygon points="50,6 62,6 56,18 44,18" fill="#ffffff"/>
+  </g>
+  <line x1="5" y1="18" x2="59" y2="18" stroke="#181a1f" stroke-width="3.5"/>
+  <!-- 超粗高辨识度多彩 "M" -->
+  <path d="M 13 51 L 13 26 Q 13 23 16 23 L 22 23 Q 24 23 25.5 25.5 L 32 37 L 38.5 25.5 Q 40 23 42 23 L 48 23 Q 51 23 51 26 L 51 51 Q 51 53.5 48.5 53.5 L 43.5 53.5 Q 41.5 53.5 41.5 51 L 41.5 36.5 L 35 48 Q 33.8 50 32 50 Q 30.2 50 29 48 L 22.5 36.5 L 22.5 51 Q 22.5 53.5 20.5 53.5 L 15.5 53.5 Q 13 53.5 13 51 Z"
+        fill="url(#smM)" stroke="#181a1f" stroke-width="3.2" stroke-linejoin="round"/>
+  <!-- 高光点缀 -->
+  <rect x="16.5" y="27" width="3.2" height="5.5" rx="1.6" fill="#ffffff" opacity="0.72"/>
+</svg>

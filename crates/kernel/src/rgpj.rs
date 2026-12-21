@@ -622,6 +622,7 @@ pub fn import_rgpj(
         },
     };
     let mut global = GlobalOverride::default();
+    let mut markers: Vec<TimelineMarker> = Vec::new();
     if let Some(settings) = root.pointer("/_moworkshop/settingsByEpisode") {
         let entries = settings
             .as_object()
@@ -633,6 +634,10 @@ pub fn import_rgpj(
             }
             global =
                 serde_json::from_value(entry["global"].clone()).map_err(|_| damaged.clone())?;
+            if let Some(v) = entry.get("markers") {
+                markers =
+                    serde_json::from_value(v.clone()).map_err(|_| damaged.clone())?;
+            }
             if let Some(v) = entry.get("portraits") {
                 let saved: BTreeMap<String, BTreeMap<String, String>> =
                     serde_json::from_value(v.clone()).map_err(|_| damaged.clone())?;
@@ -660,6 +665,7 @@ pub fn import_rgpj(
             lines: line_overrides,
             line_conflicts,
             global,
+            markers,
         },
         portraits,
     };
@@ -1077,6 +1083,7 @@ pub fn export_rgpj(
     if !echo
         || doc.overrides.global != GlobalOverride::default()
         || doc.meta.look != "ink"
+        || !doc.overrides.markers.is_empty()
         || root
             .get("_moworkshop")
             .and_then(|v| v.get("settingsByEpisode"))
@@ -1107,6 +1114,14 @@ pub fn export_rgpj(
         settings.insert("global".into(), serde_json::json!(global));
         settings.insert("look".into(), doc.meta.look.clone().into());
         settings.insert("author".into(), doc.meta.author.clone().into());
+        if doc.overrides.markers.is_empty() {
+            settings.remove("markers");
+        } else {
+            settings.insert(
+                "markers".into(),
+                serde_json::to_value(&doc.overrides.markers).map_err(|e| e.to_string())?,
+            );
+        }
         if !echo {
             settings.insert("portraits".into(), serde_json::json!(doc.portraits));
         }
@@ -1342,6 +1357,36 @@ mod export_tests {
         let mut invalid = parse_rgpj_value(&text).unwrap();
         invalid["_moworkshop"]["settingsByEpisode"]["开场"]["version"] = 7.into();
         assert!(import_rgpj(&invalid.to_string(), "bad.rgpj", None).is_err());
+    }
+
+    #[test]
+    fn timeline_markers_survive_rgpj_roundtrip() {
+        let mut doc = crate::project::sample_doc();
+        doc.rgl = "[柳在宽]:你好。\n[崔允.冷淡]:再见。".into();
+        doc.overrides.markers = vec![
+            TimelineMarker {
+                id: "mk-1".into(),
+                frame: 42,
+                name: "高潮".into(),
+                color: "#e06c75".into(),
+            },
+            TimelineMarker {
+                id: "mk-2".into(),
+                frame: 180,
+                name: "收尾".into(),
+                color: "#61afef".into(),
+            },
+        ];
+        let exported = export_rgpj(&doc, None, "开场").unwrap();
+        let value = parse_rgpj_value(&exported).unwrap();
+        assert_eq!(
+            value["_moworkshop"]["settingsByEpisode"]["开场"]["markers"][0]["name"],
+            "高潮"
+        );
+        let back = import_rgpj(&exported, "markers.rgpj", Some("开场")).unwrap();
+        assert_eq!(back.doc.overrides.markers, doc.overrides.markers);
+        let plain = export_rgpj(&crate::project::sample_doc(), None, "开场").unwrap();
+        assert!(!plain.contains("\"markers\""));
     }
 
     #[test]

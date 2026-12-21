@@ -2,5 +2,6 @@
 pub(crate) mod get;
 pub(crate) mod routes_ai;
 pub(crate) mod routes_core;
+pub(crate) mod routes_logs;
 pub(crate) mod routes_perf;
 pub(crate) mod routes_workshop;

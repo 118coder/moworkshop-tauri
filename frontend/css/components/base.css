@@ -21,7 +21,8 @@ a { color: var(--accent-ink); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 2px; }
 h1, h2, h3, h4 { font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 
-/* ---------- 聚焦环：键盘走到的元素统一一圈 ---------- */
+/* ---------- 聚焦环：鼠标点击不露浏览器默认框，仅键盘导航显清晰环 ---------- */
+:focus:not(:focus-visible) { outline: none; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* ---------- 排版辅助 ---------- */

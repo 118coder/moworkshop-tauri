@@ -45,6 +45,7 @@
 | POST | `/api/perf/delete-video` | 普通/专业视频库删除：`{ path }`（`@video/...` 素材库视频或工程内 `@/...` 视频，同源保护）；从磁盘删除视频文件并清理 `video_meta.json` 超级键记录，返回 `{ ok, path }` |
 | POST | `/api/media/file-rename` | 专业素材库右键「重命名」：`{ path, newName }`（`@/...` 工程内相对写法或素材库 / 工程目录内的绝对路径，同源保护）；只改应用管得到的文件，文件名里的非法字符换成下划线、没写扩展名自动补原扩展名；返回 `{ ok, unchanged, path, name, oldPath }`（传进来是 `@/` 写法，返回的 `path` 也是 `@/`）；同名已存在 / 工程外文件 / 非素材扩展名返回 `400` |
 | POST | `/api/media/file-delete` | 专业素材库右键「删除」：`{ path }`（规则同上）；从磁盘删除该素材文件，返回 `{ ok, path }`；工程外的外部文件拒绝（前端只解除引用、不碰原件） |
+| POST | `/api/rename` | 素材/角色/差分更名广播：`{ doc, kind, old, new, mediaType?, charName? }`；`kind=media` 走内核 `rename_media_checked`：先校验旧定义唯一、新名不与现有素材/内置节奏音冲突、三段文本可解析且音频引用归属可确认，再只替换 `<dialog>` 音效框与全局/预设/角色头节奏音里的精确素材名（不碰同名普通文字和其他资源）；校验失败返回 `400 E_RENAME` 且不改动任何内容（错误信息带“未做任何修改”） |
 | POST | `/api/perf/video-key` | 保存视频资产超级键：`{ path, key, keycolor, tolerance, softness, spill }` → `{ path, superkey }`（存储于 `projects/.moworkshop/video_meta.json`） |
 | POST | `/api/perf/save` | 保存用户预设/指令/演出模板：`{ item }`（`kind = preset / command / template`）；返回的 `items` 为内置条目与用户条目的合并结果（同 id 用户条目覆盖内置） |
 | POST | `/api/perf/delete` | 删除用户保存的预设/指令/模板：`{ id }`；内置条目且无用户覆盖时返回 `400 E_BUILTIN`，删除用户覆盖后内置版本自动恢复；返回合并后的 `items` |

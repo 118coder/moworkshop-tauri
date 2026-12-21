@@ -40,7 +40,7 @@ def test(page, url):
         loc('[data-act=closeProj]').click();loc('[data-recent]').first.click()
         page.wait_for_function('MW.S.doc?.meta.name==="褪色相册" && MW.S.tl!==null')
         page.evaluate("localStorage.setItem('mw.autosave','off')")
-        page.evaluate('MW.S.ui.dirty=true');loc('[data-act=closeProj]').click();loc('.nd-foot [data-r="0"]').click()
+        page.evaluate("MW.S.doc.rgl+='\\n# 未保存改动';MW.S.ui.dirty=true");loc('[data-act=closeProj]').click();loc('.nd-foot [data-r="0"]').click()
         assert page.evaluate('!!MW.S.doc && MW.S.ui.dirty && !MW.Home.active')
         loc('[data-act=closeProj]').click();loc('.nd-foot [data-r="1"]').click();loc('#clearRecent').click()
         page.reload(wait_until='networkidle');assert not loc('[data-recent]').count()

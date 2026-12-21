@@ -1,108 +1,126 @@
 @layer tokens {
-/* 回声工坊 · RplGen Studio 风格
+/* 回声工坊 · RplGen Studio 原版视觉基底
    ------------------------------------------------------------------
-   色值逐项取自回声工坊源码，出处、每一条「新增设计决策」和对比度复核见同目录 README.md。
-   主题色槽（primary / secondary / success / info / warning / danger / light / dark / bg / fg /
-   border / active）直接用 assets/GUI_theme.json 里 rplgenlight、rplgendark 两套的取值。
-   字号、行高、外壳尺寸沿用应用现有档位（不做普通模式的排版改动）；
-   圆角、阴影、动效时长源码没有给数值，取值属于「新增设计决策」。 */
+   色值逐项取自回声工坊源码（assets/GUI_theme.json、core/GUI_MainWindow.py、
+   core/Utils.py:239-242、core/OutputType.py:628-642）并与
+   UI参考用-禁止删除/回声工坊/*.png 逐屏校对。
+   任何源码未定义或为满足 WCAG AA 4.5:1 而微调的数值，均标「新增设计决策」。 */
 
 :root {
   color-scheme: light;
 
-  /* ---------- 字体（思源黑体，见 fonts.css）---------- */
+  /* ---------- 字体（思源黑体，回退微软雅黑 UI）---------- */
   --font-ui: "Source Han Sans CN", "Source Han Sans SC", "思源黑体", "Noto Sans SC", "Noto Sans CJK SC", "Microsoft YaHei UI", sans-serif;
   --font-display: var(--font-ui);
   --font-mono: "Sarasa Mono SC", "Cascadia Mono", Consolas, "Source Han Sans CN", monospace;
 
-  /* ---------- 字号 / 外壳尺寸：沿用现有档位，不动排版 ---------- */
-  --fs-1: 11px; --fs-2: 12px; --fs-3: 13px; --fs-4: 15px; --fs-5: 19px; --fs-6: 22px;
+  /* ---------- 字号 / 字重 / 行高 / 外壳尺寸（紧实原生桌面密度）---------- */
+  --fs-1: 11px; --fs-2: 12px; --fs-3: 13px; --fs-4: 14px; --fs-5: 18px; --fs-6: 24px;
+  --lh-tight: 1.25; --lh: 1.45;
   --fw-medium: 500; --fw-semibold: 600; --fw-bold: 700;
-  --top-h: 48px; --status-h: 25px; --rail-w: 48px; --bar-h: 34px; --bar-h-lg: 42px;
-  --ctl-h: 28px; --ctl-h-sm: 24px; --ctl-h-lg: 32px;
+  --top-h: 40px; --status-h: 24px; --rail-w: 50px; --bar-h: 32px; --bar-h-lg: 40px;
+  --ctl-h: 26px; --ctl-h-sm: 23px; --ctl-h-lg: 30px;
 
-  /* ---------- 形状 / 动效：源码未给数值 → 新增设计决策 ---------- */
-  --r-1: 2px; --r-2: 3px; --r-3: 4px; --r-4: 6px; --r-5: 8px;
-  --dur-fast: 90ms; --dur: 150ms; --dur-slow: 240ms;
+  /* ---------- 形状 / 动效：ttkbootstrap 平直桌面风格 → 新增设计决策 ---------- */
+  --r-1: 0px; --r-2: 2px; --r-3: 2px; --r-4: 2px; --r-5: 3px;
+  --dur-fast: 70ms; --dur: 120ms; --dur-slow: 180ms;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
 
-  /* ---------- 表面 ---------- */
-  --bg-app: #f0f0f0;        /* rplgenlight light（#F0F0F0），列表与网格底色 */
-  --bg-surface: #f0f0f0;    /* 容器 / 主列表底色 */
-  --bg-sunken: #e6e6e6;     /* rplgenlight info（#E6E6E6）：凹陷槽、次级区块 */
-  --bg-raised: #ffffff;     /* rplgenlight bg / inputbg（#FFFFFF）：检查器、输入框、浮层 */
-  --bg-rail: #555555;       /* rplgenlight success / dark（#555555）：左侧导航栏 */
-  --fg-rail: #ffffff;       /* 纯白导航图标 */
+  /* ---------- 表面（GUI_theme.json rplgenlight）---------- */
+  --bg-app: #f0f0f0;        /* rplgenlight light */
+  --bg-surface: #f0f0f0;    /* 容器 / 列表底色 */
+  --bg-sunken: #e6e6e6;     /* rplgenlight info：凹陷槽、页签底、卡片头默认 */
+  --bg-raised: #ffffff;     /* rplgenlight bg / inputbg：工作面、检查器、弹窗 */
+  --bg-rail: #555555;       /* rplgenlight success / dark：左侧深灰导航栏 */
+  --fg-rail: #f5f5f5;       /* 纯白偏柔导航图标 */
   --fg-rail-active: #ffffff;
   --rail-hover: #ffffff24;
   --bg-inverse: #333333;    /* 预览标签底 / 终端底 */
   --fg-inverse: #eeeeee;
 
   /* ---------- 文字 ---------- */
-  --fg-1: #555555;          /* rplgenlight fg（#555555） */
-  --fg-2: #555555;
-  --fg-3: #606060;          /* rplgenlight 副标题灰（#606060） */
-  --fg-disabled: #919191;   /* rplgenlight secondary（#919191） */
+  --fg-1: #3b3b3b;          /* 加深于原 fg #555555 提升白底/灰底阅读锐度 → 新增设计决策 */
+  --fg-2: #555555;          /* rplgenlight fg */
+  --fg-3: #606060;          /* 副标题灰（#F0F0F0 上满足 ≥4.5:1） */
+  --fg-disabled: #919191;   /* rplgenlight secondary */
   --fg-on-accent: #ffffff;
 
   /* ---------- 强调色 ---------- */
-  --accent: #158cba;        /* rplgenlight primary（#158CBA） */
-  --accent-hover: color-mix(in srgb, var(--accent) 80%, #000);
-  --accent-press: #0e5f80;  /* 导出主题 button_press（#0E5F80） */
+  --accent: #158cba;        /* rplgenlight primary */
+  --accent-hover: #11769d;
+  --accent-press: #0e5f80;  /* 导出主题 button_press */
   --accent-2: #5555cc;      /* 门户链接色 */
-  --accent-ink: #0e5f80;
-  --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--bg-surface));
-  --accent-line: color-mix(in srgb, var(--accent) 40%, transparent);
+  --accent-ink: #0e5f80;    /* 浅底文字版（7.08:1） */
+  --accent-soft: #e2f2f8;   /* primary 极淡底 → 新增设计决策 */
+  --accent-line: color-mix(in srgb, var(--accent) 46%, transparent);
 
   /* ---------- 状态色 ---------- */
   --ok: #1d7021;            /* 标签色 Green */
-  --ok-soft: color-mix(in srgb, var(--ok) 12%, var(--bg-surface));
-  --ok-ink: var(--ok);
-  --warn: #ff851b;          /* rplgenlight warning（#FF851B） */
-  --warn-soft: color-mix(in srgb, var(--warn) 13%, var(--bg-surface));
-  --warn-ink: color-mix(in srgb, var(--warn) 55%, #000);
-  --danger: #ff4136;        /* rplgenlight danger（#FF4136） */
-  --danger-soft: color-mix(in srgb, var(--danger) 9%, var(--bg-surface));
-  --danger-ink: #cc0000;    /* 删除菜单文字 / 异常色 */
+  --ok-soft: color-mix(in srgb, var(--ok) 12%, var(--bg-raised));
+  --ok-ink: #1d7021;
+  --warn: #ff851b;          /* rplgenlight warning */
+  --warn-soft: color-mix(in srgb, var(--warn) 14%, var(--bg-raised));
+  --warn-ink: #8f4700;      /* warning 文字版加深（满足 AA） */
+  --danger: #ff4136;        /* rplgenlight danger */
+  --danger-soft: color-mix(in srgb, var(--danger) 10%, var(--bg-raised));
+  --danger-ink: #c60000;    /* 异常 / 删除菜单文字 */
   --info: #158cba;          /* primary */
-  --info-soft: color-mix(in srgb, var(--info) 12%, var(--bg-surface));
+  --info-soft: color-mix(in srgb, var(--info) 12%, var(--bg-raised));
   --info-ink: #0e5f80;
 
   /* ---------- 线条 / 交互罩 ---------- */
-  --line-1: #ced4da;        /* border */
-  --line-2: #ced4da;
-  --hover: color-mix(in srgb, #e5e5e5 62%, transparent);   /* active */
-  --press: #e5e5e5;         /* active */
-  --selected: #e5e5e5;      /* active：列表悬停 / 选中行底 */
-  --focus: color-mix(in srgb, var(--accent) 50%, transparent);
+  --line-1: #ced4da;        /* rplgenlight border */
+  --line-2: #bfc6cd;        /* 表单/按钮略深描边增强层次 → 新增设计决策 */
+  --hover: #e5e5e5;         /* rplgenlight active */
+  --press: #d8d8d8;
+  --selected: #e5e5e5;      /* rplgenlight active */
+  --focus: color-mix(in srgb, var(--accent) 45%, transparent);
   --selection: color-mix(in srgb, var(--accent) 22%, transparent);
-  --highlight: #ffffff26;
-  --scrim: #00000073;
+  --highlight: #ffffff1f;
+  --scrim: #00000059;
 
-  /* ---------- 分类色：回声工坊的 16 个媒体标签色（这里用到 11 个）---------- */
-  --kind-dialog: #729acc;     /* Iris */
-  --kind-narration: #a690e0;  /* Violet */
-  --kind-scene: #e60074;      /* 脚本语义「场景」place */
-  --kind-perf: #eda63b;       /* Mango */
-  --kind-logic: #51b858;      /* Forest */
-  --kind-music: #970097;      /* Purple */
-  --kind-sfx: #008080;        /* Teal */
-  --kind-bg: #29d698;         /* Caribbean */
-  --kind-fx: #2fbfde;         /* Cerulean */
-  --kind-title: #e2e264;      /* Yellow */
-  --kind-dice: #f76fa4;       /* Rose */
-  --playhead: #ff4136;        /* danger */
+  /* ---------- 分类色：回声工坊 16 个媒体定义标签色（core/Utils.py:239-242）---------- */
+  --ec-label-violet: #a690e0;
+  --ec-label-iris: #729acc;
+  --ec-label-caribbean: #29d698;
+  --ec-label-lavender: #e384e3;
+  --ec-label-cerulean: #2fbfde;
+  --ec-label-forest: #51b858;
+  --ec-label-rose: #f76fa4;
+  --ec-label-mango: #eda63b;
+  --ec-label-purple: #970097;
+  --ec-label-blue: #3c3cff;
+  --ec-label-teal: #008080;
+  --ec-label-magenta: #e732e7;
+  --ec-label-tan: #cec195;
+  --ec-label-green: #1d7021;
+  --ec-label-brown: #8b4513;
+  --ec-label-yellow: #e2e264;
+
+  --kind-dialog: var(--ec-label-iris);
+  --kind-narration: var(--ec-label-violet);
+  --kind-scene: #e60074;      /* 脚本语义 place */
+  --kind-perf: var(--ec-label-mango);
+  --kind-logic: var(--ec-label-forest);
+  --kind-music: var(--ec-label-purple);
+  --kind-sfx: var(--ec-label-teal);
+  --kind-bg: var(--ec-label-caribbean);
+  --kind-fx: var(--ec-label-cerulean);
+  --kind-title: var(--ec-label-yellow);
+  --kind-dice: var(--ec-label-rose);
+  --playhead: #ff4136;
   --wave: var(--accent);
 
-  /* ---------- 阴影：ttkbootstrap 控件没有阴影，浮层只留很淡的一层 → 新增设计决策 ---------- */
+  /* ---------- 阴影：原生桌面控件纯平，仅浮层保留极克制阴影 → 新增设计决策 ---------- */
   --shadow-1: none;
-  --shadow-2: 0 4px 12px #00000029;
-  --shadow-3: 0 8px 28px #0000003d;
+  --shadow-2: 0 2px 8px #00000024;
+  --shadow-3: 0 6px 20px #00000033;
   --shadow-accent: none;
 
-  /* ---------- 本皮肤自己的色槽（依据 GUI_theme.json 与无损截图校对）---------- */
+  /* ---------- 回声工坊原生色槽 ---------- */
   --ec-primary: #158cba;
   --ec-secondary: #919191;
+  --ec-secondary-solid: #666b70; /* 带白字的次要深灰按钮（5.38:1）→ 新增设计决策 */
   --ec-success: #555555;
   --ec-info: #e6e6e6;
   --ec-warning: #ff851b;
@@ -116,94 +134,99 @@
   --ec-selectbg: #919191;
   --ec-selectfg: #ffffff;
   --ec-input-bg: #ffffff;
-  --ec-input-fg: #555555;
-  --ec-ink-black: #000000;   /* 属性键文字色 */
+  --ec-input-fg: #3b3b3b;
+  --ec-ink-black: #000000;
+  --ec-rail-active-bg: #434343;  /* 导航选中项底色，对照参考图 → 新增设计决策 */
+  --ec-home-sheet: #ffffff;
+  --ec-home-tile: #e6e6e6;
+  --ec-home-tile-hover: #dcdcdc;
+  --ec-home-fg: #444444;
+  --ec-home-bg: #f4f4f4;
 
-  /* 带白字的主色实心按钮：原 #158cba 上白字只有 3.82 → 采用导出主题 #0e5f80（6.88）过 4.5 门禁，
-     同时线条、图标栏、选中框与指示条保留纯正 #158cba。 */
-  --ec-solid: #0e5f80;
-  --ec-solid-hover: color-mix(in srgb, var(--ec-solid) 86%, #000);
-  --ec-solid-press: color-mix(in srgb, var(--ec-solid) 72%, #000);
+  /* 带白字主色实心按钮：原 #158cba 仅 3.82:1，微调至 #1078a1（4.97:1 过 AA 且高度贴近原版亮青蓝）→ 新增设计决策 */
+  --ec-solid: #1078a1;
+  --ec-solid-hover: #0d688c;
+  --ec-solid-press: #0b5877;
 
-  /* 普通按钮：#F0F0F0 底 + #555555 字 + 描边 */
+  /* 普通按钮：纯平 #f0f0f0 底 + #ced4da 描边 */
   --ec-btn: #f0f0f0;
-  --ec-btn-fg: #555555;
-  --ec-btn-edge: var(--line-2);
-  --ec-btn-edge-hover: var(--fg-2);
+  --ec-btn-fg: #3b3b3b;
+  --ec-btn-edge: #ced4da;
+  --ec-btn-edge-hover: #8d969f;
   --ec-btn-hover: #e5e5e5;
-  --ec-btn-press: #e5e5e5;
-  --ec-outline: #919191;     /* secondary-outline */
+  --ec-btn-press: #d8d8d8;
+  --ec-outline: #919191;
 
-  /* 危险按钮：danger 原色上白字只有 3.46，改用删除文字色 #cc0000（5.89） */
+  /* 危险实心按钮（#cc0000 白字 5.89:1） */
   --ec-danger-solid: #cc0000;
-  --ec-danger-solid-hover: color-mix(in srgb, var(--ec-danger-solid) 88%, #000);
-  --ec-danger-solid-press: color-mix(in srgb, var(--ec-danger-solid) 76%, #000);
+  --ec-danger-solid-hover: #a80000;
+  --ec-danger-solid-press: #8c0000;
 
-  --ec-tip-bg: #555555;      /* light-inverse / secondary-inverse 提示 */
+  --ec-tip-bg: #444444;
   --ec-on-selected: #000000;
   --ec-tip-fg: #ffffff;
 
-  /* 实心标签（亮色规则：底 = 标签色，字 = 白；白字不够 4.5 的换成黑字 → 新增设计决策） */
-  --ec-lbl-dialog-bg: var(--kind-dialog);    --ec-lbl-dialog-fg: #000000;
-  --ec-lbl-narration-bg: var(--kind-narration); --ec-lbl-narration-fg: #000000;
-  --ec-lbl-scene-bg: var(--kind-scene);      --ec-lbl-scene-fg: #ffffff;
-  --ec-lbl-perf-bg: var(--kind-perf);        --ec-lbl-perf-fg: #000000;
-  --ec-lbl-logic-bg: var(--kind-logic);      --ec-lbl-logic-fg: #000000;
-  --ec-lbl-music-bg: var(--kind-music);      --ec-lbl-music-fg: #ffffff;
-  --ec-lbl-sfx-bg: var(--kind-sfx);          --ec-lbl-sfx-fg: #ffffff;
-  --ec-lbl-bg-bg: var(--kind-bg);            --ec-lbl-bg-fg: #000000;
-  --ec-lbl-fx-bg: var(--kind-fx);            --ec-lbl-fx-fg: #000000;
-  --ec-lbl-title-bg: var(--kind-title);      --ec-lbl-title-fg: #000000;
-  --ec-lbl-dice-bg: var(--kind-dice);        --ec-lbl-dice-fg: #000000;
-  /* 应用里还有三种 Block（备注 / 扩展 / 原文），源码没有对应标签色：用注释色、Tan、Brown 三个源码色 */
-  --ec-lbl-note-bg: #bfbfbf;                 --ec-lbl-note-fg: #000000;
-  --ec-lbl-extend-bg: #cec195;               --ec-lbl-extend-fg: #000000;
-  --ec-lbl-raw-bg: #8b4513;                  --ec-lbl-raw-fg: #ffffff;
+  /* 实心标签（亮色规则：底 = 标签色，字按对比度选黑/白 → 新增设计决策） */
+  --ec-lbl-dialog-bg: var(--kind-dialog);       --ec-lbl-dialog-fg: #111a26;
+  --ec-lbl-narration-bg: var(--kind-narration); --ec-lbl-narration-fg: #1b1428;
+  --ec-lbl-scene-bg: var(--kind-scene);         --ec-lbl-scene-fg: #ffffff;
+  --ec-lbl-perf-bg: var(--kind-perf);           --ec-lbl-perf-fg: #241705;
+  --ec-lbl-logic-bg: var(--kind-logic);         --ec-lbl-logic-fg: #0f2611;
+  --ec-lbl-music-bg: var(--kind-music);         --ec-lbl-music-fg: #ffffff;
+  --ec-lbl-sfx-bg: var(--kind-sfx);             --ec-lbl-sfx-fg: #ffffff;
+  --ec-lbl-bg-bg: var(--kind-bg);               --ec-lbl-bg-fg: #0c241b;
+  --ec-lbl-fx-bg: var(--kind-fx);               --ec-lbl-fx-fg: #0a2228;
+  --ec-lbl-title-bg: var(--kind-title);         --ec-lbl-title-fg: #242407;
+  --ec-lbl-dice-bg: var(--kind-dice);           --ec-lbl-dice-fg: #2a0d19;
+  --ec-lbl-note-bg: #bfbfbf;                    --ec-lbl-note-fg: #1f1f1f;
+  --ec-lbl-extend-bg: #cec195;                  --ec-lbl-extend-fg: #211d11;
+  --ec-lbl-raw-bg: #8b4513;                     --ec-lbl-raw-fg: #ffffff;
 
-  /* 普通模式（回声工坊工作台）：精确对齐 GUI_theme.json rplgenlight 与无损截图。 */
-  --ec-n-bg: #f0f0f0;            /* light：主列表/网格背景（#F0F0F0） */
-  --ec-n-surface: #ffffff;       /* bg / inputbg：检查器/卡片/输入框白底（#FFFFFF） */
-  --ec-n-light: #f0f0f0;         /* light（#F0F0F0） */
-  --ec-n-info: #e6e6e6;          /* info（#E6E6E6）：卡片默认头/次级槽 */
-  --ec-n-border: #ced4da;        /* border（#CED4DA） */
-  --ec-n-fg: #555555;            /* fg（#555555） */
+  /* 普通模式工作台 */
+  --ec-n-bg: #f0f0f0;
+  --ec-n-grid-bg: #e9e9e9;        /* 中间卡片画布轻微沉底，衬托白底卡片 → 新增设计决策 */
+  --ec-n-surface: #ffffff;
+  --ec-n-light: #f0f0f0;
+  --ec-n-info: #e6e6e6;
+  --ec-n-border: #ced4da;
+  --ec-n-fg: #3b3b3b;
   --ec-n-fg-2: #555555;
-  --ec-n-fg-3: #606060;          /* 副标题灰（#606060） */
-  --ec-n-icon-muted: #606060;    /* 列表小图标：在 #F0F0F0 上满足可读 */
-  --ec-n-accent: #158cba;        /* primary（#158CBA）：工具条、图标点缀、组标题下划线 */
-  --ec-n-accent-ink: #0e5f80;    /* #FFFFFF / #F0F0F0 上的深青蓝文字（6.88:1） */
-  --ec-n-accent-soft: color-mix(in srgb, #158cba 12%, #ffffff);
-  --ec-n-accent-line: color-mix(in srgb, #158cba 42%, transparent);
-  --ec-n-solid: #0e5f80;         /* 带白字按钮与选中头（6.88:1 ≥ 4.5） */
+  --ec-n-fg-3: #606060;
+  --ec-n-icon-muted: #606060;
+  --ec-n-accent: #158cba;
+  --ec-n-accent-ink: #0e5f80;
+  --ec-n-accent-soft: #e2f2f8;
+  --ec-n-accent-line: color-mix(in srgb, #158cba 46%, transparent);
+  --ec-n-solid: #1078a1;
   --ec-n-on-solid: #ffffff;
-  --ec-n-success: #555555;       /* success（#555555）：导航栏/页签条 */
-  --ec-n-warning: #ff851b;       /* warning（#FF851B） */
-  --ec-n-headbar-bg: #ff851b;    /* 分类标题栏亮橙色（#FF851B） */
-  --ec-n-headbar-fg: #000000;    /* #FF851B 上黑字 8.64:1（白字仅 2.43 不达标） */
-  --ec-n-hover: color-mix(in srgb, #e5e5e5 70%, transparent);
-  --ec-n-press: #e5e5e5;
+  --ec-n-success: #555555;
+  --ec-n-warning: #ff851b;
+  --ec-n-headbar-bg: #ff851b;     /* 参考图标志性亮橙分类标题栏 */
+  --ec-n-headbar-fg: #1e1406;     /* 7.45:1 兼顾原版亮橙与 AA 清晰度 */
+  --ec-n-hover: #e5e5e5;
+  --ec-n-press: #d8d8d8;
   --ec-n-focus: color-mix(in srgb, #158cba 48%, transparent);
-  --ec-n-ink-black: #000000;
-  --ec-n-rail-fg: #ffffff;       /* 左侧导航纯白图标（#FFFFFF） */
+  --ec-n-ink-black: #111111;
+  --ec-n-rail-fg: #ffffff;
   --ec-n-rail-hover: #ffffff24;
-  --ec-n-head-bg: #51b858;       /* 角色表头 CharHead：绿底白字只有 2.52 → 黑字（新增设计决策） */
-  --ec-n-head-fg: #000000;
+  --ec-n-head-bg: #51b858;        /* CharHead 角色绿头 */
+  --ec-n-head-fg: #0f2611;
   --ec-n-ok-ink: #1d7021;
-  --ec-n-warn-ink: color-mix(in srgb, #ff851b 55%, #000);
-  --ec-n-danger-ink: #cc0000;
+  --ec-n-warn-ink: #8f4700;
+  --ec-n-danger-ink: #c60000;
   --ec-n-info-ink: #0e5f80;
-  --ec-n-code-bg: #ffffff;       /* text_bg */
-  --ec-n-code-fg: #333333;       /* text_fg */
-  --ec-n-code-comment: #606060;  /* 原注释色 #bfbfbf 在白底上只有 1.8 */
+  --ec-n-code-bg: #ffffff;
+  --ec-n-code-fg: #333333;
+  --ec-n-code-comment: #606060;
   --ec-n-code-dialog: #0e5f80;
   --ec-n-code-place: #e60074;
   --ec-n-code-setdync: #008000;
-  --ec-n-code-method: color-mix(in srgb, #bf8000 80%, #000);
+  --ec-n-code-method: #996600;
   --ec-n-code-digit: #6600cc;
   --ec-n-code-fuction: #008080;
   --ec-n-code-exception: #cc0000;
 
-  /* 旧工作台 / 剪辑台还在读的别名，值仍由本套语义 token 决定。 */
+  /* 兼容别名 */
   --cut-bar: var(--bg-raised);
   --cut-edge: var(--line-2);
   --cut-cta: var(--accent);
@@ -221,77 +244,77 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --bg-app: #333333;        /* bg */
-  --bg-surface: #3e3d40;    /* light */
-  --bg-sunken: #262626;     /* info */
-  --bg-raised: #333333;     /* bg */
-  --bg-rail: #252426;       /* success */
-  --fg-rail: #ffffffc7;
+  --bg-app: #333333;
+  --bg-surface: #3e3d40;
+  --bg-sunken: #262626;
+  --bg-raised: #333333;
+  --bg-rail: #252426;
+  --fg-rail: #e0e0e0;
   --fg-rail-active: #ffffff;
   --rail-hover: #ffffff1f;
-  --bg-inverse: #222222;    /* 标签页预览底 */
+  --bg-inverse: #222222;
   --fg-inverse: #eeeeee;
 
-  --fg-1: #eeeeee;          /* fg */
-  --fg-2: #cccccc;          /* 门户卡片标题 */
-  --fg-3: #aaaaaa;          /* Tooltip 文字 */
-  --fg-disabled: #737980;   /* secondary */
+  --fg-1: #eeeeee;
+  --fg-2: #cccccc;
+  --fg-3: #aaaaaa;
+  --fg-disabled: #737980;
   --fg-on-accent: #ffffff;
 
-  --accent: #8352a4;        /* primary */
-  --accent-hover: color-mix(in srgb, var(--accent) 82%, #fff);
-  --accent-press: #ad6cd9;  /* 导出主题 button_press */
-  --accent-2: #aaaaff;      /* 门户链接色 */
-  --accent-ink: color-mix(in srgb, #c188e9 80%, #fff);
-  --accent-soft: color-mix(in srgb, var(--accent) 14%, #262626);
-  --accent-line: color-mix(in srgb, var(--accent) 40%, transparent);
+  --accent: #8352a4;
+  --accent-hover: #9663b8;
+  --accent-press: #ad6cd9;
+  --accent-2: #aaaaff;
+  --accent-ink: #d4a6f2;
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, #262626);
+  --accent-line: color-mix(in srgb, var(--accent) 48%, transparent);
 
   --ok: color-mix(in srgb, #51b858 80%, #fff);
   --ok-soft: color-mix(in srgb, var(--ok) 14%, #262626);
   --ok-ink: var(--ok);
-  --warn: #5171b0;          /* warning（深色主题里是蓝） */
-  --warn-soft: color-mix(in srgb, var(--warn) 14%, #262626);
-  --warn-ink: color-mix(in srgb, var(--warn) 45%, #fff);
-  --danger: #c02828;        /* danger */
-  --danger-soft: color-mix(in srgb, var(--danger) 16%, #262626);
-  --danger-ink: color-mix(in srgb, var(--danger) 45%, #fff);
-  --info: #729acc;          /* Iris */
-  --info-soft: color-mix(in srgb, var(--info) 14%, #262626);
+  --warn: #5171b0;
+  --warn-soft: color-mix(in srgb, var(--warn) 18%, #262626);
+  --warn-ink: #9ab6eb;
+  --danger: #c02828;
+  --danger-soft: color-mix(in srgb, var(--danger) 20%, #262626);
+  --danger-ink: #ff8a8a;
+  --info: #729acc;
+  --info-soft: color-mix(in srgb, var(--info) 16%, #262626);
   --info-ink: #aaaaff;
 
-  --line-1: #0f274d;        /* border */
-  --line-2: #737980;        /* secondary：输入框描边用更亮的这一档 */
-  --hover: color-mix(in srgb, #2B4155 62%, transparent);   /* active */
-  --press: #2B4155;
-  --selected: #2B4155;
+  --line-1: #4e4d52;        /* 原 #0f274d 在深灰面板上几乎隐形 → 中性深灰分隔线 */
+  --line-2: #737980;        /* rplgendark secondary */
+  --hover: #2b4155;         /* rplgendark active */
+  --press: #355068;
+  --selected: #2b4155;
   --focus: color-mix(in srgb, #ad6cd9 60%, transparent);
   --selection: color-mix(in srgb, #ad6cd9 35%, transparent);
-  --highlight: #ffffff26;
+  --highlight: #ffffff1f;
   --scrim: #00000073;
 
-  --playhead: #ff6666;      /* 删除菜单悬停底 */
+  --playhead: #ff6666;
   --wave: var(--accent);
 
-  /* 分类色在两套主题里是同一组标签色（深色主题下靠更高的选择器优先级重声明一次，否则会被默认值盖掉） */
-  --kind-dialog: #729acc;
-  --kind-narration: #a690e0;
+  --kind-dialog: var(--ec-label-iris);
+  --kind-narration: var(--ec-label-violet);
   --kind-scene: #e60074;
-  --kind-perf: #eda63b;
-  --kind-logic: #51b858;
-  --kind-music: #970097;
-  --kind-sfx: #008080;
-  --kind-bg: #29d698;
-  --kind-fx: #2fbfde;
-  --kind-title: #e2e264;
-  --kind-dice: #f76fa4;
+  --kind-perf: var(--ec-label-mango);
+  --kind-logic: var(--ec-label-forest);
+  --kind-music: var(--ec-label-purple);
+  --kind-sfx: var(--ec-label-teal);
+  --kind-bg: var(--ec-label-caribbean);
+  --kind-fx: var(--ec-label-cerulean);
+  --kind-title: var(--ec-label-yellow);
+  --kind-dice: var(--ec-label-rose);
 
   --shadow-1: none;
-  --shadow-2: 0 4px 12px #00000059;
-  --shadow-3: 0 8px 28px #00000080;
+  --shadow-2: 0 3px 10px #00000059;
+  --shadow-3: 0 8px 24px #0000007a;
   --shadow-accent: none;
 
   --ec-primary: #8352a4;
   --ec-secondary: #737980;
+  --ec-secondary-solid: #555960;
   --ec-success: #252426;
   --ec-info: #262626;
   --ec-warning: #5171b0;
@@ -300,35 +323,41 @@
   --ec-dark: #eeeeee;
   --ec-bg: #333333;
   --ec-fg: #eeeeee;
-  --ec-border: #0f274d;
-  --ec-active: #2B4155;
+  --ec-border: #555459;
+  --ec-active: #2b4155;
   --ec-selectbg: #554959;
   --ec-selectfg: #eeeeee;
   --ec-input-bg: #3e3d40;
   --ec-input-fg: #eeeeee;
-  --ec-ink-black: #000000;
+  --ec-ink-black: #eeeeee;
+  --ec-rail-active-bg: #3b393e;
+  --ec-home-sheet: #333333;
+  --ec-home-tile: #3e3d40;
+  --ec-home-tile-hover: #4a484e;
+  --ec-home-fg: #eeeeee;
+  --ec-home-bg: #262626;
 
   --ec-solid: #8352a4;
-  --ec-solid-hover: color-mix(in srgb, var(--ec-solid) 82%, #000);
-  --ec-solid-press: color-mix(in srgb, var(--ec-solid) 72%, #000);
+  --ec-solid-hover: #734592;
+  --ec-solid-press: #63397f;
 
-  --ec-btn: #262626;
+  --ec-btn: #3e3d40;
   --ec-btn-fg: #eeeeee;
-  --ec-btn-edge: var(--line-2);
-  --ec-btn-edge-hover: var(--fg-2);
-  --ec-btn-hover: #2B4155;
-  --ec-btn-press: #2B4155;
+  --ec-btn-edge: #686b70;
+  --ec-btn-edge-hover: #9aa0a6;
+  --ec-btn-hover: #2b4155;
+  --ec-btn-press: #355068;
   --ec-outline: #737980;
 
   --ec-danger-solid: #c02828;
-  --ec-danger-solid-hover: color-mix(in srgb, var(--ec-danger-solid) 88%, #000);
-  --ec-danger-solid-press: color-mix(in srgb, var(--ec-danger-solid) 76%, #000);
+  --ec-danger-solid-hover: #a62020;
+  --ec-danger-solid-press: #8d1a1a;
 
-  --ec-tip-bg: #262626;
+  --ec-tip-bg: #222222;
   --ec-on-selected: #eeeeee;
   --ec-tip-fg: #eeeeee;
 
-  /* 实心标签（深色规则：底 #1d1d1d，字 = 标签色；标签色太深读不清的三种改成实心底 + 白字 → 新增设计决策） */
+  /* 深色标签（rplgendark 规则：底 #1d1d1d、字 = 标签色） */
   --ec-lbl-dialog-bg: #1d1d1d;    --ec-lbl-dialog-fg: var(--kind-dialog);
   --ec-lbl-narration-bg: #1d1d1d; --ec-lbl-narration-fg: var(--kind-narration);
   --ec-lbl-scene-bg: var(--kind-scene); --ec-lbl-scene-fg: #ffffff;
@@ -344,48 +373,48 @@
   --ec-lbl-extend-bg: #1d1d1d;    --ec-lbl-extend-fg: #cec195;
   --ec-lbl-raw-bg: #8b4513;       --ec-lbl-raw-fg: #ffffff;
 
-  /* 普通模式（回声工坊工作台）：按 rplgendark 取值 */
   --ec-n-bg: #333333;
+  --ec-n-grid-bg: #2b2a2d;
   --ec-n-surface: #3e3d40;
   --ec-n-light: #3e3d40;
   --ec-n-info: #262626;
-  --ec-n-border: #737980;
+  --ec-n-border: #686b70;
   --ec-n-fg: #eeeeee;
   --ec-n-fg-2: #cccccc;
   --ec-n-fg-3: #aaaaaa;
   --ec-n-icon-muted: #aaaaaa;
-  --ec-n-accent: #8352a4;
-  --ec-n-accent-ink: color-mix(in srgb, #c188e9 80%, #fff);
-  --ec-n-accent-soft: color-mix(in srgb, #8352a4 14%, #262626);
-  --ec-n-accent-line: color-mix(in srgb, #8352a4 40%, transparent);
+  --ec-n-accent: #9b66bd;
+  --ec-n-accent-ink: #d4a6f2;
+  --ec-n-accent-soft: color-mix(in srgb, #8352a4 22%, #262626);
+  --ec-n-accent-line: color-mix(in srgb, #ad6cd9 48%, transparent);
   --ec-n-solid: #8352a4;
   --ec-n-on-solid: #ffffff;
   --ec-n-success: #252426;
   --ec-n-warning: #5171b0;
-  --ec-n-headbar-bg: #8352a4;    /* 深色主题的 warning 是蓝 #5171b0，黑字白字都过不了 4.5 → 改用 primary */
+  --ec-n-headbar-bg: #8352a4;
   --ec-n-headbar-fg: #ffffff;
-  --ec-n-hover: color-mix(in srgb, #2B4155 62%, transparent);
-  --ec-n-press: #2B4155;
+  --ec-n-hover: #2b4155;
+  --ec-n-press: #355068;
   --ec-n-focus: color-mix(in srgb, #ad6cd9 60%, transparent);
-  --ec-n-ink-black: #000000;
-  --ec-n-rail-fg: #ffffffc7;
+  --ec-n-ink-black: #eeeeee;
+  --ec-n-rail-fg: #e0e0e0;
   --ec-n-rail-hover: #ffffff1f;
   --ec-n-head-bg: #505050;
   --ec-n-head-fg: #eeeeee;
   --ec-n-ok-ink: color-mix(in srgb, #51b858 80%, #fff);
-  --ec-n-warn-ink: color-mix(in srgb, #5171b0 45%, #fff);
-  --ec-n-danger-ink: color-mix(in srgb, #c02828 45%, #fff);
+  --ec-n-warn-ink: #9ab6eb;
+  --ec-n-danger-ink: #ff8a8a;
   --ec-n-info-ink: #aaaaff;
   --ec-n-code-bg: #222222;
   --ec-n-code-fg: #dddddd;
   --ec-n-code-comment: #bfbfbf;
   --ec-n-code-dialog: #c188e9;
-  --ec-n-code-place: color-mix(in srgb, #e60074 70%, #fff);
-  --ec-n-code-setdync: color-mix(in srgb, #008000 60%, #fff);
-  --ec-n-code-method: #bf8000;
-  --ec-n-code-digit: color-mix(in srgb, #6600cc 50%, #fff);
-  --ec-n-code-fuction: color-mix(in srgb, #009898 55%, #fff);
-  --ec-n-code-exception: color-mix(in srgb, #cc0000 45%, #fff);
+  --ec-n-code-place: #ff66b0;
+  --ec-n-code-setdync: #57c457;
+  --ec-n-code-method: #e6a930;
+  --ec-n-code-digit: #b88cff;
+  --ec-n-code-fuction: #40c8c8;
+  --ec-n-code-exception: #ff7070;
 
   --cut-bar: var(--bg-raised);
   --cut-edge: var(--line-2);

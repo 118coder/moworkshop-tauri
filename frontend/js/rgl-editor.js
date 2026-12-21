@@ -60,6 +60,10 @@
     dot: [['.(差分)', '.', 1], [',(下一个)', ',', 1]],
   };
 
+  /* ============ Tab 补全统一说明字典（已抽离至 js/domain/command-docs.js） ============ */
+  const COMMAND_DOCS = (MW.CommandDocs && MW.CommandDocs.COMMAND_DOCS) || {};
+  const docForItem = (ctx, it) => (MW.CommandDocs && MW.CommandDocs.docForItem ? MW.CommandDocs.docForItem(ctx, it) : null);
+
   /* ============ 项目数据查询（对齐官方 ref_char / ref_media） ============
    * S.doc.chars / S.doc.media 都是纯文本：chars 为 TSV，media 为 "名字 = Type(...)" 行。 */
   const CH_HEAD = ['Name', 'Subtype', 'Animation', 'Bubble', 'PitchRate', 'SpeechRate', 'Voice'];
@@ -231,13 +235,17 @@
         const tokens = S ? S.splitTop(body, ',，').map((t) => t.trim()).filter(Boolean) : [];
         const last = tokens.at(-1) || '';
         const eq = S?.splitEq(last);
-        if (eq && eq[1] === '') {
-          const key = eq[0].trim();
-          return { type: 'at_value', key: (key === '轨道' || key === 'track') ? 'track' : (key === '时长' || key === 'hold') ? 'hold' : key };
-        }
-        const hasTime = tokens.some((t) => /^(?:time|时间)\s*[=＝]/u.test(t) || /^\d+$/.test(t) || /^(?:hold|时长|持续帧数)\s*[=＝]/u.test(t));
-        if (!tokens.length || (!hasTime && !/[,，]\s*$/.test(body))) return { type: 'at_time', prefixComma: tokens.length > 0 };
-        return { type: 'at_extra', used: tokens.map((t) => (S?.splitEq(t) || [t])[0].trim()) };
+        const keyOf = (raw) => {
+          const k = String(raw || '').trim();
+          if (k === '轨道' || k === 'track') return 'track';
+          if (k === '时长' || k === 'duration' || k === '持续帧数' || k === 'hold') return 'duration';
+          return k;
+        };
+        if (eq && eq[1] === '') return { type: 'at_value', key: keyOf(eq[0]) };
+        const hasTime = tokens.some((t) => /^(?:time|时间)\s*[=＝]/u.test(t));
+        const hasDuration = tokens.some((t) => /^(?:duration|hold|时长|持续帧数)\s*[=＝]/u.test(t) || /^\d+$/.test(t));
+        if (!tokens.length || (!(hasTime || hasDuration) && !/[,，]\s*$/.test(body))) return { type: 'at_time', prefixComma: tokens.length > 0 };
+        return { type: 'at_extra', used: tokens.map((t) => (S?.splitEq(t) || [t])[0].trim()), hasTime, hasDuration };
       }
     }
     {
@@ -511,18 +519,21 @@
       }
       case 'at_time': {
         const lead = ctx.prefixComma ? ',' : '';
-        const out = [head('定时：时间=(开始帧,结束帧)；例如 (0,30) 表示 30 帧后开始、持续 30 帧')];
+        const out = [head('定时：时间=(开始帧,结束帧)，或 时长=帧数；例如 时间=(0,30) 表示 30 帧后开始、持续 30 帧')];
         for (const v of [30, 60, 90, 120]) {
           const snip = `${lead}time=(0,${v})`;
           out.push({ label: (v === 30 ? '默认 ' : '') + `时间=(0,${v})`, snippet: snip, cpos: snip.length });
         }
+        const dsnip = `${lead}duration=`;
+        out.push({ label: '时长=', snippet: dsnip, cpos: dsnip.length });
         return out;
       }
       case 'at_extra': {
         const used = ctx.used || [];
+        const hasKey = (aliases) => used.some((k) => aliases.includes(k));
         const out = [head('继续添加参数（可留空）')];
-        if (!used.some((k) => k === 'hold' || k === '时长')) out.push({ label: '时长=', snippet: ',hold=', cpos: 7 });
-        if (!used.some((k) => k === 'track' || k === '轨道')) out.push({ label: '轨道=', snippet: ',track=', cpos: 8 });
+        if (!ctx.hasTime && !hasKey(['duration', '时长', '持续帧数', 'hold'])) out.push({ label: '时长=', snippet: ',duration=', cpos: 10 });
+        if (!hasKey(['track', '轨道'])) out.push({ label: '轨道=', snippet: ',track=', cpos: 7 });
         out.push({ label: '完成（结束这一行）', act: 'done' });
         return out;
       }
@@ -1108,7 +1119,17 @@
       const caret=from+root.CommandZh.locate(row,view,Math.min(row.length,pos));
       replaceRange(from,to,view,{...st,start:caret,end:caret});
     }
-    let choices=[], choice=-1;
+    let choices=[], choice=-1, choiceDocs=[];
+    function updatePopupDoc() {
+      const box = popup.querySelector('#rglPopupDoc');
+      if (!box) return;
+      const doc = choiceDocs[choice];
+      if (!doc || !doc.desc) { box.hidden = true; return; }
+      const exHtml = doc.ex ? `<code class="rgl-doc-ex">${esc(doc.ex)}</code>` : '';
+      const nextHtml = doc.next ? `<span class="rgl-doc-next">${esc(doc.next)}</span>` : '';
+      box.innerHTML = `<div class="rgl-doc-desc">${esc(doc.desc)}</div>${(exHtml || nextHtml) ? `<div class="rgl-doc-meta">${exHtml}${nextHtml}</div>` : ''}`;
+      box.hidden = false;
+    }
     function choose(index,scroll=true) {
       choices[choice]?.setAttribute('aria-selected','false');
       choice=index;
@@ -1117,6 +1138,7 @@
       button.setAttribute('aria-selected','true');
       input.setAttribute('aria-activedescendant',button.id);
       if (scroll) button.scrollIntoView({block:'nearest',inline:'nearest'});
+      updatePopupDoc();
     }
     function popupKey(e) {
       if (popup.hidden) return false;
@@ -1153,16 +1175,25 @@
         }else items=base;
       }
       function paint(options) {
-        popup.innerHTML=options.map((it,i)=>{
+        const docsByIdx = [];
+        const rowsHtml = options.map((it,i)=>{
           if (it.header) return `<div class="rgl-head">${esc(it.header)}</div>`;
           if (it.seponly) return '<div class="rgl-sep"></div>';
-          return `<button type="button" role="option" tabindex="-1" id="rglChoice${i}" data-i="${i}" aria-selected="false" ${it.disabled?'disabled':''}>${esc(it.label)}</button>${it.sep?'<div class="rgl-sep"></div>':''}`;
+          const info = docForItem(ctx, it);
+          if (!it.disabled) docsByIdx.push(info);
+          const tip = info?.desc ? ` title="${esc(info.desc)}"` : '';
+          return `<button type="button" role="option" tabindex="-1" id="rglChoice${i}" data-i="${i}" aria-selected="false"${tip} ${it.disabled?'disabled':''}>${esc(it.label)}</button>${it.sep?'<div class="rgl-sep"></div>':''}`;
         }).join('');
-        choices=Array.from(popup.querySelectorAll('button:enabled')); choice=-1;
+        popup.innerHTML = `<div class="rgl-list">${rowsHtml}</div><div class="rgl-doc" id="rglPopupDoc" aria-live="polite" hidden></div>`;
+        choices=Array.from(popup.querySelectorAll('.rgl-list button:enabled')); choice=-1;
+        choiceDocs=docsByIdx;
         if (!choices.length) { closePopup(); return; }
         input.focus({preventScroll:true});
-        popup.hidden=false; popup.scrollTop=0;
-        placePopup(); choose(0);
+        popup.hidden=false;
+        const listEl = popup.querySelector('.rgl-list');
+        if (listEl) listEl.scrollTop = 0;
+        choose(0);
+        placePopup();
         popup.onclick=ev=>{
           const button=ev.target.closest('button:enabled');
           if (!button || popup.hidden) return;
@@ -1252,7 +1283,7 @@
       const above=y-gap-Math.max(bounds.top,pad), below=Math.min(bounds.bottom,innerHeight-pad)-y-height-gap;
       popup.style.maxHeight='';
       const down=below>=popup.offsetHeight || below>=above;
-      popup.style.maxHeight=Math.min(320,Math.max(48,down?below:above))+'px';
+      popup.style.maxHeight=Math.min(390,Math.max(88,down?below:above))+'px';
       popup.style.left=Math.max(pad,Math.min(x,bounds.right-popup.offsetWidth,innerWidth-popup.offsetWidth-pad))+'px';
       const top=down?y+height+gap:y-gap-popup.offsetHeight;
       popup.style.top=Math.max(pad,Math.min(top,innerHeight-popup.offsetHeight-pad))+'px';
@@ -1726,6 +1757,8 @@
     mediaNames,
     getInstance: () => editor,
     SNIPPETS: S,
+    COMMAND_DOCS,
+    docForItem,
     debugMenu: (type) => {
       const ed = editor; if (!ed) return false;
       const items = menuItems({ type });

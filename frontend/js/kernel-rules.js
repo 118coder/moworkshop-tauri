@@ -1,7 +1,7 @@
 /* Browser adapter for the exact Rust rules used by the native service. */
 (function(MW){
   'use strict';
-  let wasm,pending,batchSamples=false;const easingIndex=new Map();
+  let wasm,pending,batchSamples=false,mismatch=null,loadedRevision='';const easingIndex=new Map();
   const formulas=new Map(),alphaModes=new Map(),cuts=new Map();
   const encoder=new TextEncoder(),decoder=new TextDecoder();
   const types=[],curves={},blends={};
@@ -24,11 +24,20 @@
       const source=bytes||await fetch('assets/moworkshop-rules.wasm',{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error('无法加载 Rust 规则内核');return r.arrayBuffer();});
       const result=await WebAssembly.instantiate(source,{});wasm=result.instance.exports;
       const catalog=call('catalog');if(catalog.abi!==1||!Array.isArray(catalog.easings)||!['rules_ease','rules_echo_ease','rules_echo_sample','rules_echo_alpha'].every(k=>typeof wasm[k]==='function')){wasm=null;throw Error('Rust 规则内核版本不匹配');}
-      if(options.revision&&options.revision!==catalog.revision)throw Error('离线出片规则包与本地服务不一致');
+      loadedRevision=String(catalog.revision||'');
+      mismatch=null;
+      if(options.revision&&options.revision!==catalog.revision){
+        if(!options.allowMismatch)throw Error('离线出片规则包与本地服务不一致');
+        mismatch={expected:String(options.revision),actual:loadedRevision,message:`离线出片规则包 (${loadedRevision}) 与本地服务 (${options.revision}) 不一致`};
+      }
       if(!bytes&&!options.revision){
         const response=await fetch('/api/rules',{method:'POST',headers:{'Content-Type':'application/json',...options.headers},body:JSON.stringify({op:'catalog'})});
         const native=await response.json();
-        if(!response.ok||native.value?.revision!==catalog.revision)throw Error('本地服务与浏览器规则包不一致，请使用同一交付版本');
+        if(!response.ok||native.value?.revision!==catalog.revision){
+          const expected=String(native.value?.revision||'unknown');
+          if(!options.allowMismatch)throw Error('本地服务与浏览器规则包不一致，请使用同一交付版本');
+          mismatch={expected,actual:loadedRevision,message:`浏览器规则包 (${loadedRevision}) 与本地服务 (${expected}) 版本不一致，请运行 py -3 -B tools/build_rules.py 重建`};
+        }
       }
       batchSamples=catalog.batchSamples===true;
       for(const [names,index] of [[catalog.easings,easingIndex],[catalog.echoFormulas,formulas],[catalog.alphaModes,alphaModes],[catalog.cuts,cuts]]){
@@ -50,5 +59,5 @@
     return wasm.rules_echo_sample(formulas.get(name)??0,begin,end,Math.max(0,dur),Math.max(0,frame));
   }
   function echoEase(name,p){return wasm.rules_echo_ease(formulas.get(name)??0,p);}
-  MW.Rules=Object.freeze({init,call,apply,types,curves,blends,echoAlpha,echoSample,echoEase,ease:(name,p)=>{if(!wasm)throw Error("规则内核尚未就绪");return wasm.rules_ease(easingIndex.get(name)??3,p);},get batchSamples(){return batchSamples;},get ready(){return !!wasm;}});
+  MW.Rules=Object.freeze({init,call,apply,types,curves,blends,echoAlpha,echoSample,echoEase,ease:(name,p)=>{if(!wasm)throw Error("规则内核尚未就绪");return wasm.rules_ease(easingIndex.get(name)??3,p);},get batchSamples(){return batchSamples;},get ready(){return !!wasm;},get revision(){return loadedRevision;},get mismatch(){return mismatch;}});
 })(window.MW);

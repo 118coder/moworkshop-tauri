@@ -302,7 +302,7 @@ body[data-mode=pro] .stage-topbar .stage-badge :is(span,b){color:var(--pr-stage-
 .cmdk-item{border-radius:var(--r-1);color:var(--fg-1)}
 .cmdk-item.active{background:var(--accent-soft);color:var(--accent-ink)}
 .cmdk-foot{border-color:var(--line-1);background:var(--bg-sunken);color:var(--fg-3)}
-#studioTip{position:fixed;z-index:12000;pointer-events:none;max-width:min(340px,90vw);padding:7px 9px;border:1px solid var(--line-2);border-radius:var(--r-3);background:var(--bg-raised);color:var(--fg-1);font:12px/1.55 var(--font-ui);box-shadow:var(--shadow-2);overflow-wrap:anywhere}
+#studioTip{position:fixed;z-index:calc(var(--z-dialog) + 1);pointer-events:none;max-width:min(340px,90vw);padding:7px 9px;border:1px solid var(--line-2);border-radius:var(--r-3);background:var(--bg-raised);color:var(--fg-1);font:12px/1.55 var(--font-ui);box-shadow:var(--shadow-2);overflow-wrap:anywhere}
 [data-tip]::after{content:none}
 
 /* ---------- 紧凑窗口与减少动态效果 ---------- */
