@@ -132,6 +132,48 @@ fn ext_of(stmt: &Statement) -> Option<(&str, &str)> {
 /// - 演出段（`<perf>:start` … `<perf>:end`）：段内指令从段头算时间，`<at>:time=(开始,结束)` 是固定的开始时间，
 ///   没写就自动接在上一条占时间的指令后面；整段播完主线才继续（后台循环段除外）。
 pub(crate) fn plan(project: &Project, script: &[Statement], diag: &mut Diagnostics) -> Plan {
+    // 先按「放置行 0 帧」跑一遍，找出真正的最后一条推进时间线的指令。
+    // 只有末尾没有后续画面承接的 <animation>/<bubble> 放置行保留 1 帧界面预览锚点
+    // （例如 <bubble>:NA 收尾、只有聊天窗的剧本）；会被后续台词接住的放置行严格 0 帧。
+    let err_len = diag.errors.len();
+    let warn_len = diag.warnings.len();
+    let probe = plan_pass(project, script, diag, &std::collections::BTreeSet::new());
+    let last_adv = probe.stmts.iter().rposition(|s| s.advances);
+    let suffix_start = last_adv.map(|i| i + 1).unwrap_or(0);
+    let mut trailing_anchors = std::collections::BTreeSet::new();
+    for (i, stmt) in script.iter().enumerate().skip(suffix_start) {
+        if !matches!(
+            stmt.kind,
+            StatementKind::Place {
+                what: PlaceKind::Animation | PlaceKind::Bubble,
+                ..
+            }
+        ) {
+            continue;
+        }
+        let hidden = project
+            .overrides
+            .lines
+            .get(&stmt.line.to_string())
+            .is_some_and(|o| o.hidden);
+        if !hidden {
+            trailing_anchors.insert(i);
+        }
+    }
+    if trailing_anchors.is_empty() {
+        return probe;
+    }
+    diag.errors.truncate(err_len);
+    diag.warnings.truncate(warn_len);
+    plan_pass(project, script, diag, &trailing_anchors)
+}
+
+fn plan_pass(
+    project: &Project,
+    script: &[Statement],
+    diag: &mut Diagnostics,
+    trailing_anchors: &std::collections::BTreeSet<usize>,
+) -> Plan {
     let mut settings = settings_default();
     let n = script.len();
     let mut blocks: Vec<Block> = vec![];
@@ -305,7 +347,9 @@ pub(crate) fn plan(project: &Project, script: &[Statement], diag: &mut Diagnosti
                 pending_tr = Some(perf::parse_any("transition", body).num("frames", 24.0) as u64);
             }
         }
-        let frames = frames;
+        if trailing_anchors.contains(&stmt_idx) && frames == 0 && !ov.hidden {
+            frames = 1;
+        }
         let class = ext.map(|(name, body)| perf::class(name, body));
         let explicit_dur = ov.duration.is_some()
             || at.hold.is_some()
