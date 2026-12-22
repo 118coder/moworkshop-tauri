@@ -404,7 +404,7 @@
     dialogPick: (opts) => request('/api/dialog/pick', opts || {}, 120000),
     fsList: (dir, kind = 'any', showHidden = false) => request('/api/fs/list', { dir: dir || '', kind, showHidden: !!showHidden }, 15000),
     fsPreview: (path) => request('/api/fs/preview', { path }, 30000),
-    ffmpeg: () => request('/api/ffmpeg', undefined, 10000),
+    ffmpeg: (probe = false) => request(probe ? '/api/ffmpeg?probe=1' : '/api/ffmpeg', undefined, 15000),
     media: () => request('/api/media', undefined, 15000),
     relink: (doc,options) => request('/api/media/relink', {doc,source:S.source?.path||S.mediaSource,options}, 90000),
     mediaCheck: () => request('/api/media/check', undefined, 15000),

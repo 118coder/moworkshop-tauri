@@ -317,7 +317,16 @@ with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
     gpu_logs=chr(10).join(gpu_out.get('logs') or [])
     assert '[Encoder]' in gpu_logs and ('GPU 硬件编码' in gpu_logs or '自动回退软编码' in gpu_logs), gpu_logs
     assert probe(gpu_out['path'])[0]['codec_name']=='h264'
-    print('PASS 渲染算法：回声原生 / Voukoder H.264 / Voukoder HEVC 10bit / 蒙版双导出 / GPU 探测回退日志',flush=True)
+    gpu_matte=render(doc=alpha_doc,generate=True,format='matte',start=0,end=2,width=320,audio=False,hwaccels=True,layers={**off,'ams1':True,'ams2':False})
+    import re as _re
+    gm_logs=_re.sub(r'\x1b\[[0-9;]*m','',chr(10).join(gpu_matte.get('logs') or []))
+    assert '[Encoder] 黑白蒙版' in gm_logs and ('GPU 硬件编码' in gm_logs or '自动回退软编码' in gm_logs), gm_logs
+    assert Path(gpu_matte['colorPath']).is_file() and Path(gpu_matte['path']).is_file()
+    assert probe(gpu_matte['colorPath'])[0]['codec_name']=='h264' and probe(gpu_matte['path'])[0]['codec_name']=='h264'
+    vk_alpha=render(doc=alpha_doc,generate=True,start=0,end=2,width=320,audio=False,alphaexp=True,renderer='voukoder',vkCodec='h264',vkPreset='fast')
+    assert Path(vk_alpha['path']).is_file() and Path(vk_alpha['alphaPath']).is_file()
+    assert probe(vk_alpha['path'])[0]['codec_name']=='h264' and probe(vk_alpha['alphaPath'])[0]['codec_name']=='h264'
+    print('PASS 渲染算法：回声原生 / Voukoder H.264 / Voukoder HEVC 10bit / Voukoder+Alpha / 蒙版双导出 / GPU 蒙版与探测回退日志',flush=True)
     # 同一个工程字体、同一个时间点，解码真实 PNG 和 H.264，比较文字墨迹而非文件哈希。
     (tmp/'title.ttf').write_bytes((Path(os.environ['WINDIR'])/'Fonts'/'arial.ttf').read_bytes())
     title=dict(config={'frameRate':10,'width':1920,'height':1080},chars=alpha_doc['chars'],

@@ -204,21 +204,82 @@ fn update_state() -> serde_json::Value {
     })
 }
 
+struct InstanceSlot {
+    index: usize,
+    _lock: Option<std::fs::File>,
+}
+
+#[cfg(windows)]
+fn try_lock_exclusive(path: &std::path::Path) -> Option<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .open(path)
+        .ok()
+}
+
+#[cfg(not(windows))]
+fn try_lock_exclusive(path: &std::path::Path) -> Option<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .ok()
+}
+
+/// 为每个并发桌面实例分配独立锁与 WebView2 数据目录（允许真正多开，互不抢锁）。
+/// 首个实例复用 `.webview` 以保留既有设置/缓存；第 2+ 实例使用 `.webview-slots/instance-N`。
+fn acquire_instance_slot(data: &std::path::Path, smoke: bool) -> (InstanceSlot, PathBuf) {
+    if smoke {
+        let slots = data.join(".webview-selfcheck");
+        let _ = std::fs::create_dir_all(&slots);
+        let dir = slots.join(format!("pid-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        for n in 1..=32 {
+            let lock_path = slots.join(format!("slot-{n}.lock"));
+            if let Some(f) = try_lock_exclusive(&lock_path) {
+                return (
+                    InstanceSlot { index: n, _lock: Some(f) },
+                    dir,
+                );
+            }
+        }
+        return (InstanceSlot { index: 1, _lock: None }, dir);
+    }
+    let slots = data.join(".webview-slots");
+    let _ = std::fs::create_dir_all(&slots);
+    for n in 1..=64 {
+        let lock_path = slots.join(format!("slot-{n}.lock"));
+        if let Some(f) = try_lock_exclusive(&lock_path) {
+            let dir = if n == 1 {
+                data.join(".webview")
+            } else {
+                slots.join(format!("instance-{n}"))
+            };
+            let _ = std::fs::create_dir_all(&dir);
+            return (InstanceSlot { index: n, _lock: Some(f) }, dir);
+        }
+    }
+    let fallback = slots.join(format!("pid-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&fallback);
+    (InstanceSlot { index: 1, _lock: None }, fallback)
+}
+
 fn main() {
     let smoke = std::env::args().any(|a| a == "--self-check");
-    // 上次更新的临时目录：新版本启动后清理，避免长期占盘。
-    updater::cleanup();
+    let smoke_out = std::env::args_os()
+        .skip_while(|a| a != "--self-check-out")
+        .nth(1)
+        .map(PathBuf::from);
+    // 已移除单实例插件限制，支持程序多开；tauri-plugin-single-instance 暂留 Cargo.toml 以保持 --locked 锁文件兼容。
     let result = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![update_check, update_install, update_quit, update_state, pick_files, pick_save_file])
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-            if let Some(win) = app.get_webview_window("main") {
-                if !args.iter().any(|a| a == "--self-check") && win.is_visible().unwrap_or(false) {
-                    let _ = win.unminimize();
-                    let _ = win.set_focus();
-                }
-            }
-        }))
         .setup(move |app| {
             let exe = std::env::current_exe()?;
             let dir = exe.parent().ok_or("无法定位程序目录")?;
@@ -248,25 +309,37 @@ fn main() {
                 || std::fs::create_dir_all(data.join(".webview")).is_err() {
                 data = app.path().app_local_data_dir()?;
             }
+            let (slot, webview_dir) = acquire_instance_slot(&data, smoke);
+            let slot_index = slot.index;
+            // 仅首个运行中的实例清理旧更新临时目录，避免多开时误删另一实例正在下载的更新包。
+            if slot_index == 1 && !smoke {
+                updater::cleanup();
+            }
+            app.manage(std::sync::Mutex::new(slot));
             let projects = data.join("projects");
             std::fs::create_dir_all(&projects)?;
             let open = std::env::args_os().skip_while(|a| a != "--open").nth(1).map(PathBuf::from);
-            // 固定首选端口让本机的快捷键/面板/主题在下次启动时仍属于同一来源。
+            // 首个实例优先绑定固定端口 18786（保留同源 localStorage）；后续多开实例自动分配独立空闲端口。
             let listener = TcpListener::bind(("127.0.0.1", 18786))
                 .or_else(|_| TcpListener::bind(("127.0.0.1", 0)))?;
             let port = listener.local_addr()?.port();
             std::thread::spawn(move || moworkshop_server::run_on(listener, frontend, projects, open));
             let url = tauri::Url::parse(&format!("http://127.0.0.1:{port}/?desktop=1&tauri=1"))?;
+            let title = if slot_index == 1 {
+                "摸工坊".to_string()
+            } else {
+                format!("摸工坊 · 实例 {slot_index}")
+            };
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                .title("摸工坊").inner_size(1480.0, 880.0).min_inner_size(900.0, 560.0)
+                .title(title).inner_size(1480.0, 880.0).min_inner_size(900.0, 560.0)
                 .decorations(false).shadow(true).resizable(true).center().visible(!smoke).focused(!smoke)
-                .data_directory(data.join(".webview"))
+                .data_directory(webview_dir)
                 .disable_drag_drop_handler() // 使用网页的拖入预告与 HTML5 文件队列
                 .on_navigation(move |url| url.scheme() == "http" && url.host_str() == Some("127.0.0.1") && url.port() == Some(port))
                 .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
             if smoke {
                 // 只在专用自检进程执行，不显示窗口、不编辑或保存项目。
-                let path = data.join("window-check.txt");
+                let path = smoke_out.clone().unwrap_or_else(|| data.join("window-check.txt"));
                 builder = builder.on_document_title_changed(|window, value| { if value == "MW_UI_READY" { let _=window.set_title(&value); } }).on_page_load(move |w, event| {
                     if event.event() == tauri::webview::PageLoadEvent::Finished {
                         let w = w.clone(); let path = path.clone();
