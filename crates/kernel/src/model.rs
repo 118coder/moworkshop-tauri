@@ -735,7 +735,15 @@ pub struct PortraitSwitch {
     pub portrait: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+fn default_seat_scale() -> f64 {
+    1.0
+}
+
+fn is_default_seat_scale(v: &f64) -> bool {
+    (*v - 1.0).abs() < 1e-6
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct InteractiveSpriteMeta {
     pub role: String,
@@ -753,8 +761,34 @@ pub struct InteractiveSpriteMeta {
     pub exit_start: u64,
     pub exit_dur: u64,
     pub exit_dx: f64,
+    #[serde(default = "default_seat_scale", skip_serializing_if = "is_default_seat_scale")]
+    pub seat_scale: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub switches: Vec<PortraitSwitch>,
+}
+
+impl Default for InteractiveSpriteMeta {
+    fn default() -> Self {
+        Self {
+            role: String::new(),
+            side: String::new(),
+            weaken: String::new(),
+            weaken_rate: 0.0,
+            back_dx: 0.0,
+            down_dy: 0.0,
+            enter_start: 0,
+            enter_dur: 0,
+            enter_dx: 0.0,
+            state_start: 0,
+            state_dur: 0,
+            was_active: false,
+            exit_start: 0,
+            exit_dur: 0,
+            exit_dx: 0.0,
+            seat_scale: 1.0,
+            switches: Vec::new(),
+        }
+    }
 }
 
 /// 立绘位置过渡：从 `(x + dx, y + dy)` 用 `dur` 帧缓动滑到本段 `(x, y)`。

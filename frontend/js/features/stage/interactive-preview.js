@@ -10,10 +10,33 @@
   const PERIOD = 84; // 每隔多少帧换一个人说话，约 2.8 秒
   const images = new Map();
 
-  // 与内核 anchor_x / seat_sign 相同：从主侧一端均匀排到另一侧，主侧在右时整体镜像。
-  function anchor(seat, n, major) {
+  // 与内核 interactive.rs::seat_coords 严格同源：线性 / 弧形 / 双排交错 / 三阶扇形。
+  function seatCoords(layout, seat, n, major) {
+    const mirror = (x, a, b) => (major === 'right' ? a + b - x : x);
+    const lerp = (a, b, i, cnt) => a + (b - a) * (cnt <= 1 ? 0.5 : i / (cnt - 1));
+    let eff = layout || 'linear';
+    if (eff === 'court' && n <= 4) eff = 'arc';
+    if (eff === 'two_row' && n <= 3) eff = 'arc';
+    if (eff === 'arc' && n > 2) {
+      const a = 220, b = 1700, t = seat / (n - 1), u = 2 * t - 1, d = Math.max(0, 1 - u * u);
+      return { x: mirror(a + (b - a) * t, a, b), yOff: -34 * d, scale: Math.max(0.72, 1 - 0.08 * d) };
+    }
+    if (eff === 'two_row') {
+      const front = Math.ceil(n / 2), back = n - front;
+      if (seat < front) return { x: mirror(lerp(260, 1660, seat, front), 260, 1660), yOff: 0, scale: 0.98 };
+      return { x: mirror(lerp(340, 1580, seat - front, back), 340, 1580), yOff: -85, scale: 0.82 };
+    }
+    if (eff === 'court') {
+      const r0 = Math.max(2, Math.floor(n / 3)), r2 = Math.max(1, Math.floor(n / 3)), r1 = Math.max(0, n - r0 - r2);
+      if (seat < r0) return { x: mirror(lerp(240, 1680, seat, r0), 240, 1680), yOff: 0, scale: 0.98 };
+      if (seat < r0 + r1) return { x: mirror(lerp(320, 1600, seat - r0, r1), 320, 1600), yOff: -65, scale: 0.86 };
+      return { x: mirror(lerp(400, 1520, seat - r0 - r1, r2), 400, 1520), yOff: -125, scale: 0.74 };
+    }
     const x = 460 + 1000 * (n <= 1 ? 0 : seat / (n - 1));
-    return major === 'right' ? 1920 - x : x;
+    return { x: major === 'right' ? 1920 - x : x, yOff: 0, scale: 1 };
+  }
+  function anchor(seat, n, major) {
+    return seatCoords('linear', seat, n, major).x;
   }
   function sign(seat, n, major) {
     let t = n <= 1 ? 0.5 : seat / (n - 1);
@@ -55,12 +78,13 @@
 
     function meta(i) {
       const s = state[i], sg = sign(i, count, major());
+      const sc = seatCoords(params.layout || 'linear', i, count, major());
       return {
         role: s.role, wasActive: s.wasActive, weaken: params.weaken || 'dim', weakenRate: num('rate', 65),
         backDx: sg * num('back', 45), downDy: num('down', 30),
         enterStart: s.enterStart, enterDur: s.enterDur, enterDx: sg * num('dist', 64),
         stateStart: s.stateStart, stateDur: s.stateDur,
-        exitStart: s.exitStart, exitDur: s.exitDur, exitDx: sg * num('dist', 64), switches: [],
+        exitStart: s.exitStart, exitDur: s.exitDur, exitDx: sg * num('dist', 64), seatScale: sc.scale, switches: [],
       };
     }
     // 换人说话：状态迁移与内核 seat_speaker 一致（退场式弱化时先滑出，再开口时重新滑入）。
@@ -99,13 +123,14 @@
       g.setLineDash([]);
     }
     function drawSeat(g, i, t) {
-      const sp = { portrait: keys[i], x: anchor(i, count, major()), interactive: meta(i) };
+      const sc = seatCoords(params.layout || 'linear', i, count, major());
+      const sp = { portrait: keys[i], x: sc.x, interactive: meta(i) };
       const st = MW.FrameLayout.ivState(sp, t);
-      const name = host ? (i === 0 ? '主角' : '来客') : '座位' + (CN[count] || count);
-      const x = sp.x + st.dx, y = H + st.dy;
+      const name = host ? (i === 0 ? '主角' : '来客') : '座位' + (i + 1);
+      const x = sp.x + st.dx, y = H + sc.yOff + st.dy;
       if (st.alphaMul > 0.01) {
         const rec = image(keys[i], draw), img = rec.ready ? rec.img : null;
-        const h = 860, w = img ? img.naturalWidth * h / img.naturalHeight : 360;
+        const h = 860 * (st.scale || sc.scale || 1), w = img ? img.naturalWidth * h / img.naturalHeight : 360 * (st.scale || sc.scale || 1);
         g.save();
         g.globalAlpha = st.alphaMul;
         g.filter = `brightness(${st.dim})${st.blur > 0.2 ? ` blur(${st.blur}px)` : ''}`;
@@ -136,8 +161,12 @@
       g.save();
       g.scale(k, k);
       paint(g);
-      // 说话的人最后画，站在最前面。
-      for (const i of state.map((_, i) => i).sort((a, b) => Number(a === speaker) - Number(b === speaker))) drawSeat(g, i, t);
+      // 说话的人最后画，站在最前面；同为未发言时前排压后排。
+      const rowOrder = (i) => {
+        const sc = seatCoords(params.layout || 'linear', i, count, major());
+        return (i === speaker ? 1000 : 0) + Math.round(sc.yOff);
+      };
+      for (const i of state.map((_, i) => i).sort((a, b) => rowOrder(a) - rowOrder(b))) drawSeat(g, i, t);
       g.restore();
     }
     function frame(now) {
@@ -177,5 +206,5 @@
     };
   }
 
-  MW.InteractivePreview = { create, anchor, sign, portraits };
+  MW.InteractivePreview = { create, anchor, seatCoords, sign, portraits };
 })(window.MW);

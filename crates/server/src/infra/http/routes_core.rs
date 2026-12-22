@@ -3,7 +3,7 @@ use super::super::super::*;
 use std::time::Instant;
 
 pub(crate) fn owns(path: &str) -> bool {
-    matches!(path, "/api/media/relink" | "/api/movie" | "/api/rules" | "/api/compile" | "/api/export" | "/api/frame-manifest" | "/api/encode" | "/api/video-to-mp4" | "/api/project/pack")
+    matches!(path, "/api/media/relink" | "/api/movie" | "/api/rules" | "/api/compile" | "/api/export" | "/api/export/save" | "/api/frame-manifest" | "/api/encode" | "/api/video-to-mp4" | "/api/project/pack")
 }
 
 pub(crate) fn handle(
@@ -203,12 +203,34 @@ pub(crate) fn handle(
                             return json_err(400, "E_TRACKS", "tracks 必须是轨道数组".to_string())
                         }
                     };
+                    let req_root = req
+                        .get("source")
+                        .and_then(|v| v.as_str())
+                        .map(clean_user_path)
+                        .filter(|s| !s.is_empty())
+                        .and_then(|s| Path::new(&s).parent().and_then(canonical))
+                        .filter(|p| media_roots(app).contains(p))
+                        .map(|p| p.to_string_lossy().into_owned());
+                    let cur_root = app
+                        .current_root
+                        .lock()
+                        .ok()
+                        .and_then(|g| g.clone())
+                        .map(|p| p.to_string_lossy().into_owned());
+                    let xml_root = b
+                        .project
+                        .source
+                        .root
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                        .or(req_root.as_deref())
+                        .or(cur_root.as_deref());
                     (
                         format!("{}.xml", safe_name(&b.project.meta.name)),
                         kexport::export_premiere_xml_with_tracks(
                             &b.project,
                             &b.timeline,
-                            b.project.source.root.as_deref(),
+                            xml_root,
                             req.get("forceSplitClip")
                                 .and_then(|v| v.as_bool())
                                 .unwrap_or(false),
@@ -224,6 +246,116 @@ pub(crate) fn handle(
                 json!({ "ok": true, "filename": filename, "content": content, "mime": mime, "bytes": bytes,
                 "diagnostics": b.diagnostics, "stats": b.timeline.stats }),
             )
+        },
+        "/api/export/save" => {
+            use base64::Engine;
+            let raw_bytes: Vec<u8> = if let Some(b64) = req.get("dataBase64").and_then(|v| v.as_str()) {
+                match base64::engine::general_purpose::STANDARD.decode(b64) {
+                    Ok(b) => b,
+                    Err(_) => return json_err(400, "E_B64", "导出文件内容不是合法 base64"),
+                }
+            } else if let Some(content) = req.get("content").and_then(|v| v.as_str()) {
+                content.as_bytes().to_vec()
+            } else {
+                return json_err(400, "E_ARGS", "缺少导出文件内容");
+            };
+            let explicit = req
+                .get("path")
+                .and_then(|v| v.as_str())
+                .map(clean_user_path)
+                .unwrap_or_default();
+            let target: PathBuf = if !explicit.is_empty() {
+                let p = PathBuf::from(&explicit);
+                if !p.is_absolute() {
+                    return json_err(400, "E_PATH", "保存路径必须是完整绝对路径");
+                }
+                if p.is_dir() {
+                    return json_err(400, "E_PATH", "保存路径不能是文件夹");
+                }
+                p
+            } else {
+                let raw_name = req
+                    .get("filename")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("export.txt")
+                    .trim();
+                let clean_name: String = raw_name
+                    .chars()
+                    .map(|c| {
+                        if c.is_control()
+                            || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+                        {
+                            '-'
+                        } else {
+                            c
+                        }
+                    })
+                    .collect::<String>()
+                    .trim_matches(|c: char| c == '.' || c == ' ')
+                    .to_string();
+                let file_name = if clean_name.is_empty() {
+                    "export.txt".to_string()
+                } else {
+                    clean_name
+                };
+                let out_dir_raw = req
+                    .get("outDir")
+                    .and_then(|v| v.as_str())
+                    .map(clean_user_path)
+                    .unwrap_or_default();
+                let dir = if !out_dir_raw.is_empty() {
+                    let p = PathBuf::from(&out_dir_raw);
+                    if !p.is_absolute() {
+                        return json_err(400, "E_PATH", "导出目录必须是完整绝对路径");
+                    }
+                    p
+                } else {
+                    app.current_root
+                        .lock()
+                        .ok()
+                        .and_then(|g| g.clone())
+                        .unwrap_or_else(|| app.projects.clone())
+                };
+                dir.join(file_name)
+            };
+            let Some(parent) = target.parent().filter(|p| !p.as_os_str().is_empty()) else {
+                return json_err(400, "E_PATH", "保存路径缺少有效目录");
+            };
+            if let Err(e) = fs::create_dir_all(parent) {
+                return json_err(500, "E_IO", format!("创建导出目录失败：{e}"));
+            }
+            let tmp_name = format!(
+                ".{}.mwtmp-{}",
+                target
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("export"),
+                std::process::id()
+            );
+            let tmp_path = parent.join(tmp_name);
+            if let Err(e) = fs::write(&tmp_path, &raw_bytes) {
+                let _ = fs::remove_file(&tmp_path);
+                return json_err(500, "E_IO", format!("写入导出文件失败：{e}"));
+            }
+            let rename_res = fs::rename(&tmp_path, &target).or_else(|_| {
+                if target.exists() {
+                    let _ = fs::remove_file(&target);
+                }
+                fs::rename(&tmp_path, &target)
+            });
+            if let Err(e) = rename_res {
+                let _ = fs::remove_file(&tmp_path);
+                return json_err(500, "E_IO", format!("保存导出文件失败：{e}"));
+            }
+            let bytes = raw_bytes.len();
+            let path_str = target.to_string_lossy().into_owned();
+            logging::log_event(
+                app,
+                "INFO",
+                "export",
+                format!("保存导出文件：{path_str}（{bytes} 字节）"),
+            );
+            json_ok(json!({ "ok": true, "path": path_str, "bytes": bytes }))
         },
         "/api/frame-manifest" => {
             // 返回逐帧渲染清单（前端 Canvas 按它出帧）

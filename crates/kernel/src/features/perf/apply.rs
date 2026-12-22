@@ -349,12 +349,18 @@ pub fn apply(
             let d = perf.val(def, "dur", 24.0).max(1.0) as u64;
             let hold = perf.val(def, "hold", 12.0).max(0.0) as u64;
             let size = perf.val(def, "size", 0.0).max(0.0);
-            scene.curtain = CurtainState {
-                closed: action != "open",
-                mode: mode.clone(),
-                color: color.clone(),
-                size,
-            };
+            if matches!(action.as_str(), "closeopen" | "blink") {
+                // 往返幕布（眨眼 / 合上再打开）结束时画面必定恢复打开，不能把 scene.curtain.closed
+                // 留在 true，否则 open cue 结束后的下一帧会回退成全屏黑屏；同时保留先前黑边/模式设置。
+                scene.curtain.closed = false;
+            } else {
+                scene.curtain = CurtainState {
+                    closed: action == "close",
+                    mode: mode.clone(),
+                    color: color.clone(),
+                    size,
+                };
+            }
             let mut push = |a: &str, at: u64, frames: u64| {
                 let mut params = BTreeMap::new();
                 params.insert("action".into(), a.to_string());

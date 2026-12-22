@@ -91,6 +91,8 @@
           cutCtx.globalCompositeOperation='destination-in';
           cutCtx.drawImage(dest,0,0);
           cutCtx.globalCompositeOperation='source-over';
+          matteCtx.globalCompositeOperation='source-over';
+          matteCtx.clearRect(0,0,p.width,p.height);
           matteCtx.fillStyle='#000000'; matteCtx.fillRect(0,0,p.width,p.height);
           matteCtx.drawImage(matteCut,0,0);
           matteBlob=await new Promise(resolve=>matteMask.toBlob(resolve,'image/png'));
@@ -192,20 +194,14 @@
           const ping=c.loop==='pingpong'&&buf.duration>origin;
           let offset=StageDomain.mediaOffset(origin,age,buf.duration,c.loop);
           if(offset>=buf.duration)continue;
-          // 倒退循环：后半周期改用倒放缓冲，从末尾往回放
-          let playBuf=buf;
-          if(ping){
-            const span=buf.duration-origin;
-            if((age%(span*2))>span){playBuf=reversedBuffer(buf);offset=Math.max(0,buf.duration-offset);}
-          }
-          const source=ctx.createBufferSource(),amp=ctx.createGain();source.buffer=playBuf;source.playbackRate.value=speed;
-          source.loop=c.loop==='loop'||c.loop===true;source.loopStart=origin;source.loopEnd=buf.duration; amp.gain.value=c.volume;
+          const amp=ctx.createGain();amp.gain.value=c.volume;amp.connect(ctx.destination);
           if(c.bgmTrack){
             const frameAt=s=>p.start+s*p.fps/rate;
             const gainAt=f=>c.volume*StageDomain.bgmTrackGain(c.bgmTrack,f);
-            amp.gain.setValueAtTime(gainAt(frameAt(from)),0);
+            const startT=(from-i)/rate;
+            amp.gain.setValueAtTime(gainAt(frameAt(from)),startT);
             const first=Math.floor(frameAt(from))+1,last=Math.ceil(frameAt(until));
-            let prevT=0;
+            let prevT=startT;
             for(let f=first;f<=last;f++){
               const smp=sample(f);
               if(smp<=from||smp>until)continue;
@@ -219,7 +215,30 @@
             amp.gain.setValueAtTime(level(from),(from-i)/rate);
             for(const t of [a+d,b-e,until])if(t>from&&t<=until)amp.gain.linearRampToValueAtTime(level(t),(t-i)/rate);
           }
-          source.connect(amp).connect(ctx.destination);source.start((from-i)/rate,offset);source.stop((until-i)/rate);
+          if(ping){
+            // 倒退循环：在分块内交替排布正放与倒放段，避免播完一次后静音
+            const span=buf.duration-origin;
+            const revBuf=reversedBuffer(buf);
+            let curSample=from,curAge=age;
+            while(curSample<until){
+              const cyc=curAge%(span*2),back=cyc>=span;
+              const posInHalf=back?cyc-span:cyc;
+              const remainBuf=Math.max(1e-4,span-posInHalf);
+              const segSamples=Math.max(1,Math.min(until-curSample,Math.ceil(remainBuf*rate/speed)));
+              const sBuf=back?revBuf:buf;
+              const sOff=Math.max(0,Math.min(sBuf.duration-1e-4,back?posInHalf:(origin+posInHalf)));
+              const src=ctx.createBufferSource();src.buffer=sBuf;src.playbackRate.value=speed;
+              src.connect(amp);
+              src.start((curSample-i)/rate,sOff);
+              src.stop((curSample+segSamples-i)/rate);
+              curSample+=segSamples;
+              curAge+=segSamples*speed/rate;
+            }
+          }else{
+            const source=ctx.createBufferSource();source.buffer=buf;source.playbackRate.value=speed;
+            source.loop=c.loop==='loop'||c.loop===true;source.loopStart=origin;source.loopEnd=buf.duration;
+            source.connect(amp);source.start((from-i)/rate,offset);source.stop((until-i)/rate);
+          }
         }
         const out=await ctx.startRendering(),left=out.getChannelData(0),right=out.getChannelData(1),pcm=new Float32Array(count*2);
         for(let j=0;j<count;j++){pcm[2*j]=Math.max(-1,Math.min(1,left[j]));pcm[2*j+1]=Math.max(-1,Math.min(1,right[j]));}

@@ -276,11 +276,11 @@ fn vk_h264_preset(name: &str) -> &'static str {
     }
 }
 
-/// 对单个硬件编码器做一次约 0.3 秒的试编码，结果按 ffmpeg 路径缓存。
-/// 编码器列表有名字不代表驱动/显卡真的可用，必须实测后才会启用。
-fn probe_encoder(ffmpeg: &Path, id: &str) -> bool {
+/// 对单个硬件编码器做一次约 0.3 秒的试编码（使用 256×256 与实际编码参数），结果按 ffmpeg 路径缓存。
+/// 编码器列表有名字不代表驱动/显卡真的可用；旧 128×128 无参数探测会在 NVENC 等编码器上误判。
+fn probe_encoder(ffmpeg: &Path, id: &str, want_hevc: bool) -> bool {
     static CACHE: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
-    let key = format!("{}|{}", ffmpeg.display(), id);
+    let key = format!("{}|{}|{}", ffmpeg.display(), id, want_hevc);
     if let Some(v) = CACHE
         .get_or_init(Default::default)
         .lock()
@@ -297,15 +297,12 @@ fn probe_encoder(ffmpeg: &Path, id: &str) -> bool {
         "-f",
         "lavfi",
         "-i",
-        "color=c=black:s=128x128:d=0.04",
+        "color=c=black:s=256x256:d=0.04",
         "-frames:v",
         "1",
-        "-c:v",
-        id,
-        "-f",
-        "null",
-        "-",
     ]);
+    cmd.args(codec_args(id, 18, false, want_hevc, ""));
+    cmd.args(["-f", "null", "-"]);
     let ok = match cmd
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -338,17 +335,49 @@ fn probe_encoder(ffmpeg: &Path, id: &str) -> bool {
 }
 
 fn pick_gpu_encoder(ffmpeg: &Path, codec: &str) -> Option<&'static str> {
-    let list: &[&'static str] = if codec == "hevc" {
+    let want_hevc = codec == "hevc";
+    let list: &[&'static str] = if want_hevc {
         &["hevc_nvenc", "hevc_qsv", "hevc_amf"]
     } else {
         &["h264_nvenc", "h264_qsv", "h264_amf"]
     };
     for id in list {
-        if probe_encoder(ffmpeg, id) {
+        if probe_encoder(ffmpeg, id, want_hevc) {
             return Some(*id);
         }
     }
     None
+}
+
+/// 灰度蒙版/Alpha 通道使用低 CRF 的 libx264：
+/// 1) 避免在 GPU 模式下创建第二路硬件编码会话导致失败或显存/会话上限冲突；
+/// 2) 抑制半透明角色轮廓处的 DCT 振铃与白点噪斑，同时体积依然很小。
+fn mask_codec_args(crf: u64) -> Vec<String> {
+    let mask_crf = crf.min(12);
+    vec![
+        "-c:v".into(),
+        "libx264".into(),
+        "-preset".into(),
+        "fast".into(),
+        "-threads".into(),
+        "4".into(),
+        "-crf".into(),
+        mask_crf.to_string(),
+        "-pix_fmt".into(),
+        "yuv420p".into(),
+        "-color_range".into(),
+        "tv".into(),
+    ]
+}
+
+fn publish_file(src: &Path, dst: &Path) -> std::io::Result<()> {
+    match fs::hard_link(src, dst) {
+        Ok(()) => Ok(()),
+        Err(_) => {
+            fs::copy(src, dst)?;
+            Ok(())
+        }
+    }
 }
 
 fn codec_args(
@@ -875,7 +904,7 @@ impl Job {
             && (fmt == "mp4" || fmt == "matte");
         let want_hevc = is_vk_main && vk_codec == "hevc";
         let software = if want_hevc { "libx265" } else { "libx264" };
-        let gpu = if !audio && hw_requested && !mov && !audio_only {
+        let gpu = if !audio && !matte_target && hw_requested && !mov && !audio_only {
             pick_gpu_encoder(&self.ffmpeg, if want_hevc { "hevc" } else { "h264" })
         } else {
             None
@@ -894,10 +923,18 @@ impl Job {
             } else {
                 "回声工坊原生算法".to_string()
             };
-            let codec_note = if use_gpu {
-                format!("GPU 硬件编码 {v_codec}")
+            let codec_note = if matte_target {
+                format!("libx264（高质量灰度蒙版 CRF {}，避免双 GPU 会话冲突）", crf.min(12))
+            } else if use_gpu {
+                if alphaexp {
+                    format!("主画面 GPU 硬件编码 {v_codec} + Alpha 蒙版 libx264（CRF {}）", crf.min(12))
+                } else {
+                    format!("GPU 硬件编码 {v_codec}")
+                }
             } else if hw_requested {
                 format!("{v_codec}（硬件不可用，自动回退软编码）")
+            } else if alphaexp {
+                format!("{v_codec} + Alpha 蒙版 libx264（CRF {}）", crf.min(12))
             } else {
                 v_codec.to_string()
             };
@@ -959,7 +996,7 @@ impl Job {
             }));
         } else if matte && matte_target {
             // 黑白蒙版：浏览器把选中图层烘成黑底白剪影 PNG，
-            // 这里用 H.264 yuv420p 压成小体积 MP4（不再需要庞大的 ProRes MOV）。
+            // 始终用低 CRF libx264 yuv420p 编码，避免双 GPU 会话冲突并减少半透明边缘噪点。
             cmd.args([
                 "-f",
                 "image2pipe",
@@ -971,7 +1008,7 @@ impl Job {
                 "pipe:0",
                 "-an",
             ]);
-            cmd.args(codec_args(v_codec, crf, false, false, ""));
+            cmd.args(mask_codec_args(crf));
             let finished = self.plan["audio"] == false;
             if finished {
                 cmd.args(["-movflags", "+faststart"]);
@@ -982,6 +1019,8 @@ impl Job {
                 "matte-silent.mp4"
             }));
         } else if alphaexp {
+            // 先统一转 format=rgba 再 split，防止全不透明/RGB24 PNG 帧导致 alphaextract 报 Requested planes not available。
+            // 主画面走所选编码器（可用 GPU），Alpha 灰度流单独走低 CRF libx264（避免双 GPU 会话与边缘振铃）。
             cmd.args([
                 "-f",
                 "image2pipe",
@@ -992,7 +1031,7 @@ impl Job {
                 "-i",
                 "pipe:0",
                 "-filter_complex",
-                "[0:v]split=2[rgb][a];[rgb]format=yuv420p[vrgb];[a]alphaextract,format=yuv420p[va]",
+                "[0:v]format=rgba,split=2[rgb][a];[rgb]format=yuv420p[vrgb];[a]alphaextract,format=yuv420p[va]",
                 "-map",
                 "[vrgb]",
                 "-an",
@@ -1004,7 +1043,7 @@ impl Job {
             }
             cmd.arg(dir.join(if finished { "movie.mp4" } else { "silent.mp4" }))
                 .args(["-map", "[va]", "-an"])
-                .args(codec_args(v_codec, crf, false, false, ""))
+                .args(mask_codec_args(crf))
                 .args(["-movflags", "+faststart"])
                 .arg(dir.join("alpha.mp4"));
         } else {
@@ -1034,9 +1073,14 @@ impl Job {
             }
             cmd.arg(dir.join(if finished { "movie.mp4" } else { "silent.mp4" }));
         }
+        let log_file = if matte && matte_target {
+            "matte-encoder.log"
+        } else {
+            "encoder.log"
+        };
         cmd.stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(fs::File::create(dir.join("encoder.log")).map_err(err)?);
+            .stderr(fs::File::create(dir.join(log_file)).map_err(err)?);
         Ok(Process(cmd.spawn().map_err(err)?))
     }
     fn finish(&self, proc: &mut Option<Process>, dir: &Path) -> Result<()> {
@@ -1203,6 +1247,8 @@ impl Job {
                     if matte {
                         self.finish(&mut mproc, dir)?;
                     }
+                    // 长片编码收尾可能超过 120s，重置无头浏览器等待计时避免误报超时。
+                    last = Instant::now();
                     proc = Some(self.encoder(dir, true, false)?);
                     if matte {
                         mproc = Some(self.encoder(dir, true, true)?);
@@ -1312,62 +1358,78 @@ impl Job {
         }
         fs::create_dir_all(&self.dir).map_err(err)?;
         let mut subtitle = String::new();
+        let fail_cleanup = |subtitle: &str, color_out: &str, alpha_out: &str| {
+            if !subtitle.is_empty() {
+                let _ = fs::remove_file(subtitle);
+            }
+            if !alpha_out.is_empty() {
+                let _ = fs::remove_file(alpha_out);
+            }
+            if !color_out.is_empty() {
+                let _ = fs::remove_file(color_out);
+            }
+            let _ = fs::remove_dir(&self.dir);
+        };
         if self.plan["srt"] == true {
             let s = self.dir.join(format!("{base}.srt"));
-            fs::write(dir.join("movie.srt"), &self.srt).map_err(err)?;
-            fs::hard_link(dir.join("movie.srt"), &s).map_err(err)?;
+            if let Err(e) = fs::write(dir.join("movie.srt"), &self.srt)
+                .and_then(|_| publish_file(&dir.join("movie.srt"), &s))
+            {
+                fail_cleanup(&s.to_string_lossy(), "", "");
+                return Err(format!("无法发布字幕：{e}"));
+            }
             subtitle = s.to_string_lossy().into_owned();
         }
         let mut color_out = String::new();
         if matte {
             let color_src = dir.join("movie.mp4");
-            if fs::metadata(&color_src).map_err(err)?.len() == 0 {
+            if fs::metadata(&color_src).map(|m| m.len()).unwrap_or(0) == 0 {
+                fail_cleanup(&subtitle, "", "");
                 return Err("生成了空的原视频文件".into());
             }
             let color_dst = self.dir.join(format!("{base}.mp4"));
-            if let Err(e) = fs::hard_link(&color_src, &color_dst) {
-                if !subtitle.is_empty() {
-                    let _ = fs::remove_file(&subtitle);
-                }
-                let _ = fs::remove_dir(&self.dir);
-                return Err(format!("无法发布原视频（请用支持硬链接的本机磁盘）：{e}"));
+            if let Err(e) = publish_file(&color_src, &color_dst) {
+                fail_cleanup(&subtitle, "", "");
+                return Err(format!("无法发布原视频：{e}"));
             }
             color_out = color_dst.to_string_lossy().into_owned();
         }
         let mut alpha_out = String::new();
         if alphaexp {
             let alpha_src = dir.join("alpha.mp4");
+            if fs::metadata(&alpha_src).map(|m| m.len()).unwrap_or(0) == 0 {
+                fail_cleanup(&subtitle, &color_out, "");
+                return Err("未能生成有效的 Alpha 蒙版文件 (.alpha.mp4)".into());
+            }
             let alpha_dst = self.dir.join(format!("{base}.alpha.mp4"));
-            if fs::metadata(&alpha_src).is_ok_and(|m| m.len() > 0)
-                && fs::hard_link(&alpha_src, &alpha_dst).is_ok()
-            {
-                alpha_out = alpha_dst.to_string_lossy().into_owned();
+            if let Err(e) = publish_file(&alpha_src, &alpha_dst) {
+                fail_cleanup(&subtitle, &color_out, "");
+                return Err(format!("无法发布 Alpha 蒙版文件：{e}"));
             }
+            alpha_out = alpha_dst.to_string_lossy().into_owned();
         }
-        if let Err(e) = fs::hard_link(src, &out) {
-            if !subtitle.is_empty() {
-                let _ = fs::remove_file(&subtitle);
-            }
-            if !alpha_out.is_empty() {
-                let _ = fs::remove_file(&alpha_out);
-            }
-            if !color_out.is_empty() {
-                let _ = fs::remove_file(&color_out);
-            }
-            let _ = fs::remove_dir(&self.dir);
-            return Err(format!("无法发布成片（请用支持硬链接的本机磁盘）：{e}"));
+        if let Err(e) = publish_file(&src, &out) {
+            fail_cleanup(&subtitle, &color_out, &alpha_out);
+            return Err(format!("无法发布成片：{e}"));
         }
         Ok((out, alpha_out, subtitle, warnings, color_out))
     }
 }
 fn codec_error(dir: &Path) -> String {
+    let main_log = fs::read_to_string(dir.join("encoder.log")).unwrap_or_default();
+    let matte_log = fs::read_to_string(dir.join("matte-encoder.log")).unwrap_or_default();
+    let mut detail = main_log.trim().to_string();
+    if !matte_log.trim().is_empty() {
+        if !detail.is_empty() {
+            detail.push_str(" | 蒙版: ");
+        } else {
+            detail.push_str("蒙版: ");
+        }
+        detail.push_str(matte_log.trim());
+    }
     format!(
         "FFmpeg 编码失败：{}",
-        fs::read_to_string(dir.join("encoder.log"))
-            .unwrap_or_default()
-            .chars()
-            .take(550)
-            .collect::<String>()
+        detail.chars().take(550).collect::<String>()
     )
 }
 fn write_pipe(p: &mut Option<Process>, bytes: &[u8], dir: &Path) -> Result<()> {
@@ -1565,7 +1627,7 @@ mod tests {
                 "crf": 23,
                 "audio": false,
                 "alphaexp": extra.get("alphaexp").cloned().unwrap_or(json!(false)),
-                "hwaccels": false,
+                "hwaccels": extra.get("hwaccels").cloned().unwrap_or(json!(false)),
                 "audioFormat": extra.get("audioFormat").cloned().unwrap_or(json!("mp3")),
             });
             let _ = &mut plan;
@@ -1618,6 +1680,42 @@ mod tests {
         assert!(fs::metadata(dir_alp.join("movie.mp4")).unwrap().len() > 100);
         assert!(fs::metadata(dir_alp.join("alpha.mp4")).unwrap().len() > 100);
 
+        // 2b. alphaexp 面对无 Alpha 平面的不透明 PNG 也不应崩溃
+        let opaque_png = {
+            let out = krender::media_command(&ffmpeg)
+                .args([
+                    "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "color=c=0x112233:s=64x64:d=0.04",
+                    "-frames:v", "1", "-f", "image2", "-vcodec", "png", "-",
+                ])
+                .output()
+                .unwrap();
+            out.stdout
+        };
+        let dir_op = root.join("alp_opaque");
+        fs::create_dir_all(&dir_op).unwrap();
+        let jo = mk_job("mp4", json!({ "alphaexp": true }));
+        let mut po = Some(jo.encoder(&dir_op, false, false).unwrap());
+        write_pipe(&mut po, &opaque_png, &dir_op).unwrap();
+        write_pipe(&mut po, &opaque_png, &dir_op).unwrap();
+        jo.finish(&mut po, &dir_op).unwrap();
+        assert!(fs::metadata(dir_op.join("movie.mp4")).unwrap().len() > 100);
+        assert!(fs::metadata(dir_op.join("alpha.mp4")).unwrap().len() > 100);
+
+        // 2c. GPU 探测（256x256 + 实际编码参数）不崩溃；若本机 GPU 可用则 alphaexp 主流+libx264 蒙版均成功
+        if let Some(gpu_id) = pick_gpu_encoder(&ffmpeg, "h264") {
+            let dir_gpu = root.join("alp_gpu");
+            fs::create_dir_all(&dir_gpu).unwrap();
+            let hd_png = tiny_rgba_png(256, 256);
+            let jg = mk_job("mp4", json!({ "alphaexp": true, "hwaccels": true }));
+            let mut pg = Some(jg.encoder(&dir_gpu, false, false).unwrap());
+            write_pipe(&mut pg, &hd_png, &dir_gpu).unwrap();
+            write_pipe(&mut pg, &hd_png, &dir_gpu).unwrap();
+            jg.finish(&mut pg, &dir_gpu).unwrap();
+            assert!(fs::metadata(dir_gpu.join("movie.mp4")).unwrap().len() > 100, "gpu={gpu_id}");
+            assert!(fs::metadata(dir_gpu.join("alpha.mp4")).unwrap().len() > 100, "gpu={gpu_id}");
+        }
+
         // 3. 独立音轨 MP3
         let dir_au = root.join("au");
         fs::create_dir_all(&dir_au).unwrap();
@@ -1629,5 +1727,16 @@ mod tests {
         assert!(fs::metadata(dir_au.join("movie.mp3")).unwrap().len() > 100);
 
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn codec_error_includes_matte_encoder_log() {
+        let dir = std::env::temp_dir().join(format!("mw-codec-err-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        fs::write(dir.join("encoder.log"), "main err").unwrap();
+        fs::write(dir.join("matte-encoder.log"), "matte err").unwrap();
+        let msg = codec_error(&dir);
+        assert!(msg.contains("main err") && msg.contains("matte err"), "got: {msg}");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -106,10 +106,11 @@ def test_media_volume_persist_and_playback(page):
           const seg0=MW.S.tl.segments.find(s=>s.scene&&s.scene.music==='曲')||MW.segAt(0);
           S.time=seg0.start; MW.Sound.onSegment(seg0);
         }""")
+        # BGM 与音效元素已接入 master（master.gain 已乘 MW.S.volume * 0.55），元素自身不再重复乘 MW.S.volume。
         bgm = ev("""()=>{const a=window.__auds.find(x=>/bgm\\.wav/i.test(x.__src));return a?Number(a.volume):null;}""")
-        assert bgm is not None and abs(bgm - (0.5 * 0.9 * 0.25)) < 0.02, bgm
+        assert bgm is not None and abs(bgm - (0.9 * 0.25)) < 0.02, bgm
         sfx = ev("""()=>{const a=window.__auds.find(x=>/rain\\.wav/i.test(x.__src));return a?Number(a.volume):null;}""")
-        assert sfx is not None and abs(sfx - 0.4) < 0.02, sfx  # 0.5 * 0.8
+        assert sfx is not None and abs(sfx - 0.8) < 0.02, sfx
         ev("()=>{MW.S.playing=false;MW.Sound.restart();}")
         # 保存并重新载入工程：音量修改持久保存在工程文件里
         saved = ev("async()=>{const r=await MW.saveProject(true);return {name:r.name,media:MW.S.doc.media};}")

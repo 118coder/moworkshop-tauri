@@ -978,11 +978,13 @@ impl<'a> Sweep<'a> {
     }
 
     /// 紧挨在当前时刻之前、占时间的最后一段是第几段（转场的「出发画面」）
+    /// 跳过紧邻的 0 帧注释 / set / BGM 等指令段，避免误判为没有前一段而导致闪帧。
     fn prev_real(&self) -> Option<usize> {
-        match self.segments.last() {
-            Some(s) if s.frames > 0 && s.end == self.cursor => Some(s.index),
-            _ => None,
-        }
+        self.segments
+            .iter()
+            .rev()
+            .find(|s| s.frames > 0 && s.end == self.cursor)
+            .map(|s| s.index)
     }
 
     /// 把画面切到 `until`：之前的那一段到此为止，带上此刻的画面

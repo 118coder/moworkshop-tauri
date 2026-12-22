@@ -382,7 +382,7 @@
     $('#undoBtn').onclick = () => MW.Composer?.active ? MW.Composer.undo() : MW.undo();
     $('#redoBtn').onclick = () => MW.Composer?.active ? MW.Composer.redo() : MW.redo();
     $('#aiBtn').onclick = () => MW.Dialogs.openAI();
-    $('#mcpBtn').onclick = () => MW.Dialogs.openMCP();
+    $('#mcpBtn').onclick = () => MW.Dialogs.openAI();
     $('#settingsBtn').onclick = () => MW.Dialogs.openSettings();
     $('#exportBtn').onclick = () => MW.Dialogs.openExport();
     $('#importBtn').onclick = () => MW.S.ui.libTab==='video' ? $('#libBody [data-upload]')?.click() : MW.Dialogs.openImport();
@@ -448,6 +448,7 @@
       MW.S.ui.snap = !MW.S.ui.snap;
       $('#snapBtn').classList.toggle('active', MW.S.ui.snap);
       MW.pref('snap', MW.S.ui.snap ? 'on' : 'off');
+      MW.Timeline?.toolRail?.sync?.();
     };
     // 波纹编辑没有实现：如实降级成禁用态，而不是点了没反应的假按钮
     const rippleBtn = $('#rippleBtn');

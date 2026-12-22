@@ -9,7 +9,16 @@ def run(*args,stdin='',code=0):
  assert p.returncode==code,(args,p.returncode,p.stderr[:500]);return p.stdout
 
 def emproject(path):
-    raw=Path(path).read_bytes();assert raw.startswith(b'EMPROJ2\n'),raw[:8]
+    import zlib
+    raw=Path(path).read_bytes()
+    if raw.startswith(b'EMPROJ3\n'):
+        flags,hlen,hcrc,pcrc,rlen=struct.unpack('<IIIIQ',raw[8:32])
+        head=raw[32:32+hlen];body=raw[32+hlen:]
+        assert (zlib.crc32(head)&0xffffffff)==hcrc and (zlib.crc32(body)&0xffffffff)==pcrc
+        data=gzip.decompress(body) if (flags&1) else body
+        assert len(data)==rlen
+        return json.loads(data.decode('utf8'))
+    assert raw.startswith(b'EMPROJ2\n'),raw[:8]
     n=struct.unpack('<I',raw[8:12])[0]
     return json.loads(gzip.decompress(raw[12+n:]).decode('utf8'))
 def rpc(i,method,**params):return dict(jsonrpc='2.0',id=i,method=method,params=params)
@@ -172,7 +181,7 @@ def repeat():
  new=data[67]['doc'];assert data[65]['applied'] and data[65]['revision']==data[67]['revision']!=snap['revision']
  assert new['chars']==doc['chars'].replace('default\tA','default\t肖像').replace('default\tC','default\t肖像') and new['portraits']=={'甲':{'default':'liu'},'乙':{'default':'liu'}}
  saved_cast=emproject(Path(tmp,'copies/cast-copy.emprojects'))
- assert saved_cast['format']=='emprojects' and saved_cast['version']==2 and {**saved_cast['project'],**saved_cast['doc']}==new
+ assert saved_cast['format']=='emprojects' and saved_cast['version']==3 and {**saved_cast['project'],**saved_cast['doc']}==new
  assert not Path(tmp,'copies/cast-copy').exists(),'单文件工程不应再创建同名文件夹'
  assert json.loads(run('call','character_rows','--project','copies/cast-copy.emprojects','--args','{"query":"肖像"}'))['items'][1]['row']==4
  assert data[50]['nextLine']==data[51]['matches'][0]['line']==2 and data[7]['totalLines']==7 and not data[7]['quiet']

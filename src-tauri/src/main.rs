@@ -117,13 +117,79 @@ async fn pick_files(
     paths.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
 }
 
-/// 检查是否有新版本（只读，不下载）。
+/// 弹出系统原生「另存为」对话框，返回用户选中的绝对路径；取消返回 None。
 #[tauri::command]
-fn update_check() -> updater::UpdateInfo { updater::check() }
+async fn pick_save_file(
+    app: tauri::AppHandle,
+    title: Option<String>,
+    filter: Option<String>,
+    initial_dir: Option<String>,
+    default_name: Option<String>,
+) -> Option<String> {
+    let mut b = app.dialog().file();
+    b = b.set_title(
+        title
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "保存文件".to_string()),
+    );
+    let groups = filter
+        .as_deref()
+        .map(filter_groups)
+        .unwrap_or_default();
+    if !groups.is_empty() {
+        for (name, exts) in &groups {
+            let refs: Vec<&str> = exts.iter().map(String::as_str).collect();
+            b = b.add_filter(name.clone(), &refs);
+        }
+    }
+    if let Some(raw) = initial_dir.filter(|s| !s.trim().is_empty()) {
+        let cleaned = raw.trim().trim_matches('"');
+        let p = PathBuf::from(cleaned);
+        let target = if p.is_dir() {
+            Some(p)
+        } else if p.is_file() {
+            p.parent().map(|pp| pp.to_path_buf())
+        } else {
+            p.parent().filter(|pp| pp.is_dir()).map(|pp| pp.to_path_buf())
+        };
+        if let Some(dir) = target {
+            b = b.set_directory(dir);
+        }
+    }
+    if let Some(name) = default_name.filter(|s| !s.trim().is_empty()) {
+        b = b.set_file_name(name.trim());
+    }
+    b.blocking_save_file()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+/// 检查是否有新版本（只读，不下载，放到阻塞线程池避免卡住桌面界面）。
+#[tauri::command]
+async fn update_check() -> updater::UpdateInfo {
+    match tauri::async_runtime::spawn_blocking(updater::check).await {
+        Ok(info) => info,
+        Err(e) => updater::UpdateInfo {
+            current: updater::current_version(),
+            latest: String::new(),
+            has_update: false,
+            notes: String::new(),
+            install_kind: updater::detect_install_kind(),
+            available: false,
+            asset_name: None,
+            asset_size: None,
+            error: Some(format!("检查更新任务异常: {e}")),
+        },
+    }
+}
 
 /// 下载当前版本更新并准备自替换；返回后前端应提示即将重启，由宿主退出触发更新器。
 #[tauri::command]
-fn update_install() -> Result<String, String> { updater::install() }
+async fn update_install() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(updater::install)
+        .await
+        .map_err(|e| format!("更新任务异常: {e}"))?
+}
 
 /// 退出应用（更新器脚本在进程退出后完成替换与重启）。
 #[tauri::command]
@@ -143,7 +209,7 @@ fn main() {
     // 上次更新的临时目录：新版本启动后清理，避免长期占盘。
     updater::cleanup();
     let result = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![update_check, update_install, update_quit, update_state, pick_files])
+        .invoke_handler(tauri::generate_handler![update_check, update_install, update_quit, update_state, pick_files, pick_save_file])
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if let Some(win) = app.get_webview_window("main") {

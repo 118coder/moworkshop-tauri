@@ -197,6 +197,30 @@ fn ps(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
+/// 为 PowerShell 5.1 写入带 UTF-8 BOM 的脚本文本，防止中文路径按 ANSI/GBK 乱码。
+fn write_ps1_utf8_bom(path: &Path, body: &str) -> Result<(), String> {
+    let mut bytes = Vec::with_capacity(3 + body.len());
+    bytes.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+    bytes.extend_from_slice(body.as_bytes());
+    std::fs::write(path, bytes).map_err(|e| format!("写更新器脚本失败: {e}"))
+}
+
+/// 从下载 URL 中安全提取安装包文件名（去掉 ?query / #fragment 与路径前缀）。
+fn safe_installer_name(url: &str) -> String {
+    let clean = url.split(['?', '#']).next().unwrap_or("");
+    let base = clean.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    if base.is_empty()
+        || base == "."
+        || base == ".."
+        || base.contains(':')
+        || base.chars().any(|c| c.is_control() || matches!(c, '<' | '>' | '"' | '|' | '?' | '*'))
+    {
+        "update-installer.exe".into()
+    } else {
+        base.into()
+    }
+}
+
 /// 生成绿色版更新器脚本：等主进程退出 → 备份 → 用 .update-next 覆盖 → 清理 → 重启。
 fn write_portable_updater(exe: &Path, dir: &Path, next: &Path, pid: u32) -> Result<PathBuf, String> {
     let script = dir.join(".mw-update.ps1");
@@ -220,10 +244,15 @@ try {{
   New-Item -ItemType Directory -Force -Path $backup | Out-Null
   if (Test-Path $exe) {{ Copy-Item -Force $exe (Join-Path $backup (Split-Path $exe -Leaf)) }}
   if (Test-Path (Join-Path $dir 'frontend')) {{ Copy-Item -Recurse -Force (Join-Path $dir 'frontend') (Join-Path $backup 'frontend') }}
-  # 用新版本覆盖：先 exe，再 frontend
-  $newExe = Join-Path $next 'MoWorkshop-portable.exe'
-  if (-not (Test-Path $newExe)) {{ $newExe = Join-Path $next 'moworkshop-app.exe' }}
-  if (Test-Path $newExe) {{ Copy-Item -Force $newExe $exe }}
+  # 用新版本覆盖：先 exe（兼容中文与英文可执行文件名），再配套工具与 frontend
+  $exeLeaf = Split-Path $exe -Leaf
+  $candidates = @((Join-Path $next $exeLeaf), (Join-Path $next 'MoWorkshop-portable.exe'), (Join-Path $next 'moworkshop-app.exe'), (Join-Path $next '摸工坊.exe'))
+  $newExe = $candidates | Where-Object {{ Test-Path $_ }} | Select-Object -First 1
+  if ($newExe) {{ Copy-Item -Force $newExe $exe }}
+  foreach ($tool in @('ffmpeg.exe', 'ffprobe.exe', 'FFMPEG-LICENSE.txt')) {{
+    $srcTool = Join-Path $next $tool
+    if (Test-Path $srcTool) {{ Copy-Item -Force $srcTool (Join-Path $dir $tool) }}
+  }}
   if (Test-Path (Join-Path $next 'frontend')) {{
     Remove-Item -Recurse -Force (Join-Path $dir 'frontend') -ErrorAction SilentlyContinue
     Copy-Item -Recurse -Force (Join-Path $next 'frontend') (Join-Path $dir 'frontend')
@@ -242,7 +271,7 @@ try {{
   }}
 }}
 "#, exe=exe_s, dir=dir_s, next=next_s, backup=backup_s, pid=pid);
-    std::fs::write(&script, body).map_err(|e| format!("写更新器脚本失败: {e}"))?;
+    write_ps1_utf8_bom(&script, &body)?;
     Ok(script)
 }
 
@@ -264,11 +293,15 @@ if ($ext -eq '.msi') {{
 }} else {{
   Start-Process -FilePath $installer -ArgumentList '/S' -Wait
 }}
-# 安装器可能已重启应用；未重启时这里兜底
+# 安装器可能已重启应用；未重启时这里兜底（同时兼容中文与英文进程名）
 Start-Sleep -Milliseconds 800
-try {{ if (-not (Get-Process -Name 'MoWorkshop' -ErrorAction SilentlyContinue)) {{ Start-Process -FilePath $exe }} }} catch {{}}
+try {{
+  $procName = [System.IO.Path]::GetFileNameWithoutExtension($exe)
+  $running = Get-Process -ErrorAction SilentlyContinue | Where-Object {{ $_.ProcessName -eq $procName -or $_.ProcessName -eq 'MoWorkshop' -or $_.ProcessName -eq '摸工坊' }}
+  if (-not $running) {{ Start-Process -FilePath $exe }}
+}} catch {{}}
 "#, installer=installer_s, exe=exe_s, pid=pid);
-    std::fs::write(&script, body).map_err(|e| format!("写更新器脚本失败: {e}"))?;
+    write_ps1_utf8_bom(&script, &body)?;
     Ok(script)
 }
 
@@ -310,10 +343,11 @@ pub fn install() -> Result<String, String> {
         let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("解压更新包失败: {e}"))?;
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i).map_err(|e| format!("读取更新包条目失败: {e}"))?;
-            let name = entry.name().to_string();
-            // 防目录穿越
-            if name.starts_with('/') || name.contains("..") { continue; }
-            let out = next.join(&name);
+            // 用 zip crate 的 enclosed_name() 严防反斜杠、盘符前缀及 .. 目录穿越
+            let Some(rel) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
+                continue;
+            };
+            let out = next.join(&rel);
             if entry.is_dir() { std::fs::create_dir_all(&out).ok(); continue; }
             if let Some(p) = out.parent() { std::fs::create_dir_all(p).ok(); }
             let mut w = std::fs::File::create(&out).map_err(|e| format!("写更新文件失败: {e}"))?;
@@ -323,7 +357,7 @@ pub fn install() -> Result<String, String> {
         write_portable_updater(&exe, &dir, &next, pid)?
     } else {
         // 安装包：下载 installer
-        let fname = asset.url.rsplit('/').next().unwrap_or("update-installer.exe");
+        let fname = safe_installer_name(&asset.url);
         let ipath = tmp.join(fname);
         download(&asset.url, &ipath, &asset.sha256)?;
         write_installer_updater(&exe, &dir, &ipath, pid)?
@@ -348,3 +382,30 @@ pub fn cleanup() {
 
 /// 供前端读取当前产品版本。
 pub fn current_version() -> String { CURRENT_VERSION.into() }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_installer_name_strips_query_and_paths() {
+        assert_eq!(
+            safe_installer_name("https://example.com/dl/MoWorkshop_0.0.2_setup.exe?token=abc#v2"),
+            "MoWorkshop_0.0.2_setup.exe"
+        );
+        assert_eq!(safe_installer_name("https://example.com/dl/.."), "update-installer.exe");
+        assert_eq!(safe_installer_name("C:\\evil\\a:b.exe"), "update-installer.exe");
+    }
+
+    #[test]
+    fn ps1_writer_adds_utf8_bom_for_chinese_paths() {
+        let dir = std::env::temp_dir().join(format!("mw-upd-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let p = dir.join("test.ps1");
+        write_ps1_utf8_bom(&p, "$x = '摸工坊'").unwrap();
+        let bytes = std::fs::read(&p).unwrap();
+        assert_eq!(&bytes[..3], &[0xEF, 0xBB, 0xBF]);
+        assert_eq!(std::str::from_utf8(&bytes[3..]).unwrap(), "$x = '摸工坊'");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

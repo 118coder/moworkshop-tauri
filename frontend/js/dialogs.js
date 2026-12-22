@@ -93,13 +93,119 @@
   }
   MW.closeModal = close;
 
-  function download(filename, content, mime = 'text/plain;charset=utf-8') {
+  function browserDownload(filename, content, mime = 'text/plain;charset=utf-8') {
     const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = filename;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  async function blobToBase64(blob) {
+    const buf = await blob.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    const CHUNK = 0x8000;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+    }
+    return btoa(bin);
+  }
+
+  function exportFilterFor(filename) {
+    const lower = String(filename || '').toLowerCase();
+    if (lower.endsWith('.xml')) return 'Premiere Pro XML (*.xml)|*.xml|所有文件 (*.*)|*.*';
+    if (lower.endsWith('.srt')) return '字幕 SRT (*.srt)|*.srt|所有文件 (*.*)|*.*';
+    if (lower.endsWith('.rgpj')) return '回声工坊工程 (*.rgpj)|*.rgpj|所有文件 (*.*)|*.*';
+    if (lower.endsWith('.json')) return 'JSON 文件 (*.json)|*.json|所有文件 (*.*)|*.*';
+    if (lower.endsWith('.mp4')) return 'MP4 视频 (*.mp4)|*.mp4|所有文件 (*.*)|*.*';
+    if (lower.endsWith('.webm')) return 'WebM 视频 (*.webm)|*.webm|所有文件 (*.*)|*.*';
+    if (lower.endsWith('.log')) return '日志文件 (*.log)|*.log|所有文件 (*.*)|*.*';
+    return '所有文件 (*.*)|*.*';
+  }
+
+  function defaultExportDir() {
+    const src = String(MW.S.source?.path || '').trim();
+    if (src) { const i = Math.max(src.lastIndexOf('\\'), src.lastIndexOf('/')); if (i > 0) return src.slice(0, i); }
+    const bundle = String(MW.S.localBundle?.path || '').trim();
+    if (bundle) {
+      const clean = bundle.replace(/[\\/]+$/, '');
+      if (/\.(?:emprojects|rgpj|json)$/i.test(clean)) {
+        const i = Math.max(clean.lastIndexOf('\\'), clean.lastIndexOf('/'));
+        if (i > 0) return clean.slice(0, i);
+      }
+      return clean;
+    }
+    return String(MW.S.server?.projectsDir || '').replace(/[\\/]+$/, '');
+  }
+
+  /**
+   * 统一导出落盘入口：
+   * - 桌面版（Tauri WebView2 会拦截 blob: 导航并丢弃 <a download>）弹出原生另存为框并经 /api/export/save 原子写入；
+   * - 浏览器 / 无头测试环境仍使用 <a download>。
+   */
+  async function saveExportFiles(files, opts = {}) {
+    const list = (Array.isArray(files) ? files : [files]).filter(Boolean);
+    if (!list.length) return { cancelled: false, paths: [] };
+    const isDesktop = !!(MW.native?.isNative?.() && MW.api?.exportSave);
+    if (!isDesktop) {
+      for (const f of list) browserDownload(f.filename, f.content, f.mime);
+      return { cancelled: false, paths: list.map((f) => f.filename), browser: true };
+    }
+    const initialDir = opts.initialDir || defaultExportDir();
+    let basePath = '';
+    const first = list[0];
+    const picked = await MW.native.pickSaveFile({
+      title: opts.title || '保存导出文件',
+      filter: exportFilterFor(first.filename),
+      initialDir,
+      defaultName: first.filename,
+    });
+    if (picked === null) return { cancelled: true, paths: [] };
+    if (picked) basePath = picked;
+    const saved = [];
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
+      const payload = f.content instanceof Blob
+        ? { dataBase64: await blobToBase64(f.content) }
+        : { content: String(f.content == null ? '' : f.content) };
+      if (basePath) {
+        if (i === 0) {
+          payload.path = basePath;
+        } else {
+          const sep = Math.max(basePath.lastIndexOf('\\'), basePath.lastIndexOf('/'));
+          const dir = sep >= 0 ? basePath.slice(0, sep) : initialDir;
+          const fileName = sep >= 0 ? basePath.slice(sep + 1) : first.filename;
+          const firstExtDot = String(first.filename || '').lastIndexOf('.');
+          const firstExt = firstExtDot >= 0 ? String(first.filename).slice(firstExtDot).toLowerCase() : '';
+          const dot = fileName.lastIndexOf('.');
+          const hasMatchingExt = firstExt && dot > 0 && fileName.slice(dot).toLowerCase() === firstExt;
+          const stem = hasMatchingExt ? fileName.slice(0, dot) : fileName;
+          const extDot = String(f.filename || '').lastIndexOf('.');
+          const ext = extDot >= 0 ? f.filename.slice(extDot) : '';
+          payload.path = (dir ? dir + (basePath.includes('\\') ? '\\' : '/') : '') + stem + ext;
+        }
+      } else {
+        payload.filename = f.filename;
+        if (initialDir) payload.outDir = initialDir;
+      }
+      const r = await MW.api.exportSave(payload);
+      saved.push(r.path);
+    }
+    return { cancelled: false, paths: saved };
+  }
+
+  function download(filename, content, mime = 'text/plain;charset=utf-8') {
+    if (MW.native?.isNative?.() && MW.api?.exportSave) {
+      saveExportFiles([{ filename, content, mime }]).then((r) => {
+        if (!r.cancelled && r.paths?.length) MW.toast('已保存：' + r.paths[0], 'ok', 3200);
+      }).catch((e) => {
+        MW.toast('保存失败：' + (e?.message || e), 'err', 4200);
+      });
+      return;
+    }
+    browserDownload(filename, content, mime);
   }
 
   /** 复制文本到剪贴板；优先 Clipboard API，失败时退回隐藏 textarea + execCommand。 */
@@ -189,7 +295,11 @@
             if(r.kind === 'rgpj') MW.Atelier?.save('lastRgpj',r.sourcePath||path);
             else MW.Home?.remember({name:r.name||r.doc.meta.name,title:r.doc.meta.name||r.name,episode:r.episode||''});
             close();
-            MW.toast(`已打开${kindText(r.kind)}「${r.doc.meta.name}」`);
+            const pt = r.portability;
+            const healed = pt && pt.autoRelinked > 0
+              ? `（已自动找回 ${pt.autoRelinked} 个素材${pt.relinkedByFingerprint > 0 ? `，其中 ${pt.relinkedByFingerprint} 个按内容指纹识别` : ''}）`
+              : (pt && pt.missing > 0 ? `（仍有 ${pt.missing} 个素材待定位）` : '');
+            MW.toast(`已打开${kindText(r.kind)}「${r.doc.meta.name}」${healed}`, pt && pt.missing > 0 ? 'warn' : 'ok');
           } catch (e) {
             err.hidden = false;
             err.innerHTML = `<svg><use href="#i-warning"/></svg><span>${esc(e.message)}</span>`;
@@ -456,7 +566,7 @@
           <span class="movie-layer-note" id="movieEpNote">每个勾选的剧本单独建一个子文件夹；文件夹和导出文件名为「项目名-剧本名-时间」。</span>
         </div>
         <div class="movie-fields">
-          <label>起始帧<input class="input" id="movieIn" type="number" min="0" max="${total-1}" value="0"></label>
+          <label>起始帧<input class="input" id="movieIn" type="number" min="0" max="${Math.max(0, total - 1)}" value="0"></label>
           <label data-film>结束帧<input class="input" id="movieOut" type="number" min="1" max="${total}" value="${total}"></label>
           <label data-video>输出宽度<select class="select" id="movieWidth"><option value="">跟随工程</option>${[640,960,1280,1920,2560,3840].map(w=>`<option value="${w}">${w} 像素</option>`).join('')}</select></label>
           <label data-film data-video>质量 · 越低越清晰<input class="input" type="number" id="movieCrf" min="0" max="51" value="${prefs.movieCrf}"></label>
@@ -502,6 +612,7 @@
       if(!epList)return [curEp||'当前剧本'];
       return [...epList.querySelectorAll('[data-movie-episode]')].filter(x=>x.checked).map(x=>x.dataset.movieEpisode);
     }
+    let movieReady=false;
     if(epList){
       epList.innerHTML=epChoices.map(ep=>{
         const on=ep===defaultEp;
@@ -515,6 +626,7 @@
         const allBtn=$('#movieEpAll'),noneBtn=$('#movieEpNone');
         if(allBtn)allBtn.disabled=sel===all.length;
         if(noneBtn)noneBtn.disabled=sel===0;
+        if(movieReady)update();
       };
       epList.addEventListener('change',refreshEpSummary);
       $('#movieEpAll').onclick=()=>{epList.querySelectorAll('[data-movie-episode]').forEach(x=>x.checked=true);refreshEpSummary();};
@@ -607,8 +719,10 @@
     buildSlotLayers();
     let id='',stopping=false;
     const mode=()=>select.value.startsWith('quick')?'quick':select.value;
+    movieReady=true;
     function update(){
       const m=mode(),still=m==='png',quick=m==='quick',au=m==='audio',mp4=m==='mp4',matte=m==='matte';
+      const multiEp=!still&&!quick&&selectedEpisodes().length>1;
       $('#movieControls').hidden=quick;
       panel.querySelectorAll('[data-film]').forEach(el=>el.hidden=still);
       panel.querySelectorAll('[data-video]').forEach(el=>el.hidden=au);
@@ -630,15 +744,18 @@
         const parent=panel.querySelector(`[data-movie-layer="${el.dataset.movieSlot}"]`);
         el.disabled=!!(parent&&!parent.checked);
       });
+      start.disabled=multiEp;
+      end.disabled=multiEp;
+      panel.querySelectorAll('[data-span]').forEach(el=>{el.disabled=multiEp;});
       panel.querySelectorAll('[data-span]:not([data-span="head"])').forEach(el=>el.hidden=still);
       $('[data-span="head"]').textContent=still?'取播放头画面':'从播放头开始';
-      $('#movieRangeNote').textContent=still?'输入帧号可改取其他画面':'从第 0 帧计，结束帧不包含在内';
+      $('#movieRangeNote').textContent=still?'输入帧号可改取其他画面':multiEp?'多选剧本时按每集各自整集长度导出（避免帧区间越界或截断）':'从第 0 帧计，结束帧不包含在内';
       const a=start.valueAsNumber,b=end.valueAsNumber,n=b-a,seg=MW.segAt(head);
-      const valid=start.value&&start.checkValidity()&&(still||end.value&&end.checkValidity()&&n>0);
-      $('#movieTimes').textContent=!valid?'请填写有效的帧号':still?`时间点　${MW.fmtTime(a,fps)}`:`出片范围　${MW.fmtTime(a,fps)}  →  ${MW.fmtTime(b,fps)}`;
-      const span=!valid?'':still?(a===head?'head':''):a===0&&b===total?'all':a===head&&b===total?'head':a===(seg?.stmtStart??seg?.start)&&b===(seg?.stmtEnd||seg?.end)?'clip':'';
+      const valid=multiEp||(start.value&&start.checkValidity()&&(still||end.value&&end.checkValidity()&&n>0));
+      $('#movieTimes').textContent=multiEp?`出片范围　每个剧本各自从第 0 帧导出整集`:!valid?'请填写有效的帧号':still?`时间点　${MW.fmtTime(a,fps)}`:`出片范围　${MW.fmtTime(a,fps)}  →  ${MW.fmtTime(b,fps)}`;
+      const span=(!valid||multiEp)?'':still?(a===head?'head':''):a===0&&b===total?'all':a===head&&b===total?'head':a===(seg?.stmtStart??seg?.start)&&b===(seg?.stmtEnd||seg?.end)?'clip':'';
       panel.querySelectorAll('[data-span]').forEach(el=>el.setAttribute('aria-pressed',String(span===el.dataset.span)));
-      $('#movieLength').textContent=quick?'从片头实时录制':still?'单张图片':au?'仅混录音频轨':matte?'原视频 + MP4 黑白蒙版 · 按图层合成':n>0?`${n} 帧 · ${(n/fps).toFixed(2)} 秒 · ${fps} fps`:'请检查帧范围';
+      $('#movieLength').textContent=quick?'从片头实时录制':still?'单张图片':multiEp?`批量导出 ${selectedEpisodes().length} 个剧本`:au?'仅混录音频轨':matte?'原视频 + MP4 黑白蒙版 · 按图层合成':n>0?`${n} 帧 · ${(n/fps).toFixed(2)} 秒 · ${fps} fps`:'请检查帧范围';
     }
     panel.oninput=update;
     const alphaExpEl=$('#movieAlphaExp'); if(alphaExpEl) alphaExpEl.addEventListener('change',update);
@@ -653,19 +770,20 @@
       const controls=[...box.querySelectorAll('.export-card,[data-take],#moviePanel input,#moviePanel button,#moviePanel select')];
       try{
         const m=mode(),png=m==='png',au=m==='audio';
-        for(const input of png?[start]:au?[start,end]:[start,end,crf])if(!input.value||!input.checkValidity()){input.focus();throw Error('请检查'+input.parentNode.textContent+'的范围和整数格式');}
         const episodes=selectedEpisodes();
         if(!episodes.length)throw Error('请至少勾选一个要导出的剧本');
-        const opts={format:m,start:start.valueAsNumber};
+        const multiEp=!png&&episodes.length>1;
+        for(const input of png?[start]:multiEp?(au?[]:[crf]):au?[start,end]:[start,end,crf])if(!input.value||!input.checkValidity()){input.focus();throw Error('请检查'+input.parentNode.textContent+'的范围和整数格式');}
+        const opts={format:m,start:multiEp?0:start.valueAsNumber};
         const outDirRaw=String(outDirInput?.value||'').trim();
         if(outDirRaw){
           if(!/^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(outDirRaw)){outDirInput.focus();throw Error('导出路径要填完整绝对路径，例如 D:\\导出；留空则导出到项目目录');}
           opts.outDir=outDirRaw;
         }
         if(!au&&width.value)opts.width=+width.value;
-        if(au)Object.assign(opts,{end:end.valueAsNumber,audio:true,audioFormat:$('#movieAudioFmt').value});
+        if(au)Object.assign(opts,{...(multiEp?{}:{end:end.valueAsNumber}),audio:true,audioFormat:$('#movieAudioFmt').value});
         else if(!png)Object.assign(opts,{
-          end:end.valueAsNumber,crf:crf.valueAsNumber,audio:$('#movieAudio').checked,srt:$('#movieSrt').checked,
+          ...(multiEp?{}:{end:end.valueAsNumber}),crf:crf.valueAsNumber,audio:$('#movieAudio').checked,srt:$('#movieSrt').checked,
           hwaccels:$('#movieHw').checked,alphaexp:m==='mp4'&&$('#movieAlphaExp').checked,
         });
         if(!png&&!au){
@@ -694,11 +812,15 @@
           if(isSingle||ep===current||ep==='当前剧本')return {doc:MW.S.doc,label:ep};
           const lb=MW.S.localBundle;
           if(lb?.name&&(!lb.episodes?.length||lb.episodes.includes(ep))){
-            const r=await MW.api.load(lb.name,ep);
-            return {doc:r.doc,label:r.episode||ep};
+            try{
+              const r=await MW.api.load(lb.name,ep,true);
+              return {doc:r.doc,label:r.episode||ep};
+            }catch(bundleErr){
+              if(!MW.S.source?.path)throw bundleErr;
+            }
           }
           if(MW.S.source?.path){
-            const r=await MW.api.rgpjOpen(MW.S.source.path,ep);
+            const r=await MW.api.rgpjOpen(MW.S.source.path,ep,false,true);
             return {doc:r.doc,label:r.episode||ep};
           }
           throw Error('当前工程无法读取剧本「'+ep+'」');
@@ -716,7 +838,13 @@
             const {doc,label}=await loadDoc(ep);
             if(stopping){cancelled=true;break;}
             const stamp=exportStamp();
+            const currentEp=String((MW.currentEpisode&&MW.currentEpisode())||'');
             const jobOpts={...opts,projectName,episodeName:label,stamp};
+            // 单集导出若选的不是当前集（或 PNG 超出目标集总帧数），按目标集整集/首帧兜底。
+            if(!multiEp&&label!==currentEp&&label!=='当前剧本'){
+              if(png)jobOpts.start=0;
+              else{jobOpts.start=0;delete jobOpts.end;}
+            }
             try{MW.Log?.info?.('export',`出片开始：${label}`,{format:m,project:projectName,episode:label,stamp});}catch(e){}
             let job=await MW.api.movieDoc('start',doc,jobOpts);
             id=job.id;
@@ -885,6 +1013,8 @@
               try {
                 const r = await MW.api.rgpjSave(MW.S.doc, (MW.S.source && MW.S.source.episode) || '');
                 if(MW.S.source?.episode===r.episode)MW.S.source.draft=false;
+                if (MW.S.ui) MW.S.ui.dirty = false;
+                MW.emit('save-state');
                 set(100, '写回完成');
                 step.textContent = '已写回原 .rgpj';
                 log.textContent += '文件：' + r.path + '\n备份：' + r.backup + '\n';
@@ -895,10 +1025,15 @@
                 const code = e && e.payload && e.payload.error && e.payload.error.code;
                 if (code === 'E_NO_RGPJ') {
                   const r = await MW.api.exportDoc(MW.S.doc, 'rgpj');
-                  download(r.filename, r.content, r.mime);
-                  set(100, '已导出新工程');
+                  const saved = await saveExportFiles([r], { title: '保存回声工坊工程' });
+                  if (saved.cancelled) { set(0, '已取消保存'); return; }
+                  set(100, '已导出新工程', saved.paths.join('\n'));
+                  if (!saved.browser && saved.paths.length) {
+                    const cp = box.querySelector('#copyMovie'); cp.hidden = false;
+                    cp.onclick = () => copyText(saved.paths.join('\n')).then(() => MW.toast('路径已复制'));
+                  }
                   exportDone();
-                  MW.toast('当前工程没有原 .rgpj，已导出为 ' + r.filename, 'ok', 3000);
+                  MW.toast('当前工程没有原 .rgpj，已导出为 ' + (saved.paths[0] || r.filename), 'ok', 3000);
                 } else {
                   set(100, '失败');
                   log.textContent = e.message;
@@ -940,7 +1075,13 @@
                 outputs.push(await MW.api.exportDoc(MW.S.doc, 'srt', compat, false));
               }
               set(70, '生成文件', outputs.map(x=>`${x.filename} · ${(x.bytes / 1024).toFixed(1)} KB`).join(String.fromCharCode(10)));
-              for (const f of outputs) download(f.filename, f.content, f.mime);
+              const saved = await saveExportFiles(outputs, { title: fmt === 'xml' ? '保存 Premiere Pro XML 工程' : '保存导出文件' });
+              if (saved.cancelled) { set(0, '已取消保存'); return; }
+              if (!saved.browser && saved.paths.length) {
+                log.textContent += '已保存：\n' + saved.paths.join('\n') + '\n';
+                const cp = box.querySelector('#copyMovie'); cp.hidden = false;
+                cp.onclick = () => copyText(saved.paths.join('\n')).then(() => MW.toast('路径已复制'));
+              }
               set(100, '完成');
               exportDone();
               MW.toast(outputs.length > 1 ? `导出完成（XML + 字幕 SRT，共 ${outputs.length} 个文件）` : '导出完成', 'ok', 3000);
@@ -1026,23 +1167,23 @@
         for (let i = 0; i < bin2.length; i++) out[i] = bin2.charCodeAt(i);
         const mp4Blob = new Blob([out], { type: 'video/mp4' });
         const name = `摸工坊-预览-${seconds}s.mp4`;
-        download(name, mp4Blob);
+        const saved = await saveExportFiles([{ filename: name, content: mp4Blob, mime: 'video/mp4' }], { title: '保存预览 MP4' });
         exportDone();
-        set(100, '完成', `MP4 已生成 · ${(out.length / 1024 / 1024).toFixed(1)} MB（H.264 + AAC）`);
-        MW.toast('MP4 已导出（含声音）');
+        set(100, saved.cancelled ? '已取消保存' : '完成', saved.cancelled ? '' : `MP4 已生成 · ${(out.length / 1024 / 1024).toFixed(1)} MB（H.264 + AAC）${saved.paths?.[0] ? '\n' + saved.paths[0] : ''}`);
+        if (!saved.cancelled) MW.toast('MP4 已导出（含声音）');
       } catch (e) {
         set(100, '转码失败，已保留 WebM', e.message);
-        download(`moworkshop-preview-${seconds}s.webm`, blob);
+        await saveExportFiles([{ filename: `moworkshop-preview-${seconds}s.webm`, content: blob, mime: 'video/webm' }], { title: '保存预览 WebM' }).catch(() => {});
         exportDone();
-        MW.toast('MP4 转码失败，已下载 WebM：' + e.message, 'err');
+        MW.toast('MP4 转码失败，已导出 WebM：' + e.message, 'err');
       }
       return;
     }
 
-    download(`moworkshop-preview-${seconds}s.webm`, blob);
+    const saved = await saveExportFiles([{ filename: `moworkshop-preview-${seconds}s.webm`, content: blob, mime: 'video/webm' }], { title: '保存预览 WebM' });
     exportDone();
-    set(100, '录制完成', `文件 ${(blob.size / 1024 / 1024).toFixed(1)} MB，已下载`);
-    MW.toast('10 秒预览已录制');
+    set(100, saved.cancelled ? '已取消保存' : '录制完成', saved.cancelled ? '' : `文件 ${(blob.size / 1024 / 1024).toFixed(1)} MB，已保存${saved.paths?.[0] ? '\n' + saved.paths[0] : ''}`);
+    if (!saved.cancelled) MW.toast('10 秒预览已录制');
   }
 
   /* ---------------- 问题 ---------------- */
@@ -1206,8 +1347,9 @@
           MW.S.selection.line = snap.sel || 0;
           MW.S.time = snap.time || 0;
           MW.S.redo.length = 0;
+          MW.S.ui.dirty = true;
           close();
-          await MW.compileNow(); MW.emit('doc');
+          await MW.compileNow(); MW.emit('doc'); MW.emit('save-state'); MW.autosave();
           MW.toast('已回到：' + snap.label);
         });
       },
@@ -1328,9 +1470,10 @@
               </div>
               <div class="ai-cfg-foot">
                 <button class="btn small primary" id="aiTest" type="button">测试连接</button>
+                <button class="btn small ghost" id="aiPresetBailian" type="button" title="填入阿里云百炼兼容地址与 deepseek-v4.1-flash-1214，需自行粘贴 API Key">填入阿里云百炼</button>
                 <span class="form-note" id="aiTestOut" role="status"></span>
               </div>
-              <div class="form-note">配置只保存在本机浏览器存储；API Key 只随请求经本机服务发送到你填写的接口，不经过摸工坊服务器，也不写入工程或日志。AI 只会返回「插入哪一行、插什么」，点「应用」才写入剧本；未配置、停用或调用失败时自动使用离线规则。</div>
+              <div class="form-note">配置只保存在本机浏览器存储；API Key 只随请求经本机服务发送到你填写的接口，不经过摸工坊服务器，也不写入工程或日志。AI 支持直接插入、替换润色与删除行，应用前会展示改动 Diff 且随时可 Ctrl+Z 撤销；未配置、停用或调用失败时自动使用离线规则。</div>
             </div>
           </div>
           <div class="settings-pane" data-pane="engine">
@@ -1405,6 +1548,8 @@
           MW.S.doc.meta.name = e.target.value || '未命名工程';
           MW.S.ui.dirty = true;
           $('#projectName').textContent = MW.S.doc.meta.name;
+          MW.emit('doc');
+          MW.autosave();
         };
         // 外观：明暗 / 皮肤（都只走 MW.Skin，业务这边不关心皮肤细节）
         if (window.MW.Skin) {
@@ -1442,6 +1587,20 @@
           return cfg;
         };
         const aiEnabled = box.querySelector('#aiEnabled');
+        const aiPresetBailian = box.querySelector('#aiPresetBailian');
+        if (aiPresetBailian) aiPresetBailian.onclick = () => {
+          box.querySelector('#aiBase').value = 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1';
+          box.querySelector('#aiFormat').value = 'chat';
+          box.querySelector('#aiModel').value = 'deepseek-v4.1-flash-1214';
+          if (aiEnabled && !aiEnabled.classList.contains('on')) {
+            aiEnabled.classList.add('on');
+            aiEnabled.setAttribute('aria-checked', 'true');
+          }
+          aiSave();
+          box.querySelector('#aiKey')?.focus();
+          const out = box.querySelector('#aiTestOut');
+          if (out) out.textContent = '已填入阿里云百炼参数，请粘贴 API Key 后点「测试连接」。';
+        };
         const aiToggle = () => {
           if (!aiEnabled) return;
           const on = !aiEnabled.classList.contains('on');
@@ -1565,16 +1724,23 @@
             cell.classList.add('selected');
           } else {
             const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
-            inp.onchange = () => {
+            inp.onchange = async () => {
               const f = inp.files[0]; if (!f) return;
-              const url = URL.createObjectURL(f);
-              if (!MW.S.doc.portraits[name]) MW.S.doc.portraits[name] = {};
-              MW.S.doc.portraits[name][sub] = url;
-              MW.S.ui.dirty = true;
-              MW.compileNow();
-              MW.toast('已用本地图片（仅本次会话）');
-              cell.classList.add('selected');
-              cell.innerHTML = `<img src="${url}" alt=""><div class="pn">${esc(sub)}</div>`;
+              try {
+                const res = await fetch('/api/media/upload?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'X-MW-Video': '1' }, body: f });
+                const r = await res.json();
+                if (!res.ok || !r.ok || !r.path) throw Error(r.error?.message || '上传立绘失败');
+                MW.mark('绑立绘');
+                if (!MW.S.doc.portraits[name]) MW.S.doc.portraits[name] = {};
+                MW.S.doc.portraits[name][sub] = r.path;
+                MW.S.ui.dirty = true;
+                await MW.compileNow(); MW.emit('doc'); MW.emit('save-state'); MW.autosave();
+                MW.toast(`「${name} · ${sub}」已绑定并入库`);
+                cell.classList.add('selected');
+                cell.innerHTML = `<img src="${esc(MW.assetURL(r.path))}" alt=""><div class="pn">${esc(sub)}</div>`;
+              } catch (e) {
+                MW.toast('绑定立绘失败：' + (e.message || e), 'err', 3600);
+              }
             };
             inp.click();
           }
@@ -1667,16 +1833,17 @@
 
   /* ---------------- AI ---------------- */
   function openAI() {
-    if (!aiHistory.length) aiHistory = [{ role: 'bot', text: '我是摸工坊的助手。可以帮你加天气、推镜头、震屏、改语速、插旁白、开新章节或检查问题。\n\n所有改动会先给你看补丁，点「应用」才写入。' }];
+    if (!aiHistory.length) aiHistory = [{ role: 'bot', text: '我是摸工坊的助手。可以直接帮你润色台词、续写剧情、加天气/镜头/眨眼、补音效、修复报错或检查问题。\n\n所有改动会先给你看 Diff 补丁，点「应用」才写入（随时 Ctrl+Z 撤销）。也可点右上角「MCP 工具」接入外部 AI。' }];
     open({
-      title: 'AI 助手', eyebrow: 'Assistant', size: 'wide', noPad: true,
+      title: 'AI 助手', eyebrow: 'AI & MCP', size: 'wide', noPad: true,
       body: `<div class="ai-wrap">
         <div class="ai-top"><div class="ai-orb"><svg><use href="#i-sparkle"/></svg></div><div><div class="who">摸工坊 · 编剧助理</div><div class="st">${window.MWAIRemote && MWAIRemote.enabled() ? '在线模型 · ' + esc(MWAIRemote.get().model) : '离线规则模式 · 通过 /api/assistant'}</div></div>
-          <button class="btn small ghost" data-ai-setup style="margin-left:auto">接口</button>
+          <button class="btn small ghost" data-ai-mcp style="margin-left:auto" title="打开 MCP 工具台，供外部 AI 或本地调试调用">MCP 工具</button>
+          <button class="btn small ghost" data-ai-setup>接口</button>
           <span class="badge soft">可撤销</span></div>
         <div class="ai-chat" id="aiChat">${renderAIMessages()}</div>
-        <div class="ai-sugg">${['这里加暴雨', '镜头推近', '把语速改慢', '检查有没有问题', '开一个新章节'].map((s) => `<button data-ask="${s}">${s}</button>`).join('')}</div>
-        <div class="ai-input"><input class="input" id="aiInput" placeholder="用一句话说你想怎么改…" autocomplete="off"><button class="send" id="aiSend"><svg><use href="#i-send"/></svg></button></div>
+        <div class="ai-sugg">${['润色选中句', '续写 3 句对白', '这里加暴雨', '镜头推近', '修复当前报错', '检查有没有问题'].map((s) => `<button data-ask="${s}">${s}</button>`).join('')}</div>
+        <div class="ai-input"><input class="input" id="aiInput" placeholder="直接说你想写什么、改哪句或加什么演出…" autocomplete="off"><button class="send" id="aiSend"><svg><use href="#i-send"/></svg></button></div>
       </div>`,
       mount(box) {
         const chat = box.querySelector('#aiChat');
@@ -1696,14 +1863,17 @@
               try {
                 const rr = await MWAIRemote.chat(text, MW.S.doc, MW.S.selection.line);
                 const newRgl = MWAIRemote.applyEditsToRgl(MW.S.doc.rgl, rr.edits, MW.S.selection.line);
+                const diffText = MWAIRemote.formatEditsDiff ? MWAIRemote.formatEditsDiff(MW.S.doc.rgl, rr.edits, MW.S.selection.line) : '';
                 r = {
                   reply: rr.reply,
-                  patch: (rr.edits && rr.edits.length) ? { rgl: newRgl } : null,
-                  actions: ['在线模型 ' + rr.model, (rr.edits && rr.edits.length) ? `插入 ${rr.edits.length} 处改动` : '无改动'],
+                  patch: (rr.edits && rr.edits.length) ? { rgl: newRgl, diff: diffText, editCount: rr.edits.length } : null,
+                  actions: ['在线模型 ' + rr.model, (rr.edits && rr.edits.length) ? `${rr.edits.length} 处改动` : '无改动'],
                 };
               } catch (eRemote) {
+                const reason = String((eRemote && eRemote.message) || eRemote || '未知错误');
                 r = await MW.api.assistant(text, MW.S.doc, MW.S.selection.line);
-                r.actions = (r.actions || []).concat(['在线模型失败，已回退本地规则']);
+                r.reply = `（在线模型失败：${reason}，以下为本地规则回复）\n\n` + (r.reply || '');
+                r.actions = (r.actions || []).concat(['在线模型失败：' + reason]);
               }
             } else {
               r = await MW.api.assistant(text, MW.S.doc, MW.S.selection.line);
@@ -1727,6 +1897,8 @@
         box.querySelector('#aiSend').onclick = () => send();
         box.querySelector('#aiInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
         box.querySelectorAll('[data-ask]').forEach((b) => b.onclick = () => send(b.dataset.ask));
+        const mcpBtn = box.querySelector('[data-ai-mcp]');
+        if (mcpBtn) mcpBtn.onclick = () => { close(); openMCP(); };
         const setup = box.querySelector('[data-ai-setup]');
         if (setup) setup.onclick = () => { close(); openSettings('ai'); };
         chat.querySelectorAll('[data-apply]').forEach((b) => b.onclick = async () => {
@@ -1740,8 +1912,8 @@
     return aiHistory.map((m, i) => m.role === 'user'
       ? `<div class="msg user"><div class="avatar">你</div><div><div class="bubble">${esc(m.text)}</div></div></div>`
       : `<div class="msg bot"><div class="avatar">AI</div><div><div class="bubble">${esc(m.text)}</div>
-          ${m.patch ? `<div class="patch-card"><div class="pc-head"><svg><use href="#i-code"/></svg>将写入 ${m.patch.rgl.split('\n').length} 行剧本</div>
-            <pre>${esc(MW.CommandZh.showScript(m.patch.rgl.split('\n').slice(0, 8).join('\n')))}${m.patch.rgl.split('\n').length > 8 ? '\n…' : ''}</pre>
+          ${m.patch ? `<div class="patch-card"><div class="pc-head"><svg><use href="#i-code"/></svg>${m.patch.editCount ? `${m.patch.editCount} 处改动` : `将写入 ${m.patch.rgl.split('\n').length} 行剧本`}</div>
+            <pre>${esc(m.patch.diff || MW.CommandZh.showScript(m.patch.rgl.split('\n').slice(0, 8).join('\n')))}${!m.patch.diff && m.patch.rgl.split('\n').length > 8 ? '\n…' : ''}</pre>
             <div class="pc-actions"><button class="btn small ghost" data-apply="${i}">应用</button></div></div>` : ''}
           ${m.actions && m.actions.length ? `<div class="meta">${m.actions.map((a) => esc(a)).join(' · ')}</div>` : ''}</div></div>`).join('');
   }
@@ -1787,8 +1959,10 @@
             toolsEl.querySelectorAll('.mcp-tool').forEach((x) => x.classList.toggle('active', x === el));
             const t = tools.find((x) => x.name === el.dataset.tool);
             const props = (t && t.inputSchema && t.inputSchema.properties) || {};
+            const reqKeys = Array.isArray(t?.inputSchema?.required) ? t.inputSchema.required : [];
             const args = {};
-            for(const k of t.inputSchema.required){const p=props[k];args[k]=p.examples?.[0]??p.enum?.[0]??(p.type==='integer'?p.minimum??1:p.type==='object'?k==='doc'?{rgl:''}:{}:'');} resEl.textContent=JSON.stringify(t,null,2);
+            for (const k of reqKeys) { const p = props[k] || {}; args[k] = p.examples?.[0] ?? p.enum?.[0] ?? (p.type === 'integer' ? p.minimum ?? 1 : p.type === 'object' ? (k === 'doc' ? { rgl: '' } : {}) : ''); }
+            resEl.textContent = JSON.stringify(t, null, 2);
             reqEl.value = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: t.name, arguments: args } }, null, 2);
           });
         };

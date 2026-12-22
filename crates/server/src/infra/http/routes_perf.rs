@@ -335,7 +335,9 @@ pub(crate) fn handle(
                 };
                 let mut docs = existing.as_ref().map(|b| b.docs.clone()).unwrap_or_default();
                 let mut origin_eps: Vec<String> = Vec::new();
-                if !origin_path.is_empty() && Path::new(&origin_path).is_file() {
+                // 仅在首次由 .rgpj 转换为 .emprojects 时回填原工程剧集；
+                // 已存在的工程包以包内剧集为准，防止已删除剧集在自动保存时复活、顺序被覆盖。
+                if existing.is_none() && !origin_path.is_empty() && Path::new(&origin_path).is_file() {
                     if let Ok(text) = fs::read_to_string(&origin_path) {
                         if let Ok(all) = rgpj::import_rgpj(&text, &origin_path, None) {
                             origin_eps = all.episodes.clone();
@@ -363,8 +365,8 @@ pub(crate) fn handle(
                 let mut order: Vec<String> = Vec::new();
                 for ep_name in req_episodes
                     .iter()
-                    .chain(origin_eps.iter())
                     .chain(existing.as_ref().map(|b| b.episodes.iter()).into_iter().flatten())
+                    .chain(origin_eps.iter())
                 {
                     if docs.contains_key(ep_name) && !order.iter().any(|x| x == ep_name) {
                         order.push(ep_name.clone());
@@ -375,13 +377,15 @@ pub(crate) fn handle(
                         order.push(ep_name.clone());
                     }
                 }
-                return match save_project_bundle(
+                return match save_project_bundle_with_manifest(
                     &app.projects,
                     name,
                     &doc,
                     &current_ep,
                     &order,
                     &docs,
+                    origin_root.as_deref(),
+                    existing.as_ref().map(|b| b.manifest.as_slice()),
                 ) {
                     Ok(path) => {
                         for d in docs.values() {
@@ -422,13 +426,15 @@ pub(crate) fn handle(
             match update_project_bundle_episodes(&app.projects, name, action, episode, &order) {
                 Ok((bundle, changed)) => {
                     if changed {
-                        if let Err(e) = save_project_bundle(
+                        if let Err(e) = save_project_bundle_with_manifest(
                             &app.projects,
                             name,
                             &bundle.doc,
                             &bundle.episode,
                             &bundle.episodes,
                             &bundle.docs,
+                            None,
+                            Some(&bundle.manifest),
                         ) {
                             return json_err(400, "E_PROJECT", e);
                         }

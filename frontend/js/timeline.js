@@ -912,6 +912,20 @@
       if (mod && !e.altKey && k === 'k') {
         e.preventDefault(); e.stopPropagation(); addEditAtPlayhead(e.shiftKey); return;
       }
+      // PR 工具快捷键：V 选择工具、C 切换剃刀裁切工具、Esc 退出剃刀模式。
+      if (!mod && !e.altKey && !e.shiftKey && k === 'v') {
+        e.preventDefault(); e.stopPropagation(); toolRailCtrl.setTool('select'); return;
+      }
+      if (!mod && !e.altKey && !e.shiftKey && k === 'c') {
+        e.preventDefault(); e.stopPropagation();
+        const next = toolRailCtrl.getTool() === 'razor' ? 'select' : 'razor';
+        toolRailCtrl.setTool(next);
+        MW.toast(next === 'razor' ? '剃刀工具已开启：点击片段即可在该位置裁切（V / Esc 返回选择）' : '已切换为选择工具', 'ok', 1500);
+        return;
+      }
+      if (e.key === 'Escape' && toolRailCtrl.getTool() === 'razor') {
+        e.preventDefault(); e.stopPropagation(); toolRailCtrl.setTool('select'); return;
+      }
       const inTimeline = timelineActive || (e.target && e.target.closest && e.target.closest('#timelineWrap'));
       if (!inTimeline) return;
       if (mod && !e.altKey && !e.shiftKey && k === 'c') {
@@ -949,6 +963,7 @@
     }, true);
     const qjBtn = MW.$('#tlQuickJumpBtn');
     if (qjBtn) qjBtn.onclick = () => openQuickJump();
+    toolRailCtrl.init();
     render();
   }
 
@@ -1734,6 +1749,38 @@
   const openQuickJump = (query = '') => quickJumpCtrl.open(query);
   const quickJump = (target) => (typeof target === 'string' && target.trim() ? quickJumpCtrl.jumpToLane(target) : quickJumpCtrl.open(''));
   const openClipEditor = (lineNo, anchorEl = null) => clipEditorCtrl.open(lineNo, anchorEl);
+  const toolRailCtrl = MW.Features?.Timeline?.createToolRail
+    ? MW.Features.Timeline.createToolRail({
+        $: MW.$, esc, icon,
+        onSplitPlayhead: () => addEditAtPlayhead(false),
+        onSplitAll: () => addEditAtPlayhead(true),
+        onToggleSnap: () => { const btn = MW.$('#snapBtn'); if (btn) btn.click(); toolRailCtrl.sync(); },
+        isSnapOn: () => !!MW.S.ui?.snap,
+        onAddMarker: () => addMarkerAt(MW.S.time),
+        onQuickJump: () => openQuickJump(),
+        onFit: () => fit(),
+        onFocusSeg: () => MW.$('#tlFocus')?.click(),
+        onAddVideo: () => openAddVideo(),
+        onAddTrack: () => MW.Timeline.addCustomTrack?.(),
+        onOpenSequence: () => MW.$('#tlSequence')?.click(),
+        onDuplicate: () => {
+          const ln = Number(selectedClip?.line || MW.S.selection?.line || 0);
+          if (ln > 0) MW.duplicateLine?.(ln);
+          else MW.toast?.('请先选中一个片段', 'warn');
+        },
+        onDelete: () => deleteSelectedClip(),
+        onPerfEdit: () => {
+          const ln = Number(selectedClip?.line || MW.S.selection?.line || 0);
+          if (ln > 0 && MW.Perf?.editLine) MW.Perf.editLine(ln);
+          else MW.toast?.('请先选中一个片段', 'warn');
+        },
+        onUndo: () => MW.undo?.(),
+        onRedo: () => MW.redo?.(),
+        onTogglePlay: () => (MW.S.playing ? MW.pause?.() : MW.play?.()),
+        isPlaying: () => !!MW.S.playing,
+        onExport: () => MW.Dialogs?.openExport?.('video'),
+      })
+    : { init() {}, sync() {}, getTool: () => 'select', setTool() {}, openCustomizeMenu() {}, tools: () => [], dispose() {} };
   function findSelectedClipEl() {
     if (!selectedClip || !lanesEl) return null;
     const line = Number(selectedClip.line), lane = selectedClip.lane || '';
@@ -2535,6 +2582,19 @@
       const line = Number(clip.dataset.line);
       if (!line) return;
       e.preventDefault();
+      if (toolRailCtrl.getTool() === 'razor' && e.button === 0) {
+        const rawCut = xToFrame(e.clientX - contentEl.getBoundingClientRect().left);
+        const cutFrame = (e.ctrlKey || e.metaKey) ? rawCut : snapFrames(rawCut);
+        hideSnapLine();
+        if (MW.S.playing) MW.pause();
+        const spec = splitSpecForLine(line, cutFrame);
+        if (!spec) { MW.toast('请点击可裁切片段的中间位置', 'warn', 1600); return; }
+        if (spec.locked) { MW.toast('轨道已锁定，无法裁切', 'warn', 1600); return; }
+        selectedClip = { line, lane: clip.closest('.tl-lane')?.dataset.lane || '', cue: clip.dataset.cue ?? null };
+        timelineActive = true;
+        applySplitSpecs([spec], cutFrame);
+        return;
+      }
       // 点时间轴片段时把键盘焦点从剧本输入框/旧弹窗按钮上拿走，Ctrl+K 和 Delete 才会作用在片段上。
       if (document.activeElement && document.activeElement !== document.body) {
         try { document.activeElement.blur(); } catch (err) {}
@@ -3483,6 +3543,7 @@
     splitSelectedClip, deleteSelectedClip, addEditAtPlayhead,
     markers: markersOf, addMarkerAt, jumpToMarker, jumpMarker, editMarker, updateMarker, removeMarker,
     quickJump, openClipEditor, registerLaneProvider,
+    toolRail: toolRailCtrl,
     get zoom() { return zoom; },
   };
 })();

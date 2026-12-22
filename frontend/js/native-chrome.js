@@ -60,11 +60,9 @@
       if (mod && k === 'u') return '查看源码';
     }
 
-    // 浏览器窗口 / 历史 / 下载 / 收藏夹快捷键
+    // 浏览器窗口 / 历史 / 下载 / 收藏夹快捷键（WebView2 输入区内同样会触发浏览器面板）
     if (mod && !e.altKey && (k === 'w' || k === 't' || k === 'n' || k === 'h' || k === 'j' || k === 'd')) {
-      if (!isEditableTarget(e.target) || k === 'w' || k === 't' || k === 'n' || k === 'h' || k === 'j' || k === 'd') {
-        return '浏览器窗口快捷';
-      }
+      return '浏览器窗口快捷';
     }
     if (mod && e.shiftKey && (k === 'b' || k === 'delete' || k === 'del')) return '浏览器快捷';
 

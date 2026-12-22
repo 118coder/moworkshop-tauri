@@ -94,6 +94,8 @@
   --pr-clip-edge:#00000040;
   --pr-clip-top:#ffffff80;
   --pr-timecode:#0a55b0;
+  --pr-accent:#0d66d0;
+  --pr-accent-ink:#0a55b0;
   /* 兼容旧工作台和剪辑台读取的皮肤别名，值仍由本套语义 token 决定。 */
   --cut-bar:var(--pr-bar);
   --cut-edge:var(--line-2);
@@ -189,5 +191,7 @@
   --pr-clip-edge:#00000080;
   --pr-clip-top:#ffffff2e;
   --pr-timecode:#9cc8ff;
+  --pr-accent:#1473e6;
+  --pr-accent-ink:#9cc8ff;
 }
 }
