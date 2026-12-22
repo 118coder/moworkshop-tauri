@@ -63,8 +63,12 @@
         </div>`).join('');
         const savePref=async(row,el)=>{
           const path=row.dataset.videoRow,v=videos.find(x=>x.path===path);if(!v)return;
-          const mute=!!row.querySelector('[data-video-mute]')?.checked;
-          const loop=row.querySelector('[data-video-loop]')?.value||'none';
+          const muteEl=row.querySelector('[data-video-mute]');
+          const loopEl=row.querySelector('[data-video-loop]');
+          const prevMute=!!(v.mute||(v.superkey&&v.superkey.mute));
+          const prevLoop=loopOf(v);
+          const mute=!!muteEl?.checked;
+          const loop=loopEl?.value||'none';
           const prev=v.superkey||{};
           const superkey={key:prev.key||'none',keycolor:prev.keycolor||'#00b140',tolerance:prev.tolerance??35,softness:prev.softness??12,spill:prev.spill??40,mute,loop};
           try{
@@ -72,7 +76,11 @@
             v.superkey=r?.superkey||superkey;v.mute=!!v.superkey.mute;v.loop=v.superkey.loop||'none';
             if(MW.S&&Array.isArray(MW.S.ui?.normalVideos)){const item=MW.S.ui.normalVideos.find(x=>x.path===path);if(item){item.superkey={...v.superkey};item.mute=v.mute;item.loop=v.loop;}}
             MW.emit&&MW.emit('video-prefs',{path});
-          }catch(err){MW.toast&&MW.toast('保存视频设置失败：'+(err&&err.message?err.message:err),'err',3600);}
+          }catch(err){
+            if(muteEl)muteEl.checked=prevMute;
+            if(loopEl)loopEl.value=prevLoop;
+            MW.toast&&MW.toast('保存视频设置失败：'+(err&&err.message?err.message:err),'err',3600);
+          }
         };
         list.querySelectorAll('[data-video-row]').forEach(row=>{
           row.querySelector('[data-video-mute]')?.addEventListener('change',e=>{e.stopPropagation();savePref(row,e.target);});
@@ -110,9 +118,11 @@
           const v=rowOf(e);if(!v)return;
           e.preventDefault();
           const copyPath=()=>{
-            const done=()=>MW.toast&&MW.toast('已复制视频路径','ok',1200);
-            if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(v.path).then(done).catch(()=>{});
-            else done();
+            const ok=()=>MW.toast&&MW.toast('已复制视频路径','ok',1200);
+            const fail=()=>MW.toast&&MW.toast('复制失败，请手动复制','warn',2200);
+            if(MW.Dialogs?.copyText) MW.Dialogs.copyText(v.path).then(ok).catch(fail);
+            else if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(v.path).then(ok).catch(fail);
+            else fail();
           };
           MW.showContext(e.clientX,e.clientY,[
             {label:'插入为背景视频',icon:'film',action:()=>MW.Timeline.openAddVideo('video.bg',v.path)},
@@ -154,20 +164,27 @@
             }},
           ]);
         };
-      }catch(e){if(id===request)status.textContent='读取失败：'+e.message;}
+      }catch(e){
+        if(id===request){
+          status.innerHTML=`读取失败：${MW.esc(e.message)} <button type="button" class="btn small ghost" data-video-retry>重试</button>`;
+          status.querySelector('[data-video-retry]')?.addEventListener('click',refresh);
+        }
+      }
     }
     root.refreshVideos=refresh;
     $('[data-refresh]').onclick=refresh;
     add.onclick=()=>input.click();
     input.onchange=async()=>{
       add.disabled=true;
-      const files=Array.from(input.files);let done=0;
-      for(const file of files){
-        add.textContent=`导入 ${done+1}/${files.length}`;
-        try{await upload(file);done++;}catch(e){MW.toast(file.name+'：'+e.message,'err');break;}
+      const files=Array.from(input.files);let done=0,failed=[];
+      for(let i=0;i<files.length;i++){
+        const file=files[i];
+        add.textContent=`导入 ${i+1}/${files.length}`;
+        try{await upload(file);done++;}catch(e){failed.push(`${file.name}：${e.message}`);}
       }
       input.value='';add.disabled=false;add.textContent='导入视频';
-      if(done)MW.toast(`已加入 ${done} 个视频`);
+      if(done)MW.toast(`已加入 ${done} 个视频`+(failed.length?`，${failed.length} 个失败`:''),failed.length?'warn':'ok',failed.length?3600:2200);
+      if(failed.length)MW.toast(failed.slice(0,2).join('；')+(failed.length>2?'…':''),'err',4200);
     };
     refresh();
   }

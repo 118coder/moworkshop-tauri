@@ -16,6 +16,19 @@
   pointer-events: none;
   animation: toastIn var(--dur-slow) var(--ease-out);
 }
+.toast-root .toast button,
+.toast-root .toast a { pointer-events: auto; cursor: pointer; }
+.toast-root .toast .toast-x {
+  margin-left: 4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--fg-2);
+  font-size: var(--fs-2);
+  line-height: 1;
+}
+.toast-root .toast .toast-x:hover { background: var(--hover); color: var(--fg-1); }
 .toast svg { color: var(--ok-ink); }
 .toast.warn svg { color: var(--warn-ink); }
 .toast.err svg { color: var(--danger-ink); }

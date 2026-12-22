@@ -90,8 +90,11 @@
       if (rc && !rc.hidden) rc.hidden = true;
       const qj = document.getElementById('tlQuickJumpPop');
       if (qj && !qj.hidden) qj.hidden = true;
+      const qjBtn = document.getElementById('tlQuickJumpBtn');
+      if (qjBtn) qjBtn.setAttribute('aria-expanded', 'false');
       const cp = document.getElementById('tlClipPop');
       if (cp && !cp.hidden) cp.hidden = true;
+      window.MW?.Stage?.hideLinePreview?.();
     } catch (_) {}
   }
 

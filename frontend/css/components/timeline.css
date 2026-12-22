@@ -618,4 +618,27 @@ body[data-mode="pro"] .tl-head::-webkit-scrollbar { display: none; }
   .tl-cp-actions button.primary { background: var(--accent); border-color: transparent; color: var(--fg-on-accent); }
   .tl-cp-actions button.danger { color: var(--danger-ink); }
   .tl-cp-actions button.danger:hover { border-color: var(--danger); background: var(--danger-soft); }
+
+  /* 拖拽浮标与剃刀预览线（跟随皮肤语义 token） */
+  .tl-tip {
+    position: fixed;
+    z-index: var(--z-toast);
+    padding: 3px 6px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--r-1);
+    background: var(--bg-raised);
+    color: var(--fg-1);
+    font-family: var(--font-mono);
+    font-size: var(--fs-1);
+    box-shadow: var(--shadow-2);
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .tl-razor-line {
+    position: fixed;
+    width: 1px;
+    background: var(--playhead);
+    pointer-events: none;
+    z-index: var(--z-toast);
+  }
 }

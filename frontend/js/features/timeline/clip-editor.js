@@ -17,15 +17,22 @@
 
     let clipPopEl = null;
     let scope = null;
+    let prevFocus = null;
 
     function close() {
-      if (clipPopEl) clipPopEl.hidden = true;
+      if (!clipPopEl || clipPopEl.hidden) return;
+      clipPopEl.hidden = true;
+      if (prevFocus && prevFocus !== document.body && document.contains(prevFocus) && prevFocus.getClientRects?.().length) {
+        try { prevFocus.focus({ preventScroll: true }); } catch (_) {}
+      }
+      prevFocus = null;
     }
 
     function open(lineNo, anchorEl = null) {
       const line = Number(lineNo);
       const st = MW.stmtOfLine(line);
       if (!st || !MW.S.doc) return false;
+      if (!clipPopEl || !clipPopEl.contains(document.activeElement)) prevFocus = document.activeElement;
       const fps = (MW.S.tl && MW.S.tl.fps) || 30;
       const locked = TrackState.isLocked(st.track);
       if (!clipPopEl) {
@@ -58,7 +65,7 @@
         <div class="tl-cp-body">
           <div class="tl-cp-row"><label>起点时间</label><div class="tl-cp-meta">${esc(fmtTime(st.start, fps))} · 第 ${Math.round(st.start)} 帧</div></div>
           <div class="tl-cp-row"><label for="cpFrames">时长（帧）</label><div class="tl-cp-inline"><input id="cpFrames" type="number" min="1" max="2160000" step="1" value="${frames}"${locked ? ' disabled' : ''}><span class="tl-cp-meta" id="cpSec">${sec}s</span></div></div>
-          <div class="tl-cp-row"><label for="cpShift">偏移微调</label><div class="tl-cp-inline"><input id="cpShift" type="number" step="5" value="0" placeholder="±帧"${locked ? ' disabled' : ''}><span class="tl-cp-meta">帧</span></div></div>
+          <div class="tl-cp-row"><label for="cpShift">偏移微调</label><div class="tl-cp-inline"><input id="cpShift" type="number" step="5" value="0" placeholder="±帧"${locked ? ' disabled' : ''}><span class="tl-cp-meta" id="cpShiftOut">帧</span></div></div>
           <div class="tl-cp-row"><label for="cpTrack">所属轨道</label><select id="cpTrack"${locked ? ' disabled' : ''}>${trackOpts.join('')}</select></div>
           ${locked ? '<div class="tl-cp-meta">当前轨道已锁定，解锁后可修改时长或轨道。</div>' : ''}
         </div>
@@ -82,8 +89,13 @@
       const fInp = clipPopEl.querySelector('#cpFrames');
       const secOut = clipPopEl.querySelector('#cpSec');
       const shInp = clipPopEl.querySelector('#cpShift');
+      const shOut = clipPopEl.querySelector('#cpShiftOut');
       const trSel = clipPopEl.querySelector('#cpTrack');
       if (fInp) fInp.oninput = () => { const n = Math.max(1, Number(fInp.value) || 1); if (secOut) secOut.textContent = (n / fps).toFixed(2) + 's'; };
+      if (shInp) shInp.oninput = () => {
+        const d = Math.round(Number(shInp.value) || 0);
+        if (shOut) shOut.textContent = d === 0 ? '帧' : `→ ${fmtTime(Math.max(0, st.start + d), fps)}`;
+      };
       const applyAll = async () => {
         if (locked) { close(); return; }
         const newFrames = clamp(Math.round(Number(fInp.value) || frames), 1, 2160000);
@@ -107,8 +119,9 @@
         };
       });
       clipPopEl.onkeydown = (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-        else if (e.key === 'Enter' && !locked) { e.preventDefault(); e.stopPropagation(); void applyAll(); }
+        else if (e.key === 'Enter' && !locked && !e.target?.closest?.('button')) { e.preventDefault(); e.stopPropagation(); void applyAll(); }
       };
       if (fInp && !locked) requestAnimationFrame(() => { fInp.focus(); fInp.select(); });
       return true;

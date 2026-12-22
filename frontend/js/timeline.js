@@ -531,7 +531,11 @@
     return true;
   }
   function toggleExpand(key) {
-    if (!key || MW.S.ui.timelineMode === 'pro') return; // 全轨道模式强制展开
+    if (!key) return;
+    if (MW.S.ui.timelineMode === 'pro') {
+      MW.toast?.('全轨道模式固定展开全部轨道，切回「普通」可折叠分组', 'ok', 2000);
+      return;
+    }
     const cur = key === 'root' ? expandedNodes.get('root') !== false : expandedNodes.get(key) === true;
     expandedNodes.set(key, !cur);
     render();
@@ -926,6 +930,10 @@
       if (e.key === 'Escape' && toolRailCtrl.getTool() === 'razor') {
         e.preventDefault(); e.stopPropagation(); toolRailCtrl.setTool('select'); return;
       }
+      // Alt+G 快速定位目标轨道（在 pro 模式下全局可用，不再劫持单键 G 网格开关）
+      if (e.altKey && !mod && !e.shiftKey && k === 'g') {
+        e.preventDefault(); e.stopPropagation(); openQuickJump(); return;
+      }
       const inTimeline = timelineActive || (e.target && e.target.closest && e.target.closest('#timelineWrap'));
       if (!inTimeline) return;
       if (mod && !e.altKey && !e.shiftKey && k === 'c') {
@@ -956,9 +964,6 @@
       }
       if (!mod && !e.altKey && !e.shiftKey && e.key === '\\') {
         e.preventDefault(); e.stopPropagation(); fit(); return;
-      }
-      if (!mod && !e.altKey && !e.shiftKey && k === 'g') {
-        e.preventDefault(); e.stopPropagation(); openQuickJump(); return;
       }
     }, true);
     const qjBtn = MW.$('#tlQuickJumpBtn');
@@ -1308,7 +1313,7 @@
           ? (allTracks ? '当前剧本 · 全轨道模式已展开全部轨道' : '点击展开 / 收起剧本子轨道')
           : (allTracks ? l.name + ' · 全轨道模式已展开全部轨道' : '点击展开 / 收起「' + l.name + '」子轨道');
         const count = l.kind === 'group' ? `<span class="count"> ${(l.children || []).length}</span>` : '';
-        return `<div class="lane-label lane-group-label ${l.kind === 'root' ? 'lane-root-label' : 'lane-group'}"${hiddenAttr} style="${layout}" data-group="${esc(l.group)}" data-group-toggle="${esc(key)}" role="button" tabindex="0" aria-expanded="${r.expanded}" title="${esc(title)}"><span class="tl-caret${r.expanded ? ' open' : ''}" aria-hidden="true">${icon('chevron-right')}</span>${icon(l.icon)}<span>${esc(l.name)}</span>${count}</div>`;
+        return `<div class="lane-label lane-group-label ${l.kind === 'root' ? 'lane-root-label' : 'lane-group'}"${hiddenAttr} style="${layout}" data-group="${esc(l.group)}" data-group-toggle="${esc(key)}" role="button" tabindex="0" aria-expanded="${r.expanded}"${allTracks ? ' aria-disabled="true"' : ''} title="${esc(title)}"><span class="tl-caret${r.expanded ? ' open' : ''}" aria-hidden="true">${icon('chevron-right')}</span>${icon(l.icon)}<span>${esc(l.name)}</span>${count}</div>`;
       }
       const isTrk = l.id.startsWith('trk:');
       const isLayer = !!l.layerKey;
@@ -1335,7 +1340,9 @@
     if(gutterEl._source!==gutter){gutterEl.innerHTML=gutter;gutterEl._source=gutter;}
     if (!tl || !tl.segments.length) {
       clipWindow=null;refreshTicks=null;rulerEl.innerHTML = '';lanesEl._content=null;tick();
-      lanesEl.innerHTML = '<div class="tl-empty">写第一句台词后，这里会长出可拖的时间轴</div>';
+      lanesEl.innerHTML = '<div class="tl-empty">写第一句台词后，这里会长出可拖的时间轴 <button type="button" class="btn small ghost" data-tl-empty-add="1">写第一句台词</button></div>';
+      const addEmptyBtn = lanesEl.querySelector('[data-tl-empty-add]');
+      if (addEmptyBtn) addEmptyBtn.onclick = () => MW.$('#addLineBtn')?.click();
       playheadEl.style.left = '0px';
       return;
     }
@@ -1709,9 +1716,9 @@
     }
     if (laneId === 'event') return (tl.cues || []).filter((c) => c.kind !== 'video' && !c.id.startsWith('global.')).length;
     if (laneId === 'video') return (tl.cues || []).filter((c) => c.kind === 'video' && !c.id.startsWith('global.')).length;
-    if (laneId === 'music') return (tl.segments || []).filter((s) => s.scene?.bgm).length;
+    if (laneId === 'music') return (tl.segments || []).filter((s) => s.scene?.music).length;
     if (laneId === 'sfx') return (tl.segments || []).filter((s) => (s.audio || []).length > 0).length;
-    if (laneId === 'bg') return (tl.segments || []).filter((s) => s.scene?.bg).length;
+    if (laneId === 'bg') return (tl.segments || []).filter((s) => s.scene?.background).length;
     if (laneId === 'voice') return (tl.segments || []).filter((s) => { const si = soundInfo(s); return si.recorded || si.pending; }).length;
     if (laneId === 'cast') return (tl.segments || []).filter((s) => (s.scene?.sprites || []).some((sp) => (sp.alpha ?? 100) > 0)).length;
     if (laneId.startsWith('layer:')) {
@@ -1887,7 +1894,7 @@
     const raw = (MW.getLine(line) || '').trim();
     if (rawMatchesPick(raw, pick)) return line;
     if (pick.kind === 'bg' && lane === 'bg') return previousLineMatching(line, /^<background>(?:<[^>]+>)?\s*:/i);
-    if (pick.kind === 'bgm' && lane === 'audio') return previousLineMatching(line, /^<BGM>\s*:/i);
+    if (pick.kind === 'bgm' && (lane === 'music' || lane === 'audio')) return previousLineMatching(line, /^<BGM>\s*:/i);
     if (pick.kind === 'bubble' && (lane === 'location' || /^layer:BbS/i.test(lane || ''))) return previousLineMatching(line, /^<bubble>(?:<[^>]+>)?\s*:/i);
     if (pick.kind === 'cast' && (lane === 'cast' || /^layer:AmS/i.test(lane || ''))) return previousLineMatching(line, /^<animation>(?:<[^>]+>)?\s*:/i);
     return 0;
@@ -2429,7 +2436,7 @@
     scrollEl.addEventListener('dragenter', onAssetDragOver);
     scrollEl.addEventListener('dragleave', (e) => { if (!scrollEl.contains(e.relatedTarget)) clearDropHint(); });
     scrollEl.addEventListener('drop', onAssetDrop);
-    MW.$('#tlJump').onkeydown=e=>{e.stopPropagation();if(!e.isComposing&&e.key==='Enter')jump(e.target.value.trim(),e.shiftKey);};
+    MW.$('#tlJump').onkeydown=e=>{e.stopPropagation();if(e.isComposing||e.keyCode===229)return;if(e.key==='Escape'){e.preventDefault();e.target.blur();return;}if(e.key==='Enter')jump(e.target.value.trim(),e.shiftKey);};
     MW.$('#tlMarkBtn').onclick=()=>addMarkerAt(MW.S.time);
     MW.$('#tlFocus').onclick=()=>{const st=MW.stmtOfLine(MW.S.selection.line);if(!st?.frames)return MW.toast('请先选一段有时长的内容','warn');setZoom(scrollEl.clientWidth*.76*MW.S.tl.fps/st.frames);locate(st.start);scrollEl.scrollLeft=Math.max(0,frameToX(st.start)-scrollEl.clientWidth*.1);};
     bindMap();
@@ -2452,6 +2459,7 @@
     scrollEl.addEventListener('pointercancel',endPan);
     scrollEl.addEventListener('lostpointercapture',endPan);
     rulerEl.addEventListener('pointercancel',()=>{dragging=null;});
+    rulerEl.addEventListener('lostpointercapture',()=>{if(dragging?.kind==='seek')dragging=null;});
     gutterEl.addEventListener('wheel',e=>{if(scrollEl.scrollHeight>scrollEl.clientHeight){e.preventDefault();scrollEl.scrollTop+=e.deltaY}},{passive:false});
     // 标尺：点击/拖动定位
     rulerEl.addEventListener('pointerdown', (e) => {
@@ -2642,7 +2650,31 @@
       clip.setPointerCapture(e.pointerId);
     });
     lanesEl.addEventListener('pointermove', (e) => {
-      if (!dragging) return;
+      if (!dragging) {
+        if (toolRailCtrl.getTool() === 'razor') {
+          const hoverClip = e.target.closest?.('.clip');
+          if (hoverClip) {
+            const cr = hoverClip.getBoundingClientRect();
+            let lineEl = window.__tlRazorLine;
+            if (!lineEl) {
+              lineEl = document.createElement('div');
+              lineEl.className = 'tl-razor-line';
+              document.body.appendChild(lineEl);
+              window.__tlRazorLine = lineEl;
+            }
+            lineEl.style.left = Math.round(e.clientX) + 'px';
+            lineEl.style.top = Math.round(cr.top) + 'px';
+            lineEl.style.height = Math.round(cr.height) + 'px';
+          } else if (window.__tlRazorLine) {
+            window.__tlRazorLine.remove();
+            window.__tlRazorLine = null;
+          }
+        } else if (window.__tlRazorLine) {
+          window.__tlRazorLine.remove();
+          window.__tlRazorLine = null;
+        }
+        return;
+      }
       const dx = e.clientX - dragging.startX, dy = e.clientY - dragging.startY;
       if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragging.moved = true;
       if (!dragging.moved) return;
@@ -2672,23 +2704,24 @@
       }
       if (dragging.kind === 'trim') {
         const ppf = pxPerFrame();
+        const bypassSnap = e.ctrlKey || e.metaKey;
         if (dragging.trimSide === 'left') {
-          const minDx = -dragging.origLeftPx;
-          const maxDx = dragging.startW - 8;
-          const ndx = clamp(dx, minDx, maxDx);
-          const newLeft = dragging.origLeftPx + ndx;
-          const newW = Math.max(8, dragging.startW - ndx);
+          const endF = Math.round((dragging.origLeftPx + dragging.startW) / ppf);
+          const rawStart = Math.max(0, Math.round((dragging.origLeftPx + dx) / ppf));
+          const snapped = clamp(bypassSnap ? rawStart : snapFrames(rawStart), 0, Math.max(0, endF - 1));
+          const newLeft = snapped * ppf;
+          const newW = Math.max(8, (dragging.origLeftPx + dragging.startW) - newLeft);
           dragging.clip.style.left = newLeft + 'px';
           dragging.clip.style.width = newW + 'px';
-          const startF = Math.max(0, Math.round(newLeft / ppf));
-          const endF = Math.round((newLeft + newW) / ppf);
-          dragging.frames = Math.max(1, endF - startF);
-          dragging.trimStart = startF;
-          showTip(dragging.clip, '起点 ' + fmtDurationFrames(startF) + ' · ' + fmtDurationFrames(dragging.frames));
+          dragging.frames = Math.max(1, endF - snapped);
+          dragging.trimStart = snapped;
+          showTip(dragging.clip, '起点 ' + fmtDurationFrames(snapped) + ' · ' + fmtDurationFrames(dragging.frames));
         } else {
-          const w = Math.max(8, dragging.startW + dx);
+          const rawEnd = Math.max(dragging.origStart + 1, Math.round((dragging.origLeftPx + Math.max(8, dragging.startW + dx)) / ppf));
+          const snappedEnd = Math.max(dragging.origStart + 1, bypassSnap ? rawEnd : snapFrames(rawEnd));
+          const w = Math.max(8, (snappedEnd - dragging.origStart) * ppf);
           dragging.clip.style.width = w + 'px';
-          dragging.frames = Math.max(1, Math.round(w / ppf));
+          dragging.frames = Math.max(1, snappedEnd - dragging.origStart);
           showTip(dragging.clip, fmtDurationFrames(dragging.frames));
         }
         return;
@@ -2738,10 +2771,21 @@
       showTip(dragging.clip, (dragging.copy ? '复制 ' : '') + (delta >= 0 ? '+' : '') + delta + 'f');
       dragging.frameNew = delta;
     });
-    lanesEl.addEventListener('pointercancel', () => {
+    const cancelTimelineDrag = () => {
       if (!dragging) return;
-      if(dragging.clip)dragging.clip.style.transform='';
-      dragging = null; hideTip(); hideSnapLine(); lanesEl._content=null;render();
+      if (dragging.clip) {
+        dragging.clip.style.transform = '';
+        if (dragging.kind === 'trim') {
+          dragging.clip.style.left = dragging.origLeftPx + 'px';
+          dragging.clip.style.width = dragging.origWidthPx + 'px';
+        }
+      }
+      dragging = null; hideTip(); hideSnapLine(); lanesEl._content = null; render();
+    };
+    lanesEl.addEventListener('pointercancel', cancelTimelineDrag);
+    lanesEl.addEventListener('lostpointercapture', cancelTimelineDrag);
+    lanesEl.addEventListener('pointerleave', () => {
+      if (window.__tlRazorLine) { window.__tlRazorLine.remove(); window.__tlRazorLine = null; }
     });
     lanesEl.addEventListener('pointerup', async (e) => {
       if (!dragging) return;
@@ -2927,14 +2971,14 @@
       ].filter(Boolean));
     });
 
-    // 缩放
-    MW.$('#tlZoom').value = zoom;
+    // 缩放（对数映射：让 0.001–10 px/s 长剧集区间拥有精细控制）
+    MW.$('#tlZoom').value = String(zoomToSlider(zoom));
     updateZoomLabel();
     MW.$('#tlZoom').addEventListener('keydown',e=>{
       if(!['ArrowRight','ArrowLeft','ArrowUp','ArrowDown'].includes(e.key))return;
       e.preventDefault();e.stopPropagation();setZoom(zoom*(['ArrowRight','ArrowUp'].includes(e.key)?1.25:.8));
     });
-    MW.$('#tlZoom').addEventListener('input', (e) => setZoom(Number(e.target.value)));
+    MW.$('#tlZoom').addEventListener('input', (e) => setZoom(sliderToZoom(e.target.value)));
     MW.$('#tlZoomIn').onclick = () => setZoom(zoom * 1.25);
     MW.$('#tlZoomOut').onclick = () => setZoom(zoom / 1.25);
     MW.$('#tlFit').onclick = fit;
@@ -3016,6 +3060,17 @@
       } else customDrag.target = null;
       if (e.cancelable) e.preventDefault();
     }, true);
+    const cancelCustomDrag = () => {
+      if (!customDrag) return;
+      customDrag = null;
+      gutterEl.querySelectorAll('.lane-label').forEach((l) => l.classList.remove('trk-drop-before', 'trk-drop-after'));
+    };
+    window.addEventListener('pointercancel', cancelCustomDrag);
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (dragging) { e.preventDefault(); e.stopPropagation(); cancelTimelineDrag(); }
+      else if (customDrag) { e.preventDefault(); e.stopPropagation(); cancelCustomDrag(); }
+    }, true);
     window.addEventListener('pointerup', async () => {
       const d = customDrag; customDrag = null;
       if (!d) return;
@@ -3048,10 +3103,13 @@
     hideTip();
     const t = document.createElement('div');
     t.className = 'tl-tip'; t.textContent = text;
-    t.style.cssText = 'position:fixed;z-index:120;background:#2a2418;color:#F2D296;border:1px solid rgba(228,180,95,.35);font:10px "JetBrains Mono",monospace;padding:3px 6px;border-radius:4px;pointer-events:none;';
     document.body.appendChild(t);
     const r = el.getBoundingClientRect();
-    t.style.left = r.left + 'px'; t.style.top = (r.top - 22) + 'px';
+    const tw = t.offsetWidth || 120, th = t.offsetHeight || 22;
+    const left = clamp(r.left, 8, Math.max(8, window.innerWidth - tw - 8));
+    const top = r.top > th + 10 ? r.top - th - 4 : clamp(r.bottom + 4, 8, Math.max(8, window.innerHeight - th - 8));
+    t.style.left = left + 'px';
+    t.style.top = top + 'px';
     window.__tlTip = t;
   }
   function hideTip() {
@@ -3065,11 +3123,19 @@
     el.textContent=zoom<.1?zoom.toFixed(3):zoom<1?zoom.toFixed(2):zoom<10?zoom.toFixed(1):String(Math.round(zoom));
     el.title=`每秒 ${el.textContent} 像素`;
   }
+  const ZOOM_MIN = 0.001, ZOOM_MAX = 220, ZOOM_STEPS = 1000;
+  function zoomToSlider(z) {
+    const v = clamp(Number(z) || 1, ZOOM_MIN, ZOOM_MAX);
+    return Math.round(clamp(Math.log(v / ZOOM_MIN) / Math.log(ZOOM_MAX / ZOOM_MIN), 0, 1) * ZOOM_STEPS);
+  }
+  function sliderToZoom(pos) {
+    return ZOOM_MIN * Math.pow(ZOOM_MAX / ZOOM_MIN, clamp(Number(pos) || 0, 0, ZOOM_STEPS) / ZOOM_STEPS);
+  }
   function setZoom(z,anchor) {
     const frame=anchor==null?null:(scrollEl.scrollLeft+anchor)/pxPerFrame();
-    zoom = clamp(Number(z) || 1, .001, 220);
+    zoom = clamp(Number(z) || 1, ZOOM_MIN, ZOOM_MAX);
     localStorage.setItem('mw.tlZoom', zoom);
-    MW.$('#tlZoom').value = zoom;
+    MW.$('#tlZoom').value = String(zoomToSlider(zoom));
     updateZoomLabel();
     render();
     if(frame==null)scrollToTime(true);else scrollEl.scrollLeft=frameToX(frame)-anchor;refreshTicks?.();showViewport();refreshWindow();
