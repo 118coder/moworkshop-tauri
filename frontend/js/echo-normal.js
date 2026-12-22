@@ -768,6 +768,7 @@
 
   function leftHTML() {
     const g = groupMedia();
+    const allGroups = charGroups(true);
     const groups = charGroups();
     const eps = MW.S.episodes?.length ? MW.S.episodes : ['当前剧本'];
     return `
@@ -804,8 +805,8 @@
           <div class="en-sec-head" data-fold="chars"><i>${icon('chevron-down')}</i>角色配置
             <button class="add" data-act="allDiffs" title="跨角色筛选、框选和批量修改差分">总表${pickedDiffs.size?` · ${pickedDiffs.size}`:''}</button>
             <button class="add" data-act="newChar" title="新增角色">新增+</button></div>
-          ${groups.length > 5 ? `<div class="en-mini-search">${icon('search')}
-            <input id="enCharQ" placeholder="筛选角色…" value="${esc(S.charQ || '')}"></div>` : ''}
+          ${(allGroups.length > 5 || S.charQ) ? `<div class="en-mini-search">${icon('search')}
+            <input id="enCharQ" placeholder="筛选角色…" value="${esc(S.charQ || '')}">${S.charQ ? `<button type="button" class="en-search-clear" data-clear-charq aria-label="清除角色筛选" title="清除筛选">×</button>` : ''}</div>` : ''}
           <div class="en-chars" id="enChars" ${S.fold.chars ? 'style="display:none"' : ''}>
             ${groups.length ? groups.map((gr) => {
               const on = S.active === 'char-' + gr.name;
@@ -837,7 +838,7 @@
       </aside>`;
   }
 
-  function charGroups() {
+  function charGroups(unfiltered = false) {
     // 官方来源：CharTable（chars TSV），portraits 只作兼容补充
     const map = new Map();
     const push = (name, diff, color) => {
@@ -852,8 +853,8 @@
     const p = (MW.S.doc && MW.S.doc.portraits) || {};
     Object.keys(p).forEach((name) => { push(name, null); Object.keys(p[name] || {}).forEach((d) => push(name, d)); });
     let out = Array.from(map.values());
-    const q = (S.charQ || '').trim();
-    if (q) out = out.filter((g) => g.name.indexOf(q) >= 0);
+    const q = (S.charQ || '').trim().toLowerCase();
+    if (!unfiltered && q) out = out.filter((g) => g.name.toLowerCase().includes(q));
     return out;
   }
   function diffsOf(name) {
@@ -1340,8 +1341,8 @@
   function mediaOf(t) {
     const ed = EDITORS.find((e) => e.key === t.type) || { types: [] };
     let list = S.media.filter((m) => ed.types.indexOf(m.type) >= 0);
-    const q = (S.q || '').trim();
-    if (q) list = list.filter((m) => String(m.name).indexOf(q) >= 0);
+    const q = (S.q || '').trim().toLowerCase();
+    if (q) list = list.filter((m) => String(m.name).toLowerCase().includes(q));
     if (S.filter && filterOptions(t).some((o) => o.value === S.filter)) list = list.filter((m) => m.type === S.filter);
     return list;
   }
@@ -1680,7 +1681,7 @@
     const lbl = MW.EchoLabels?.resolve ? MW.EchoLabels.resolve(m.args?.label_color) : null;
     const headAttr = lbl ? ` data-label-color="${esc(lbl.key)}" style="background:${lbl.hex};color:${lbl.ink}" title="标色：${esc(lbl.zh)}（${esc(lbl.key)}）"` : '';
     const dot = lbl ? '' : `<span class="en-card-kind" style="--kind:${meta.color}"></span>`;
-    return `<button class="en-card ${sel}" data-card="${i}">
+    return `<button class="en-card ${sel}" data-card="${i}" aria-pressed="${!!sel}">
       <div class="head en-card-head"${headAttr}>${dot}<span class="en-card-title">${esc(m.name)}</span></div>
       <div class="body">${body}</div>
     </button>`;
@@ -2719,12 +2720,32 @@
         render();
       };
     });
+    const tabMemo = S._tabMemo || (S._tabMemo = new Map());
     root.querySelectorAll('[data-tab]').forEach((b) => {
       b.onclick = (e) => {
         if (e.target.closest('[data-close]')) return;
-        S.active = b.dataset.tab; S.sel = null; S.selDiff = null; S.menu = null;
+        if (S.active) tabMemo.set(S.active, { selName: S.sel?.name || '', selDiff: S.selDiff ? { ...S.selDiff } : null, multi: [...(S.multi || [])] });
+        const nextId = b.dataset.tab;
+        S.active = nextId; S.menu = null;
+        const memo = tabMemo.get(nextId);
+        const tab = S.tabs.find((x) => x.id === nextId);
+        if (memo && tab?.kind === 'media') {
+          S.sel = S.media.find((m) => m.name === memo.selName) || mediaOf(tab)[0] || null;
+          S.multi = (memo.multi || []).filter((n) => S.media.some((m) => m.name === n));
+          S.selDiff = null;
+        } else if (memo && tab?.kind === 'char') {
+          S.selDiff = memo.selDiff && diffsOf(tab.name).includes(memo.selDiff.diff) ? memo.selDiff : null;
+          S.sel = null;
+        } else if (tab?.kind === 'media') {
+          S.sel = mediaOf(tab)[0] || null; S.selDiff = null;
+        } else {
+          S.sel = null; S.selDiff = null;
+        }
         render();
       };
+      b.addEventListener('auxclick', (e) => {
+        if (e.button === 1) { e.preventDefault(); e.stopPropagation(); closeTab(b.dataset.tab); }
+      });
       b.oncontextmenu = (e) => {
         e.preventDefault(); e.stopPropagation();
         openTabMenu(e, b.dataset.tab);
@@ -2855,6 +2876,7 @@
           { label: '插入为画中画', icon: 'copy', action: () => MW.Timeline?.openAddVideo?.('video.insert', v.path) },
           { sep: true },
           { label: '复制路径', icon: 'copy', action: () => copyText(v.path) },
+          { label: '重命名', icon: 'pencil-line', kbd: 'F2', action: () => { const inp = root.querySelector('#enVideoName'); if (inp) { inp.focus(); inp.select(); } } },
           { label: '删除视频', icon: 'trash', kbd: 'Delete', danger: true, action: () => deleteVideo(path) },
         ]);
       };
@@ -2867,15 +2889,17 @@
         const files = Array.from(videoFile.files || []);
         if (!files.length) return;
         videoUpload.disabled = true;
-        let done = 0;
-        for (const file of files) {
-          videoUpload.textContent = `导入 ${done + 1}/${files.length}`;
+        let done = 0, failed = [];
+        for (let i = 0; i < files.length; i++) {
+          const file = files[i];
+          videoUpload.textContent = `导入 ${i + 1}/${files.length}`;
           try { await MW.VideoLibrary.upload(file); done++; }
-          catch (e) { MW.toast(file.name + '：' + e.message, 'err'); break; }
+          catch (e) { failed.push(`${file.name}：${e.message}`); }
         }
         videoFile.value = '';
         videoUpload.disabled = false;
-        if (done) MW.toast(`已加入 ${done} 个视频`);
+        if (done) MW.toast(`已加入 ${done} 个视频` + (failed.length ? `，${failed.length} 个失败` : ''), failed.length ? 'warn' : 'ok');
+        if (failed.length) MW.toast(failed.slice(0, 2).join('；') + (failed.length > 2 ? '…' : ''), 'err', 4200);
         await refreshVideoList(true);
       };
     }
@@ -2892,6 +2916,7 @@
       const submitRename = () => { if (videoRenameBtn.dataset.busy) return; videoRenameBtn.dataset.busy = '1'; renameVideo(videoSelected.path, videoNameInput.value).finally(() => { delete videoRenameBtn.dataset.busy; }); };
       videoRenameBtn.onclick = submitRename;
       videoNameInput.addEventListener('keydown', (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter') { e.preventDefault(); submitRename(); }
         else if (e.key === 'Escape') { videoNameInput.value = videoSelected.name; videoNameInput.blur(); }
       });
@@ -3158,8 +3183,18 @@
     if (filter) filter.onchange = () => { S.filter = filter.value; render(); };
     const search = root.querySelector('#enSearch');
     if (search) {
-      search.oninput = () => { S.q = search.value; render(); refocus('#enSearch'); };
+      search.oninput = (e) => {
+        if (e.isComposing) return;
+        S.q = search.value;
+        const pos = [search.selectionStart, search.selectionEnd];
+        render(); refocus('#enSearch', pos);
+      };
+      search.oncompositionend = () => {
+        S.q = search.value;
+        render(); refocus('#enSearch');
+      };
       search.onkeydown = (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter') render();
         else if (e.key === 'Escape' && search.value) {
           e.preventDefault(); e.stopPropagation();
@@ -3168,10 +3203,19 @@
         }
       };
     }
+    const clearCharQ = root.querySelector('[data-clear-charq]');
+    if (clearCharQ) clearCharQ.onclick = () => { S.charQ = ''; render(); refocus('#enCharQ'); };
     const cq = root.querySelector('#enCharQ');
     if (cq) {
-      cq.oninput = () => { S.charQ = cq.value; render(); refocus('#enCharQ'); };
+      cq.oninput = (e) => {
+        if (e.isComposing) return;
+        S.charQ = cq.value;
+        const pos = [cq.selectionStart, cq.selectionEnd];
+        render(); refocus('#enCharQ', pos);
+      };
+      cq.oncompositionend = () => { S.charQ = cq.value; render(); refocus('#enCharQ'); };
       cq.onkeydown = (e) => {
+        if (e.isComposing || e.keyCode === 229) return;
         if (e.key === 'Escape' && cq.value) {
           e.preventDefault(); e.stopPropagation();
           S.charQ = ''; render(); refocus('#enCharQ');
@@ -3184,9 +3228,14 @@
     if (activeTabEl && activeTabEl.scrollIntoView) activeTabEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
-  function refocus(sel) {
+  function refocus(sel, pos) {
     const el = root.querySelector(sel);
-    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+    if (el) {
+      el.focus();
+      const s = Array.isArray(pos) && Number.isFinite(pos[0]) ? Math.min(pos[0], el.value.length) : el.value.length;
+      const e = Array.isArray(pos) && Number.isFinite(pos[1]) ? Math.min(pos[1], el.value.length) : s;
+      el.setSelectionRange(s, e);
+    }
   }
 
   function refreshCanvasOnly() {
@@ -3383,7 +3432,7 @@
     items.push({ sep: true });
     if (m) items.push(menuItem(S.fixed === m.name ? '解除固定预览' : '固定预览', 'fixPreview', { icon: 'eye', kbd: 'Ctrl+E/Q' }));
     items.push(menuItem('画布全屏', 'canvasFull', { icon: 'fullscreen', kbd: 'Tab' }));
-    if (m) items.push(menuItem('复制一份', 'dupMedia', { icon: 'copy', kbd: 'Ctrl+V' }));
+    if (m) items.push(menuItem('复制一份', 'dupMedia', { icon: 'copy' }));
     if (m) items.push(menuItem('删除', 'deleteMedia', { icon: 'trash', kbd: 'Delete', danger: true }));
     items.push(menuItem('去专业模式', 'pro', { icon: 'settings' }));
     MW.showContext(e.clientX, e.clientY, items);
@@ -3883,7 +3932,11 @@
     };
     const inp = host.querySelector('#enPathInput');
     inp.focus();
-    inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') host.querySelector('#enPathOk').click(); if (ev.key === 'Escape') close(); });
+    inp.addEventListener('keydown', (ev) => {
+      if (ev.isComposing || ev.keyCode === 229) return;
+      if (ev.key === 'Enter') host.querySelector('#enPathOk').click();
+      if (ev.key === 'Escape') close();
+    });
   }
 
   /* 素材找回：用当前内存稿做快照。查询和预览不改变工程，确认后整批只压一个撤销点。 */
@@ -4258,23 +4311,24 @@
       const c = l.split('\t');
       if (c[ni] === name) { c[ni] = v; lines[i] = c.join('\t'); }
     });
-    if (MW.mark) MW.mark('重命名角色');
-    commitChars(lines);
-    // RGL 广播交给 Rust（原版 rename_charactor 只动剧本里的说话人，角色表由上面落盘）
     const doc = MW.S.doc;
+    let nextRgl;
     try {
       const r = await MW.api.rename(doc, 'character', name, v);
-      doc.rgl = r.rgl;
+      nextRgl = r.rgl;
     } catch (e) {
-      MW.toast('台词引用同步失败：' + (e && e.message ? e.message : e), 'err', 3800);
+      return MW.toast('重命名角色失败（未做任何修改）：' + (e && e.message ? e.message : e), 'err', 3800);
     }
+    if (MW.mark) MW.mark('重命名角色');
+    commitChars(lines);
+    doc.rgl = nextRgl;
     // portraits
     const p = doc.portraits || {};
     if (p[name]) { p[v] = p[name]; delete p[name]; }
     // 页签
     const tab = S.tabs.find((x) => x.id === 'char-' + name);
     if (tab) { tab.id = 'char-' + v; tab.name = v; S.active = tab.id; }
-    if (S.selDiff) S.selDiff.name = v;
+    if (S.selDiff && S.selDiff.name === name) S.selDiff.name = v;
     MW.S.ui.dirty = true;
     if (MW.compileNow) MW.compileNow();
     if (MW.emit) MW.emit('doc');
@@ -4290,24 +4344,27 @@
     if (diffsOf(name).indexOf(v) >= 0) return MW.toast('这个差分名已存在', 'warn');
     const lines = charTableLines();
     const head = lines[0].split('\t').map((h) => h.trim());
+    const ni = Math.max(0, head.indexOf('Name'));
     const si = head.indexOf('Subtype');
     lines.forEach((l, i) => {
       if (i === 0) return;
       const c = l.split('\t');
-      if (c[0] === name && (c[si] || 'default') === old) { c[si] = v; lines[i] = c.join('\t'); }
+      if (c[ni] === name && (c[si] || 'default') === old) { c[si] = v; lines[i] = c.join('\t'); }
     });
-    if (MW.mark) MW.mark('重命名差分');
-    commitChars(lines);
     const doc = MW.S.doc;
+    let nextRgl;
     try {
       const r = await MW.api.rename(doc, 'subtype', old, v, { charName: name });
-      doc.rgl = r.rgl;
+      nextRgl = r.rgl;
     } catch (e) {
-      MW.toast('台词引用同步失败：' + (e && e.message ? e.message : e), 'err', 3800);
+      return MW.toast('重命名差分失败（未做任何修改）：' + (e && e.message ? e.message : e), 'err', 3800);
     }
+    if (MW.mark) MW.mark('重命名差分');
+    commitChars(lines);
+    doc.rgl = nextRgl;
     const p = doc.portraits || {};
     if (p[name] && p[name][old] != null) { p[name][v] = p[name][old]; delete p[name][old]; }
-    if (S.selDiff) S.selDiff.diff = v;
+    if (S.selDiff && S.selDiff.name === name && S.selDiff.diff === old) S.selDiff.diff = v;
     MW.S.ui.dirty = true;
     if (MW.compileNow) MW.compileNow();
     if (MW.emit) MW.emit('doc');
@@ -4866,14 +4923,35 @@
   async function onKey(e) {
     if (e.defaultPrevented || e.isComposing || e.keyCode===229 || e.target.closest?.('.rgl-rail,.rgl-popup,.rgl-findbar')) return;
     if (!root || MW.Home.active || MW.S.mode !== 'normal') return;
-    if(document.querySelector('#modalRoot.open'))return;
+    if(document.querySelector('#modalRoot.open, #nativeDialogRoot .native-dialog, #attrDlgHost:not([hidden]), #mwRelink[open], [data-modal-overlay]'))return;
     const t0 = activeTab();
     const tag = (e.target && e.target.tagName) || '';
+    if (e.key === 'Escape' && drag) {
+      e.preventDefault(); e.stopPropagation();
+      if (drag.el) drag.el.classList.remove('dragging');
+      drag = null; refreshCanvasOnly(); return;
+    }
     if (t0?.type === 'Video') {
-      if (e.key === 'Delete' && !e.ctrlKey && !e.altKey && !e.metaKey && S.videoSel
-          && tag !== 'INPUT' && tag !== 'TEXTAREA' && !(e.target && e.target.isContentEditable)) {
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
+      if (e.key === 'F2' && !e.ctrlKey && !e.altKey && !e.metaKey && S.videoSel) {
+        const inp = root.querySelector('#enVideoName');
+        if (inp) { e.preventDefault(); inp.focus(); inp.select(); }
+        return;
+      }
+      if (e.key === 'Delete' && !e.ctrlKey && !e.altKey && !e.metaKey && S.videoSel) {
         e.preventDefault();
         void deleteVideo(S.videoSel);
+        return;
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const list = videoList();
+        if (!list.length) return;
+        const idx = Math.max(0, list.findIndex((v) => v.path === S.videoSel));
+        const nx = Math.max(0, Math.min(list.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1)));
+        S.videoSel = list[nx].path;
+        render();
+        root.querySelector(`.en-card[data-video-path="${CSS.escape(S.videoSel)}"]`)?.scrollIntoView({ block: 'nearest' });
+        e.preventDefault();
       }
       return;
     }
@@ -4884,6 +4962,7 @@
     }
     if (e.key === 'Escape') {
       if(t0?.kind==='char' && pickedDiffs.size){pickedDiffs.clear();diffAnchor='';render();return;}
+      if(t0?.kind==='media' && Array.isArray(S.multi) && S.multi.length > 1){S.multi=S.sel?[S.sel.name]:[];render();return;}
       if (S.canvasFull) { S.canvasFull = false; render(); return; }
       if (S.pickPos) { S.pickPos = false; render(); }
       if (S.swapFrom) { S.swapFrom = null; render(); }
@@ -4946,11 +5025,17 @@
       void deleteDiffs(t.name, selectedDiffList(t.name));
       return;
     }
-    if (e.key === 'Delete' && t && t.kind === 'media' && S.sel) {
+    if (e.key === 'Delete' && t && t.kind === 'media' && (S.sel || (S.multi && S.multi.length))) {
       e.preventDefault();
-      if (await MW.native.confirm(`删除素材「${S.sel.name}」？`)) {
-        const nm = S.sel.name;
-        if (deleteMedia(nm)) { S.sel = null; render(); MW.toast(`已删除「${nm}」`, 'ok', 1500); }
+      const targets = (Array.isArray(S.multi) && S.multi.length > 1) ? [...new Set(S.multi)] : (S.sel ? [S.sel.name] : []);
+      if (!targets.length) return;
+      const msg = targets.length > 1 ? `删除选中的 ${targets.length} 个素材？` : `删除素材「${targets[0]}」？`;
+      if (await MW.native.confirm(msg, '删除素材')) {
+        let removed = 0;
+        for (const nm of targets) if (deleteMedia(nm)) removed++;
+        S.sel = null; S.multi = [];
+        render();
+        if (removed) MW.toast(`已删除 ${removed} 个素材`, 'ok', 1600);
       }
       return;
     }
@@ -4976,8 +5061,12 @@
       const nx = Math.max(0, Math.min(list.length - 1, idx + (e.key === 'ArrowDown' ? 1 : -1)));
       if (t.kind === 'char') {
         pickDiff(t.name,nx,e);e.preventDefault();return;
-      } else S.sel = list[nx];
+      } else {
+        S.sel = list[nx];
+        S.multi = S.sel ? [S.sel.name] : [];
+      }
       render();
+      root.querySelector(`[data-card="${nx}"]`)?.scrollIntoView({ block: 'nearest' });
       e.preventDefault();
       return;
     }
@@ -5049,6 +5138,16 @@
     document.addEventListener('click', onDocClick);
     document.addEventListener('pointermove', onDragMove);
     document.addEventListener('pointerup', onDragEnd);
+    document.addEventListener('pointercancel', () => {
+      if (!drag) return;
+      if (drag.el) drag.el.classList.remove('dragging');
+      drag = null; refreshCanvasOnly();
+    });
+    window.addEventListener('blur', () => {
+      if (!drag) return;
+      if (drag.el) drag.el.classList.remove('dragging');
+      drag = null; refreshCanvasOnly();
+    });
     document.addEventListener('dragover', onFileDragOver);
     document.addEventListener('drop', onFileDrop);
     document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) hideFileDropHint(); });

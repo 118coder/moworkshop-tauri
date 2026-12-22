@@ -13,7 +13,8 @@
   color: var(--fg-1);
   font-size: var(--fs-2);
   box-shadow: var(--shadow-2);
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
   animation: toastIn var(--dur-slow) var(--ease-out);
 }
 .toast svg { color: var(--ok-ink); }

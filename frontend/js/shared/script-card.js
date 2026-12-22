@@ -386,11 +386,13 @@
     el.replaceWith(ta);
     ta.focus({ preventScroll: true });
     ta.setSelectionRange(ta.value.length, ta.value.length);
-    let finished = false;
+    let finished = false, composing = false;
+    ta.addEventListener('compositionstart', () => { composing = true; });
+    ta.addEventListener('compositionend', () => { composing = false; });
     const finish = (save) => {
       if (finished) return;
       finished = true;
-      const v = ta.value.replace(/\n/g, '^');
+      const v = ta.value.replace(/\r?\n/g, '^');
       const changed = !!save && v !== text;
       if (changed) {
         if (typeof o.commit === 'function') o.commit(v, line, parts);
@@ -405,7 +407,7 @@
       else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
       else if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); ta.setRangeText('\n', ta.selectionStart, ta.selectionEnd, 'end'); }
     });
-    ta.addEventListener('blur', () => finish(true));
+    ta.addEventListener('blur', () => { if (!composing) finish(true); else setTimeout(() => { if (!composing && document.activeElement !== ta) finish(true); }, 60); });
     ta.addEventListener('click', (e) => e.stopPropagation());
     return ta;
   }

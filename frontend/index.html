@@ -618,10 +618,10 @@
 
     <button id="swEpisodes" class="btn small ghost" hidden aria-label="切换剧集" title="切换剧集"><svg aria-hidden="true"><use href="#i-book-open-text"/></svg><span></span></button>
     <div class="seg mode-switch" id="modeSwitch" role="tablist" aria-label="编辑模式">
-      <button data-mode="normal" class="active" title="普通模式 · 台词与舞台（1）"><svg aria-hidden="true"><use href="#i-shot"/></svg>普通</button>
-      <button data-mode="pro" title="专业模式 · 全轨道与精细参数（2）"><svg aria-hidden="true"><use href="#i-reel"/></svg>专业</button>
-      <button data-mode="avg" title="AVG 模式 · 剧本、片段与指令卡（3）"><svg aria-hidden="true"><use href="#i-duet"/></svg>AVG</button>
-      <button data-mode="stage" title="演出台 · 图层、关键帧与模板（4）"><svg aria-hidden="true"><use href="#i-kite"/></svg>演出台</button>
+      <button data-mode="normal" role="tab" aria-selected="true" class="active" title="普通模式 · 台词与舞台（1）"><svg aria-hidden="true"><use href="#i-shot"/></svg>普通</button>
+      <button data-mode="pro" role="tab" aria-selected="false" title="专业模式 · 全轨道与精细参数（2）"><svg aria-hidden="true"><use href="#i-reel"/></svg>专业</button>
+      <button data-mode="avg" role="tab" aria-selected="false" title="AVG 模式 · 剧本、片段与指令卡（3）"><svg aria-hidden="true"><use href="#i-duet"/></svg>AVG</button>
+      <button data-mode="stage" role="tab" aria-selected="false" title="演出台 · 图层、关键帧与模板（4）"><svg aria-hidden="true"><use href="#i-kite"/></svg>演出台</button>
     </div>
 
     <button id="commandLanguage" class="btn small ghost" type="button" aria-pressed="true">中文指令</button>
@@ -762,12 +762,12 @@
         <button id="leavePreview" class="btn small" hidden>退出预览 · Esc</button>
         <button class="play-btn" id="playBtn" aria-label="播放"><svg><use href="#i-play"/></svg></button>
         <div class="transport-btns">
-          <button class="icon-btn" id="prevBtn" data-tip="上一句 (↑)" aria-label="上一句"><svg><use href="#i-prev"/></svg></button>
-          <button class="icon-btn" id="nextBtn" data-tip="下一句 (↓)" aria-label="下一句"><svg><use href="#i-next"/></svg></button>
+          <button class="icon-btn" id="prevBtn" data-tip="上一句（↑ · Shift+点击退 1 帧）" aria-label="上一句"><svg><use href="#i-prev"/></svg></button>
+          <button class="icon-btn" id="nextBtn" data-tip="下一句（↓ · Shift+点击进 1 帧）" aria-label="下一句"><svg><use href="#i-next"/></svg></button>
         </div>
         <div class="time-display">
-          <span class="cur" id="timeCur">00:00.00</span><span class="sep">/</span><span id="timeTotal">02:27.03</span>
-          <span class="frame-tag" id="frameTag">帧 0</span>
+          <span class="cur" id="timeCur" role="button" tabindex="0" title="点击跳转时间码或帧号">00:00.00</span><span class="sep">/</span><span id="timeTotal">02:27.03</span>
+          <span class="frame-tag" id="frameTag" role="button" tabindex="0" title="点击跳转时间码或帧号">帧 0</span>
         </div>
         <div class="transport-btns">
           <button class="icon-btn" id="loopBtn" data-tip="循环播放" aria-label="循环播放"><svg><use href="#i-loop"/></svg></button>
@@ -779,8 +779,8 @@
             <button data-q="full">全质量</button>
           </div>
           <div class="vol-wrap">
-            <button class="icon-btn" id="soundBtn" data-tip="声音（合成演示音）" aria-label="声音开关"><svg><use href="#i-mute"/></svg></button>
-            <input type="range" id="volSlider" min="0" max="100" value="70" class="vol" aria-label="音量">
+            <button class="icon-btn" id="soundBtn" data-tip="声音开关" aria-label="声音开关"><svg><use href="#i-mute"/></svg></button>
+            <input type="range" id="volSlider" min="0" max="100" value="70" class="vol" aria-label="音量" aria-valuetext="70%">
           </div>
           <button class="icon-btn" id="shotBtn" data-tip="导出当前帧 PNG" aria-label="导出当前帧"><svg><use href="#i-download"/></svg></button>
         </div>
@@ -805,7 +805,7 @@
             <button class="icon-btn" id="rippleBtn" data-tip="波纹编辑" aria-label="波纹编辑"><svg><use href="#i-arrow-down"/></svg></button>
             <span class="divider vert"></span>
             <button class="icon-btn" id="tlZoomOut" data-tip="缩小" aria-label="时间轴缩小"><svg><use href="#i-zoom-out"/></svg></button>
-            <div class="tl-zoom"><input type="range" id="tlZoom" aria-label="每秒像素数" min="0.001" max="220" step="any" value="64"><span class="v" id="tlZoomVal">64</span></div>
+            <div class="tl-zoom"><input type="range" id="tlZoom" aria-label="每秒像素数（对数缩放）" min="0" max="1000" step="1" value="880"><span class="v" id="tlZoomVal">64</span></div>
             <button class="icon-btn" id="tlZoomIn" data-tip="放大" aria-label="时间轴放大"><svg><use href="#i-zoom-in"/></svg></button>
             <button class="btn small ghost" id="tlFit">适应</button>
           </div>

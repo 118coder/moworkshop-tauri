@@ -65,6 +65,7 @@
     let activeTool = 'select';
     let visibleIds = loadVisible();
     let scope = null;
+    let unsubs = [];
 
     function loadVisible() {
       try {
@@ -204,9 +205,13 @@
         }
       }, sig);
 
+      unsubs.forEach((fn) => { try { fn(); } catch (_) {} });
+      unsubs = [];
       if (MW.on) {
-        MW.on('playing', sync);
-        MW.on('view', sync);
+        for (const ev of ['playing', 'view', 'snap']) {
+          const off = MW.on(ev, sync);
+          if (typeof off === 'function') unsubs.push(off);
+        }
       }
     }
 
@@ -218,6 +223,8 @@
     }
 
     function dispose() {
+      unsubs.forEach((fn) => { try { fn(); } catch (_) {} });
+      unsubs = [];
       if (scope) { scope.abort(); scope = null; }
     }
 

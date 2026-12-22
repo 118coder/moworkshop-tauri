@@ -17,30 +17,42 @@
       return root;
     }
     let openCount = 0;
-    function show({ title = '摸工坊', message = '', defaultValue = null, kind = 'confirm' }) {
+    let queue = Promise.resolve();
+    function show(opts) {
+      const task = queue.then(() => showOne(opts));
+      queue = task.catch(() => {});
+      return task;
+    }
+    function showOne({ title = '摸工坊', message = '', defaultValue = null, kind = 'confirm' }) {
       return new Promise((resolve) => {
         const root = host();
         const promptMode = kind === 'prompt';
+        const prevFocus = document.activeElement;
         let done = false;
         const finish = (value) => {
           if (done) return; done = true; openCount = Math.max(0, openCount - 1);
           root.innerHTML = '';
           document.removeEventListener('keydown', onKey, true);
+          if (prevFocus && prevFocus !== document.body && document.contains(prevFocus) && prevFocus.getClientRects?.().length) {
+            try { prevFocus.focus({ preventScroll: true }); } catch (_) {}
+          }
           resolve(value);
         };
-        root.innerHTML = `<div class="native-dialog" role="alertdialog" aria-modal="true" aria-label="${esc(title)}">
+        root.innerHTML = `<div class="native-dialog" role="alertdialog" aria-modal="true" aria-label="${esc(title)}" data-modal-overlay="1">
           <div class="nd-mask"></div>
           <div class="nd-box">
             <div class="nd-title">${esc(title)}</div>
             <div class="nd-msg">${esc(message).replace(/\n/g, '<br>')}</div>
             ${promptMode ? `<input class="input nd-input" id="ndInput" value="${esc(defaultValue == null ? '' : defaultValue)}">` : ''}
             <div class="nd-foot">
-              ${promptMode ? '<button class="btn ghost" data-r="0">取消</button>' : '<button class="btn ghost" data-r="0">取消</button>'}
+              <button class="btn ghost" data-r="0">取消</button>
               <button class="btn primary" data-r="1">确定</button>
             </div>
           </div>
         </div>`;
         openCount++;
+        const mask = root.querySelector('.nd-mask');
+        if (mask) mask.onclick = () => finish(promptMode ? null : false);
         const box = root.querySelector('.nd-box');
         box.querySelectorAll('[data-r]').forEach((b) => b.onclick = () => {
           const ok = b.dataset.r === '1';
@@ -49,9 +61,23 @@
           else finish(true);
         });
         const onKey = (e) => {
-          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(promptMode ? null : false); }
-          else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation();
-            if (promptMode) finish(root.querySelector('#ndInput').value); else finish(true); }
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(promptMode ? null : false); return; }
+          if (e.key === 'Tab') {
+            const list = Array.from(box.querySelectorAll('input, button')).filter((el) => !el.disabled);
+            if (!list.length) return;
+            const i = list.indexOf(document.activeElement);
+            e.preventDefault(); e.stopPropagation();
+            if (i < 0) (e.shiftKey ? list[list.length - 1] : list[0]).focus();
+            else list[(i + (e.shiftKey ? -1 : 1) + list.length) % list.length].focus();
+            return;
+          }
+          if (e.key === 'Enter') {
+            // 若焦点在某个按钮上，让按钮自身 click 生效（避免在「取消」按钮按回车却误确认）
+            if (e.target && e.target.closest && e.target.closest('button[data-r]')) return;
+            e.preventDefault(); e.stopPropagation();
+            if (promptMode) finish(root.querySelector('#ndInput').value); else finish(true);
+          }
         };
         document.addEventListener('keydown', onKey, true);
         setTimeout(() => { const el = promptMode ? root.querySelector('#ndInput') : root.querySelector('.btn.primary'); if (el) { el.focus(); if (el.select) el.select(); } }, 40);
@@ -686,9 +712,14 @@
   MW.applyScript=applyScript;
   MW.commitSource = (input,relocate) => {
     const start=input.selectionStart, end=input.selectionEnd;
+    const st=input.scrollTop, sl=input.scrollLeft;
     const source=MW.CommandZh.source(input);
     const next=applyScript(source,relocate);
-    if (next!==source) { MW.CommandZh.load(input,next); input.setSelectionRange(start,end); }
+    if (next!==source) {
+      MW.CommandZh.load(input,next);
+      input.setSelectionRange(start,end);
+      input.scrollTop=st; input.scrollLeft=sl;
+    }
   };
   async function mutateScript(fn, label, opts = {}) {
     const old = S.doc.rgl, before=S.selection.line;
@@ -1436,14 +1467,36 @@
   }, 1600);
 
   /* ---------------- Toast ---------------- */
-  MW.toast = (msg, kind = 'ok', ms = 2600) => {
+  MW.toast = (msg, kind = 'ok', ms) => {
     const root = $('#toastRoot');
     if (!root) return;
+    const text = String(msg ?? '');
+    const level = kind === 'err' ? 'err' : kind === 'warn' ? 'warn' : 'ok';
+    const dur = Number.isFinite(ms) ? ms : (level === 'err' ? 5200 : level === 'warn' ? 3800 : 2600);
+    // 相同文案去重，并将同屏数量上限控制在 5 条以内
+    const dup = Array.from(root.querySelectorAll('.toast:not(.out)')).find((n) => n.dataset.toastMsg === text && n.dataset.toastKind === level);
+    if (dup) { dup.remove(); }
+    while (root.children.length >= 5) { root.firstElementChild.remove(); }
     const el = document.createElement('div');
-    el.className = 'toast ' + (kind === 'err' ? 'err' : kind === 'warn' ? 'warn' : '');
-    el.innerHTML = `<svg><use href="#i-${kind === 'err' ? 'warning' : kind === 'warn' ? 'warning' : 'check'}"/></svg><span>${esc(msg)}</span>`;
+    el.className = 'toast ' + (level === 'err' ? 'err' : level === 'warn' ? 'warn' : '');
+    el.dataset.toastMsg = text;
+    el.dataset.toastKind = level;
+    el.setAttribute('role', level === 'err' || level === 'warn' ? 'alert' : 'status');
+    el.title = '点击关闭（悬停暂停消失）';
+    el.innerHTML = `<svg><use href="#i-${level === 'ok' ? 'check' : 'warning'}"/></svg><span>${esc(text)}</span>`;
     root.appendChild(el);
-    setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 240); }, ms);
+    let timer = null, closed = false;
+    const dismiss = () => {
+      if (closed) return; closed = true;
+      clearTimeout(timer);
+      el.classList.add('out');
+      setTimeout(() => el.remove(), 240);
+    };
+    const arm = (delay) => { clearTimeout(timer); timer = setTimeout(dismiss, delay); };
+    el.addEventListener('pointerenter', () => clearTimeout(timer));
+    el.addEventListener('pointerleave', () => { if (!closed) arm(1600); });
+    el.addEventListener('click', (e) => { if (!e.target.closest('button, a')) dismiss(); });
+    arm(dur);
   };
 
   /* ---------------- 偏好 ---------------- */

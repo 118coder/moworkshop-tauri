@@ -406,18 +406,67 @@
 
     // 走带
     $('#playBtn').onclick = () => MW.togglePlay();
-    $('#prevBtn').onclick = () => MW.gotoSeg(-1);
-    $('#nextBtn').onclick = () => MW.gotoSeg(1);
+    $('#prevBtn').onclick = (e) => {
+      if (e.shiftKey) { MW.pause(); MW.seekFrame(MW.S.time - 1); }
+      else MW.gotoSeg(-1);
+    };
+    $('#nextBtn').onclick = (e) => {
+      if (e.shiftKey) { MW.pause(); MW.seekFrame(MW.S.time + 1); }
+      else MW.gotoSeg(1);
+    };
+    const promptTimeJump = async () => {
+      const fps = MW.S.tl ? MW.S.tl.fps : 30;
+      const typed = await MW.native.prompt('输入目标时间（如 01:23.5）或帧号（如 150f 或 150）', fmtTime(MW.S.time, fps), '跳转时间点');
+      if (typed == null) return;
+      const raw = String(typed).trim();
+      if (!raw) return;
+      let target = null;
+      if (/^\d+(?:\.\d+)?f$/i.test(raw)) target = Number(raw.slice(0, -1));
+      else if (/^\d+$/.test(raw)) target = Number(raw);
+      else {
+        const parts = raw.split(':').map(Number);
+        if (parts.every((x) => Number.isFinite(x) && x >= 0)) {
+          if (parts.length === 2) target = (parts[0] * 60 + parts[1]) * fps;
+          else if (parts.length === 3) target = (parts[0] * 3600 + parts[1] * 60 + parts[2]) * fps;
+        }
+      }
+      if (target == null || !Number.isFinite(target)) return MW.toast('无法识别时间格式，示例：01:23.5 或 150f', 'warn');
+      MW.pause();
+      MW.seekFrame(Math.max(0, Math.round(target)));
+    };
+    for (const sel of ['#timeCur', '#frameTag']) {
+      const el = $(sel);
+      if (!el) continue;
+      el.onclick = promptTimeJump;
+      el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); promptTimeJump(); } };
+    }
     $('#loopBtn').onclick = () => { MW.S.loop = !MW.S.loop; MW.pref('loop', MW.S.loop ? '1' : '0'); updateTransport(); };
-    $('#speedChip').title = '播放速度：0.5× → 1× → 1.5× → 2× → 2.5× → 3×';
-    $('#speedChip').onclick = () => {
-      const speeds = [0.5, 1, 1.5, 2, 2.5, 3];
+    const speeds = [0.5, 1, 1.5, 2, 2.5, 3];
+    $('#speedChip').title = '播放速度：0.5× → 1× → 1.5× → 2× → 2.5× → 3×（Shift+点击倒切，右键直选）';
+    $('#speedChip').onclick = (e) => {
       const i = speeds.indexOf(MW.S.speed);
-      MW.S.speed = speeds[(i + 1) % speeds.length];
+      const step = e.shiftKey ? -1 : 1;
+      MW.S.speed = speeds[(i + step + speeds.length) % speeds.length];
       updateTransport();
     };
+    $('#speedChip').oncontextmenu = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      MW.showContext?.(e.clientX, e.clientY, [
+        ...speeds.map((sp) => ({
+          label: `${Math.abs(MW.S.speed - sp) < 1e-4 ? '✓ ' : '　 '}${sp.toFixed(1)}×`,
+          icon: sp === 1 ? 'refresh' : 'play',
+          action: () => { MW.S.speed = sp; updateTransport(); },
+        })),
+        { sep: true },
+        { label: '重置为 1.0×', icon: 'refresh', action: () => { MW.S.speed = 1; updateTransport(); } },
+      ]);
+    };
     $$('#qualitySeg button').forEach((b) => b.onclick = () => {
-      $$('#qualitySeg button').forEach((x) => x.classList.toggle('active', x === b));
+      $$('#qualitySeg button').forEach((x) => {
+        const on = x === b;
+        x.classList.toggle('active', on);
+        x.setAttribute('aria-pressed', String(on));
+      });
       MW.S.view.quality = b.dataset.q;
       MW.Stage.invalidate();
       MW.Stage.draw?.(MW.S.time);
@@ -434,6 +483,16 @@
       MW.S.volume = Number(e.target.value) / 100;
       MW.Sound.setVolume(MW.S.volume);
       MW.pref('volume', MW.S.volume);
+      const pct = Math.round(MW.S.volume * 100) + '%';
+      e.target.title = '音量 ' + pct;
+      e.target.setAttribute('aria-valuetext', pct);
+      if (MW.S.volume > 0 && !MW.S.sound) {
+        MW.S.sound = true;
+        localStorage.setItem('mw.sound', '1');
+        MW.Sound.unlock();
+        MW.Sound.restart();
+      }
+      updateSound();
       paintRange(e.target);
     };
     $('#shotBtn').onclick = () => MW.Stage.screenshot();
@@ -441,13 +500,20 @@
     // 时间轴模式与吸附
     $$('#tlModeSeg button').forEach((b) => b.onclick = () => {
       MW.S.ui.timelineMode = b.dataset.tl;
-      $$('#tlModeSeg button').forEach((x) => x.classList.toggle('active', x === b));
+      $$('#tlModeSeg button').forEach((x) => {
+        const on = x === b;
+        x.classList.toggle('active', on);
+        x.setAttribute('aria-pressed', String(on));
+      });
       MW.Timeline.render();
     });
     $('#snapBtn').onclick = () => {
       MW.S.ui.snap = !MW.S.ui.snap;
-      $('#snapBtn').classList.toggle('active', MW.S.ui.snap);
+      const sb = $('#snapBtn');
+      sb.classList.toggle('active', MW.S.ui.snap);
+      sb.setAttribute('aria-pressed', String(MW.S.ui.snap));
       MW.pref('snap', MW.S.ui.snap ? 'on' : 'off');
+      MW.emit('snap');
       MW.Timeline?.toolRail?.sync?.();
     };
     // 波纹编辑没有实现：如实降级成禁用态，而不是点了没反应的假按钮
@@ -555,7 +621,13 @@
     MW.on('history', () => updateChrome());
     MW.on('save-state', () => updateChrome());
     MW.on('meta', () => { $('#projectName').textContent = MW.S.doc.meta.name; document.title = (new URLSearchParams(location.search).get('desktop') === '1' ? 'MoWorkshop · ' : '') + MW.S.doc.meta.name + ' · 摸工坊'; });
-    window.addEventListener('beforeunload', (e) => { if (MW.S.ui.dirty || MW.Composer?.unsaved) { e.preventDefault(); e.returnValue = ''; } });
+    let allowUnload = false;
+    window.addEventListener('beforeunload', (e) => {
+      if (allowUnload) return;
+      const dirty = MW.hasUnsavedDocChanges ? MW.hasUnsavedDocChanges() : !!(MW.S.ui.dirty || MW.Composer?.unsaved);
+      if (dirty) { e.preventDefault(); e.returnValue = ''; }
+    });
+    window.__mwAllowUnload = (v) => { allowUnload = !!v; };
   }
 
   /** 无边框桌面窗口（Tauri 2）控制：最小化、最大化/还原、关闭、顶栏拖拽与四边调整尺寸 */
@@ -592,7 +664,11 @@
       try { await w.toggleMaximize(); } catch (e) {}
       await syncMax();
     };
-    if (closeBtn) closeBtn.onclick = () => { try { getWin()?.close(); } catch (e) {} };
+    if (closeBtn) closeBtn.onclick = async () => {
+      if (MW.confirmReplace && !await MW.confirmReplace()) return;
+      window.__mwAllowUnload?.(true);
+      try { getWin()?.close(); } catch (e) { window.__mwAllowUnload?.(false); }
+    };
 
     // 顶栏空白区域由 Tauri data-tauri-drag-region="deep" 负责拖拽与双击最大化；
     // 四边 5px 热区负责无边框缩放（未最大化时启用）
@@ -671,7 +747,9 @@
     const typing = ['input', 'textarea', 'select'].includes(tag) || e.target.isContentEditable;
     const mod = e.ctrlKey || e.metaKey;
     const k = String(e.key).toLowerCase();
-    if(e.defaultPrevented || e.isComposing || e.keyCode===229 || e.target.closest?.('#modalRoot,#cmdkRoot'))return;
+    if(e.defaultPrevented || e.isComposing || e.keyCode===229 || e.target.closest?.('#modalRoot,#cmdkRoot,#nativeDialogRoot,#ctxRoot,#mwRelink,[data-modal-overlay]'))return;
+    // 若任意浮层正处于打开态，也拦截后台全局快捷键，避免误删/误触发
+    if(document.querySelector('#nativeDialogRoot .native-dialog, #ctxRoot .ctx-menu, #mwRelink[open], [data-modal-overlay]'))return;
     if (MW.Composer?.active && MW.Composer.key(e,typing)) return;
     if (MW.S.mode==='avg' && MW.AVG.state.debug && (['Delete','Backspace'].includes(e.key) || mod && ['z','y','x','v'].includes(k))) {e.preventDefault();return;}
     if (MW.S.mode==='avg' && e.target.closest?.('#avgBlocks') && (e.key==='Tab' && !e.shiftKey || e.key==='Enter' && !mod && typing) && MW.AVG.handleKey(e))return;
@@ -742,7 +820,20 @@
       if (normal) return;
       // 素材库 / 时间轴 / 舞台 / 弹窗里的 Delete 有自己的语义，别当成「删剧本行」
       if (e.target && e.target.closest && e.target.closest('#libBody,#tlScroll,#stageShell,#modalRoot')) return;
-      if (MW.S.selection.line) { e.preventDefault(); MW.deleteLine(MW.S.selection.line); }
+      if (MW.S.selection.line) {
+        const st = MW.stmtOfLine?.(MW.S.selection.line);
+        if (st && MW.Timeline?.TrackState?.isLocked?.(st.track)) {
+          e.preventDefault();
+          return MW.toast(`轨道 ${st.track} 已锁定，解锁后再删除`, 'warn', 1800);
+        }
+        e.preventDefault(); MW.deleteLine(MW.S.selection.line);
+      }
+    }
+    else if (mod && !e.altKey && !typing && MW.S.mode !== 'normal' && (e.key === '0' || e.key === '=' || e.key === '+' || e.key === '-')) {
+      e.preventDefault();
+      if (e.key === '0') MW.setStageZoom(1);
+      else if (e.key === '-') MW.setStageZoom((MW.S.view.zoom || 1) / 1.12);
+      else MW.setStageZoom((MW.S.view.zoom || 1) * 1.12);
     }
     else if (e.key === 'Escape') {
       if (document.body.classList.contains('focus-stage')) toggleFocusMode('stage', false);
@@ -941,8 +1032,26 @@
     if (stSel) stSel.textContent = sel ? `第 ${sel} 行 · ${MW.S.parsedKind ? MW.S.parsedKind : ''}` : '未选中';
     const stApi = $('#stApi'); if (stApi) stApi.textContent = `Rust 内核 ${S.server ? S.server.version : ''} · ${Math.round(S.ui.compileMs)}ms`;
     const save = $('#stSave');
-    if (save) save.textContent = S.ui.saving ? '保存中…' : S.ui.saveError ? '保存失败' : S.ui.dirty ? '未保存' : S.ui.lastSaved ? '已保存 ' + new Date(S.ui.lastSaved).toLocaleTimeString().slice(0, 5) : '已保存';
-    if (save) save.style.color = S.ui.saveError ? 'var(--danger)' : S.ui.dirty ? 'var(--warn)' : 'var(--fg-3)';
+    if (save) {
+      save.textContent = S.ui.saving ? '保存中…' : S.ui.saveError ? '保存失败（点击重试）' : S.ui.dirty ? '未保存' : S.ui.lastSaved ? '已保存 ' + new Date(S.ui.lastSaved).toLocaleTimeString().slice(0, 5) : '已保存';
+      save.style.color = S.ui.saveError ? 'var(--danger)' : S.ui.dirty ? 'var(--warn)' : 'var(--fg-3)';
+      save.title = S.ui.saveError ? String(S.ui.saveError) + ' · 点击重试保存' : S.ui.dirty ? '有未保存修改 · 点击立即保存（Ctrl+S）' : '工程已保存';
+      save.style.cursor = (S.ui.saveError || S.ui.dirty) ? 'pointer' : 'default';
+      if (!save._boundRetry) {
+        save._boundRetry = true;
+        save.onclick = () => { if (MW.S.ui.saveError || MW.S.ui.dirty) MW.saveProject(); };
+      }
+    }
+    const stHint = $('#stHint');
+    if (stHint) {
+      stHint.textContent = S.mode === 'pro'
+        ? 'Space 播放 · Ctrl+Shift+P 搜索 · Ctrl+K 裁切 · V/C 工具 · ? 快捷键'
+        : S.mode === 'normal'
+          ? 'Ctrl+K 命令 · Ctrl+S 保存 · ? 快捷键'
+          : S.mode === 'avg'
+            ? 'Space 播放 · Ctrl+F 搜索 · Ctrl+Enter 调试 · ? 快捷键'
+            : 'Space 播放 · [ ] 换锚点 · R 重播 · ? 快捷键';
+    }
     $('#undoBtn').disabled = MW.Composer?.active ? !MW.Composer.canUndo : !S.undo.length;
     $('#redoBtn').disabled = MW.Composer?.active ? !MW.Composer.canRedo : !S.redo.length;
     const status = $('#stStatus');
@@ -955,7 +1064,8 @@
     const S = MW.S;
     const btn = $('#playBtn');
     if (btn) btn.innerHTML = `<svg><use href="#i-${S.playing ? 'pause' : 'play'}"/></svg>`;
-    const loop = $('#loopBtn'); if (loop) loop.classList.toggle('active', S.loop);
+    const loop = $('#loopBtn');
+    if (loop) { loop.classList.toggle('active', S.loop); loop.setAttribute('aria-pressed', String(!!S.loop)); }
     const sp = $('#speedChip'); if (sp) sp.textContent = S.speed.toFixed(1) + '×';
     const tot = $('#timeTotal');
     if (tot) tot.textContent = fmtTime(S.tl ? S.tl.totalFrames : 0, S.tl ? S.tl.fps : 30);
@@ -966,15 +1076,20 @@
   function updateSound() {
     const b = $('#soundBtn');
     if (!b) return;
-    b.innerHTML = `<svg><use href="#i-${MW.S.sound ? 'volume' : 'mute'}"/></svg>`;
-    b.classList.toggle('active', MW.S.sound);
-    b.dataset.tip = MW.S.sound ? '静音' : '打开声音';
+    const audible = !!MW.S.sound && (Number(MW.S.volume) || 0) > 0;
+    b.innerHTML = `<svg><use href="#i-${audible ? 'volume' : 'mute'}"/></svg>`;
+    b.classList.toggle('active', audible);
+    b.setAttribute('aria-pressed', String(audible));
+    b.dataset.tip = audible ? `静音（当前 ${Math.round((MW.S.volume || 0) * 100)}%）` : '打开声音';
   }
 
   function toggleView(k) {
     MW.S.view[k] = !MW.S.view[k];
     const map = { grid: ['#gridBtn', '[data-hud="grid"]'], safe: ['#safeBtn', '[data-hud="safe"]'], subtitles: ['#subtitleBtn'] };
-    (map[k] || []).forEach((sel) => { const el = $(sel); if (el) el.classList.toggle('active', MW.S.view[k]); });
+    (map[k] || []).forEach((sel) => {
+      const el = $(sel);
+      if (el) { el.classList.toggle('active', MW.S.view[k]); el.setAttribute('aria-pressed', String(!!MW.S.view[k])); }
+    });
     MW.emit('view');
     // 缩放/视图切换只走统一调度，不碰剧本滚动位置
     scheduleLayout();
@@ -1078,7 +1193,11 @@
     if (prev !== mode && MEMORY_MODES.includes(mode)) restoreModePosition(mode);
     localStorage.setItem('mw.mode', mode);
     document.body.dataset.mode = mode;
-    $$('#modeSwitch button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+    $$('#modeSwitch button').forEach((b) => {
+      const on = b.dataset.mode === mode;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+    });
     const ws = $('#workspace');
     ws.classList.toggle('no-library', false);
     // 专业模式时间轴默认显示层级普通轨道（点击父轨展开）；选「全轨道」时才展开全部。
@@ -1111,7 +1230,11 @@
     if (desiredMode && MODES.includes(desiredMode)) MW.S.mode = desiredMode;
     if (MODES.includes(MW.S.mode)) {
       document.body.dataset.mode = MW.S.mode;
-      $$('#modeSwitch button').forEach((b) => b.classList.toggle('active', b.dataset.mode === MW.S.mode));
+      $$('#modeSwitch button').forEach((b) => {
+        const on = b.dataset.mode === MW.S.mode;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-selected', String(on));
+      });
       if (MW.S.mode === 'pro' || MW.S.mode === 'avg') { MW.S.ui.timelineMode = 'normal'; $$('#tlModeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.tl === 'normal')); }
       if (MW.S.mode === 'pro') reorderCenter('pro');
       if (MW.S.mode === 'avg') reorderCenter('avg');

@@ -48,7 +48,7 @@
     MW.NativeChrome?.closeTransientPopups?.();
     MW.Stage?.hideLinePreview?.();
     const ctxRoot = $('#ctxRoot'); if (ctxRoot) ctxRoot.innerHTML = '';
-    const { title, sub, eyebrow, size = '', body = '', footer = '', mount, onClose } = opts;
+    const { title, sub, eyebrow, size = '', body = '', footer = '', mount, onClose, beforeClose } = opts;
     // 记住弹窗打开前焦点在哪，关掉后回去；弹窗套弹窗时别把「弹窗里的东西」记成去处
     if (!modal.root.contains(document.activeElement)) modal.prevFocus = document.activeElement;
     // 以另一个弹窗替换时，同样释放原弹窗的预览、计时器和监听。
@@ -65,6 +65,7 @@
       <div class="modal-body ${opts.noPad ? 'no-pad' : ''}">${body}</div>
       ${footer ? `<div class="modal-foot">${footer}</div>` : ''}`;
     modal.onClose = onClose || null;
+    modal.beforeClose = beforeClose || null;
     modal.root.classList.add('open');
     modal.root.setAttribute('aria-hidden', 'false');
     if (mount) mount(modal.box);
@@ -78,10 +79,20 @@
     return modal.box;
   }
 
-  function close() {
-    if (!modal.root.classList.contains('open')) return;
+  let closingModal = false;
+  function close(force = false) {
+    if (!modal.root.classList.contains('open') || closingModal) return;
     if (exportingMovie) return MW.toast('出片中，可用「停止出片」取消','warn');
     if (recording) return MW.toast('正在录制，完成后再关闭', 'warn');
+    if (!force && modal.beforeClose) {
+      closingModal = true;
+      Promise.resolve(modal.beforeClose()).then((ok) => {
+        closingModal = false;
+        if (ok !== false) close(true);
+      }).catch(() => { closingModal = false; });
+      return;
+    }
+    modal.beforeClose = null;
     modal.root.classList.remove('open');
     modal.root.setAttribute('aria-hidden', 'true');
     // 焦点回到打开弹窗之前的位置（键盘用户关掉弹窗后不会「不知道自己在哪」）
@@ -759,7 +770,14 @@
     }
     panel.oninput=update;
     const alphaExpEl=$('#movieAlphaExp'); if(alphaExpEl) alphaExpEl.addEventListener('change',update);
-    select.onchange=()=>{if(mode()==='png')start.value=head;else{start.value=0;end.value=total;}update();};
+    select.onchange=()=>{
+      if(mode()==='png')start.value=head;
+      else{
+        const curA=Number(start.value),curB=Number(end.value);
+        if(!Number.isFinite(curA)||curA<0||curA>=total||!Number.isFinite(curB)||curB<=curA||curB>total){start.value=0;end.value=total;}
+      }
+      update();
+    };
     panel.querySelectorAll('[data-span]').forEach(el=>el.onclick=()=>{
       const seg=MW.segAt(head),key=el.dataset.span;
       start.value=key==='all'?0:key==='head'?head:(seg?.stmtStart??seg?.start??head);
@@ -827,7 +845,7 @@
         };
         const showCopy=()=>{
           const copy=$('#copyMovie');copy.hidden=false;
-          copy.onclick=async()=>{try{await navigator.clipboard.writeText(resultPaths.join('\n'));MW.toast('路径已复制');}catch{MW.toast('请在上方选中路径复制','warn');}};
+          copy.onclick=()=>copyText(resultPaths.join('\n')).then(()=>MW.toast('路径已复制')).catch(()=>MW.toast('请在上方选中路径复制','warn'));
         };
         for(let i=0;i<total;i++){
           const ep=episodes[i];
@@ -1053,6 +1071,11 @@
                   document.body.appendChild(a); a.click(); a.remove();
                 }
                 set(100, '完成', '已保存：' + r.path + (r.skipped && r.skipped.length ? `（${r.skipped.length} 个素材缺失已跳过）` : ''));
+                const cp = box.querySelector('#copyMovie');
+                if (cp && r.path) {
+                  cp.hidden = false;
+                  cp.onclick = () => copyText(r.path).then(() => MW.toast('路径已复制')).catch(() => MW.toast('请在上方选中路径复制', 'warn'));
+                }
                 exportDone();
                 const report=r.rehearsal;
                 step.textContent=report?.passed?'离线彩排通过 · 可交给别人':'已打包 · 暂不建议交付';
@@ -1342,15 +1365,15 @@
           const idx = Number(row.dataset.i);
           const snap = MW.S.undo[idx];
           if (!snap) return;
-          MW.S.undo.length = idx;
-          MW.S.doc = snap.doc;
+          const nextDoc = structuredClone(snap.doc);
+          MW.mark('跳回历史前');
+          MW.S.doc = nextDoc;
           MW.S.selection.line = snap.sel || 0;
           MW.S.time = snap.time || 0;
-          MW.S.redo.length = 0;
           MW.S.ui.dirty = true;
           close();
           await MW.compileNow(); MW.emit('doc'); MW.emit('save-state'); MW.autosave();
-          MW.toast('已回到：' + snap.label);
+          MW.toast('已回到：' + snap.label + '（可 Ctrl+Z 撤销）');
         });
       },
     });
@@ -1393,18 +1416,19 @@
     const fmtAiCtx = (n) => n >= 1000000 ? (Math.round(n / 100000) / 10) + 'M' : n >= 1000 ? Math.round(n / 1000) + 'K' : String(n);
     const aiModelOpts = (aiCfg.models || []).map((m) => `<option value="${esc(m.id)}">${esc(m.id)}${m.name ? ' · ' + esc(m.name) : ''}${m.context ? ' · ' + fmtAiCtx(m.context) : ''}${m.vision ? ' · 视觉' : ''}</option>`).join('');
     let unsubSkin = null;     // 订阅「皮肤被别处切换」的通知，弹窗关掉时取消
+    let flushAiSave = null;
     open({
       title: '设置', eyebrow: 'Preferences', size: 'wide', noPad: true,
-      onClose() { if (unsubSkin) { unsubSkin(); unsubSkin = null; } },
+      onClose() { if (flushAiSave) { flushAiSave(); flushAiSave = null; } if (unsubSkin) { unsubSkin(); unsubSkin = null; } },
       body: `<div style="display:flex;min-height:420px">
-        <div class="settings-nav">
-          <button class="active" data-pane="general"><svg><use href="#i-settings"/></svg>通用</button>
-          <button data-pane="appearance"><svg><use href="#i-eye"/></svg>外观</button>
-          <button data-pane="play"><svg><use href="#i-play"/></svg>播放</button>
-          <button data-pane="replay"><svg><use href="#i-sparkle"/></svg>回声偏好</button>
-          <button data-pane="ai"><svg><use href="#i-sparkle"/></svg>AI 接口</button>
-          <button data-pane="engine"><svg><use href="#i-terminal"/></svg>内核</button>
-          <button data-pane="about"><svg><use href="#i-help"/></svg>关于</button>
+        <div class="settings-nav" role="tablist" aria-orientation="vertical" aria-label="设置分类">
+          <button class="active" role="tab" aria-selected="true" data-pane="general"><svg><use href="#i-settings"/></svg>通用</button>
+          <button role="tab" aria-selected="false" data-pane="appearance"><svg><use href="#i-eye"/></svg>外观</button>
+          <button role="tab" aria-selected="false" data-pane="play"><svg><use href="#i-play"/></svg>播放</button>
+          <button role="tab" aria-selected="false" data-pane="replay"><svg><use href="#i-sparkle"/></svg>回声偏好</button>
+          <button role="tab" aria-selected="false" data-pane="ai"><svg><use href="#i-sparkle"/></svg>AI 接口</button>
+          <button role="tab" aria-selected="false" data-pane="engine"><svg><use href="#i-terminal"/></svg>内核</button>
+          <button role="tab" aria-selected="false" data-pane="about"><svg><use href="#i-help"/></svg>关于</button>
         </div>
         <div class="settings-panes">
           <div class="settings-pane active" data-pane="general">
@@ -1514,21 +1538,47 @@
         const reading=box.querySelectorAll('[data-reading]');
         reading.forEach(el=>el.onchange=()=>{MW.pref(el.dataset.reading,el.value);applyReading();});
         box.querySelector('#readingReset').onclick=()=>{reading.forEach(el=>{el.selectedIndex=0;localStorage.removeItem('mw.'+el.dataset.reading);});applyReading();};
-        box.querySelectorAll('.settings-nav button').forEach((b) => b.onclick = () => {
-          box.querySelector('.settings-panes').scrollTop=0;
-          box.querySelectorAll('.settings-nav button').forEach((x) => x.classList.toggle('active', x === b));
+        const navBtns = Array.from(box.querySelectorAll('.settings-nav button'));
+        const activateNav = (b) => {
+          box.querySelector('.settings-panes').scrollTop = 0;
+          navBtns.forEach((x) => {
+            const on = x === b;
+            x.classList.toggle('active', on);
+            x.setAttribute('aria-selected', String(on));
+          });
           box.querySelectorAll('.settings-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === b.dataset.pane));
+        };
+        navBtns.forEach((b, idx) => {
+          b.onclick = () => activateNav(b);
+          b.onkeydown = (e) => {
+            if (e.key === 'ArrowDown') { e.preventDefault(); const n = navBtns[(idx + 1) % navBtns.length]; n.focus(); activateNav(n); }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); const n = navBtns[(idx - 1 + navBtns.length) % navBtns.length]; n.focus(); activateNav(n); }
+          };
         });
         box.querySelectorAll('[data-set]').forEach((t) => t.onclick = () => {
           const k = t.dataset.set;
           if (k === 'autosave') { const off = localStorage.getItem('mw.autosave') === 'off'; MW.pref('autosave', off ? 'on' : 'off'); t.classList.toggle('on', off); }
-          else if (k === 'loop') { MW.S.loop = !MW.S.loop; MW.pref('loop', MW.S.loop ? '1' : '0'); t.classList.toggle('on', MW.S.loop); }
+          else if (k === 'loop') {
+            MW.S.loop = !MW.S.loop; MW.pref('loop', MW.S.loop ? '1' : '0'); t.classList.toggle('on', MW.S.loop);
+            const lb = $('#loopBtn'); if (lb) { lb.classList.toggle('active', MW.S.loop); lb.setAttribute('aria-pressed', String(MW.S.loop)); }
+          }
           else if (k === 'tts') { MW.S.tts = !MW.S.tts; MW.pref('tts', MW.S.tts ? '1' : '0'); t.classList.toggle('on', MW.S.tts); if (!MW.S.tts && MW.StageSound) MW.StageSound.cancelSpeak(); MW.toast(MW.S.tts ? (MW.Sound.scriptSkipsSpeech() ? '已开启全局朗读，本集仍不自动朗读' : '已开启对白朗读') : '已关闭对白朗读'); }
-          else if (k === 'subtitles') { MW.S.view.subtitles = !MW.S.view.subtitles; t.classList.toggle('on', MW.S.view.subtitles); MW.emit('view'); }
-          else if (k === 'snap') { MW.S.ui.snap = !MW.S.ui.snap; MW.pref('snap', MW.S.ui.snap ? 'on' : 'off'); t.classList.toggle('on', MW.S.ui.snap); }
+          else if (k === 'subtitles') {
+            MW.S.view.subtitles = !MW.S.view.subtitles; t.classList.toggle('on', MW.S.view.subtitles); MW.emit('view');
+            const sb = $('#subtitleBtn'); if (sb) { sb.classList.toggle('active', MW.S.view.subtitles); sb.setAttribute('aria-pressed', String(MW.S.view.subtitles)); }
+          }
+          else if (k === 'snap') {
+            MW.S.ui.snap = !MW.S.ui.snap; MW.pref('snap', MW.S.ui.snap ? 'on' : 'off'); t.classList.toggle('on', MW.S.ui.snap);
+            const sn = $('#snapBtn'); if (sn) { sn.classList.toggle('active', MW.S.ui.snap); sn.setAttribute('aria-pressed', String(MW.S.ui.snap)); }
+            MW.emit('snap');
+            MW.Timeline?.toolRail?.sync?.();
+          }
         });
         box.querySelectorAll('[data-open-preview]').forEach((btn) => {
           btn.onclick = () => {
+            if (MW.native?.isNative?.()) {
+              return MW.toast('桌面端暂不支持打开独立预览新窗口，请在浏览器模式查看 UI 样式预览', 'warn', 3600);
+            }
             const st = window.MW.Skin ? MW.Skin.state() : { skin: 'echo', theme: 'light' };
             const u = `${location.pathname}?gallery=1&skin=${encodeURIComponent(st.skin)}&theme=${encodeURIComponent(st.theme)}`;
             window.open(u, '_blank', 'noopener');
@@ -1543,6 +1593,8 @@
           MW.S.volume = Number(e.target.value);
           MW.Sound.setVolume(MW.S.volume);
           MW.pref('volume', MW.S.volume);
+          const vs = $('#volSlider');
+          if (vs) { vs.value = String(MW.S.volume); vs.dispatchEvent(new Event('input', { bubbles: false })); }
         };
         box.querySelector('#setName').onchange = (e) => {
           MW.S.doc.meta.name = e.target.value || '未命名工程';
@@ -1612,9 +1664,16 @@
           aiEnabled.onclick = aiToggle;
           aiEnabled.onkeydown = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); aiToggle(); } };
         }
+        let aiSaveTimer = null;
+        flushAiSave = () => { if (aiSaveTimer) { clearTimeout(aiSaveTimer); aiSaveTimer = null; } aiSave(); };
         ['#aiBase', '#aiModel', '#aiKey', '#aiFormat'].forEach((sel) => {
           const el = box.querySelector(sel);
-          if (el) el.onchange = aiSave;
+          if (!el) return;
+          el.onchange = aiSave;
+          el.addEventListener('input', () => {
+            clearTimeout(aiSaveTimer);
+            aiSaveTimer = setTimeout(aiSave, 300);
+          });
         });
         const aiKey = box.querySelector('#aiKey');
         const aiKeyEye = box.querySelector('#aiKeyEye');
@@ -1751,22 +1810,64 @@
 
   /* ---------------- 媒体 / 角色表 ---------------- */
   function openMedia() {
+    const initial = String(MW.S.doc.media || '');
+    let saved = false, taRef = null;
+    const doSave = async () => {
+      if (!taRef) return;
+      saved = true;
+      MW.mark('改媒体定义');
+      MW.S.doc.media = taRef.value;
+      MW.S.ui.dirty = true;
+      close(true);
+      await MW.compileNow();
+      MW.toast('媒体定义已更新');
+    };
     open({
       title: '媒体定义', eyebrow: 'MediaDef', size: 'wide',
-      sub: '回声工坊的 MediaDef 格式。改完点保存会重新编译。',
-      body: `<textarea class="textarea mono dlg-doc-textarea" id="mediaText" spellcheck="false">${esc(MW.S.doc.media)}</textarea>`,
+      sub: '回声工坊的 MediaDef 格式。改完点保存（或 Ctrl+S）会重新编译。',
+      body: `<textarea class="textarea mono dlg-doc-textarea" id="mediaText" spellcheck="false">${esc(initial)}</textarea>`,
       footer: `<span class="tiny">${(MW.S.summary && Object.keys(MW.S.summary.mediaAssets || {}).length) || 0} 个资源</span><div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="mediaSave">保存并编译</button></div>`,
-      mount(box) { box.querySelector('#mediaSave').onclick = async () => { MW.mark('改媒体定义'); MW.S.doc.media = box.querySelector('#mediaText').value; MW.S.ui.dirty = true; close(); await MW.compileNow(); MW.toast('媒体定义已更新'); }; },
+      beforeClose: () => (!saved && taRef && taRef.value !== initial)
+        ? MW.native.confirm('媒体定义有未保存修改，确定放弃并关闭吗？', '放弃修改')
+        : true,
+      mount(box) {
+        taRef = box.querySelector('#mediaText');
+        box.querySelector('#mediaSave').onclick = doSave;
+        taRef.addEventListener('keydown', (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); doSave(); }
+        });
+      },
     });
   }
 
   function openChars() {
+    const initial = String(MW.S.doc.chars || '');
+    let saved = false, taRef = null;
+    const doSave = async () => {
+      if (!taRef) return;
+      saved = true;
+      MW.mark('改角色表');
+      MW.S.doc.chars = taRef.value;
+      MW.S.ui.dirty = true;
+      close(true);
+      await MW.compileNow();
+      MW.toast('角色表已更新');
+    };
     open({
       title: '角色表', eyebrow: 'CharTable', size: 'wide',
-      sub: 'Tab 分隔。列可自定义；Animation / Bubble 填媒体名。',
-      body: `<textarea class="textarea mono dlg-doc-textarea" id="charsText" spellcheck="false">${esc(MW.S.doc.chars)}</textarea>`,
+      sub: 'Tab 分隔。列可自定义；Animation / Bubble 填媒体名（Ctrl+S 直接保存）。',
+      body: `<textarea class="textarea mono dlg-doc-textarea" id="charsText" spellcheck="false">${esc(initial)}</textarea>`,
       footer: `<span class="tiny">SpeechRate 为 0 时使用全局语速</span><div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="charsSave">保存并编译</button></div>`,
-      mount(box) { box.querySelector('#charsSave').onclick = async () => { MW.mark('改角色表'); MW.S.doc.chars = box.querySelector('#charsText').value; MW.S.ui.dirty = true; close(); await MW.compileNow(); MW.toast('角色表已更新'); }; },
+      beforeClose: () => (!saved && taRef && taRef.value !== initial)
+        ? MW.native.confirm('角色表有未保存修改，确定放弃并关闭吗？', '放弃修改')
+        : true,
+      mount(box) {
+        taRef = box.querySelector('#charsText');
+        box.querySelector('#charsSave').onclick = doSave;
+        taRef.addEventListener('keydown', (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); doSave(); }
+        });
+      },
     });
   }
 
@@ -1832,27 +1933,56 @@
   }
 
   /* ---------------- AI ---------------- */
+  if (MW.on) MW.on('project', () => { aiHistory = []; });
   function openAI() {
     if (!aiHistory.length) aiHistory = [{ role: 'bot', text: '我是摸工坊的助手。可以直接帮你润色台词、续写剧情、加天气/镜头/眨眼、补音效、修复报错或检查问题。\n\n所有改动会先给你看 Diff 补丁，点「应用」才写入（随时 Ctrl+Z 撤销）。也可点右上角「MCP 工具」接入外部 AI。' }];
     open({
       title: 'AI 助手', eyebrow: 'AI & MCP', size: 'wide', noPad: true,
       body: `<div class="ai-wrap">
         <div class="ai-top"><div class="ai-orb"><svg><use href="#i-sparkle"/></svg></div><div><div class="who">摸工坊 · 编剧助理</div><div class="st">${window.MWAIRemote && MWAIRemote.enabled() ? '在线模型 · ' + esc(MWAIRemote.get().model) : '离线规则模式 · 通过 /api/assistant'}</div></div>
-          <button class="btn small ghost" data-ai-mcp style="margin-left:auto" title="打开 MCP 工具台，供外部 AI 或本地调试调用">MCP 工具</button>
+          <button class="btn small ghost" data-ai-clear style="margin-left:auto" title="清空当前对话记录">清空</button>
+          <button class="btn small ghost" data-ai-mcp title="打开 MCP 工具台，供外部 AI 或本地调试调用">MCP 工具</button>
           <button class="btn small ghost" data-ai-setup>接口</button>
           <span class="badge soft">可撤销</span></div>
         <div class="ai-chat" id="aiChat">${renderAIMessages()}</div>
         <div class="ai-sugg">${['润色选中句', '续写 3 句对白', '这里加暴雨', '镜头推近', '修复当前报错', '检查有没有问题'].map((s) => `<button data-ask="${s}">${s}</button>`).join('')}</div>
-        <div class="ai-input"><input class="input" id="aiInput" placeholder="直接说你想写什么、改哪句或加什么演出…" autocomplete="off"><button class="send" id="aiSend"><svg><use href="#i-send"/></svg></button></div>
+        <div class="ai-input"><input class="input" id="aiInput" placeholder="直接说你想写什么、改哪句或加什么演出…" autocomplete="off"><button class="send" id="aiSend" aria-label="发送"><svg><use href="#i-send"/></svg></button></div>
       </div>`,
       mount(box) {
         const chat = box.querySelector('#aiChat');
+        const sendBtn = box.querySelector('#aiSend');
+        const inputEl = box.querySelector('#aiInput');
+        const suggBtns = Array.from(box.querySelectorAll('[data-ask]'));
+        let sending = false;
+        const setBusy = (on) => {
+          sending = on;
+          if (sendBtn) sendBtn.disabled = on;
+          suggBtns.forEach((b) => { b.disabled = on; });
+        };
         const scroll = () => { chat.scrollTop = chat.scrollHeight; };
         scroll();
+        // 事件委托处理 [data-apply]，避免出错或重绘后应用按钮失效
+        chat.addEventListener('click', async (ev) => {
+          const b = ev.target.closest('[data-apply]');
+          if (!b) return;
+          const m = aiHistory[Number(b.dataset.apply)];
+          if (!m || !m.patch) return;
+          if (m.patch.docRef && (m.patch.docRef !== MW.S.doc || m.patch.baseRgl !== MW.S.doc?.rgl)) {
+            const ok = await MW.native.confirm('当前剧本自该补丁生成后已发生变化，仍要用此补丁覆盖吗？', '补丁已过期');
+            if (!ok) return;
+          }
+          close();
+          await applyRgl(m.patch.rgl, 'AI 修改');
+          MW.toast('AI 的修改已应用');
+        });
         const send = async (text) => {
-          text = (text || box.querySelector('#aiInput').value).trim();
+          if (sending) return;
+          text = (text || inputEl.value).trim();
           if (!text) return;
-          box.querySelector('#aiInput').value = '';
+          const docRef = MW.S.doc;
+          const baseRgl = docRef?.rgl;
+          inputEl.value = '';
+          setBusy(true);
           aiHistory.push({ role: 'user', text });
           chat.innerHTML = renderAIMessages();
           chat.insertAdjacentHTML('beforeend', `<div class="msg bot" id="aiTyping"><div class="avatar">AI</div><div class="bubble"><span class="typing"><i></i><i></i><i></i></span></div></div>`);
@@ -1861,50 +1991,48 @@
             let r;
             if (window.MWAIRemote && MWAIRemote.enabled()) {
               try {
-                const rr = await MWAIRemote.chat(text, MW.S.doc, MW.S.selection.line);
-                const newRgl = MWAIRemote.applyEditsToRgl(MW.S.doc.rgl, rr.edits, MW.S.selection.line);
-                const diffText = MWAIRemote.formatEditsDiff ? MWAIRemote.formatEditsDiff(MW.S.doc.rgl, rr.edits, MW.S.selection.line) : '';
+                const rr = await MWAIRemote.chat(text, docRef, MW.S.selection.line);
+                const newRgl = MWAIRemote.applyEditsToRgl(baseRgl, rr.edits, MW.S.selection.line);
+                const diffText = MWAIRemote.formatEditsDiff ? MWAIRemote.formatEditsDiff(baseRgl, rr.edits, MW.S.selection.line) : '';
                 r = {
                   reply: rr.reply,
-                  patch: (rr.edits && rr.edits.length) ? { rgl: newRgl, diff: diffText, editCount: rr.edits.length } : null,
+                  patch: (rr.edits && rr.edits.length) ? { rgl: newRgl, diff: diffText, editCount: rr.edits.length, docRef, baseRgl } : null,
                   actions: ['在线模型 ' + rr.model, (rr.edits && rr.edits.length) ? `${rr.edits.length} 处改动` : '无改动'],
                 };
               } catch (eRemote) {
                 const reason = String((eRemote && eRemote.message) || eRemote || '未知错误');
-                r = await MW.api.assistant(text, MW.S.doc, MW.S.selection.line);
+                r = await MW.api.assistant(text, docRef, MW.S.selection.line);
                 r.reply = `（在线模型失败：${reason}，以下为本地规则回复）\n\n` + (r.reply || '');
                 r.actions = (r.actions || []).concat(['在线模型失败：' + reason]);
+                if (r.patch) { r.patch.docRef = docRef; r.patch.baseRgl = baseRgl; }
               }
             } else {
-              r = await MW.api.assistant(text, MW.S.doc, MW.S.selection.line);
+              r = await MW.api.assistant(text, docRef, MW.S.selection.line);
+              if (r.patch) { r.patch.docRef = docRef; r.patch.baseRgl = baseRgl; }
             }
+            if (MW.S.doc !== docRef) return;
             aiHistory.push({ role: 'bot', text: r.reply, patch: r.patch, actions: r.actions });
             chat.innerHTML = renderAIMessages();
             scroll();
-            chat.querySelectorAll('[data-apply]').forEach((b) => b.onclick = async () => {
-              const idx = Number(b.dataset.apply);
-              const m = aiHistory[idx];
-              if (!m || !m.patch) return;
-              close();
-              await applyRgl(m.patch.rgl, 'AI 修改');
-              MW.toast('AI 的修改已应用');
-            });
           } catch (e) {
             aiHistory.push({ role: 'bot', text: '失败了：' + e.message });
             chat.innerHTML = renderAIMessages(); scroll();
+          } finally {
+            setBusy(false);
           }
         };
-        box.querySelector('#aiSend').onclick = () => send();
-        box.querySelector('#aiInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') send(); });
-        box.querySelectorAll('[data-ask]').forEach((b) => b.onclick = () => send(b.dataset.ask));
+        sendBtn.onclick = () => send();
+        inputEl.addEventListener('keydown', (e) => { if (!e.isComposing && e.keyCode !== 229 && e.key === 'Enter') send(); });
+        suggBtns.forEach((b) => b.onclick = () => send(b.dataset.ask));
+        const clrBtn = box.querySelector('[data-ai-clear]');
+        if (clrBtn) clrBtn.onclick = () => {
+          aiHistory = [{ role: 'bot', text: '已清空对话。你可以继续让我润色、续写、加演出或检查问题。' }];
+          chat.innerHTML = renderAIMessages();
+        };
         const mcpBtn = box.querySelector('[data-ai-mcp]');
         if (mcpBtn) mcpBtn.onclick = () => { close(); openMCP(); };
         const setup = box.querySelector('[data-ai-setup]');
         if (setup) setup.onclick = () => { close(); openSettings('ai'); };
-        chat.querySelectorAll('[data-apply]').forEach((b) => b.onclick = async () => {
-          const m = aiHistory[Number(b.dataset.apply)];
-          if (m && m.patch) { close(); await applyRgl(m.patch.rgl, 'AI 修改'); MW.toast('已应用'); }
-        });
       },
     });
   }
@@ -1974,7 +2102,7 @@
         };
         box.querySelector('#mcpCopy').onclick = () => {
           const cfg = JSON.stringify({ mcpServers: { moworkshop: { command: 'moworkshop', args: ['mcp', '--url', location.origin || 'http://127.0.0.1:8787'] } } }, null, 2);
-          navigator.clipboard.writeText(cfg).then(() => MW.toast('MCP 配置已复制')).catch(() => {});
+          copyText(cfg).then(() => MW.toast('MCP 配置已复制')).catch(() => MW.toast('复制失败，请手动复制', 'warn'));
         };
       },
     });
@@ -2315,25 +2443,35 @@
       { n: '切换普通模式', g: '视图', i: 'bubble', run: () => MW.setMode('normal') },
       { n: '切换专业模式', g: '视图', i: 'layers', run: () => MW.setMode('pro') },
       { n: '切换 AVG 模式', g: '视图', i: 'code', run: () => MW.setMode('avg') },
+      { n: '切换演出台', g: '视图', i: 'wand', run: () => MW.setMode('stage') },
       { n: '设置', g: '应用', i: 'settings', run: openSettings },
       { n: '运行日志 / 导出日志', g: '帮助', i: 'help', run: openConsole },
       { n: '快捷键', g: '帮助', i: 'help', run: openShortcuts },
     ];
     const root = $('#cmdkRoot');
-    root.innerHTML = `<div class="cmdk"><div class="cmdk-box">
-      <div class="cmdk-input"><svg><use href="#i-search"/></svg><input placeholder="输入命令，或直接搜索动作…" id="cmdkInput"></div>
-      <div class="cmdk-list" id="cmdkList"></div>
+    const prevFocus = document.activeElement;
+    root.innerHTML = `<div class="cmdk" data-modal-overlay="1"><div class="cmdk-box">
+      <div class="cmdk-input"><svg><use href="#i-search"/></svg><input placeholder="输入命令，或直接搜索动作…" id="cmdkInput" aria-label="命令面板"></div>
+      <div class="cmdk-list" id="cmdkList" role="listbox"></div>
       <div class="cmdk-foot"><span><span class="kbd">↑↓</span> 选择</span><span><span class="kbd">Enter</span> 执行</span><span><span class="kbd">Esc</span> 关闭</span></div>
     </div></div>`;
     const input = root.querySelector('#cmdkInput'), list = root.querySelector('#cmdkList');
     let sel = 0, filtered = actions;
     const draw = () => {
-      list.innerHTML = filtered.map((a, i) => `<div class="cmdk-item ${i === sel ? 'active' : ''}" data-i="${i}"><svg><use href="#i-${a.i}"/></svg>${esc(a.n)}<span class="grp">${a.g}</span></div>`).join('') || '<div class="empty">没有匹配</div>';
+      list.innerHTML = filtered.map((a, i) => `<div class="cmdk-item ${i === sel ? 'active' : ''}" role="option" aria-selected="${i === sel}" data-i="${i}"><svg><use href="#i-${a.i}"/></svg>${esc(a.n)}<span class="grp">${a.g}</span></div>`).join('') || '<div class="empty">没有匹配</div>';
       list.querySelectorAll('[data-i]').forEach((el) => el.onclick = () => { execute(Number(el.dataset.i)); });
+      list.querySelector('.cmdk-item.active')?.scrollIntoView({ block: 'nearest' });
     };
     const execute = (i) => { const a = filtered[i]; cleanup(); if (a) a.run(); };
-    const cleanup = () => { root.innerHTML = ''; document.removeEventListener('keydown', key); };
+    const cleanup = () => {
+      root.innerHTML = '';
+      document.removeEventListener('keydown', key);
+      if (prevFocus && prevFocus !== document.body && document.contains(prevFocus) && prevFocus.getClientRects?.().length) {
+        try { prevFocus.focus({ preventScroll: true }); } catch (_) {}
+      }
+    };
     const key = (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
       // 命令面板是个「只有输入框」的浮层：Tab 留在输入框里，不跑到被它盖住的界面上
       if (e.key === 'Tab') { e.preventDefault(); }
       else if (e.key === 'Escape') { e.preventDefault(); cleanup(); }
@@ -2341,6 +2479,7 @@
       else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, sel - 1); draw(); }
       else if (e.key === 'Enter') { e.preventDefault(); execute(sel); }
     };
+    root.querySelector('.cmdk')?.addEventListener('mousedown', (e) => { if (e.target.classList.contains('cmdk')) cleanup(); });
     input.oninput = () => { const q = input.value.toLowerCase(); filtered = actions.filter((a) => (a.n + a.g).toLowerCase().includes(q)); sel = 0; draw(); };
     document.addEventListener('keydown', key);
     input.focus(); draw();
