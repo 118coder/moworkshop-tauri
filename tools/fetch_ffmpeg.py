@@ -20,7 +20,10 @@ import tempfile
 import urllib.request
 import zipfile
 
-URL = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
+# 固定 FFmpeg 7.1.1：其 NVENC SDK 12.2 兼容常见 RTX 驱动（如 55x–57x）并向后兼容 610+ 新驱动；
+# 避免滚动版 FFmpeg 9.x（要求 NVENC API 13.1 / 驱动 610+）导致显卡用户误判硬件不可用。
+URL = 'https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-essentials_build.zip'
+FALLBACK_URL = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
 FILES = ('ffmpeg.exe', 'ffprobe.exe')
 LICENSE_NAME = 'FFMPEG-LICENSE.txt'
 LICENSE_CANDIDATES = ('license', 'license.txt', 'copying', 'copying.txt')
@@ -143,7 +146,7 @@ def verify_tool(exe):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--dest', type=Path, default=Path('src-tauri/resources'))
-    ap.add_argument('--url', default=URL)
+    ap.add_argument('--url', default=None, help='自定义 FFmpeg zip 下载地址（默认使用 7.1.1，失败回退 release）')
     ap.add_argument('--from-dir', type=Path, help='不下载，直接从本机 FFmpeg bin 目录复制')
     ap.add_argument('--keep-zip', type=Path, help='把下载的官方 zip 另存到此路径')
     ap.add_argument('--no-verify', action='store_true')
@@ -154,7 +157,14 @@ def main():
     else:
         with tempfile.TemporaryDirectory(prefix='mw-ffmpeg-') as tmp:
             zpath = Path(tmp) / 'ffmpeg-essentials.zip'
-            download(args.url, zpath)
+            if args.url:
+                download(args.url, zpath)
+            else:
+                try:
+                    download(URL, zpath)
+                except Exception as exc:
+                    log(f'主源下载失败（{exc}），尝试回退：{FALLBACK_URL}')
+                    download(FALLBACK_URL, zpath)
             if args.keep_zip:
                 shutil.copy2(zpath, args.keep_zip)
             extracted = extract_archive(zpath, dest)

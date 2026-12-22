@@ -47,29 +47,44 @@ def check_window(app, temp):
     exe = temp/'摸工坊.exe'
     shutil.copy2(app, exe)
     shutil.copytree(ROOT/'frontend', temp/'frontend')
-    cmd = [exe, '--self-check']
+    cmd1 = [exe, '--self-check']
+    check2 = temp/'window-check-2.txt'
+    cmd2 = [exe, '--self-check', '--self-check-out', check2]
     flags = dict(cwd=temp, creationflags=subprocess.CREATE_NO_WINDOW)
-    with subprocess.Popen(cmd, **flags) as p:
+    p2 = None
+    with subprocess.Popen(cmd1, **flags) as p:
         try:
-            for _ in range(60):
+            for _ in range(80):
                 time.sleep(.10)
                 if p.poll() is not None:
                     break
                 with socket.socket() as s:
                     if not s.connect_ex(('127.0.0.1', 18786)):
-                        subprocess.run(cmd, **flags, timeout=18, check=True)
-                        print('第二实例已退出。')
+                        # 验证多开：首个实例仍在运行时拉起第二个独立实例，应分配不同端口并独立就绪。
+                        p2 = subprocess.Popen(cmd2, **flags)
                         break
             if p.wait(timeout=45):
-                raise RuntimeError('桌面程序异常退出')
+                raise RuntimeError('首个桌面实例异常退出')
+            if p2 is not None and p2.wait(timeout=45):
+                raise RuntimeError('第二个桌面实例异常退出')
         finally:
-            if p.poll() is None:
-                p.terminate()
-                p.wait(timeout=10)
+            for proc in (p2, p):
+                if proc is not None and proc.poll() is None:
+                    proc.terminate()
+                    proc.wait(timeout=10)
     report = (temp/'window-check.txt').read_text('utf-8')
     if not report.startswith('MW_UI_READY | windows=1 | port='):
         raise RuntimeError('单窗自检失败：' + report)
-    print(report)
+    if not check2.is_file():
+        raise RuntimeError('多开自检失败：第二实例未写出 window-check-2.txt')
+    report2 = check2.read_text('utf-8')
+    if not report2.startswith('MW_UI_READY | windows=1 | port='):
+        raise RuntimeError('多开第二实例自检失败：' + report2)
+    port1 = report.split('port=')[-1].strip()
+    port2 = report2.split('port=')[-1].strip()
+    if port1 == port2:
+        raise RuntimeError(f'多开端口未隔离：{port1} == {port2}')
+    print(f'多开自检通过：实例1={report} | 实例2={report2}')
 
 
 def copy_bundled_ffmpeg(dest, source, required=False):

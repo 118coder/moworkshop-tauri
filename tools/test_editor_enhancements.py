@@ -139,7 +139,7 @@ def movie_layer_dialog(page):
     opts2 = page.locator('#movieVkPreset option').all_inner_texts()
     assert any('10bit' in t for t in opts2) and any('动漫' in t for t in opts2), opts2
     page.locator('#movieAlphaExp').check()
-    assert not page.locator('#movieRendererRow').is_visible(), 'Alpha 蒙版导出保持原生算法，隐藏 Voukoder 选项'
+    assert page.locator('#movieRendererRow').is_visible() and page.locator('#movieVkCodec').is_visible() and page.locator('#movieVkPreset').is_visible(), 'Alpha 蒙版导出支持保留 Voukoder 渲染选项'
     page.locator('#movieAlphaExp').uncheck()
     assert page.locator('#movieRendererRow').is_visible()
     page.select_option('#movieRenderer', 'echo')

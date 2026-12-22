@@ -14,11 +14,21 @@ pub(crate) fn route_get(raw_path: &str, app: &App) -> (u16, &'static str, Vec<u8
     }
     if path == "/api/ffmpeg" {
         let found = krender::find_ffmpeg();
-        return json_ok(json!({
+        let probe = query.split('&').any(|p| p == "probe=1" || p == "probe=true");
+        let gpu = if probe {
+            found.as_deref().map(movie::probe_gpu_summary)
+        } else {
+            None
+        };
+        let mut payload = json!({
             "ok": true,
             "available": found.is_some(),
             "path": found.map(|p| p.to_string_lossy().to_string()).unwrap_or_default()
-        }));
+        });
+        if let Some(info) = gpu {
+            payload["gpu"] = info;
+        }
+        return json_ok(payload);
     }
     if path == "/api/media" {
         // 回声工坊风格素材编辑器用：返回全部媒体对象（含类型与参数）
