@@ -2043,8 +2043,9 @@
         let tl = compile(&p, &mut Diagnostics::default());
         let anchor = tl.segments.iter().find(|s| s.line == 1).unwrap();
         let dialog = tl.segments.iter().find(|s| s.line == 2 && s.frames > 0).unwrap();
-        // 保留 1 帧 UI 锚点：锚点段显示放置后的常驻状态，但不承载转场。
-        assert_eq!(anchor.frames, 1);
+        // 放置行本身 0 帧：不额外占帧，后续定时画面从同一帧开始并承接常驻状态。
+        assert_eq!(anchor.frames, 0);
+        assert_eq!(dialog.start, anchor.start);
         assert!(anchor.scene.sprites.iter().any(|s| s.persistent && s.name == "An"));
         assert!(anchor.placement_am.is_empty());
         assert_eq!(anchor.transition.frames, 0);
@@ -2076,6 +2077,8 @@
         let tl = compile(&pb, &mut Diagnostics::default());
         let anchor = tl.segments.iter().find(|s| s.line == 1).unwrap();
         let dialog = tl.segments.iter().find(|s| s.line == 2 && s.frames > 0).unwrap();
+        assert_eq!(anchor.frames, 0);
+        assert_eq!(dialog.start, anchor.start);
         assert!(anchor.placement_bb.is_empty());
         assert_eq!(dialog.placement_bb.len(), 1);
         let pt = &dialog.placement_bb[0];
@@ -2125,6 +2128,116 @@
         assert_eq!(dialog.placement_am.len(), 1);
         assert_eq!(dialog.placement_am[0].target, "An2");
         assert_eq!(dialog.placement_am[0].transition.method, "cross");
+    }
+
+    #[test]
+    fn bubble_placement_does_not_insert_anchor_frame_before_dialog() {
+        // 复现「切背景 + 放置气泡后，第 1 帧只有背景和地点框、没有对话框」的闪烁：
+        // 放置行必须 0 帧，后续对白从同一帧开始，且同帧同时带常驻地点框与对话框。
+        let mut p = project_of(
+            "<background>:神宫
+             <bubble>:地点(\"\",\"上午·北海庭院\")
+             [柳在宽]:在将要出庭院的门下……",
+        );
+        p.media = crate::media::parse_media_def(
+            "神宫 = Background(filepath='@/bg.png',pos=(0,0))
+             正文 = Text(fontsize=30,line_limit=20)
+             地点 = Bubble(filepath='@/loc.png',Main_Text=正文,pos=(1557,44),mt_pos=(68,4))
+             对白 = Bubble(filepath='@/dlg.png',Main_Text=正文,pos=(203,682),mt_pos=(115,102))",
+        )
+        .unwrap();
+        p.characters.rows[0]
+            .fields
+            .insert("Bubble".into(), "对白".into());
+
+        let mut diag = Diagnostics::default();
+        let tl = compile(&p, &mut diag);
+        assert!(diag.errors.is_empty(), "{:?}", diag.errors);
+        let bg = stmt(&tl, 1);
+        let place = stmt(&tl, 2);
+        let dialog = stmt(&tl, 3);
+        assert_eq!((bg.frames, place.frames), (0, 0));
+        assert_eq!(bg.start, 0);
+        assert_eq!(place.start, 0);
+        assert_eq!(dialog.start, 0, "对白应与放置行同帧开始，不能多等 1 帧");
+        assert_eq!(tl.total_frames, dialog.frames);
+        assert!(tl
+            .segments
+            .iter()
+            .filter(|s| s.line == 2)
+            .all(|s| s.frames == 0));
+
+        let first = tl.segment_at(0).unwrap();
+        assert_eq!(first.line, 3);
+        assert_eq!(first.kind, "dialog");
+        assert_eq!(
+            first.dialogue.as_ref().map(|d| d.text.as_str()),
+            Some("在将要出庭院的门下……")
+        );
+        assert!(first
+            .scene
+            .bubbles
+            .iter()
+            .any(|b| b.persistent && b.text == "上午·北海庭院"));
+        assert!(first
+            .scene
+            .bubbles
+            .iter()
+            .any(|b| !b.persistent && b.text == "在将要出庭院的门下……"));
+    }
+
+    #[test]
+    fn trailing_placement_keeps_preview_anchor_only_at_end() {
+        // 被后续台词接住的放置行 0 帧；末尾没有后续画面的放置行保留 1 帧预览锚点。
+        let mut p = project_of(
+            "<bubble>:地点(\"\",\"夜\")
+             [柳在宽]:第一句
+             <bubble>:NA",
+        );
+        p.media = crate::media::parse_media_def(
+            "正文 = Text(fontsize=30,line_limit=20)
+             地点 = Bubble(filepath='@/loc.png',Main_Text=正文,pos=(0,0))",
+        )
+        .unwrap();
+        let tl = compile(&p, &mut Diagnostics::default());
+        let place_head = stmt(&tl, 1);
+        let dialog = stmt(&tl, 2);
+        let place_tail = stmt(&tl, 3);
+        assert_eq!(place_head.frames, 0);
+        assert_eq!(dialog.start, 0, "开头放置行不能拖后第一句");
+        assert_eq!(place_tail.frames, 1);
+        assert_eq!(place_tail.start, dialog.end);
+        assert_eq!(tl.total_frames, dialog.end + 1);
+        let tail = tl.segment_at(place_tail.start).unwrap();
+        assert_eq!(tail.line, 3);
+        assert!(tail.scene.bubbles.is_empty(), "末尾 <bubble>:NA 仍可在预览中看到清空结果");
+    }
+
+    #[test]
+    fn chat_window_only_script_keeps_selectable_anchor_frames() {
+        // 只有聊天窗放置、没有任何台词的剧本仍要有可定位的画面（无头 frame 接口依赖）。
+        let p = chat_project(
+            "<bubble>:左窗(\"甲#主持\",\"第一句\")
+             <bubble>:左窗(\"乙#乙角色\",\"第二句\")",
+        );
+        let tl = compile(&p, &mut Diagnostics::default());
+        assert_eq!(tl.total_frames, 2);
+        let first = tl.segment_at(0).unwrap();
+        assert_eq!(first.line, 1);
+        assert_eq!(
+            first
+                .scene
+                .bubbles
+                .iter()
+                .find(|b| b.chat_history.is_some())
+                .unwrap()
+                .chat_history,
+            Some(0)
+        );
+        let second = tl.segment_at(1).unwrap();
+        assert_eq!(second.line, 2);
+        assert_eq!(tl.chat_windows.len(), 2);
+        assert_eq!(tl.chat_windows[1].messages.len(), 2);
     }
 
     #[test]

@@ -341,7 +341,7 @@
     heartPic:MW.Preferences.current.heartPic,
     heartShape:MW.Preferences.current.heartShape,
   });
-  const exportRaw=(doc,format,compat,forceSplitClip,tracks)=>request('/api/export',{doc,format,compat:!!compat,forceSplitClip:!!forceSplitClip,source:S.source?.path||S.mediaSource||'',...(Array.isArray(tracks)?{tracks}:{}),...MW.Preferences.rules()},30000);
+  const exportRaw=(doc,format,compat,forceSplitClip,tracks,extra)=>request('/api/export',{doc,format,compat:!!compat,forceSplitClip:!!forceSplitClip,source:S.source?.path||S.mediaSource||'',...(Array.isArray(tracks)?{tracks}:{}),...(extra&&typeof extra==='object'?extra:{}),...MW.Preferences.rules()},30000);
   async function compileForPreview(doc,previewOptions){
     // 新服务解析原稿。旧服务仅在编译副本中拆出声音头，刷新时还原。
     const adjusted=S.ui.previewDoc?doc:timingInput(doc);
@@ -350,9 +350,10 @@
     return r;
   }
   async function exportDoc(doc,format,compat,forceSplitClip,tracks){
+    const extra=arguments[5]&&typeof arguments[5]==='object'?arguments[5]:null;
     const adjusted=/^(srt|csv|manifest|xml|premiere|json)$/.test(format)?MW.SoundMagic.compatible(timingInput(doc)):doc;
-    if(adjusted===doc||format!=='json')return exportRaw(adjusted,format,compat,forceSplitClip,tracks);
-    const [source,proof]=await Promise.all([exportRaw(doc,format,compat,forceSplitClip,tracks),exportRaw(adjusted,format,compat,forceSplitClip,tracks)]);
+    if(adjusted===doc||format!=='json')return exportRaw(adjusted,format,compat,forceSplitClip,tracks,extra);
+    const [source,proof]=await Promise.all([exportRaw(doc,format,compat,forceSplitClip,tracks,extra),exportRaw(adjusted,format,compat,forceSplitClip,tracks,extra)]);
     const obj=JSON.parse(source.content);obj.timeline=JSON.parse(proof.content).timeline;
     source.content=JSON.stringify(obj,null,2);source.bytes=new TextEncoder().encode(source.content).length;source.stats=obj.timeline.stats;
     return source;

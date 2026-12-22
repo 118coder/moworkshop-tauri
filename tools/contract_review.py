@@ -600,7 +600,7 @@ ok("PR 工程 XML 可勾选导出轨道：内核过滤、API/MCP/CLI 与导出�
                                 "if tracks.voice {", "let all_video_selected =",
                                 "premiere_xml_track_selection_filters_groups"))
    and all(x in routes_core_rs for x in ('req.get("tracks")', "PremiereTracks::from_keys(&keys)",
-                                         "export_premiere_xml_with_tracks(", '"E_TRACKS"'))
+                                         "export_premiere_xml_with_tracks_and_assets(", '"E_TRACKS"'))
    and all(x in mcp_rs for x in ('"tracks":{"type":"array"', "PremiereTracks::from_keys(&keys)",
                                  "export_premiere_xml_with_tracks("))
    and all(x in cli_rs for x in ('"--tracks"', 'flag("--tracks")', 'args["tracks"] = json!(list)'))

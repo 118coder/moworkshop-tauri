@@ -94,7 +94,7 @@ fn export_now_stamp() -> String {
     }
 }
 
-fn clean_export_part(raw: &str, fallback: &str) -> String {
+pub(crate) fn clean_export_part(raw: &str, fallback: &str) -> String {
     let mut out = String::new();
     for c in raw.trim().chars() {
         if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
@@ -116,7 +116,7 @@ fn clean_export_part(raw: &str, fallback: &str) -> String {
     }
 }
 
-fn clean_export_stamp(raw: Option<&str>) -> String {
+pub(crate) fn clean_export_stamp(raw: Option<&str>) -> String {
     let s = raw.unwrap_or("").trim();
     let ok = !s.is_empty()
         && s.len() <= 32
@@ -1496,6 +1496,105 @@ impl Job {
         }
         Ok(())
     }
+    /// 把时间轴上用到的视频按导出帧率预抽取成 JPEG 帧序列（放在本次任务的临时目录里）。
+    /// 出片页直接按帧号取图，避免 `<video>.currentTime` 每帧随机跳位（1080p 单次约 150–200ms）。
+    fn prepare_video_frames(&self, dir: &Path) -> (Value, HashMap<String, PathBuf>) {
+        let mut map = serde_json::Map::new();
+        let mut dirs: HashMap<String, PathBuf> = HashMap::new();
+        let Ok(payload) = serde_json::from_slice::<Value>(&self.payload) else {
+            return (Value::Object(map), dirs);
+        };
+        let fps = self.plan["fps"].as_u64().unwrap_or(30).max(1);
+        let start = self.plan["start"].as_u64().unwrap_or(0);
+        let end = self.plan["end"].as_u64().unwrap_or(start);
+        let total = payload["timeline"]["totalFrames"].as_u64().unwrap_or(0);
+        let mut srcs: Vec<String> = Vec::new();
+        let mut seen: std::collections::HashSet<String> = Default::default();
+        if let Some(cues) = payload["timeline"]["cues"].as_array() {
+            for c in cues {
+                if c["kind"].as_str() != Some("video") || c["muted"].as_bool() == Some(true) {
+                    continue;
+                }
+                let Some(src) = c["params"]["src"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                else {
+                    continue;
+                };
+                let cs = c["start"].as_u64().unwrap_or(0);
+                let cf = c["frames"].as_u64().unwrap_or(0);
+                let ce = if cf > 0 {
+                    cs.saturating_add(cf)
+                } else {
+                    total.max(cs + 1)
+                };
+                if ce <= start || cs >= end {
+                    continue;
+                }
+                if seen.insert(src.to_string()) {
+                    srcs.push(src.to_string());
+                }
+            }
+        }
+        let mut children = Vec::new();
+        for (i, src) in srcs.into_iter().enumerate() {
+            let Ok(path) = asset_target(&self.app, &src) else {
+                continue;
+            };
+            if !path.is_file() {
+                continue;
+            }
+            let id = format!("v{}", i + 1);
+            let folder = dir.join(format!("vf-{id}"));
+            if fs::create_dir_all(&folder).is_err() {
+                continue;
+            }
+            let mut cmd = krender::media_command(&self.ffmpeg);
+            cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i"])
+                .arg(&path)
+                .args([
+                    "-an",
+                    "-vf",
+                    &format!("fps={fps}"),
+                    "-q:v",
+                    "2",
+                    "-start_number",
+                    "0",
+                    "-frames:v",
+                    "7200",
+                ])
+                .arg(folder.join("%05d.jpg"))
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            if let Ok(child) = cmd.spawn() {
+                children.push((src, id, folder, child));
+            }
+        }
+        for (src, id, folder, mut child) in children {
+            let _ = child.wait();
+            let count = fs::read_dir(&folder)
+                .map(|rd| {
+                    rd.flatten()
+                        .filter(|e| {
+                            e.path().extension().and_then(|x| x.to_str()) == Some("jpg")
+                        })
+                        .count()
+                })
+                .unwrap_or(0);
+            if count == 0 {
+                let _ = fs::remove_dir_all(&folder);
+                continue;
+            }
+            self.task.log(format!(
+                "\x1b[36m[VideoCache]\x1b[0m {src} → {count} 帧（按导出帧率抽取）"
+            ));
+            map.insert(src, json!({"id": id, "fps": fps, "count": count}));
+            dirs.insert(id, folder);
+        }
+        (Value::Object(map), dirs)
+    }
     fn execute(&self) -> Result<(PathBuf, String, String, Value, String)> {
         let id = self.plan["id"].as_str().unwrap();
         let token = nonce();
@@ -1522,6 +1621,19 @@ impl Job {
         fs::create_dir(&path).map_err(err)?;
         let tmp = Scratch(path);
         let dir = &tmp.0;
+        // 视频素材按帧号预抽取成 JPEG，出片页不再逐帧 seek `<video>`。
+        let (video_frames, vframe_dirs) = if audio_only || frames <= 1 {
+            (Value::Object(Default::default()), HashMap::new())
+        } else {
+            self.prepare_video_frames(dir)
+        };
+        let payload_bytes = {
+            let mut pv: Value =
+                serde_json::from_slice(&self.payload).unwrap_or_else(|_| json!({}));
+            pv["videoFrames"] = video_frames;
+            serde_json::to_vec(&pv).unwrap_or_else(|_| self.payload.clone())
+        };
+        let vframe_dirs = Arc::new(vframe_dirs);
         let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(err)?;
         let addr = listener.local_addr().map_err(err)?;
         listener.set_nonblocking(true).map_err(err)?;
@@ -1587,9 +1699,14 @@ impl Job {
                 let Ok((stream, _)) = listener.accept() else {
                     break;
                 };
-                let (app, key, send) = (app.clone(), secret.clone(), tx.clone());
+                let (app, key, send, vf) = (
+                    app.clone(),
+                    secret.clone(),
+                    tx.clone(),
+                    vframe_dirs.clone(),
+                );
                 thread::spawn(move || {
-                    let _ = receive(stream, app, &key, send);
+                    let _ = receive(stream, app, &key, vf, send);
                 });
             }
             let Ok(Packet {
@@ -1607,7 +1724,7 @@ impl Job {
                 continue;
             }
             if seq == 0 && serial == 1 && kind == "/snapshot" {
-                let _ = send_bytes(&mut socket, "application/json", &self.payload);
+                let _ = send_bytes(&mut socket, "application/json", &payload_bytes);
                 continue;
             }
             if seq != serial {
@@ -1616,7 +1733,7 @@ impl Job {
             last = Instant::now();
             match kind.as_str() {
                 "/snapshot" if serial == 0 => {
-                    if send_bytes(&mut socket, "application/json", &self.payload).is_ok() {
+                    if send_bytes(&mut socket, "application/json", &payload_bytes).is_ok() {
                         serial = 1;
                     }
                     continue;
@@ -1846,6 +1963,7 @@ fn receive(
     mut s: TcpStream,
     app: Arc<App>,
     secret: &str,
+    vframes: Arc<HashMap<String, PathBuf>>,
     send: mpsc::SyncSender<Packet>,
 ) -> std::io::Result<()> {
     // Windows 接受的连接会继承监听器的非阻塞选项，大图和视频不能半途丢掉剩余字节。
@@ -1920,6 +2038,30 @@ fn receive(
                 uri,
                 Some(field("Range")).filter(|x| !x.is_empty()),
                 method == "HEAD",
+            );
+        }
+        let vprefix = format!("/vframe/{secret}/");
+        if let Some(rest) = uri.strip_prefix(&vprefix) {
+            let mut parts = rest.split('/');
+            let (vid, file) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+            if parts.next().is_none()
+                && (1..=8).contains(&vid.len())
+                && vid.chars().all(|c| c.is_ascii_alphanumeric())
+            {
+                if let Some(idx) = file
+                    .strip_suffix(".jpg")
+                    .and_then(|s| s.parse::<u32>().ok())
+                {
+                    if let Some(folder) = vframes.get(vid) {
+                        if let Ok(data) = fs::read(folder.join(format!("{idx:05}.jpg"))) {
+                            return send_bytes(&mut s, "image/jpeg", &data);
+                        }
+                    }
+                }
+            }
+            return write!(
+                s,
+                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             );
         }
         if uri == "/movie.html"
