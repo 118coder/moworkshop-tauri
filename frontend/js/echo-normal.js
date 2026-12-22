@@ -570,7 +570,10 @@
       }
       render();
     } catch (e) {
-      if (root) root.innerHTML = `<div class="en-load-error">加载失败：${esc(e.message)}</div>`;
+      if (root) {
+        root.innerHTML = MW.UIState ? MW.UIState.errorHTML({ className: 'en-load-error', title: '加载失败', message: e.message || e, hint: '请检查素材是否完整、本地服务是否在运行，再点「重试」。', actions: [{ html: '<button type="button" class="btn small" data-en-retry>重试</button>' }] }) : `<div class="en-load-error">加载失败：${esc(e.message)}</div>`;
+        root.querySelector('[data-en-retry]')?.addEventListener('click', () => { if (root) root.innerHTML = MW.UIState?.loadingHTML?.({ text: '正在重新加载…' }) || ''; load(); });
+      }
     }
   }
 
@@ -945,7 +948,7 @@
     </div>`;
 
     if(t?.type==='Video')return `<section class="en-center">${bar}${videoBody(t)}</section>`;
-    if (!t) return `<section class="en-center full">${bar}<div class="en-empty">从左侧媒体库打开一个页签</div></section>`;
+    if (!t) return `<section class="en-center full">${bar}${MW.UIState ? MW.UIState.emptyHTML({ icon: 'panel-left-open', title: '从左侧媒体库打开一个页签', hint: '支持角色、背景、音频、视频、气泡和文字等素材。', className: 'en-empty' }) : '<div class="en-empty">从左侧媒体库打开一个页签</div>'}</section>`;
     if (t.kind === 'script') return `<section class="en-center full">${bar}</section>`;
     if (t.kind === 'char') return `<section class="en-center">${bar}${charBody(t)}</section>`;
     return `<section class="en-center">${bar}${mediaBody(t)}</section>`;
@@ -971,14 +974,15 @@
     const url = MW.assetURL ? MW.assetURL(p) : '';
     return url || ('/api/asset?path=' + encodeURIComponent(p.replace(/\\/g, '/')));
   }
-  const VIDEO_KEY_DEFAULTS = { key: 'none', keycolor: '#00b140', tolerance: 35, softness: 12, spill: 40 };
+  const VIDEO_KEY_DEFAULTS = { key: 'none', keycolor: '#00b140', tolerance: 35, softness: 12, spill: 40, edge: 0, feather: 0 };
   function videoKeyParams(v) {
     const sk = (v && v.superkey) || {};
     const key = ['none', 'green', 'blue', 'custom'].includes(sk.key) ? sk.key : 'none';
     const color = /^#[0-9a-f]{6}$/i.test(String(sk.keycolor || '')) ? String(sk.keycolor).toLowerCase() : VIDEO_KEY_DEFAULTS.keycolor;
     const int = (raw, d) => { const n = Number(raw); return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : d; };
+    const signed = (raw, d) => { const n = Number(raw); return Number.isFinite(n) ? Math.max(-100, Math.min(100, Math.round(n))) : d; };
     const loop = ['none', 'loop', 'pingpong'].includes(sk.loop) ? sk.loop : (sk.loop === true || sk.loop === '1' ? 'loop' : sk.loop === '2' ? 'pingpong' : 'none');
-    return { key, keycolor: color, tolerance: int(sk.tolerance, 35), softness: int(sk.softness, 12), spill: int(sk.spill, 40), mute: !!sk.mute, loop };
+    return { key, keycolor: color, tolerance: int(sk.tolerance, 35), softness: int(sk.softness, 12), spill: int(sk.spill, 40), edge: signed(sk.edge, 0), feather: int(sk.feather, 0), mute: !!sk.mute, loop };
   }
   function videoKeyDraftOf(v) {
     if (!v) return null;
@@ -1095,12 +1099,14 @@
       tolerance: Math.round(Number(d.tolerance) || 0),
       softness: Math.round(Number(d.softness) || 0),
       spill: Math.round(Number(d.spill) || 0),
+      edge: Math.max(-100, Math.min(100, Math.round(Number(d.edge) || 0))),
+      feather: Math.max(0, Math.min(100, Math.round(Number(d.feather) || 0))),
       mute: !!d.mute, loop: d.loop || 'none',
     };
     let saved = sk;
     try {
       const r = await MW.api.videoKeySet(v.path, sk);
-      if (r && r.superkey) saved = r.superkey;
+      if (r && r.superkey) saved = { ...sk, ...r.superkey };
     } catch (e) { MW.toast('保存超级键失败：' + (e && e.message ? e.message : e), 'err', 3600); return; }
     v.superkey = { ...saved };
     v.mute = !!saved.mute; v.loop = saved.loop || 'none';
@@ -1112,6 +1118,8 @@
       tolerance: String(saved.tolerance),
       softness: String(saved.softness),
       spill: String(saved.spill),
+      edge: String(saved.edge ?? 0),
+      feather: String(saved.feather ?? 0),
     };
     const count = await patchVideoScripts((src) => sameVideoRef(src, v.path), patch, '应用视频超级键');
     const label = saved.key === 'none' ? '已关闭超级键' : `超级键已应用 · ${{ green: '绿幕', blue: '蓝幕', custom: '自定义' }[saved.key] || saved.key}`;
@@ -1126,12 +1134,14 @@
       tolerance: Math.round(Number(d.tolerance) || 0),
       softness: Math.round(Number(d.softness) || 0),
       spill: Math.round(Number(d.spill) || 0),
+      edge: Math.max(-100, Math.min(100, Math.round(Number(d.edge) || 0))),
+      feather: Math.max(0, Math.min(100, Math.round(Number(d.feather) || 0))),
       mute: !!d.mute, loop: d.loop || 'none',
     };
     let saved = sk;
     try {
       const r = await MW.api.videoKeySet(v.path, sk);
-      if (r && r.superkey) saved = r.superkey;
+      if (r && r.superkey) saved = { ...sk, ...r.superkey };
     } catch (e) { MW.toast('保存视频设置失败：' + (e && e.message ? e.message : e), 'err', 3600); return null; }
     v.superkey = { ...saved }; v.mute = !!saved.mute; v.loop = saved.loop || 'none';
     S.videoKeyDraft[v.path] = videoKeyParams(v);
@@ -1148,6 +1158,7 @@
     return { saved, count };
   }
   let videoKeyPreview = null;
+  let videoKeyPicking = false;
   function videoKeyPaint() {
     const st = videoKeyPreview;
     if (!st) return;
@@ -1169,7 +1180,7 @@
     let out = video;
     try {
       if (MW.Stage?.compositeTools?.keyedVideo) out = MW.Stage.compositeTools.keyedVideo(rec, video, {
-        key: d.key, keycolor: d.keycolor, tolerance: d.tolerance, softness: d.softness, spill: d.spill,
+        key: d.key, keycolor: d.keycolor, tolerance: d.tolerance, softness: d.softness, spill: d.spill, edge: d.edge, feather: d.feather,
       });
     } catch (e) { out = video; }
     const g = canvas.getContext('2d');
@@ -1194,7 +1205,35 @@
     const canvas = wrap.querySelector('canvas.en-video-keyed');
     if (!video || !canvas) return;
     wrap.dataset.videoBg = videoBgMode();
+    videoKeyPicking = false;
+    wrap.classList.remove('is-picking');
     videoKeyPreview = { video, canvas, v, raf: 0 };
+    wrap.addEventListener('click', (e) => {
+      if (!videoKeyPicking) return;
+      e.preventDefault(); e.stopPropagation();
+      const st = videoKeyPreview;
+      if (!st) return;
+      const el = (st.canvas && !st.canvas.hidden) ? st.canvas : st.video;
+      const rect = el.getBoundingClientRect();
+      const vw = st.video.videoWidth || 0, vh = st.video.videoHeight || 0;
+      if (!rect.width || !rect.height || !vw || !vh) return;
+      // 画面按 object-fit: contain 等比缩放；换算成视频内部归一化坐标再取 5x5 平均色。
+      const ar = vw / vh, rr = rect.width / rect.height;
+      let dw, dh;
+      if (rr > ar) { dh = rect.height; dw = dh * ar; } else { dw = rect.width; dh = dw / ar; }
+      const u = (e.clientX - rect.left - (rect.width - dw) / 2) / dw;
+      const vv = (e.clientY - rect.top - (rect.height - dh) / 2) / dh;
+      if (u < -.02 || u > 1.02 || vv < -.02 || vv > 1.02) return;
+      const hex = MW.Stage?.compositeTools?.sampleKeyColor?.(st.video, Math.max(0, Math.min(1, u)), Math.max(0, Math.min(1, vv)));
+      if (!hex) return MW.toast('这一帧还没有画面，先播放或等画面加载后再取色', 'warn', 2200);
+      const cur = selectedVideo(); if (!cur) return;
+      const d = videoKeyDraftOf(cur);
+      d.key = 'custom'; d.keycolor = hex;
+      videoKeyPicking = false;
+      wrap.classList.remove('is-picking');
+      refreshVideoKeyControls();
+      MW.toast('已吸取抠像颜色 ' + hex.toUpperCase(), 'ok', 1800);
+    }, true);
     const kick = () => {
       const st = videoKeyPreview;
       if (!st || st.video !== video) return;
@@ -1221,7 +1260,7 @@
     if (select) select.value = d.key;
     const color = root.querySelector('[data-video-key="keycolor"]');
     if (color) { color.value = d.keycolor; color.disabled = d.key !== 'custom'; }
-    for (const k of ['tolerance', 'softness', 'spill']) {
+    for (const k of ['tolerance', 'softness', 'spill', 'edge', 'feather']) {
       const el = root.querySelector(`[data-video-key="${k}"]`);
       if (el) el.value = String(d[k]);
       const out = root.querySelector(`[data-video-key-val="${k}"]`);
@@ -1229,6 +1268,8 @@
     }
     const badge = root.querySelector('[data-video-key-badge]');
     if (badge) badge.textContent = d.key === 'none' ? '未启用' : '已启用';
+    const pick = root.querySelector('[data-video-key-pick]');
+    if (pick) { pick.classList.toggle('on', videoKeyPicking); pick.textContent = videoKeyPicking ? '点击画面…' : '画面取色'; }
     videoKeyPaint();
   }
   function videoList(){
@@ -1254,7 +1295,7 @@
     return `${toolbarHTML(t, list.length, '搜索视频名…')}
       <div class="en-grid-wrap">
         <div class="en-grid">
-          ${list.length ? list.map(videoCardHTML).join('') : `<div class="en-empty">${total ? '没有匹配的视频' : '还没有视频，点下方「导入视频」添加'}</div>`}
+          ${list.length ? list.map(videoCardHTML).join('') : (MW.UIState ? MW.UIState.emptyHTML({ icon: 'film', title: total ? '没有匹配的视频' : '还没有视频', text: total ? '换个关键词或清空筛选。' : '点下方「导入视频」添加，或把视频文件拖进来。', className: 'en-empty' }) : `<div class="en-empty">${total ? '没有匹配的视频' : '还没有视频，点下方「导入视频」添加'}</div>`)}
         </div>
       </div>`;
   }
@@ -1262,8 +1303,8 @@
     if (!v) return group('基本信息', [row('类型', "'Video'"), row('提示', '从中间选一个视频')]);
     const d = videoKeyDraftOf(v);
     const keyOpts = [['none', '不抠像'], ['green', '绿幕'], ['blue', '蓝幕'], ['custom', '自定义颜色']];
-    const rangeRow = (label, key) => `<div class="en-row"><label>${esc(label)}</label>
-      <input class="en-range" type="range" min="0" max="100" step="1" data-video-key="${key}" value="${esc(String(d[key]))}">
+    const rangeRow = (label, key, lo = 0, hi = 100) => `<div class="en-row"><label>${esc(label)}</label>
+      <input class="en-range" type="range" min="${lo}" max="${hi}" step="1" data-video-key="${key}" value="${esc(String(d[key]))}">
       <span class="val mono" data-video-key-val="${key}">${esc(String(d[key]))}</span></div>`;
     return group('基本信息', [
       row('类型', "'Video'"),
@@ -1281,12 +1322,14 @@
     ]) + group('超级键 · Ultra Key', [
       `<div class="en-row"><label>状态</label><span class="en-video-key-badge" data-video-key-badge>${d.key === 'none' ? '未启用' : '已启用'}</span></div>`,
       `<div class="en-row"><label>抠像方式</label><select class="en-select" data-video-key="key">${keyOpts.map(([v0, t0]) => `<option value="${v0}" ${d.key === v0 ? 'selected' : ''}>${t0}</option>`).join('')}</select></div>`,
-      `<div class="en-row"><label>抠像颜色</label><input class="en-input en-video-keycolor" type="color" data-video-key="keycolor" value="${esc(d.keycolor)}" ${d.key === 'custom' ? '' : 'disabled'}></div>`,
+      `<div class="en-row"><label>抠像颜色</label><span class="en-video-keycolor-row"><input class="en-input en-video-keycolor" type="color" data-video-key="keycolor" value="${esc(d.keycolor)}" ${d.key === 'custom' ? '' : 'disabled'}><button type="button" class="mini" data-video-key-pick title="在预览画面上点一下，吸取要抠除的背景色">画面取色</button><button type="button" class="mini" data-video-key-auto title="自动取画面四边的背景主色">自动取色</button></span></div>`,
       rangeRow('容差', 'tolerance'),
       rangeRow('柔边', 'softness'),
+      rangeRow('边缘收缩', 'edge', -100, 100),
+      rangeRow('边缘羽化', 'feather'),
       rangeRow('溢色抑制', 'spill'),
       `<div class="en-row"><label>操作</label><span class="en-video-key-actions"><button class="mini primary" data-video-key-apply>应用超级键</button><button class="mini" data-video-key-clear>关闭超级键</button></span></div>`,
-      '<div class="form-note">应用后会把超级键写进这个视频，并同步到剧本里已引用的视频行；以后插入这个视频也会自动带上。只影响预览与出片，不改原视频文件。</div>',
+      '<div class="form-note">色度抠像：容差控制幕布色范围，柔边控制边缘过渡；边缘收缩正值去绿边、负值保留发丝；溢色抑制中和边缘残绿。应用后会写进视频素材并同步到剧本引用；只影响预览与出片，不改原视频文件。</div>',
     ]);
   }
   function videoRightHTML(t){
@@ -1353,7 +1396,7 @@
     return `${toolbarHTML(t, list.length, '搜索' + ed.label + '名…')}
       <div class="en-grid-wrap">
         <div class="en-grid">
-          ${list.length ? list.map((m, i) => cardHTML(m, i, t)).join('') : `<div class="en-empty">这个分类下没有材料</div>`}
+          ${list.length ? list.map((m, i) => cardHTML(m, i, t)).join('') : (MW.UIState ? MW.UIState.emptyHTML({ icon: 'library-big', title: '这个分类下没有材料', hint: '可以在左侧切换分类，或导入新的素材。', className: 'en-empty' }) : '<div class="en-empty">这个分类下没有材料</div>')}
         </div>
       </div>`;
   }
@@ -2203,8 +2246,13 @@
     return row(label, fmtPos(value), [btn('选择', `pickPos:${key}`)]);
   }
 
-  /* ---------------- 文字混合选项（Photoshop 风格：多重描边 / 投影 / 外发光 / 混合模式） ---------------- */
-  const FX_BLENDS = [['source-over', '正常'], ['multiply', '正片叠底'], ['screen', '滤色'], ['overlay', '叠加'], ['darken', '变暗'], ['lighten', '变亮'], ['color-dodge', '颜色减淡'], ['soft-light', '柔光'], ['hard-light', '强光'], ['difference', '差值'], ['lighter', '相加']];
+  /* ---------------- 文字混合选项（对齐 Photoshop 图层样式：多重描边 / 投影 / 外发光 / 混合模式） ---------------- */
+  const FX_BLENDS = [
+    ['source-over', '正常'], ['multiply', '正片叠底'], ['screen', '滤色'], ['overlay', '叠加'],
+    ['darken', '变暗'], ['lighten', '变亮'], ['color-dodge', '颜色减淡'], ['color-burn', '颜色加深'],
+    ['hard-light', '强光'], ['soft-light', '柔光'], ['difference', '差值'], ['exclusion', '排除'],
+    ['hue', '色相'], ['saturation', '饱和度'], ['color', '颜色'], ['luminosity', '明度'], ['lighter', '相加'],
+  ];
   const FX_PROJ = [['C', '居中'], ['E', '东'], ['W', '西'], ['N', '北'], ['S', '南'], ['NE', '东北'], ['NW', '西北'], ['SE', '东南'], ['SW', '西南']];
   function fxRgba(v, fb) {
     if (Array.isArray(v) && v.length >= 3) return [Number(v[0]) || 0, Number(v[1]) || 0, Number(v[2]) || 0, v[3] == null ? 255 : Number(v[3])];
@@ -2222,48 +2270,50 @@
     const strokes = fxStrokesOf(a);
     const shadow = Array.isArray(a.fx_shadow) ? a.fx_shadow : null;
     const glow = Array.isArray(a.fx_glow) ? a.fx_glow : null;
-    const panel = S.mixPanel[m.name] || (strokes.length ? 'stroke' : (shadow ? 'shadow' : (glow ? 'glow' : 'all')));
+    // 默认展示「完整混合选项」：之前按已有效果自动聚焦子面板，用户看不到其余选项。
+    const panel = S.mixPanel[m.name] || 'all';
     const show = (k) => panel === 'all' || panel === k;
     const rows = [];
     rows.push(`<div class="en-row"><label>混合选项</label><select class="en-select" data-mix-panel title="选择要编辑的混合效果">
       ${[['all', '完整混合选项'], ['stroke', '多重描边'], ['shadow', '投影'], ['glow', '外发光'], ['blend', '混合模式与不透明度']].map(([v, t]) => `<option value="${v}" ${panel === v ? 'selected' : ''}>${t}</option>`).join('')}
     </select></div>`);
     if (show('stroke')) {
-      rows.push('<div class="en-mix-sec"><div class="en-mix-title">多重描边 <span class="en-mix-hint">从外圈到内圈依次绘制</span></div>');
+      rows.push('<div class="en-mix-sec"><div class="en-mix-title">多重描边 <span class="en-mix-hint">从外圈到内圈依次绘制，最多 8 层</span></div>');
       if (!strokes.length) rows.push('<div class="form-note">还没有额外描边；点下方「添加描边」可叠加多层描边（例如外层黑边 + 内层白边）。</div>');
       strokes.forEach((st, i) => {
-        rows.push(`<div class="en-row en-mix-stroke" data-mix-stroke="${i}">
-          <label>描边 ${i + 1}</label>
-          <input type="color" class="en-mix-color" data-mix-stroke-color="${i}" value="${fxHex(st[0])}" title="描边颜色">
-          <input type="number" class="en-input en-mix-num" data-mix-stroke-width="${i}" value="${st[1]}" min="0" max="128" step="0.5" title="描边宽度">
-          <select class="en-select en-mix-sel" data-mix-stroke-proj="${i}" title="投影方向">${FX_PROJ.map(([v, t]) => `<option value="${v}" ${st[2] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
-          <input type="number" class="en-input en-mix-num" data-mix-stroke-opacity="${i}" value="${st[3]}" min="0" max="100" step="1" title="不透明度 %">
-          <button class="mini" data-mix-stroke-del="${i}" title="删除这一层描边">删除</button>
+        rows.push(`<div class="en-mix-card en-mix-stroke" data-mix-stroke="${i}">
+          <div class="en-mix-card-head"><b>描边 ${i + 1}</b><button class="mini" data-mix-stroke-del="${i}" title="删除这一层描边">删除</button></div>
+          <div class="en-mix-grid">
+            <label class="en-mix-field"><span>颜色</span><input type="color" class="en-mix-color" data-mix-stroke-color="${i}" value="${fxHex(st[0])}" title="描边颜色"></label>
+            <label class="en-mix-field"><span>宽度 px</span><input type="number" class="en-input en-mix-num" data-mix-stroke-width="${i}" value="${st[1]}" min="0" max="128" step="0.5" title="描边宽度"></label>
+            <label class="en-mix-field"><span>方向</span><select class="en-select en-mix-sel" data-mix-stroke-proj="${i}" title="投影方向">${FX_PROJ.map(([v, t]) => `<option value="${v}" ${st[2] === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+            <label class="en-mix-field"><span>不透明 %</span><input type="number" class="en-input en-mix-num" data-mix-stroke-opacity="${i}" value="${st[3]}" min="0" max="100" step="1" title="不透明度 %"></label>
+          </div>
         </div>`);
       });
-      rows.push('<div class="en-row en-mix-actions"><label></label><button class="mini primary" data-mix-stroke-add>＋ 添加描边</button></div></div>');
+      rows.push(`<div class="en-row en-mix-actions"><label></label><button class="mini primary" data-mix-stroke-add ${strokes.length >= 8 ? 'disabled' : ''}>＋ 添加描边</button></div></div>`);
     }
     if (show('shadow')) {
       const sh = shadow ? [fxRgba(shadow[0], [0, 0, 0, 180]), Number(shadow[1]) || 0, Number(shadow[2]) || 0, shadow[3] == null ? 6 : Number(shadow[3]), shadow[4] == null ? 100 : Number(shadow[4])] : null;
-      rows.push(`<div class="en-mix-sec"><div class="en-mix-title">投影</div>
-        <div class="en-row"><label>启用投影</label><label class="en-check"><input type="checkbox" data-mix-shadow-toggle ${sh ? 'checked' : ''}> 在文字背后加投影</label></div>`);
-      if (sh) rows.push(`<div class="en-row en-mix-stroke"><label>投影参数</label>
-        <input type="color" class="en-mix-color" data-mix-shadow-color value="${fxHex(sh[0])}" title="投影颜色">
-        <input type="number" class="en-input en-mix-num" data-mix-shadow="1" value="${sh[1]}" step="1" title="水平偏移">
-        <input type="number" class="en-input en-mix-num" data-mix-shadow="2" value="${sh[2]}" step="1" title="垂直偏移">
-        <input type="number" class="en-input en-mix-num" data-mix-shadow="3" value="${sh[3]}" min="0" max="128" step="1" title="模糊">
-        <input type="number" class="en-input en-mix-num" data-mix-shadow="4" value="${sh[4]}" min="0" max="100" step="1" title="不透明度 %">
+      rows.push(`<div class="en-mix-sec"><div class="en-mix-title">投影 <span class="en-mix-hint">按文字和描边的整体轮廓投影</span></div>
+        <label class="en-check"><input type="checkbox" data-mix-shadow-toggle ${sh ? 'checked' : ''}> 启用投影</label>`);
+      if (sh) rows.push(`<div class="en-mix-grid">
+        <label class="en-mix-field"><span>颜色</span><input type="color" class="en-mix-color" data-mix-shadow-color value="${fxHex(sh[0])}" title="投影颜色"></label>
+        <label class="en-mix-field"><span>不透明 %</span><input type="number" class="en-input en-mix-num" data-mix-shadow="4" value="${sh[4]}" min="0" max="100" step="1" title="不透明度 %"></label>
+        <label class="en-mix-field"><span>水平偏移 px</span><input type="number" class="en-input en-mix-num" data-mix-shadow="1" value="${sh[1]}" step="1" title="水平偏移"></label>
+        <label class="en-mix-field"><span>垂直偏移 px</span><input type="number" class="en-input en-mix-num" data-mix-shadow="2" value="${sh[2]}" step="1" title="垂直偏移"></label>
+        <label class="en-mix-field"><span>模糊 px</span><input type="number" class="en-input en-mix-num" data-mix-shadow="3" value="${sh[3]}" min="0" max="128" step="1" title="模糊"></label>
       </div>`);
       rows.push('</div>');
     }
     if (show('glow')) {
       const gl = glow ? [fxRgba(glow[0], [255, 255, 255, 200]), glow[1] == null ? 8 : Number(glow[1]), glow[2] == null ? 100 : Number(glow[2])] : null;
-      rows.push(`<div class="en-mix-sec"><div class="en-mix-title">外发光</div>
-        <div class="en-row"><label>启用外发光</label><label class="en-check"><input type="checkbox" data-mix-glow-toggle ${gl ? 'checked' : ''}> 在文字周围加柔光</label></div>`);
-      if (gl) rows.push(`<div class="en-row en-mix-stroke"><label>发光参数</label>
-        <input type="color" class="en-mix-color" data-mix-glow-color value="${fxHex(gl[0])}" title="发光颜色">
-        <input type="number" class="en-input en-mix-num" data-mix-glow="1" value="${gl[1]}" min="0" max="128" step="1" title="大小">
-        <input type="number" class="en-input en-mix-num" data-mix-glow="2" value="${gl[2]}" min="0" max="100" step="1" title="不透明度 %">
+      rows.push(`<div class="en-mix-sec"><div class="en-mix-title">外发光 <span class="en-mix-hint">沿文字外轮廓向四周扩散</span></div>
+        <label class="en-check"><input type="checkbox" data-mix-glow-toggle ${gl ? 'checked' : ''}> 启用外发光</label>`);
+      if (gl) rows.push(`<div class="en-mix-grid">
+        <label class="en-mix-field"><span>颜色</span><input type="color" class="en-mix-color" data-mix-glow-color value="${fxHex(gl[0])}" title="发光颜色"></label>
+        <label class="en-mix-field"><span>大小 px</span><input type="number" class="en-input en-mix-num" data-mix-glow="1" value="${gl[1]}" min="0" max="128" step="1" title="大小"></label>
+        <label class="en-mix-field"><span>不透明 %</span><input type="number" class="en-input en-mix-num" data-mix-glow="2" value="${gl[2]}" min="0" max="100" step="1" title="不透明度 %"></label>
       </div>`);
       rows.push('</div>');
     }
@@ -2271,9 +2321,12 @@
       const blend = FX_BLENDS.some(([v]) => v === a.fx_blend) ? a.fx_blend : 'source-over';
       const op = a.fx_opacity == null ? 100 : Math.max(0, Math.min(100, Number(a.fx_opacity) || 0));
       rows.push(`<div class="en-mix-sec"><div class="en-mix-title">混合模式与不透明度</div>
-        <div class="en-row"><label>混合模式</label><select class="en-select" data-mix-blend>${FX_BLENDS.map(([v, t]) => `<option value="${v}" ${blend === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-        <div class="en-row"><label>不透明度</label><input class="en-input en-mix-num" type="number" data-mix-opacity value="${op}" min="0" max="100" step="1"><span class="val mono">%</span></div></div>`);
+        <div class="en-mix-grid">
+          <label class="en-mix-field en-mix-field-wide"><span>混合模式</span><select class="en-select" data-mix-blend>${FX_BLENDS.map(([v, t]) => `<option value="${v}" ${blend === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+          <label class="en-mix-field"><span>不透明 %</span><input class="en-input en-mix-num" type="number" data-mix-opacity value="${op}" min="0" max="100" step="1"></label>
+        </div></div>`);
     }
+    rows.push(`<div class="en-row en-mix-actions"><label>操作</label><button class="mini" data-mix-reset title="清除这个文字素材的全部混合效果">重置混合选项</button></div>`);
     return group('混合选项', rows);
   }
 
@@ -2927,6 +2980,7 @@
         const d = videoKeyDraftOf(v), k = el.dataset.videoKey;
         if (k === 'key') d.key = el.value;
         else if (k === 'keycolor') d.keycolor = el.value;
+        else if (k === 'edge') d[k] = Math.max(-100, Math.min(100, Math.round(Number(el.value) || 0)));
         else d[k] = Math.max(0, Math.min(100, Math.round(Number(el.value) || 0)));
         refreshVideoKeyControls();
       };
@@ -2957,6 +3011,29 @@
       if (videoKeyClear.dataset.busy) return;
       videoKeyClear.dataset.busy = '1';
       applyVideoSuperkey().finally(() => { delete videoKeyClear.dataset.busy; });
+    };
+    const videoKeyAuto = root.querySelector('[data-video-key-auto]');
+    if (videoKeyAuto) videoKeyAuto.onclick = () => {
+      const st = videoKeyPreview, v = selectedVideo();
+      if (!st || !v) return;
+      const hex = MW.Stage?.compositeTools?.sampleKeyBorder?.(st.video);
+      if (!hex) return MW.toast('这一帧还没有画面，先播放或等画面加载后再取色', 'warn', 2200);
+      const d = videoKeyDraftOf(v);
+      d.key = 'custom'; d.keycolor = hex;
+      videoKeyPicking = false;
+      root.querySelector('.en-video-keyview')?.classList.remove('is-picking');
+      refreshVideoKeyControls();
+      MW.toast('已取画面边缘背景色 ' + hex.toUpperCase(), 'ok', 1800);
+    };
+    const videoKeyPick = root.querySelector('[data-video-key-pick]');
+    if (videoKeyPick) videoKeyPick.onclick = () => {
+      if (!videoKeyPreview) return;
+      videoKeyPicking = !videoKeyPicking;
+      const wrap = root.querySelector('.en-video-keyview');
+      if (wrap) wrap.classList.toggle('is-picking', videoKeyPicking);
+      videoKeyPick.classList.toggle('on', videoKeyPicking);
+      videoKeyPick.textContent = videoKeyPicking ? '点击画面…' : '画面取色';
+      if (videoKeyPicking) MW.toast('在左侧视频画面上点一下，吸取要抠除的背景颜色', 'info', 2600);
     };
     root.querySelectorAll('button[data-video-bg]').forEach((btn) => {
       btn.onclick = () => setVideoPreviewBg(btn.dataset.videoBg);
@@ -3073,9 +3150,16 @@
       b.onclick = () => {
         const m = S.sel; if (!m) return;
         const a = m.args || {}, strokes = fxStrokesOf(a);
+        if (strokes.length >= 8) return MW.toast('最多叠加 8 层描边', 'warn');
         const col = fxRgba(a.edge_color, [255, 255, 255, 255]);
         strokes.push([col, Math.max(2, Number(a.edge_width) || 4), 'C', 100]);
         mixPatch({ fx_strokes: strokes }, '添加描边');
+      };
+    });
+    root.querySelectorAll('[data-mix-reset]').forEach((b) => {
+      b.onclick = () => {
+        const m = S.sel; if (!m) return;
+        mixPatch({ fx_strokes: null, fx_shadow: null, fx_glow: null, fx_blend: null, fx_opacity: null }, '重置混合选项');
       };
     });
     root.querySelectorAll('[data-mix-shadow-toggle]').forEach((el) => {

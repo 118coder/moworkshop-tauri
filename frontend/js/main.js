@@ -228,14 +228,41 @@
     MW.Log?.warn?.('rules', info.message || 'wasm mismatch', info);
   }
 
+  function canTogglePlayKey(e) {
+    if (MW.S.mode !== 'pro') return false;
+    if ((e.key === ' ' || e.key === 'Enter') && e.target?.matches?.(':focus-visible') &&
+        e.target.closest?.('button, a, [role="switch"], [role="button"], [role="tab"], [role="menuitem"], [role="option"]')) return false;
+    return true;
+  }
+  async function goRackCommand() {
+    if (!MW.Composer) return;
+    if (MW.S.mode !== 'stage') MW.setMode('stage');
+    await MW.Composer.enter?.();
+    await MW.Composer.run?.('page:rack');
+  }
+  async function goAvgCommand() {
+    if (MW.S.mode !== 'avg') MW.setMode('avg');
+    await new Promise((r) => setTimeout(r, 0));
+  }
   function registerCoreCommands() {
     if (!MW.Commands?.registerBulk) return;
     MW.Commands.registerBulk([
       { id: 'app.console', title: '打开运行日志', desc: '查看前端事件与本地服务诊断日志', category: '诊断', scope: 'global', keys: ['Ctrl+Shift+L'], run: () => MW.Dialogs?.openConsole?.() },
       { id: 'app.shortcuts', title: '查看快捷键总表', desc: '列出全部全局与工作区快捷键', category: '帮助', scope: 'global', keys: ['F1'], run: () => MW.Dialogs?.openShortcuts?.() },
-      { id: 'app.cmdk', title: '命令 / 全局搜索', category: '导航', scope: 'global', keys: ['Ctrl+Shift+P'] },
-      { id: 'app.save', title: '保存工程', category: '工程', scope: 'global', keys: ['Ctrl+S'] },
-      { id: 'app.togglePlay', title: '播放 / 暂停', category: '播放', scope: 'global', keys: ['Space'] },
+      { id: 'app.cmdk', title: '命令 / 全局搜索', desc: '搜索台词、资源，或执行注册表里的命令', category: '导航', scope: 'global', keys: ['Ctrl+Shift+P'], run: () => MW.GlobalSearch?.open?.() },
+      { id: 'app.save', title: '保存工程', desc: '保存当前剧本和工程设置', category: '工程', scope: 'global', keys: ['Ctrl+S'], run: () => MW.saveProject?.() },
+      { id: 'app.togglePlay', title: '播放 / 暂停', desc: '播放或暂停当前演出/预览（普通模式不触发；聚焦按钮时归按钮）', category: '播放', scope: 'global', keys: ['Space'], when: canTogglePlayKey, run: () => MW.togglePlay?.() },
+      { id: 'stage.rack.open', title: '演出台：打开容器设置', desc: '管理上场/候场容器、系统容器和素材', category: '演出台', scope: 'global', keys: [], run: goRackCommand },
+      { id: 'stage.rack.density', title: '容器设置：切换大图/紧凑密度', desc: '在大图网格和紧凑列表之间切换', category: '演出台', scope: 'global', keys: [], run: async () => { await goRackCommand(); await MW.Composer.run?.('rackDensity'); } },
+      { id: 'stage.rack.side', title: '容器设置：收起/展开分类栏', desc: '窄窗口下变成抽屉式分类栏', category: '演出台', scope: 'global', keys: [], run: async () => { await goRackCommand(); await MW.Composer.run?.('rackSideToggle'); } },
+      { id: 'stage.rack.addCharacter', title: '容器设置：添加角色容器', desc: '新建一个候场角色容器', category: '演出台', scope: 'global', keys: [], run: async () => { await goRackCommand(); await MW.Composer.run?.('rackAdd:角色'); } },
+      { id: 'stage.rack.addSystem', title: '容器设置：添加系统容器', desc: '互动、声音、画面滤镜等系统设置面板', category: '演出台', scope: 'global', keys: [], run: async () => { await goRackCommand(); await MW.Composer.run?.('rackAdd:系统'); } },
+      { id: 'stage.rack.clearFilters', title: '容器设置：清除全部筛选', desc: '清空搜索、类型/状态/更多筛选', category: '演出台', scope: 'global', keys: [], run: async () => { await goRackCommand(); await MW.Composer.run?.('rackClear'); } },
+      { id: 'stage.edit', title: '演出台：编辑演出时间轴', desc: '进入当前演出的舞台与时间轴', category: '演出台', scope: 'global', keys: [], run: async () => { await goRackCommand(); await MW.Composer.run?.('page:edit'); } },
+      { id: 'stage.saveTemplate', title: '演出台：保存模板', desc: '保存当前草稿为演出模板', category: '演出台', scope: 'global', keys: [], run: async () => { await goRackCommand(); await MW.Composer.run?.('save'); } },
+      { id: 'avg.search', title: 'AVG：聚焦左侧搜索', desc: '搜索剧本、片段或台词', category: 'AVG 模式', scope: 'global', keys: [], run: async () => { await goAvgCommand(); document.querySelector('#avgSearch')?.focus(); } },
+      { id: 'avg.debug', title: 'AVG：切换调试/编辑状态', desc: '调试态下只读并显示定位信息', category: 'AVG 模式', scope: 'global', keys: [], run: async () => { await goAvgCommand(); if (MW.AVG?.setDebug) MW.AVG.setDebug(!MW.AVG.state?.debug); } },
+      { id: 'avg.dialogDesign', title: 'AVG：打开对话框设计', desc: '调整对白框、字号和演出样式', category: 'AVG 模式', scope: 'global', keys: [], run: () => MW.DialogDesign?.edit?.() },
       { id: 'timeline.quickJump', title: '快速定位轨道', desc: '搜索并跳转至任意折叠或视口下方轨道', category: '时间轴', scope: 'pro', keys: ['Alt+G'] },
       { id: 'timeline.split', title: '在播放头裁切片段', category: '时间轴', scope: 'pro', keys: ['Ctrl+K'] },
       { id: 'timeline.splitAll', title: '多轨全切', category: '时间轴', scope: 'pro', keys: ['Ctrl+Shift+K'] },

@@ -23,9 +23,9 @@ body{font-family:"Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;letter-
 #exportBtn{height:34px;padding-inline:17px;border:0;box-shadow:none;font-size:13px;border-radius:9px;background:var(--accent);color:var(--fg-on-accent)}
 .top-actions{gap:4px}#swNew,#swSave{color:var(--fg-1)}#app .statusbar{background:var(--bg-surface);border-top:1px solid var(--line-1);font-size:11px;color:var(--fg-3)}
 #app .statusbar>.api{display:none}#compileState{display:none}
-#avgWorkNav,#composer #cmHead{background:var(--sw-frost);box-shadow:none;gap:8px;padding-inline:15px}
-#composer .cm-mode{background:none;padding:0;gap:3px}#composer .cm-mode button,#avgWorkNav button{font-weight:580;gap:7px;font-size:13px;color:var(--fg-2);border:1px solid transparent}
-#composer .cm-mode button.on,#avgWorkNav button.on{color:var(--accent-ink);background:var(--bg-surface);box-shadow:var(--shadow-1);border:1px solid var(--line-2)}
+#composer #cmHead{background:var(--sw-frost);box-shadow:none;gap:8px;padding-inline:15px}
+#composer .cm-mode{background:none;padding:0;gap:3px}#composer .cm-mode button{font-weight:580;gap:7px;font-size:13px;color:var(--fg-2);border:1px solid transparent}
+#composer .cm-mode button.on{color:var(--accent-ink);background:var(--bg-surface);box-shadow:var(--shadow-1);border:1px solid var(--line-2)}
 #composer #cmTitle{border-color:transparent;background:var(--bg-surface);font-size:13px;height:31px}
 #composer .cm-duration input{background:var(--bg-surface)}
 #composer{--cm-label:220px;background:var(--bg-app);gap:7px;padding:0 8px 8px;grid-template-rows:44px minmax(0,1fr) var(--cm-height,clamp(208px,32vh,398px));grid-template-columns:clamp(225px,17vw,306px) minmax(0,1fr) clamp(278px,21vw,374px)}

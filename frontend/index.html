@@ -43,6 +43,7 @@
 <link rel="stylesheet" href="css/components/seg.css">
 <link rel="stylesheet" href="css/components/tip.css">
 <link rel="stylesheet" href="css/components/feedback.css">
+<link rel="stylesheet" href="css/components/ui-state.css">
 <link rel="stylesheet" href="css/components/modal.css">
 <link rel="stylesheet" href="css/components/shell.css">
 <!-- components 层：各区域（工作区容器 / 舞台 / 时间轴 / 面板 / 弹窗内容 / 普通模式 / AVG / 剧本编辑器） -->
@@ -871,12 +872,6 @@
 <button id="swDrawer" hidden></button>
 <div id="echoNormal" aria-label="回声工坊复刻工作台"></div>
 
-<nav id="avgWorkNav" aria-label="AVG 工作台">
-  <button data-studio-page="script" class="on"><svg><use href="#i-book-open-text"/></svg>剧本编辑</button>
-  <button data-studio-page="rack"><svg><use href="#i-boxes"/></svg>容器设置</button>
-  <button data-studio-page="edit"><svg><use href="#i-film"/></svg>演出修改界面</button>
-  <span></span><button data-sw-dialog title="为这个工程设计对白样式"><svg><use href="#i-bubble"/></svg>对话框设计</button>
-</nav>
 <div id="avgStudio" aria-label="AVG 剧本工作台">
   <aside id="avgTree"></aside>
   <section id="avgBlocks"></section>
@@ -908,6 +903,7 @@
 <script src="js/shared/script-card.js"></script>
 <script src="js/infra/http.js"></script>
 <script src="js/core.js"></script>
+<script src="js/ui-state.js"></script>
 <script src="js/runtime-log.js"></script>
 <script src="js/gpu-mode.js"></script>
 <script src="js/echo-order.js"></script>

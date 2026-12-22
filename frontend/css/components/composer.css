@@ -88,4 +88,16 @@
 @layer components {
 #composer .cm-saved.builtin b { color: var(--accent-ink); }
 #composer .cm-built-in { padding: 1px 6px; border-radius: var(--r-pill); background: var(--accent-soft); color: var(--accent-ink); font-size: var(--fs-1); font-weight: var(--fw-medium); }
+
+#composer .cm-state{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+#composer .cm-state::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--fg-3);flex:none}
+#composer .cm-state[data-state=saved]{color:var(--ok)}
+#composer .cm-state[data-state=saved]::before{background:var(--ok)}
+#composer .cm-state[data-state=linked]{color:var(--accent-ink)}
+#composer .cm-state[data-state=linked]::before{background:var(--accent)}
+#composer .cm-state[data-state=draft]{color:var(--fg-2)}
+#composer .cm-state[data-state=dirty]{color:var(--warn);font-weight:600}
+#composer .cm-state[data-state=dirty]::before{background:var(--warn);box-shadow:0 0 0 2px color-mix(in srgb,var(--warn) 24%,transparent)}
+#cmRack .cr-card-main:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+#cmRack .cr-fav:focus-visible,#cmRack .cr-drag:focus-visible,#cmRack .cr-flag:focus-within{outline:2px solid var(--accent);outline-offset:1px}
 }

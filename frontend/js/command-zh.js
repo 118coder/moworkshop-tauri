@@ -145,7 +145,7 @@
   const IV_TURN_NAMES = /^(?:双人|三人|四人|五人|六人|七人|八人|九人|十人)交替$/;
   const kinds = new Map(), defs = new Map(), names = new Map();
   const templateNames=new Map(), templateIds=new Map(), templateFields=new Map();
-  const videoFields={key:dict({src:'视频文件',in:'素材入点（秒）',volume:'音量',loop:'循环',rate:'播放速度',key:'超级键',keycolor:'抠像颜色',tolerance:'抠像容差',softness:'抠像柔边',spill:'溢色抑制'}),options:new Map([['loop',dict({0:'不循环',1:'循环'})],['key',dict({none:'不抠像',green:'绿幕',blue:'蓝幕',custom:'自定义颜色'})]])};
+  const videoFields={key:dict({src:'视频文件',in:'素材入点（秒）',volume:'音量',loop:'循环',rate:'播放速度',key:'超级键',keycolor:'抠像颜色',tolerance:'抠像容差',softness:'抠像柔边',spill:'溢色抑制',edge:'边缘收缩',feather:'边缘羽化'}),options:new Map([['loop',dict({0:'不循环',1:'循环'})],['key',dict({none:'不抠像',green:'绿幕',blue:'蓝幕',custom:'自定义颜色'})]])};
   let rawCatalog = { effects: [] };
   function rebuild() {
     templateNames.clear();templateIds.clear();templateFields.clear();

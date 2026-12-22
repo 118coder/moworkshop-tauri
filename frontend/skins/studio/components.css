@@ -191,7 +191,7 @@ body[data-mode=pro] .stage-topbar .stage-badge :is(span,b){color:var(--pr-stage-
 
 /* ---------- 故事编辑、演出、走带与容器 ---------- */
 #avgStudio #avgTree,#avgStudio #avgBlocks,#avgStudio #avgInspector{background:var(--bg-surface);border-color:var(--line-1);border-radius:2px;box-shadow:none}
-#avgWorkNav,#composer #cmHead{background:var(--pr-bar);border-bottom:1px solid var(--line-1);box-shadow:none}
+#composer #cmHead{background:var(--pr-bar);border-bottom:1px solid var(--line-1);box-shadow:none}
 #avgStudio :is(.avg-head,.avg-toolbar){background:var(--pr-panel-head);border-bottom-color:var(--line-1);min-height:38px}
 #avgStudio #avgTree .avg-search{border-color:var(--pr-field-border);background:var(--pr-field-bg);border-radius:var(--r-3)}
 #avgStudio #avgTree .avg-item{border-radius:3px;color:var(--fg-2)}

@@ -523,7 +523,7 @@
         <button data-avg-act="tree-fold" title="${treeCollapsed ? '展开全部' : '收起全部'}" aria-label="${treeCollapsed ? '展开全部' : '收起全部'}">${treeCollapsed ? '▸' : '▾'}</button>
       </div>
       <div class="avg-search"><svg><use href="#i-search"/></svg><input id="avgSearch" class="avg-input" placeholder="搜剧本、场景或台词…" value="${esc(searchText)}" aria-label="搜索剧本或片段">${searchText ? '<button class="avg-search-x" data-avg-act="search-clear" aria-label="清空搜索">×</button>' : ''}</div>
-      <div class="avg-tree" role="tree" aria-multiselectable="true" aria-label="剧本与片段">${rows || `<div class="avg-empty">${q ? esc(EMPTY.search) : esc(EMPTY.chapter)}</div>`}</div>
+      <div class="avg-tree" role="tree" aria-multiselectable="true" aria-label="剧本与片段">${rows || (MW.UIState ? MW.UIState.emptyHTML({ className: 'avg-empty', icon: 'list-tree', title: q ? EMPTY.search : EMPTY.chapter, hint: q ? '清空搜索或换个关键词。' : '新建一个片段开始编排。' }) : `<div class="avg-empty">${q ? esc(EMPTY.search) : esc(EMPTY.chapter)}</div>`)}</div>
       <button class="avg-new-fr btn" data-avg-act="new-fr">＋ 新建片段</button>
       <div class="avg-foot"><span class="avg-badge">${explicitChapters || episodeList.length <= 1 ? chapters.length : episodeList.length} 部剧本 · ${fragments.length} 段</span></div>`;
     const list=treeEl.querySelector('.avg-tree');
@@ -591,7 +591,7 @@
     }
     const tabs = A.openTabs.length ? A.openTabs.map((t) => `<div class="avg-tab ${A.activeTabId === t.id ? 'active' : ''}" data-tab="${esc(t.id)}" role="tab" aria-selected="${A.activeTabId === t.id}" tabindex="0">
         <span data-open="${esc(t.id)}">${esc(t.title)}</span><button class="avg-tab-x" data-close="${esc(t.id)}" aria-label="关闭页签">×</button></div>`).join('')
-      : `<div class="avg-empty" style="padding:6px">点左侧剧本 / 片段打开页签</div>`;
+      : (MW.UIState ? MW.UIState.emptyHTML({ className: 'avg-empty', icon: 'book-open-text', title: '点左侧剧本 / 片段打开页签' }) : `<div class="avg-empty" style="padding:6px">点左侧剧本 / 片段打开页签</div>`);
     blocksEl.innerHTML = `<div class="avg-toolbar">
         <div class="avg-viewseg" role="group" aria-label="卡片视图">${VIEWS.slice(0,2).map((v) => `<button data-view="${v.id}" class="${A.view === v.id ? 'active' : ''}" aria-pressed="${A.view === v.id}">${v.name}</button>`).join('')}</div>
         ${followBtnHTML()}
@@ -602,6 +602,7 @@
         <details id="swMore"><summary aria-label="更多视图与快捷键">${MW.Atelier.svg('more')}</summary><div>
           ${VIEWS.slice(2).map(v=>`<button data-view="${v.id}" aria-pressed="${A.view===v.id}">${v.name} 预览</button>`).join('')}
           <button data-avg-act="layout" title="Alt+L 切换布局">${A.layout === 'advanced' ? '切到基础布局' : '切到高级布局'}</button>
+          <button data-sw-dialog title="为这个工程设计对白样式">${MW.Atelier.svg('bubble')}对话框设计</button>
           <button data-avg-act="help">快捷键</button></div></details>
       </div>
       <div class="avg-tabs" role="tablist" aria-label="打开的剧本">${tabs}${['card','text'].includes(A.view)?MW.AvgTools.strip():''}</div>
@@ -635,7 +636,7 @@
   /* ---------------- 中栏：卡片四视图 ---------------- */
   function blocksHTML() {
     const list = visibleBlocks();
-    if (!list.length) return `<div class="avg-empty">${searchText ? esc(EMPTY.search) : esc(EMPTY.block)}</div>`;
+    if (!list.length) return MW.UIState ? MW.UIState.emptyHTML({ className: 'avg-empty', icon: 'gallery-horizontal-end', title: searchText ? EMPTY.search : EMPTY.block, hint: searchText ? '清空搜索或换个关键词。' : '双击左侧片段或点「新建片段」。' }) : `<div class="avg-empty">${searchText ? esc(EMPTY.search) : esc(EMPTY.block)}</div>`;
     if (A.view === 'renpy') return renpyHTML(list);
     if (A.view === 'json') return jsonHTML(list);
     return list.map((b, i) => {
@@ -700,8 +701,7 @@
   function renderInspector() {
     const sel = A.selected.map(blockOf).filter(Boolean);
     if (!sel.length) {
-      inspectorEl.innerHTML = `<div class="avg-head"><b>检查器</b></div><div class="avg-empty">${esc(EMPTY.unselected)}</div>
-        <div class="avg-empty">${esc(EMPTY.reference)}</div>`;
+      inspectorEl.innerHTML = `<div class="avg-head"><b>检查器</b></div>${MW.UIState ? MW.UIState.emptyHTML({ className: 'avg-empty', icon: 'mouse-pointer', title: EMPTY.unselected, text: EMPTY.reference }) : `<div class="avg-empty">${esc(EMPTY.unselected)}</div><div class="avg-empty">${esc(EMPTY.reference)}</div>`}`;
       return;
     }
     const one = sel[0];

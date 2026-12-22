@@ -122,6 +122,8 @@
 | `tools/test_echo_layer_order.py` | 普通模式角色预览层序 + 舞台/缩略图逐槽位绘制顺序（zorder/Am/AmS/Bb/BbS） | 需 Playwright + msedge；**需要包含最新 `assign_scene_layers`/`EchoOrder` 的服务端** |
 | `tools/test_editor_enhancements.py` | 编辑器增强：矩形框+四角手柄、适配画布、MP4 黑白蒙版/Alpha 导出图层与逐槽位勾选、10 角色/8 常驻槽位 | 需 Playwright + msedge |
 | `tools/test_editor_ux.py` | 编辑器 UX：填充画布/恢复适配前位置/撤销清空、时间轴图层隐藏/聚焦/持久化、图层面板槽位徽标 | 需 Playwright + msedge |
+| `tools/test_round30.py` | 第三十轮回归：AVG 顶栏移除、文字混合选项完整链路、超级键 v2 算法与参数往返 | 需 Playwright + msedge；依赖新内核目录含 edge/feather |
+| `tools/test_round31.py` | 第三十一轮回归：容器设置 20 项优化（真实舞台预览/拖动缩放、多选批量单撤销、增量卡片与懒缩略图、筛选收藏/缺失素材/拖拽替换排序/空态模板/系统独立统计、响应式与密度栏宽、UIState/命令面板/校验脏状态/死样式清理、性能与无障碍基线） | 需 Playwright + msedge；输出 `METRIC 容器列表…` 指标到日志 |
 | `tools/test_editor_fixes.py` | 编辑器修复回归：AVG 方括号/源码/剧本列表/时长文案、专业模式剧本卡片与默认回声工坊主题、素材箱选中不改稿+右键替换、时间轴稳定定位/Ctrl+K 裁切/Delete、背景视频裁切起点、超级键抠像与循环 | 需 Playwright + msedge；`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向新版本 |
 | `tools/test_editor_round8.py` | 第二轮回归：默认主题跟随系统、共享卡片/多角色“旁白，山崎”/右键定位、AVG 下方面板移除、层级轨道分组/全轨道/zorder 排序联动、裁剪删除同步、素材拖入默认 3 秒+左右边缘裁剪 | 需 Playwright + msedge；需含背景/音乐显式 hold 的新服务端与工作区前端 |
 | `test_editor_round10.py` | 第十轮回归（5 条独立用例，失败截图进 `qa-report/`）：鼠标中键拦截默认自动滚动 + 时间轴中键平移、眨眼回神柔边眼睑、文字混合选项（多重描边/投影/外发光/混合模式/不透明度）、时间轴自定义轨道（添加/改层级/排序/删除，放图片视频音频）、视频静音 + 循环（不循环/从头/倒退）、插入弹窗与素材库 UI | 需 Playwright + msedge；需含 `layer.*` 指令与 `/api/perf/video-key` 新服务端 |
@@ -236,6 +238,7 @@ py -3 -B tools/test_drag_gpu.py
 py -3 -B tools/test_workspace_views.py
 py -3 -B tools/test_richtext_rules_ui.py
 py -3 -B tools/test_scene_ui.py
+py -3 -B tools/test_round31.py  # 容器设置 20 项优化回归（含 1440×900/1100×720 与性能/无障碍基线）
 py -3 -B tools/test_editor_enhancements.py
 py -3 -B tools/test_headless.py bin/moworkshop.exe
 ```
@@ -250,4 +253,5 @@ py -3 -B tools/test_headless.py bin/moworkshop.exe
 4. **`test_richtext_rules_ui.py` 默认输出到 `交接文档/`**：CI/本地运行建议设置 `MW_TEST_OUT` 到临时目录，避免污染交接文档。
 5. **绝对路径 parity 集成测试**：`crates/kernel/tests/{boardcast_parity,echo_rgl_parity}.rs` 与 `tools/parity` 依赖本机原版参考/私有工程；开源/新机器上应只跑 lib 单测与可移植用例（`snippets_context` 等）。
 6. **`contract_review.py` 是静态字符串/结构断言**：它只能防「前端又各自解释」的典型回退，不能替代真实浏览器回归；修改共享规则时两者都要跑。
+8. **第三十一轮前端优化回归**：`tools/test_round31.py` 覆盖容器设置舞台预览/多选批量/增量卡片/筛选收藏/拖拽/缺失素材/空态模板/系统容器独立统计/响应式/UIState/命令面板/性能无障碍；输出 `METRIC 容器列表…` 供 CI 日志追踪大列表筛选耗时与滚动保持。
 7. **重构模块清单已稳定**：两路重构已完成并集成（详见 `docs/FILE_MAP.md`「本轮新增模块最终位置（已落地）」）；后续若新增/移动文件，按 `docs/FILE_MAP.md` 维护清单并同步检查 `tools/check.py` 与工作流步骤即可。

@@ -14,6 +14,14 @@
    * group 用于分组标题；line 是真实 1-based 行号，用于定位。 */
   function collect() {
     const out = [];
+    // 统一命令面板：把注册表里的命令与快捷键也变成可搜索条目。
+    try {
+      for (const c of MW.Commands?.list?.() || []) {
+        if (!c.run) continue;
+        const kbd = (c.keys || []).map((k) => MW.Commands.formatKey(k)).join(' / ');
+        out.push({ group: '命令与快捷键', icon: 'command', title: c.title, sub: c.category, tags: [c.category, ...(kbd ? [kbd] : [])], raw: '', body: c.desc || '', kbd, command: c });
+      }
+    } catch (_) {}
     const lines = MW.lines();
     const S = MW.S;
     const ep = (S.source && S.source.episode) || '';
@@ -116,7 +124,7 @@
     const prevFocus = document.activeElement;
     root.innerHTML = `<div class="cmdk gs" data-modal-overlay="1"><div class="cmdk-box">
       <div class="cmdk-input"><svg><use href="#i-search"/></svg>
-        <input placeholder="搜章节、片段、台词、指令、角色…" id="gsInput" aria-label="全局搜索">
+        <input placeholder="搜台词、资源、章节…或输入命令（容器/AVG/时间轴）" id="gsInput" aria-label="全局搜索">
         <button class="gs-mode" id="gsMode" title="切换正文 / 源码（Tab）">正文</button>
       </div>
       <div class="cmdk-list" id="gsList" role="listbox"></div>
@@ -126,7 +134,7 @@
     let sel = 0, srcMode = false, filtered = [], totalMatches = 0, truncatedLimit = 0;
 
     const groupsOf = (arr) => {
-      const order = ['工程操作', '章节与片段', '台词与正文', '演出指令', '指令与效果', '角色与资源'];
+      const order = ['命令与快捷键', '工程操作', '章节与片段', '台词与正文', '演出指令', '指令与效果', '角色与资源'];
       const map = new Map();
       arr.forEach((x) => { if (!map.has(x.group)) map.set(x.group, []); map.get(x.group).push(x); });
       const keys = [...map.keys()].sort((a, b) => {
@@ -152,7 +160,8 @@
         return `<div class="cmdk-item gs-item ${active ? 'active' : ''}" role="option" aria-selected="${active}" data-i="${r.index}">
           <svg><use href="#i-${esc(x.icon || 'bubble')}"/></svg>
           <span class="gs-main"><span class="gs-title">${hi(x.title, q)}</span>${srcMode && x.body ? `<span class="gs-src">${hi(MW.CommandZh.show(x.raw), q)}</span>` : ''}</span>
-          <span class="gs-tags">${(x.tags || []).slice(0, 3).map((t) => `<span>${esc(t)}</span>`).join('')}</span>
+          <span class="gs-tags">${(x.tags || []).slice(0, x.kbd ? 1 : 3).map((t) => `<span>${esc(t)}</span>`).join('')}</span>
+          ${x.kbd ? `<span class="gs-kbd">${x.kbd.split(' / ').map((k) => `<span class="kbd">${esc(k)}</span>`).join('')}</span>` : ''}
           ${x.line ? `<span class="gs-line">L${x.line}</span>` : ''}
         </div>`;
       }).join('') || '<div class="empty">没有匹配。换个关键词试试。</div>';
@@ -171,6 +180,7 @@
       const x = filtered[i];
       cleanup();
       if (!x) return;
+      if (x.command) return Promise.resolve().then(() => x.command.run()).catch((e) => MW.toast?.('命令执行失败：' + (e?.message || e), 'err', 4200));
       if (x.locate) return Promise.resolve(MW.setMode('normal')).then(()=>{if(MW.S.mode==='normal')return window.MWEcho.locateMedia()});
       if (x.character) return MW.CharStage.openCharStudio(x.character);
       if (x.asset) {

@@ -903,7 +903,7 @@ ok("声音指令：英文原生语法 + 简中/繁中/日/韩五语言互译 + �
    and all(x in sound_studio_js for x in ("遇到原录音时", "从第", "句起先响", "空白：保留原录音"))
    and all(x in test_cmd_zh for x in ("英文原生语法", "声音指令映射", "<global:beat=键盘咔咔打字 every=3 first=3 mode=replace>", "節奏音"))
    and "test_sound_syntax_multilang_and_tab" in test_fixes
-   and "445 条词条" in mapping_doc and "声音指令（音效魔术 / 节奏音 / 音效预设）" in mapping_doc)
+   and "447 条词条" in mapping_doc and "声音指令（音效魔术 / 节奏音 / 音效预设）" in mapping_doc)
 
 # ---- 契约 32：全量指令审计补漏（内置声音名、互动别名/席位制、参数化方法、扩展标签补全、视频字段） ----
 perf_catalog_rs = read(RS / "features" / "perf" / "catalog_build.rs")
@@ -920,7 +920,7 @@ ok("指令审计补漏：内置声音名五语言别名 + 互动别名/席位制
    and 'if tag == "video" && kind != "stop" && !id.ends_with(".stop") {' in perf_catalog_rs
    and 'perf.params.entry("src".into()).or_insert(src);' in perf_parse_rs
    and "video_play_catalog_has_superkey_and_in_fields" in perf_tests_rs
-   and "445 条词条" in mapping_doc)
+   and "447 条词条" in mapping_doc)
 
 # ---- 契约 33：专业模式定位剧本修复 + 时间轴右键定位剧本 + 音效片段拖动改时间 ----
 # 2026-12-21 起「定位剧本位置」改为直接落到源码并高亮整句：专业模式切「源码」页签，AVG 切自己的「源码」视图，
@@ -1014,7 +1014,7 @@ ok("节奏音参数改名：每几轮播放一次节奏音 / 从第几句开始�
                                       "every=3 first=3 mode=replace"))
    and all(x in test_fixes for x in ("每几轮播放一次节奏音=", "从第几句开始="))
    and all(x in mapping_doc for x in ("| 每几轮播放一次节奏音 | 每幾輪播放一次節奏音 | 何回ごとにリズム音を再生 | 몇주기마다리듬음재생 |",
-                                       "| 从第几句开始 | 從第幾句開始 | 何句目から | 몇번째문장부터 |", "445 条词条")))
+                                       "| 从第几句开始 | 從第幾句開始 | 何句目から | 몇번째문장부터 |", "447 条词条")))
 
 # ---- 契约 39：闪白颜色代码生效（剧本行 / 覆盖层 / 增量预览 / 检查器颜色输入） ----
 effects_rs = read(ROOT / "crates" / "kernel" / "src" / "features" / "timeline" / "effects.rs")
@@ -1040,7 +1040,7 @@ ok("随机打字音：最多5个音效随机池 + 确定性随机 + 英文 rando
    and all(x in test_cmd_zh for x in ("random(forest,woodfish)", "隨機打字音(森林語,木魚)",
                                       "ランダムタイプ音(森の言葉,木魚)", "랜덤타자음(숲의말,목어)"))
    and all(x in mapping_doc for x in ("随机打字音(音效1,音效2,音效3)", "random(sound1,sound2,sound3)",
-                                      "| 随机打字音 | 隨機打字音 | ランダムタイプ音 | 랜덤타자음 |", "445 条词条")))
+                                      "| 随机打字音 | 隨機打字音 | ランダムタイプ音 | 랜덤타자음 |", "447 条词条")))
 
 # ---- 契约 41：统一特效动作五语言往返 + 全效果 Tab 路径 + 文档/领域测试 ----
 ok("统一特效动作：113 个目录动作可组合 + 背景音乐淡入淡出 + 命名元组 时间/强度/颜色 + 5 语言往返 + 领域/浏览器回归",
@@ -1086,7 +1086,7 @@ ok("其他新增语法：定时 时间=(…),轨道=…；演出段 开始演出
    and all(x in test_cmd_zh for x in ("<定时>:时间=(30,70),轨道=1", "<演出段>:开始演出,名称=雨夜,后台循环=开,结束后=等待点击,强制必看=否",
                                       "<演出段>:演出结束", "<演出模板>:名称=夜雨,时间=(0,120),数据="))
    and all(x in mapping_doc for x in ("<定时>:时间=(30,70),轨道=1", "<演出段>:开始演出", "<演出模板>:名称=夜雨,时间=(0,120),数据={JSON}",
-                                      "| 时间 | 時間 | 時間 | 시간 |", "| 数据 | 資料 | データ | 데이터 |", "445 条词条"))
+                                      "| 时间 | 時間 | 時間 | 시간 |", "| 数据 | 資料 | データ | 데이터 |", "447 条词条"))
    and "atDisplay" in read(JS / "command-zh.js") and "test_fx_target_and_tab" in test_fixes)
 
 # ---- 契约 43（2026-12-21 第九轮）：卡片声音条目 + 演出台结尾还原 / 内置预设并栏 + 素材库拖入与右键改名删除 + 倍速 3× ----
@@ -1098,7 +1098,7 @@ ok("剧本卡片列出本句声音的名称和时长（最多 3 条，其余 +N�
    all(x in read(JS / "features" / "editor" / "sound-chips.js") for x in ("function createSoundChips(MW)", "const MAX_CHIPS = 3", "function formatSeconds(sec)",
        "for (const ev of (tl && tl.audio) || [])", "el.preload = 'metadata';", "MW.api.audioProbe(path)", "function hydrate(root)"))
    and all(x in editor_js for x in ("const SoundChips = MW.Features.Editor.createSoundChips(MW);", "const sounds = SoundChips.chipHTML(line);",
-       "${header}\n        ${sounds}", "SoundChips.hydrate(list);"))
+       "${header}\n        ${sounds}", "SoundChips.hydrate(shell.host);"))
    and "🔊" not in editor_js and "test_sound_chips" in test_round9)
 ok("演出台「结尾还原」：复位行按演出前的画面状态生成（镜头之前推过就写回原值；氛围关掉会清零滤镜，所以逐项写回），跟演出一起插 / 撤 / 改时间",
    all(x in read(JS / "features" / "perf" / "restore-at-end.js") for x in ("function createRestore({ find } = {})", "function supports(id)", "function plan(info, text, before, prev)",
@@ -1144,8 +1144,9 @@ ok("眨眼回神：柔边眼睑（贝塞尔曲线 + blur 滤镜 + 合拢暗幕�
    and "test_blink_soft" in test_round10)
 ok("文字「混合选项」：字体下方下拉框 + 多重描边（外→内绘制）+ 投影 / 外发光 / 混合模式与不透明度",
    all(x in read(RS / "rules.rs") for x in ('args.get("fx_strokes")', '"strokes":strokes', '"shadow":shadow', '"glow":glow', '"blend":blend', '"opacity":opacity'))
-   and all(x in read(JS / "stage.js") for x in ("const strokes = Array.isArray(appearance.strokes)", "const ordered=[...strokes].sort", "const glow=appearance.glow;", "const shade=appearance.shadow;", "g.globalCompositeOperation = appearance.blend"))
-   and all(x in read(JS / "echo-normal.js") for x in ("function mixOptionsHTML(m)", "data-mix-panel", "data-mix-stroke-add", "data-mix-stroke-width", "data-mix-shadow-toggle", "data-mix-glow-toggle", "data-mix-blend", "data-mix-opacity"))
+   and all(x in read(JS / "stage.js") for x in ("function withAlphaColor(color, factor)", "const rawStrokes = Array.isArray(appearance.strokes)", "const shadowStyle", "withAlphaColor(shade.color, shadeOpacity)", "const glow = appearance.glow;", "g.globalCompositeOperation = blend", "function morphKeyAlpha"))
+   and all(x in read(JS / "echo-normal.js") for x in ("function mixOptionsHTML(m)", "data-mix-panel", "data-mix-stroke-add", "data-mix-stroke-width", "data-mix-shadow-toggle", "data-mix-glow-toggle", "data-mix-blend", "data-mix-opacity", "data-mix-reset", "color-burn", "luminosity"))
+   and all(x in read(RS / "rules.rs") for x in ('"color-burn" => "color-burn"', '"luminosity" => "luminosity"', '"exclusion" => "exclusion"'))
    and "if (ty !== 'HPLabel') groups.push(mixOptionsHTML(m));" in read(JS / "echo-normal.js")
    and "test_text_mixed_options" in test_round10)
 ok("时间轴自定义轨道：添加 / 改名 / 改层级（背景上方、立绘下方等）/ 拖动排序 / 删除；放图片、视频、音频，层级写进 config.zorder",
@@ -1346,6 +1347,65 @@ ok("定时 Tab 补全改用规范 duration（不再生成旧 hold=）+ 运行日
    and "时长" in (ROOT / "docs" / "原生指令统一语法.md").read_text(encoding="utf-8")
    and "tools/test_editor_round17.py" in read(ROOT / "tools" / "cloud_branch.py")
    and "editor_round17" in read(ROOT / "tools" / "cloud_regression.py"))
+
+# ---- 契约 52（2026-12-23 第三十一轮）：容器设置 20 项前端优化 ----
+containers_js = read(JS / "containers.js")
+ui_state_js = read(JS / "ui-state.js")
+ui_state_css = read(ROOT / "frontend" / "css" / "components" / "ui-state.css")
+containers_layout_css = read(ROOT / "frontend" / "css" / "core" / "layout" / "containers.css")
+containers_comp_css = read(ROOT / "frontend" / "css" / "components" / "containers.css")
+composer_js = read(JS / "composer.js")
+composer_comp_css = read(ROOT / "frontend" / "css" / "components" / "composer.css")
+global_search_js = read(JS / "global-search.js")
+main_js2 = read(JS / "main.js")
+test_round31 = read(ROOT / "tools" / "test_round31.py")
+cloud_branch_js = read(ROOT / "tools" / "cloud_branch.py")
+cloud_regression_js = read(ROOT / "tools" / "cloud_regression.py")
+ok("容器设置：舞台即时预览与直接拖动（1920x1080 真实场景 + 90% 安全区 + 单撤销）",
+   all(x in containers_js for x in ("crPreviewCanvas", "function previewDoc", "E.render(ctx,previewDoc", "function bindPreview",
+                                      "const sx=1920/", "ensureKey(lyr,d.frame)", "change(()=>{const k=ensureKey", "strokeRect(192,108,1536,864)")) and
+   "seek:(at)=>{if(doc)seek(clamp(Math.round(at)" in composer_js)
+ok("容器设置：多选批量（单撤销点）+ 拖拽排序/素材箱替换/共享引用询问 + 缺失素材定位",
+   all(x in containers_js for x in ("rackBatchOn", "rackBatchOff", "rackBatchLock", "rackBatchUnlock", "rackBatchCopy",
+                                      "rackBatchDelete", "rackBatchReplace", "rackBatchFav", "function reorderLayer",
+                                      "assetPickFromDrop", "application/x-mw-asset", "function applySource", "MW.native.confirm",
+                                      "crMissingBanner", "rackRelink:", "isMissing(l)", "function replaceWithFiles")))
+ok("容器设置：增量卡片 DOM + 懒缩略图 + 筛选/排序/收藏/最近 + 键盘/响应式/密度/栏宽持久化",
+   all(x in containers_js for x in ("cardEls", "function paintThumb", "IntersectionObserver", "requestAnimationFrame(()=>{if(box.isConnected",
+                                      "function navKey", "function keyAction", 'aria-live="polite"', "data-cr-resize",
+                                      "function countsUI", "rackExtra", "rackSort", "mw.rack.ui.v2", "side-open",
+                                      "matchMedia?.('(max-width: 1100px)')", "cr-src-chip", "rackTpl:dialog", "rackReveal:")) and
+   all(x in containers_comp_css for x in (".cr-card.off", ".cr-card.locked", ".cr-card.missing", ".cr-card.multi", "data-density=compact")) and
+   all(x in containers_layout_css for x in ("var(--cr-side-w", "var(--cr-detail-w", "@media(max-width:1100px)")))
+ok("通用状态组件 UIState：空态/加载/错误/进度/校验，并接入容器/素材/AVG 页",
+   all(x in ui_state_js for x in ("emptyHTML", "loadingHTML", "errorHTML", "progressHTML", "setProgress", "errorToast", "function validate", "clearValidation")) and
+   all(x in ui_state_css for x in (".ui-empty", ".ui-loading", ".ui-error", ".ui-progress", ".ui-field-error")) and
+   "js/ui-state.js" in read(ROOT / "frontend" / "index.html") and "css/components/ui-state.css" in read(ROOT / "frontend" / "index.html") and
+   all(x in echo for x in ("UIState.errorHTML", "UIState.emptyHTML")) and
+   "UIState.emptyHTML" in avg and
+   "UIState.emptyHTML" in panels)
+ok("命令面板与快捷键：Ctrl+Shift+P 搜命令并显示快捷键，命令注册表接入容器/AVG，快捷键表动态汇总",
+   all(x in global_search_js for x in ("MW.Commands?.list?.()", "命令与快捷键", "x.kbd", "x.command.run()")) and
+   all(x in dialogs for x in ("MW.Commands?.list?.()", "a.kbd", "容器设置", "↑↓←→ / Home / End（容器设置）")) and
+   all(x in main_js2 for x in ("stage.rack.open", "stage.rack.density", "avg.search", "avg.dialogDesign", "goRackCommand")))
+ok("表单校验与脏状态：数值范围/步进/单位即时提示，工具栏状态区分草稿/已保存/剧本实例/有修改",
+   all(x in containers_js for x in ("UI().validate(el",)) and
+   all(x in ui_state_js for x in ("aria-invalid", "ui-field-error")) and
+   all(x in composer_js for x in ("data-state=", "st.dataset.state='dirty'")) and
+   all(x in composer_comp_css for x in ("cm-state[data-state=dirty]", "cm-state[data-state=saved]", "cm-state[data-state=linked]")))
+ok("主题与死样式：清理 #avgWorkNav 皮肤残留；新容器样式只用契约 token（结构层无视觉字面量）",
+   all("#avgWorkNav" not in (ROOT / rel).read_text(encoding="utf-8") for rel in (
+       "frontend/skins/studio/parts/cutroom.css", "frontend/skins/studio/parts/daybreak.css",
+       "frontend/skins/studio/components.css", "frontend/skins/macos/components.css")) and
+   all(not re.search(r"#[0-9a-fA-F]{3,8}\b", (ROOT / rel).read_text(encoding="utf-8")) for rel in (
+       "frontend/css/components/containers.css", "frontend/css/components/ui-state.css")) and
+   "!important" not in ui_state_css and "!important" not in containers_comp_css and
+   not re.search(r"\b(background|color|border-radius|box-shadow|font-size|font-weight|font-variant|opacity|filter|transition|outline|fill|stroke)\s*:", containers_layout_css))
+ok("第三十一轮回归入云：20 条优化回归测试覆盖预览/批量/增量/筛选/拖拽/空态/系统/响应式/UIState/命令面板/性能无障碍",
+   all(x in test_round31 for x in ("test_preview_drag_props", "test_incremental_keyboard_filter",
+                                    "test_batch_drag_missing_templates", "test_system_responsive_commands_ui",
+                                    "test_resize_and_perf_a11y", "METRIC 容器列表")) and
+   "tools/test_round31.py" in cloud_branch_js and "round31" in cloud_regression_js)
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

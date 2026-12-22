@@ -720,8 +720,23 @@
     return lines;
   }
 
+  function withAlphaColor(color, factor) {
+    const k = clamp(Number(factor), 0, 1);
+    const s = String(color == null ? '' : color).trim();
+    let m = /^rgba\(\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*([^)]+)\)$/i.exec(s);
+    if (m) return `rgba(${m[1]},${m[2]},${m[3]},${clamp((parseFloat(m[4]) || 0) * k, 0, 1)})`;
+    m = /^rgb\(\s*([^,]+),\s*([^,]+),\s*([^)]+)\)$/i.exec(s);
+    if (m) return `rgba(${m[1]},${m[2]},${m[3]},${k})`;
+    m = /^#([0-9a-f]{6})$/i.exec(s);
+    if (m) { const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${k})`; }
+    m = /^#([0-9a-f]{3})$/i.exec(s);
+    if (m) { const h = m[1].split('').map((c) => c + c).join(''); const n = parseInt(h, 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${k})`; }
+    return s;
+  }
+
   function drawRichChars(g, line, x, y, revealed, totalBefore, opts = {}) {
     let idx = totalBefore;
+    const appearance = opts.textStyle || {};
     for (const c of line.chars) {
       const i = idx++;
       if (revealed != null && i >= revealed) break;
@@ -730,57 +745,90 @@
       if (opts.shake) { ox += Math.sin(i * 1.7 + (opts.t || 0) * .4) * opts.shake; oy += Math.cos(i * 2.3 + (opts.t || 0) * .35) * opts.shake * .6; }
       g.save();
       g.globalAlpha *= alpha;
+      const blend = appearance.blend;
+      if (blend && blend !== 'source-over') { try { g.globalCompositeOperation = blend; } catch (_) {} }
+      const opacityScale = appearance.opacity == null ? 1 : clamp((+appearance.opacity || 0) / 100, 0, 1);
+      g.globalAlpha *= opacityScale;
       if (c.icon) {
         const ic = portraitImg(c.icon);
         const s = c.iw || c.size;
-        if (ic) g.drawImage(ic, x + ox, y + oy - s * 0.85, s, s);
-        else { g.font = fontOf(c.size, c.bold, opts.family, c.style.italic); g.fillStyle = opts.color || '#221E1A'; g.fillText('◆', x + ox, y + oy); }
+        if (opacityScale > 0) {
+          if (ic) g.drawImage(ic, x + ox, y + oy - s * 0.85, s, s);
+          else { g.font = fontOf(c.size, c.bold, opts.family, c.style.italic); g.fillStyle = opts.color || '#221E1A'; g.fillText('◆', x + ox, y + oy); }
+        }
         g.restore();
         x += c.w;
         continue;
       }
       g.font = fontOf(c.size, c.bold, opts.family, c.style.italic);
-      // 图片气泡并不表示文字有阴影，尤其不能在低画质重复绘制字形。
-      g.shadowColor = 'transparent';g.shadowBlur=0;g.shadowOffsetX=0;g.shadowOffsetY=0;
-      if (c.style.bg) { g.fillStyle = c.style.bg; g.fillRect(x + ox - 1, y - c.size * .82 + oy, c.w + 2, c.size * 1.1); }
-      g.fillStyle = c.style.fg || opts.color || '#221E1A';
-      const appearance=opts.textStyle||{};
-      if(appearance.blend && appearance.blend!=='source-over') g.globalCompositeOperation = appearance.blend;
-      if(appearance.opacity!=null && appearance.opacity<100) g.globalAlpha *= clamp(appearance.opacity/100,0,1);
-      // 多重描边：从最外圈到最内圈依次画，再画文字本体；没有 strokes 时退回旧的单描边字段
-      const strokes = Array.isArray(appearance.strokes) && appearance.strokes.length
-        ? appearance.strokes : (appearance.strokeWidth>0 ? [{color:appearance.strokeColor,width:appearance.strokeWidth,dx:appearance.dx||0,dy:appearance.dy||0,opacity:100}] : []);
-      if(strokes.length){
-        g.lineJoin='round';g.miterLimit=2;
-        const ordered=[...strokes].sort((a,b)=>(+b.width||0)-(+a.width||0));
-        for(const st of ordered){
-          if(!(st.width>0)) continue;
+      // 图片气泡并不表示文字有阴影；只有混合选项显式开启投影时才设置 canvas shadow。
+      g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetX = 0; g.shadowOffsetY = 0;
+      if (c.style.bg && opacityScale > 0) { g.fillStyle = c.style.bg; g.fillRect(x + ox - 1, y - c.size * .82 + oy, c.w + 2, c.size * 1.1); }
+      if (opacityScale <= 0) { g.restore(); x += c.w; continue; }
+      const fillColor = c.style.fg || opts.color || '#221E1A';
+      // 多重描边按宽度从外向內排序；没有 fx_strokes 时沿用旧的单描边字段。
+      const rawStrokes = Array.isArray(appearance.strokes) && appearance.strokes.length
+        ? appearance.strokes
+        : (appearance.strokeWidth > 0 ? [{ color: appearance.strokeColor, width: appearance.strokeWidth, dx: appearance.dx || 0, dy: appearance.dy || 0, opacity: 100 }] : []);
+      const strokes = rawStrokes.filter((st) => (+st.width || 0) > 0).sort((a, b) => (+b.width || 0) - (+a.width || 0));
+      // 外发光：先画在字形/描边后面，随后被描边与文字本体覆盖中心，只留外圈光晕。
+      const glow = appearance.glow;
+      const glowSize = +((glow && glow.size) || 0);
+      const glowOpacity = glow ? clamp((glow.opacity == null ? 100 : +glow.opacity) / 100, 0, 1) : 0;
+      if (glow && glowSize > 0 && glowOpacity > 0) {
+        g.save();
+        g.globalAlpha *= glowOpacity;
+        g.shadowColor = glow.color; g.shadowBlur = glowSize;
+        g.lineJoin = 'round'; g.miterLimit = 2;
+        g.lineWidth = Math.max(1, glowSize * .35); g.strokeStyle = glow.color;
+        g.strokeText(c.ch, x + ox, y + oy);
+        g.restore();
+      }
+      // 投影：投影不透明度通过调整 shadowColor 的 alpha 实现，不再重复画一遍字。
+      const shade = appearance.shadow;
+      const shadeOn = !!(shade && (Math.abs(+shade.dx || 0) > .001 || Math.abs(+shade.dy || 0) > .001 || (+shade.blur || 0) > .001));
+      const shadeOpacity = shade ? clamp((shade.opacity == null ? 100 : +shade.opacity) / 100, 0, 1) : 0;
+      const shadowStyle = shadeOn && shadeOpacity > 0 ? {
+        color: withAlphaColor(shade.color, shadeOpacity),
+        blur: Math.max(0, +shade.blur || 0),
+        dx: +shade.dx || 0,
+        dy: +shade.dy || 0,
+      } : null;
+      let filled = false;
+      if (strokes.length) {
+        // 用最外层描边的轮廓投影：既包含描边整体形状，又避免挖空或重复填字导致半透明变深。
+        const outer = strokes[0];
+        g.save();
+        if (shadowStyle) {
+          g.shadowColor = shadowStyle.color; g.shadowBlur = shadowStyle.blur;
+          g.shadowOffsetX = shadowStyle.dx; g.shadowOffsetY = shadowStyle.dy;
+        }
+        g.globalAlpha *= clamp((outer.opacity == null ? 100 : +outer.opacity) / 100, 0, 1);
+        g.lineJoin = 'round'; g.miterLimit = 2;
+        g.lineWidth = (+outer.width || 0) * 2; g.strokeStyle = outer.color;
+        g.strokeText(c.ch, x + ox + (+outer.dx || 0), y + oy + (+outer.dy || 0));
+        g.restore();
+        for (let si = 1; si < strokes.length; si++) {
+          const st = strokes[si];
           g.save();
-          g.globalAlpha *= clamp((st.opacity==null?100:+st.opacity)/100,0,1);
-          g.lineWidth=st.width*2;g.strokeStyle=st.color;g.strokeText(c.ch,x+ox+(st.dx||0),y+oy+(st.dy||0));
+          g.globalAlpha *= clamp((st.opacity == null ? 100 : +st.opacity) / 100, 0, 1);
+          g.lineJoin = 'round'; g.miterLimit = 2;
+          g.lineWidth = (+st.width || 0) * 2; g.strokeStyle = st.color;
+          g.strokeText(c.ch, x + ox + (+st.dx || 0), y + oy + (+st.dy || 0));
           g.restore();
         }
-      }
-      const glow=appearance.glow;
-      if(glow && glow.size>0){
+      } else if (shadowStyle) {
+        // 没有描边时，投影挂在文字本体上；fillText 只调用一次（投影和字形同时落在画布上）。
         g.save();
-        g.globalAlpha *= clamp((glow.opacity==null?100:+glow.opacity)/100,0,1);
-        g.shadowColor=glow.color;g.shadowBlur=glow.size;g.lineJoin='round';
-        g.lineWidth=Math.max(1,glow.size*.35);g.strokeStyle=glow.color;g.strokeText(c.ch,x+ox,y+oy);
+        g.shadowColor = shadowStyle.color; g.shadowBlur = shadowStyle.blur;
+        g.shadowOffsetX = shadowStyle.dx; g.shadowOffsetY = shadowStyle.dy;
+        g.fillStyle = fillColor; g.fillText(c.ch, x + ox, y + oy);
         g.restore();
+        filled = true;
       }
-      const shade=appearance.shadow;
-      if(shade && (shade.dx||shade.dy||shade.blur)){
-        // 文字本体填充时带上投影：阴影颜色里的透明度再乘一次避免叠在描边上过重
-        g.save();
-        g.shadowColor=shade.color;g.shadowBlur=shade.blur||0;
-        g.shadowOffsetX=shade.dx||0;g.shadowOffsetY=shade.dy||0;
-        g.fillText(c.ch, x + ox, y + oy);
-        g.restore();
-      }
-      g.fillText(c.ch, x + ox, y + oy);
-      if (c.style.underline) { g.strokeStyle = g.fillStyle; g.lineWidth = Math.max(1, c.size * .04); g.beginPath(); g.moveTo(x + ox, y + 4); g.lineTo(x + ox + c.w, y + 4); g.stroke(); }
-      if (c.style.strike) { g.strokeStyle = g.fillStyle; g.lineWidth = Math.max(1, c.size * .04); g.beginPath(); g.moveTo(x + ox, y - c.size * .3); g.lineTo(x + ox + c.w, y - c.size * .3); g.stroke(); }
+      if (!filled) { g.fillStyle = fillColor; g.fillText(c.ch, x + ox, y + oy); }
+      if (c.style.underline) { g.strokeStyle = fillColor; g.lineWidth = Math.max(1, c.size * .04); g.beginPath(); g.moveTo(x + ox, y + 4); g.lineTo(x + ox + c.w, y + 4); g.stroke(); }
+      if (c.style.strike) { g.strokeStyle = fillColor; g.lineWidth = Math.max(1, c.size * .04); g.beginPath(); g.moveTo(x + ox, y - c.size * .3); g.lineTo(x + ox + c.w, y - c.size * .3); g.stroke(); }
       g.restore();
       x += c.w;
     }
@@ -1874,11 +1922,18 @@
     rec.frame.getContext('2d').drawImage(el, 0, 0);
     rec.frameStamp = Number(el.currentTime) || 0;
   }
-  /* ---------------- 超级键（Ultra Key）：视频纯色背景抠除 ----------------
-   * 预设绿幕/蓝幕按「主色通道压过其余两通道」的差值抠除，对亮度变化和常见幕布色差更稳；
-   * 自定义颜色按 RGB 距离。tol=0..100 控制宽容度，soft=0..100 控制边缘过渡，spill 压制边缘溢色。
-   * 只影响绘制结果，不改视频源文件；预览、缩略图、离线出片走同一路径。 */
+  /* ---------------- 超级键（Ultra Key v2）：色度抠像 + 溢色中和 + 边缘净化 ----------------
+   * 参考成熟色键 / Premiere Pro Ultra Key 的处理管线，而不是只看 RGB 差值：
+   * 1) HSV 色相/饱和度抠像：色相决定是否属于幕布色，饱和度防止把中性灰/白误抠；
+   *    亮度不参与判断，所以幕布上的阴影和明暗不均不会漏抠。
+   * 2) 容差控制可接受色相范围与最低饱和度；柔边控制边缘半透明过渡带宽。
+   * 3) 溢色中和：沿键色色度方向做保亮度去溢色，绿边变自然而不是发黑。
+   * 4) 边缘收缩（edge -100..100，正值收边去除绿边，负值扩边保留发丝）与边缘羽化（feather 0..100）。
+   * 5) 6bit RGB 查找表（262144 项）缓存抠像结果，预览与离线出片共用同一路径，逐帧只查表不发虚。
+   * 6) 自定义近灰键色（白/灰/黑背景）自动退回 RGB 距离模式；旧工程参数 key/keycolor/tolerance/softness/spill 完全兼容。
+   * 只影响绘制结果，不改视频源文件。 */
   const videoKeys = new WeakMap();
+  const keyLutCache = new Map();
   function keyRGB(text, fallback) {
     const s = String(text || '').trim().toLowerCase();
     let m = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
@@ -1890,24 +1945,150 @@
     if (m) return [clamp(Number(m[1]), 0, 255), clamp(Number(m[2]), 0, 255), clamp(Number(m[3]), 0, 255)];
     return fallback;
   }
+  function keyHSV(r, g, b) {
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    const s = mx > 0 ? d / mx : 0;
+    let h = 0;
+    if (d > 0) {
+      if (mx === r) h = 60 * (((g - b) / d) % 6);
+      else if (mx === g) h = 60 * ((b - r) / d + 2);
+      else h = 60 * ((r - g) / d + 4);
+      if (h < 0) h += 360;
+    }
+    return [h, s, mx];
+  }
+  function keyLut(key, tol, soft, spill) {
+    const sig = key.join(',') + '|' + tol + '|' + soft + '|' + spill;
+    let lut = keyLutCache.get(sig);
+    if (lut) { keyLutCache.delete(sig); keyLutCache.set(sig, lut); return lut; }
+    lut = new Uint32Array(1 << 18);
+    const [kr, kg, kb] = key;
+    const [kh, ks] = keyHSV(kr, kg, kb);
+    // 饱和键色走 HSV 色相/饱和度模型；白/灰/黑等近灰键色走 RGB 距离模型。
+    const useHSV = ks > 0.12;
+    const kY = 0.299 * kr + 0.587 * kg + 0.114 * kb;
+    const kCb = -0.168736 * kr - 0.331264 * kg + 0.5 * kb;
+    const kCr = 0.5 * kr - 0.418688 * kg - 0.081312 * kb;
+    const cNorm = Math.hypot(kCb, kCr);
+    const kdCb = cNorm > 1 ? kCb / cNorm : 0;
+    const kdCr = cNorm > 1 ? kCr / cNorm : 0;
+    const hueTol = 6 + tol * 0.78;
+    const satTarget = Math.max(0, ks * 0.55);
+    const satBand = 0.35;
+    const softWidth = 0.035 + soft * 0.012;
+    const rgbInner = 12 + tol * 2.4;
+    const rgbBand = 3 + soft * 1.6;
+    const rgbOuter = rgbInner + rgbBand;
+    const rgbInner2 = rgbInner * rgbInner, rgbOuter2 = rgbOuter * rgbOuter;
+    const sp = spill / 100;
+    for (let r6 = 0; r6 < 64; r6++) {
+      const r = (r6 << 2) + 2;
+      for (let g6 = 0; g6 < 64; g6++) {
+        const g = (g6 << 2) + 2;
+        for (let b6 = 0; b6 < 64; b6++) {
+          const b = (b6 << 2) + 2;
+          let a = 0;
+          const Y = 0.299 * r + 0.587 * g + 0.114 * b;
+          const cb = -0.168736 * r - 0.331264 * g + 0.5 * b;
+          const cr = 0.5 * r - 0.418688 * g - 0.081312 * b;
+          if (useHSV) {
+            const [h, s] = keyHSV(r, g, b);
+            let dh = Math.abs(h - kh);
+            if (dh > 180) dh = 360 - dh;
+            const ds = Math.max(0, satTarget - s) / satBand;
+            const dist = Math.hypot(dh / hueTol, ds);
+            if (dist > 1) a = Math.round(clamp((dist - 1) / softWidth, 0, 1) * 255);
+          } else {
+            const dr = r - kr, dg = g - kg, db = b - kb;
+            const d2 = dr * dr + dg * dg + db * db;
+            if (d2 > rgbInner2) {
+              if (d2 >= rgbOuter2) a = 255;
+              else a = Math.round(clamp((Math.sqrt(d2) - rgbInner) / rgbBand, 0, 1) * 255);
+            }
+          }
+          let or = r, og = g, ob = b;
+          if (sp > 0 && useHSV && cNorm > 1) {
+            // 沿键色色度方向去除溢色，保持亮度：例如绿幕边缘残绿会被中和成灰，而不是压暗。
+            const proj = cb * kdCb + cr * kdCr;
+            if (proj > 0) {
+              const f = proj * sp;
+              const nb = cb - f * kdCb, nr = cr - f * kdCr;
+              or = Math.round(clamp(Y + 1.402 * nr, 0, 255));
+              og = Math.round(clamp(Y - 0.344136 * nb - 0.714136 * nr, 0, 255));
+              ob = Math.round(clamp(Y + 1.772 * nb, 0, 255));
+            }
+          }
+          lut[(r6 << 12) | (g6 << 6) | b6] = ((or | (og << 8) | (ob << 16) | (a << 24)) >>> 0);
+        }
+      }
+    }
+    keyLutCache.set(sig, lut);
+    if (keyLutCache.size > 12) keyLutCache.delete(keyLutCache.keys().next().value);
+    return lut;
+  }
+  function morphKeyAlpha(src, w, h, shrink, strength) {
+    const out = new Uint8Array(src.length);
+    for (let y = 0; y < h; y++) {
+      const y0 = y > 0 ? y - 1 : 0, y1 = y < h - 1 ? y + 1 : h - 1;
+      for (let x = 0; x < w; x++) {
+        const x0 = x > 0 ? x - 1 : 0, x1 = x < w - 1 ? x + 1 : w - 1;
+        const i = y * w + x;
+        const v = src[i];
+        let target = v;
+        for (let yy = y0; yy <= y1; yy++) {
+          const row = yy * w;
+          for (let xx = x0; xx <= x1; xx++) {
+            const q = src[row + xx];
+            if (shrink) { if (q < target) target = q; }
+            else if (q > target) target = q;
+          }
+        }
+        out[i] = Math.round(v + (target - v) * strength);
+      }
+    }
+    return out;
+  }
+  function featherKeyAlpha(src, w, h, passes) {
+    let cur = src;
+    for (let pass = 0; pass < passes; pass++) {
+      const tmp = new Uint8Array(cur.length), out = new Uint8Array(cur.length);
+      for (let y = 0; y < h; y++) {
+        const base = y * w;
+        for (let x = 0; x < w; x++) {
+          const l = cur[base + (x > 0 ? x - 1 : 0)];
+          const c = cur[base + x];
+          const r = cur[base + (x < w - 1 ? x + 1 : x)];
+          tmp[base + x] = (l + c + r + 1) / 3 | 0;
+        }
+      }
+      for (let y = 0; y < h; y++) {
+        const yu = y > 0 ? y - 1 : 0, yd = y < h - 1 ? y + 1 : h - 1;
+        for (let x = 0; x < w; x++) {
+          out[y * w + x] = (tmp[yu * w + x] + tmp[y * w + x] + tmp[yd * w + x] + 1) / 3 | 0;
+        }
+      }
+      cur = out;
+    }
+    return cur;
+  }
   function keyedVideo(rec, img, P) {
     const mode = String(P.key || 'none').toLowerCase();
     if (!mode || mode === 'none' || mode === 'off' || mode === '0') return img;
     const iw = img.videoWidth || img.naturalWidth || img.width || 0;
     const ih = img.videoHeight || img.naturalHeight || img.height || 0;
     if (!iw || !ih) return img;
-    // 预览半分辨率输出时抠像图不必按 1280 处理，减少播放时每帧的 JS 像素循环耗时。
+    // 预览半分辨率输出时抠像图不必按 1280 处理，减少播放时每帧的查表与边缘处理耗时。
     const maxDim = (offline || renderScale >= 1) ? 1280 : 960;
     const scale = Math.min(1, maxDim / Math.max(iw, ih));
     const w = Math.max(1, Math.round(iw * scale)), h = Math.max(1, Math.round(ih * scale));
     const stamp = Number(img === rec.el ? (rec.el.currentTime || 0) : (rec.frameStamp || 0));
     const tol = clamp(num(P.tolerance, 35), 0, 100);
     const soft = clamp(num(P.softness, 12), 0, 100);
-    const spill = clamp(num(P.spill, 40), 0, 100) / 100;
+    const spill = clamp(num(P.spill, 40), 0, 100);
+    const edge = clamp(num(P.edge, 0), -100, 100);
+    const feather = clamp(num(P.feather, 0), 0, 100);
     const key = mode === 'green' ? [0, 177, 64] : mode === 'blue' ? [0, 71, 187] : keyRGB(P.keycolor, [0, 177, 64]);
-    const isPreset = mode === 'green' || mode === 'blue';
-    const keyIndex = mode === 'blue' ? 2 : 1; // green / blue 预设按主色通道判断
-    const sig = [stamp.toFixed(4), w, h, mode, key.join(','), tol, soft, spill].join('|');
+    const sig = [stamp.toFixed(4), w, h, mode, key.join(','), tol, soft, spill, edge, feather].join('|');
     let cache = videoKeys.get(rec);
     if (!cache || cache.sig !== sig) {
       if (!cache) { cache = { canvas: makeCanvas(w, h), ctx: null, sig: '' }; videoKeys.set(rec, cache); }
@@ -1918,63 +2099,75 @@
       let data;
       try { data = cg.getImageData(0, 0, w, h); } catch (e) { return img; }
       const d = data.data;
-      const edge = 20 + (100 - tol) * 1.2;
-      const band = 3 + soft * 0.9;
-      const [kr, kg, kb] = key;
-      const inner = 4 + tol * 1.5;
-      const cband = 3 + soft * 1.1;
-      if (isPreset) {
-        for (let i = 0; i < d.length; i += 4) {
-          const r = d[i], g = d[i + 1], b = d[i + 2];
-          const dominant = keyIndex === 1 ? g : b;
-          const other = keyIndex === 1 ? Math.max(r, b) : Math.max(r, g);
-          const alpha = clamp((edge + band - (dominant - other)) / (2 * band), 0, 1);
-          if (alpha <= 0) { d[i + 3] = 0; continue; }
-          if (alpha < 1) d[i + 3] = Math.round(d[i + 3] * alpha);
-          if (spill > 0) {
-            if (keyIndex === 1) {
-              const lim = Math.max(r, b);
-              if (g > lim) d[i + 1] = Math.round(g - (g - lim) * spill);
-            } else {
-              const lim = Math.max(r, g);
-              if (b > lim) d[i + 2] = Math.round(b - (b - lim) * spill);
-            }
-          }
+      const u32 = new Uint32Array(d.buffer, d.byteOffset, d.length >> 2);
+      const lut = keyLut(key, tol, soft, spill);
+      for (let k = 0; k < u32.length; k++) {
+        const px = u32[k];
+        const idx = ((px & 0xfc) << 10) | ((px & 0xfc00) >> 4) | ((px & 0xfc0000) >> 18);
+        const out = lut[idx];
+        const oa = px >>> 24;
+        if (oa === 255) u32[k] = out;
+        else if (oa === 0) u32[k] = 0;
+        else u32[k] = (out & 0x00ffffff) | ((Math.round((out >>> 24) * oa / 255)) << 24);
+      }
+      if (edge !== 0 || feather > 0) {
+        const n = w * h;
+        let alpha = new Uint8Array(n);
+        for (let k = 0; k < n; k++) alpha[k] = u32[k] >>> 24;
+        if (edge !== 0) alpha = morphKeyAlpha(alpha, w, h, edge > 0, Math.abs(edge) / 100);
+        if (feather > 0) {
+          const blurred = featherKeyAlpha(alpha, w, h, feather >= 40 ? 2 : 1);
+          const f = feather / 100;
+          for (let k = 0; k < n; k++) alpha[k] = Math.round(alpha[k] * (1 - f) + blurred[k] * f);
         }
-      } else {
-        // 自定义底色：按平方距离先跳过纯透明/纯不透明像素，只有边缘才开方。
-        // 用 Uint32 视图整像素读写（小端：R | G<<8 | B<<16 | A<<24），减少 TypedArray 访问次数。
-        const t0 = inner - cband, t1 = inner + cband, two = 2 * cband;
-        const lo2 = t0 > 0 ? t0 * t0 : -1, hi2 = t1 > 0 ? t1 * t1 : -1;
-        const doSpill = spill > 0 && mode === 'custom';
-        const mi = kr >= kg && kr >= kb ? 0 : kg >= kb ? 1 : 2;
-        const u32 = new Uint32Array(d.buffer, d.byteOffset, d.length >> 2);
-        for (let k = 0; k < u32.length; k++) {
-          const px = u32[k];
-          let r = px & 0xff, g = (px >>> 8) & 0xff, b = (px >>> 16) & 0xff;
-          const dr = r - kr, dg = g - kg, db = b - kb;
-          const d2 = dr * dr + dg * dg + db * db;
-          if (lo2 >= 0 && d2 <= lo2) { u32[k] = px & 0x00ffffff; continue; }
-          let alpha = 1;
-          if (hi2 < 0 || d2 < hi2) alpha = clamp((Math.sqrt(d2) - t0) / two, 0, 1);
-          if (alpha <= 0) { u32[k] = px & 0x00ffffff; continue; }
-          let out = alpha < 1 ? ((Math.round((px >>> 24) * alpha) << 24) | (px & 0x00ffffff)) : px;
-          if (doSpill) {
-            const dom = mi === 0 ? r : mi === 1 ? g : b;
-            const lim = mi === 0 ? Math.max(g, b) : mi === 1 ? Math.max(r, b) : Math.max(r, g);
-            if (dom > lim) {
-              const nv = Math.round(dom - (dom - lim) * spill);
-              if (mi === 0) r = nv; else if (mi === 1) g = nv; else b = nv;
-              out = (out & 0xff000000) | r | (g << 8) | (b << 16);
-            }
-          }
-          u32[k] = out;
-        }
+        for (let k = 0; k < n; k++) u32[k] = (u32[k] & 0x00ffffff) | (alpha[k] << 24);
       }
       cg.putImageData(data, 0, 0);
       cache.sig = sig;
     }
     return cache.canvas;
+  }
+  let keySampleCanvas = null;
+  function sampleKeyColor(img, u, v) {
+    if (!img) return null;
+    if (img.readyState != null && img.readyState < 2) return null;
+    const iw = img.videoWidth || img.naturalWidth || img.width || 0;
+    const ih = img.videoHeight || img.naturalHeight || img.height || 0;
+    if (!iw || !ih) return null;
+    const sw = Math.min(5, iw), sh = Math.min(5, ih);
+    const sx = Math.max(0, Math.min(iw - sw, Math.round(clamp(num(u, 0), 0, 1) * iw - sw / 2)));
+    const sy = Math.max(0, Math.min(ih - sh, Math.round(clamp(num(v, 0), 0, 1) * ih - sh / 2)));
+    if (!keySampleCanvas) keySampleCanvas = makeCanvas(5, 5);
+    const c = keySampleCanvas;
+    const cg = c.getContext('2d', { willReadFrequently: true });
+    cg.clearRect(0, 0, sw, sh);
+    try { cg.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh); } catch (e) { return null; }
+    let r = 0, g = 0, b = 0, n = 0;
+    try {
+      const d = cg.getImageData(0, 0, sw, sh).data;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] < 16) continue;
+        r += d[i]; g += d[i + 1]; b += d[i + 2]; n++;
+      }
+    } catch (e) { return null; }
+    if (!n) return null;
+    const hex = (x) => Math.max(0, Math.min(255, Math.round(x / n))).toString(16).padStart(2, '0');
+    return '#' + hex(r) + hex(g) + hex(b);
+  }
+  function sampleKeyBorder(img) {
+    const pts = [[.06, .06], [.5, .06], [.94, .06], [.94, .5], [.94, .94], [.5, .94], [.06, .94], [.06, .5]];
+    const rs = [], gs = [], bs = [];
+    for (const [u, v] of pts) {
+      const hex = sampleKeyColor(img, u, v);
+      if (!hex) continue;
+      rs.push(parseInt(hex.slice(1, 3), 16));
+      gs.push(parseInt(hex.slice(3, 5), 16));
+      bs.push(parseInt(hex.slice(5, 7), 16));
+    }
+    if (!rs.length) return null;
+    const med = (a) => a.sort((x, y) => x - y)[Math.floor(a.length / 2)];
+    const hx = (n) => Math.max(0, Math.min(255, med(n))).toString(16).padStart(2, '0');
+    return '#' + hx(rs) + hx(gs) + hx(bs);
   }
   /* ---------------- 离线出片的视频帧缓存 ----------------
    * 服务端按导出帧率把用到的视频抽成 JPEG（`MW.S.videoFrames[src]`）；
@@ -4553,7 +4746,7 @@
       box._previewState = null;
       if (typeof onClose === 'function') onClose();
     },
-    compositeTools:{ease,look,getImage,paintBg,getVideo,syncVideo,trackVideo,keepFrame,keyedVideo,releaseVideos,actFor,drawEmo,drawTitleFx,
+    compositeTools:{ease,look,getImage,paintBg,getVideo,syncVideo,trackVideo,keepFrame,keyedVideo,sampleKeyColor,sampleKeyBorder,releaseVideos,actFor,drawEmo,drawTitleFx,
       drawParticles,drawCurtain,drawLens,drawChannels,drawFxShot,lensFilterString,aux,compositeTransition},
     propThumb(cv,key){drawProp(cv.getContext('2d'),{name:'',key,x:cv.width/2,y:cv.height/2+8,scale:cv.height/260,alpha:100},look());},
     backgroundThumb: (key, w = 160, h = 90) => {
