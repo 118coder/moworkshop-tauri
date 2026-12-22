@@ -93,11 +93,11 @@ with tempfile.TemporaryDirectory(prefix='richtext-rules-',dir=ROOT/'.build-tmp')
    page.evaluate("async()=>{await MW.setMode('pro');MW.S.time=MW.S.tl.segments.find(s=>s.scene.bubbles.length).start;MW.Stage.draw();}")
    page.screenshot(path=str(OUT/'主舞台富文本描边.png'))
    assert not errors,errors
-   # A stale frontend package must fail visibly before a project is opened.
+   # A stale frontend package must warn visibly via non-blocking diagnostic banner before a project is opened.
    page.route('**/api/rules',lambda route:route.fulfill(status=200,content_type='application/json',body=json.dumps({'ok':True,'value':{'revision':'stale'}})))
    page.reload(wait_until='networkidle')
-   page.get_by_text('规则内核加载失败',exact=False).wait_for()
-   assert page.get_by_text('本地服务与浏览器规则包不一致',exact=False).count()
+   page.locator('#wasmMismatchBanner').wait_for()
+   assert page.locator('#wasmMismatchBanner').get_by_text('浏览器规则包',exact=False).count() and page.locator('#wasmMismatchBanner').get_by_text('版本不一致',exact=False).count()
    page.screenshot(path=str(OUT/'版本不一致保护.png'))
    browser.close()
    (OUT/'验收结果.json').write_text(json.dumps({'text':result,'features':features,'cardStrokePixels':card_black,'alignment':alignment,'errors':errors,'stalePackageBlocked':True},ensure_ascii=False,indent=2),encoding='utf-8')

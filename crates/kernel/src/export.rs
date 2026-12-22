@@ -497,6 +497,57 @@ fn esc_attr(s: &str) -> String {
     esc(s).replace('\'', "&apos;")
 }
 
+fn percent_encode_path(norm: &str) -> String {
+    let mut out = String::with_capacity(norm.len());
+    for &b in norm.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'/') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
+}
+
+fn percent_decode_utf8(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Some(v) = std::str::from_utf8(&bytes[i + 1..i + 3])
+                .ok()
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+            {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn xml_unescape_basic(s: &str) -> String {
+    s.replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+fn xml_file_display_name(filepath_url: &str, fallback: &str) -> String {
+    filepath_url
+        .rsplit('/')
+        .next()
+        .filter(|s| !s.is_empty())
+        .map(|s| percent_decode_utf8(&xml_unescape_basic(s)))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| fallback.to_string())
+}
+
 fn pr_pathurl(root: Option<&str>, raw: &str) -> String {
     let trimmed = raw.trim().trim_matches(['\'', '"']);
     if trimmed.is_empty() || trimmed == "NA" || trimmed == "None" || trimmed.starts_with("data:") {
@@ -532,11 +583,15 @@ fn pr_pathurl(root: Option<&str>, raw: &str) -> String {
     let bytes = norm.as_bytes();
     let url = if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
         let drive = bytes[0] as char;
-        format!("file://localhost/{}%3a{}", drive, &norm[2..])
+        format!(
+            "file://localhost/{}%3a{}",
+            drive,
+            percent_encode_path(&norm[2..])
+        )
     } else if norm.starts_with('/') {
-        format!("file://localhost{}", norm)
+        format!("file://localhost{}", percent_encode_path(&norm))
     } else {
-        format!("file://localhost/{}", norm)
+        format!("file://localhost/{}", percent_encode_path(&norm))
     };
     esc_attr(&url)
 }
@@ -932,11 +987,7 @@ fn xml_video_clip(
     keyframes: &[(u64, f64, f64)],
 ) -> String {
     let dur = end.saturating_sub(start).max(1);
-    let fname = filepath_url
-        .rsplit('/')
-        .next()
-        .filter(|s| !s.is_empty())
-        .unwrap_or(name);
+    let fname = xml_file_display_name(filepath_url, name);
     let mut kf_xml = String::new();
     for (when, kh, kv) in keyframes {
         kf_xml.push_str(&format!(
@@ -1005,7 +1056,7 @@ fn xml_video_clip(
         end = end,
         out = 90000 + dur,
         file_id = esc_attr(file_id),
-        fname = esc(fname),
+        fname = esc(&fname),
         path_tag = path_tag,
         w = w.max(1),
         h = h.max(1),
@@ -1030,11 +1081,7 @@ fn xml_audio_clip(
     label: &str,
 ) -> String {
     let dur = end.saturating_sub(start).max(1);
-    let fname = filepath_url
-        .rsplit('/')
-        .next()
-        .filter(|s| !s.is_empty())
-        .unwrap_or(name);
+    let fname = xml_file_display_name(filepath_url, name);
     let path_tag = if filepath_url.is_empty() {
         String::new()
     } else {
@@ -1064,7 +1111,7 @@ fn xml_audio_clip(
         start = start,
         end = end,
         file_id = esc_attr(file_id),
-        fname = esc(fname),
+        fname = esc(&fname),
         path_tag = path_tag,
         label = esc(label),
     )
@@ -2584,6 +2631,59 @@ pub fn export_premiere_xml_with_tracks(
         vtracks = video_tracks.join("\n"),
         atracks = audio_tracks.join("\n"),
     )
+    .pipe_dedup_xml_files()
+}
+
+trait DedupXmlFiles {
+    fn pipe_dedup_xml_files(self) -> String;
+}
+
+impl DedupXmlFiles for String {
+    fn pipe_dedup_xml_files(self) -> String {
+        dedup_xml_file_refs(&self)
+    }
+}
+
+/// FCP7 / Premiere Pro `xmeml v4` 要求同一 `file id` 只在首次出现时写完整 `<file>...</file>` 定义，
+/// 后续复用必须写 `<file id="..."/>` 引用，否则 Premiere 可能将整条序列判为无效或素材脱机。
+fn dedup_xml_file_refs(xml: &str) -> String {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out = String::with_capacity(xml.len());
+    let mut rest = xml;
+    const OPEN: &str = "<file id=\"";
+    const CLOSE: &str = "</file>";
+    while let Some(pos) = rest.find(OPEN) {
+        out.push_str(&rest[..pos]);
+        let after_open = &rest[pos + OPEN.len()..];
+        let Some(id_end) = after_open.find('"') else {
+            out.push_str(&rest[pos..]);
+            return out;
+        };
+        let id = &after_open[..id_end];
+        let after_id = &after_open[id_end + 1..];
+        if let Some(after_self) = after_id.strip_prefix("/>") {
+            out.push_str(OPEN);
+            out.push_str(id);
+            out.push_str("\"/>");
+            rest = after_self;
+            continue;
+        }
+        let Some(close_pos) = after_id.find(CLOSE) else {
+            out.push_str(&rest[pos..]);
+            return out;
+        };
+        let block_end = pos + OPEN.len() + id_end + 1 + close_pos + CLOSE.len();
+        if seen.insert(id.to_string()) {
+            out.push_str(&rest[pos..block_end]);
+        } else {
+            out.push_str(OPEN);
+            out.push_str(id);
+            out.push_str("\"/>");
+        }
+        rest = &rest[block_end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Premiere/FCP7 导入用 XML（默认非强制切分）。
@@ -3275,5 +3375,47 @@ mod tests {
         assert!(PremiereTracks::from_keys(&["unknown".into()]).is_err());
         let partial = PremiereTracks::from_keys(&["BG".into(), " am ".into()]).unwrap();
         assert!(partial.bg && partial.am && !partial.ams && !partial.bgm);
+    }
+
+    #[test]
+    fn premiere_xml_encodes_unicode_spaces_and_dedups_file_refs() {
+        let mut p = project_of(
+            "<background>:BG\n\
+             [A]:第一句\n\
+             <background>:BG2\n\
+             [A]:中间一句\n\
+             <background>:BG\n\
+             [A]:第二句\n",
+        );
+        p.source.root = Some("D:\\测试 工程\\札幌".into());
+        p.media = crate::media::parse_media_def(
+            "BG = Background(filepath='@/背景 图/旅馆 大厅&休息区.jpg',pos=(0,0))\n\
+             BG2 = Background(filepath='@/背景 图/走廊#1.png',pos=(0,0))\n\
+             AAnim = Animation(filepath='@/立绘/崔 允.png',pos=(100,100))",
+        )
+        .unwrap();
+        p.characters = crate::media::parse_char_table_tsv(
+            "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n\
+             A\tdefault\tAAnim\tNA\t\t0\t0",
+        )
+        .unwrap();
+        let tl = crate::timeline::compile(&p, &mut Diagnostics::default());
+        let xml = export_premiere_xml_with_options(&p, &tl, p.source.root.as_deref(), true);
+        let pathurls: Vec<&str> = xml
+            .split("<pathurl>")
+            .skip(1)
+            .filter_map(|s| s.split("</pathurl>").next())
+            .collect();
+        assert!(!pathurls.is_empty(), "expected pathurl tags");
+        assert!(pathurls.iter().all(|u| !u.contains(' ') && u.is_ascii()), "all pathurl values must be ASCII percent-encoded: {pathurls:?}");
+        assert!(pathurls.iter().any(|u| u.contains("file://localhost/D%3a/") && u.contains("%20") && u.contains("%26")), "missing encoded spaces/ampersand: {pathurls:?}");
+        assert!(pathurls.iter().any(|u| u.contains("%231.png")), "# must be percent-encoded: {pathurls:?}");
+        assert!(xml.contains("<name>旅馆 大厅&amp;休息区.jpg</name>"), "display name must be decoded and escaped exactly once");
+        assert!(!xml.contains("&amp;amp;"), "must not double-escape XML entities");
+        // BG 出现两次，file_1 只能有一个完整定义，第二次必须是自闭合引用 <file id="file_1"/>
+        let full_defs = xml.matches("<file id=\"file_1\">").count();
+        let refs = xml.matches("<file id=\"file_1\"/>").count();
+        assert_eq!(full_defs, 1, "file_1 must be defined exactly once");
+        assert!(refs >= 1, "subsequent reuse of file_1 must emit self-closing reference");
     }
 }

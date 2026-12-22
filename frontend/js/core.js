@@ -146,6 +146,21 @@
         }
         return '';
       },
+      /** 桌面版原生另存为对话框；取消返回 null，非 Tauri 环境返回 undefined。 */
+      pickSaveFile: async (opts = {}) => {
+        if (!hasTauri()) return undefined;
+        try {
+          const p = await invoke('pick_save_file', {
+            title: opts.title || '保存导出文件',
+            filter: opts.filter || '',
+            initialDir: opts.initialDir || '',
+            defaultName: opts.defaultName || '',
+          });
+          return p ? String(p) : null;
+        } catch (e) {
+          return undefined;
+        }
+      },
       isNative: hasTauri,
     };
   })();
@@ -300,7 +315,7 @@
     heartPic:MW.Preferences.current.heartPic,
     heartShape:MW.Preferences.current.heartShape,
   });
-  const exportRaw=(doc,format,compat,forceSplitClip,tracks)=>request('/api/export',{doc,format,compat:!!compat,forceSplitClip:!!forceSplitClip,...(Array.isArray(tracks)?{tracks}:{}),...MW.Preferences.rules()},30000);
+  const exportRaw=(doc,format,compat,forceSplitClip,tracks)=>request('/api/export',{doc,format,compat:!!compat,forceSplitClip:!!forceSplitClip,source:S.source?.path||S.mediaSource||'',...(Array.isArray(tracks)?{tracks}:{}),...MW.Preferences.rules()},30000);
   async function compileForPreview(doc,previewOptions){
     // 新服务解析原稿。旧服务仅在编译副本中拆出声音头，刷新时还原。
     const adjusted=S.ui.previewDoc?doc:timingInput(doc);
@@ -321,11 +336,12 @@
     bootstrap: () => request('/api/bootstrap').then(r=>({...r,doc:MW.SoundMagic.restore(r.doc)})),
     compile: compileForPreview,
     save: (name, doc, mediaSource, extra = {}) => request('/api/project/save', { name, doc, mediaSource, ...extra }, 30000),
-    load: (name, episode) => request('/api/project/load?name=' + encodeURIComponent(name) + (episode ? '&episode=' + encodeURIComponent(episode) : ''), undefined, 15000),
+    load: (name, episode, readOnly = false) => request('/api/project/load?name=' + encodeURIComponent(name) + (episode ? '&episode=' + encodeURIComponent(episode) : '') + (readOnly ? '&readOnly=1' : ''), undefined, 15000),
     projectEpisodes: (action, data = {}) => request('/api/project/episodes', { action, name: S.localBundle?.name || '', ...data }, 60000),
     projects: () => request('/api/projects'),
     deleteProject: name=>request('/api/project/delete',{name}),
     exportDoc,
+    exportSave: (payload) => request('/api/export/save', payload, 60000),
     rename: (doc, kind, old, newName, opts) => request('/api/rename', {
       doc, kind, old, new: newName,
       mediaType: (opts && opts.mediaType) || '', charName: (opts && opts.charName) || '',
@@ -341,7 +357,7 @@
     remap: (oldRgl, newRgl, overrides) => request('/api/remap', { oldRgl, newRgl, overrides }, 15000),
     assistant: (message, doc, line) => request('/api/assistant', { message, doc, line }, 20000),
     mcp: (payload, timeout = 20000) => request('/api/mcp', payload, timeout),
-    rgpjOpen: (path, episode, inspectOnly=false) => request('/api/rgpj/open', { path, episode, inspectOnly }, 60000),
+    rgpjOpen: (path, episode, inspectOnly=false, readOnly=false) => request('/api/rgpj/open', { path, episode, inspectOnly, readOnly:!!readOnly }, 60000),
     logClient: (entries) => request('/api/logs/client', { entries }, 8000),
     logRead: (tail=1000) => request('/api/logs/read', { tail }, 15000),
     logExport: (uiText, meta) => request('/api/logs/export', { uiText, meta }, 30000),
@@ -1377,11 +1393,11 @@
       if(asSource){
         S.source={kind:'rgpj',path:r.sourcePath,episode:r.episode,episodes:eps};
         S.episodes=eps;S.localBundle=null;
-      }else if(keepSource&&prevSource){
-        const nextEps=eps.length?eps:(prevSource.episodes||[]);
-        S.source={...prevSource,episode:r.episode||prevSource.episode,episodes:nextEps};
+      }else if(keepSource&&(prevSource||prevBundle)){
+        const nextEps=eps.length?eps:(prevSource?.episodes||prevBundle?.episodes||[]);
+        S.source=prevSource?{...prevSource,episode:r.episode||prevSource.episode,episodes:nextEps}:null;
         S.episodes=nextEps;
-        S.localBundle=(r.bundle||eps.length)?{name:r.name||prevBundle?.name||'',path:r.mediaSource||prevBundle?.path||'',episode:r.episode||prevBundle?.episode||'',episodes:nextEps}:(prevBundle?{...prevBundle,episode:r.episode||prevBundle.episode}:null);
+        S.localBundle=(r.bundle||eps.length||prevBundle)?{name:r.name||prevBundle?.name||'',path:r.mediaSource||prevBundle?.path||'',episode:r.episode||prevBundle?.episode||'',episodes:nextEps}:null;
       }else{
         S.source=null;
         S.episodes=eps;
@@ -1405,7 +1421,12 @@
     try {
       if(!await MW.confirmReplace())return;
       const r=await MW.replaceProject(()=>API.load(name));
-      if(r){MW.Home?.remember({name,title:r.doc.meta.name||name});MW.toast(`已打开「${r.doc.meta.name || name}」`);}
+      if(r){
+        MW.Home?.remember({name,title:r.doc.meta.name||name});
+        const pt=r.portability;
+        const healed=pt&&pt.autoRelinked>0?`（已自动找回 ${pt.autoRelinked} 个素材${pt.relinkedByFingerprint>0?`，其中 ${pt.relinkedByFingerprint} 个按内容指纹识别`:''}）`:(pt&&pt.missing>0?`（仍有 ${pt.missing} 个素材待定位）`:'');
+        MW.toast(`已打开「${r.doc.meta.name || name}」${healed}`,pt&&pt.missing>0?'warn':'ok');
+      }
     } catch (e) { MW.toast('打开失败：' + e.message, 'err'); }
   };
   MW.autosave = debounce(() => {

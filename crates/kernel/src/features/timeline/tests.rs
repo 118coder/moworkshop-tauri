@@ -724,6 +724,26 @@
         assert_eq!(tl.cues[1].start, 10);
         assert_eq!(tl.cues[2].start, 16);
         assert_eq!(tl.total_frames, 26);
+
+        // 眨眼与合上再打开都是往返幕布，播完后 scene.curtain.closed 必须为 false，不能黑屏
+        let (tl_blink, _) = build("<fx:curtain.blink>:time=(0,8),hold=6\n[KP]:睁眼后");
+        let after_blink = tl_blink.segment_at(stmt(&tl_blink, 2).start).unwrap();
+        assert!(!after_blink.scene.curtain.closed, "眨眼结束后不能停留在黑屏");
+        assert_eq!(tl_blink.cues.len(), 3);
+        assert_eq!(tl_blink.cues[0].params["mode"], "eye");
+        assert_eq!(tl_blink.cues[0].params["action"], "close");
+        assert_eq!(tl_blink.cues[1].params["action"], "hold");
+        assert_eq!(tl_blink.cues[2].params["action"], "open");
+        assert_eq!(tl_blink.cues[2].start + tl_blink.cues[2].frames, 22);
+
+        // 合上再打开也必须在结束后保持打开
+        let (tl_co, _) = build("<fx:curtain.closeopen>:time=(0,10),hold=6\n[KP]:回来");
+        assert!(!tl_co.segment_at(stmt(&tl_co, 2).start).unwrap().scene.curtain.closed);
+        // 带黑边的 close 后再眨眼，不应丢掉既有 size
+        let (tl_size, _) = build("<fx:curtain.close>:time=(0,10),mode=bars,size=60\n<fx:curtain.blink>:time=(0,8),hold=4\n[KP]:保留黑边");
+        let seg_after = tl_size.segment_at(stmt(&tl_size, 3).start).unwrap();
+        assert!(!seg_after.scene.curtain.closed);
+        assert_eq!(seg_after.scene.curtain.size, 60.0);
     }
 
     #[test]
@@ -2442,4 +2462,22 @@
         // 幕布：合上之后接着打开，两句台词之间不被幕布挡住
         let (tl, _) = build("[柳在宽]:第一句\n<fx:curtain.close>:time=(0,10)\n<fx:curtain.open>:time=(0,12)\n[柳在宽]:第二句");
         assert_eq!(stmt(&tl, 4).start, stmt(&tl, 3).end);
+    }
+
+    #[test]
+    fn background_transition_skips_zero_frame_statements_for_trans_from() {
+        // 0 帧注释 / set / BGM 紧邻 <background> 之前时，prev_real 仍须指向前一段真实画面，避免闪帧或丢失出发画面。
+        let (tl, _) = build(
+            "<background>:white\n\
+             [柳在宽]:第一句\n\
+             # 一条 0 帧注释\n\
+             <set:secondary_alpha>:70\n\
+             <fx:trans.fadeblack>:time=(0,20)\n\
+             <background>:black\n\
+             [柳在宽]:第二句\n",
+        );
+        let first_real = tl.segments.iter().find(|s| s.line == 2 && s.frames > 0).unwrap();
+        let bg_seg = tl.segments.iter().find(|s| s.line == 6 && s.frames > 0).unwrap();
+        assert_eq!(bg_seg.transition.effect, "fadeblack");
+        assert_eq!(bg_seg.trans_from, Some(first_real.index));
     }

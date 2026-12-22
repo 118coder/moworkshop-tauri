@@ -261,7 +261,7 @@
       const keys = new Set();
       for (const next of MW.S.tl?.segments.slice(seg.index + 1, seg.index + 3) || []) {
         const sc = next.scene, bg = sc.background?.key;
-        if (bg && MW.isFilePath(bg)) keys.add(bg);
+        if (bg && (MW.isFilePath(bg) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(bg))) keys.add(bg);
         for (const sp of sc.sprites || []) if (sp.portrait) keys.add(sp.portrait);
         for (const b of sc.bubbles || []) if (b.image) keys.add(b.image);
       }
@@ -410,14 +410,16 @@
   }
 
   /* ---------------- Sprite 眨眼 / 嘴型 / 组合立绘 ---------------- */
-  function drawSpriteBitmap(g, sp, pal, img, x, y) {
+  function drawSpriteBitmap(g, sp, pal, img, x, y, noGlow = false) {
     const natural = sp.fit === 'natural';
     const height = 1000 * (sp.scale || 1);
     const col = sp.color || pal.accent;
+    // 透明/黑白蒙版导出禁止烘焙角色发光光晕，避免 Premiere 轨道遮罩出现异常白色/彩色外描边。
+    const showGlow = !noGlow && sp.primary && renderScale >= 1 && !(transparentMode && proofing);
     if (img && natural) {
       const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
       const dw = iw * (sp.scale || 1), dh = ih * (sp.scale || 1);
-      if (sp.primary && renderScale >= 1) {
+      if (showGlow) {
         g.save();
         g.shadowColor = col + '55'; g.shadowBlur = 34;
         g.drawImage(img, x, y, dw, dh);
@@ -429,7 +431,7 @@
     }
     if (img) {
       const w = height * (img.width / img.height);
-      if (sp.primary && renderScale >= 1) {
+      if (showGlow) {
         g.save();
         g.shadowColor = (sp.color || pal.accent) + '88';
         g.shadowBlur = 26;
@@ -526,7 +528,7 @@
         const eLen = Math.max(1, wcEye?.frames?.length || 1);
         const eTick = spriteBlinkTick(eLen, sm.blinkMean || 4, sm.blinkStd || 1, fps, t, sp.name || key || 'eye');
         const eyeImg = resolveAnimAsset(sm.eye, eTick);
-        if (eyeImg) drawSpriteBitmap(g, sp, pal, eyeImg, x, y);
+        if (eyeImg) drawSpriteBitmap(g, sp, pal, eyeImg, x, y, true);
       }
       if (sm.mouth) {
         const mLen = Math.max(1, wcMouth?.frames?.length || 1);
@@ -537,7 +539,7 @@
           ? spriteMouthTick(mLen, sm, fps, relF)
           : 0;
         const mouthImg = resolveAnimAsset(sm.mouth, mTick);
-        if (mouthImg) drawSpriteBitmap(g, sp, pal, mouthImg, x, y);
+        if (mouthImg) drawSpriteBitmap(g, sp, pal, mouthImg, x, y, true);
       }
     }
     if (!drewMain) {
@@ -1042,11 +1044,11 @@
       // 无框
     } else {
       g.save();
-      if (renderScale >= 1) {
+      if (renderScale >= 1 && !(transparentMode && proofing)) {
         g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 30; g.shadowOffsetY = 12;
         g.fillStyle = b.color || '#F6F0E2';
         bubblePath(g, b, radius, tailSize); g.fill();
-      } else {
+      } else if (!(transparentMode && proofing)) {
         g.translate(0, 8);
         g.fillStyle = 'rgba(0,0,0,.18)';
         bubblePath(g, b, radius, tailSize); g.fill();
@@ -1406,15 +1408,16 @@
   /** 此刻的幕布：盖住画面的比例 0..1 */
   function curtainAt(scene, live) {
     const cu = scene.curtain || {};
-    let cover = cu.closed ? 1 : 0, mode = cu.mode || 'full', soft = 0;
+    let cover = cu.closed ? 1 : 0, mode = cu.mode || 'full', color = cu.color || '#000000', soft = 0;
     for (const { c, p } of live) {
       if (c.kind !== 'curtain') continue;
       const a = c.params.action;
       mode = c.params.mode || mode;
+      color = c.params.color || color;
       soft = num(c.params.soft, soft);
       cover = a === 'close' ? ease(c.ease, p) : a === 'hold' ? 1 : 1 - ease(c.ease, p);
     }
-    return { cover, mode, color: cu.color || '#000000', size: cu.size || 0, soft };
+    return { cover, mode, color, size: cu.size || 0, soft };
   }
 
   function drawCurtain(g, cur) {
@@ -1446,7 +1449,7 @@
         break;
       }
       case 'eye': {                                     // 自然眨眼：柔边眼睑从上下向中间合拢，边缘带模糊过渡
-        const e = ease(c), color = cur.color || '#000';
+        const e = ease('inout', c), color = cur.color || '#000';
         if (e >= .995) { g.fillStyle = color; g.fillRect(0, 0, W, H); break; }
         const soft = clamp(cur.soft > 0 ? cur.soft : H * (.045 + .035 * Math.sin(Math.PI * e)), 2, H * .25);
         const drawLid = (fromTop, reach, bulge) => {
@@ -1500,16 +1503,16 @@
           break;
         }
         case 'mirror': break;
-        case 'jump': a.dy = -46 * s * Math.abs(Math.sin(p * Math.PI * 2)) * (1 - p * .3); break;          // 蹦两下
-        case 'sway': a.dx = 26 * s * Math.sin(p * Math.PI * 4) * fade; a.rot = .035 * s * Math.sin(p * Math.PI * 4) * fade; break;
-        case 'tremble': a.dx = (seeded(lt, 21) - .5) * 9 * s; a.dy = (seeded(lt, 22) - .5) * 6 * s; break;
-        case 'hit': a.dx = -70 * s * Math.exp(-5 * p) * Math.cos(9 * p) * Math.min(1, p / .05); a.rot = -.05 * s * Math.exp(-4 * p); break;
-        case 'nod': a.dy = 16 * s * Math.abs(Math.sin(p * Math.PI * 3)) * fade; break;
-        case 'tilt': a.rot = .14 * s * Math.sin(p * Math.PI); break;
-        case 'lean': a.scale = 1 + .07 * s * Math.sin(p * Math.PI); a.dy = 14 * s * Math.sin(p * Math.PI); break;
-        case 'pop': a.scale = 1 + .2 * s * Math.sin(p * Math.PI) * (1 - p); break;
-        case 'zoom': a.scale = 1 + .55 * s * Math.min(1, p * 4) * (1 - smooth(p, .72, 1)); break;
-        case 'flash': a.flash = Math.sin(p * Math.PI)*num(c.params.opacity,1); break;
+        case 'jump': a.dy += -46 * s * Math.abs(Math.sin(p * Math.PI * 2)) * (1 - p * .3); break;          // 蹦两下
+        case 'sway': a.dx += 26 * s * Math.sin(p * Math.PI * 4) * fade; a.rot += .035 * s * Math.sin(p * Math.PI * 4) * fade; break;
+        case 'tremble': a.dx += (seeded(lt, 21) - .5) * 9 * s; a.dy += (seeded(lt, 22) - .5) * 6 * s; break;
+        case 'hit': a.dx += -70 * s * Math.exp(-5 * p) * Math.cos(9 * p) * Math.min(1, p / .05); a.rot += -.05 * s * Math.exp(-4 * p); break;
+        case 'nod': a.dy += 16 * s * Math.abs(Math.sin(p * Math.PI * 3)) * fade; break;
+        case 'tilt': a.rot += .14 * s * Math.sin(p * Math.PI); break;
+        case 'lean': a.scale *= 1 + .07 * s * Math.sin(p * Math.PI); a.dy += 14 * s * Math.sin(p * Math.PI); break;
+        case 'pop': a.scale *= 1 + .2 * s * Math.sin(p * Math.PI) * (1 - p); break;
+        case 'zoom': a.scale *= 1 + .55 * s * Math.min(1, p * 4) * (1 - smooth(p, .72, 1)); break;
+        case 'flash': a.flash = Math.max(a.flash, Math.sin(p * Math.PI)*num(c.params.opacity,1)); break;
         case 'emo': a.emo = { kind: c.params.emo || 'sweat', p,opacity:num(c.params.opacity,1) }; break;
         default: break;
       }
@@ -2102,7 +2105,9 @@
     };
 
     // 背景已改由 zorder 的 BG2/BG1 阶段绘制：BG2=当前/起始背景，BG1=转场叠化中的新背景（与 Echo 时间轴一致）。
-    const bgChanged = !!(prevScene && transP < 1 && prevScene.background && scene.background && prevScene.background.key !== scene.background.key);
+    // 只有真正的 <background> 切换或显式转场效果才触发背景过渡，避免对白行的立绘/气泡过渡劫持背景引起闪烁。
+    const isBgTransitionSeg = (seg.kind === 'place' && /^<background\b/i.test(String(seg.raw || '').trim())) || !!(seg.transition && seg.transition.effect);
+    const bgChanged = !!(isBgTransitionSeg && prevScene && transP < 1 && prevScene.background && scene.background && prevScene.background.key !== scene.background.key);
     let worldMatrix = screenMatrix.multiply(camera);
     const withWorldTransform = (fn, baseMatrix = null) => {
       g.save(); g.setTransform(baseMatrix || screenMatrix.multiply(camera));
@@ -2113,13 +2118,20 @@
     const bgCamera = bgShake ? screenMatrix.translate(bgShake.dx, bgShake.dy).multiply(camera) : null;
     const trInfo = seg.transition || {};
     const trMethod = String(trInfo.method || 'replace');
+    const trMode = (() => {
+      const head = trMethod.split('_')[0].toLowerCase();
+      if (head === 'white' || head === 'push' || head === 'cover') return head;
+      const am = String(trInfo.alphaMode || '').toLowerCase();
+      if (am === 'replace' || am === 'delay' || am === 'black' || am === 'cross') return am;
+      return head || 'replace';
+    })();
     const trE = bgChanged ? StageDomain.echoEase(trInfo.formula, transP) : 1;
     const paintBgLayer = (key) => withWorldTransform(() => {
       const oldBg = prevScene && prevScene.background;
       const newBg = scene.background;
       if (bgChanged) {
-        // Echo ScriptParser.py:1972-2015：背景切换方法决定 BG2(旧)/BG1(新或色层) 的绘制。
-        switch (trMethod) {
+        // Echo ScriptParser.py:1972-2015：按 alphaMode/方法主类决定 BG2(旧)/BG1(新或色层) 的绘制，兼容复合方法名（如 black_static、replace_static）。
+        switch (trMode) {
           case 'replace':
             if (key === 'BG2' && newBg) paint(newBg, seg);
             break;
@@ -2129,13 +2141,14 @@
           case 'black':
           case 'white':
             if (key === 'BG2') {
-              const useNew = transP >= .5;
+              // 按缓动后的进度 trE 在遮罩不透明度恰达 1.0 时切图，避免非线性缓动造成跳闪。
+              const useNew = trE >= .5;
               const bg = useNew ? newBg : oldBg;
               if (bg) paint(bg, useNew ? seg : prevSeg);
             } else if (key === 'BG1') {
               const v = -100 + 200 * trE;
               g.globalAlpha = clamp((100 - Math.abs(v)) / 100, 0, 1);
-              paint({ key: trMethod }, seg);
+              paint({ key: trMode }, seg);
               g.globalAlpha = 1;
             }
             break;
@@ -2269,20 +2282,25 @@
     if (showBg && (!scene.background || !hasBgPhase) && !fx?.transparent) withWorldTransform(()=>{
       g.fillStyle='#000000'; g.fillRect(0, 0, W, H);
     });
-    let lastBgPos=-1,lastActorPos=-1,lastPersistentActorPos=-1;
+    let lastBgPos=-1,lastActorPos=-1,lastEnabledPersistentActorPos=-1,lastEnabledActorPos=-1;
     phases.forEach((p,i)=>{
       if(p.key==='BG2'||p.key==='BG1')lastBgPos=i;
-      if(isActorLayer(p.key))lastActorPos=i;
-      if(isPersistentActor(p.key))lastPersistentActorPos=i;
+      if(isActorLayer(p.key)){
+        lastActorPos=i;
+        if(layerAllowedFor(isPersistentActor(p.key)?'ams':'am',p.key)){
+          lastEnabledActorPos=i;
+          if(isPersistentActor(p.key))lastEnabledPersistentActorPos=i;
+        }
+      }
     });
     if(showFx && lastBgPos<0)drawBackEffects();
     if(showFx && lastActorPos<0)drawProps();
-    const mattesAt=lastPersistentActorPos>=0?lastPersistentActorPos:lastActorPos;
+    const mattesAt=lastEnabledPersistentActorPos>=0?lastEnabledPersistentActorPos:lastEnabledActorPos;
     phases.forEach((ph,i)=>{
       if(ph.key==='BG2'||ph.key==='BG1'){ if(showBg) paintBgLayer(ph.key); }
       else if(isActorLayer(ph.key)){
         drawActors(ph.key);
-        if(i===mattesAt && layerAllowedFor(isPersistentActor(ph.key)?'ams':'am',ph.key))paintMattes(g,frame.mattes,fixed,null,prevScene,transP);
+        if(i===mattesAt)paintMattes(g,frame.mattes,fixed,null,prevScene,transP);
       }
       else if(ph.key==='Bb'||ph.key==='BbS'||ph.key.startsWith('BbS'))drawBubbles(ph.key);
       else if(/^X\d+$/.test(ph.key)){
@@ -3511,10 +3529,11 @@
       }
       return bgmPlanData;
     }
+    const elementVolume = (audio, gain) => clamp(elementSources.has(audio) ? gain : (MW.S.volume || 0) * gain, 0, 1);
     function updateBgmVolume(frame = MW.S.time) {
       for (const v of bgmVoices.values()) {
         const mediaGain = MW.mediaVolumeGain ? MW.mediaVolumeGain(v.name) : 1;
-        v.audio.volume = clamp((MW.S.volume || 0) * 0.9 * mediaGain * StageDomain.bgmTrackGain(v.track, frame), 0, 1);
+        v.audio.volume = elementVolume(v.audio, 0.9 * mediaGain * StageDomain.bgmTrackGain(v.track, frame));
       }
     }
     function setVolume(v) {
@@ -3620,7 +3639,7 @@
         v.audio.loop = true;
         v.audio.playbackRate = speed;
         const mediaGain = MW.mediaVolumeGain ? MW.mediaVolumeGain(t.name) : 1;
-        v.audio.volume = clamp((MW.S.volume || 0) * 0.9 * mediaGain * StageDomain.bgmTrackGain(t, now), 0, 1);
+        v.audio.volume = elementVolume(v.audio, 0.9 * mediaGain * StageDomain.bgmTrackGain(t, now));
         if (MW.S.playing && MW.S.sound && v.audio.paused) v.audio.play().catch(() => {});
         return v;
       };
@@ -3690,8 +3709,8 @@
       try {
         const a=new Audio(url);
         const mediaGain=MW.mediaVolumeGain?MW.mediaVolumeGain(name):1;
-        a.crossOrigin='anonymous';a.volume=clamp(MW.S.volume*mediaGain,0,1);a.playbackRate=playingRate();
-        routeElement(a);voices.push(a);
+        a.crossOrigin='anonymous';a.playbackRate=playingRate();
+        routeElement(a);a.volume=elementVolume(a, mediaGain);voices.push(a);
         const release=()=>{voices=voices.filter(x=>x!==a);};
         a.onended=a.onerror=release;
         if(offset>.07)a.currentTime=offset;
@@ -4063,7 +4082,7 @@
       const bad=[...lastUsedVideos].find(r=>r.error||r.el.error);
       if(bad)throw Error('无法解码音视频：'+bad.src+' '+(bad.el.error?.message||''));
       if(!pending.length&&[...lastUsedVideos].every(r=>r.ready&&!r.el.seeking&&r.el.readyState>=2&&(!offline||r.movieAudio)))return [...lastUsedVideos];
-      await Promise.all(pending.map(async r=>{try{await r.img.decode();r.ready=true;}catch{throw Error('图片缺失或损坏：'+decodeURIComponent(r.url.split('path=').pop()));}}));
+      await Promise.all(pending.map(async r=>{try{await r.img.decode();r.ready=true;}catch{const raw=String(r.url||'').split('path=').pop()||'';let name=raw;try{name=decodeURIComponent(raw);}catch{}throw Error('图片缺失或损坏：'+name);}}));
       await settle(12000);
     }
     const stalled=[...lastUsedVideos].filter(r=>!r.ready||r.el.seeking||r.el.readyState<2||(offline&&!r.movieAudio));

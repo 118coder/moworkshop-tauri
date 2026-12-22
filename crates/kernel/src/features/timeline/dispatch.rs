@@ -685,14 +685,17 @@ impl<'a> Sweep<'a> {
                     }
                 }
                 if let Some((x, y)) = resolve_pos_with_moved(self.project, expr, &self.moved) {
+                    let is_curve = matches!(expr, PosExpr::Name(raw) if self.project.media.iter().any(|m| m.name == raw.trim_start_matches('$') && m.media_type == "BezierCurve"));
                     self.moved.insert(target.clone(), (x, y));
+                    if !is_curve {
+                        self.moved_curves.remove(target);
+                    }
                     let (_, key) = layout::sprite_geom(self.project, target, 0);
                     for sp in self.scene.sprites.iter_mut() {
                         if sp.name == *target || (!key.is_empty() && sp.portrait == key) {
                             sp.x = x;
                             sp.y = y;
-                            if !matches!(expr, PosExpr::Name(raw) if self.project.media.iter().any(|m| m.name == raw.trim_start_matches('$') && m.media_type == "BezierCurve"))
-                            {
+                            if !is_curve {
                                 sp.curve_path = None;
                             }
                         }
@@ -701,6 +704,9 @@ impl<'a> Sweep<'a> {
                         if b.media == *target {
                             b.x = x;
                             b.y = y;
+                            if !is_curve {
+                                b.curve_path = None;
+                            }
                         }
                     }
                 } else {

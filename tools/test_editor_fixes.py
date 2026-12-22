@@ -38,8 +38,21 @@ def start_server(projects):
 
 
 def read_emproject(path):
-    """读取 .emprojects v2 容器：返回 (未压缩头, 解压后的 JSON 正文, 原始字节)。"""
+    """读取 .emprojects v3（兼容 v2）容器：返回 (未压缩头, 解压后的 JSON 正文, 原始字节)。"""
+    import zlib
     raw = Path(path).read_bytes()
+    if raw.startswith(b'EMPROJ3\n'):
+        flags, hlen, hcrc, pcrc, rlen = struct.unpack('<IIIIQ', raw[8:32])
+        hraw = raw[32:32 + hlen]
+        braw = raw[32 + hlen:]
+        assert (zlib.crc32(hraw) & 0xffffffff) == hcrc, '头部 CRC32 不匹配'
+        assert (zlib.crc32(braw) & 0xffffffff) == pcrc, '正文 CRC32 不匹配'
+        head = json.loads(hraw.decode('utf-8'))
+        data = gzip.decompress(braw) if (flags & 1) else braw
+        assert len(data) == rlen, (len(data), rlen)
+        body = json.loads(data.decode('utf-8'))
+        assert body.get('version') == 3 and body.get('encoding') == 'gzip', body.keys()
+        return head, body, raw
     assert raw.startswith(b'EMPROJ2\n'), raw[:16]
     n = struct.unpack('<I', raw[8:12])[0]
     head = json.loads(raw[12:12 + n].decode('utf-8'))
@@ -1292,8 +1305,8 @@ def test_emprojects_save(page):
     assert file.parent == proj_dir, (file, proj_dir)
     assert not (proj_dir / info['name']).exists(), f'不应再生成同名工程文件夹：{info}'
     head, env, raw = read_emproject(file)
-    assert env.get('format') == 'emprojects' and env.get('version') == 2 and env.get('encoding') == 'gzip', env.keys()
-    assert head.get('title') == '单文件工程测试' and head.get('version') == 2, head
+    assert env.get('format') == 'emprojects' and env.get('version') == 3 and env.get('encoding') == 'gzip', env.keys()
+    assert head.get('title') == '单文件工程测试' and head.get('version') == 3, head
     assert '[柳在宽]:单文件工程测试。' in env['doc']['rgl'], env['doc']['rgl'][:80]
     assert len(raw) < len(json.dumps(env, ensure_ascii=False).encode('utf-8')), '压缩后的 .emprojects 应小于明文 JSON'
     row = next(p for p in info['items'] if p['name'] == info['name'])
@@ -1506,7 +1519,7 @@ def test_complete_emprojects_bundle(page):
         assert path.read_bytes() == original_bytes, '普通保存不应覆盖或改写原 .rgpj'
         assert not list(proj_dir.glob(title + '·*.emprojects')), '不应再生成分期 .emprojects'
         head, env, raw = read_emproject(bundle_file)
-        assert env.get('format') == 'emprojects' and env.get('version') == 2 and env.get('encoding') == 'gzip', env.keys()
+        assert env.get('format') == 'emprojects' and env.get('version') == 3 and env.get('encoding') == 'gzip', env.keys()
         assert head.get('episode') == '第一集' and head.get('episodes') == saved['eps'], head
         assert env.get('episode') == '第一集' and env.get('episodes') == saved['eps'], (env.get('episode'), env.get('episodes'))
         assert set(env.get('docs', {})) == {'第一集', '第二集', '第三集'}, env.get('docs', {}).keys()

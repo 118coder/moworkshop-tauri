@@ -67,9 +67,14 @@ with tempfile.TemporaryDirectory(dir=base,prefix='relocate-test-') as tmp:
     print('MCP：未授权目录、未列入候选、版本冲突、重复条目、文件移走均拒绝；整批无半改。保留 BOM、混合换行、引号、星标时长、未选同名文本与手工立绘。')
     cp=cli(apply,extra=['--copy','CLI 另存']);assert not run('relink',cp['copy'])['missing']
     assert cp['copy'].endswith('CLI-另存.emprojects') and Path(cp['copy']).is_file() and not (copies/'CLI-另存').exists()
-    raw=Path(cp['copy']).read_bytes();assert raw.startswith(b'EMPROJ2\n')
-    n=struct.unpack('<I',raw[8:12])[0]
-    envelope=json.loads(gzip.decompress(raw[12+n:]).decode('utf8'));assert envelope.get('format')=='emprojects' and envelope.get('version')==2
+    import zlib
+    raw=Path(cp['copy']).read_bytes();assert raw.startswith(b'EMPROJ3\n')
+    flags,hlen,hcrc,pcrc,rlen=struct.unpack('<IIIIQ',raw[8:32])
+    hdr=raw[32:32+hlen];body=raw[32+hlen:]
+    assert (zlib.crc32(hdr)&0xffffffff)==hcrc and (zlib.crc32(body)&0xffffffff)==pcrc
+    data_raw=gzip.decompress(body) if (flags&1) else body
+    assert len(data_raw)==rlen
+    envelope=json.loads(data_raw.decode('utf8'));assert envelope.get('format')=='emprojects' and envelope.get('version')==3
     reopened={**envelope['project'],**envelope['doc']};assert (project/'声音/仍在.wav').as_posix() in reopened['rgl'] and (project/'在用.png').as_posix() in reopened['media']
     assert cli(apply,False,['--copy','CLI 另存'])['error']['code']=='E_SAVE' and src.read_bytes()==data
     print('CLI 和 MCP 另存重开：新找回的 9 处与原有的 2 处均在线；重复副本被拒绝，源文件逐字节一致。')

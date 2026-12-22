@@ -18,6 +18,44 @@ body[data-mode="pro"] .tl-head::-webkit-scrollbar { display: none; }
   border-right: 1px solid var(--line-1);
   scrollbar-width: none;          /* 由 JS 同步 scrollTop 跟随，不显示自带滚动条 */
 }
+.tl-tool-rail {
+  background: var(--bg-sunken);
+  border-right: 1px solid var(--line-1);
+  scrollbar-width: none;
+}
+.tl-tool-rail::-webkit-scrollbar { display: none; }
+.tl-rail-btn {
+  background: transparent;
+  border-color: transparent;
+  border-radius: var(--r-2);
+  color: var(--fg-2);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.tl-rail-btn:hover {
+  background: var(--hover);
+  color: var(--fg-1);
+}
+.tl-rail-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+.tl-rail-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.tl-rail-more {
+  background: var(--bg-sunken);
+  border-top: 1px solid var(--line-1);
+  border-radius: 0;
+  color: var(--fg-3);
+}
+.timeline-wrap[data-tl-tool="razor"] .tl-lanes .clip {
+  cursor: crosshair;
+}
 .tl-gutter .ruler-spacer { border-bottom: 1px solid var(--line-1); }
 
 .tl-scroll { scrollbar-width: thin; }
@@ -365,7 +403,7 @@ body[data-mode="pro"] .tl-head::-webkit-scrollbar { display: none; }
   /* 屏幕下方还有隐藏轨道时的渐进式提示胶囊 */
   .tl-fold-hint {
     position: absolute;
-    left: 14px;
+    left: 38px;
     bottom: 8px;
     z-index: 20;
     height: 22px;

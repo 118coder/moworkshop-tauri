@@ -177,6 +177,12 @@ pub(crate) fn handle(
                     Err(e) => json_err(400, "E_RGPJ", e),
                 };
             }
+            if req["readOnly"] == true {
+                return match read_project_path(app, &path, ep) {
+                    Ok(v) => json_ok(v),
+                    Err(e) => json_err(400, "E_RGPJ", e),
+                };
+            }
             match open_project_path(app, &path, ep) {
                 Ok(v) => json_ok(v),
                 Err(e) => json_err(400, "E_RGPJ", e),
@@ -389,14 +395,24 @@ pub(crate) fn handle(
                     return json_err(500, "E_IO", format!("替换原工程失败：{}", e));
                 }
                 backup = backup_path.to_string_lossy().to_string();
+                let explicit_path = req
+                    .get("path")
+                    .and_then(|v| v.as_str())
+                    .map(clean_user_path)
+                    .filter(|s| !s.is_empty());
                 if let Ok(mut guard) = app.rgpj.lock() {
                     if let Some(st) = guard.as_mut() {
-                        st.episodes = episodes.clone();
-                        if action == "delete"
-                            && st.episode == requested_episode
-                            && !episodes.contains(&st.episode)
-                        {
-                            st.episode = episodes.first().cloned().unwrap_or_default();
+                        let same_file = explicit_path
+                            .as_deref()
+                            .is_none_or(|p| p.eq_ignore_ascii_case(&st.source_path) || canonical(Path::new(p)) == canonical(Path::new(&st.source_path)));
+                        if same_file {
+                            st.episodes = episodes.clone();
+                            if action == "delete"
+                                && st.episode == requested_episode
+                                && !episodes.contains(&st.episode)
+                            {
+                                st.episode = episodes.first().cloned().unwrap_or_default();
+                            }
                         }
                     }
                 }

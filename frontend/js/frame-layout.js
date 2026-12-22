@@ -100,7 +100,7 @@
     if (iv.weaken === 'opacity') alphaMul *= 1 - deact * 0.65 * rate;
     const blur = iv.weaken === 'blur' ? deact * 8 * rate : 0;
     let portrait = sp.portrait || '';
-    let scale = 1;
+    let scale = iv.seatScale > 0 ? iv.seatScale : 1;
     if (Array.isArray(iv.switches) && iv.switches.length) {
       let swAt = -1;
       for (const sw of iv.switches) {
@@ -108,7 +108,7 @@
       }
       if (swAt >= 0) {
         const dt = t - swAt;
-        if (dt >= 0 && dt < 9) scale = 1 + 0.025 * Math.sin((dt / 9) * Math.PI);
+        if (dt >= 0 && dt < 9) scale *= 1 + 0.025 * Math.sin((dt / 9) * Math.PI);
       }
     }
     return { dx, dy, scale, alphaMul, dim, blur, portrait };

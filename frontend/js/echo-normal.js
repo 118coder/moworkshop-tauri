@@ -412,7 +412,7 @@
     const doBroadcast = mode === 'yes' || (mode === 'ask' && await MW.native.confirm(`是否将「${oldName}」→「${newName}」同步广播替换剧本、角色表和引用？\n选「取消」则仅更改媒体定义自身名称。`, '重命名广播'));
     if (!doBroadcast) {
       if (MW.mark) MW.mark('重命名媒体定义（不广播）');
-      const re = new RegExp(`^(\\s*)${oldName.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}(\\s*=)`, 'm');
+      const re = new RegExp(`^(\\s*)${MW.escapeRe(oldName)}(\\s*=)`, 'm');
       doc.media = String(doc.media || '').replace(re, `$1${newName}$2`);
       MW.S.ui.dirty = true;
       followRename();
@@ -1575,19 +1575,21 @@
     MW.showContext(x, y, menu);
   }
   function newEpisode(){
-    const owner=MW.S.doc,src=MW.S.source;
+    const owner=MW.S.doc,src=MW.S.source,bundle=MW.S.localBundle;
     MW.Dialogs.open({title:'新增剧本',sub:'沿用当前角色和媒体，另起一集。不会自动改写原工程。',body:'<label>剧集名<input class="input" id="episodeName" maxlength="80" placeholder="例如：第二集 · 归途"></label>',footer:'<button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="episodeCreate">新建工作稿</button>',mount(box){
       const input=box.querySelector('#episodeName');input.focus();const create=box.querySelector('#episodeCreate');
       input.onkeydown=e=>{if(!e.isComposing&&e.key==='Enter')create.click();};
       create.onclick=async()=>{
-        const ep=input.value.trim();if(!ep||MW.S.episodes?.includes(ep)||ep===src?.episode||/[\r\n\t]/.test(ep))return MW.toast('请使用未占用的剧集名','warn');
+        const curEp=MW.currentEpisode?.()||'';
+        const ep=input.value.trim();if(!ep||MW.S.episodes?.includes(ep)||ep===curEp||ep===src?.episode||/[\r\n\t]/.test(ep))return MW.toast('请使用未占用的剧集名','warn');
         if(owner!==MW.S.doc||!await MW.confirmReplace())return;
-        const doc=structuredClone(owner);doc.rgl='#s '+ep+'\n';doc.overrides.lines={};if(!src?.path)doc.meta.name=ep;
+        const doc=structuredClone(owner);doc.rgl='#s '+ep+'\n';doc.overrides.lines={};if(!src?.path&&!bundle?.name)doc.meta.name=ep;
+        const hasBundle=!!bundle?.name,keepRef=!!(src?.path||hasBundle);
         create.disabled=true;
-        try{const r=await MW.replaceProject(()=>({doc,episode:ep,sourcePath:src?.path,episodes:[...(MW.S.episodes||[]),ep]}),{dirty:true,source:!!src?.path});if(!r)return;
+        try{const r=await MW.replaceProject(()=>({doc,name:bundle?.name||'',episode:ep,sourcePath:src?.path,mediaSource:bundle?.path||src?.path||undefined,bundle:hasBundle,episodes:[...(MW.S.episodes||[]),ep]}),{dirty:true,source:!!src?.path&&!hasBundle,keepSource:keepRef});if(!r)return;
           if(src?.path)MW.S.source.draft=true;
-          MW.Dialogs.close();if(src?.path)activateScript(ep);else openTab({id:'script-current',kind:'script',ep:''});render();
-          MW.toast(src?.path?'工作稿已建立。导出回声工程并确认后才会写入新集。':'已建立独立工作稿，请保存副本');
+          MW.Dialogs.close();if(keepRef)activateScript(ep);else openTab({id:'script-current',kind:'script',ep:''});render();
+          MW.toast(hasBundle?'新剧本已建立，保存后将写入当前工程包。':src?.path?'工作稿已建立。导出回声工程并确认后才会写入新集。':'已建立独立工作稿，请保存副本');
         }catch(e){MW.toast(e.message,'err');}finally{create.disabled=false;}
       };
     }});
@@ -4791,7 +4793,6 @@
       if (!cur && S.active === removedTab.id) S.active = S.tabs[Math.max(0, ti - 1)]?.id || S.active;
     }
     if (cur && (bundle?.name || src?.path) && target) {
-      if (MW.S.ui) MW.S.ui.dirty = false;
       await openEpisode(target, { skipConfirm: true });
       return;
     }

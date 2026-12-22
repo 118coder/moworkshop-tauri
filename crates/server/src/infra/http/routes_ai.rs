@@ -75,9 +75,15 @@ fn parse_cfg(req: &Value, need_model: bool) -> Result<Cfg, String> {
     if api_key.is_empty() {
         return Err("请先填写 API Key".into());
     }
+    if api_key.chars().any(|c| c == '\r' || c == '\n' || c == '\0') {
+        return Err("API Key 不能包含换行或空字符".into());
+    }
     let model = text_field(req, &["model"]);
     if need_model && model.is_empty() {
         return Err("请先填写或识别模型".into());
+    }
+    if model.chars().any(|c| c == '\r' || c == '\n' || c == '\0') {
+        return Err("模型名不能包含换行或空字符".into());
     }
     Ok(Cfg {
         base_url,
@@ -179,7 +185,11 @@ fn auth_headers(cfg: &Cfg, json_body: bool) -> Vec<(String, String)> {
     if json_body {
         h.push(("Content-Type".into(), "application/json".into()));
     }
-    h.push(("Accept".into(), "application/json".into()));
+    if json_body && cfg.api_format == "google-generate" {
+        h.push(("Accept".into(), "text/event-stream".into()));
+    } else {
+        h.push(("Accept".into(), "application/json".into()));
+    }
     h
 }
 
@@ -288,15 +298,21 @@ fn upstream_error(status: u16, body: &str) -> String {
 
 fn extract_api_error(v: &Value) -> Option<String> {
     let e = v.get("error")?;
+    if e.is_null() || e.as_bool() == Some(false) {
+        return None;
+    }
     if let Some(s) = e.as_str() {
-        return Some(s.to_string());
+        return if s.trim().is_empty() {
+            None
+        } else {
+            Some(s.to_string())
+        };
     }
     let msg = e
         .get("message")
         .and_then(Value::as_str)
         .map(str::to_string)
-        .or_else(|| e.get("msg").and_then(Value::as_str).map(str::to_string))
-        .or_else(|| e.as_str().map(str::to_string));
+        .or_else(|| e.get("msg").and_then(Value::as_str).map(str::to_string));
     msg.or_else(|| Some(e.to_string()))
 }
 
@@ -448,6 +464,7 @@ fn texts_of_content(content: &Value) -> Option<String> {
     if let Some(parts) = content.get("parts").and_then(Value::as_array) {
         let joined: String = parts
             .iter()
+            .filter(|p| p.get("thought").and_then(Value::as_bool) != Some(true))
             .filter_map(|p| p.get("text").and_then(Value::as_str))
             .collect();
         if !joined.is_empty() {
@@ -713,5 +730,40 @@ mod tests {
         let b = build_chat_request(&c, "sys", "usr", 0.2, 512).unwrap();
         let body: Value = serde_json::from_slice(&b.body).unwrap();
         assert_eq!(body["input"][1]["content"][0]["text"], "usr");
+    }
+
+    #[test]
+    fn ignores_falsy_api_error_and_filters_gemini_thoughts() {
+        assert_eq!(extract_api_error(&json!({"error": null})), None);
+        assert_eq!(extract_api_error(&json!({"error": false})), None);
+        assert_eq!(extract_api_error(&json!({"error": ""})), None);
+        assert_eq!(
+            extract_api_error(&json!({"error": {"message": "boom"}})).as_deref(),
+            Some("boom")
+        );
+        let gem = json!({"candidates":[{"content":{"parts":[
+            {"text":"thinking...","thought":true},
+            {"text":"final answer"}
+        ]}}]});
+        assert_eq!(
+            parse_reply("google-generate", &gem).as_deref(),
+            Some("final answer")
+        );
+        let c = cfg("https://generativelanguage.googleapis.com/v1beta", "google-generate");
+        let req = build_chat_request(&c, "sys", "hi", 0.2, 256).unwrap();
+        assert!(req
+            .headers
+            .iter()
+            .any(|(k, v)| k == "Accept" && v == "text/event-stream"));
+        assert!(parse_cfg(
+            &json!({"baseUrl":"https://api.example.com/v1","apiKey":"k1\nX-Inject: 1","model":"m"}),
+            true
+        )
+        .is_err());
+        assert!(parse_cfg(
+            &json!({"baseUrl":"https://api.example.com/v1","apiKey":"ok","model":"m\rbad"}),
+            true
+        )
+        .is_err());
     }
 }

@@ -142,6 +142,7 @@ pub(crate) fn route_get(raw_path: &str, app: &App) -> (u16, &'static str, Vec<u8
             .find_map(|p| p.strip_prefix("episode="))
             .map(url_decode)
             .filter(|s| !s.is_empty());
+        let read_only = query.split('&').any(|p| p == "readOnly=1" || p == "readOnly=true");
         return match load_project_bundle(&app.projects, &name, wanted_episode.as_deref()) {
             Ok(bundle) => {
                 let doc = bundle.doc.clone();
@@ -151,8 +152,10 @@ pub(crate) fn route_get(raw_path: &str, app: &App) -> (u16, &'static str, Vec<u8
                     for d in bundle.docs.values() {
                         relink::register(app, d);
                     }
-                    if let Ok(mut cur) = app.current_root.lock() {
-                        *cur = Some(root.clone());
+                    if !read_only {
+                        if let Ok(mut cur) = app.current_root.lock() {
+                            *cur = Some(root.clone());
+                        }
                     }
                     if let Ok(mut roots) = app.asset_roots.lock() {
                         if !roots.contains(&root) {

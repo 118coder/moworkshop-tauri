@@ -165,6 +165,140 @@ impl SeatSystem {
     }
 }
 
+/// 多人站位阵型（默认 `Linear` 保持旧工程 100% 兼容）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeatLayout {
+    Linear,
+    Arc,
+    TwoRow,
+    Court,
+}
+
+impl SeatLayout {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "linear" | "row" | "flat" | "线性" | "单排" | "默认" => Some(Self::Linear),
+            "arc" | "curve" | "u" | "弧形" | "半弧" | "三角" => Some(Self::Arc),
+            "two_row" | "tworow" | "double_row" | "stagger" | "双排" | "双排交错" => {
+                Some(Self::TwoRow)
+            }
+            "court" | "tier" | "semi" | "三阶" | "三排" | "议事庭" | "扇形" => Some(Self::Court),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Linear => "linear",
+            Self::Arc => "arc",
+            Self::TwoRow => "two_row",
+            Self::Court => "court",
+        }
+    }
+}
+
+/// 纯函数：计算第 `seat` 个座位（共 `n` 个）在 1920×1080 舞台上的 `(x, y_offset, scale)`。
+pub fn seat_coords(
+    layout: SeatLayout,
+    seat: usize,
+    n: usize,
+    natural: bool,
+    major: Side,
+) -> (f64, f64, f64) {
+    let mirror = |x: f64, a: f64, b: f64| if major == Side::Left { x } else { a + b - x };
+    let lerp = |a: f64, b: f64, i: usize, count: usize| {
+        let t = if count <= 1 {
+            0.5
+        } else {
+            i as f64 / (count - 1) as f64
+        };
+        a + (b - a) * t
+    };
+    let effective = match layout {
+        SeatLayout::Court if n <= 4 => SeatLayout::Arc,
+        SeatLayout::TwoRow if n <= 3 => SeatLayout::Arc,
+        other => other,
+    };
+    match effective {
+        SeatLayout::Linear => {
+            let (a, b) = (Side::Left.anchor_x(natural), Side::Right.anchor_x(natural));
+            let t = if n <= 1 {
+                0.0
+            } else {
+                seat as f64 / (n - 1) as f64
+            };
+            (mirror(a + (b - a) * t, a, b), 0.0, 1.0)
+        }
+        SeatLayout::Arc => {
+            if n <= 2 {
+                let (a, b) = (Side::Left.anchor_x(natural), Side::Right.anchor_x(natural));
+                let t = if n <= 1 {
+                    0.0
+                } else {
+                    seat as f64 / (n - 1) as f64
+                };
+                return (mirror(a + (b - a) * t, a, b), 0.0, 1.0);
+            }
+            let (a, b) = if natural {
+                (60.0, 1260.0)
+            } else {
+                (220.0, 1700.0)
+            };
+            let t = seat as f64 / (n - 1) as f64;
+            let u = 2.0 * t - 1.0;
+            let depth = (1.0 - u * u).max(0.0);
+            let x = mirror(a + (b - a) * t, a, b);
+            (x, -34.0 * depth, (1.0 - 0.08 * depth).max(0.72))
+        }
+        SeatLayout::TwoRow => {
+            let front = n.div_ceil(2);
+            let back = n - front;
+            if seat < front {
+                let (a, b) = if natural {
+                    (80.0, 1240.0)
+                } else {
+                    (260.0, 1660.0)
+                };
+                (mirror(lerp(a, b, seat, front), a, b), 0.0, 0.98)
+            } else {
+                let (a, b) = if natural {
+                    (140.0, 1180.0)
+                } else {
+                    (340.0, 1580.0)
+                };
+                (mirror(lerp(a, b, seat - front, back), a, b), -85.0, 0.82)
+            }
+        }
+        SeatLayout::Court => {
+            let r0 = (n / 3).max(2);
+            let r2 = (n / 3).max(1);
+            let r1 = n.saturating_sub(r0 + r2);
+            if seat < r0 {
+                let (a, b) = if natural {
+                    (70.0, 1250.0)
+                } else {
+                    (240.0, 1680.0)
+                };
+                (mirror(lerp(a, b, seat, r0), a, b), 0.0, 0.98)
+            } else if seat < r0 + r1 {
+                let (a, b) = if natural {
+                    (130.0, 1190.0)
+                } else {
+                    (320.0, 1600.0)
+                };
+                (mirror(lerp(a, b, seat - r0, r1), a, b), -65.0, 0.86)
+            } else {
+                let (a, b) = if natural {
+                    (190.0, 1130.0)
+                } else {
+                    (400.0, 1520.0)
+                };
+                (mirror(lerp(a, b, seat - r0 - r1, r2), a, b), -125.0, 0.74)
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct InteractiveConfig {
     pub mode: InteractiveMode,
@@ -185,6 +319,8 @@ pub struct InteractiveConfig {
     pub seats: usize,
     /// 同场单席制（老互动模式，默认）/ 同场双席制（多座位新互动模式）。
     pub seat_system: SeatSystem,
+    /// 站位阵型：linear（默认）/ arc / two_row / court。
+    pub seat_layout: SeatLayout,
 }
 
 impl Default for InteractiveConfig {
@@ -206,6 +342,7 @@ impl Default for InteractiveConfig {
             dist: 64.0,
             seats: 2,
             seat_system: SeatSystem::Single,
+            seat_layout: SeatLayout::Linear,
         }
     }
 }
@@ -264,6 +401,22 @@ impl SlotOccupant {
             exit_start: self.exit_start.unwrap_or(0),
             exit_dur: if exiting { self.exit_dur } else { 0 },
             exit_dx: self.sign * cfg.dist,
+            seat_scale: if self.keep_pos {
+                1.0
+            } else {
+                seat_coords(
+                    cfg.seat_layout,
+                    self.seat,
+                    cfg.seats.clamp(2, MAX_INTERACTIVE_SEATS),
+                    self.sprite.fit == "natural",
+                    if cfg.seat_system == SeatSystem::Single {
+                        Side::Left
+                    } else {
+                        cfg.major_side
+                    },
+                )
+                .2
+            },
             switches: s
                 .interactive
                 .as_ref()
@@ -305,8 +458,8 @@ pub struct PortraitManager {
     last_active: Option<usize>,
     /// 还没开场时按普通模式站在场上的立绘；开场时据此判断谁已经在了。
     stage: Vec<SpriteState>,
-    /// 座位对应的布局（模式、座位数、主侧、同场席位制）。布局变了才重新摆位，不动用户显式摆放的坐标。
-    layout: Option<(InteractiveMode, usize, Side, SeatSystem)>,
+    /// 座位对应的布局（模式、座位数、主侧、同场席位制、阵型）。布局变了才重新摆位，不动用户显式摆放的坐标。
+    layout: Option<(InteractiveMode, usize, Side, SeatSystem, SeatLayout)>,
     /// 进入互动前普通模式里各角色的位置（name -> x, y），供首次入座时滑向座位。
     open_from: BTreeMap<String, (f64, f64)>,
     /// 关闭互动时座位上各角色的位置（name -> x, y），供回到普通模式时滑回原位。
@@ -387,6 +540,12 @@ impl PortraitManager {
             "seat_system" | "same_seat" | "interactive_seats" => {
                 if let Some(s) = SeatSystem::parse(val) {
                     self.cfg.seat_system = s;
+                }
+                true
+            }
+            "seat_layout" | "layout" | "interactive_layout" => {
+                if let Some(l) = SeatLayout::parse(val) {
+                    self.cfg.seat_layout = l;
                 }
                 true
             }
@@ -508,6 +667,9 @@ impl PortraitManager {
         }
         if let Some(v) = p.get("dist").and_then(|s| s.parse::<f64>().ok()) {
             self.cfg.dist = v.clamp(0.0, 400.0);
+        }
+        if let Some(l) = p.get("layout").and_then(SeatLayout::parse) {
+            self.cfg.seat_layout = l;
         }
         if let Some(b) = p.get("mirror_left").and_then(parse_bool_flag) {
             self.cfg.mirror_left = b;
@@ -666,6 +828,7 @@ impl PortraitManager {
             n,
             self.effective_major(),
             self.cfg.seat_system,
+            self.cfg.seat_layout,
         );
         if self.layout != Some(key) {
             self.reseat_all();
@@ -690,14 +853,20 @@ impl PortraitManager {
                 }
                 continue;
             }
-            let x = self.anchor_x(i, n, natural);
+            let (x, y_off, _) = seat_coords(
+                self.cfg.seat_layout,
+                i,
+                n,
+                natural,
+                self.effective_major(),
+            );
             let sign = self.seat_sign(i, n);
             if let Some(occ) = self.seats[i].as_mut() {
                 occ.seat = i;
                 occ.sign = sign;
                 occ.sprite.x = x;
                 if !natural {
-                    occ.sprite.y = 1080.0;
+                    occ.sprite.y = 1080.0 + y_off;
                     occ.sprite.anchor = "bottom".into();
                 }
             }
@@ -733,19 +902,16 @@ impl PortraitManager {
         }
     }
 
-    /// 座位锚点：从主侧一端均匀铺到另一侧。双人就是原来的 460 / 1460（原图模式 160 / 1140）。
+    /// 座位锚点：委托给 `seat_coords`（默认 `Linear` 保持原有 460/1460 与原图 160/1140 行为）。
     fn anchor_x(&self, seat: usize, n: usize, natural: bool) -> f64 {
-        let (a, b) = (
-            Side::Left.anchor_x(natural),
-            Side::Right.anchor_x(natural),
-        );
-        let t = if n <= 1 { 0.0 } else { seat as f64 / (n - 1) as f64 };
-        let x = a + (b - a) * t;
-        if self.effective_major() == Side::Left {
-            x
-        } else {
-            a + b - x
-        }
+        seat_coords(
+            self.cfg.seat_layout,
+            seat,
+            n,
+            natural,
+            self.effective_major(),
+        )
+        .0
     }
 
     /// 座位朝向：按座位序号相对中线判断，不看绝对坐标。
@@ -824,9 +990,16 @@ impl PortraitManager {
     ) {
         if !fixed {
             let natural = sp.fit == "natural";
-            sp.x = self.anchor_x(seat, self.seats.len(), natural);
+            let (x, y_off, _) = seat_coords(
+                self.cfg.seat_layout,
+                seat,
+                self.seats.len(),
+                natural,
+                self.effective_major(),
+            );
+            sp.x = x;
             if !natural {
-                sp.y = 1080.0;
+                sp.y = 1080.0 + y_off;
                 sp.anchor = "bottom".into();
             }
         }
@@ -2110,5 +2283,35 @@ mod tests {
         let _ = pm2.arrange_dialog(10, vec![mk_sprite("乙")], false, false, vec![]);
         pm2.apply_directive("turn,off", 50, &mut diag, 4);
         assert!(pm2.seats.iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn seat_layouts_handle_three_to_ten_characters() {
+        let (l0, y0, s0) = seat_coords(SeatLayout::Linear, 0, 2, false, Side::Left);
+        let (l1, y1, s1) = seat_coords(SeatLayout::Linear, 1, 2, false, Side::Left);
+        assert_eq!((l0, y0, s0), (460.0, 0.0, 1.0));
+        assert_eq!((l1, y1, s1), (1460.0, 0.0, 1.0));
+
+        let (a0, ay0, as0) = seat_coords(SeatLayout::Arc, 0, 5, false, Side::Left);
+        let (a2, ay2, as2) = seat_coords(SeatLayout::Arc, 2, 5, false, Side::Left);
+        let (a4, ay4, as4) = seat_coords(SeatLayout::Arc, 4, 5, false, Side::Left);
+        assert!((a0 - 220.0).abs() < 1e-6 && (a4 - 1700.0).abs() < 1e-6);
+        assert!((a2 - 960.0).abs() < 1e-6 && ay2 < ay0 && as2 < as0);
+        assert!((ay0 - ay4).abs() < 1e-6 && (as0 - as4).abs() < 1e-6);
+
+        let (f0, fy0, fs0) = seat_coords(SeatLayout::TwoRow, 0, 7, false, Side::Left);
+        let (b0, by0, bs0) = seat_coords(SeatLayout::TwoRow, 4, 7, false, Side::Left);
+        assert!(f0 < b0 && fy0 == 0.0 && by0 < 0.0 && bs0 < fs0);
+
+        let mut ys = Vec::new();
+        for i in 0..10 {
+            let (x, y, s) = seat_coords(SeatLayout::Court, i, 10, false, Side::Left);
+            assert!((200.0..=1720.0).contains(&x), "seat {i}: x={x}");
+            assert!((0.70..=1.0).contains(&s), "seat {i}: s={s}");
+            ys.push(y);
+        }
+        assert!(ys[0] == 0.0 && ys[4] == -65.0 && ys[9] == -125.0);
+        assert_eq!(SeatLayout::parse("三阶"), Some(SeatLayout::Court));
+        assert_eq!(SeatLayout::parse("two_row"), Some(SeatLayout::TwoRow));
     }
 }

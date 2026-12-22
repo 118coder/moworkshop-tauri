@@ -370,7 +370,14 @@ write-out = "\n%{{http_code}}"
 }
 
 fn escape_curl_str(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
+    s.chars()
+        .filter(|&c| c != '\0' && c != '\r' && c != '\n')
+        .flat_map(|c| match c {
+            '\\' => vec!['\\', '\\'],
+            '"' => vec!['\\', '"'],
+            _ => vec![c],
+        })
+        .collect()
 }
 
 // =========================================================================
@@ -961,5 +968,13 @@ mod tests {
         let bpcm = parse_wav(&beats).unwrap();
         assert_eq!(bpcm.sample_rate, 48000);
         assert!(bpcm.mono.len() >= 14400);
+    }
+
+    #[test]
+    fn escape_curl_str_strips_control_newlines_and_escapes_quotes() {
+        assert_eq!(
+            escape_curl_str("a\"b\\c\r\nX-Inject: 1\0"),
+            "a\\\"b\\\\cX-Inject: 1"
+        );
     }
 }

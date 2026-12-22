@@ -1018,6 +1018,20 @@
     cast.reset();doc=instance=null;undoStack=[];redoStack=[];selectedTemplate=savedState='';page='edit';rack.reset();return p;
   }
   function resume(p){({doc,selected,head,instance,selectedTemplate,savedState,undoStack,redoStack,page}=p);rack.reset();}
-  MW.Composer={stop,reflow(){if(active&&doc&&page==='edit'&&$('#cmTracks')){timeline();sync();}},suspend,resume,run,get layer(){return current();},get onStage(){return doc?projection():null;},get active(){return active;},get linkedLine(){return instance&&!instance.warning?MW.locateRef(instance.ref):0;},get pending(){return pendingWrite;},get doc(){return doc;},get head(){return head;},get unsaved(){return !!doc&&E.encode(doc)!==savedState&&E.encode(doc)!==instance?.raw;},get canUndo(){return !!undoStack.length;},get canRedo(){return !!redoStack.length;},enter,exit,quick,edit,key,tick,undo:()=>history(),redo:()=>history(false),search(q){if(!cat)return;group='效果预设';section='全部';filter=q;page='edit';render();}};
+  async function openTemplate(item) {
+    if (!item) return;
+    if (!active) await enter();
+    if (!active) return;
+    return replace(fromTemplate(item), !item.builtIn ? (item.id || '') : '');
+  }
+  async function openPresetContainer(info) {
+    const build = MW.Features && MW.Features.Perf && MW.Features.Perf.buildPresetContainer;
+    if (!build || !info) return;
+    const raw = build(Object.assign({ fps: (MW.S.tl && MW.S.tl.fps) || 30 }, info));
+    if (!active) await enter();
+    if (!active) return;
+    return replace(raw, '');
+  }
+  MW.Composer={stop,reflow(){if(active&&doc&&page==='edit'&&$('#cmTracks')){timeline();sync();}},suspend,resume,run,get layer(){return current();},get onStage(){return doc?projection():null;},get active(){return active;},get linkedLine(){return instance&&!instance.warning?MW.locateRef(instance.ref):0;},get pending(){return pendingWrite;},get doc(){return doc;},get head(){return head;},get unsaved(){return !!doc&&E.encode(doc)!==savedState&&E.encode(doc)!==instance?.raw;},get canUndo(){return !!undoStack.length;},get canRedo(){return !!redoStack.length;},enter,exit,quick,edit,openTemplate,openPresetContainer,key,tick,undo:()=>history(),redo:()=>history(false),search(q){if(!cat)return;group='效果预设';section='全部';filter=q;page='edit';render();}};
 })(window.MW);
 
