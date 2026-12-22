@@ -947,14 +947,173 @@ fn wav_duration_seconds(b: &[u8]) -> Option<f64> {
     Some(f64::from(ds) / f64::from(byte_rate))
 }
 
+fn read_file_tail(path: &std::path::Path, max: usize) -> Option<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let start = len.saturating_sub(max as u64);
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut buf = Vec::new();
+    file.take(len - start).read_to_end(&mut buf).ok()?;
+    Some(buf)
+}
+
+/// Ogg Vorbis 时长：首页识别头提供采样率，最后一页的 granule position 是总采样数。
+fn ogg_duration_seconds(path: &std::path::Path) -> Option<f64> {
+    let head = read_file_prefix(path, 65_536)?;
+    let mut rate = 0u32;
+    let mut i = 0usize;
+    while i + 27 <= head.len() {
+        if &head[i..i + 4] == b"OggS" {
+            let nseg = usize::from(head[i + 26]);
+            let payload = i + 27 + nseg;
+            if payload + 16 <= head.len()
+                && head[payload] == 1
+                && &head[payload + 1..payload + 7] == b"vorbis"
+            {
+                rate = u32::from_le_bytes([
+                    head[payload + 12],
+                    head[payload + 13],
+                    head[payload + 14],
+                    head[payload + 15],
+                ]);
+                break;
+            }
+        }
+        i += 1;
+    }
+    if rate == 0 {
+        return None;
+    }
+    let tail = read_file_tail(path, 262_144)?;
+    let mut best: Option<u64> = None;
+    let mut j = 0usize;
+    while j + 27 <= tail.len() {
+        if &tail[j..j + 4] == b"OggS" && tail[j + 4] == 0 {
+            let nseg = usize::from(tail[j + 26]);
+            let header_len = 27 + nseg;
+            if j + header_len <= tail.len() {
+                let mut body = 0usize;
+                for k in 0..nseg {
+                    body += usize::from(tail[j + 27 + k]);
+                }
+                let granule = u64::from_le_bytes([
+                    tail[j + 6],
+                    tail[j + 7],
+                    tail[j + 8],
+                    tail[j + 9],
+                    tail[j + 10],
+                    tail[j + 11],
+                    tail[j + 12],
+                    tail[j + 13],
+                ]);
+                if granule != u64::MAX && granule > 0 {
+                    best = Some(granule);
+                }
+                let next = j + header_len + body;
+                if next > j {
+                    j = next;
+                    continue;
+                }
+            }
+        }
+        j += 1;
+    }
+    let samples = best?;
+    Some(samples as f64 / f64::from(rate))
+}
+
+/// MP3 时长：优先 Xing/Info 帧数，否则按首帧码率估算 CBR 时长。
+fn mp3_duration_seconds(path: &std::path::Path) -> Option<f64> {
+    const BR1: [u32; 16] = [
+        0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0,
+    ];
+    const BR2: [u32; 16] = [
+        0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0,
+    ];
+    const SR1: [u32; 4] = [44_100, 48_000, 32_000, 0];
+    const SR2: [u32; 4] = [22_050, 24_000, 16_000, 0];
+    let file_len = std::fs::metadata(path).ok()?.len();
+    let head = read_file_prefix(path, 65_536)?;
+    let mut start = 0usize;
+    if head.len() >= 10 && &head[0..3] == b"ID3" {
+        let size = ((usize::from(head[6]) & 0x7f) << 21)
+            | ((usize::from(head[7]) & 0x7f) << 14)
+            | ((usize::from(head[8]) & 0x7f) << 7)
+            | (usize::from(head[9]) & 0x7f);
+        start = 10 + size + if head[5] & 0x10 != 0 { 10 } else { 0 };
+    }
+    let mut i = start;
+    while i + 4 <= head.len() {
+        let h = u32::from_be_bytes([head[i], head[i + 1], head[i + 2], head[i + 3]]);
+        if (h & 0xFFE0_0000) == 0xFFE0_0000 {
+            let ver = (h >> 19) & 3; // 3 = MPEG1, 2 = MPEG2, 0 = MPEG2.5
+            let layer = (h >> 17) & 3; // 1 = Layer III
+            let br_idx = ((h >> 12) & 0xF) as usize;
+            let sr_idx = ((h >> 10) & 3) as usize;
+            let chan = (h >> 6) & 3;
+            if ver == 1 || layer != 1 || br_idx == 0 || br_idx == 15 || sr_idx == 3 {
+                i += 1;
+                continue;
+            }
+            let mpeg1 = ver == 3;
+            let br = if mpeg1 { BR1[br_idx] * 1000 } else { BR2[br_idx] * 1000 };
+            let sr = if mpeg1 { SR1[sr_idx] } else { SR2[sr_idx] };
+            if br == 0 || sr == 0 {
+                return None;
+            }
+            let samples_per_frame = if mpeg1 { 1152.0 } else { 576.0 };
+            let side = match (mpeg1, chan == 3) {
+                (true, true) => 17,
+                (true, false) => 32,
+                (false, true) => 9,
+                (false, false) => 17,
+            };
+            let x = i + 4 + side;
+            if x + 12 <= head.len() && (&head[x..x + 4] == b"Xing" || &head[x..x + 4] == b"Info") {
+                let flags = u32::from_be_bytes([
+                    head[x + 4],
+                    head[x + 5],
+                    head[x + 6],
+                    head[x + 7],
+                ]);
+                if flags & 1 != 0 {
+                    let frames = f64::from(u32::from_be_bytes([
+                        head[x + 8],
+                        head[x + 9],
+                        head[x + 10],
+                        head[x + 11],
+                    ]));
+                    if frames > 0.0 {
+                        return Some(frames * samples_per_frame / f64::from(sr));
+                    }
+                }
+            }
+            let audio_bytes = file_len.saturating_sub(i as u64) as f64;
+            let secs = audio_bytes * 8.0 / f64::from(br);
+            return (secs > 0.0 && secs < 86_400.0).then_some(secs);
+        }
+        i += 1;
+    }
+    None
+}
+
 fn audio_duration_frames(
     root: Option<&str>,
     raw_path: &str,
     fps: u64,
 ) -> Option<u64> {
     let path = pr_raw_path(root, raw_path)?;
-    let bytes = read_file_prefix(&path, 262_144)?;
-    let secs = wav_duration_seconds(&bytes)?;
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let secs = match ext.as_str() {
+        "ogg" | "oga" => ogg_duration_seconds(&path),
+        "mp3" => mp3_duration_seconds(&path),
+        _ => read_file_prefix(&path, 262_144).and_then(|b| wav_duration_seconds(&b)),
+    }?;
     let frames = (secs * fps.max(1) as f64) as u64;
     (frames > 0).then_some(frames)
 }
@@ -1741,6 +1900,24 @@ pub fn export_premiere_xml_with_options(
     )
 }
 
+/// Premiere XML 气泡文字轨素材：每个文字片段对应一张透明 PNG。
+/// XML 的 `<pathurl>` 先写入 `token` 占位（`mw-text://auto_TX_1.png`），前端保存工程时渲染真实 PNG
+/// 并把占位替换成图片的 file URL，避免 Premiere 因 `<file>` 没有真实路径而把整条文字轨判为 Media offline。
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PremiereTextAsset {
+    /// XML `<pathurl>` 里的占位地址，也是前端查找替换的键。
+    pub token: String,
+    /// 建议保存的 PNG 文件名（`auto_TX_N.png`，与 `token` 末段一致，放在 XML 同目录 `*_text/` 子目录）。
+    pub file: String,
+    /// PNG 像素宽（与 XML `<file>` 里的 width 一致）。
+    pub width: u64,
+    /// PNG 像素高（与 XML `<file>` 里的 height 一致）。
+    pub height: u64,
+    /// 气泡状态（camelCase，与前端 `seg.scene.bubbles[]` 同形），供前端 Canvas 按真实排版绘制文字。
+    pub bubble: serde_json::Value,
+}
+
 /// 可选择轨道分组的 Premiere XML 导出。
 pub fn export_premiere_xml_with_tracks(
     project: &Project,
@@ -1748,6 +1925,49 @@ pub fn export_premiere_xml_with_tracks(
     root: Option<&str>,
     force_split_clip: bool,
     tracks: &PremiereTracks,
+) -> String {
+    export_premiere_xml_with_tracks_and_assets(
+        project,
+        timeline,
+        root,
+        force_split_clip,
+        tracks,
+        None,
+    )
+    .0
+}
+
+/// 可选择轨道分组的 Premiere XML 导出，同时返回气泡文字轨的 PNG 素材清单。
+/// `sequence_name` 省略时序列名取工程名；API 导出会传入 `[项目名-剧本名-时刻]` 与文件名一致。
+pub fn export_premiere_xml_with_tracks_and_assets(
+    project: &Project,
+    timeline: &Timeline,
+    root: Option<&str>,
+    force_split_clip: bool,
+    tracks: &PremiereTracks,
+    sequence_name: Option<&str>,
+) -> (String, Vec<PremiereTextAsset>) {
+    let mut text_assets = Vec::new();
+    let xml = premiere_xml_inner(
+        project,
+        timeline,
+        root,
+        force_split_clip,
+        tracks,
+        sequence_name,
+        &mut text_assets,
+    );
+    (xml, text_assets)
+}
+
+fn premiere_xml_inner(
+    project: &Project,
+    timeline: &Timeline,
+    root: Option<&str>,
+    force_split_clip: bool,
+    tracks: &PremiereTracks,
+    sequence_name: Option<&str>,
+    text_assets: &mut Vec<PremiereTextAsset>,
 ) -> String {
     let fps = u64::from(timeline.fps.max(1));
     let canvas_w = u64::from(timeline.width.max(1));
@@ -1774,6 +1994,10 @@ pub fn export_premiere_xml_with_tracks(
         clip_counter += 1;
         id
     };
+    // 文字轨 PNG 占位：同一个 file id 只登记一个 token（共享图片）；token 末段即建议文件名。
+    let mut text_tokens: std::collections::BTreeMap<String, String> =
+        std::collections::BTreeMap::new();
+    let mut next_text_asset = 1usize;
 
     let mut video_tracks: Vec<String> = Vec::new();
     // 视频轨按回声工坊 `config.zorder` 顺序发出（先收集各层，再统一按 zorder 排）。
@@ -2153,13 +2377,32 @@ pub fn export_premiere_xml_with_tracks(
                 file_w.round() as u64,
                 file_h.round() as u64
             ));
+            // 文字轨不是磁盘素材：先在 XML 里写占位 URL，保存时由前端渲染 PNG 并替换为真实路径，
+            // 否则 Premiere 导入后整条气泡文字轨会显示 Media offline。
+            let tx_url = match text_tokens.get(&tx_fid) {
+                Some(token) => token.clone(),
+                None => {
+                    let file = format!("auto_TX_{}.png", next_text_asset);
+                    next_text_asset += 1;
+                    let token = format!("mw-text://{}", file);
+                    text_tokens.insert(tx_fid.clone(), token.clone());
+                    text_assets.push(PremiereTextAsset {
+                        token: token.clone(),
+                        file,
+                        width: file_w.round().max(1.0) as u64,
+                        height: file_h.round().max(1.0) as u64,
+                        bubble: serde_json::to_value(&b).unwrap_or(serde_json::Value::Null),
+                    });
+                    token
+                }
+            };
             let tx_cid = next_clip_id(&format!("{prefix}_tx"));
             let label = media_label_color(project, &b.media, "Iris");
             bb_tx_clips.push(xml_video_clip(
                 &tx_cid,
                 &tx_fid,
                 &tx_name,
-                "",
+                &tx_url,
                 fps,
                 start,
                 end,
@@ -2336,15 +2579,9 @@ pub fn export_premiere_xml_with_tracks(
         }
         let url = pr_pathurl(root, &raw_file);
         let fid = file_id_for(&format!("bgm:{}:{}", bgm, url));
-        let cid = next_clip_id("BGM_clip");
         let looped = media.map(|m| media_bool(m, "loop", true)).unwrap_or(true);
         let span = end.saturating_sub(start).max(1);
         let audio_frames = audio_duration_frames(root, &raw_file, fps);
-        let dur = if looped {
-            span
-        } else {
-            audio_frames.map(|n| n.min(span)).unwrap_or(span).max(1)
-        };
         let clip_name = {
             let base = basename_of(&raw_file);
             if base.is_empty() {
@@ -2354,16 +2591,42 @@ pub fn export_premiere_xml_with_tracks(
             }
         };
         let label = media_label_color(project, trimmed, "Green");
-        bgm_clips.push(xml_audio_clip(
-            &cid,
-            &fid,
-            &clip_name,
-            &url,
-            fps,
-            start,
-            start + dur,
-            &label,
-        ));
+        if looped {
+            if let Some(real) = audio_frames.filter(|n| *n > 0) {
+                // 循环 BGM 按真实文件时长拆成连续片段：单个 clip 的 out 超过媒体实际时长时，
+                // Premiere 会把超出的片段判为待定/脱机（就是时间轴上那截斜纹），所以不能拉满整段。
+                let mut t = start;
+                while t < end {
+                    let seg_end = t.saturating_add(real).min(end);
+                    let cid = next_clip_id("BGM_clip");
+                    bgm_clips.push(xml_audio_clip(
+                        &cid, &fid, &clip_name, &url, fps, t, seg_end, &label,
+                    ));
+                    if seg_end <= t {
+                        break;
+                    }
+                    t = seg_end;
+                }
+            } else {
+                let cid = next_clip_id("BGM_clip");
+                bgm_clips.push(xml_audio_clip(
+                    &cid, &fid, &clip_name, &url, fps, start, end, &label,
+                ));
+            }
+        } else {
+            let dur = audio_frames.map(|n| n.min(span)).unwrap_or(span).max(1);
+            let cid = next_clip_id("BGM_clip");
+            bgm_clips.push(xml_audio_clip(
+                &cid,
+                &fid,
+                &clip_name,
+                &url,
+                fps,
+                start,
+                start + dur,
+                &label,
+            ));
+        }
     }
     if !bgm_clips.is_empty() {
         audio_tracks.push(wrap_audio_track(&bgm_clips));
@@ -2625,7 +2888,12 @@ pub fn export_premiere_xml_with_tracks(
 </xmeml>\n",
         dur = timeline.total_frames,
         fps = fps,
-        seq = esc(&project.meta.name),
+        seq = esc(
+            sequence_name
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&project.meta.name)
+        ),
         w = timeline.width,
         h = timeline.height,
         vtracks = video_tracks.join("\n"),
@@ -3134,6 +3402,51 @@ mod tests {
     }
 
     #[test]
+    fn premiere_xml_bubble_text_assets_emit_png_placeholders_and_sequence_name() {
+        let mut p = project_of("[K]:你好\n[K]:你好\n");
+        p.meta.name = "札幌".into();
+        p.media = crate::media::parse_media_def(
+            "Txt = Text(fontsize=40,line_limit=20)\n\
+             B = Bubble(Main_Text=Txt,pos=(20,700),size=(600,200))",
+        )
+        .unwrap();
+        p.characters = crate::media::parse_char_table_tsv(
+            "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n\
+             K\tdefault\tNA\tB\t\t0\t0",
+        )
+        .unwrap();
+        let tl = crate::timeline::compile(&p, &mut Diagnostics::default());
+        let (xml, assets) = export_premiere_xml_with_tracks_and_assets(
+            &p,
+            &tl,
+            None,
+            false,
+            &PremiereTracks::all(),
+            Some("札幌-第一期-20261222-182239"),
+        );
+        assert!(xml.contains("<name>札幌-第一期-20261222-182239</name>"));
+        assert!(xml.contains("<pathurl>mw-text://auto_TX_1.png</pathurl>"), "{xml}");
+        assert!(!xml.contains("<pathurl></pathurl>"), "文字轨不能留空 pathurl");
+        // 同文本同尺寸的两个片段复用同一张 PNG。
+        assert_eq!(assets.len(), 1, "{assets:?}");
+        let asset = &assets[0];
+        assert_eq!(asset.token, "mw-text://auto_TX_1.png");
+        assert_eq!(asset.file, "auto_TX_1.png");
+        assert!(asset.width > 0 && asset.height > 0);
+        assert_eq!(asset.bubble["text"], "你好");
+        assert_eq!(asset.bubble["fontSize"], 40.0);
+        // 旧的同签名入口仍返回同一份 XML（兼容 CLI/MCP 调用）。
+        let plain = export_premiere_xml_with_tracks(
+            &p,
+            &tl,
+            None,
+            false,
+            &PremiereTracks::all(),
+        );
+        assert_eq!(plain, xml.replace("札幌-第一期-20261222-182239", "札幌"));
+    }
+
+    #[test]
     fn premiere_xml_splits_like_echo_at_breakpoints() {
         let mut p = project_of(
             "<background>:BG\n<animation>:Pers\n<bubble>:PB(\"\",\"常驻\")\n[A]:同一句\n[A]:同一句\n",
@@ -3164,9 +3477,10 @@ mod tests {
         assert_eq!(merged.matches("Bb_tx_").count(), 2);
 
         // force_split_clip：BG/AmS/BbS 在每个小节断点强制切开；动态层数量不变。
-        assert_eq!(split.matches("BG_clip_").count(), 4);
-        assert_eq!(split.matches("AmS1_clip_").count(), 4);
-        assert_eq!(split.matches("BbS1_clip_").count(), 3);
+        // 放置行本身 0 帧，不产生额外小节断点，只有 2 句台词两个小节。
+        assert_eq!(split.matches("BG_clip_").count(), 2);
+        assert_eq!(split.matches("AmS1_clip_").count(), 2);
+        assert_eq!(split.matches("BbS1_clip_").count(), 2);
         assert_eq!(split.matches("AM_clip_").count(), 2);
         assert_eq!(split.matches("Bb_clip_").count(), 2);
         assert_eq!(split.matches("Bb_tx_").count(), 2);
@@ -3239,6 +3553,42 @@ mod tests {
     }
 
     #[test]
+    fn audio_duration_reads_ogg_vorbis_granule_and_sample_rate() {
+        let root = temp_media_root("ogg-duration");
+        // 合成最小 Ogg Vorbis：首页识别头（采样率 44100）+ 末页 granule=88200（2 秒）。
+        let mut ogg = Vec::new();
+        ogg.extend_from_slice(b"OggS");
+        ogg.extend_from_slice(&[0, 2]); // version=0, BOS
+        ogg.extend_from_slice(&0u64.to_le_bytes()); // granule
+        ogg.extend_from_slice(&1u32.to_le_bytes()); // serial
+        ogg.extend_from_slice(&0u32.to_le_bytes()); // seq
+        ogg.extend_from_slice(&0u32.to_le_bytes()); // crc
+        ogg.push(1); // page_segments
+        ogg.push(30); // lacing
+        let mut ident = vec![0u8; 30];
+        ident[0] = 1;
+        ident[1..7].copy_from_slice(b"vorbis");
+        ident[11] = 2; // channels
+        ident[12..16].copy_from_slice(&44_100u32.to_le_bytes());
+        ogg.extend_from_slice(&ident);
+        ogg.extend_from_slice(b"OggS");
+        ogg.extend_from_slice(&[0, 4]); // version=0, EOS
+        ogg.extend_from_slice(&88_200u64.to_le_bytes());
+        ogg.extend_from_slice(&1u32.to_le_bytes());
+        ogg.extend_from_slice(&1u32.to_le_bytes());
+        ogg.extend_from_slice(&0u32.to_le_bytes());
+        ogg.push(1);
+        ogg.push(4);
+        ogg.extend_from_slice(&[0u8; 4]);
+        std::fs::write(root.join("bgm.ogg"), &ogg).unwrap();
+        assert_eq!(
+            audio_duration_frames(Some(&root.to_string_lossy()), "@/bgm.ogg", 30),
+            Some(60),
+            "2 秒 Vorbis @30fps 应为 60 帧"
+        );
+    }
+
+    #[test]
     fn premiere_xml_audio_consumes_timeline_events_for_deferred_bgm_and_star_se() {
         let root = temp_media_root("audio-events");
         std::fs::write(root.join("v1.wav"), wav_header(1.0)).unwrap();
@@ -3275,16 +3625,35 @@ mod tests {
         let xml = export_premiere_xml_with_options(&p, &tl, p.source.root.as_deref(), false);
 
         // BGM 在下一个占时间小节才开始（Echo BGM_queue），而不是在 <BGM> 行所在的上一段。
-        let bgm = clip_block(&xml, "<name>bgm.wav</name>");
-        assert!(bgm.contains("BGM_clip_"), "{bgm}");
-        assert!(
-            bgm.contains(&format!("<start>{}</start>", d2.stmt_start)),
-            "{bgm}"
-        );
-        assert!(
-            bgm.contains(&format!("<end>{}</end>", tl.total_frames)),
-            "{bgm}"
-        );
+        // loop=True 的 1 秒 WAV 按真实时长拆成连续片段，最后一段正好收在序列结尾。
+        let bgm_blocks: Vec<&str> = xml
+            .split("<clipitem ")
+            .skip(1)
+            .filter_map(|part| {
+                let block = part.split("</clipitem>").next().unwrap_or(part);
+                (block.contains("<name>bgm.wav</name>") && block.contains("BGM_clip_"))
+                    .then_some(block)
+            })
+            .collect();
+        assert!(bgm_blocks.len() >= 2, "循环 BGM 应拆成多段：{bgm_blocks:?}");
+        let mut cursor = d2.stmt_start;
+        for (i, bgm) in bgm_blocks.iter().enumerate() {
+            let start_txt = format!("<start>{cursor}</start>");
+            assert!(bgm.contains(&start_txt), "BGM 片段应首尾相接：{bgm}");
+            let end = cursor + 30;
+            let expect_end = if i + 1 == bgm_blocks.len() {
+                tl.total_frames
+            } else {
+                end
+            };
+            assert!(bgm.contains(&format!("<end>{expect_end}</end>")), "{bgm}");
+            assert!(
+                bgm.contains(&format!("<duration>{}</duration>", expect_end - cursor)),
+                "{bgm}"
+            );
+            cursor = expect_end;
+        }
+        assert_eq!(cursor, tl.total_frames);
 
         // 星标媒体名：AudioEvent.kind=se、voice=true；Echo 仍放在 SE 轨。
         let se = clip_block(&xml, "<name>se1.wav</name>");

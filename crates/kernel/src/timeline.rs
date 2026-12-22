@@ -683,14 +683,14 @@ fn stmt_frames(
             let frames = text_dur.max(min_dur);
             (frames as f64 / g.speed_scale.max(0.2)).round() as u64
         }
-        // Echo ScriptParser.py:2030-2167：<animation>/<bubble> 放置行本身不占帧，
-        // 由后续小节持续显示；留 1 帧作为界面按行定位/预览的锚点。
+        // Echo ScriptParser.py:2030-2167 / 2493-2495：<animation>/<bubble> 放置行本身不占帧，
+        // 由后续小节持续显示；不能留锚点帧，否则会在切背景/放气泡处多闪 1 帧并拖后后续台词。
         // <background> 占 method_dur 帧（默认 replace=0 即 0 帧）。
         StatementKind::Place { what, method, .. } => match what {
             PlaceKind::Background => {
                 transition_for(project, method.as_ref(), "bg", settings).frames
             }
-            PlaceKind::Animation | PlaceKind::Bubble => 1,
+            PlaceKind::Animation | PlaceKind::Bubble => 0,
         },
         // Echo ScriptParser.py:2169-2317/2493-2495：这些控制行从不占帧。
         StatementKind::Set { .. }

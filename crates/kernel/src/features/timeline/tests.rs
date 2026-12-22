@@ -2043,8 +2043,9 @@
         let tl = compile(&p, &mut Diagnostics::default());
         let anchor = tl.segments.iter().find(|s| s.line == 1).unwrap();
         let dialog = tl.segments.iter().find(|s| s.line == 2 && s.frames > 0).unwrap();
-        // 保留 1 帧 UI 锚点：锚点段显示放置后的常驻状态，但不承载转场。
-        assert_eq!(anchor.frames, 1);
+        // 放置行本身 0 帧：不额外占帧，后续定时画面从同一帧开始并承接常驻状态。
+        assert_eq!(anchor.frames, 0);
+        assert_eq!(dialog.start, anchor.start);
         assert!(anchor.scene.sprites.iter().any(|s| s.persistent && s.name == "An"));
         assert!(anchor.placement_am.is_empty());
         assert_eq!(anchor.transition.frames, 0);
@@ -2076,6 +2077,8 @@
         let tl = compile(&pb, &mut Diagnostics::default());
         let anchor = tl.segments.iter().find(|s| s.line == 1).unwrap();
         let dialog = tl.segments.iter().find(|s| s.line == 2 && s.frames > 0).unwrap();
+        assert_eq!(anchor.frames, 0);
+        assert_eq!(dialog.start, anchor.start);
         assert!(anchor.placement_bb.is_empty());
         assert_eq!(dialog.placement_bb.len(), 1);
         let pt = &dialog.placement_bb[0];
@@ -2125,6 +2128,62 @@
         assert_eq!(dialog.placement_am.len(), 1);
         assert_eq!(dialog.placement_am[0].target, "An2");
         assert_eq!(dialog.placement_am[0].transition.method, "cross");
+    }
+
+    #[test]
+    fn bubble_placement_does_not_insert_anchor_frame_before_dialog() {
+        // 复现「切背景 + 放置气泡后，第 1 帧只有背景和地点框、没有对话框」的闪烁：
+        // 放置行必须 0 帧，后续对白从同一帧开始，且同帧同时带常驻地点框与对话框。
+        let mut p = project_of(
+            "<background>:神宫
+             <bubble>:地点(\"\",\"上午·北海庭院\")
+             [柳在宽]:在将要出庭院的门下……",
+        );
+        p.media = crate::media::parse_media_def(
+            "神宫 = Background(filepath='@/bg.png',pos=(0,0))
+             正文 = Text(fontsize=30,line_limit=20)
+             地点 = Bubble(filepath='@/loc.png',Main_Text=正文,pos=(1557,44),mt_pos=(68,4))
+             对白 = Bubble(filepath='@/dlg.png',Main_Text=正文,pos=(203,682),mt_pos=(115,102))",
+        )
+        .unwrap();
+        p.characters.rows[0]
+            .fields
+            .insert("Bubble".into(), "对白".into());
+
+        let mut diag = Diagnostics::default();
+        let tl = compile(&p, &mut diag);
+        assert!(diag.errors.is_empty(), "{:?}", diag.errors);
+        let bg = stmt(&tl, 1);
+        let place = stmt(&tl, 2);
+        let dialog = stmt(&tl, 3);
+        assert_eq!((bg.frames, place.frames), (0, 0));
+        assert_eq!(bg.start, 0);
+        assert_eq!(place.start, 0);
+        assert_eq!(dialog.start, 0, "对白应与放置行同帧开始，不能多等 1 帧");
+        assert_eq!(tl.total_frames, dialog.frames);
+        assert!(tl
+            .segments
+            .iter()
+            .filter(|s| s.line == 2)
+            .all(|s| s.frames == 0));
+
+        let first = tl.segment_at(0).unwrap();
+        assert_eq!(first.line, 3);
+        assert_eq!(first.kind, "dialog");
+        assert_eq!(
+            first.dialogue.as_ref().map(|d| d.text.as_str()),
+            Some("在将要出庭院的门下……")
+        );
+        assert!(first
+            .scene
+            .bubbles
+            .iter()
+            .any(|b| b.persistent && b.text == "上午·北海庭院"));
+        assert!(first
+            .scene
+            .bubbles
+            .iter()
+            .any(|b| !b.persistent && b.text == "在将要出庭院的门下……"));
     }
 
     #[test]

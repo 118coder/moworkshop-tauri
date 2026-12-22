@@ -151,10 +151,56 @@
     return String(MW.S.server?.projectsDir || '').replace(/[\\/]+$/, '');
   }
 
+  function exportStampNow() {
+    const d = new Date(), p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  }
+
+  // 本地绝对路径 → xmeml `<pathurl>`（与 Rust pr_pathurl 一致：盘符冒号 %3a，其余非保留字符 %XX）。
+  function encodePrPath(text) {
+    let out = '';
+    for (const b of new TextEncoder().encode(String(text || ''))) {
+      const c = String.fromCharCode(b);
+      if (/[A-Za-z0-9\-_.~\/]/.test(c)) out += c;
+      else out += '%' + b.toString(16).toUpperCase().padStart(2, '0');
+    }
+    return out;
+  }
+  function prFileUrl(absPath) {
+    const norm = String(absPath || '').replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+    if (/^[A-Za-z]:\//.test(norm)) return 'file://localhost/' + norm[0] + '%3a' + encodePrPath(norm.slice(2));
+    if (norm.startsWith('/')) return 'file://localhost' + encodePrPath(norm);
+    return 'file://localhost/' + encodePrPath(norm);
+  }
+
+  // PR 文字轨 PNG：每个气泡文字片段按后端给的 bubble 状态画透明底文字图；失败时退回同尺寸空白 PNG。
+  async function renderTextAssetPngs(assets) {
+    const out = [];
+    if (!Array.isArray(assets) || !assets.length) return out;
+    try { await document.fonts?.ready; } catch (e) {}
+    for (const a of assets) {
+      const w = Math.max(1, Math.round(Number(a.width) || 1));
+      const h = Math.max(1, Math.round(Number(a.height) || 1));
+      let dataUrl = '';
+      try { dataUrl = MW.Stage?.renderBubbleTextPng?.(a.bubble || {}, w, h) || ''; } catch (e) { dataUrl = ''; }
+      if (!dataUrl) {
+        try {
+          const c = document.createElement('canvas'); c.width = Math.min(4096, w); c.height = Math.min(4096, h);
+          dataUrl = c.toDataURL('image/png');
+        } catch (e) { dataUrl = ''; }
+      }
+      const comma = dataUrl.indexOf(',');
+      if (comma < 0) continue;
+      out.push({ ...a, dataBase64: dataUrl.slice(comma + 1) });
+    }
+    return out;
+  }
+
   /**
    * 统一导出落盘入口：
    * - 桌面版（Tauri WebView2 会拦截 blob: 导航并丢弃 <a download>）弹出原生另存为框并经 /api/export/save 原子写入；
    * - 浏览器 / 无头测试环境仍使用 <a download>。
+   * opts.textAssets：PR XML 文字轨 PNG 素材清单，落盘到 XML 同目录 `<stem>_text/auto_TX_N.png` 并替换 XML 占位 pathurl。
    */
   async function saveExportFiles(files, opts = {}) {
     const list = (Array.isArray(files) ? files : [files]).filter(Boolean);
@@ -175,6 +221,24 @@
     });
     if (picked === null) return { cancelled: true, paths: [] };
     if (picked) basePath = picked;
+    // PR 工程 XML：先把气泡文字画成 PNG，改写 XML 的 pathurl 占位，随后连同 XML 一起落盘。
+    const textFiles = [];
+    if (basePath && Array.isArray(opts.textAssets) && opts.textAssets.length && String(list[0].content ?? '').includes('mw-text://')) {
+      const sep = basePath.includes('\\') ? '\\' : '/';
+      const cut = Math.max(basePath.lastIndexOf('\\'), basePath.lastIndexOf('/'));
+      const dir = cut >= 0 ? basePath.slice(0, cut) : initialDir;
+      const pickedName = cut >= 0 ? basePath.slice(cut + 1) : String(list[0].filename || 'export.xml');
+      const stem = pickedName.replace(/\.xml$/i, '') || pickedName;
+      const textDir = (dir ? dir + sep : '') + stem + '_text';
+      const rendered = await renderTextAssetPngs(opts.textAssets);
+      let content = String(list[0].content ?? '');
+      for (const a of rendered) {
+        const abs = textDir + sep + a.file;
+        textFiles.push({ path: abs, dataBase64: a.dataBase64 });
+        content = content.split(a.token).join(prFileUrl(abs));
+      }
+      if (rendered.length) list[0] = { ...list[0], content };
+    }
     const saved = [];
     for (let i = 0; i < list.length; i++) {
       const f = list[i];
@@ -204,7 +268,12 @@
       const r = await MW.api.exportSave(payload);
       saved.push(r.path);
     }
-    return { cancelled: false, paths: saved };
+    const textPaths = [];
+    for (const item of textFiles) {
+      const r = await MW.api.exportSave({ path: item.path, dataBase64: item.dataBase64 });
+      textPaths.push(r.path);
+    }
+    return { cancelled: false, paths: saved, textPaths };
   }
 
   function download(filename, content, mime = 'text/plain;charset=utf-8') {
@@ -1127,17 +1196,24 @@
             try {
               const format = fmt;
               const forceSplit = !!(format === 'xml' && box.querySelector('#expForceSplit')?.checked);
-              const r = await MW.api.exportDoc(MW.S.doc, format, compat, forceSplit, format === 'xml' ? selectedTracks : undefined);
+              const xmlExtra = format === 'xml'
+                ? { episodeName: String((MW.currentEpisode && MW.currentEpisode()) || ''), stamp: exportStampNow() }
+                : undefined;
+              const r = await MW.api.exportDoc(MW.S.doc, format, compat, forceSplit, format === 'xml' ? selectedTracks : undefined, xmlExtra);
               const outputs = [r];
               if (fmt === 'xml' && box.querySelector('#expXmlSrt')?.checked) {
                 set(60, '生成字幕', '正在生成同名字幕 SRT…');
                 outputs.push(await MW.api.exportDoc(MW.S.doc, 'srt', compat, false));
               }
               set(70, '生成文件', outputs.map(x=>`${x.filename} · ${(x.bytes / 1024).toFixed(1)} KB`).join(String.fromCharCode(10)));
-              const saved = await saveExportFiles(outputs, { title: fmt === 'xml' ? '保存 Premiere Pro XML 工程' : '保存导出文件' });
+              const saved = await saveExportFiles(outputs, {
+                title: fmt === 'xml' ? '保存 Premiere Pro XML 工程' : '保存导出文件',
+                textAssets: fmt === 'xml' ? (r.textAssets || []) : undefined,
+              });
               if (saved.cancelled) { set(0, '已取消保存'); return; }
               if (!saved.browser && saved.paths.length) {
                 log.textContent += '已保存：\n' + saved.paths.join('\n') + '\n';
+                if (saved.textPaths && saved.textPaths.length) log.textContent += `文字轨图片：${saved.textPaths.length} 张（${saved.textPaths[0].replace(/[\\/][^\\/]+$/, '')}）\n`;
                 const cp = box.querySelector('#copyMovie'); cp.hidden = false;
                 cp.onclick = () => copyText(saved.paths.join('\n')).then(() => MW.toast('路径已复制'));
               }
