@@ -594,10 +594,11 @@
         <div data-film data-video class="movie-line"><label><input type="checkbox" id="movieAudio" checked> 混入配音、音效与音乐</label><label><input type="checkbox" id="movieSrt" ${prefs.movieSrt?'checked':''}> 同时导出字幕 SRT</label></div>
         <div class="movie-line" id="movieRendererRow">
           <label>渲染算法<select class="select" id="movieRenderer" aria-label="渲染算法"><option value="echo">回声工坊原生算法</option><option value="voukoder">Voukoder 渲染（专业编码）</option></select></label>
-          <label data-vk hidden>编码<select class="select" id="movieVkCodec"><option value="h264">H.264 (x264)</option><option value="hevc">H.265 / HEVC (x265)</option></select></label>
+          <label data-vk hidden>编码<select class="select" id="movieVkCodec"><option value="h264">H.264（GPU 优先 / x264）</option><option value="hevc">H.265 / HEVC（GPU 优先 / x265）</option></select></label>
           <label data-vk hidden>质量预设<select class="select" id="movieVkPreset"></select></label>
         </div>
-        <div class="movie-line" id="movieGpuRow"><label><input type="checkbox" id="movieHw" ${prefs.hwaccels?'checked':''}> GPU 高速渲染（硬件编码，自动选择可用显卡）</label><label data-mp4only><input type="checkbox" id="movieAlphaExp" ${prefs.alphaexp?'checked':''}> 同时导出 Alpha 蒙版 (.alpha.mp4)</label></div>
+        <div class="movie-line" id="movieGpuRow"><label><input type="checkbox" id="movieHw" ${prefs.hwaccels?'checked':''}> GPU 高速渲染（硬件编码，黑白蒙版/Alpha 也优先 GPU）</label><label data-mp4only><input type="checkbox" id="movieAlphaExp" ${prefs.alphaexp?'checked':''}> 同时导出 Alpha 蒙版 (.alpha.mp4)</label></div>
+        <div class="movie-outnote" id="movieGpuStatus" hidden></div>
         <div data-transparent class="movie-layer-box" hidden>
           <b>蒙版 / 透明导出图层（MP4 黑白蒙版）</b>
           <label><input type="checkbox" data-movie-layer="bg"> 背景</label>
@@ -611,7 +612,7 @@
             <summary>逐槽位选择（可选）</summary>
             <div class="movie-slot-list" id="movieSlotList"></div>
           </details>
-          <span class="movie-layer-note">导出两个视频：原视频（完整画面）＋ 黑白蒙版（选中图层白色剪影、其余黑色；H.264 小体积）。背景默认不勾选，避免整块蒙版遮住画面。</span>
+          <span class="movie-layer-note">导出两个视频：原视频（完整画面）＋ 黑白蒙版（选中图层白色剪影、其余黑色；H.264 小体积）。勾选 GPU 高速渲染后，原视频与黑白蒙版都会优先走显卡硬件编码。背景默认不勾选，避免整块蒙版遮住画面。</span>
         </div>
       </fieldset>`;
     const epList=$('#movieEpList');
@@ -650,6 +651,42 @@
     };
     const select=$('#movieFormat'),start=$('#movieIn'),end=$('#movieOut'),width=$('#movieWidth'),crf=$('#movieCrf');
     const rendererSel=$('#movieRenderer'),vkCodecSel=$('#movieVkCodec'),vkPresetSel=$('#movieVkPreset');
+    const gpuStatus=$('#movieGpuStatus');
+    let gpuInfo=null,gpuProbeStarted=false;
+    function refreshGpuStatus(){
+      if(!gpuStatus)return;
+      const m=mode(),still=m==='png',au=m==='audio',on=!!$('#movieHw')?.checked;
+      if(still||au||!on){gpuStatus.hidden=true;return;}
+      gpuStatus.hidden=false;
+      if(!gpuInfo){
+        gpuStatus.textContent='正在检测本机 GPU 硬件编码器（NVENC → QSV → AMF → MediaFoundation）…';
+        if(!gpuProbeStarted){
+          gpuProbeStarted=true;
+          MW.api.ffmpeg?.(true).then(r=>{
+            if(!gpuStatus.isConnected)return;
+            gpuInfo=r?.gpu||{};
+            refreshGpuStatus();
+          }).catch(()=>{
+            if(!gpuStatus.isConnected)return;
+            gpuInfo={error:true};
+            refreshGpuStatus();
+          });
+        }
+        return;
+      }
+      if(gpuInfo.error){gpuStatus.textContent='无法预检硬件编码器，导出时将自动探测并回退软编码。';return;}
+      const h264=gpuInfo.h264||'',hevc=gpuInfo.hevc||'';
+      const dual=gpuInfo.dualH264?'（原视频 + 黑白蒙版/Alpha 双路 GPU）':'（双路会话受限时蒙版自动回退 libx264）';
+      if(h264||hevc){
+        const parts=[];
+        if(h264)parts.push(`H.264 → ${h264}`);
+        if(hevc)parts.push(`HEVC → ${hevc}`);
+        gpuStatus.textContent=`已就绪 GPU 编码：${parts.join(' · ')} ${dual}`;
+      }else{
+        const note=gpuInfo.h264Note||gpuInfo.hevcNote||'未检测到可用硬件编码器';
+        gpuStatus.textContent=`未检测到可用 GPU 编码器（导出时将自动回退软编码）：${note}`;
+      }
+    }
     const VK_PRESETS={
       h264:[['general','通用（slow）'],['fast','快速（faster）'],['high','高压缩（veryslow）']],
       hevc:[['general8','通用 8bit（推荐）'],['general10','通用 10bit（体积更小）'],['anime10','动漫 / 低帧率 10bit'],['high8','电影级高压缩 8bit（极慢）'],['high10','电影级高压缩 10bit（极慢）'],['fast','快速']],
@@ -743,14 +780,14 @@
       panel.querySelectorAll('[data-transparent]').forEach(el=>el.hidden=!transparent);
       const gpuRow=$('#movieGpuRow');
       if(gpuRow)gpuRow.hidden=still||au;
-      const alphaOn=mp4&&!!$('#movieAlphaExp')?.checked;
       const rendererRow=$('#movieRendererRow');
       if(rendererRow){
-        rendererRow.hidden=still||au||alphaOn;
-        const vk=!still&&!au&&!alphaOn&&rendererSel&&rendererSel.value==='voukoder';
+        rendererRow.hidden=still||au;
+        const vk=!still&&!au&&rendererSel&&rendererSel.value==='voukoder';
         panel.querySelectorAll('[data-vk]').forEach(el=>el.hidden=!vk);
         if(vk)syncVkPresets();
       }
+      refreshGpuStatus();
       panel.querySelectorAll('[data-movie-slot]').forEach(el=>{
         const parent=panel.querySelector(`[data-movie-layer="${el.dataset.movieSlot}"]`);
         el.disabled=!!(parent&&!parent.checked);
@@ -805,8 +842,7 @@
           hwaccels:$('#movieHw').checked,alphaexp:m==='mp4'&&$('#movieAlphaExp').checked,
         });
         if(!png&&!au){
-          const alphaOn=m==='mp4'&&!!$('#movieAlphaExp')?.checked;
-          if(!alphaOn&&rendererSel&&rendererSel.value==='voukoder'){
+          if(rendererSel&&rendererSel.value==='voukoder'){
             opts.renderer='voukoder';
             opts.vkCodec=vkCodecSel?.value||'h264';
             opts.vkPreset=vkPresetSel?.value||'';

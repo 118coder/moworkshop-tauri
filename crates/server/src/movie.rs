@@ -276,19 +276,100 @@ fn vk_h264_preset(name: &str) -> &'static str {
     }
 }
 
-/// 对单个硬件编码器做一次约 0.3 秒的试编码（使用 256×256 与实际编码参数），结果按 ffmpeg 路径缓存。
-/// 编码器列表有名字不代表驱动/显卡真的可用；旧 128×128 无参数探测会在 NVENC 等编码器上误判。
-fn probe_encoder(ffmpeg: &Path, id: &str, want_hevc: bool) -> bool {
-    static CACHE: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
-    let key = format!("{}|{}|{}", ffmpeg.display(), id, want_hevc);
+fn mf_quality(crf: u64) -> i64 {
+    ((100.0 - (crf.min(51) as f64) * 1.4).round() as i64).clamp(30, 95)
+}
+
+fn want_10bit_hevc(is_vk: bool, want_hevc: bool, vk_preset: &str) -> bool {
+    is_vk && want_hevc && matches!(vk_preset, "general10" | "anime10" | "high10")
+}
+
+fn encoder_pix_fmt(encoder: &str, ten_bit: bool) -> &'static str {
+    if encoder.ends_with("_mf") {
+        "nv12"
+    } else if ten_bit && (encoder == "libx265" || encoder.contains("nvenc") || encoder.contains("qsv")) {
+        if encoder == "libx265" {
+            "yuv420p10le"
+        } else {
+            "p010le"
+        }
+    } else {
+        "yuv420p"
+    }
+}
+
+fn summarize_probe_err(raw: &str) -> String {
+    let lines: Vec<&str> = raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let picked = lines
+        .iter()
+        .find(|l| {
+            let s = l.to_ascii_lowercase();
+            s.contains("driver does not support")
+                || s.contains("minimum required")
+                || s.contains("cannot load")
+                || s.contains("no nvenc")
+                || s.contains("not supported")
+                || s.contains("no capable devices")
+                || s.contains("error while opening encoder")
+                || s.contains("unsupported")
+        })
+        .or_else(|| lines.last())
+        .copied()
+        .unwrap_or("探测失败");
+    picked.chars().take(160).collect()
+}
+
+fn wait_child_with_timeout(child: &mut Child, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) => return st.success(),
+            Ok(None) => {
+                if Instant::now() > deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return false;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(_) => return false,
+        }
+    }
+}
+
+fn probe_stderr_path(tag: &str) -> PathBuf {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("mw-probe-{tag}-{}-{seq}.log", std::process::id()))
+}
+
+/// 对单个硬件编码器做一次约 0.3 秒的试编码（使用 256×256 与实际编码参数），结果按 ffmpeg 路径与参数缓存。
+/// 编码器列表有名字不代表驱动/显卡真的可用；捕获 stderr 摘要以便日志与导出面板给出真实原因。
+fn probe_encoder_detail(
+    ffmpeg: &Path,
+    id: &str,
+    want_hevc: bool,
+    ten_bit: bool,
+) -> (bool, String) {
+    static CACHE: OnceLock<Mutex<HashMap<String, (bool, String)>>> = OnceLock::new();
+    let key = format!("{}|{}|{}|{}", ffmpeg.display(), id, want_hevc, ten_bit);
     if let Some(v) = CACHE
         .get_or_init(Default::default)
         .lock()
         .ok()
-        .and_then(|m| m.get(&key).copied())
+        .and_then(|m| m.get(&key).cloned())
     {
         return v;
     }
+    let log_path = probe_stderr_path(id);
+    let err_stdio = fs::File::create(&log_path)
+        .map(Stdio::from)
+        .unwrap_or_else(|_| Stdio::null());
+    let vk_preset = if ten_bit { "general10" } else { "" };
     let mut cmd = krender::media_command(ffmpeg);
     cmd.args([
         "-hide_banner",
@@ -301,7 +382,145 @@ fn probe_encoder(ffmpeg: &Path, id: &str, want_hevc: bool) -> bool {
         "-frames:v",
         "1",
     ]);
-    cmd.args(codec_args(id, 18, false, want_hevc, ""));
+    cmd.args(codec_args(id, 18, ten_bit, want_hevc, vk_preset));
+    cmd.args(["-f", "null", "-"]);
+    let ok = match cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(err_stdio)
+        .spawn()
+    {
+        Ok(mut child) => wait_child_with_timeout(&mut child, Duration::from_secs(8)),
+        Err(e) => {
+            let _ = fs::remove_file(&log_path);
+            let res = (false, e.to_string());
+            if let Ok(mut map) = CACHE.get_or_init(Default::default).lock() {
+                map.insert(key, res.clone());
+            }
+            return res;
+        }
+    };
+    let reason = if ok {
+        String::new()
+    } else {
+        let raw = fs::read_to_string(&log_path).unwrap_or_default();
+        summarize_probe_err(&raw)
+    };
+    let _ = fs::remove_file(&log_path);
+    let res = (ok, reason);
+    if let Ok(mut map) = CACHE.get_or_init(Default::default).lock() {
+        map.insert(key, res.clone());
+    }
+    res
+}
+
+struct GpuPick {
+    encoder: Option<&'static str>,
+    ten_bit: bool,
+    fallback_note: String,
+    reasons: Vec<String>,
+}
+
+fn pick_gpu_encoder_detail(ffmpeg: &Path, codec: &str, want_10bit: bool) -> GpuPick {
+    let want_hevc = codec == "hevc";
+    let mut reasons = Vec::new();
+    let mut fallback_note = String::new();
+    if want_hevc && want_10bit {
+        for id in ["hevc_nvenc", "hevc_qsv"] {
+            let (ok, why) = probe_encoder_detail(ffmpeg, id, true, true);
+            if ok {
+                return GpuPick {
+                    encoder: Some(id),
+                    ten_bit: true,
+                    fallback_note,
+                    reasons,
+                };
+            }
+            if !why.is_empty() {
+                reasons.push(format!("{id}(10bit): {why}"));
+            }
+        }
+        fallback_note = "10-bit 硬件编码不可用，已切换 8-bit 硬件编码（如需 10-bit 可关闭 GPU 使用 libx265）".into();
+    }
+    let list: &[&'static str] = if want_hevc {
+        &["hevc_nvenc", "hevc_qsv", "hevc_amf", "hevc_mf"]
+    } else {
+        &["h264_nvenc", "h264_qsv", "h264_amf", "h264_mf"]
+    };
+    for id in list {
+        let (ok, why) = probe_encoder_detail(ffmpeg, id, want_hevc, false);
+        if ok {
+            let note = if !reasons.is_empty() {
+                if !fallback_note.is_empty() {
+                    fallback_note
+                } else {
+                    format!("已自动从不可用接口切换到 {id}")
+                }
+            } else {
+                String::new()
+            };
+            return GpuPick {
+                encoder: Some(*id),
+                ten_bit: false,
+                fallback_note: note,
+                reasons,
+            };
+        }
+        if !why.is_empty() {
+            reasons.push(format!("{id}: {why}"));
+        }
+    }
+    GpuPick {
+        encoder: None,
+        ten_bit: false,
+        fallback_note: String::new(),
+        reasons,
+    }
+}
+
+#[cfg(test)]
+fn pick_gpu_encoder(ffmpeg: &Path, codec: &str) -> Option<&'static str> {
+    pick_gpu_encoder_detail(ffmpeg, codec, false).encoder
+}
+
+/// 验证同一张显卡驱动是否允许同时开启主画面 + 蒙版两路硬件编码会话。
+fn probe_dual_gpu(ffmpeg: &Path, main_enc: &str, main_10bit: bool, mask_enc: &str) -> bool {
+    static CACHE: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+    let key = format!("{}|{main_enc}|{main_10bit}|{mask_enc}", ffmpeg.display());
+    if let Some(v) = CACHE
+        .get_or_init(Default::default)
+        .lock()
+        .ok()
+        .and_then(|m| m.get(&key).copied())
+    {
+        return v;
+    }
+    let want_hevc = main_enc.starts_with("hevc_");
+    let main_fmt = encoder_pix_fmt(main_enc, main_10bit);
+    let mask_fmt = encoder_pix_fmt(mask_enc, false);
+    let filter = format!(
+        "[0:v]split=2[a][b];[a]format={main_fmt}[va];[b]format={mask_fmt}[vb]"
+    );
+    let vk_preset = if main_10bit { "general10" } else { "" };
+    let mut cmd = krender::media_command(ffmpeg);
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=256x256:d=0.08",
+        "-filter_complex",
+        &filter,
+        "-map",
+        "[va]",
+        "-frames:v",
+        "2",
+    ]);
+    cmd.args(codec_args(main_enc, 18, main_10bit, want_hevc, vk_preset));
+    cmd.args(["-f", "null", "-", "-map", "[vb]", "-frames:v", "2"]);
+    cmd.args(mask_gpu_codec_args(mask_enc, 12));
     cmd.args(["-f", "null", "-"]);
     let ok = match cmd
         .stdin(Stdio::null())
@@ -309,23 +528,7 @@ fn probe_encoder(ffmpeg: &Path, id: &str, want_hevc: bool) -> bool {
         .stderr(Stdio::null())
         .spawn()
     {
-        Ok(mut child) => {
-            let deadline = Instant::now() + Duration::from_secs(8);
-            loop {
-                match child.try_wait() {
-                    Ok(Some(st)) => break st.success(),
-                    Ok(None) => {
-                        if Instant::now() > deadline {
-                            let _ = child.kill();
-                            let _ = child.wait();
-                            break false;
-                        }
-                        thread::sleep(Duration::from_millis(60));
-                    }
-                    Err(_) => break false,
-                }
-            }
-        }
+        Ok(mut child) => wait_child_with_timeout(&mut child, Duration::from_secs(10)),
         Err(_) => false,
     };
     if let Ok(mut map) = CACHE.get_or_init(Default::default).lock() {
@@ -334,24 +537,22 @@ fn probe_encoder(ffmpeg: &Path, id: &str, want_hevc: bool) -> bool {
     ok
 }
 
-fn pick_gpu_encoder(ffmpeg: &Path, codec: &str) -> Option<&'static str> {
-    let want_hevc = codec == "hevc";
-    let list: &[&'static str] = if want_hevc {
-        &["hevc_nvenc", "hevc_qsv", "hevc_amf"]
-    } else {
-        &["h264_nvenc", "h264_qsv", "h264_amf"]
-    };
-    for id in list {
-        if probe_encoder(ffmpeg, id, want_hevc) {
-            return Some(*id);
-        }
-    }
-    None
+pub(super) fn probe_gpu_summary(ffmpeg: &Path) -> Value {
+    let h264 = pick_gpu_encoder_detail(ffmpeg, "h264", false);
+    let hevc = pick_gpu_encoder_detail(ffmpeg, "hevc", false);
+    let dual_h264 = h264
+        .encoder
+        .is_some_and(|enc| probe_dual_gpu(ffmpeg, enc, false, enc));
+    json!({
+        "h264": h264.encoder.unwrap_or(""),
+        "hevc": hevc.encoder.unwrap_or(""),
+        "dualH264": dual_h264,
+        "h264Note": h264.reasons.join("；"),
+        "hevcNote": hevc.reasons.join("；"),
+    })
 }
 
-/// 灰度蒙版/Alpha 通道使用低 CRF 的 libx264：
-/// 1) 避免在 GPU 模式下创建第二路硬件编码会话导致失败或显存/会话上限冲突；
-/// 2) 抑制半透明角色轮廓处的 DCT 振铃与白点噪斑，同时体积依然很小。
+/// 灰度蒙版/Alpha 通道软编码参数：低 CRF 的 libx264，抑制半透明轮廓 DCT 振铃。
 fn mask_codec_args(crf: u64) -> Vec<String> {
     let mask_crf = crf.min(12);
     vec![
@@ -368,6 +569,65 @@ fn mask_codec_args(crf: u64) -> Vec<String> {
         "-color_range".into(),
         "tv".into(),
     ]
+}
+
+/// 灰度蒙版/Alpha 通道 GPU 硬件编码参数：使用低 QP/高画质 + tv 色域范围，兼顾速度与边缘锐利度。
+fn mask_gpu_codec_args(encoder: &str, crf: u64) -> Vec<String> {
+    let mask_crf = crf.min(12);
+    let mut a: Vec<String> = vec!["-c:v".into(), encoder.into()];
+    if encoder.contains("nvenc") {
+        a.extend([
+            "-preset".into(),
+            "p4".into(),
+            "-rc".into(),
+            "vbr".into(),
+            "-cq".into(),
+            mask_crf.to_string(),
+            "-b:v".into(),
+            "0".into(),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
+        ]);
+    } else if encoder.contains("qsv") {
+        a.extend([
+            "-preset".into(),
+            "medium".into(),
+            "-global_quality".into(),
+            mask_crf.to_string(),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
+        ]);
+    } else if encoder.contains("amf") {
+        a.extend([
+            "-rc".into(),
+            "cqp".into(),
+            "-qp_i".into(),
+            mask_crf.to_string(),
+            "-qp_p".into(),
+            mask_crf.to_string(),
+            "-qp_b".into(),
+            mask_crf.saturating_add(2).min(51).to_string(),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
+        ]);
+    } else if encoder.ends_with("_mf") {
+        a.extend([
+            "-hw_encoding".into(),
+            "1".into(),
+            "-scenario".into(),
+            "archive".into(),
+            "-rate_control".into(),
+            "quality".into(),
+            "-quality".into(),
+            mf_quality(mask_crf).to_string(),
+            "-pix_fmt".into(),
+            "nv12".into(),
+        ]);
+    } else {
+        return mask_codec_args(crf);
+    }
+    a.extend(["-color_range".into(), "tv".into()]);
+    a
 }
 
 fn publish_file(src: &Path, dst: &Path) -> std::io::Result<()> {
@@ -410,9 +670,15 @@ fn codec_args(
         }
         a.extend(["-crf".into(), crf.to_string(), "-pix_fmt".into(), "yuv420p".into()]);
     } else if encoder.contains("nvenc") {
+        let preset = match (is_vk, vk_preset) {
+            (true, "fast") => "p3",
+            (true, "high" | "high8" | "high10") => "p6",
+            _ => "p5",
+        };
+        let ten_bit = want_10bit_hevc(is_vk, want_hevc, vk_preset);
         a.extend([
             "-preset".into(),
-            "p5".into(),
+            preset.into(),
             "-tune".into(),
             "hq".into(),
             "-rc".into(),
@@ -424,19 +690,28 @@ fn codec_args(
             "-spatial-aq".into(),
             "1".into(),
             "-pix_fmt".into(),
-            "yuv420p".into(),
+            if ten_bit { "p010le" } else { "yuv420p" }.into(),
         ]);
+        if ten_bit {
+            a.extend(["-profile:v".into(), "main10".into()]);
+        }
         if want_hevc {
             a.extend(["-tag:v".into(), "hvc1".into()]);
         }
     } else if encoder.contains("qsv") {
+        let preset = match (is_vk, vk_preset) {
+            (true, "fast") => "veryfast",
+            (true, "high" | "high8" | "high10") => "slow",
+            _ => "medium",
+        };
+        let ten_bit = want_10bit_hevc(is_vk, want_hevc, vk_preset);
         a.extend([
             "-preset".into(),
-            "medium".into(),
+            preset.into(),
             "-global_quality".into(),
             crf.to_string(),
             "-pix_fmt".into(),
-            "yuv420p".into(),
+            if ten_bit { "p010le" } else { "yuv420p" }.into(),
         ]);
         if want_hevc {
             a.extend(["-tag:v".into(), "hvc1".into()]);
@@ -453,6 +728,23 @@ fn codec_args(
             crf.saturating_add(2).min(51).to_string(),
             "-pix_fmt".into(),
             "yuv420p".into(),
+        ]);
+        if want_hevc {
+            a.extend(["-tag:v".into(), "hvc1".into()]);
+        }
+    } else if encoder.ends_with("_mf") {
+        let q = mf_quality(crf);
+        a.extend([
+            "-hw_encoding".into(),
+            "1".into(),
+            "-scenario".into(),
+            "archive".into(),
+            "-rate_control".into(),
+            "quality".into(),
+            "-quality".into(),
+            q.to_string(),
+            "-pix_fmt".into(),
+            "nv12".into(),
         ]);
         if want_hevc {
             a.extend(["-tag:v".into(), "hvc1".into()]);
@@ -900,17 +1192,66 @@ impl Job {
             && renderer == "voukoder"
             && !mov
             && !audio_only
-            && !alphaexp
             && (fmt == "mp4" || fmt == "matte");
         let want_hevc = is_vk_main && vk_codec == "hevc";
+        let want_10bit = want_10bit_hevc(is_vk_main, want_hevc, vk_preset);
         let software = if want_hevc { "libx265" } else { "libx264" };
-        let gpu = if !audio && !matte_target && hw_requested && !mov && !audio_only {
-            pick_gpu_encoder(&self.ffmpeg, if want_hevc { "hevc" } else { "h264" })
+        let gpu_pick = if !audio && !matte_target && hw_requested && !mov && !audio_only {
+            Some(pick_gpu_encoder_detail(
+                &self.ffmpeg,
+                if want_hevc { "hevc" } else { "h264" },
+                want_10bit,
+            ))
         } else {
             None
         };
+        let gpu = gpu_pick.as_ref().and_then(|p| p.encoder);
         let use_gpu = gpu.is_some();
         let v_codec = gpu.unwrap_or(software);
+        let main_is_10bit = if use_gpu {
+            gpu_pick.as_ref().is_some_and(|p| p.ten_bit)
+        } else {
+            want_10bit
+        };
+        let main_vk_preset = if use_gpu && !main_is_10bit && want_10bit {
+            match vk_preset {
+                "high10" => "high8",
+                "general10" | "anime10" => "general8",
+                other => other,
+            }
+        } else {
+            vk_preset
+        };
+        // 黑白蒙版与 Alpha 通道均支持 GPU 硬件编码：探测通过双路并发会话则走显卡，受限时仅蒙版回退 libx264。
+        let mask_gpu: Option<&'static str> = if !audio && hw_requested && !mov && !audio_only && (matte_target || alphaexp) {
+            let candidate = pick_gpu_encoder_detail(&self.ffmpeg, "h264", false).encoder;
+            if let Some(m_enc) = candidate {
+                let main_ref = if matte_target {
+                    let main_codec = if renderer == "voukoder" && vk_codec == "hevc" {
+                        "hevc"
+                    } else {
+                        "h264"
+                    };
+                    let main_10 = renderer == "voukoder"
+                        && vk_codec == "hevc"
+                        && matches!(vk_preset, "general10" | "anime10" | "high10");
+                    let p = pick_gpu_encoder_detail(&self.ffmpeg, main_codec, main_10);
+                    p.encoder.map(|enc| (enc, p.ten_bit))
+                } else {
+                    gpu.zip(Some(main_is_10bit))
+                };
+                match main_ref {
+                    Some((main_enc, m10)) => {
+                        probe_dual_gpu(&self.ffmpeg, main_enc, m10, m_enc).then_some(m_enc)
+                    }
+                    None => Some(m_enc),
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         if !audio && !audio_only && !mov {
             let target = if matte_target {
                 "黑白蒙版".to_string()
@@ -924,15 +1265,39 @@ impl Job {
                 "回声工坊原生算法".to_string()
             };
             let codec_note = if matte_target {
-                format!("libx264（高质量灰度蒙版 CRF {}，避免双 GPU 会话冲突）", crf.min(12))
-            } else if use_gpu {
-                if alphaexp {
-                    format!("主画面 GPU 硬件编码 {v_codec} + Alpha 蒙版 libx264（CRF {}）", crf.min(12))
+                if let Some(m_enc) = mask_gpu {
+                    format!("GPU 硬件编码 {m_enc}（高质量灰度蒙版，tv 色域）")
+                } else if hw_requested {
+                    format!(
+                        "libx264（双路 GPU 会话不可用，蒙版自动回退软编码 CRF {}）",
+                        crf.min(12)
+                    )
                 } else {
-                    format!("GPU 硬件编码 {v_codec}")
+                    format!("libx264（高质量灰度蒙版 CRF {}）", crf.min(12))
+                }
+            } else if use_gpu {
+                let extra = gpu_pick
+                    .as_ref()
+                    .map(|p| p.fallback_note.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| format!("；{s}"))
+                    .unwrap_or_default();
+                if alphaexp {
+                    if let Some(m_enc) = mask_gpu {
+                        format!("主画面 GPU 硬件编码 {v_codec} + Alpha 蒙版 GPU 硬件编码 {m_enc}{extra}")
+                    } else {
+                        format!("主画面 GPU 硬件编码 {v_codec} + Alpha 蒙版 libx264（双路会话受限回退 CRF {}）{extra}", crf.min(12))
+                    }
+                } else {
+                    format!("GPU 硬件编码 {v_codec}{extra}")
                 }
             } else if hw_requested {
-                format!("{v_codec}（硬件不可用，自动回退软编码）")
+                let why = gpu_pick
+                    .as_ref()
+                    .filter(|p| !p.reasons.is_empty())
+                    .map(|p| format!("：{}", p.reasons.join("；")))
+                    .unwrap_or_default();
+                format!("{v_codec}（硬件不可用，自动回退软编码{why}）")
             } else if alphaexp {
                 format!("{v_codec} + Alpha 蒙版 libx264（CRF {}）", crf.min(12))
             } else {
@@ -995,8 +1360,8 @@ impl Job {
                 "silent.mov"
             }));
         } else if matte && matte_target {
-            // 黑白蒙版：浏览器把选中图层烘成黑底白剪影 PNG，
-            // 始终用低 CRF libx264 yuv420p 编码，避免双 GPU 会话冲突并减少半透明边缘噪点。
+            // 黑白蒙版：浏览器把选中图层烘成黑底白剪影 PNG；
+            // 勾选 GPU 且支持双路会话时直接走显卡编码，否则回退低 CRF libx264 yuv420p。
             cmd.args([
                 "-f",
                 "image2pipe",
@@ -1008,7 +1373,11 @@ impl Job {
                 "pipe:0",
                 "-an",
             ]);
-            cmd.args(mask_codec_args(crf));
+            if let Some(m_enc) = mask_gpu {
+                cmd.args(mask_gpu_codec_args(m_enc, crf));
+            } else {
+                cmd.args(mask_codec_args(crf));
+            }
             let finished = self.plan["audio"] == false;
             if finished {
                 cmd.args(["-movflags", "+faststart"]);
@@ -1020,7 +1389,14 @@ impl Job {
             }));
         } else if alphaexp {
             // 先统一转 format=rgba 再 split，防止全不透明/RGB24 PNG 帧导致 alphaextract 报 Requested planes not available。
-            // 主画面走所选编码器（可用 GPU），Alpha 灰度流单独走低 CRF libx264（避免双 GPU 会话与边缘振铃）。
+            // 支持回声原生与 Voukoder 渲染；勾选 GPU 且双路可用时主画面与 Alpha 蒙版均走硬件编码。
+            let rgb_fmt = encoder_pix_fmt(v_codec, main_is_10bit);
+            let mask_fmt = mask_gpu
+                .map(|m| encoder_pix_fmt(m, false))
+                .unwrap_or("yuv420p");
+            let filter = format!(
+                "[0:v]format=rgba,split=2[rgb][a];[rgb]format={rgb_fmt}[vrgb];[a]alphaextract,format={mask_fmt}[va]"
+            );
             cmd.args([
                 "-f",
                 "image2pipe",
@@ -1031,20 +1407,30 @@ impl Job {
                 "-i",
                 "pipe:0",
                 "-filter_complex",
-                "[0:v]format=rgba,split=2[rgb][a];[rgb]format=yuv420p[vrgb];[a]alphaextract,format=yuv420p[va]",
+                &filter,
                 "-map",
                 "[vrgb]",
                 "-an",
             ]);
-            cmd.args(codec_args(v_codec, crf, false, false, ""));
+            cmd.args(codec_args(
+                v_codec,
+                crf,
+                is_vk_main,
+                want_hevc,
+                main_vk_preset,
+            ));
             let finished = self.plan["audio"] == false;
             if finished {
                 cmd.args(["-movflags", "+faststart"]);
             }
             cmd.arg(dir.join(if finished { "movie.mp4" } else { "silent.mp4" }))
-                .args(["-map", "[va]", "-an"])
-                .args(mask_codec_args(crf))
-                .args(["-movflags", "+faststart"])
+                .args(["-map", "[va]", "-an"]);
+            if let Some(m_enc) = mask_gpu {
+                cmd.args(mask_gpu_codec_args(m_enc, crf));
+            } else {
+                cmd.args(mask_codec_args(crf));
+            }
+            cmd.args(["-movflags", "+faststart"])
                 .arg(dir.join("alpha.mp4"));
         } else {
             // 常规 MP4 或黑白蒙版的原视频流：回声原生用 JPEG 帧；Voukoder 渲染用 PNG 帧避免二次压缩。
@@ -1065,7 +1451,7 @@ impl Job {
                 crf,
                 is_vk_main,
                 want_hevc,
-                vk_preset,
+                main_vk_preset,
             ));
             let finished = self.plan["audio"] == false;
             if finished {
@@ -1628,6 +2014,9 @@ mod tests {
                 "audio": false,
                 "alphaexp": extra.get("alphaexp").cloned().unwrap_or(json!(false)),
                 "hwaccels": extra.get("hwaccels").cloned().unwrap_or(json!(false)),
+                "renderer": extra.get("renderer").cloned().unwrap_or(json!("echo")),
+                "vkCodec": extra.get("vkCodec").cloned().unwrap_or(json!("h264")),
+                "vkPreset": extra.get("vkPreset").cloned().unwrap_or(json!("")),
                 "audioFormat": extra.get("audioFormat").cloned().unwrap_or(json!("mp3")),
             });
             let _ = &mut plan;
@@ -1702,7 +2091,8 @@ mod tests {
         assert!(fs::metadata(dir_op.join("movie.mp4")).unwrap().len() > 100);
         assert!(fs::metadata(dir_op.join("alpha.mp4")).unwrap().len() > 100);
 
-        // 2c. GPU 探测（256x256 + 实际编码参数）不崩溃；若本机 GPU 可用则 alphaexp 主流+libx264 蒙版均成功
+        // 2c. GPU 探测（256x256 + 实际编码参数，含 MediaFoundation 硬件回退）不崩溃；
+        //     若本机 GPU 可用则 alphaexp、matte（黑白蒙版）与 voukoder+alphaexp 均成功。
         if let Some(gpu_id) = pick_gpu_encoder(&ffmpeg, "h264") {
             let dir_gpu = root.join("alp_gpu");
             fs::create_dir_all(&dir_gpu).unwrap();
@@ -1714,7 +2104,37 @@ mod tests {
             jg.finish(&mut pg, &dir_gpu).unwrap();
             assert!(fs::metadata(dir_gpu.join("movie.mp4")).unwrap().len() > 100, "gpu={gpu_id}");
             assert!(fs::metadata(dir_gpu.join("alpha.mp4")).unwrap().len() > 100, "gpu={gpu_id}");
+
+            let dir_matte_gpu = root.join("matte_gpu");
+            fs::create_dir_all(&dir_matte_gpu).unwrap();
+            let jmg = mk_job("matte", json!({ "hwaccels": true }));
+            let mut pmg = Some(jmg.encoder(&dir_matte_gpu, false, true).unwrap());
+            write_pipe(&mut pmg, &hd_png, &dir_matte_gpu).unwrap();
+            write_pipe(&mut pmg, &hd_png, &dir_matte_gpu).unwrap();
+            jmg.finish(&mut pmg, &dir_matte_gpu).unwrap();
+            assert!(fs::metadata(dir_matte_gpu.join("matte.mp4")).unwrap().len() > 100, "gpu={gpu_id}");
+
+            let dir_vk_alp = root.join("vk_alp_gpu");
+            fs::create_dir_all(&dir_vk_alp).unwrap();
+            let jva = mk_job("mp4", json!({ "alphaexp": true, "hwaccels": true, "renderer": "voukoder", "vkCodec": "h264", "vkPreset": "fast" }));
+            let mut pva = Some(jva.encoder(&dir_vk_alp, false, false).unwrap());
+            write_pipe(&mut pva, &hd_png, &dir_vk_alp).unwrap();
+            write_pipe(&mut pva, &hd_png, &dir_vk_alp).unwrap();
+            jva.finish(&mut pva, &dir_vk_alp).unwrap();
+            assert!(fs::metadata(dir_vk_alp.join("movie.mp4")).unwrap().len() > 100, "gpu={gpu_id}");
+            assert!(fs::metadata(dir_vk_alp.join("alpha.mp4")).unwrap().len() > 100, "gpu={gpu_id}");
         }
+
+        // 2d. Voukoder + alphaexp（软编码路径）同样可用
+        let dir_vk_sw = root.join("vk_alp_sw");
+        fs::create_dir_all(&dir_vk_sw).unwrap();
+        let jvs = mk_job("mp4", json!({ "alphaexp": true, "renderer": "voukoder", "vkCodec": "h264", "vkPreset": "fast" }));
+        let mut pvs = Some(jvs.encoder(&dir_vk_sw, false, false).unwrap());
+        write_pipe(&mut pvs, &png, &dir_vk_sw).unwrap();
+        write_pipe(&mut pvs, &png, &dir_vk_sw).unwrap();
+        jvs.finish(&mut pvs, &dir_vk_sw).unwrap();
+        assert!(fs::metadata(dir_vk_sw.join("movie.mp4")).unwrap().len() > 100);
+        assert!(fs::metadata(dir_vk_sw.join("alpha.mp4")).unwrap().len() > 100);
 
         // 3. 独立音轨 MP3
         let dir_au = root.join("au");
@@ -1727,6 +2147,14 @@ mod tests {
         assert!(fs::metadata(dir_au.join("movie.mp3")).unwrap().len() > 100);
 
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn mf_quality_is_monotonic_and_clamped() {
+        assert_eq!(mf_quality(0), 95);
+        assert!(mf_quality(12) > mf_quality(18));
+        assert!(mf_quality(18) > mf_quality(24));
+        assert_eq!(mf_quality(51), 30);
     }
 
     #[test]
