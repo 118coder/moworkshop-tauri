@@ -1098,7 +1098,7 @@ ok("剧本卡片列出本句声音的名称和时长（最多 3 条，其余 +N�
    all(x in read(JS / "features" / "editor" / "sound-chips.js") for x in ("function createSoundChips(MW)", "const MAX_CHIPS = 3", "function formatSeconds(sec)",
        "for (const ev of (tl && tl.audio) || [])", "el.preload = 'metadata';", "MW.api.audioProbe(path)", "function hydrate(root)"))
    and all(x in editor_js for x in ("const SoundChips = MW.Features.Editor.createSoundChips(MW);", "const sounds = SoundChips.chipHTML(line);",
-       "${header}\n        ${sounds}", "SoundChips.hydrate(list);"))
+       "${header}\n        ${sounds}", "SoundChips.hydrate(shell.host);"))
    and "🔊" not in editor_js and "test_sound_chips" in test_round9)
 ok("演出台「结尾还原」：复位行按演出前的画面状态生成（镜头之前推过就写回原值；氛围关掉会清零滤镜，所以逐项写回），跟演出一起插 / 撤 / 改时间",
    all(x in read(JS / "features" / "perf" / "restore-at-end.js") for x in ("function createRestore({ find } = {})", "function supports(id)", "function plan(info, text, before, prev)",

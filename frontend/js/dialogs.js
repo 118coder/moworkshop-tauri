@@ -1197,7 +1197,11 @@
               const format = fmt;
               const forceSplit = !!(format === 'xml' && box.querySelector('#expForceSplit')?.checked);
               const xmlExtra = format === 'xml'
-                ? { episodeName: String((MW.currentEpisode && MW.currentEpisode()) || ''), stamp: exportStampNow() }
+                ? {
+                    projectName: String(MW.S.doc?.meta?.name || '').trim(),
+                    episodeName: String((MW.currentEpisode && MW.currentEpisode()) || MW.S.source?.episode || MW.S.localBundle?.episode || '').trim(),
+                    stamp: exportStampNow(),
+                  }
                 : undefined;
               const r = await MW.api.exportDoc(MW.S.doc, format, compat, forceSplit, format === 'xml' ? selectedTracks : undefined, xmlExtra);
               const outputs = [r];
