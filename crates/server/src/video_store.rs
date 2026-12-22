@@ -429,6 +429,13 @@ pub(super) fn set_key(app: &App, req: &Value) -> Result<Value, String> {
             .unwrap_or(default);
         parsed.clamp(0, 100)
     };
+    let signed_of = |name: &str, default: i64| -> i64 {
+        let v = field(name);
+        let parsed = v
+            .and_then(|x| x.as_i64().or_else(|| x.as_str().and_then(|s| s.trim().parse::<i64>().ok())))
+            .unwrap_or(default);
+        parsed.clamp(-100, 100)
+    };
     let mute = field("mute")
         .and_then(|v| v.as_bool().or_else(|| v.as_str().map(|s| s == "1" || s == "true")))
         .unwrap_or(false);
@@ -443,6 +450,8 @@ pub(super) fn set_key(app: &App, req: &Value) -> Result<Value, String> {
         "tolerance": int_of("tolerance", 35),
         "softness": int_of("softness", 12),
         "spill": int_of("spill", 40),
+        "edge": signed_of("edge", 0),
+        "feather": int_of("feather", 0),
         "mute": mute,
         "loop": loop_mode,
     });

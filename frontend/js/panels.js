@@ -240,7 +240,7 @@
 
   function castHTML() {
     const names = MW.uniqueCharNames();
-    if (!names.length) return `<div class="empty"><strong>还没有角色</strong>打开回声工坊工程，或在角色表里加人</div>`;
+    if (!names.length) return MW.UIState ? MW.UIState.emptyHTML({ className: 'empty', icon: 'user', title: '还没有角色', text: '打开回声工坊工程，或在角色表里加人' }) : `<div class="empty"><strong>还没有角色</strong>打开回声工坊工程，或在角色表里加人</div>`;
     const pick = libPick();
     const cards = names.map((name) => {
       const info = MW.charInfo(name);
@@ -304,12 +304,12 @@
         <span class="waveform"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
         <span class="an">${esc(n)}</span>
         <button class="icon-btn play" data-act="preview" data-name="${esc(n)}"><svg><use href="#i-play"/></svg></button>
-      </div>`).join('') || '<div class="empty">没有 BGM</div>'}</div>`;
+      </div>`).join('') || (MW.UIState ? MW.UIState.emptyHTML({ className: 'empty', icon: 'music', title: '没有 BGM', hint: '在工程里添加 BGM 后会自动出现。' }) : '<div class="empty">没有 BGM</div>')}</div>`;
     const sfxBody = `<div class="audio-grid">${sfx.map((n) => `<div class="audio-item ${pick?.kind==='sfx'&&pick.name===n?'selected':''}" draggable="true" data-act="sfx" data-name="${esc(n)}">
         <span class="waveform is-sfx"><i></i><i></i><i></i><i></i><i></i></span>
         <span class="an">${esc(n)}</span>
         <button class="icon-btn play" data-act="preview" data-name="${esc(n)}"><svg><use href="#i-play"/></svg></button>
-      </div>`).join('') || '<div class="empty">没有音效</div>'}</div>`;
+      </div>`).join('') || (MW.UIState ? MW.UIState.emptyHTML({ className: 'empty', icon: 'audio-lines', title: '没有音效', hint: '在工程里添加音效后会自动出现。' }) : '<div class="empty">没有音效</div>')}</div>`;
     return `<button class="btn" data-act="magic"><svg><use href="#i-sliders-horizontal"/></svg>音效魔术与节奏音</button>`
       + libSection('audio-root', '音频素材', bgm.length + sfx.length,
         libSection('audio-bgm', '背景音乐 · BGM', bgm.length, bgmBody) + libSection('audio-sfx', '音效 · SFX', sfx.length, sfxBody))
@@ -336,7 +336,7 @@
 
   function layersHTML() {
     const seg = MW.segAt(MW.S.time);
-    if (!seg) return `<div class="empty"><strong>画面为空</strong>先写一句台词</div>`;
+    if (!seg) return MW.UIState ? MW.UIState.emptyHTML({ className: 'empty', icon: 'bubble', title: '画面为空', text: '先写一句台词。' }) : `<div class="empty"><strong>画面为空</strong>先写一句台词</div>`;
     const sc = seg.scene;
     const rows = [];
     const spriteSlot = (s) => String(s && s.layer || '').trim()
@@ -953,6 +953,10 @@
             ${input('softness','柔边（0–100）',p.softness??12,0,100,1)}
             ${input('spill','溢色抑制（0–100）',p.spill??40,0,100,1)}
           </div>
+          <div class="field-row">
+            ${input('edge','边缘收缩（-100–100）',p.edge??0,-100,100,1)}
+            ${input('feather','边缘羽化（0–100）',p.feather??0,0,100,1)}
+          </div>
         </div>
         <button class="btn small" data-act="video-trim" title="先在视频片段内点一下，保留播放头之前的部分">裁到播放头</button>
       </fieldset>
@@ -1336,7 +1340,7 @@
       if (!c || MW.TrackState.isLocked(c.track)) return;
       if(field==='dur') return MW.Timeline.trimLine(n,Math.round(+el.value*MW.S.tl.fps));
       if(field==='track') return MW.Timeline.setLineTrack(n,Number(el.value));
-      const numeric=['in','rate','volume','scale','x','y','tolerance','softness','spill'].includes(field);
+      const numeric=['in','rate','volume','scale','x','y','tolerance','softness','spill','edge','feather'].includes(field);
       const value = numeric ? String(+el.value) : String(el.value);
       return setVideoParams(n, {[field]: value});
     }

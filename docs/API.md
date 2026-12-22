@@ -94,7 +94,7 @@
 视频动作 `<fx:video.play|video.bg|video.insert>:time=(开始,结束),src=...,...` 的循环与超级键参数（内核 `perf` 目录提供默认值，前端舞台/出片按同一套逻辑处理）：
 
 - `loop=1|0`：循环播放（背景视频默认开，整屏/画中画可按需设置）。
-- `key=none|green|blue|custom`：超级键背景抠除（默认 `none`）；`keycolor=#rrggbb`（自定义色键基色，默认 `#00b140`）、`tolerance`（容差 0–100，默认 35）、`softness`（柔化 0–100，默认 12）、`spill`（溢色抑制 0–100，默认 40）。
+- `key=none|green|blue|custom`：超级键色度抠像（默认 `none`）；`keycolor=#rrggbb`（自定义色键基色，默认 `#00b140`）、`tolerance`（容差 0–100，默认 35）、`softness`（柔边 0–100，默认 12）、`spill`（溢色抑制 0–100，默认 40）、`edge`（边缘收缩 -100–100，默认 0，正值收边/负值扩边）、`feather`（边缘羽化 0–100，默认 0）。算法采用 HSV 色相/饱和度色度抠像 + 保亮度去溢色 + 边缘净化，近灰自定义键色退回 RGB 距离；逐帧走 6bit 查找表缓存。
 - 时间轴视频片段可右键「超级键 · 抠像与循环播放」打开弹窗，或在检查器视频参数区直接修改；写回剧本时保留其它参数。抠像在浏览器 Canvas 逐帧完成，时间轴/预览与离线出片共用 `Stage.compositeTools.keyedVideo`。
 
 ## 3. 工程保存

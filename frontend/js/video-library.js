@@ -70,7 +70,7 @@
           const mute=!!muteEl?.checked;
           const loop=loopEl?.value||'none';
           const prev=v.superkey||{};
-          const superkey={key:prev.key||'none',keycolor:prev.keycolor||'#00b140',tolerance:prev.tolerance??35,softness:prev.softness??12,spill:prev.spill??40,mute,loop};
+          const superkey={key:prev.key||'none',keycolor:prev.keycolor||'#00b140',tolerance:prev.tolerance??35,softness:prev.softness??12,spill:prev.spill??40,edge:prev.edge??0,feather:prev.feather??0,mute,loop};
           try{
             const r=await MW.api.videoKeySet(path,superkey);
             v.superkey=r?.superkey||superkey;v.mute=!!v.superkey.mute;v.loop=v.superkey.loop||'none';

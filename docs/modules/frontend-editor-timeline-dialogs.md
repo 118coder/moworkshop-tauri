@@ -14,6 +14,7 @@
 - **专业时间轴顶部工具栏**：`body[data-mode="pro"] .tl-head` 固定 30px、`overflow-y:hidden` 并隐藏滚动条（`scrollbar-width:none`，`::-webkit-scrollbar{display:none}`），`#tlJump` 可弹性收缩，避免右缘滚动条压住「适应」按钮。
 - **弹窗与全局 UI（`dialogs.js`）**：统一模态系统（焦点陷阱、焦点恢复、Esc、遮罩、`MW.native` 原生风格确认/输入）、打开回声工程/剧集切换、导入（剧本/媒体/角色表/日志/xlsx/rgpj）、导出（字幕/CSV/JSON/清单/XML/RGL/三件套/录屏 WebM→MP4/整集离线出片；视频格式含 MP4 / MP4 黑白蒙版，无透明 MOV 选项，蒙版/Alpha 支持组级与逐槽位勾选、背景默认不勾、子槽位随父组禁用；视频超级键弹窗 `openSuperKey` 管理 key/keycolor/tolerance/softness/spill 与循环播放）、问题清单、历史、设置（外观/皮肤、AI 接口、MCP、工程路径等）、角色立绘/媒体/角色表/效果库、AI/MCP 面板、工程管理（新建/打开/删除/打包）、右键菜单、全局搜索/命令面板（Ctrl+Shift+P；专业模式 Ctrl+K 留给时间轴添加编辑点）、快捷键引导、首启引导、创意工坊；`MW.Dialogs = {init, open, close, openNewProject, openRgpj, ...}`、`MW.showContext`、`MW.installNativeContextMenu`。
 - **面板（`panels.js`）**：素材库与检查器（角色资料/媒体/台词/覆盖层属性）；素材箱单击只选中并高亮（`MW.S.ui.libPick`/`MW.selectLibAsset`），双击或明确按钮可快速投放，不因单纯点选改图片/时间轴；检查器视频参数含超级键字段并写回 `setVideoParams`；图层行显示槽位徽标 `Am1…Am10` / `AmS1…AmS8` / `BbS1…BbS8` / `Bb`（`data-layer-slot`），`MW.Panels = {init, renderLibrary, renderInspector}`。
+- **统一状态与命令入口（2026-12-23 第三十一轮）**：新增 `frontend/js/ui-state.js`（`MW.UIState.emptyHTML/loadingHTML/errorHTML/progressHTML/setProgress/errorToast/validate/clearValidation`）与 `frontend/css/components/ui-state.css`，容器设置、素材页、AVG 检查器/空态共用；`MW.Commands` 注册表新增容器设置与 AVG 命令（`stage.rack.*`、`avg.search/debug/dialogDesign`），`Ctrl+Shift+P` 全局搜索与 `dialogs.js` 命令面板动态合并注册表并显示 `.kbd` 快捷键，`F1` 快捷键表同步汇总；`composer.js` 工具栏 `.cm-state` 用 `data-state=saved|linked|draft|dirty` 明确草稿/剧本实例/已保存/有修改，数值输入走 `UIState.validate` 显示越界原因。
 - **外壳与状态周边**：`echo-shell.js`（左侧图标栏/专业快捷条）、`preferences.js`（本机首选项键与读写）、`skin.js`（皮肤运行时/明暗/增强器）、`updater.js`（Tauri 更新浮窗）、`native-chrome.js`（浏览器外壳快捷键/拖入拦截）、`gpu-mode.js`（GPU 合成模式）、`project-home.js`（首页/最近工程）、`atelier.js`（练习/新建向导共用操作）、`smart-project.js`（智能建项）、`avg-studio.js`/`avg-tools.js`/`studio-camera.js`（AVG 工作台）、`rgl-editor.js`（普通模式源码编辑器）、`ui-gallery.js`/`ui-audit.js`（调试页/运行时审计）。
 - **第九轮交互（2026-12-21）**：剧本卡片声音条目（`features/editor/sound-chips.js`：名称 · 时长，最多 3 条，时长全应用共用 `MW.SoundDuration` 缓存）；时间轴音效块按音频实际长度铺开（`timeline.js` 用同一份时长）；演出台「结尾还原」开关（`features/perf/restore-at-end.js` 纯逻辑，`perf-stage.js` 把复位行写成真实剧本行并跟演出一起撤销 / 移动 / 改时间）与效果栏目带内置预设；专业素材库窗口外拖入与右键重命名 / 删除（`features/library/library-files.js` 规则 + `panels.js` 的 `onLibFileDrag/onLibFileDrop/importDroppedMedia/renameAsset/deleteAsset`，视频库也有「重命名」）；右键「定位剧本位置」落到各自的源码并高亮整句（专业：剧本坞源码页 `#codeLocateBand`；AVG：`MW.AVG.locateSource` 切「源码」视图）；预览倍速到 3×；各模式记住自己的位置（`MW.ModeMemory`）。
 
@@ -25,7 +26,8 @@
 | `frontend/js/core.js` | 状态/API/文档事务核心；被所有模块依赖；暴露 `MW.S`、`MW.api`、`MW.mark/undo/redo`、`MW.mutateScript`、`MW.compileNow`、`MW.saveProject`、`MW.replaceProject` 等 |
 | `frontend/js/editor.js` | 剧本坞（段落/源码视图） |
 | `frontend/js/timeline.js` | 时间轴渲染与交互 |
-| `frontend/js/dialogs.js` | 全部模态弹窗、命令面板、右键菜单、导入导出 UI |
+| `frontend/js/dialogs.js` | 全部模态弹窗、命令面板（动态合并 `MW.Commands` 并显示快捷键）、快捷键表、右键菜单、导入导出 UI |
+| `frontend/js/ui-state.js`、`frontend/css/components/ui-state.css` | 统一空态/加载/错误/进度/表单校验组件（`MW.UIState`），只用主题 token |
 | `frontend/js/panels.js` | 素材库与检查器 |
 | `frontend/js/shared/utils.js` | 最小共享纯工具（`MW.Shared`） |
 | `frontend/js/infra/http.js` | HTTP 传输适配工厂（`MW.Infra.createHttp`），`core.js` 的 `MW.api` 复用 |

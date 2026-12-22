@@ -276,8 +276,8 @@
   // 时长改变只平移后文时间标签；屏幕外的模板等再次滚到时再生成。
   function updateDialogueCard(change){
     if(!page||page.doc!==MW.S.doc||page.q||page.onlyIssues||page.lo<0)return false;
-    const {rows,list,lo,hi}=page,line=change.segments[0].line,index=line-1,row=rows[index];
-    if(row?.line!==line)return false;
+    const {rows,list,lo,hi}=page,line=change.segments[0].line,index=rows.findIndex(r=>r.line===line),row=rows[index];
+    if(index<0||row?.line!==line)return false;
     row.raw=MW.getLine(line);row.html=null;
     if(change.shift){
       for(let i=index+1;i<rows.length;i++)rows[i].html=null;
@@ -290,14 +290,15 @@
         const time=MW.fmtTime(s.start,fps)+(s.frames?' · '+(s.frames/fps).toFixed(1)+'s':'');
         if(label.textContent!==time)label.textContent=time;
       }
-      updateCount(rows.length);
+      updateCount((MW.S.doc?.rgl||'').split(String.fromCharCode(10)).length);
     }
     page.html=null;
     if(index<lo||index>=hi)return true;
     const el=list.querySelector(`.srow[data-line="${line}"]`);
     if(!el)return false;
     el.outerHTML=cardHTML(row);
-    const card=list.children[index-lo+1];
+    const card=list.querySelector(`.srow[data-line="${line}"]`);
+    if(!card)return false;
     SoundChips.hydrate(card);
     card.classList.toggle('selected',line===MW.S.selection.line);
     card.classList.toggle('follow-current', MW.S.playing && (MW.FollowPlay?.on!==false) && followLineNo===line);
@@ -343,20 +344,33 @@
       if (fill) fill.style.width = pct.toFixed(2) + '%';
     }
   }
+  // 虚拟列表外壳：顶部占位、当前实际卡片、底部占位。换页时只替换中间卡片，
+  // 占位高度保持到测量完成后再更新，避免列表总高度在滚动中瞬间塌缩导致滚动条跳底。
+  function listShell(list) {
+    let top = null, host = null, bottom = null;
+    for (const el of list.children) {
+      if (el.hasAttribute?.('data-rows')) host = el;
+      else if (el.dataset?.pad === 'top') top = el;
+      else if (el.dataset?.pad === 'bottom') bottom = el;
+    }
+    if (!top || !host || !bottom) {
+      list.innerHTML = '<div data-pad="top" aria-hidden="true"></div><div data-rows></div><div data-pad="bottom" aria-hidden="true"></div>';
+      top = list.children[0]; host = list.children[1]; bottom = list.children[2];
+    }
+    return { top, host, bottom };
+  }
   function drawPage(jumpLine=0,anchorTop) {
     if (!page || editing || MW.S.mode!=='pro' || MW.S.ui.dock==='code') return;
     const {list,rows,sums}=page, n=rows.length;
     const jump=jumpLine ? rows.findIndex(row=>row.line===jumpLine) : -1;
     if (jump>=page.lo && jump<page.hi) return;
     const top=anchorTop??list.scrollTop, height=list.clientHeight, bottom=top+height;
-    const pinEnd=jump<0 && list.scrollTop>0 && list.scrollTop+height>=list.scrollHeight-2;
     const current=jump>=0 ? jump : rowAt(sums,top);
     const visibleEnd=rowAt(sums,bottom);
     if (jump<0 && page.lo>=0 && (current>=page.lo+5||!page.lo) && (visibleEnd<page.hi-5||page.hi===n)) return;
     const chunk=Math.max(16,Math.ceil(height/26));
     const lo=n>100?clamp(current-chunk,0,Math.max(0,n-3*chunk)):0, hi=n>100?Math.min(n,lo+3*chunk):n;
     page.lo=lo; page.hi=hi;
-    const center=rows.slice(lo,hi).map(cardHTML).join('');
     if (!n) {
       page.html = null;
       list.innerHTML = '<div class="empty"><strong>没有匹配的行</strong>换个关键词，或关掉「只看问题」 <button type="button" class="btn small ghost" data-act="clear-filter">清除筛选</button></div>';
@@ -369,25 +383,30 @@
       };
       return;
     }
+    const center=rows.slice(lo,hi).map(cardHTML).join('');
+    const shell=listShell(list);
     if (center!==page.html) {
-      const pad='<div data-pad aria-hidden="true"></div>';
-      list.innerHTML=pad+center+pad;
+      shell.host.innerHTML=center;
       page.html=center;
-      SoundChips.hydrate(list);
+      SoundChips.hydrate(shell.host);
     }
-    const cards=list.querySelectorAll('.srow');
+    const cards=Array.from(shell.host.children);
     cards.forEach((el,i)=>{
       const cs=getComputedStyle(el);
       const h=el.getBoundingClientRect().height+(parseFloat(cs.marginBottom)||0);
       if(h>0)rows[lo+i].height=h;
     });
     page.sums=offsets(rows);
-    list.firstElementChild.style.height=page.sums[lo]+'px';
-    list.lastElementChild.style.height=(page.sums[n]-page.sums[hi])+'px';
+    shell.top.style.height=page.sums[lo]+'px';
+    shell.bottom.style.height=(page.sums[n]-page.sums[hi])+'px';
+    let target=top;
     if (jump>=0) {
-      if (page.sums[jump]<top||page.sums[jump+1]>bottom) list.scrollTop=Math.max(0,page.sums[jump]-height*.35);
-    } else if (pinEnd) list.scrollTop=list.scrollHeight;
-    else list.scrollTop=page.sums[current]+(top-sums[current]);
+      if (page.sums[jump]<top||page.sums[jump+1]>bottom) target=Math.max(0,page.sums[jump]-height*.35);
+    } else {
+      // 保持视口顶部原本看到的那一行和行内偏移不变；不主动吸到底部。
+      target=Math.max(0,page.sums[current]+(top-sums[current]));
+    }
+    if (Math.abs(list.scrollTop-target)>0.5) list.scrollTop=target;
     markSelected();
     progressLine = 0; progressBar = null;
     paintProgress();
@@ -439,7 +458,13 @@
         const hay = (raw + ' ' + MW.CommandZh.chinese(raw) + ' ' + (parsed.text || '') + ' ' + (parsed.title || '')).toLowerCase();
         if (!hay.includes(q)) return;
       }
-      const height=/^\s*\[/.test(raw)?96:!raw.trim()?30:/^\s*#s(?:\s|$)/.test(raw)?42:62;
+      // 卡片视图不展示普通空行：连续空行原本会叠成一大块没有内容的空隙。
+      // 带诊断、备注、隐藏/时长覆盖的空行仍保留，避免丢失信息。
+      if (!q && !onlyIssues && !raw.trim()) {
+        const d=MW.diagFor(line), ov=MW.getOv(line);
+        if (!(d.errors.length||d.warnings.length||ov.note||ov.hidden||ov.duration||(ov.fx&&ov.fx.length))) return;
+      }
+      const height=/^\s*\[/.test(raw)?96:!raw.trim()?16:/^\s*#s(?:\s|$)/.test(raw)?42:62;
       rows.push({line,height,raw,html:null});
     });
     const same=page&&page.list===list&&page.q===q&&page.onlyIssues===onlyIssues;

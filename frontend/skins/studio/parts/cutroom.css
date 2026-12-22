@@ -57,8 +57,8 @@ body[data-mode=pro] #libTabs .lib-tab.active,#composer .cm-tabs button.on{color:
 /* AVG 与演出台：对白留出阅读空间，舞台参数对齐。 */
 #composer>:is(.cm-bottom,#cmLibrary,#cmControls,.cm-preview),#composer #cmRack>*,#avgStudio>:is(#avgTree,#avgBlocks,#avgPreview,#avgInspector){border-radius:2px;box-shadow:none}
 #composer,#composer #cmRack{gap:4px}#composer{padding:0 4px 4px}
-#avgWorkNav,#composer #cmHead{background:var(--cut-bar);padding:4px 10px;gap:8px}
-#composer .cm-mode button.on,#avgWorkNav button.on{background:var(--accent-soft);border-color:transparent;box-shadow:none}
+#composer #cmHead{background:var(--cut-bar);padding:4px 10px;gap:8px}
+#composer .cm-mode button.on{background:var(--accent-soft);border-color:transparent;box-shadow:none}
 #composer .cm-tabs{padding:4px 8px}#composer .cm-tabs button{border-radius:0}#composer .cm-slot,#cmRack .cr-card,#cmRack .cr-side .cr-totals{border-radius:4px}
 #composer .cm-slot small,#composer .cm-battle small,#avgStudio #avgBlocks .avg-blk :is(.hd,.kind){font-size:12px;line-height:1.5}
 #composer .cm-battle{border-radius:4px;background:linear-gradient(110deg,#16324e,#284a6b);border-left:3px solid #67aeff}

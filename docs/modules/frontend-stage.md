@@ -4,10 +4,10 @@
 
 负责所有「画面」相关前端能力：
 
-- **舞台渲染（`stage.js`）**：Canvas 2D 合成与播放，1920×1080 逻辑坐标；背景/立绘/气泡/道具/音乐/音效/镜头/天气/调色/闪白/震屏/故障/暗角/HP/骰子/聊天窗/标题/视频/粒子/幕布/转场/互动演出等绘制；按 `config.zorder` 逐槽位叠放；透明导出过滤 `layerAllowedFor`（组级+逐槽位）；独立 `amTransition`/`bbTransition`（Echo `MotionMethod.alpha` replace/delay/cross/black + cut + 公式）、常驻放置区间 `placementAm`/`placementBb`、交叉溶解 `amCross`/`bbCross`（`crossBlendFactors` 旧/新双画面混合）；视频超级键 `keyedVideo`（绿幕/蓝幕/自定义色距离抠像、容差/柔化/溢色抑制、离屏缓存，舞台与离线出片共用）；缩略图（`renderThumb`）；文本测量/气泡换行/字体加载；命中检测（`hitTest`）；行内预览（`showLinePreview`）；离线出片用的 `movieFrame` 路径；声音（`MW.StageSound`）与音频包络，`Sound.tracks(seg)` 优先消费 `seg.audio`（延迟/SE-Voice 分类），旧数据回退原文解析。
+- **舞台渲染（`stage.js`）**：Canvas 2D 合成与播放，1920×1080 逻辑坐标；背景/立绘/气泡/道具/音乐/音效/镜头/天气/调色/闪白/震屏/故障/暗角/HP/骰子/聊天窗/标题/视频/粒子/幕布/转场/互动演出等绘制；按 `config.zorder` 逐槽位叠放；透明导出过滤 `layerAllowedFor`（组级+逐槽位）；独立 `amTransition`/`bbTransition`（Echo `MotionMethod.alpha` replace/delay/cross/black + cut + 公式）、常驻放置区间 `placementAm`/`placementBb`、交叉溶解 `amCross`/`bbCross`（`crossBlendFactors` 旧/新双画面混合）；视频超级键 `keyedVideo`（v2：HSV 色相/饱和度色度抠像 + RGB 距离近灰退路、保亮度溢色中和、边缘收缩/羽化、6bit 查找表缓存；`sampleKeyColor`/`sampleKeyBorder` 画面与边缘取色；舞台与离线出片共用）；缩略图（`renderThumb`）；文本测量/气泡换行/字体加载；命中检测（`hitTest`）；行内预览（`showLinePreview`）；离线出片用的 `movieFrame` 路径；声音（`MW.StageSound`）与音频包络，`Sound.tracks(seg)` 优先消费 `seg.audio`（延迟/SE-Voice 分类），旧数据回退原文解析。
 - **专业画布编辑辅助（`stage-pro.js`）**：坐标可视化/构图检查/智能吸附/多选与组合变换/图层锁定/跨屏浮动工作区（副屏预览+时间轴）；检查器只读提示，只有用户主动拖动/对齐/缩放/改锁定时才写回媒体参数；覆盖层不进入导出/校样。
 - **演出模板 v1（`scene-engine.js`）**：`<compose>:name=名称,time=(0,帧数),data={JSON}` 编解码（保留未知字段）、关键帧插值/采样（`pose`）、容器/分组校验（`validateGroups`）、裁剪/变速（`retimeRegion`/`retime`/`map_time`）、翻转轨道（`flipState`/`setFlipKey`/`trimFlipKeys`）、`project`/`framePlan`/`render`/`playCue` 等；通过 `MW.Rules` 调 WASM 共享规则。
-- **演出台 / 模板编辑（`perf-stage.js`、`composer.js`、`containers.js`、`motion-tools.js`、`casting.js`、`reel.js`、`workbench.js`）**：效果库/参数/试用/插入/存预设（`MW.Perf`）、演出模板草稿与 `<compose>` 插入/更新（`MW.Composer`）、容器设置（上场/候场）、动作编辑器、镜头本、可拖拽面板拼桌（`MW.Workbench`）。
+- **演出台 / 模板编辑（`perf-stage.js`、`composer.js`、`containers.js`、`motion-tools.js`、`casting.js`、`reel.js`、`workbench.js`）**：效果库/参数/试用/插入/存预设（`MW.Perf`）、演出模板草稿与 `<compose>` 插入/更新（`MW.Composer`）、容器设置（上场/候场、系统容器、舞台即时预览、多选批量、快捷属性、拖拽替换排序、缺失素材联动、空态模板、最近收藏）、动作编辑器、镜头本、可拖拽面板拼桌（`MW.Workbench`）。
 - **内置预设/模板（`crates/kernel/src/features/perf/builtin_items.rs`）**：由公开剧情播放器的立绘、背景与舞台演出参数整理转化（只取行为/参数/公式，不复制源码或素材；界面、代码与文档不出现来源项目名称），随 `/api/perf/catalog` 的 `items` 合并下发：42 个单效果预设（`preset.a.*` / `preset.b.*`）+ 11 个 `<compose>` 模板（`template.a.*` / `template.b.*`，角色/背景素材槽按 `current_diff` / `background` 绑定）。`MW.Perf` 预设库标识「内置预设」且不可删除；`MW.Composer` 模板列表分「内置模板 / 我的模板」，内置模板“复制打开”后另存为用户模板，删除内置条目由服务端返回 `E_BUILTIN` 拒绝。
 - **光学/色彩/氛围预设（`optics.js`、`cine.js`、`film-color.js`、`lens-pixels.js`）**：镜头与后期参数、光影卷/分镜/文字演出预设、调色表（3D LUT 生成）、WebGL 像素通道（grade/lut/distort/sharpen/heat/ripple/crt/outline/halftone/dither/grain，2D 回退）。
 - **图层/槽位规则消费（`echo-order.js`）**：默认 zorder、槽位解析、`effective`/`list`/`ensure`/`previewLayers`/`stagePhases`/`spriteLayer`/`bubbleLayer`，供舞台/缩略图/时间轴/普通模式预览共用。
@@ -27,7 +27,7 @@
 | `frontend/js/scene-engine.js` | 演出模板 v1 引擎（`MW.SceneEngine`） |
 | `frontend/js/perf-stage.js` | 演出台控制器（`MW.Perf`）；只从 `/api/perf/*` 读目录/生成/解析 |
 | `frontend/js/composer.js` | 演出台模板编辑/草稿/插入 `<compose>`（`MW.Composer`） |
-| `frontend/js/containers.js` | 容器/候场设置（`MW.Containers`） |
+| `frontend/js/containers.js` | 容器/候场设置（`MW.Containers`）：真实 1920×1080 舞台预览（拖动/滚轮缩放/双击归位、90% 安全区、预览帧自动打关键帧与单撤销）；Ctrl/Shift 多选和批量上场/候场、锁定/解锁、复制、删除、收藏、替换（单撤销点）；卡片增量 DOM + IntersectionObserver 懒缩略图，保留焦点与滚动；类型/状态/缺失/锁定/特效/系统/最近/收藏筛选与名称/类型/最近/收藏排序；x/y/缩放/旋转/不透明度及视频/音效音量/倍速/循环快捷属性与范围校验；系统容器独立 KPI 与“系统容器属性”视图；拖动卡片左侧手柄调整层级、拖快捷素材芯片/素材库 MIME 到卡片替换、同源引用询问只换当前或全部；缺失素材横幅/重定位；空态三步引导与对话/常驻/从剧本/战斗模板；键盘导航（方向键/Home/End/Space/Enter/Delete、`/` 聚焦搜索、Esc 清空筛选）、aria-live 与 roving tabindex；≤1100px 分类抽屉+底部属性、密度切换、栏宽拖动与偏好持久化（`mw.rack.ui.v2`） |
 | `frontend/js/motion-tools.js` | 动作编辑器非破坏性工具（`MW.MotionTools.create`） |
 | `frontend/js/casting.js` | 容器素材换角/偏移（`MW.Casting`） |
 | `frontend/js/reel.js` | 镜头本（`MW.Reel`） |
@@ -61,7 +61,8 @@
 12. **性能/渲染开关**：`S.view.quality`/`forceFullRes`/`targetScale` 决定预览缓冲分辨率（出片/全质量 1.0，否则约 0.5）；`gpu-mode.js` 只切合成层（`html[data-gpu]`），不改变任何工程数据/坐标/导出结果。
 13. **WebGL 回退**：`lens-pixels.js` 每个预览尺寸复用离屏上下文；显卡不可用时 2D 路径仍能回放（文件头）。
 14. **内置预设/模板只读**：内置条目来自内核静态清单，不写入用户 `projects/.moworkshop/presets.json`；用户同 id 保存可覆盖内置，删除覆盖后内置恢复；前端对 `builtIn:true` 条目隐藏删除/分享入口并提示「内置预设/模板不能删除」。
-15. **演出台布局（2026-12-21）**：左栏顶部为 2×2 栏目页签「模板制作 / 单句效果 / 我的预设 / 我的指令」；我的预设/我的指令用竖排卡片列表并可导入分享码/导出全部，原底栏 `#perfMine` 移除。右栏参数底部不再渲染“这段里已有的演出”。中栏下方 `#perfMini` 为本句时间轴与轨道预览：显示锚点台词时长、时间刻度、台词轨与演出轨（试用/正在修改的演出片段按实际开始帧排布，重叠自动分多行），拖动演出条会通过 `MW.mutateScript` 在对应行前维护 `<at>:time=(偏移,结束)` 写回剧本（保留 `track` 等参数），播放头与 `S.time` 同步，点击轨道空白可定位。
+15. **容器设置（2026-12-23 第三十一轮）**：`containers.js` 只操作 `MW.Containers.isSlot` 素材槽与 `MW.SystemPanels` 系统容器；预览调用 `MW.SceneEngine.render` 并在浅副本上强制显示选中层及祖先链，不修改工程数据；拖动/滚轮改关键帧经 `change()` 只记一次撤销；系统性批量操作全部合并成一个撤销点；卡片节点按 id 复用不整块重建，缩略图用 IntersectionObserver 懒渲染；偏好保存在 `mw.rack.ui.v2`（密度/栏宽/折叠/筛选/收藏/最近），不写入工程文件；窄窗口（≤1100px）分类栏变抽屉、属性栏沉到底部。
+16. **演出台布局（2026-12-21）**：左栏顶部为 2×2 栏目页签「模板制作 / 单句效果 / 我的预设 / 我的指令」；我的预设/我的指令用竖排卡片列表并可导入分享码/导出全部，原底栏 `#perfMine` 移除。右栏参数底部不再渲染“这段里已有的演出”。中栏下方 `#perfMini` 为本句时间轴与轨道预览：显示锚点台词时长、时间刻度、台词轨与演出轨（试用/正在修改的演出片段按实际开始帧排布，重叠自动分多行），拖动演出条会通过 `MW.mutateScript` 在对应行前维护 `<at>:time=(偏移,结束)` 写回剧本（保留 `track` 等参数），播放头与 `S.time` 同步，点击轨道空白可定位。
 
 ## 测试与验证
 

@@ -117,7 +117,7 @@ fn color(name: &str, default: &str, doc: &str) -> ParamDef {
     p("color", name, "color", 0.0, 0.0, 0.0, default, doc)
 }
 
-/// 视频「超级键」（Ultra Key）参数：绿幕/蓝幕/自定义纯色抠除 + 选中视频循环播放。
+/// 视频「超级键」（Ultra Key v2）参数：色度抠像、溢色抑制、边缘收缩/羽化 + 选中视频循环播放。
 fn video_superkey_params() -> Vec<ParamDef> {
     vec![
         pe(
@@ -171,6 +171,26 @@ fn video_superkey_params() -> Vec<ParamDef> {
             1.0,
             "40",
             "压低边缘残留的幕布颜色",
+        ),
+        p(
+            "edge",
+            "边缘收缩",
+            "int",
+            -100.0,
+            100.0,
+            1.0,
+            "0",
+            "正值收缩边缘去除绿边，负值扩边保留发丝",
+        ),
+        p(
+            "feather",
+            "边缘羽化",
+            "int",
+            0.0,
+            100.0,
+            1.0,
+            "0",
+            "边缘柔和过渡，0 为关闭",
         ),
     ]
 }

@@ -1197,7 +1197,11 @@
               const format = fmt;
               const forceSplit = !!(format === 'xml' && box.querySelector('#expForceSplit')?.checked);
               const xmlExtra = format === 'xml'
-                ? { episodeName: String((MW.currentEpisode && MW.currentEpisode()) || ''), stamp: exportStampNow() }
+                ? {
+                    projectName: String(MW.S.doc?.meta?.name || '').trim(),
+                    episodeName: String((MW.currentEpisode && MW.currentEpisode()) || MW.S.source?.episode || MW.S.localBundle?.episode || '').trim(),
+                    stamp: exportStampNow(),
+                  }
                 : undefined;
               const r = await MW.api.exportDoc(MW.S.doc, format, compat, forceSplit, format === 'xml' ? selectedTracks : undefined, xmlExtra);
               const outputs = [r];
@@ -2560,6 +2564,15 @@
       { n: '运行日志 / 导出日志', g: '帮助', i: 'help', run: openConsole },
       { n: '快捷键', g: '帮助', i: 'help', run: openShortcuts },
     ];
+    try {
+      const seen = new Set(actions.map((a) => a.n));
+      for (const c of MW.Commands?.list?.() || []) {
+        if (!c.run || seen.has(c.title)) continue;
+        const kbd = (c.keys || []).map((k) => MW.Commands.formatKey(k)).join(' / ');
+        actions.push({ n: c.title, g: c.category, i: 'command', kbd, run: c.run });
+        seen.add(c.title);
+      }
+    } catch (_) {}
     const root = $('#cmdkRoot');
     const prevFocus = document.activeElement;
     root.innerHTML = `<div class="cmdk" data-modal-overlay="1"><div class="cmdk-box">
@@ -2570,7 +2583,7 @@
     const input = root.querySelector('#cmdkInput'), list = root.querySelector('#cmdkList');
     let sel = 0, filtered = actions;
     const draw = () => {
-      list.innerHTML = filtered.map((a, i) => `<div class="cmdk-item ${i === sel ? 'active' : ''}" role="option" aria-selected="${i === sel}" data-i="${i}"><svg><use href="#i-${a.i}"/></svg>${esc(a.n)}<span class="grp">${a.g}</span></div>`).join('') || '<div class="empty">没有匹配</div>';
+      list.innerHTML = filtered.map((a, i) => `<div class="cmdk-item ${i === sel ? 'active' : ''}" role="option" aria-selected="${i === sel}" data-i="${i}"><svg><use href="#i-${a.i}"/></svg>${esc(a.n)}<span class="grp">${a.g}</span>${a.kbd ? `<span class="kbd">${esc(a.kbd)}</span>` : ''}</div>`).join('') || '<div class="empty">没有匹配</div>';
       list.querySelectorAll('[data-i]').forEach((el) => el.onclick = () => { execute(Number(el.dataset.i)); });
       list.querySelector('.cmdk-item.active')?.scrollIntoView({ block: 'nearest' });
     };
@@ -2599,9 +2612,24 @@
 
   function openShortcuts() {
     const list = (MW.S.catalog && MW.S.catalog.shortcuts) || [];
+    const rows = [];
+    const seen = new Set();
+    const addRow = (k, d) => { const key = String(k) + '|' + String(d); if (!k || seen.has(key)) return; seen.add(key); rows.push([k, d]); };
+    for (const [k, d] of list) addRow(k, d);
+    addRow('Ctrl+Shift+P', '全局搜索 / 命令面板（可搜容器设置、AVG、时间轴命令）');
+    addRow('/（容器设置）', '聚焦搜索框；Esc 清空全部筛选');
+    addRow('↑↓←→ / Home / End（容器设置）', '移动选中卡片；Space 上场/候场；Enter 编辑；Delete 删除');
+    addRow('Ctrl/Shift+点击（容器设置）', '多选容器，批量上场/候场、替换、锁定、复制、删除');
+    addRow('拖动（容器设置）', '拖素材到卡片替换；拖卡片左侧手柄调整图层顺序；拖快捷素材芯片跨容器替换');
+    try {
+      for (const c of MW.Commands?.list?.() || []) {
+        if (!c.run || !c.keys?.length) continue;
+        addRow(c.keys.map((k) => MW.Commands.formatKey(k)).join(' / '), c.title + (c.category ? ' · ' + c.category : ''));
+      }
+    } catch (_) {}
     open({
       title: '快捷键', eyebrow: 'Shortcuts', size: 'narrow',
-      body: `<div class="kv-table"><table>${list.map(([k, d]) => `<tr><td><span class="kbd">${esc(k)}</span></td><td>${esc(d)}</td></tr>`).join('')}
+      body: `<div class="kv-table"><table>${rows.map(([k, d]) => `<tr><td><span class="kbd">${esc(k)}</span></td><td>${esc(d)}</td></tr>`).join('')}
         <tr><td><span class="kbd">Ctrl+Shift+P</span></td><td>全局搜索 / 命令面板</td></tr>
         <tr><td><span class="kbd">Ctrl+K</span></td><td>时间轴：在播放头添加编辑点（裁切片段）</td></tr>
         <tr><td><span class="kbd">Ctrl+Shift+K</span></td><td>时间轴：裁切播放头穿过的所有轨道片段</td></tr>
@@ -2746,6 +2774,8 @@
         <div class="field"><label>容差：<span id="skTolVal">${Number(p.tolerance??35)}</span></label><input type="range" id="skTol" min="0" max="100" step="1" value="${Number(p.tolerance??35)}"></div>
         <div class="field"><label>柔边：<span id="skSoftVal">${Number(p.softness??12)}</span></label><input type="range" id="skSoft" min="0" max="100" step="1" value="${Number(p.softness??12)}"></div>
         <div class="field"><label>溢色抑制：<span id="skSpillVal">${Number(p.spill??40)}</span></label><input type="range" id="skSpill" min="0" max="100" step="1" value="${Number(p.spill??40)}"></div>
+        <div class="field"><label>边缘收缩：<span id="skEdgeVal">${Number(p.edge??0)}</span></label><input type="range" id="skEdge" min="-100" max="100" step="1" value="${Number(p.edge??0)}"><div class="form-note">正值收边去绿边，负值扩边保留发丝</div></div>
+        <div class="field"><label>边缘羽化：<span id="skFeatherVal">${Number(p.feather??0)}</span></label><input type="range" id="skFeather" min="0" max="100" step="1" value="${Number(p.feather??0)}"></div>
       </div>
       <div class="form-grid" style="margin-top:4px">
         <div class="field"><label for="skLoopMode">循环方式</label><select class="select" id="skLoopMode">
@@ -2754,7 +2784,7 @@
         <div class="field"><label>静音</label><div class="toggle-row"><div class="t">始终静音</div><div class="toggle ${p.mute==='1'?'on':''}" id="skMute" role="switch" aria-checked="${p.mute==='1'}"></div></div></div>
       </div>
       <div class="toggle-row" style="margin-top:4px"><div><div class="t">循环播放</div><div class="d">片段时长没走完时，视频自动从头或倒退继续播放；选循环后可在时间轴上无限拉长</div></div><div class="toggle ${p.loop==='1'||p.loop==='2'?'on':''}" id="skLoop" role="switch" aria-checked="${p.loop==='1'||p.loop==='2'}"></div></div>
-      <p class="form-note">超级键只影响绘制结果，不改原视频文件；绿幕/蓝幕推荐用纯色均匀背景。容差越大抠除范围越宽，柔边控制边缘过渡。</p>`,
+      <p class="form-note">超级键按色度抠像，只影响绘制结果，不改原视频文件；容差越大抠除色相范围越宽，柔边控制边缘过渡，溢色抑制中和边缘残绿。普通模式视频页还可直接在画面上取色。</p>`,
       footer: '<button class="btn ghost" data-close="1">取消</button><div class="right"><button class="btn primary" id="skApply">应用超级键</button></div>',
       mount(box) {
         let loop = p.loop === '1' || p.loop === '2';
@@ -2774,7 +2804,7 @@
         const syncColor = () => { $('#skColor').disabled = $('#skKey').value !== 'custom'; };
         syncColor();
         $('#skKey').onchange = syncColor;
-        for (const [id, out] of [['skTol','skTolVal'],['skSoft','skSoftVal'],['skSpill','skSpillVal']]) {
+        for (const [id, out] of [['skTol','skTolVal'],['skSoft','skSoftVal'],['skSpill','skSpillVal'],['skEdge','skEdgeVal'],['skFeather','skFeatherVal']]) {
           $(`#${id}`).oninput = () => { $(`#${out}`).textContent = $(`#${id}`).value; };
         }
         $('#skLoop').onclick = () => {
@@ -2790,6 +2820,8 @@
             tolerance: String(Math.round(+$('#skTol').value)),
             softness: String(Math.round(+$('#skSoft').value)),
             spill: String(Math.round(+$('#skSpill').value)),
+            edge: String(Math.round(+$('#skEdge').value)),
+            feather: String(Math.round(+$('#skFeather').value)),
             loop: loop ? (loopMode === '2' ? '2' : '1') : '0',
             mute: mute ? '1' : '0',
           };

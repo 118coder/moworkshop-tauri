@@ -344,7 +344,6 @@ body[data-mode="avg"] #avgBlocks .avg-tab.active {
 }
 /* ---------- 演出台微调 ---------- */
 #composer .cm-tabs button.on,
-#avgWorkNav button.on,
 #perfLib .pf-group.active {
   background: var(--accent);
   color: var(--fg-on-accent);
