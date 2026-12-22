@@ -51,7 +51,7 @@
     const p={},def=defs.get(fx);
     if(def)for(const f of [...def.macroParams,...def.params])if(!['target','dur','frames','text','src'].includes(f.key))p[f.key]=String(f.default??'');
     if(fx==='camera.pan')p.x='120';
-    if(type==='视频')Object.assign(p,{in:'0',volume:'0',loop:'0',rate:'1',key:'none',keycolor:'#00b140',tolerance:'35',softness:'12',spill:'40'});
+    if(type==='视频')Object.assign(p,{in:'0',volume:'0',loop:'0',rate:'1',key:'none',keycolor:'#00b140',tolerance:'35',softness:'12',spill:'40',edge:'0',feather:'0'});
     if(type==='音效'){if(!src)src='tone:重击';Object.assign(p,{volume:'75',rate:'1',in:'0',loop:'0'});if(src.startsWith('tone:'))b=Math.min(b,a+Math.ceil(.7*d.fps));}
     const l={id:nextId(d),uid:E.newId('layer'),name:name||(type==='效果'&&def?.name)||`${type}容器 ${i}`,type,src,a,b,fx,p,hidden:false,lock:false,flip:false,blend:'正常',target:0,keys:[E.numKey(a)]};
     if(type==='角色'||type==='常驻立绘'){
@@ -467,7 +467,7 @@
     else source=`<label>素材<select data-l="src" id="cmSource">${opts(choices,l.src)}</select></label><div class="cm-line">${btn('upload',video?'替换视频':'替换图片','upload')}</div>${video?`<div class="cm-line">${btn('fitVideo','匹配视频时长','clock')}${btn('fill','铺到结尾')}</div>`:''}`;
     const bindings=slotBindings(l);
     if(bindings.length)source+=`<label>素材槽 ${l.id} · 套用时绑定<select data-slot-bind>${opts(bindings,l.extra?.素材绑定||'')}</select></label><p>插入时按当前台词取背景、说话人、差分或常驻对象，保存到当前实例；手动换图改为固定素材。</p>`;
-    const fields=video?[{key:'volume',name:'音量',min:0,max:100,step:1},{key:'rate',name:'播放速度',min:.25,max:4,step:.05},{key:'in',name:'素材入点（秒）',min:0,max:6000,step:.01},{key:'loop',name:'循环',options:[{label:'不循环',value:'0'},{label:'循环',value:'1'}]},{key:'key',name:'超级键',options:[{label:'不抠像',value:'none'},{label:'绿幕',value:'green'},{label:'蓝幕',value:'blue'},{label:'自定义颜色',value:'custom'}]},{key:'keycolor',name:'抠像颜色',type:'color'},{key:'tolerance',name:'抠像容差',min:0,max:100,step:1},{key:'softness',name:'抠像柔边',min:0,max:100,step:1},{key:'spill',name:'溢色抑制',min:0,max:100,step:1}]:def?[...def.macroParams,...def.params].filter(p=>!['target','text','dur','frames','x','y','src'].includes(p.key)||def.tag==='camera'&&['x','y'].includes(p.key)):[];
+    const fields=video?[{key:'volume',name:'音量',min:0,max:100,step:1},{key:'rate',name:'播放速度',min:.25,max:4,step:.05},{key:'in',name:'素材入点（秒）',min:0,max:6000,step:.01},{key:'loop',name:'循环',options:[{label:'不循环',value:'0'},{label:'循环',value:'1'}]},{key:'key',name:'超级键',options:[{label:'不抠像',value:'none'},{label:'绿幕',value:'green'},{label:'蓝幕',value:'blue'},{label:'自定义颜色',value:'custom'}]},{key:'keycolor',name:'抠像颜色',type:'color'},{key:'tolerance',name:'抠像容差',min:0,max:100,step:1},{key:'softness',name:'抠像柔边',min:0,max:100,step:1},{key:'spill',name:'溢色抑制',min:0,max:100,step:1},{key:'edge',name:'边缘收缩',min:-100,max:100,step:1},{key:'feather',name:'边缘羽化',min:0,max:100,step:1}]:def?[...def.macroParams,...def.params].filter(p=>!['target','text','dur','frames','x','y','src'].includes(p.key)||def.tag==='camera'&&['x','y'].includes(p.key)):[];
     box.innerHTML=`<div class="cm-insp-title"><b>${icon(ico[l.type])}特效控件</b><span class="grow"></span>${!fx&&l.type!=='组合'?btn('park','候场','','','移回容器设置，不丢关键帧'):''}${btn('copy','', 'copy','','复制图层')}${fx?btn('remove','','trash','','移除效果'):''}</div>
       ${l.lock?`<div class="cm-line">图层已锁定 ${btn('lock:'+l.id,'解锁','unlock')}</div>`:''}
       ${fx&&!def?`<p role="status">缺失效果 ${esc(l.fx)}，保留原数据，请检查版本。</p>`:''}
@@ -554,11 +554,6 @@
       link.baseline=E.encode(projection());link.raw='';follow();undoStack.push(local);render();
     }});
   root.addEventListener('dblclick',e=>{const row=e.target.closest('[data-row]');if(row&&doc.layers.some(l=>l.id===+row.dataset.row&&l.type==='组合'))return run('inside:'+row.dataset.row);const ruler=e.target.closest('.cm-ruler .cm-track');if(ruler&&!e.target.closest('.sw-beat-label'))motion.marker(atTime(e.clientX,ruler.getBoundingClientRect()));});
-  document.getElementById('avgWorkNav').addEventListener('click',async e=>{
-    const next=e.target.closest('[data-studio-page]')?.dataset.studioPage;if(!next||next==='script')return;
-    if(MW.AVG.state.debug)return MW.toast('请先停止调试','warn');
-    page=next;await enter();
-  });
   function point(e,rect){return MW.Coordinates.fromClient(rect,e.clientX,e.clientY,1920,1080)||[0,0];}
   function atTime(x,rect){return E.frame((x-rect.left)/rect.width*(doc.n-1),doc.n);}
   root.addEventListener('pointerdown',e=>{

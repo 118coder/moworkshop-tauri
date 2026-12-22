@@ -602,6 +602,7 @@
         <details id="swMore"><summary aria-label="更多视图与快捷键">${MW.Atelier.svg('more')}</summary><div>
           ${VIEWS.slice(2).map(v=>`<button data-view="${v.id}" aria-pressed="${A.view===v.id}">${v.name} 预览</button>`).join('')}
           <button data-avg-act="layout" title="Alt+L 切换布局">${A.layout === 'advanced' ? '切到基础布局' : '切到高级布局'}</button>
+          <button data-sw-dialog title="为这个工程设计对白样式">${MW.Atelier.svg('bubble')}对话框设计</button>
           <button data-avg-act="help">快捷键</button></div></details>
       </div>
       <div class="avg-tabs" role="tablist" aria-label="打开的剧本">${tabs}${['card','text'].includes(A.view)?MW.AvgTools.strip():''}</div>

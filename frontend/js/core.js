@@ -1319,7 +1319,12 @@
 
   /* ---------------- 工程 ---------------- */
   // 当前剧集名：打开 .rgpj 时来自 source，打开本地完整 .emprojects 时来自 localBundle。
-  MW.currentEpisode = () => S.source?.episode || S.localBundle?.episode || '';
+  MW.currentEpisode = () => {
+    const direct = S.source?.episode || S.localBundle?.episode || '';
+    if (direct) return String(direct);
+    const eps = S.episodes?.length ? S.episodes : (S.localBundle?.episodes || []);
+    return eps.length === 1 ? String(eps[0] || '') : '';
+  };
   // 最近一次载入/保存的文档指纹：用来区分“确实改过”与只亮着脏标记的旧状态。
   function docSignature(doc) {
     if (!doc) return '';

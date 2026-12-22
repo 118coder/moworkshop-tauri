@@ -158,7 +158,19 @@ fn video_play_catalog_has_superkey_and_in_fields() {
         .map(|p| p.key.as_str())
         .collect();
     for k in [
-        "src", "dur", "loop", "volume", "in", "rate", "key", "keycolor", "tolerance", "softness", "spill",
+        "src",
+        "dur",
+        "loop",
+        "volume",
+        "in",
+        "rate",
+        "key",
+        "keycolor",
+        "tolerance",
+        "softness",
+        "spill",
+        "edge",
+        "feather",
     ] {
         assert!(keys.contains(&k), "video.play 缺少参数 {k}: {keys:?}");
     }

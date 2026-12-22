@@ -2252,6 +2252,19 @@
     render();
     return targetLine;
   }
+  /** 视频素材保存的超级键参数 → 剧本视频行参数（含边缘收缩/羽化）；未启用返回空对象。 */
+  function videoKeyScriptParams(sk) {
+    if (!sk || !sk.key || sk.key === 'none') return {};
+    return {
+      key: sk.key,
+      keycolor: sk.keycolor || '#00b140',
+      tolerance: String(sk.tolerance ?? 35),
+      softness: String(sk.softness ?? 12),
+      spill: String(sk.spill ?? 40),
+      edge: String(sk.edge ?? 0),
+      feather: String(sk.feather ?? 0),
+    };
+  }
   /** 从视频素材的保存设置里取静音/循环（找不到就按默认：换行循环=从头循环，静音）。 */
   function videoAssetPrefs(path, name) {
     let list = (MW.VideoLibrary?.videos?.() || []);
@@ -2259,7 +2272,7 @@
     const sk = hit?.superkey || {};
     const loop = sk.loop === 'pingpong' || sk.loop === '2' ? '2' : sk.loop === 'none' || sk.loop === '0' ? '0' : (hit && hit.loop === 'none' ? '0' : '1');
     const mute = !!(hit && (hit.mute || sk.mute));
-    return { mute, loop, volume: mute ? '0' : '0' };
+    return { mute, loop, volume: mute ? '0' : '0', keyParams: videoKeyScriptParams(sk) };
   }
   async function videoAssetPrefsAsync(path, name) {
     let list = (MW.VideoLibrary?.videos?.() || []);
@@ -2271,7 +2284,7 @@
     const loopRaw = sk.loop !== undefined ? sk.loop : hit?.loop;
     const loop = loopRaw === 'pingpong' || loopRaw === '2' ? '2' : loopRaw === 'none' || loopRaw === '0' ? '0' : loopRaw === 'loop' || loopRaw === '1' ? '1' : '1';
     const mute = !!((hit && (hit.mute || sk.mute)) || sk.mute);
-    return { mute, loop };
+    return { mute, loop, keyParams: videoKeyScriptParams(sk) };
   }
 
   /** 把素材箱里的图片 / 视频 / 音频放到自定义轨道上。 */
@@ -2288,6 +2301,7 @@
         const asset = await videoAssetPrefsAsync(pick.path, pick.name);
         const params = { src: pick.path, in: '0', rate: '1', dur: String(hold), loop: asset.loop, volume: '0' };
         if (asset.mute) params.mute = '1';
+        Object.assign(params, asset.keyParams || {});
         made = await MW.api.perfRender('video.bg', params);
       } else if (kind === 'bg') {
         const nm = String(pick.name || '').trim();
@@ -2328,6 +2342,7 @@
         const asset = videoAssetPrefs(res.video.path, res.video.name);
         const params = { src: res.video.path, in: '0', rate: '1', dur: String(res.durationFrames), loop: asset.loop, volume: asset.volume };
         if (asset.mute) params.mute = '1';
+        Object.assign(params, asset.keyParams || {});
         if (off) params.at = String(off);
         const made = await MW.api.perfRender('video.bg', params);
         if (!made || !made.line) throw new Error('没有生成视频行');
@@ -3557,14 +3572,7 @@
                 videos = r.videos || [];
                 asset = findVideo(videos);
               }
-              const sk = asset?.superkey;
-              if (sk && sk.key && sk.key !== 'none') Object.assign(params, {
-                key: sk.key,
-                keycolor: sk.keycolor || '#00b140',
-                tolerance: String(sk.tolerance ?? 35),
-                softness: String(sk.softness ?? 12),
-                spill: String(sk.spill ?? 40),
-              });
+              Object.assign(params, videoKeyScriptParams(asset?.superkey));
             } catch (_) {}
             const stmts=MW.S.tl.stmts;
             const main=stmts.filter(s=>s.block==null && s.advances && s.frames>0 && s.start<=head).at(-1);

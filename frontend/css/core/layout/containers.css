@@ -1,9 +1,5 @@
 @layer structure {
-#avgWorkNav,#cmRack{display:none}
-body[data-mode=avg]:not([data-composer]):not([data-avg-view=perf]) #avgWorkNav{display:flex;align-items:center;position:fixed;left:var(--rail-w);right:0;top:var(--top-h);height:50px;z-index:61;gap:6px;padding:0 16px}
-body[data-mode=avg]:not([data-avg-view=perf]) #avgStudio:not(.perf-full){top:calc(var(--top-h) + 50px)}
-#avgWorkNav button{height:34px;display:flex;align-items:center;gap:7px;padding:0 13px}
-#avgWorkNav svg{width:17px;height:17px}#avgWorkNav span{margin-left:auto}
+#cmRack{display:none}
 body[data-mode=avg][data-composer='1'] #composer{display:grid}
 body[data-mode=avg][data-composer='1'] #avgStudio{display:none}
 body[data-cm-page=rack] #composer{grid-template-rows:52px minmax(0,1fr)}
@@ -53,7 +49,7 @@ body[data-cm-page=rack] #composer #cmRack{display:grid;grid-column:1/-1;grid-tem
 #cmRack .cr-empty{grid-column:1/-1;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;padding:36px 14px;text-align:center}
 #cmRack .cr-empty svg{height:34px;width:34px}
 @media(max-width:1250px){#composer .cm-mode button{padding-inline:7px}#composer .cm-mode button svg{display:none}#composer #cmDuration{width:58px}#composer .cm-duration{margin:0}#cmRack #crGrid{grid-template-columns:repeat(auto-fill,minmax(158px,1fr))}}
-@media(max-width:1100px){#composer #cmHead button svg,#avgWorkNav span,#cmRack .cr-footer span:first-child{display:none}#composer #cmHead{gap:4px;padding:0 7px}#composer .cm-mode{margin-right:0}#cmRack .cr-side,#cmRack #crDetails{padding:15px 10px}}
+@media(max-width:1100px){#composer #cmHead button svg,#cmRack .cr-footer span:first-child{display:none}#composer #cmHead{gap:4px;padding:0 7px}#composer .cm-mode{margin-right:0}#cmRack .cr-side,#cmRack #crDetails{padding:15px 10px}}
 #cmRack .cr-totals-sys{margin-top:8px}
 #cmRack .cr-art[data-kind=系统] svg{width:38px;height:38px}
 #cmRack .cr-picker{grid-column:1/-1;padding:8px 4px 30px;min-width:0}

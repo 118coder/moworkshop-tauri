@@ -1,8 +1,7 @@
 @layer components {
-#avgWorkNav{background:var(--bg-surface);border-bottom:1px solid var(--line-1)}
-#avgWorkNav button{background:transparent;border:0;color:var(--fg-2);font-weight:600;cursor:pointer;border-radius:var(--r-3)}
-#avgWorkNav button:is(.on,:hover),#composer .cm-mode .on{background:var(--accent-soft);color:var(--accent-ink)}
-#avgWorkNav span{color:var(--fg-3);font-size:var(--fs-2)}
+#composer .cm-mode .on{background:var(--accent-soft);color:var(--accent-ink)}
+#composer .cm-mode button{background:transparent;border:0;color:var(--fg-2);font-weight:600;cursor:pointer;border-radius:var(--r-3)}
+#composer .cm-mode button:hover{background:var(--accent-soft);color:var(--accent-ink)}
 #composer .cm-mode{background:transparent}
 #composer .cm-wide{border:1px dashed var(--line-2);color:var(--fg-2)}
 #composer .cm-slot{border:1px solid var(--line-1)}

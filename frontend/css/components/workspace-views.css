@@ -1,6 +1,6 @@
 @layer skin {
 body[data-home] #app > :not(.topbar),body[data-home] .topbar > :not(#winControls,.top-spacer),
-body[data-home] :is(#echoNormal,#avgStudio,#composer,#perfStudio,#avgWorkNav,#swDrawer) {display:none}
+body[data-home] :is(#echoNormal,#avgStudio,#composer,#perfStudio,#swDrawer) {display:none}
 }
 @layer structure {
 #projectHome {display:none}

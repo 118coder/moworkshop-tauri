@@ -953,6 +953,10 @@
             ${input('softness','柔边（0–100）',p.softness??12,0,100,1)}
             ${input('spill','溢色抑制（0–100）',p.spill??40,0,100,1)}
           </div>
+          <div class="field-row">
+            ${input('edge','边缘收缩（-100–100）',p.edge??0,-100,100,1)}
+            ${input('feather','边缘羽化（0–100）',p.feather??0,0,100,1)}
+          </div>
         </div>
         <button class="btn small" data-act="video-trim" title="先在视频片段内点一下，保留播放头之前的部分">裁到播放头</button>
       </fieldset>
@@ -1336,7 +1340,7 @@
       if (!c || MW.TrackState.isLocked(c.track)) return;
       if(field==='dur') return MW.Timeline.trimLine(n,Math.round(+el.value*MW.S.tl.fps));
       if(field==='track') return MW.Timeline.setLineTrack(n,Number(el.value));
-      const numeric=['in','rate','volume','scale','x','y','tolerance','softness','spill'].includes(field);
+      const numeric=['in','rate','volume','scale','x','y','tolerance','softness','spill','edge','feather'].includes(field);
       const value = numeric ? String(+el.value) : String(el.value);
       return setVideoParams(n, {[field]: value});
     }
