@@ -61,13 +61,13 @@
 `timeline` 包含 `segments[]`、`chapters[]`、`cues[]`、`chatWindows[]` 等；`segments[]` 每段至少有 `{ line, start, end, frames, kind, label, chapter, track, block, scene, transition, dialogue, cues }`。`scene` 含 `background, sprites, bubbles, props, music, sfx, camera, weather, grade, flash, shake, glitch, dim, vignette, hp, dice, title, style` 以及 `flashColor, lens, curtain, titleFx, lensParams, fxParams` 等。完整字段以实际返回为准。
 
 ### POST /api/export
-请求 `{ doc, format, compat?, episode?, forceSplitClip?, tracks?, diceMode?, diceThreshold? }`
+请求 `{ doc, format, compat?, episode?, episodeName?, projectName?, stamp?, forceSplitClip?, tracks?, diceMode?, diceThreshold? }`
 `format`: `rgl` | `rgl-echo`（别名 `rgl-safe`）| `rgpj` | `media` | `chars` | `srt` | `csv` | `json` | `manifest` | `xml`（别名 `premiere`）
-→ `{ ok, filename, content, mime, bytes, diagnostics?, stats?, commented? }`
+→ `{ ok, filename, content, mime, bytes, diagnostics?, stats?, commented?, textAssets? }`
 - `rgl-echo`：回声工坊不认的扩展指令变成 `# [摸工坊扩展] ...` 标记注释，返回 `commented` 数量；保留注释才能还原。`rgl` 的 `compat=true` 是旧式规范化，不等同于 `rgl-echo`。
 - `rgpj`：需 `episode`（缺省 `剧本`）只回内容，不是写回；写回用 `/api/rgpj/save`。
 - `media` / `chars`：解析后再规范导出，只返回对应文本（`media` 附 `diagnostics`）。
-- `xml`/`premiere`：可用 `forceSplitClip`；按 `effective_zorder()` 逐层发轨。可选 `tracks` 数组只导出勾选轨道（`bg` 背景、`am` 动态立绘、`ams` 常驻立绘、`bb` 气泡底图、`bb_tx` 气泡文字、`bgm` 音乐、`se` 音效、`voice` 配音）；省略=全部，空数组/未知轨道返回 `400 E_TRACKS`。
+- `xml`/`premiere`：可用 `forceSplitClip`；按 `effective_zorder()` 逐层发轨。可选 `tracks` 数组只导出勾选轨道（`bg` 背景、`am` 动态立绘、`ams` 常驻立绘、`bb` 气泡底图、`bb_tx` 气泡文字、`bgm` 音乐、`se` 音效、`voice` 配音）；省略=全部，空数组/未知轨道返回 `400 E_TRACKS`。文件名与序列名统一为 `[项目名-剧本名-YYYYMMDD-HHMMSS].xml`（`projectName`/`episodeName`/`stamp` 可选，缺省取工程名/当前剧本/本机当前时间）。气泡文字轨在 XML 中写 `mw-text://auto_TX_N.png` 占位，响应附 `textAssets`（含气泡状态与尺寸）；前端保存时渲染文字 PNG 到 `<xml名>_text/` 并替换 `<pathurl>`，避免 Premiere 把文字轨判为 Media offline。循环 BGM 按真实文件时长拆成连续片段，OGG/MP3/WAV 时长由内核解析。
 - 顶层 `diceMode`/`diceThreshold` 影响本次编译；非法值返回 `400 E_DICE_RULE`。
 
 ### POST /api/remap

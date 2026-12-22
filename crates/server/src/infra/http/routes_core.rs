@@ -151,6 +151,7 @@ pub(crate) fn handle(
                 Ok(b) => b,
                 Err(e) => return json_err(400, "E_DICE_RULE", e),
             };
+            let mut xml_text_assets: Vec<kexport::PremiereTextAsset> = Vec::new();
             let (filename, content, mime) = match format {
                 "rgl" => (
                     format!("{}.rgl", safe_name(&b.project.meta.name)),
@@ -225,27 +226,51 @@ pub(crate) fn handle(
                         .filter(|s| !s.trim().is_empty())
                         .or(req_root.as_deref())
                         .or(cur_root.as_deref());
+                    // PR 工程命名与出片一致：`[项目名-剧本名-YYYYMMDD-HHMMSS].xml`，序列名同文件名。
+                    let stamp =
+                        movie::clean_export_stamp(req.get("stamp").and_then(|v| v.as_str()));
+                    let project_part = movie::clean_export_part(
+                        req.get("projectName")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or(b.project.meta.name.as_str()),
+                        "未命名工程",
+                    );
+                    let episode_part = movie::clean_export_part(
+                        req.get("episodeName")
+                            .and_then(|v| v.as_str())
+                            .or_else(|| req.get("episode").and_then(|v| v.as_str()))
+                            .unwrap_or(""),
+                        "当前剧本",
+                    );
+                    let xml_stem = format!("{project_part}-{episode_part}-{stamp}");
+                    let (xml, text_assets) = kexport::export_premiere_xml_with_tracks_and_assets(
+                        &b.project,
+                        &b.timeline,
+                        xml_root,
+                        req.get("forceSplitClip")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false),
+                        &tracks,
+                        Some(&xml_stem),
+                    );
+                    xml_text_assets = text_assets;
                     (
-                        format!("{}.xml", safe_name(&b.project.meta.name)),
-                        kexport::export_premiere_xml_with_tracks(
-                            &b.project,
-                            &b.timeline,
-                            xml_root,
-                            req.get("forceSplitClip")
-                                .and_then(|v| v.as_bool())
-                                .unwrap_or(false),
-                            &tracks,
-                        ),
+                        format!("{xml_stem}.xml"),
+                        xml,
                         "application/xml; charset=utf-8",
                     )
                 }
                 other => return json_err(400, "E_FORMAT", format!("不支持的导出格式：{}", other)),
             };
             let bytes = content.len();
-            json_ok(
-                json!({ "ok": true, "filename": filename, "content": content, "mime": mime, "bytes": bytes,
-                "diagnostics": b.diagnostics, "stats": b.timeline.stats }),
-            )
+            let mut payload = json!({ "ok": true, "filename": filename, "content": content, "mime": mime, "bytes": bytes,
+                "diagnostics": b.diagnostics, "stats": b.timeline.stats });
+            if !xml_text_assets.is_empty() {
+                // 气泡文字轨 PNG 清单：前端保存 XML 时先渲染并落盘这些图片，再替换 pathurl 占位。
+                payload["textAssets"] = json!(xml_text_assets);
+            }
+            json_ok(payload)
         },
         "/api/export/save" => {
             use base64::Engine;

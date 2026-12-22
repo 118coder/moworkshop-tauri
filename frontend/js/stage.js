@@ -225,6 +225,10 @@
     videos.clear(); usedVideos.clear(); lastUsedVideos.clear();
     for (const rec of _customFonts.values()) if (rec.face) document.fonts.delete(rec.face);
     _customFonts.clear(); wildcardCache.clear(); voiceEnvCache.clear(); imgCache.clear(); visibleImages.clear();
+    if (typeof videoFrameImgs !== 'undefined') {
+      for (const r of videoFrameImgs.values()) { r.img.onload = r.img.onerror = null; }
+      videoFrameImgs.clear(); videoFrameRecs.clear(); usedFrameVideos = new Set(); lastUsedFrameVideos = new Set();
+    }
     resetType();
     // 不能把上一部作品的最后一帧带到新工程里。
     if (!offline && canvas) ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -274,15 +278,37 @@
     clearTimeout(warmTimer);
     if (!seg || offline) return;
     warmTimer = setTimeout(() => {
-      if (lastSeg !== seg || imgCache.size >= 72) return;
+      if (lastSeg !== seg || imgCache.size >= 96) return;
+      const tl = MW.S.tl;
+      const segs = tl?.segments || [];
+      const fps = tl?.fps || 30;
       const keys = new Set();
-      for (const next of MW.S.tl?.segments.slice(seg.index + 1, seg.index + 3) || []) {
-        const sc = next.scene, bg = sc.background?.key;
+      // 命令段（切背景/放气泡）常常连续多个 0 帧段，不能只看后面 2 个段索引；
+      // 按时间向前看约 6 秒（最多 16 个段），把下一个场景的背景/立绘/气泡图提前加载并解码，
+      // 切背景/换气泡时就不会因为现解码大图而停帧再“刷新”。
+      const horizon = (seg.end || seg.start || 0) + fps * 6;
+      let scanned = 0;
+      for (let i = (seg.index || 0) + 1; i < segs.length && scanned < 16; i++) {
+        const next = segs[i];
+        if (!next) continue;
+        if (next.start != null && next.start > horizon) break;
+        scanned++;
+        const sc = next.scene || {}, bg = sc.background?.key;
         if (bg && (MW.isFilePath(bg) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(bg))) keys.add(bg);
-        for (const sp of sc.sprites || []) if (sp.portrait) keys.add(sp.portrait);
-        for (const b of sc.bubbles || []) if (b.image) keys.add(b.image);
+        for (const sp of sc.sprites || []) {
+          if (sp.portrait) keys.add(sp.portrait);
+          if (sp.spriteMeta) {
+            if (sp.spriteMeta.eye) keys.add(sp.spriteMeta.eye);
+            if (sp.spriteMeta.mouth) keys.add(sp.spriteMeta.mouth);
+          }
+          for (const l of sp.layers || []) if (l.portrait) keys.add(l.portrait);
+        }
+        for (const b of sc.bubbles || []) {
+          if (b.image) keys.add(b.image);
+          Object.values(b.glyphs || {}).slice(0, 4).forEach((g) => keys.add(g));
+        }
       }
-      Array.from(keys).slice(0, 8).forEach(preloadAsset);
+      Array.from(keys).slice(0, 16).forEach(preloadAsset);
     }, 0);
   }
 
@@ -315,7 +341,16 @@
         rec.ready = ok; rec.error = !ok;
         invalidate(); MW.emit('asset-loaded', url);
       };
-      rec.img.onload = () => done(true);
+      rec.img.onload = () => {
+        // 预热图在后台先解码完（并在小画布上触碰一次完成纹理上传）再标记 ready；
+        // 切场景首帧不必再同步解码/上传 4K 图，避免像“强制刷新”一样停一下再跳新画面。
+        if (warm && !offline && rec.img.decode) {
+          rec.img.decode().then(() => {
+            try { const warmCanvas = makeCanvas(2, 2); warmCanvas.getContext('2d').drawImage(rec.img, 0, 0, 2, 2); } catch (_) {}
+            done(true);
+          }, () => done(true));
+        } else done(true);
+      };
       rec.img.onerror = () => done(false);
       if (warm && !offline) rec.img.decoding = 'async';
       rec.img.src = url;
@@ -1815,6 +1850,8 @@
     }
     lastUsedVideos = usedVideos;
     usedVideos = new Set();
+    lastUsedFrameVideos = usedFrameVideos;
+    usedFrameVideos = new Set();
   }
   /** 等刚才那一帧用到的视频跳到位（截图、导出单帧前调用）。
       不靠「跳完了」的通知：实测那个通知有时来得太早（视频其实还在跳），所以这里直接每隔一会儿看一眼实际状态；最多等 timeout 毫秒。 */
@@ -1859,7 +1896,8 @@
     const iw = img.videoWidth || img.naturalWidth || img.width || 0;
     const ih = img.videoHeight || img.naturalHeight || img.height || 0;
     if (!iw || !ih) return img;
-    const maxDim = 1280;
+    // 预览半分辨率输出时抠像图不必按 1280 处理，减少播放时每帧的 JS 像素循环耗时。
+    const maxDim = (offline || renderScale >= 1) ? 1280 : 960;
     const scale = Math.min(1, maxDim / Math.max(iw, ih));
     const w = Math.max(1, Math.round(iw * scale)), h = Math.max(1, Math.round(ih * scale));
     const stamp = Number(img === rec.el ? (rec.el.currentTime || 0) : (rec.frameStamp || 0));
@@ -1885,40 +1923,140 @@
       const [kr, kg, kb] = key;
       const inner = 4 + tol * 1.5;
       const cband = 3 + soft * 1.1;
-      for (let i = 0; i < d.length; i += 4) {
-        const r = d[i], g = d[i + 1], b = d[i + 2];
-        let alpha = 1;
-        if (isPreset) {
+      if (isPreset) {
+        for (let i = 0; i < d.length; i += 4) {
+          const r = d[i], g = d[i + 1], b = d[i + 2];
           const dominant = keyIndex === 1 ? g : b;
           const other = keyIndex === 1 ? Math.max(r, b) : Math.max(r, g);
-          const dom = dominant - other;
-          alpha = clamp((edge + band - dom) / (2 * band), 0, 1);
-        } else {
-          const dr = r - kr, dg = g - kg, db = b - kb;
-          const dist = Math.sqrt(dr * dr + dg * dg + db * db);
-          alpha = clamp((dist - inner + cband) / (2 * cband), 0, 1);
-        }
-        if (alpha <= 0) { d[i + 3] = 0; continue; }
-        if (alpha < 1) d[i + 3] = Math.round(d[i + 3] * alpha);
-        if (spill > 0) {
-          if (isPreset && keyIndex === 1) {
-            const lim = Math.max(r, b);
-            if (g > lim) d[i + 1] = Math.round(g - (g - lim) * spill);
-          } else if (isPreset && keyIndex === 2) {
-            const lim = Math.max(r, g);
-            if (b > lim) d[i + 2] = Math.round(b - (b - lim) * spill);
-          } else if (mode === 'custom') {
-            const mi = kr >= kg && kr >= kb ? 0 : kg >= kb ? 1 : 2;
-            const vals = [r, g, b];
-            const lim = Math.max(vals[(mi + 1) % 3], vals[(mi + 2) % 3]);
-            if (vals[mi] > lim) d[i + mi] = Math.round(vals[mi] - (vals[mi] - lim) * spill);
+          const alpha = clamp((edge + band - (dominant - other)) / (2 * band), 0, 1);
+          if (alpha <= 0) { d[i + 3] = 0; continue; }
+          if (alpha < 1) d[i + 3] = Math.round(d[i + 3] * alpha);
+          if (spill > 0) {
+            if (keyIndex === 1) {
+              const lim = Math.max(r, b);
+              if (g > lim) d[i + 1] = Math.round(g - (g - lim) * spill);
+            } else {
+              const lim = Math.max(r, g);
+              if (b > lim) d[i + 2] = Math.round(b - (b - lim) * spill);
+            }
           }
+        }
+      } else {
+        // 自定义底色：按平方距离先跳过纯透明/纯不透明像素，只有边缘才开方。
+        // 用 Uint32 视图整像素读写（小端：R | G<<8 | B<<16 | A<<24），减少 TypedArray 访问次数。
+        const t0 = inner - cband, t1 = inner + cband, two = 2 * cband;
+        const lo2 = t0 > 0 ? t0 * t0 : -1, hi2 = t1 > 0 ? t1 * t1 : -1;
+        const doSpill = spill > 0 && mode === 'custom';
+        const mi = kr >= kg && kr >= kb ? 0 : kg >= kb ? 1 : 2;
+        const u32 = new Uint32Array(d.buffer, d.byteOffset, d.length >> 2);
+        for (let k = 0; k < u32.length; k++) {
+          const px = u32[k];
+          let r = px & 0xff, g = (px >>> 8) & 0xff, b = (px >>> 16) & 0xff;
+          const dr = r - kr, dg = g - kg, db = b - kb;
+          const d2 = dr * dr + dg * dg + db * db;
+          if (lo2 >= 0 && d2 <= lo2) { u32[k] = px & 0x00ffffff; continue; }
+          let alpha = 1;
+          if (hi2 < 0 || d2 < hi2) alpha = clamp((Math.sqrt(d2) - t0) / two, 0, 1);
+          if (alpha <= 0) { u32[k] = px & 0x00ffffff; continue; }
+          let out = alpha < 1 ? ((Math.round((px >>> 24) * alpha) << 24) | (px & 0x00ffffff)) : px;
+          if (doSpill) {
+            const dom = mi === 0 ? r : mi === 1 ? g : b;
+            const lim = mi === 0 ? Math.max(g, b) : mi === 1 ? Math.max(r, b) : Math.max(r, g);
+            if (dom > lim) {
+              const nv = Math.round(dom - (dom - lim) * spill);
+              if (mi === 0) r = nv; else if (mi === 1) g = nv; else b = nv;
+              out = (out & 0xff000000) | r | (g << 8) | (b << 16);
+            }
+          }
+          u32[k] = out;
         }
       }
       cg.putImageData(data, 0, 0);
       cache.sig = sig;
     }
     return cache.canvas;
+  }
+  /* ---------------- 离线出片的视频帧缓存 ----------------
+   * 服务端按导出帧率把用到的视频抽成 JPEG（`MW.S.videoFrames[src]`）；
+   * 出片页按帧号取图解码，避免逐帧 `<video>.currentTime = x` 随机 seek 的百毫秒开销。
+   * 没有缓存 / 图片未就绪时回退到原来的 <video> 路径。 */
+  const videoFrameImgs = new Map();
+  const videoFrameRecs = new Map();
+  let usedFrameVideos = new Set(), lastUsedFrameVideos = new Set();
+  function videoFrameCfg(src) {
+    return offline && src ? (MW.S.videoFrames && MW.S.videoFrames[src]) || null : null;
+  }
+  function videoFrameRec(src) {
+    let rec = videoFrameRecs.get(src);
+    if (!rec) { rec = { el: null, src, error: false, frameStamp: 0, frameVideo: true }; videoFrameRecs.set(src, rec); }
+    return rec;
+  }
+  function videoFramePos(cfg, cue, lt) {
+    const P = cue.params || {};
+    const fps = (MW.S.tl && MW.S.tl.fps) || 30;
+    const timing = StageDomain.mediaTiming(P, {});
+    const dur = Math.max(cfg.count / Math.max(1, cfg.fps), 1 / 30);
+    const sourceTime = StageDomain.mediaOffset(timing.from, (lt + .5) * timing.rate / fps, dur, timing.loopMode);
+    const at = timing.loop && sourceTime < dur ? sourceTime : Math.min(sourceTime, Math.max(0, dur - .025));
+    // 与 <video> 取帧一致：at 落在第 k 帧时间片 [k/fps,(k+1)/fps) 就取第 k 帧。
+    const idx = Math.min(cfg.count - 1, Math.max(0, Math.floor(at * cfg.fps + 1e-4)));
+    return { idx, timing, at };
+  }
+  function loadVideoFrame(cfg, idx) {
+    const key = cfg.id + ':' + idx;
+    let rec = videoFrameImgs.get(key);
+    if (rec) { videoFrameImgs.delete(key); videoFrameImgs.set(key, rec); return rec; }
+    rec = { img: new Image(), ready: false, error: false, idx, cfg, loading: null };
+    videoFrameImgs.set(key, rec);
+    rec.loading = new Promise((resolve) => {
+      rec.img.onload = () => { rec.ready = true; resolve(rec); };
+      rec.img.onerror = () => { rec.error = true; resolve(null); };
+      rec.img.src = MW.videoFrameURL ? MW.videoFrameURL(cfg.id, idx) : '';
+    });
+    // 只保留最近 12 帧解码图（1080p 每帧约 8MB），顺序出片时覆盖当前帧与预取帧即可。
+    if (videoFrameImgs.size > 16) {
+      for (const [k, r] of videoFrameImgs) {
+        if (videoFrameImgs.size <= 12) break;
+        if (k !== key) { r.img.onload = r.img.onerror = null; videoFrameImgs.delete(k); }
+      }
+    }
+    return rec;
+  }
+  function videoFrameSlotsAt(t) {
+    const out = [];
+    if (!offline || !MW.S.videoFrames) return out;
+    const seg = MW.segAt(t);
+    if (!seg) return out;
+    for (const cu of liveCues(seg, t)) {
+      const c = cu.c;
+      if (!c || c.kind !== 'video' || !c.params || !c.params.src) continue;
+      const cfg = videoFrameCfg(c.params.src);
+      if (!cfg || !(cfg.count > 0)) continue;
+      const pos = videoFramePos(cfg, c, cu.lt);
+      if (pos.idx >= 0 && pos.idx < cfg.count) out.push({ cfg, cue: c, lt: cu.lt, idx: pos.idx, pos });
+    }
+    return out;
+  }
+  async function prepareVideoFrames(t, prefetchAt) {
+    const list = videoFrameSlotsAt(t);
+    if (list.length) await Promise.all(list.map((p) => loadVideoFrame(p.cfg, p.idx).loading));
+    if (prefetchAt != null) for (const p of videoFrameSlotsAt(prefetchAt)) loadVideoFrame(p.cfg, p.idx);
+  }
+  function drawVideoSource(g, P, source, vw, vh) {
+    if (P.mode === 'bg' || P.mode === 'play') {        // 铺满画面
+      const s = Math.max(W / vw, H / vh);
+      const dw = vw * s, dh = vh * s;
+      g.save(); g.globalAlpha = clamp(num(P.alpha, 100) / 100, 0, 1); g.drawImage(source, (W - dw) / 2, (H - dh) / 2, dw, dh); g.restore();
+    } else {
+      const s = num(P.scale, .4), dw = vw * s, dh = vh * s;
+      const x = num(P.x, W - 490), y = num(P.y, 330);
+      g.save();
+      g.globalAlpha = clamp(num(P.alpha, 100) / 100, 0, 1);
+      g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 30;
+      g.drawImage(source, x - dw / 2, y - dh / 2, dw, dh);
+      g.shadowBlur = 0; g.strokeStyle = 'rgba(237,231,218,.35)'; g.lineWidth = 3; g.strokeRect(x - dw / 2, y - dh / 2, dw, dh);
+      g.restore();
+    }
   }
   function videoLayer(g, live, t, layer) {
     const playing = !!MW.S.playing;
@@ -1929,6 +2067,27 @@
       const customTrack = (MW.S.tl?.customTracks || []).some((t) => t.track === (cu.c.track || 0));
       const want = customTrack ? ('X' + (cu.c.track || 0)) : (P.mode === 'bg' || (P.mode === 'insert' && P.layer === 'back') ? 'back' : 'front');
       if (want !== layer) continue;
+      // 出片帧缓存命中：直接画已解码的 JPEG 帧，不触碰 <video> 的 seek。
+      const vfCfg = videoFrameCfg(P.src);
+      if (vfCfg && vfCfg.count > 0) {
+        const pos = videoFramePos(vfCfg, cu.c, cu.lt);
+        const fr = pos.idx >= 0 && pos.idx < vfCfg.count ? loadVideoFrame(vfCfg, pos.idx) : null;
+        if (fr && fr.ready) {
+          const rec = videoFrameRec(P.src);
+          rec.frameStamp = pos.idx + 0.5;
+          usedFrameVideos.add(rec);
+          const timing = pos.timing;
+          const rate = (MW.S.tl && MW.S.tl.fps) || 30;
+          rec.movieAudio = cu.c.id === 'global.video' ? { volume: 0 } : {
+            url: MW.movieURL ? MW.movieURL(videoURL(P.src)) : videoURL(P.src),
+            src: rec.src, from: timing.from, rate: timing.rate, loop: timing.loopMode,
+            volume: timing.volume, elapsed: cu.lt * timing.rate / rate,
+          };
+          const img = fr.img, vw = img.naturalWidth || 16, vh = img.naturalHeight || 9;
+          drawVideoSource(g, P, keyedVideo(rec, img, P), vw, vh);
+          continue;
+        }
+      }
       const rec = getVideo(P.src, cu.c.line);
       syncVideo(rec, cu.c, cu.lt, playing);
       trackVideo(rec);
@@ -1946,21 +2105,7 @@
       if (!img) continue;
       if (fresh && !playing) keepFrame(rec, el);
       const vw = fresh ? (el.videoWidth || 16) : (rec.frame.width || 16), vh = fresh ? (el.videoHeight || 9) : rec.frame.height;
-      const source = keyedVideo(rec, img, P);
-      if (P.mode === 'bg' || P.mode === 'play') {        // 铺满画面
-        const s = Math.max(W / vw, H / vh);
-        const dw = vw * s, dh = vh * s;
-        g.save(); g.globalAlpha = clamp(num(P.alpha, 100) / 100, 0, 1); g.drawImage(source, (W - dw) / 2, (H - dh) / 2, dw, dh); g.restore();
-      } else {
-        const s = num(P.scale, .4), dw = vw * s, dh = vh * s;
-        const x = num(P.x, W - 490), y = num(P.y, 330);
-        g.save();
-        g.globalAlpha = clamp(num(P.alpha, 100) / 100, 0, 1);
-        g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 30;
-        g.drawImage(source, x - dw / 2, y - dh / 2, dw, dh);
-        g.shadowBlur = 0; g.strokeStyle = 'rgba(237,231,218,.35)'; g.lineWidth = 3; g.strokeRect(x - dw / 2, y - dh / 2, dw, dh);
-        g.restore();
-      }
+      drawVideoSource(g, P, keyedVideo(rec, img, P), vw, vh);
     }
   }
 
@@ -4125,6 +4270,63 @@
     for(const row of rows)drawRichChars(g,row.line,row.x,row.baseline,null,0,{family,color:b.textColor,textStyle:b.textStyle});
     return true;
   }
+  // PR 工程文字轨 PNG：把气泡的文字层（头像/名字/主文本）按 XML `<file>` 尺寸画到透明底，
+  // 与 drawBubble 共用 bubblePlan / drawRichChars 排版和画笔；坐标以气泡左上角 (0,0) 为原点。
+  function renderBubbleTextPng(b,width,height){
+    if(!b)return '';
+    const bw=Math.max(1,Number(b.w)||Number(width)||1),bh=Math.max(1,Number(b.h)||Number(height)||1);
+    const w=Math.max(1,Math.round(Number(width)||bw)),h=Math.max(1,Math.round(Number(height)||bh));
+    if(w>8192||h>8192||w*h>33554432)return '';
+    const canvas=makeCanvas(w,h),g=canvas.getContext('2d');
+    g.scale(w/bw,h/bh);
+    const o={...b,x:0,y:0};
+    g.textBaseline='alphabetic';
+    const headerSlots=Array.isArray(o.headers)&&o.headers.length?o.headers:null;
+    const imageMode=!!(o.image&&!MW.isBuiltinMedia?.(o.image));
+    if(headerSlots&&(imageMode||o.isDynamic||o.shape==='none'||headerSlots.length>1||headerSlots[0]?.hpStyle)){
+      for(const hd of headerSlots){
+        if(!hd.text&&!hd.hpStyle)continue;
+        g.save();g.translate(hd.x||0,hd.y||0);
+        if(hd.rotate)g.rotate((hd.rotate*Math.PI)/180);
+        if(hd.hpStyle&&drawHpLabel(g,hd.hpStyle,hd.text,0,0,hd.align||'left')){g.restore();continue;}
+        const plan=bubblePlan(g,headerBubble(hd,o));
+        g.textAlign='left';let before=0;
+        for(const {line,x,baseline} of plan.rows){
+          drawRichChars(g,line,x,baseline,null,before,{family:plan.family,color:hd.color||o.headerColor||'#b08968',textStyle:hd.textStyle});
+          before+=line.chars.length;
+        }
+        g.restore();
+      }
+    }else if(imageMode&&headerSlots&&o.header){
+      const hf=o.headerFontSize||46,family=customFontFamily(o.font);
+      g.save();g.font=`400 ${hf}px ${family}`;g.fillStyle=o.headerColor||'#b08968';g.textAlign='left';
+      const hx=o.headerX??0;
+      g.fillText(o.header,hx,(o.headerY??0)+baselineOffset(g,family,hf,hf*1.5),Math.max(1,bw-hx-12));
+      g.restore();
+    }else if(o.namePlate&&o.header){
+      g.save();g.font='600 24px "Songti SC",serif';
+      const nw=Math.min(bw-24,Math.max(1,g.measureText(o.header).width+34));
+      const nx=o.tail==='right'?bw-nw-6:18,ny=0;
+      g.fillStyle='rgba(18,20,24,.94)';g.beginPath();g.roundRect(nx,ny,nw,36,6);g.fill();
+      g.fillStyle='#b08968';g.fillRect(nx,ny,4,36);
+      g.fillStyle='#EDE7DA';g.textAlign='left';g.textBaseline='middle';
+      g.fillText(o.header,nx+16,ny+19,Math.max(1,nw-28));
+      g.restore();
+      g.textBaseline='alphabetic';
+    }
+    const {rows,lines,angle,left,top,scale,family}=bubblePlan(g,o);
+    g.save();g.translate(left,top);
+    if(angle)g.rotate(angle);
+    g.scale(scale,scale);g.textAlign='left';
+    if(o.mainHpStyle&&drawHpLabel(g,o.mainHpStyle,o.text,0,0,o.align||'left')){g.restore();return canvas.toDataURL('image/png');}
+    let before=0;
+    rows.forEach(({line,x,baseline})=>{
+      drawRichChars(g,line,x,baseline,null,before,{color:o.textColor||'#221E1A',textStyle:o.textStyle,family});
+      before+=line.chars.length;
+    });
+    g.restore();
+    return canvas.toDataURL('image/png');
+  }
   // 截图与离线出片都要在素材就绪后重新取样，不能提交加载占位图。
   async function readyFrame(dest,t,opts){
     const S=MW.S,doc=S.doc,tl=S.tl;
@@ -4142,6 +4344,7 @@
       (sp.layers||[]).forEach(l=>{if(l.portrait){const wc=wildcardFrames(l.portrait);if(wc?.loading)waits.push(wc.loading);}});
     });
     if(waits.length)await Promise.all(waits);
+    if(offline)await prepareVideoFrames(t, t+1);
     for(let pass=0;pass<5;pass++){
       if(doc!==S.doc||tl!==S.tl)throw Error('工程已改变，请重新截图');
       frameImages.clear();
@@ -4158,7 +4361,7 @@
       const pending=[...frameImages].map(k=>imgCache.get(k)).filter(r=>r&&!r.ready);
       const bad=[...lastUsedVideos].find(r=>r.error||r.el.error);
       if(bad)throw Error('无法解码音视频：'+bad.src+' '+(bad.el.error?.message||''));
-      if(!pending.length&&[...lastUsedVideos].every(r=>r.ready&&!r.el.seeking&&r.el.readyState>=2&&(!offline||r.movieAudio)))return [...lastUsedVideos];
+      if(!pending.length&&[...lastUsedVideos].every(r=>r.ready&&!r.el.seeking&&r.el.readyState>=2&&(!offline||r.movieAudio)))return [...lastUsedVideos, ...lastUsedFrameVideos];
       await Promise.all(pending.map(async r=>{try{await r.img.decode();r.ready=true;}catch{const raw=String(r.url||'').split('path=').pop()||'';let name=raw;try{name=decodeURIComponent(raw);}catch{}throw Error('图片缺失或损坏：'+name);}}));
       await settle(12000);
     }
@@ -4176,7 +4379,7 @@
     drawBubble(canvas.getContext('2d'),b,{start:0,end:1,line:-1,scene:{}},look(),0,1);
   }
   MW.Stage = {
-    videoURL,textSample,paintBubbleSample,paintNativeBubble,headerBubble,
+    videoURL,textSample,paintBubbleSample,paintNativeBubble,headerBubble,renderBubbleTextPng,
     bubbleText: measureBubbleText,
     applyEdits,
     editMediaEntry,

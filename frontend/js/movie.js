@@ -13,20 +13,51 @@
       }catch(e){if(attempt>=2)throw e;await new Promise(resolve=>setTimeout(resolve,120*(attempt+1)));}
     }
   };
+  /* 多线程帧编码池：主线程继续画下一帧，JPEG/PNG 压缩交给 worker 并行完成。 */
+  const encWorkers=[];
+  let encSeq=0,encRR=0;
+  function initEncoders(){
+    if(typeof OffscreenCanvas==='undefined'||typeof Worker==='undefined')return;
+    const n=Math.max(1,Math.min(6,Math.floor((navigator.hardwareConcurrency||4)/2)));
+    for(let i=0;i<n;i++){
+      try{const w=new Worker('/js/movie-encode-worker.js');w._chain=Promise.resolve();w.onerror=()=>{};encWorkers.push(w);}
+      catch(e){}
+    }
+  }
+  function encodeFrame(bitmap,type,quality){
+    const w=encWorkers[encRR++%encWorkers.length];
+    const id=++encSeq;
+    const job=w._chain.then(()=>new Promise((resolve,reject)=>{
+      let timer=0;
+      const onmsg=(e)=>{
+        const d=e.data||{};
+        if(d.id!==id)return;
+        w.removeEventListener('message',onmsg);
+        clearTimeout(timer);
+        if(d.error)reject(Error(d.error));else resolve(d.blob);
+      };
+      w.addEventListener('message',onmsg);
+      timer=setTimeout(()=>{w.removeEventListener('message',onmsg);reject(Error('画面编码超时'));},30000);
+      w.postMessage({id,bitmap,type,quality:quality==null?undefined:quality},[bitmap]);
+    }));
+    w._chain=job.catch(()=>{});
+    return job;
+  }
   try {
     // 只允许在领取快照前重载一次，绝不重复提交帧。
     if(!window.MW?.segAt||!MW.Stage?.movieFrame||!MW.Rules?.init){
       if(!sessionStorage.getItem('movieBootRetry')){sessionStorage.setItem('movieBootRetry','1');location.reload();return;}
       throw Error('离线绘制脚本未完整加载，请检查 core.js、stage.js 和规则模块');
     }
-    const {doc:snapshot,timeline:tl,summary,plan:p,biaSize,heartGap,biaFont,heartPic,heartShape,rulesRevision}=await send('snapshot');
+    const {doc:snapshot,timeline:tl,summary,plan:p,biaSize,heartGap,biaFont,heartPic,heartShape,rulesRevision,videoFrames}=await send('snapshot');
     const doc=MW.SoundMagic.restore(snapshot);
     await MW.Rules.init(undefined,{revision:rulesRevision});
     const {S,Stage,Sound,StageDomain}=MW, warnings=new Set(), clips=[], active=new WeakMap();
     const asset=MW.assetURL;
     MW.movieURL=url=>String(url).replace(/^\/api\/asset\?path=/,'/api/asset?key='+secret+'&path=');
     MW.assetURL=key=>MW.movieURL(asset(key));
-    Object.assign(S,{doc,tl,summary,time:p.start,sound:false,tts:false,movieAlpha:!!p.alpha,movieLayers:p.layers||null});
+    MW.videoFrameURL=(id,idx)=>'/vframe/'+secret+'/'+id+'/'+idx+'.jpg';
+    Object.assign(S,{doc,tl,summary,time:p.start,sound:false,tts:false,movieAlpha:!!p.alpha,movieLayers:p.layers||null,videoFrames:videoFrames||null});
     if(biaSize)MW.Preferences.current.biaSize=biaSize;
     if(heartGap)MW.Preferences.current.heartGap=heartGap;
     if(biaFont!=null)MW.Preferences.current.biaFont=biaFont;
@@ -63,23 +94,52 @@
       if(matte&&matteBatch.length)await send('matte/'+matteBatch.length,new Blob(matteBatch));
       batch=[];matteBatch=[];
     };
+    initEncoders();
     if(!p.audioOnly){
+      // OffscreenCanvas + worker 并行压缩：主线程只画帧，编码与出片流水线重叠。
+      // 黑白蒙版要两次渲染并做 alpha 合成，保留原 DOM 画布路径。
+      let renderDest=null;
+      if(!matte&&encWorkers.length&&typeof OffscreenCanvas!=='undefined'){
+        try{
+          const oc=new OffscreenCanvas(p.width,p.height);
+          const ocg=oc.getContext('2d',{alpha:useAlpha});
+          if(ocg&&typeof oc.transferToImageBitmap==='function'){ocg.imageSmoothingQuality='high';renderDest=oc;}
+        }catch(e){renderDest=null;}
+      }
+      const useWorker=!!renderDest;
+      const encType=mainPng?'image/png':'image/jpeg';
+      const encQuality=mainPng?undefined:.92;
+      let pending=[];
+      const flushPending=async()=>{
+        if(!pending.length)return;
+        const blobs=await Promise.all(pending);
+        pending=[];
+        for(const b of blobs){if(!b)throw Error('浏览器未返回画面');batch.push(b);}
+        await flushFrames();
+      };
       for(let t=p.start;t<p.end;t++){
         S.time=t;
         // 黑白蒙版双导出：主画面按完整场景不透明渲染；蒙版按选中图层透明渲染。
-        const used=await Stage.movieFrame(surface,t,{transparent:matte?false:useAlpha,layers:matte?null:(p.layers||null)});
+        const target=useWorker?renderDest:surface;
+        const used=await Stage.movieFrame(target,t,{transparent:matte?false:useAlpha,layers:matte?null:(p.layers||null)});
         for(const rec of used){
           const a=rec.movieAudio,prev=active.get(rec);
           if(!p.audio||!a?.volume)continue;
           if(prev&&prev.end===t&&prev.from===a.from&&prev.loop===a.loop&&prev.url===a.url&&
              prev.rate===a.rate&&prev.volume===a.volume&&Math.abs(prev.elapsed+(t-prev.start)*a.rate/tl.fps-a.elapsed)<.001){prev.end++;continue;}
-          const clip={...a,start:t,end:t+1,video:!!rec.el.videoWidth};active.set(rec,clip);clips.push(clip);
+          const clip={...a,start:t,end:t+1,video:!!(rec.el&&rec.el.videoWidth)||!!rec.frameVideo};active.set(rec,clip);clips.push(clip);
+        }
+        if(useWorker){
+          const bitmap=renderDest.transferToImageBitmap();
+          pending.push(encodeFrame(bitmap,encType,encQuality));
+          if(pending.length>=8||t===p.end-1)await flushPending();
+          continue;
         }
         let colorBlob=null,matteBlob=null;
         if(matte){
           g.clearRect(0,0,p.width,p.height);
           g.drawImage(surface,0,0,p.width,p.height);
-          colorBlob=await new Promise(resolve=>dest.toBlob(resolve,mainPng?'image/png':'image/jpeg',.975));
+          colorBlob=await new Promise(resolve=>dest.toBlob(resolve,mainPng?'image/png':'image/jpeg',.92));
           if(!colorBlob)throw Error('浏览器未返回画面');
           await Stage.movieFrame(surface,t,{transparent:true,layers:p.layers||null});
           g.clearRect(0,0,p.width,p.height);
@@ -100,7 +160,7 @@
         }else{
           g.clearRect(0,0,p.width,p.height);
           g.drawImage(surface,0,0,p.width,p.height);
-          colorBlob=await new Promise(resolve=>dest.toBlob(resolve,mainPng?'image/png':'image/jpeg',.975));
+          colorBlob=await new Promise(resolve=>dest.toBlob(resolve,mainPng?'image/png':'image/jpeg',.92));
           if(!colorBlob)throw Error('浏览器未返回画面');
         }
         batch.push(colorBlob);
@@ -108,6 +168,8 @@
         const totalBytes=batch.reduce((n,b)=>n+b.size,0)+matteBatch.reduce((n,b)=>n+b.size,0);
         if(batch.length>=8||t===p.end-1||totalBytes>24000000)await flushFrames();
       }
+      if(useWorker)await flushPending();
+      for(const w of encWorkers){try{w.terminate();}catch(e){}}
     }
     if(p.audio){
       await send('mix');
