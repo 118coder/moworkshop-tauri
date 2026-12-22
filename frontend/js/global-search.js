@@ -113,16 +113,17 @@
     root = $('#cmdkRoot');
     if (!root) return MW.toast('全局搜索容器不存在', 'warn');
     const items = collect();
-    root.innerHTML = `<div class="cmdk gs"><div class="cmdk-box">
+    const prevFocus = document.activeElement;
+    root.innerHTML = `<div class="cmdk gs" data-modal-overlay="1"><div class="cmdk-box">
       <div class="cmdk-input"><svg><use href="#i-search"/></svg>
         <input placeholder="搜章节、片段、台词、指令、角色…" id="gsInput" aria-label="全局搜索">
-        <button class="gs-mode" id="gsMode" title="切换正文 / 源码">正文</button>
+        <button class="gs-mode" id="gsMode" title="切换正文 / 源码（Tab）">正文</button>
       </div>
       <div class="cmdk-list" id="gsList" role="listbox"></div>
-      <div class="cmdk-foot"><span><span class="kbd">↑↓</span> 选择</span><span><span class="kbd">Enter</span> 定位</span><span><span class="kbd">Esc</span> 关闭</span><span class="sp"></span><span id="gsCount"></span></div>
+      <div class="cmdk-foot"><span><span class="kbd">↑↓</span> 选择</span><span><span class="kbd">Tab</span> 正文/源码</span><span><span class="kbd">Enter</span> 定位</span><span><span class="kbd">Esc</span> 关闭</span><span class="sp"></span><span id="gsCount"></span></div>
     </div></div>`;
     const input = $('#gsInput', root), list = $('#gsList', root), modeBtn = $('#gsMode', root), count = $('#gsCount', root);
-    let sel = 0, srcMode = false, filtered = [];
+    let sel = 0, srcMode = false, filtered = [], totalMatches = 0, truncatedLimit = 0;
 
     const groupsOf = (arr) => {
       const order = ['工程操作', '章节与片段', '台词与正文', '演出指令', '指令与效果', '角色与资源'];
@@ -155,7 +156,9 @@
           ${x.line ? `<span class="gs-line">L${x.line}</span>` : ''}
         </div>`;
       }).join('') || '<div class="empty">没有匹配。换个关键词试试。</div>';
-      count.textContent = total + ' 个结果';
+      count.textContent = truncatedLimit && totalMatches > total
+        ? `显示前 ${total} / 共 ${totalMatches} 项`
+        : total + ' 个结果';
       list.querySelectorAll('[data-i]').forEach((el) => {
         el.onclick = () => execute(Number(el.dataset.i));
         el.onmouseenter = () => { sel = Number(el.dataset.i); list.querySelectorAll('.gs-item').forEach((n) => n.classList.toggle('active', n === el)); };
@@ -171,7 +174,9 @@
       if (x.locate) return Promise.resolve(MW.setMode('normal')).then(()=>{if(MW.S.mode==='normal')return window.MWEcho.locateMedia()});
       if (x.character) return MW.CharStage.openCharStudio(x.character);
       if (x.asset) {
-        MW.setMode('normal'); const type=({FreePos:'Pos',PosGrid:'Pos',BezierCurve:'Pos',BGM:'Audio',Sprite:'Animation',RichText:'Text',Balloon:'Bubble',DynamicBubble:'Bubble',ChatWindow:'Bubble'})[x.asset] || x.asset;
+        MW.setMode('normal');
+        if (window.MWEcho?.state) { window.MWEcho.state.q = ''; window.MWEcho.state.filter = ''; }
+        const type=({FreePos:'Pos',PosGrid:'Pos',BezierCurve:'Pos',BGM:'Audio',Sprite:'Animation',RichText:'Text',Balloon:'Bubble',DynamicBubble:'Bubble',ChatWindow:'Bubble'})[x.asset] || x.asset;
         window.MWEcho.open({id:'media-'+type,kind:'media',type});
         const card=[...document.querySelectorAll('#echoNormal .en-card')].find(c=>c.dataset.name===x.title || c.querySelector('.head')?.textContent.trim()===x.title);card?.click();card?.scrollIntoView({block:'nearest'});return;
       }
@@ -187,9 +192,17 @@
 
     const apply = () => {
       const q = input.value.trim().toLowerCase();
-      filtered = q ? items.filter((x) => (x.title + ' ' + MW.CommandZh.chinese(x.raw) + ' ' + x.body + ' ' + x.raw + ' ' + (x.sub || '') + ' ' + (x.tags || []).join(' ')).toLowerCase().includes(q)) : items.slice(0, 60);
-      if(q && '找回素材 素材重定位 脱机文件 缺图 缺失素材'.includes(q))filtered.unshift({group:'工程操作',icon:'folder',title:'找回素材',tags:['检查脱机文件'],raw:'',body:'',locate:true});
-      if (filtered.length > 300) filtered = filtered.slice(0, 300);
+      const qTokens = q ? q.split(/\s+/).filter(Boolean) : [];
+      const matches = q ? items.filter((x) => {
+        const hay = (x.title + ' ' + MW.CommandZh.chinese(x.raw) + ' ' + x.body + ' ' + x.raw + ' ' + (x.sub || '') + ' ' + (x.tags || []).join(' ')).toLowerCase();
+        return qTokens.every((tk) => hay.includes(tk));
+      }) : items;
+      const relinkHay = '找回素材 素材重定位 脱机文件 缺图 缺失素材 relink offline missing';
+      const relinkHit = qTokens.length && qTokens.every((tk) => relinkHay.includes(tk));
+      const all = relinkHit ? [{group:'工程操作',icon:'folder',title:'找回素材',tags:['检查脱机文件'],raw:'',body:'',locate:true}, ...matches] : matches;
+      totalMatches = all.length;
+      truncatedLimit = q ? 300 : 60;
+      filtered = all.slice(0, truncatedLimit);
       sel = 0; draw();
     };
 
@@ -201,8 +214,17 @@
       else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, sel - 1); draw(); }
       else if (e.key === 'Enter') { e.preventDefault(); execute(sel); }
     };
-    const cleanup = () => { if (root) root.innerHTML = ''; document.removeEventListener('keydown', key); };
+    const cleanup = () => {
+      if (root) root.innerHTML = '';
+      document.removeEventListener('keydown', key);
+      if (prevFocus && prevFocus !== document.body && document.contains(prevFocus) && prevFocus.getClientRects?.().length) {
+        try { prevFocus.focus({ preventScroll: true }); } catch (_) {}
+      }
+    };
 
+    root.querySelector('.cmdk')?.addEventListener('mousedown', (e) => {
+      if (e.target.classList.contains('cmdk')) cleanup();
+    });
     modeBtn.onclick = () => { srcMode = !srcMode; modeBtn.textContent = srcMode ? '源码' : '正文'; input.focus(); draw(); };
     input.oninput = apply;
     document.addEventListener('keydown', key);

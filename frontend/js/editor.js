@@ -38,11 +38,75 @@
     $('#scriptList').addEventListener('click', onListClick);
     $('#scriptList').addEventListener('dblclick', onListDblClick);
     $('#scriptList').addEventListener('contextmenu', onListContext);
+    $('#scriptList').addEventListener('keydown', (e) => {
+      if (editing || e.isComposing || e.keyCode === 229) return;
+      const cur = e.target.closest?.('.srow');
+      if (!cur) return;
+      const rows = Array.from($('#scriptList').querySelectorAll('.srow'));
+      const idx = rows.indexOf(cur);
+      if (idx < 0) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const next = rows[clamp(idx + (e.key === 'ArrowDown' ? 1 : -1), 0, rows.length - 1)];
+        if (next) { next.setAttribute('tabindex', '0'); next.focus({ preventScroll: true }); next.scrollIntoView({ block: 'nearest' }); MW.selectLine(Number(next.dataset.line), { seek: true }); }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        cur.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      }
+    });
     $('#lineConflictBanner').addEventListener('click', onLineConflictAction);
-    $('#scriptSearch').addEventListener('input', (e) => { MW.S.ui.search = e.target.value; render({ soft: false }); });
+    const searchEl = $('#scriptSearch');
+    let codeFindIdx = -1, codeFindQuery = '';
+    const jumpCodeMatch = (dir = 1) => {
+      const ta = $('#codeInput');
+      const q = (searchEl.value || '').trim().toLowerCase();
+      if (!ta || !q) return;
+      const hay = ta.value.toLowerCase();
+      const hits = [];
+      let pos = 0;
+      while ((pos = hay.indexOf(q, pos)) >= 0) { hits.push(pos); pos += Math.max(1, q.length); }
+      if (!hits.length) { codeFindIdx = -1; MW.toast(`源码中未找到「${searchEl.value.trim()}」`, 'warn', 1500); return; }
+      if (q !== codeFindQuery) { codeFindQuery = q; codeFindIdx = dir > 0 ? 0 : hits.length - 1; }
+      else codeFindIdx = (codeFindIdx + dir + hits.length) % hits.length;
+      const at = hits[codeFindIdx];
+      ta.setSelectionRange(at, at + q.length);
+      const lineNo = ta.value.slice(0, at).split('\n').length;
+      revealCode([lineNo, lineNo]);
+      searchEl.title = `匹配 ${codeFindIdx + 1} / ${hits.length}（Enter 下一处 · Shift+Enter 上一处 · Esc 关闭）`;
+    };
+    searchEl.addEventListener('input', (e) => {
+      if (e.isComposing) return;
+      MW.S.ui.search = e.target.value;
+      codeFindQuery = ''; codeFindIdx = -1;
+      if (MW.S.ui.dock === 'code') {
+        if (e.target.value.trim()) jumpCodeMatch(1);
+        else searchEl.title = '';
+      } else {
+        render({ soft: false });
+      }
+    });
+    searchEl.addEventListener('compositionend', (e) => {
+      MW.S.ui.search = e.target.value;
+      if (MW.S.ui.dock !== 'code') render({ soft: false });
+      else if (e.target.value.trim()) jumpCodeMatch(1);
+    });
+    searchEl.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape') {
+        e.preventDefault(); e.stopPropagation();
+        searchEl.value = ''; MW.S.ui.search = ''; codeFindQuery = ''; codeFindIdx = -1;
+        $('#scriptSearchWrap').hidden = true;
+        render({ soft: false });
+      } else if (e.key === 'Enter' && MW.S.ui.dock === 'code') {
+        e.preventDefault();
+        jumpCodeMatch(e.shiftKey ? -1 : 1);
+      }
+    });
     $('#filterToggle').addEventListener('click', () => {
       MW.S.ui.filterIssues = !MW.S.ui.filterIssues;
-      $('#filterToggle').classList.toggle('active', MW.S.ui.filterIssues);
+      const ft = $('#filterToggle');
+      ft.classList.toggle('active', MW.S.ui.filterIssues);
+      ft.setAttribute('aria-pressed', String(!!MW.S.ui.filterIssues));
       render({ soft: false });
     });
     $('#addLineBtn').addEventListener('click', openInsertMenu);
@@ -50,26 +114,68 @@
     $('#findBtn').addEventListener('click', () => {
       const w = $('#scriptSearchWrap');
       w.hidden = !w.hidden;
-      if (!w.hidden) $('#scriptSearch').focus();
+      if (!w.hidden) { searchEl.focus(); searchEl.select(); }
     });
     $('#scriptFollowBtn')?.addEventListener('click', () => MW.FollowPlay?.toggle());
-    $$('.dock-tab').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.dock)));
-    $('#codeInput').addEventListener('input', onCodeInput);
-    $('#codeInput').addEventListener('compositionend', onCodeInput);
-    $('#codeInput').addEventListener('scroll', syncCodeScroll);
-    $('#codeInput').addEventListener('focus', () => { codeBaseline = MW.historyDoc(); codeTouched = false; });
-    $('#codeInput').addEventListener('blur', commitCodeBaseline);
-    $('#codeInput').addEventListener('contextmenu', (e) => {
+    $$('.dock-tab').forEach((b) => b.addEventListener('click', () => { commitCodeBaseline(); setMode(b.dataset.dock); }));
+    const codeTa = $('#codeInput');
+    codeTa.addEventListener('input', onCodeInput);
+    codeTa.addEventListener('compositionend', onCodeInput);
+    codeTa.addEventListener('scroll', syncCodeScroll);
+    codeTa.addEventListener('focus', () => { codeBaseline = { doc: MW.S.doc, snap: MW.historyDoc() }; codeTouched = false; });
+    codeTa.addEventListener('blur', commitCodeBaseline);
+    codeTa.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const s = codeTa.selectionStart, end = codeTa.selectionEnd;
+        const val = codeTa.value;
+        if (e.shiftKey) {
+          const ls = val.lastIndexOf('\n', s - 1) + 1;
+          if (val.slice(ls, ls + 2) === '  ') { codeTa.setRangeText('', ls, ls + 2, 'end'); onCodeInput({ isComposing: false }); }
+        } else {
+          codeTa.setRangeText('  ', s, end, 'end');
+          onCodeInput({ isComposing: false });
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key === '/') {
+        e.preventDefault();
+        const s = codeTa.selectionStart, end = codeTa.selectionEnd, val = codeTa.value;
+        const ls = val.lastIndexOf('\n', s - 1) + 1;
+        let le = val.indexOf('\n', end); if (le < 0) le = val.length;
+        const block = val.slice(ls, le).split('\n');
+        const allComment = block.every((ln) => /^\s*#/.test(ln));
+        const next = block.map((ln) => allComment ? ln.replace(/^(\s*)#\s?/, '$1') : '# ' + ln).join('\n');
+        codeTa.setRangeText(next, ls, le, 'select');
+        onCodeInput({ isComposing: false });
+      }
+    });
+    const codeGutter = $('#codeGutter');
+    if (codeGutter) {
+      codeGutter.addEventListener('click', (e) => {
+        const numEl = e.target.closest?.('span, div');
+        const n = Number(numEl?.textContent?.trim());
+        if (!Number.isInteger(n) || n < 1) return;
+        MW.selectLine(n, { seek: true });
+        revealCode([n, n]);
+      });
+    }
+    codeTa.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      const ta = $('#codeInput');
-      const rect = ta.getBoundingClientRect();
-      const cs = getComputedStyle(ta);
-      const padTop = parseFloat(cs.paddingTop) || 12;
-      const lh = parseFloat(cs.lineHeight) || 20;
-      const total = ta.value.split('\n').length;
-      const line = clamp(Math.floor((e.clientY - rect.top + ta.scrollTop - padTop) / lh) + 1, 1, total);
+      const rect = codeTa.getBoundingClientRect();
+      const cs = getComputedStyle(codeTa);
+      const padTop = parseFloat(cs.paddingTop) || 8;
+      const lh = parseFloat(cs.lineHeight) || 21;
+      const total = codeTa.value.split('\n').length;
+      const line = clamp(Math.floor((e.clientY - rect.top + codeTa.scrollTop - padTop) / lh) + 1, 1, total);
       MW.selectLine(line, { seek: true });
-      MW.Stage.showLinePreview?.(line, { x: e.clientX + 12, y: e.clientY + 12, pinned: true, playVoice: true });
+      MW.showContext?.(e.clientX, e.clientY, [
+        { label: `预览第 ${line} 行画面`, icon: 'eye', action: () => MW.Stage.showLinePreview?.(line, { x: e.clientX + 12, y: e.clientY + 12, pinned: true, playVoice: true }) },
+        { sep: true },
+        { label: '剪切', icon: 'cut-list', kbd: 'Ctrl+X', action: () => { try { document.execCommand('cut'); } catch (_) {} } },
+        { label: '复制', icon: 'copy', kbd: 'Ctrl+C', action: () => { try { document.execCommand('copy'); } catch (_) {} } },
+        { label: '粘贴', icon: 'copy', kbd: 'Ctrl+V', action: async () => { try { const t = await navigator.clipboard.readText(); codeTa.setRangeText(t, codeTa.selectionStart, codeTa.selectionEnd, 'end'); onCodeInput({ isComposing: false }); } catch (_) { MW.toast('请按 Ctrl+V 粘贴', 'warn', 1500); } } },
+        { label: '全选', icon: 'list-checks', kbd: 'Ctrl+A', action: () => { codeTa.focus(); codeTa.select(); } },
+      ]);
     });
     for(const ev of ['compiled','doc','line-conflicts'])MW.on(ev,change=>{
       if(change?.willCompile||change?.kind==='appearance')return;
@@ -79,13 +185,14 @@
       }
       render({soft:false});
     });
-    MW.on('project',()=>{page=null;SoundChips.forget();locateMark=null;});
+    MW.on('project',()=>{page=null;SoundChips.forget();locateMark=null;codeBaseline=null;codeTouched=false;editing=false;});
     MW.on('selection',event=>{
       if(editing||MW.S.mode!=='pro'||MW.S.ui.dock!=='script')return;
       if(event?.reveal && MW.S.selection.line)revealLine(MW.S.selection.line);
       markSelected();
     });
     MW.on('command-language', () => {
+      commitCodeBaseline();
       if (MW.S.ui.dock==='code' && MW.S.doc) MW.CommandZh.switchInput($('#codeInput'), MW.S.doc.rgl);
       render({soft:false});
     });
@@ -250,7 +357,18 @@
     const lo=n>100?clamp(current-chunk,0,Math.max(0,n-3*chunk)):0, hi=n>100?Math.min(n,lo+3*chunk):n;
     page.lo=lo; page.hi=hi;
     const center=rows.slice(lo,hi).map(cardHTML).join('');
-    if (!n) { list.innerHTML='<div class="empty"><strong>没有匹配的行</strong>换个关键词，或关掉「只看问题」</div>'; return; }
+    if (!n) {
+      page.html = null;
+      list.innerHTML = '<div class="empty"><strong>没有匹配的行</strong>换个关键词，或关掉「只看问题」 <button type="button" class="btn small ghost" data-act="clear-filter">清除筛选</button></div>';
+      const clr = list.querySelector('[data-act="clear-filter"]');
+      if (clr) clr.onclick = () => {
+        MW.S.ui.search = ''; MW.S.ui.filterIssues = false;
+        const s = $('#scriptSearch'); if (s) s.value = '';
+        const f = $('#filterToggle'); if (f) { f.classList.remove('active'); f.setAttribute('aria-pressed', 'false'); }
+        render({ soft: false });
+      };
+      return;
+    }
     if (center!==page.html) {
       const pad='<div data-pad aria-hidden="true"></div>';
       list.innerHTML=pad+center+pad;
@@ -285,16 +403,21 @@
         const candidates=[];
         lines.forEach((raw,i)=>{if(raw===c.raw&&MW.parseLine(raw).type==='dialog')candidates.push(i+1);});
         const ov=c.overrideData||{},detail=[ov.fade?.frames?`立绘淡入 ${ov.fade.frames} 帧`:null,ov.duration?`时长 ${ov.duration} 帧`:null,ov.fx?.length?`${ov.fx.length} 个效果`:null,ov.note?'有备注':null].filter(Boolean).join(' · ')||'行覆盖属性';
-        return `<div class="line-conflict-row" data-conflict="${esc(c.id)}"><div class="line-conflict-info"><b>原第 ${Number(c.sourceLine)} 行 · ${esc(detail)}</b><code>${esc(c.raw)}</code></div><select class="select" data-conflict-target aria-label="选择对白绑定目标">${candidates.map(n=>`<option value="${n}">第 ${n} 行（相同对白）</option>`).join('')}</select><button class="btn small" data-conflict-action="bind" data-id="${esc(c.id)}" ${candidates.length?'':'disabled'}>恢复</button><button class="btn small ghost" data-conflict-action="discard" data-id="${esc(c.id)}">丢弃</button></div>`;
+        return `<div class="line-conflict-row" data-conflict="${esc(c.id)}"><div class="line-conflict-info"><b>原第 ${Number(c.sourceLine)} 行 · ${esc(detail)}</b><code>${esc(c.raw)}</code></div><select class="select" data-conflict-target aria-label="选择对白绑定目标">${candidates.map(n=>{const prev=(lines[n-2]||'').trim().slice(0,16);return `<option value="${n}">第 ${n} 行${prev?`（前文：${esc(prev)}）`:'（相同对白）'}</option>`;}).join('')}</select><button class="btn small ghost" data-conflict-action="jump" data-id="${esc(c.id)}" ${candidates.length?'':'disabled'}>定位</button><button class="btn small" data-conflict-action="bind" data-id="${esc(c.id)}" ${candidates.length?'':'disabled'}>恢复</button><button class="btn small ghost" data-conflict-action="discard" data-id="${esc(c.id)}">丢弃</button></div>`;
       }).join('');
   }
-  function onLineConflictAction(e){
+  async function onLineConflictAction(e){
     const button=e.target.closest('[data-conflict-action]');if(!button)return;
     const id=button.dataset.id;
-    if(button.dataset.conflictAction==='bind'){
-      const row=button.closest('[data-conflict]'),line=Number(row?.querySelector('[data-conflict-target]')?.value);
+    const row=button.closest('[data-conflict]'),line=Number(row?.querySelector('[data-conflict-target]')?.value);
+    if(button.dataset.conflictAction==='jump'){
+      if(line){MW.selectLine(line,{seek:true});revealLine(line);}
+    }else if(button.dataset.conflictAction==='bind'){
       if(line)MW.resolveLineIdentityConflict(id,line);
-    }else if(button.dataset.conflictAction==='discard')MW.discardLineIdentityConflict(id);
+    }else if(button.dataset.conflictAction==='discard'){
+      if(!await MW.native.confirm('确定丢弃这条冲突对白上的覆盖属性（淡入/时长/效果/备注）吗？','丢弃覆盖属性'))return;
+      MW.discardLineIdentityConflict(id);
+    }
   }
 
   function render(opts = {}) {
@@ -576,15 +699,21 @@
     openRowMenu({ getBoundingClientRect: () => ({ left: e.clientX, bottom: e.clientY }) }, line);
   }
 
+  function defaultSpeaker() {
+    return (MW.uniqueCharNames?.()?.[0]) || '旁白';
+  }
+  function defaultBg() {
+    return (MW.S.summary?.mediaByType?.Background?.[0]) || 'black';
+  }
   function openRowMenu(anchor, line) {
     const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor;
-    const idx = line || MW.selection.line || 0;
+    const idx = line || MW.S.selection.line || 0;
     const items = MW.ScriptCard.menuItems({
       line: idx,
       previewFrame: (n) => MW.Stage.showLinePreview?.(n, { x: r.left + 14, y: (r.bottom || r.top) + 6, pinned: true, playVoice: true }),
       locate: (n) => MW.locateScriptLine(n),
-      insertLine: (n) => MW.insertLine(n + 1, '[崔允.冷淡]:新台词', '插入台词'),
-      insertBg: (n) => MW.insertLine(n + 1, '<background>:bg_study', '插入背景'),
+      insertLine: (n) => MW.insertLine(n + 1, `[${defaultSpeaker()}]:新台词`, '插入台词'),
+      insertBg: (n) => MW.insertLine(n + 1, `<background>:${defaultBg()}`, '插入背景'),
       fx: (n) => (MW.Perf && MW.Perf.openAt ? MW.Perf.openAt(n) : MW.Dialogs.openFxPalette(n)),
       duplicate: () => MW.duplicateLine(idx),
       move: (dir) => MW.moveLine(idx, dir),
@@ -596,11 +725,14 @@
   function openInsertMenu() {
     const line = MW.S.selection.line || 0;
     const at = line || MW.S.doc.rgl.split('\n').length;
-    MW.showContext(window.innerWidth / 2 - 110, 180, [
-      { label: '台词', icon: 'bubble', action: () => MW.insertLine(at, '[崔允.冷淡]:新台词', '插入台词') },
+    const br = $('#addLineBtn')?.getBoundingClientRect();
+    const x = br ? br.left : window.innerWidth / 2 - 110;
+    const y = br ? br.bottom + 4 : 180;
+    MW.showContext(x, y, [
+      { label: '台词', icon: 'bubble', action: () => MW.insertLine(at, `[${defaultSpeaker()}]:新台词`, '插入台词') },
       { label: '旁白', icon: 'text', action: () => MW.insertLine(at, '[旁白]:新旁白', '插入旁白') },
       { label: 'AVG 分段', icon: 'book', action: () => MW.insertLine(at, '# mw-fragment', '插入 AVG 分段') },
-      { label: '背景切换', icon: 'image', action: () => MW.insertLine(at, '<background>:bg_study', '插入背景') },
+      { label: '背景切换', icon: 'image', action: () => MW.insertLine(at, `<background>:${defaultBg()}`, '插入背景') },
       { label: '天气', icon: 'weather', action: () => MW.insertLine(at, '<fx:weather.rain>:amount=(1,1)', '插入天气') },
       { label: '镜头', icon: 'camera', action: () => MW.insertLine(at, '<fx:camera.push>:time=(0,30),amount=(1.12,1.12)', '插入镜头') },
       { label: '效果', icon: 'wand', action: () => MW.insertLine(at, '<fx:fx.vignette>:amount=(0.45,0.45)', '插入效果') },
@@ -652,7 +784,7 @@
     if (!MW.S.doc) return;
     if (!codeTouched) { codeTouched = true; }
     // 一动源码行号就可能变，定位高亮不再可信
-    if (locateMark) { locateMark = null; }
+    if (locateMark) { locateMark = null; if (typeof paintLocateBand === 'function') paintLocateBand(); }
     MW.commitSource($('#codeInput'));
     MW.S.ui.dirty = true;
     paintCode();
@@ -660,16 +792,17 @@
   }
 
   function commitCodeBaseline() {
-    if (!codeTouched || codeBaseline == null) { codeBaseline = null; return; }
-    const old = codeBaseline;
-    if (old.rgl !== MW.S.doc.rgl) {
-      MW.S.undo.push({ doc: old, time: MW.S.time, sel: MW.S.selection.line, label: '编辑源码', at: Date.now() });
+    if (!codeTouched || !codeBaseline) { codeBaseline = null; codeTouched = false; return; }
+    const base = codeBaseline.doc ? codeBaseline : { doc: MW.S.doc, snap: codeBaseline };
+    codeBaseline = null;
+    codeTouched = false;
+    if (!MW.S.doc || base.doc !== MW.S.doc || !base.snap) return;
+    if (base.snap.rgl !== MW.S.doc.rgl) {
+      MW.S.undo.push({ doc: base.snap, time: MW.S.time, sel: MW.S.selection.line, label: '编辑源码', at: Date.now() });
       MW.S.redo.length = 0;
       MW.emit('history');
       MW.toast('源码已更新（撤销可回退）');
     }
-    codeBaseline = null;
-    codeTouched = false;
   }
 
   let paintedCode=[];
@@ -856,9 +989,8 @@
       try { if (window.MWEcho && typeof window.MWEcho.openScript === 'function') await window.MWEcho.openScript(); } catch (e) {}
       MW.selectLine(target, { seek: true });
       const ed = MW._normEditor;
-      if (ed && typeof ed.setLine === 'function') { try { ed.setLine(target); } catch (e) {} }
-      const row = document.querySelector(`#echoNormal .sl[data-line="${target}"]`);
-      if (row) row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      if (ed && typeof ed.revealLine === 'function') { try { ed.revealLine(target); } catch (e) {} }
+      else if (ed && typeof ed.setLine === 'function') { try { ed.setLine(target); ed.input?.focus?.({ preventScroll: true }); } catch (e) {} }
       return true;
     }
     if (mode === 'avg' && MW.AVG && typeof MW.AVG.locateSource === 'function') return MW.AVG.locateSource(target);

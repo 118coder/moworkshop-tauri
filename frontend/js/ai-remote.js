@@ -50,7 +50,8 @@
   }
   function save(cfg) {
     const next = normCfg(Object.assign(get(), cfg || {}));
-    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (e) {}
+    try { localStorage.setItem(KEY, JSON.stringify(next)); }
+    catch (e) { window.MW?.toast?.('AI 接口配置未能写入本地存储：' + (e?.message || e), 'warn', 4200); }
     return next;
   }
   function enabled() {
@@ -89,12 +90,32 @@
 4) 优先使用上下文提供的真实角色名、背景、气泡、音乐、音效名，不要编造不存在的素材名。
 5) 只做最小必要改动，不要无关重写整段剧本；如果只是回答或检查问题，edits 留空数组。`;
 
-  async function apiPost(route, body) {
-    const res = await fetch('/api/' + route, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+  async function apiPost(route, body, opts = {}) {
+    const timeoutMs = Number(opts.timeoutMs) || (route === 'ai/chat' ? 60000 : 20000);
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const onAbort = () => ctrl?.abort(opts.signal?.reason);
+    if (opts.signal && ctrl) {
+      if (opts.signal.aborted) ctrl.abort(opts.signal.reason);
+      else opts.signal.addEventListener('abort', onAbort, { once: true });
+    }
+    let timedOut = false;
+    const timer = ctrl ? setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs) : null;
+    let res;
+    try {
+      res = await fetch('/api/' + route, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: ctrl ? ctrl.signal : undefined,
+      });
+    } catch (e) {
+      if (timedOut) throw new Error(`AI 请求超时（超过 ${Math.round(timeoutMs / 1000)} 秒），请检查网络或切换模型`);
+      if (e && e.name === 'AbortError') throw new Error('已取消 AI 请求');
+      throw e;
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (opts.signal && ctrl) opts.signal.removeEventListener('abort', onAbort);
+    }
     const raw = await res.text();
     let json = null;
     try { json = JSON.parse(raw); } catch (e) {}

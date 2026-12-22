@@ -21,6 +21,7 @@
     let foldHintEl = null;
     let quickJumpEl = null;
     let scope = null;
+    let prevFocus = null;
 
     function ensureFoldHint() {
       const wrap = $('#timelineWrap');
@@ -139,10 +140,14 @@
       return true;
     }
 
-    function close() {
+    function close(restoreFocus = false) {
       if (quickJumpEl) quickJumpEl.hidden = true;
       const btn = $('#tlQuickJumpBtn');
       if (btn) btn.setAttribute('aria-expanded', 'false');
+      if (restoreFocus && prevFocus && prevFocus !== document.body && document.contains(prevFocus) && prevFocus.getClientRects?.().length) {
+        try { prevFocus.focus({ preventScroll: true }); } catch (_) {}
+      }
+      prevFocus = null;
     }
 
     function renderList(qRaw) {
@@ -195,8 +200,10 @@
         if (it.lock) tags.push('<span class="tl-qj-tag warn">锁定</span>');
         const cntLabel = it.isGroup ? `${it.count} 轨` : (it.count ? `${it.count}` : '');
         if (cntLabel) tags.push(`<span class="tl-qj-tag">${cntLabel}</span>`);
-        return `<button type="button" class="tl-qj-item${it.isSub ? ' is-sub' : ''}${idx === 0 ? ' is-cur' : ''}" data-qj-id="${esc(it.id)}" data-qj-group="${esc(it.group)}" role="option"><i class="tl-qj-dot"></i><span class="tl-qj-name">${esc(it.name)}</span>${tags.join('')}</button>`;
+        return `<button type="button" id="tlQjOpt_${idx}" class="tl-qj-item${it.isSub ? ' is-sub' : ''}${idx === 0 ? ' is-cur' : ''}" data-qj-id="${esc(it.id)}" data-qj-group="${esc(it.group)}" role="option" aria-selected="${idx === 0}"><i class="tl-qj-dot"></i><span class="tl-qj-name">${esc(it.name)}</span>${tags.join('')}</button>`;
       }).join('');
+      const inpEl = quickJumpEl.querySelector('input');
+      if (inpEl) inpEl.setAttribute('aria-activedescendant', filtered.length ? 'tlQjOpt_0' : '');
       listEl.querySelectorAll('[data-qj-id]').forEach((b) => {
         b.onclick = () => {
           const id = b.dataset.qjId;
@@ -208,6 +215,7 @@
 
     function open(query = '') {
       if (MW.S.mode !== 'pro') return false;
+      if (!quickJumpEl || !quickJumpEl.contains(document.activeElement)) prevFocus = document.activeElement;
       if (!quickJumpEl) {
         quickJumpEl = document.createElement('div');
         quickJumpEl.id = 'tlQuickJumpPop';
@@ -225,7 +233,7 @@
         document.body.appendChild(quickJumpEl);
         scope = MW.Lifecycle?.createScope ? MW.Lifecycle.createScope() : null;
         const inp = quickJumpEl.querySelector('input');
-        quickJumpEl.querySelector('[data-qj-close]').onclick = close;
+        quickJumpEl.querySelector('[data-qj-close]').onclick = () => close(true);
         quickJumpEl.querySelectorAll('[data-qj-act]').forEach((b) => {
           b.onclick = () => {
             const act = b.dataset.qjAct;
@@ -249,14 +257,20 @@
         });
         inp.oninput = () => renderList(inp.value);
         inp.onkeydown = (e) => {
-          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); return; }
+          if (e.isComposing || e.keyCode === 229) return;
           const items = [...quickJumpEl.querySelectorAll('.tl-qj-item')];
           if (!items.length) return;
           const curIdx = items.findIndex((x) => x.classList.contains('is-cur'));
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
             const next = e.key === 'ArrowDown' ? (curIdx + 1) % items.length : (curIdx <= 0 ? items.length - 1 : curIdx - 1);
-            items.forEach((x, i) => x.classList.toggle('is-cur', i === next));
+            items.forEach((x, i) => {
+              const on = i === next;
+              x.classList.toggle('is-cur', on);
+              x.setAttribute('aria-selected', String(on));
+            });
+            inp.setAttribute('aria-activedescendant', items[next].id || '');
             items[next].scrollIntoView({ block: 'nearest' });
           } else if (e.key === 'Enter') {
             e.preventDefault();

@@ -800,15 +800,22 @@
     const line = MW.S.selection.line;
     if (!line) return MW.toast('先选中一句台词', 'warn');
     const raw = MW.getLine(line);
-    if (raw.includes('{')) {
-      MW.replaceLine(line, raw.replace(/\}$/, `;${name}}`), '加音效');
+    if (/\{[^}]*\}/.test(raw)) {
+      MW.replaceLine(line, raw.replace(/\{([^}]*)\}/, (_, inner) => `{${inner ? inner + ';' : ''}${name}}`), '加音效');
     } else {
       MW.replaceLine(line, raw + `{${name}}`, '加音效');
     }
   }
 
+  let activePreviewAudio = null, activePreviewKey = '';
   function previewAudio(name) {
     const key = String(name || '').replace(/^(['"])(.*)\1$/, '$2');
+    if (activePreviewAudio && activePreviewKey === key && !activePreviewAudio.paused) {
+      activePreviewAudio.pause();
+      activePreviewAudio = null; activePreviewKey = '';
+      return;
+    }
+    if (activePreviewAudio) { try { activePreviewAudio.pause(); } catch (_) {} activePreviewAudio = null; activePreviewKey = ''; }
     const p = assetPath(key);
     const url = p && MW.assetURL ? MW.assetURL(p) : '';
     const playable = /\.(wav|mp3|ogg|opus|flac|aac|m4a|wma|aiff|aif|m4b)$/i.test(p) || MW.isFilePath(p) || /^(?:blob:|https?:|data:|\/api\/asset)/i.test(url);
@@ -817,19 +824,24 @@
       const a = new Audio(url);
       const mediaGain = MW.mediaVolumeGain ? MW.mediaVolumeGain(key) : 1;
       a.volume = clamp((MW.S.volume || 0) * mediaGain, 0, 1);
-      a.play().catch(() => MW.toast('浏览器拦截了播放，先打开声音开关', 'warn'));
+      activePreviewAudio = a; activePreviewKey = key;
+      a.onended = a.onerror = () => { if (activePreviewAudio === a) { activePreviewAudio = null; activePreviewKey = ''; } };
+      a.play().catch(() => { if (activePreviewAudio === a) { activePreviewAudio = null; activePreviewKey = ''; } MW.toast('浏览器拦截了播放，先打开声音开关', 'warn'); });
     } catch (e) { MW.toast('试听失败', 'err'); }
   }
 
   /* ---------------- 检查器 ---------------- */
+  let lastInspLine = -1;
   function renderInspector() {
     if (!MW.S.doc || MW.S.mode!=='pro') return;
     const active = document.activeElement;
-    if (active && $('#inspBody').contains(active) && ['INPUT', 'TEXTAREA'].includes(active.tagName)) {
-      // 正在输入就不重绘，避免光标丢失
+    const curLine = MW.S.selection.line;
+    if (active && $('#inspBody').contains(active) && ['INPUT', 'TEXTAREA'].includes(active.tagName) && curLine === lastInspLine) {
+      // 正在编辑当前同一行就不重绘，避免光标丢失；切到别的行时仍刷新显示
       return;
     }
-    const line = MW.S.selection.line;
+    lastInspLine = curLine;
+    const line = curLine;
     const body = $('#inspBody');
     const kind = $('#inspKind'), title = $('#inspTitle');
     const tabs = $('#inspTabs');
@@ -1026,7 +1038,7 @@
       const diagBlock = [...diag.errors, ...diag.warnings].map((e) => `<div class="diag-row ${diag.errors.includes(e) ? '' : 'warn'}" style="margin-top:6px"><span class="diag-msg">${esc(e.message)}</span><span class="dcode">${esc(e.code)}</span></div>`).join('');
       return `<div class="quote-card" style="--sp:${info.color || 'var(--kind-dialog)'}"><div class="who">${esc(first.name)}${first.subtype && first.subtype !== 'default' ? ' · ' + esc(first.subtype) : ''}</div>
         <div class="insp-quote-sub">第 ${line} 行 · ${autoDur}s · ${seg ? MW.fmtTime(seg.start, MW.S.tl.fps) : ''}</div></div>
-      <div class="insp-sec"><div class="insp-sec-head"><span class="t">台词</span><span class="tiny">${p.text.length} 字</span></div>
+      <div class="insp-sec"><div class="insp-sec-head"><span class="t">台词</span><span class="tiny" id="inspCharCount">${p.text.length} 字</span></div>
         <div class="text-tools" data-role="richtools" data-line="${line}">
           <button data-rich="b" title="加粗"><b>B</b></button><button data-rich="i" title="斜体"><i>I</i></button><button data-rich="u" title="下划线"><u>U</u></button><button data-rich="x" title="删除线"><s>S</s></button>
           <span class="divider vert"></span>
@@ -1041,7 +1053,7 @@
       </div>
       <div class="insp-sec"><div class="insp-sec-head"><span class="t">说话人</span></div>
         <div class="field-row">
-          <div class="field"><select class="select" data-speaker="name">${MW.uniqueCharNames().map((n) => `<option ${n === first.name ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
+          <div class="field"><select class="select" data-speaker="name">${(() => { const list = MW.uniqueCharNames(); const opts = list.map((n) => `<option ${n === first.name ? 'selected' : ''}>${esc(n)}</option>`); if (first.name && !list.includes(first.name)) opts.unshift(`<option value="${esc(first.name)}" selected>${esc(first.name)}（未登记）</option>`); return opts.join(''); })()}</select></div>
           <div class="field"><select class="select" data-speaker="sub">${variants.map((v) => `<option value="${esc(v)}" ${v === (first.subtype || 'default') ? 'selected' : ''}>${esc(v === 'default' ? '默认' : v)}</option>`).join('')}</select></div>
         </div>
         <div class="field-row" style="margin-top:8px">
@@ -1195,8 +1207,8 @@
     </div>
     <div class="insp-sec"><div class="insp-sec-head"><span class="t">音效</span><span class="tiny">${(seg && seg.scene.sfx ? seg.scene.sfx.length : 0)} 个</span></div>
       ${(seg && seg.scene.sfx || []).map((s) => `<div class="audio-item"><span class="waveform is-sfx"><i></i><i></i><i></i><i></i></span><span class="an mono">${esc(s)}</span>
-        <button class="icon-btn" data-act="preview" data-name="${esc(s)}"><svg><use href="#i-play"/></svg></button></div>`).join('') || '<div class="dim insp-dim">本句没有音效</div>'}
-      <div class="pill-row" style="margin-top:8px">${sfx.slice(0, 6).map((n) => `<button class="pill" data-act="add-sfx" data-name="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>
+        <button class="icon-btn" data-act="preview" data-name="${esc(s)}" title="试听 / 停止 ${esc(s)}" aria-label="试听 ${esc(s)}"><svg><use href="#i-play"/></svg></button></div>`).join('') || '<div class="dim insp-dim">本句没有音效</div>'}
+      <div class="pill-row" style="margin-top:8px">${sfx.slice(0, 6).map((n) => `<button class="pill" data-act="add-sfx" data-name="${esc(n)}">+ ${esc(n)}</button>`).join('')}${sfx.length > 6 ? `<button class="pill" data-act="sfx-more" title="打开音频素材库查看全部 ${sfx.length} 个音效">…+${sfx.length - 6}</button>` : ''}</div>
       <div class="form-note">预览播放真实语音需要打开右下角声音开关；首次播放会被浏览器要求先点一下。</div>
     </div>`;
   }
@@ -1283,8 +1295,9 @@
     else if (act === 'episodes') MW.Dialogs.openEpisodes();
     else if (act === 'save') MW.saveProject();
     else if (act === 'export') MW.Dialogs.openExport();
-    else if (act === 'toggle-subtitles') { MW.S.view.subtitles = !MW.S.view.subtitles; MW.emit('view'); renderInspector(); }
-    else if (act === 'toggle-safe') { MW.S.view.safe = !MW.S.view.safe; MW.emit('view'); renderInspector(); }
+    else if (act === 'toggle-subtitles') { if (MW.toggleView) MW.toggleView('subtitles'); else { MW.S.view.subtitles = !MW.S.view.subtitles; MW.emit('view'); } renderInspector(); }
+    else if (act === 'toggle-safe') { if (MW.toggleView) MW.toggleView('safe'); else { MW.S.view.safe = !MW.S.view.safe; MW.emit('view'); } renderInspector(); }
+    else if (act === 'sfx-more') { MW.S.ui.libTab = 'audio'; $$('#libTabs button').forEach((x) => x.classList.toggle('active', x.dataset.tab === 'audio')); renderLibrary(); }
     else if (act === 'toggle-autosave') { const off = localStorage.getItem('mw.autosave') === 'off'; MW.pref('autosave', off ? 'on' : 'off'); renderInspector(); }
     else if (act === 'add-portrait') {
       const p = MW.parseLine(MW.getLine(line)); const sp = p.speakers && p.speakers[0];
@@ -1450,13 +1463,19 @@
     const line=Number(ta.dataset.line),raw=MW.getLine(line),parts=MW.dialogParts(raw);
     if(!parts)return;
     const next=parts.prefix+ta.value.replace(/\r?\n/g,'^')+parts.suffix;
+    const cc=$('#inspCharCount');if(cc)cc.textContent=ta.value.replace(/\r?\n/g,'^').length+' 字';
     if(next===raw)return;
     const arr=MW.lines();arr[line-1]=next;
     MW.S.doc.rgl=arr.join('\n');MW.S.ui.dirty=true;MW.scheduleCompile();
   }
   document.addEventListener('input',liveDialogue);
   document.addEventListener('compositionend',liveDialogue);
+  // 点击富文本格式按钮时不抢焦点，保留台词输入框选区与撤销基线
+  document.addEventListener('mousedown', (e) => {
+    if (e.target.closest?.('[data-rich]')) e.preventDefault();
+  });
   document.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     const ta = e.target.closest && e.target.closest('[data-role="dlgtext"]');
     if (!ta) return;
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -1492,9 +1511,21 @@
     if (!k) return;
     if (k === 'meta.name') { MW.mark('改工程名'); MW.S.doc.meta.name = v; MW.emit('meta'); MW.S.ui.dirty = true; }
     else if (k === 'meta.look') { MW.mark('换风格包'); MW.S.doc.meta.look = v; MW.S.ui.dirty = true; MW.compileNow(); }
-    else if (k === 'config.width') { MW.S.doc.config.width = Number(v) || 1920; MW.scheduleCompile(120); }
-    else if (k === 'config.height') { MW.S.doc.config.height = Number(v) || 1080; MW.scheduleCompile(120); }
-    else if (k === 'config.frameRate') { MW.S.doc.config.frameRate = Number(v) || 30; MW.compileNow(); }
+    else if (k === 'config.width') {
+      const n = Math.round(Number(v));
+      if (!Number.isFinite(n) || n < 2 || n % 2 !== 0) return MW.toast('画布宽度需为正偶数（如 1920）', 'warn', 2400);
+      MW.mark('改画布宽度'); MW.S.doc.config.width = n; MW.scheduleCompile(120);
+    }
+    else if (k === 'config.height') {
+      const n = Math.round(Number(v));
+      if (!Number.isFinite(n) || n < 2 || n % 2 !== 0) return MW.toast('画布高度需为正偶数（如 1080）', 'warn', 2400);
+      MW.mark('改画布高度'); MW.S.doc.config.height = n; MW.scheduleCompile(120);
+    }
+    else if (k === 'config.frameRate') {
+      const n = Math.round(Number(v));
+      if (!Number.isFinite(n) || n < 1 || n > 120) return MW.toast('帧率需在 1–120 之间', 'warn', 2400);
+      MW.mark('改帧率'); MW.S.doc.config.frameRate = n; MW.compileNow();
+    }
     const pn = $('#projectName'); if (pn) pn.textContent = MW.S.doc.meta.name;
     MW.S.ui.dirty = true;
   }

@@ -75,6 +75,20 @@
     }
   }
   let drag = null, rigView = null;
+  let viewPan = { x: 0, y: 0 }, panDrag = null, lastBlockedTipAt = 0;
+  function clampPan() {
+    if (!shell || !frameEl || (MW.S.view?.zoom || 1) <= 1.001) { viewPan.x = 0; viewPan.y = 0; return; }
+    const maxX = Math.max(0, (shell.offsetWidth - frameEl.clientWidth) / 2 + 64);
+    const maxY = Math.max(0, (shell.offsetHeight - frameEl.clientHeight) / 2 + 64);
+    viewPan.x = clamp(viewPan.x, -maxX, maxX);
+    viewPan.y = clamp(viewPan.y, -maxY, maxY);
+  }
+  function applyShellTransform() {
+    if (!shell) return;
+    clampPan();
+    if (viewPan.x === 0 && viewPan.y === 0) shell.style.transform = '';
+    else shell.style.transform = `translate(calc(-50% + ${Math.round(viewPan.x)}px), calc(-50% + ${Math.round(viewPan.y)}px))`;
+  }
   const wildcardCache = new Map(); // pattern -> { frames: string[], loading: Promise|null }
   const voiceEnvCache = new Map(); // "asset|fps|tick" -> { env: number[], loading: Promise|null }
 
@@ -191,6 +205,7 @@
     const fitted=MW.Coordinates.fit(Math.max(0,frameEl.clientWidth-pad*2),Math.max(0,frameEl.clientHeight-pad*2),W,H,MW.S.ui.cleanPreview?1:(MW.S.view.zoom??1));
     shell.style.width = fitted.width + 'px';
     shell.style.height = fitted.height + 'px';
+    applyShellTransform();
     const z = MW.$('#stageZoom'); if (z) z.textContent = Math.round((MW.S.view.zoom || 1) * 100) + '%';
     const fit = MW.$('#fitChip');
     if(fit){
@@ -204,6 +219,8 @@
   function resetPreview() {
     clearTimeout(retryTimer); clearTimeout(warmTimer);
     drag = rigView = lastSeg = null;
+    viewPan = { x: 0, y: 0 }; panDrag = null;
+    if (shell) shell.style.transform = '';
     for (const rec of videos.values()) { rec.el.pause(); rec.el.removeAttribute('src'); rec.el.load(); }
     videos.clear(); usedVideos.clear(); lastUsedVideos.clear();
     for (const rec of _customFonts.values()) if (rec.face) document.fonts.delete(rec.face);
@@ -394,6 +411,17 @@
         const iw = rec.img.naturalWidth || rec.img.width;
         const ih = rec.img.naturalHeight || rec.img.height;
         g.drawImage(rec.img, bx, by, iw * sc, ih * sc);
+      } else if (rec && rec.error && !proofing && !offline) {
+        const label = String(k).split(/[\\/]/).pop() || k;
+        g.save();
+        g.fillStyle = 'rgba(28, 16, 16, 0.85)';
+        g.fillRect(0, 0, W, H);
+        g.fillStyle = 'rgba(255, 196, 196, 0.92)';
+        g.font = '600 28px "PingFang SC",sans-serif';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(`背景缺失或损坏：${label}`, W / 2, H / 2);
+        g.restore();
       }
       // 素材尚未解码或缺失时不涂假底色，等 asset-loaded 触发重绘（透明/纯图与回声一致）。
       g.restore();
@@ -1027,11 +1055,17 @@
         } else {
           g.drawImage(rec.img, b.x, b.y, b.w, b.h);
         }
+      } else if (rec && rec.error && !proofing && !offline) {
+        const label = String(b.image).split(/[\\/]/).pop() || b.image;
+        g.fillStyle = 'rgba(32,14,14,.84)';
+        g.fillRect(b.x || 0, b.y || 0, b.w || W, b.h || 255);
+        g.fillStyle = 'rgba(255,196,196,.92)'; g.font = '600 20px "PingFang SC",sans-serif'; g.textAlign = 'center';
+        g.fillText(`对话框图片缺失或损坏：${label}`, (b.x || 0) + (b.w || W) / 2, (b.y || 0) + 46);
       } else {
         g.fillStyle = 'rgba(10,12,15,.72)';
         g.fillRect(b.x || 0, b.y || 0, b.w || W, b.h || 255);
         g.fillStyle = 'rgba(237,231,218,.3)'; g.font = '400 16px "PingFang SC",sans-serif'; g.textAlign = 'center';
-        g.fillText('正在读取对话框…', W / 2, (b.y || 0) + 40);
+        g.fillText('正在读取对话框…', (b.x || 0) + (b.w || W) / 2, (b.y || 0) + 40);
       }
     } else if (caption) {
       const grad = g.createLinearGradient(b.x, b.y, b.x, b.y + b.h);
@@ -3397,8 +3431,10 @@
       const P = pro();
       if (d.kind === 'blocked') {
         P?.clearDragVisuals();
-        if (d.moved) {
-          if (d.fixedPos) MW.toast('这句用了固定站位，请先在站位格再点一次取消，再拖动立绘', 'warn');
+        const now = Date.now();
+        if (d.moved || now - lastBlockedTipAt > 1600) {
+          lastBlockedTipAt = now;
+          if (d.fixedPos) MW.toast('这句用了固定站位，请先在站位格再点一次取消，再拖动立绘', 'warn', 2200);
           else MW.toast(d.locked ? '该图层已锁定，先在坐标卡片里点锁或按 L 解锁后再拖动' : '没有可移动的图层', 'warn', 2200);
         }
         return;
@@ -3427,14 +3463,55 @@
       }
     });
     shell.addEventListener('pointercancel', () => {
+      if (panDrag) { panDrag = null; shell.style.cursor = 'default'; return; }
       if (!drag) return;
       drag = null; shell.style.cursor = 'default';
       pro()?.clearDragVisuals(); dirty = true;
     });
+    // 中键拖动平移已放大的舞台画布
+    shell.addEventListener('pointerdown', (e) => {
+      if (e.button !== 1 || (MW.S.view?.zoom || 1) <= 1.001) return;
+      e.preventDefault(); e.stopPropagation();
+      panDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, origX: viewPan.x, origY: viewPan.y };
+      try { shell.setPointerCapture(e.pointerId); } catch (_) {}
+      shell.style.cursor = 'grabbing';
+    }, true);
+    shell.addEventListener('pointermove', (e) => {
+      if (!panDrag || e.pointerId !== panDrag.id) return;
+      e.preventDefault(); e.stopPropagation();
+      viewPan.x = panDrag.origX + (e.clientX - panDrag.startX);
+      viewPan.y = panDrag.origY + (e.clientY - panDrag.startY);
+      applyShellTransform();
+    }, true);
+    shell.addEventListener('pointerup', (e) => {
+      if (!panDrag || e.pointerId !== panDrag.id) return;
+      panDrag = null;
+      shell.style.cursor = 'default';
+      try { shell.releasePointerCapture(e.pointerId); } catch (_) {}
+    }, true);
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && drag) {
+        e.preventDefault(); e.stopPropagation();
+        drag = null; shell.style.cursor = 'default';
+        pro()?.clearDragVisuals(); invalidate();
+      }
+    }, true);
     shell.addEventListener('wheel', (e) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
-      setZoom((MW.S.view.zoom || 1) * (e.deltaY > 0 ? 0.92 : 1.08));
+      const prevZ = MW.S.view.zoom || 1;
+      const nextZ = clamp(prevZ * (e.deltaY > 0 ? 0.92 : 1.08), 0.5, 2.2);
+      if (nextZ > 1.001 && frameEl) {
+        const fr = frameEl.getBoundingClientRect();
+        const cx = e.clientX - (fr.left + fr.width / 2);
+        const cy = e.clientY - (fr.top + fr.height / 2);
+        const ratio = nextZ / prevZ;
+        viewPan.x = cx - (cx - viewPan.x) * ratio;
+        viewPan.y = cy - (cy - viewPan.y) * ratio;
+      } else {
+        viewPan.x = 0; viewPan.y = 0;
+      }
+      setZoom(nextZ);
     }, { passive: false });
   }
 
@@ -4211,7 +4288,10 @@
           }
         });
         document.addEventListener('keydown', (ev) => {
-          if (ev.key === 'Escape' && !box.hidden) MW.Stage.hideLinePreview();
+          if (ev.key === 'Escape' && !box.hidden) {
+            ev.preventDefault(); ev.stopPropagation();
+            MW.Stage.hideLinePreview();
+          }
         }, true);
       }
       if (box._previewState?.voice) MW.Stage.hidePreviewVoice();

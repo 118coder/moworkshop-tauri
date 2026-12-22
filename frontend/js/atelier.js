@@ -107,7 +107,14 @@
     return `<details class="sw-matrix"><summary>这次带走什么？${d&&!c.linkedLine?'　·　独立草稿还未应用':''}</summary><table><thead><tr><th>保存内容</th><th>模板</th><th>剧本</th><th>工程包</th></tr></thead><tbody>${rows.map(([name,...cols],i)=>`<tr><th>${name}</th>${cols.map((x,j)=>`<td><button data-take="${i===1?'template':i===0&&isDraft()?'apply':i===0&&j===0?'template':i===4&&j===1?'rgl':'pack'}">${x}</button></td>`).join('')}</tr>`).join('')}</tbody></table><p>点表格选择合适的保存方式。候场内容请另存模板，导出前先应用要分享的演出。</p></details>`;
   }
   function bindMatrix(box){box.querySelectorAll('[data-take]').forEach(b=>b.onclick=async()=>{
-    const what=b.dataset.take;if(['rgl','pack'].includes(what))return box.querySelector(`[data-fmt="${what}"]`).click();D.close();
+    const what=b.dataset.take;
+    if(['rgl','pack'].includes(what)){
+      const targetFmt=what==='rgl'?'rgpj':what;
+      const btn=box.querySelector(`[data-fmt="${targetFmt}"]`)||box.querySelector(`[data-fmt="${what}"]`);
+      if(btn)return btn.click();
+      return;
+    }
+    D.close();
     if(!MW.Composer.active){await MW.setMode('stage');await MW.Composer.enter();}
     const t=$(`[data-cm="${what==='template'?'save':'apply'}"]`);t?.scrollIntoView({block:'nearest'});t?.focus();MW.toast(what==='template'?'确认名称后点「保存模板」':'核对落点后点「应用到剧本」');
   });}
