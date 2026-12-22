@@ -242,6 +242,7 @@ def test_superkey_ui_roundtrip(page):
         page.wait_for_function("()=>/edge=-24/.test(MW.getLine(1))", timeout=8000)
         ev("""()=>{const e=document.querySelector('#inspBody [data-video-field="feather"]');e.value='28';e.dispatchEvent(new Event('change',{bubbles:true}));}""")
         page.wait_for_function("()=>/feather=28/.test(MW.getLine(1))", timeout=8000)
+        idle(page)
         ev("()=>MW.Dialogs.openSuperKey(1)")
         page.wait_for_selector('#skEdge')
         vals2 = ev("()=>({edge:document.querySelector('#skEdge')?.value,feather:document.querySelector('#skFeather')?.value})")
@@ -250,6 +251,7 @@ def test_superkey_ui_roundtrip(page):
           set('#skEdge','-35');set('#skFeather','45');}""")
         page.locator('#skApply').click()
         page.wait_for_function("()=>/edge=-35/.test(MW.getLine(1)) && /feather=45/.test(MW.getLine(1))", timeout=8000)
+        idle(page)
         line = ev("()=>MW.getLine(1)")
         assert 'key=green' in line and 'edge=-35' in line and 'feather=45' in line, line
 
