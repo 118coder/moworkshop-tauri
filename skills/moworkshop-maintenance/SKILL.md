@@ -5,15 +5,15 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
 
 # 摸工坊（MoWorkshop）长期维护手册
 
-> 基线：2026-12-24（第四十四轮 · 前端与内核模块化重构），先看 `交接文档/交接文档-20261224-第四十四轮-前端与内核模块化重构.md`（本轮交接待补，见 `references/handoff-index.md` 占位）与上一轮 `交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md`。
-> 云端基线（第四十四轮）：分支 `codex/daybreak-20261223-201038-d9d9623`，提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`，run `51427436341`，**12/12 作业通过**。上一份云端基线是第四十三轮 `云端交付/MoWorkshop-Windows-b96babf7878687d5bcef8c8e01990c1590705c0f.zip`（run `51395399639` 12/12，PR #31 之后）。本机 `git HEAD` 仍停在旧提交 `a3357f5`，以工作树为准。交接文档按既定规则不入库，远端克隆里没有 `交接文档/`，上一行路径只在本机工作树有效。
+> 基线：2026-12-24（第四十五轮 · UI/交互重构增量，以工作树为准；第45轮独立交接文档尚未落盘）。上一完整基线是第四十四轮 · 前端与内核模块化重构，先看 `交接文档/交接文档-20261224-第四十四轮-前端与内核模块化重构.md`（交接待补，见 `references/handoff-index.md` 占位）与第四十三轮 `交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md`。
+> 云端基线（第四十四轮）：分支 `codex/daybreak-20261223-201038-d9d9623`，提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`，run `51427436341`，**12/12 作业通过**；第四十五轮为工作树增量，尚未产生新云端基线。上一份云端基线是第四十三轮 `云端交付/MoWorkshop-Windows-b96babf7878687d5bcef8c8e01990c1590705c0f.zip`（run `51395399639` 12/12，PR #31 之后）。本机 `git HEAD` 仍停在旧提交 `a3357f5`，以工作树为准。交接文档按既定规则不入库，远端克隆里没有 `交接文档/`，上一行路径只在本机工作树有效。
 > 仓库内 `skills/moworkshop-maintenance/` 是维护源；不是执行授权。未明确要求时，不调用技能、不同步或覆盖用户目录里的安装副本。
 > 口径：工作树代码与本次实测 > 同版本交接 > 历史文档。分别记录源码、离线体验版、全量通过的桌面版，三者不能互相代替。
 
 ## 0. 开始前先确认三件事
 
 1. **工作树就是最新代码，不要拿本地 `git HEAD` 判断现状。** 当前分支 `tauri2` 的本地 HEAD 可能落后远端；12-17/18 的多数改动仍在工作树中（`git status` 约 200+ 项，大量 `docs/`、`domain/`、`features/`、`infra/`、`rules-wasm/` 等未跟踪）。**禁止** `git reset --hard`、`git clean -fd`、`git checkout -- .`、`git add -A` 或整目录覆盖。
-2. **先看清版本和联网许可。** 最近完整云端基线：第四十四轮（2026-12-24，前端 7 个控制器与内核 9 个门面 + 服务端 `lib.rs` 模块化拆分；分支 `codex/daybreak-20261223-201038-d9d9623`、提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`、run `51427436341` 12/12 作业通过）；上一份可回退基线是第四十三轮 `云端交付/MoWorkshop-Windows-b96babf7878687d5bcef8c8e01990c1590705c0f.zip`（run `51395399639` 12/12，含气泡/文字坐标与字体度量统一、DynamicBubble 与右键预览）。本机 `bin/摸工坊-导出命名与滚动修复-20261223/` 是可运行旧目录；`bin/离线体验/` 只叠加部分界面文件，不能验证工作树新行为。用户不要求联网时按离线处理，禁止云端轮询、拉取、上传和下载；后续获准后再走独立分支/API，由云端做全量回归。本机只做隔离、针对性检查，不跑整套。
+2. **先看清版本和联网许可。** 最近完整云端基线仍是第四十四轮（2026-12-24，前端 7 个控制器与内核 9 个门面 + 服务端 `lib.rs` 模块化拆分；分支 `codex/daybreak-20261223-201038-d9d9623`、提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`、run `51427436341` 12/12 作业通过）；第四十五轮 UI/交互重构仅在工作树增量中（新测试 `tools/test_round45_ui_ae.py` 已登记云端 `editor` 组，未执行新云端构建）；上一份可回退基线是第四十三轮 `云端交付/MoWorkshop-Windows-b96babf7878687d5bcef8c8e01990c1590705c0f.zip`（run `51395399639` 12/12，含气泡/文字坐标与字体度量统一、DynamicBubble 与右键预览）。本机 `bin/摸工坊-导出命名与滚动修复-20261223/` 是可运行旧目录；`bin/离线体验/` 只叠加部分界面文件，不能验证工作树新行为。用户不要求联网时按离线处理，禁止云端轮询、拉取、上传和下载；后续获准后再走独立分支/API，由云端做全量回归。本机只做隔离、针对性检查，不跑整套。
 3. **只做只读/隔离测试。** 用户真实工程（如 `D:\跑团\...`）、`内部测试/`、`UI参考用-禁止删除/`、`回声工坊源码参考/`、`对话演出插件参考/`、`皮肤归档/`、根目录 `references/` 均不得写入或上传（`skills/**/references/` 是技能正文，要入库）。测试使用临时工程/临时服务；`.rgpj` 写回只允许显式接口且先备份。
 
 ---
@@ -30,11 +30,12 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
 | 本地服务 | `crates/server` | 纯标准库 HTTP、路由组 `infra/http/*`、MCP/JSON-RPC、离线出片、配音、素材找回/打包、xlsx、原生对话框 |
 | 入口 | `crates/cli`（`moworkshop.exe`）、`crates/desktop`（旧入口 `moworkshop-desktop.exe`）、`src-tauri`（`摸工坊.exe`，Tauri 2 独立 workspace） | 桌面宿主进程内起服务，首选 `127.0.0.1:18786`，冲突随机端口；WebView2 无边框单实例 |
 | 浏览器共享规则 | `crates/rules-wasm` → `frontend/assets/moworkshop-rules.wasm` | `kernel::rules` 编成 WASM，与原生 `/api/rules` 共用 revision；`frontend/js/kernel-rules.js` 适配 |
-| 前端 | `frontend/index.html`、`frontend/movie.html`、`frontend/js`（165 个 .js，含 vendor 7 个）、`frontend/css`（58 个 CSS）、`frontend/skins` | **无打包器、无 TypeScript、无框架**；经典 `<script>` 顺序加载，`window.MW` 命名空间协作；控制器（`stage/echo-normal/timeline/dialogs/rgl-editor/avg-studio/perf-stage`）保留状态/编排/公开 API，功能拆在 `features/<area>/`（IIFE + `'use strict'` + `MW.Features.<Area>.createX(ctx)` 工厂）；`core.js` 维护 `MW.S` 与文档事务 |
+| 前端 | `frontend/index.html`、`frontend/movie.html`、`frontend/js`（168 个 .js，含 vendor 7 个）、`frontend/css`（58 个 CSS）、`frontend/skins` | **无打包器、无 TypeScript、无框架**；经典 `<script>` 顺序加载，`window.MW` 命名空间协作；控制器（`stage/echo-normal/timeline/dialogs/rgl-editor/avg-studio/perf-stage`）保留状态/编排/公开 API，功能拆在 `features/<area>/`（IIFE + `'use strict'` + `MW.Features.<Area>.createX(ctx)` 工厂）；第45轮新增 `features/library/material-panels.js`、`features/composer/timeline-props.js`、`features/stage/scene-prop-tracks.js`；`core.js` 维护 `MW.S` 与文档事务 |
 | 皮肤 | `frontend/skins/{echo,macos,studio}` | 默认 `echo`；CSS 单一层序 `avgFallback, tokens, structure, components, skin`（`frontend/css/core/reset.css`） |
 | 工具/测试 | `tools/*.py`、`tools/*.mjs`、`tools/ui_skin/`、`tools/parity/`、`tests/frontend/test_frontend_domain.mjs` | 门禁、无头/浏览器回归、parity、云端发布；不进入应用运行时 |
 
-**既有能力基线（2026-12-18；12-19/12-24 增量见 §3.9、§5.5、§5.7）：**
+**既有能力基线（2026-12-18；12-19/12-24 增量见 §3.9、§5.5、§5.7、§5.8）：**
+- **第45轮（2026-12-24）UI/交互增量（工作树）**：素材库 `material-panels.js` 重构（页签顺序 当前图层使用预览/角色立绘/场景/音频素材/视频/特效箱子；角色总立绘折叠树+头像网格；音频直出背景音乐/音效；特效箱子含风格/气泡/镜头与天气/常驻演出特效；素材库内快速插入与对话框设计入口已移除）；演出台预览区移除 HUD/提示/角标/颗粒 DOM；容器时间轴 `timeline-props.js` AE 逐属性展开行 + 小时钟关键帧写入 `layer.extra.animTracks`（无该字段时兼容旧 `keys`）；调整图层 `type=效果,fx=adjust.layer,target=0`（hue/saturation/exposure/contrast/blur/glow，作用于下方全部图层）；容器设置内置模板条 `rackTplOpen`；回归 `tools/test_round45_ui_ae.py`（云端 `editor` 组）。详见 §5.8。
 - **第44轮（2026-12-24）模块化重构**：前端 7 个控制器拆分（`stage.js` 5049→2558 + `features/stage/` 17 个新模块；`echo-normal.js` 5476→2824 + `features/echo-normal/` 6；`timeline.js` 3623→1908 + `features/timeline/` 13；`dialogs.js` 2845→1412 + `features/dialogs/` 8；`rgl-editor.js` 1789→954 + `features/editor/` 3；`avg-studio.js` 1771→1054 + `features/avg-studio/` 13；`perf-stage.js` 1500→897 + `features/perf/` 7）。Rust `export/interactive/timeline/rgpj/boardcast/echo_log/syntax/snippets/importer.rs` 与 `features/perf/{catalog_build,show,apply}.rs` 改为 `#[path="features/..."] mod` 子模块 + 薄门面 `pub use`；`server/lib.rs` 拆出 `project_store/project_open/asset_serve/http_transport/perf_support/video_list/assistant_ops.rs`。详见 §3.10 与 `references/architecture-and-files.md`。
 - 四模式：**普通 / 专业 / AVG / 演出台**（2026-12-12 已删除简易模式）；首页/最近项目、可停靠/自由工作区、视频库、专业画布编辑（坐标/构图只读检查/吸附/多选/锁定/副屏）、全程 GPU 合成模式。
 - 最大同屏角色 **10**（`Am1…Am10`，第 11 个报 `E_CHAR_MAX`）；常驻立绘 **8**（`AmS1…AmS8`，第 9 个报 `E_AMS_MAX`）；常驻气泡 **8**（`BbS1…BbS8`，第 9 个报 `E_BBS_MAX`）。原版回声上限 3 已按需求扩展为 10，且不会把第 4–10 人偷换成常驻立绘。
@@ -70,7 +71,8 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
 | 改剧本正文、补全、工具栏、查找 | 本轮交接 §1，`docs/modules/frontend-echo-normal.md`、`refactor-module-map.md` | `frontend/js/{rgl-editor,command-zh,echo-normal}.js`、`features/editor/{rgl-highlight,rgl-context,rgl-completion,sound-chips}.js`、`frontend/index.html`、两层 `rgl-editor.css` | `tools/test_editor_fixes.py` 的 `test_script_interactions`、`tools/test_command_zh.mjs`、`contract_review.py`、三皮肤与紧凑窗口 |
 | 改转场、音视频裁切/循环、音量 | 本轮交接 §2 | `formulas.rs`、`motion.rs`、`rules.rs`、`rules-wasm`、`kernel-rules.js`、`domain/stage-math.js`、`stage.js`、`movie.js` | 同源 WASM、`test_kernel_rules.mjs`、`tests/frontend/test_frontend_domain.mjs`、实际 `test_movie.py` |
 | 改普通模式/媒体库/角色表 | `docs/modules/frontend-echo-normal.md`、`refactor-module-map.md` | `frontend/js/echo-normal.js`、`features/echo-normal/{ipw-geometry,media-ops,char-ops,char-page,dialogs-io,episodes,media-tools,props-form,video-page}.js`、`domain/media-codec.js` | `ui_test.py`、`test_echo_layer_order.py`、`test_editor_enhancements.py`、`test_richtext_rules_ui.py`、`test_movie.py` |
-| 改舞台/专业画布/演出模板/演出台 | `docs/modules/frontend-stage.md`、`refactor-module-map.md`、12-18 专业画布/自由工作区/GPU 交接 | `frontend/js/{stage,stage-pro,scene-engine,composer,containers,motion-tools,workbench}.js`、`features/stage/*`（21 文件）、`features/perf/*`、`perf-stage.js` | `test_stage_coordinates.py`、`test_stage_editing.py`、`test_free_workspace.py`、`test_scene_ui.py`、`test_drag_gpu.py`、`test_workspace_views.py` |
+| 改舞台/专业画布/演出模板/演出台 | `docs/modules/frontend-stage.md`、`refactor-module-map.md`、12-18 专业画布/自由工作区/GPU 交接 | `frontend/js/{stage,stage-pro,scene-engine,composer,containers,motion-tools,workbench}.js`、`features/stage/*`（22 文件）、`features/composer/timeline-props.js`、`features/library/material-panels.js`、`features/perf/*`、`perf-stage.js` | `test_stage_coordinates.py`、`test_stage_editing.py`、`test_free_workspace.py`、`test_scene_ui.py`、`test_drag_gpu.py`、`test_workspace_views.py` |
+| 改素材库页签/演出台预览精简/容器时间轴逐属性关键帧/调整图层/内置模板条 | `references/domain-rules-and-invariants.md` 第45轮、`architecture-and-files.md` §4 | `features/library/material-panels.js`、`features/composer/timeline-props.js`、`features/stage/scene-prop-tracks.js`、`panels.js`、`composer.js`、`containers.js`、`scene-engine.js`、`motion-tools.js` | `tools/test_round45_ui_ae.py`、`contract_review.py`、`test_scene_ui.py`、`test_stage_coordinates.py` |
 | 改导出 / `.rgpj` / 离线出片 | `docs/modules/export-echo.md`、`server-infra.md`、`docs/API.md` | `crates/kernel/src/{export,rgpj}.rs`（薄门面）+ `features/export/*`（10）+ `features/rgpj/*`（8）、`crates/server/src/{movie,lib,project_store,project_open,mcp}.rs`、`frontend/js/{movie,dialogs}.js`、`features/dialogs/*`、`frontend/movie.html` | `cargo test --workspace --lib`（kernel 214 / server 40）、`test_headless.py`、`test_movie.py`、`test_rgpj_copy.py`、`script_roundtrip.py`、`test_command_zh.mjs` |
 | 改服务端/API/MCP/配音/素材找回/打包 | `docs/modules/server-infra.md`、`docs/API.md`、`refactor-module-map.md` | `crates/server/src/*`（`lib.rs` 1046 行 + `project_store/project_open/asset_serve/http_transport/perf_support/video_list/assistant_ops.rs`）、`infra/http/routes_*.rs`、`frontend/js/{dialogs,panels}.js`（历史 `dubbing.js` 已移除） | `cargo test -p moworkshop-server --lib`（40）、`test_headless.py`、`test_relink.py`、`test_smart.py`、`test_dubbing.py`、`test_rgpj_copy.py` |
 | 改 UI 样式/皮肤/无障碍 | `tools/ui_skin/REGION_GUIDE.md`、`换肤手册.md`、`docs/architecture.md` §2.3 | `frontend/css/core/layout/*`、`components/*`、`frontend/skins/*`、`frontend/js/{skin,gpu-mode}.js` | `skin_registry.py --check`、`skin_lint.py --strict --warn-as-error`、`ui_audit.py --live`、`ui_a11y.py`、`ui_test.py` |
@@ -95,7 +97,7 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
    - 剧本是唯一事实来源：`ProjectDoc.rgl` 原文与 `media`/`chars`/`overrides`/`portraits` 表分层保存；任何界面修改必须走 `core.js` 文档事务（`MW.mark`/`mutateScript`/`insertLine`/`replaceLine`/`compileNow`），不要直接改 `MW.S.doc` 绕过撤销/自动保存。
    - 预览 = 导出：时间轴只在 Rust `timeline::compile` 编译一次，前端预览、时间轴、AVG、演出台、缩略图、离线出片都消费同一 `Timeline`/`Segment`；不得在前端/导出器另写一套计时或效果逻辑。
    - 跨端共享规则只在一处定义：Rust `rules.rs`（原生 `/api/rules` 与 WASM 同源）和 `domain/layers.rs`（zorder/槽位）。前端 `echo-order.js`、`kernel-rules.js`、`frame-layout.js`、`scene-engine.js` 只消费/适配，不复制规则。
-   - `tools/contract_review.py`（当前 **148 项断言**）是静态语义门禁，靠精确源码字符串/结构匹配防止前端各自解释；它通过 `_BUNDLES` 把控制器与其 `features/<area>/` 全部源码合并读取（`stage/echo-normal/timeline/dialogs/rgl-editor/avg-studio/perf-stage`、`export/interactive/timeline/rgpj/boardcast/echo_log/syntax/snippets/importer.rs`、`features/perf/{catalog_build,show,apply}.rs`、`server/lib.rs`→`crates/server/src`），所以**拆分模块不需要改断言目标，但新增/移动文件后要确认 `_BUNDLES` 覆盖、不要删掉断言依赖的字符串**；改动共享真值或前端消费点时同步维护断言，并同时跑真实浏览器回归（静态断言不能替代浏览器验证）。
+   - `tools/contract_review.py`（当前 **148 项断言**）是静态语义门禁，靠精确源码字符串/结构匹配防止前端各自解释；它通过 `_BUNDLES` 把控制器与其 `features/<area>/` 全部源码合并读取（`stage/echo-normal/timeline/dialogs/rgl-editor/avg-studio/perf-stage`，以及第45轮新增的 `panels.js`→`features/library`、`composer.js`→`features/composer`；`export/interactive/timeline/rgpj/boardcast/echo_log/syntax/snippets/importer.rs`、`features/perf/{catalog_build,show,apply}.rs`、`server/lib.rs`→`crates/server/src`），所以**拆分模块不需要改断言目标，但新增/移动文件后要确认 `_BUNDLES` 覆盖、不要删掉断言依赖的字符串**；改动共享真值或前端消费点时同步维护断言，并同时跑真实浏览器回归（静态断言不能替代浏览器验证）。
 
 2. **共享规则改动必须重建 WASM。**
    - **这几个文件保持单文件、不拆子模块**：`rules.rs`、`richtext.rs`、`layout.rs`、`model.rs`、`media.rs`、`motion.rs`、`formulas.rs`。`rules::revision()` 直接对这些文件做哈希，拆分/移动代码会改变 revision 但可能漏算新文件，导致原生与 WASM 版本错配；需要扩展逻辑时只在这几个文件内改，或把纯辅助放到真正被引用且纳入 revision 计算的地方，不要在 `features/` 复制一份。
@@ -175,7 +177,7 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
 cd "E:/网页小工具/摸工坊"
 
 # 快速：皮肤登记 + CSS 契约 + 148 项语义契约 + 发布目录回归 + 模板/翻转/坐标/共享规则 +
-#      19 项前端纯领域 + 165 个 JS 递归语法（不含 Rust）
+#      19 项前端纯领域 + 168 个 JS 递归语法（不含 Rust）
 py -3 -B tools/check.py --no-clippy --no-tests
 
 # 默认门禁：上面全部 + cargo clippy --workspace --all-targets -- -D warnings
@@ -383,10 +385,10 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 - 交互/自由工作区：`workbench.js` 面板分栏/浮动/标签重排/布局存档（`layout.v2.*`），三视图（剧本对照/时间轴模式/完全预览）；原稿手动换行优先，图片/透明/常驻气泡和常驻立绘不自动避让；`CanvasFit.contain`/`heightAnchor` 实现“适配画布大小”。
 - GPU：默认开启，首帧前内联脚本置 `html[data-gpu="1"]`；`mw.gpuMode` localStorage ↔ 偏好 `gpuMode`/`System.gpu_mode`；`gpu-mode.css` 提升合成层；WebGL `high-performance`；关闭只影响排障，不改数据/坐标/导出。
 
-### 5.4 模块化架构分层（2026-12-18 起，2026-12-24 第44轮扩展）
+### 5.4 模块化架构分层（2026-12-18 起，2026-12-24 第44/45轮扩展）
 
 - Rust：入口/控制器（`server` main/lib + `infra/http/*` 路由组 + `project_store/project_open/asset_serve/http_transport/perf_support/video_list/assistant_ops`、`cli`、`desktop`、`src-tauri`）→ 功能/门面（`kernel::{timeline,layout,perf,export,rgpj,importer,interactive,snippets,boardcast,echo_log,syntax,smart}` 及 `features/{timeline,perf,export,interactive,rgpj,boardcast,echo_log,syntax,snippets,importer}/*`；`server::{movie,dubbing,relink,package,workshop,characters,xlsx,smart,emproject_v3,preview,explorer,...}`）→ 领域（`domain/layers.rs`、`model/syntax/media/project/echo_log/formulas/richtext/rules/layout/motion`）→ 共享/门面（`error.rs`、`lib.rs`）。基础设施适配（`server/infra`、音频/语音/出片/打包/对话框、`rules-wasm`、`updater`）只被上层依赖。`rules.rs/richtext.rs/layout.rs/model.rs/media.rs/motion.rs/formulas.rs` 不拆（保 revision）。
-- 前端：入口/控制器（`index.html`/`movie.html`/`main.js`/`core.js`/`stage.js`/`echo-normal.js`/`timeline.js`/`dialogs.js`/`rgl-editor.js`/`avg-studio.js`/`perf-stage.js` 等）→ 功能（`features/stage/*` 21 文件、`features/echo-normal/*` 9、`features/timeline/*` 17、`features/dialogs/*` 8、`features/editor/*` 4、`features/avg-studio/*` 13、`features/perf/*` 9、`features/library/*` 1 及各模式模块）→ 领域（`domain/{media-codec,stage-math,canvas-fit,font-metrics,echo-text,command-languages,sound-magic,sound-syntax,show-syntax}`、`echo-order.js`、`frame-layout.js`、`scene-engine.js`、`command-zh.js`、`film-color.js`、`optics.js`、`cine.js`、`voices.js`）→ 基础设施（`infra/http.js`、`kernel-rules.js`、`native-chrome.js`、`preferences.js`、`skin.js`、`updater.js`、`gpu-mode.js`、`lens-pixels.js`、`movie.js`）→ 共享（`shared/utils.js` + core 的 `MW.$`/`esc`/事件/`MW.S`/`MW.api`）。依赖方向：入口 → 功能 → 领域；功能间通过 `MW.*` 公开对象/事件协作，feature 模块由控制器注入 `ctx`，不反向读控制器闭包。
+- 前端：入口/控制器（`index.html`/`movie.html`/`main.js`/`core.js`/`stage.js`/`echo-normal.js`/`timeline.js`/`dialogs.js`/`rgl-editor.js`/`avg-studio.js`/`perf-stage.js` 等）→ 功能（`features/stage/*` 22 文件、`features/echo-normal/*` 9、`features/timeline/*` 17、`features/dialogs/*` 8、`features/editor/*` 4、`features/avg-studio/*` 13、`features/perf/*` 9、`features/library/*` 2、`features/composer/*` 1 及各模式模块）→ 领域（`domain/{media-codec,stage-math,canvas-fit,font-metrics,echo-text,command-languages,sound-magic,sound-syntax,show-syntax}`、`echo-order.js`、`frame-layout.js`、`scene-engine.js`、`command-zh.js`、`film-color.js`、`optics.js`、`cine.js`、`voices.js`）→ 基础设施（`infra/http.js`、`kernel-rules.js`、`native-chrome.js`、`preferences.js`、`skin.js`、`updater.js`、`gpu-mode.js`、`lens-pixels.js`、`movie.js`）→ 共享（`shared/utils.js` + core 的 `MW.$`/`esc`/事件/`MW.S`/`MW.api`）。依赖方向：入口 → 功能 → 领域；功能间通过 `MW.*` 公开对象/事件协作，feature 模块由控制器注入 `ctx`，不反向读控制器闭包。
 - 已知允许例外：`render.rs` 查 ffmpeg/构造命令；`smart.rs` 依赖 project/rgpj；`core.js` 同时是共享层与文档控制器；`stage.js`/`composer.js`/`echo-normal.js` 调用其他公开功能对象；`echo-order.js` 与 `domain/layers.rs` 两套实现由契约/回归约束。详见 [docs/architecture.md](../../docs/architecture.md) §7 与 `docs/modules/refactor-module-map.md`。
 
 ### 5.5 2026-12-19 验收分层
@@ -416,6 +418,15 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 | 静态门禁 | JS 语法 **165** 脚本；契约 **148**；前端纯领域 **19** passes；皮肤/CSS 同前 |
 | Rust 测试 | kernel **214** + `snippets_context` **7** + server **40**；clippy `-D warnings` clean |
 | 云端 | run `51427436341`，分支 `codex/daybreak-20261223-201038-d9d9623`，提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`，**12/12 作业通过**；上一轮为 `b96babf7…` / run `51395399639` |
+
+### 5.8 2026-12-24 第45轮 UI/交互增量（工作树，未出新云端基线）
+
+- **素材库精简（`features/library/material-panels.js`，由 `panels.js` 注入 ctx 调用 `createMaterialPanels`）**：页签顺序固定为 当前图层使用预览(`layers`) → 角色立绘(`cast`) → 场景(`scene`) → 音频素材(`audio`) → 视频(`video`) → 特效箱子(`style`)；角色总立绘为折叠树（`.cast-tree` + `.cast-toggle`）+ 展开后的头像网格（`.cast-vars`）；音频直出「背景音乐 / 音效」两组（无 `audio-root` 二级标题）；特效箱子含风格、气泡样式、镜头与天气、常驻演出特效；素材库内原「快速插入」「对话框设计」入口已移除（检查器 `#inspBody` 的对话框设计按钮未受影响）。
+- **演出台预览精简**：预览区不再渲染 `.stage-hud`、`#stageHint`、`.stage-grain`、`.stage-corner`（旧 CSS 选择器仍在 `stage.css`，不代表有 DOM）。
+- **容器时间轴 AE 化**：图层行 `.cm-expand` 展开出 `.cm-prop-row`（变换 位置X/位置Y/缩放%/旋转°/不透明度% + 数值参数/已挂载效果/调整图层参数）；`.cm-stopwatch` 开关逐属性轨道；轨道存 `layer.extra.animTracks`（`x/y/s/r/o`、`params[key]`，键 `{t,v,e,kid}`），不写该字段时完全沿用旧 `layer.keys` 行为；`encode/decode` 往返保留旧 `keys` 与 `animTracks`；点轨道关键帧点跳帧；`PropTracks` 存在任意轨道时关闭批量采样快路径；开小时钟从旧联合关键帧/当前值播种，关小时钟删除独立轨道并把当前值冻结回 `keys`/`p`；单轨上限 4096 键。
+- **调整图层**：`type='效果'`、`fx='adjust.layer'`、`target=0`；`scene-engine.js::effect()` 对绘制顺序中位于其下方的已合成画面统一应用 `hue`(色相° -180..180)、`saturation`(饱和度% 0..400)、`exposure`(曝光EV -4..4)、`contrast`(对比度% 0..300)、`blur`(模糊px 0..80)、`glow`(发光px 0..100)，不改工程镜头/滤镜/常驻状态；检查器与时间轴共用 `SceneEngine.adjustFields`。
+- **容器设置内置模板条**：`#cmRack` 顶部 `.cr-template-card` 来自 `templatesHTML()` 的 `templates()` 中 `builtIn` 项（最多 12 张），按钮 `data-cm="rackTplOpen:<id>"` 经 `useTemplate` 载入当前草稿（`composer.js::replace` 记录撤销）。
+- **回归与计数**：`tools/test_round45_ui_ae.py` 已登记 `tools/cloud_branch.py` `FILES` 与 `tools/cloud_regression.py` 的 `editor` 组；JS 文件 **168**（+3 feature 模块）；CSS 58 未变。
 
 ---
 
@@ -448,6 +459,11 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 | 云端构建/回归缺新拆模块或新测试 | `cloud_branch.py` 只自动收 `crates/*/src/**`、`frontend/{js,css,skins}/**`，新测试/夹具/二进制仍需显式进 `FILES`/`BINARY`；新测试没进 `cloud_regression.py` 分组或 workflow | `py -3 -B tools/cloud_branch.py --list` 核对；新测试加入 `FILES`，二进制加 `BINARY`，测试组加入 `cloud_regression.py` 与需要时 `codex-windows.yml`；别把私人目录带入 |
 | Rust 拆门面后 clippy/编译报私有项不可见或未使用导入 | 子模块需要的辅助仍是私有 `fn`/常量；`pub use` 漏导出导致旧路径断裂；`super::*` 与门面 `use` 冲突 | 把共享辅助改 `pub(crate)`/`pub(super)` 并在门面 `pub use` 旧公共名；子模块 `use super::*` 或显式 `use super::xxx`；跑 `cargo clippy --workspace --all-targets -- -D warnings` + `cargo test --workspace --lib` |
 | 拆了 `rules/richtext/layout/model/media/motion/formulas.rs` 后 WASM revision 对不上/启动拒绝对 | 这 7 个文件直接参与 `rules::revision()` 哈希，拆分或移动代码会导致 revision 变化或漏算新文件 | **不要拆这 7 个文件**；必须在原文件改；改完 `py -3 -B tools/build_rules.py` → `node tools/test_kernel_rules.mjs`，并用同源重建的 server/桌面 |
+| 素材库页签/入口对不上：找不到“快速插入”“对话框设计”，或音频页出现重复二级标题 | 第45轮已精简素材库；`material-panels.js` 按页签渲染 `cast/scene/audio/style/layers`，`panels.js` 负责注入 ctx；测试断言页签顺序、角色折叠树、音频直出 bgm/sfx、特效箱子含 `style-quick`/`style-perf` | 确认 `index.html` 中 `features/library/material-panels.js` 在 `panels.js` 前；`_BUNDLES` 含 `panels.js`→`features/library`；核对 `panels.js::materialPanels`；跑 `py -3 -B tools/test_round45_ui_ae.py` |
+| 容器时间轴展开没有属性行、小时钟不写轨道，或旧模板关键帧动画丢失 | `features/composer/timeline-props.js` 未在 `composer.js` 前加载；或 `features/stage/scene-prop-tracks.js` 未在 `scene-engine.js` 前加载/`movie.html` 漏载；轨道数据在 `layer.extra.animTracks`，没有该字段时应回退旧 `keys`；`encode/decode` 不得丢旧 `keys` | 查 `index.html`/`movie.html` 脚本顺序与 `_BUNDLES`（`composer.js`→`features/composer`）；确认 `PropTracks.hasAny/apply` 与 `timeline-props.propsFor/seed/freeze`；跑 `test_round45_ui_ae.py`、`test_scene_ui.py`、`test_scene_roundtrip.mjs` |
+| 调整图层不生效、影响错层，或导出后效果不一致 | `adjust.layer` 必须在 `scene-engine.js::effect()` 里按绘制位置作用于下方已合成画面；参数默认 0/100/0/100/0/0，`target=0`；若图层顺序不对会看起来无效 | 核对 `type='效果',fx='adjust.layer',target=0` 与 `p` 六参数、图层顺序；跑 `test_round45_ui_ae.py`；导出与预览共用 `scene-engine.js`，检查 `movie.html` 是否加载 `scene-prop-tracks.js` |
+| 容器设置没有内置模板卡片 / 点击不载入模板 | `rackTplOpen` 卡片只渲染 `templates()` 中 `builtIn` 项（最多 12，测试要求至少 8）；`useTemplate` 由 `composer.js` 注入；catalog 未加载或没有内置模板时为空 | 看 `#cmRack .cr-template-card`/`data-cm="rackTplOpen:*"`、`containers.js::templatesHTML`、`composer.js` 的 `useTemplate`；跑 `test_round45_ui_ae.py` |
+| 演出台仍看到 HUD/操作提示/角标/颗粒 | 测试指向了旧前端/旧服务或浏览器缓存；工作树 `frontend/index.html` 已不再包含 `.stage-hud/#stageHint/.stage-grain/.stage-corner`（CSS 旧选择器残留不算 DOM） | 设置 `MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向当前工作树或新成品；强刷缓存；跑 `test_round45_ui_ae.py` |
 
 更完整的故障树（含历史真实事故、命令与证据路径）见 [references/troubleshooting.md](references/troubleshooting.md)。
 
@@ -457,8 +473,8 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 
 | 文件 | 什么时候读 |
 |---|---|
-| [references/architecture-and-files.md](references/architecture-and-files.md) | 需要定位分层/目录、第44轮拆分映射、门面/factory 约定、数据流、HTML 脚本顺序、共享真值映射、新增文件放哪里时 |
-| [references/domain-rules-and-invariants.md](references/domain-rules-and-invariants.md) | 改剧本语法/槽位/计时/富文本/媒体/聊天气泡/导出/透明图层/演出系统前，查完整语义与限制 |
+| [references/architecture-and-files.md](references/architecture-and-files.md) | 需要定位分层/目录、第44轮拆分与第45轮新增模块映射、门面/factory 约定、数据流、HTML 脚本顺序、共享真值映射、新增文件放哪里时 |
+| [references/domain-rules-and-invariants.md](references/domain-rules-and-invariants.md) | 改剧本语法/槽位/计时/富文本/媒体/聊天气泡/导出/透明图层/演出系统/素材库/逐属性关键帧/调整图层前，查完整语义与限制 |
 | [references/development-testing-release.md](references/development-testing-release.md) | 选择测试矩阵、配置 Windows/Playwright 环境、跑 parity、走云端 Windows 构建与成品核验时 |
 | [references/history-and-decisions.md](references/history-and-decisions.md) | 查 2026-12-07→12-24 各阶段做了什么、为什么、谁取代了谁、当前成品与遗留边界 |
 | [references/handoff-index.md](references/handoff-index.md) | 需要跳回原始交接/验收文档时（全部 `.md`/`.txt` 索引：日期、主题、状态/要点） |
@@ -474,7 +490,8 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 - [docs/API.md](../../docs/API.md)：HTTP/CLI/MCP 参考（工具数以实际 `tools` 输出为准）
 - [docs/云端流程.md](../../docs/云端流程.md)：云端截图/构建/下载
 - [docs/parity-matrix.md](../../docs/parity-matrix.md)、[docs/parity-exceptions.md](../../docs/parity-exceptions.md)、[docs/parity-semantic-audit.md](../../docs/parity-semantic-audit.md)
-- [交接文档/交接文档-20261224-第四十四轮-前端与内核模块化重构.md](../../交接文档/交接文档-20261224-第四十四轮-前端与内核模块化重构.md)：最新基线（第44轮控制器/门面拆分、模块化硬规则、云端 run `51427436341`；交接正文待补）
+- [交接文档/交接文档-20261224-第四十四轮-前端与内核模块化重构.md](../../交接文档/交接文档-20261224-第四十四轮-前端与内核模块化重构.md)：上一完整基线（第44轮控制器/门面拆分、模块化硬规则、云端 run `51427436341`；交接正文待补）
+- 第四十五轮（UI/交互重构）独立交接文档尚未落盘；本轮增量以工作树与 `references/domain-rules-and-invariants.md` 第45轮、`references/history-and-decisions.md` 第45轮为准
 - [交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md](../../交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md)：上一轮基线（气泡/文字坐标、DynamicBubble、右键预览、云 run `51395399639`）
 
 > 技能镜像到 `C:\Users\12290\.agents\skills\moworkshop-maintenance\` 后，上述仓库相对链接在用户目录下不会解析；需要查仓库文件时以仓库内 `skills/moworkshop-maintenance/` 副本或绝对路径为准。

@@ -28,7 +28,9 @@
 | `frontend/js/timeline.js` | 时间轴渲染与交互 |
 | `frontend/js/dialogs.js` | 全部模态弹窗、命令面板（动态合并 `MW.Commands` 并显示快捷键）、快捷键表、右键菜单、导入导出 UI |
 | `frontend/js/ui-state.js`、`frontend/css/components/ui-state.css` | 统一空态/加载/错误/进度/表单校验组件（`MW.UIState`），只用主题 token |
-| `frontend/js/panels.js` | 素材库与检查器 |
+| `frontend/js/panels.js` | 素材库与检查器（事件委托、选择/写回、`MW.Panels` 入口） |
+| `frontend/js/features/library/material-panels.js` | 第 45 轮新增：素材库各页签纯 HTML 渲染（`MW.Features.Library.createMaterialPanels(ctx)`：角色总立绘折叠树+头像网格、场景、音频直出背景音乐/音效、特效箱子=风格包/气泡/镜头与天气/常驻演出特效、当前图层使用预览） |
+| `frontend/js/features/composer/timeline-props.js` | 第 45 轮新增：容器/AE 时间轴逐属性行与小时钟状态（`MW.Features.Composer.createTimelineProps(ctx)`：属性描述、值输入、关键帧点、`seed`/`freeze`、旧联合关键帧时间） |
 | `frontend/js/shared/utils.js` | 最小共享纯工具（`MW.Shared`） |
 | `frontend/js/infra/http.js` | HTTP 传输适配工厂（`MW.Infra.createHttp`），`core.js` 的 `MW.api` 复用 |
 | `frontend/js/echo-shell.js`、`preferences.js`、`skin.js`、`updater.js`、`native-chrome.js`、`gpu-mode.js`、`project-home.js`、`atelier.js`、`smart-project.js` | 外壳/设置/更新/浏览器桥接/首页/向导 |
@@ -143,3 +145,11 @@ py -3 -B tools/ui_skin/ui_audit.py --base http://127.0.0.1:8787 --live --skin ec
 - **加载顺序**：`index.html` 中时间轴模块 `library-drop` → `quick-jump` → `tool-rail` → `clip-editor` →（`video-library.js`）→ 13 个新模块 → `timeline.js`；弹窗模块 `export-io` → `field-clipboard` → `import-dialog` → `settings` → `documents` → `ai-mcp` → `project-extra` → `history-problems` → `dialogs.js`；AVG `code-views` → `help` → `playback` → `preview-view` → `tree-view` → `navigation` → `block-ops` → `actions` → `debug-view` → `debug-actions` → `keyboard` → `events` → `insert-menu` → `avg-studio.js`；RGL `rgl-highlight` → `rgl-context` → `rgl-completion` → `rgl-editor.js`。所有 feature 脚本必须在对应控制器之前。
 - **契约与测试**：`tools/contract_review.py` 的 `_BUNDLES` 会把 4 个控制器分别与对应 feature 目录合并后做静态断言；`tools/check.py` 递归检查全部 JS 语法；逐模块职责、修改入口与测试对应见 [refactor-module-map.md](refactor-module-map.md)。
 - **回归基线**：本机 JS 165 脚本语法通过、前端领域 19 passes、契约 148 项、`ui_test.py` 等浏览器回归通过；云端 run 51427436341（提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）12/12 通过。
+
+## 第四十五轮（2026-12-24）· 素材库精简与容器时间轴/调整图层
+
+- **素材库页签与渲染拆分**：`#libTabs` 顺序改为 当前图层使用预览（`layers`）/ 角色立绘（`cast`）/ 场景（`scene`）/ 音频素材（`audio`）/ 视频（`video`）/ 特效箱子（`style`）；各页签 HTML 全部迁到 `features/library/material-panels.js`，`panels.js` 保留 `MW.Panels`、点击/双击/拖拽/右键事件、`libPick` 与写回。删除「快速插入」、场景页「镜头与天气」分组、特效箱子里的对话框设计入口与音频重复二级标题；常驻演出特效（`persistEffects`）列表点击可插入当前句；`layers` 页显示当前帧场景图层使用预览并可点行跳转。
+- **演出台精简**：移除舞台 HUD、提示条、角标与颗粒装饰（`.stage-hud`/`#stageHint`/`.stage-corner`/`.stage-grain`）；相关样式/断言若仍存在，以 `frontend/index.html` 与 `features/stage/stage-ui.js` 实际为准。
+- **容器时间轴 AE 属性行**：`containers.js` 容器界面内置模板条（`data-cm="rackTplOpen:<id>"`，走 `useTemplate` 加载内置模板）；`composer.js` 图层行可展开，属性行由 `features/composer/timeline-props.js` 渲染，支持位置/缩放/旋转/不透明度、图层与已挂载效果数值参数、调整图层 6 参数；小时钟开启写入 `layer.extra.animTracks`（旧 `layer.keys` 自动换算），关闭删除轨道并冻结当前值；轨道求值见 `features/stage/scene-prop-tracks.js` 与 `scene-engine.js`。
+- **加载顺序**：`index.html`：`features/library/library-files.js` → `features/library/material-panels.js` → `panels.js`；`features/composer/timeline-props.js` → `composer.js`；`features/stage/scene-prop-tracks.js` → `scene-engine.js`（`movie.html` 同步 `scene-prop-tracks.js`）。
+- **回归**：`tools/test_round45_ui_ae.py`（已进云端 `editor` 组）覆盖素材库精简、演出特效插入、容器模板条、逐属性关键帧往返与调整图层；完整加载顺序与数据兼容见 [refactor-module-map.md](refactor-module-map.md) 第 7 节。

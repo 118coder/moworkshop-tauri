@@ -12,6 +12,7 @@
 | 要改什么 | 先改哪里 | 不要做什么 |
 |---|---|---|
 | 舞台/普通模式/时间轴/弹窗/AVG/演出台的界面与交互 | 对应控制器下的 `frontend/js/features/<domain>/*.js` | 不在控制器里继续加业务函数；不新建第二套状态 |
+| 素材库页签渲染 / 容器逐属性时间轴 / 调整图层与逐属性轨道（第 45 轮） | `features/library/material-panels.js`、`features/composer/timeline-props.js`、`features/stage/scene-prop-tracks.js`，对应入口 `panels.js`、`composer.js`/`containers.js`、`scene-engine.js` | 不把页签 HTML 堆回 `panels.js`；不绕过 `layer.extra.animTracks` 另存关键帧；不删旧 `layer.keys` 兼容 |
 | 控制器装配、公开 API、跨模块流程 | 对应控制器（`stage.js` 等） | 控制器只注入依赖/转发事件，不复制模块内算法 |
 | 内核纯规则/语法/导出/时间轴 | 门面在 `crates/kernel/src/*.rs`，实现在 `crates/kernel/src/features/<domain>/*.rs` | 不绕过门面另起公共路径；不丢旧 `pub use` |
 | 本地服务工程/素材/HTTP/演出辅助 | `crates/server/src/` 对应新模块（`project_store.rs` 等），由 `lib.rs` 声明并重导出 | 不把大段工具函数再塞回 `lib.rs`；不改 HTTP/CLI/MCP 契约 |
@@ -268,3 +269,28 @@
 - [ ] 没有绕过 `MW.api`/`MW.mark`/`MW.mutateScript`/`MW.Rules` 或内核公共 API 私自读写。
 - [ ] 已更新 `docs/FILE_MAP.md`、对应 `docs/modules/*.md` 与本文件，以及维护手册。
 - [ ] 新增测试/夹具已登记 `tools/cloud_branch.py` 的 `FILES`/`BINARY`；本地 `tools/check.py` 与相关回归通过。
+
+## 7. 第四十五轮补充：UI/交互重构（素材库 / 容器时间轴 / 调整图层）
+
+> 第四十四轮的基线数字与目录清单保持不变；本轮只新增 3 个前端 feature 模块与 1 个浏览器回归，不改 Rust/共享规则 7 文件。
+
+### 7.1 新增模块与修改入口
+
+| 能力 | 控制器 / 入口 | 新增或修改模块 | 修改入口 / 注意事项 |
+|---|---|---|---|
+| 素材库各页签纯渲染 | `frontend/js/panels.js`（`MW.Panels`） | `frontend/js/features/library/material-panels.js`（`MW.Features.Library.createMaterialPanels`） | 页签顺序与 DOM 骨架在 `frontend/index.html` `#libTabs`（当前图层使用预览/角色立绘/场景/音频素材/视频/特效箱子）；渲染改动进 `material-panels.js`，事件/选择/写回仍在 `panels.js`；删「快速插入」、场景「镜头与天气」、特效箱子对话框设计入口与音频重复二级标题；常驻演出特效点击插入当前句 |
+| 容器时间轴逐属性行与小时钟 | `frontend/js/composer.js`（`MW.Composer`）、`frontend/js/containers.js` | `frontend/js/features/composer/timeline-props.js`（`MW.Features.Composer.createTimelineProps`） | 属性行/小时钟/seed/freeze 改这里；图层行展开与关键帧点事件仍在 `composer.js`；容器界面内置模板条 `data-cm="rackTplOpen:<id>"` 在 `containers.js` |
+| 逐属性关键帧轨道 | `frontend/js/scene-engine.js`（`MW.SceneEngine`） | `frontend/js/features/stage/scene-prop-tracks.js`（`MW.Features.Scene.PropTracks`） | 数据只存 `layer.extra.animTracks`；旧 `layer.keys` 保持兼容；`pose` 叠加 `PropTracks.apply`；改轨道语义/求值改此模块并补 `test_round45_ui_ae.py` |
+| 调整图层（统一调色/特效） | `frontend/js/scene-engine.js`、`frontend/js/composer.js` | `scene-prop-tracks.js`（参数可打点）、`timeline-props.js`（属性行） | 图层 `type='效果'`、`fx='adjust.layer'`、`target=0`，作用于绘制顺序下方全部图层；参数 `hue/saturation/exposure/contrast/blur/glow` 存 `layer.p`；`E.adjustFields` 供检查器/时间轴共用；不改内核/共享规则 |
+
+### 7.2 加载顺序（第 45 轮增量）
+
+- `frontend/index.html`：`features/library/library-files.js` → `features/library/material-panels.js` → `panels.js`；`features/stage/scene-prop-tracks.js` → `scene-engine.js`；`features/composer/timeline-props.js` → `composer.js`（新增后共 162 个外链脚本）。
+- `frontend/movie.html`：`cine.js` → `features/stage/scene-prop-tracks.js` → `scene-engine.js`（新增后共 47 个）；素材库与容器时间轴模块只服务编辑器，不加入出片页。
+
+### 7.3 数据结构兼容与测试登记
+
+- **逐属性轨道**：`layer.extra.animTracks = { x?:{keys:[{t,v,e,kid}]}, y?, s?, r?, o?, params?:{ [paramKey]:{keys:[...]} } }`；未写该字段的旧模板/旧图层完全按 `layer.keys` 联合关键帧求值；`<compose>` 编码/解码保留 `extra`，可原样往返。`freeze` 关闭小时钟时删除独立轨道并把当前值写回静态 `layer.p`/`layer.keys`。
+- **调整图层**：新图层字段为普通模板图层（`type='效果'`、`fx='adjust.layer'`、`target=0`、`p={hue,saturation,exposure,contrast,blur,glow}`），随 `<compose>` data 往返，不需要内核改动或重建 WASM。
+- **测试登记**：新增 `tools/test_round45_ui_ae.py`，已加入 `tools/cloud_branch.py` 的 `FILES` 与 `tools/cloud_regression.py` 的 `editor` 组；`check.py` 递归 JS 语法检查自动覆盖 3 个新模块（当前共 168 个脚本）。
+- **维护提醒（保持）**：新增复杂功能仍必须先解耦分模块并登记 `docs/FILE_MAP.md`、`docs/modules/`、`docs/维修手册.md`、`tools/contract_review.py::_BUNDLES`（如需新控制器→目录映射）及云端清单。

@@ -4,7 +4,7 @@
 >
 > **口径与排除**：覆盖仓库中的应用源码、配置、测试、工具脚本与文档；排除以下非源码/生成/私有内容：`bin/`、`.build-tmp/`、`.git/`、`.ui-*-profile/`、`target/`、`node_modules/`、`交接文档/`、`内部测试/`、`references/`、`UI参考用-禁止删除/`、`回声工坊源码参考/`、`对话演出插件参考/`、`皮肤归档/`、`examples/`、`frontend/assets/`（图片/音频/字体/`moworkshop-rules.wasm` 产物；WASM 由 `tools/build_rules.py` 生成）、`tools/parity/cases/`、`tools/parity/golden/`、`tools/parity/echo_snapshot/`（参考快照与基准数据）、`src-tauri/icons/`（图标二进制）、`tools/__pycache__/`。`frontend/skins/echo/fonts/SourceHanSansCN-Regular.otf` 为二进制字体，仅在皮肤章节说明。
 >
-> **统计（2026-12-24 第四十四轮复核）**：扫描范围内共 **610** 个源码/配置/测试/脚本/文档/维护技能文件（含本文件与 `skills/` 维护技能包；不含 1 个皮肤字体二进制 `frontend/skins/echo/fonts/SourceHanSansCN-Regular.otf`、`frontend/assets/` 产物、`shots/`、`qa-report/` 等生成物）；分组计数见文末「统计」。第 43 轮历史增量见文末「2026-12-24 补充与复核」，第 44 轮大型模块化重构见文末「第四十四轮模块化重构（2026-12-24）」。
+> **统计（2026-12-24 第四十四轮复核）**：扫描范围内共 **610** 个源码/配置/测试/脚本/文档/维护技能文件（含本文件与 `skills/` 维护技能包；不含 1 个皮肤字体二进制 `frontend/skins/echo/fonts/SourceHanSansCN-Regular.otf`、`frontend/assets/` 产物、`shots/`、`qa-report/` 等生成物）；分组计数见文末「统计」。第 43 轮历史增量见文末「2026-12-24 补充与复核」，第 44 轮大型模块化重构见文末「第四十四轮模块化重构（2026-12-24）」，第 45 轮新增 3 个前端 feature 模块与统计增量见文末「第四十五轮 UI/交互重构（2026-12-24）」（旧 610 为第 44 轮口径，本轮未重算全部既有分组）。
 >
 > 列说明：**层/类别** = 入口/控制器（entry/controller）、功能（feature）、领域（domain）、基础设施（infra）、共享（shared）、测试（test）、配置/构建（config）、脚本（script）、文档（docs）、数据（data）；**关键依赖** 只列主要模块/对象；**备注** 记已知耦合、限制或 TODO。
 
@@ -871,3 +871,24 @@
 - 维护技能源在 `skills/moworkshop-maintenance/`，镜像在 `C:\Users\12290\.agents\skills\moworkshop-maintenance\`；`py -3 -B tools/sync_skill.py --check` 校验一致。
 - 第 43 轮检查：`py -3 -B tools/check.py --no-clippy --no-tests`（JS 97）、`py -3 -B tools/contract_review.py`（148）、`node tests/frontend/test_frontend_domain.mjs`（19）、`py -3 -B tools/test_bubble_echo_parity.py`（8 项）均通过；云端全量通过后产物下载到 `云端交付/`。
 - 第 44 轮检查：JS 语法脚本数 **165**（`check.py` 口径）；`tools/contract_review.py` **148** 项通过；`tests/frontend/test_frontend_domain.mjs` 保持不变；文件统计 **610**（见文末「统计」）。
+
+## 第四十五轮 UI/交互重构（2026-12-24）
+
+> 本轮只做前端 UI/交互重构与文档登记，不改 Rust 内核/服务端及共享规则 7 文件；新增 3 个 feature 模块，均按第 44 轮硬规则拆分、在对应控制器之前加载并登记维护文档。
+
+### 新增模块
+
+| 文件 | 层/类别 | 职责 | 加载 / 登记 |
+|---|---|---|---|
+| `frontend/js/features/library/material-panels.js` | feature（library） | 素材库各页签纯 HTML 渲染：`MW.Features.Library.createMaterialPanels(ctx)` → `castHTML`（角色总立绘折叠树 + 展开头像网格）、`sceneHTML`（场景背景网格）、`audioHTML`（音频直出「背景音乐 / 音效」，去掉重复二级标题）、`styleHTML`（特效箱子：风格包 / 气泡 / 镜头与天气 / 常驻演出特效可插入）、`layersHTML`（当前图层使用预览） | `index.html` 在 `library-files.js` 后、`panels.js` 前；`test_round45_ui_ae.py`、`test_editor_round9.py` |
+| `frontend/js/features/composer/timeline-props.js` | feature（composer） | 仿 AE 容器时间轴的逐属性展开行：`MW.Features.Composer.createTimelineProps(ctx)` → `propsFor/tokenOf/parseToken/valueOf/isAnimated/rowsHTML/rowHTML/seed/freeze/legacyTimes`；位置/缩放/旋转/不透明度、图层与已挂载效果参数、调整图层 6 参数；小时钟开启把旧联合关键帧换算为独立轨道（`seed`），关闭删除轨道并把当前值冻结回静态属性（`freeze`） | `index.html` 在 `composer.js` 前；配套 `scene-prop-tracks.js`、`scene-engine.js` |
+| `frontend/js/features/stage/scene-prop-tracks.js` | feature（stage） | 可选逐属性关键帧轨道 `MW.Features.Scene.PropTracks`：数据存 `layer.extra.animTracks`（`x/y/s/r/o` 与 `params[键]`），提供 `has/hasAny/get/keysOf/entryOf/evalTrack/apply/setKey/remove/shift/retime`；缓动经 `MW.Rules.call('ease')`；不写该字段时完全沿用旧 `layer.keys` 行为 | `index.html`、`movie.html` 均在 `scene-engine.js` 前加载 |
+
+### 行为、加载顺序与数据兼容
+
+- **加载顺序**：`index.html` 中 `features/library/library-files.js` → `features/library/material-panels.js` → `panels.js`；`features/stage/scene-prop-tracks.js` → `scene-engine.js`；`features/composer/timeline-props.js` → `composer.js`。`movie.html` 中 `cine.js` → `features/stage/scene-prop-tracks.js` → `scene-engine.js`（其余新模块只服务编辑器，不加入 `movie.html`）。
+- **`frontend/js/scene-engine.js`**：`pose` 在旧 `keys` 采样结果上叠加 `PropTracks.apply`（`sampleLayers` 遇逐属性轨道逐层回退）；`fx='adjust.layer'` 调整图层作用于绘制顺序位于其下方的全部合成结果，参数 `hue/saturation/exposure/contrast/blur/glow` 存 `layer.p` 且可各自打点；导出 `E.adjustFields`（检查器与 `timeline-props.js` 共用）。`layer.extra.animTracks` 随 `<compose>` data 原样往返，旧 `layer.keys` 兼容不变。
+- **`frontend/js/panels.js` / `frontend/index.html`**：`#libTabs` 页签顺序改为 当前图层使用预览 / 角色立绘 / 场景 / 音频素材 / 视频 / 特效箱子；删除「快速插入」与场景页「镜头与天气」分组、特效箱子里的对话框设计入口、音频重复二级标题；常驻演出特效列表点击即可插入当前句；移除演出台 HUD/提示/角标/颗粒装饰。素材库渲染委托 `material-panels.js`，`panels.js` 保留事件/选择/写回编排与 `MW.Panels` 入口。
+- **`frontend/js/containers.js` / `frontend/js/composer.js`**：容器界面内置模板条（`data-cm="rackTplOpen:<id>"`，点击走 `useTemplate` 加载内置模板）；时间轴图层行可展开显示属性行与小时钟逐属性关键帧点；新增调整图层按钮（`adjustLayer`，默认 `type='效果'`、`fx='adjust.layer'`、`target=0`）与检查器参数控件。
+- **测试**：新增 `tools/test_round45_ui_ae.py`（素材库精简与演出特效插入、容器内置模板填充、AE 逐属性关键帧与 `compose` 往返、调整图层参数与统一调色渲染），已加入 `tools/cloud_branch.py` `FILES` 与 `tools/cloud_regression.py` `editor` 组。
+- **统计（第 45 轮增量口径）**：`frontend/js/**/*.js` 165→**168**（+3），`frontend/js/features/` 82→**85**（stage 22、composer 1、library 2、timeline 17、avg-studio 13、echo-normal 9、dialogs 8、perf 9、editor 4），`frontend/index.html` 外链脚本 159→**162**，`frontend/movie.html` 46→**47**，`tools/` 顶层文件 74→**75**（+`test_round45_ui_ae.py`）；未新增 CSS/Rust/文档文件，`docs/` 按 2026-12-24 实际清点为 18 顶层 + 11 modules + 1 adr。第 44 轮其余分组计数保持不变。
