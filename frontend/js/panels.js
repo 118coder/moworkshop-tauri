@@ -238,6 +238,23 @@
   MW.libPick = libPick;
   MW.selectLibAsset = selectLibAsset;
 
+  /* 角色卡立绘类型：Spine立绘 / 简易精灵立绘 / 普通立绘；无绑定立绘返回空串 */
+  function castArtKind(info) {
+    if (!info) return '';
+    const anim = String(info.animation || '').trim();
+    const mbt = (MW.S.summary && MW.S.summary.mediaByType) || {};
+    const assets = (MW.S.summary && MW.S.summary.mediaAssets) || {};
+    const path = (anim && anim !== 'NA' ? assets[anim] : '') || info.portraitKey || info.portraitPath || '';
+    if (anim && anim !== 'NA') {
+      if ((mbt.Sprite || []).includes(anim)) return '简易精灵立绘';
+      if ((mbt.GroupedAnimation || []).includes(anim)) return '组合立绘';
+      if ((mbt.BuiltInAnimation || []).includes(anim)) return '内置动画';
+      if ((mbt.Animation || []).includes(anim)) return MW.Spine?.is?.(path) ? 'Spine立绘' : '普通立绘';
+    }
+    if (path && MW.Spine?.is?.(path)) return 'Spine立绘';
+    return path ? '普通立绘' : '';
+  }
+
   function castHTML() {
     const names = MW.uniqueCharNames();
     if (!names.length) return MW.UIState ? MW.UIState.emptyHTML({ className: 'empty', icon: 'user', title: '还没有角色', text: '打开回声工坊工程，或在角色表里加人' }) : `<div class="empty"><strong>还没有角色</strong>打开回声工坊工程，或在角色表里加人</div>`;
@@ -247,18 +264,22 @@
       const variants = MW.variantsOf(name);
       const done = !!info?.portraitPath;
       const picked = pick?.kind === 'cast' && pick.name === name;
+      const animName = info && info.animation && info.animation !== 'NA' ? info.animation : '';
+      const kind = castArtKind(info);
+      const metaLabel = kind || animName || '旁白 / 无立绘';
+      const metaTitle = kind ? '立绘类型：' + kind + (animName ? ' · 绑定素材：' + animName : '') : (animName || '旁白 / 无立绘');
       const avatar = info?.portraitKey
         ? MW.imgAttrs(info.portraitKey, '', 'loading="lazy" decoding="async" onerror="this.style.display=\'none\'"')
         : info?.portraitPath
           ? `<img src="${esc(info.portraitPath)}" loading="lazy" decoding="async" alt="" onerror="this.style.display='none'">`
           : `<span class="ph">${esc(name.slice(0, 1))}</span>`;
-      return `<div class="cast-card ${picked ? 'selected' : ''}" draggable="true" data-char="${esc(name)}">
+      return `<div class="cast-card ${picked ? 'selected' : ''}" draggable="true" data-char="${esc(name)}" title="${esc(name)}">
         <div class="cast-face">${avatar}</div>
         <div class="cast-info">
-          <div class="cast-name"><span class="color-dot" style="background:${info ? info.color : 'var(--fg-3)'}"></span>${esc(name)}
-            ${done || !info?.animation || info.animation === 'NA' ? '' : '<span class="var-dot">未绑定图片</span>'}</div>
-          <div class="cast-meta">${esc(info && info.animation && info.animation !== 'NA' ? info.animation : '旁白 / 无立绘')}</div>
-          <div class="cast-vars">${variants.slice(0, 4).map((v) => `<span class="var-dot" data-act="variant" data-char="${esc(name)}" data-sub="${esc(v)}">${esc(v === 'default' ? '默认' : v)}</span>`).join('')}${variants.length > 4 ? `<span class="var-dot">+${variants.length - 4}</span>` : ''}</div>
+          <div class="cast-name"><span class="color-dot" style="background:${info ? info.color : 'var(--fg-3)'}"></span><span class="cast-name-text" title="${esc(name)}">${esc(name)}</span>
+            ${done || !animName ? '' : '<span class="var-dot">未绑定图片</span>'}</div>
+          <div class="cast-meta ${kind ? 'cast-kind' : ''}" data-cast-kind="${esc(kind)}" title="${esc(metaTitle)}">${esc(metaLabel)}</div>
+          <div class="cast-vars">${variants.slice(0, 4).map((v) => `<span class="var-dot" data-act="variant" data-char="${esc(name)}" data-sub="${esc(v)}" title="${esc(v === 'default' ? '默认' : v)}">${esc(v === 'default' ? '默认' : v)}</span>`).join('')}${variants.length > 4 ? `<span class="var-dot" title="还有 ${variants.length - 4} 个差分">+${variants.length - 4}</span>` : ''}</div>
         </div>
         <div class="add-speaker">
           <button class="icon-btn" data-act="speaker" data-char="${esc(name)}" title="设为说话人"><svg><use href="#i-plus"/></svg></button>
@@ -848,6 +869,7 @@
     if (!line) {
       kind.textContent = '工程';
       title.textContent = MW.S.doc.meta.name || '未命名工程';
+      title.title = title.textContent;
       tabs.hidden = true;
       body.innerHTML = projectHTML();
       $('#inspFoot').innerHTML = `<button class="btn small ghost" data-act="save"><svg><use href="#i-save"/></svg>保存</button>
@@ -862,6 +884,7 @@
     const diag = MW.diagFor(line);
     kind.textContent = p.type === 'dialog' ? '台词' : p.type === 'place' ? (p.what === 'background' ? '背景' : p.what === 'animation' ? '立绘' : '气泡') : p.type === 'fx' ? '演出' : p.type === 'command' ? '命令' : p.type === 'comment' ? '注释' : '行';
     title.textContent = seg ? seg.label : `第 ${line} 行`;
+    title.title = title.textContent;
     tabs.hidden = false;
     $$('#inspTabs .insp-tab').forEach((b) => b.classList.toggle('active', b.dataset.itab === MW.S.ui.inspTab));
     const tab = MW.S.ui.inspTab;
@@ -1530,7 +1553,7 @@
       if (!Number.isFinite(n) || n < 1 || n > 120) return MW.toast('帧率需在 1–120 之间', 'warn', 2400);
       MW.mark('改帧率'); MW.S.doc.config.frameRate = n; MW.compileNow();
     }
-    const pn = $('#projectName'); if (pn) pn.textContent = MW.S.doc.meta.name;
+    const pn = $('#projectName'); if (pn) { pn.textContent = MW.S.doc.meta.name; pn.title = MW.S.doc.meta.name; }
     MW.S.ui.dirty = true;
   }
 

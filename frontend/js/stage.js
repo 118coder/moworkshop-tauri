@@ -50,6 +50,13 @@
   let visibleImages = new Set();
   const previewStats = { painted: 0, reused: 0, held: 0, reusedBackgrounds: 0 };
   const invalidate = () => { still = null; dirty = true; };
+  /* GIF 立绘/背景：像 Spine 一样按项目全局帧取帧，跨句连续，不因下一句从头播放。 */
+  const Gif = MW.Features?.Stage?.createGifFrames
+    ? MW.Features.Stage.createGifFrames({
+        assetURL: MW.assetURL,
+        onReady: (url) => { invalidate(); MW.emit?.('asset-loaded', url); },
+      })
+    : null;
   // 只收集本次绘制真正用到的依赖；后台预热不应阻塞当前画面。
   let frameDependencies=null;
   function requireAsset(rec, pending) {
@@ -141,6 +148,41 @@
   function spineFrame(key,t,actor,fps) {
     return MW.Spine?.frame(key,t,actor,requireAsset,fps);
   }
+  /* GIF 时间基准对齐 Spine 的 per-actor clock：角色第一次出场的帧为 0，
+     之后每句都沿用同一时钟取模，所以换句不会从第一帧重来；背景按首次出现的媒体帧计时。 */
+  let gifClockTl = null, gifFirstByActor = new Map(), gifFirstByKey = new Map();
+  function gifRebuildClocks() {
+    const tl = MW.S?.tl;
+    if (gifClockTl === tl) return;
+    gifClockTl = tl;
+    gifFirstByActor = new Map();
+    gifFirstByKey = new Map();
+    for (const seg of tl?.segments || []) {
+      const at = seg.stmtStart ?? seg.start ?? 0;
+      for (const sp of seg.scene?.sprites || []) {
+        if (!sp || !sp.portrait) continue;
+        const actor = sp.name || sp.slot;
+        if (actor != null && !gifFirstByActor.has(actor)) gifFirstByActor.set(actor, at);
+        if (!gifFirstByKey.has(sp.portrait)) gifFirstByKey.set(sp.portrait, at);
+        for (const l of sp.layers || []) if (l.portrait && !gifFirstByKey.has(l.portrait)) gifFirstByKey.set(l.portrait, at);
+      }
+      const bg = seg.scene?.background?.key;
+      if (bg) {
+        if (!gifFirstByKey.has(bg)) gifFirstByKey.set(bg, at);
+        const bare = String(bg).replace(/^bg:/i, '');
+        if (!gifFirstByKey.has(bare)) gifFirstByKey.set(bare, at);
+      }
+    }
+  }
+  function gifFirst(key, actor) {
+    gifRebuildClocks();
+    if (actor != null && gifFirstByActor.has(actor)) return gifFirstByActor.get(actor);
+    return gifFirstByKey.has(key) ? gifFirstByKey.get(key) : 0;
+  }
+  function gifFrame(key, t, actor) {
+    if (!Gif || !key) return null;
+    return Gif.frame(key, t, { fps: MW.S.tl?.fps || 30, first: gifFirst(key, actor) });
+  }
   function resolveAnimAsset(key, tickIdx = 0) {
     if (!key || MW.isBuiltinMedia?.(key)) return null;
     const wc = wildcardFrames(key);
@@ -229,6 +271,7 @@
     videos.clear(); usedVideos.clear(); lastUsedVideos.clear();
     for (const rec of _customFonts.values()) if (rec.face) document.fonts.delete(rec.face);
     _customFonts.clear(); wildcardCache.clear(); voiceEnvCache.clear(); imgCache.clear(); visibleImages.clear();
+    Gif?.reset?.(); gifClockTl = null;
     if (typeof videoFrameImgs !== 'undefined') {
       for (const r of videoFrameImgs.values()) { r.img.onload = r.img.onerror = null; }
       videoFrameImgs.clear(); videoFrameRecs.clear(); usedFrameVideos = new Set(); lastUsedFrameVideos = new Set();
@@ -241,6 +284,7 @@
   function preloadAsset(k) {
     if (!k || MW.isBuiltinMedia?.(k)) return;
     if (MW.Spine?.is(k)) MW.Spine.entry(k);
+    if (Gif?.isGif?.(k)) Gif.preload(k);
     if (wildcardFrames(k, true)) return;
     getImage(k, true);
   }
@@ -446,11 +490,13 @@
       return;
     }
     if (MW.isFilePath(k) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(k)) {
-      const rec = getImage(k);
-      if (rec && rec.ready) {
-        const iw = rec.img.naturalWidth || rec.img.width;
-        const ih = rec.img.naturalHeight || rec.img.height;
-        g.drawImage(rec.img, bx, by, iw * sc, ih * sc);
+      const gifImg = gifFrame(k, t, null);
+      const rec = gifImg ? null : getImage(k);
+      const bgImg = gifImg || (rec && rec.ready ? rec.img : null);
+      if (bgImg) {
+        const iw = bgImg.naturalWidth || bgImg.width;
+        const ih = bgImg.naturalHeight || bgImg.height;
+        g.drawImage(bgImg, bx, by, iw * sc, ih * sc);
       } else if (rec && rec.error && !proofing && !offline) {
         const label = String(k).split(/[\\/]/).pop() || k;
         g.save();
@@ -560,7 +606,7 @@
           layers: null,
           curvePath: null,
         };
-        const subImg = subSp.portrait ? spineFrame(subSp.portrait,t,subSp.name) || resolveAnimAsset(subSp.portrait, Math.floor(t)) : null;
+        const subImg = subSp.portrait ? spineFrame(subSp.portrait,t,subSp.name) || gifFrame(subSp.portrait, t, subSp.name || subSp.slot) || resolveAnimAsset(subSp.portrait, Math.floor(t)) : null;
         if (subImg) drawSpriteBitmap(g, subSp, pal, subImg, subSp.x, subSp.y);
       }
       g.restore();
@@ -578,7 +624,9 @@
     const wcMouth = sm?.mouth ? wildcardFrames(sm.mouth) : null;
     const mainLen = Math.max(1, wcMain?.frames?.length || 1);
     const tF = sm ? (localStep % mainLen) : (mainLen > 1 ? localStep % mainLen : 0);
-    const img = key ? spineFrame(key,t,sp.name||sp.slot) || resolveAnimAsset(key, tF) : null;
+    const actor = sp.name || sp.slot;
+    // GIF 立绘按 actor 全局时钟取帧（与 Spine 一致），取不到时回退原图/首帧。
+    const img = key ? spineFrame(key,t,actor) || gifFrame(key, t, actor) || resolveAnimAsset(key, tF) : null;
 
     if (sp.mirror) {
       let cx = x;
@@ -595,7 +643,7 @@
       if (sm.eye) {
         const eLen = Math.max(1, wcEye?.frames?.length || 1);
         const eTick = spriteBlinkTick(eLen, sm.blinkMean || 4, sm.blinkStd || 1, fps, t, sp.name || key || 'eye');
-        const eyeImg = resolveAnimAsset(sm.eye, eTick);
+        const eyeImg = gifFrame(sm.eye, t, actor) || resolveAnimAsset(sm.eye, eTick);
         if (eyeImg) drawSpriteBitmap(g, sp, pal, eyeImg, x, y, true);
       }
       if (sm.mouth) {
@@ -606,7 +654,7 @@
         const mTick = (sp.primary && sm.voiceAsset)
           ? spriteMouthTick(mLen, sm, fps, relF)
           : 0;
-        const mouthImg = resolveAnimAsset(sm.mouth, mTick);
+        const mouthImg = gifFrame(sm.mouth, t, actor) || resolveAnimAsset(sm.mouth, mTick);
         if (mouthImg) drawSpriteBitmap(g, sp, pal, mouthImg, x, y, true);
       }
     }
@@ -1136,12 +1184,14 @@
     const origBx = b.x, origBy = b.y;
     if (bCurve) { b = { ...b, x: bCurve[0], y: bCurve[1] }; }
     if (imageMode) {
-      const rec = getImage(b.image);
-      if (readyImg(rec)) {
+      const gifImg = gifFrame(b.image, t, null);
+      const rec = gifImg ? null : getImage(b.image);
+      const bImg = gifImg || (readyImg(rec) && rec.img);
+      if (bImg) {
         if (b.isDynamic && b.mtEnd) {
-          drawDynamicNineSlice(g, rec.img, b.x, b.y, b.w, b.h, [b.textX ?? 24, b.textY ?? 24], b.mtEnd, b.fillMode || 'stretch');
+          drawDynamicNineSlice(g, bImg, b.x, b.y, b.w, b.h, [b.textX ?? 24, b.textY ?? 24], b.mtEnd, b.fillMode || 'stretch');
         } else {
-          g.drawImage(rec.img, b.x, b.y, b.w, b.h);
+          g.drawImage(bImg, b.x, b.y, b.w, b.h);
         }
       } else if (rec && rec.error && !proofing && !offline) {
         const label = String(b.image).split(/[\\/]/).pop() || b.image;
@@ -4532,14 +4582,22 @@
     const fps=S.tl?.fps||30;
     const waits=[];
     if(!offline)waits.push(document.fonts.load('28px "Source Han Sans CN"'));
+    const gifWait = (k) => { if (!k || !Gif?.isGif?.(k)) return; Gif.preload(k); const p = Gif.when(k); if (p) waits.push(p); };
     (seg?.scene?.sprites||[]).forEach(sp=>{
+      gifWait(sp.portrait);
       if(sp.portrait){const wc=wildcardFrames(sp.portrait);if(wc?.loading)waits.push(wc.loading);}
       if(sp.spriteMeta){
+        gifWait(sp.spriteMeta.eye); gifWait(sp.spriteMeta.mouth);
         if(sp.spriteMeta.eye){const wc=wildcardFrames(sp.spriteMeta.eye);if(wc?.loading)waits.push(wc.loading);}
         if(sp.spriteMeta.mouth){const wc=wildcardFrames(sp.spriteMeta.mouth);if(wc?.loading)waits.push(wc.loading);}
         if(sp.spriteMeta.voiceAsset){const env=voiceEnvelope(sp.spriteMeta.voiceAsset,fps,sp.spriteMeta.tick||1);if(env?.loading)waits.push(env.loading);}
       }
-      (sp.layers||[]).forEach(l=>{if(l.portrait){const wc=wildcardFrames(l.portrait);if(wc?.loading)waits.push(wc.loading);}});
+      (sp.layers||[]).forEach(l=>{if(l.portrait){gifWait(l.portrait);const wc=wildcardFrames(l.portrait);if(wc?.loading)waits.push(wc.loading);}});
+    });
+    gifWait(seg?.scene?.background?.key);
+    (seg?.scene?.bubbles||[]).forEach((b)=>{
+      gifWait(b.image);
+      Object.values(b.glyphs||{}).slice(0,8).forEach(gifWait);
     });
     if(waits.length)await Promise.all(waits);
     if(offline)await prepareVideoFrames(t, t+1);
@@ -4548,6 +4606,9 @@
       frameImages.clear();
       const deps=new Set(); frameDependencies=deps;
       try{proof(dest,S.doc,S.tl,t,false,opts);}finally{frameDependencies=null;}
+      // 首帧绘制才首次遇到的 GIF：等解码完成后重画，保证截图/离线出片拿到正确帧而不是占位图。
+      const gifPending = Gif?.pending?.() || [];
+      if(gifPending.length){await Promise.all(gifPending);continue;}
       if(deps.size){
         await Promise.all([...deps].map(r=>r.loading));
         for(const r of deps){
@@ -4748,7 +4809,7 @@
       box._previewState = null;
       if (typeof onClose === 'function') onClose();
     },
-    compositeTools:{ease,look,getImage,spineFrame,paintBg,getVideo,syncVideo,trackVideo,keepFrame,keyedVideo,sampleKeyColor,sampleKeyBorder,releaseVideos,actFor,drawEmo,drawTitleFx,
+    compositeTools:{ease,look,getImage,spineFrame,gifFrame,gifWhen: (key) => Gif?.when?.(key) || null,paintBg,getVideo,syncVideo,trackVideo,keepFrame,keyedVideo,sampleKeyColor,sampleKeyBorder,releaseVideos,actFor,drawEmo,drawTitleFx,
       drawParticles,drawCurtain,drawLens,drawChannels,drawFxShot,lensFilterString,aux,compositeTransition},
     propThumb(cv,key){drawProp(cv.getContext('2d'),{name:'',key,x:cv.width/2,y:cv.height/2+8,scale:cv.height/260,alpha:100},look());},
     backgroundThumb: (key, w = 160, h = 90) => {

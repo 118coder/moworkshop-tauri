@@ -122,6 +122,9 @@
 | `tools/test_echo_layer_order.py` | 普通模式角色预览层序 + 舞台/缩略图逐槽位绘制顺序（zorder/Am/AmS/Bb/BbS） | 需 Playwright + msedge；**需要包含最新 `assign_scene_layers`/`EchoOrder` 的服务端** |
 | `tools/test_fixed_preview.py` | 普通模式固定预览：固定层在底层、切换图片后新图在上层、右键固定/解除固定预览、Ctrl+E/Ctrl+Q、音频类拒绝固定 | 需 Playwright + msedge；`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向当前源码 |
 | `tools/test_echo_scale_and_ipw.py` | 回声工坊 .rgpj 缩放/位置原样识别、同名导入副本原地刷新、绿色选取框四角等比缩放与框内拖动移动 | 需 Playwright + msedge；`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向当前源码 |
+| `tools/test_long_text_ui.py` | 长文本 UI 回归：工程名/媒体名/角色名/差分名/片段名/文件路径统一 30 字长文本，巡检普通模式、角色页、专业模式 CAST、AVG 剧本树、演出台快捷素材与设置弹窗的溢出/错位/按钮遮挡 | 需 Playwright + msedge；`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向当前源码；`MW_TEST_OUT` 可存验收截图 |
+| `tools/test_media_kind_badges.py` | 素材库类型徽章：普通模式媒体卡片按类型显示 Spine立绘/普通立绘/简易精灵立绘/背景音乐/音效/背景/字体/气泡，专业模式 CAST 角色卡显示立绘类型；30 字长名时标题省略、徽章完整且不越出标题条 | 需 Playwright + msedge；`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向当前源码 |
+| `tools/test_gif_continuous.py` | GIF 立绘/背景跨句连续播放：按项目全局帧（角色首次出场为 0）取 GIF 帧，切到下一句/第三句不回到第 0 帧；舞台 #stageCanvas 与 renderFrame 两条绘制路径都验证；含 6 色 400ms GIF 与帧相位断言 | 需 Playwright + msedge；`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向当前源码；测试 GIF 已内嵌 base64，不依赖 Pillow |
 | `tools/test_editor_enhancements.py` | 编辑器增强：矩形框+四角手柄、适配画布、MP4 黑白蒙版/Alpha 导出图层与逐槽位勾选、10 角色/8 常驻槽位 | 需 Playwright + msedge |
 | `tools/test_editor_ux.py` | 编辑器 UX：填充画布/恢复适配前位置/撤销清空、时间轴图层隐藏/聚焦/持久化、图层面板槽位徽标 | 需 Playwright + msedge |
 | `tools/test_round30.py` | 第三十轮回归：AVG 顶栏移除、文字混合选项完整链路、超级键 v2 算法与参数往返 | 需 Playwright + msedge；依赖新内核目录含 edge/feather |

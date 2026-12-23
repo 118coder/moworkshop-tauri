@@ -784,8 +784,8 @@
       <aside class="en-left">
         <div class="en-banner">
           <div class="bn-art"></div>
-          <div class="bn-name">${esc(projName())}</div>
-          <div class="bn-sub">${esc(sourceLabel())}</div>
+          <div class="bn-name" title="${esc(projName())}">${esc(projName())}</div>
+          <div class="bn-sub" title="${esc(sourceLabel())}">${esc(sourceLabel())}</div>
         </div>
         <div class="en-left-tools">
           <button data-act="save" title="保存工程"><span class="echo-ico" data-ico="save"></span></button>
@@ -1292,7 +1292,7 @@
     const sel = S.videoSel === v.path ? 'sel' : '';
     const url = videoURL(v);
     return `<button class="en-card en-video-card ${sel}" data-video-card="${esc(v.path)}" draggable="true" title="${esc(v.path)}">
-      <div class="head en-card-head"><span class="en-card-kind" style="--kind:${(TYPE_META.Video || {}).color || '#d4529c'}"></span><span class="en-card-title">${esc(v.name)}</span>${v.mb ? `<span class="en-video-meta">${esc(String(v.mb))} MB</span>` : ''}${v.mute ? '<span class="en-video-meta">静音</span>' : ''}${v.loop === 'pingpong' ? '<span class="en-video-meta">倒退循环</span>' : v.loop === 'loop' ? '<span class="en-video-meta">从头循环</span>' : ''}</div>
+      <div class="head en-card-head"><span class="en-card-kind" style="--kind:${(TYPE_META.Video || {}).color || '#d4529c'}"></span><span class="en-card-title">${esc(v.name)}</span>${cardKindTag('Video', '')}${v.mb ? `<span class="en-video-meta">${esc(String(v.mb))} MB</span>` : ''}${v.mute ? '<span class="en-video-meta">静音</span>' : ''}${v.loop === 'pingpong' ? '<span class="en-video-meta">倒退循环</span>' : v.loop === 'loop' ? '<span class="en-video-meta">从头循环</span>' : ''}</div>
       <div class="body"><video muted preload="metadata" playsinline src="${esc(url)}#t=0.1" tabindex="-1"></video><span class="en-video-play">${icon('play')}</span></div>
     </button>`;
   }
@@ -1732,6 +1732,24 @@
     if (!eye && !mouth) return baseImg;
     return `<div class="en-sprite-stack">${baseImg}${eye ? MW.imgAttrs(eye, 'overlay', 'draggable="false"') : ''}${mouth ? MW.imgAttrs(mouth, 'overlay', 'draggable="false"') : ''}</div>`;
   }
+  /* 媒体卡片类型标识：角色立绘细分 Spine / 简易精灵 / 普通立绘，其余媒体按原版类型名显示。 */
+  const CARD_KIND_LABEL = {
+    Pos: '固定点', FreePos: '自由点', PosGrid: '点网格', BezierCurve: '贝塞尔曲线',
+    Text: '字体', RichText: '富文本', StrokeText: '描边字体', HPLabel: '血条标签',
+    Bubble: '气泡', Balloon: '气球', DynamicBubble: '动态气泡', ChatWindow: '聊天窗',
+    Animation: '普通立绘', Sprite: '简易精灵立绘', GroupedAnimation: '组合立绘', BuiltInAnimation: '内置动画',
+    Background: '背景', Audio: '音效', BGM: '背景音乐', Video: '视频',
+  };
+  function cardKindLabel(type, source) {
+    if (type === 'Animation' && MW.Spine?.is?.(source)) return 'Spine立绘';
+    return CARD_KIND_LABEL[type] || (TYPE_META[type] && TYPE_META[type].label) || String(type || '');
+  }
+  function cardKindTag(type, source) {
+    const label = cardKindLabel(type, source);
+    if (!label) return '';
+    return `<small class="en-card-type" data-card-kind="${esc(type || '')}" title="素材类型：${esc(label)}">${esc(label)}</small>`;
+  }
+
   function cardHTML(m, i, t) {
     const meta = TYPE_META[m.type] || { label: m.type, color: '#d4529c', icon: 'layers' };
     const source = m.args.filepath || m.args.image || '';
@@ -1766,8 +1784,8 @@
     const lbl = MW.EchoLabels?.resolve ? MW.EchoLabels.resolve(m.args?.label_color) : null;
     const headAttr = lbl ? ` data-label-color="${esc(lbl.key)}" style="background:${lbl.hex};color:${lbl.ink}" title="标色：${esc(lbl.zh)}（${esc(lbl.key)}）"` : '';
     const dot = lbl ? '' : `<span class="en-card-kind" style="--kind:${meta.color}"></span>`;
-    return `<button class="en-card ${sel}" data-card="${i}" aria-pressed="${!!sel}">
-      <div class="head en-card-head"${headAttr}>${dot}${MW.Spine.is(source)?'<small class="sp-tag">Spine</small>':''}<span class="en-card-title">${esc(m.name)}</span></div>
+    return `<button class="en-card ${sel}" data-card="${i}" aria-pressed="${!!sel}" title="${esc(m.name)}">
+      <div class="head en-card-head"${headAttr}>${dot}<span class="en-card-title">${esc(m.name)}</span>${cardKindTag(m.type, source)}</div>
       <div class="body">${body}</div>
     </button>`;
   }
@@ -1784,7 +1802,7 @@
     const voice = charField(name, diff, 'Voice') || 'NA';
     const rate = charField(name, diff, 'SpeechRate') || '0';
     const voiceShown = voice === 'NA' ? 'NA' : `${voice}|${rate}`;
-    return `<button class="en-card en-diff-card ${sel}" data-diffcard="${i}" aria-pressed="${selected}" title="Ctrl 加选 · Shift 连选 · Ctrl+A 全选本角色 · 右键打开功能菜单">${selected?'<span class="diff-tick">✓</span>':''}
+    return `<button class="en-card en-diff-card ${sel}" data-diffcard="${i}" aria-pressed="${selected}" title="${esc(name)}.${esc(diff)} · Ctrl 加选 · Shift 连选 · Ctrl+A 全选本角色 · 右键打开功能菜单">${selected?'<span class="diff-tick">✓</span>':''}
       <div class="en-diff-thumb">${composite || (p ? MW.imgAttrs(p, '', 'loading="lazy" onerror="this.style.display=\'none\'"') : `<div class="ph">${icon('user')}</div>`)}</div>
       <div class="en-diff-main">
         <div class="head en-card-head en-diff-head"><span class="en-card-title">${esc(name)}.${esc(diff)}</span></div>

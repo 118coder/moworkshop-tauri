@@ -1716,6 +1716,7 @@
           MW.S.doc.meta.name = e.target.value || '未命名工程';
           MW.S.ui.dirty = true;
           $('#projectName').textContent = MW.S.doc.meta.name;
+          $('#projectName').title = MW.S.doc.meta.name;
           MW.emit('doc');
           MW.autosave();
         };

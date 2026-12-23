@@ -113,6 +113,14 @@
   flex: 0 0 auto;
 }
 
+.cast-name .cast-name-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cast-name .var-dot {
   flex: 0 0 auto;
 }
@@ -124,11 +132,25 @@
   white-space: nowrap;
 }
 
+.cast-meta.cast-kind {
+  width: fit-content;
+  max-width: 100%;
+}
+
 .cast-vars {
   display: flex;
   gap: 3px;
   margin-top: 4px;
   flex-wrap: wrap;
+  min-width: 0;
+}
+
+.cast-vars .var-dot {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 .var-dot {

@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory(prefix='richtext-rules-',dir=ROOT/'.build-tmp')
    browser=pw.chromium.launch(channel='msedge',headless=True)
    page=browser.new_page(viewport={'width':1600,'height':1000})
    errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+   page.add_init_script("window.__rtErrs=[];addEventListener('error',e=>window.__rtErrs.push('err:'+String(e.message||e.error)));addEventListener('unhandledrejection',e=>window.__rtErrs.push('rej:'+String(e.reason)));")
    page.goto(url,wait_until='networkidle')
    page.wait_for_function('window.MW?.Rules?.ready && (MW.Home?.active || MW.S.ready)')
    assert page.evaluate('MW.Home.active'), '启动应进入最近工程首页'
@@ -70,7 +71,12 @@ with tempfile.TemporaryDirectory(prefix='richtext-rules-',dir=ROOT/'.build-tmp')
    }""")
    page.evaluate("async()=>{await MW.setMode('normal');await MWEcho.reload();}")
    # 通过真正的页签入口打开。无 id 的测试页签会在工程的异步载入完成时被折回首项。
-   page.wait_for_function("""()=>[...document.querySelectorAll('#echoNormal [data-open="media-Text"]')].some(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0})""")
+   try:
+    page.wait_for_function("""()=>[...document.querySelectorAll('#echoNormal [data-open="media-Text"]')].some(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0})""")
+   except Exception:
+    print('RICHTEXT_DEBUG', page.evaluate("""()=>({mode:MW.S.mode,home:MW.Home?.active,ready:!!MWEcho.state.ready,active:MWEcho.state.active,tabs:(MWEcho.state.tabs||[]).map(t=>t.id),rootHidden:document.querySelector('#echoNormal')?.hidden,echoText:(document.querySelector('#echoNormal')?.innerText||'').slice(0,160),errs:window.__rtErrs,pageErrors:window.__rtErrors||[],mediaCount:(MWEcho.state.media||[]).length,sel:MWEcho.state.sel&&MWEcho.state.sel.name})"""), flush=True)
+    print('RICHTEXT_ERRORS', errors[:5], flush=True)
+    raise
    page.locator('#echoNormal [data-open="media-Text"]:visible').first.click()
    page.wait_for_function("()=>MWEcho.state.active==='media-Text'")
    page.locator('#echoNormal :text-is("StrokeCheck"):visible').first.click()
