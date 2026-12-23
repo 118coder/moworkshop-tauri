@@ -892,3 +892,23 @@
 - **`frontend/js/containers.js` / `frontend/js/composer.js`**：容器界面内置模板条（`data-cm="rackTplOpen:<id>"`，点击走 `useTemplate` 加载内置模板）；时间轴图层行可展开显示属性行与小时钟逐属性关键帧点；新增调整图层按钮（`adjustLayer`，默认 `type='效果'`、`fx='adjust.layer'`、`target=0`）与检查器参数控件。
 - **测试**：新增 `tools/test_round45_ui_ae.py`（素材库精简与演出特效插入、容器内置模板填充、AE 逐属性关键帧与 `compose` 往返、调整图层参数与统一调色渲染），已加入 `tools/cloud_branch.py` `FILES` 与 `tools/cloud_regression.py` `editor` 组。
 - **统计（第 45 轮增量口径）**：`frontend/js/**/*.js` 165→**168**（+3），`frontend/js/features/` 82→**85**（stage 22、composer 1、library 2、timeline 17、avg-studio 13、echo-normal 9、dialogs 8、perf 9、editor 4），`frontend/index.html` 外链脚本 159→**162**，`frontend/movie.html` 46→**47**，`tools/` 顶层文件 74→**75**（+`test_round45_ui_ae.py`）；未新增 CSS/Rust/文档文件，`docs/` 按 2026-12-24 实际清点为 18 顶层 + 11 modules + 1 adr。第 44 轮其余分组计数保持不变。
+
+
+## 第四十六轮（2026-12-24）· 互动立绘归一化 / Tab 固定尺寸 / 退场预设
+
+### 新增文件
+
+| 文件 | 层/类别 | 职责 | 加载 / 登记 |
+|---|---|---|---|
+| `frontend/js/features/stage/portrait-normalize.js` | feature（stage） | 互动立绘几何统一：`MW.Features.Stage.PortraitNorm = {bounds,isEdgeMasked,isNaturalInteractive,manual,effective,geometry,visibleBox,box}`；透明边界采样与 `edgeMasks`、natural 座位底部中心归一化（可见身高 `1000×scale×interactive_scale`）、媒体 `interactive_dx/dy/scale` 手动微调读取 | `index.html`、`movie.html` 均在 `frame-layout.js` 前加载；`test_round46_ui_interactive.py` |
+| `tools/test_round46_ui_interactive.py` | script（测试） | 第四十六轮回归：Tab 补全弹窗固定 360×360/说明区 104px、`<设置:默认互动退场>:` 补全与中英映射、互动 natural 立绘归一化/手动 X·Y·缩放持久化、退场 fade/slide/slidefade/replace 全局预设与覆盖回退 | 已加入 `tools/cloud_branch.py` `FILES` 与 `tools/cloud_regression.py` `editor` 组 |
+
+### 修改落点
+
+- `crates/kernel/src/features/interactive/{config,directive,seats,turn,state,tests}.rs` + `interactive.rs` 重导出 + `features/timeline/params.rs`：`ExitMotion`/`resolve_exit_spec`/`exit_method_default/override`、natural 座位锚点统一 `interactive-bottom`、`exit:` 模式编码、直接替换跳过退场帧、默认 `interactive_exit_method_default=slidefade`；新增单测。
+- `frontend/js/frame-layout.js` / `frontend/js/features/stage/sprite-renderer.js`：归一化 box/motion/绘制/占位/镜像；`ivState` 解析 `exit:<mode>` 并让退场精灵不再叠加待命 back/down。
+- `frontend/js/features/echo-normal/props-form.js` / `frontend/js/echo-normal.js`：Animation/Sprite 属性「互动定位微调」三字段与步进/内联下限。
+- `frontend/js/rgl-editor.js` / `frontend/css/core/layout/rgl-editor.css`：Tab 补全弹窗固定 360×360、说明区固定 104 可滚动、列表内部滚动、无文档占位。
+- `frontend/js/command-zh.js`、`frontend/js/domain/{command-docs,command-languages}.js`、`frontend/js/features/editor/rgl-{completion,context}.js`：`<设置:默认互动退场>:` 显示/回译、文档、补全、`exit` 参数与 `customExit`。
+- `frontend/index.html` / `frontend/movie.html`：在 `frame-layout.js` 前加载 `features/stage/portrait-normalize.js`。
+- 统计（第 46 轮增量口径）：`frontend/js/**/*.js` 168→**169**（features stage 22→**23**、features 85→**86**），`frontend/index.html` 外链 162→**163**，`frontend/movie.html` 47→**48**，`tools/` 顶层 75→**76**（+`test_round46_ui_interactive.py`）。

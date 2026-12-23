@@ -349,3 +349,14 @@ py -3 -B tools/test_round45_ui_ae.py
 
 - `tools/cloud_branch.py` 的 `FILES` 已加入 `tools/test_round45_ui_ae.py`；`tools/cloud_regression.py` 的 `editor` 组脚本清单已加入 `round45_ui_ae`（`tools/cloud_regression.py editor` 可单独跑该组）。
 - 静态门禁沿用：`py -3 -B tools/check.py --no-clippy --no-tests`（递归 JS 语法当前 168 个脚本，含 `features/library/material-panels.js`、`features/composer/timeline-props.js`、`features/stage/scene-prop-tracks.js`）、`py -3 -B tools/contract_review.py`（148 项）、`node tests/frontend/test_frontend_domain.mjs`（19 passes）。
+
+
+## 11. 第四十六轮（2026-12-24）Tab 固定尺寸 / 互动立绘归一化 / 退场预设
+
+新增 `tools/test_round46_ui_interactive.py`（3 条用例，独立临时服务/临时工程于 `.build-tmp`）：
+
+- `test_tab_popup_fixed`：打开脚本编辑器，连续 `ArrowDown` 切换 14 个补全项，断言 `#rglPopup` 尺寸恒为 360×360（视口允许时）、`#rglPopupDoc` 高 104 且说明文本有变化；再走设置指令补全写出 `<设置:默认互动退场>:<淡出=>`，核对 `CommandZh.show/read` 与命令文档存在。
+- `test_interactive_normalization_and_manual`：用 `char:liu`/`char:cui` natural 媒体与 `<interactive:turn>:on` 编译，断言座位 `x=460/1460,y=1080,anchor=interactive-bottom` 且 `FrameLayout.box()` 可见区底部中心在座位、可见高度=`1000×scale`、不越界；切到普通模式 Animation 属性面板确认「互动定位微调」三字段默认值，写回 `interactive_dx=120, interactive_dy=-40, interactive_scale=0.5`，再切回专业模式验证媒体文本持久化、`PortraitNorm.manual` 与盒子中心/底边/高度变化。
+- `test_interactive_exit_preset`：以 `<set:interactive_exit_method_default>:<fade=12>` 等脚本验证退场精灵 `weaken=exit:fade`/`exit:slide`/`exit:slidefade`、`exitDur/exitDx` 与 `ivState` 偏移/透明度；验证 `<interactive:turn>:exit=slide` 覆盖、`<interactive:turn>:exit=default` 回退全局预设、缺省旧行为 `slidefade`、以及 `<replace>` 直接替换不出现退场精灵。
+
+登记：`tools/cloud_branch.py` 的 `FILES` 已加入 `tools/test_round46_ui_interactive.py`；`tools/cloud_regression.py` 的 `editor` 组已加入 `round46_ui_interactive`。静态门禁：`py -3 -B tools/check.py --no-clippy --no-tests`（169 个 JS 脚本）、`py -3 -B tools/contract_review.py`（148 项）、`node tests/frontend/test_frontend_domain.mjs`（19 passes）。
