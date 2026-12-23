@@ -8,7 +8,7 @@
 |---|---|---|---|
 | 领域纯规则（Rust） | `#[cfg(test)]` 单测 + 少量集成测试 | 各 `crates/kernel/src/*.rs`、`features/timeline/tests.rs`、`crates/server/src/*.rs`、`crates/kernel/tests/*.rs` | 快、离线；`cargo test -p moworkshop-kernel --lib` / `cargo test --workspace --lib` |
 | 共享浏览器规则 | Node + WASM 测试 | `tools/test_kernel_rules.mjs`、`test_coordinate_contract.mjs`、`test_scene_roundtrip.mjs`、`test_scene_flip.mjs` | 纯 Node；需要先 `py -3 tools/build_rules.py` 且 revision 一致 |
-| 前端纯领域 | Node vm 测试 | `tests/frontend/test_frontend_domain.mjs`（6 例：Shared / MediaCodec / CanvasFit / StageDomain） | 纯 Node、不依赖 DOM/服务/WASM；`tools/check.py` 与 `codex-windows.yml`（语义契约/图层顺序前）运行 |
+| 前端纯领域 | Node vm 测试 | `tests/frontend/test_frontend_domain.mjs`（19 例：Shared / MediaCodec / CanvasFit / StageDomain / FontMetrics / EchoText 等） | 纯 Node、不依赖 DOM/服务/WASM；`tools/check.py` 与 `codex-windows.yml`（语义契约/图层顺序前）运行 |
 | 契约门禁（静态） | 语义/样式契约断言 | `tools/contract_review.py`、`tools/ui_skin/skin_lint.py`、`skin_registry.py --check` | 纯 Python 读源码；防止内核真值被前端各自解释/样式契约破坏 |
 | 无头 CLI/MCP | 子进程 + JSON 断言 | `tools/test_headless.py`、`test_smart.py`、`test_relink.py`、`test_dubbing.py`、`test_movie.py`、`test_rgpj_copy.py` | 不需要浏览器/窗口（`test_movie` 需要浏览器+ffmpeg） |
 | 服务 API 回归 | 临时服务 + 请求 | `tools/script_roundtrip.py`、`test_command_zh.mjs`、`test_chat_window.mjs` | 只读/隔离工程；不污染用户项目 |
@@ -54,14 +54,14 @@
 
 ### frontend-echo-normal / 普通模式
 
-- 纯领域与语法：`node tests/frontend/test_frontend_domain.mjs`（`MediaCodec`/`CanvasFit` 等 6 个纯领域用例）；`node --check` 单文件语法；`tools/check.py` 已递归扫描 `frontend/js/**/*.js` 并运行该回归。
+- 纯领域与语法：`node tests/frontend/test_frontend_domain.mjs`（`MediaCodec`/`CanvasFit` 等 19 个纯领域用例）；`node --check` 单文件语法；`tools/check.py` 已递归扫描 `frontend/js/**/*.js` 并运行该回归。
 - 源码断言：`node tools/test_bubble_font.mjs`、`node tools/test_insert_anchor.mjs`。
 - 浏览器：`py -3 -B tools/ui_test.py --base ...`（普通模式页签/媒体/剧本/预览自检）、`test_echo_layer_order.py`（角色预览层序/槽位）、`test_editor_enhancements.py`（矩形框/适配/MP4 黑白蒙版逐槽位）、`test_editor_ux.py`（填充/恢复适配/槽位徽标）、`test_editor_fixes.py`（AVG/素材箱替换/裁切/超级键）、`test_editor_round8.py`（主题/共享卡片/层级轨道/拖入裁剪）、`test_editor_round9.py`（声音条目/音效实际长度/结尾还原/预设并栏/素材库拖入与改名删除/倍速 3×/定位到源码/模式位置记忆）、`test_richtext_rules_ui.py`、`test_chat_window.mjs`、`test_command_zh.mjs`、`test_free_workspace.py`。
 - 截图/审计：`ui_snapshot.py --only normal`、`ui_preview.py --only normal-char,normal-script`、`ui_audit.py`。
 
 ### frontend-domain / 前端纯领域与共享层
 
-- `tests/frontend/test_frontend_domain.mjs`（6 例）：`shared/utils.js`、`domain/media-codec.js`、`domain/canvas-fit.js`、`domain/stage-math.js`。
+- `tests/frontend/test_frontend_domain.mjs`（19 例）：`shared/utils.js`、`domain/media-codec.js`、`domain/canvas-fit.js`、`domain/stage-math.js`、`domain/font-metrics.js`、`domain/echo-text.js` 等。
 - 语法：`tools/check.py` 的 `check_js_syntax()` 递归扫描 `frontend/js/**/*.js`；新增纯领域文件时同步补测试并跑 `node tests/frontend/test_frontend_domain.mjs`。
 
 ### frontend-stage / 舞台、专业画布、模板、演出台、出片
@@ -110,3 +110,10 @@ export MW_TEST_OUT="E:/moworkshop-build/test-out"
 ```
 
 完整环境坑（`py -3`、Playwright msedge、Cargo target、`MW_*` 变量、默认路径漂移等）见 [../testing.md](../testing.md)。
+
+## 第四十四轮（2026-12-24）· 模块化后的测试与云端登记
+
+- **静态契约按 bundle 读源码**：`tools/contract_review.py` 的 `_BUNDLES` 把每个控制器与其 `features/<dir>` 下全部 `.js`/`.rs` 合并后再做断言（如 `stage.js` → `frontend/js/features/stage`，`timeline.rs` → `crates/kernel/src/features/timeline`，`lib.rs` → `crates/server/src`）。新增 feature 文件放在已登记目录会自动纳入；新增顶层控制器/门面时要同步 `_BUNDLES`。
+- **云端上传范围**：`tools/cloud_branch.py` 自动收集 `crates/*/src/**`、`frontend/{js,css,skins}/**`、`docs/**/*.md`、`skills/**/*.md` 与 `FILES` 清单；新增测试脚本/夹具不会自动上传，必须显式加入 `FILES`，二进制夹具（如字体、wasm、图片）加入 `BINARY`，否则云端会漏测或构建失败。
+- **第四十四轮基线**：本机内核 `cargo test -p moworkshop-kernel --lib` 214 项、`snippets_context` 7 项、server 40 项、`contract_review.py` 148 项、JS 语法 165 个脚本、前端领域 19 项全部通过；云端 run 51427436341（提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）12/12 通过。重构控制器/门面测试入口不变，优先跑 `py -3 -B tools/check.py`，涉及浏览器行为再跑对应 `tools/test_*.py`。
+- 模块与测试对应关系、修改入口总表见 [refactor-module-map.md](refactor-module-map.md)。

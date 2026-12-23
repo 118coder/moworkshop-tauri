@@ -17,7 +17,7 @@ ls -la bin/摸工坊-导出命名与滚动修复-20261223/
 # 4) 检查是否有旧桌面/服务占用 18786/8787/8799
 ```
 
-- 改共享规则后先 `node tools/test_kernel_rules.mjs`；改前端先 `node --check` + `contract_review.py`；改舞台/层序先 `test_echo_layer_order.py`/`test_editor_enhancements.py`/`test_coordinate_contract.mjs`。
+- 改共享规则后先 `node tools/test_kernel_rules.mjs`；改前端先 `node --check` + `contract_review.py`（148 项）；改舞台/层序先 `test_echo_layer_order.py`/`test_editor_enhancements.py`/`test_coordinate_contract.mjs`；改拆分模块/门面再看 §9。
 - 只读参考目录、用户真实工程、`交接文档/` 永不写入/上传；测试只用临时工程/副本。
 
 ## 1. 启动 / WASM / 版本不一致
@@ -133,3 +133,16 @@ ls -la bin/摸工坊-导出命名与滚动修复-20261223/
 | 旧文档导致改错（如 3 角色上限、默认 `cross=18`、10 秒限制、14 工具） | 根 `README.md`、`docs/STATUS.md`、部分 `docs/modules/export-echo.md`、`tools/README.md`、中间轮交接过期 | 按本技能 §0 口径；见 [history-and-decisions.md](history-and-decisions.md) §2 取代关系；改共享规则/数量后同步 `docs/architecture.md`/`docs/modules`/`docs/FILE_MAP.md`；引用旧文档标注日期 |
 | 新增文件后 `FILE_MAP`/`check.py`/云端不认 | 未登记 `docs/FILE_MAP.md`；未加入 `index.html`/`movie.html`；纯领域未加 `test_frontend_domain.mjs`；云端未加 `cloud_branch.py` FILES | 按 `architecture-and-files.md` §6 清单逐项做；`check.py` 递归 JS 语法但仍需手动 HTML/测试/文档/上传白名单 |
 | 历史验收截图/临时日志占空间、清理被拒 | 多轮测试产物在 `.build-tmp/`、`.ui-*`、`交接文档/验收截图-*`；部分删除请求被安全策略拒绝 | 不整目录清理（含其他任务资料）；只清理本轮明确路径；被拒不绕过，交接记录说明；验收证据按主题归档；新测试用 `MW_TEST_OUT` 临时目录避免再污染 |
+
+## 9. 第44轮模块化拆分后的常见问题
+
+| 症状 | 根因 | 处理与验证 |
+|---|---|---|
+| 页面一打开就报 `MW.Features.Stage.createXxx is not a function`、`Cannot read properties of undefined`，或工厂为 `undefined`；控制台在控制器里找不到 `MW.Features.<Area>` | 新拆的 `features/<area>/<topic>.js` 没加进 `frontend/index.html`（或放到了控制器之后）；或 `movie.html` 漏了出片用到的 `features/stage/*.js`；或新模块工厂名/命名空间拼错 | 按依赖顺序把 feature `<script>` 插到控制器前面（`stage.js`/`echo-normal.js`/`timeline.js`/`dialogs.js`/`rgl-editor.js`/`avg-studio.js`/`perf-stage.js` 之前）；出片路径同步 `movie.html`（当前 19 个 stage 绘制模块都在）；核对工厂名 `MW.Features.<Area>.createXxx`；`node --check` 新文件；跑 `contract_review.py` 与对应浏览器回归 |
+| `contract_review.py` 突然少了几项/报 `... not found`、`AssertionError` 某条断言失败，但源码里明明有那段逻辑 | 拆分后控制器或门面没把新目录配进 `_BUNDLES`；或把断言依赖的字符串/函数移进了未列入的目录、重命名了；或 `_BUNDLES` 指向的目录路径写错 | 检查 `tools/contract_review.py` 顶部 `_BUNDLES`：每个控制器/门面必须指向 `frontend/js/features/<area>` / `crates/kernel/src/features/<area>`（`features/perf/{catalog_build,show,apply}.rs` 指向同名子目录；`server/lib.rs` 映射 `crates/server/src`）；跑 `py -3 -B tools/contract_review.py` 应 148 passed；不要把断言改成弱匹配来绕过 |
+| 本机通过、云端缺新文件或回归缺组 | 第44轮拆出的 `features/**` 会自动上传（`frontend/js/**` 与 `crates/*/src/**` 在扫描范围），但**新测试/夹具/二进制**仍需显式进 `tools/cloud_branch.py` 的 `FILES`/`BINARY`；新测试未加 `tools/cloud_regression.py` 组（当前 9 组） | `py -3 -B tools/cloud_branch.py --list` 核对待上传清单；新测试/夹具加 `FILES`，二进制加 `BINARY`；测试加入 `cloud_regression.py` 对应组（`editor/stage/cli/parity/ui/bench/audit-*`）；必要时更新 `codex-windows.yml`；绝不放私人目录 |
+| Rust 编译/clippy 失败：`private function/constant` 不可访问、unused import、`crate::xxx::tests` 找不到 | `#[path]` 子模块需要门面/兄弟模块的辅助，但辅助还是私有；门面 `pub use` 漏了旧公共项；测试模块路径/名字变了；子模块导入与门面 `use` 冲突 | 共享辅助改 `pub(crate)`/`pub(super)` 并在门面保留 `pub use` 旧名；子模块用 `use super::*` 或显式 `use super::xxx`；测试仍放 `features/<area>/tests.rs` 并 `#[cfg(test)] #[path=...] mod tests;`（`perf::tests`/`interactive::tests` 路径要保留）；跑 `cargo clippy --workspace --all-targets -- -D warnings` + `cargo test --workspace --lib -- --test-threads=4` + `snippets_context` |
+| 改了 `rules/richtext/layout/model/media/motion/formulas.rs` 后启动报规则版本不一致，或拆这些文件后 revision/哈希对不上 | 这 7 个文件由 `rules::revision()` 直接哈希，拆分/移动会让 revision 变化或漏算新文件；也可能只是改完没重建 WASM 或新旧 server/桌面混用 | **不要拆这 7 个文件**；在原文件改；改完 `py -3 -B tools/build_rules.py` → `node tools/test_kernel_rules.mjs` → `contract_review.py`；使用同源重建的 server/桌面（不要新 WASM 配旧 exe） |
+| 拆分后旧功能/旧插件调用报 `MW.Stage.xxx undefined`、`crate::timeline::xxx` 不存在、`perf::tests` 路径消失 | 把公开 API 改成了模块内部函数、删除/重命名了旧门面导出或测试路径 | 控制器保留旧公开对象/函数并委托工厂；Rust 门面 `pub use` 旧公共项并保留 `#[cfg(test)] mod tests` 路径；看 `docs/modules/refactor-module-map.md` 的映射核对；跑对应回归与 `check.py` |
+| 同一逻辑在控制器和 feature 各留一份，修一处另一处不生效 | 拆分时复制而非委托；或两个 feature 各自解释同一规则 | 立即收敛为单一来源：纯规则放 `domain/` 或 Rust 共享规则，控制器只调用工厂；按 `SKILL.md` §3.10 和 `domain-rules-and-invariants.md` §11 检查；用 `rg` 找重复实现并补契约/回归 |
+| 文档/维修地图与实际不符（`FILE_MAP` 找不到新模块、`refactor-module-map.md`/`维修手册.md` 没更新） | 拆分后只改了代码没登记；或文档还在写旧控制器行数/文件列表 | 同步 `docs/FILE_MAP.md`、`docs/modules/*.md`、`docs/modules/refactor-module-map.md`、`docs/维修手册.md`（若存在）、`docs/architecture.md`；以实际工作树文件与行数为准；不要把历史交接数字当现状 |

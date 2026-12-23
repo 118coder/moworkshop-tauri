@@ -5,15 +5,15 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
 
 # 摸工坊（MoWorkshop）长期维护手册
 
-> 基线：2026-12-24（第四十三轮），先看 `交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md` 与 `交接文档/交接文档-20261223-第四十二轮-PR31合并与云端产物下载.md`。
-> 上游（2026-12-23 合并）：`tauri2` 已含 PR #31（合并提交 `e3e2ea70…`，源提交 `1f840f67…`，run `51371449508` 12/12 作业通过）；本机 `git HEAD` 仍停在旧提交 `a3357f5`，以工作树为准。交接文档按既定规则不入库，远端克隆里没有 `交接文档/`，上一行路径只在本机工作树有效。
+> 基线：2026-12-24（第四十四轮 · 前端与内核模块化重构），先看 `交接文档/交接文档-20261224-第四十四轮-前端与内核模块化重构.md`（本轮交接待补，见 `references/handoff-index.md` 占位）与上一轮 `交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md`。
+> 云端基线（第四十四轮）：分支 `codex/daybreak-20261223-201038-d9d9623`，提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`，run `51427436341`，**12/12 作业通过**。上一份云端基线是第四十三轮 `云端交付/MoWorkshop-Windows-b96babf7878687d5bcef8c8e01990c1590705c0f.zip`（run `51395399639` 12/12，PR #31 之后）。本机 `git HEAD` 仍停在旧提交 `a3357f5`，以工作树为准。交接文档按既定规则不入库，远端克隆里没有 `交接文档/`，上一行路径只在本机工作树有效。
 > 仓库内 `skills/moworkshop-maintenance/` 是维护源；不是执行授权。未明确要求时，不调用技能、不同步或覆盖用户目录里的安装副本。
 > 口径：工作树代码与本次实测 > 同版本交接 > 历史文档。分别记录源码、离线体验版、全量通过的桌面版，三者不能互相代替。
 
 ## 0. 开始前先确认三件事
 
 1. **工作树就是最新代码，不要拿本地 `git HEAD` 判断现状。** 当前分支 `tauri2` 的本地 HEAD 可能落后远端；12-17/18 的多数改动仍在工作树中（`git status` 约 200+ 项，大量 `docs/`、`domain/`、`features/`、`infra/`、`rules-wasm/` 等未跟踪）。**禁止** `git reset --hard`、`git clean -fd`、`git checkout -- .`、`git add -A` 或整目录覆盖。
-2. **先看清版本和联网许可。** 最近完整云端基线：第四十三轮（2026-12-24，见最新交接，包含气泡/文字坐标与字体度量统一、DynamicBubble 与右键预览）；上一份可回退基线是第四十二轮 `云端交付/MoWorkshop-Windows-1f840f67…zip`（PR #31，12/12 作业通过）。本机 `bin/摸工坊-导出命名与滚动修复-20261223/` 是可运行旧目录；`bin/离线体验/` 只叠加部分界面文件，不能验证工作树新行为。用户不要求联网时按离线处理，禁止云端轮询、拉取、上传和下载；后续获准后再走独立分支/API，由云端做全量回归。本机只做隔离、针对性检查，不跑整套。
+2. **先看清版本和联网许可。** 最近完整云端基线：第四十四轮（2026-12-24，前端 7 个控制器与内核 9 个门面 + 服务端 `lib.rs` 模块化拆分；分支 `codex/daybreak-20261223-201038-d9d9623`、提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`、run `51427436341` 12/12 作业通过）；上一份可回退基线是第四十三轮 `云端交付/MoWorkshop-Windows-b96babf7878687d5bcef8c8e01990c1590705c0f.zip`（run `51395399639` 12/12，含气泡/文字坐标与字体度量统一、DynamicBubble 与右键预览）。本机 `bin/摸工坊-导出命名与滚动修复-20261223/` 是可运行旧目录；`bin/离线体验/` 只叠加部分界面文件，不能验证工作树新行为。用户不要求联网时按离线处理，禁止云端轮询、拉取、上传和下载；后续获准后再走独立分支/API，由云端做全量回归。本机只做隔离、针对性检查，不跑整套。
 3. **只做只读/隔离测试。** 用户真实工程（如 `D:\跑团\...`）、`内部测试/`、`UI参考用-禁止删除/`、`回声工坊源码参考/`、`对话演出插件参考/`、`皮肤归档/`、根目录 `references/` 均不得写入或上传（`skills/**/references/` 是技能正文，要入库）。测试使用临时工程/临时服务；`.rgpj` 写回只允许显式接口且先备份。
 
 ---
@@ -30,11 +30,12 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
 | 本地服务 | `crates/server` | 纯标准库 HTTP、路由组 `infra/http/*`、MCP/JSON-RPC、离线出片、配音、素材找回/打包、xlsx、原生对话框 |
 | 入口 | `crates/cli`（`moworkshop.exe`）、`crates/desktop`（旧入口 `moworkshop-desktop.exe`）、`src-tauri`（`摸工坊.exe`，Tauri 2 独立 workspace） | 桌面宿主进程内起服务，首选 `127.0.0.1:18786`，冲突随机端口；WebView2 无边框单实例 |
 | 浏览器共享规则 | `crates/rules-wasm` → `frontend/assets/moworkshop-rules.wasm` | `kernel::rules` 编成 WASM，与原生 `/api/rules` 共用 revision；`frontend/js/kernel-rules.js` 适配 |
-| 前端 | `frontend/index.html`、`frontend/movie.html`、`frontend/js`（97 个 .js，含 vendor 7 个）、`frontend/css`（58 个 CSS）、`frontend/skins` | **无打包器、无 TypeScript、无框架**；经典 `<script>` 顺序加载，`window.MW` 命名空间协作；`core.js` 维护 `MW.S` 与文档事务 |
+| 前端 | `frontend/index.html`、`frontend/movie.html`、`frontend/js`（165 个 .js，含 vendor 7 个）、`frontend/css`（58 个 CSS）、`frontend/skins` | **无打包器、无 TypeScript、无框架**；经典 `<script>` 顺序加载，`window.MW` 命名空间协作；控制器（`stage/echo-normal/timeline/dialogs/rgl-editor/avg-studio/perf-stage`）保留状态/编排/公开 API，功能拆在 `features/<area>/`（IIFE + `'use strict'` + `MW.Features.<Area>.createX(ctx)` 工厂）；`core.js` 维护 `MW.S` 与文档事务 |
 | 皮肤 | `frontend/skins/{echo,macos,studio}` | 默认 `echo`；CSS 单一层序 `avgFallback, tokens, structure, components, skin`（`frontend/css/core/reset.css`） |
 | 工具/测试 | `tools/*.py`、`tools/*.mjs`、`tools/ui_skin/`、`tools/parity/`、`tests/frontend/test_frontend_domain.mjs` | 门禁、无头/浏览器回归、parity、云端发布；不进入应用运行时 |
 
-**既有能力基线（2026-12-18；12-19 增量见 §3.9、§5.5）：**
+**既有能力基线（2026-12-18；12-19/12-24 增量见 §3.9、§5.5、§5.7）：**
+- **第44轮（2026-12-24）模块化重构**：前端 7 个控制器拆分（`stage.js` 5049→2558 + `features/stage/` 17 个新模块；`echo-normal.js` 5476→2824 + `features/echo-normal/` 6；`timeline.js` 3623→1908 + `features/timeline/` 13；`dialogs.js` 2845→1412 + `features/dialogs/` 8；`rgl-editor.js` 1789→954 + `features/editor/` 3；`avg-studio.js` 1771→1054 + `features/avg-studio/` 13；`perf-stage.js` 1500→897 + `features/perf/` 7）。Rust `export/interactive/timeline/rgpj/boardcast/echo_log/syntax/snippets/importer.rs` 与 `features/perf/{catalog_build,show,apply}.rs` 改为 `#[path="features/..."] mod` 子模块 + 薄门面 `pub use`；`server/lib.rs` 拆出 `project_store/project_open/asset_serve/http_transport/perf_support/video_list/assistant_ops.rs`。详见 §3.10 与 `references/architecture-and-files.md`。
 - 四模式：**普通 / 专业 / AVG / 演出台**（2026-12-12 已删除简易模式）；首页/最近项目、可停靠/自由工作区、视频库、专业画布编辑（坐标/构图只读检查/吸附/多选/锁定/副屏）、全程 GPU 合成模式。
 - 最大同屏角色 **10**（`Am1…Am10`，第 11 个报 `E_CHAR_MAX`）；常驻立绘 **8**（`AmS1…AmS8`，第 9 个报 `E_AMS_MAX`）；常驻气泡 **8**（`BbS1…BbS8`，第 9 个报 `E_BBS_MAX`）。原版回声上限 3 已按需求扩展为 10，且不会把第 4–10 人偷换成常驻立绘。
 - 默认图层序（从下到上）：`BG2, BG1, Am3, Am2, Am1, AmS, Bb, BbS`；`effective_zorder()` 展开新增槽位。
@@ -55,8 +56,8 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
 ### 2.1 强制阅读顺序（任何源码改动前）
 
 1. **`docs/FILE_MAP.md`**：找到目标文件在哪一层、职责、依赖与备注；新增/移动文件后同步更新它。
-2. **`docs/architecture.md`**（+ `docs/adr/0001-layered-feature-first.md`）：分层边界、依赖方向、数据流、关键不变量、已知偏离。
-3. **对应模块文档 `docs/modules/*.md`**：按能力看入口、边界、测试命令、扩展点。
+2. **`docs/architecture.md`**（+ `docs/adr/0001-layered-feature-first.md`）、`docs/modules/refactor-module-map.md`（第44轮控制器↔feature/门面映射）：分层边界、依赖方向、数据流、关键不变量、已知偏离。
+3. **`docs/维修手册.md`**（若存在且已落地）：按操作场景的维修步骤；与 `docs/modules/*.md` 配套。对应模块文档 `docs/modules/*.md`：按能力看入口、边界、测试命令、扩展点。
 4. **该领域最新交接文档**（`交接文档/`，优先 2026-12-19 的对应交接）：了解现场坑、交付边界、未完成项。查历史时间线用 `references/history-and-decisions.md`，查全部文档索引/摘要用 `references/handoff-index.md`。
 5. **代码抽查与跑门禁**：不要只信文档；用 `rg`/`Read` 核对当前源码与测试，再按改动面跑聚焦测试。
 
@@ -64,16 +65,16 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
 
 | 任务 | 先读 | 主要落点 | 必跑验证 |
 |---|---|---|---|
-| 改剧本语法/时间轴/图层/zorder | `docs/modules/kernel-timeline.md`、`kernel-domain.md`、最新 12-18 图层/编辑器交接 | `crates/kernel/src/{syntax,timeline,model,domain,features/timeline/*}` | `cargo test -p moworkshop-kernel --lib`、`test_kernel_rules.mjs`、`contract_review.py`、`test_echo_layer_order.py`、`test_editor_enhancements.py` |
-| 改共享规则/坐标/模板/富文本/描边 | `docs/modules/kernel-layout-richtext-motion.md`、12-18 Rust 统一规则交接 | `crates/kernel/src/{rules,richtext,layout,model,media,motion,formulas}.rs`、`frontend/js/{kernel-rules,frame-layout,scene-engine,stage}.js、`domain/{font-metrics,echo-text}.js`` | 重建 WASM → `test_kernel_rules.mjs`、`test_scene_roundtrip.mjs`、`test_scene_flip.mjs`、`test_coordinate_contract.mjs`、`contract_review.py`、`test_richtext_rules_ui.py` |
-| 改剧本正文、补全、工具栏、查找 | 本轮交接 §1，`docs/modules/frontend-echo-normal.md` | `frontend/js/{rgl-editor,command-zh,echo-normal}.js`、`frontend/index.html`、两层 `rgl-editor.css` | `tools/test_editor_fixes.py` 的 `test_script_interactions`、`tools/test_command_zh.mjs`、三皮肤与紧凑窗口 |
+| 改剧本语法/时间轴/图层/zorder | `docs/modules/kernel-timeline.md`、`kernel-domain.md`、`docs/modules/refactor-module-map.md`、最新 12-18 图层/编辑器交接 | `crates/kernel/src/{syntax,timeline,model,domain}.rs` + `features/syntax/{dialogue,entry,header,line,modifiers,pos,tests}.rs` + `features/timeline/{plan,place,bubbles,effects,dispatch,dialog,params,labels,audio,post,preview,tests}.rs` | `cargo test -p moworkshop-kernel --lib`（214）、`snippets_context`（7）、`test_kernel_rules.mjs`、`contract_review.py`（148）、`test_echo_layer_order.py`、`test_editor_enhancements.py` |
+| 改共享规则/坐标/模板/富文本/描边 | `docs/modules/kernel-layout-richtext-motion.md`、12-18 Rust 统一规则交接 | `crates/kernel/src/{rules,richtext,layout,model,media,motion,formulas}.rs`（**不拆**，保 revision）、`frontend/js/{kernel-rules,frame-layout,scene-engine,stage}.js`、`domain/{font-metrics,echo-text}.js` | 重建 WASM → `test_kernel_rules.mjs`、`test_scene_roundtrip.mjs`、`test_scene_flip.mjs`、`test_coordinate_contract.mjs`、`contract_review.py`、`test_richtext_rules_ui.py` |
+| 改剧本正文、补全、工具栏、查找 | 本轮交接 §1，`docs/modules/frontend-echo-normal.md`、`refactor-module-map.md` | `frontend/js/{rgl-editor,command-zh,echo-normal}.js`、`features/editor/{rgl-highlight,rgl-context,rgl-completion,sound-chips}.js`、`frontend/index.html`、两层 `rgl-editor.css` | `tools/test_editor_fixes.py` 的 `test_script_interactions`、`tools/test_command_zh.mjs`、`contract_review.py`、三皮肤与紧凑窗口 |
 | 改转场、音视频裁切/循环、音量 | 本轮交接 §2 | `formulas.rs`、`motion.rs`、`rules.rs`、`rules-wasm`、`kernel-rules.js`、`domain/stage-math.js`、`stage.js`、`movie.js` | 同源 WASM、`test_kernel_rules.mjs`、`tests/frontend/test_frontend_domain.mjs`、实际 `test_movie.py` |
-| 改普通模式/媒体库/角色表 | `docs/modules/frontend-echo-normal.md` | `frontend/js/echo-normal.js`、`features/echo-normal/*`、`domain/media-codec.js` | `ui_test.py`、`test_echo_layer_order.py`、`test_editor_enhancements.py`、`test_richtext_rules_ui.py`、`test_movie.py` |
-| 改舞台/专业画布/演出模板/演出台 | `docs/modules/frontend-stage.md`、12-18 专业画布/自由工作区/GPU 交接 | `frontend/js/{stage,stage-pro,scene-engine,composer,containers,motion-tools,workbench}.js`、`features/stage/*` | `test_stage_coordinates.py`、`test_stage_editing.py`、`test_free_workspace.py`、`test_scene_ui.py`、`test_drag_gpu.py`、`test_workspace_views.py` |
-| 改导出 / `.rgpj` / 离线出片 | `docs/modules/export-echo.md`、`server-infra.md`、`docs/API.md` | `crates/kernel/src/{export,rgpj}.rs`、`crates/server/src/{movie,lib,mcp}.rs`、`frontend/js/{movie,dialogs}.js`、`frontend/movie.html` | `cargo test --workspace --lib`、`test_headless.py`、`test_movie.py`、`test_rgpj_copy.py`、`script_roundtrip.py`、`test_command_zh.mjs` |
-| 改服务端/API/MCP/配音/素材找回/打包 | `docs/modules/server-infra.md`、`docs/API.md` | `crates/server/src/*`、`infra/http/routes_*.rs`、`frontend/js/{dialogs,panels}.js`（历史 `dubbing.js` 已移除） | `cargo test -p moworkshop-server --lib`、`test_headless.py`、`test_relink.py`、`test_smart.py`、`test_dubbing.py`、`test_rgpj_copy.py` |
+| 改普通模式/媒体库/角色表 | `docs/modules/frontend-echo-normal.md`、`refactor-module-map.md` | `frontend/js/echo-normal.js`、`features/echo-normal/{ipw-geometry,media-ops,char-ops,char-page,dialogs-io,episodes,media-tools,props-form,video-page}.js`、`domain/media-codec.js` | `ui_test.py`、`test_echo_layer_order.py`、`test_editor_enhancements.py`、`test_richtext_rules_ui.py`、`test_movie.py` |
+| 改舞台/专业画布/演出模板/演出台 | `docs/modules/frontend-stage.md`、`refactor-module-map.md`、12-18 专业画布/自由工作区/GPU 交接 | `frontend/js/{stage,stage-pro,scene-engine,composer,containers,motion-tools,workbench}.js`、`features/stage/*`（21 文件）、`features/perf/*`、`perf-stage.js` | `test_stage_coordinates.py`、`test_stage_editing.py`、`test_free_workspace.py`、`test_scene_ui.py`、`test_drag_gpu.py`、`test_workspace_views.py` |
+| 改导出 / `.rgpj` / 离线出片 | `docs/modules/export-echo.md`、`server-infra.md`、`docs/API.md` | `crates/kernel/src/{export,rgpj}.rs`（薄门面）+ `features/export/*`（10）+ `features/rgpj/*`（8）、`crates/server/src/{movie,lib,project_store,project_open,mcp}.rs`、`frontend/js/{movie,dialogs}.js`、`features/dialogs/*`、`frontend/movie.html` | `cargo test --workspace --lib`（kernel 214 / server 40）、`test_headless.py`、`test_movie.py`、`test_rgpj_copy.py`、`script_roundtrip.py`、`test_command_zh.mjs` |
+| 改服务端/API/MCP/配音/素材找回/打包 | `docs/modules/server-infra.md`、`docs/API.md`、`refactor-module-map.md` | `crates/server/src/*`（`lib.rs` 1046 行 + `project_store/project_open/asset_serve/http_transport/perf_support/video_list/assistant_ops.rs`）、`infra/http/routes_*.rs`、`frontend/js/{dialogs,panels}.js`（历史 `dubbing.js` 已移除） | `cargo test -p moworkshop-server --lib`（40）、`test_headless.py`、`test_relink.py`、`test_smart.py`、`test_dubbing.py`、`test_rgpj_copy.py` |
 | 改 UI 样式/皮肤/无障碍 | `tools/ui_skin/REGION_GUIDE.md`、`换肤手册.md`、`docs/architecture.md` §2.3 | `frontend/css/core/layout/*`、`components/*`、`frontend/skins/*`、`frontend/js/{skin,gpu-mode}.js` | `skin_registry.py --check`、`skin_lint.py --strict --warn-as-error`、`ui_audit.py --live`、`ui_a11y.py`、`ui_test.py` |
-| 改架构/拆文件/新增模块 | `docs/architecture.md`、`docs/FILE_MAP.md`、`docs/adr/0001-layered-feature-first.md` | 新文件 + 门面重导出 + `index.html`/`movie.html` 顺序 | `py -3 -B tools/check.py`；相关模块测试；文档同步 |
+| 改架构/拆文件/新增模块 | `docs/architecture.md`、`docs/FILE_MAP.md`、`docs/modules/refactor-module-map.md`、`docs/维修手册.md`（若存在）、`docs/adr/0001-layered-feature-first.md` | 前端 `features/<area>/` + `createX(ctx)`；Rust `features/<area>/` + `#[path]` + `pub use` 门面；`index.html`/`movie.html` 顺序；`contract_review.py` `_BUNDLES` | `py -3 -B tools/check.py --no-clippy --no-tests`、`contract_review.py`（148）、对应浏览器/Rust 回归；文档与云清单同步（§3.10） |
 | 发版 / 云端构建 / 更新 | `docs/云端流程.md`、`.github/workflows/*.yml`、最新 12-18 交接“云端构建与产物” | `tools/cloud_branch.py`、`tools/cloud.py`、`tools/ci_windows.py`、`tools/release_update.py`、`src-tauri/` | 云端 workflow 全绿 + 成品复验（见 §4.5） |
 | 查历史决策/为什么这么改 | `references/history-and-decisions.md`、`references/handoff-index.md` | 只读；不要旧文档反向改当前代码 | 与当前代码/最新交接对照后再决策 |
 
@@ -81,7 +82,7 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
 
 1. `git status --short --branch` 只读确认既有改动，**不清理**。
 2. 在 `docs/FILE_MAP.md` 定位文件 → 读对应模块文档 → 读最近交接的“边界/未做”。
-3. 小步改动；遵守 §3 硬规则；新增/移动文件同步 `docs/FILE_MAP.md`、`docs/modules/` 与 HTML 脚本顺序。
+3. 小步改动；遵守 §3 硬规则；**新增/修改复杂功能必须先解耦拆模块**（§3.10：前端 `features/<area>/<topic>.js` + `createX(ctx)` 工厂；Rust `features/<area>/` 子模块 + `#[path]` + `pub use` 门面），并同步 `docs/FILE_MAP.md`、`docs/modules/`（含 `docs/modules/refactor-module-map.md`）、`docs/维修手册.md`、`index.html`/`movie.html`、`contract_review.py` `_BUNDLES`、测试/云端清单。
 4. 本地先做针对性验证；`py -3 -B tools/check.py`、全量浏览器/出片/图层回归交给获准使用的云端，未完成时说明缺口。
 5. 若改动共享 Rust 规则，先重建 WASM 再验证；若影响成品，在用户许可联网后按 §4.5 走云端构建并做成品复验。
 6. 保留旧入口/旧路径；遇到文档与代码冲突，以实际代码 + 同批次验收记录为准，并在维护记录里注明。
@@ -94,10 +95,11 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
    - 剧本是唯一事实来源：`ProjectDoc.rgl` 原文与 `media`/`chars`/`overrides`/`portraits` 表分层保存；任何界面修改必须走 `core.js` 文档事务（`MW.mark`/`mutateScript`/`insertLine`/`replaceLine`/`compileNow`），不要直接改 `MW.S.doc` 绕过撤销/自动保存。
    - 预览 = 导出：时间轴只在 Rust `timeline::compile` 编译一次，前端预览、时间轴、AVG、演出台、缩略图、离线出片都消费同一 `Timeline`/`Segment`；不得在前端/导出器另写一套计时或效果逻辑。
    - 跨端共享规则只在一处定义：Rust `rules.rs`（原生 `/api/rules` 与 WASM 同源）和 `domain/layers.rs`（zorder/槽位）。前端 `echo-order.js`、`kernel-rules.js`、`frame-layout.js`、`scene-engine.js` 只消费/适配，不复制规则。
-   - `tools/contract_review.py`（当前 148 项断言）是静态语义门禁，靠精确源码字符串/结构匹配防止前端各自解释；改动共享真值或前端消费点时同步维护断言，并同时跑真实浏览器回归（静态断言不能替代浏览器验证）。
+   - `tools/contract_review.py`（当前 **148 项断言**）是静态语义门禁，靠精确源码字符串/结构匹配防止前端各自解释；它通过 `_BUNDLES` 把控制器与其 `features/<area>/` 全部源码合并读取（`stage/echo-normal/timeline/dialogs/rgl-editor/avg-studio/perf-stage`、`export/interactive/timeline/rgpj/boardcast/echo_log/syntax/snippets/importer.rs`、`features/perf/{catalog_build,show,apply}.rs`、`server/lib.rs`→`crates/server/src`），所以**拆分模块不需要改断言目标，但新增/移动文件后要确认 `_BUNDLES` 覆盖、不要删掉断言依赖的字符串**；改动共享真值或前端消费点时同步维护断言，并同时跑真实浏览器回归（静态断言不能替代浏览器验证）。
 
 2. **共享规则改动必须重建 WASM。**
-   - 修改 `crates/kernel/src/rules.rs`、`richtext.rs`、`layout.rs`、`model.rs`（以及影响共享语义的 `domain/layers.rs`）后：
+   - **这几个文件保持单文件、不拆子模块**：`rules.rs`、`richtext.rs`、`layout.rs`、`model.rs`、`media.rs`、`motion.rs`、`formulas.rs`。`rules::revision()` 直接对这些文件做哈希，拆分/移动代码会改变 revision 但可能漏算新文件，导致原生与 WASM 版本错配；需要扩展逻辑时只在这几个文件内改，或把纯辅助放到真正被引用且纳入 revision 计算的地方，不要在 `features/` 复制一份。
+   - 修改 `crates/kernel/src/rules.rs`、`richtext.rs`、`layout.rs`、`model.rs`、`media.rs`、`motion.rs`、`formulas.rs`（以及影响共享语义的 `domain/layers.rs`）后：
      ```bash
      py -3 -B tools/build_rules.py
      node tools/test_kernel_rules.mjs
@@ -107,10 +109,11 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
    - `rules::revision()` 对 `rules.rs/richtext.rs/layout.rs/model.rs/media.rs/motion.rs/formulas.rs` 做 FNV-1a 哈希；`kernel-rules.js` 启动时要求浏览器 WASM revision 与原生 `/api/rules` 一致，离线出片要求与快照一致；不一致会直接拒绝启动（`test_kernel_rules.mjs` 也会按源码哈希判红）。**重建 WASM 后必须使用同源重建的服务端/桌面宿主**，不能新 WASM 配旧 exe。
 
 3. **保留公共模块路径、门面与兼容入口。**
-   - Rust：`moworkshop_kernel::model::*`（含 `domain::layers` 重导出）、`moworkshop_kernel::timeline::compile` 签名与输出保持；`timeline.rs` 用 `#[path = "features/timeline/xxx.rs"]` 挂载子模块；`perf.rs` 54 行门面用 `#[path = "features/perf/xxx.rs"]` 挂载 catalog/catalog_build/parse/mark/render/apply/apply_fx/apply_camera/tests（公共 API 与 `perf::tests` 路径不变）；`crates/server/src/lib.rs` 的 `route_get`/`route_post` 委托 `infra/http/{get,routes_core,routes_workshop,routes_perf}.rs`，路由组通过 `super::super::super::*` 复用 `lib.rs` 的 `pub(crate)` 辅助；拆分时先跑 clippy + workspace lib 测试。
+   - Rust：`moworkshop_kernel::model::*`（含 `domain::layers` 重导出）、`moworkshop_kernel::timeline::compile` 签名与输出保持；`timeline.rs`（615 行）用 `#[path = "features/timeline/xxx.rs"] mod` 挂载 `plan/place/bubbles/effects/dispatch/dialog/params/labels/audio/post/preview/tests.rs`；`perf.rs`（58 行门面）用 `#[path]` 挂载 `features/perf/{catalog,catalog_build,builtin_items,parse,mark,render,show,apply,apply_fx,apply_camera,tests}.rs`（`catalog_build/`、`show/`、`apply/` 还可再嵌套 `#[path]` 子模块），公共 API 与 `perf::tests` 路径不变。同样门面模式已用于 `export.rs`（58 行/10 模块）、`interactive.rs`（88/7）、`rgpj.rs`（181/8）、`boardcast.rs`（230/8）、`echo_log.rs`（47/8）、`syntax.rs`（50/7）、`snippets.rs`（40/4）、`importer.rs`（25/5）；子模块用 `use super::*;` 或从门面 `pub use` 出的符号，`#[cfg(test)]` 测试放 `features/<area>/tests.rs` 并继续经 `mod tests` 暴露。**门面里的 `mod` 改 `#[path]` 时注意可见性**：跨子模块共享的辅助用 `pub(crate)`/`pub(super)`，拆分后先跑 `cargo clippy --workspace --all-targets -- -D warnings` + `cargo test --workspace --lib`。
+   - 服务端：`crates/server/src/lib.rs`（1046 行）保留 `App`、`run`/`run_on`、路由委托与 `pub(crate)` 辅助；已拆出 `project_store.rs`（`.emprojects` 读写/封套/新建删除）、`project_open.rs`（打开/导入/检视/素材根）、`asset_serve.rs`（素材白名单/静态服务/打包）、`http_transport.rs`（HTTP 连接/Range/JSON 响应）、`perf_support.rs`（演出预设/ffprobe/参数归一）、`video_list.rs`（视频列表/产物识别）、`assistant_ops.rs`（规则式助手）；路由组 `infra/http/{get,routes_core,routes_workshop,routes_perf,routes_ai,routes_logs}.rs` 用 `super::super::super::*` 复用 `lib.rs` 辅助，拆辅助时同步可见性。
    - 二进制名/入口：`moworkshop.exe` 是 CLI，`摸工坊.exe` 是 Tauri 桌面宿主，`moworkshop-server.exe` 是独立服务，`moworkshop-desktop.exe` 只是转发到 `moworkshop-app.exe`/`摸工坊.exe` 的兼容启动器（不要自己起浏览器/服务）。`src-tauri` 是独立 workspace，避开根 `cargo test --workspace`。
-   - 前端：保留 `window.MW`、`MW.S`、`MW.api` 及 `window.MWEcho.debug` 等公开面；所有经典脚本按 `frontend/index.html` 顺序同步执行，靠 IIFE 挂 `MW`，不要写顶层 `const`/`let` 污染全局。
-   - **新增 JS 模块必须**：按依赖顺序插入 `frontend/index.html`（离线出片用到的还要加入 `frontend/movie.html` 的脚本子集）→ 在 `docs/FILE_MAP.md` 登记 → 若含纯领域逻辑，加入 `tests/frontend/test_frontend_domain.mjs` 用例。
+   - 前端：保留 `window.MW`、`MW.S`、`MW.api` 及 `window.MWEcho.debug` 等公开面；所有经典脚本按 `frontend/index.html` 顺序同步执行，靠 IIFE 挂 `MW`，不要写顶层 `const`/`let` 污染全局。控制器（`stage.js`/`echo-normal.js`/`timeline.js`/`dialogs.js`/`rgl-editor.js`/`avg-studio.js`/`perf-stage.js`）保留状态、事件编排和公开对象/函数，向后兼容旧入口；拆出的模块统一工厂模式（见 §3.10）。
+   - **新增 JS 模块必须**：按依赖顺序插入 `frontend/index.html`（离线出片用到的还要加入 `frontend/movie.html` 的脚本子集，例如全部 `features/stage/*.js` 已在 `movie.html`）→ 在 `docs/FILE_MAP.md` 登记 → 若含纯领域逻辑，加入 `tests/frontend/test_frontend_domain.mjs` 用例 → 若被控制器/契约断言读取，确认 `contract_review.py` `_BUNDLES` 已覆盖对应 `features/<area>/` 目录。
 
 4. **CSS 分层 / token / 皮肤规则。**
    - `frontend/css/core/reset.css` 的 `@layer avgFallback, tokens, structure, components, skin;` 必须排在其他样式表之前且全站唯一；`<link data-skin>` 必须排在 `frontend/skins/index.js` 之前（`skin_registry.py --check` 会查）。
@@ -146,6 +149,20 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
    - 剧本：普通页只挂一个 `RGLEditor`，相同工程和集才保留编辑实例。`setRangeText` 改目标行，`CommandZh.locate/mapSelection` 映射中英文，`commitSource` 提交。行首索引供跳转、弹窗和试听复用；撤销保存选区方向与横纵滚动。禁止把联想菜单焦点移出正文、通过重写全文补全、在文档层再消费按键，或让已切集的异步回调回写。
    - 工具栏从 `railGroups` 生成，符号使用 `frontend/index.html`，中文可访问名称和快捷键生成提示。Alt+F10 进入，方向键/Home/End 导航，Esc 返回。查找条跟随实例，不在 body 跨集复用。Shift+Enter 是上一处，绝不是全部替换。测试需覆盖长行横滚、中文输入法保护、反向跨行选择、只读和重绘延时。
 
+10. **新增/修改复杂功能必须先解耦拆模块（第44轮起硬规则）。**
+   - **触发条件**：新增一个可独立描述的复杂功能，或修改某个控制器/门面里的复杂能力（预计让控制器再涨几百行、跨多个职责、或已有对应 `features/<area>/` 目录），先拆再写；小修小补不要为拆而拆，但**不要把新规则复制成多套**。
+   - **前端约定**：新模块放 `frontend/js/features/<area>/<topic>.js`；文件头注释写清 `Layer / Responsibility / Depends on / Exposes`；整体用 IIFE `(function () { 'use strict'; ... })();`，挂到 `window.MW.Features.<Area> = MW.Features.<Area> || {}`，导出工厂 `createX(ctx)`，依赖（`MW`、`esc`、`open/close`、getter、回调等）全部经 `ctx` 注入；模块不读控制器闭包私有变量。控制器保留状态/编排/公开 API（如 `MW.Stage`、`MWEcho`、`MW.Timeline`、`MW.AVG`、`MW.Perf`、`MW.Dialogs`、`RGL` 的旧入口），在初始化时调用工厂并委托。新模块按依赖顺序放进 `frontend/index.html` 控制器之前（出片路径还要进 `frontend/movie.html`）。
+   - **Rust 约定**：新/改复杂能力放 `crates/kernel/src/features/<area>/<topic>.rs`（或 `crates/server/src/<area>/`/同级模块），用 `#[path = "features/<area>/<topic>.rs"] mod topic;` 从门面挂载，门面保留 `pub use` 重导出；子模块之间通过门面/`super` 共享辅助，跨模块需要的符号 `pub(crate)`/`pub(super)`；旧 `crate::<module>::*` 公共路径、测试路径（如 `interactive::tests`）不变。`rules.rs/richtext.rs/layout.rs/model.rs/media.rs/motion.rs/formulas.rs` **例外不拆**（保 revision）；`server/lib.rs` 拆出的能力模块保持 `pub(crate)` 供路由组用 `super::super::super::*` 引用。
+   - **拆分时必须同步登记/更新**（漏一项都算没拆完）：
+     1. `docs/FILE_MAP.md`（文件、层级、职责、依赖、备注）；
+     2. `docs/modules/*.md` 对应模块文档 + `docs/modules/refactor-module-map.md`（控制器↔feature/门面映射与行数变化）；
+     3. `docs/维修手册.md`（若已落地：操作/排障步骤里涉及的文件/命令）；
+     4. `frontend/index.html` 与 `frontend/movie.html`（按依赖顺序、控制器前加载）；
+     5. `tools/contract_review.py` 的 `_BUNDLES`（新增/改名的控制器必须把 `features/<area>/` 合并进静态断言；Rust 门面/子目录同理）；
+     6. 测试与云端清单：新测试/夹具进 `tools/cloud_branch.py` 的 `FILES`（二进制进 `BINARY`）、测试组进 `tools/cloud_regression.py`、必要时进 `.github/workflows/codex-windows.yml`；`tools/check.py` 递归 JS 语法自动覆盖 `features/**`；
+     7. 运行 `py -3 -B tools/check.py --no-clippy --no-tests` 与对应浏览器回归/成品复验。
+   - **不可破坏**：旧入口文件与公开 API 必须保留（可以是薄门面/委托）；不得在控制器与新模块里各留一套实现；不得把共享规则复制到多个 feature 模块；重命名/移动文件要同步 `_BUNDLES`、HTML 顺序、上传清单和契约断言。
+
 ---
 
 ## 4. 常用命令速查（Git Bash / Windows）
@@ -158,7 +175,7 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
 cd "E:/网页小工具/摸工坊"
 
 # 快速：皮肤登记 + CSS 契约 + 148 项语义契约 + 发布目录回归 + 模板/翻转/坐标/共享规则 +
-#      19 项前端纯领域 + 97 个 JS 递归语法（不含 Rust）
+#      19 项前端纯领域 + 165 个 JS 递归语法（不含 Rust）
 py -3 -B tools/check.py --no-clippy --no-tests
 
 # 默认门禁：上面全部 + cargo clippy --workspace --all-targets -- -D warnings
@@ -176,8 +193,9 @@ py -3 -B tools/check.py --audit-skin echo --audit-theme dark
 单独运行：
 
 ```bash
-py -3 -B tools/contract_review.py             # 当前应为 148 passed, 0 failed
+py -3 -B tools/contract_review.py             # 当前应为 148 passed, 0 failed（第44轮基线）
 node tests/frontend/test_frontend_domain.mjs  # 19 passes
+# Rust 当前基线：kernel 214（cargo test -p moworkshop-kernel --lib）、snippets_context 7、server 40
 node tools/test_kernel_rules.mjs              # 校验 WASM revision 与共享 Rust 源码
 node tools/test_scene_roundtrip.mjs
 node tools/test_scene_flip.mjs
@@ -365,11 +383,11 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 - 交互/自由工作区：`workbench.js` 面板分栏/浮动/标签重排/布局存档（`layout.v2.*`），三视图（剧本对照/时间轴模式/完全预览）；原稿手动换行优先，图片/透明/常驻气泡和常驻立绘不自动避让；`CanvasFit.contain`/`heightAnchor` 实现“适配画布大小”。
 - GPU：默认开启，首帧前内联脚本置 `html[data-gpu="1"]`；`mw.gpuMode` localStorage ↔ 偏好 `gpuMode`/`System.gpu_mode`；`gpu-mode.css` 提升合成层；WebGL `high-performance`；关闭只影响排障，不改数据/坐标/导出。
 
-### 5.4 模块化架构分层（2026-12-18）
+### 5.4 模块化架构分层（2026-12-18 起，2026-12-24 第44轮扩展）
 
-- Rust：入口/控制器（`server` main/lib + `infra/http/*` 路由组、`cli`、`desktop`、`src-tauri`）→ 功能（`kernel::{timeline,layout,perf,export,rgpj,importer,interactive,snippets,boardcast,echo_log,smart}` + `features/timeline/*`；`server::{movie,dubbing,relink,package,workshop,characters,xlsx,smart,...}`）→ 领域（`domain/layers.rs`、`model/syntax/media/project/echo_log/formulas/richtext/rules`）→ 共享/门面（`error.rs`、`lib.rs`）。基础设施适配（`server/infra`、音频/语音/出片/打包/对话框、`rules-wasm`、`updater`）只被上层依赖。
-- 前端：入口/控制器（`index.html`/`movie.html`/`main.js`/`core.js`/`echo-normal.js`/`stage.js` 等）→ 功能（`features/echo-normal/*`、`features/stage/*` 及各模式模块）→ 领域（`domain/{media-codec,stage-math,canvas-fit}`、`echo-order.js`、`frame-layout.js`、`scene-engine.js`、`command-zh.js`、`film-color.js`、`optics.js`、`cine.js`、`voices.js`）→ 基础设施（`infra/http.js`、`kernel-rules.js`、`native-chrome.js`、`preferences.js`、`skin.js`、`updater.js`、`gpu-mode.js`、`lens-pixels.js`、`movie.js`）→ 共享（`shared/utils.js` + core 的 `MW.$`/`esc`/事件/`MW.S`/`MW.api`）。依赖方向：入口 → 功能 → 领域；功能间通过 `MW.*` 公开对象/事件协作。
-- 已知允许例外：`render.rs` 查 ffmpeg/构造命令；`smart.rs` 依赖 project/rgpj；`core.js` 同时是共享层与文档控制器；`stage.js`/`composer.js`/`echo-normal.js` 调用其他公开功能对象；`echo-order.js` 与 `domain/layers.rs` 两套实现由契约/回归约束。详见 [docs/architecture.md](../../docs/architecture.md) §7。
+- Rust：入口/控制器（`server` main/lib + `infra/http/*` 路由组 + `project_store/project_open/asset_serve/http_transport/perf_support/video_list/assistant_ops`、`cli`、`desktop`、`src-tauri`）→ 功能/门面（`kernel::{timeline,layout,perf,export,rgpj,importer,interactive,snippets,boardcast,echo_log,syntax,smart}` 及 `features/{timeline,perf,export,interactive,rgpj,boardcast,echo_log,syntax,snippets,importer}/*`；`server::{movie,dubbing,relink,package,workshop,characters,xlsx,smart,emproject_v3,preview,explorer,...}`）→ 领域（`domain/layers.rs`、`model/syntax/media/project/echo_log/formulas/richtext/rules/layout/motion`）→ 共享/门面（`error.rs`、`lib.rs`）。基础设施适配（`server/infra`、音频/语音/出片/打包/对话框、`rules-wasm`、`updater`）只被上层依赖。`rules.rs/richtext.rs/layout.rs/model.rs/media.rs/motion.rs/formulas.rs` 不拆（保 revision）。
+- 前端：入口/控制器（`index.html`/`movie.html`/`main.js`/`core.js`/`stage.js`/`echo-normal.js`/`timeline.js`/`dialogs.js`/`rgl-editor.js`/`avg-studio.js`/`perf-stage.js` 等）→ 功能（`features/stage/*` 21 文件、`features/echo-normal/*` 9、`features/timeline/*` 17、`features/dialogs/*` 8、`features/editor/*` 4、`features/avg-studio/*` 13、`features/perf/*` 9、`features/library/*` 1 及各模式模块）→ 领域（`domain/{media-codec,stage-math,canvas-fit,font-metrics,echo-text,command-languages,sound-magic,sound-syntax,show-syntax}`、`echo-order.js`、`frame-layout.js`、`scene-engine.js`、`command-zh.js`、`film-color.js`、`optics.js`、`cine.js`、`voices.js`）→ 基础设施（`infra/http.js`、`kernel-rules.js`、`native-chrome.js`、`preferences.js`、`skin.js`、`updater.js`、`gpu-mode.js`、`lens-pixels.js`、`movie.js`）→ 共享（`shared/utils.js` + core 的 `MW.$`/`esc`/事件/`MW.S`/`MW.api`）。依赖方向：入口 → 功能 → 领域；功能间通过 `MW.*` 公开对象/事件协作，feature 模块由控制器注入 `ctx`，不反向读控制器闭包。
+- 已知允许例外：`render.rs` 查 ffmpeg/构造命令；`smart.rs` 依赖 project/rgpj；`core.js` 同时是共享层与文档控制器；`stage.js`/`composer.js`/`echo-normal.js` 调用其他公开功能对象；`echo-order.js` 与 `domain/layers.rs` 两套实现由契约/回归约束。详见 [docs/architecture.md](../../docs/architecture.md) §7 与 `docs/modules/refactor-module-map.md`。
 
 ### 5.5 2026-12-19 验收分层
 
@@ -387,6 +405,17 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 | 图层/编辑器浏览器 | `test_echo_layer_order.py` **6 PASS**；`test_editor_enhancements.py` **3 PASS**（MP4 黑白蒙版逐槽位）；`test_editor_ux.py` **3 PASS**；`test_editor_fixes.py` **6 PASS**（AVG/素材箱/裁切/超级键）；`test_editor_round8.py` **5 组 PASS**（卡片/定位/层级轨道/拖入裁剪/跟随系统）；`test_stage_coordinates.py` DPR 1/1.25/2；其余舞台/坐标/工作区/富文本/演出台全过 |
 | 无头/出片 | `test_headless.py` **31 tools / 98 responses / 99 requests** + 确定性 transcript；`test_movie.py` 含 MP4 黑白蒙版图层/逐槽位过滤；`test_smart/relink/dubbing/rgpj_copy` 通过 |
 | Parity | 矩阵 `ok 159 / exception 50 / missing 0 / needs_test 0`（`--strict`）；`run_cases.py` 26/26；`run_keyframes.py` 25/25（阈值 0.5%）；fuzz 台账持续积累（12-16 用户修订验收口径为“CI + 持久化机制”，不再阻塞“复刻完整”判定） |
+
+### 5.7 2026-12-24 第44轮模块化基线（当前计数）
+
+| 项 | 第44轮基线（2026-12-24） |
+|---|---|
+| 前端控制器 → 模块 | `stage.js` 5049→2558 + `features/stage/` 17 个新模块（目录共 21，含既有 `background-painters/bubble-geometry/gif-frames/interactive-preview`）；`echo-normal.js` 5476→2824 + `features/echo-normal/` 6（目录 9）；`timeline.js` 3623→1908 + `features/timeline/` 13（目录 17）；`dialogs.js` 2845→1412 + `features/dialogs/` 8；`rgl-editor.js` 1789→954 + `features/editor/` 3（目录 4）；`avg-studio.js` 1771→1054 + `features/avg-studio/` 13；`perf-stage.js` 1500→897 + `features/perf/` 7（目录 9） |
+| Rust 门面 → 子模块 | `export.rs` 58 行/10；`interactive.rs` 88/7；`timeline.rs` 615/12；`rgpj.rs` 181/8；`boardcast.rs` 230/8；`echo_log.rs` 47/8；`syntax.rs` 50/7；`snippets.rs` 40/4；`importer.rs` 25/5；`perf.rs` 58 + `features/perf/{catalog_build(13子文件),show(4),apply(3),catalog,builtin_items,parse,mark,render,tests}`；`server/lib.rs` 1046 行 + `project_store/project_open/asset_serve/http_transport/perf_support/video_list/assistant_ops.rs` |
+| 不拆的 revision 文件 | `rules.rs`、`richtext.rs`、`layout.rs`、`model.rs`、`media.rs`、`motion.rs`、`formulas.rs`（改它们必须重建 WASM） |
+| 静态门禁 | JS 语法 **165** 脚本；契约 **148**；前端纯领域 **19** passes；皮肤/CSS 同前 |
+| Rust 测试 | kernel **214** + `snippets_context` **7** + server **40**；clippy `-D warnings` clean |
+| 云端 | run `51427436341`，分支 `codex/daybreak-20261223-201038-d9d9623`，提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`，**12/12 作业通过**；上一轮为 `b96babf7…` / run `51395399639` |
 
 ---
 
@@ -414,6 +443,11 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 | DynamicBubble 旧工程在摸工坊里底图/文字错位、头文本不见或被裁掉 | 仍按未缩放的九宫/旧 `xlim/ylim` 或 CSS 缩放；未按 `fit_axis` 固定轴；没裁剪到扩展后表面；头文本未随 `ht_pos>mt_end` 顺移 | 核对 `dynamicBubbleMetrics`/`drawDynamicBubble`、媒体预览 `dynamicSample`/`paintDynamicSample`；确认 `geom.mtEnd` 存在且图片来自 `compositeTools`；跑 `test_bubble_echo_parity.py` |
 | 右键整句预览字被截/框太小，或逐字效果预览停在半句 | `.rgl-linepreview` 仍是旧宽度、画布 256×144；`effect='all'` 完成帧仍按字数×step 算 | 保持 `width:min(560px,92vw)`、`canvas 512×288`、`bubbleFullFrame` 的 `all → start+eFrames`；跑 `test_bubble_echo_parity.py` |
 | 启动报 `MW.FontMetrics`/`MW.EchoText` undefined 或字体度量时序早于加载 | 新领域脚本被放到 `core.js`/`stage.js` 之后，或 `movie.html` 子集漏脚本 | `index.html`：`domain/font-metrics.js`、`domain/echo-text.js` 紧跟 `infra/http.js` 之后、`core.js` 之前；`movie.html`：同样在 `core.js` 前且保持 `media-codec.js` 与 `core.js` 相邻；跑 `contract_review.py` |
+| 拆模块后页面报 `MW.Features.<Area>.createX is not a function` / `undefined` | 新 feature 脚本没放进 `frontend/index.html`（控制器之前），或 `movie.html` 漏了出片用到的 `features/stage/*.js`；或脚本有语法错误/加载顺序晚于控制器 | 按依赖顺序把 feature `<script>` 插到控制器前（`index.html` 与 `movie.html` 都要查）；`node --check` 新文件；确认工厂名与 `MW.Features.<Area>` 一致；跑 `contract_review.py` 与对应浏览器回归 |
+| 拆分后 `contract_review.py` 报某断言找不到字符串 | 新增/改名的控制器或 Rust 门面没把 `features/<area>/` 配进 `_BUNDLES`；或字符串被移进未覆盖的目录/改了名字 | 在 `tools/contract_review.py` `_BUNDLES` 增加 `"<controller>" : "<features dir>"`（Rust `"<facade.rs>": "<features dir>"`，`server/lib.rs` 映射 `crates/server/src`）；确认断言目标字符串仍在合并源码里；跑 `contract_review.py` 148 项 |
+| 云端构建/回归缺新拆模块或新测试 | `cloud_branch.py` 只自动收 `crates/*/src/**`、`frontend/{js,css,skins}/**`，新测试/夹具/二进制仍需显式进 `FILES`/`BINARY`；新测试没进 `cloud_regression.py` 分组或 workflow | `py -3 -B tools/cloud_branch.py --list` 核对；新测试加入 `FILES`，二进制加 `BINARY`，测试组加入 `cloud_regression.py` 与需要时 `codex-windows.yml`；别把私人目录带入 |
+| Rust 拆门面后 clippy/编译报私有项不可见或未使用导入 | 子模块需要的辅助仍是私有 `fn`/常量；`pub use` 漏导出导致旧路径断裂；`super::*` 与门面 `use` 冲突 | 把共享辅助改 `pub(crate)`/`pub(super)` 并在门面 `pub use` 旧公共名；子模块 `use super::*` 或显式 `use super::xxx`；跑 `cargo clippy --workspace --all-targets -- -D warnings` + `cargo test --workspace --lib` |
+| 拆了 `rules/richtext/layout/model/media/motion/formulas.rs` 后 WASM revision 对不上/启动拒绝对 | 这 7 个文件直接参与 `rules::revision()` 哈希，拆分或移动代码会导致 revision 变化或漏算新文件 | **不要拆这 7 个文件**；必须在原文件改；改完 `py -3 -B tools/build_rules.py` → `node tools/test_kernel_rules.mjs`，并用同源重建的 server/桌面 |
 
 更完整的故障树（含历史真实事故、命令与证据路径）见 [references/troubleshooting.md](references/troubleshooting.md)。
 
@@ -423,7 +457,7 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 
 | 文件 | 什么时候读 |
 |---|---|
-| [references/architecture-and-files.md](references/architecture-and-files.md) | 需要定位分层/目录、数据流、HTML 脚本顺序、共享真值映射、新增文件放哪里时 |
+| [references/architecture-and-files.md](references/architecture-and-files.md) | 需要定位分层/目录、第44轮拆分映射、门面/factory 约定、数据流、HTML 脚本顺序、共享真值映射、新增文件放哪里时 |
 | [references/domain-rules-and-invariants.md](references/domain-rules-and-invariants.md) | 改剧本语法/槽位/计时/富文本/媒体/聊天气泡/导出/透明图层/演出系统前，查完整语义与限制 |
 | [references/development-testing-release.md](references/development-testing-release.md) | 选择测试矩阵、配置 Windows/Playwright 环境、跑 parity、走云端 Windows 构建与成品核验时 |
 | [references/history-and-decisions.md](references/history-and-decisions.md) | 查 2026-12-07→12-24 各阶段做了什么、为什么、谁取代了谁、当前成品与遗留边界 |
@@ -432,15 +466,16 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 
 **仓库主文档（相对本技能目录）：**
 - [docs/README.md](../../docs/README.md)：文档总入口与运行/测试入口
-- [docs/FILE_MAP.md](../../docs/FILE_MAP.md)：逐文件维护地图（当前 454 文件口径，含本技能包）
+- [docs/FILE_MAP.md](../../docs/FILE_MAP.md)：逐文件维护地图（第44轮后需按新拆分文件更新；旧口径 454 文件含本技能包）
 - [docs/architecture.md](../../docs/architecture.md)：分层、依赖规则、数据流、关键不变量
 - [docs/testing.md](../../docs/testing.md)：测试地图、环境变量、Windows 坑
-- [docs/modules/](../../docs/modules/)：10 篇能力模块文档
+- [docs/维修手册.md](../../docs/维修手册.md)：若已落地，按场景的维修/排障操作手册
+- [docs/modules/](../../docs/modules/)：能力模块文档；含 `docs/modules/refactor-module-map.md`（第44轮控制器↔feature/门面映射）
 - [docs/API.md](../../docs/API.md)：HTTP/CLI/MCP 参考（工具数以实际 `tools` 输出为准）
 - [docs/云端流程.md](../../docs/云端流程.md)：云端截图/构建/下载
 - [docs/parity-matrix.md](../../docs/parity-matrix.md)、[docs/parity-exceptions.md](../../docs/parity-exceptions.md)、[docs/parity-semantic-audit.md](../../docs/parity-semantic-audit.md)
-- [交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md](../../交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md)：最新基线（气泡/文字坐标、DynamicBubble、右键预览、云端产物）
-- [交接文档/交接文档-20261223-第四十二轮-PR31合并与云端产物下载.md](../../交接文档/交接文档-20261223-第四十二轮-PR31合并与云端产物下载.md)：PR #31 与上一份云端包
+- [交接文档/交接文档-20261224-第四十四轮-前端与内核模块化重构.md](../../交接文档/交接文档-20261224-第四十四轮-前端与内核模块化重构.md)：最新基线（第44轮控制器/门面拆分、模块化硬规则、云端 run `51427436341`；交接正文待补）
+- [交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md](../../交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md)：上一轮基线（气泡/文字坐标、DynamicBubble、右键预览、云 run `51395399639`）
 
 > 技能镜像到 `C:\Users\12290\.agents\skills\moworkshop-maintenance\` 后，上述仓库相对链接在用户目录下不会解析；需要查仓库文件时以仓库内 `skills/moworkshop-maintenance/` 副本或绝对路径为准。
 

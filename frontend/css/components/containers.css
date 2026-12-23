@@ -172,3 +172,13 @@
   #cmRack .cr-batch button{font-size:11px}
 }
 }
+
+@layer components {
+#cmRack .cr-templates-head b{color:var(--fg-1);font-size:12px}
+#cmRack .cr-templates-head span{color:var(--fg-3);font-size:11px}
+#cmRack .cr-templates-head b svg{color:var(--accent-ink)}
+#cmRack .cr-template-card{border:1px solid var(--line-1);border-radius:var(--r-2);background:var(--bg-surface);color:var(--fg-1);font-size:12px}
+#cmRack .cr-template-card:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+#cmRack .cr-template-card b{font-weight:600}
+#cmRack .cr-template-card small{font-size:10px;color:var(--fg-3)}
+}

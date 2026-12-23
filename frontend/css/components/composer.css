@@ -101,3 +101,18 @@
 #cmRack .cr-card-main:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
 #cmRack .cr-fav:focus-visible,#cmRack .cr-drag:focus-visible,#cmRack .cr-flag:focus-within{outline:2px solid var(--accent);outline-offset:1px}
 }
+@layer components {
+#composer .cm-label button.cm-expand{background:transparent;color:var(--fg-3)}
+#composer .cm-label button.cm-expand:hover{color:var(--accent-ink)}
+#composer .cm-layer-row.expanded>.cm-label{background:color-mix(in srgb,var(--accent) 8%,var(--bg-surface))}
+#composer .cm-prop-name{font-size:12px;color:var(--fg-2)}
+#composer .cm-stopwatch{background:transparent;color:var(--fg-3);opacity:.72}
+#composer .cm-stopwatch.on{color:var(--accent-ink);opacity:1;background:var(--accent-soft)}
+#composer .cm-prop-val{font-size:11px;font-variant-numeric:tabular-nums}
+#composer .cm-prop-row.selected{background:color-mix(in srgb,var(--accent) 5%,transparent)}
+#composer .cm-prop-rail{background:var(--line-1)}
+#composer button.cm-prop-dot{z-index:2;background:var(--bg-surface);border:1px solid var(--accent);border-radius:1px}
+#composer button.cm-prop-dot:hover{background:var(--accent);box-shadow:0 0 0 1px var(--fg-on-accent)}
+#composer .cm-prop-dot.legacy{border:1px solid var(--fg-3);opacity:.45}
+#composer .cm-adjust-note{border:1px solid var(--line-1);border-radius:var(--r-2);background:var(--accent-soft);color:var(--fg-2);font-size:12px;line-height:1.5}
+}

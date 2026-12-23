@@ -14,14 +14,19 @@
 
 | 文件 | 内容 |
 |---|---|
-| `crates/kernel/src/timeline.rs` | 编排主干（约 1.3k 行）：`Sweep` 主循环、`compile(project, diag) -> Timeline`、`assign_scene_layers`、`validate`、`chat_snapshot`/`pick`/`drain_ends` 等共享辅助；通过 `#[path = ...]` 挂载 `features/timeline/*` 与 `sequence.rs` |
+| `crates/kernel/src/timeline.rs` | 编排门面/主干（1683→615 行）：`Sweep` 主循环、`compile(project, diag) -> Timeline`、`assign_scene_layers`、`validate`、`pick`/`drain_ends` 等共享辅助；通过 `#[path = ...]` 挂载 `features/timeline/*` 与 `sequence.rs`，公共签名 `compile` 不变 |
 | `crates/kernel/src/features/timeline/plan.rs` | 排期：`plan`、`stmt_frames`、方法/默认值、编辑器注释标记（`# mw-track:`/`# mw-pos:`）、语义站位映射、`<at>`/`<perf>` 段排期 |
 | `crates/kernel/src/features/timeline/place.rs` | 舞台放置：常驻立绘槽位分配、位置表达式（相对名/网格/四则/运行时 move）求值 |
 | `crates/kernel/src/features/timeline/bubbles.rs` | 气泡/聊天窗：聊天历史快照、消息追加、常驻气泡槽位与替换 |
 | `crates/kernel/src/features/timeline/effects.rs` | 现场效果：天气/滤镜/道具/镜头的场景写入、一次性效果归属与收尾 |
 | `crates/kernel/src/features/timeline/dispatch.rs` | 指令执行调度：`execute`/`run` 按排期改写舞台状态并记录 Cue；放置行记录 `PlacementTransition` 目标；BGM 入队/在下一占时段弹出 |
 | `crates/kernel/src/features/timeline/dialog.rs` | 对白执行：重建说话/陪衬立绘、生成气泡与逐字参数、本句淡入 Cue；分别产出 Am/Bb 独立转场与 `AudioEvent`（SE/Voice 延迟、星标、分类） |
-| `crates/kernel/src/features/timeline/tests.rs` | 从 `timeline.rs` 拆出的内核回归测试集 |
+| `crates/kernel/src/features/timeline/params.rs` | 第四十四轮新增：设置默认值、切换方法/文字效果解析、对白计时与台词参数（`settings_default`/`stmt_frames`/`resolve_tx_effect` 等） |
+| `crates/kernel/src/features/timeline/labels.rs` | 第四十四轮新增：指令标签/文本截断、旁白判定、分组目标解析、常驻槽位上限诊断与段落标签 |
+| `crates/kernel/src/features/timeline/audio.rs` | 第四十四轮新增：对白声音引用编译成 `AudioEvent`、BGM 队列消费、角色语音素材与单句淡入 Cue |
+| `crates/kernel/src/features/timeline/post.rs` | 第四十四轮新增：编译后处理——cue 挂段、对白交叉溶解（`amCross`/`bbCross`）与放置层延迟切换（`placementAm`/`placementBb`） |
+| `crates/kernel/src/features/timeline/preview.rs` | 增量预览会话（`Preview`/`Update`）：局部更新严格前置校验，不确定时回退完整编译器；由 `timeline.rs` 的 `pub mod preview` 暴露 |
+| `crates/kernel/src/features/timeline/tests.rs` | 从 `timeline.rs` 拆出的内核回归测试集（测试路径仍为 `timeline::tests`） |
 | `crates/kernel/src/sequence.rs` | 通过 `timeline.rs` 内 `#[path = "sequence.rs"] mod sequence;` 引入：解析 `# mw-sequence:` 序列头、`natural/fit/markers` 同步方式、轨道重叠与帧率映射、`<global>` 作品轨道 cue |
 | `crates/kernel/src/project.rs` | `compile_doc(doc)` 装配 `Project` 后调用 `timeline::compile`；`parse_doc` 归一 `config.zorder` |
 | `crates/kernel/src/model.rs` | `Timeline`（含 `audio: Vec<AudioEvent>`）、`Segment`（含 `am_transition`/`bb_transition`、`placement_am`/`placement_bb`、`am_cross`/`bb_cross`、`audio`）、`Scene`、`StmtTime`、`Cue`、`SequenceClip`、`ChatWindowState`、`PlacementTransition`/`CrossTransition`/`AudioEvent` 等结构；`Segment::segment_at`/`index_at` |
@@ -94,11 +99,17 @@ py -3 -B tools/contract_review.py           # 内核真值 ↔ 前端消费点�
 
 ## 扩展点
 
-- **新增剧本指令 / 效果**：先在 `syntax.rs` 或 `perf.rs` 定义解析与语义，再在 `features/timeline/plan.rs`（`stmt_frames`/`plan` 分支）和 `features/timeline/{dispatch,dialog,effects}.rs`（`execute`/`run`/`exec_dialog` 等）中排期/执行；同步：
-  - `crates/kernel/src/export.rs` 的回写/导出支持；
+- **新增剧本指令 / 效果**：先在 `features/syntax/*` 或 `perf.rs`/`features/perf/*` 定义解析与语义，再按职责改 `features/timeline/plan.rs`/`params.rs`（`stmt_frames`/`plan`/计时分支）、`features/timeline/{dispatch,dialog,effects,audio,post}.rs`（执行/对白/效果/音频/后处理）；同步：
+  - `features/export/*` 的回写/导出支持（`export.rs` 仅门面）；
   - `crates/server/src/infra/http/routes_core.rs` `/api/compile` 输出与 MCP `timeline`/`frame` schema；
   - `frontend/js/timeline.js`、`stage.js`、`editor.js` 的展示；
   - `docs/API.md` 与本文件。
-- **拆分子模块**：`crates/kernel/src/features/timeline/` 已按 `plan.rs`、`place.rs`、`bubbles.rs`、`effects.rs`、`dispatch.rs`、`dialog.rs`、`tests.rs` 拆分；保持 `timeline::compile` 公共签名不变，新增子模块通过 `#[path = "features/timeline/xxx.rs"] mod xxx;` 挂载。
+- **拆分子模块**：`crates/kernel/src/features/timeline/` 现有 `plan/place/bubbles/effects/dispatch/dialog/params/labels/audio/post/preview/tests.rs`；保持 `timeline::compile` 公共签名不变，新增子模块通过 `#[path = "features/timeline/xxx.rs"] mod xxx;` 挂载并在 `tools/contract_review.py::_BUNDLES` 覆盖范围内（目录自动合并）。
 - **新增时间语义开关**：优先放在 `Config`/`GlobalOverride` 或行级 `LineOverride`，避免在前端硬编码；补 Rust 单测与 `tools/parity` 用例。
 - **序列/作品轨道**：扩展 `# mw-sequence:` JSON 字段或 `# mw-global:` 类型时，更新 `sequence.rs` 的校验、`spec` 反序列化和 `frontend/js/sequences.js`；保持未知字段/非法输入报诊断而不是 panic。
+
+## 第四十四轮（2026-12-24）· 时间轴门面继续变薄
+
+- `timeline.rs` 1683→615 行；在既有 `plan/place/bubbles/effects/dispatch/dialog/preview/tests` 基础上，新增 `params.rs`（计时/默认参数）、`labels.rs`（标签/旁白/分组/上限诊断）、`audio.rs`（音频事件/BGM 队列/淡入）、`post.rs`（cue 挂段/交叉溶解/延迟放置）四个子模块；`sequence.rs` 仍由 `#[path="sequence.rs"]` 挂载。
+- 门面只保留 `Sweep` 主结构、`compile` 流程、`assign_scene_layers`、`validate` 与跨模块共享的少量类型/辅助；`DiceRoll::judge`、`CharacterIndex` 等同步留在门面。新增子模块必须由 `#[path]` 挂载并保持 `timeline::tests` 路径。
+- 回归基线：内核 214 项、server 40 项、snippets 7 项、`contract_review.py` 148 项通过；`test_headless.py`、`test_movie.py`、`test_echo_layer_order.py` 等行为回归通过；云端 run 51427436341（提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）12/12 通过。详见 [refactor-module-map.md](refactor-module-map.md)。

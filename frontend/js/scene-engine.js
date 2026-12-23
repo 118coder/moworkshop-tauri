@@ -2,6 +2,16 @@
 (function(MW){
   'use strict';
   const W=1920,H=1080, A=MW.Stage.compositeTools, {clamp}=MW;
+  const PropTracks=MW.Features?.Scene?.PropTracks;
+  // AE 风格调整图层（fx='adjust.layer'）的统一调色/特效参数，检查器和时间轴共用。
+  const adjustFields=[
+    {key:'hue',name:'色相 °',min:-180,max:180,step:1,def:0},
+    {key:'saturation',name:'饱和度 %',min:0,max:400,step:1,def:100},
+    {key:'exposure',name:'曝光 EV',min:-4,max:4,step:.1,def:0},
+    {key:'contrast',name:'对比度 %',min:0,max:300,step:1,def:100},
+    {key:'blur',name:'模糊 px',min:0,max:80,step:.5,def:0},
+    {key:'glow',name:'发光 px',min:0,max:100,step:1,def:0},
+  ];
   const {types,curves,blends}=MW.Rules;
   const rule=(op,args)=>MW.Rules.call(op,args);
   const finite=(value,d,lo,hi)=>rule('finite',{value,d,lo,hi});
@@ -42,10 +52,17 @@
     }
     return pair;
   }
-  const pose=(layer,t)=>{const cached=sampledPoses.get(layer);return cached?.t===t?cached.value:rule('pose',{layer:{keys:keyWindow(layer.keys,t)},t});};
+  const pose=(layer,t)=>{
+    const cached=sampledPoses.get(layer);
+    if(cached?.t===t)return cached.value;
+    const base=rule('pose',{layer:{keys:keyWindow(layer.keys,t)},t});
+    return PropTracks&&PropTracks.hasAny(layer)?PropTracks.apply(layer,t,base,rule):base;
+  };
+  const basePose=(layer,t)=>rule('pose',{layer:{keys:keyWindow(layer.keys,t)},t});
   const flipState=(layer,t)=>rule('flipState',{layer:{flip:layer.flip,flipKeys:keyWindow(layer.flipKeys,t,true)},t});
   function sampleLayers(layers,t){
     if(layers.length<2||!MW.Rules.batchSamples)return null;
+    if(PropTracks&&layers.some(l=>PropTracks.hasAny(l)))return null;
     const rows=layers.map(l=>({keys:keyWindow(l.keys,t),flip:l.flip,flipKeys:keyWindow(l.flipKeys,t,true)}));
     try{return rule('sampleLayers',{layers:rows,t});}
     catch(e){if(e.message==='规则请求过大')return null;throw e;}
@@ -174,7 +191,21 @@
       z.save();z.clearRect(0,0,W,H);z.translate(960+dx,540+dy);z.rotate(angle);z.scale(zoom,zoom);z.drawImage(g.canvas,-960,-540);z.restore();
     };
     const camera=cameraTransform(l,t,doc);
-    if(q.c.kind==='color'){
+    if(l.fx==='adjust.layer'){
+      // AE 风格调整图层：作用于绘制顺序上位于它下方的全部合成结果，参数可独立打点。
+      const hue=finite(P.hue,0,-180,180), sat=finite(P.saturation,100,0,400), expv=finite(P.exposure,0,-4,4);
+      const contrast=finite(P.contrast,100,0,300), blur=finite(P.blur,0,0,80), glow=finite(P.glow,0,0,100);
+      const parts=[];
+      if(Math.abs(hue)>.001)parts.push(`hue-rotate(${hue}deg)`);
+      if(Math.abs(sat-100)>.001)parts.push(`saturate(${sat}%)`);
+      if(Math.abs(expv)>.001)parts.push(`brightness(${2**expv})`);
+      if(Math.abs(contrast-100)>.001)parts.push(`contrast(${contrast}%)`);
+      if(blur>.001)parts.push(`blur(${blur}px)`);
+      if(glow>.001)parts.push(`drop-shadow(0 0 ${glow}px rgba(255,240,190,.85))`);
+      z.clearRect(0,0,W,H);
+      if(parts.length){z.filter=parts.join(' ');z.drawImage(g.canvas,0,0);z.filter='none';}
+      else z.drawImage(g.canvas,0,0);
+    }else if(q.c.kind==='color'){
       const adjustment=MW.Cine.adjustments.get(l.fx);
       if(!adjustment){z.restore();return;}
       z.clearRect(0,0,W,H);
@@ -216,7 +247,7 @@
     }
     z.restore();g.save();g.globalAlpha=clamp(keys.o/100*(['memory','dream','tense','horror','retro','cyber'].includes(k)?amount:1),0,1);
     if(g.globalAlpha>=1)g.clearRect(0,0,W,H);
-    else if(q.c.kind==='color'){
+    else if(q.c.kind==='color'||l.fx==='adjust.layer'){
       // 交叉淡化原图和处理结果，保留半透明立绘边缘的覆盖率。
       g.globalCompositeOperation='destination-out';g.fillStyle='#000';g.fillRect(0,0,W,H);
       g.globalCompositeOperation='lighter';
@@ -396,5 +427,5 @@
       return parts.join(' · ');
     }catch{return '模板格式异常，请保留原稿';}
   }
-  MW.SceneEngine={retimeRegion,describe,validateGroups,duplicate,flipState,setFlipKey,trimFlipKeys,framePlan,cueDoc,cueTime,project,types,curves,blends,pose,setKey,retime,encode,decode,render,playCue,numKey,frame,newId,seal};
+  MW.SceneEngine={retimeRegion,describe,validateGroups,duplicate,flipState,setFlipKey,trimFlipKeys,framePlan,cueDoc,cueTime,project,types,curves,blends,pose,basePose,setKey,retime,encode,decode,render,playCue,numKey,frame,newId,seal,adjustFields};
 })(window.MW);

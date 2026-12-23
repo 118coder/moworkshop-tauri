@@ -24,6 +24,7 @@
   }
   function create(args){
     const {root,icon,ico,btn,opts,sources,doc,select,add,change,upload,open,remove,clone,decorate,onPanel,used}=args;
+    const templates=args.templates,useTemplate=args.useTemplate;
     const $=s=>root.querySelector(s),{esc,clamp}=MW,E=MW.SceneEngine;
     const SP=()=>MW.SystemPanels, UI=()=>MW.UIState;
     const defaultWidths=()=>({side:236,detail:328});
@@ -667,6 +668,15 @@
       const sideBtn=panel.querySelector('[data-cm="rackSideToggle"]');if(sideBtn)sideBtn.title=sideCollapsed?'展开分类栏':'收起分类栏';
       const footer=panel.querySelector('.cr-footer span');if(footer)footer.innerHTML=`${icon('check')}勾选=加入演出；取消勾选只候场，保留关键帧`;
     }
+    function templatesHTML(){
+      const tpls=(typeof templates==='function'?templates():templates)||[];
+      const builtin=tpls.filter(t=>t&&t.builtIn).slice(0,12);
+      if(!builtin.length)return '';
+      return `<section class="cr-templates" aria-label="内置模板">
+        <div class="cr-templates-head"><b>${icon('sparkle')}内置模板</b><span>${builtin.length} 个 · 一键填充容器与动作</span></div>
+        <div class="cr-template-list">${builtin.map(t=>`<button type="button" class="cr-template-card" data-cm="rackTplOpen:${esc(t.id)}" title="${esc(t.name)}"><b>${esc(t.name)}</b><small>${esc(String(t.doc||'多层演出容器模板').slice(0,42))}</small></button>`).join('')}</div>
+      </section>`;
+    }
     function refresh(){
       const panel=$('#cmRack');if(!panel)return;
       const activeEl=document.activeElement;
@@ -730,6 +740,7 @@
           </div>
           <div class="cr-missing-banner" id="crMissingBanner" hidden></div>
           <div id="swQueue" hidden></div>
+          ${templatesHTML()}
           <div id="crGrid" role="list" aria-multiselectable="true" aria-label="容器列表"></div>
           <div class="cr-footer"><span>${icon('check')}勾选=加入演出；取消勾选只候场，保留关键帧</span><span class="grow"></span>${btn('rackGo',`编辑时间轴 · <b id="crGoCount">${n}</b>`,'chevron-right','primary')}</div>
         </main>
@@ -970,6 +981,11 @@
         case 'rackAdd':{
           if(arg===SYS){picking='all';cards();return;}
           const made=add(arg);reset(made.id);countsUI();cards();return;
+        }
+        case 'rackTplOpen':{
+          const tpl=((typeof templates==='function'?templates():templates)||[]).find(t=>t.id===arg);
+          if(tpl&&typeof useTemplate==='function')useTemplate(tpl);
+          return;
         }
         case 'rackTpl':{
           if(!args?.template)return;

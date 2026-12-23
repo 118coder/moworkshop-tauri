@@ -2,7 +2,7 @@
 
 ## 职责
 
-`crates/kernel` 的领域/纯规则部分负责所有与运行环境无关的数据模型、解析、装配和共享规则：
+`crates/kernel` 的领域/纯规则部分负责所有与运行环境无关的数据模型、解析、装配和共享规则。第四十四轮后 `syntax.rs`、`echo_log.rs`、`boardcast.rs`、`importer.rs`、`snippets.rs` 等为薄门面（25～230 行），实现分别拆到 `crates/kernel/src/features/<domain>/*.rs`，通过 `#[path]` 挂载并用 `pub use` 保持 `crate::<模块>::*` 公共路径与测试路径不变：
 
 - `model.rs`：核心结构（`ProjectDoc`、`Project`、`Config`、`Overrides`、`MediaObject`、`CharacterTable`、`Statement`/`StatementKind`、`Timeline`/`Segment`/`Scene`、`PlacementTransition`/`CrossTransition`/`AudioEvent`、`EfError` 相关类型等）及图层槽位常量/纯函数重导出；新增转场/音频字段均 `#[serde(default, skip_serializing_if...)]` 兼容旧 JSON。
 - `domain/layers.rs`：纯领域图层规则（无 serde/网络/渲染依赖）：`ECHO_DEFAULT_ZORDER`、槽位上限（动态 10、常驻立绘 8、常驻气泡 8）、`dynamic_actor_layer`/`persistent_actor_layer`/`persistent_bubble_layer`、`normalize_zorder`、`effective_zorder`。由 `model.rs` `pub use` 重导出，保持 `moworkshop_kernel::model::*` 公共路径。
@@ -24,8 +24,9 @@
 - 公共库门面：`crates/kernel/src/lib.rs`（`pub mod ...`、`build(doc)`、`summary(build)`、`catalog()`）。
 - 数据类型：`crates/kernel/src/model.rs`（含 `pub use crate::domain::layers::*` 重导出）。
 - 纯领域目录：`crates/kernel/src/domain/mod.rs`、`crates/kernel/src/domain/layers.rs`（已落地；当前承载图层规则并由 `model.rs` 重导出 `moworkshop_kernel::model::*` 公共路径）。
+- 语法/日志/更名/导入/联想门面：`syntax.rs` + `features/syntax/*`、`echo_log.rs` + `features/echo_log/*`、`boardcast.rs` + `features/boardcast/*`、`importer.rs` + `features/importer/*`、`snippets.rs` + `features/snippets/*`（均由门面 `#[path]` 挂载）。
 - 共享规则协议：`crates/kernel/src/rules.rs`。
-- 测试：各文件内 `#[cfg(test)]` + `crates/kernel/tests/`（见下）。
+- 测试：各文件内 `#[cfg(test)]` + 子模块 `features/<domain>/tests.rs` + `crates/kernel/tests/`（见下）。
 
 ## 依赖
 
@@ -56,7 +57,7 @@
 Rust 单测/集成测试（位于各模块 `#[cfg(test)]` 与 `crates/kernel/tests/`）：
 
 - `model.rs`：zorder/Config 归一、序列化字段。
-- `syntax.rs`：`parse_basic_dialog`、`parse_multi_char_and_subtype`、`parse_pos_expressions`、`parse_all_line_types`、`sugar_expands_to_compatible`、`line_numbers_stay_absolute`、`up_to_ten_characters_are_accepted_and_eleven_rejected` 等。
+- `features/syntax/tests.rs`（原 `syntax.rs` 测试）：`parse_basic_dialog`、`parse_multi_char_and_subtype`、`parse_pos_expressions`、`parse_all_line_types`、`sugar_expands_to_compatible`、`line_numbers_stay_absolute`、`up_to_ten_characters_are_accepted_and_eleven_rejected` 等。
 - `media.rs`：媒体定义/角色表解析与导出往返；嵌套实例/单参 Pos/PosGrid 警告/重复覆盖/未定义引用/参数顺序测试。
 - `echo_log.rs`：结构保真/反向还原。
 - `importer.rs`：emoji 清洗、Rendered 身份合并、RGLoid 名字清理/顺序、多行 `#` 与 `clean_speech`、角色表默认值/排序测试。
@@ -83,6 +84,12 @@ py -3 -B tools/test_headless.py <path-to-moworkshop.exe>
 
 - **新增纯领域规则**：放到 `crates/kernel/src/domain/`（并更新 `domain/mod.rs`），再在 `model.rs` 或对应模块重导出；保持无 I/O、无 serde 依赖（或尽量少依赖）。
 - **新增规则 op**：在 `rules.rs` 的 `dispatch` 加分支并写 Rust 单测；同步 `frontend/js/kernel-rules.js`/调用点和 `tools/test_kernel_rules.mjs`；重建 WASM。
-- **新增语法/媒体类型/导入格式**：分别落 `syntax.rs`/`echo_log.rs`、`media.rs`、`importer.rs`；更新 `catalog`/默认值文档与 parity 用例（`tools/parity/cases`、`golden`）。
-- **新增联想菜单**：`snippets.rs` 的 `ContextKind::menu_key` 与菜单函数；同步 `frontend/js/rgl-editor.js` 与 `crates/kernel/tests/snippets_context.rs`。
+- **新增语法/媒体类型/导入格式**：语法改 `features/syntax/{entry,line,dialogue,modifiers,pos,header}.rs`，回声日志改 `features/echo_log/*`，媒体定义/角色表改 `media.rs`，导出/更名改 `features/export/*`、`features/boardcast/*`，导入改 `features/importer/{format,clean,parse,render}.rs`；更新 `catalog`/默认值文档与 parity 用例（`tools/parity/cases`、`golden`），并在 `tools/contract_review.py::_BUNDLES` 覆盖下校验。
+- **新增联想菜单**：`features/snippets/{kind,patterns,context,menus}.rs` 的 `ContextKind::menu_key` 与菜单函数（`snippets.rs` 仅门面）；同步 `frontend/js/features/editor/rgl-completion.js`、`frontend/js/rgl-editor.js` 与 `crates/kernel/tests/snippets_context.rs`。
 - **领域层落地状态**：`domain/` 已承接图层规则（`domain/layers.rs` 由 `model.rs` 重导出，旧公共路径保持）；后续可继续把坐标/模板/关键帧等纯规则迁入 `domain/` 并由现有模块门面重导出；详见 `docs/FILE_MAP.md` 的「本轮新增模块最终位置（已落地）」。
+
+## 第四十四轮（2026-12-24）· 内核领域门面拆分
+
+- 薄门面行数：`syntax.rs` 883→50、`echo_log.rs` 1477→47、`boardcast.rs` 1630→230、`importer.rs` 546→25、`snippets.rs` 673→40；其余拆分（`export`/`interactive`/`timeline`/`rgpj`/`perf`）见各模块文档。
+- 子模块目录：`features/syntax/{entry,line,dialogue,modifiers,pos,header,tests}.rs`、`features/echo_log/{types,regexes,fields,sections,line,export,paths,tests}.rs`、`features/boardcast/{audio,beat,chars,media,normalize,rgl,validate,tests}.rs`、`features/importer/{format,clean,parse,render,tests}.rs`、`features/snippets/{kind,patterns,context,menus}.rs`。`media.rs`、`project.rs`、`model.rs`、`rules.rs`、`formulas.rs`、`motion.rs`、`richtext.rs`、`layout.rs` 本轮未拆，保持原路径。
+- 回归基线：`cargo test -p moworkshop-kernel --lib` 214 项、`cargo test -p moworkshop-kernel --test snippets_context` 7 项、`cargo test -p moworkshop-server --lib` 40 项、`contract_review.py` 148 项通过；`test_headless.py`、`script_roundtrip.py`、parity 相关回归通过；云端 run 51427436341（提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）12/12 通过。逐文件职责见 [refactor-module-map.md](refactor-module-map.md)。

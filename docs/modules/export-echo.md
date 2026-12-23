@@ -10,7 +10,7 @@
   - `export_srt`：按时间轴生成字幕（`Timeline`）；
   - `export_transcript_csv`：台词表 CSV；
   - `export_project_json` / `export_manifest`：工程 JSON（`.mow.json`）与渲染清单；
-  - `export_premiere_xml_with_options` / `export_premiere_xml_with_tracks` / `PremiereTracks`：Premiere Pro / FCP7 多轨工程 XML（视频轨按 `effective_zorder` 逐层发轨：动态立绘 `Am1`–`Am10`、常驻立绘 `AmS1`–`AmS8` 每槽独立轨、常驻气泡 `BbS1`–`BbS8` 每槽独立轨；支持 `forceSplitClip` 与 `tracks` 轨道分组选择：`bg/am/ams/bb/bb_tx/bgm/se/voice`，不勾选的分组不生成轨道）。
+  - `export_premiere_xml_with_options` / `export_premiere_xml_with_tracks` / `PremiereTracks`：Premiere Pro / FCP7 多轨工程 XML（视频轨按 `effective_zorder` 逐层发轨：动态立绘 `Am1`–`Am10`、常驻立绘 `AmS1`–`AmS8` 每槽独立轨、常驻气泡 `BbS1`–`BbS8` 每槽独立轨；支持 `forceSplitClip` 与 `tracks` 轨道分组选择：`bg/am/ams/bb/bb_tx/bgm/se/voice`，不勾选的分组不生成轨道）。第四十四轮后 `export.rs` 只保留 58 行门面，实现在 `features/export/*` 并通过 `pub use` 保持原公共路径。
 - **离线出片**（`crates/server/src/movie.rs` + `crates/kernel/src/render.rs`）：
   - `/api/movie` / `moworkshop render` 支持整集/选段：`format` 为 `mp4`（H.264 + AAC）、`matte`（**同时导出原视频 `colorPath` 与黑白蒙版 `path` 两个 MP4**，蒙版按图层/逐槽位白剪影，共用同一遍取证与音频）、`mov`（ProRes 4444 透明）、`audio`（MP3/WAV）、`png`（单帧）；`mp4` 可加 `alphaexp` 同时导出 `.alpha.mp4`，可选 `srt`、`layers`（组级 `bg/am/ams/bb/bbs/subtitle/fx` 与逐槽位 `am1..am10/ams1..ams8/bbs1..bbs8`）。透明/蒙版导出默认 `bg=false`，不透明 MP4 默认全部绘制；`outDir` 自定义完整绝对路径，省略时默认导出到当前工程所在目录（未打开工程时回退工程库目录）。`renderer=echo`（默认）为回声工坊原生算法；`renderer=voukoder` 为 Voukoder 风格专业编码（PNG 帧输入，`vkCodec=h264|hevc`，`vkPreset` 对应现代 x264/x265 预设，HEVC 10bit 输出 `yuv420p10le`）；`hwaccels=true` 启用 GPU 高速渲染，运行时探测 NVENC/QSV/AMF 自动选择，不可用时回退软编码。具体选项以界面为准。
 - **回声工程 `.rgpj` 往返**（`crates/kernel/src/rgpj.rs`）：
@@ -29,10 +29,14 @@
 
 | 文件 | 说明 |
 |---|---|
-| `crates/kernel/src/export.rs` | 各导出格式的权威实现 |
-| `crates/kernel/src/rgpj.rs` | `.rgpj` 导入/导出/备份/结构转换 |
-| `crates/kernel/src/echo_log.rs` | 回声日志结构保真与还原 |
-| `crates/kernel/src/boardcast.rs` | 更名广播 |
+| `crates/kernel/src/export.rs` | 导出能力薄门面（3790→58 行）：用 `#[path = "features/export/..."]` 挂载子模块，`pub use` 保持 `export_*`/`PremiereTracks` 等原公共路径 |
+| `crates/kernel/src/features/export/{common,script,subtitle,json,media_probe,pr,pr_clip,pr_geom,pr_timeline,tests}.rs` | 导出实现：`script` 剧本/回声兼容/扩展行往返；`subtitle` SRT/CSV；`json` 工程 JSON/清单；`pr*` Premiere/FCP7 多轨 XML；`media_probe` 图片尺寸/音频时长；`common` XML 转义/路径/媒体查找；`tests` 原导出单测 |
+| `crates/kernel/src/rgpj.rs` | `.rgpj` 门面（1677→181 行）：保留 `config_struct`、分集设置合并/读取与 `reorder_episodes`/`delete_episode`；子模块经 `#[path]` 挂载 |
+| `crates/kernel/src/features/rgpj/{values,line,import,structs,export,episodes,paths,tests}.rs` | `.rgpj` 值格式化、剧本行还原、导入、结构转换、写回导出、剧集维护/备份、路径与原生/扩展往返测试 |
+| `crates/kernel/src/echo_log.rs` | 回声日志门面（1477→47 行）：`pub use` 暴露 `RglSection` 等类型与 `parse_sections`/`export_rgl`/`sound_paths` |
+| `crates/kernel/src/features/echo_log/{types,regexes,fields,sections,line,export,paths,tests}.rs` | 回声 section 数据类型/正则/字段解析/行分派/逐字符还原/声音路径/测试 |
+| `crates/kernel/src/boardcast.rs` | 更名广播门面（1630→230 行）：保留 `RenameCounts` 与 `rename_media/character/subtype/target/checked` 编排；子模块经 `#[path]` 挂载 |
+| `crates/kernel/src/features/boardcast/{audio,beat,chars,media,normalize,rgl,validate,tests}.rs` | Audio/节奏音、chars/media/rgl 三段广播、写回规范化、改名前置校验与测试 |
 | `crates/kernel/src/media.rs` | 媒体定义/角色表的规范化导出（`export_media_def`/`export_char_table_tsv`） |
 | `crates/kernel/src/render.rs` | 逐帧清单/ffmpeg 编码命令（与离线成片配合，见 `server-infra.md`） |
 | `crates/server/src/movie.rs` | 离线出片任务：无头浏览器出帧、混音、MP4/黑白蒙版双视频（原视频+蒙版）/旧兼容 MOV/PNG/音频编码与发布；导出目录 `outDir`/工程目录默认；回声原生与 Voukoder 风格编码、GPU 编码器探测缓存 |
@@ -104,13 +108,19 @@ py -3 -B tools/parity/run_keyframes.py                # 关键帧像素差分（
 
 ## 扩展点
 
-- **新增导出格式**：`export.rs` 加 `export_*`，服务端 `/api/export` `match format`（`crates/server/src/infra/http/routes_core.rs`）与 `docs/API.md`、MCP `export` schema（`crates/server/src/mcp.rs`）、`core.js` `exportDoc` 白名单同步；加 Rust/前端测试。新增离线出片格式时同步 `crates/server/src/movie.rs`、`moworkshop_render` schema、`frontend/js/dialogs.js`/`movie.js`/`movie.html` 与 `tests`。
-- **新增 `.rgpj` 字段/回声能力**：`rgpj.rs` 的 `import_rgpj`/`export_rgpj`/`config_struct` 与 `echo_log.rs` 结构映射同步；先写往返测试，再改解析；同步 `tools/parity` 用例与 golden。
-- **新增更名对象类型**：`boardcast.rs` 加函数/分支，服务端 `/api/rename` `match kind`，前端调用点（`echo-normal.js`/`rgl-editor.js` 等）同步；补广播计数测试。
-- **新增扩展指令标记**：`syntax.rs`/`export.rs` 的 `echo_ok`/标记逻辑；确保 `restore_doc_script` 往返行号稳定。
+- **新增导出格式**：在 `crates/kernel/src/features/export/` 新建实现（或在 `json.rs`/`subtitle.rs`/`pr.rs` 等同职责模块扩展），由 `export.rs` 门面 `#[path]` 挂载并 `pub use`；服务端 `/api/export` `match format`（`crates/server/src/infra/http/routes_core.rs`）与 `docs/API.md`、MCP `export` schema（`crates/server/src/mcp.rs`）、`frontend/js/features/dialogs/export-io.js`/`core.js` `exportDoc` 白名单同步；加 Rust/前端测试。新增离线出片格式时同步 `crates/server/src/movie.rs`、`moworkshop_render` schema、`frontend/js/dialogs.js`/`features/dialogs/export-io.js`/`movie.js`/`movie.html` 与 `tests`。
+- **新增 `.rgpj` 字段/回声能力**：`features/rgpj/{import,export,structs,episodes}.rs` 与 `features/echo_log/*` 结构映射同步，`rgpj.rs` 仅保留门面/分集设置合并；先写往返测试，再改解析；同步 `tools/parity` 用例与 golden。
+- **新增更名对象类型**：`features/boardcast/{media,rgl,chars,audio,beat}.rs` 加广播分支，`boardcast.rs` 门面 `rename_media` 分派同步，服务端 `/api/rename` `match kind`；前端调用点（`echo-normal.js`/`features/echo-normal/*`、`rgl-editor.js` 等）同步；补广播计数测试。
+- **新增扩展指令标记**：`features/syntax/*` 与 `features/export/script.rs` 的 `echo_ok`/标记逻辑；确保 `restore_doc_script` 往返行号稳定。
 - **Parity 对拍**：新增 `tools/parity/cases/*.json` 与 `golden` 更新；参考 `tools/parity/README` 注释和 `tools/parity/check_matrix.py` 门禁要求。
 
 ## 第四十三轮（2026-12-24）· 气泡文字导出与已知近似
 
 - 离线出片的绘制仍在 `movie.html` → `stage.js` 的同一 `bubblePlan`/`drawBubble` 路径，因此 `movie.html` 必须加载 `js/domain/font-metrics.js` 与 `js/domain/echo-text.js`（在 `core.js` 之前），并保持 `kernel-rules.js`/字体加载/`readyFrame` 等待逻辑；`test_movie.py` 里的标题字体基线期望已按 Arial 的 FreeType ascender 更新（64px 基线 = 行顶 + ceil(0.905*64)=58，视觉中心 y≈37）。
-- 已知近似（不影响在线舞台/预览）：`crates/kernel/src/export.rs::dynamic_bubble_target_dims` 仍按近似换行估算 DynamicBubble 在 PR/XML 中的目标框尺寸（1.25 行高、ASCII 宽度近似），未同步本轮精确布局；头文本 `^` 手动前缀经 `normalize_header_text` 规范化后不再携带；RichText 行内 `[fs:N]` 的基线仍按行字号。
+- 已知近似（不影响在线舞台/预览）：`crates/kernel/src/features/export/pr_geom.rs::dynamic_bubble_target_dims` 仍按近似换行估算 DynamicBubble 在 PR/XML 中的目标框尺寸（1.25 行高、ASCII 宽度近似），未同步本轮精确布局；头文本 `^` 手动前缀经 `normalize_header_text` 规范化后不再携带；RichText 行内 `[fs:N]` 的基线仍按行字号。
+
+## 第四十四轮（2026-12-24）· 导出/回声兼容门面拆分
+
+- 薄门面：`export.rs` 3790→58、`rgpj.rs` 1677→181、`echo_log.rs` 1477→47、`boardcast.rs` 1630→230、`syntax.rs` 883→50、`importer.rs` 546→25；子模块都在 `crates/kernel/src/features/<domain>/`，公共路径通过 `pub use` 保持，原 `tests` 路径不变。
+- 加载/门面规则：子模块本身不是独立 crate，不需要 Cargo 配置；在门面文件用 `#[path = "features/..."] mod xxx;` 显式挂载（Rust 默认不会查找同名子目录外的文件）。新增文件必须被门面挂载，否则不会编译；删除/移动文件时同步门面列表与 `tools/contract_review.py::_BUNDLES`。
+- 回归基线：`cargo test --locked --workspace --lib --bins`（内核 214 项、server 40 项）、`cargo test --locked -p moworkshop-kernel --test snippets_context`（7 项）、`contract_review.py` 148 项、`test_headless.py`/`test_rgpj_copy.py`/`test_movie.py` 等通过；云端 run 51427436341（提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）12/12 通过。逐文件职责见 [refactor-module-map.md](refactor-module-map.md)。

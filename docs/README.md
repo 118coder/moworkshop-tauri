@@ -6,7 +6,7 @@
 - **纯静态原生前端**：`frontend/js`、`frontend/css`、`frontend/index.html`、`frontend/movie.html`，无打包器、无 TypeScript、无框架；脚本顺序由 HTML 明确控制，模块通过 `window.MW` 命名空间协作。
 - **工具脚本**：`tools/*.py`、`tools/*.mjs`（校验、无头浏览器回归、截图、parity 对拍、云端发布）。这些是维护脚本，不是应用运行时。
 
-> 本文档只描述实际存在的目录和文件；架构中的分层是**映射到现有 Rust + 原生 JS 结构**，不虚构 TS/Python 应用源码。架构重构已完成并集成；最终新增目录与文件见 [FILE_MAP.md](FILE_MAP.md) 的「本轮新增模块最终位置（已落地）」一节。
+> 本文档只描述实际存在的目录和文件；架构中的分层是**映射到现有 Rust + 原生 JS 结构**，不虚构 TS/Python 应用源码。第 44 轮前端/内核模块化重构已完成并集成：前端 feature 模块位于 `frontend/js/features/<area>/`（IIFE + `MW.Features.<Area>.createX(ctx)` 工厂，由控制器消费），Rust 巨型文件拆为 `features/<area>/*` 子模块并保留薄门面；最终目录与文件见 [FILE_MAP.md](FILE_MAP.md)，硬规则见 [architecture.md](architecture.md) §2.4。
 
 ## 快速定位
 
@@ -17,7 +17,7 @@
 | 每个文件做什么、归哪层、依赖谁 | [FILE_MAP.md](FILE_MAP.md) |
 | 测试工具地图、环境变量与本地坑 | [testing.md](testing.md) |
 | 各业务能力的职责、入口、边界与扩展点 | [modules/](modules/) 下各文档 |
-| 长期维护手册 / 交接历史 / 排障技能 | [skills/moworkshop-maintenance/SKILL.md](../skills/moworkshop-maintenance/SKILL.md) |
+| 长期维护手册 / 交接历史 / 排障技能 | [维修手册.md](维修手册.md)（第 44 轮约定路径；如当前尚未创建由维护任务补建）、[skills/moworkshop-maintenance/SKILL.md](../skills/moworkshop-maintenance/SKILL.md) |
 
 ## 怎么运行
 
@@ -45,8 +45,8 @@ moworkshop.exe serve [目录] --port 8787 --frontend frontend --projects project
 
 主要入口页面：
 
-- `frontend/index.html`：编辑器主页面。启动顺序见脚本（`js/shared/utils.js` → `js/infra/http.js` → `js/domain/font-metrics.js` → `js/domain/echo-text.js` → `core.js` → ... → `stage.js` → `main.js` → 各模式与功能模块；完整顺序见 `docs/architecture.md` §2.2）。
-- `frontend/movie.html`：离线出片隔离页面，只加载绘制所需模块（`js/shared/utils.js`、`js/infra/http.js`、`core.js`、`echo-order.js`、`kernel-rules.js`、`frame-layout.js`、`js/domain/stage-math.js`、`js/features/stage/*`、`stage.js`、`scene-engine.js` 等）和 `movie.js`。
+- `frontend/index.html`：编辑器主页面（当前 159 个外链脚本）。启动顺序见脚本（`js/shared/utils.js` → `js/shared/script-card.js` → `js/infra/http.js` → `js/domain/font-metrics.js` → `js/domain/echo-text.js` → `core.js` → ... → 全部 stage feature → `stage.js` → ... → `main.js` → 各模式控制器；完整实际顺序见 `docs/architecture.md` §2.2.2）。
+- `frontend/movie.html`：离线出片隔离页面（当前 46 个外链脚本），只加载绘制所需模块（`js/shared/utils.js`、`js/infra/http.js`、`domain/{font-metrics,echo-text,media-codec}.js`、`core.js`、`echo-order.js`、`kernel-rules.js`、`frame-layout.js`、`domain/stage-math.js`、`js/features/stage/*`、`stage.js`、`preferences.js`、`scene-engine.js`、`containers.js`、`dialog-design.js`、`studio-camera.js` 等）和 `movie.js`；实际顺序见同一节。
 
 ### 构建
 
@@ -68,7 +68,7 @@ cargo build --release --manifest-path src-tauri/Cargo.toml
 
 ## 怎么测试
 
-最快门槛（静态检查 + 皮肤/契约检查 + 前端纯领域回归 + 全部前端 JS 递归语法 + Rust clippy + workspace lib 单测）：
+最快门槛（皮肤/契约 148 项 + 规则/坐标/模板脚本 + 前端纯领域 19 passes + 全部前端 JS 递归语法 165 个脚本 + Rust clippy + workspace lib 单测）：
 
 ```bash
 py -3 tools/check.py
@@ -90,14 +90,14 @@ py -3 tools/check.py --audit-skin echo --audit-theme dark
 
 | 要求的分层 | Rust 侧 | 前端侧 | 说明 |
 |---|---|---|---|
-| 入口 / 控制器 | `crates/server/src/main.rs`、`crates/server/src/lib.rs`（启动/分发）、`crates/server/src/infra/http/*`（路由组）、`crates/cli/src/main.rs`、`crates/desktop/src/main.rs`、`src-tauri/src/main.rs` | `frontend/index.html`、`frontend/movie.html`、`frontend/js/main.js`（启动/外壳/模式切换）、`frontend/js/core.js`（状态/API/文档事务）、`frontend/js/dialogs.js`、`frontend/js/panels.js`、`frontend/js/echo-normal.js` 等模式控制器 | 只做参数解析、输入输出编排、界面事件绑定；业务规则下沉到内核或纯 JS 模块 |
-| 功能模块（feature-first） | `crates/kernel/src/timeline.rs`（门面）+ `crates/kernel/src/features/timeline/{plan,place,bubbles,effects,dispatch,dialog,tests}.rs`、`perf.rs`（门面）+ `features/perf/*`、`layout.rs`、`export.rs`、`rgpj.rs`、`importer.rs`、`interactive.rs`、`snippets.rs`、`boardcast.rs` 等；服务端能力模块 `movie.rs`、`dubbing.rs`、`relink.rs`、`package.rs`、`workshop.rs`、`characters.rs` | `frontend/js/echo-normal.js`（普通模式控制器）+ `features/echo-normal/{media-ops,char-ops,ipw-geometry}.js`、`stage.js` + `stage-pro.js`（舞台与专业画布）+ `features/stage/{background-painters,bubble-geometry}.js`、`timeline.js`、`editor.js`、`perf-stage.js`、`avg-studio.js`、`composer.js`（演出台模板）、`workbench.js` 等 | 按业务能力组织，跨功能只通过共享领域/基础设施边界协作 |
-| 领域（domain / 纯规则） | `crates/kernel/src/domain/{mod,layers}.rs`、`model.rs`、`syntax.rs`、`media.rs`、`project.rs`、`echo_log.rs`、`formulas.rs`、`motion.rs`、`richtext.rs`、`rules.rs` | `frontend/js/echo-order.js`（图层槽位真值）、`frame-layout.js`（坐标入口）、`scene-engine.js`（演出模板规则/求值）、`command-zh.js`（指令中文视图）、`film-color.js` / `optics.js` / `cine.js`（效果参数与预设数据）、`frontend/js/domain/{media-codec,stage-math,canvas-fit}.js` | 纯数据与纯计算优先；不直接依赖 DOM/HTTP/文件系统。`rules.rs` 同时被原生与 WASM 编译，是跨端规则真值 |
-| 基础设施适配 | `crates/server/src/infra/{mod.rs,http/*}`、`crates/server/src/audio_ops.rs`、`dubbing.rs`、`movie.rs`、`package.rs`、`relink.rs`、`video_store.rs`、`workshop.rs`、`xlsx.rs`、`dialog.rs`、`media_links.rs`、`mcp.rs`；`crates/rules-wasm/src/lib.rs`；`src-tauri/src/updater.rs` | `frontend/js/infra/http.js`、`kernel-rules.js`（WASM 加载/调用适配）、`core.js` 中 `MW.api`（HTTP 适配）、`native-chrome.js`、`preferences.js`、`skin.js`、`updater.js`、`ai-remote.js`、`lens-pixels.js`（WebGL）、`gpu-mode.js`、`movie.js`（出片通道） | 负责文件读写、HTTP、WASM、WebView、语音、ffmpeg/Edge 子进程、外部网络与浏览器能力；把外部细节挡在领域之外 |
+| 入口 / 控制器 | `crates/server/src/main.rs`、`crates/server/src/lib.rs`（启动/分发/门面；拆出 `project_store/project_open/asset_serve/http_transport/perf_support/video_list/assistant_ops` 并 `pub(crate) use`）、`crates/server/src/infra/http/*`（路由组）、`crates/cli/src/main.rs`、`crates/desktop/src/main.rs`、`src-tauri/src/main.rs` | `frontend/index.html`、`frontend/movie.html`、`frontend/js/main.js`（启动/外壳/模式切换）、`frontend/js/core.js`（状态/API/文档事务）、`stage.js`、`echo-normal.js`、`timeline.js`、`dialogs.js`、`rgl-editor.js`、`avg-studio.js`、`perf-stage.js` 等模式控制器（只保留状态/编排/事件，纯功能在 features/） | 只做参数解析、输入输出编排、界面事件绑定与工厂装配；业务规则下沉到内核、领域或 feature 模块 |
+| 功能模块（feature-first） | `crates/kernel/src/{export,interactive,timeline,rgpj,boardcast,echo_log,syntax,snippets,importer,perf}.rs` 均为薄门面 + `crates/kernel/src/features/<area>/*`（`perf` 的 `catalog_build/show/apply` 再拆下级）及 `layout.rs` 等；服务端能力模块 `movie.rs`、`dubbing.rs`、`relink.rs`、`package.rs`、`workshop.rs`、`characters.rs` 等 | 8 个 feature 目录（`features/stage/` 21、`echo-normal/` 9、`timeline/` 16、`dialogs/` 8、`editor/` 4、`avg-studio/` 13、`perf/` 9、`library/` 1）：`stage.js`/`echo-normal.js`/`timeline.js`/`dialogs.js`/`rgl-editor.js`/`avg-studio.js`/`perf-stage.js` 控制器 + `MW.Features.<Area>.createX(ctx)` 工厂；另保留 `stage-pro.js`、`composer.js`、`workbench.js` 等独立功能模块 | 按业务能力组织；新增复杂功能必须拆 feature 模块并登记维护文档（见 architecture §2.4） |
+| 领域（domain / 纯规则） | `crates/kernel/src/domain/{mod,layers}.rs`、`model.rs`、`rules.rs`、`richtext.rs`、`layout.rs`、`media.rs`、`motion.rs`、`formulas.rs`、`project.rs`、`echo_log.rs` 等；`rules/richtext/layout/model/media/motion/formulas.rs` 是 revision 哈希 7 文件，第 44 轮未拆 | `frontend/js/echo-order.js`（图层槽位真值）、`frame-layout.js`（坐标入口）、`scene-engine.js`（演出模板规则/求值）、`command-zh.js`、`film-color.js` / `optics.js` / `cine.js`、`frontend/js/domain/{media-codec,stage-math,canvas-fit,font-metrics,echo-text,commands,command-languages,command-docs,sound-syntax,show-syntax,sound-magic,echo-labels,system-panels}.js` | 纯数据与纯计算优先；不直接依赖 DOM/HTTP/文件系统。`rules.rs` 同时被原生与 WASM 编译，是跨端规则真值；拆分 revision 7 文件前必须重建 WASM/契约 |
+| 基础设施适配 | `crates/server/src/infra/{mod.rs,http/*}`、`crates/server/src/{project_store,project_open,asset_serve,http_transport,perf_support,video_list,assistant_ops}.rs`、`audio_ops.rs`、`dubbing.rs`、`movie.rs`、`package.rs`、`relink.rs`、`video_store.rs`、`workshop.rs`、`xlsx.rs`、`dialog.rs`、`media_links.rs`、`mcp.rs`；`crates/rules-wasm/src/lib.rs`；`src-tauri/src/updater.rs` | `frontend/js/infra/http.js`、`kernel-rules.js`（WASM 加载/调用适配）、`core.js` 中 `MW.api`（HTTP 适配）、`native-chrome.js`、`preferences.js`、`skin.js`、`updater.js`、`ai-remote.js`、`lens-pixels.js`（WebGL）、`gpu-mode.js`、`movie.js`（出片通道） | 负责文件读写、HTTP、WASM、WebView、语音、ffmpeg/Edge 子进程、外部网络与浏览器能力；把外部细节挡在领域之外 |
 | 最小共享层 | `crates/kernel/src/error.rs`（统一诊断类型）、`crates/kernel/src/lib.rs`（`Build`/`build`/`summary`/`catalog` 门面） | `frontend/js/shared/utils.js`（`MW.Shared`）；`core.js` 的 `MW.$`/`esc`/`clamp`/事件总线/`MW.on`/`MW.emit`/`MW.S`/`MW.api`、`command-zh.js`、`voices.js` | 只保留跨模块通用工具、事件约定与必要的数据字典；避免把业务实现塞进 shared |
-| 测试 / 文档 | `crates/kernel/tests/*.rs`、各 Rust 模块内 `#[cfg(test)]`、`docs/` | `tests/frontend/test_frontend_domain.mjs`、`tools/test_*.mjs`、`tools/test_*.py`、`tools/ui_test.py`、`tools/contract_review.py`、`tools/ui_skin/*` | 测试通过命令或脚本运行，不进入运行时；`tests/frontend/test_frontend_domain.mjs` 测 6 个纯领域用例，已纳入 `check.py` 与 CI |
+| 测试 / 文档 | `crates/kernel/tests/*.rs`、各 Rust 模块内 `#[cfg(test)]`、`docs/` | `tests/frontend/test_frontend_domain.mjs`、`tools/test_*.mjs`、`tools/test_*.py`、`tools/ui_test.py`、`tools/contract_review.py`（148 项，`_BUNDLES` 同时读控制器+feature 目录）、`tools/ui_skin/*` | 测试通过命令或脚本运行，不进入运行时；`tests/frontend/test_frontend_domain.mjs` 当前 19 passes；`check.py` JS 语法 165 个脚本、Rust kernel 214 / snippets_context 7 / server 40 |
 
-最终文件清单与逐文件职责见 [FILE_MAP.md](FILE_MAP.md)「本轮新增模块最终位置（已落地）」及相关分组表。重构已全部集成：Rust 侧 `crates/kernel/src/domain/`、`features/timeline/`、`features/perf/`、`crates/server/src/infra/`；前端 `frontend/js/shared/`、`infra/`、`domain/`、`features/echo-normal/`、`features/stage/`；测试 `tests/frontend/test_frontend_domain.mjs` 及 `tools/test_release_paths.py`、`test_editor_ux.py` 等；`frontend/index.html`/`movie.html` 已按依赖顺序加载新模块，旧入口路径全部保留。
+最终文件清单与逐文件职责见 [FILE_MAP.md](FILE_MAP.md)。第 44 轮重构已集成：Rust 侧 `crates/kernel/src/features/<area>/*`（含 `features/{export,interactive,timeline,rgpj,boardcast,echo_log,syntax,snippets,importer,perf}/`）与 `crates/server/src/{project_store,project_open,asset_serve,http_transport,perf_support,video_list,assistant_ops}.rs`、`infra/`；前端 `frontend/js/shared/`、`infra/`、`domain/` 及 8 个 `features/` 目录（81 个脚本）；`frontend/index.html`/`movie.html` 已按实际顺序加载全部 stage feature 与对应模块，旧入口路径全部保留。测试入口见 [testing.md](testing.md) 与下方第四十四轮入口。
 
 ## 本目录文档
 
@@ -120,6 +120,7 @@ py -3 tools/check.py --audit-skin echo --audit-theme dark
 | `docs/modules/frontend-editor-timeline-dialogs.md` | 前端剧本坞、时间轴、弹窗与全局交互 |
 | `docs/modules/entrypoints-cli-desktop.md` | CLI / 桌面宿主 / 兼容入口 |
 | `docs/modules/testing.md` | 模块维度的测试说明（总览仍见 `docs/testing.md`） |
+| `docs/维修手册.md` | 长期维护手册：排障、模块定位、拆分/登记硬规则与测试入口（第 44 轮约定路径；若当前尚未创建由后续维护任务按该路径补建） |
 
 ### 仓库原有文档（继续保留）
 
@@ -144,11 +145,21 @@ py -3 tools/check.py --audit-skin echo --audit-theme dark
 2. **修改文件后同步更新 `docs/FILE_MAP.md`** 中该文件行；新增目录/文件也补充到对应分组。
 3. **分层边界**：入口/控制器不要直接实现业务算法；领域模块不要直接做 HTTP / 文件 I/O；前端功能模块不要绕过 `MW.api` / `MW.Rules` 私自读写后端或复制规则。
 4. **保持兼容路径**：现有 Rust 公共模块路径（如 `moworkshop_kernel::model::*`）、前端 `window.MW` 命名空间及 HTML 脚本顺序是现有调用方与测试的契约；重构已通过门面/重导出保留旧入口（`timeline.rs`、`model.rs`、`server/lib.rs`、`stage.js`、`echo-normal.js` 等），后续改动继续遵守该约定。
-5. **测试脚本默认路径可能指向旧 `bin/摸工坊-*` 产物**：运行前按 `docs/testing.md` 设置 `MW_TEST_SERVER`、`MW_TEST_FRONTEND`。
+5. **新复杂功能解耦并登记（硬规则）**：前端放 `features/<area>/<topic>.js`（IIFE + `window.MW.Features.<Area>.createX(ctx)` 工厂，禁止 import/export/顶层污染）；Rust 用 `#[path]` feature 子模块 + 门面重导出；同时更新 `frontend/index.html`/`frontend/movie.html`、`docs/FILE_MAP.md`、`docs/modules/*.md`、`docs/维修手册.md`、`tools/contract_review.py` 的 `_BUNDLES` 及测试/云端清单。
+6. **测试脚本默认路径可能指向旧 `bin/摸工坊-*` 产物**：运行前按 `docs/testing.md` 设置 `MW_TEST_SERVER`、`MW_TEST_FRONTEND`。
 
-## 第四十三轮入口（2026-12-24）
+## 第四十三轮入口（2026-12-24，历史）
 
 - 气泡/文字坐标与回声旧工程对齐：字体度量 `frontend/js/domain/font-metrics.js`、换行 `frontend/js/domain/echo-text.js`、DynamicBubble 布局/九宫/裁剪在 `frontend/js/stage.js` 与 `frontend/js/echo-normal.js`。
 - 回归：`node tests/frontend/test_frontend_domain.mjs`（19 passes）、`py -3 -B tools/test_bubble_echo_parity.py`（8 项）、`py -3 -B tools/contract_review.py`（148 项）。
 - 最新交接：`交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md`。
 - 逐文件维护地图：`docs/FILE_MAP.md`（当前扫描范围 454 个源码/配置/测试/文档/技能文件）。
+
+
+## 第四十四轮入口（2026-12-24）
+
+- **模块化结构**：前端 8 个 `frontend/js/features/<area>/` 目录（`stage` 21、`echo-normal` 9、`timeline` 16、`dialogs` 8、`editor` 4、`avg-studio` 13、`perf` 9、`library` 1；`features/` 下共 81 个脚本），控制器只保留状态/编排/事件，`MW.Features.<Area>.createX(ctx)` 工厂由控制器消费；`index.html` 159 个外链脚本、`movie.html` 46 个外链脚本的完整顺序见 [architecture.md](architecture.md) §2.2.2。
+- **Rust 门面**：`export.rs`/`interactive.rs`/`timeline.rs`/`rgpj.rs`/`boardcast.rs`/`echo_log.rs`/`syntax.rs`/`snippets.rs`/`importer.rs` 及 `features/perf/{catalog_build,show,apply}.rs` 用 `#[path]` 拆子模块 + `pub use` 保留 API；`crates/server/src/lib.rs` 拆出 `project_store.rs`、`project_open.rs`、`asset_serve.rs`、`http_transport.rs`、`perf_support.rs`、`video_list.rs`、`assistant_ops.rs` 并 `pub(crate) use`；共享规则 revision 7 文件（`rules/richtext/layout/model/media/motion/formulas.rs`）未拆。
+- **硬规则**：新增复杂功能必须拆模块并登记 `FILE_MAP` / `docs/modules/*.md` / `docs/维修手册.md`（及 `contract_review.py` `_BUNDLES`、云端清单），详见 [architecture.md](architecture.md) §2.4。
+- **测试入口**：`node tests/frontend/test_frontend_domain.mjs`（19 passes）、`py -3 -B tools/contract_review.py`（148 passed, 0 failed）、`py -3 -B tools/check.py`（JS 语法 165 个脚本；Rust clippy + lib 单测）、`py -3 -B tools/check.py --live`（浏览器回归）；Rust 计数：kernel 214、`snippets_context` 7、server 40。云端 `codex-windows.yml` 4 job / regression 9 组；第三轮 run `51427436341`（分支 `codex/daybreak-20261223-201038-d9d9623`，提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）12/12 作业通过。
+- **逐文件维护地图**：`docs/FILE_MAP.md`；**长期维护手册**：[维修手册.md](维修手册.md)（第 44 轮约定路径，若尚未创建由维护任务补建）。

@@ -248,6 +248,11 @@
           for(const l of out.layers){l.a=map(l.a);l.b=l.b===old?n:Math.min(n,Math.max(l.a+1,map(l.b)));const was=l.keys;l.keys=[];for(const k of was)E.setKey(l,{...k,t:clamp(map(k.t),l.a,l.b-1)});const flips=l.flipKeys||[];l.flipKeys=[];for(const k of flips)E.setFlipKey(l,clamp(map(k.t),l.a,l.b-1),k.x,k.y);}
           for(const m of out.markers||[])m.t=map(m.t);
         }
+        if(MW.Features?.Scene?.PropTracks){
+          const PT=MW.Features.Scene.PropTracks;
+          const tm=key==='tail'?(t=>t<n?t:null):map;
+          for(const l of out.layers)PT.retime(l,t=>{const v=tm(t);return v==null?null:clamp(v,0,n-1);});
+        }
         const count=out=>out.layers.reduce((v,l)=>v+l.keys.length+(l.flipKeys?.length||0),0),lost=Math.max(0,count(d)-count(out));
         return {out,map,cut,drop,lost};
       }

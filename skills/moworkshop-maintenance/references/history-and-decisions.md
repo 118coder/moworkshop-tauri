@@ -1,7 +1,7 @@
 # 历史与决策摘要（2026-12-07 → 2026-12-24）
 
 > 用途：先看这份建立时间线与“谁取代了谁”，再按需回到 `handoff-index.md` 的原文档。所有日期来自交接文档/成品目录时间戳；同一天内以 `bin/` 时间戳与文档中的提交/运行号排序。
-> 原则：历史文档里自报的测试数量/成品路径是当时快照，不是当前基线；当前以代码、上游 `tauri2`（PR #31 合并提交 `e3e2ea70…`）和第四十三轮云端全量产物为准（见最新交接与 `云端交付/`）。
+> 原则：历史文档里自报的测试数量/成品路径是当时快照，不是当前基线；当前以代码、工作树、第四十四轮云端基线（run `51427436341` / 提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）为准（见最新交接与 `云端交付/`）；上一轮云端成品为 `MoWorkshop-Windows-b96babf7878687d5bcef8c8e01990c1590705c0f.zip`。
 
 ## 1. 时间线
 
@@ -261,3 +261,32 @@
 - 反复出现的“气泡文字上下飘/坐标不一致”根因是字体基线算法：旧前端用 `height/2 + (fontBoundingBoxAscent - fontBoundingBoxDescent)/2`，随 `lineDistance` 变化且取 Canvas win 度量；回声用 FreeType ascender。决策：把 sfnt 度量解析（`domain/font-metrics.js`）与回声换行（`domain/echo-text.js`）抽为共享纯领域模块，舞台/媒体预览/缩略图/右键预览/出图统一消费；不再各处写近似。
 - 旧回声工程还暴露 DynamicBubble 缩放九宫、文本撑开、头文本顺移、表面裁剪、头部独立字体、`^` 手动换行、`effect='all'` 整句帧和右键预览过小等差异，一并按 Echo 源码语义补齐；`test_bubble_echo_parity.py` + 子集字体夹具锁死。
 - 决策边界：PR/XML 导出目标尺寸、头文本 `^` 保持、RichText 行内字号基线仍为已知近似，记录在交接与技能中，不在本轮扩大改动面。
+
+### 2026-12-24 · 第四十四轮：前端与内核模块化重构
+
+- **背景**：第43轮及以前，7 个前端控制器仍偏大（`stage.js` 5049、`echo-normal.js` 5476、`timeline.js` 3623、`dialogs.js` 2845、`rgl-editor.js` 1789、`avg-studio.js` 1771、`perf-stage.js` 1500 行）；Rust 内核 `export/interactive/timeline/rgpj/boardcast/echo_log/syntax/snippets/importer.rs` 与 `server/lib.rs` 仍有大量内部逻辑。继续堆功能会导致维护困难、契约难定位、合并冲突多。
+- **前端拆分结果（控制器保留状态/编排/公开 API；新模块为 `features/<area>/<topic>.js`、IIFE + `'use strict'` + `MW.Features.<Area>.createXxx(ctx)` 工厂）**：
+  - `stage.js` 5049→2558 行 + `features/stage/` 17 个新模块（目录 21，含既有 `background-painters/bubble-geometry/gif-frames/interactive-preview`）：`bubble-chat, bubble-dynamic, bubble-hp, bubble-samples, post-fx, scene-effects, scene-overlays, sprite-renderer, stage-assets, stage-background, stage-interaction, stage-sound-magic, stage-sound-tts, stage-ui, video-frames, video-keying, video-playback`。
+  - `echo-normal.js` 5476→2824 + `features/echo-normal/` 6 个新模块（目录 9）：`char-page, dialogs-io, episodes, media-tools, props-form, video-page`。
+  - `timeline.js` 3623→1908 + `features/timeline/` 13 个新模块（目录 17）：`clip-clipboard, clip-render, clip-replace, clip-split, clip-writeback, hierarchy, layer-mode, markers, selection, show-syntax, timeline-drop, timeline-map, track-state`。
+  - `dialogs.js` 2845→1412 + `features/dialogs/` 8：`ai-mcp, documents, export-io, field-clipboard, history-problems, import-dialog, project-extra, settings`。
+  - `rgl-editor.js` 1789→954 + `features/editor/` 3 个新模块（目录 4）：`rgl-completion, rgl-context, rgl-highlight`（`sound-chips` 既有）。
+  - `avg-studio.js` 1771→1054 + `features/avg-studio/` 13：`actions, block-ops, code-views, debug-actions, debug-view, events, help, insert-menu, keyboard, navigation, playback, preview-view, tree-view`。
+  - `perf-stage.js` 1500→897 + `features/perf/` 7 个新模块（目录 9）：`library-view, mini-timeline, param-panel, preset-store, preview-view, quickbar, trial-helpers`。
+  - `frontend/index.html` 与 `frontend/movie.html` 按依赖顺序加载新模块（`movie.html` 加入全部出片用的 `features/stage/*`）。`tools/contract_review.py` 新增 `_BUNDLES` 映射，读取控制器/门面时合并对应 `features/<area>/` 源码做静态断言（契约仍 **148** 项）。
+- **Rust 拆分结果（`#[path = "features/<area>/<topic>.rs"] mod` 子模块 + 薄门面 `pub use`，旧 `crate::<module>::*` 路径与测试路径不变）**：
+  - `export.rs` 58 行 + `features/export/`（`common, script, subtitle, json, media_probe, pr, pr_clip, pr_geom, pr_timeline, tests`）。
+  - `interactive.rs` 88 + `features/interactive/`（`config, directive, seats, turn, state, switch, tests`）。
+  - `timeline.rs` 615 + `features/timeline/`（`plan, place, bubbles, effects, dispatch, dialog, params, labels, audio, post, preview, tests`）。
+  - `rgpj.rs` 181 + `features/rgpj/`（`values, line, import, structs, export, episodes, paths, tests`）。
+  - `boardcast.rs` 230 + `features/boardcast/`（`audio, beat, chars, media, normalize, rgl, validate, tests`）。
+  - `echo_log.rs` 47 + `features/echo_log/`（`types, regexes, fields, sections, line, export, paths, tests`）。
+  - `syntax.rs` 50 + `features/syntax/`（`modifiers, dialogue, pos, header, line, entry, tests`）。
+  - `snippets.rs` 40 + `features/snippets/`（`kind, patterns, context, menus`）。
+  - `importer.rs` 25 + `features/importer/`（`format, clean, parse, render, tests`）。
+  - `features/perf/{catalog_build,show,apply}.rs` 各拆为同名子目录（`catalog_build/` 13 文件、`show/` 4、`apply/` 3），由 `perf.rs` 58 行门面统一挂载。
+  - `server/lib.rs` 从 ~2.75k/1.6k 降到 1046 行，拆出 `project_store.rs`(647)、`project_open.rs`(625)、`asset_serve.rs`(401)、`http_transport.rs`(424)、`perf_support.rs`(126)、`video_list.rs`(108)、`assistant_ops.rs`(136)。
+  - `rules.rs / richtext.rs / layout.rs / model.rs / media.rs / motion.rs / formulas.rs` **保持不拆**：它们参与 `rules::revision()` 直接哈希，拆分会让 WASM/原生 revision 失真或漏算；改它们必须重建 WASM 并用同源 server/桌面。
+- **新硬规则（写入 SKILL.md §3.10 与 references）**：新增/修改复杂功能必须先解耦拆模块（前端 features + `createX(ctx)`；Rust features + `#[path]` + `pub use`）；保留旧入口与公开 API；不得把规则复制成多套。拆分必须同步登记：`docs/FILE_MAP.md`、`docs/modules/*.md`（含新增 `docs/modules/refactor-module-map.md`）、`docs/维修手册.md`（若已落地）、`frontend/index.html`/`movie.html`、`contract_review.py` `_BUNDLES`、测试与 `cloud_branch.py` `FILES`/`BINARY`、`cloud_regression.py` 组。
+- **当前基线（2026-12-24 第44轮）**：JS 语法 **165** 脚本、契约 **148**、前端纯领域 **19**、kernel **214**、snippets_context **7**、server **40**；云端 run `51427436341`、分支 `codex/daybreak-20261223-201038-d9d9623`、提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`，**12/12 作业通过**。上一轮云端基线为第四十三轮 `b96babf7878687d5bcef8c8e01990c1590705c0f` / run `51395399639`。
+- **决策理由**：此前多轮反复出现“控制器过大→改动面难隔离→文档/契约/测试跟不上→拆了又忘记登记”。本轮把拆分方式固化为工厂/门面约定 + 合并读取契约 + 硬性登记清单；控制器继续保留编排与公开 API，避免破坏现有测试、截图与旧入口；revision 敏感文件明确列为例外，避免为拆分破坏 WASM/原生一致性。交接正文待补（见 `handoff-index.md` 占位）。

@@ -4,7 +4,7 @@
 
 负责所有「画面」相关前端能力：
 
-- **舞台渲染（`stage.js`）**：Canvas 2D 合成与播放，1920×1080 逻辑坐标；背景/立绘/气泡/道具/音乐/音效/镜头/天气/调色/闪白/震屏/故障/暗角/HP/骰子/聊天窗/标题/视频/粒子/幕布/转场/互动演出等绘制；按 `config.zorder` 逐槽位叠放；透明导出过滤 `layerAllowedFor`（组级+逐槽位）；独立 `amTransition`/`bbTransition`（Echo `MotionMethod.alpha` replace/delay/cross/black + cut + 公式）、常驻放置区间 `placementAm`/`placementBb`、交叉溶解 `amCross`/`bbCross`（`crossBlendFactors` 旧/新双画面混合）；视频超级键 `keyedVideo`（v2：HSV 色相/饱和度色度抠像 + RGB 距离近灰退路、保亮度溢色中和、边缘收缩/羽化、6bit 查找表缓存；`sampleKeyColor`/`sampleKeyBorder` 画面与边缘取色；舞台与离线出片共用）；缩略图（`renderThumb`）；文本测量/气泡换行/字体加载；命中检测（`hitTest`）；行内预览（`showLinePreview`）；离线出片用的 `movieFrame` 路径；声音（`MW.StageSound`）与音频包络，`Sound.tracks(seg)` 优先消费 `seg.audio`（延迟/SE-Voice 分类），旧数据回退原文解析。
+- **舞台渲染（`stage.js` + `features/stage/*`）**：Canvas 2D 合成与播放，1920×1080 逻辑坐标；背景/立绘/气泡/道具/音乐/音效/镜头/天气/调色/闪白/震屏/故障/暗角/HP/骰子/聊天窗/标题/视频/粒子/幕布/转场/互动演出等绘制；按 `config.zorder` 逐槽位叠放；透明导出过滤 `layerAllowedFor`（组级+逐槽位）；独立 `amTransition`/`bbTransition`（Echo `MotionMethod.alpha` replace/delay/cross/black + cut + 公式）、常驻放置区间 `placementAm`/`placementBb`、交叉溶解 `amCross`/`bbCross`（`crossBlendFactors` 旧/新双画面混合）；视频超级键 `keyedVideo`（v2：HSV 色相/饱和度色度抠像 + RGB 距离近灰退路、保亮度溢色中和、边缘收缩/羽化、6bit 查找表缓存；`sampleKeyColor`/`sampleKeyBorder` 画面与边缘取色；舞台与离线出片共用）；缩略图（`renderThumb`）；文本测量/气泡换行/字体加载；命中检测（`hitTest`）；行内预览（`showLinePreview`）；离线出片用的 `movieFrame` 路径；声音（`MW.StageSound`）与音频包络，`Sound.tracks(seg)` 优先消费 `seg.audio`（延迟/SE-Voice 分类），旧数据回退原文解析。第四十四轮起 `stage.js` 只保留状态、时序、合成、事件与公开 `MW.Stage` API；17 个绘制/资源/交互/声音能力已拆到 `features/stage/*`（详见入口表与 [refactor-module-map.md](refactor-module-map.md)）。
 - **专业画布编辑辅助（`stage-pro.js`）**：坐标可视化/构图检查/智能吸附/多选与组合变换/图层锁定/跨屏浮动工作区（副屏预览+时间轴）；检查器只读提示，只有用户主动拖动/对齐/缩放/改锁定时才写回媒体参数；覆盖层不进入导出/校样。
 - **演出模板 v1（`scene-engine.js`）**：`<compose>:name=名称,time=(0,帧数),data={JSON}` 编解码（保留未知字段）、关键帧插值/采样（`pose`）、容器/分组校验（`validateGroups`）、裁剪/变速（`retimeRegion`/`retime`/`map_time`）、翻转轨道（`flipState`/`setFlipKey`/`trimFlipKeys`）、`project`/`framePlan`/`render`/`playCue` 等；通过 `MW.Rules` 调 WASM 共享规则。
 - **演出台 / 模板编辑（`perf-stage.js`、`composer.js`、`containers.js`、`motion-tools.js`、`casting.js`、`reel.js`、`workbench.js`）**：效果库/参数/试用/插入/存预设（`MW.Perf`）、演出模板草稿与 `<compose>` 插入/更新（`MW.Composer`）、容器设置（上场/候场、系统容器、舞台即时预览、多选批量、快捷属性、拖拽替换排序、缺失素材联动、空态模板、最近收藏）、动作编辑器、镜头本、可拖拽面板拼桌（`MW.Workbench`）。
@@ -21,6 +21,24 @@
 | `frontend/js/features/stage/background-painters.js` | 已落地：程序化背景/天气粒子/确定性噪声工厂（`MW.Features.Stage.createBackgroundPainters(ctx)`） |
 | `frontend/js/features/stage/bubble-geometry.js` | 已落地：气泡 Canvas 路径几何（圆角矩形+镜像尾巴，`createBubbleGeometry(ctx)`） |
 | `frontend/js/features/stage/gif-frames.js` | 已落地：GIF 按项目全局帧取帧（`createGifFrames({assetURL,onReady})`：`isGif/preload/when/pending/frame/reset/stats`）；角色首次出场为时钟 0，跨句连续不从头，预热/截图/离线出片等待解码 |
+| `frontend/js/features/stage/interactive-preview.js` | 已落地：互动面板示意预览；座位锚点/发言权交接对齐 `interactive.rs`，弱化公式复用 `MW.FrameLayout.ivState`（在 `system-panels.js` 之后、`scene-engine.js` 之前加载） |
+| `frontend/js/features/stage/stage-assets.js` | 第四十四轮新增：素材查找/缓存、通配帧、语音包络、Spine/GIF 帧适配、场景预加载与逐帧依赖收集（`createStageAssets`） |
+| `frontend/js/features/stage/stage-background.js` | 第四十四轮新增：背景选择、透明棋盘、纯色键、图片/GIF 落位与程序化背景分发（`createStageBackground`） |
+| `frontend/js/features/stage/video-frames.js` | 第四十四轮新增：离线出片视频帧缓存、时点定位、视频源绘制与使用记录（`createVideoFrames`） |
+| `frontend/js/features/stage/video-keying.js` | 第四十四轮新增：视频超级键 v2（HSV/RGB LUT、溢色抑制、边缘收缩/羽化）与画面/边缘取色（`createVideoKeying`） |
+| `frontend/js/features/stage/video-playback.js` | 第四十四轮新增：视频元素生命周期、内置 impact/tone URL、预热/释放、settle 与末帧保留（`createVideoPlayback`） |
+| `frontend/js/features/stage/post-fx.js` | 第四十四轮新增：离屏缓冲、像素/色彩后期、镜头叠加、瞬时特效与 22 种转场合成（`createPostFx`） |
+| `frontend/js/features/stage/scene-effects.js` | 第四十四轮新增：Cue 驱动的立绘动作、情绪符号与前后景粒子（`createSceneEffects`） |
+| `frontend/js/features/stage/sprite-renderer.js` | 第四十四轮新增：立绘位图/辉光/镜像/眨眼口型帧/联动图层与占位剪影（`createSpriteRenderer`） |
+| `frontend/js/features/stage/scene-overlays.js` | 第四十四轮新增：骰子/HP 框、标题、道具、文字特效、字幕、构图网格与安全区（`createSceneOverlays`） |
+| `frontend/js/features/stage/bubble-chat.js` | 第四十四轮新增：聊天记录窗外框、裁剪滚动消息列表、头像与嵌套气泡（`createBubbleChat`） |
+| `frontend/js/features/stage/bubble-dynamic.js` | 第四十四轮新增：DynamicBubble 九宫绘制、拉伸布局度量与头部槽位（`createBubbleDynamic`） |
+| `frontend/js/features/stage/bubble-hp.js` | 第四十四轮新增：HPLabel 比例解析与磁贴/条/染色文字绘制（`createBubbleHp`） |
+| `frontend/js/features/stage/bubble-samples.js` | 第四十四轮新增：媒体面板/PR 文字 PNG/DynamicBubble 预览共用的文字与气泡采样、测量（`createBubbleSamples`） |
+| `frontend/js/features/stage/stage-interaction.js` | 第四十四轮新增：舞台指针/键盘交互——选择、拖动/框选/吸附、中键平移、滚轮缩放与媒体位置写回（`createStageInteraction`） |
+| `frontend/js/features/stage/stage-ui.js` | 第四十四轮新增：预览状态徽标（时间/fps/进度）、空场景提示与面包屑标签（`createStageUi`） |
+| `frontend/js/features/stage/stage-sound-magic.js` | 第四十四轮新增：声音魔术师轨准备、解码缓存、Web Audio 分片调度与试听任务（`createSoundMagic`） |
+| `frontend/js/features/stage/stage-sound-tts.js` | 第四十四轮新增：浏览器 SpeechSynthesis 对白朗读、音色/语速语调、分集跳过与暂停/恢复/取消（`createSoundTts`） |
 | `frontend/js/domain/stage-math.js` | 纯领域：缓动、调色/镜头滤镜字符串、眨眼/口型时序、确定性随机/数值辅助（`MW.StageDomain`） |
 | `frontend/js/echo-order.js` | 图层顺序/槽位真值消费（`MW.EchoOrder`） |
 | `frontend/js/frame-layout.js` | 坐标/画布适配/可见区域/自动站位/交互矩阵（`MW.Coordinates`、`MW.FrameLayout`） |
@@ -70,17 +88,17 @@
 纯 Node/契约（无需浏览器）：
 
 ```bash
-node tests/frontend/test_frontend_domain.mjs   # 6 个纯领域用例（含 stage-math/CanvasFit/MediaCodec/Shared）
+node tests/frontend/test_frontend_domain.mjs   # 19 个纯领域用例（含 stage-math/CanvasFit/MediaCodec/Shared/FontMetrics/EchoText 等）
 node tools/test_kernel_rules.mjs        # WASM 规则：模板/翻转/缓动/富文本/坐标
 node tools/test_scene_roundtrip.mjs     # 模板未知字段往返
 node tools/test_scene_flip.mjs          # 翻转轨道独立/离散语义
 node tools/test_coordinate_contract.mjs # 坐标 fit/fromClient 往返（10000 随机）
 node --check frontend/js/stage.js
 node --check frontend/js/domain/stage-math.js
-node --check frontend/js/features/stage/background-painters.js
-node --check frontend/js/features/stage/bubble-geometry.js
-node --check frontend/js/features/stage/gif-frames.js
+for f in frontend/js/features/stage/*.js; do node --check "$f"; done
 ```
+
+> 第四十四轮起，`stage.js` 的 17 个 feature 模块与既有 3 个模块都会由 `tools/check.py` 递归做 JS 语法检查；`tools/contract_review.py` 通过 `_BUNDLES` 自动把 `stage.js` 与 `features/stage/*.js` 合并后做静态断言，不需要手工把每个模块名加进契约。
 
 真实浏览器（Playwright + 本机 Edge；需先构建服务端并设置环境变量）：
 
@@ -117,7 +135,7 @@ py -3 -B tools/ui_skin/ui_audit.py --base http://127.0.0.1:8787 --live --skin ec
 - **新增演出模板能力**：先在 `rules.rs` 实现 `decode/encode/pose/flipState/frame/validateGroups/retime*` 协议并加 Rust 单测，重建 WASM；`scene-engine.js` 通过 `MW.Rules.call` 暴露/包装；同步 `test_scene_roundtrip.mjs`/`test_scene_flip.mjs`/`test_kernel_rules.mjs`。
 - **新增演出效果 UI**：在 `perf.rs` 注册 `EffectDef`；`perf-stage.js` 渲染目录/参数；若需专用参数编辑器可在 `optics.js`/`cine.js`/`stage-pro.js` 加预设/预览，但不要把效果语义写死到前端。
 - **新增离线出片选项**：同步 `crates/server/src/movie.rs`、`frontend/js/movie.js`、`dialogs.js` 请求层、`moworkshop_render` schema、`docs/API.md` 和 `tools/test_movie.py`；保持通道 secret/序号与「成功才发布」。
-- **拆分 `stage.js`**：已按 `domain/stage-math.js`、`features/stage/background-painters.js`、`features/stage/bubble-geometry.js` 抽取纯数学/背景/气泡几何；后续可继续把气泡文本布局、交互/互动绘制、命中检测等抽为 `createXxx(ctx)` 工厂，控制器保留公开 `MW.Stage` API 与兼容路径。
+- **舞台模块修改入口**：`stage.js` 只负责状态/时序/合成与公开 `MW.Stage` API；具体绘制改 `frontend/js/features/stage/` 对应模块（资源→`stage-assets.js`，背景→`stage-background.js`，视频→`video-*.js`，后期/转场→`post-fx.js`，立绘→`sprite-renderer.js`，气泡→`bubble-*.js`，交互→`stage-interaction.js`，声音→`stage-sound-*.js`）。新增同类能力必须建 `createXxx(ctx)` 工厂，在 `stage.js` 注入依赖，按依赖顺序在 `index.html`（如出片也要用则同时改 `movie.html`）的 `stage.js` 之前加载，并在 [refactor-module-map.md](refactor-module-map.md) 与 `docs/FILE_MAP.md` 登记；不要继续把大段绘制塞回 `stage.js`。
 
 
 ## 第三十四轮 · 演出与独立编排
@@ -132,6 +150,13 @@ py -3 -B tools/ui_skin/ui_audit.py --base http://127.0.0.1:8787 --live --skin ec
 - **头部/效果/右键预览**：头部只取 `plan.rows.slice(0,1)`，字体独立用 `h.font||''`；`bubbleFullFrame` 对 `effect='all'` 返回 `start + eFrames`（仅 `w2w`/`l2l` 按字/行累加）；`showLinePreview` 画布 `512×288`，`frontend/css/core/layout/rgl-editor.css` 的 `.rgl-linepreview` 宽 `min(560px,92vw)`、最大 600px。
 - **导出接口**：`MW.Stage.dynamicSample`/`paintDynamicSample` 暴露给普通模式媒体预览；`renderThumb`/`renderFrame`/`movieFrame` 仍走同一 `bubblePlan`/`drawBubble`。
 - **测试**：`tests/frontend/test_frontend_domain.mjs`（19 passes）、`tools/test_bubble_echo_parity.py`（8 项）、`tools/test_stage_coordinates.py`、`tools/test_free_workspace.py`、`tools/test_movie.py`。
-- **已知近似**：`crates/kernel/src/export.rs::dynamic_bubble_target_dims` 的 PR/XML 导出尺寸仍是近似换行/1.25 行高，不影响舞台/预览/在线出片。
+- **已知近似**：`crates/kernel/src/features/export/pr_geom.rs::dynamic_bubble_target_dims` 的 PR/XML 导出尺寸仍是近似换行/1.25 行高，不影响舞台/预览/在线出片。
 
 > 第四十三轮测试入口：`tools/test_bubble_echo_parity.py` 已登记 `tools/cloud_branch.py`（`FILES` + `BINARY` 含 `tools/fixtures/ascent-test.ttf`）与 `tools/cloud_regression.py` 的 `stage` 组；`node tests/frontend/test_frontend_domain.mjs` 为 19 passes；`py -3 -B tools/contract_review.py` 为 148 项。
+
+## 第四十四轮（2026-12-24）· 舞台控制器拆分为 17 个 feature 模块
+
+- `frontend/js/stage.js` 从 5049 行降到 2558 行，只保留状态、播放时序、场景合成、`readyFrame`/截图/出片入口与 `MW.Stage`/`MW.StageSound` 公开 API；17 个新模块全部通过 `MW.Features.Stage.createXxx(ctx)` 工厂注入依赖，旧模块 `background-painters`、`bubble-geometry`、`gif-frames` 与 `interactive-preview` 保持原路径。
+- 加载顺序：`index.html` 在 `stage.js` 之前先加载 `background-painters` → `bubble-geometry` → `gif-frames`，再依次加载 `stage-assets` → `stage-background` → `video-frames` → `video-keying` → `video-playback` → `post-fx` → `scene-effects` → `sprite-renderer` → `scene-overlays` → `bubble-chat` → `bubble-dynamic` → `bubble-hp` → `bubble-samples` → `stage-interaction` → `stage-ui` → `stage-sound-magic` → `stage-sound-tts`；`movie.html` 用同一顺序加载除 `interactive-preview` 外的全部舞台模块。
+- 修改入口与逐模块职责、测试对应见 [refactor-module-map.md](refactor-module-map.md) 的「stage.js → features/stage/」表；涉及 `movie.html` 也使用的模块时必须保持两页脚本顺序一致。
+- 回归基线：本机 `node tests/frontend/test_frontend_domain.mjs` 19 passes、`py -3 -B tools/contract_review.py` 148 项、JS 165 个脚本语法通过；`test_stage_coordinates.py`、`test_echo_layer_order.py`、`test_bubble_echo_parity.py`、`test_movie.py` 等浏览器/出片回归通过；云端 run 51427436341（提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）12/12 通过。

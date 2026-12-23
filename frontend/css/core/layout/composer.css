@@ -104,3 +104,20 @@ body[data-mode=stage][data-composer='1'] #perfStudio{display:none}
 #cmControls .cm-stack-row { display:grid; grid-template-columns:minmax(0,1fr) repeat(5,auto); gap:2px; margin-block:4px }
 #cmControls .cm-stack-row button { min-width:0; padding-inline:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 }
+
+/* 仿 AE 容器时间轴：展开按钮 / 逐属性行 / 小时钟 / 属性关键帧点（结构层只管布局尺寸） */
+@layer structure {
+#composer .cm-label button.cm-expand{display:grid;place-items:center;flex:none;width:20px;min-width:20px;height:24px;padding:0}
+#composer .cm-label button.cm-expand svg{width:12px;height:12px}
+#composer .cm-prop-row{height:27px}
+#composer .cm-prop-label{padding-left:22px;gap:3px}
+#composer .cm-prop-name{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#composer .cm-stopwatch{display:grid;place-items:center;flex:none;width:20px;min-width:20px;height:20px;padding:0}
+#composer .cm-stopwatch svg{width:13px;height:13px}
+#composer .cm-prop-val{flex:none;width:58px;height:21px;padding:0 4px;text-align:right}
+#composer .cm-prop-track{position:relative}
+#composer .cm-prop-rail{position:absolute;left:0;right:0;top:50%;height:1px;pointer-events:none}
+#composer button.cm-prop-dot{position:absolute;top:50%;width:8px;height:8px;padding:0;transform:translate(-50%,-50%) rotate(45deg);z-index:2;cursor:pointer}
+#composer .cm-prop-dot.legacy{position:absolute;top:50%;width:6px;height:6px;transform:translate(-50%,-50%) rotate(45deg);pointer-events:none}
+#composer .cm-adjust-note{margin:0 0 4px;padding:6px 8px}
+}

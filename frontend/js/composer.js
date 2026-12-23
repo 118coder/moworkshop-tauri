@@ -16,6 +16,19 @@
   const displayTime=t=>(t/doc.fps).toFixed(2),timePos=t=>100*t/Math.max(1,doc.n-1);
   const now=()=>E.frame(head,doc.n), here=l=>clamp(now(),l.a,l.b-1), hasKey=l=>l.keys.some(k=>k.t===now());
   const mark=()=>{dirty=true;};
+  const PT=MW.Features?.Scene?.PropTracks;
+  const expanded=new Set();
+  let propTools=null;
+  function propsTools(){
+    return propTools||(propTools=MW.Features.Composer.createTimelineProps({esc,E,PT,defs,localEffects,timePos,displayTime,selected:()=>selected}));
+  }
+  function ownerToken(arg){const cut=String(arg).indexOf(':');if(cut<0)return {};return {owner:doc?.layers.find(l=>l.id===+arg.slice(0,cut)),token:arg.slice(cut+1)};}
+  function clipTracks(l,a,b){
+    if(!PT||!l)return;
+    const drops=[];
+    PT.eachTrack(l,(track,prop,param)=>{const kept=track.keys.filter(k=>k.t>=a&&k.t<b);if(kept.length)track.keys=kept;else drops.push([prop,param]);});
+    for(const [prop,param] of drops)PT.remove(l,prop,param);
+  }
   const error=e=>MW.toast(e.message||String(e),'warn');
   const nameOf=line=>MW.ShowSyntax?.composeInfo(line)?.name||'';
   const nextId=d=>Math.max(0,...d.layers.map(l=>l.id),...(d.lineups||[]).flatMap(x=>x.ids))+1;
@@ -212,16 +225,27 @@
     $(`[data-row="${l.id}"]`)?.scrollIntoView({block:'nearest',inline:'nearest'});
   }
   function keyframe(l,values={},at=here(l)){
-    const k=E.pose(l,at);if(!l.keys.some(x=>x.t===at)&&l.keys.length>=4096)throw Error('最多 4096 个关键帧');Object.assign(k,values);E.setKey(l,k);head=at;return k;
+    if(PT){
+      const base={};
+      for(const [key,value] of Object.entries(values)){
+        if(PT.has(l,key,null))PT.setKey(l,key,null,at,value,undefined,E.newId);
+        else base[key]=value;
+      }
+      values=base;
+      if(!Object.keys(values).length&&Object.keys(base).length===0&&arguments[1]&&Object.keys(arguments[1]).length)return E.pose(l,at);
+    }
+    const k=(E.basePose?E.basePose(l,at):E.pose(l,at));
+    if(!l.keys.some(x=>x.t===at)&&l.keys.length>=4096)throw Error('最多 4096 个关键帧');Object.assign(k,values);E.setKey(l,k);head=at;return k;
   }
   function moveLayer(l,delta){
-    delta=clamp(delta,-l.a,doc.n-l.b);l.a+=delta;l.b+=delta;l.keys.forEach(k=>k.t+=delta);(l.flipKeys||[]).forEach(k=>k.t+=delta);
+    delta=clamp(delta,-l.a,doc.n-l.b);l.a+=delta;l.b+=delta;l.keys.forEach(k=>k.t+=delta);(l.flipKeys||[]).forEach(k=>k.t+=delta);if(PT)PT.shift(l,delta);
   }
   function trim(l,a,b){
     a=clamp(Math.round(a),0,doc.n-1);b=clamp(Math.round(b),a+1,doc.n);
     const x=E.pose(l,a),y=E.pose(l,b-1),before=l.keys.some(k=>k.t<a),after=l.keys.some(k=>k.t>=b);
     E.trimFlipKeys(l,a,b);
     l.keys=l.keys.filter(k=>k.t>=a&&k.t<b);if(before)E.setKey(l,x);if(after)E.setKey(l,y);
+    clipTracks(l,a,b);
     if(['视频','音效'].includes(l.type))l.p.in=String(Math.max(0,(+l.p.in||0)+(a-l.a)*(+l.p.rate||1)/doc.fps));
     l.a=a;l.b=b;
   }
@@ -251,6 +275,15 @@
       const k=E.pose(l,head);
       for(const el of root.querySelectorAll('[data-pose]'))if(document.activeElement!==el)el.value=el.dataset.pose==='e'?k.e:Math.round(k[el.dataset.pose]*100)/100;
       for(const el of root.querySelectorAll('[data-param]'))if(k.v?.[el.dataset.param]!=null&&document.activeElement!==el)el.value=+k.v[el.dataset.param].toFixed(3);
+      for(const el of root.querySelectorAll('[data-track-input]')){
+        if(document.activeElement===el)continue;
+        const owner=doc.layers.find(x=>x.id===+el.dataset.owner),tr=propsTools().parseToken(el.dataset.token);
+        if(!owner||!tr)continue;
+        const desc=tr.kind==='prop'?{kind:'prop',owner,prop:tr.prop}:{kind:'param',owner,paramKey:tr.paramKey};
+        el.value=Math.round(propsTools().valueOf(desc,head)*100)/100;
+        const sw=el.closest('.cm-prop-label')?.querySelector('.cm-stopwatch');
+        if(sw){const on=propsTools().isAnimated(desc);sw.classList.toggle('on',on);sw.setAttribute('aria-pressed',String(on));}
+      }
       const count=$('#cmKeyCount');if(count)count.textContent=l.keys.length+' 个';
       $('#cmKeyBtn')?.classList.toggle('on',hasKey(l));
       const flip=E.flipState(l,head);
@@ -294,7 +327,7 @@
       const slots=onStage().filter(MW.Containers.isSlot);
       left.innerHTML=menu+`<div class="cm-list">${motion.coaching()}<div class="cm-intro"><b>${icon('boxes')}上场容器 · ${slots.length}</b>${S.mode==='stage'?'':btn('page:rack','管理','sliders-horizontal')}</div>
         ${slots.map(l=>`<button class="cm-slot ${l.id===selected?'on':''}" data-cm="slot:${l.id}">${icon(ico[l.type])}<span>${esc(l.name)}<small>${esc(sources(l.type).find(([v])=>v===l.src)?.[1]||l.src.split(/[\\/]/).pop()||'未选择')}</small></span>${icon('chevron-right')}</button>`).join('')||'<p>还没有上场的容器，先到容器设置挑选素材。</p>'}
-        ${S.mode==='stage'?'':btn('page:rack','添加或勾选容器','plus','cm-wide')}${slots.some(l=>l.type==='角色'||l.type==='常驻立绘')?btn('recast','换角与对齐','user','cm-wide'):''}${S.mode==='stage'?'':btn('tab:效果预设','添加效果预设','sparkle','cm-wide')}${btn('add:音效','插入音效','audio-lines','cm-wide')}
+        ${S.mode==='stage'?'':btn('page:rack','添加或勾选容器','plus','cm-wide')}${slots.some(l=>l.type==='角色'||l.type==='常驻立绘')?btn('recast','换角与对齐','user','cm-wide'):''}${S.mode==='stage'?'':btn('tab:效果预设','添加效果预设','sparkle','cm-wide')}${btn('adjustLayer','添加调整图层','wand','cm-wide','新增 AE 风格调整图层：统一影响其下方所有图层的调色与特效')}${btn('add:音效','插入音效','audio-lines','cm-wide')}
         ${instance?btn('detach','转为独立草稿','copy','cm-wide','停止与这行联动，后续调整不会改动剧本'):''}
         <h3>从示例开始</h3><button class="cm-battle" data-cm="battle"><span>战斗模板：对碰</span><small>双角色 · 两次碰撞 · 视频特效</small>${icon('chevron-right')}</button>
         <p class="cm-guide">移动播放头，再拖动立绘，自动记录关键帧。圆点旋转，方块缩放。</p></div>`;
@@ -421,7 +454,7 @@
     const box=$('#cmControls'),l=current(),same=+box.dataset.id===selected,top=same?box.scrollTop:0;
     if(!l){box.innerHTML='<h3>特效控件</h3><p>先在「容器设置」勾选要上场的素材，再拖动画面来定位。</p>';return;}
     box.dataset.id=l.id;
-    const k=E.pose(l,here(l)),def=defs.get(l.fx),fx=l.type==='效果',video=l.type==='视频';
+    const k=E.pose(l,here(l)),def=defs.get(l.fx),fx=l.type==='效果',video=l.type==='视频',isAdjust=l.fx==='adjust.layer';
     const num=(label,key,min,max,step=1)=>`<label>${label}<input data-pose="${key}" type="number" min="${min}" max="${max}" step="${step}" value="${Math.round(k[key]*100)/100}"></label>`;
     const choices=sources(l.type);if(!choices.some(([v])=>v===l.src))choices.unshift([l.src,l.src.split(/[\\/]/).pop()||'未选择']);
     let source='';
@@ -429,19 +462,22 @@
       box.innerHTML=`<div class="cm-insp-title"><b>${icon('audio-lines')} 音效控件</b><span class="grow"></span>${btn('park','候场')}</div><fieldset ${l.lock?'disabled':''}><label>名称<input data-l="name" value="${esc(l.name)}" maxlength="54"></label><label>声音<select data-l="src" id="cmSource">${opts(choices,l.src)}</select></label><label>音量 %<input type="number" min="0" max="100" data-param="volume" value="${esc(l.p.volume)}"></label><label>播放倍速<input type="number" min="0.25" max="4" step="0.05" data-param="rate" value="${esc(l.p.rate)}"></label><p>拖动色块设置落点，拖两端裁剪。打开声音后播放试听。</p></fieldset>${templatePanels(l)}`;return;
     }
     if(fx){
-      const acts=l.fx.startsWith('act.');const targets=onStage().filter(x=>(l.fx!=='cine.eyelid'||x.type==='场景')&&!['效果','音效'].includes(x.type)&&(!acts||['角色','常驻立绘'].includes(x.type))).map(x=>[x.id,x.name]);
-      if(!acts&&l.fx!=='cine.eyelid')targets.unshift([0,'下方所有图层']);
-      source=`<label>作用对象<select data-l="target">${opts(targets,l.target)}</select></label>`;
-      if(l.fx==='cine.lut')source+=btn('lutImport','导入色表 · CUBE / PNG','upload');
+      if(isAdjust)source='<p class="cm-adjust-note">调整图层：统一处理绘制顺序位于它下方的全部图层。把它排到要影响的图层上方，修改下方参数即可。</p>';
+      else {
+        const acts=l.fx.startsWith('act.');const targets=onStage().filter(x=>(l.fx!=='cine.eyelid'||x.type==='场景')&&!['效果','音效'].includes(x.type)&&(!acts||['角色','常驻立绘'].includes(x.type))).map(x=>[x.id,x.name]);
+        if(!acts&&l.fx!=='cine.eyelid')targets.unshift([0,'下方所有图层']);
+        source=`<label>作用对象<select data-l="target">${opts(targets,l.target)}</select></label>`;
+        if(l.fx==='cine.lut')source+=btn('lutImport','导入色表 · CUBE / PNG','upload');
+      }
     }else if(l.type==='组合')source=`<div class="cm-line">${btn('inside:'+l.id,'进入组合')}${btn('ungroup','解散组合')}</div><p>子层保留各自的动画，组合整体使用下方变换。解散时移除组合自身的动画。</p>`;
     else if(l.type==='文字')source=`<label>文字<input data-l="src" value="${esc(l.src)}" placeholder="使用 ^ 换行"></label>${def?.sample?`<p>${esc(def.doc)} 用 ^ 换行。</p>`:''}`;
     else source=`<label>素材<select data-l="src" id="cmSource">${opts(choices,l.src)}</select></label><div class="cm-line">${btn('upload',video?'替换视频':'替换图片','upload')}</div>${video?`<div class="cm-line">${btn('fitVideo','匹配视频时长','clock')}${btn('fill','铺到结尾')}</div>`:''}`;
     const bindings=slotBindings(l);
     if(bindings.length)source+=`<label>素材槽 ${l.id} · 套用时绑定<select data-slot-bind>${opts(bindings,l.extra?.素材绑定||'')}</select></label><p>插入时按当前台词取背景、说话人、差分或常驻对象，保存到当前实例；手动换图改为固定素材。</p>`;
-    const fields=video?[{key:'volume',name:'音量',min:0,max:100,step:1},{key:'rate',name:'播放速度',min:.25,max:4,step:.05},{key:'in',name:'素材入点（秒）',min:0,max:6000,step:.01},{key:'loop',name:'循环',options:[{label:'不循环',value:'0'},{label:'循环',value:'1'}]},{key:'key',name:'超级键',options:[{label:'不抠像',value:'none'},{label:'绿幕',value:'green'},{label:'蓝幕',value:'blue'},{label:'自定义颜色',value:'custom'}]},{key:'keycolor',name:'抠像颜色',type:'color'},{key:'tolerance',name:'抠像容差',min:0,max:100,step:1},{key:'softness',name:'抠像柔边',min:0,max:100,step:1},{key:'spill',name:'溢色抑制',min:0,max:100,step:1},{key:'edge',name:'边缘收缩',min:-100,max:100,step:1},{key:'feather',name:'边缘羽化',min:0,max:100,step:1}]:def?[...def.macroParams,...def.params].filter(p=>!['target','text','dur','frames','x','y','src'].includes(p.key)||def.tag==='camera'&&['x','y'].includes(p.key)):[];
+    const fields=isAdjust?(E.adjustFields||[]).map(f=>({...f,type:'number'})):video?[{key:'volume',name:'音量',min:0,max:100,step:1},{key:'rate',name:'播放速度',min:.25,max:4,step:.05},{key:'in',name:'素材入点（秒）',min:0,max:6000,step:.01},{key:'loop',name:'循环',options:[{label:'不循环',value:'0'},{label:'循环',value:'1'}]},{key:'key',name:'超级键',options:[{label:'不抠像',value:'none'},{label:'绿幕',value:'green'},{label:'蓝幕',value:'blue'},{label:'自定义颜色',value:'custom'}]},{key:'keycolor',name:'抠像颜色',type:'color'},{key:'tolerance',name:'抠像容差',min:0,max:100,step:1},{key:'softness',name:'抠像柔边',min:0,max:100,step:1},{key:'spill',name:'溢色抑制',min:0,max:100,step:1},{key:'edge',name:'边缘收缩',min:-100,max:100,step:1},{key:'feather',name:'边缘羽化',min:0,max:100,step:1}]:def?[...def.macroParams,...def.params].filter(p=>!['target','text','dur','frames','x','y','src'].includes(p.key)||def.tag==='camera'&&['x','y'].includes(p.key)):[];
     box.innerHTML=`<div class="cm-insp-title"><b>${icon(ico[l.type])}特效控件</b><span class="grow"></span>${!fx&&l.type!=='组合'?btn('park','候场','','','移回容器设置，不丢关键帧'):''}${btn('copy','', 'copy','','复制图层')}${fx?btn('remove','','trash','','移除效果'):''}</div>
       ${l.lock?`<div class="cm-line">图层已锁定 ${btn('lock:'+l.id,'解锁','unlock')}</div>`:''}
-      ${fx&&!def?`<p role="status">缺失效果 ${esc(l.fx)}，保留原数据，请检查版本。</p>`:''}
+      ${fx&&!def&&!isAdjust?`<p role="status">缺失效果 ${esc(l.fx)}，保留原数据，请检查版本。</p>`:''}
       ${adjustmentStack(l)}
       <fieldset ${l.lock?'disabled':''}><label>${fx?'效果':'容器'}名称<input data-l="name" value="${esc(l.name)}" maxlength="54"></label>${source}
       ${originLabel()}
@@ -452,7 +488,7 @@
       <div class="cm-pair">${!fx||/^(cine\.|particle\.|fx\.(shockwave|slash|impact|rays|mask))/.test(l.fx)?num('水平','x',-9999,9999)+num('垂直','y',-9999,9999)+num('缩放 %','s',0,1000)+num('旋转 °','r',-3600,3600):''}${num(fx?'效果 %':'不透明 %','o',0,100)}<label>到下一帧<select data-pose="e">${opts(Object.keys(E.curves),k.e)}</select></label></div>
       ${l.keys.length>1?btn('curve','曲线预演 →','','sw-curve','对比七种缓动，确认后才应用'):''}
       <p>移动播放头，再拖动画面或改数值，会自动记录当前位置。</p>
-      ${fields.length?`<h3>${esc(def?.name||'视频')} · 参数</h3>${fields.map(p=>`<label>${!p.options&&!['color','text'].includes(p.type)&&(!video||p.key==='volume')?btn('animate:'+p.key,k.v?.[p.key]!=null?'◆':'◇','',k.v?.[p.key]!=null?'on':'',k.v?.[p.key]!=null?'关闭参数动画，保留当前值':'开启参数动画，移动播放头后改值自动打点'):''}${esc(p.name)}${p.options?`<select data-param="${p.key}">${opts(p.options.map(o=>[o.value,o.label]),l.p[p.key])}</select>`:`<input data-param="${p.key}" type="${p.type==='color'?'color':p.type==='text'?'text':'number'}" min="${p.min}" max="${p.max}" step="${p.step||1}" value="${esc(l.p[p.key])}">`}</label>`).join('')}`:''}
+      ${fields.length?`<h3>${esc(isAdjust?'调整图层':(def?.name||'视频'))} · 参数</h3>${fields.map(p=>`<label>${!p.options&&!['color','text'].includes(p.type)&&(!video||p.key==='volume')?btn('animate:'+p.key,k.v?.[p.key]!=null?'◆':'◇','',k.v?.[p.key]!=null?'on':'',k.v?.[p.key]!=null?'关闭参数动画，保留当前值':'开启参数动画，移动播放头后改值自动打点'):''}${esc(p.name)}${p.options?`<select data-param="${p.key}">${opts(p.options.map(o=>[o.value,o.label]),l.p[p.key])}</select>`:`<input data-param="${p.key}" type="${p.type==='color'?'color':p.type==='text'?'text':'number'}" min="${p.min}" max="${p.max}" step="${p.step||1}" value="${esc(l.p[p.key])}">`}</label>`).join('')}`:''}
       </fieldset>${templatePanels(l)}`;box.scrollTop=top;
   }
   function mount(){
@@ -475,11 +511,18 @@
     let ticks='';for(let i=0;i*step<doc.n;i++)ticks+=`<span style="left:${timePos(i*step)}%">${+(i*step/doc.fps).toFixed(2)}s</span>`;
     const regions=Array.isArray(doc.regions)?doc.regions:[];
     const rgnHTML=regions.length?`<div class="cm-row cm-region-row"><div class="cm-label">区域</div><div class="cm-region-track">${regions.map(r=>`<span class="cm-region-band ${esc(r.kind||'')}" style="left:${100*r.start/doc.n}%;width:${Math.max(.5,100*(r.end-r.start)/doc.n)}%" title="${esc(r.name||r.kind)} · ${displayTime(r.start)}–${displayTime(r.end)} 秒">${esc(r.name||r.kind)}</span>`).join('')}</div></div>`:'';
+    const headNow=now();
     sc.innerHTML=`<div class="cm-sheet" style="width:${zoom*100}%"><div class="cm-row cm-ruler"><div class="cm-label">${path.length?path.join(' › '):rows.length+' 个图层 · '+doc.fps+' 帧/秒'}</div><div class="cm-track">${ticks}</div></div>${rgnHTML}
-    ${rows.reverse().map(l=>`<div class="cm-row ${l.id===selected?'selected':''} ${l.hidden?'muted':''}" data-row="${l.id}">
-      <div class="cm-label">${btn('eye:'+l.id,'',l.hidden?'eye-off':'eye','',l.hidden?'显示':'隐藏')}${btn('lock:'+l.id,'',l.lock?'lock':'unlock','',l.lock?'解锁':'锁定')}<button data-cm="select:${l.id}" title="${esc(l.name)}">${icon(ico[l.type])}<span>${esc(l.name)}</span></button></div>
+    ${rows.slice().reverse().map(l=>{
+      const open=expanded.has(l.id);
+      const props=open?propsTools().rowsHTML(l,headNow):'';
+      return `<div class="cm-row cm-layer-row ${l.id===selected?'selected':''} ${l.hidden?'muted':''}${open?' expanded':''}" data-row="${l.id}">
+      <div class="cm-label">
+        <button type="button" class="cm-expand" data-cm="expand:${l.id}" title="${open?'收起':'展开'}「${esc(l.name)}」的可动画属性" aria-label="${open?'收起':'展开'}「${esc(l.name)}」的可动画属性" aria-expanded="${open}">${icon(open?'chevron-down':'chevron-right')}</button>
+        ${btn('eye:'+l.id,'',l.hidden?'eye-off':'eye','',l.hidden?'显示':'隐藏')}${btn('lock:'+l.id,'',l.lock?'lock':'unlock','',l.lock?'解锁':'锁定')}<button data-cm="select:${l.id}" title="${esc(l.name)}">${icon(ico[l.type])}<span>${esc(l.name)}</span></button></div>
       <div class="cm-track" data-id="${l.id}"><div class="cm-clip" data-type="${l.type}" style="left:${100*l.a/doc.n}%;width:${100*(l.b-l.a)/doc.n}%" title="${esc(l.name)} · ${displayTime(l.a)} 至 ${displayTime(l.b)} 秒"><i data-trim="a"></i><i data-trim="b"></i></div>
-      ${l.keys.map(k=>`<button class="cm-dot" data-id="${l.id}" data-key="${k.t}" style="left:${timePos(k.t)}%" title="${displayTime(k.t)} 秒 · 第 ${k.t} 帧 · ${k.e}"></button>`).join('')}${(l.flipKeys||[]).map(k=>`<button class="cm-flip-dot" data-id="${l.id}" data-flip-key="${k.t}" style="left:${timePos(k.t)}%" aria-label="第 ${k.t} 帧翻转关键帧" title="第 ${k.t} 帧 · 水平${k.x===null?'沿用':k.x?'开':'关'} · 垂直${k.y===null?'沿用':k.y?'开':'关'}"></button>`).join('')}</div></div>`).join('')}
+      ${l.keys.map(k=>`<button class="cm-dot" data-id="${l.id}" data-key="${k.t}" style="left:${timePos(k.t)}%" title="${displayTime(k.t)} 秒 · 第 ${k.t} 帧 · ${k.e}"></button>`).join('')}${(l.flipKeys||[]).map(k=>`<button class="cm-flip-dot" data-id="${l.id}" data-flip-key="${k.t}" style="left:${timePos(k.t)}%" aria-label="第 ${k.t} 帧翻转关键帧" title="第 ${k.t} 帧 · 水平${k.x===null?'沿用':k.x?'开':'关'} · 垂直${k.y===null?'沿用':k.y?'开':'关'}"></button>`).join('')}</div></div>${props}`;
+    }).join('')}
       <div id="cmNeedle"></div></div>`;
     motion.beats();sc.scrollLeft=x;sc.scrollTop=y;$('#cmZoom').textContent=zoom+'×';
     for(const [act,count] of [['undo',undoStack.length],['redo',redoStack.length],['pasteKey',copiedKey]])$(`[data-cm="${act}"]`).disabled=!count;
@@ -540,6 +583,8 @@
     }catch(e){undoStack.pop();throw e;}
   }
   const rack=MW.Containers.create({root,icon,ico,btn,opts,sources,doc:()=>doc,select,upload,open:openPage,
+    templates:()=>templates,
+    useTemplate(item){if(!item)return;stop();replace(fromTemplate(item));page='rack';group='图层';render();MW.toast('已载入内置模板「'+item.name+'」','ok',2200);},
     decorate:()=>cast.decorateCards(),onPanel:()=>{cast.panel();motion.rackGuide();},used:l=>motion.used(l),
     template,
     seek:(at)=>{if(doc)seek(clamp(Math.round(at),0,doc.n-1),false);},
@@ -695,6 +740,17 @@
   async function action(a){
     // 只按第一个冒号切分：后面的参数里允许再带冒号（如 sysSpeaker:编号:座位）。
     const cut=a.indexOf(':'),cmd=cut<0?a:a.slice(0,cut),arg=cut<0?'':a.slice(cut+1),i=+arg,l=doc.layers.find(x=>x.id===i)||current();
+    if(cmd==='expand'){
+      if(!doc)return;const id=+arg;if(expanded.has(id))expanded.delete(id);else expanded.add(id);timeline();return;
+    }
+    if(cmd==='stopwatch'&&doc&&PT){
+      const {owner,token}=ownerToken(arg),parsed=propsTools().parseToken(token);
+      if(!owner||owner.lock||!parsed)return;
+      const desc=parsed.kind==='prop'?{kind:'prop',owner,prop:parsed.prop}:{kind:'param',owner,paramKey:parsed.paramKey};
+      stop();remember();
+      if(propsTools().isAnimated(desc))propsTools().freeze(desc,now());else propsTools().seed(desc,now());
+      render();return;
+    }
     if(motion.command(cmd))return;
     if(cmd.startsWith('rack')||cmd.startsWith('sys'))return rack.command(cmd,arg);
     switch(cmd){
@@ -845,7 +901,18 @@
     if(cmd==='copy'&&doc.layers.length>=256)throw Error('图层已满');
     stop();remember();
     switch(cmd){
+      case 'adjustLayer':{
+        if(doc.layers.length>=256)throw Error('单个模板最多 256 层');
+        stop();remember();
+        const adj=make(doc,'效果','',0,doc.n,'adjust.layer','调整图层');
+        adj.fx='adjust.layer';adj.target=0;adj.name='调整图层';
+        adj.p={hue:'0',saturation:'100',exposure:'0',contrast:'100',blur:'0',glow:'0'};
+        adj.keys=[E.numKey(0)];
+        selected=adj.id;group='图层';render();
+        MW.toast('已添加调整图层：作用于其下方所有图层','ok',2000);return;
+      }
       case 'animate':{
+        if(PT&&PT.has(l,null,arg)){propsTools().freeze({kind:'param',owner:l,paramKey:arg},here(l));break;}
         const k=E.pose(l,here(l));
         if(k.v?.[arg]!=null){
           l.p[arg]=String(+k.v[arg].toFixed(3));
@@ -911,7 +978,11 @@
       {label:'重做',icon:'redo',disabled:!redoStack.length,action:()=>history(false)});
     MW.showContext(e.clientX,e.clientY,actions);
   });
-  root.addEventListener('click',e=>{const b=e.target.closest('[data-cm]');if(b&&!b.disabled)run(b.dataset.cm);});
+  root.addEventListener('click',e=>{
+    const dot=e.target.closest('[data-prop-key]');
+    if(dot&&doc){const owner=doc.layers.find(x=>x.id===+dot.dataset.owner);seek(clamp(+dot.dataset.propKey,0,doc.n-1),false);if(owner&&selected!==owner.id){selected=owner.id;inspector();}timeline();sync();return;}
+    const b=e.target.closest('[data-cm]');if(b&&!b.disabled)run(b.dataset.cm);
+  });
   root.addEventListener('input',e=>{if(e.target.id==='cmSearch'){filter=e.target.value;effectList();}});
   root.addEventListener('change',e=>{
     if(e.target.closest('#cmRack'))return;
@@ -952,6 +1023,23 @@
     }
     if(el.id==='cmGroup'){section=val;effectList();return;}
     if(el.id==='cmFrame'){const was=now();seek(+val,false);motion.scrubbed(was,now());return;}
+    if(el.hasAttribute('data-track-input')&&doc){
+      const owner=doc.layers.find(x=>x.id===+el.dataset.owner),tr=propsTools().parseToken(el.dataset.token);
+      if(!owner||owner.lock||!tr)return;
+      stop();remember();
+      if(tr.kind==='prop'){
+        if(PT.has(owner,tr.prop,null))PT.setKey(owner,tr.prop,null,here(owner),number,undefined,E.newId);
+        else if(propsTools().isAnimated({kind:'prop',owner,prop:tr.prop}))keyframe(owner,{[tr.prop]:number});
+        else {for(const k of owner.keys)k[tr.prop]=number;if(!owner.keys.length)E.setKey(owner,E.numKey(now()));}
+      }else{
+        const desc={kind:'param',owner,paramKey:tr.paramKey};
+        if(PT.has(owner,null,tr.paramKey))PT.setKey(owner,null,tr.paramKey,here(owner),number,undefined,E.newId);
+        else if(propsTools().isAnimated(desc)){const k=keyframe(owner);(k.v??={})[tr.paramKey]=number;}
+        else {for(const k of owner.keys)if(k.v){delete k.v[tr.paramKey];if(!Object.keys(k.v).length)delete k.v;}owner.p=owner.p||{};owner.p[tr.paramKey]=String(number);}
+      }
+      const st=$('.cm-state');if(st){st.textContent='有修改';st.dataset.state='dirty';}MW.$('#undoBtn').disabled=false;MW.$('#redoBtn').disabled=true;
+      timeline();sync();return;
+    }
     if(val===''&&el.type==='number'){sync();return;}
     if(el.id==='cmTitle'){remember();doc.name=val.trim().replace(/[|\r\n]/g,'·')||'未命名演出';el.value=doc.name;}
     else if(el.id==='cmDuration'){
@@ -961,6 +1049,7 @@
       if(d.l){if(d.l==='src'){if(l.extra)delete l.extra.素材绑定;l.dy=0;l.sourceName='';}l[d.l]=d.l==='target'?+val:val;if(d.l==='src'||d.l==='name')library();if(d.l==='target'||d.l==='name'||d.l==='src')inspector();}
       else if(d.time){const t=Math.round(+val*doc.fps);trim(l,d.time==='a'?Math.min(l.b-1,t):l.a,d.time==='b'?t:l.b);head=here(l);el.value=displayTime(l[d.time]);}
       else if(d.pose){keyframe(l,{[d.pose]:d.pose==='e'?val:number});if(el.type==='number')el.value=number;}
+      else if(d.param&&PT.has(l,null,d.param)){PT.setKey(l,null,d.param,here(l),number,undefined,E.newId);el.value=number;}
       else if(d.param&&E.pose(l,here(l)).v?.[d.param]!=null){keyframe(l).v[d.param]=number;el.value=number;}
       else if(d.param){l.p[d.param]=el.type==='number'?String(number):val;el.value=l.p[d.param];if(d.param==='layer'){if(val==='back')backLayer(l);else{doc.layers.splice(doc.layers.indexOf(l),1);doc.layers.push(l);}}}
     }

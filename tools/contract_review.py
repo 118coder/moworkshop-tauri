@@ -37,6 +37,8 @@ _BUNDLES = {
     "frontend/js/rgl-editor.js": "frontend/js/features/editor",
     "frontend/js/avg-studio.js": "frontend/js/features/avg-studio",
     "frontend/js/perf-stage.js": "frontend/js/features/perf",
+    "frontend/js/panels.js": "frontend/js/features/library",
+    "frontend/js/composer.js": "frontend/js/features/composer",
     "crates/kernel/src/export.rs": "crates/kernel/src/features/export",
     "crates/kernel/src/interactive.rs": "crates/kernel/src/features/interactive",
     "crates/kernel/src/timeline.rs": "crates/kernel/src/features/timeline",

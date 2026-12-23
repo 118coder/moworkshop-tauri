@@ -248,6 +248,10 @@
   <circle cx="12" cy="12" r="10" />
   <path d="M12 6v6l4 2" />
 </g></symbol>
+    <symbol id="i-stopwatch" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" fill="none">
+  <circle cx="12" cy="13" r="8" />
+  <path d="M12 9v4l2.5 1.5M9 2h6M12 2v3M18.5 5.5l1.8-1.8" />
+</g></symbol>
     <symbol id="i-layers" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" fill="none">
   <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" />
   <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" />
@@ -662,12 +666,12 @@
         <button class="icon-btn" id="importBtn" data-tip="导入" aria-label="导入素材"><svg><use href="#i-import"/></svg></button>
       </div>
       <div class="lib-tabs" id="libTabs">
+        <button class="lib-tab" data-tab="layers" title="当前图层使用预览"><svg><use href="#i-layers"/></svg>当前图层使用预览</button>
         <button class="lib-tab active" data-tab="cast"><svg><use href="#i-user"/></svg>角色立绘</button>
         <button class="lib-tab" data-tab="scene"><svg><use href="#i-image"/></svg>场景</button>
         <button class="lib-tab" data-tab="audio" title="音频素材：背景音乐与音效"><svg><use href="#i-music"/></svg>音频素材</button>
         <button class="lib-tab" data-tab="video"><svg><use href="#i-film"/></svg>视频</button>
-        <button class="lib-tab" data-tab="style"><svg><use href="#i-wand"/></svg>风格</button>
-        <button class="lib-tab" data-tab="layers"><svg><use href="#i-layers"/></svg>图层</button>
+        <button class="lib-tab" data-tab="style" title="特效箱子：风格、气泡、镜头与天气、演出特效"><svg><use href="#i-wand"/></svg>特效箱子</button>
       </div>
       <div class="lib-body panel-scroll" id="libBody"></div>
       <div id="libEffects" hidden></div>
@@ -700,20 +704,7 @@
         <div class="stage-frame" id="stageFrame">
           <div class="stage-shell" id="stageShell">
             <canvas id="stageCanvas" width="1920" height="1080"></canvas>
-            <div class="stage-grain"></div>
-            <div class="stage-corner tl"></div><div class="stage-corner tr"></div>
-            <div class="stage-corner bl"></div><div class="stage-corner br"></div>
             <div id="replayProgress" aria-hidden="true" hidden></div>
-            <div class="stage-hud">
-              <button class="icon-btn" data-hud="zoomOut" data-tip="缩小"><svg><use href="#i-zoom-out"/></svg></button>
-              <span class="zoom-val" id="stageZoom">100%</span>
-              <button class="icon-btn" data-hud="zoomIn" data-tip="放大"><svg><use href="#i-zoom-in"/></svg></button>
-              <span class="divider vert"></span>
-              <button class="icon-btn" data-hud="grid" data-tip="网格"><svg><use href="#i-grid"/></svg></button>
-              <button class="icon-btn" data-hud="safe" data-tip="安全区"><svg><use href="#i-safe"/></svg></button>
-              <button class="icon-btn" data-hud="full" data-tip="专注"><svg><use href="#i-fullscreen"/></svg></button>
-            </div>
-            <div class="stage-hint fade" id="stageHint"><span>双击台词可改字</span><span class="dot"></span><span>拖立绘可换位</span><span class="dot"></span><span>空格播放</span></div>
             <div class="stage-loading" id="stageLoading" hidden><div class="spin"></div></div>
           </div>
         </div>
@@ -977,6 +968,7 @@
 <script src="js/features/editor/sound-chips.js"></script>
 <script src="js/editor.js"></script>
 <script src="js/features/library/library-files.js"></script>
+<script src="js/features/library/material-panels.js"></script>
 <script src="js/panels.js"></script>
 <script src="js/preferences.js"></script>
 <script src="js/features/dialogs/export-io.js"></script>
@@ -1049,6 +1041,7 @@
 <script src="js/cine.js"></script>
 <script src="js/domain/system-panels.js"></script>
 <script src="js/features/stage/interactive-preview.js"></script>
+<script src="js/features/stage/scene-prop-tracks.js"></script>
 <script src="js/scene-engine.js"></script>
 <script src="js/containers.js"></script>
 <script src="js/atelier.js"></script>
@@ -1060,6 +1053,7 @@
 <script src="js/motion-tools.js"></script>
 <script src="js/show-recipes.js"></script>
 <script src="js/show-hub.js"></script>
+<script src="js/features/composer/timeline-props.js"></script>
 <script src="js/composer.js"></script>
 <script src="js/workbench.js"></script>
 <script src="js/reel.js"></script>
