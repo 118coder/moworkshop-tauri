@@ -1,6 +1,6 @@
 # 测试地图与本地验证指南
 
-> 对应 2026-12-18 工作区现状。测试脚本较多，先看「先跑什么」再按改动面选聚焦测试；文末列出 Windows 本机与 CI 环境差异。
+> 对应 2026-12-24（第四十三轮）工作区现状。测试脚本较多，先看「先跑什么」再按改动面选聚焦测试；文末列出 Windows 本机与 CI 环境差异。
 
 ## 1. 先跑什么（决策树）
 
@@ -27,13 +27,13 @@
 2. 顺序执行（默认）：
    - `py -3 -B tools/ui_skin/skin_registry.py --check`
    - `py -3 -B tools/ui_skin/skin_lint.py --strict --warn-as-error`
-   - `py -3 -B tools/contract_review.py`（当前 50 项）
+   - `py -3 -B tools/contract_review.py`（当前 148 项）
    - `py -3 -B tools/test_release_paths.py`（发布目录定位/环境变量优先级）
    - `node tools/test_scene_roundtrip.mjs`
    - `node tools/test_scene_flip.mjs`
    - `node tools/test_coordinate_contract.mjs`
    - `node tools/test_kernel_rules.mjs`
-   - 前端纯领域模块回归：`node tests/frontend/test_frontend_domain.mjs`（6 个用例：shared / media-codec / canvas-fit / stage-math）
+   - 前端纯领域模块回归：`node tests/frontend/test_frontend_domain.mjs`（19 个用例：shared / media-codec / font-metrics / echo-text / canvas-fit / stage-math）
    - 前端 JS 语法：`node --check` 递归扫描 `frontend/js/**/*.js`（含 `shared/domain/infra/features` 子目录）
    - `cargo clippy --workspace --all-targets -- -D warnings`
    - `cargo test --workspace --lib -- --test-threads=4`
@@ -77,7 +77,7 @@
 
 | 脚本 | 测什么 | 运行要求 |
 |---|---|---|
-| `tests/frontend/test_frontend_domain.mjs` | 前端纯领域模块回归（6 例）：`shared/utils.js`（clamp/roundTo/finiteNumber）、`domain/media-codec.js`（tokenizer/parseVal/ser/parseMediaText/patchMediaText）、`domain/canvas-fit.js`（contain/height-anchor）、`domain/stage-math.js`（缓动/调色镜头滤镜/眨眼口型时序） | 纯 Node（`vm` + 假 `window`，不依赖 DOM/浏览器/服务）；`check.py` 和 `codex-windows.yml` 运行：`node tests/frontend/test_frontend_domain.mjs` |
+| `tests/frontend/test_frontend_domain.mjs` | 前端纯领域模块回归（19 例）：`shared/utils.js`、`domain/media-codec.js`、`domain/font-metrics.js`（sfnt hhea/OS-2 度量、FreeType 取整）、`domain/echo-text.js`（Text 避头尾 / RichText 字符数 / `^`/`#` 手动换行）、`domain/canvas-fit.js`、`domain/stage-math.js` | 纯 Node（`vm` + 假 `window`，不依赖 DOM/浏览器/服务）；`check.py` 和 `codex-windows.yml` 运行：`node tests/frontend/test_frontend_domain.mjs` |
 | `tools/test_kernel_rules.mjs` | 共享 Rust 规则 WASM：catalog/revision、textStyle、richText、模板 decode/encode 往返、未知字段、retime、分组环、翻转、坐标 | 需要已构建的 `frontend/assets/moworkshop-rules.wasm` 和 `tools/rules_harness.mjs`；纯 Node |
 | `tools/test_scene_roundtrip.mjs` | 演出模板 v1 未知字段/未来字段往返保留 | 同上（加载 WASM + `scene-engine.js`） |
 | `tools/test_scene_flip.mjs` | 模板翻转轨道（x/y 独立、离散切换等） | 同上 |
@@ -88,7 +88,7 @@
 | `tools/rules_harness.mjs` | 辅助库（非测试）：加载 `kernel-rules.js` + WASM 到 `MW` | 被 `.mjs` 测试 import |
 | `tools/test_command_zh.mjs` | 中文指令视图 ↔ 内核语法转换（需运行中的服务） | 需服务端口：`node tools/test_command_zh.mjs 8787`；会请求 `/api/perf/catalog`、`/api/sample`、`/js/command-zh.js` |
 | `tools/test_chat_window.mjs` | ChatWindow 真实画布验收（官方 film_memory + 自建右对齐头像窗） | 需服务 + 本机 Edge；脚本自己起临时服务/隔离工程（检查其参数） |
-| `tools/contract_review.py` | 语义契约门禁（内核真值字段 + 前端消费点静态断言，当前 50 项） | 纯 Python 读源码，无服务 |
+| `tools/contract_review.py` | 语义契约门禁（内核真值字段 + 前端消费点静态断言，当前 148 项） | 纯 Python 读源码，无服务 |
 | `tools/test_release_paths.py` | `release_paths.py` 发布目录定位：日期/cloudRun/mtime 排序、过滤、`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 优先级与报错 | 纯 Python 临时目录，无服务 |
 | `tools/test_ffmpeg_bundle.py` | 内置 FFmpeg：`fetch_ffmpeg.py` zip 提取/防目录穿越、`ci_windows.py` 复制、`release_update.py` 绿色版打包；`--portable DIR --export` 校验真实便携目录 `/api/ffmpeg` 优先内置路径并精简 PATH 跑一次最小 MP4 出片 | 默认不联网；`--portable` 需真实便携目录与 Edge/Chrome |
 | `tools/sync_skill.py` | 维护技能 `skills/moworkshop-maintenance/` 与用户技能目录镜像同步（`--check` 校验） | `py -3 -B tools/sync_skill.py --check` |
@@ -106,7 +106,7 @@
 | `tools/test_smart.py` | 智能建项（预览/planId 生成/多集 RGPJ/并发/拒绝覆盖） | `py -3 -B tools/test_smart.py <path-to-moworkshop.exe>` |
 | `tools/test_movie.py` | 离线出片：选段帧数/音轨/字幕/MP4 黑白蒙版图层与逐槽位过滤/异常保护 | `py -3 -B tools/test_movie.py <path-to-moworkshop.exe> [frontend]`；需 ffmpeg + Edge/Chrome，临时目录 |
 | `tools/test_dubbing.py` | 本机语音/Beats/云端 mock 合成 WAV、切片/音量等 | `py -3 -B tools/test_dubbing.py <path-to-moworkshop.exe>`；需要 Windows 中文或英文语音包，无浏览器/网络 |
-| `tools/test_rgpj_copy.py` | `.rgpj` 写回/备份/同名保护（只在临时副本上） | `py -3 -B tools/test_rgpj_copy.py <path-to-moworkshop-server.exe>`；需服务可执行文件 |
+| `tools/test_rgpj_copy.py` | `.rgpj` 写回/备份/同名保护（只在临时副本上） | `py -3 -B tools/test_rgpj_copy.py <便携目录>`（内部拼 `moworkshop-server.exe` 与 `frontend/`，不是单独 exe） |
 | `tools/script_roundtrip.py` | 剧本双向互转（扩展指令/标记注释/行号/回声兼容，只读服务） | 需已启动服务：`py -3 -B tools/script_roundtrip.py --port 8787`；`--check-echo` 需本机回声源码；勿 `-O` |
 
 ### 4.3 真实浏览器回归（Playwright + Edge / 直接 Edge）
@@ -116,6 +116,7 @@
 | 脚本 | 覆盖内容 | 特殊要求 / 备注 |
 |---|---|---|
 | `tools/test_stage_coordinates.py` | 预览边界、气泡坐标、演出台右键、DPR 1/1.25/2 | 需 Playwright + msedge；`check.py --live` 会自动跑 |
+| `tools/test_bubble_echo_parity.py` | 回声旧工程气泡/文字坐标同源（8 项）：字体度量基线与 lineDistance 无关、媒体预览与贴图裁剪、Text/RichText/`^` 换行、右键预览尺寸与 `effect=all` 整句帧、DynamicBubble 几何/九宫/预览动态画布 | 需 Playwright + msedge；自起临时服务/隔离工程；`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向当前构建，`MW_TEST_OUT` 临时目录；已进云端 `stage` 组 |
 | `tools/test_stage_editing.py` | 专业画布：坐标可视化/构图检查/吸附/多选组合变换/锁定/副屏工作区 | 需 Playwright + msedge |
 | `tools/test_free_workspace.py` | 自由工作区画布位置/拖动/布局切换 | 需 Playwright + msedge；`MW_TEST_DOC` 可换夹具；`MW_TEST_OUT` 可存截图 |
 | `tools/test_drag_gpu.py` | 面板拖拽浮签/落点/标签重排/分隔线/浮窗、舞台实时坐标、GPU 开关默认值 | 需 Playwright + msedge |
@@ -274,3 +275,22 @@ py -3 -B tools/test_headless.py bin/moworkshop.exe
 ## 第三十四轮 · 演出与独立编排
 
 `tools/test_round34.py` 在云端 editor 组运行。覆盖双来源切换、撤销、另存重开、六组演出、叠加、多人发言、常驻主角、Tab 及取消。`tools/test_scene_ui.py` 校验明确应用前不改原行。
+
+## 6. 第四十三轮（2026-12-24）回归与云端全量
+
+本地聚焦验证（改气泡/文字/字体/预览时）：
+
+```bash
+node tests/frontend/test_frontend_domain.mjs          # 19 passes（含 font-metrics / echo-text）
+py -3 -B tools/contract_review.py                     # 148 passed, 0 failed
+py -3 -B tools/check.py --no-clippy --no-tests        # JS 97 个脚本语法
+export MW_TEST_SERVER="<当前构建>/moworkshop-server.exe"
+export MW_TEST_FRONTEND="<repo>/frontend"
+export MW_TEST_OUT="E:/mw-build/test-out"
+py -3 -B tools/test_bubble_echo_parity.py
+py -3 -B tools/test_stage_coordinates.py
+py -3 -B tools/test_free_workspace.py
+py -3 -B tools/test_movie.py "<当前构建>/moworkshop.exe" "<repo>/frontend"
+```
+
+云端全量由 `.github/workflows/codex-windows.yml` 执行：4 个 job（core / checks / regression / desktop），regression 矩阵 9 组（editor, stage, cli, parity, ui, bench, audit-echo, audit-macos, audit-studio）。`stage` 组包含 `bubble_echo_parity`；`test_system_containers.py` 已上传但未列入矩阵，需要本地单独跑或后续补入。新增测试/夹具必须加入 `tools/cloud_branch.py` 的 `FILES`（二进制加入 `BINARY`），分组登记在 `tools/cloud_regression.py`。

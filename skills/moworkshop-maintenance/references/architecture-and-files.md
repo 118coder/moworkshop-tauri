@@ -1,7 +1,7 @@
 # 架构与文件地图（维护速查）
 
-> 口径：2026-12-18 模块化架构重构后的现状；逐文件权威清单见 [docs/FILE_MAP.md](../../../docs/FILE_MAP.md)（当前口径 347 个源码/配置/测试/文档/技能文件，不含 `交接文档/`、私有参考、`bin/`、`frontend/assets/` 产物等），分层规则与偏离见 [docs/architecture.md](../../../docs/architecture.md) 与 [docs/adr/0001-layered-feature-first.md](../../../docs/adr/0001-layered-feature-first.md)。
-> 本文只做导航与数据流摘要，不复制 347 行清单。
+> 口径：2026-12-18 模块化架构重构后的现状；逐文件权威清单见 [docs/FILE_MAP.md](../../../docs/FILE_MAP.md)（当前口径 454 个源码/配置/测试/文档/技能文件，不含 `交接文档/`、私有参考、`bin/`、`frontend/assets/` 产物等），分层规则与偏离见 [docs/architecture.md](../../../docs/architecture.md) 与 [docs/adr/0001-layered-feature-first.md](../../../docs/adr/0001-layered-feature-first.md)。
+> 本文只做导航与数据流摘要，不复制 454 行清单。
 
 ## 1. 仓库一眼图
 
@@ -23,15 +23,15 @@ E:/网页小工具/摸工坊/
 ├─ src-tauri/                     独立 workspace：moworkshop-app（摸工坊.exe）；updater.rs、tauri.conf.json、capabilities/
 ├─ frontend/
 │  ├─ index.html / movie.html     经典脚本加载顺序的唯一现场
-│  ├─ js/                         62 个 JS：入口控制器 + 功能模块 + shared/infra/domain/features 子目录
-│  ├─ css/                        50 个 CSS：core/reset.css、tokens.css、core/layout/*、components/*
+│  ├─ js/                         97 个 .js：入口控制器 + 功能模块 + shared/domain/infra/features/vendor 子目录
+│  ├─ css/                        58 个 CSS：core/reset.css、tokens.css、core/layout/*、components/*
 │  ├─ skins/                      echo（默认）/ macos / studio / _template；index.js 为生成登记表
 │  └─ assets/                     moworkshop-rules.wasm（构建产物）、echo/ 内置素材、portraits/ 演示图
 ├─ tools/                         校验/回归/截图/parity/云端发布脚本；ui_skin/ 皮肤工具；fixtures/
 ├─ tests/frontend/                test_frontend_domain.mjs（Node vm 纯领域 6 例）
 ├─ docs/                          当前权威文档：README、architecture、FILE_MAP、testing、modules/*、API、parity-*、云端流程
 ├─ 交接文档/                      历史交接/验收（只读参考，不可上传；索引见 handoff-index.md）
-├─ bin/                           各轮云端/本地成品目录（最新：摸工坊-模块化架构-20261218）
+├─ bin/                           各轮云端/本地成品目录（旧可运行目录：摸工坊-导出命名与滚动修复-20261223；最新云端包见 `云端交付/`）
 ├─ projects/                      本机工程库（私人；验证只用临时副本）
 ├─ 内部测试/、UI参考用-禁止删除/、回声工坊源码参考/、对话演出插件参考/、references/、皮肤归档/  只读/私有参考
 └─ skills/moworkshop-maintenance/ 本维护技能（仓库副本）
@@ -85,12 +85,12 @@ E:/网页小工具/摸工坊/
 | 入口/控制器 | `index.html`、`movie.html`、`main.js`、`core.js`、`echo-shell.js`、`echo-normal.js`、`stage.js`、`timeline.js`、`editor.js`、`panels.js`、`dialogs.js`、`perf-stage.js`、`avg-studio.js`、`composer.js`、`movie.js`、`ui-gallery.js`、`ui-audit.js`、`project-home.js`、`smart-project.js` 等 | 启动、DOM 绑定、模式切换、状态/事件调度；通过 `MW.*` 协作，不复制规则 |
 | 功能模块 | `features/echo-normal/{ipw-geometry,media-ops,char-ops}.js`、`features/stage/{background-painters,bubble-geometry}.js`、`features/timeline/library-drop.js`（`MW.LibraryDrop` 素材拖入纯逻辑）、`features/editor/sound-chips.js`（`MW.SoundDuration` 音频时长缓存 + 卡片声音条目）、`features/library/library-files.js`（`MW.Features.Library` 素材库文件规则 / 拖入分拣 / 改名检查）、`features/perf/restore-at-end.js`（`MW.Features.Perf.createRestore` 结尾还原复位行）；`stage-pro.js`、`workbench.js`、`reel.js`、`sequences.js`、`studio-camera.js`、`char-stage.js`、`casting.js`、`containers.js`、`motion-tools.js`、`avg-tools.js`、`dialog-design.js`、`dubbing.js`、`diff-batch.js`、`global-search.js`、`video-library.js`、`atelier.js`、`rgl-editor.js`、`gpu-mode.js` 等 | 单个可独立描述能力；调用公开对象/事件，不读其他模块私有闭包；拆出的工厂函数（`createXxx(ctx)`）由控制器注入依赖 |
 | 领域/纯规则 | `echo-order.js`、`domain/{media-codec,stage-math,canvas-fit}.js`、`frame-layout.js`、`scene-engine.js`、`command-zh.js`、`film-color.js`、`optics.js`、`cine.js`、`voices.js` | 纯规则/编码/数学；不直接 fetch、不依赖 DOM（`scene-engine.js` 绘制属渲染边界）；跨端规则走 Rust `MW.Rules` |
-| 基础设施 | `infra/http.js`（`MW.Infra.createHttp`，`core.js` `MW.api` 复用）、`kernel-rules.js`（WASM 加载/调用/revision 校验/对象身份保持）、`native-chrome.js`、`preferences.js`、`skin.js`、`updater.js`、`ai-remote.js`、`gpu-mode.js`、`lens-pixels.js`、`movie.js` | 外部能力封装为 Promise/纯数据；不回写业务状态机 |
+| 基础设施 | `infra/http.js`（`MW.Infra.createHttp`，`core.js` `MW.api` 复用）；`domain/font-metrics.js`（sfnt hhea/OS-2/typo 解析）、`domain/echo-text.js`（回声 Text/RichText 换行）、`kernel-rules.js`（WASM 加载/调用/revision 校验/对象身份保持）、`native-chrome.js`、`preferences.js`、`skin.js`、`updater.js`、`ai-remote.js`、`gpu-mode.js`、`lens-pixels.js`、`movie.js` | 外部能力封装为 Promise/纯数据；不回写业务状态机 |
 | 共享 | `shared/utils.js`（`MW.Shared`）、`shared/script-card.js`（`MW.ScriptCard` 专业/AVG 共享剧本卡片模型与头部）、`core.js` 的 `MW.$`/`$$`/`esc`/`clamp`/事件/`MW.S`/`MW.api`/`MW.mark`/`MW.compileNow`/`MW.native` 等 | 只放通用能力/协议/字典 |
 
 ### 4.2 `frontend/index.html` 脚本顺序（当前实际）
 
-`skins/index.js`（在 `<link data-skin>` 之后）→ `shared/utils.js` → `shared/script-card.js` → `infra/http.js` → `core.js` → `gpu-mode.js` → `echo-order.js` → `kernel-rules.js` → `native-chrome.js` → `command-zh.js` → `frame-layout.js` → `domain/stage-math.js` → `features/stage/background-painters.js` → `features/stage/bubble-geometry.js` → `stage.js` → `stage-pro.js` → `sequences.js` → `features/timeline/library-drop.js` → `video-library.js` → `timeline.js` → `features/editor/sound-chips.js` → `editor.js` → `features/library/library-files.js` → `panels.js` → `preferences.js` → `dialogs.js` → `updater.js` → `dubbing.js` → `char-stage.js` → `global-search.js` → `project-home.js` → `main.js` → `rgl-editor.js` → `diff-batch.js` → `voices.js` → `domain/media-codec.js` → `domain/canvas-fit.js` → `features/echo-normal/ipw-geometry.js` → `features/echo-normal/media-ops.js` → `features/echo-normal/char-ops.js` → `echo-normal.js` → `ai-remote.js` → `ui-gallery.js` → `echo-shell.js` → `avg-studio.js` → `features/perf/restore-at-end.js` → `perf-stage.js` → `film-color.js` → `lens-pixels.js` → `optics.js` → `cine.js` → `scene-engine.js` → `containers.js` → `atelier.js` → `smart-project.js` → `dialog-design.js` → `avg-tools.js` → `studio-camera.js` → `casting.js` → `motion-tools.js` → `composer.js` → `workbench.js` → `reel.js` → `skin.js` → `ui-audit.js`。
+`skins/index.js`（在 `<link data-skin>` 之后）→ `shared/utils.js` → `shared/script-card.js` → `infra/http.js` → `core.js` → `gpu-mode.js` → `echo-order.js` → `kernel-rules.js` → `native-chrome.js` → `command-zh.js` → `frame-layout.js` → `domain/stage-math.js` → `features/stage/background-painters.js` → `features/stage/bubble-geometry.js` → `stage.js` → `stage-pro.js` → `sequences.js` → `features/timeline/library-drop.js` → `video-library.js` → `timeline.js` → `features/editor/sound-chips.js` → `editor.js` → `features/library/library-files.js` → `panels.js` → `preferences.js` → `dialogs.js` → `updater.js` → `dubbing.js` → `char-stage.js` → `global-search.js` → `project-home.js` → `main.js` → `rgl-editor.js` → `diff-batch.js` → `voices.js` → `domain/font-metrics.js` → `domain/echo-text.js` → `domain/media-codec.js` → `domain/canvas-fit.js` → `features/echo-normal/ipw-geometry.js` → `features/echo-normal/media-ops.js` → `features/echo-normal/char-ops.js` → `echo-normal.js` → `ai-remote.js` → `ui-gallery.js` → `echo-shell.js` → `avg-studio.js` → `features/perf/restore-at-end.js` → `perf-stage.js` → `film-color.js` → `lens-pixels.js` → `optics.js` → `cine.js` → `scene-engine.js` → `containers.js` → `atelier.js` → `smart-project.js` → `dialog-design.js` → `avg-tools.js` → `studio-camera.js` → `casting.js` → `motion-tools.js` → `composer.js` → `workbench.js` → `reel.js` → `skin.js` → `ui-audit.js`。
 
 > 注意：`main.js` 在多数模式模块之前加载，但只在 `boot()` 异步启动/事件后使用它们；新增脚本务必按依赖顺序插入（依赖某对象的模块放其后），并同步 `docs/architecture.md` §2.2 与 `docs/FILE_MAP.md`。
 
@@ -232,5 +232,5 @@ dialogs.js / MCP render / CLI render
 **文件维护约定：**
 1. 改动/新增/移动源码后同步 `docs/FILE_MAP.md`（层级、职责、依赖、备注、统计）；架构边界变化同步 `docs/architecture.md`/`docs/adr/`。
 2. 新增模块/能力同步 `docs/modules/*.md`，新增 API/工具同步 `docs/API.md` 与 `moworkshop.exe tools` 实际契约。
-3. 新增/移动前端脚本必须检查 `frontend/index.html`（以及 `frontend/movie.html` 是否需要）顺序；`tools/check.py` 会递归语法检查 `frontend/js/**/*.js`（当前 60 个，无新增顶层脚本时不变），但不会自动校验 HTML 引入。
+3. 新增/移动前端脚本必须检查 `frontend/index.html`（以及 `frontend/movie.html` 是否需要）顺序；`tools/check.py` 会递归语法检查 `frontend/js/**/*.js`（当前 97 个 .js），但不会自动校验 HTML 引入。
 4. 任何新文件不要放进会被误上传到云端的白名单目录；确认 `.gitignore` 排除 `.ui-*`、`.build-tmp`、个人 profile 等。

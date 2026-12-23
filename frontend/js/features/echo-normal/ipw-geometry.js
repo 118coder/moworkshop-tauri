@@ -32,7 +32,11 @@
         const frameSrc = String(a.filepath || a.image || '').trim();
         const echoStageSized = ['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow', 'Background'].includes(ty)
           && (!frameSrc || isBuiltin(frameSrc) || /^bg:/i.test(frameSrc));
-        if (echoStageSized) {
+        const nativeBox = obj.geom && obj.geom.shape && obj.geom.shape !== 'none' && obj.geom.w > 0 && obj.geom.h > 0;
+        if (nativeBox) {
+          // 旧原生绘制气泡（shape=round/caption/line 等）：使用内核给出的实际框尺寸，不套用回声全屏透明底。
+          iw = obj.geom.w; ih = obj.geom.h; sc = 1;
+        } else if (echoStageSized) {
           // 回声内置透明底/纯色 Bubble、Background：media = Surface(投影尺寸)，scale 固定 1。
           iw = W; ih = H; sc = 1;
         } else if (!frameSrc || isBuiltin(frameSrc)) {
@@ -55,7 +59,8 @@
       const textish = ['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow'].includes(ty);
       if (textish) {
         const mt = vec(a.mt_pos), me = vec(a.mt_end);
-        if (mt) out.push({
+        // Echo DynamicBubble.get_pos 只给 magenta m0(mt_pos/mt_end)，没有 blue b0 文本框。
+        if (mt && ty !== 'DynamicBubble') out.push({
           id: 'b0', color: 'blue', p1: add(mt), p2: me ? add(me) : [add(mt)[0] + 160, add(mt)[1] + 32],
           fields: me ? ['mt_pos', 'mt_end'] : ['mt_pos'], mode: me ? 'pair' : 'point', noP2: true, offset: pos,
         });

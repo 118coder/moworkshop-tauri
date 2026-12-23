@@ -45,7 +45,7 @@ moworkshop.exe serve [目录] --port 8787 --frontend frontend --projects project
 
 主要入口页面：
 
-- `frontend/index.html`：编辑器主页面。启动顺序见脚本末尾（`js/shared/utils.js` → `js/infra/http.js` → `core.js` → ... → `stage.js` → `main.js` → 各模式与功能模块；完整顺序见 `docs/architecture.md` §2.2）。
+- `frontend/index.html`：编辑器主页面。启动顺序见脚本（`js/shared/utils.js` → `js/infra/http.js` → `js/domain/font-metrics.js` → `js/domain/echo-text.js` → `core.js` → ... → `stage.js` → `main.js` → 各模式与功能模块；完整顺序见 `docs/architecture.md` §2.2）。
 - `frontend/movie.html`：离线出片隔离页面，只加载绘制所需模块（`js/shared/utils.js`、`js/infra/http.js`、`core.js`、`echo-order.js`、`kernel-rules.js`、`frame-layout.js`、`js/domain/stage-math.js`、`js/features/stage/*`、`stage.js`、`scene-engine.js` 等）和 `movie.js`。
 
 ### 构建
@@ -145,3 +145,10 @@ py -3 tools/check.py --audit-skin echo --audit-theme dark
 3. **分层边界**：入口/控制器不要直接实现业务算法；领域模块不要直接做 HTTP / 文件 I/O；前端功能模块不要绕过 `MW.api` / `MW.Rules` 私自读写后端或复制规则。
 4. **保持兼容路径**：现有 Rust 公共模块路径（如 `moworkshop_kernel::model::*`）、前端 `window.MW` 命名空间及 HTML 脚本顺序是现有调用方与测试的契约；重构已通过门面/重导出保留旧入口（`timeline.rs`、`model.rs`、`server/lib.rs`、`stage.js`、`echo-normal.js` 等），后续改动继续遵守该约定。
 5. **测试脚本默认路径可能指向旧 `bin/摸工坊-*` 产物**：运行前按 `docs/testing.md` 设置 `MW_TEST_SERVER`、`MW_TEST_FRONTEND`。
+
+## 第四十三轮入口（2026-12-24）
+
+- 气泡/文字坐标与回声旧工程对齐：字体度量 `frontend/js/domain/font-metrics.js`、换行 `frontend/js/domain/echo-text.js`、DynamicBubble 布局/九宫/裁剪在 `frontend/js/stage.js` 与 `frontend/js/echo-normal.js`。
+- 回归：`node tests/frontend/test_frontend_domain.mjs`（19 passes）、`py -3 -B tools/test_bubble_echo_parity.py`（8 项）、`py -3 -B tools/contract_review.py`（148 项）。
+- 最新交接：`交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md`。
+- 逐文件维护地图：`docs/FILE_MAP.md`（当前扫描范围 454 个源码/配置/测试/文档/技能文件）。

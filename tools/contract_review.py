@@ -29,8 +29,51 @@ def ok(name, cond, detail=""):
         print(f"[FAIL] {name}" + (f" · {detail}" if detail else ""))
 
 
-def read(p):
+_BUNDLES = {
+    "frontend/js/stage.js": "frontend/js/features/stage",
+    "frontend/js/echo-normal.js": "frontend/js/features/echo-normal",
+    "frontend/js/timeline.js": "frontend/js/features/timeline",
+    "frontend/js/dialogs.js": "frontend/js/features/dialogs",
+    "frontend/js/rgl-editor.js": "frontend/js/features/editor",
+    "frontend/js/avg-studio.js": "frontend/js/features/avg-studio",
+    "frontend/js/perf-stage.js": "frontend/js/features/perf",
+    "crates/kernel/src/export.rs": "crates/kernel/src/features/export",
+    "crates/kernel/src/interactive.rs": "crates/kernel/src/features/interactive",
+    "crates/kernel/src/timeline.rs": "crates/kernel/src/features/timeline",
+    "crates/kernel/src/rgpj.rs": "crates/kernel/src/features/rgpj",
+    "crates/kernel/src/boardcast.rs": "crates/kernel/src/features/boardcast",
+    "crates/kernel/src/echo_log.rs": "crates/kernel/src/features/echo_log",
+    "crates/kernel/src/syntax.rs": "crates/kernel/src/features/syntax",
+    "crates/kernel/src/snippets.rs": "crates/kernel/src/features/snippets",
+    "crates/kernel/src/importer.rs": "crates/kernel/src/features/importer",
+    "crates/kernel/src/features/perf/catalog_build.rs": "crates/kernel/src/features/perf/catalog_build",
+    "crates/kernel/src/features/perf/show.rs": "crates/kernel/src/features/perf/show",
+    "crates/kernel/src/features/perf/apply.rs": "crates/kernel/src/features/perf/apply",
+    "crates/server/src/lib.rs": "crates/server/src",
+}
+
+
+def _raw(p):
     return p.read_text(encoding="utf-8", errors="replace")
+
+
+def read(p):
+    p = Path(p)
+    text = _raw(p)
+    try:
+        key = p.resolve().relative_to(ROOT).as_posix()
+    except ValueError:
+        return text
+    folder = _BUNDLES.get(key)
+    if not folder:
+        return text
+    base = ROOT / folder
+    if not base.is_dir():
+        return text
+    files = sorted(m for m in base.rglob("*.rs" if key.endswith(".rs") else "*.js") if m.is_file())
+    for m in files:
+        text += "\n/* ==== refactored module: " + m.relative_to(ROOT).as_posix() + " ==== */\n" + _raw(m)
+    return text
 
 
 core = read(JS / "core.js")
@@ -141,13 +184,13 @@ ok("缩略图同样按逐槽位图层顺序绘制",
    and "MW.Stage.renderFrame(" in (thumb := stage.split("function renderThumb(")[1].split("function stagePoint(")[0])
    and all(op not in thumb for op in ("drawImage", "roundRect", "getContext", "drawBb(")))
 ok("一行角色数上限放宽到 10（超过才报 E_CHAR_MAX）",
-   "E_CHAR_MAX" in (RS / "syntax.rs").read_text(encoding="utf-8")
-   and "out.len() > MAX_DYNAMIC_CHARACTERS" in (RS / "syntax.rs").read_text(encoding="utf-8"))
+   "E_CHAR_MAX" in read(RS / "syntax.rs")
+   and "out.len() > MAX_DYNAMIC_CHARACTERS" in read(RS / "syntax.rs"))
 ok("Premiere XML 视频轨按扩展 zorder 发轨（Am1–10 / AmS1–8 / BbS1–8）",
-   "effective_zorder(&project.config.zorder)" in (RS / "export.rs").read_text(encoding="utf-8")
-   and "am_tracks" in (RS / "export.rs").read_text(encoding="utf-8")
-   and "ams_tracks" in (RS / "export.rs").read_text(encoding="utf-8")
-   and "bbs_tracks" in (RS / "export.rs").read_text(encoding="utf-8"))
+   "effective_zorder(&project.config.zorder)" in read(RS / "export.rs")
+   and "am_tracks" in read(RS / "export.rs")
+   and "ams_tracks" in read(RS / "export.rs")
+   and "bbs_tracks" in read(RS / "export.rs"))
 ok("媒体画布绿色交互线为矩形方框 + 四角手柄",
    'class="ipw-box' in echo and "pt(d, 'p3'" in echo and "pt(d, 'p4'" in echo
    and "ipwBoxCornerPatch" in echo)
@@ -1259,7 +1302,7 @@ ok("气泡文字换行严格遵守预览：按 line_limit 单行字数顺序填�
 # ---- 契约 48（2026-12-22 第十四轮）：两种工程统一打开 + 拖拽打开 ----
 test_round14 = read(ROOT / "tools" / "test_editor_round14.py")
 drop_open = read(JS / "drop-open.js")
-server_lib_src = (ROOT / "crates" / "server" / "src" / "lib.rs").read_text(encoding="utf-8")
+server_lib_src = read(ROOT / "crates" / "server" / "src" / "lib.rs")
 routes_ws_src = (ROOT / "crates" / "server" / "src" / "infra" / "http" / "routes_workshop.rs").read_text(encoding="utf-8")
 ok("打开工程文件统一支持摸工坊 .emprojects 与回声工坊 .rgpj：按内容识别，不再误报 UTF-8 错误",
    all(x in server_lib_src for x in ("fn project_kind_name(", "fn open_project_bytes(", "fn open_emproject_path(",
@@ -1283,7 +1326,7 @@ ok("拖拽打开工程：拖入 .emprojects/.rgpj 自动识别并确认，取消
 test_round15 = read(ROOT / "tools" / "test_editor_round15.py")
 test_movie_src = (ROOT / "tools" / "test_movie.py").read_text(encoding="utf-8")
 mcp_src = (ROOT / "crates" / "server" / "src" / "mcp.rs").read_text(encoding="utf-8")
-server_lib_src2 = (ROOT / "crates" / "server" / "src" / "lib.rs").read_text(encoding="utf-8")
+server_lib_src2 = read(ROOT / "crates" / "server" / "src" / "lib.rs")
 ok("导出视频支持多选剧本批量导出：蒙版/Alpha/SRT 随每个剧本执行，每个剧本独立子文件夹，名称=项目名-剧本名-时间",
    all(x in server_movie for x in ("fn clean_export_part(", "fn clean_export_stamp(", "fn unique_export_dir(",
                                     "fn export_now_stamp(", "base_name: String", "\"baseName\": base_name",
@@ -1406,6 +1449,31 @@ ok("第三十一轮回归入云：20 条优化回归测试覆盖预览/批量/�
                                     "test_batch_drag_missing_templates", "test_system_responsive_commands_ui",
                                     "test_resize_and_perf_a11y", "METRIC 容器列表")) and
    "tools/test_round31.py" in cloud_branch_js and "round31" in cloud_regression_js)
+
+ok("回声旧工程气泡/文字坐标同源：字体文件度量基线 + Text/RichText 换行 + DynamicBubble 九宫撑开 + 裁剪 + 右键预览尺寸",
+   (ROOT / "frontend" / "js" / "domain" / "font-metrics.js").is_file()
+   and (ROOT / "frontend" / "js" / "domain" / "echo-text.js").is_file()
+   and (ROOT / "tools" / "fixtures" / "ascent-test.ttf").is_file()
+   and all(x in read(JS / "domain" / "font-metrics.js") for x in ("hhea", "OS/2", "fsSelection", "ascentPx"))
+   and all(x in read(JS / "domain" / "echo-text.js") for x in ("AVOID_START", "AVOID_END", "forceManual", "MW.EchoText"))
+   and all(x in stage for x in ("_metricsByFamily", "baselineOffset(g, family, size)", "MW.EchoText.lines(chars, maxChars",
+                                 "echoWrapModeOf", "dynamicBubbleMetrics", "dynamicHeaderMetrics", "drawDynamicBubble",
+                                 "drawDynamicNineSlice(g, img, dx, dy, lay", "textClip", "plan.rows.slice(0,1)",
+                                 "font:h.font||''", "if (effect === 'all') return start + eFrames"))
+   and "Math.ceil(m.ascent * size" in stage and "height/2+center" not in stage
+   and ".cv-bubble-preview { position: relative; display: inline-block; overflow: hidden; }" in read(ROOT / "frontend" / "css" / "core" / "layout" / "echo-normal.css")
+   and "dynamicSample" in read(JS / "echo-normal.js") and "paintDynamicSample" in read(JS / "echo-normal.js")
+   and "is_rich_text" in model and "pub is_rich_text: bool" in model
+   and "width: min(560px, 92vw)" in read(ROOT / "frontend" / "css" / "core" / "layout" / "rgl-editor.css")
+   and 'width="512" height="288"' in stage
+   and "bubble_echo_parity" in cloud_branch_js and "bubble_echo_parity" in cloud_regression_js
+   and "tools/fixtures/ascent-test.ttf" in cloud_branch_js
+   and "回声旧工程气泡/文字坐标" in read(ROOT / "tools" / "test_bubble_echo_parity.py")
+   and all(x in read(ROOT / "frontend" / "index.html") for x in ("js/domain/font-metrics.js", "js/domain/echo-text.js"))
+   and read(ROOT / "frontend" / "index.html").index("js/domain/font-metrics.js") < read(ROOT / "frontend" / "index.html").index("js/stage.js")
+   and read(ROOT / "frontend" / "movie.html").index("js/domain/echo-text.js") < read(ROOT / "frontend" / "movie.html").index("js/stage.js")
+   and "font-metrics: sfnt hhea/OS-2" in read(ROOT / "tests" / "frontend" / "test_frontend_domain.mjs")
+   and "echo-text: 回声 Text/RichText 换行" in read(ROOT / "tests" / "frontend" / "test_frontend_domain.mjs"))
 
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

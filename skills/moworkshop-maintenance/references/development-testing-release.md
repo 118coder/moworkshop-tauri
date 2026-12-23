@@ -1,6 +1,6 @@
 # 开发、测试与发布（本地 / 云端 / 成品核验）
 
-> 来源：`docs/testing.md`、`docs/云端流程.md`、`.github/workflows/*.yml`、`tools/check.py`、`tools/cloud*.py`、`tools/ci_windows.py`、`tools/release_update.py` 与 2026-12-16/17/18 交接。命令按当前工作树核对；测试数量为 2026-12-18 基线，会随开发变化，**以实际运行结果为准**。
+> 来源：`docs/testing.md`、`docs/云端流程.md`、`.github/workflows/*.yml`、`tools/check.py`、`tools/cloud*.py`、`tools/ci_windows.py`、`tools/release_update.py` 与 2026-12-16/17/18 交接。命令按当前工作树核对；测试数量为 2026-12-24 第四十三轮基线（契约 148、前端纯领域 19、kernel 214、check.py 递归 97 个 JS），会随开发变化，**以实际运行结果为准**。
 
 ## 1. 环境与 Windows 本机坑（先读，能省一半时间）
 
@@ -22,7 +22,7 @@
 
 | 变量 | 用途/示例 |
 |---|---|
-| `MW_TEST_SERVER` | `E:/网页小工具/摸工坊/bin/摸工坊-模块化架构-20261218/moworkshop-server.exe`；或 `check.py --build-server` 同步的 `bin/moworkshop-server.exe` |
+| `MW_TEST_SERVER` | `E:/网页小工具/摸工坊/bin/摸工坊-导出命名与滚动修复-20261223/moworkshop-server.exe（或刚解压的云端包目录）`；或 `check.py --build-server` 同步的 `bin/moworkshop-server.exe` |
 | `MW_TEST_FRONTEND` | `E:/网页小工具/摸工坊/frontend`（或成品目录的 `frontend`） |
 | `MW_TEST_OUT` | 截图/输出临时目录；**务必设置**避免 `test_richtext_rules_ui.py` 默认写 `交接文档/验收截图-...` |
 | `MW_TEST_DOC` | `test_free_workspace.py` 可选：指定 `project.json` 夹具（覆盖默认合成断言） |
@@ -62,7 +62,7 @@
    - `node tools/test_scene_flip.mjs`
    - `node tools/test_coordinate_contract.mjs`
    - `node tools/test_kernel_rules.mjs`
-   - `node tests/frontend/test_frontend_domain.mjs`（**6 passes**）
+   - `node tests/frontend/test_frontend_domain.mjs`（**19 passes**）
    - 递归 `node --check frontend/js/**/*.js`（当前 **60** 个脚本，含子目录）
    - `cargo clippy --workspace --all-targets -- -D warnings`
    - `cargo test --workspace --lib -- --test-threads=4`
@@ -80,7 +80,7 @@
 
 | 脚本 | 覆盖 | 运行 |
 |---|---|---|
-| `tests/frontend/test_frontend_domain.mjs` | `shared/utils`、`domain/media-codec`、`domain/canvas-fit`、`domain/stage-math`（含眨眼/静默口型）— 6 例 | `node tests/frontend/test_frontend_domain.mjs`；Node vm + 假 window，不依赖 DOM/服务/WASM |
+| `tests/frontend/test_frontend_domain.mjs` | `shared/utils`、`domain/media-codec`、`domain/font-metrics`、`domain/echo-text`、`domain/canvas-fit`、`domain/stage-math`（含眨眼/静默口型）— 19 例 | `node tests/frontend/test_frontend_domain.mjs`；Node vm + 假 window，不依赖 DOM/服务/WASM |
 | `tools/test_kernel_rules.mjs` | WASM revision 与共享 Rust 源码 FNV 一致；textStyle、richText（含图标）、模板 decode/encode/未知字段/retime/分组环/翻转/坐标/缓动 golden；可选 `MW_RULES_URL` 与原生 `/api/rules` 逐项 parity | 需已构建 WASM + `tools/rules_harness.mjs`；`node tools/test_kernel_rules.mjs` |
 | `tools/test_scene_roundtrip.mjs` | 模板 v1 未知字段/未来字段/未知效果往返保留 | 需 WASM；`node ...` |
 | `tools/test_scene_flip.mjs` | 翻转轨道 x/y 独立、离散切换、裁剪/变速 | `node ...` |
@@ -88,7 +88,7 @@
 | `tools/test_bubble_font.mjs` | 常驻气泡位置/媒体预览字体源码断言 | 纯 Node 读源码 |
 | `tools/test_insert_anchor.mjs` | 剧本插入锚点（开头插入不跳末尾） | 纯 Node 读源码 |
 | `tools/test_native_chrome.mjs` | 桌面严格/浏览器调试/`defaultPrevented` 让路/拖文件 | Node vm |
-| `tools/contract_review.py` | 50 项静态语义契约（内核真值字段 + 前端消费点） | 纯 Python 读源码；`py -3 -B tools/contract_review.py` |
+| `tools/contract_review.py` | 148 项静态语义契约（内核真值字段 + 前端消费点） | 纯 Python 读源码；`py -3 -B tools/contract_review.py` |
 | `tools/test_release_paths.py` | `release_paths.py` 发布目录排序/过滤/环境变量优先级/错误提示 | 纯 Python 临时目录 |
 | `tools/sync_skill.py` | 维护技能仓库副本 ↔ 用户技能目录镜像同步（`--check` 只校验不写） | `py -3 -B tools/sync_skill.py --check` |
 | `tools/ui_skin/skin_registry.py` | 扫描 `frontend/skins/*/skin.json` 生成 `frontend/skins/index.js`；`--check` 校验 | 改/删皮肤后先跑生成再 check |
@@ -265,3 +265,11 @@ py -3 -B tools/build_rules.py --online --target-dir "<ci-temp>"   # 仅云端 CI
 - [ ] 若上传云端：`cloud_branch.py --list` 清单不含私人数据、含新增必需文件；按「本机有、远端无」对账一遍，确认技能包和文档没有整批漏掉；GitHub 凭据可用；只创建独立分支；等待 run 全绿；下载后比对前端（仅 wasm 可差）+ `build-manifest.json` + 成品回归 + 单窗自检。
 - [ ] 若发布 Release：版本三处同步；`build-tauri.yml` 成功；Release 资产含 portable zip/NSIS/MSI/`update-manifest.json`；哈希核对；记录交接文档与证据路径。
 - [ ] 临时服务/浏览器/桌面实例已退出；18786/8799 等端口无残留；只清理本轮自己创建的路径（不删用户/他轮资料）；保留旧成品。
+
+## 2026-12-24 第四十三轮补充：气泡/文字坐标与云端回归
+
+- **新增/改动聚焦测试**：`node tests/frontend/test_frontend_domain.mjs`（19 passes，新增 sfnt 度量解析、Echo 换行）；`py -3 -B tools/test_bubble_echo_parity.py`（8 项，自起临时服务/Edge，需 `MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向当前构建，`MW_TEST_OUT` 临时目录）；`tools/test_stage_coordinates.py`、`tools/test_free_workspace.py`、`tools/test_movie.py` 的字体基线期望已按回声 ascent 更新。
+- **云端工作流**：`.github/workflows/codex-windows.yml` 共 4 个 job（core / checks / regression / desktop）。`tools/cloud_regression.py` 分 9 组：`editor, stage, cli, parity, ui, bench, audit-echo, audit-macos, audit-studio`；`stage` 组已含 `bubble_echo_parity`（另有 `richtext_rules_ui stage_coordinates stage_editing free_workspace drag_gpu scene_ui`）。`test_system_containers.py` 已在 `cloud_branch.py` 的 `FILES` 上传但尚未列入 9 组矩阵，需要本地跑或后续补入。
+- **上传清单**：`tools/cloud_branch.py` 自动带 `crates/*/src/**`、`frontend/{js,css,skins}/**`、`skills/**/*.md`、`docs/**/*.md`（含子目录）、内置演示图等；新增的测试/工具/夹具（如 `tools/test_bubble_echo_parity.py`、`tools/fixtures/ascent-test.ttf`）必须显式加入 `FILES`，二进制加入 `BINARY`。`--publish` 新分支 `codex/**` 自动触发 workflow；不 force-push、不改 `tauri2`。
+- **构建与产物**：workflow 会先 `build_rules.py --online` 同源重建 WASM 再 `cargo build --locked --release -p moworkshop-server -p moworkshop-cli`；回归用同一 SHA 的 runtime artifact。下载 `MoWorkshop-Windows-<sha>.zip` 到 `云端交付/`，校验 ZIP CRC、文件数、顶层 exe/frontend（当前 workflow 不生成 `build-manifest.json`）；CRLF 归一后逐文件对比工作树，唯一允许差异为云端重编的 `frontend/assets/moworkshop-rules.wasm`。
+- **本地构建注意**：GNU 工具链需 `export PATH="/c/mingw64/mingw64/bin:$HOME/.cargo/bin:$PATH"`；`CARGO_TARGET_DIR` 用 ASCII 路径（如 `E:/moworkshop-build/target`）；临时拷贝 exe 前先停掉占用它的临时服务。

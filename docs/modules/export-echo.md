@@ -109,3 +109,8 @@ py -3 -B tools/parity/run_keyframes.py                # 关键帧像素差分（
 - **新增更名对象类型**：`boardcast.rs` 加函数/分支，服务端 `/api/rename` `match kind`，前端调用点（`echo-normal.js`/`rgl-editor.js` 等）同步；补广播计数测试。
 - **新增扩展指令标记**：`syntax.rs`/`export.rs` 的 `echo_ok`/标记逻辑；确保 `restore_doc_script` 往返行号稳定。
 - **Parity 对拍**：新增 `tools/parity/cases/*.json` 与 `golden` 更新；参考 `tools/parity/README` 注释和 `tools/parity/check_matrix.py` 门禁要求。
+
+## 第四十三轮（2026-12-24）· 气泡文字导出与已知近似
+
+- 离线出片的绘制仍在 `movie.html` → `stage.js` 的同一 `bubblePlan`/`drawBubble` 路径，因此 `movie.html` 必须加载 `js/domain/font-metrics.js` 与 `js/domain/echo-text.js`（在 `core.js` 之前），并保持 `kernel-rules.js`/字体加载/`readyFrame` 等待逻辑；`test_movie.py` 里的标题字体基线期望已按 Arial 的 FreeType ascender 更新（64px 基线 = 行顶 + ceil(0.905*64)=58，视觉中心 y≈37）。
+- 已知近似（不影响在线舞台/预览）：`crates/kernel/src/export.rs::dynamic_bubble_target_dims` 仍按近似换行估算 DynamicBubble 在 PR/XML 中的目标框尺寸（1.25 行高、ASCII 宽度近似），未同步本轮精确布局；头文本 `^` 手动前缀经 `normalize_header_text` 规范化后不再携带；RichText 行内 `[fs:N]` 的基线仍按行字号。

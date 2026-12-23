@@ -13,6 +13,8 @@ sandbox.MW = sandbox.window.MW;
 for (const file of [
   'frontend/js/shared/utils.js',
   'frontend/js/domain/media-codec.js',
+  'frontend/js/domain/font-metrics.js',
+  'frontend/js/domain/echo-text.js',
   'frontend/js/domain/canvas-fit.js',
   'frontend/js/domain/stage-math.js',
   'frontend/js/domain/sound-syntax.js',
@@ -459,6 +461,78 @@ ok('command docs: 104 static docs non-empty and dynamic context helpers return d
   for (const k of keys) assert.ok(D.COMMAND_DOCS[k] && D.COMMAND_DOCS[k].desc, `empty doc for ${k}`);
   assert.ok(D.docForItem({ type: 'charactor' }, { label: 'KP', snippet: 'KP' }).desc.includes('KP'));
   assert.ok(D.docForItem({ type: 'at_time' }, { label: '时长=', snippet: 'duration=' }).desc.includes('duration='));
+});
+
+/* ---------------- font-metrics + echo-text ---------------- */
+function sfntBuffer({ upm = 1000, hheaAsc = 880, hheaDesc = -120, hheaGap = 500, typoAsc = 880, typoDesc = -120, typoGap = 500, winAsc = 1104, winDesc = 308, fsSelection = 0 } = {}) {
+  const tables = [];
+  const add = (tag, len, write) => {
+    const data = new Uint8Array(len);
+    const dv = new DataView(data.buffer);
+    write(dv);
+    tables.push({ tag, data });
+  };
+  add('head', 54, (dv) => { dv.setUint16(18, upm, false); });
+  add('hhea', 36, (dv) => {
+    dv.setInt16(4, hheaAsc, false); dv.setInt16(6, hheaDesc, false); dv.setInt16(8, hheaGap, false);
+  });
+  add('OS/2', 78, (dv) => {
+    dv.setUint16(62, fsSelection, false);
+    dv.setInt16(68, typoAsc, false); dv.setInt16(70, typoDesc, false); dv.setInt16(72, typoGap, false);
+    dv.setUint16(74, winAsc, false); dv.setUint16(76, winDesc, false);
+  });
+  let offset = 12 + tables.length * 16;
+  const total = offset + tables.reduce((n, t) => n + t.data.length, 0);
+  const buf = new ArrayBuffer(total);
+  const dv = new DataView(buf);
+  dv.setUint32(0, 0x00010000, false);
+  dv.setUint16(4, tables.length, false);
+  tables.forEach((t, i) => {
+    const rec = 12 + i * 16;
+    for (let j = 0; j < 4; j++) dv.setUint8(rec + j, t.tag.charCodeAt(j));
+    dv.setUint32(rec + 8, offset, false);
+    dv.setUint32(rec + 12, t.data.length, false);
+    new Uint8Array(buf, offset, t.data.length).set(t.data);
+    offset += t.data.length;
+  });
+  return buf;
+}
+
+ok('font-metrics: sfnt hhea/OS-2 度量解析，返回 SDL_ttf/FreeType 行基线（不用 win 度量）', () => {
+  const F = MW.FontMetrics;
+  const m = F.parse(sfntBuffer());
+  assert.ok(m, 'parse should succeed');
+  near(m.ascent, 0.88); near(m.descent, 0.12); near(m.lineGap, 0.5);
+  assert.equal(F.ascentPx(m, 45), 40);   // MainFont 式 hhea 0.88em：向上取整 39.6→40
+  assert.equal(F.ascentPx(m, 35), 31);
+  assert.equal(F.lineHeightPx(m, 45), 45); // (asc+desc)*size=1em
+  // OS/2 USE_TYPO_METRICS(bit7) 时按 typo 度量
+  const typo = F.parse(sfntBuffer({ typoAsc: 750, typoDesc: -250, fsSelection: 0x80 }));
+  near(typo.ascent, 0.75); near(typo.descent, 0.25);
+  assert.equal(F.ascentPx(typo, 40), 30);
+  // 损坏/非字体数据回退 null
+  assert.equal(F.parse(new ArrayBuffer(0)), null);
+  assert.equal(F.parse(new TextEncoder().encode('not a font file').buffer), null);
+  assert.equal(F.ascentPx(null, 40), null);
+});
+
+ok('echo-text: 回声 Text/RichText 换行（标点避头尾、手动换行 ^/#、字符数而非像素宽）', () => {
+  const E = MW.EchoText;
+  const chars = (s) => Array.from(s, (ch) => ({ ch, w: 10 }));
+  const texts = (lines) => lines.map((l) => l.chars.map((c) => c.ch).join(''));
+  assert.deepEqual(plain(texts(E.lines(chars('abcd，ef'), 4, 'plain'))), ['abcd，', 'ef']);
+  assert.deepEqual(plain(texts(E.lines(chars('12345!67'), 5, 'plain'))), ['12345!', '67']);
+  assert.deepEqual(plain(texts(E.lines(chars('abc（def'), 4, 'plain'))), ['abc', '（def']);
+  assert.deepEqual(plain(texts(E.lines(chars('12a[345'), 4, 'plain'))), ['12a', '[345']);
+  // RichText 自动换行只按字符数，不做标点避头尾
+  assert.deepEqual(plain(texts(E.lines(chars('abcd，ef'), 4, 'rich'))), ['abcd', '，ef']);
+  // 手动换行：^ 前缀即使没有 # 也不再折行
+  assert.deepEqual(plain(texts(E.lines(chars('abcdef'), 2, 'plain', true))), ['abcdef']);
+  assert.deepEqual(plain(texts(E.lines(chars('a\nbcd\ne'), 2, 'plain', true))), ['a', 'bcd', 'e']);
+  // 末尾换行保留空行（Echo split('#') 语义）
+  assert.deepEqual(plain(texts(E.lines(chars('a\n'), 2, 'plain', true))), ['a', '']);
+  // line_limit=0 不折行
+  assert.deepEqual(plain(texts(E.lines(chars('abcdef'), 0, 'plain'))), ['abcdef']);
 });
 
 console.log(`

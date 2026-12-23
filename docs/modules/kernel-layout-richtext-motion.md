@@ -80,3 +80,10 @@ py -3 -B tools/test_stage_coordinates.py       # 预览边界/气泡坐标（需
 - **新增互动演出能力**：`interactive.rs` 状态机 + `timeline.rs` 调用点 + `frame-layout.js`/`stage.js` 渲染；保留 YAWMP 语义注释与契约断言。
 - **坐标/气泡几何调整**：优先修改 `rules.rs` 的坐标操作或 `layout.rs` 常量，并在 `frame-layout.js` 通过 `MW.Coordinates` 消费；同步 `tools/test_coordinate_contract.mjs` 与 `test_stage_coordinates.py`。
 - **领域层扩展**：`crates/kernel/src/domain/` 已落地（当前为 `layers.rs`）；布局/富文本/运动属于纯领域，后续可继续迁入 `domain/` 并由现文件重导出；改动后仍需重建 WASM 并跑契约测试。
+
+## 第四十三轮（2026-12-24）· 富文本标志与回声换行对齐
+
+- `crates/kernel/src/model.rs` 的 `BubbleState` 新增 `is_rich_text: bool`（`#[serde(default)]`，camelCase 序列化为 `isRichText`，默认 false 时省略）；`features/timeline/{bubbles,dialog,dispatch}.rs` 在构造对话/常驻/聊天气泡时写入 `is_rich_text: geom.is_rich_text`，使前端 `echoWrapModeOf` 无需猜测即可选择普通 Text 或 RichText 换行。
+- `frontend/js/domain/echo-text.js` 与 `layout.rs`/`richtext.rs` 的 `echo_text_lines`/`echo_rich_lines` 语义保持一致：普通 Text 字符数折行 + `，。？！、` 避头 + `<([《（【“` 避尾；RichText 仅字符数（图标 1 格）；`#` 或 `^` 触发手动换行；`line_limit=0` 安全。
+- 字体基线不在 Rust 计算（Rust 仍只输出逻辑坐标/几何）；浏览器端 `MW.FontMetrics` 解析字体文件后以 FreeType ascender 还原 Echo 基线，`layout.rs` 的几何常量不变（`echo_empty_bubble_and_background_semantics_match_source` 等 214 个内核测试保持通过）。
+- 重建共享 WASM 后 `node tools/test_kernel_rules.mjs` 通过；`contract_review.py` 新增第 148 项锁死上述前端/模型/测试/云端登记关系。

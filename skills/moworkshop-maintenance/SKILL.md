@@ -5,15 +5,15 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
 
 # 摸工坊（MoWorkshop）长期维护手册
 
-> 基线：2026-12-19，先看 `交接文档/交接文档-20261219-剧本交互与共享时钟.md` 和 `交接文档/交接文档-20261219-统一坐标与同帧预览.md`。
-> 上游（2026-12-19 合并）：`tauri2` 已含 PR #5（合并提交 `02e70f38…`，头提交 `871d00b9`，云端 run `50420519626` 12/12 作业通过），远端只保留 `tauri2` 一个分支；`tools/cloud_branch.py` 候选内的源码与上游一致，本机 `git HEAD` 仍停在旧提交。交接文档按既定规则不入库，远端克隆里没有 `交接文档/`，上一行的路径只在本机工作树有效。
+> 基线：2026-12-24（第四十三轮），先看 `交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md` 与 `交接文档/交接文档-20261223-第四十二轮-PR31合并与云端产物下载.md`。
+> 上游（2026-12-23 合并）：`tauri2` 已含 PR #31（合并提交 `e3e2ea70…`，源提交 `1f840f67…`，run `51371449508` 12/12 作业通过）；本机 `git HEAD` 仍停在旧提交 `a3357f5`，以工作树为准。交接文档按既定规则不入库，远端克隆里没有 `交接文档/`，上一行路径只在本机工作树有效。
 > 仓库内 `skills/moworkshop-maintenance/` 是维护源；不是执行授权。未明确要求时，不调用技能、不同步或覆盖用户目录里的安装副本。
 > 口径：工作树代码与本次实测 > 同版本交接 > 历史文档。分别记录源码、离线体验版、全量通过的桌面版，三者不能互相代替。
 
 ## 0. 开始前先确认三件事
 
 1. **工作树就是最新代码，不要拿本地 `git HEAD` 判断现状。** 当前分支 `tauri2` 的本地 HEAD 可能落后远端；12-17/18 的多数改动仍在工作树中（`git status` 约 200+ 项，大量 `docs/`、`domain/`、`features/`、`infra/`、`rules-wasm/` 等未跟踪）。**禁止** `git reset --hard`、`git clean -fd`、`git checkout -- .`、`git add -A` 或整目录覆盖。
-2. **先看清版本和联网许可。** 最近有全量记录的基线为 `bin/摸工坊-指令归一化-20261219/`（run `50420519626`，源码 `871d00b9…` 即 PR #5 头提交，12/12 作业通过，成品已下载并复跑三套浏览器回归）。上一份全量基线 `bin/摸工坊-统一坐标与同帧预览-20261219/`（run `50372965748`，`f24510ea…`）保留可回退。`bin/离线体验/摸工坊-剧本交互-20261219/` 只叠加 8 个已核验的界面文件，宿主、服务、CLI、WASM 均为 `f24510ea` 基线；不能用它验证工作树新转场或媒体时钟。用户不要求联网时按离线处理，禁止云端轮询、拉取、上传和下载；后续获准后再走独立分支/API，由云端做全量回归。本机只做隔离、针对性检查，不跑整套。
+2. **先看清版本和联网许可。** 最近完整云端基线：第四十三轮（2026-12-24，见最新交接，包含气泡/文字坐标与字体度量统一、DynamicBubble 与右键预览）；上一份可回退基线是第四十二轮 `云端交付/MoWorkshop-Windows-1f840f67…zip`（PR #31，12/12 作业通过）。本机 `bin/摸工坊-导出命名与滚动修复-20261223/` 是可运行旧目录；`bin/离线体验/` 只叠加部分界面文件，不能验证工作树新行为。用户不要求联网时按离线处理，禁止云端轮询、拉取、上传和下载；后续获准后再走独立分支/API，由云端做全量回归。本机只做隔离、针对性检查，不跑整套。
 3. **只做只读/隔离测试。** 用户真实工程（如 `D:\跑团\...`）、`内部测试/`、`UI参考用-禁止删除/`、`回声工坊源码参考/`、`对话演出插件参考/`、`皮肤归档/`、根目录 `references/` 均不得写入或上传（`skills/**/references/` 是技能正文，要入库）。测试使用临时工程/临时服务；`.rgpj` 写回只允许显式接口且先备份。
 
 ---
@@ -30,7 +30,7 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
 | 本地服务 | `crates/server` | 纯标准库 HTTP、路由组 `infra/http/*`、MCP/JSON-RPC、离线出片、配音、素材找回/打包、xlsx、原生对话框 |
 | 入口 | `crates/cli`（`moworkshop.exe`）、`crates/desktop`（旧入口 `moworkshop-desktop.exe`）、`src-tauri`（`摸工坊.exe`，Tauri 2 独立 workspace） | 桌面宿主进程内起服务，首选 `127.0.0.1:18786`，冲突随机端口；WebView2 无边框单实例 |
 | 浏览器共享规则 | `crates/rules-wasm` → `frontend/assets/moworkshop-rules.wasm` | `kernel::rules` 编成 WASM，与原生 `/api/rules` 共用 revision；`frontend/js/kernel-rules.js` 适配 |
-| 前端 | `frontend/index.html`、`frontend/movie.html`、`frontend/js`（60 个 JS）、`frontend/css`（50 个 CSS）、`frontend/skins` | **无打包器、无 TypeScript、无框架**；经典 `<script>` 顺序加载，`window.MW` 命名空间协作；`core.js` 维护 `MW.S` 与文档事务 |
+| 前端 | `frontend/index.html`、`frontend/movie.html`、`frontend/js`（97 个 .js，含 vendor 7 个）、`frontend/css`（58 个 CSS）、`frontend/skins` | **无打包器、无 TypeScript、无框架**；经典 `<script>` 顺序加载，`window.MW` 命名空间协作；`core.js` 维护 `MW.S` 与文档事务 |
 | 皮肤 | `frontend/skins/{echo,macos,studio}` | 默认 `echo`；CSS 单一层序 `avgFallback, tokens, structure, components, skin`（`frontend/css/core/reset.css`） |
 | 工具/测试 | `tools/*.py`、`tools/*.mjs`、`tools/ui_skin/`、`tools/parity/`、`tests/frontend/test_frontend_domain.mjs` | 门禁、无头/浏览器回归、parity、云端发布；不进入应用运行时 |
 
@@ -43,7 +43,7 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
 - CLI/MCP：最新云端成品 `moworkshop.exe tools` 返回 **31 个工具**；旧 `bin/moworkshop.exe` 仍可能是 30 个（以实际 `tools` 输出为准）。
 
 **运行入口：**
-- 桌面：`bin/摸工坊-卡片与层级时间轴-20261218/摸工坊.exe`（必须保留整个目录，前端是外置 `frontend/`）。
+- 桌面：最新云端包解压目录里的 `摸工坊.exe`（例如旧可运行目录 `bin/摸工坊-导出命名与滚动修复-20261223/摸工坊.exe`，必须保留整个目录，前端是外置 `frontend/`）。
 - 浏览器调试：`bin/moworkshop-server.exe --port 8799 --frontend "<repo>/frontend" --projects "<repo>/projects" [--open "<工程.rgpj>"]`，访问 `http://127.0.0.1:8799/`。
 - 页面：`frontend/index.html`（编辑器）、`frontend/movie.html`（离线出片隔离页，只加载绘制所需脚本）。
 - 文档入口：[docs/README.md](../../docs/README.md)、[docs/FILE_MAP.md](../../docs/FILE_MAP.md)、[docs/architecture.md](../../docs/architecture.md)、[docs/testing.md](../../docs/testing.md)、[docs/云端流程.md](../../docs/云端流程.md)。
@@ -65,13 +65,13 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
 | 任务 | 先读 | 主要落点 | 必跑验证 |
 |---|---|---|---|
 | 改剧本语法/时间轴/图层/zorder | `docs/modules/kernel-timeline.md`、`kernel-domain.md`、最新 12-18 图层/编辑器交接 | `crates/kernel/src/{syntax,timeline,model,domain,features/timeline/*}` | `cargo test -p moworkshop-kernel --lib`、`test_kernel_rules.mjs`、`contract_review.py`、`test_echo_layer_order.py`、`test_editor_enhancements.py` |
-| 改共享规则/坐标/模板/富文本/描边 | `docs/modules/kernel-layout-richtext-motion.md`、12-18 Rust 统一规则交接 | `crates/kernel/src/{rules,richtext,layout,model,media,motion,formulas}.rs`、`frontend/js/{kernel-rules,frame-layout,scene-engine,stage}.js` | 重建 WASM → `test_kernel_rules.mjs`、`test_scene_roundtrip.mjs`、`test_scene_flip.mjs`、`test_coordinate_contract.mjs`、`contract_review.py`、`test_richtext_rules_ui.py` |
+| 改共享规则/坐标/模板/富文本/描边 | `docs/modules/kernel-layout-richtext-motion.md`、12-18 Rust 统一规则交接 | `crates/kernel/src/{rules,richtext,layout,model,media,motion,formulas}.rs`、`frontend/js/{kernel-rules,frame-layout,scene-engine,stage}.js、`domain/{font-metrics,echo-text}.js`` | 重建 WASM → `test_kernel_rules.mjs`、`test_scene_roundtrip.mjs`、`test_scene_flip.mjs`、`test_coordinate_contract.mjs`、`contract_review.py`、`test_richtext_rules_ui.py` |
 | 改剧本正文、补全、工具栏、查找 | 本轮交接 §1，`docs/modules/frontend-echo-normal.md` | `frontend/js/{rgl-editor,command-zh,echo-normal}.js`、`frontend/index.html`、两层 `rgl-editor.css` | `tools/test_editor_fixes.py` 的 `test_script_interactions`、`tools/test_command_zh.mjs`、三皮肤与紧凑窗口 |
 | 改转场、音视频裁切/循环、音量 | 本轮交接 §2 | `formulas.rs`、`motion.rs`、`rules.rs`、`rules-wasm`、`kernel-rules.js`、`domain/stage-math.js`、`stage.js`、`movie.js` | 同源 WASM、`test_kernel_rules.mjs`、`tests/frontend/test_frontend_domain.mjs`、实际 `test_movie.py` |
 | 改普通模式/媒体库/角色表 | `docs/modules/frontend-echo-normal.md` | `frontend/js/echo-normal.js`、`features/echo-normal/*`、`domain/media-codec.js` | `ui_test.py`、`test_echo_layer_order.py`、`test_editor_enhancements.py`、`test_richtext_rules_ui.py`、`test_movie.py` |
 | 改舞台/专业画布/演出模板/演出台 | `docs/modules/frontend-stage.md`、12-18 专业画布/自由工作区/GPU 交接 | `frontend/js/{stage,stage-pro,scene-engine,composer,containers,motion-tools,workbench}.js`、`features/stage/*` | `test_stage_coordinates.py`、`test_stage_editing.py`、`test_free_workspace.py`、`test_scene_ui.py`、`test_drag_gpu.py`、`test_workspace_views.py` |
 | 改导出 / `.rgpj` / 离线出片 | `docs/modules/export-echo.md`、`server-infra.md`、`docs/API.md` | `crates/kernel/src/{export,rgpj}.rs`、`crates/server/src/{movie,lib,mcp}.rs`、`frontend/js/{movie,dialogs}.js`、`frontend/movie.html` | `cargo test --workspace --lib`、`test_headless.py`、`test_movie.py`、`test_rgpj_copy.py`、`script_roundtrip.py`、`test_command_zh.mjs` |
-| 改服务端/API/MCP/配音/素材找回/打包 | `docs/modules/server-infra.md`、`docs/API.md` | `crates/server/src/*`、`infra/http/routes_*.rs`、`frontend/js/{dialogs,panels,dubbing}.js` | `cargo test -p moworkshop-server --lib`、`test_headless.py`、`test_relink.py`、`test_smart.py`、`test_dubbing.py`、`test_rgpj_copy.py` |
+| 改服务端/API/MCP/配音/素材找回/打包 | `docs/modules/server-infra.md`、`docs/API.md` | `crates/server/src/*`、`infra/http/routes_*.rs`、`frontend/js/{dialogs,panels}.js`（历史 `dubbing.js` 已移除） | `cargo test -p moworkshop-server --lib`、`test_headless.py`、`test_relink.py`、`test_smart.py`、`test_dubbing.py`、`test_rgpj_copy.py` |
 | 改 UI 样式/皮肤/无障碍 | `tools/ui_skin/REGION_GUIDE.md`、`换肤手册.md`、`docs/architecture.md` §2.3 | `frontend/css/core/layout/*`、`components/*`、`frontend/skins/*`、`frontend/js/{skin,gpu-mode}.js` | `skin_registry.py --check`、`skin_lint.py --strict --warn-as-error`、`ui_audit.py --live`、`ui_a11y.py`、`ui_test.py` |
 | 改架构/拆文件/新增模块 | `docs/architecture.md`、`docs/FILE_MAP.md`、`docs/adr/0001-layered-feature-first.md` | 新文件 + 门面重导出 + `index.html`/`movie.html` 顺序 | `py -3 -B tools/check.py`；相关模块测试；文档同步 |
 | 发版 / 云端构建 / 更新 | `docs/云端流程.md`、`.github/workflows/*.yml`、最新 12-18 交接“云端构建与产物” | `tools/cloud_branch.py`、`tools/cloud.py`、`tools/ci_windows.py`、`tools/release_update.py`、`src-tauri/` | 云端 workflow 全绿 + 成品复验（见 §4.5） |
@@ -94,7 +94,7 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
    - 剧本是唯一事实来源：`ProjectDoc.rgl` 原文与 `media`/`chars`/`overrides`/`portraits` 表分层保存；任何界面修改必须走 `core.js` 文档事务（`MW.mark`/`mutateScript`/`insertLine`/`replaceLine`/`compileNow`），不要直接改 `MW.S.doc` 绕过撤销/自动保存。
    - 预览 = 导出：时间轴只在 Rust `timeline::compile` 编译一次，前端预览、时间轴、AVG、演出台、缩略图、离线出片都消费同一 `Timeline`/`Segment`；不得在前端/导出器另写一套计时或效果逻辑。
    - 跨端共享规则只在一处定义：Rust `rules.rs`（原生 `/api/rules` 与 WASM 同源）和 `domain/layers.rs`（zorder/槽位）。前端 `echo-order.js`、`kernel-rules.js`、`frame-layout.js`、`scene-engine.js` 只消费/适配，不复制规则。
-   - `tools/contract_review.py`（当前 50 项断言）是静态语义门禁，靠精确源码字符串/结构匹配防止前端各自解释；改动共享真值或前端消费点时同步维护断言，并同时跑真实浏览器回归（静态断言不能替代浏览器验证）。
+   - `tools/contract_review.py`（当前 148 项断言）是静态语义门禁，靠精确源码字符串/结构匹配防止前端各自解释；改动共享真值或前端消费点时同步维护断言，并同时跑真实浏览器回归（静态断言不能替代浏览器验证）。
 
 2. **共享规则改动必须重建 WASM。**
    - 修改 `crates/kernel/src/rules.rs`、`richtext.rs`、`layout.rs`、`model.rs`（以及影响共享语义的 `domain/layers.rs`）后：
@@ -157,8 +157,8 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
 ```bash
 cd "E:/网页小工具/摸工坊"
 
-# 快速：皮肤登记 + CSS 契约 + 50 项语义契约 + 发布目录回归 + 模板/翻转/坐标/共享规则 +
-#      6 项前端纯领域 + 60 个 JS 递归语法（不含 Rust）
+# 快速：皮肤登记 + CSS 契约 + 148 项语义契约 + 发布目录回归 + 模板/翻转/坐标/共享规则 +
+#      19 项前端纯领域 + 97 个 JS 递归语法（不含 Rust）
 py -3 -B tools/check.py --no-clippy --no-tests
 
 # 默认门禁：上面全部 + cargo clippy --workspace --all-targets -- -D warnings
@@ -176,8 +176,8 @@ py -3 -B tools/check.py --audit-skin echo --audit-theme dark
 单独运行：
 
 ```bash
-py -3 -B tools/contract_review.py             # 当前应为 50 passed, 0 failed
-node tests/frontend/test_frontend_domain.mjs  # 6 passes
+py -3 -B tools/contract_review.py             # 当前应为 148 passed, 0 failed
+node tests/frontend/test_frontend_domain.mjs  # 19 passes
 node tools/test_kernel_rules.mjs              # 校验 WASM revision 与共享 Rust 源码
 node tools/test_scene_roundtrip.mjs
 node tools/test_scene_flip.mjs
@@ -220,8 +220,8 @@ py -3 -B tools/contract_review.py
 ### 4.4 浏览器 / 无头回归（Git Bash）
 
 ```bash
-export MW_TEST_SERVER="E:/网页小工具/摸工坊/bin/摸工坊-卡片与层级时间轴-20261218/moworkshop-server.exe"
-export MW_TEST_FRONTEND="E:/网页小工具/摸工坊/bin/摸工坊-卡片与层级时间轴-20261218/frontend"
+export MW_TEST_SERVER="E:/网页小工具/摸工坊/bin/摸工坊-导出命名与滚动修复-20261223/moworkshop-server.exe"
+export MW_TEST_FRONTEND="E:/网页小工具/摸工坊/bin/摸工坊-导出命名与滚动修复-20261223/frontend"
 export MW_TEST_OUT="E:/moworkshop-build/test-out"     # 建议显式临时目录，防写进交接文档
 export MW_TEST_DOC="E:/path/to/project.json"          # 仅 test_free_workspace.py 可选夹具
 
@@ -245,12 +245,12 @@ node tools/test_chat_window.mjs                            # 聊天窗真实画�
 node tools/test_command_zh.mjs <port>                      # 中文指令 ↔ 内核语法（需运行中服务）
 
 # 无头 CLI / 离线（不依赖桌面/HTTP；用当前便携目录的 moworkshop.exe）
-py -3 -B tools/test_headless.py "bin/摸工坊-卡片与层级时间轴-20261218/moworkshop.exe"
-py -3 -B tools/test_relink.py   "bin/摸工坊-卡片与层级时间轴-20261218/moworkshop.exe"
-py -3 -B tools/test_smart.py    "bin/摸工坊-卡片与层级时间轴-20261218/moworkshop.exe"
-py -3 -B tools/test_dubbing.py  "bin/摸工坊-卡片与层级时间轴-20261218/moworkshop.exe"
-py -3 -B tools/test_movie.py    "bin/摸工坊-卡片与层级时间轴-20261218/moworkshop.exe" "bin/摸工坊-卡片与层级时间轴-20261218/frontend"
-py -3 -B tools/test_rgpj_copy.py "bin/摸工坊-卡片与层级时间轴-20261218"      # 传便携目录（含 server+frontend），不是 exe 路径
+py -3 -B tools/test_headless.py "bin/摸工坊-导出命名与滚动修复-20261223/moworkshop.exe"
+py -3 -B tools/test_relink.py   "bin/摸工坊-导出命名与滚动修复-20261223/moworkshop.exe"
+py -3 -B tools/test_smart.py    "bin/摸工坊-导出命名与滚动修复-20261223/moworkshop.exe"
+py -3 -B tools/test_dubbing.py  "bin/摸工坊-导出命名与滚动修复-20261223/moworkshop.exe"
+py -3 -B tools/test_movie.py    "bin/摸工坊-导出命名与滚动修复-20261223/moworkshop.exe" "bin/摸工坊-导出命名与滚动修复-20261223/frontend"
+py -3 -B tools/test_rgpj_copy.py "bin/摸工坊-导出命名与滚动修复-20261223"      # 传便携目录（含 server+frontend），不是 exe 路径
 py -3 -B tools/script_roundtrip.py --port <port>          # 需运行中服务；不要用 -O
 ```
 
@@ -277,7 +277,7 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 ```
 
 云端构建后必须核验：
-- 产物目录含 `摸工坊.exe`、`moworkshop.exe`、`moworkshop-server.exe`、`frontend/`、干净 `projects/`（仅共享预设）、`先读我.txt`；新建 `build-manifest.json`（`nativeSource`/`cloudRun`/`artifact`/`artifactSha256`/`files`）。
+- 产物 zip 顶层含 `摸工坊.exe`、`moworkshop.exe`、`moworkshop-server.exe`、`ffmpeg.exe`、`ffprobe.exe`、`FFMPEG-LICENSE.txt`、`frontend/`、`先读我.txt`（当前 `codex-windows.yml` 不生成 `build-manifest.json`，用提交 SHA、run 记录、ZIP CRC 与逐文件比对核验）。
 - 前端逐文件与工作树比对（CRLF 归一后应一致，**唯一允许差异是 `frontend/assets/moworkshop-rules.wasm` 由云端按同源码重编**）。
 - 用成品目录的 server/frontend 复跑 `test_echo_layer_order.py`、`test_editor_enhancements.py`、`test_stage_coordinates.py`、`test_movie.py`、`ui_test.py`、`test_headless.py`、`ci_windows.py` 单窗自检（`MW_UI_READY | windows=1 | port=18786`）。
 - 旧版本目录保留，不覆盖用户 `projects/`；先保存退出旧版单实例，再启动新版。
@@ -328,6 +328,17 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 - **左侧剧本文件右键上移/下移/删除**：`echo-normal.js` 的 `.en-file[data-script-file]` 绑定 `openEpisodeMenu`（上移/下移/删除 + 切换到此剧本 + 通用操作）；`moveEpisode`/`deleteEpisode` 对 `.rgpj` 调 `/api/rgpj/episodes`（写 `_moworkshop`/备份/移除 logfile 与扩展），对本地完整 `.emprojects` 调 `/api/project/episodes`；删除当前集会确认后自动打开相邻集。内核 `rgpj::reorder_episodes/delete_episode` 保留至少一集；`ordered_episodes` 让 `import_rgpj` 尊重 `_moworkshop`。回归 `test_editor_fixes.py::test_episode_script_menu`，契约 24。
 - **完整多集 `.emprojects`**：打开 `.rgpj` 再保存时不再 `localSlot` 按集拆文件，而是生成单个 `projects/<工程名>.emprojects`，封套 `{format:"emprojects",version:1,episode,episodes,docs,doc}`（服务端从只读 `originPath` 补齐全部剧集，不覆盖原 `.rgpj`）。`core.js` 新增 `MW.S.localBundle`/`MW.currentEpisode()`；打开本地完整工程后切集走 `/api/project/load?name=&episode=`，不再依赖原 `.rgpj`；排序/删除走 `/api/project/episodes`。旧版单文档封套与 `projects/<名>/` 文件夹继续兼容。回归 `test_editor_fixes.py::test_complete_emprojects_bundle`，契约 23。
 - **特效目标语法 `<特效:震屏=背景>`**：内核 `syntax.rs::re_fx_scoped` 解析 `<fx:shake=background>:strength=16,dur=24`（中文显示 `<特效:震屏=背景>:力度=16,时长=24`），内部转为 `fx` 的 `target=background`；`apply_fx` 将 `target` 归一存入 `scene.fx_params.target`；`stage.js` 把 `scene.shake` 拆成镜头/背景震动，仅背景模式通过 `frame.bgShake` + `bgCamera` 只偏移背景层；不加 `=背景` 保持原整屏震屏。`command-zh.js` 增 `fxTargets` 与 `forcedKind` 参数翻译；`rgl-editor.js` 增特效 Tab 链（`<fx:`→特效种类→整屏/只震背景→参数键→值→下一参数）。回归 Rust `fx_scoped_target_only_affects_background_flag`、`test_editor_fixes.py::test_fx_target_and_tab`、`test_command_zh.mjs`，契约 26。
+
+
+### 2026-12-24 · 回声旧工程气泡/文字坐标同源（第四十三轮）
+
+- **根因（一劳永逸的修法）**：旧 `stage.js` 用 `baselineOffset = height/2 + (fontBoundingBoxAscent - fontBoundingBoxDescent)/2`，既依赖 `fontSize*lineDistance`，又使用 Canvas 的 OS/2 win 度量；回声/SDL_ttf/FreeType 的行顶固定在 `mt_pos + i*fontSize*lineDistance`，基线 = 行顶 + FreeType ascender（`hhea` 的 ascent；`OS/2.fsSelection` bit7 置位时用 typo ascent），与 `line_distance` 无关。现统一走 `domain/font-metrics.js`（`MW.FontMetrics.parse/ascentPx/lineHeightPx`）：`ascentPx = ceil(ascent/upm*size - 1e-4)`，`lineHeightPx = ceil((ascent+descent)/upm*size - 1e-4)`；`stage.js` 的 `loadFontMetrics` 解析字体文件（默认 `frontend/skins/echo/fonts/SourceHanSansCN-Regular.otf` 与自定义字体 FontFace 同时加载），`baselineOffset(g,family,size)` 直接返回度量的 ascent（无效字体时才回退 Canvas），`bubbleFontHeight` 用 `(ascent+descent)`。
+- **换行统一**：`domain/echo-text.js`（`MW.EchoText.lines`）实现回声语义：普通 Text 按字符数 `line_limit` 折行，`，。？！、` 避头（移到上一行），`<([《（【“` 避尾（移到下一行）；RichText 只按字符数（图标算 1）；含 `#` 或以 `^` 开头进入手动换行（只按换行符切，不再自动折行，保留末尾空行）；`line_limit=0` 不折。`layoutText` 的 `echoPlain`/`echoRich` 模式消费它；富文本标志由 `echoWrapModeOf(b)` 识别，`model.rs` 新增 `BubbleState.is_rich_text`（camelCase `isRichText`），`features/timeline/{bubbles,dialog,dispatch}.rs` 从几何写入。
+- **DynamicBubble 对齐**：`stage.js` 的 `dynamicBubbleMetrics(g,b,img,textOverride)` 按回声：`mw=trunc(natW*scale)`、`mh=trunc(natH*scale)`，九宫刻度在缩放坐标里 `x1/y1/x2/y2`，文本撑开 `xlim=ceil(最大行宽)`、`ylim=(行数-1)*fs*ld + bubbleFontHeight`，`fit_axis='vertical'` 固定宽、`horizontal` 固定高；`drawDynamicNineSlice` 用缩放刻度对应的源坐标与扩展目标做 stretch/collage（拼贴按缩放源块裁剪）；`drawDynamicBubble` 裁剪到 `lay.W/H`；头文本在撑开后 `ht_pos > mt_end` 时按回声顺移，`dynamicHeaderMetrics` 计算位置。媒体预览 `echo-normal.js` 的 `bubbleTestTextHTML` 接受 `opts.geom/headerPos`，DynamicBubble 先经 `MW.Stage.dynamicSample` 生成布局、`bubbleSampleLines` 造样本文本，再在 `bindCanvas` 里 `paintDynamicSample` 画九宫底图；普通贴图按 `int(nat*scale)` 生成固定宽高 wrapper 并 `overflow:hidden` 裁剪文字，尺寸未知时加 `cv-unclipped`。
+- **裁剪/头部/动画**：`drawBubble` 只有图片模式或 `shape==='none'` 且 `w/h>0` 时裁剪矩形（Echo 贴图表面/透明底语义），选择框在裁剪恢复后画；头部只画第一行 `plan.rows.slice(0,1)`，头部字体独立用 `h.font||''`（不继承气泡字体）；`effect='all'` 的整句完成帧 = `start + eFrames`（不再乘字数）；`showLinePreview` 画布放大到 `512×288`，CSS `.rgl-linepreview` 宽 `min(560px,92vw)`。
+- **IPW/脚本顺序**：媒体预览几何优先用 `geom.w/geom.h` 作为原生尺寸（`ipw-geometry.js`）；DynamicBubble 不再画重复蓝色 `b0`，只保留 Echo 的洋红 `m0`；`index.html` 中 `domain/font-metrics.js`、`domain/echo-text.js` 必须在 `core.js`/`stage.js` 之前加载；`movie.html` 中两者也必须早于 `core.js`，同时保留 `<script src="js/domain/media-codec.js"></script><script src="js/core.js"></script>` 连续子串（契约要求）。
+- **回归与产物**：新增 `tools/fixtures/ascent-test.ttf`（由随包思源黑体子集化并改成 hhea asc=0.88/desc=-0.12、win=1.104/0.308，模拟 MainFont）与 `tests/frontend/test_frontend_domain.mjs` 的度量/换行单测（19 passes）；新增 `tools/test_bubble_echo_parity.py`（8 项：基线 vs Canvas 参考、lineDistance 无关、媒体预览缩放/裁剪、标点/富文本/`^` 换行、右键预览尺寸与 `effect='all'`、贴图裁剪、DynamicBubble 几何与预览动态画布），已登记到 `cloud_branch.py`（`FILES` + `BINARY`）与 `cloud_regression.py` 的 `stage` 组；`test_stage_coordinates.py`/`test_free_workspace.py`/`test_movie.py` 的旧期望已按回声基线更新。契约 148 项。
+- **尚未覆盖（记录不瞒）**：`crates/kernel/src/export.rs::dynamic_bubble_target_dims` 的 PR/XML 导出目标尺寸仍是近似换行/1.25 行高（不影响舞台/预览/在线渲染）；`^` 手动前缀经 `normalize_header_text` 后头文本不再带 `^` 的信息；RichText 行内 `[fs:N]` 的基线仍按行字号；`test_system_containers.py` 已上传但未列入云端 9 组矩阵，需本地或后续补入。
 
 ### 5.1 图层 / 槽位真值（Echo 基准）
 
@@ -389,7 +400,7 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 | `skin_lint`/CSS 报错、换肤失效 | 样式未放进 `@layer`、structure 出现视觉字面量、components 写死颜色、`<link data-skin>` 顺序错、新皮肤未登记 | 按 §3.4 修正；跑 `skin_registry.py --check`、`skin_lint.py --strict --warn-as-error`；跑 `ui_audit/ui_a11y` |
 | 云端构建上传缺文件 / 失败 / 混入私人内容 | 新文件不在 `cloud_branch.py` 白名单；缺少 GitHub 凭据；网络拒 push；误加私人目录 | 只改白名单必需路径；`cloud_branch.py --list` 预检；用 `--publish` 新分支（补传用 `--only`）；不读/不传交接文档/工程/参考图；必要时 REST→GraphQL API |
 | 云端 Tauri 失败：`--locked` 锁文件不一致 / API 编译错误 / 中文输出 charmap | 依赖变化未同步 `src-tauri/Cargo.lock`；Tauri API 用法错误；Windows 控制台非 UTF-8 | 在 Windows MSVC/云端刷新锁文件后恢复 `--locked`；查 docs.rs 正确 API（`app.dialog().file().set_title(...).blocking_pick_files()`）；脚本设置 UTF-8 reconfigure |
-| 云端成品与工作树前端不一致 | 云端按上传的分支内容构建；未上传的本地改动不在产物里；WASM 由云端重编 | 对照 `cloud_branch.py` 清单；下载后逐文件比对（CRLF 归一），仅 `moworkshop-rules.wasm` 可差异；写 `build-manifest.json`；用成品再跑回归 |
+| 云端成品与工作树前端不一致 | 云端按上传的分支内容构建；未上传的本地改动不在产物里；WASM 由云端重编 | 对照 `cloud_branch.py` 清单；下载后逐文件比对（CRLF 归一），仅 `moworkshop-rules.wasm` 可差异；记录 zip SHA-256/文件数/run；用成品再跑回归 |
 | 层序不对 / 常驻气泡盖住台词 / 第 4–10 角色不显示 / XML 轨错 | 旧服务未写 `layer`；旧前端缓存；`config.zorder` 空/缺层；仍信“最多 3 角色”旧文档 | 更新服务端/前端；`EchoOrder.ensure`；检查 `segment.scene.*.layer`；跑 `test_echo_layer_order.py`、`test_editor_enhancements.py`、`test_kernel_rules.mjs`、`contract_review.py` |
 | 字体不对/重影/描边不一致/关键帧改动丢失 | 内核丢 `fontfile`；前端各自用固定字体；内联 style 引号截断；卡片/预览用旧画笔；Rust 返回新对象破坏引用 | 确认 `BubbleState.font`/`HeaderSlot.font`、`MW.Stage.fontFamily`、统一富文本画笔、`rules.rs textStyle/richText`、`kernel-rules.js apply` 保留对象身份；跑 `test_bubble_font.mjs`、`test_kernel_rules.mjs`、`test_richtext_rules_ui.py`、`test_scene_ui.py` |
 | 常驻气泡/立绘漂移、文字自动缩小、鼠标坐标错位 | 自动避让作用于 persistent；按名字/地点改坐标；文本偏移被夹紧/按底图缩字；旧缓存缩放 | 保持 §3.8；检查 `frame-layout.js`/`stage.js`；跑 `test_coordinate_contract.mjs`、`contract_review.py`、`test_stage_coordinates.py`、`test_free_workspace.py` |
@@ -399,6 +410,10 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 | 测试偶发失败（`test_scene_ui`/无头浏览器/审计单页） | 旧桌面实例占 18786；无头浏览器启动/节流/缓存锁；清理等待过短；个别页面并发偶发 | 关闭旧版；重试一次；`MW_TEST_OUT` 指向临时目录；`ui_live.mjs` 做真实时间；单页偶发用 `--only problems` 复跑；不要据此改产品代码 |
 | Parity golden `media_posgrid.echo.json` 出现内存地址差异 | Echo oracle 会重生成 Python 对象地址，非确定性噪声 | 不提交该噪声；运行后恢复原文件（仅恢复确认是生成噪声的该文件，别用整仓 checkout）；`run_cases.py` 看其他用例差异 |
 | 文档说法自相矛盾 / 照旧文档改错 | 根 `README.md`、`docs/STATUS.md`、部分 `docs/modules/export-echo.md`、`tools/README.md`、旧 12-18 交接已被后续轮次覆盖 | 以本技能 §0 口径与最新代码为准；已知冲突见 `references/history-and-decisions.md` 与 `references/troubleshooting.md` |
+| 气泡/文字上下飘、换行位置与回声旧工程不一致 | 仍用 Canvas `fontBoundingBoxAscent/Descent` 算基线（受 lineDistance 影响）；字体文件未解析 hhea/typo；普通 Text 按像素宽或未做标点避头尾；`^` 未进入手动换行 | 确认 `MW.FontMetrics` 已解析当前字体（`stage.js _metricsByFamily`）、`baselineOffset(g,family,size)` 返回 ascent、`layoutText` 走 `MW.EchoText.lines`、`isRichText` 已编译；跑 `node tests/frontend/test_frontend_domain.mjs`、`py -3 -B tools/test_bubble_echo_parity.py`、`test_stage_coordinates.py` |
+| DynamicBubble 旧工程在摸工坊里底图/文字错位、头文本不见或被裁掉 | 仍按未缩放的九宫/旧 `xlim/ylim` 或 CSS 缩放；未按 `fit_axis` 固定轴；没裁剪到扩展后表面；头文本未随 `ht_pos>mt_end` 顺移 | 核对 `dynamicBubbleMetrics`/`drawDynamicBubble`、媒体预览 `dynamicSample`/`paintDynamicSample`；确认 `geom.mtEnd` 存在且图片来自 `compositeTools`；跑 `test_bubble_echo_parity.py` |
+| 右键整句预览字被截/框太小，或逐字效果预览停在半句 | `.rgl-linepreview` 仍是旧宽度、画布 256×144；`effect='all'` 完成帧仍按字数×step 算 | 保持 `width:min(560px,92vw)`、`canvas 512×288`、`bubbleFullFrame` 的 `all → start+eFrames`；跑 `test_bubble_echo_parity.py` |
+| 启动报 `MW.FontMetrics`/`MW.EchoText` undefined 或字体度量时序早于加载 | 新领域脚本被放到 `core.js`/`stage.js` 之后，或 `movie.html` 子集漏脚本 | `index.html`：`domain/font-metrics.js`、`domain/echo-text.js` 紧跟 `infra/http.js` 之后、`core.js` 之前；`movie.html`：同样在 `core.js` 前且保持 `media-codec.js` 与 `core.js` 相邻；跑 `contract_review.py` |
 
 更完整的故障树（含历史真实事故、命令与证据路径）见 [references/troubleshooting.md](references/troubleshooting.md)。
 
@@ -411,21 +426,21 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 | [references/architecture-and-files.md](references/architecture-and-files.md) | 需要定位分层/目录、数据流、HTML 脚本顺序、共享真值映射、新增文件放哪里时 |
 | [references/domain-rules-and-invariants.md](references/domain-rules-and-invariants.md) | 改剧本语法/槽位/计时/富文本/媒体/聊天气泡/导出/透明图层/演出系统前，查完整语义与限制 |
 | [references/development-testing-release.md](references/development-testing-release.md) | 选择测试矩阵、配置 Windows/Playwright 环境、跑 parity、走云端 Windows 构建与成品核验时 |
-| [references/history-and-decisions.md](references/history-and-decisions.md) | 查 2026-12-07→12-18 每个阶段做了什么、为什么、谁取代了谁、当前成品与遗留边界 |
+| [references/history-and-decisions.md](references/history-and-decisions.md) | 查 2026-12-07→12-24 各阶段做了什么、为什么、谁取代了谁、当前成品与遗留边界 |
 | [references/handoff-index.md](references/handoff-index.md) | 需要跳回原始交接/验收文档时（全部 `.md`/`.txt` 索引：日期、主题、状态/要点） |
 | [references/troubleshooting.md](references/troubleshooting.md) | 遇到启动失败/测试红灯/云端构建/出片/层序/坐标/字体等具体故障时逐项排查 |
 
 **仓库主文档（相对本技能目录）：**
 - [docs/README.md](../../docs/README.md)：文档总入口与运行/测试入口
-- [docs/FILE_MAP.md](../../docs/FILE_MAP.md)：逐文件维护地图（当前 347 文件口径，含本技能包）
+- [docs/FILE_MAP.md](../../docs/FILE_MAP.md)：逐文件维护地图（当前 454 文件口径，含本技能包）
 - [docs/architecture.md](../../docs/architecture.md)：分层、依赖规则、数据流、关键不变量
 - [docs/testing.md](../../docs/testing.md)：测试地图、环境变量、Windows 坑
 - [docs/modules/](../../docs/modules/)：10 篇能力模块文档
 - [docs/API.md](../../docs/API.md)：HTTP/CLI/MCP 参考（工具数以实际 `tools` 输出为准）
 - [docs/云端流程.md](../../docs/云端流程.md)：云端截图/构建/下载
 - [docs/parity-matrix.md](../../docs/parity-matrix.md)、[docs/parity-exceptions.md](../../docs/parity-exceptions.md)、[docs/parity-semantic-audit.md](../../docs/parity-semantic-audit.md)
-- [交接文档/交接文档-20261218-模块化架构重构.md](../../交接文档/交接文档-20261218-模块化架构重构.md)：最新架构与云端成品
-- [交接文档/交接文档-20261218-编辑器增强-10角色与透明导出.md](../../交接文档/交接文档-20261218-编辑器增强-10角色与透明导出.md)：10 角色/8 槽位/透明导出
+- [交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md](../../交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md)：最新基线（气泡/文字坐标、DynamicBubble、右键预览、云端产物）
+- [交接文档/交接文档-20261223-第四十二轮-PR31合并与云端产物下载.md](../../交接文档/交接文档-20261223-第四十二轮-PR31合并与云端产物下载.md)：PR #31 与上一份云端包
 
 > 技能镜像到 `C:\Users\12290\.agents\skills\moworkshop-maintenance\` 后，上述仓库相对链接在用户目录下不会解析；需要查仓库文件时以仓库内 `skills/moworkshop-maintenance/` 副本或绝对路径为准。
 

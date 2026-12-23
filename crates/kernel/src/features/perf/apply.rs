@@ -3,230 +3,32 @@
 //!
 //! `<fx>` 与 `<camera>` 的细节分支分别在同级 `apply_fx.rs`、`apply_camera.rs`；
 //! 本模块只做公共上下文、通用画面状态辅助和按标签分发。
+//! 上下文类型/`cue` 在 `apply/context.rs`，画面状态辅助在 `apply/state.rs`，
+//! 路径解析在 `apply/paths.rs`；本文件保留分发入口与公共路径。
 use super::apply_camera::apply_camera;
 use super::apply_fx::apply_fx;
-use super::catalog::{defaults, find, find_kind, find_video, EffectDef};
-use super::parse::{has_video_ext, parse_body, parse_title, parse_video, unquote};
+use super::catalog::{defaults, find, find_kind, find_video};
+use super::parse::{parse_body, parse_title, parse_video};
 use super::render::composition;
 use crate::error::{Diagnostics, EfError};
 use crate::model::*;
 use std::collections::BTreeMap;
 
+#[path = "apply/context.rs"]
+mod context;
+#[path = "apply/state.rs"]
+mod state;
+#[path = "apply/paths.rs"]
+mod paths;
+
+pub use context::{Ctx, Open};
+pub(super) use context::cue;
+pub(super) use paths::{resolve_asset, resolve_video};
+pub(super) use state::{apply_mood, cam_map, clamp_pan, clear_lens, pan_to, set_lens};
+
 // ============================================================================
 // 编译：把一条演出指令作用到画面上
 // ============================================================================
-
-/// 编译这一条指令时需要知道的上下文
-pub struct Ctx<'a> {
-    pub project: &'a Project,
-    pub line: usize,
-    /// 这条指令的起始帧
-    pub start: u64,
-    /// 这条指令的帧数
-    pub frames: u64,
-    /// 这条指令在演出段里从段头算的偏移；不在演出段里 = 0
-    pub rel: u64,
-    /// 所在演出段的长度（帧）；不在演出段里 = 0
-    pub block_len: u64,
-    /// 所在演出段是不是后台循环
-    pub block_loop: bool,
-}
-
-/// 一条「一直生效、直到被停掉」的演出事件（粒子、背景视频）
-#[derive(Debug, Clone)]
-pub struct Open {
-    pub idx: usize,
-    pub family: &'static str,
-    pub name: String,
-}
-
-pub(super) fn cue(
-    ctx: &Ctx,
-    def: Option<&'static EffectDef>,
-    kind: &str,
-    frames: u64,
-    params: BTreeMap<String, String>,
-) -> Cue {
-    Cue {
-        id: def.map(|d| d.id.clone()).unwrap_or_default(),
-        line: ctx.line,
-        start: ctx.start,
-        frames,
-        kind: kind.to_string(),
-        params,
-        ..Default::default()
-    }
-}
-
-pub(super) fn set_lens(scene: &mut Scene, key: &str, amount: f64) -> bool {
-    let l = &mut scene.lens;
-    match key {
-        "film" => l.film = amount,
-        "ca" => l.ca = amount,
-        "bloom" => l.bloom = amount,
-        "blur" => l.blur = amount,
-        "mono" => l.mono = amount,
-        "invert" => l.invert = amount,
-        "pixel" => l.pixel = amount,
-        "speed" => l.speed = amount,
-        "godray" => l.godray = amount,
-        "bgblur" => l.bgblur = amount,
-        "scan" => l.scan = amount,
-        "mask" => l.mask = amount,
-        "bars" => l.bars = amount,
-        _ => return false,
-    }
-    true
-}
-
-pub(super) fn clear_lens(scene: &mut Scene) {
-    scene.lens = LensState::default();
-    scene.weather = WeatherState::default();
-    scene.grade = "none".into();
-    scene.vignette = 0.0;
-    scene.dim = 0.0;
-}
-
-/// 氛围预设：一个名字 = 一整套滤镜
-pub(super) fn apply_mood(scene: &mut Scene, kind: &str, k: f64) {
-    let l = &mut scene.lens;
-    let g = match kind {
-        "memory" => {
-            l.bloom = 0.55 * k;
-            l.blur = 0.16 * k;
-            scene.vignette = 0.5 * k;
-            l.mono = 0.15 * k;
-            "warm"
-        }
-        "dream" => {
-            l.bloom = 0.8 * k;
-            l.blur = 0.22 * k;
-            scene.vignette = 0.35 * k;
-            "pastel"
-        }
-        "tense" => {
-            l.speed = 0.5 * k;
-            scene.vignette = 0.8 * k;
-            scene.dim = 0.12 * k;
-            "cold"
-        }
-        "horror" => {
-            l.film = 0.8 * k;
-            scene.vignette = 0.95 * k;
-            scene.dim = 0.3 * k;
-            l.scan = 0.3 * k;
-            "horror"
-        }
-        "retro" => {
-            l.film = 1.0 * k;
-            l.bars = 110.0 * k;
-            l.scan = 0.25 * k;
-            scene.vignette = 0.6 * k;
-            "sepia"
-        }
-        "cyber" => {
-            l.ca = 0.7 * k;
-            l.scan = 0.4 * k;
-            l.bloom = 0.5 * k;
-            "cold"
-        }
-        _ => return,
-    };
-    scene.grade = g.into();
-}
-
-pub(super) fn cam_map(c: &CameraState) -> BTreeMap<String, String> {
-    // push = 0 表示「默认倍率」，对前端来说就是 1 倍
-    [
-        ("push", if c.push > 0.01 { c.push } else { 1.0 }),
-        ("panX", c.pan_x),
-        ("panY", c.pan_y),
-        ("rot", c.rot),
-    ]
-    .iter()
-    .map(|(k, v)| (k.to_string(), format!("{}", v)))
-    .collect()
-}
-
-/// 平移不能把画面推出画布：镜头放大 p 倍时，最多只能挪画布的 (1 - 1/p)
-pub(super) fn clamp_pan(c: &mut CameraState, w: f64, h: f64) {
-    let p = c.push.max(0.05);
-    let mx = (w / 2.0) * (1.0 - 1.0 / p).abs();
-    let my = (h / 2.0) * (1.0 - 1.0 / p).abs();
-    c.pan_x = c.pan_x.clamp(-mx, mx);
-    c.pan_y = c.pan_y.clamp(-my, my);
-}
-
-/// 镜头对准某个角色：让它的脸落在画面正中
-pub(super) fn pan_to(scene: &Scene, name: &str, push: f64, w: f64, h: f64) -> Option<(f64, f64)> {
-    let sp = scene
-        .sprites
-        .iter()
-        .rev()
-        .find(|s| s.name == name || s.portrait == name)?;
-    let (tx, ty) = if sp.fit == "natural" {
-        (sp.x, sp.y + h * 0.12)
-    } else {
-        (sp.x, sp.y - h * 0.12)
-    };
-    Some((-push * (tx - w / 2.0), -push * (ty - h / 2.0)))
-}
-
-pub(super) fn resolve_video(project: &Project, src: &str) -> String {
-    let s = unquote(src);
-    if s.is_empty() {
-        return String::new();
-    }
-    if let Some(m) = project.media.iter().find(|m| m.name == s) {
-        if let Some(fp) = m.s("filepath").or_else(|| m.s("image")) {
-            if !fp.is_empty() && fp != "None" {
-                return fp.replace('\\', "/");
-            }
-        }
-    }
-    let s = s.replace('\\', "/");
-    let absolute = s.len() >= 3 && s.as_bytes()[1] == b':'
-        || s.starts_with('/')
-        || s.starts_with("@/")
-        || s.starts_with("@video/")
-        || s.starts_with("@builtin/")
-        || s.starts_with("http://")
-        || s.starts_with("https://");
-    if absolute || !has_video_ext(&s) {
-        return s;
-    }
-    // 相对路径：按工程目录（`@/`）理解，和服务端的素材通道一致
-    let s = s.trim_start_matches("./");
-    format!("@/{}", s)
-}
-
-/// 自定义轨道素材解析：素材名 -> 文件路径；相对路径按工程目录（`@/`）理解。
-pub(super) fn resolve_asset(project: &Project, src: &str) -> String {
-    let s = unquote(src);
-    if s.is_empty() {
-        return String::new();
-    }
-    if let Some(m) = project.media.iter().find(|m| m.name == s) {
-        if let Some(fp) = m.s("filepath").or_else(|| m.s("image")) {
-            if !fp.is_empty() && fp != "None" {
-                return fp.replace('\\', "/");
-            }
-        }
-    }
-    let s = s.replace('\\', "/");
-    let absolute = s.len() >= 3 && s.as_bytes()[1] == b':'
-        || s.starts_with('/')
-        || s.starts_with("@/")
-        || s.starts_with("@video/")
-        || s.starts_with("@builtin/")
-        || s.starts_with("http://")
-        || s.starts_with("https://");
-    if absolute {
-        return s;
-    }
-    let s = s.trim_start_matches("./");
-    format!("@/{}", s)
-}
 
 /// 把一条演出扩展行作用到画面上。返回「待用的转场」（`<transition>` 行才有）。
 pub fn apply(

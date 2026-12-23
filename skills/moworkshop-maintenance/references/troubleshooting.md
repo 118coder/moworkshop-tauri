@@ -12,8 +12,8 @@ git status --short --branch | head -30
 # 2) 静态门禁（最快定位 CSS/契约/纯领域/JS 语法）
 PYTHONUTF8=1 py -3 -B tools/check.py --no-clippy --no-tests
 # 3) 确认测试指向当前成品，而不是历史 bin
-ls -la bin/摸工坊-模块化架构-20261218/
-"bin/摸工坊-模块化架构-20261218/moworkshop.exe" tools   # 应为 31 个工具；旧 bin 可能 30
+ls -la bin/摸工坊-导出命名与滚动修复-20261223/
+"bin/摸工坊-导出命名与滚动修复-20261223/moworkshop.exe" tools   # 应为 31 个工具；旧 bin 可能 30
 # 4) 检查是否有旧桌面/服务占用 18786/8787/8799
 ```
 
@@ -27,7 +27,7 @@ ls -la bin/摸工坊-模块化架构-20261218/
 | 页面启动报“本地服务与浏览器规则包不一致，请使用同一交付版本”或“Rust 规则内核版本不匹配” | `frontend/assets/moworkshop-rules.wasm` 与当前 server `/api/rules` revision 不同；常见于改了 `rules.rs`/`richtext.rs`/`layout.rs`/`model.rs`（或 `domain/layers.rs`）未重建 WASM，或新 WASM 配旧 server/旧绿色版 | `py -3 -B tools/build_rules.py` → `node tools/test_kernel_rules.mjs`；用同源重建的 `moworkshop-server.exe`/桌面宿主（或重新下载云端成品）；不要混用工作树 `frontend/` 与旧成品 server；`kernel-rules.js` 会校验 `abi===1` 与 revision |
 | 离线出片报“离线出片规则包与本地服务不一致”或 movie 页面白屏/规则未就绪 | `movie.js` 用快照 revision 校验 WASM，而 `movie.html` 加载了旧 WASM/缺脚本；或 `movie.html` 缺 `kernel-rules.js`/`shared/utils.js` 等依赖；历史还有 movie CSP 不允许本地脚本编译 WASM | 确认 `frontend/assets/moworkshop-rules.wasm` 与构建一致；比对 `movie.html` 脚本顺序（见 `architecture-and-files.md` §4.3）；保留仅允许本地脚本编译 WebAssembly 的权限、不放开动态求值；重建 server 并跑 `test_movie.py` |
 | `test_kernel_rules.mjs` 报 `WASM must be rebuilt when shared Rust sources change` | 源码四文件 FNV-1a 哈希 ≠ 产物 `catalog.revision` | 重建 WASM；确认没有 CRLF/编辑未保存导致的哈希变化（`revision()` 忽略 CR）；重跑测试 |
-| 启动后角色/图层顺序不对、4–10 人不见了、AI 说“最多 3 个角色” | 用了旧 server（未写 `layer`/`E_CHAR_MAX` 上限 3）或旧前端；或读了 12-18 内核层对齐文档的中间状态（3 人上限已被同日编辑器增强放宽为 10） | 用最新成品或重建 server；检查 `compile` 输出的 `sp.layer`/`b.layer`；跑 `test_echo_layer_order.py`/`test_editor_enhancements.py`；确认 `contract_review.py` 50 passed |
+| 启动后角色/图层顺序不对、4–10 人不见了、AI 说“最多 3 个角色” | 用了旧 server（未写 `layer`/`E_CHAR_MAX` 上限 3）或旧前端；或读了 12-18 内核层对齐文档的中间状态（3 人上限已被同日编辑器增强放宽为 10） | 用最新成品或重建 server；检查 `compile` 输出的 `sp.layer`/`b.layer`；跑 `test_echo_layer_order.py`/`test_editor_enhancements.py`；确认 `contract_review.py` 148 passed |
 | 版本号困惑：README 0.4.0、Cargo 0.3.0、Tauri/前端 0.0.1 | 根 README 过期；根 workspace `Cargo.toml` 仍是内核版本 0.3.0，产品版本在 `src-tauri/tauri.conf.json`/`src-tauri/Cargo.toml`/`frontend/js/core.js` 为 0.0.1 | 产品版本以三处 `0.0.1` 为准（升级时同步三处）；README 是历史文档；`update` 检查读 `update-manifest.json`/`tauri.conf.json` 版本；不要盲目改根 workspace 版本 |
 | 本地 `bin/moworkshop.exe tools` 只有 30 个工具 | 这个 exe 是较早的本地构建；最新云端成品里的 `moworkshop.exe` 为 31 个（含 `moworkshop_media_semantics` 等） | 测试/交付用最新成品目录的 exe；`docs/API.md` 部分仍写 30，以 `tools` 实际输出与 `crates/server/src/mcp.rs` 为准 |
 
@@ -65,12 +65,12 @@ ls -la bin/摸工坊-模块化架构-20261218/
 |---|---|---|
 | `git push` / `git fetch` 失败（github.com:443 reset/超时）或认证失败 | 本机网络/代理对 GitHub git 协议不稳定；历史 Basic 认证 401 | 用 `tools/cloud_branch.py --publish`（GitHub Git Data API，建新分支）；不要改默认分支/强制推送；不要把令牌写进 URL/文档；如果使用过历史泄露令牌，立即撤销轮换 |
 | `cloud_branch.py --publish` 报缺少 GitHub 授权 / API 请求失败 | 没有 `GITHUB_TOKEN`/`GH_TOKEN`，Git 凭据管理器也没登录；或令牌没有仓库/工作流写权限 | 设置环境变量，或先用 `git` 登录凭据管理器；确认 `git ls-remote origin` 可用；也可 Actions 网页手动操作。脚本不依赖 `gh` 命令、不接受口令参数、不读 `.git/config` |
-| 云端产物缺新文件/运行行为像旧版 | 新文件不在 `cloud_branch.py` 的 `FILES` 白名单（`frontend/assets/*`、新测试/工具、Cargo 文件等不会自动上传）；或改了文件没上传/上传了旧分支 | 先在 `--list` 输出核对文件清单；把必需路径加入 `FILES`（绝不放交接文档/私人工程/参考图）；重新 `--publish` 新分支；看 run commit；下载后核对 `build-manifest.json` |
+| 云端产物缺新文件/运行行为像旧版 | 新文件不在 `cloud_branch.py` 的 `FILES` 白名单（`frontend/assets/*`、新测试/工具、Cargo 文件等不会自动上传）；或改了文件没上传/上传了旧分支 | 先在 `--list` 输出核对文件清单；把必需路径加入 `FILES`（绝不放交接文档/私人工程/参考图）；重新 `--publish` 新分支；看 run commit；下载后校验 zip CRC、文件清单与工作树逐文件比对 |
 | 上游缺整个目录（如维护技能包 `skills/`、`docs/`），同步脚本 `tools/sync_skill.py` 却在 | 两处叠加：`.gitignore` 的 `references/` 没锚定根目录，把 `skills/**/references/` 一并忽略，`git status` 里看不到；`cloud_branch.py` 白名单只列了同步脚本，没列它同步的 `skills/` | `.gitignore` 写 `/references/`；候选收 `skills/**/*.md`、`docs/**/*.md`；发布前按「本机有、远端无」全量对账；用 `--only` 单独补传 |
 | 云端 `cargo test/build --locked` 报 `src-tauri/Cargo.lock` 与清单不一致 | Tauri 依赖改动后 `src-tauri/Cargo.lock` 未同步；独立 workspace 锁与根锁分开 | 在 Windows MSVC/云端生成/更新 `src-tauri/Cargo.lock`（历史做法：用 Windows job 产生的 lock 产物更新后，再恢复 `--locked` 严格校验）；同步 `src-tauri/Cargo.toml` 与 `capabilities`；不要本地用错误工具链硬改锁 |
 | 云端 Tauri 编译失败 | API 用法不对（历史 `FileDialogBuilder` 多套 `begin()`/`await`，正确为 `app.dialog().file().set_title(...).blocking_pick_files()`）+ 缺插件/权限；或 MSVC 工具链问题 | 查 docs.rs 对应 Tauri 2 版本 API；确认 `tauri-plugin-dialog`/`single-instance` 与 `capabilities/default.json`；在云端复现；不要凭旧版 API 猜 |
 | `release_update.py` 在 Windows CI 中文输出报 charmap 错误 | 旧版 Windows 控制台 cp1252 打印中文异常 | 已加 `sys.stdout/stderr.reconfigure(encoding='utf-8')`；若新脚本打印中文也需同样处理/只输出 ASCII |
-| 云端成品前端与工作树不一致 | 下载的 artifact 来自旧 commit/上传清单漏文件/工作树改动未上传；或把 CRLF/LF 差异当成内容差异；云 WASM 重编 | 对比前 CRLF 归一；`frontend/assets/moworkshop-rules.wasm` 允许不同（云端重编）；其余文件逐字节应一致；用 `build-manifest.json` 记录 `nativeSource/cloudRun/artifact/artifactSha256/files`；不一致就修上传清单重跑，别手工混搭 exe/frontend |
+| 云端成品前端与工作树不一致 | 下载的 artifact 来自旧 commit/上传清单漏文件/工作树改动未上传；或把 CRLF/LF 差异当成内容差异；云 WASM 重编 | 对比前 CRLF 归一；`frontend/assets/moworkshop-rules.wasm` 允许不同（云端重编）；其余文件逐字节应一致；记录 run/commit/zip SHA-256/文件数；不一致就修上传清单重跑，别手工混搭 exe/frontend |
 | 解包后服务报 WASM/版本不一致或行为旧 | 混用了上一版 `frontend` 与新版 exe，或只替换 exe 没替换外置 frontend；旧版桌面仍在运行（单实例聚焦旧窗口） | 整目录使用成品（`摸工坊.exe` + `frontend/` 同源）；先保存退出旧版；再启动新版；用 `ci_windows.py` 检查 18786 是否被占；不要只拷贝单个 exe |
 | 桌面 `--self-check` 报 `windows=1` 之外/超时/第二实例未退出 | 旧实例占用 18786；WebView 缓存/临时目录未释放；`app` 与 `server` 不是同一构建；端口被其它程序占用 | 关闭旧实例；`ci_windows.py` 会先检查 18786；只复制成品 app/server/frontend 到临时 dir；必要时等待缓存释放后重试；核对 `MW_UI_READY \| windows=1 \| port=18786` |
 | 发布后客户端不提示更新 | 当前版本与 Release 版本相同（如都是 0.0.1）；或绿色版没有外置 `frontend` 被识别成 installer；或跳过版本记录 `mw.update.skipped` | 验证更新需把三处版本升到 0.0.2 再构建；确认运行形态；清 `mw.update.skipped` 或手动点“检查更新”；匿名 GitHub API 限流 60/h |
@@ -97,6 +97,10 @@ ls -la bin/摸工坊-模块化架构-20261218/
 
 | 风险/症状 | 根因/教训 | 处理 |
 |---|---|---|
+| 气泡/文字上下飘或换行与 Echo 旧工程不同 | 仍用 Canvas fontBoundingBox 基线/未解析 hhea/OS-2、普通 Text 未做标点避头尾、或 `^` 未进入手动换行 | 按第四十三轮规则核对 `MW.FontMetrics`、`baselineOffset(g,family,size)`、`MW.EchoText.lines`、`isRichText`；跑 `test_frontend_domain.mjs`、`test_bubble_echo_parity.py` |
+| DynamicBubble 底图/文字/头文本错位或预览偏移 | 未按缩放后的九宫刻度/`fit_axis` 撑开、未裁剪、媒体预览没有画动态九宫底图、IPW 用未缩放尺寸 | 核对 `dynamicBubbleMetrics`/`drawDynamicBubble`/`dynamicSample`/`paintDynamicSample`、`echo-normal.js` 的 `.cv-bubble-preview`；跑 `test_bubble_echo_parity.py` |
+| 右键整句预览太小/字被截，或 `effect=all` 停在半句 | `.rgl-linepreview` 旧宽度、`showLinePreview` 画布不是 512×288、`bubbleFullFrame` 把 `all` 按字数算 | 保持 `min(560px,92vw)`、`512×288`、`if (effect === 'all') return start + eFrames`；跑 `test_bubble_echo_parity.py` |
+| 云端回归失败但本机通过 | 新测试/夹具未进 `cloud_branch.py` 白名单或未进 `cloud_regression.py` 分组；或旧 bin 缓存与工作树前端混用 | 检查 `cloud_branch.py --list`、`cloud_regression.py` 的 9 组矩阵；新增测试显式加入 `FILES`、二进制加入 `BINARY`；以同一 SHA 的 runtime 为准 |
 | 测试/操作后真实工程被改 | 对真实 `.rgpj` 直接写回/出片/保存；`relink` 应用未用副本；旧版单实例仍在运行导致实际改的是旧会话 | 永远用临时副本；写回只 `/api/rgpj/save` + `createOnly` + `backup_rgpj`；`relink` 提交必须 `--copy`/新副本；`save_project` 另存新名；先保存退出旧版 |
 | 新旧版同时启动只聚焦旧版/看不到改动 | 桌面单实例机制；旧版还在跑，新入口只唤醒旧窗口 | 先正常退出旧版（不要强杀未保存会话）再启动新版；`ci_windows.py` 会检查 18786 |
 | 交接文档/私人工程/参考图/令牌被上传到云端或仓库 | 误把整个工作区上传；把私人路径加进 `cloud_branch.py`/`.gitignore` 失效；令牌进 URL/交接文档 | 只走 `cloud_branch.py` 白名单；检查 `--list`；绝不加入 `交接文档/`、`projects/`、`内部测试/`、`UI参考用-禁止删除/`、`回声工坊源码参考/`、`对话演出插件参考/`、`皮肤归档/`、`references/`、截图；令牌只进程内，泄露即撤销轮换；`.rgpj` `_moworkshop` 不用于安全认证 |

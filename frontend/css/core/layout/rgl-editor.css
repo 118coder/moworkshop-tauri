@@ -45,9 +45,9 @@ body[data-mode="normal"] .rgl-findinfo {
 .rgl-linepreview {
   position: fixed;
   z-index: var(--z-popover);
-  width: min(420px, 92vw);
-  min-width: 280px;
-  max-width: 440px;
+  width: min(560px, 92vw);
+  min-width: 320px;
+  max-width: 600px;
   padding: 10px 12px;
   pointer-events: none;
   display: flex;
@@ -116,7 +116,7 @@ body[data-mode="normal"] .rgl-ctx-preview canvas.lp-canvas {
   margin: 0;
   white-space: pre-wrap;
   word-break: break-all;
-  max-height: 72px;
+  max-height: 96px;
   overflow: auto;
 }
 

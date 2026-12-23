@@ -386,6 +386,7 @@ impl<'a> Sweep<'a> {
                         vertical_align: geom.vertical_align,
                         line_num_est: geom.line_num_est,
                         text_rotate: geom.text_rotate,
+                        is_rich_text: geom.is_rich_text,
                     });
                 }
             }

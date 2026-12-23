@@ -47,7 +47,7 @@ def scene(page):
       const actors=segs.slice(0,8).flatMap(s=>MW.Stage.frameAt(s,s.start).arranged.filter(a=>a.fit==='natural'&&!a.persistent).map(a=>[s.line,a.source.x,a.source.y,a.x,a.y,a.scale,a.source.scale]));
       const ctx=document.createElement('canvas').getContext('2d');ctx.font=[...rows.values()][0].font;
       const m=ctx.measureText('文');
-      return {baseline:695+114+(30*1.75+m.fontBoundingBoxAscent-m.fontBoundingBoxDescent)/2,rows:[...rows.values()],actors,lines:seg.scene.bubbles.map(b=>[b.fontSize,b.lineLimit,b.lineDistance,b.spans.map(s=>s.text).join('').split('\n').map(t=>t.length)])};
+      return {baseline:695+114+Math.ceil(1.16*30),rows:[...rows.values()],actors,lines:seg.scene.bubbles.map(b=>[b.fontSize,b.lineLimit,b.lineDistance,b.spans.map(s=>s.text).join('').split('\n').map(t=>t.length)])};
     }''')
     print(result,flush=True)
     assert len(result['rows'])==3 and all(abs(r['x']-286)<.01 for r in result['rows']),result

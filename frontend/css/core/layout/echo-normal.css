@@ -867,9 +867,11 @@ body[data-mode="normal"] .workspace {
 }
 
 /* 回声气泡/背景预览用的测试文本与纯色块 */
-.cv-bubble-preview { position: relative; display: inline-block; }
-.cv-bubble-preview.cv-bubble-empty { display: block; overflow: visible; }
+.cv-bubble-preview { position: relative; display: inline-block; overflow: hidden; }
+.cv-bubble-preview.cv-unclipped { overflow: visible; }
+.cv-bubble-preview.cv-bubble-empty { display: block; overflow: hidden; }
 .cv-bubble-preview > img { display: block; max-width: none; }
+.cv-bubble-preview > canvas.cv-dyn-bg { position: absolute; left: 0; top: 0; display: block; max-width: none; }
 .cv-bubble-text {
   position: absolute;
   display: flex;

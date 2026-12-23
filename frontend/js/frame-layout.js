@@ -242,8 +242,9 @@
       }
       const img=b.image&&MW.Stage.compositeTools.getImage(b.image)?.img;
       const fixed=fixedBubble(b);
-      const width=img?.naturalWidth*(b.imageScale??1)||b.w||W;
-      const height=img?.naturalHeight*(b.imageScale??1)||b.h||240;
+      // 回声 load_image：int(原图尺寸 * scale)（向零截断），底图缩放后再按 pos 原坐标贴图。
+      const width=img?.naturalWidth?Math.max(1,Math.trunc(img.naturalWidth*(b.imageScale??1))):(b.w||W);
+      const height=img?.naturalHeight?Math.max(1,Math.trunc(img.naturalHeight*(b.imageScale??1))):(b.h||240);
       // 超出舞台仅裁切，不缩图、夹紧坐标，或依据名字改写常驻条。
       b.w=fixed?width:Math.min(W,width);b.h=fixed?height:Math.min(H,height);
       if(!fixed){b.x=clamp(b.x??0,0,W-b.w);b.y=clamp(b.y??0,0,H-b.h);}

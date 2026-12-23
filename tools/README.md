@@ -7,7 +7,7 @@
 - **用 `py -3 -B` 启动 Python**（`-B` 避免生成 `__pycache__`；本机 `python` 可能不是同一个解释器或不可用）。
 - **构建时设置纯 ASCII 的 `CARGO_TARGET_DIR`**（例如 `E:\moworkshop-build\target`），避免中文路径下 MinGW `ld` 链接失败；`tools/check.py` 未设置时会自动探测 `~/.cargo-target-mw` / `%LOCALAPPDATA%\moworkshop-target`。
 - **`MW_TEST_SERVER` 必须指向当前版本**，例如：
-  - 最新便携版：`E:/网页小工具/摸工坊/bin/摸工坊-完整工程与特效目标-20261220/moworkshop-server.exe`
+  - 旧可运行便携版：`E:/网页小工具/摸工坊/bin/摸工坊-导出命名与滚动修复-20261223/moworkshop-server.exe`（最新云端包解压目录以 `云端交付/` 为准）
   - 或 `tools/check.py --build-server` 刚生成的 `bin/moworkshop-server.exe`
   - 不要指向已删除的旧 `bin/摸工坊-*` 目录或旧版 exe。
 - **`MW_TEST_FRONTEND`** 默认与服务端配套：`tools/release_paths.py` 会选 `bin/` 下最新的 `摸工坊-*` 目录（必须同时含 `moworkshop-server.exe` 与 `frontend/`，按目录日期 → `build-manifest.json` 的 `cloudRun` → mtime → 名称确定性排序）；环境变量优先级最高。未设置且无发布目录时，前端回退仓库 `frontend/`。
@@ -26,15 +26,15 @@ py -3 tools/check.py --build-server              :: 重新编译 moworkshop-serv
 py -3 tools/check.py --audit-skin echo --audit-theme dark
 ```
 
-- 静态部分：皮肤登记表、CSS 契约与皮肤钩子、语义契约门禁（`contract_review.py`）、发布目录定位回归（`test_release_paths.py`）、演出模板/翻转/坐标/共享规则回归、**前端纯领域模块回归**（`tests/frontend/test_frontend_domain.mjs`）、**递归 JS 语法检查**（`node --check` 扫描 `frontend/js/**/*.js`，当前 62 个脚本，含 `shared/domain/infra/features` 子目录）。
+- 静态部分：皮肤登记表、CSS 契约与皮肤钩子、语义契约门禁（`contract_review.py`）、发布目录定位回归（`test_release_paths.py`）、演出模板/翻转/坐标/共享规则回归、**前端纯领域模块回归**（`tests/frontend/test_frontend_domain.mjs`）、**递归 JS 语法检查**（`node --check` 扫描 `frontend/js/**/*.js`，当前 97 个 .js 脚本，含 `shared/domain/infra/features/vendor` 子目录）。
 - `--live` 默认服务：优先 `MW_TEST_SERVER`，否则 `release_paths.default_server()` 选最新 `bin/摸工坊-*`；若已 `--build-server` 则直接用新构建的 `bin/moworkshop-server.exe`。`--live` 内部显式把仓库 `frontend/` 传给临时服务和 `test_stage_coordinates.py`。
 - `--no-clippy --no-tests` 仍会跑完上面全部静态检查，适合并发改文档/前端时的快速回归。
 
 ## 2. 前置服务（浏览器 + 无头工具共用）
 
 ```bat
-"E:\网页小工具\摸工坊\bin\摸工坊-模块化架构-20261218\moworkshop-server.exe" --port 8787 ^
-  --frontend "E:\网页小工具\摸工坊\bin\摸工坊-模块化架构-20261218\frontend" ^
+"E:\网页小工具\摸工坊\bin\摸工坊-导出命名与滚动修复-20261223\moworkshop-server.exe" --port 8787 ^
+  --frontend "E:\网页小工具\摸工坊\bin\摸工坊-导出命名与滚动修复-20261223\frontend" ^
   --projects "E:\网页小工具\摸工坊\projects"
 ```
 
@@ -87,7 +87,7 @@ py -3 -B tools/ui_snapshot.py --base http://127.0.0.1:8787 --out "E:\moworkshop-
 
 | 参数 | 作用 | 例 |
 |---|---|---|
-| `skin=` | 指定皮肤（`frontend/skins/` 下的文件夹名） | `?skin=ink`、`?skin=pop` |
+| `skin=` | 指定皮肤（`frontend/skins/` 下的文件夹名） | `?skin=echo`、`?skin=macos`、`?skin=studio` |
 | `theme=` | 指定明暗 | `&theme=dark` |
 | `enh=` | 只挂指定的增强器（调皮肤脚本用） | `&enh=lucian-tip,lucian-seg` |
 | `freeze=1` | 关掉过渡和动画（截图比对用，ui_snapshot.py 默认会加） | |
@@ -125,13 +125,23 @@ py -3 -B tools/ui_snapshot.py --base http://127.0.0.1:8787 --out "E:\moworkshop-
 | 流程 | 脚本/工作流 | 产物 |
 |---|---|---|
 | 云端状态/触发/下载 | `py -3 -B tools/cloud.py status`、`shots`、`build`、`watch <run_id>`、`download <run_id> <目录> --name <关键字>` | 需 `GITHUB_TOKEN`/`GH_TOKEN` 或 origin 自带凭据 |
-| 晴窗 Windows 单窗便携构建 | `.github/workflows/codex-windows.yml`；`py -3 -B tools/cloud_branch.py` 仅预检（`--only` 可限定补传范围），`--publish` 才用已有 GitHub 凭据建分支；云端 desktop 任务先用 `py -3 -B tools/fetch_ffmpeg.py --dest src-tauri/resources` 下载内置 FFmpeg | Artifact `MoWorkshop-Windows-<sha>` → 解压/校验到 `bin/摸工坊-*`，含 `摸工坊.exe`、`moworkshop.exe`、`moworkshop-server.exe`、`frontend/`、`ffmpeg.exe`、`ffprobe.exe`（内置编码器）、`build-manifest.json` |
+| 晴窗 Windows 单窗便携构建 | `.github/workflows/codex-windows.yml`（4 个 job：core/checks/regression/desktop；regression 9 组）；`py -3 -B tools/cloud_branch.py` 仅预检（`--only` 可限定补传范围），`--publish` 才用已有 GitHub 凭据建分支；新增测试/夹具需显式加入 `FILES`/`BINARY`，分组登记在 `tools/cloud_regression.py`；云端 desktop 任务先用 `py -3 -B tools/fetch_ffmpeg.py --dest src-tauri/resources` 下载内置 FFmpeg | Artifact `MoWorkshop-Windows-<sha>` → 解压/校验到 `bin/摸工坊-*`，含 `摸工坊.exe`、`moworkshop.exe`、`moworkshop-server.exe`、`frontend/`、`ffmpeg.exe`、`ffprobe.exe`（内置编码器）、`FFMPEG-LICENSE.txt` |
 | Tauri 安装包 | `.github/workflows/build-tauri.yml`（或 `cloud.py build`） | MSI + NSIS + 绿色版 |
 | 前端设计图 | `.github/workflows/cloud-ui-shots.yml`（或 `cloud.py shots`） | Artifact `MoWorkshop-UI-Shots-<序号>` |
 | 常规 CI | `.github/workflows/ci.yml`、`parity.yml` | 门禁，不产出文件 |
 
-- 发布产物目录约定：`bin/摸工坊-<主题>-<日期>/`；拿到新 artifact 后解压到新目录并核对 `build-manifest.json`，再更新本文件/README 中的最新路径。`tools/release_paths.py` 会自动按日期/清单/mtime 选最新目录，测试脚本无需硬编码旧路径。
+- 发布产物目录约定：`bin/摸工坊-<主题>-<日期>/`；拿到新 artifact 后解压到新目录并校验 exe/frontend（当前包无 `build-manifest.json`），再更新本文件/README 中的最新路径。`tools/release_paths.py` 会自动按日期/清单/mtime 选最新目录，测试脚本无需硬编码旧路径。
 - 详细步骤见 `docs/云端流程.md`；本地源码构建见根目录 `README.md` 与 `docs/testing.md`。
+
+## 气泡/文字坐标回归（第四十三轮）
+
+```bash
+node tests/frontend/test_frontend_domain.mjs        # 19 passes（含字体度量/换行）
+py -3 -B tools/contract_review.py                   # 148 项契约
+py -3 -B tools/test_bubble_echo_parity.py           # 8 项浏览器回归（需 MW_TEST_SERVER/FRONTEND/OUT）
+```
+
+新增文件：`frontend/js/domain/font-metrics.js`、`frontend/js/domain/echo-text.js`、`tools/fixtures/ascent-test.ttf`、`tools/test_bubble_echo_parity.py`；详情见 `docs/modules/frontend-stage.md` 与第四十三轮交接。
 
 ## 设计基准
 - 窗口 1600×900（16:9），最小 1152×648
