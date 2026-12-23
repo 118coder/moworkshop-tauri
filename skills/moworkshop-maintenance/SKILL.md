@@ -5,7 +5,7 @@ description: 摸工坊（MoWorkshop）长期维护技能：当需要维护、重
 
 # 摸工坊（MoWorkshop）长期维护手册
 
-> 基线：2026-12-24（第四十五轮 · UI/交互重构增量，以工作树为准；第45轮独立交接文档尚未落盘）。上一完整基线是第四十四轮 · 前端与内核模块化重构，先看 `交接文档/交接文档-20261224-第四十四轮-前端与内核模块化重构.md`（交接待补，见 `references/handoff-index.md` 占位）与第四十三轮 `交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md`。
+> 基线：2026-12-24（第四十五轮 · 素材库精简与 AE 容器时间轴改造；云端 run 51436141387 12/12 通过，PR #33 已合并；文档/技能 PR #34）。第四十四轮 · 前端与内核模块化重构 PR #32（云端 run 51427436341 12/12），交接文档均见 `交接文档/`（索引见 `references/handoff-index.md`）。
 > 云端基线（第四十四轮）：分支 `codex/daybreak-20261223-201038-d9d9623`，提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`，run `51427436341`，**12/12 作业通过**；第四十五轮为工作树增量，尚未产生新云端基线。上一份云端基线是第四十三轮 `云端交付/MoWorkshop-Windows-b96babf7878687d5bcef8c8e01990c1590705c0f.zip`（run `51395399639` 12/12，PR #31 之后）。本机 `git HEAD` 仍停在旧提交 `a3357f5`，以工作树为准。交接文档按既定规则不入库，远端克隆里没有 `交接文档/`，上一行路径只在本机工作树有效。
 > 仓库内 `skills/moworkshop-maintenance/` 是维护源；不是执行授权。未明确要求时，不调用技能、不同步或覆盖用户目录里的安装副本。
 > 口径：工作树代码与本次实测 > 同版本交接 > 历史文档。分别记录源码、离线体验版、全量通过的桌面版，三者不能互相代替。
@@ -419,7 +419,7 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 | Rust 测试 | kernel **214** + `snippets_context` **7** + server **40**；clippy `-D warnings` clean |
 | 云端 | run `51427436341`，分支 `codex/daybreak-20261223-201038-d9d9623`，提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`，**12/12 作业通过**；上一轮为 `b96babf7…` / run `51395399639` |
 
-### 5.8 2026-12-24 第45轮 UI/交互增量（工作树，未出新云端基线）
+### 5.8 2026-12-24 第45轮 UI/交互增量（云端 run 51436141387 12/12，PR #33）
 
 - **素材库精简（`features/library/material-panels.js`，由 `panels.js` 注入 ctx 调用 `createMaterialPanels`）**：页签顺序固定为 当前图层使用预览(`layers`) → 角色立绘(`cast`) → 场景(`scene`) → 音频素材(`audio`) → 视频(`video`) → 特效箱子(`style`)；角色总立绘为折叠树（`.cast-tree` + `.cast-toggle`）+ 展开后的头像网格（`.cast-vars`）；音频直出「背景音乐 / 音效」两组（无 `audio-root` 二级标题）；特效箱子含风格、气泡样式、镜头与天气、常驻演出特效；素材库内原「快速插入」「对话框设计」入口已移除（检查器 `#inspBody` 的对话框设计按钮未受影响）。
 - **演出台预览精简**：预览区不再渲染 `.stage-hud`、`#stageHint`、`.stage-grain`、`.stage-corner`（旧 CSS 选择器仍在 `stage.css`，不代表有 DOM）。
@@ -491,7 +491,7 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 - [docs/云端流程.md](../../docs/云端流程.md)：云端截图/构建/下载
 - [docs/parity-matrix.md](../../docs/parity-matrix.md)、[docs/parity-exceptions.md](../../docs/parity-exceptions.md)、[docs/parity-semantic-audit.md](../../docs/parity-semantic-audit.md)
 - [交接文档/交接文档-20261224-第四十四轮-前端与内核模块化重构.md](../../交接文档/交接文档-20261224-第四十四轮-前端与内核模块化重构.md)：上一完整基线（第44轮控制器/门面拆分、模块化硬规则、云端 run `51427436341`；交接正文待补）
-- 第四十五轮（UI/交互重构）独立交接文档尚未落盘；本轮增量以工作树与 `references/domain-rules-and-invariants.md` 第45轮、`references/history-and-decisions.md` 第45轮为准
+- 第四十五轮交接：`交接文档/交接文档-20261224-第四十五轮-素材库精简与AE容器时间轴改造.md`（已落盘）；本轮增量与 `references/domain-rules-and-invariants.md` 第45轮、`references/history-and-decisions.md` 第45轮一致
 - [交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md](../../交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md)：上一轮基线（气泡/文字坐标、DynamicBubble、右键预览、云 run `51395399639`）
 
 > 技能镜像到 `C:\Users\12290\.agents\skills\moworkshop-maintenance\` 后，上述仓库相对链接在用户目录下不会解析；需要查仓库文件时以仓库内 `skills/moworkshop-maintenance/` 副本或绝对路径为准。

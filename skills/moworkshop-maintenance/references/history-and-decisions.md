@@ -301,4 +301,4 @@
 - **调整图层**：`type='效果',fx='adjust.layer',target=0`，作用于绘制顺序中位于其下方的全部合成画面；参数 `hue/saturation/exposure/contrast/blur/glow`（默认 0/100/0/100/0/0），检查器与时间轴共用 `SceneEngine.adjustFields`，非破坏工程镜头/滤镜/常驻状态。
 - **容器设置内置模板条**：`#cmRack` 顶部 `.cr-template-card`（`builtIn` 最多 12 张），`data-cm="rackTplOpen:<id>"` 经 `useTemplate` 载入草稿。
 - **测试/登记**：新增 `tools/test_round45_ui_ae.py`（素材库/演出台精简、常驻特效插入、AE 关键帧插值与点、编码往返、小时钟冻结、调整图层控件/往返/像素变化、内置模板填充），已加入 `tools/cloud_branch.py` `FILES` 与 `tools/cloud_regression.py` 的 `editor` 组；`contract_review.py` `_BUNDLES` 新增 `panels.js`→`features/library`、`composer.js`→`features/composer`。JS 文件 168。
-- **状态边界**：仅工作树增量，未跑新云端构建；第45轮独立交接文档尚未落盘；不编造云端 run 或新基线。
+- **状态边界**：已完成云端全量回归 run 51436141387（12/12 成功，PR #33 合并提交 `3492e36c0e49f15d7ee5a626223d8449bec4c452`）；文档/技能 PR #34 合并；交接文档已落盘 `交接文档/交接文档-20261224-第四十五轮-素材库精简与AE容器时间轴改造.md`。
