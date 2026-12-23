@@ -1331,6 +1331,20 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
   --kind: var(--fg-disabled);
 }
 
+/* 素材类型徽章（Spine立绘 / 简易精灵立绘 / 背景音乐…）：描边随标题条文字色，皮肤下也能读清 */
+#echoNormal .en-card-type {
+  padding: 0 3px;
+  border: 1px solid currentColor;
+  border-radius: var(--r-2);
+  background: transparent;
+  color: inherit;
+  font-size: var(--fs-1);
+  font-weight: var(--fw-medium);
+  line-height: 1.35;
+  letter-spacing: 0;
+  opacity: .88;
+}
+
 #echoNormal .en-card-kind::before {
   border-radius: 50%;
   background: var(--kind);

@@ -647,7 +647,7 @@
     });
     MW.on('history', () => updateChrome());
     MW.on('save-state', () => updateChrome());
-    MW.on('meta', () => { $('#projectName').textContent = MW.S.doc.meta.name; document.title = (new URLSearchParams(location.search).get('desktop') === '1' ? 'MoWorkshop · ' : '') + MW.S.doc.meta.name + ' · 摸工坊'; });
+    MW.on('meta', () => { const pn = $('#projectName'); if (pn) { pn.textContent = MW.S.doc.meta.name; pn.title = MW.S.doc.meta.name; } document.title = (new URLSearchParams(location.search).get('desktop') === '1' ? 'MoWorkshop · ' : '') + MW.S.doc.meta.name + ' · 摸工坊'; });
     let allowUnload = false;
     window.addEventListener('beforeunload', (e) => {
       if (allowUnload) return;
@@ -1052,6 +1052,7 @@
     const chip = $('#projectChip');
     if (chip) chip.classList.toggle('dirty', !!S.ui.dirty);
     $('#projectName').textContent = S.doc.meta.name;
+    $('#projectName').title = S.doc.meta.name;
     const stProject = $('#stProject');
     if (stProject && st) stProject.textContent = `${st.lines} 行 · ${st.dialogueCount} 句 · ${fmtTime(st.totalFrames, S.tl ? S.tl.fps : 30)}`;
     const sel = S.selection.line;

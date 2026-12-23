@@ -492,8 +492,8 @@
     const episodeList = [...new Set([...(S.episodes || []), epName])].filter(Boolean);
     const reveal = S.ui && S.ui.pendingScriptReveal;
     if (reveal) treeCollapsed = false;
-    const fragRow = (f, ch) => `<div class="avg-item avg-fr ${A.activeTabId === f.id ? 'selected' : ''}" role="treeitem" data-fr="${esc(f.id)}" data-ch="${esc(ch.id)}" tabindex="0" aria-selected="${A.activeTabId === f.id ? 'true' : 'false'}" title="第 ${f.start}–${f.end} 行">
-        <span class="avg-caret">·</span>${esc(f.title)}<span class="sub">${counts.get(f.id)||0} 条</span></div>`;
+    const fragRow = (f, ch) => `<div class="avg-item avg-fr ${A.activeTabId === f.id ? 'selected' : ''}" role="treeitem" data-fr="${esc(f.id)}" data-ch="${esc(ch.id)}" tabindex="0" aria-selected="${A.activeTabId === f.id ? 'true' : 'false'}" title="${esc(f.title)} · 第 ${f.start}–${f.end} 行">
+        <span class="avg-caret">·</span><span class="avg-fr-title" title="${esc(f.title)}">${esc(f.title)}</span><span class="sub">${counts.get(f.id)||0} 条</span></div>`;
     let rows = '';
     if (!explicitChapters && episodeList.length > 1) {
       // 多剧本工程：顶层列出全部剧本；当前剧本展开显示片段，其它剧本点击切换。
@@ -514,7 +514,7 @@
         const frs = fragments.filter((f) => f.chapterId === ch.id && (!q || hits.has(f.id) || f.title.toLowerCase().includes(q) || ch.title.toLowerCase().includes(q)));
         const expanded = !treeCollapsed || (q && frs.length);
         const selChapter = A.activeTabId === ch.id;
-        return `<div class="avg-item avg-ch ${ch.disabled ? 'disabled' : ''} ${selChapter ? 'selected' : ''}" role="treeitem" aria-expanded="${expanded ? 'true' : 'false'}" aria-selected="${selChapter ? 'true' : 'false'}" data-ch="${esc(ch.id)}" tabindex="0" title="${esc(ch.episode)}">
+        return `<div class="avg-item avg-ch ${ch.disabled ? 'disabled' : ''} ${selChapter ? 'selected' : ''}" role="treeitem" aria-expanded="${expanded ? 'true' : 'false'}" aria-selected="${selChapter ? 'true' : 'false'}" data-ch="${esc(ch.id)}" tabindex="0" title="${esc(ch.title || ch.episode)}${ch.episode && ch.episode !== ch.title ? ' · ' + esc(ch.episode) : ''}">
         <span class="avg-caret">${expanded ? '▾' : '▸'}</span><b>${esc(ch.title)}</b><span class="sub">${frs.length} 段</span>
       </div>` + (expanded ? frs.map(f => fragRow(f, ch)).join('') : '');
       }).join('');

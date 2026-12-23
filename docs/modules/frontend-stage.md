@@ -20,6 +20,7 @@
 | `frontend/js/stage.js` | 舞台控制器/渲染入口（`MW.Stage = {textSample, bubbleText, applyEdits, editMediaEntry, init, resize, draw, renderThumb, proof, liveCues, visibleBubbles, frameAt, hitTest, fontFamily, blinkTick, mouthTick, renderFrame, prepareSeg, resolveLineFrame, showLinePreview, ...}`；`MW.StageSound`） |
 | `frontend/js/features/stage/background-painters.js` | 已落地：程序化背景/天气粒子/确定性噪声工厂（`MW.Features.Stage.createBackgroundPainters(ctx)`） |
 | `frontend/js/features/stage/bubble-geometry.js` | 已落地：气泡 Canvas 路径几何（圆角矩形+镜像尾巴，`createBubbleGeometry(ctx)`） |
+| `frontend/js/features/stage/gif-frames.js` | 已落地：GIF 按项目全局帧取帧（`createGifFrames({assetURL,onReady})`：`isGif/preload/when/pending/frame/reset/stats`）；角色首次出场为时钟 0，跨句连续不从头，预热/截图/离线出片等待解码 |
 | `frontend/js/domain/stage-math.js` | 纯领域：缓动、调色/镜头滤镜字符串、眨眼/口型时序、确定性随机/数值辅助（`MW.StageDomain`） |
 | `frontend/js/echo-order.js` | 图层顺序/槽位真值消费（`MW.EchoOrder`） |
 | `frontend/js/frame-layout.js` | 坐标/画布适配/可见区域/自动站位/交互矩阵（`MW.Coordinates`、`MW.FrameLayout`） |
@@ -78,6 +79,7 @@ node --check frontend/js/stage.js
 node --check frontend/js/domain/stage-math.js
 node --check frontend/js/features/stage/background-painters.js
 node --check frontend/js/features/stage/bubble-geometry.js
+node --check frontend/js/features/stage/gif-frames.js
 ```
 
 真实浏览器（Playwright + 本机 Edge；需先构建服务端并设置环境变量）：

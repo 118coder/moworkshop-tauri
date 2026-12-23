@@ -112,6 +112,13 @@
   font-size: var(--fs-1);
   color: var(--fg-3);
 }
+.cast-meta.cast-kind {
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: var(--r-2);
+  color: var(--fg-2);
+  line-height: 1.4;
+}
 
 .var-dot {
   font-size: var(--fs-1);

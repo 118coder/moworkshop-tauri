@@ -70,13 +70,21 @@ body[data-mode="normal"] .workspace {
 .en-banner .bn-name {
   position: absolute;
   left: 14px;
+  right: 14px;
   bottom: 26px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .en-banner .bn-sub {
   position: absolute;
   left: 14px;
+  right: 14px;
   bottom: 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .en-left-tools {
@@ -1204,6 +1212,13 @@ body[data-mode="normal"] .workspace {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 卡片类型徽章：始终完整显示，长标题让它而不是徽章让位 */
+#echoNormal .en-card-type {
+  flex: 0 0 auto;
+  margin-left: auto;
   white-space: nowrap;
 }
 

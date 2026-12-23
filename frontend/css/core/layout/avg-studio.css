@@ -247,9 +247,20 @@ body[data-mode="avg"] #avgTree .avg-caret {
   text-align: center;
 }
 
+body[data-mode="avg"] #avgTree .avg-item .avg-fr-title,
+body[data-mode="avg"] #avgTree .avg-item > b {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 body[data-mode="avg"] #avgTree .avg-item .sub {
+  flex: 0 0 auto;
   margin-left: auto;
   padding: 0 5px;
+  white-space: nowrap;
 }
 
 body[data-mode="avg"] #avgTree .avg-item.disabled::after {
