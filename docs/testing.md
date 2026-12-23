@@ -136,6 +136,7 @@
 | `test_editor_round10.py` | 第十轮回归（5 条独立用例，失败截图进 `qa-report/`）：鼠标中键拦截默认自动滚动 + 时间轴中键平移、眨眼回神柔边眼睑、文字混合选项（多重描边/投影/外发光/混合模式/不透明度）、时间轴自定义轨道（添加/改层级/排序/删除，放图片视频音频）、视频静音 + 循环（不循环/从头/倒退）、插入弹窗与素材库 UI | 需 Playwright + msedge；需含 `layer.*` 指令与 `/api/perf/video-key` 新服务端 |
 | `test_editor_round11.py` | 第十一轮回归（3 条独立用例，失败截图进 `qa-report/`）：媒体音量设置持久化并作用于试听/舞台 BGM/音效/工程重开；资源改名同步音效框与节奏音指令、不误改同名普通文字/其他资源、校验失败不改动并明确提示；切换剧本期数先写回 `.emprojects`、来回切换保留编辑且不误弹“未保存” | 需 Playwright + msedge；需含 `rename_media_checked` 与 `/api/rename` 校验的新服务端 |
 | `test_editor_round9.py` | 第九轮回归（8 条独立用例，失败截图进 `qa-report/`）：剧本卡片声音条目（名称 + 时长，最多 3 条）、时间轴音效块按音频实际长度、演出台「结尾还原」、效果栏目带内置预设、专业素材库窗口外拖入 + 右键重命名 / 删除、倍速到 3×、右键定位到各自的源码、各模式记住自己的位置 | 需 Playwright + msedge；需含 `/api/media/file-*` 的新服务端 |
+| `tools/test_round45_ui_ae.py` | 第四十五轮 UI/交互回归（3 条）：素材库精简（页签顺序/角色折叠树/去除快速插入与场景镜头天气/特效箱子常驻特效/音频去重/演出台 HUD 等移除）；常驻演出特效点击插入当前句；容器界面内置模板条填充、时间轴 AE 逐属性关键帧（小时钟开/关、插值、`compose` 往返）与调整图层（6 参数、编码往返、渲染像素变化） | 需 Playwright + msedge；自起临时服务/临时工程（`.build-tmp`）；已加入 `tools/cloud_branch.py` `FILES` 与 `tools/cloud_regression.py` `editor` 组 |
 | `tools/test_workspace_views.py` | 工作区视图切换回归 | 需 Playwright + msedge |
 | `tools/test_richtext_rules_ui.py` | 共享规则/文字外观/输入对齐真实浏览器回归 | 需 Playwright + msedge；`MW_TEST_OUT` 默认写 `交接文档/验收截图-...`，建议临时目录 |
 | `tools/test_scene_ui.py` | 演出台翻转轨道/模板真实浏览器回归 | 需 Playwright + msedge |
@@ -328,3 +329,23 @@ py -3 -B tools/test_movie.py "<当前构建>/moworkshop.exe" "<repo>/frontend"
 - **云端 workflow（4 job / 9 组）**：`.github/workflows/codex-windows.yml` 的 `core`（构建 WASM + release server/CLI）→ `checks`（Rust 测试、递归 JS 语法、clippy、皮肤/契约/发布路径/FFmpeg 检查）→ `regression` 矩阵 9 组：`editor`（编辑器/UX/图层顺序/多轮回归/Spine/长文本/标签/GIF 等）、`stage`（`richtext_rules_ui`、`stage_coordinates`、`bubble_echo_parity`、`stage_editing`、`free_workspace`、`drag_gpu`、`scene_ui`，并执行领域回归 19 + 规则/坐标/场景/插入/桌面/气泡字体 mjs）、`cli`（headless/smart/relink/dubbing/rgpj_copy/movie）、`parity`（parity_text_prefs + verify_lock/run_cases/run_keyframes/ui_blink）、`ui`（ui_test + ui_a11y + 皮肤矩阵）、`bench`（preview_realtime 与 baseline 对比）、`audit-echo` / `audit-macos` / `audit-studio`（各皮肤明暗视觉审计）→ `desktop`（MSVC Tauri 便携包 + 内置 FFmpeg 验证）。`test_system_containers.py` 已上传但未列入矩阵，需本地单独跑或后续补入。
 - **云端上传与最新验证**：`tools/cloud_branch.py` 自动收录 `crates/*/src/**`、`frontend/{js,css,skins}/**`、`skills/docs` 的 Markdown；新增测试/夹具仍必须显式 `FILES`/`BINARY`，分组登记在 `tools/cloud_regression.py`。第三轮云端 run `51427436341`（分支 `codex/daybreak-20261223-201038-d9d9623`，提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）12/12 作业通过。
 - **拆分/登记硬规则**：新增复杂功能必须解耦到 `frontend/js/features/<area>/<topic>.js`（IIFE + `MW.Features.<Area>.createX(ctx)` 工厂，控制器只做状态/编排）或 Rust `features/<area>/*` 子模块（`#[path]` + 门面 `pub use`），保留公开入口，并同步 `index.html`/`movie.html`、`FILE_MAP`、模块文档、`docs/维修手册.md`、`contract_review.py` `_BUNDLES`、测试与云端清单；共享规则 revision 7 文件（`rules/richtext/layout/model/media/motion/formulas.rs`）未拆，不得随意移动。
+
+## 10. 第四十五轮（2026-12-24）UI/交互回归与云端登记
+
+新增 `tools/test_round45_ui_ae.py`（3 条独立用例，失败信息直接打印并抛出）：
+
+- `test_material_library`：素材库页签顺序为 当前图层使用预览/角色立绘/场景/音频素材/视频/特效箱子；角色总立绘为折叠树 + 展开头像网格且无「快速插入」；场景页无「镜头与天气」、特效箱子有镜头与天气/常驻演出特效且无对话框设计入口；音频无重复二级标题；演出台 HUD/提示/角标/颗粒装饰已移除。
+- `test_persistent_effect_insert`：特效箱子点击常驻演出特效，插入一条 `<fx:...>` 行到当前句。
+- `test_ae_timeline_and_adjustment`：容器界面内置模板条点击加载模板；容器时间轴展开属性行（位置 X/Y、缩放、旋转、不透明度）；小时钟开启生成 `layer.extra.animTracks.x`、改值插值/点可跳帧、`compose` 编码/解码往返保留旧 `layer.keys`；关闭小时钟删除独立轨道并冻结；添加调整图层（`type=效果`、`fx=adjust.layer`、`target=0`）、6 个参数控件、参数往返与渲染像素变化。
+
+登记与运行：
+
+```bash
+# 服务/前端默认经 release_paths 定位；测当前工作树建议显式指定
+export MW_TEST_SERVER="<当前构建>/moworkshop-server.exe"
+export MW_TEST_FRONTEND="<repo>/frontend"
+py -3 -B tools/test_round45_ui_ae.py
+```
+
+- `tools/cloud_branch.py` 的 `FILES` 已加入 `tools/test_round45_ui_ae.py`；`tools/cloud_regression.py` 的 `editor` 组脚本清单已加入 `round45_ui_ae`（`tools/cloud_regression.py editor` 可单独跑该组）。
+- 静态门禁沿用：`py -3 -B tools/check.py --no-clippy --no-tests`（递归 JS 语法当前 168 个脚本，含 `features/library/material-panels.js`、`features/composer/timeline-props.js`、`features/stage/scene-prop-tracks.js`）、`py -3 -B tools/contract_review.py`（148 项）、`node tests/frontend/test_frontend_domain.mjs`（19 passes）。

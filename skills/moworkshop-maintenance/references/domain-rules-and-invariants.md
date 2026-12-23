@@ -158,6 +158,15 @@ formula=linear                auto_hold=0
 - 导出与规模：行覆盖/分集冲突/原生计时保留；普通/回声版本首行校验防行绑定错位；回导四次恢复透明度点；1200 句/220 层/5280 关键帧实测（数字为当时机器观测，不作永久性能承诺）。
 - **未宣称完成**：实施方案中更长期的跨模式统一撤销、外部进程控制台、第三方 `.rgpj` 未知字段保留、全入口逐项验收、数小时长片耐久、真实双屏 PiP 等仍属后续/边界；界面透明 MOV 已由 MP4 黑白蒙版替代（`format=mov` 仅留 API 兼容）；`方案文档` 不是完成证明。
 
+### 第四十五轮（2026-12-24）· 素材库/演出台/容器时间轴/调整图层
+
+- **素材库精简**：`frontend/js/features/library/material-panels.js`（`MW.Features.Library.createMaterialPanels(ctx)`）按页签渲染；页签顺序固定 `layers`(当前图层使用预览) → `cast`(角色立绘) → `scene`(场景) → `audio`(音频素材) → `video`(视频) → `style`(特效箱子)。角色总立绘为折叠树（`.cast-tree`/`.cast-toggle`/`.cast-variants`）+ 展开后的头像网格（`.cast-vars .cast-var-face`）；音频直接分 `audio-bgm`(背景音乐)/`audio-sfx`(音效)，不再有 `audio-root` 二级标题；特效箱子含 `style-look`(风格)、`style-bubble`(气泡样式)、`style-quick`(镜头与天气)、`style-perf`(常驻演出特效)；场景页不再含 `scene-quick`；素材库内原「快速插入」和「对话框设计」入口已移除（检查器 `#inspBody` 的对话框设计按钮仍在 `panels.js`）。
+- **演出台预览精简**：`frontend/index.html` 的预览区不再渲染 `.stage-hud`、`#stageHint`、`.stage-grain`、`.stage-corner` 的 DOM；`stage.css` 中旧选择器仍可能残留，不能据此判定界面还有元素。
+- **AE 逐属性关键帧**：数据存 `layer.extra.animTracks`：变换 `x/y/s/r/o` 与 `params[key]`，每条轨道 `{keys:[{t,v,e,kid}]}`；`features/stage/scene-prop-tracks.js`（`MW.Features.Scene.PropTracks`）提供 `hasAny/get/evalTrack/apply/setKey/remove/shift/retime/keysOf/entryOf`。`scene-engine.js::pose()` 先按旧 `keys` 求基准，再用 `PropTracks.apply` 仅覆盖有轨道的属性；**不写 `animTracks` 时完全沿用旧行为**；`encode/decode` 往返保留旧 `keys` 与 `animTracks`（旧 `keys` 至少保留 1 个）；存在任意逐属性轨道时关闭批量采样快路径。`features/composer/timeline-props.js` 提供属性行（`x/y/s/r/o` + 数值参数/已挂载效果/调整图层参数）、小时钟与关键帧点；开小时钟从旧联合关键帧或当前值播种，关小时钟删除独立轨道并把当前值冻结回 `keys`/`p`；单轨最多 4096 键。
+- **调整图层**：`type='效果'`、`fx='adjust.layer'`、`target=0`；`scene-engine.js::effect()` 在绘制顺序中对位于其下方的已合成画面统一应用 `hue`(色相°，-180..180，默认0)、`saturation`(饱和度%，0..400，默认100)、`exposure`(曝光EV，-4..4，默认0)、`contrast`(对比度%，0..300，默认100)、`blur`(模糊px，0..80，默认0)、`glow`(发光px，0..100，默认0)；不修改工程镜头/滤镜/常驻状态；检查器与时间轴共用 `SceneEngine.adjustFields`；`encode/decode` 往返保留。
+- **容器设置内置模板条**：`#cmRack` 顶部 `.cr-template-card` 由 `containers.js::templatesHTML()` 取 `templates()` 中 `builtIn` 项（最多 12 张，测试要求至少 8 张）；按钮 `data-cm="rackTplOpen:<id>"` 经 `composer.js` 注入的 `useTemplate` 载入当前草稿（`replace()` 记录撤销）。回归：`tools/test_round45_ui_ae.py`（云端 `editor` 组）。
+- **边界**：本轮仅工作树增量，未产生新云端基线；`stage.css` 旧样式选择器未删除；第45轮独立交接文档未落盘。
+
 ## 10. 限制与错误码速查
 
 | 项 | 限制/错误 |
@@ -188,7 +197,7 @@ formula=linear                auto_hold=0
 
 - **先拆再写**：新增/修改复杂功能必须按 `SKILL.md` §3.10 拆模块；不要继续往控制器/门面堆代码。判断标准：可独立描述的一组状态/渲染/表单/命令逻辑、预计让控制器涨几百行、或已有同 area 目录时，必须放 `features/<area>/<topic>.js` 或 `features/<area>/<topic>.rs`。小修不要为拆而拆；**同一规则只允许一份实现**。
 - **前端命名与工厂**：
-  - 目录 `frontend/js/features/<area>/`，area 当前为 `stage / echo-normal / timeline / dialogs / editor / avg-studio / perf / library`；文件名用小写连字符主题词（如 `bubble-dynamic.js`、`clip-writeback.js`、`rgl-completion.js`）。
+  - 目录 `frontend/js/features/<area>/`，area 当前为 `stage / echo-normal / timeline / dialogs / editor / avg-studio / perf / library / composer`；文件名用小写连字符主题词（如 `bubble-dynamic.js`、`clip-writeback.js`、`rgl-completion.js`、`material-panels.js`、`timeline-props.js`、`scene-prop-tracks.js`）。其中 `features/stage/scene-prop-tracks.js` 导出的是共享对象 `MW.Features.Scene.PropTracks`（非 `createXxx` 工厂），供 `scene-engine.js`、`composer.js`、`motion-tools.js` 与 `timeline-props.js` 共同消费。
   - 文件头必须有注释块：`Layer: feature (<area> · <topic>)`、`Responsibility`、`Depends on`、`Exposes: MW.Features.<Area>.createXxx(ctx) -> {...}`。
   - 代码统一 `(function () { 'use strict'; const MW = (window.MW = window.MW || {}); MW.Features = MW.Features || {}; MW.Features.<Area> = MW.Features.<Area> || {}; function createXxx(ctx) { ... } MW.Features.<Area>.createXxx = createXxx; })();`；不要顶层 `const/let`、不要自动执行 DOM 副作用。
   - 工厂名用 `create<主题>`（`createBackgroundPainters`、`createHierarchy`、`createRglCompletion`、`createRestore` 等）；依赖一律经 `ctx` 注入（`MW`、`esc`、`open/close`、getter、回调），不直接读控制器闭包变量、不反向调用控制器私有方法。
@@ -202,7 +211,7 @@ formula=linear                auto_hold=0
   - `server/lib.rs` 保留 `App`/`run*`/路由委托/共享 `pub(crate)` 辅助；拆出的 `project_store`（存档/封套）、`project_open`（打开/导入）、`asset_serve`（素材白名单/静态）、`http_transport`（连接/Range/JSON）、`perf_support`（预设/ffprobe）、`video_list`（视频/产物）、`assistant_ops`（助手）由路由组经 `super::super::super::*` 调用；新增能力按同样粒度放同级 `<capability>.rs`。
 - **复用与去重**：
   - 跨模块共享的纯逻辑放 `frontend/js/domain/*.js`（挂 `MW.*`）或 Rust 共享规则（`rules.rs` + WASM）；不要在多个 feature 里各写一份。
-  - 时间/坐标/模板/富文本/描边只认 Rust 真值与 `MW.Rules`/`MW.Coordinates`；图层只认 `EchoOrder`/`domain/layers.rs`；媒体时钟只认 `StageDomain`；声音合成只认 `domain/sound-magic.js`；卡片模型只认 `MW.ScriptCard`；素材库文件规则只认 `MW.Features.Library`。
+  - 时间/坐标/模板/富文本/描边只认 Rust 真值与 `MW.Rules`/`MW.Coordinates`；图层只认 `EchoOrder`/`domain/layers.rs`；媒体时钟只认 `StageDomain`；声音合成只认 `domain/sound-magic.js`；卡片模型只认 `MW.ScriptCard`；素材库文件规则只认 `MW.Features.Library`；逐属性轨道读写/求值只认 `MW.Features.Scene.PropTracks`（`layer.extra.animTracks`），调整图层参数只认 `SceneEngine.adjustFields`。
   - 控制器与新模块之间、控制器与其他公开对象之间只通过 `MW.*` 公开数据契约/事件协作，不导出内部闭包/状态对象。
 - **拆分登记清单（缺一不可）**：`docs/FILE_MAP.md`；`docs/modules/*.md` + `docs/modules/refactor-module-map.md`；`docs/维修手册.md`（若已存在）；`frontend/index.html` 与 `frontend/movie.html`；`tools/contract_review.py` `_BUNDLES`；测试与 `tools/cloud_branch.py` `FILES`（二进制 `BINARY`）+ `tools/cloud_regression.py` 组；必要时 `.github/workflows/codex-windows.yml` 与 `tools/check.py`。
 - **兼容与安全**：保留旧入口文件、旧 `crate::<module>::*` 路径、旧公开函数/对象；不改 `model.rs` 序列化字段名/camelCase 契约；拆分不得改变输出/坐标/计时/导出结果；`contract_review.py` 合并读取模型依赖模块路径不被删除/改名；拆完先跑 clippy + workspace lib 测试与对应浏览器回归，再交云端同源构建。

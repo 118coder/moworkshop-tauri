@@ -1,7 +1,7 @@
 # 历史与决策摘要（2026-12-07 → 2026-12-24）
 
 > 用途：先看这份建立时间线与“谁取代了谁”，再按需回到 `handoff-index.md` 的原文档。所有日期来自交接文档/成品目录时间戳；同一天内以 `bin/` 时间戳与文档中的提交/运行号排序。
-> 原则：历史文档里自报的测试数量/成品路径是当时快照，不是当前基线；当前以代码、工作树、第四十四轮云端基线（run `51427436341` / 提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）为准（见最新交接与 `云端交付/`）；上一轮云端成品为 `MoWorkshop-Windows-b96babf7878687d5bcef8c8e01990c1590705c0f.zip`。
+> 原则：历史文档里自报的测试数量/成品路径是当时快照，不是当前基线；当前以代码、工作树、第四十四轮云端基线（run `51427436341` / 提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）为准（见最新交接与 `云端交付/`）；第四十五轮 UI/交互重构为工作树增量，尚未产生新云端基线；更早云端成品为 `MoWorkshop-Windows-b96babf7878687d5bcef8c8e01990c1590705c0f.zip`。
 
 ## 1. 时间线
 
@@ -290,3 +290,15 @@
 - **新硬规则（写入 SKILL.md §3.10 与 references）**：新增/修改复杂功能必须先解耦拆模块（前端 features + `createX(ctx)`；Rust features + `#[path]` + `pub use`）；保留旧入口与公开 API；不得把规则复制成多套。拆分必须同步登记：`docs/FILE_MAP.md`、`docs/modules/*.md`（含新增 `docs/modules/refactor-module-map.md`）、`docs/维修手册.md`（若已落地）、`frontend/index.html`/`movie.html`、`contract_review.py` `_BUNDLES`、测试与 `cloud_branch.py` `FILES`/`BINARY`、`cloud_regression.py` 组。
 - **当前基线（2026-12-24 第44轮）**：JS 语法 **165** 脚本、契约 **148**、前端纯领域 **19**、kernel **214**、snippets_context **7**、server **40**；云端 run `51427436341`、分支 `codex/daybreak-20261223-201038-d9d9623`、提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`，**12/12 作业通过**。上一轮云端基线为第四十三轮 `b96babf7878687d5bcef8c8e01990c1590705c0f` / run `51395399639`。
 - **决策理由**：此前多轮反复出现“控制器过大→改动面难隔离→文档/契约/测试跟不上→拆了又忘记登记”。本轮把拆分方式固化为工厂/门面约定 + 合并读取契约 + 硬性登记清单；控制器继续保留编排与公开 API，避免破坏现有测试、截图与旧入口；revision 敏感文件明确列为例外，避免为拆分破坏 WASM/原生一致性。交接正文待补（见 `handoff-index.md` 占位）。
+
+### 2026-12-24 · 第四十五轮：UI/交互重构（素材库/演出台/容器时间轴/调整图层）
+
+- **背景**：专业模式素材库信息重复（音频二级标题、场景页混入镜头/天气、快速插入与对话框设计入口分散）；演出台预览区叠加 HUD/提示/角标/颗粒干扰画面；容器时间轴只有联合关键帧，无法像 AE 一样逐属性打点；缺少统一的下方图层调色/特效手段。
+- **前端模块**：新增 `features/library/material-panels.js`（`createMaterialPanels(ctx)`，素材库五页渲染；`panels.js` 委托）、`features/composer/timeline-props.js`（`createTimelineProps(ctx)`，逐属性行/小时钟/关键帧点/播种冻结；`composer.js` 委托）、`features/stage/scene-prop-tracks.js`（`MW.Features.Scene.PropTracks`，`layer.extra.animTracks` 求值/写入/平移/变速；`scene-engine.js`、`motion-tools.js`、`composer.js` 共用）。`index.html`/`movie.html` 按依赖顺序引入（`scene-prop-tracks.js` 在 `scene-engine.js` 前）。
+- **素材库精简**：tabs 顺序固定 当前图层使用预览(`layers`)/角色立绘(`cast`)/场景(`scene`)/音频素材(`audio`)/视频(`video`)/特效箱子(`style`)；角色总立绘折叠树 + 头像网格；音频直出背景音乐/音效；特效箱子含风格/气泡/镜头与天气/常驻演出特效；素材库内快速插入与对话框设计入口移除（检查器按钮保留）。
+- **演出台精简**：预览区移除 `.stage-hud`、`#stageHint`、`.stage-grain`、`.stage-corner` DOM（`stage.css` 旧规则未删）。
+- **AE 逐属性关键帧**：`layer.extra.animTracks` 存 `x/y/s/r/o` 与 `params[key]` 轨道；无该字段时完全沿用旧 `layer.keys`；旧 `keys` 保留并在编解码往返中不丢；开小时钟从旧联合关键帧或当前值播种，关小时钟删除轨道并冻结当前值；单轨上限 4096 键；有任意轨道时关闭批量采样快路径。
+- **调整图层**：`type='效果',fx='adjust.layer',target=0`，作用于绘制顺序中位于其下方的全部合成画面；参数 `hue/saturation/exposure/contrast/blur/glow`（默认 0/100/0/100/0/0），检查器与时间轴共用 `SceneEngine.adjustFields`，非破坏工程镜头/滤镜/常驻状态。
+- **容器设置内置模板条**：`#cmRack` 顶部 `.cr-template-card`（`builtIn` 最多 12 张），`data-cm="rackTplOpen:<id>"` 经 `useTemplate` 载入草稿。
+- **测试/登记**：新增 `tools/test_round45_ui_ae.py`（素材库/演出台精简、常驻特效插入、AE 关键帧插值与点、编码往返、小时钟冻结、调整图层控件/往返/像素变化、内置模板填充），已加入 `tools/cloud_branch.py` `FILES` 与 `tools/cloud_regression.py` 的 `editor` 组；`contract_review.py` `_BUNDLES` 新增 `panels.js`→`features/library`、`composer.js`→`features/composer`。JS 文件 168。
+- **状态边界**：仅工作树增量，未跑新云端构建；第45轮独立交接文档尚未落盘；不编造云端 run 或新基线。

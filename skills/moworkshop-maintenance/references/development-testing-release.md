@@ -1,6 +1,6 @@
 # 开发、测试与发布（本地 / 云端 / 成品核验）
 
-> 来源：`docs/testing.md`、`docs/云端流程.md`、`.github/workflows/*.yml`、`tools/check.py`、`tools/cloud*.py`、`tools/ci_windows.py`、`tools/release_update.py` 与 2026-12-16/17/18/24 交接。命令按当前工作树核对；测试数量为 **2026-12-24 第四十四轮基线**（契约 148、前端纯领域 19、JS 语法 165、kernel 214、server 40、snippets_context 7），会随开发变化，**以实际运行结果为准**。
+> 来源：`docs/testing.md`、`docs/云端流程.md`、`.github/workflows/*.yml`、`tools/check.py`、`tools/cloud*.py`、`tools/ci_windows.py`、`tools/release_update.py` 与 2026-12-16/17/18/24 交接。命令按当前工作树核对；测试数量为 **2026-12-24 基线**（第44轮：契约 148、前端纯领域 19、kernel 214、server 40、snippets_context 7；第45轮工作树 JS 语法 **168**，新增测试 `test_round45_ui_ae.py`），会随开发变化，**以实际运行结果为准**。
 
 ## 1. 环境与 Windows 本机坑（先读，能省一半时间）
 
@@ -37,7 +37,7 @@
 | 改动面 | 最小验证（快） | 完整/浏览器验证 |
 |---|---|---|
 | 只改文档/注释 | `py -3 -B tools/check.py --no-clippy --no-tests`（仍跑皮肤/契约/规则/纯领域/JS 语法） | 同上；涉及皮肤时加 `ui_audit`/截图 |
-| 前端 JS（含 `shared/domain/infra/features`） | `node --check <file>`；`py -3 -B tools/check.py --no-clippy --no-tests`（递归 **165** 脚本 + **19** 纯领域） | 相关 `.mjs` 源码断言 + `tests/frontend/test_frontend_domain.mjs` + `contract_review.py`（148）+ `ui_test.py --base ...` + 对应浏览器脚本 |
+| 前端 JS（含 `shared/domain/infra/features`） | `node --check <file>`；`py -3 -B tools/check.py --no-clippy --no-tests`（递归 **168** 脚本 + **19** 纯领域） | 相关 `.mjs` 源码断言 + `tests/frontend/test_frontend_domain.mjs` + `contract_review.py`（148）+ `ui_test.py --base ...` + 对应浏览器脚本 |
 | 拆分/新增前端 feature 或 Rust 门面模块 | `node --check` 新文件；`py -3 -B tools/contract_review.py`（`_BUNDLES` 覆盖）；`cargo clippy --workspace --all-targets -- -D warnings`（Rust） | `check.py` 全门禁 + 对应浏览器回归；同步 `docs/FILE_MAP.md`、`docs/modules/refactor-module-map.md`、`docs/维修手册.md`（若存在）、`index.html`/`movie.html`；新测试/夹具进 `cloud_branch.py` FILES/BINARY 与 `cloud_regression.py` |
 | CSS/皮肤 | `skin_registry.py --check`；`skin_lint.py --strict --warn-as-error` | `py -3 -B tools/check.py`；`ui_audit.py --live`（6 组皮肤×明暗）；`ui_a11y.py`；`ui_preview.py` |
 | Rust 内核纯逻辑 | `CARGO_TARGET_DIR=<ASCII> cargo test -p moworkshop-kernel --lib` | `cargo clippy --workspace --all-targets -- -D warnings` + `cargo test --workspace --lib` + 契约/浏览器回归 |
@@ -64,7 +64,7 @@
    - `node tools/test_coordinate_contract.mjs`
    - `node tools/test_kernel_rules.mjs`
    - `node tests/frontend/test_frontend_domain.mjs`（**19 passes**）
-   - 递归 `node --check frontend/js/**/*.js`（当前 **165** 个脚本，含 `features/` 子目录）
+   - 递归 `node --check frontend/js/**/*.js`（当前 **168** 个脚本，含 `features/` 子目录）
    - `cargo clippy --workspace --all-targets -- -D warnings`
    - `cargo test --workspace --lib -- --test-threads=4`（第44轮基线：kernel **214** + server **40**；另有 `-p moworkshop-kernel --test snippets_context` **7**）
 3. 参数：
@@ -132,6 +132,7 @@
 | `tools/test_workspace_views.py` | 三专业视图、窄屏 900×560、三皮肤、首页/视频库/AVG 分段/右键轨道等 | 默认走 `release_paths` |
 | `tools/test_richtext_rules_ui.py` | 富文本/描边/对齐/字体卡片真实浏览器回归 | 默认走 `release_paths`；`MW_TEST_OUT=交接文档/验收截图-...` 时务必指向临时目录 |
 | `tools/test_scene_ui.py` | 演出台翻转/容器淡入/单句淡入/稳定 ID/复制/大工程/调色像素 | 默认走 `release_paths`；偶发瞬时失败先重试/看日志 |
+| `tools/test_round45_ui_ae.py` | 第45轮：素材库页签/角色折叠树/音频直出/特效箱子与常驻特效插入；演出台 HUD/提示/角标/颗粒移除；容器时间轴 AE 逐属性关键帧（播种/插值/点跳帧/编解码/冻结）；调整图层（参数/往返/像素变化）；`rackTplOpen` 内置模板填充 | 默认经 `release_paths`（`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向当前构建）；临时工程建在 `.build-tmp/round45-*`；已进 `cloud_branch.py` `FILES` 与 `cloud_regression.py` 的 `editor` 组 |
 | `tools/test_chat_window.mjs` | ChatWindow 真实画布（官方 film_memory + 自建右对齐头像窗） | 自起临时服务/隔离工程；需本机 Edge |
 | `tools/ui_test.py` | `?selftest=1` 20 项页面自检（bootstrap/timeline/editor/clips/inspector/library/stage/控件/模式/选中/网格/更名/导出三件套/无 JS 错误） | 直接 `msedge --headless=new --dump-dom`；`--base` 指向运行中服务，默认 `127.0.0.1:8787`；`--json` 可机器读 |
 | `tools/ui_snapshot.py` | 批量 UI 截图（全模式/弹窗/按钮，约 31–32 张 × 皮肤 × 明暗） | 直接 Edge；`--base/--only/--out/--scale/--skin/--theme` |
@@ -257,7 +258,7 @@ py -3 -B tools/build_rules.py --online --target-dir "<ci-temp>"   # 仅云端 CI
 - [ ] `git status --short --branch` 已读；没有误 reset/clean/overwrite 既有改动；没有把 `交接文档/`、`projects/`、`内部测试/`、参考目录、`.ui-*`、`.build-tmp` 加入提交/上传。
 - [ ] 新增/移动文件已登记 `docs/FILE_MAP.md`；架构/模块/API 文档同步；`frontend/index.html`（及 `movie.html` 如需）脚本顺序正确。
 - [ ] 共享 Rust 改动已重建 `frontend/assets/moworkshop-rules.wasm` 并通过 `test_kernel_rules.mjs`；服务端/成品同源更新。
-- [ ] `py -3 -B tools/check.py` 全绿（含 clippy、workspace lib、148 契约、发布目录回归、19 纯领域、165 JS 语法、皮肤/CSS）；按改动面追加浏览器/无头/出片/parity 测试。
+- [ ] `py -3 -B tools/check.py` 全绿（含 clippy、workspace lib、148 契约、发布目录回归、19 纯领域、168 JS 语法、皮肤/CSS）；按改动面追加浏览器/无头/出片/parity 测试。
 - [ ] 若新增/拆分模块：`docs/FILE_MAP.md`、`docs/modules/*.md`、`docs/modules/refactor-module-map.md`、`docs/维修手册.md`（若存在）已同步；`frontend/index.html`/`movie.html` 脚本顺序；`contract_review.py` `_BUNDLES`；新测试/夹具进 `cloud_branch.py` `FILES`/`BINARY` 与 `cloud_regression.py` 组。
 - [ ] 若改文案/样式：`skin_lint --strict --warn-as-error`、`ui_audit`、`ui_a11y`、`ui_test` 通过；没有引入浏览器原生 alert/confirm/prompt（走 `MW.native`）。
 - [ ] 若上传云端：`cloud_branch.py --list` 清单不含私人数据、含新增必需文件；按「本机有、远端无」对账一遍，确认技能包和文档没有整批漏掉；GitHub 凭据可用；只创建独立分支；等待 run 全绿；下载后比对前端（仅 wasm 可差）+ `build-manifest.json` + 成品回归 + 单窗自检。
@@ -279,3 +280,11 @@ py -3 -B tools/build_rules.py --online --target-dir "<ci-temp>"   # 仅云端 CI
 - **新测试/夹具登记**：当前 `cloud_branch.py` 的 `FILES` 已含第43轮 `tools/test_bubble_echo_parity.py`、`tools/fixtures/ascent-test.ttf`（`BINARY` 同步）；`cloud_regression.py` 9 组为 `editor/stage/cli/parity/ui/bench/audit-echo/audit-macos/audit-studio`，`stage` 组含 `bubble_echo_parity`。第44轮为纯结构拆分，未新增独立测试文件，但拆分后新增/迁移的测试/工具/夹具必须显式进 `FILES`/`BINARY` 与测试组；`codex-windows.yml` 的 `checks` job 会跑 clippy、契约、`test_release_paths.py`、`test_ffmpeg_bundle.py`，`regression` job 跑 9 组矩阵并额外跑 `tests/frontend/test_frontend_domain.mjs` 与 `tools/test_*.mjs`。
 - **拆分后的最小验证**：`py -3 -B tools/check.py --no-clippy --no-tests`（皮肤+148 契约+165 JS 语法+19 纯领域）；`cargo clippy --workspace --all-targets -- -D warnings` + `cargo test --workspace --lib -- --test-threads=4`（kernel 214 / server 40）+ `cargo test -p moworkshop-kernel --test snippets_context`（7）；对应浏览器回归（`test_editor_fixes.py`、`test_echo_layer_order.py`、`test_stage_coordinates.py`、`test_workspace_views.py`、`test_scene_ui.py`、`test_movie.py` 等）。改 `rules/richtext/layout/model/media/motion/formulas.rs` 才需要重建 WASM。
 - **成品复验**：用 run 对应 artifact（`MoWorkshop-Windows-<sha>.zip`）解包；前端逐文件比对，唯一允许差异仍是云端同源重编的 `moworkshop-rules.wasm`；当前 workflow 仍不生成 `build-manifest.json`。
+
+## 2026-12-24 第四十五轮补充：UI/交互重构增量（工作树，未出新云端基线）
+
+- **新增模块/计数**：`features/library/material-panels.js`、`features/composer/timeline-props.js`、`features/stage/scene-prop-tracks.js`；JS 语法检查增至 **168** 个脚本；CSS 仍 58。`contract_review.py` `_BUNDLES` 新增 `panels.js`→`features/library`、`composer.js`→`features/composer`（断言数量沿用第44轮 148，以实际运行为准）。
+- **新增测试**：`tools/test_round45_ui_ae.py` 已加入 `tools/cloud_branch.py` `FILES` 和 `tools/cloud_regression.py` 的 `editor` 组（`tests('... editor_round17 round45_ui_ae')`）；测试自起临时服务、用系统 Edge 无头，临时工程目录建在 `.build-tmp/round45-*`，不触碰用户工程。
+- **运行方式**：`export MW_TEST_SERVER=<当前 moworkshop-server.exe> MW_TEST_FRONTEND=<repo>/frontend` 后 `py -3 -B tools/test_round45_ui_ae.py`；覆盖素材库/演出台精简、常驻特效插入、AE 逐属性关键帧（插值/点跳帧/编解码/冻结）、调整图层（控件/往返/像素变化）、容器内置模板填充。
+- **附带检查**：`node --check` 三个新模块；`py -3 -B tools/contract_review.py`；`test_scene_ui.py`、`test_scene_roundtrip.mjs`（旧 `keys` 兼容）；改共享 Rust 仍需重建 WASM。
+- **云端状态**：第四十五轮尚未执行云端构建/回归；最近云端基线仍为第44轮 run `51427436341` / 提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`（12/12）。

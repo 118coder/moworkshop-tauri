@@ -17,7 +17,7 @@ ls -la bin/摸工坊-导出命名与滚动修复-20261223/
 # 4) 检查是否有旧桌面/服务占用 18786/8787/8799
 ```
 
-- 改共享规则后先 `node tools/test_kernel_rules.mjs`；改前端先 `node --check` + `contract_review.py`（148 项）；改舞台/层序先 `test_echo_layer_order.py`/`test_editor_enhancements.py`/`test_coordinate_contract.mjs`；改拆分模块/门面再看 §9。
+- 改共享规则后先 `node tools/test_kernel_rules.mjs`；改前端先 `node --check` + `contract_review.py`（148 项）；改舞台/层序先 `test_echo_layer_order.py`/`test_editor_enhancements.py`/`test_coordinate_contract.mjs`；改拆分模块/门面再看 §9；改素材库/演出台/容器时间轴/调整图层先跑 `py -3 -B tools/test_round45_ui_ae.py`（需指向当前 `MW_TEST_SERVER`/`MW_TEST_FRONTEND`）。
 - 只读参考目录、用户真实工程、`交接文档/` 永不写入/上传；测试只用临时工程/副本。
 
 ## 1. 启动 / WASM / 版本不一致
@@ -146,3 +146,14 @@ ls -la bin/摸工坊-导出命名与滚动修复-20261223/
 | 拆分后旧功能/旧插件调用报 `MW.Stage.xxx undefined`、`crate::timeline::xxx` 不存在、`perf::tests` 路径消失 | 把公开 API 改成了模块内部函数、删除/重命名了旧门面导出或测试路径 | 控制器保留旧公开对象/函数并委托工厂；Rust 门面 `pub use` 旧公共项并保留 `#[cfg(test)] mod tests` 路径；看 `docs/modules/refactor-module-map.md` 的映射核对；跑对应回归与 `check.py` |
 | 同一逻辑在控制器和 feature 各留一份，修一处另一处不生效 | 拆分时复制而非委托；或两个 feature 各自解释同一规则 | 立即收敛为单一来源：纯规则放 `domain/` 或 Rust 共享规则，控制器只调用工厂；按 `SKILL.md` §3.10 和 `domain-rules-and-invariants.md` §11 检查；用 `rg` 找重复实现并补契约/回归 |
 | 文档/维修地图与实际不符（`FILE_MAP` 找不到新模块、`refactor-module-map.md`/`维修手册.md` 没更新） | 拆分后只改了代码没登记；或文档还在写旧控制器行数/文件列表 | 同步 `docs/FILE_MAP.md`、`docs/modules/*.md`、`docs/modules/refactor-module-map.md`、`docs/维修手册.md`（若存在）、`docs/architecture.md`；以实际工作树文件与行数为准；不要把历史交接数字当现状 |
+
+## 10. 第45轮 UI/交互重构后的常见问题
+
+| 症状 | 根因 | 处理与验证 |
+|---|---|---|
+| 素材库页签顺序/入口对不上，找不到“快速插入”“对话框设计”，或音频页出现重复二级标题 | 第45轮已精简素材库：`features/library/material-panels.js` 按页签渲染 `cast/scene/audio/style/layers`，`panels.js` 通过 `materialPanels()` 注入 ctx；测试断言页签顺序、角色折叠树、音频直出 `audio-bgm/audio-sfx`、特效箱子含 `style-quick/style-perf` | 确认 `index.html` 中 `features/library/material-panels.js` 在 `panels.js` 前；`_BUNDLES` 含 `panels.js`→`features/library`；检查 `panels.js` 的 `materialPanels` 注入项；跑 `py -3 -B tools/test_round45_ui_ae.py` |
+| 容器时间轴展开没有属性行、小时钟不写轨道，或旧模板关键帧动画丢失 | `features/composer/timeline-props.js` 未在 `composer.js` 前加载；或 `features/stage/scene-prop-tracks.js` 未在 `scene-engine.js` 前加载/`movie.html` 漏载；轨道在 `layer.extra.animTracks`，无该字段时应回退旧 `keys`；`encode/decode` 不得丢旧 `keys` | 查 `index.html`/`movie.html` 脚本顺序与 `_BUNDLES`（`composer.js`→`features/composer`）；确认 `PropTracks.hasAny/apply` 与 `timeline-props.propsFor/seed/freeze`；跑 `test_round45_ui_ae.py`、`test_scene_ui.py`、`test_scene_roundtrip.mjs` |
+| 调整图层不生效、影响错层，或导出后效果不一致 | `adjust.layer` 必须在 `scene-engine.js::effect()` 按绘制位置作用于下方已合成画面；参数默认 `0/100/0/100/0/0`，`target=0`；图层顺序不对会看起来无效 | 核对 `type='效果',fx='adjust.layer',target=0` 与 `p` 六参数、图层顺序；跑 `test_round45_ui_ae.py`；导出与预览共用 `scene-engine.js`，检查 `movie.html` 加载 `scene-prop-tracks.js` |
+| 容器设置没有内置模板卡片 / 点击不载入模板 | `rackTplOpen` 卡片只渲染 `templates()` 中 `builtIn` 项（最多 12 张，测试要求至少 8 张）；`useTemplate` 由 `composer.js` 注入；catalog 未加载或没有内置模板时为空 | 看 `#cmRack .cr-template-card`/`data-cm="rackTplOpen:*"`、`containers.js::templatesHTML`、`composer.js` 的 `useTemplate`；跑 `test_round45_ui_ae.py` |
+| 演出台仍看到 HUD/操作提示/角标/颗粒 | 测试指向旧前端/旧服务或浏览器缓存；工作树 `frontend/index.html` 已不再包含 `.stage-hud/#stageHint/.stage-grain/.stage-corner`（`stage.css` 旧选择器残留不代表有 DOM） | 设置 `MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向当前工作树或新成品；强刷缓存；跑 `test_round45_ui_ae.py` |
+| `test_round45_ui_ae.py` 找不到服务或直接失败 | 脚本用 `release_paths.default_server/default_frontend`，默认可能选到旧 `bin/摸工坊-*`；新前端脚本缺失会导致页面工厂 undefined | 显式设置 `MW_TEST_SERVER` 为当前 server、`MW_TEST_FRONTEND` 为当前 `frontend`；`node --check` 三个新模块；确认 `scene-prop-tracks.js` 在 `movie.html` 与 `index.html` 的 `scene-engine.js` 前；该测试在云端 `cloud_regression.py` 的 `editor` 组 |
