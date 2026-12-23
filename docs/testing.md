@@ -1,13 +1,14 @@
 # 测试地图与本地验证指南
 
-> 对应 2026-12-24（第四十三轮）工作区现状。测试脚本较多，先看「先跑什么」再按改动面选聚焦测试；文末列出 Windows 本机与 CI 环境差异。
+> 对应 2026-12-24（第四十四轮）工作区现状。当前基线：`check.py` JS 语法 **165** 个脚本、`contract_review.py` **148** 项、`test_frontend_domain.mjs` **19 passes**；`cargo test` kernel **214**、`snippets_context` **7**、server **40**。测试脚本较多，先看「先跑什么」再按改动面选聚焦测试；文末列出 Windows 本机与 CI 环境差异。
 
 ## 1. 先跑什么（决策树）
 
 | 你的改动 | 最小验证 | 建议完整验证 |
 |---|---|---|
 | 只改文档/CSS 注释 | `py -3 tools/check.py --no-clippy --no-tests`（跑皮肤/契约/规则/纯领域回归/JS 递归语法） | 同上 + 涉及皮肤的 `ui_audit.py` / 截图 |
-| 前端 JS（含 `shared/domain/infra/features` 子目录） | `node --check <file>`、`py -3 tools/check.py --no-clippy --no-tests`（递归检查 `frontend/js/**/*.js` 并运行 `tests/frontend/test_frontend_domain.mjs`） | 加相关 `.mjs` 源码断言 + `tests/frontend/test_frontend_domain.mjs`（纯领域）+ `ui_test.py --base ...` |
+| 前端 JS（含 `shared/domain/infra/features` 子目录） | `node --check <file>`、`py -3 tools/check.py --no-clippy --no-tests`（递归检查 `frontend/js/**/*.js` 165 个脚本并运行 `tests/frontend/test_frontend_domain.mjs` 19 passes） | 加相关 `.mjs` 源码断言 + `tests/frontend/test_frontend_domain.mjs`（纯领域）+ `py -3 -B tools/contract_review.py` + `ui_test.py --base ...` |
+| 模块化拆分/新增 feature 模块（第 44 轮规则） | 把模块登记进 `tools/contract_review.py` 的 `_BUNDLES`，在 `frontend/index.html`（必要时 `movie.html`）控制器前加载；跑 `node --check <新模块>`、`py -3 -B tools/contract_review.py` | 同步 `docs/FILE_MAP.md`、`docs/modules/*.md`、`docs/维修手册.md`；加对应源码断言/浏览器回归；新增测试/夹具登记 `cloud_branch.py` `FILES`/`BINARY` 与 `cloud_regression.py` 分组 |
 | CSS / 皮肤 | `py -3 tools/ui_skin/skin_registry.py --check`；`py -3 tools/ui_skin/skin_lint.py --strict --warn-as-error` | `py -3 tools/check.py`；`ui_audit.py --live` / `ui_a11y.py`；`ui_preview.py` |
 | Rust 内核纯逻辑 | `CARGO_TARGET_DIR=<ASCII> cargo test -p moworkshop-kernel --lib` | `cargo clippy --workspace --all-targets -- -D warnings` + `cargo test --workspace --lib` + 契约/浏览器回归 |
 | 共享规则（`rules.rs`/`richtext.rs`/`layout.rs`/`model.rs`） | `py -3 tools/build_rules.py` 重建 WASM → `node tools/test_kernel_rules.mjs`、`node tools/test_coordinate_contract.mjs`、`node tools/test_scene_flip.mjs`、`node tools/test_scene_roundtrip.mjs` | + `py -3 tools/contract_review.py`、`test_richtext_rules_ui.py`、`test_echo_layer_order.py`、`ui_test.py` |
@@ -27,16 +28,16 @@
 2. 顺序执行（默认）：
    - `py -3 -B tools/ui_skin/skin_registry.py --check`
    - `py -3 -B tools/ui_skin/skin_lint.py --strict --warn-as-error`
-   - `py -3 -B tools/contract_review.py`（当前 148 项）
+   - `py -3 -B tools/contract_review.py`（当前 148 项；`_BUNDLES` 会让断言同时读取控制器与对应 feature 目录，新模块须登记）
    - `py -3 -B tools/test_release_paths.py`（发布目录定位/环境变量优先级）
    - `node tools/test_scene_roundtrip.mjs`
    - `node tools/test_scene_flip.mjs`
    - `node tools/test_coordinate_contract.mjs`
    - `node tools/test_kernel_rules.mjs`
    - 前端纯领域模块回归：`node tests/frontend/test_frontend_domain.mjs`（19 个用例：shared / media-codec / font-metrics / echo-text / canvas-fit / stage-math）
-   - 前端 JS 语法：`node --check` 递归扫描 `frontend/js/**/*.js`（含 `shared/domain/infra/features` 子目录）
+   - 前端 JS 语法：`node --check` 递归扫描 `frontend/js/**/*.js`（当前 165 个脚本，含 `shared/domain/infra/features` 子目录）
    - `cargo clippy --workspace --all-targets -- -D warnings`
-   - `cargo test --workspace --lib -- --test-threads=4`
+   - `cargo test --workspace --lib -- --test-threads=4`（当前 kernel 214 + server 40）
 3. 可选参数：
    - `--no-clippy` / `--no-tests`：跳过对应 Rust 步骤；
    - `--build-server [--release]`：`cargo build -p moworkshop-server` 并把产物复制到 `bin/moworkshop-server.exe`；
@@ -88,7 +89,7 @@
 | `tools/rules_harness.mjs` | 辅助库（非测试）：加载 `kernel-rules.js` + WASM 到 `MW` | 被 `.mjs` 测试 import |
 | `tools/test_command_zh.mjs` | 中文指令视图 ↔ 内核语法转换（需运行中的服务） | 需服务端口：`node tools/test_command_zh.mjs 8787`；会请求 `/api/perf/catalog`、`/api/sample`、`/js/command-zh.js` |
 | `tools/test_chat_window.mjs` | ChatWindow 真实画布验收（官方 film_memory + 自建右对齐头像窗） | 需服务 + 本机 Edge；脚本自己起临时服务/隔离工程（检查其参数） |
-| `tools/contract_review.py` | 语义契约门禁（内核真值字段 + 前端消费点静态断言，当前 148 项） | 纯 Python 读源码，无服务 |
+| `tools/contract_review.py` | 语义契约门禁（内核真值字段 + 前端消费点静态断言，当前 148 项）。第 44 轮新增 `_BUNDLES`：读取控制器源码后会追加对应 `features/<area>/**/*.js`（或 Rust `features/**/*.rs`），新模块必须把「控制器路径 → feature 目录」登记进 `_BUNDLES`，否则断言读不到代码 | 纯 Python 读源码，无服务 |
 | `tools/test_release_paths.py` | `release_paths.py` 发布目录定位：日期/cloudRun/mtime 排序、过滤、`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 优先级与报错 | 纯 Python 临时目录，无服务 |
 | `tools/test_ffmpeg_bundle.py` | 内置 FFmpeg：`fetch_ffmpeg.py` zip 提取/防目录穿越、`ci_windows.py` 复制、`release_update.py` 绿色版打包；`--portable DIR --export` 校验真实便携目录 `/api/ffmpeg` 优先内置路径并精简 PATH 跑一次最小 MP4 出片 | 默认不联网；`--portable` 需真实便携目录与 Edge/Chrome |
 | `tools/sync_skill.py` | 维护技能 `skills/moworkshop-maintenance/` 与用户技能目录镜像同步（`--check` 校验） | `py -3 -B tools/sync_skill.py --check` |
@@ -194,9 +195,9 @@
 
 | 命令 | 覆盖 | 注意 |
 |---|---|---|
-| `CARGO_TARGET_DIR=<ASCII> cargo test -p moworkshop-kernel --lib` | 内核全部单测（语法/媒体/echo_log/rgpj/export/perf/timeline/rules 等，约 130 项） | 不依赖本地工程（除 `rgpj`/`export` 内少数用内置字符串的测试）；最常用 |
-| `cargo test -p moworkshop-kernel --test snippets_context` | TAE 联想上下文矩阵（7 项） | 可移植，CI 会跑 |
-| `cargo test --workspace --lib` | kernel + server + cli/desktop（空）lib 单测（server ~15 项） | 根 workspace 不包含 `src-tauri` |
+| `CARGO_TARGET_DIR=<ASCII> cargo test -p moworkshop-kernel --lib` | 内核全部单测（语法/媒体/echo_log/rgpj/export/perf/timeline/rules 及 `features/*/tests.rs`，当前 **214** 项） | 不依赖本地工程（除 `rgpj`/`export` 内少数用内置字符串的测试）；最常用 |
+| `cargo test -p moworkshop-kernel --test snippets_context` | TAE 联想上下文矩阵（当前 **7** 项） | 可移植，CI 会跑 |
+| `cargo test --workspace --lib` | kernel + server + cli/desktop（空）lib 单测（kernel 214 + server **40**） | 根 workspace 不包含 `src-tauri`；模块拆分后原测试路径保持不变（如 `perf::tests`） |
 | `cargo test --workspace` | 额外编译 `crates/kernel/tests/*.rs` 集成测试 | `boardcast_parity.rs`/`echo_rgl_parity.rs` 依赖 `E:/...` 绝对路径与 golden，非本机/该目录会失败 |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 全 workspace 警告清零 | 包含测试 target；`check.py` 已集成 |
 | `cargo test --release -p moworkshop-server --lib`（如有需要） | 服务端单测优化构建 | 通常 debug 即可 |
@@ -206,8 +207,8 @@
 
 | 工作流 | 触发 | 主要检查/产物 |
 |---|---|---|
-| `.github/workflows/ci.yml` | push `tauri2` / PR / 手动 | 构建 WASM（`build_rules.py --online`）→ `cargo build --workspace` → `test_headless.py`/`test_smart.py`/`test_relink.py` → `cargo test -p moworkshop-kernel --lib` → `cargo build --release -p moworkshop-server` → 上传 server；另一 job 跑全部 `frontend/js/*.js` 语法与 `test_scene_roundtrip.mjs`/`test_scene_flip.mjs` |
-| `.github/workflows/codex-windows.yml` | push `codex/**` / 手动 | 前端递归 `node --check`；`cargo test --locked --workspace --lib --bins` + `snippets_context`；构建 WASM；release 构建 server/cli/tauri；`test_richtext_rules_ui.py`；`node tests/frontend/test_frontend_domain.mjs`（在语义契约/图层顺序步骤前）+ `contract_review.py` + `test_echo_layer_order.py` + `test_editor_enhancements.py` + `test_editor_ux.py` + `test_editor_fixes.py` + `test_editor_round8.py` + `test_editor_round9.py`；desktop 任务下载内置 FFmpeg 后 `ci_windows.py --ffmpeg-dir src-tauri/resources --require-ffmpeg` 打包，再跑 `test_ffmpeg_bundle.py --portable portable --export` 验证内置 FFmpeg 默认出片；上传 artifact |
+| `.github/workflows/ci.yml` | push `tauri2` / PR / 手动 | 构建 WASM（`build_rules.py --online`）→ `cargo build --workspace` → `test_headless.py`/`test_smart.py`/`test_relink.py` → `cargo test -p moworkshop-kernel --lib` → `cargo build --release -p moworkshop-server` → 上传 server；另一 job 跑前端 JS 语法与 `test_scene_roundtrip.mjs`/`test_scene_flip.mjs` |
+| `.github/workflows/codex-windows.yml` | push `codex/**` / 手动 | **4 个 job**：`core`（同源重建 WASM + release server/CLI，上传 `runtime-<sha>`）；`checks`（`cargo test --locked --workspace --lib --bins`（kernel 214 / server 40）+ `snippets_context`（7）+ 递归 `node --check` 165 个 JS + clippy + 皮肤/CSS 检查 + `contract_review.py`（148）+ `test_release_paths.py` + `test_ffmpeg_bundle.py`）；`regression`（**9 组矩阵**见下）；`desktop`（MSVC 构建 Tauri 2 便携包，`ci_windows.py --ffmpeg-dir src-tauri/resources --require-ffmpeg` + `test_ffmpeg_bundle.py --portable portable --export`，上传 artifact） |
 | `.github/workflows/build-tauri.yml` | push `tauri2`（src-tauri/crates/frontend 变更）/ 手动 | 构建 WASM；`fetch_ffmpeg.py --dest src-tauri/resources` 后 `npx tauri build` MSI+NSIS（resources 携带 ffmpeg/ffprobe）+ 绿色版 exe + frontend + ffmpeg/ffprobe；`release_update.py` 发布 Release/更新清单；上传 artifacts |
 | `.github/workflows/cloud-ui-shots.yml` | push `tauri2`（frontend/tools 截图脚本）/ 手动 | 云端起服务，跑 `ui_preview.py` + 可选 `ui_snapshot.py`/`ui_scene.py`，上传 `MoWorkshop-UI-Shots-*` |
 | `.github/workflows/parity.yml` | push `tauri2`（tools/parity、crates、frontend、docs）/ 手动 / 每日定时 | 校验源码锁；生成清单/矩阵门禁；`run_cases.py`；`run_keyframes.py`；`ui_blink.py`；fuzz（push 60 / 夜间 200）并持久化台账；上传报告 |
@@ -253,14 +254,15 @@ py -3 -B tools/test_headless.py bin/moworkshop.exe
 
 ## 8. 已知测试缺口/维护提示
 
-1. **前端语法与纯领域回归已入门禁**：`tools/check.py` 的 `check_js_syntax()` 已改为递归扫描 `frontend/js/**/*.js`，并在默认步骤中运行 `tests/frontend/test_frontend_domain.mjs`（6 个纯领域用例）；`.github/workflows/codex-windows.yml` 也在语义契约/图层顺序步骤前运行 `node tests/frontend/test_frontend_domain.mjs`。新增纯领域模块时记得补该测试的用例。
+1. **前端语法与纯领域回归已入门禁**：`tools/check.py` 的 `check_js_syntax()` 递归扫描 `frontend/js/**/*.js`（当前 165 个脚本），默认步骤运行 `tests/frontend/test_frontend_domain.mjs`（当前 19 passes）；`.github/workflows/codex-windows.yml` 的 `stage` 组也运行 `node tests/frontend/test_frontend_domain.mjs` 及 `scene_roundtrip`/`scene_flip`/`coordinate_contract`/`kernel_rules`/`insert_anchor`/`native_chrome`/`bubble_font`。新增纯领域模块时记得补该测试的用例。
 2. **`tools/ui_test.py` 文档说 17 项，实际 `main.js` 自检已到 20 项**；以输出标题/结果为准。
 3. **默认服务器路径漂移**：多个浏览器测试脚本硬编码 `bin/摸工坊-*` 历史目录名；新构建后它们会跑旧 exe 或找不到文件。建议后续统一成 `MW_TEST_SERVER` 必填或 `bin/moworkshop-server.exe`。
 4. **`test_richtext_rules_ui.py` 默认输出到 `交接文档/`**：CI/本地运行建议设置 `MW_TEST_OUT` 到临时目录，避免污染交接文档。
 5. **绝对路径 parity 集成测试**：`crates/kernel/tests/{boardcast_parity,echo_rgl_parity}.rs` 与 `tools/parity` 依赖本机原版参考/私有工程；开源/新机器上应只跑 lib 单测与可移植用例（`snippets_context` 等）。
 6. **`contract_review.py` 是静态字符串/结构断言**：它只能防「前端又各自解释」的典型回退，不能替代真实浏览器回归；修改共享规则时两者都要跑。
 8. **第三十一轮前端优化回归**：`tools/test_round31.py` 覆盖容器设置舞台预览/多选批量/增量卡片/筛选收藏/拖拽/缺失素材/空态模板/系统容器独立统计/响应式/UIState/命令面板/性能无障碍；输出 `METRIC 容器列表…` 供 CI 日志追踪大列表筛选耗时与滚动保持。
-7. **重构模块清单已稳定**：两路重构已完成并集成（详见 `docs/FILE_MAP.md`「本轮新增模块最终位置（已落地）」）；后续若新增/移动文件，按 `docs/FILE_MAP.md` 维护清单并同步检查 `tools/check.py` 与工作流步骤即可。
+7. **模块化拆分已到第 44 轮**：前端 8 个 `features/<area>/` 目录、Rust 内核/服务端薄门面与 `#[path]` 子模块已落地；`tools/contract_review.py` 的 `_BUNDLES` 同时读取控制器+feature 目录，新增 feature 模块必须登记，否则静态断言会漏读。新增/移动文件按 `docs/FILE_MAP.md`、`docs/modules/*.md`、`docs/维修手册.md` 维护清单并同步检查 `tools/check.py`、`tools/cloud_branch.py`、`tools/cloud_regression.py`。
+8. **云端上传清单边界**：`tools/cloud_branch.py` 自动上传 `crates/*/src/**`、`frontend/{js,css,skins}/**`、`skills/**/*.md`、`docs/**/*.md`；**新增测试/工具/夹具仍必须显式加入 `FILES`，二进制加入 `BINARY`**。
 
 ### Spine 立绘回归
 
@@ -294,3 +296,35 @@ py -3 -B tools/test_movie.py "<当前构建>/moworkshop.exe" "<repo>/frontend"
 ```
 
 云端全量由 `.github/workflows/codex-windows.yml` 执行：4 个 job（core / checks / regression / desktop），regression 矩阵 9 组（editor, stage, cli, parity, ui, bench, audit-echo, audit-macos, audit-studio）。`stage` 组包含 `bubble_echo_parity`；`test_system_containers.py` 已上传但未列入矩阵，需要本地单独跑或后续补入。新增测试/夹具必须加入 `tools/cloud_branch.py` 的 `FILES`（二进制加入 `BINARY`），分组登记在 `tools/cloud_regression.py`。
+
+
+## 9. 第四十四轮（2026-12-24）模块化回归与云端全量
+
+本地最小验证（只改文档也跑）：
+
+```bash
+node tests/frontend/test_frontend_domain.mjs          # 19 passes
+py -3 -B tools/contract_review.py                     # 148 passed, 0 failed
+py -3 -B tools/check.py --no-clippy --no-tests        # JS 语法 165 个脚本
+```
+
+本地全量/聚焦（改前端/内核/服务端后）：
+
+```bash
+# Rust：kernel 214、snippets_context 7、server 40（CARGO_TARGET_DIR 用纯 ASCII）
+CARGO_TARGET_DIR=E:/moworkshop-build/target cargo test -p moworkshop-kernel --lib
+CARGO_TARGET_DIR=E:/moworkshop-build/target cargo test -p moworkshop-kernel --test snippets_context
+CARGO_TARGET_DIR=E:/moworkshop-build/target cargo test -p moworkshop-server --lib
+py -3 -B tools/check.py                               # clippy + workspace lib 单测 + 全部门禁
+export MW_TEST_SERVER="<当前构建>/moworkshop-server.exe"
+export MW_TEST_FRONTEND="<repo>/frontend"
+export MW_TEST_OUT="E:/mw-build/test-out"
+py -3 -B tools/test_bubble_echo_parity.py             # 上一轮新增，保留在 stage 组
+py -3 -B tools/test_stage_coordinates.py
+py -3 -B tools/test_movie.py "<当前构建>/moworkshop.exe" "<repo>/frontend"
+```
+
+- **contract_review `_BUNDLES` 规则**：`tools/contract_review.py` 的 `_BUNDLES` 把控制器/门面路径映射到对应 feature 目录；`read()` 读取原文件后会追加该目录下所有同类文件（`.js` / `.rs`）参与静态断言。第 44 轮登记的 bundle 包括 `stage.js`→`features/stage`、`echo-normal.js`→`features/echo-normal`、`timeline.js`→`features/timeline`、`dialogs.js`→`features/dialogs`、`rgl-editor.js`→`features/editor`、`avg-studio.js`→`features/avg-studio`、`perf-stage.js`→`features/perf`，以及 `export.rs`/`interactive.rs`/`timeline.rs`/`rgpj.rs`/`boardcast.rs`/`echo_log.rs`/`syntax.rs`/`snippets.rs`/`importer.rs`、`features/perf/{catalog_build,show,apply}.rs` 和 `crates/server/src/lib.rs`→`crates/server/src`。新增模块不登记就会出现「断言读不到代码」的假通过/假失败。
+- **云端 workflow（4 job / 9 组）**：`.github/workflows/codex-windows.yml` 的 `core`（构建 WASM + release server/CLI）→ `checks`（Rust 测试、递归 JS 语法、clippy、皮肤/契约/发布路径/FFmpeg 检查）→ `regression` 矩阵 9 组：`editor`（编辑器/UX/图层顺序/多轮回归/Spine/长文本/标签/GIF 等）、`stage`（`richtext_rules_ui`、`stage_coordinates`、`bubble_echo_parity`、`stage_editing`、`free_workspace`、`drag_gpu`、`scene_ui`，并执行领域回归 19 + 规则/坐标/场景/插入/桌面/气泡字体 mjs）、`cli`（headless/smart/relink/dubbing/rgpj_copy/movie）、`parity`（parity_text_prefs + verify_lock/run_cases/run_keyframes/ui_blink）、`ui`（ui_test + ui_a11y + 皮肤矩阵）、`bench`（preview_realtime 与 baseline 对比）、`audit-echo` / `audit-macos` / `audit-studio`（各皮肤明暗视觉审计）→ `desktop`（MSVC Tauri 便携包 + 内置 FFmpeg 验证）。`test_system_containers.py` 已上传但未列入矩阵，需本地单独跑或后续补入。
+- **云端上传与最新验证**：`tools/cloud_branch.py` 自动收录 `crates/*/src/**`、`frontend/{js,css,skins}/**`、`skills/docs` 的 Markdown；新增测试/夹具仍必须显式 `FILES`/`BINARY`，分组登记在 `tools/cloud_regression.py`。第三轮云端 run `51427436341`（分支 `codex/daybreak-20261223-201038-d9d9623`，提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）12/12 作业通过。
+- **拆分/登记硬规则**：新增复杂功能必须解耦到 `frontend/js/features/<area>/<topic>.js`（IIFE + `MW.Features.<Area>.createX(ctx)` 工厂，控制器只做状态/编排）或 Rust `features/<area>/*` 子模块（`#[path]` + 门面 `pub use`），保留公开入口，并同步 `index.html`/`movie.html`、`FILE_MAP`、模块文档、`docs/维修手册.md`、`contract_review.py` `_BUNDLES`、测试与云端清单；共享规则 revision 7 文件（`rules/richtext/layout/model/media/motion/formulas.rs`）未拆，不得随意移动。

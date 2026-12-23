@@ -431,8 +431,9 @@ def test_pro_library_collapse_and_grid(page):
     assert page.locator('#libBody [data-lib-sec="scene-bg"] .lib-section-body').is_visible()
     # 音频素材：音频素材 → 背景音乐 / 音效 → 双列网格卡片
     page.evaluate("()=>{MW.S.ui.libTab='audio';MW.Panels.renderLibrary();}")
-    page.wait_for_selector('#libBody [data-lib-sec="audio-root"] [data-lib-sec="audio-bgm"] .audio-grid')
-    assert page.locator('#libBody [data-lib-sec="audio-root"] [data-lib-sec="audio-sfx"]').count() == 1
+    page.wait_for_selector('#libBody [data-lib-sec="audio-bgm"] .audio-grid')
+    assert page.locator('#libBody [data-lib-sec="audio-root"]').count() == 0, '音频素材不再有重复二级标题'
+    assert page.locator('#libBody [data-lib-sec="audio-sfx"]').count() == 1
     assert page.locator('#libBody [data-lib-sec="audio-bgm"] .audio-item[data-act="bgm"]').count() >= 1
     assert page.locator('#libBody [data-lib-sec="audio-sfx"] .audio-item[data-act="sfx"]').count() >= 1
     acols = page.evaluate("()=>getComputedStyle(document.querySelector('#libBody .audio-grid')).gridTemplateColumns.split(' ').filter(Boolean).length")
@@ -441,11 +442,20 @@ def test_pro_library_collapse_and_grid(page):
     assert page.locator('#libBody [data-lib-sec="audio-sfx"] .lib-section-body').is_hidden()
     page.locator('#libBody [data-lib-toggle="audio-sfx"]').click()
     assert page.locator('#libBody [data-lib-sec="audio-sfx"] .lib-section-body').is_visible()
-    # 角色立绘：双列网格
+    # 角色总立绘：折叠长条列表 + 展开后的头像网格
     page.evaluate("()=>{MW.S.ui.libTab='cast';MW.Panels.renderLibrary();}")
     page.wait_for_selector('#libBody .cast-card[data-char]')
-    ccols = page.evaluate("()=>getComputedStyle(document.querySelector('#libBody .cast-list')).gridTemplateColumns.split(' ').filter(Boolean).length")
-    assert ccols == 2, ('角色立绘应为双列网格', ccols)
+    assert page.locator('#libBody .cast-card.cast-tree').count() >= 1, '角色立绘应为树状长条列表'
+    assert '快速插入' not in page.locator('#libBody').inner_text(), '快速插入模块应已移除'
+    assert page.locator('#libBody [data-act="insert-dialog"]').count() == 0
+    card = page.locator('#libBody .cast-card.cast-tree').first
+    assert card.locator('.cast-variants').is_hidden(), '角色差分默认折叠'
+    card.locator('.cast-toggle').click()
+    page.wait_for_timeout(160)
+    assert card.locator('.cast-variants').is_visible(), '展开后显示头像网格'
+    ccols = page.evaluate("()=>{const g=document.querySelector('#libBody .cast-tree .cast-vars');return getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length;}")
+    assert ccols >= 2, ('头像网格应多列排布', ccols)
+
     page.evaluate("()=>localStorage.removeItem('mw.libCollapsed')")
     print('PASS 专业素材库：分组折叠状态记忆 + 场景/角色/背景音乐/音效双列网格', flush=True)
 

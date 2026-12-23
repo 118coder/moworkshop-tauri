@@ -10,16 +10,16 @@
 | `crates/kernel/src/richtext.rs` | 富文本标记解析（`[b]/[i]/[u]/[x]/[fg:#hex]/[bg:#hex]/[fs:N]/[a]` 及行内事件/图标字形），输出 `TextSpan` 序列供前端渲染；`extract_inline_events`、`parse_rich_with_glyphs`、`echo_spans`、`plain_text`/`echo_plain_text`；对齐 Echo 的字符数折行/手动换行辅助 `echo_text_lines`（`^`/`#`、标点避让、`line_limit=0` 安全）与 `echo_rich_lines`（样式跨行、图标占 1 单元、`[p]/[n]/[r]/[#]`） |
 | `crates/kernel/src/motion.rs` | 演出效果解析与逐帧计算：`AlphaMode`（replace/delay/cross/black）、`MotionMode`（static/pass/leap/circular/shake*）、方向、缩放、cut、缓动序列（`ramp`）、`alpha_sequence`/`position_sequence`/`build_frames`、PosGrid/Bezier/位置解析（`resolve_pos_grid`/`resolve_value_pos`/`resolve_media_pos`/`evaluate_bezier_curve`）、`parse_method_name`；Echo 同名交叉溶解助手 `cross_check`/`cross_mark`/`cross_alpha`/`cross_motion`（`->` 前半旧→新、`<-` 后半新←旧） |
 | `crates/kernel/src/formulas.rs` | 7 种缓动曲线（`linear`/`quadratic`/`quadraticR`/`sigmoid`/`right`/`left`/`sincurve`）及 `sequence`，值域保证 `[0,1]`，`dur=0` 不 panic |
-| `crates/kernel/src/interactive.rs` | 互动式对话演出状态机（移植 RMVA YAWMP v5.1.0）：镜像翻转、Turn/Host 模式、角色交替进场/退场、未发言方 dim/opacity/blur/exit 弱化、台词内 `\S[差分]`/`[switch:...]` 中途切换；`InteractiveState` 同步场景精灵 |
-| `crates/kernel/src/perf.rs` | 演出效果唯一目录与解析/生成/排期（54 行门面）：`EffectDef`/`ParamDef`/`GroupDef`、`catalog_json`、`parse_body`/`parse_any`/`parse_line`/`render_line`、`class`、`parse_at`、`parse_perf_mark`、`apply`/`apply_fx`/`apply_camera`、`composition`（`<compose>` 模板）、`builtin_commands` 等；实现拆到 `features/perf/{catalog,catalog_build,parse,mark,render,apply,apply_fx,apply_camera,tests}.rs`，公共路径与测试路径不变 |
+| `crates/kernel/src/interactive.rs` | 互动式对话演出门面（2317→88 行）：保留 `PortraitManager`/`SlotOccupant` 状态与 `pub use`；实现拆到 `features/interactive/{config,directive,seats,turn,state,switch,tests}.rs`，覆盖镜像翻转、Turn/Host、交替进场/退场、弱化与台词内 `\S[...]`/`[switch:...]` 中途切换 |
+| `crates/kernel/src/perf.rs` | 演出效果唯一目录与解析/生成/排期门面（58 行）：`EffectDef`/`ParamDef`/`GroupDef`、`catalog_json`、`parse_body`/`parse_any`/`parse_line`/`render_line`、`class`、`parse_at`、`parse_perf_mark`、`apply`/`apply_fx`/`apply_camera`、`composition`（`<compose>` 模板）、`builtin_commands` 等；实现拆到 `features/perf/{catalog,catalog_build,builtin_items,parse,mark,render,show,apply,apply_fx,apply_camera,tests}.rs`，公共路径与测试路径不变 |
 | `crates/kernel/src/rules.rs`（合作边界） | `textStyle`（描边宽度/偏移/字体）、`richText`（带图标字形解析）、模板 `decode`/`encode`/`pose`/`flipState`/`frame`/`retime*`、坐标操作 `fit`/`fromClient`/`localPoint`/`fixedBubble`/`textOrigin` |
 
 ## 入口文件
 
 - 几何：`crates/kernel/src/layout.rs`（`bubble_geom`、`sprite_geom`、`chat_window_geom`、`resolve_pos` 等）。
 - 富文本：`crates/kernel/src/richtext.rs`；共享输出 `rules.rs::dispatch("richText")`。
-- 运动/互动：`crates/kernel/src/motion.rs`、`interactive.rs`、`formulas.rs`。
-- 演出目录/行生成：`crates/kernel/src/perf.rs`（门面）+ `crates/kernel/src/features/perf/*`；服务端 `/api/perf/*` 直接封装：`crates/server/src/lib.rs` 的 `/api/perf/catalog`、`/api/perf/render`、`/api/perf/parse`。
+- 运动/互动：`crates/kernel/src/motion.rs`、`formulas.rs`、`interactive.rs`（门面）+ `crates/kernel/src/features/interactive/*`（`config/directive/seats/turn/state/switch/tests`）。
+- 演出目录/行生成：`crates/kernel/src/perf.rs`（门面）+ `crates/kernel/src/features/perf/*`；`catalog_build.rs` 下按类别再分 `catalog_build/{acts,audios,cameras,curtains,flashes,flows,layers,lenses,moods,particles,texts,transitions,videos}.rs`，`show.rs` 下分 `show/{syntax,spec,expand,render}.rs`，`apply.rs` 下分 `apply/{context,state,paths}.rs`；服务端演出接口在 `crates/server/src/infra/http/routes_perf.rs`（`perf_support.rs` 提供目录合并/预设/ffprobe 辅助）。
 - 前端消费：`frontend/js/stage.js`（绘制/动画/命中）、`frontend/js/echo-order.js`（层序）、`frontend/js/frame-layout.js`（坐标/自动站位/交互矩阵）、`frontend/js/scene-engine.js`（模板/关键帧/翻转）、`frontend/js/perf-stage.js`、`composer.js`、`optics.js`、`cine.js`、`film-color.js`。
 
 ## 依赖
@@ -74,10 +74,10 @@ py -3 -B tools/test_stage_coordinates.py       # 预览边界/气泡坐标（需
 
 ## 扩展点
 
-- **新增效果/演出指令**：在 `features/perf/catalog_build.rs` 的 `build()` 定义 `EffectDef`/参数，补 `features/perf/render.rs`/`parse.rs`/`apply*.rs` 分支；`features/perf/tests.rs`（测试路径仍为 `perf::tests`）、`tools/parity`、`docs/API.md` 同步；前端 `perf-stage.js` 只通过目录渲染，通常无需改逻辑。
+- **新增效果/演出指令**：在 `features/perf/catalog_build.rs` 的 `build()` 及 `catalog_build/<类别>.rs` 定义 `EffectDef`/参数，补 `features/perf/{parse,render,mark}.rs`、`features/perf/show/*`（统一动作语法）与 `features/perf/{apply,apply_fx,apply_camera}.rs` 分支；`features/perf/tests.rs`（测试路径仍为 `perf::tests`）、`tools/parity`、`docs/API.md` 同步；前端 `perf-stage.js` 及 `features/perf/*` 只通过目录渲染，通常无需改逻辑。新增文件必须由对应门面 `#[path]` 挂载。
 - **新增缓动/运动模式**：`formulas.rs`（同步 `tests`）、`motion.rs`（`parse_method_name`/序列/`parse_subscript`）；如涉及共享模板求值，同时在 `rules.rs` 的缓动表/`ease_named` 增加并重建 WASM。
 - **新增富文本标签/行内事件**：`richtext.rs` + `core.js` + `stage.js` + `rules.rs`（`richText` 输出字段），补 `test_kernel_rules.mjs` 与浏览器回归。
-- **新增互动演出能力**：`interactive.rs` 状态机 + `timeline.rs` 调用点 + `frame-layout.js`/`stage.js` 渲染；保留 YAWMP 语义注释与契约断言。
+- **新增互动演出能力**：按职责改 `features/interactive/{config,directive,seats,turn,state,switch}.rs`（`interactive.rs` 仅保留门面/状态结构与 `pub use`）+ `features/timeline/*` 调用点 + `frame-layout.js`/`frontend/js/features/stage/*` 渲染；保留 YAWMP 语义注释与契约断言。
 - **坐标/气泡几何调整**：优先修改 `rules.rs` 的坐标操作或 `layout.rs` 常量，并在 `frame-layout.js` 通过 `MW.Coordinates` 消费；同步 `tools/test_coordinate_contract.mjs` 与 `test_stage_coordinates.py`。
 - **领域层扩展**：`crates/kernel/src/domain/` 已落地（当前为 `layers.rs`）；布局/富文本/运动属于纯领域，后续可继续迁入 `domain/` 并由现文件重导出；改动后仍需重建 WASM 并跑契约测试。
 
@@ -87,3 +87,9 @@ py -3 -B tools/test_stage_coordinates.py       # 预览边界/气泡坐标（需
 - `frontend/js/domain/echo-text.js` 与 `layout.rs`/`richtext.rs` 的 `echo_text_lines`/`echo_rich_lines` 语义保持一致：普通 Text 字符数折行 + `，。？！、` 避头 + `<([《（【“` 避尾；RichText 仅字符数（图标 1 格）；`#` 或 `^` 触发手动换行；`line_limit=0` 安全。
 - 字体基线不在 Rust 计算（Rust 仍只输出逻辑坐标/几何）；浏览器端 `MW.FontMetrics` 解析字体文件后以 FreeType ascender 还原 Echo 基线，`layout.rs` 的几何常量不变（`echo_empty_bubble_and_background_semantics_match_source` 等 214 个内核测试保持通过）。
 - 重建共享 WASM 后 `node tools/test_kernel_rules.mjs` 通过；`contract_review.py` 新增第 148 项锁死上述前端/模型/测试/云端登记关系。
+
+## 第四十四轮（2026-12-24）· 互动与演出目录门面拆分
+
+- `interactive.rs` 2317→88 行：`PortraitManager`/`SlotOccupant` 留在门面，`config`（模式/座位几何）、`directive`（`<set:*>`/`<interactive:*>`）、`seats`（占座/进出场/精灵收集）、`turn`（交替/Host 编排）、`state`（场景同步/回位）、`switch`（台词内切换）分别拆到 `features/interactive/`；`interactive::tests` 路径保持。
+- `perf.rs` 仍为 58 行门面；`catalog_build.rs` 2286→343 行（13 个类别子模块）、`show.rs` 609→41 行（`show/{syntax,spec,expand,render}.rs`）、`apply.rs` 577→379 行（`apply/{context,state,paths}.rs`），`apply_fx`/`apply_camera` 保留。`catalog_build/build()` 仍按固定顺序汇总目录，新增效果必须加到对应类别文件而不是把大表塞回门面。
+- 回归基线：内核 214 项、server 40 项、snippets 7 项、`contract_review.py` 148 项、WASM 规则/模板/翻转/坐标测试通过；云端 run 51427436341（提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）12/12 通过。完整模块表见 [refactor-module-map.md](refactor-module-map.md)。

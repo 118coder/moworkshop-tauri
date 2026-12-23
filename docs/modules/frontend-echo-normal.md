@@ -17,10 +17,16 @@
 
 | 文件 | 角色 |
 |---|---|
-| `frontend/js/echo-normal.js` | 普通模式控制器/入口（约 3.6k 行；挂载 DOM、状态 `S`、事件、媒体/角色/剧本页、画布/属性/IPW、导入/重定位/属性对话框；暴露 `window.MWEcho` 与 `MWEcho.debug`）。已把媒体/角色/IPW 操作委托到 `features/echo-normal/` 模块 |
+| `frontend/js/echo-normal.js` | 普通模式控制器/入口（第四十四轮后约 2.8k 行；挂载 DOM、状态 `S`、事件、页签切换、画布/属性/IPW 主流程与 `window.MWEcho`/`MWEcho.debug`）。媒体/角色/属性/视频/剧集/对话框等具体逻辑委托 `features/echo-normal/*` 工厂 |
 | `frontend/js/features/echo-normal/media-ops.js` | 已落地：媒体表命名/创建/CRUD/排序纯操作（`MW.Features.EchoNormal.createMediaOps(ctx)`），由控制器注入 `MW/S/TYPE_META/codec/回调` |
 | `frontend/js/features/echo-normal/char-ops.js` | 已落地：角色表 TSV 行查找/编辑/增删（`createCharOps(ctx)`），状态与 `charsRows` 注入 |
 | `frontend/js/features/echo-normal/ipw-geometry.js` | 已落地：IPW 交互点几何/命中/补丁数学（`createIPW(ctx)`），无 DOM 变更 |
+| `frontend/js/features/echo-normal/props-form.js` | 第四十四轮新增：属性面板表单控件（行/下拉/路径/颜色/数值/位置）、文字混合选项编辑器、差分属性面板与内联值编辑（`createPropsForm(ctx)`） |
+| `frontend/js/features/echo-normal/char-page.js` | 第四十四轮新增：角色页模型与差分卡片——角色分组/行查找、立绘与 Animation 解析、差分多选/复制/粘贴/删除/排序/右键菜单、角色/差分更名与音源选择弹窗（`createCharPage(ctx)`） |
+| `frontend/js/features/echo-normal/media-tools.js` | 第四十四轮新增：媒体库批量新增、外部文件拖放导入、元素复制/粘贴、媒体更名广播、属性复制/粘贴与属性对话框 DOM 绑定（`createMediaTools(ctx)`） |
+| `frontend/js/features/echo-normal/video-page.js` | 第四十四轮新增：视频媒体页——视频库列表/搜索/卡片、预览画布、播放参数与超级键面板、取色/应用、更名/删除、底部按钮与键盘处理（`createVideoPage(ctx)`） |
+| `frontend/js/features/echo-normal/episodes.js` | 第四十四轮新增：剧本文件（剧集）页——激活剧本页签、新建剧集草稿、剧集右键菜单、排序/删除与切集打开（`createEpisodes(ctx)`） |
+| `frontend/js/features/echo-normal/dialogs-io.js` | 第四十四轮新增：普通模式弹窗与 IO——工程设置、媒体/剧本导出菜单、原生文件/路径选择、素材缺失检测与重定位对话框（`createDialogsIO(ctx)`） |
 | `frontend/js/domain/media-codec.js` | 纯领域：回声媒体定义文本解析/序列化（`MW.MediaCodec = {MEDIA_DEFAULTS, splitTop, parseVal, mediaArgs, splitArgs, parseMediaText, groupMedia, ser, argRange, patchMediaText}`） |
 | `frontend/js/domain/canvas-fit.js` | 纯领域：媒体预览适配画布（contain/居中、旧 height/anchor 模式；`MW.CanvasFit`） |
 | `frontend/js/rgl-editor.js` | 普通模式剧本页源码编辑器与 TAE 联想/右键菜单/诊断/行内预览（`MW.RGLEditor`） |
@@ -58,13 +64,9 @@
 
 ```bash
 # check.py 已递归扫描 frontend/js 并运行纯领域回归；以下为可独立运行的命令
-node tests/frontend/test_frontend_domain.mjs   # 6 个纯领域用例：MediaCodec/CanvasFit/Shared/StageDomain
+node tests/frontend/test_frontend_domain.mjs   # 19 个纯领域用例：Shared/MediaCodec/CanvasFit/StageDomain/FontMetrics/EchoText 等
 node --check frontend/js/echo-normal.js
-node --check frontend/js/domain/media-codec.js
-node --check frontend/js/domain/canvas-fit.js
-node --check frontend/js/features/echo-normal/media-ops.js
-node --check frontend/js/features/echo-normal/char-ops.js
-node --check frontend/js/features/echo-normal/ipw-geometry.js
+for f in frontend/js/features/echo-normal/*.js; do node --check "$f"; done
 
 node tools/test_bubble_font.mjs          # 常驻气泡位置/媒体预览字体（源码级断言）
 node tools/test_insert_anchor.mjs        # 剧本插入锚点
@@ -95,7 +97,7 @@ node tools/test_command_zh.mjs 8787
 ## 扩展点
 
 - **新增媒体类型/参数**：内核 `media.rs`/`media.rs` 默认值与 `RE_mediadef` 白名单 → `frontend/js/domain/media-codec.js` 的 `MEDIA_DEFAULTS`/`TYPE_META`/`EDITORS`/`VARIANTS`/`NEW_BUTTONS` → 属性编辑器分支/HTML → `echo-normal.css`；补 `tools/parity` 用例与无头测试。
-- **新增普通模式子功能**：优先在 `frontend/js/features/echo-normal/` 新建 `createXxx(ctx)` 模块，保持纯/低耦合，由 `echo-normal.js` 注入状态与回调；在 `index.html` 中 **`echo-normal.js` 之前** 引入，并更新 `docs/FILE_MAP.md`。
+- **新增普通模式子功能**：优先在 `frontend/js/features/echo-normal/` 新建 `createXxx(ctx)` 模块，保持低耦合，由 `echo-normal.js` 注入状态与回调；在 `index.html` 中 **`echo-normal.js` 之前** 引入，并同步更新 [refactor-module-map.md](refactor-module-map.md)、`docs/FILE_MAP.md` 与维护手册，否则不允许合入。现有模块的修改入口：属性表单改 `props-form.js`、角色页/差分改 `char-page.js`、媒体导入/更名/属性改 `media-tools.js`、视频页改 `video-page.js`、剧集页改 `episodes.js`、设置/导出/重定位弹窗改 `dialogs-io.js`。
 - **新增媒体页签/变体条**：调整 `EDITORS`/`VARIANTS`、`centerHTML`/`mediaBody`/`rightHTML`、`mediaArgs/ser/patchMediaText`；同步 CSS 分层文件（structure 与 components/tokens 分开）。
 - **新增角色属性/批改列**：更新 `char-ops.js`/`echo-normal.js` 的 `setCharCell`/`charField`、`diff-batch.js`、`crates/server/src/characters.rs` 的可编辑列与校验、内核角色表解析。
 - **新增对话框**：通过 `MW.native` / `MW.Dialogs` 统一入口，保持焦点陷阱/键盘关闭/练习守卫；避免直接 `alert/confirm/prompt`（Tauri 下体验差）。
@@ -109,3 +111,10 @@ node tools/test_command_zh.mjs 8787
 - **IPW 几何**：`frontend/js/features/echo-normal/ipw-geometry.js` 对 `geom.w/h>0` 的原生气泡直接用几何的缩放后尺寸作为原生尺寸，不再二次按图片/scale 估算；DynamicBubble 省略重复蓝色 `b0` 锚点，仅保留洋红 `m0`。
 - **CSS**：`frontend/css/core/layout/echo-normal.css` 新增 `.cv-unclipped`、`.cv-bubble-empty` 与 `.cv-bubble-preview > canvas.cv-dyn-bg` 绝对定位规则。
 - **测试**：`tools/test_bubble_echo_parity.py` 的媒体预览/贴图裁剪/DynamicBubble 预览断言；`tools/test_echo_scale_and_ipw.py`、`tools/test_echo_layer_order.py` 仍通过。
+
+## 第四十四轮（2026-12-24）· 普通模式控制器拆分
+
+- `frontend/js/echo-normal.js` 从 5476 行降到 2824 行；新增 `props-form.js`、`char-page.js`、`media-tools.js`、`video-page.js`、`episodes.js`、`dialogs-io.js` 6 个 feature 模块，既有 `media-ops.js`、`char-ops.js`、`ipw-geometry.js` 保留。所有模块仍是 IIFE 工厂，控制器注入 `MW/S/esc/render/commit` 等依赖，不直接互相引用。
+- 加载顺序：域模块 `media-codec.js` → `echo-labels.js` → `canvas-fit.js` → `ipw-geometry.js` → `media-ops.js` → `char-ops.js`（中间有 `spine-studio.js`）→ `props-form.js` → `char-page.js` → `media-tools.js` → `video-page.js` → `episodes.js` → `dialogs-io.js` → `echo-normal.js`；全部必须在控制器之前。
+- 修改入口与对应测试见 [refactor-module-map.md](refactor-module-map.md)「echo-normal.js → features/echo-normal/」表。`tools/contract_review.py` 的 `_BUNDLES` 已把 `echo-normal.js` 与该目录合并读取。
+- 回归基线：JS 165 个脚本语法通过；`node tests/frontend/test_frontend_domain.mjs` 19 passes；`tools/contract_review.py` 148 项；本机与云端 `ui_test.py`、`test_echo_layer_order.py`、`test_echo_scale_and_ipw.py`、`test_bubble_echo_parity.py`、`test_free_workspace.py` 等通过；云端 run 51427436341（提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）12/12 通过。

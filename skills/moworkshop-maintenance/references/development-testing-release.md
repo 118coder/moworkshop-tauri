@@ -1,6 +1,6 @@
 # 开发、测试与发布（本地 / 云端 / 成品核验）
 
-> 来源：`docs/testing.md`、`docs/云端流程.md`、`.github/workflows/*.yml`、`tools/check.py`、`tools/cloud*.py`、`tools/ci_windows.py`、`tools/release_update.py` 与 2026-12-16/17/18 交接。命令按当前工作树核对；测试数量为 2026-12-24 第四十三轮基线（契约 148、前端纯领域 19、kernel 214、check.py 递归 97 个 JS），会随开发变化，**以实际运行结果为准**。
+> 来源：`docs/testing.md`、`docs/云端流程.md`、`.github/workflows/*.yml`、`tools/check.py`、`tools/cloud*.py`、`tools/ci_windows.py`、`tools/release_update.py` 与 2026-12-16/17/18/24 交接。命令按当前工作树核对；测试数量为 **2026-12-24 第四十四轮基线**（契约 148、前端纯领域 19、JS 语法 165、kernel 214、server 40、snippets_context 7），会随开发变化，**以实际运行结果为准**。
 
 ## 1. 环境与 Windows 本机坑（先读，能省一半时间）
 
@@ -37,7 +37,8 @@
 | 改动面 | 最小验证（快） | 完整/浏览器验证 |
 |---|---|---|
 | 只改文档/注释 | `py -3 -B tools/check.py --no-clippy --no-tests`（仍跑皮肤/契约/规则/纯领域/JS 语法） | 同上；涉及皮肤时加 `ui_audit`/截图 |
-| 前端 JS（含 `shared/domain/infra/features`） | `node --check <file>`；`py -3 -B tools/check.py --no-clippy --no-tests`（递归 60 脚本 + 6 纯领域） | 相关 `.mjs` 源码断言 + `tests/frontend/test_frontend_domain.mjs` + `ui_test.py --base ...` + 对应浏览器脚本 |
+| 前端 JS（含 `shared/domain/infra/features`） | `node --check <file>`；`py -3 -B tools/check.py --no-clippy --no-tests`（递归 **165** 脚本 + **19** 纯领域） | 相关 `.mjs` 源码断言 + `tests/frontend/test_frontend_domain.mjs` + `contract_review.py`（148）+ `ui_test.py --base ...` + 对应浏览器脚本 |
+| 拆分/新增前端 feature 或 Rust 门面模块 | `node --check` 新文件；`py -3 -B tools/contract_review.py`（`_BUNDLES` 覆盖）；`cargo clippy --workspace --all-targets -- -D warnings`（Rust） | `check.py` 全门禁 + 对应浏览器回归；同步 `docs/FILE_MAP.md`、`docs/modules/refactor-module-map.md`、`docs/维修手册.md`（若存在）、`index.html`/`movie.html`；新测试/夹具进 `cloud_branch.py` FILES/BINARY 与 `cloud_regression.py` |
 | CSS/皮肤 | `skin_registry.py --check`；`skin_lint.py --strict --warn-as-error` | `py -3 -B tools/check.py`；`ui_audit.py --live`（6 组皮肤×明暗）；`ui_a11y.py`；`ui_preview.py` |
 | Rust 内核纯逻辑 | `CARGO_TARGET_DIR=<ASCII> cargo test -p moworkshop-kernel --lib` | `cargo clippy --workspace --all-targets -- -D warnings` + `cargo test --workspace --lib` + 契约/浏览器回归 |
 | 共享规则（`rules.rs`/`richtext.rs`/`layout.rs`/`model.rs`，及影响其语义的 `domain/layers.rs`） | `py -3 -B tools/build_rules.py` → `node tools/test_kernel_rules.mjs`、`test_coordinate_contract.mjs`、`test_scene_flip.mjs`、`test_scene_roundtrip.mjs` | + `contract_review.py`、`test_richtext_rules_ui.py`、`test_echo_layer_order.py`、`ui_test.py`、必要时重建 server/云构建 |
@@ -56,16 +57,16 @@
 2. 顺序运行：
    - `py -3 -B tools/ui_skin/skin_registry.py --check`
    - `py -3 -B tools/ui_skin/skin_lint.py --strict --warn-as-error`
-   - `py -3 -B tools/contract_review.py`（当前 **50 passed / 0 failed**）
+   - `py -3 -B tools/contract_review.py`（当前 **148 passed / 0 failed**；`_BUNDLES` 把控制器/门面与 `features/` 合并读取）
    - `py -3 -B tools/test_release_paths.py`（发布目录定位/环境变量优先级）
    - `node tools/test_scene_roundtrip.mjs`
    - `node tools/test_scene_flip.mjs`
    - `node tools/test_coordinate_contract.mjs`
    - `node tools/test_kernel_rules.mjs`
    - `node tests/frontend/test_frontend_domain.mjs`（**19 passes**）
-   - 递归 `node --check frontend/js/**/*.js`（当前 **60** 个脚本，含子目录）
+   - 递归 `node --check frontend/js/**/*.js`（当前 **165** 个脚本，含 `features/` 子目录）
    - `cargo clippy --workspace --all-targets -- -D warnings`
-   - `cargo test --workspace --lib -- --test-threads=4`
+   - `cargo test --workspace --lib -- --test-threads=4`（第44轮基线：kernel **214** + server **40**；另有 `-p moworkshop-kernel --test snippets_context` **7**）
 3. 参数：
    - `--no-clippy` / `--no-tests`：跳过对应 Rust 步骤；
    - `--build-server [--release]`：`cargo build -p moworkshop-server` 并复制到 `bin/moworkshop-server.exe`；
@@ -205,15 +206,11 @@ py -3 -B tools/build_rules.py --online --target-dir "<ci-temp>"   # 仅云端 CI
 ### 6.2 工作流执行（`.github/workflows/codex-windows.yml`）
 
 - 触发：push 到 `codex/**` 或 `workflow_dispatch`；`windows-latest`，timeout 60 分钟，`CARGO_INCREMENTAL=0`，`PYTHONUTF8=1`。
-- 步骤（当前）：
-  1. `node --check` 递归全部前端 `.js`；
-  2. `cargo test --locked --workspace --lib --bins` + `snippets_context`（注：`boardcast_parity.rs`/`echo_rgl_parity.rs` 依赖私有机路径，CI 不跑）；
-  3. `python -B tools/build_rules.py --online --target-dir "${{ runner.temp }}/mw-rules-target"`（先 `rustup target add wasm32-unknown-unknown`）；
-  4. `cargo build --locked --release -p moworkshop-server -p moworkshop-cli` + `cargo build --locked --release --manifest-path src-tauri/Cargo.toml`；
-  5. 安装 Playwright 1.61.0 → `python -B tools/test_richtext_rules_ui.py`（`MW_TEST_SERVER=target/release/moworkshop-server.exe`）；
-  6. `node tests/frontend/test_frontend_domain.mjs` → `test_release_paths.py` → `contract_review.py` → `test_echo_layer_order.py` → `test_editor_enhancements.py` → `test_editor_ux.py` → `test_editor_fixes.py` → `test_editor_round8.py` → `test_editor_round9.py`（带 `MW_TEST_SERVER`/`MW_TEST_FRONTEND`）；
-  7. `python -B tools/ci_windows.py`（隔离服务健康/中文指令/剧本往返 + 单窗 `--self-check` + 建 `portable/`）；
-  8. 上传 artifact `MoWorkshop-Windows-<github.sha>`（`portable/`，保留 10 天）。
+- 步骤（当前 4 个 job：`core` / `checks` / `regression`(9 组矩阵) / `desktop`）：
+  1. `core`：`python -B tools/build_rules.py --online --target-dir target`（先 `rustup target add wasm32-unknown-unknown`）→ `cargo build --locked --release -p moworkshop-server -p moworkshop-cli` → 上传 `runtime-<sha>`（server/exe/wasm）；
+  2. `checks`：`cargo test --locked --workspace --lib --bins` + `snippets_context` + PowerShell 递归 `node --check` 全部前端 `.js`；`cargo clippy --locked --workspace --all-targets -- -D warnings`、`skin_registry.py --check`、`skin_lint.py --strict --warn-as-error`、`contract_review.py`、`test_release_paths.py`、`test_ffmpeg_bundle.py`（注：`boardcast_parity.rs`/`echo_rgl_parity.rs` 依赖私有机路径，CI 不跑）；
+  3. `regression`：9 组矩阵 `editor, stage, cli, ui, parity, bench, audit-echo, audit-macos, audit-studio` 调 `tools/cloud_regression.py`（`stage` 含 `bubble_echo_parity`；`editor` 含 `editor_round11..17` 等），并额外跑 `node tests/frontend/test_frontend_domain.mjs` 与 `tools/test_*.mjs`；每项写 `qa-report/<group>.json` 并上传 artifact；
+  4. `desktop`：下载内置 FFmpeg → `cargo build --locked --release --manifest-path src-tauri/Cargo.toml` → `ci_windows.py --ffmpeg-dir src-tauri/resources --require-ffmpeg` → `test_ffmpeg_bundle.py --portable portable --export` → 上传 `MoWorkshop-Windows-<github.sha>`（保留 10 天）。
 - 观察/下载：
   - Actions 页面或 `gh run watch <run_id>`；
   - `gh run download <run_id> -n "MoWorkshop-Windows-<sha>" -D <临时目录>`，或 `py -3 -B tools/cloud.py download <run_id> "<输出目录>" --name MoWorkshop-Windows`（脚本处理 302 且不向对象存储转发 Authorization）；
@@ -260,7 +257,8 @@ py -3 -B tools/build_rules.py --online --target-dir "<ci-temp>"   # 仅云端 CI
 - [ ] `git status --short --branch` 已读；没有误 reset/clean/overwrite 既有改动；没有把 `交接文档/`、`projects/`、`内部测试/`、参考目录、`.ui-*`、`.build-tmp` 加入提交/上传。
 - [ ] 新增/移动文件已登记 `docs/FILE_MAP.md`；架构/模块/API 文档同步；`frontend/index.html`（及 `movie.html` 如需）脚本顺序正确。
 - [ ] 共享 Rust 改动已重建 `frontend/assets/moworkshop-rules.wasm` 并通过 `test_kernel_rules.mjs`；服务端/成品同源更新。
-- [ ] `py -3 -B tools/check.py` 全绿（含 clippy、workspace lib、50 契约、发布目录回归、6 纯领域、60 JS 语法、皮肤/CSS）；按改动面追加浏览器/无头/出片/parity 测试。
+- [ ] `py -3 -B tools/check.py` 全绿（含 clippy、workspace lib、148 契约、发布目录回归、19 纯领域、165 JS 语法、皮肤/CSS）；按改动面追加浏览器/无头/出片/parity 测试。
+- [ ] 若新增/拆分模块：`docs/FILE_MAP.md`、`docs/modules/*.md`、`docs/modules/refactor-module-map.md`、`docs/维修手册.md`（若存在）已同步；`frontend/index.html`/`movie.html` 脚本顺序；`contract_review.py` `_BUNDLES`；新测试/夹具进 `cloud_branch.py` `FILES`/`BINARY` 与 `cloud_regression.py` 组。
 - [ ] 若改文案/样式：`skin_lint --strict --warn-as-error`、`ui_audit`、`ui_a11y`、`ui_test` 通过；没有引入浏览器原生 alert/confirm/prompt（走 `MW.native`）。
 - [ ] 若上传云端：`cloud_branch.py --list` 清单不含私人数据、含新增必需文件；按「本机有、远端无」对账一遍，确认技能包和文档没有整批漏掉；GitHub 凭据可用；只创建独立分支；等待 run 全绿；下载后比对前端（仅 wasm 可差）+ `build-manifest.json` + 成品回归 + 单窗自检。
 - [ ] 若发布 Release：版本三处同步；`build-tauri.yml` 成功；Release 资产含 portable zip/NSIS/MSI/`update-manifest.json`；哈希核对；记录交接文档与证据路径。
@@ -273,3 +271,11 @@ py -3 -B tools/build_rules.py --online --target-dir "<ci-temp>"   # 仅云端 CI
 - **上传清单**：`tools/cloud_branch.py` 自动带 `crates/*/src/**`、`frontend/{js,css,skins}/**`、`skills/**/*.md`、`docs/**/*.md`（含子目录）、内置演示图等；新增的测试/工具/夹具（如 `tools/test_bubble_echo_parity.py`、`tools/fixtures/ascent-test.ttf`）必须显式加入 `FILES`，二进制加入 `BINARY`。`--publish` 新分支 `codex/**` 自动触发 workflow；不 force-push、不改 `tauri2`。
 - **构建与产物**：workflow 会先 `build_rules.py --online` 同源重建 WASM 再 `cargo build --locked --release -p moworkshop-server -p moworkshop-cli`；回归用同一 SHA 的 runtime artifact。下载 `MoWorkshop-Windows-<sha>.zip` 到 `云端交付/`，校验 ZIP CRC、文件数、顶层 exe/frontend（当前 workflow 不生成 `build-manifest.json`）；CRLF 归一后逐文件对比工作树，唯一允许差异为云端重编的 `frontend/assets/moworkshop-rules.wasm`。
 - **本地构建注意**：GNU 工具链需 `export PATH="/c/mingw64/mingw64/bin:$HOME/.cargo/bin:$PATH"`；`CARGO_TARGET_DIR` 用 ASCII 路径（如 `E:/moworkshop-build/target`）；临时拷贝 exe 前先停掉占用它的临时服务。
+
+## 2026-12-24 第四十四轮补充：前端/内核模块化重构基线
+
+- **当前计数（2026-12-24）**：JS 语法 **165** 脚本；`contract_review.py` **148**；`tests/frontend/test_frontend_domain.mjs` **19 passes**；kernel **214**；`snippets_context` **7**；server **40**；CSS 58。云端基线：run `51427436341`、分支 `codex/daybreak-20261223-201038-d9d9623`、提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`，**12/12 作业通过**（core / checks / desktop + 9 个 regression 组）。
+- **`contract_review.py` 的 `_BUNDLES`（拆分合并读取）**：`read(path)` 会在读取控制器/门面时把对应 `features/<area>/` 下全部 `.js`/`.rs` 追加到文本末尾（带 `/* ==== refactored module: ... ==== */` 注释），因此静态断言仍能找到移进子模块的字符串。当前映射：`frontend/js/{stage,echo-normal,timeline,dialogs,rgl-editor,avg-studio,perf-stage}.js` → 各自 `frontend/js/features/<area>`；`crates/kernel/src/{export,interactive,timeline,rgpj,boardcast,echo_log,syntax,snippets,importer}.rs` → `crates/kernel/src/features/<area>`；`crates/kernel/src/features/perf/{catalog_build,show,apply}.rs` → 同名子目录；`crates/server/src/lib.rs` → `crates/server/src`（整个 server 源码递归合并）。新增/改名控制器或门面时必须同步 `_BUNDLES`，否则契约报找不到字符串；删除/改写字符串前先看它是否被断言引用。
+- **新测试/夹具登记**：当前 `cloud_branch.py` 的 `FILES` 已含第43轮 `tools/test_bubble_echo_parity.py`、`tools/fixtures/ascent-test.ttf`（`BINARY` 同步）；`cloud_regression.py` 9 组为 `editor/stage/cli/parity/ui/bench/audit-echo/audit-macos/audit-studio`，`stage` 组含 `bubble_echo_parity`。第44轮为纯结构拆分，未新增独立测试文件，但拆分后新增/迁移的测试/工具/夹具必须显式进 `FILES`/`BINARY` 与测试组；`codex-windows.yml` 的 `checks` job 会跑 clippy、契约、`test_release_paths.py`、`test_ffmpeg_bundle.py`，`regression` job 跑 9 组矩阵并额外跑 `tests/frontend/test_frontend_domain.mjs` 与 `tools/test_*.mjs`。
+- **拆分后的最小验证**：`py -3 -B tools/check.py --no-clippy --no-tests`（皮肤+148 契约+165 JS 语法+19 纯领域）；`cargo clippy --workspace --all-targets -- -D warnings` + `cargo test --workspace --lib -- --test-threads=4`（kernel 214 / server 40）+ `cargo test -p moworkshop-kernel --test snippets_context`（7）；对应浏览器回归（`test_editor_fixes.py`、`test_echo_layer_order.py`、`test_stage_coordinates.py`、`test_workspace_views.py`、`test_scene_ui.py`、`test_movie.py` 等）。改 `rules/richtext/layout/model/media/motion/formulas.rs` 才需要重建 WASM。
+- **成品复验**：用 run 对应 artifact（`MoWorkshop-Windows-<sha>.zip`）解包；前端逐文件比对，唯一允许差异仍是云端同源重编的 `moworkshop-rules.wasm`；当前 workflow 仍不生成 `build-manifest.json`。

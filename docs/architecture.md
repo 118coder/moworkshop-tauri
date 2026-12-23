@@ -40,10 +40,10 @@
 
 | 层 | 目录 / 文件 | 职责 | 依赖规则 |
 |---|---|---|---|
-| 入口 / 控制器 | `crates/server/src/main.rs`、`crates/server/src/lib.rs`（启动/分发）、`crates/server/src/infra/http/{get,routes_core,routes_perf,routes_workshop}.rs`、`crates/cli/src/main.rs`、`crates/desktop/src/main.rs`、`src-tauri/src/main.rs` | 解析启动参数、绑定端口/窗口、HTTP 路由（按 GET/核心/演出/工坊分组）、请求 JSON 校验、调用内核或适配器、组织响应 | 可依赖全部下层；不承载可复用业务规则 |
-| 功能 / 应用服务 | `crates/kernel/src/{timeline,layout,motion,perf,export,rgpj,importer,interactive,snippets,boardcast,echo_log,smart}.rs`、`crates/kernel/src/features/timeline/*`、`crates/kernel/src/sequence.rs`；`crates/server/src/{movie,package,relink,workshop,characters,dubbing,xlsx,smart,audio_ops,video_store,media_links,dialog,mcp}.rs` | 一条业务能力的完整流程；如时间轴编译、离线成片、工程打包、素材找回、配音、角色表批改 | 依赖领域层；服务端能力模块只依赖 kernel 公共 API 与 `server` 内部基础设施 |
+| 入口 / 控制器 | `crates/server/src/main.rs`、`crates/server/src/lib.rs`（启动/分发/门面；`mod` 挂载 + `pub(crate) use` 重导出）、`crates/server/src/{project_store,project_open,asset_serve,http_transport,perf_support,video_list,assistant_ops}.rs`、`crates/server/src/infra/http/{get,routes_core,routes_perf,routes_workshop}.rs`、`crates/cli/src/main.rs`、`crates/desktop/src/main.rs`、`src-tauri/src/main.rs` | 解析启动参数、绑定端口/窗口、HTTP 路由（按 GET/核心/演出/工坊分组）、请求 JSON 校验、调用内核或适配器、组织响应；第 44 轮把工程存储/打开、素材服务、HTTP 传输、演出提示、视频列表、助手操作从 `lib.rs` 拆为 `pub(crate)` 子模块 | 可依赖全部下层；不承载可复用业务规则；`lib.rs` 仅保留启动、`App` 状态与门面 |
+| 功能 / 应用服务 | `crates/kernel/src/{export,interactive,timeline,rgpj,boardcast,echo_log,syntax,snippets,importer,perf}.rs`（薄门面，内部 `#[path]` 挂载 + `pub use` 重导出）+ `crates/kernel/src/features/{export,interactive,timeline,rgpj,boardcast,echo_log,syntax,snippets,importer}/*`；`features/perf/*`（`catalog_build.rs`/`show.rs`/`apply.rs` 再拆下级子目录）；`layout.rs`、`motion.rs`、`crates/kernel/src/sequence.rs`；`crates/server/src/{movie,package,relink,workshop,characters,dubbing,xlsx,smart,audio_ops,video_store,media_links,dialog,mcp}.rs` | 一条业务能力的完整流程；如时间轴编译、离线成片、工程打包、素材找回、配音、角色表批改；第 44 轮把内核各巨型文件拆为 feature 子模块，原路径保留公共 API | 依赖领域层；服务端能力模块只依赖 kernel 公共 API 与 `server` 内部基础设施；共享规则 revision 7 文件（`rules/richtext/layout/model/media/motion/formulas.rs`）本轮刻意不拆，保持 revision 哈希边界 |
 | 领域层（纯规则） | `crates/kernel/src/domain/{mod,layers}.rs`、`model.rs`、`syntax.rs`、`media.rs`、`project.rs`、`echo_log.rs`、`formulas.rs`、`richtext.rs`、`rules.rs` | 数据模型、语法解析、媒体/角色表、覆盖层、编译装配、`.rgpj` 结构、富文本/缓动/几何/模板求值、图层槽位规则 | 只依赖标准库、`serde`、`serde_json`、`regex`、`thiserror` 等纯库；不依赖 server、DOM、HTTP、文件系统（例外见 §7）；`domain/layers.rs` 只用标准库 |
-| 基础设施适配 | `crates/server/src/infra/{mod.rs,http/*}`、`crates/server/src/audio_ops.rs`、`dubbing.rs`、`dialog.rs`、`movie.rs`、`package.rs`、`relink.rs`、`video_store.rs`、`workshop.rs`、`xlsx.rs`、`media_links.rs`；`crates/rules-wasm/src/lib.rs`；`src-tauri/src/updater.rs`；以及 `server/lib.rs` 中文件/HTTP/子进程/路径安全辅助函数 | HTTP 服务、路由适配组、文件白名单与原子写入、ZIP、Windows 语音、ffmpeg/ffprobe/Edge 子进程、PowerShell 对话框、WASM ABI、GitHub 更新 | 负责外部世界细节；把结果转成领域数据结构/JSON，不让上层直接拼 shell 或裸路径 |
+| 基础设施适配 | `crates/server/src/infra/{mod.rs,http/*}`、`crates/server/src/{project_store,project_open,asset_serve,http_transport,perf_support,video_list,assistant_ops}.rs`、`crates/server/src/{audio_ops,dubbing,dialog,movie,package,relink,video_store,workshop,xlsx,media_links}.rs`；`crates/rules-wasm/src/lib.rs`；`src-tauri/src/updater.rs`；以及 `server/lib.rs` 中文件/HTTP/子进程/路径安全辅助函数 | HTTP 服务、路由适配组、工程 `.emprojects` 存储与打开、素材白名单与静态服务、HTTP 传输/Range、文件白名单与原子写入、ZIP、Windows 语音、ffmpeg/ffprobe/Edge 子进程、PowerShell 对话框、WASM ABI、GitHub 更新 | 负责外部世界细节；把结果转成领域数据结构/JSON，不让上层直接拼 shell 或裸路径 |
 | 门面 / 共享 | `crates/kernel/src/lib.rs`（`Build`、`build`、`summary`、`catalog`）、`crates/kernel/src/error.rs`（`EfError`/`Diagnostics`）、`crates/rules-wasm/src/lib.rs`（`rules_alloc`/`rules_free`/`rules_call`/`rules_ease`） | 统一诊断、编译入口、静态目录、浏览器规则 ABI | 最小化；不写业务特例 |
 
 Rust 模块依赖方向（目标与现状基本一致）：
@@ -66,28 +66,251 @@ entrypoints (server main/lib, cli, desktop, src-tauri)
         domain/layers (pure, no serde)
 ```
 
-说明：`crates/server/src/lib.rs` 保留服务启动、`App` 状态、请求解析、共享辅助函数（路径白名单、保存/加载、`replay_build` 等）与 `Headless` 导出；`route_get`/`route_post` 已委托给 `crates/server/src/infra/http/*` 的路由组（`owns(path)` + `handle(...)`）。`routes_*` 仍通过 `super::super::super::*` 使用 `lib.rs` 的 `pub(crate)` 辅助，后续可继续收敛可见性，但须保持 `App` 状态、白名单与错误码语义不变。
+说明：第 44 轮后 `crates/server/src/lib.rs` 已由约 2.75k 行降到约 1.0k 行，只保留服务启动、`App` 状态、共享门面与 `Headless` 导出；工程存储/打开、素材服务、HTTP 传输、演出提示、视频列表、助手操作分别拆到 `project_store.rs`、`project_open.rs`、`asset_serve.rs`、`http_transport.rs`、`perf_support.rs`、`video_list.rs`、`assistant_ops.rs`，并在 `lib.rs` 以 `mod ...; pub(crate) use ...::*;` 重导出，原 `crate::server` 内部调用路径不变。`route_get`/`route_post` 继续委托给 `crates/server/src/infra/http/*` 的路由组（`owns(path)` + `handle(...)`）。`routes_*` 仍通过 `super::super::super::*` 使用 `lib.rs` 的 `pub(crate)` 辅助，后续可继续收敛可见性，但须保持 `App` 状态、白名单与错误码语义不变。
 
 ### 2.2 前端侧
 
 | 层 | 目录 / 文件 | 职责 | 依赖规则 |
 |---|---|---|---|
-| 入口 / 控制器 | `frontend/index.html`、`frontend/movie.html`、`frontend/js/main.js`、`core.js`、`echo-shell.js`、`echo-normal.js`、`stage.js`、`timeline.js`、`editor.js`、`panels.js`、`dialogs.js`、`perf-stage.js`、`avg-studio.js`、`composer.js`、`movie.js`、`ui-gallery.js`、`ui-audit.js` | 页面启动、DOM 绑定、模式切换、状态/事件调度、调用 API 和领域函数 | 协调者；不复制业务规则；通过 `MW.*` 公共入口协作 |
-| 功能模块 | `stage-pro.js`、`workbench.js`、`reel.js`、`sequences.js`、`studio-camera.js`、`char-stage.js`、`casting.js`、`containers.js`、`motion-tools.js`、`avg-tools.js`、`dialog-design.js`、`smart-project.js`、`diff-batch.js`、`project-home.js`、`global-search.js`、`video-library.js`、`echo-order.js`、`command-zh.js`、`rgl-editor.js` 等；`frontend/js/features/echo-normal/{media-ops,char-ops,ipw-geometry}.js`、`frontend/js/features/stage/{background-painters,bubble-geometry,gif-frames}.js` | 单个可独立描述的编辑/展示能力；普通模式与舞台相关代码已拆分到 `features/echo-normal/`、`features/stage/`（控制器 `echo-normal.js`/`stage.js` 保留入口与公开对象） | 通过 `MW.api`、`MW.Rules`、`MW.EchoOrder`、`MW.S` 公共数据契约与事件交互；不直接依赖另一功能的私有变量 |
-| 领域（纯规则/数据） | `frontend/js/echo-order.js`、`frame-layout.js`（坐标入口，委托 `MW.Rules`）、`scene-engine.js`（演出模板 v1 的编解码/插值/分组/裁剪/翻转/渲染）、`command-zh.js`、`film-color.js`、`optics.js`、`cine.js`、`voices.js`、`frontend/js/domain/{canvas-fit,media-codec,stage-math}.js` | 纯规则、格式编解码、参数表、颜色/效果预设；浏览器无法独立完成的测量交给渲染器/Canvas | 不直接 `fetch`；不直接操作工程外 DOM（`scene-engine.js` 绘制用到 Canvas 上下文，属于渲染边界） |
+| 入口 / 控制器 | `frontend/index.html`、`frontend/movie.html`、`frontend/js/main.js`、`core.js`、`edit-workspace.js`、`ui-state.js`、`runtime-log.js`、`echo-shell.js`、`stage.js`、`timeline.js`、`editor.js`、`panels.js`、`dialogs.js`、`perf-stage.js`、`avg-studio.js`、`rgl-editor.js`、`composer.js`、`movie.js`、`file-explorer.js`、`sound-studio.js`、`spine-studio.js`、`ui-gallery.js`、`ui-audit.js`、`drop-open.js` 等 | 页面启动、DOM 绑定、模式切换、状态/事件调度、消费 feature 工厂并调用 API/领域函数 | 协调者；只做状态/编排/事件绑定；不复制业务规则，不把纯计算/渲染细节堆回控制器；通过 `MW.*` 与 `MW.Features.<Area>.createX(ctx)` 协作 |
+| 功能模块 | `frontend/js/features/<area>/<topic>.js`：`stage/`（21）、`echo-normal/`（9）、`timeline/`（16）、`dialogs/`（8）、`editor/`（4）、`avg-studio/`（13）、`perf/`（9）、`library/`（1）；另有旧式功能脚本 `stage-pro.js`、`workbench.js`、`reel.js`、`sequences.js`、`studio-camera.js`、`char-stage.js`、`casting.js`、`containers.js`、`motion-tools.js`、`avg-tools.js`、`dialog-design.js`、`smart-project.js`、`diff-batch.js`、`project-home.js`、`global-search.js`、`video-library.js`、`echo-order.js`、`command-zh.js` 等 | 单个可独立描述的编辑/展示能力；普通/舞台/时间轴/弹窗/编辑器/AVG/演出台已按第 44 轮拆分到 `features/<area>/` 工厂模块（控制器保留公开入口） | 通过 `MW.api`、`MW.Rules`、`MW.EchoOrder`、`MW.S` 公共数据契约与事件交互；依赖由控制器通过 `ctx` 注入；不直接依赖另一功能私有变量 |
+| 领域（纯规则/数据） | `frontend/js/echo-order.js`、`frame-layout.js`（坐标入口，委托 `MW.Rules`）、`scene-engine.js`（演出模板 v1 的编解码/插值/分组/裁剪/翻转/渲染）、`command-zh.js`、`film-color.js`、`optics.js`、`cine.js`、`voices.js`、`frontend/js/domain/{canvas-fit,media-codec,stage-math,font-metrics,echo-text,commands,command-languages,command-docs,sound-syntax,show-syntax,sound-magic,echo-labels,system-panels}.js` | 纯规则、格式编解码、参数表、颜色/效果预设；浏览器无法独立完成的测量交给渲染器/Canvas | 不直接 `fetch`；不直接操作工程外 DOM（`scene-engine.js` 绘制用到 Canvas 上下文，属于渲染边界） |
 | 基础设施适配 | `frontend/js/infra/http.js`、`kernel-rules.js`（WASM 规则加载与 JSON 编解码）、`core.js` 内 `MW.api`（HTTP 封装，复用 `MW.Infra.createHttp`）、`native-chrome.js`、`preferences.js`、`skin.js`、`updater.js`、`ai-remote.js`、`gpu-mode.js`、`lens-pixels.js`（WebGL 像素通道）、`movie.js`（离线出片专用通道） | 浏览器能力、存储、网络、WASM/WebGL、Tauri 桥接、桌面宿主命令 | 把外部依赖封装为 Promise / 数据对象；不回写业务状态机 |
 | 最小共享层 | `frontend/js/shared/utils.js`（`MW.Shared = {clamp, roundTo, finiteNumber}`）、`frontend/js/shared/script-card.js`（`MW.ScriptCard`：卡片模型/头、正文富文本 `bodyHTML`、左侧分类小图标 `leadHTML`、共享内联编辑 `inlineEdit`、右键菜单 `menuItems`）；`core.js` 中的 `MW.$`、`MW.$$`、`MW.esc`、`MW.clamp`、`MW.clone`、`MW.debounce`、`MW.fmtTime`、`MW.icon`、`MW.escapeRe`、`MW.on`/`MW.emit`、`MW.S`、`MW.api`、`MW.update/undo` 等；`preferences.js` 的公开规则 | 跨模块通用工具、事件与状态约定、偏好键、静态目录 | 只放通用能力；具体业务规则放领域或功能层 |
 
-前端脚本按 `frontend/index.html` 的 `<script>` 顺序同步执行，依赖关系由加载顺序保证：
+#### 2.2.1 前端 feature 模块清单（第 44 轮拆分后）
 
-1. 启动前：内联 GPU 标记、`css/core/reset.css`（声明 CSS 层序）、`css/core/tokens.css`、`skins/index.js`（皮肤登记表）。
-2. 基础设施/领域规则：`js/shared/utils.js` → `js/shared/script-card.js` → `js/infra/http.js` → `js/domain/font-metrics.js` → `js/domain/echo-text.js` → `core.js` → `gpu-mode.js` → `echo-order.js` → `kernel-rules.js` → `native-chrome.js` → `domain/command-languages.js` → `domain/sound-syntax.js` → `command-zh.js` → `frame-layout.js` → `js/domain/stage-math.js` → `js/features/stage/background-painters.js` → `js/features/stage/bubble-geometry.js` → `js/features/stage/gif-frames.js` → `stage.js` → `stage-pro.js` → `sequences.js` → `video-library.js`。
-3. 工作台：`timeline.js` → `features/editor/sound-chips.js` → `editor.js` → `features/library/library-files.js` → `panels.js` → `preferences.js` → `dialogs.js` → `updater.js` → `char-stage.js` → `global-search.js` → `project-home.js` → `main.js`。
-4. 模式与编辑能力：`rgl-editor.js` → `diff-batch.js` → `voices.js` → `js/domain/media-codec.js` → `js/domain/canvas-fit.js`（`movie.html` 中 `font-metrics.js`/`echo-text.js` 也在 `core.js` 前，`media-codec.js` 必须紧邻 `core.js` 之前） → `js/features/echo-normal/ipw-geometry.js` → `js/features/echo-normal/media-ops.js` → `js/features/echo-normal/char-ops.js` → `echo-normal.js` → `ai-remote.js` → `ui-gallery.js` → `echo-shell.js` → `avg-studio.js` → `features/perf/restore-at-end.js` → `perf-stage.js` → `film-color.js` → `lens-pixels.js` → `optics.js` → `cine.js` → `scene-engine.js` → `containers.js` → `atelier.js` → `smart-project.js` → `dialog-design.js` → `avg-tools.js` → `studio-camera.js` → `casting.js` → `motion-tools.js` → `composer.js` → `workbench.js` → `reel.js` → `skin.js` → `ui-audit.js`。
+| 目录 | 控制器 | 工厂命名空间 | 模块文件（全部） |
+|---|---|---|---|
+| `frontend/js/features/stage/` | `stage.js` | `MW.Features.Stage.create*`（`interactive-preview.js` 旧式为 `MW.InteractivePreview`） | `background-painters`、`bubble-geometry`、`gif-frames`（既有）；第 44 轮新增 17 个：`stage-assets`、`stage-background`、`video-frames`、`video-keying`、`video-playback`、`post-fx`、`scene-effects`、`sprite-renderer`、`scene-overlays`、`bubble-chat`、`bubble-dynamic`、`bubble-hp`、`bubble-samples`、`stage-interaction`、`stage-ui`、`stage-sound-magic`、`stage-sound-tts`；另有 `interactive-preview` |
+| `frontend/js/features/echo-normal/` | `echo-normal.js` | `MW.Features.EchoNormal.create*` | 既有 `ipw-geometry`、`media-ops`、`char-ops`；第 44 轮新增 `props-form`、`char-page`、`media-tools`、`video-page`、`episodes`、`dialogs-io` |
+| `frontend/js/features/timeline/` | `timeline.js` | `MW.Features.Timeline.create*`（`library-drop.js` 旧式为 `MW.LibraryDrop`） | 既有 `library-drop`、`quick-jump`、`tool-rail`、`clip-editor`；第 44 轮新增 `markers`、`layer-mode`、`track-state`、`hierarchy`、`show-syntax`、`timeline-map`、`clip-render`、`clip-replace`、`selection`、`clip-writeback`、`clip-split`、`timeline-drop`、`clip-clipboard` |
+| `frontend/js/features/dialogs/` | `dialogs.js` | `MW.Features.Dialogs.create*` | 第 44 轮新增 8 个：`export-io`、`field-clipboard`、`import-dialog`、`settings`、`documents`、`ai-mcp`、`project-extra`、`history-problems` |
+| `frontend/js/features/editor/` | `rgl-editor.js` / `editor.js` | `MW.Features.Editor.create*`（`sound-chips.js` 另有 `MW.SoundDuration`） | 既有 `sound-chips`；第 44 轮新增 `rgl-highlight`、`rgl-context`、`rgl-completion` |
+| `frontend/js/features/avg-studio/` | `avg-studio.js` | `MW.Features.AvgStudio.create*` | 第 44 轮新增 13 个：`actions`、`block-ops`、`code-views`、`debug-actions`、`debug-view`、`events`、`help`、`insert-menu`、`keyboard`、`navigation`、`playback`、`preview-view`、`tree-view` |
+| `frontend/js/features/perf/` | `perf-stage.js` | `MW.Features.Perf.create*`（`preset-container.js` 为 `MW.Features.Perf.buildPresetContainer`） | 既有 `restore-at-end`、`preset-container`；第 44 轮新增 `trial-helpers`、`library-view`、`preview-view`、`mini-timeline`、`preset-store`、`param-panel`、`quickbar` |
+| `frontend/js/features/library/` | `panels.js` | `MW.Features.Library`（纯数据对象） | `library-files` |
 
-> 上述顺序为最终集成后的脚本加载顺序（与 `frontend/index.html`/`movie.html` 一致）；新增/移动脚本时以 `frontend/index.html` 实际 `<script>` 顺序为准，并同步更新本列表与 `docs/FILE_MAP.md`。
+> 第 44 轮拆分保持副作用在控制器：feature 模块只导出可注入依赖的工厂/纯对象，控制器负责 DOM 写入、事件绑定、文档事务与写回；原控制器公开入口（`MW.Stage`、`MW.EchoNormal`、`MW.Timeline`、`MW.Dialogs`、`MW.AvgStudio`、`MW.PerfStage` 等）保持不变。
 
-> 新增 JS 文件时必须把它加入 `frontend/index.html`（或 `frontend/movie.html` 的出片子集）正确位置，并在 `docs/FILE_MAP.md` 登记；`tools/check.py` 的 `check_js_syntax()` 已递归扫描 `frontend/js/**/*.js`（含子目录），并运行 `tests/frontend/test_frontend_domain.mjs`（见 `docs/testing.md`）。
+#### 2.2.2 脚本加载顺序（与当前 HTML 实际一致）
+
+`frontend/index.html` 启动前还有内联 GPU 标记脚本、CSS 层与皮肤登记表 `skins/index.js`；以下为 `frontend/index.html` 中全部 **159 个外链脚本** 的实际顺序（同步执行，依赖由顺序保证）：
+
+```
+  1. skins/index.js
+  2. js/shared/utils.js
+  3. js/shared/script-card.js
+  4. js/infra/http.js
+  5. js/domain/font-metrics.js
+  6. js/domain/echo-text.js
+  7. js/core.js
+  8. js/edit-workspace.js
+  9. js/ui-state.js
+ 10. js/runtime-log.js
+ 11. js/gpu-mode.js
+ 12. js/echo-order.js
+ 13. js/kernel-rules.js
+ 14. js/domain/commands.js
+ 15. js/native-chrome.js
+ 16. js/domain/command-languages.js
+ 17. js/domain/command-docs.js
+ 18. js/domain/sound-syntax.js
+ 19. js/domain/show-syntax.js
+ 20. js/command-zh.js
+ 21. js/frame-layout.js
+ 22. js/domain/stage-math.js
+ 23. js/features/stage/background-painters.js
+ 24. js/features/stage/bubble-geometry.js
+ 25. js/features/stage/gif-frames.js
+ 26. js/domain/sound-magic.js
+ 27. js/vendor/spine-webgl.js
+ 28. js/spine-runtimes.js
+ 29. js/spine-portrait.js
+ 30. js/features/stage/stage-assets.js
+ 31. js/features/stage/stage-background.js
+ 32. js/features/stage/video-frames.js
+ 33. js/features/stage/video-keying.js
+ 34. js/features/stage/video-playback.js
+ 35. js/features/stage/post-fx.js
+ 36. js/features/stage/scene-effects.js
+ 37. js/features/stage/sprite-renderer.js
+ 38. js/features/stage/scene-overlays.js
+ 39. js/features/stage/bubble-chat.js
+ 40. js/features/stage/bubble-dynamic.js
+ 41. js/features/stage/bubble-hp.js
+ 42. js/features/stage/bubble-samples.js
+ 43. js/features/stage/stage-interaction.js
+ 44. js/features/stage/stage-ui.js
+ 45. js/features/stage/stage-sound-magic.js
+ 46. js/features/stage/stage-sound-tts.js
+ 47. js/stage.js
+ 48. js/stage-pro.js
+ 49. js/sequences.js
+ 50. js/features/timeline/library-drop.js
+ 51. js/features/timeline/quick-jump.js
+ 52. js/features/timeline/tool-rail.js
+ 53. js/features/timeline/clip-editor.js
+ 54. js/video-library.js
+ 55. js/features/timeline/markers.js
+ 56. js/features/timeline/layer-mode.js
+ 57. js/features/timeline/track-state.js
+ 58. js/features/timeline/hierarchy.js
+ 59. js/features/timeline/show-syntax.js
+ 60. js/features/timeline/timeline-map.js
+ 61. js/features/timeline/clip-render.js
+ 62. js/features/timeline/clip-replace.js
+ 63. js/features/timeline/selection.js
+ 64. js/features/timeline/clip-writeback.js
+ 65. js/features/timeline/clip-split.js
+ 66. js/features/timeline/timeline-drop.js
+ 67. js/features/timeline/clip-clipboard.js
+ 68. js/timeline.js
+ 69. js/features/editor/sound-chips.js
+ 70. js/editor.js
+ 71. js/features/library/library-files.js
+ 72. js/panels.js
+ 73. js/preferences.js
+ 74. js/features/dialogs/export-io.js
+ 75. js/features/dialogs/field-clipboard.js
+ 76. js/features/dialogs/import-dialog.js
+ 77. js/features/dialogs/settings.js
+ 78. js/features/dialogs/documents.js
+ 79. js/features/dialogs/ai-mcp.js
+ 80. js/features/dialogs/project-extra.js
+ 81. js/features/dialogs/history-problems.js
+ 82. js/dialogs.js
+ 83. js/file-explorer.js
+ 84. js/sound-studio.js
+ 85. js/updater.js
+ 86. js/char-stage.js
+ 87. js/global-search.js
+ 88. js/project-home.js
+ 89. js/main.js
+ 90. js/drop-open.js
+ 91. js/features/editor/rgl-highlight.js
+ 92. js/features/editor/rgl-context.js
+ 93. js/features/editor/rgl-completion.js
+ 94. js/rgl-editor.js
+ 95. js/diff-batch.js
+ 96. js/voices.js
+ 97. js/domain/media-codec.js
+ 98. js/domain/echo-labels.js
+ 99. js/domain/canvas-fit.js
+100. js/features/echo-normal/ipw-geometry.js
+101. js/features/echo-normal/media-ops.js
+102. js/features/echo-normal/char-ops.js
+103. js/spine-studio.js
+104. js/features/echo-normal/props-form.js
+105. js/features/echo-normal/char-page.js
+106. js/features/echo-normal/media-tools.js
+107. js/features/echo-normal/video-page.js
+108. js/features/echo-normal/episodes.js
+109. js/features/echo-normal/dialogs-io.js
+110. js/echo-normal.js
+111. js/ai-remote.js
+112. js/ui-gallery.js
+113. js/echo-shell.js
+114. js/features/avg-studio/code-views.js
+115. js/features/avg-studio/help.js
+116. js/features/avg-studio/playback.js
+117. js/features/avg-studio/preview-view.js
+118. js/features/avg-studio/tree-view.js
+119. js/features/avg-studio/navigation.js
+120. js/features/avg-studio/block-ops.js
+121. js/features/avg-studio/actions.js
+122. js/features/avg-studio/debug-view.js
+123. js/features/avg-studio/debug-actions.js
+124. js/features/avg-studio/keyboard.js
+125. js/features/avg-studio/events.js
+126. js/features/avg-studio/insert-menu.js
+127. js/avg-studio.js
+128. js/features/perf/restore-at-end.js
+129. js/features/perf/preset-container.js
+130. js/features/perf/trial-helpers.js
+131. js/features/perf/library-view.js
+132. js/features/perf/preview-view.js
+133. js/features/perf/mini-timeline.js
+134. js/features/perf/preset-store.js
+135. js/features/perf/param-panel.js
+136. js/features/perf/quickbar.js
+137. js/perf-stage.js
+138. js/film-color.js
+139. js/lens-pixels.js
+140. js/optics.js
+141. js/cine.js
+142. js/domain/system-panels.js
+143. js/features/stage/interactive-preview.js
+144. js/scene-engine.js
+145. js/containers.js
+146. js/atelier.js
+147. js/smart-project.js
+148. js/dialog-design.js
+149. js/avg-tools.js
+150. js/studio-camera.js
+151. js/casting.js
+152. js/motion-tools.js
+153. js/show-recipes.js
+154. js/show-hub.js
+155. js/composer.js
+156. js/workbench.js
+157. js/reel.js
+158. js/skin.js
+159. js/ui-audit.js
+```
+
+`frontend/movie.html` 只加载出片绘制子集，共 **46 个外链脚本**，实际顺序如下（`media-codec.js` 紧邻 `core.js` 之前；`stage.js` 在所有 stage feature 之后）：
+
+```
+  1. js/shared/utils.js
+  2. js/infra/http.js
+  3. js/domain/font-metrics.js
+  4. js/domain/echo-text.js
+  5. js/domain/media-codec.js
+  6. js/core.js
+  7. js/echo-order.js
+  8. js/kernel-rules.js
+  9. js/frame-layout.js
+ 10. js/domain/stage-math.js
+ 11. js/features/stage/background-painters.js
+ 12. js/features/stage/bubble-geometry.js
+ 13. js/features/stage/gif-frames.js
+ 14. js/domain/sound-syntax.js
+ 15. js/domain/sound-magic.js
+ 16. js/vendor/spine-webgl.js
+ 17. js/spine-runtimes.js
+ 18. js/spine-portrait.js
+ 19. js/features/stage/stage-assets.js
+ 20. js/features/stage/stage-background.js
+ 21. js/features/stage/video-frames.js
+ 22. js/features/stage/video-keying.js
+ 23. js/features/stage/video-playback.js
+ 24. js/features/stage/post-fx.js
+ 25. js/features/stage/scene-effects.js
+ 26. js/features/stage/sprite-renderer.js
+ 27. js/features/stage/scene-overlays.js
+ 28. js/features/stage/bubble-chat.js
+ 29. js/features/stage/bubble-dynamic.js
+ 30. js/features/stage/bubble-hp.js
+ 31. js/features/stage/bubble-samples.js
+ 32. js/features/stage/stage-interaction.js
+ 33. js/features/stage/stage-ui.js
+ 34. js/features/stage/stage-sound-magic.js
+ 35. js/features/stage/stage-sound-tts.js
+ 36. js/stage.js
+ 37. js/preferences.js
+ 38. js/film-color.js
+ 39. js/lens-pixels.js
+ 40. js/optics.js
+ 41. js/cine.js
+ 42. js/scene-engine.js
+ 43. js/containers.js
+ 44. js/dialog-design.js
+ 45. js/studio-camera.js
+ 46. js/movie.js
+```
+
+> 新增/移动脚本时以 `frontend/index.html` / `frontend/movie.html` 实际 `<script>` 顺序为准，必须同步更新本列表与 `docs/FILE_MAP.md`。`movie.html` 必须与 `index.html` 保持同一份 stage 依赖链；只影响编辑器的脚本不要加入 `movie.html`。
 
 ### 2.3 CSS / 皮肤层
 
@@ -102,6 +325,30 @@ entrypoints (server main/lib, cli, desktop, src-tauri)
 - `components`：`css/components/*.css`，只用契约 token，不写死颜色。
 - `skin`：`frontend/skins/<id>/components.css`、`parts/*.css` 与 `enhance.js` 注入的样式，可压过应用组件视觉。
 - `frontend/skins/index.js` 是自动生成登记表（`tools/ui_skin/skin_registry.py`），必须位于 `<link data-skin>` 之后。
+
+### 2.4 模块化拆分与命名约定（第 44 轮，硬规则）
+
+**前端**：
+
+1. **控制器只做状态与编排**：`stage.js`、`echo-normal.js`、`timeline.js`、`dialogs.js`、`rgl-editor.js`、`avg-studio.js`、`perf-stage.js` 等只保留模式状态、事件绑定、DOM 端口、文档事务与对外公开对象；纯算法、渲染分支、表单 HTML、列表/片段生成、读写辅助必须拆到 `frontend/js/features/<area>/<topic>.js`。
+2. **经典脚本 + IIFE + 工厂**：新模块必须使用 `(function () { 'use strict'; const MW = (window.MW = window.MW || {}); MW.Features = MW.Features || {}; MW.Features.<Area> = MW.Features.<Area> || {}; function createX(ctx = {}) { ... } MW.Features.<Area>.createX = createX; })();` 形式；**禁止 `import`/`export`、禁止顶层变量/函数污染 `window`**；跨模块依赖全部经 `ctx` 注入（回调、状态 getter、共享函数），模块文件头写清 `Layer / Responsibility / Depends on / Exposes`。
+3. **控制器消费工厂**：控制器在初始化时调用 `MW.Features.<Area>.createX(ctx)` 并解构所需方法；feature 模块不得反向直接修改另一模块的私有闭包状态。
+4. **加载顺序**：feature 脚本必须在对应控制器之前加载到 `frontend/index.html`；离线出片用到的必须在 `frontend/movie.html` 同样加载（stage 模块当前为 `background-painters` → `bubble-geometry` → `gif-frames` → 第 44 轮 17 个 stage feature → `stage.js`）。
+5. **新复杂功能必须解耦并登记（强制）**：新增复杂功能/大段逻辑不得继续堆进控制器或巨型文件；必须新建 `features/<area>/<topic>.js`（或对应 Rust feature 子模块），保留原公开入口与兼容路径，并**同时**更新：
+   - `frontend/index.html` 与（如出片需要）`frontend/movie.html`；
+   - `docs/FILE_MAP.md` 对应分组与文件行；
+   - `docs/modules/<相关模块>.md`；
+   - 维护手册（`docs/维修手册.md`，如尚未创建按该路径补建；技能镜像 `skills/moworkshop-maintenance/` 同步）；
+   - `tools/contract_review.py` 的 `_BUNDLES`（静态断言同时读取控制器与 feature 目录，新模块不登记会导致断言读不到代码）；
+   - 对应测试与 `tools/cloud_branch.py` / `tools/cloud_regression.py` 登记（新增测试/夹具显式进 `FILES`/`BINARY`）。
+6. **既有兼容例外**：`interactive-preview.js`（`MW.InteractivePreview`）、`library-drop.js`（`MW.LibraryDrop`）、`preset-container.js`（`MW.Features.Perf.buildPresetContainer`）、`sound-chips.js`（`MW.SoundDuration`）、`library-files.js`（`MW.Features.Library` 纯对象）为兼容旧挂法的特例；新模块不沿用直接挂 `MW.*` 的做法。
+
+**Rust**：
+
+1. **薄门面 + `#[path]` 子模块**：内核巨型文件保持原路径（`export.rs`、`interactive.rs`、`timeline.rs`、`rgpj.rs`、`boardcast.rs`、`echo_log.rs`、`syntax.rs`、`snippets.rs`、`importer.rs`、`perf.rs`），内部用 `#[path = "features/<area>/<topic>.rs"] mod ...;` 挂载，`pub use` 重导出公共 API；`features/perf/{catalog_build,show,apply}.rs` 继续用 `#[path = "catalog_build/..."]` 等拆下级子目录；原 `crate::xxx::*` 公共路径与测试路径不变。
+2. **服务端根门面**：`crates/server/src/lib.rs` 拆出 `project_store.rs`、`project_open.rs`、`asset_serve.rs`、`http_transport.rs`、`perf_support.rs`、`video_list.rs`、`assistant_ops.rs`，在根用 `mod ...; pub(crate) use ...::*;` 保持内部调用路径；服务启动、`App` 状态与最上层门面留在 `lib.rs`。
+3. **共享规则哈希边界**：`rules.rs`、`richtext.rs`、`layout.rs`、`model.rs`、`media.rs`、`motion.rs`、`formulas.rs` 是 `rules::revision()` 直接 `include_str!` 的 7 个 revision 文件，第 44 轮**未拆**；如需拆分必须先设计 revision 迁移并重建 WASM（`tools/build_rules.py`）与契约测试，不能直接移动内容。
+4. **新复杂功能同样必须拆模块并登记**：先判断归属 kernel feature / server capability / infra，保留既有 `pub` 路径与兼容门面；同步更新 `docs/FILE_MAP.md`、`docs/modules/*.md`、`docs/维修手册.md`、`tools/contract_review.py` `_BUNDLES`（涉及静态断言时）、测试与云端清单。
 
 ## 3. 依赖规则
 
@@ -259,8 +506,8 @@ dialogs.js 导出成片 / MCP render / CLI render
 
 以下是现状观察（不是缺陷定论），后续维护优先处理：
 
-1. **重构模块已全部落地（最终布局）**：Rust 侧 `crates/kernel/src/domain/{mod.rs,layers.rs}`、`crates/kernel/src/features/timeline/{plan,place,bubbles,effects,dispatch,dialog,tests}.rs`（由 `timeline.rs` 通过 `#[path]` 挂载，`timeline.rs` 由约 5.3k 行降到约 1.3k 行）、`crates/kernel/src/features/perf/{catalog,catalog_build,parse,mark,render,apply,apply_fx,apply_camera,tests}.rs`（由 54 行 `perf.rs` 门面挂载，原 4303 行）、`crates/server/src/infra/{mod.rs,http/{mod,get,routes_core,routes_workshop,routes_perf}.rs}`（`lib.rs` 由约 2.75k 行降到约 1.6k 行）；前端 `frontend/js/shared/utils.js`、`infra/http.js`、`domain/{media-codec,stage-math,canvas-fit}.js`、`features/echo-normal/{ipw-geometry,media-ops,char-ops}.js`、`features/stage/{background-painters,bubble-geometry}.js`，`frontend/index.html`/`movie.html` 已按依赖顺序加载新模块，旧入口路径保留；测试 `tests/frontend/test_frontend_domain.mjs`（19 个纯领域用例）、`tools/test_release_paths.py`、`tools/test_editor_ux.py`、`tools/test_editor_enhancements.py` 已纳入 `tools/check.py`/`codex-windows.yml`（浏览器回归）与 `tools/cloud_branch.py` 上传清单。逐文件清单见 `docs/FILE_MAP.md`。
-2. **仍较长文件（拆分范围之外或后续可选）**：`echo-normal.js`（~3.6k）、`stage.js`（~3.5k）、`dialogs.js`（~1.8k）、`crates/kernel/src/export.rs`（~1.7k）仍较长；本轮拆分集中在时间轴/服务端路由与普通模式/舞台的纯逻辑抽取，后续可按模块继续拆。
+1. **模块化已落地到第 44 轮（最终布局）**：Rust 侧 `crates/kernel/src/{export,interactive,timeline,rgpj,boardcast,echo_log,syntax,snippets,importer,perf}.rs` 均保留为薄门面，具体实现经 `#[path]` 拆到 `crates/kernel/src/features/<area>/*`（`perf` 的 `catalog_build.rs`/`show.rs`/`apply.rs` 再拆下级子目录）；`crates/server/src/lib.rs` 拆出 `project_store.rs`、`project_open.rs`、`asset_serve.rs`、`http_transport.rs`、`perf_support.rs`、`video_list.rs`、`assistant_ops.rs` 并用 `pub(crate) use` 重导出（`lib.rs` 约 1.0k 行）；共享规则 revision 7 文件（`rules/richtext/layout/model/media/motion/formulas.rs`）刻意未拆。前端把 `stage.js`、`echo-normal.js`、`timeline.js`、`dialogs.js`、`rgl-editor.js`、`avg-studio.js`、`perf-stage.js` 拆成 8 个 `frontend/js/features/<area>/` 目录（`features/` 下共 81 个脚本），控制器只做状态/编排，`index.html`/`movie.html` 已按实际依赖顺序加载全部 feature 脚本，旧公开入口全部保留。测试/门禁现状：`check.py` JS 语法 165 个脚本、契约 148 项、前端纯领域 19 passes；`cargo test` kernel 214、`snippets_context` 7、server 40；`tools/contract_review.py` 的 `_BUNDLES` 会同时读取控制器与对应 feature 目录。逐文件清单见 `docs/FILE_MAP.md`。
+2. **仍较长文件（已明显收敛，后续只做局部抽取）**：第 44 轮后控制器约 `stage.js` 2.6k、`echo-normal.js` 2.8k、`timeline.js` 1.9k、`dialogs.js` 1.4k、`rgl-editor.js` 953、`avg-studio.js` 1.1k、`perf-stage.js` 897 行（原均更大）；内核门面约 `timeline.rs` 615、`rgpj.rs` 181、`boardcast.rs` 230、`export.rs` 58、`interactive.rs` 88、`perf.rs` 58 行；服务端 `lib.rs` 约 1.0k 行。后续继续抽取时遵守 §2.4 硬规则：新增复杂逻辑先拆 feature 模块并登记，不要回堆控制器/巨型文件。
 3. **全局命名空间耦合**：前端依赖 `window.MW` 与可变 `MW.S`，事件/状态/文档事务混在 `core.js` 中；部分模块互相直接调用公开对象（`MW.Stage`、`MW.StagePro`、`MW.SceneEngine`、`MW.Composer`、`MW.Atelier` 等）。无打包器使循环依赖只能在运行时显现，新增功能时需谨慎并加静态契约测试。
 4. **重复规则风险**：
    - `frontend/js/echo-order.js` 的默认 zorder/槽位逻辑与 `crates/kernel/src/domain/layers.rs` 是两套实现（由 `tools/contract_review.py` 与 `tools/test_echo_layer_order.py` 约束一致性）；后续可通过规则 RPC/WASM 或生成代码进一步收敛。
@@ -270,7 +517,7 @@ dialogs.js 导出成片 / MCP render / CLI render
 6. **测试可移植性**：
    - `crates/kernel/tests/boardcast_parity.rs`、`echo_rgl_parity.rs` 硬编码 `E:/网页小工具/摸工坊/...` 项目路径和黄金基准，脱离本机/该目录会失败；CI 只跑 `snippets_context` 与 lib 单测（见 `.github/workflows/codex-windows.yml`）。
    - 浏览器测试脚本（`tools/test_*.py`）统一经 `tools/release_paths.py` 选最新 `bin/摸工坊-*` 发布目录，测当前改动时用 `MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向当前构建；部分脚本使用 Playwright `channel='msedge'` 或直接调用 `msedge.exe --headless`。
-   - `tools/check.py` 的 `check_js_syntax()` 已改为递归扫描 `frontend/js/**/*.js`（含 `shared/domain/infra/features` 子目录）；默认门禁同时新增“前端纯领域模块回归”（`tests/frontend/test_frontend_domain.mjs`，6 个用例）。
+   - `tools/check.py` 的 `check_js_syntax()` 递归扫描 `frontend/js/**/*.js`（含 `shared/domain/infra/features` 子目录，当前 165 个脚本）；默认门禁同时运行前端纯领域模块回归（`tests/frontend/test_frontend_domain.mjs`，当前 19 passes）。
 7. **版本号不一致**：根 `Cargo.toml` workspace 版本为 `0.3.0`；`frontend/js/core.js` 的 `MW.PRODUCT_VERSION` 与 `src-tauri/tauri.conf.json` 为 `0.0.1`；根 `README.md` 写「版本：0.4.0」。需要统一发布口径（架构不影响，但维护时容易误读）。
 8. **`docs/STATUS.md` 等历史文档**：文件头已标注历史记录，其中「导出固定 10 秒 / 完整长片未实现」等描述与现有 `/api/movie` 离线管线可能不一致；以源码和本套文档为准，修改旧文档时应加日期/范围说明。
 9. **提交前检查项**：`rules.rs`、`sequence.rs`、`domain/`、`features/timeline/`、`infra/`、`crates/rules-wasm/`、`frontend/assets/moworkshop-rules.wasm`、前端新模块、`tests/frontend/test_frontend_domain.mjs` 及部分 `tools/*` 若尚未纳入 Git 版本控制，需在提交时确认；同时确认 `frontend/assets/moworkshop-rules.wasm` 与共享 Rust 源码 revision 同步。
@@ -279,11 +526,11 @@ dialogs.js 导出成片 / MCP render / CLI render
 
 | 新增内容 | 归属位置 | 还要做 |
 |---|---|---|
-| 新的剧本语法/效果/时间规则 | `crates/kernel/src/syntax.rs`；效果目录/解析/应用放 `crates/kernel/src/features/perf/*`（`perf.rs` 保留门面）；时间轴子模块放 `crates/kernel/src/features/timeline/{plan,place,bubbles,effects,dispatch,dialog}.rs`（`timeline.rs` 保留门面） | 更新 `tests`（含 `features/perf/tests.rs`）、`tools/parity` 用例、`docs/API.md`、前端展示/编辑器 |
+| 新的剧本语法/效果/时间规则 | `crates/kernel/src/syntax.rs` 门面 + `features/syntax/*`；效果目录/解析/应用放 `crates/kernel/src/features/perf/*`（`catalog_build/*`、`show/*`、`apply/*` 为下级子模块，`perf.rs` 保留门面）；时间轴子模块放 `crates/kernel/src/features/timeline/*`（`timeline.rs` 保留门面） | 更新 `tests`（含 `features/perf/tests.rs`、`features/timeline/tests.rs`）、`tools/parity` 用例、`docs/API.md`、前端展示/编辑器；同步登记维护文档 |
 | 新的跨端纯规则（坐标/文字/模板/翻转） | `crates/kernel/src/rules.rs`（必要时拆到 `domain/`） | 调用 `py -3 tools/build_rules.py` 重建 WASM；在 `kernel-rules.js` 暴露；加 `test_kernel_rules.mjs`/`contract_review.py` 断言 |
 | 新的导出格式 | `crates/kernel/src/export.rs` + `crates/server/src/infra/http/routes_core.rs` `/api/export` + `exportDoc` | 前端导出弹窗、MCP `export` 工具、测试 |
-| 新的服务端文件/网络能力 | `crates/server/src/<capability>.rs`（需要时在 `infra/http/routes_*.rs` 加路由） | 路径白名单/权限、`ifRevision` 校验、MCP schema、`docs/API.md` |
-| 新前端编辑模式/面板 | 普通模式放 `frontend/js/features/echo-normal/`；舞台放 `frontend/js/features/stage/`；纯规则放 `frontend/js/domain/`；否则功能模块 + 入口 `index.html` 注册 | `frontend/js/main.js` 生命周期挂接、CSS 分层（structure/components/tokens）、`tests/frontend/test_frontend_domain.mjs` 或浏览器回归 |
+| 新的服务端文件/网络能力 | `crates/server/src/<capability>.rs`（需要时在 `infra/http/routes_*.rs` 加路由；工程存储/打开/素材/传输/演出提示/视频列表/助手操作按职责放第 44 轮拆出的子模块并在 `lib.rs` `pub(crate) use`） | 路径白名单/权限、`ifRevision` 校验、MCP schema、`docs/API.md`、模块文档/维护手册 |
+| 新前端编辑模式/面板 | 控制器只做状态/编排；普通模式放 `frontend/js/features/echo-normal/`；舞台放 `frontend/js/features/stage/`；时间轴/弹窗/编辑器/AVG/演出台分别放 `features/{timeline,dialogs,editor,avg-studio,perf}/`；纯规则放 `frontend/js/domain/` | 工厂 `MW.Features.<Area>.createX(ctx)` + IIFE；在 `index.html`（必要时 `movie.html`）对应控制器前加载；更新 `FILE_MAP`/模块文档/`docs/维修手册.md`/`contract_review.py` `_BUNDLES`；CSS 分层与回归测试 |
 | 新的浏览器存储/外部桥接 | `frontend/js/infra/` 或现有 `preferences.js`/`native-chrome.js` | 只暴露 Promise/纯数据，不回写业务规则 |
 | 新的纯领域前端逻辑 | `frontend/js/domain/`（由 `MW.Shared` 提供基础工具） | 加 `tests/frontend/test_frontend_domain.mjs` 用例（Node vm 加载，不依赖 DOM） |
 
@@ -303,3 +550,11 @@ dialogs.js 导出成片 / MCP render / CLI render
 - **DynamicBubble**：`stage.js` 新增 `dynamicBubbleMetrics`/`dynamicHeaderMetrics`/`drawDynamicBubble`，九宫源刻度按缩放坐标映射、stretch/collage、`fit_axis` 固定轴、表面裁剪与头文本顺移；媒体预览 `echo-normal.js` 用 `MW.Stage.dynamicSample`/`paintDynamicSample` 生成同源布局与底图。IPW 媒体预览按 `geom.w/h` 取原生尺寸，DynamicBubble 仅保留 `m0` 锚点。
 - **数据**：`crates/kernel/src/model.rs` 的 `BubbleState` 新增 `is_rich_text`（`isRichText`，默认 false），`features/timeline/{bubbles,dialog,dispatch}.rs` 从几何写入，前端 `echoWrapModeOf` 识别。
 - **门禁**：`tools/contract_review.py` 148 项；`tools/test_bubble_echo_parity.py` 已进 `cloud_regression.py` 的 `stage` 组与 `cloud_branch.py` 白名单（含夹具 `tools/fixtures/ascent-test.ttf`）。
+
+
+## 第四十四轮（2026-12-24）· 前端/内核模块化拆分与登记硬规则
+
+- **前端控制器拆分**：`stage.js` → `features/stage/` 17 个新模块（`stage-assets`、`stage-background`、`video-frames`、`video-keying`、`video-playback`、`post-fx`、`scene-effects`、`sprite-renderer`、`scene-overlays`、`bubble-chat`、`bubble-dynamic`、`bubble-hp`、`bubble-samples`、`stage-interaction`、`stage-ui`、`stage-sound-magic`、`stage-sound-tts`）；`echo-normal.js` → `features/echo-normal/`（`props-form`、`char-page`、`media-tools`、`video-page`、`episodes`、`dialogs-io`）；`timeline.js` → `features/timeline/`（`markers`、`layer-mode`、`track-state`、`hierarchy`、`show-syntax`、`timeline-map`、`clip-render`、`clip-replace`、`selection`、`clip-writeback`、`clip-split`、`timeline-drop`、`clip-clipboard`）；`dialogs.js` → `features/dialogs/`（`export-io`、`field-clipboard`、`import-dialog`、`settings`、`documents`、`ai-mcp`、`project-extra`、`history-problems`）；`rgl-editor.js` → `features/editor/`（`rgl-highlight`、`rgl-context`、`rgl-completion`）；`avg-studio.js` → `features/avg-studio/` 13 个模块；`perf-stage.js` → `features/perf/`（`trial-helpers`、`library-view`、`preview-view`、`mini-timeline`、`preset-store`、`param-panel`、`quickbar`）。`frontend/index.html` 与 `frontend/movie.html` 均在 `stage.js` 前加载全部 stage feature；完整顺序见 §2.2.2。
+- **Rust 门面拆分**：`export.rs`/`interactive.rs`/`timeline.rs`/`rgpj.rs`/`boardcast.rs`/`echo_log.rs`/`syntax.rs`/`snippets.rs`/`importer.rs` 及 `features/perf/{catalog_build,show,apply}.rs` 全部使用 `#[path="features/..."] mod` 拆子模块，原路径保留薄门面并 `pub use` 公共 API；`crates/server/src/lib.rs` 拆出 `project_store.rs`、`project_open.rs`、`asset_serve.rs`、`http_transport.rs`、`perf_support.rs`、`video_list.rs`、`assistant_ops.rs` 并在根 `pub(crate) use`。共享规则 revision 7 文件（`rules/richtext/layout/model/media/motion/formulas.rs`）本轮未拆，以保持 revision 哈希边界；其余内核巨型文件已拆。
+- **硬规则**：新增复杂功能必须解耦为 `features/<area>/<topic>.js`（IIFE + `window.MW.Features.<Area>.createX(ctx)` 工厂，禁止 import/export/顶层污染，由控制器消费）或对应 Rust feature 子模块；必须保留公开入口，并同步登记 `frontend/index.html`/`frontend/movie.html`、`docs/FILE_MAP.md`、`docs/modules/*.md`、`docs/维修手册.md`、`tools/contract_review.py` 的 `_BUNDLES`、测试与云端清单。
+- **门禁与验证**：`tools/check.py` 当前 JS 语法 165 个脚本、契约 148 项、前端纯领域 19 passes；`cargo test` kernel 214、`snippets_context` 7、server 40；`tools/contract_review.py` 的 `_BUNDLES` 已覆盖全部控制器+feature 目录对；`tools/cloud_branch.py` 自动上传 `crates/*/src/**`、`frontend/{js,css,skins}/**`、`skills/docs` 的 Markdown，新增测试/夹具仍需显式 `FILES`/`BINARY`。云端第三轮 run `51427436341`（分支 `codex/daybreak-20261223-201038-d9d9623`，提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）12/12 作业通过。

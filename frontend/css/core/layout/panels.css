@@ -1099,3 +1099,32 @@ body[data-mode="pro"] #scriptList .srow.blank {
   .line-conflict-row select { grid-column:1/-1; grid-row:2 }
 }
 }
+
+/* ============ 角色总立绘树 / 特效箱子 / 演出特效（结构层） ============ */
+@layer structure {
+.cast-tree-list { display:flex; flex-direction:column; gap:5px }
+.cast-card.cast-tree { display:flex; flex-direction:column; gap:0; padding:0; overflow:hidden }
+.cast-tree .cast-line { display:flex; align-items:center; gap:6px; min-width:0; padding:4px 6px 4px 2px }
+.cast-tree .cast-toggle { flex:none; width:22px; height:26px; padding:0; display:grid; place-items:center; border:0; cursor:pointer }
+.cast-tree .cast-toggle svg { width:12px; height:12px }
+.cast-tree .cast-face { flex:none; width:38px; height:38px }
+.cast-tree .cast-face img { transform:scale(1.12); transform-origin:50% 18% }
+.cast-tree .cast-info { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:2px }
+.cast-tree .cast-info :is(.cast-name,.cast-meta) { min-width:0 }
+.cast-tree .cast-count { flex:none }
+.cast-tree .add-speaker { position:static; flex:none }
+.cast-tree .cast-variants { padding:8px }
+.cast-tree .cast-variants[hidden] { display:none }
+.cast-tree .cast-vars { display:grid; grid-template-columns:repeat(auto-fill,minmax(74px,1fr)); gap:6px }
+.cast-var { display:flex; flex-direction:column; align-items:stretch; gap:4px; min-width:0; padding:4px; cursor:pointer; text-align:center }
+.cast-var-face { display:grid; place-items:center; width:100%; aspect-ratio:1/1; overflow:hidden }
+.cast-var-face img { width:100%; height:100%; object-fit:cover; object-position:50% 15%; transform:scale(1.12) }
+.cast-var .var-dot { display:block; width:100%; max-height:22px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding:0 }
+.cast-var-empty { grid-column:1/-1; padding:8px 2px }
+.perf-fx-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px }
+.perf-fx-card { display:grid; grid-template-columns:18px minmax(0,1fr); align-items:start; gap:6px; min-width:0; padding:7px 8px; cursor:pointer; text-align:left }
+.perf-fx-card svg { width:16px; height:16px; margin-top:1px }
+.perf-fx-card span { display:flex; flex-direction:column; min-width:0; gap:2px }
+.perf-fx-card b,.perf-fx-card small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+
+}

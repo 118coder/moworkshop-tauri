@@ -1,6 +1,6 @@
 # 领域规则与不变量（回声对齐 / 编译 / 导出 / 编辑器）
 
-> 来源：当前源码 + `docs/modules/kernel-{domain,timeline,layout-richtext-motion}.md`、`export-echo.md`、`frontend-*`、2026-12-17/18 交接。旧交接中与本文冲突的条目已被后续轮次覆盖（见 `history-and-decisions.md`）。改动前先对照对应 Rust 单测与 `tools/contract_review.py`。
+> 来源：当前源码 + `docs/modules/kernel-{domain,timeline,layout-richtext-motion}.md`、`export-echo.md`、`frontend-*`、`docs/modules/refactor-module-map.md`、2026-12-17/18/24 交接。旧交接中与本文冲突的条目已被后续轮次覆盖（见 `history-and-decisions.md`）。改动前先对照对应 Rust 单测与 `tools/contract_review.py`。
 
 ## 1. 图层顺序与槽位（当前真值）
 
@@ -183,3 +183,26 @@ formula=linear                auto_hold=0
 - **裁剪/头部/效果**：图片气泡与 `shape='none'` 的 `w/h>0` 气泡把文字裁剪到表面矩形；头部只取首行且用自身 `h.font`；`effect='all'` 在 `start+eFrames` 完成；右键整句预览 512×288、面板宽 `min(560px,92vw)`。
 - **IPW/加载顺序**：`ipw-geometry.js` 对原生气泡用 `geom.w/h`（缩放后尺寸）作为预览尺寸；DynamicBubble 只画洋红 `m0` 锚点，不重复画蓝色 `b0`。`index.html` 中 `domain/font-metrics.js`/`domain/echo-text.js` 在 `core.js` 前；`movie.html` 中两者在 `core.js` 前且 `media-codec.js` 必须与 `core.js` 相邻（契约字符串）。
 - **边界**：`export.rs::dynamic_bubble_target_dims` 仍是导出近似尺寸；`^` 手动标记在头文本规范化后不保留；RichText 行内 `[fs:N]` 基线仍按行字号。
+
+## 11. 模块化 / 命名 / 复用约定（第44轮起硬规则）
+
+- **先拆再写**：新增/修改复杂功能必须按 `SKILL.md` §3.10 拆模块；不要继续往控制器/门面堆代码。判断标准：可独立描述的一组状态/渲染/表单/命令逻辑、预计让控制器涨几百行、或已有同 area 目录时，必须放 `features/<area>/<topic>.js` 或 `features/<area>/<topic>.rs`。小修不要为拆而拆；**同一规则只允许一份实现**。
+- **前端命名与工厂**：
+  - 目录 `frontend/js/features/<area>/`，area 当前为 `stage / echo-normal / timeline / dialogs / editor / avg-studio / perf / library`；文件名用小写连字符主题词（如 `bubble-dynamic.js`、`clip-writeback.js`、`rgl-completion.js`）。
+  - 文件头必须有注释块：`Layer: feature (<area> · <topic>)`、`Responsibility`、`Depends on`、`Exposes: MW.Features.<Area>.createXxx(ctx) -> {...}`。
+  - 代码统一 `(function () { 'use strict'; const MW = (window.MW = window.MW || {}); MW.Features = MW.Features || {}; MW.Features.<Area> = MW.Features.<Area> || {}; function createXxx(ctx) { ... } MW.Features.<Area>.createXxx = createXxx; })();`；不要顶层 `const/let`、不要自动执行 DOM 副作用。
+  - 工厂名用 `create<主题>`（`createBackgroundPainters`、`createHierarchy`、`createRglCompletion`、`createRestore` 等）；依赖一律经 `ctx` 注入（`MW`、`esc`、`open/close`、getter、回调），不直接读控制器闭包变量、不反向调用控制器私有方法。
+  - 控制器保留状态、事件编排、公开对象/函数与旧入口（`MW.Stage`、`MWEcho`、`MW.Timeline`、`MW.Dialogs`、`MW.AVG`、`MW.Perf`、`RGL` 等），只把纯逻辑/渲染/表单/菜单委托给工厂；**旧公开 API 不许改名/删除**。
+  - 脚本顺序：feature 必须排在控制器 `<script>` 前并符合依赖；出片用到的 `features/stage/*` 还必须进 `frontend/movie.html`；不要用 `defer`/`type="module"`（全站经典同步脚本）。
+- **Rust 命名与门面**：
+  - 子模块放 `crates/kernel/src/features/<area>/<topic>.rs`（或 `crates/server/src/features/<area>/<topic>.rs` / 同级 `<capability>.rs`）；area 当前为 `timeline / perf / export / interactive / rgpj / boardcast / echo_log / syntax / snippets / importer`。
+  - 门面文件保持原文件名/路径，用 `#[path = "features/<area>/<topic>.rs"] mod <name>;` 挂载，`pub use <name>::{...}` 重导出旧公共 API；`#[cfg(test)] #[path = "features/<area>/tests.rs"] mod tests;` 保持 `::tests` 路径（`perf::tests`、`interactive::tests`、`rgpj::export_tests` 等）。
+  - 子模块用 `use super::*;` 或门面显式导入；跨子模块辅助 `pub(crate)`/`pub(super)`，不要 `pub` 扩大公开面；避免在子模块复制共享 helper（放门面或 `common.rs`）。
+  - **例外**：`rules.rs`、`richtext.rs`、`layout.rs`、`model.rs`、`media.rs`、`motion.rs`、`formulas.rs` 不拆，`rules::revision()` 直接哈希这些文件；`domain/layers.rs` 保持纯 std。
+  - `server/lib.rs` 保留 `App`/`run*`/路由委托/共享 `pub(crate)` 辅助；拆出的 `project_store`（存档/封套）、`project_open`（打开/导入）、`asset_serve`（素材白名单/静态）、`http_transport`（连接/Range/JSON）、`perf_support`（预设/ffprobe）、`video_list`（视频/产物）、`assistant_ops`（助手）由路由组经 `super::super::super::*` 调用；新增能力按同样粒度放同级 `<capability>.rs`。
+- **复用与去重**：
+  - 跨模块共享的纯逻辑放 `frontend/js/domain/*.js`（挂 `MW.*`）或 Rust 共享规则（`rules.rs` + WASM）；不要在多个 feature 里各写一份。
+  - 时间/坐标/模板/富文本/描边只认 Rust 真值与 `MW.Rules`/`MW.Coordinates`；图层只认 `EchoOrder`/`domain/layers.rs`；媒体时钟只认 `StageDomain`；声音合成只认 `domain/sound-magic.js`；卡片模型只认 `MW.ScriptCard`；素材库文件规则只认 `MW.Features.Library`。
+  - 控制器与新模块之间、控制器与其他公开对象之间只通过 `MW.*` 公开数据契约/事件协作，不导出内部闭包/状态对象。
+- **拆分登记清单（缺一不可）**：`docs/FILE_MAP.md`；`docs/modules/*.md` + `docs/modules/refactor-module-map.md`；`docs/维修手册.md`（若已存在）；`frontend/index.html` 与 `frontend/movie.html`；`tools/contract_review.py` `_BUNDLES`；测试与 `tools/cloud_branch.py` `FILES`（二进制 `BINARY`）+ `tools/cloud_regression.py` 组；必要时 `.github/workflows/codex-windows.yml` 与 `tools/check.py`。
+- **兼容与安全**：保留旧入口文件、旧 `crate::<module>::*` 路径、旧公开函数/对象；不改 `model.rs` 序列化字段名/camelCase 契约；拆分不得改变输出/坐标/计时/导出结果；`contract_review.py` 合并读取模型依赖模块路径不被删除/改名；拆完先跑 clippy + workspace lib 测试与对应浏览器回归，再交云端同源构建。

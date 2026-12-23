@@ -8,7 +8,17 @@
 
 | 文件 | 职责 |
 |---|---|
-| `crates/server/src/lib.rs` | 服务核心（约 1.6k 行）：`App` 状态（`frontend`/`projects`/`last`/`asset_roots`/`source_files`/`search_roots`/`current_root`/`rgpj`/`started`）、请求解析与顶层分发、静态文件、`/api/asset` 白名单、项目保存/加载、共享辅助、`replay_build`、规则式助手、`Headless` 导出；`route_get`/`route_post` 委托 `infra/http/*` 路由组 |
+| `crates/server/src/lib.rs` | 服务核心（3452→1046 行）：`App` 状态（`frontend`/`projects`/`last`/`preview`/`asset_roots`/`source_files`/`search_roots`/`current_root`/`rgpj`/`started`）、`run`/`run_with_open`/`run_on`、`route_get`/`route_post` 顶层分发（委托 `infra/http/*` 路由组）、`replay_build`/掷骰偏好、路径清理/安全名/通用辅助、`mcp`/`Headless` 出口；通过 `pub(crate) use` 重导出 7 个新拆分模块供路由与能力模块使用 |
+| `crates/server/src/project_store.rs` | 第四十四轮新增：本机工程存档 `.emprojects` 路径/封套编解码/兼容读取、批量/单文件保存、列表、加载、新建/删除、分集更新 |
+| `crates/server/src/project_open.rs` | 第四十四轮新增：打开/导入/检视 `.emprojects`/`.rgpj`、登记素材根与当前工程、生成打开响应、保存副本与 `.rgpj` 转本地副本 |
+| `crates/server/src/asset_serve.rs` | 第四十四轮新增：素材白名单解析（`asset_target`/`asset_target_with`）、内置素材/回声音源识别、通配符文件解析与静态素材服务 |
+| `crates/server/src/http_transport.rs` | 第四十四轮新增：TCP 连接处理、请求解析、Range 分片流式发送、静态/素材流、JSON 响应与错误信封辅助 |
+| `crates/server/src/perf_support.rs` | 第四十四轮新增：演出预设/指令存储（`projects/.moworkshop/presets.json`）、内置与用户目录合并、`ffprobe` 探测、演出参数归一化 |
+| `crates/server/src/video_list.rs` | 第四十四轮新增：工程/素材库可用视频列表、导出产物（成片/黑白蒙版）识别与过滤 |
+| `crates/server/src/assistant_ops.rs` | 第四十四轮新增：规则式离线助手——按关键词在剧本中插入演出指令或解释功能 |
+| `crates/server/src/emproject_v3.rs` | `.emprojects` v3 单文件容器与多级素材自愈（魔数/CRC/gzip、v1/v2 兼容读取、素材清单与路径重写） |
+| `crates/server/src/logging.rs` | 本地运行日志落盘、前端日志汇总与诊断日志一键导出 |
+| `crates/server/src/preview.rs` | 增量预览会话（`/api/compile` 可选预览协议），单 App 单快照，跨窗口/错版本/偏好变化回退完整编译 |
 | `crates/server/src/infra/mod.rs`、`infra/http/mod.rs` | 基础设施/HTTP 适配层声明 |
 | `crates/server/src/infra/http/get.rs` | GET 路由组：health/bootstrap/catalog/projects/load/sample/media/check/scan/export/asset/frames/episodes/perf catalog/videos（catalog 的 `items` 经 `catalog_items` 合并内置预设/模板与用户条目）/ffmpeg/pack download/静态前端 |
 | `crates/server/src/infra/http/routes_core.rs` | POST 核心路由组：media/relink、movie、rules、compile、export、frame-manifest、encode、video-to-mp4、project/pack |
@@ -39,7 +49,7 @@
 - 关键路由（完整表见 `docs/API.md` 与 `route_get`/`route_post`）：
   - GET：`/api/health`、`/api/bootstrap`、`/api/catalog`、`/api/projects`、`/api/project/load`、`/api/sample`、`/api/media`、`/api/media/check`、`/api/media/scan`、`/api/media/export`、`/api/asset`、`/api/asset/frames`（POST 也有 frames）、`/api/episodes`、`/api/perf/catalog`、`/api/perf/videos`、`/api/mcp/tools`、`/api/ffmpeg`、`/api/pack/download`、静态前端文件。
   - POST：`/api/compile`、`/api/export`、`/api/rules`、`/api/frame-manifest`、`/api/encode`、`/api/video-to-mp4`、`/api/movie`、`/api/project/save`、`/api/project/delete`、`/api/project/pack`、`/api/rgpj/open`、`/api/rgpj/save`、`/api/remap`、`/api/rename`、`/api/import`、`/api/fix`、`/api/media/relink`、`/api/workshop/{list,publish,apply,delete}`、`/api/perf/{render,parse,save,delete,probe,rename-video,video-key,delete-video}`、`/api/media/{file-rename,file-delete}`（专业素材库右键改名 / 删除，只动工程内与上传库里的文件）、`/api/audio/{envelope,probe,convert}`、`/api/snippets`、`/api/dialog/pick`、`/api/assistant`、`/api/mcp`、流式上传 `/api/perf/upload-video`、`/api/perf/upload-texture`、`/api/media/upload`。
-- 路由实现位于 `crates/server/src/infra/http/*`：`lib.rs` 的 `route_get` 调 `get::route_get`，`route_post` 按 `routes_core::owns` → `routes_workshop::owns` → `routes_perf::owns` 分发到各 `handle`；路由组通过 `super::super::super::*` 复用 `lib.rs` 的 `pub(crate)` 辅助（`App`、`json_ok/json_err`、`asset_target`、保存函数等）。
+- 路由实现位于 `crates/server/src/infra/http/*`：`lib.rs` 的 `route_get` 调 `get::route_get`，`route_post` 按 `routes_core::owns` → `routes_workshop::owns` → `routes_perf::owns` → `routes_ai::owns` → `routes_logs::owns` 分发到各 `handle`；路由组通过 `super::super::super::*` 复用 `lib.rs` 的 `pub(crate)` 辅助（`App`、`json_ok/json_err`、`asset_target`、保存函数等）。第四十四轮 `lib.rs` 用 `pub(crate) use project_store::*` 等重导出 7 个拆分模块，路由与能力模块的 `use super::*` 无需改导入路径。
 - 路由前置安全检查（`lib.rs::handle` 中）：流式上传限制方法/路径；静态/资产请求特殊处理（`Range` 支持）；`/api/mcp` 接受 POST（或特定 GET）；其他 unknown API 返回 404。
 
 ## 依赖
@@ -69,7 +79,8 @@
 - `audio_ops.rs`：DSP/签名/音频解析等；
 - `dialog.rs`：参数/转义/白名单；
 - `dubbing.rs`：本机/云端请求构造、WAV 切片、脚本替换；
-- `lib.rs`：`clean_user_path`、路径/路由辅助等；
+- `lib.rs`：`clean_user_path`、路径/路由辅助等（共 40 项 server 单测，含拆出模块的回归）；
+- `project_store.rs`/`project_open.rs`/`asset_serve.rs`/`http_transport.rs`/`perf_support.rs`/`video_list.rs`/`assistant_ops.rs`：由 `cargo test -p moworkshop-server --lib` 覆盖，路径/封套/白名单/预设/视频列表等仍通过原公开/`pub(crate)` 入口测试；
 - `movie.rs`：任务/编码参数/协议；
 - `package.rs`、`workshop.rs`、`xlsx.rs`：打包/模板/表格解析。
 
@@ -94,4 +105,10 @@ py -3 -B tools/ui_test.py --base http://127.0.0.1:8787    # 前端自检
 - **新增服务端能力模块**：在 `crates/server/src/` 新建 `<capability>.rs` 并在 `lib.rs` `mod`；依赖 kernel 公共 API，不回头改领域规则；避免从 `lib.rs` 复制大段工具函数。
 - **新增 MCP 工具**：在 `mcp.rs` 的 `add(...)` 注册 schema/描述/输出，并实现调用分支；同步 `tools/test_headless.py` 的 schema/覆盖断言与 `docs/API.md`。
 - **新增离线出片格式/参数**：同时改 `movie.rs`、`movie.js`、`moworkshop_render` schema、`docs/API.md` 与 `test_movie.py`；保持「隔离回环 + 分批写入 + 成功才发布」。
-- **后续拆分注意**：`lib.rs` 中许多辅助函数是 `pub(crate)`/`pub(super)`，被 `package.rs`/`relink.rs`/`characters.rs` 等 `use super::*` 以及 `infra/http/routes_*` 的 `use super::super::super::*` 使用；继续拆分工具/路由时要同步可见性，先跑 `cargo clippy --workspace --all-targets -- -D warnings` 与 `cargo test --workspace --lib`。
+- **后续拆分注意**：`lib.rs` 中许多辅助函数是 `pub(crate)`/`pub(super)`，被 `package.rs`/`relink.rs`/`characters.rs` 等 `use super::*` 以及 `infra/http/routes_*` 的 `use super::super::super::*` 使用；第四十四轮已把工程存档、打开工程、素材服务、HTTP 传输、演出辅助、视频列表、规则助手拆到独立模块，并由 `lib.rs` 统一 `pub(crate) use` 重导出。继续拆分时：新文件在 `lib.rs` `mod` 并重导出，保持 `App`/`json_ok`/`json_err` 等共享辅助可见性，不改变 HTTP 路由与 MCP 契约；先跑 `cargo clippy --workspace --all-targets -- -D warnings` 与 `cargo test --workspace --lib`。
+
+## 第四十四轮（2026-12-24）· 服务端 lib.rs 拆分
+
+- `crates/server/src/lib.rs` 3452→1046 行；新增 `project_store.rs`（647）、`project_open.rs`（625）、`asset_serve.rs`（401）、`http_transport.rs`（424）、`perf_support.rs`（126）、`video_list.rs`（108）、`assistant_ops.rs`（136）。`emproject_v3.rs`、`logging.rs`、`preview.rs`、`infra/http/*` 等既有模块保留。
+- 入口/门面规则：`lib.rs` 只保留启动、`App`、顶层路由分发与共享工具；7 个新模块通过 `mod xxx;` 声明并在 `lib.rs` 顶部 `pub(crate) use xxx::*;` 重导出，原路由组与能力模块的 `use super::*` 全部兼容，HTTP API/CLI/MCP 行为不变。
+- 回归基线：`cargo test --locked --workspace --lib --bins` 通过（server 40 项、kernel 214 项）、`snippets_context` 7 项、`contract_review.py` 148 项；`test_headless.py`、`test_relink.py`、`test_smart.py`、`test_rgpj_copy.py`、`test_movie.py` 等通过；云端 run 51427436341（提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）12/12 通过。详见 [refactor-module-map.md](refactor-module-map.md)。
