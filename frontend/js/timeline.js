@@ -876,6 +876,7 @@
     }
     bind();
     MW.on('compiled', onCompiled);
+    MW.on('edit-source',()=>{selectedClip=null;sequenceScope=null;clipClipboard=null;});
     let lastSelection=null;
     MW.on('project',()=>{lastSelection=null;manualPan=false;markListSig='';});
     MW.on('markers',()=>{if(MW.S.mode==='pro')render();});

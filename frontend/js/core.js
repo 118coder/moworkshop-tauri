@@ -290,7 +290,8 @@
   });
   const request = (path, body, timeout) => {
     const started = performance.now();
-    return http.request(path, body, timeout).then(
+    body=MW.EditWorkspace?.transport(path,body)||body;
+    return http.request(path, body, timeout).then(r=>{if(r?.doc)MW.EditWorkspace?.restore(r.doc);return r;}).then(
       (r) => {
         const ms = performance.now() - started;
         if (ms > 5000 && !/^\/api\/(?:logs|movie|encode)\b/.test(String(path || ''))) {
@@ -360,7 +361,7 @@
   }
   const API = (MW.api = {
     health: () => request('/api/health', undefined, 5000),
-    bootstrap: () => request('/api/bootstrap').then(r=>({...r,doc:MW.SoundMagic.restore(r.doc)})),
+    bootstrap: () => request('/api/bootstrap').then(r=>{const doc=MW.SoundMagic.restore(r.doc);MW.EditWorkspace?.bindCopy(doc,r.doc);return {...r,doc};}),
     compile: compileForPreview,
     save: (name, doc, mediaSource, extra = {}) => request('/api/project/save', { name, doc, mediaSource, ...extra }, 30000),
     load: (name, episode, readOnly = false) => request('/api/project/load?name=' + encodeURIComponent(name) + (episode ? '&episode=' + encodeURIComponent(episode) : '') + (readOnly ? '&readOnly=1' : ''), undefined, 15000),
@@ -569,6 +570,8 @@
 
   // 行锚只在内存中存在。随文档快照、撤销和行号迁移；不能凭名字在另一份工程里认领同一行。
   const lineRefs = new WeakMap();
+  MW.takeLineRefs=doc=>lineRefs.get(doc);
+  MW.restoreLineRefs=(doc,refs)=>lineRefs.set(doc,refs||new Map());
   MW.lineRef = (line, create=true) => {
     if (!S.doc || !line) return;
     let refs=lineRefs.get(S.doc);
@@ -585,6 +588,7 @@
   MW.historyDoc = () => {
     const copy=clone(S.doc), refs=lineRefs.get(S.doc);
     if(refs?.size)lineRefs.set(copy,new Map(refs));
+    MW.EditWorkspace?.bindCopy(copy,S.doc);
     return copy;
   };
   // 两个卡片视图共用同一套锚点定位。优先匹配原来的前后缀，兼容重复台词。
@@ -613,6 +617,7 @@
     const cur = { doc: MW.historyDoc(), time: S.time, ...historySelection(), label: '当前', at: Date.now() };
     const prev = S.undo.pop();
     S.redo.push(cur);
+    MW.EditWorkspace?.bindCopy(prev.doc,S.doc);
     S.doc = prev.doc;
     S.time = prev.time || 0;
     S.selection.line = prev.sel || 0;
@@ -627,6 +632,7 @@
     const cur = { doc: MW.historyDoc(), time: S.time, ...historySelection(), label: '撤销点', at: Date.now() };
     const next = S.redo.pop();
     S.undo.push(cur);
+    MW.EditWorkspace?.bindCopy(next.doc,S.doc);
     S.doc = next.doc;
     S.time = next.time || 0;
     S.selection.line = next.sel || 0;
@@ -1329,7 +1335,7 @@
   function docSignature(doc) {
     if (!doc) return '';
     try {
-      return JSON.stringify([doc.meta, doc.config, doc.media, doc.chars, doc.rgl, doc.overrides, doc.portraits]);
+      return JSON.stringify([doc.meta, doc.config, doc.media, doc.chars, doc.rgl, doc.overrides, doc.portraits, MW.EditWorkspace?.signature(doc)]);
     } catch (e) { return ''; }
   }
   let savedSig = '';
@@ -1362,8 +1368,10 @@
       const episode=MW.currentEpisode();
       const episodes=[...(S.episodes||[])];
       const name=asName||S.localBundle?.name||title;
+      MW.Composer?.persistDraft?.();
       const owner=S.doc, revision=S._seq, raw=owner.rgl;
       const copy=name===title?owner:{...owner,meta:{...owner.meta,name}};
+      MW.EditWorkspace?.bindCopy(copy,owner);
       const sentSig=docSignature(copy);
       const extra={};
       if(episode)extra.episode=episode;
@@ -1371,7 +1379,7 @@
       if(S.source?.kind==='rgpj'&&S.source.path)extra.originPath=S.source.path;
       const r = await API.save(name,copy,S.source?.path || S.localBundle?.path || S.mediaSource,extra);
       if(owner!==S.doc)return r;
-      if(revision!==S._seq || raw!==owner.rgl){
+      if(revision!==S._seq || raw!==owner.rgl || docSignature(copy)!==sentSig){
         // 保存期间只是触发了一次编译刷新（内容与发送时一致）时仍算已保存；
         // 只有真的有新输入才不能给较新的修改盖上“已保存”。
         if(docSignature(owner)===sentSig){
@@ -1419,7 +1427,7 @@
       MW.pause();MW.Perf?.exit();
       const owner=S.doc, raw=owner?.rgl;
       const prevSource=S.source, prevBundle=S.localBundle;
-      const r=await load();if(!r?.doc)throw Error('工程为空');
+      const r=await load();if(!r?.doc)throw Error('工程为空');MW.EditWorkspace?.restore(r.doc);
       if(owner!==S.doc||raw!==owner?.rgl||MW.Atelier?.practicing)throw Error('打开时原稿有变化，已取消切换，请重试。');
       if(MW.Composer?.active)MW.Composer.exit();
       if(MW.Composer?.pending)await MW.Composer.pending;

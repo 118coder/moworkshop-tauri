@@ -632,6 +632,9 @@ pub fn import_rgpj(
             if entry["version"] != 1 || !entry["global"].is_object() {
                 return Err(damaged);
             }
+            if let Some(description) = entry.get("workspaceDescription").and_then(Value::as_str) {
+                meta.describe = description.to_owned();
+            }
             global =
                 serde_json::from_value(entry["global"].clone()).map_err(|_| damaged.clone())?;
             if let Some(v) = entry.get("markers") {
@@ -1080,7 +1083,9 @@ pub fn export_rgpj(
         .global
         .echo_timing
         .unwrap_or(doc.meta.author == "回声工坊工程");
+    let has_workspace = doc.meta.describe.contains("\n[mw-edit-workspace-v1]\n");
     if !echo
+        || has_workspace
         || doc.overrides.global != GlobalOverride::default()
         || doc.meta.look != "ink"
         || !doc.overrides.markers.is_empty()
@@ -1114,6 +1119,11 @@ pub fn export_rgpj(
         settings.insert("global".into(), serde_json::json!(global));
         settings.insert("look".into(), doc.meta.look.clone().into());
         settings.insert("author".into(), doc.meta.author.clone().into());
+        if has_workspace {
+            settings.insert("workspaceDescription".into(), doc.meta.describe.clone().into());
+        } else {
+            settings.remove("workspaceDescription");
+        }
         if doc.overrides.markers.is_empty() {
             settings.remove("markers");
         } else {
@@ -1340,6 +1350,16 @@ mod export_tests {
         let back = import_rgpj(&text, "位置.rgpj", None).unwrap();
         assert_eq!(back.doc.rgl.trim_end(), doc.rgl);
         assert_eq!(log_struct(&back.doc.rgl).unwrap(), original);
+    }
+
+    #[test]
+    fn workspace_stays_with_its_episode() {
+        let mut doc = crate::project::sample_doc();
+        doc.rgl = "[柳在宽]:开场".into();
+        doc.meta.describe = "说明\n[mw-edit-workspace-v1]\n{\"version\":1}".into();
+        let text = export_rgpj(&doc, None, "开场").unwrap();
+        let back = import_rgpj(&text, "copy.rgpj", Some("开场")).unwrap().doc;
+        assert_eq!(back.meta.describe, doc.meta.describe);
     }
 
     #[test]

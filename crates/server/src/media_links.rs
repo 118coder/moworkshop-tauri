@@ -10,6 +10,7 @@ enum Place {
     Json(Range<usize>),
     Portrait(String, String),
     Override(String),
+    Workspace(String, String, Box<Link>),
 }
 pub(super) struct Link {
     pub line: usize,
@@ -24,6 +25,7 @@ impl Link {
             Place::Media(r) | Place::Script(r) | Place::Json(r) => r.start.to_string(),
             Place::Portrait(n, s) => serde_json::to_string(&(n, s)).unwrap(),
             Place::Override(k) => k.clone(),
+            Place::Workspace(source, field, inner) => format!("{source}/{field}/{}", inner.id()),
         };
         format!("{}:{}:{offset}", self.line, self.field)
     }
@@ -49,6 +51,23 @@ impl Link {
                 doc.portraits.entry(n).or_default().insert(s, path);
             }
             Place::Override(k) => doc.overrides.lines.entry(k).or_default().music = Some(path),
+            Place::Workspace(source, field, inner) => {
+                if let Some((prefix, mut data)) = workspace(doc) {
+                    if let Some(row) = data.get_mut("sources").and_then(|v| v.get_mut(source.as_str())) {
+                        let mut nested = doc.clone();
+                        nested.meta.describe.clear();
+                        let target = if field == "draft" { row.get_mut("draft") } else { Some(row) };
+                        if let Some(target) = target {
+                            nested.rgl = target.get("rgl").and_then(|v| v.as_str()).unwrap_or("").to_owned();
+                            nested.overrides = target.get("overrides").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+                            inner.replace(&mut nested, path);
+                            target["rgl"] = serde_json::Value::String(nested.rgl);
+                            if field != "draft" { target["overrides"] = serde_json::to_value(nested.overrides).unwrap(); }
+                            doc.meta.describe = format!("{prefix}{WORKSPACE}{data}");
+                        }
+                    }
+                }
+            },
         }
     }
 }
@@ -217,6 +236,14 @@ fn commands(text: &str, out: &mut Vec<Link>) {
         }
     }
 }
+const WORKSPACE: &str = "\n[mw-edit-workspace-v1]\n";
+fn workspace(doc: &ProjectDoc) -> Option<(String, serde_json::Value)> {
+    let (prefix, raw) = doc.meta.describe.rsplit_once(WORKSPACE)?;
+    if raw.len() > 12 * 1024 * 1024 { return None; }
+    let data: serde_json::Value = serde_json::from_str(raw).ok()?;
+    if data.get("version")?.as_u64()? != 1 { return None; }
+    Some((prefix.to_owned(), data))
+}
 // 在每份源文本内按字节偏移排序，提交时倒序编辑，所有坐标始终对应初始快照。
 pub(super) fn collect(doc: &ProjectDoc) -> Vec<Link> {
     let mut out = vec![];
@@ -270,6 +297,25 @@ pub(super) fn collect(doc: &ProjectDoc) -> Vec<Link> {
             }
         }
     }
+    // Inactive sources and retained composer drafts need the same copy/relink/pack traversal.
+    if let Some((_, data)) = workspace(doc) {
+        if let Some(sources) = data.get("sources").and_then(|v| v.as_object()) {
+            for (source, row) in sources {
+                if !["script", "timeline"].contains(&source.as_str()) { continue; }
+                for (field, target) in [("source", Some(row)), ("draft", row.get("draft"))] {
+                    let Some(target) = target else { continue };
+                    let Some(raw) = target.get("rgl").and_then(|v| v.as_str()) else { continue };
+                    let mut nested = doc.clone();
+                    nested.meta.describe.clear(); nested.media.clear(); nested.portraits.clear();
+                    nested.rgl = raw.to_owned();
+                    nested.overrides = target.get("overrides").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+                    for link in collect(&nested) {
+                        out.push(Link { line:link.line, name:format!("{} · {}", if source == "script" {"剧本"} else {"自由编排"}, link.name), field:link.field.clone(), value:link.value.clone(), place:Place::Workspace(source.clone(), field.to_owned(), Box::new(link)) });
+                    }
+                }
+            }
+        }
+    }
     out
 }
 impl Link {
@@ -279,5 +325,35 @@ impl Link {
         } else {
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod workspace_tests {
+    use super::*;
+
+    #[test]
+    fn relink_inactive_and_draft_without_replacing_dialogue() {
+        let mut doc = moworkshop_kernel::project::sample_doc();
+        doc.media.clear();
+        doc.portraits.clear();
+        doc.rgl = "[甲]:a.ogg".into();
+        let data = serde_json::json!({"version":1,"active":"script","sources":{
+            "timeline":{"rgl":"<BGM>:a.ogg\n[甲]:a.ogg\n<BGM>:b.ogg",
+            "draft":{"rgl":"<fx:video.play>:src=clip.mp4"}}
+        }});
+        doc.meta.describe = format!("说明{WORKSPACE}{data}");
+        let links = collect(&doc);
+        assert_eq!(links.len(), 3);
+        for link in links.into_iter().rev() {
+            let path = format!("assets/{}", link.value);
+            link.replace(&mut doc, path);
+        }
+        let (prefix, data) = workspace(&doc).unwrap();
+        assert_eq!(prefix, "说明");
+        assert_eq!(doc.rgl, "[甲]:a.ogg");
+        let row = &data["sources"]["timeline"];
+        assert_eq!(row["rgl"], "<BGM>:assets/a.ogg\n[甲]:a.ogg\n<BGM>:assets/b.ogg");
+        assert_eq!(row["draft"]["rgl"], "<fx:video.play>:src=assets/clip.mp4");
     }
 }

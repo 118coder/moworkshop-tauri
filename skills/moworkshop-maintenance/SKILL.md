@@ -428,3 +428,19 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 - [交接文档/交接文档-20261218-编辑器增强-10角色与透明导出.md](../../交接文档/交接文档-20261218-编辑器增强-10角色与透明导出.md)：10 角色/8 槽位/透明导出
 
 > 技能镜像到 `C:\Users\12290\.agents\skills\moworkshop-maintenance\` 后，上述仓库相对链接在用户目录下不会解析；需要查仓库文件时以仓库内 `skills/moworkshop-maintenance/` 副本或绝对路径为准。
+
+## Spine 动态立绘（第三十二轮）
+
+普通模式的媒体立绘入口由 `frontend/js/echo-normal.js` 绑定，窗口在 `frontend/js/spine-studio.js`。对话、演出台及离线出片共用 `frontend/js/spine-portrait.js`。保留 `Animation`、`Sprite`、角色表和 `portraits` 的原有关系。新增差分按角色名和剧本帧连续采样，避免按对白重置时间。媒体局部重绘也要重新绑定动态画布。拷贝 `mwspine_*.png` 时保留文件名标记和 `mwSp` 私有块，切勿二次压图。回归见 `tools/test_spine.py`。分发前核对 `frontend/assets/Spine-LICENSE.txt` 并保留上游授权声明。不要提交本地参考立绘。
+
+
+### Spine 版本与图层兼容（第三十三轮）
+
+- 文件头和版本接口适配集中在 `frontend/js/spine-runtimes.js`。3.7 / 3.8 走兼容版，4.0 至 4.3 分版本加载本地运行库。新增版本时同步更新版本清单、来源、校验、许可和离线页验证。不可只改素材版本号。
+- `frontend/js/spine-portrait.js` 统一解析、配对、组合皮肤、动画后覆盖附件、角色时钟和物理采样。保留版本 1 的取景，版本 2 保存取景。4.3 的附件键用 `placeholder`，不要直接读 `entry.name`。附件名、皮肤和图层原名保留，避免用作 CSS 选择器。重名贴图优先相对路径，资源有歧义时允许用户选择。
+- 两项回归 `tools/test_spine.py`、`tools/test_spine_compat.py` 的配置见 `docs/testing.md`。本地用户样本和临时下载不要放进云端清单。
+
+
+## 第三十四轮 · 演出与独立编排
+
+维护 `edit-workspace.js`、`composer.js`、`show-recipes.js` 和 `show-hub.js` 时，保留两份来源各自的撤销、选行、播放位置、草稿及保存重开能力。勿恢复演出台退出自动回写。重定位也要覆盖非活动来源。修改后跑 `tools/test_round34.py`，全量由云端执行。

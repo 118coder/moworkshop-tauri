@@ -439,7 +439,13 @@
     const dyn = (labels, textFn, backFn) => labels.map((n) => ({ label: n, snippet: textFn(n), cpos: backFn(n) }));
     const head = (t) => ({ header: t });
     switch (ctx.type) {
-      case 'command': return fixed('command');
+      case 'command': {
+        // Keep double Tab for dialogue and Down + Enter for a pause.
+        const commands=fixed('command');
+        return [...commands.slice(0,2),head('可视化搭建'),
+          {label:'演出组合模板…',act:'showTemplates'},{label:'多人对话编排…',act:'showDialogue'},
+          head('剧本指令'),...commands.slice(2)];
+      }
       case 'dialogHeader': {
         const m=root.SoundMagic;
         // [角色] 后只列当前剧本/工程里真正定义过的声音，不再把内置合成音或未定义名称混进来。
@@ -861,7 +867,7 @@
   const railGroups = [
     [['save','save','保存工程','Ctrl+S'], ['undo','undo','撤销','Ctrl+Z'], ['redo','redo','重做','Ctrl+Y'],
       ['find','search','查找与替换','Ctrl+F']],
-    [['preview','play','在专业模式播放预览'], ['magic','sliders-horizontal','音效魔术与节奏音']],
+    [['templates','sparkle','演出组合模板'],['dialogue','duet','多人互动编排'],['preview','play','在专业模式播放预览'], ['magic','sliders-horizontal','音效魔术与节奏音']],
     [['exportpr','cut-list','导出 PR 工程（XML）'], ['exportvideo','film','导出视频']],
     [['asteriskAdd','star-add','添加语音合成星标'], ['asteriskDel','star-remove','移除语音合成星标'],
       ['intelImport','import','智能导入剧本']],
@@ -1224,8 +1230,14 @@
       if (!ctxMenu.contains(e.target)) ctxMenu.hidden=true;
     },{signal:events.signal});
     window.addEventListener('resize',closePopup,{signal:events.signal});
+    function openShow(tab){
+      if(!alive()||readOnly)return;
+      const line=lineNumber(input.selectionStart),view=position();input.blur();
+      root.ShowHub.open(tab,line,()=>{if(alive()){restore(view,true);updateActiveLine();}}).catch(e=>root.toast(e.message,'warn'));
+    }
     async function runAct(act) {
       closePopup();
+      if(act==='showTemplates'||act==='showDialogue'){openShow(act==='showTemplates'?'templates':'dialogue');return;}
       if (act === 'customAb') {
         const v = await MW.native.prompt('自定义切换效果名（插入 <名字=>）', '', '自定义效果');
         if (v) insert('<' + v + '=>', v.length + 2);
@@ -1596,7 +1608,8 @@
       if (!b || readOnly || b.getAttribute('aria-disabled')==='true') return;
       hideHint(); closePopup();
       const a=b.dataset.ract;
-      if (a==='find') openFind();
+      if(a==='templates'||a==='dialogue')openShow(a);
+      else if (a==='find') openFind();
       else if (a === 'save') root.saveProject && root.saveProject();
       else if (a === 'undo') applyHistory(-1);
       else if (a === 'redo') applyHistory(1);
@@ -1739,7 +1752,8 @@
     const modeOff=root.on('mode',()=>{
       if (root.S.mode!=='normal') { closePopup(); hideHint(); ctxMenu.hidden=findbar.hidden=true; searchQ=''; }
     });
-    const unsubscribe=root.on('doc',()=>{
+    const unsubscribe=root.on('doc',change=>{
+      if(change?.workspace&&alive()&&!readOnly){hist=[];hpos=-1;clearTimeout(histTimer);load();return;}
       if (alive() && host.offsetParent && !readOnly && document.activeElement!==input && root.CommandZh.source(input)!==root.S.doc?.rgl) load();
     });
     load();

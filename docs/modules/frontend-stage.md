@@ -116,3 +116,8 @@ py -3 -B tools/ui_skin/ui_audit.py --base http://127.0.0.1:8787 --live --skin ec
 - **新增演出效果 UI**：在 `perf.rs` 注册 `EffectDef`；`perf-stage.js` 渲染目录/参数；若需专用参数编辑器可在 `optics.js`/`cine.js`/`stage-pro.js` 加预设/预览，但不要把效果语义写死到前端。
 - **新增离线出片选项**：同步 `crates/server/src/movie.rs`、`frontend/js/movie.js`、`dialogs.js` 请求层、`moworkshop_render` schema、`docs/API.md` 和 `tools/test_movie.py`；保持通道 secret/序号与「成功才发布」。
 - **拆分 `stage.js`**：已按 `domain/stage-math.js`、`features/stage/background-painters.js`、`features/stage/bubble-geometry.js` 抽取纯数学/背景/气泡几何；后续可继续把气泡文本布局、交互/互动绘制、命中检测等抽为 `createXxx(ctx)` 工厂，控制器保留公开 `MW.Stage` API 与兼容路径。
+
+
+## 第三十四轮 · 演出与独立编排
+
+组合使用 `ShowRecipes.stack` 生成独立效果层，内层延长只保持切点处的场景和角色，不重排旧关键帧。外层一条 `<compose>`。演出台只在明确应用时更新原行，原行变更则保留草稿。多人示意用 `InteractivePreview`，实际席位由内核 `arrange_dialog` 决定。

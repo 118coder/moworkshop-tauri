@@ -81,7 +81,13 @@
     d.fps=fps();return E.retime(d,5*d.fps);
   }
   // 已插入的演出是剧本实例；尚未应用的模板只写本机草稿，不抢占用户选中的台词。
-  const working = new WeakMap();
+  const working = new WeakMap(),drafts=new WeakMap();
+  // History snapshots of one project share a workspace, never a title or a filesystem path.
+  const workspaceKey=()=>{const state=MW.EditWorkspace.ensure();return state.history[state.active+'Key']??={};};
+  function keepDraft(){if(!doc||!S.doc||S.ui.previewDoc||MW.Atelier?.practicing)return;drafts.set(workspaceKey(),{...snapshot(),undoStack,redoStack,page});
+    if(!S.ui.previewDoc&&!MW.Atelier?.practicing)MW.EditWorkspace?.saveDraft({rgl:E.encode(doc),head,selected,selectedTemplate,savedState,link:instance?{line:instance.line,raw:instance.raw,baseline:instance.baseline}:null});
+  }
+  MW.on('edit-source-before',()=>{if(active)exit();doc=instance=null;undoStack=[];redoStack=[];});
   let writing=false, pendingWrite=null;
   const projection = () => E.project(doc);
   function cacheLinked(){if(instance?.ref && doc)working.set(instance.ref,snapshot());}
@@ -89,18 +95,10 @@
     return {ref:MW.lineRef(line),line,raw,baseline:E.encode(projection()),warning:''};
   }
   function paintLink(){
-    if(!active || !instance)return;
-    const b=$('[data-cm="update"]'),status=$('.cm-state');
-    if(b){
-      const text=instance.warning?'比较差异':`联动第 ${instance.line} 行`;
-      b.title=instance.warning||'已自动写入这行。点击定位到对应画面，或在左侧转为独立草稿。';
-      b.setAttribute('aria-label',text);b.innerHTML=icon(instance.warning?'warning':'check')+text;
-      b.classList.toggle('cm-conflict',!!instance.warning);
-    }
-    if(status){
-      const text=instance.warning?'保留草稿':onStage().length<doc.layers.length&&savedState!==E.encode(doc)?'候场待保存':'已同步';
-      status.textContent=text;status.dataset.state=instance.warning?'draft':text==='已同步'?'saved':'dirty';
-    }
+    if(!active||!instance)return;
+    const b=$('[data-cm="update"]'),status=$('.cm-state'),changed=E.encode(projection())!==instance.baseline;
+    if(b){b.textContent=instance.warning?'查看保留的草稿':changed?'应用修改到剧本':'定位原剧本';b.title=instance.warning||'仅在点击时写入原行，原行已修改时保留双方内容';}
+    if(status){status.textContent=instance.warning?'原行已变化':changed?'独立修改待应用':'已应用';status.dataset.state=changed||instance.warning?'dirty':'saved';}
   }
   function pauseLink(reason){
     if(!instance)return;
@@ -114,46 +112,15 @@
     instance.line=line;
     const raw=MW.getLine(line);
     if(raw===instance.raw){instance.warning='';return;}
-    if(E.encode(projection())!==instance.baseline)return pauseLink('剧本和演出都改过，已停止回写。请先保存模板或插入副本。');
-    try{
-      // 另一模式可能移过行、重命名或改过动作。只替换上场数据，候场项随原模板保留。
-      const next=adapted(raw), prior=structuredClone(doc), used=new Set(next.layers.map(l=>l.id));
-      E.retime(prior,next.n);
-      const remap=new Map(), waiting=prior.layers.filter(l=>!MW.Containers.enabled(l,prior));
-      let last=Math.max(0,...used,...waiting.map(l=>l.id));
-      for(const l of waiting){
-        if(!used.has(l.id)) continue;
-        const live=next.layers.find(x=>x.id===l.id);
-        // 项目撤销候场操作时，恢复出的同一容器不能再多出一个候场副本。
-        if(live&&live.type===l.type&&live.name===l.name&&live.src===l.src)continue;
-        remap.set(l.id,++last);
-      }
-      for(const l of waiting){
-        if(used.has(l.id)&&!remap.has(l.id))continue;
-        l.id=remap.get(l.id)??l.id;l.target=remap.get(l.target)??l.target;l.parent=remap.get(l.parent)??l.parent;
-        next.layers.push(l);
-      }
-      next.lineups=prior.lineups?.map(x=>({...x,ids:x.ids.map(id=>remap.get(id)??id)}));
-      for(const l of next.layers){
-        const old=prior.layers.find(x=>x.id===l.id&&x.type===l.type&&!remap.has(x.id));
-        if(old?.variants)l.variants=old.variants;
-      }
-      checkedLine(next);
-      const wasClean=E.encode(doc)===savedState;
-      head=E.frame(head*next.n/doc.n,next.n);doc=next;
-      instance.raw=raw;instance.baseline=E.encode(projection());instance.warning='';
-      if(wasClean&&!selectedTemplate)savedState=E.encode(doc);
-      // 另一模式改了上场动作后，本地的旧撤销不能再把旧版整段覆盖回去。
-      undoStack=[];redoStack=[];rack.reset();
-    }catch{pauseLink('原剧本行已改成其他内容或暂时无法读取，保留本地演出，不覆盖原行。');}
+    return pauseLink('原剧本已有修改，当前演出草稿已保留。可插入副本，不会覆盖原行。');
   }
-  function flushLinked(){
-    if(!doc || !instance || writing || S.ui.previewDoc)return;
+  function flushLinked(explicit=false){
+    if(!explicit||!doc||!instance||writing||S.ui.previewDoc)return;
     try{
       const value=checkedLine(projection());
       if(value===instance.baseline){paintLink();return;}
       const line=MW.locateRef(instance.ref), before=instance.raw;
-      if(!line||MW.getLine(line)!==before)return pauseLink('原行已变更，已暂停自动同步，不会覆盖其他内容。可保存模板或插入副本。');
+      if(!line||MW.getLine(line)!==before)return pauseLink('原行已变更，已保留草稿，不会覆盖其他内容。可保存模板或插入副本。');
       const raw=before.slice(0,before.indexOf('<compose>'))+value+(before.endsWith('\r')?'\r':'');
       const bound=instance;
       writing=true;
@@ -189,18 +156,19 @@
   function remember(){
     undoStack.push(snapshot());if(undoStack.length>65)undoStack.shift();redoStack=[];
     const changed=doc,bound=instance;
+    queueMicrotask(()=>{if(changed===doc)keepDraft();});
     if(bound)queueMicrotask(()=>{if(changed===doc&&bound===instance&&!drag&&!motion.moving)flushLinked();});
   }
   function history(back=true){
     const from=back?undoStack:redoStack,to=back?redoStack:undoStack;
     if(!from.length)return;
-    stop();const old=instance;to.push(snapshot());({doc,selected,head,instance,selectedTemplate,savedState}=from.pop());
-    if(old&&instance===old)flushLinked();else if(instance)follow();
+    stop();to.push(snapshot());({doc,selected,head,instance,selectedTemplate,savedState}=from.pop());
+    if(instance)follow();keepDraft();
     if(back){
       const next=to.at(-1),prior=doc.layers.find(l=>JSON.stringify(l)!==JSON.stringify(next.doc.layers.find(z=>z.id===l.id))),changed=next.doc.layers.find(l=>l.id===prior?.id);
       const a=prior?.keys.find(k=>!changed?.keys.some(q=>q.t===k.t)),b=changed?.keys.find(k=>!prior.keys.some(q=>q.t===k.t));
       const what=prior&&changed?(a&&b?`${prior.name}从第 ${a.t} 帧移到第 ${b.t} 帧`:`调整「${prior.name}」`):`更改容器或切换模板「${next.doc.name}」`;
-      MW.Atelier.toastUndo(instance?'联动演出':'演出草稿',what,()=>{if(active&&redoStack.at(-1)===next)history(false);else MW.toast('重做记录已更新');});
+      MW.Atelier.toastUndo(instance?'演出草稿':'演出草稿',what,()=>{if(active&&redoStack.at(-1)===next)history(false);else MW.toast('重做记录已更新');});
     }
     render();
   }
@@ -311,10 +279,10 @@
       ? ['容器设置','效果预设','我的模板'].map(k=>btn(k==='容器设置'?'page:rack':'tab:'+k,k,'',tab===k?'on':'')).join('')
       : btn('page:script','返回剧本','book-open-text')+btn('page:rack','容器设置','boxes',page==='rack'?'on':'')+btn('page:edit','编辑演出','film',page==='edit'?'on':'');
     $('#cmHead').innerHTML=`<div class="cm-mode">${nav}</div>
-      <input id="cmTitle" maxlength="72" aria-label="模板名称" value="${esc(doc.name)}" title="修改模板名称"><span class="cm-state" data-state="${savedState===E.encode(doc)?(selectedTemplate?'saved':instance?'linked':'draft'):'dirty'}" title="${savedState===E.encode(doc)?(instance?'当前是剧本实例，修改会自动写回对应台词':'草稿已保存或未修改'):'当前草稿有未保存修改'}">${savedState===E.encode(doc)?(selectedTemplate?'已保存':instance?'剧本实例':'草稿'):'有修改'}</span>
+      <input id="cmTitle" maxlength="72" aria-label="模板名称" value="${esc(doc.name)}" title="修改模板名称"><span class="cm-state" data-state="${savedState===E.encode(doc)?(selectedTemplate?'saved':instance?'linked':'draft'):'dirty'}" title="${savedState===E.encode(doc)?(instance?'当前演出独立编辑，点击应用后才更新原剧本':'草稿已保存或未修改'):'当前草稿有未保存修改'}">${savedState===E.encode(doc)?(selectedTemplate?'已保存':instance?'剧本实例':'草稿'):'有修改'}</span>
       <label class="cm-duration">${icon('clock')}<input id="cmDuration" type="number" step="0.1" min="0.1" max="600" value="${displayTime(doc.n)}" title="调整时长，可选择整体缩放、延长末尾或固定碰撞点">秒</label>
       <span class="grow"></span>${btn('new','新建','plus')}${btn('save',selectedTemplate?'更新模板':'保存模板','save','','保存全部容器、候场素材和动作')}${selectedTemplate?btn('saveAs','另存为'):''}
-      ${instance?btn('update',`更新第 ${instance.line} 行`,'check','primary'):''}${btn('apply',instance?'插入副本':'应用到剧本','send',instance?'':'primary',`只插入上场内容，放在第 ${S.selection.line||1} 行之后。候场内容请另存模板`)} `;
+      ${btn('recipes','组合模板','sparkle')}${btn('dialogue','多人互动','duet')} ${instance?btn('update',`应用修改到剧本`,'check','primary'):''}${btn('apply',instance?'插入副本':'应用到剧本','send',instance?'':'primary',`只插入上场内容，放在第 ${S.selection.line||1} 行之后。候场内容请另存模板`)} `;
     MW.$('#undoBtn').disabled=!undoStack.length;MW.$('#redoBtn').disabled=!redoStack.length;paintLink();
   }
   const typeHints={场景:'背景与布景',角色:'替换人物',常驻立绘:'独立图片',视频:'叠加短片',文字:'标题和字幕',效果:'预设库'};
@@ -697,10 +665,10 @@
     }
     const raw=checkedLine(projection()),lines=MW.lines();let idx=clamp(S.selection.line||1,0,lines.length);
     if(update){
-      flushLinked();
+      flushLinked(true);
       if(instance&&(instance.warning||!MW.locateRef(instance.ref)))return motion.conflict(instance);
       if(!instance)throw Error('原行不可用，已保护草稿。');
-      leaveFrame();MW.toast('演出已自动同步到第 '+instance.line+' 行','ok');return;
+      leaveFrame();MW.toast('演出已应用到第 '+instance.line+' 行','ok');return;
     }else{
       while(idx>0&&/^(?:#e\b|<at>)/.test(lines[idx-1].trim()))idx--;
     }
@@ -709,7 +677,7 @@
     instance=connect(idx+1,raw);render();
     await p;
     if(owner!==S.doc||template!==doc)return;
-    MW.selectLine(idx+1,{seek:true});MW.toast(`已插入第 ${idx+1} 行，后续调整自动联动`,'ok');
+    MW.selectLine(idx+1,{seek:true});MW.toast(`已插入第 ${idx+1} 行，后续调整保留在演出台，点击应用后更新剧本`,'ok');
   }
   function choose(accept,read){
     const input=document.createElement('input');input.type='file';input.accept=accept;
@@ -768,9 +736,11 @@
       case 'rgnDrop':{stop();remember();doc.regions=(doc.regions||[]).filter(r=>r.id!==arg);render();return;}
       case 'page':return openPage(arg);
       case 'quick':return quick();
-      case 'detach':flushLinked();cacheLinked();remember();instance=null;selectedTemplate='';render();MW.toast('现在是独立草稿，原剧本不再跟随修改');return;
+      case 'detach':cacheLinked();remember();instance=null;selectedTemplate='';render();MW.toast('现在是独立草稿，原剧本不再跟随修改');return;
       case 'new':return replace(fresh());
       case 'battle':return replace(fresh(true));
+      case 'recipes':return MW.ShowHub.open('templates');
+      case 'dialogue':return MW.ShowHub.open('dialogue');
       case 'avoid':{
         stop();remember();doc.avoid=doc.avoid===false;render();
         MW.toast(doc.avoid?'角色自动避让，不改原始关键帧':'自由叠放：允许对碰、遮挡和交叉走位');return;
@@ -1000,6 +970,10 @@
   function enter(){
     if(quickNext){quickNext=false;return;}
     if(active)return ready;
+    if(!doc&&MW.EditWorkspace.state()&&drafts.has(workspaceKey()))resume(drafts.get(workspaceKey()));
+    if(!doc&&MW.EditWorkspace?.draft)try{const d=MW.EditWorkspace.draft;doc=adapted(d.rgl);head=E.frame(d.head||0,doc.n);selected=d.selected;selectedTemplate=d.selectedTemplate||'';savedState=d.savedState||'';
+      if(d.link){instance=connect(d.link.line,d.link.raw);instance.baseline=d.link.baseline;}
+    }catch(e){error(e);}
     const request=++generation;active=true;document.body.dataset.cmPage=page;MW.Perf.exit();MW.pause();MW.Dialogs.closeTour?.();document.body.dataset.composer='1';
     ready=(async()=>{
       const [catalog,v]=await Promise.all([MW.api.perfCatalog(),MW.api.perfVideos().catch(()=>({}))]);
@@ -1010,12 +984,11 @@
       templates=cat.items.filter(i=>i.kind==='template');videos=v.videos||[];
       const at=S.selection.line, here=MW.getLine(at);
       if(instance)follow();
-      if(/^\s*<compose>:/.test(here)&&(!doc||(instance&&!instance.warning&&instance.line!==at)||(!instance&&!selectedTemplate&&doc.name==='未命名演出'&&E.encode(doc)===savedState))){
+      if(!doc&&/^\s*<compose>:/.test(here)){
         try{openLinked(at);}catch(e){error(e);}
       }
       if(!doc){if(S.mode==='stage')page='rack';replace(fresh());}else{
         if(doc.fps!==fps()){head=E.frame(head*fps()/doc.fps,Math.round(doc.n*fps()/doc.fps));doc=adapted(E.encode(doc));}
-        if(instance&&!instance.warning&&at===instance.line){const t=MW.stmtOfLine(at);if(t&&S.time>=t.start&&S.time<t.start+doc.n)head=E.frame(S.time-t.start,doc.n);}
         render();
       }
     })().catch(e=>{if(request===generation){exit();error(e);MW.Perf.enter();}});return ready;
@@ -1023,7 +996,7 @@
   function exit(){
     if(active&&doc){
       if(root.contains(document.activeElement))document.activeElement.blur();
-      flushLinked();leaveFrame();
+      cacheLinked();keepDraft();
     }
     ++generation;active=false;MW.Cine.stop();motion.cancel();drag=null;stop();page='edit';delete document.body.dataset.cmPage;delete document.body.dataset.composer;A.releaseVideos();MW.Stage.invalidate();}
   async function quick(){
@@ -1071,6 +1044,7 @@
     e.preventDefault();run(cmd);return true;
   }
   function suspend(){
+    keepDraft();
     const p={doc,selected,head,instance,selectedTemplate,savedState,undoStack,redoStack,page};
     cast.reset();doc=instance=null;undoStack=[];redoStack=[];selectedTemplate=savedState='';page='edit';rack.reset();return p;
   }
@@ -1089,6 +1063,11 @@
     if (!active) return;
     return replace(raw, '');
   }
-  MW.Composer={stop,reflow(){if(active&&doc&&page==='edit'&&$('#cmTracks')){timeline();sync();}},suspend,resume,run,get layer(){return current();},get onStage(){return doc?projection():null;},get active(){return active;},get linkedLine(){return instance&&!instance.warning?MW.locateRef(instance.ref):0;},get pending(){return pendingWrite;},get doc(){return doc;},get head(){return head;},get unsaved(){return !!doc&&E.encode(doc)!==savedState&&E.encode(doc)!==instance?.raw;},get canUndo(){return !!undoStack.length;},get canRedo(){return !!redoStack.length;},enter,exit,quick,edit,openTemplate,openPresetContainer,key,tick,undo:()=>history(),redo:()=>history(false),search(q){if(!cat)return;group='效果预设';section='全部';filter=q;page='edit';render();}};
+  MW.Composer={stop,persistDraft:keepDraft,stackRecipe(recipe,after=false,preview){
+    if(!doc||!recipe)throw Error('请先打开演出台和模板');
+    const at=after?Math.max(0,...doc.layers.filter(l=>!l.off).map(l=>l.b)):now();
+    const draft=MW.ShowRecipes.stack(doc,recipe,{at,preview,selected:current()?.id});checkedLine(draft);
+    stop();remember();doc=draft;selected=doc.layers.at(-1)?.id;head=E.frame(at,doc.n);page='edit';document.body.dataset.cmPage=page;keepDraft();render();
+  },reflow(){if(active&&doc&&page==='edit'&&$('#cmTracks')){timeline();sync();}},suspend,resume,run,get layer(){return current();},get onStage(){return doc?projection():null;},get active(){return active;},get linkedLine(){return instance&&!instance.warning?MW.locateRef(instance.ref):0;},get pending(){return pendingWrite;},get doc(){return doc;},get head(){return head;},get unsaved(){return !!doc&&E.encode(doc)!==savedState&&E.encode(doc)!==instance?.raw;},get canUndo(){return !!undoStack.length;},get canRedo(){return !!redoStack.length;},enter,exit,quick,edit,openTemplate,openPresetContainer,key,tick,undo:()=>history(),redo:()=>history(false),search(q){if(!cat)return;group='效果预设';section='全部';filter=q;page='edit';render();}};
 })(window.MW);
 

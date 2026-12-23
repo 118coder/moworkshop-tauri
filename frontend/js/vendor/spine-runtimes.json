@@ -1,0 +1,47 @@
+{
+  "package": "@esotericsoftware/spine-webgl",
+  "runtimes": [
+    {
+      "minor": "4.0",
+      "version": "4.0.31",
+      "tarball": "https://registry.npmjs.org/@esotericsoftware/spine-webgl/-/spine-webgl-4.0.31.tgz",
+      "integrity": "sha512-G6j31+caQJck/4UN8TVaTKnU0RPysI7ECMkCxcXBGsTmv98m0O5Wx18YgeIf//Bg8KAO+mZ/DmwzeScwGG9HPA==",
+      "file": "frontend/js/vendor/spine-webgl-4.0.js",
+      "sha256": "8f4d166678e8734b97b9e73022b2e680aea8882fc6195a3e206adc4327df4a99"
+    },
+    {
+      "minor": "4.1",
+      "version": "4.1.56",
+      "tarball": "https://registry.npmjs.org/@esotericsoftware/spine-webgl/-/spine-webgl-4.1.56.tgz",
+      "integrity": "sha512-LNr/X4B81/rC96mzFV+L5LPnqaIj1v3RBCKTagmFlAd/2MtXcxwEatIQVPq487NigFwlrkvmxQuMpl1TRf3xxw==",
+      "file": "frontend/js/vendor/spine-webgl-4.1.js",
+      "sha256": "2dc45af16e777798570760b5c063a382d1d06424a0b1f6379fbc0190976fb7aa"
+    },
+    {
+      "minor": "4.2",
+      "version": "4.2.121",
+      "tarball": "https://registry.npmjs.org/@esotericsoftware/spine-webgl/-/spine-webgl-4.2.121.tgz",
+      "integrity": "sha512-FKhloGRJMzXSmA4onNxJ2yylA5GyXkRa75M3zSJQQ87WNkhh/cvriCRUpJc6xoQk7Q/3ZnV3JZtabM2WFyxrvQ==",
+      "file": "frontend/js/vendor/spine-webgl-4.2.js",
+      "sha256": "9ce168d686e7b835b0f1113695069943037a5bef17adc298248b084ff448ef31"
+    },
+    {
+      "minor": "4.3",
+      "version": "4.3.16",
+      "tarball": "https://registry.npmjs.org/@esotericsoftware/spine-webgl/-/spine-webgl-4.3.16.tgz",
+      "integrity": "sha512-D1oIx1DjgUO0HHTSNb+6isXLusDEzZ77U1fqakF45Z6wvS/kqCDw4lHslnthbpnf0ad7OqMKSfXbQZiVLfItTg==",
+      "file": "frontend/js/vendor/spine-webgl-4.3.js",
+      "sha256": "892a8f68b46a87451a099e90dba55cd41fd4a5d342a63116cdf96baf897d475f"
+    }
+  ],
+  "legacy": {
+    "minors": [
+      "3.7",
+      "3.8"
+    ],
+    "file": "frontend/js/vendor/spine-webgl.js",
+    "upstreamCommit": "8b4844bd4b193ba9e54487ed397a777993cbad56",
+    "compatibilityReference": "9639bcc81722d7178fd9d1cdc1a3d55a4c91f989",
+    "sha256": "d51913758af88339af2eaed74303183cef8c81a4e547572ec9c0e77c7e5f39ca"
+  }
+}
