@@ -637,7 +637,7 @@ def check_script_interactions(page):
     key('Control+y');match(201,'<background>:black',top)
     assert page.evaluate('''()=>{
       const buttons=Array.from(document.querySelectorAll('.rgl-rail button'));
-      return buttons.length===11 && buttons.some(b=>b.dataset.ract==="magic") && buttons.filter(b=>!b.tabIndex).length===1 &&
+      return buttons.length===13 && ["magic","templates","dialogue"].every(key=>buttons.some(b=>b.dataset.ract===key)) && buttons.filter(b=>!b.tabIndex).length===1 &&
         !buttons.some(b=>['tab','synth','dub'].includes(b.dataset.ract)) &&
         buttons.every(b=>b.getAttribute('aria-label') && !b.textContent.trim() &&
           b.querySelector('svg')?.getBBox().width>0 && b.clientHeight>=26 && b.clientWidth>=28);
@@ -654,7 +654,7 @@ def check_script_interactions(page):
     position(200);key('Control+f');page.fill('#rglFindQ','十分钟');key('Enter');key('Escape')
     assert state()['row']==199 and state()['focused'],state()
     assert page.evaluate("()=>{const t=document.querySelector('#rglInput');return t.value.slice(t.selectionStart,t.selectionEnd)}")== '十分钟'
-    print('PASS script: 460 rows, Tab/IME, focus, selection, scroll, history, redraw, line moves, find and 11 tools',flush=True)
+    print('PASS script: 460 rows, Tab/IME, focus, selection, scroll, history, redraw, line moves, find and 13 tools',flush=True)
 
 
 def test_script_interactions(page):
@@ -2322,7 +2322,7 @@ def test_media_toolbar_filter_controls(page):
     assert titles() == ['音效A'], titles()
     ev("()=>MWEcho.open({id:'media-Animation',kind:'media',type:'Animation'})"); page.wait_for_timeout(200)
     opts = ev("()=>[...document.querySelectorAll('#enFilter option')].map(o=>[o.value,o.textContent])")
-    assert opts == [['', '全部'], ['Animation', '立绘'], ['Sprite', '精灵'], ['GroupedAnimation', '组合立绘'], ['BuiltInAnimation', '内置动画']], opts
+    assert opts == [['', '全部'], ['Animation', '立绘'], ['Sprite', '简易精灵立绘'], ['GroupedAnimation', '组合立绘'], ['BuiltInAnimation', '内置动画']], opts
     page.select_option('#enFilter', 'Sprite'); page.wait_for_timeout(160)
     assert titles() == ['精灵D'], titles()
     ev("()=>MWEcho.open({id:'media-Text',kind:'media',type:'Text'})"); page.wait_for_timeout(200)
@@ -2330,7 +2330,7 @@ def test_media_toolbar_filter_controls(page):
     assert opts == [['', '全部'], ['Text', '字体'], ['StrokeText', '描边字体'], ['RichText', '富文本'], ['HPLabel', '血条标签']], opts
     page.select_option('#enFilter', 'StrokeText'); page.wait_for_timeout(160)
     assert titles() == ['描边F'], titles()
-    print('PASS 媒体工具条精简 + 下拉按素材类型筛选（背景音乐/音频/立绘/精灵/字体等）', flush=True)
+    print('PASS 媒体工具条精简 + 下拉按素材类型筛选（背景音乐/音频/立绘/简易精灵立绘/字体等）', flush=True)
 
 
 def test_builtin_file_explorer(page):
@@ -3178,7 +3178,7 @@ def test_export_cards_and_subtitle_merge(page):
 
 
 def test_preview_autoplay_and_voice_chooser(page):
-    """右键预览自动播放本句台词（源码/专业卡片、录音优先/系统朗读兜底）；音源选择弹窗对齐回声工坊布局。"""
+    """右键预览自动播放本句台词（有语音轨播录音、无语音保持静音）；音源选择弹窗对齐回声工坊布局。"""
     ev = page.evaluate
     chars = ('Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n'
              'NPC\tdefault\tNA\tNA\tAzure::zh-CN-XiaochenNeural:general:1.0:Default\t0\t0\n'
@@ -3196,24 +3196,23 @@ def test_preview_autoplay_and_voice_chooser(page):
       MW.S.sound=true; MW.S.volume=1;
     }""")
     try:
-        # 源码区右键预览自动播放本句（无录音 → 系统朗读）
+        # 源码区右键预览：无语音的句子保持静音，不触发系统朗读
         page.locator('#rglInput').click(button='right', position={'x': 80, 'y': 22})
         page.wait_for_selector('#rglCtxMenu:not([hidden])')
         page.locator('#rglCtxMenu .rgl-ctx-preview').click()
         page.wait_for_selector('#rglLinePreview:not([hidden])')
-        assert ev('window.__pvVoice') == 1, ev('window.__pvVoice')
+        assert ev('window.__pvVoice') == 0 and ev('window.__pvAud') == 0, ev('[window.__pvVoice,window.__pvAud]')
         page.keyboard.press('Escape'); page.wait_for_timeout(100)
-        assert ev('window.__pvCancel') >= 1
-        # 专业模式卡片右键预览自动播放
+        # 专业模式卡片右键预览：同样不发声
         ev("async()=>{await MW.setMode('pro');await MW.compileNow();}")
         page.wait_for_selector('#scriptList .srow[data-line="1"]')
         page.locator('#scriptList .srow[data-line="1"]').click(button='right')
         page.wait_for_selector('#ctxRoot .ctx-menu .ctx-item')
         page.locator('#ctxRoot .ctx-item').filter(has_text='预览第 1 行画面').click()
         page.wait_for_selector('#rglLinePreview:not([hidden])')
-        assert ev('window.__pvVoice') == 2, ev('window.__pvVoice')
+        assert ev('window.__pvVoice') == 0 and ev('window.__pvAud') == 0, ev('[window.__pvVoice,window.__pvAud]')
         ev("()=>MW.Stage.hideLinePreview()")
-        # 有录音轨时优先播录音
+        # 有录音轨时播录音
         ev("""()=>{
           const S=MW.StageSound;
           S.tracks=()=>Object.assign([{voice:true,name:'录音'}],{noSpeech:false});
@@ -3223,8 +3222,9 @@ def test_preview_autoplay_and_voice_chooser(page):
         page.wait_for_selector('#ctxRoot .ctx-menu .ctx-item')
         page.locator('#ctxRoot .ctx-item').filter(has_text='预览第 2 行画面').click()
         page.wait_for_selector('#rglLinePreview:not([hidden])')
-        assert ev('window.__pvAud') == 1, ev('window.__pvAud')
+        assert ev('window.__pvAud') == 1 and ev('window.__pvVoice') == 0, ev('[window.__pvAud,window.__pvVoice]')
         ev("()=>MW.Stage.hideLinePreview()")
+        assert ev('window.__pvCancel') >= 1, ev('window.__pvCancel')
     finally:
         ev("""()=>{const S=MW.StageSound,o=window.__pvOrig;if(!o)return;
           S.speakDialogue=o.speak;S.tracks=o.tracks;S.auditionVoice=o.aud;S.cancelSpeak=o.cancel;S.stopAudition=o.stop;}""")
@@ -3336,3 +3336,4 @@ def run():
 
 if __name__ == '__main__':
     run()
+

@@ -87,11 +87,13 @@
       { name: '转场·圆形', hint: '下一张背景从圆撑开', text: () => '<fx:trans.iris>:time=(0,30)' },
     ] },
     { key: 'interactive', name: '互动对话', items: [
-      { name: '双人互动', hint: '左右交替进场退场', text: () => '<interactive>:mode=turn,weaken=dim,back=45,down=30' },
-      { name: '主角模式', hint: '主角常驻、配角交替', text: () => '<interactive>:mode=host,host=主角,major=left,weaken=blur' },
-      { name: '镜像翻转', hint: '翻转左或右侧立绘', text: () => '<interactive>:mirror,side=left,flip=1' },
+      { name:'多人互动编排…', hint:'选参与者、排发言、预览站位', hub:'dialogue' },
+      { name:'演出组合模板…', hint:'快速插入镜头与特效组合', hub:'templates' },
+      { name: '双人互动', hint: '左右交替进场退场', text: () => '<interactive:turn:settings>:weaken=dim,back=45,down=30' },
+      { name: '主角模式', hint: '主角常驻、配角交替', text: () => '<interactive:host:settings>:host=主角,major=left,weaken=blur' },
+      { name: '镜像翻转', hint: '翻转左或右侧立绘', text: () => '<interactive:mirror>:side=left,flip=1' },
       { name: '中途切立绘', hint: '同句内切换差分或表情', text: () => '[角色]:这句话开头，\\S[惊讶]到这里中途切换立绘。' },
-      { name: '退出互动清场', hint: '立绘滑出并恢复普通模式', text: () => '<interactive>:clear' },
+      { name: '退出互动清场', hint: '立绘滑出并恢复普通模式', text: () => '<interactive:clear>:' },
     ] },
   ];
   /** 菜单里默认用的角色名：取角色表里第一个非 KP 的 */
@@ -1039,6 +1041,7 @@
       if (MW.Perf && MW.Perf.openAt) MW.Perf.openAt(anchorLine);
       return;
     }
+    if(item.hub){closeMenus();return MW.ShowHub.open(item.hub,anchorLine);}
     if (item.continuous) {
       const speaker = anchor?.parsed?.speakers?.[0]?.name || firstCast();
       continuous = { speaker };
@@ -1050,7 +1053,7 @@
     const bound = MW.charInfo(speaker?.name || firstCast(), speaker?.subtype)?.animation;
     const animation = media.Animation?.includes(bound) ? bound : media.Animation?.[0];
     if (item.needsAnimation && !animation) { closeMenus(); return MW.toast('请先在素材库添加立绘', 'warn'); }
-    let text = (item.needsAnimation ? item.text(animation) : item.text()).replace('背景名',media.Background?.[0] || 'black').replace('音乐名',media.BGM?.[0] || 'stop');
+    let text = (item.needsAnimation ? item.text(animation) : item.text()).replace('host=主角','host='+(speaker?.name||firstCast())).replace('背景名',media.Background?.[0] || 'black').replace('音乐名',media.BGM?.[0] || 'stop');
     if(item.name==='演出段·开始') text+='\n<perf>:end';
     closeMenus(); MW.insertLine(anchorLine, text, '插入指令').then(()=>{MW.AVG.enter();MW.selectLine(anchorLine+1)});
   }

@@ -104,3 +104,8 @@ py -3 -B tools/ui_skin/ui_audit.py --base http://127.0.0.1:8787 --live --skin ec
 - **新增编辑事务**：通过 `MW.mutateScript(fn, label, opts)` / `MW.mark` 包装；不要直接写 `S.doc.rgl`；需要异步保存/切换时遵循 `S._seq` 与 `replaceProject` 检查。
 - **拆分 `core.js`**：已抽出 `frontend/js/infra/http.js`（HTTP 适配工厂，`MW.api` 复用）与 `frontend/js/shared/utils.js`（`MW.Shared` 纯工具）；`core.js` 仍保留 `MW.S`/`MW.api`/事件/文档事务/保存等核心入口与 `window.MW` 导出，后续可继续把工具/事件薄封装迁入 `shared/` 与 `infra/`，保持 `shared/utils.js`、`infra/http.js` 工厂兼容。
 - **新增页面级测试参数**：在 `main.js` 的 `applyURL()`/`selftest()` 添加，供 `tools/ui_snapshot.py`/`ui_test.py`/`ui_preview.py` 使用，并补 `tools/README.md`/`docs/testing.md`。
+
+
+## 第三十四轮 · 演出与独立编排
+
+专业时间轴提供剧本和自由编排。首次建立自由编排复制当前剧本及行参数，之后分别维护。活动内容仍走 `MW.S.doc`。切换必须经过 `MW.EditWorkspace.switchTo`，避免混用撤销记录、选片和行引用。媒体、角色表、工程配置共享。

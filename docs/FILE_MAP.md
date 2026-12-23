@@ -526,3 +526,15 @@
 1. 变更文件职责/依赖时更新该行；新增/删除文件后在该目录分组加/删一行，并同步「本轮新增模块最终位置（已落地）」与文末统计。
 2. 仅工具生成的数据（`tools/parity/{cases,golden,echo_snapshot}`、`frontend/assets/*`、`src-tauri/gen/schemas/*`、`.build-tmp`、profile）保持按组说明，不逐文件维护。
 3. 若后续新增/改名文件（例如在 `frontend/js/shared/`、`frontend/js/domain/`、`frontend/js/features/echo-normal/`、`frontend/js/features/stage/`、`frontend/js/infra/`、`crates/kernel/src/domain/`、`crates/kernel/src/features/timeline/`、`crates/server/src/infra/` 内），更新上方「最终文件」列与对应分组表，并同步 `docs/architecture.md`；纯领域前端用例加入 `tests/frontend/test_frontend_domain.mjs`，同时确认 `tools/check.py` 与 `.github/workflows/codex-windows.yml`、`tools/cloud_branch.py` 的上传清单保持一致。
+
+### Spine 立绘
+
+- `frontend/js/spine-runtimes.js` 识别 JSON 或 SKEL 版本，隔离 3.7、3.8、4.0、4.1、4.2、4.3 的接口差异。
+- `frontend/js/spine-portrait.js` 负责配套图集、组合皮肤、命名附件覆盖、PNG v1/v2、共享纹理、角色时钟、混合动作和物理采样。`frontend/js/stage.js` 和 `frontend/js/scene-engine.js` 接入同一渲染器。
+- `frontend/js/spine-studio.js` 和 `frontend/css/components/spine.css` 提供导入与切换窗口。媒体及角色表提交由 `frontend/js/echo-normal.js` 负责。
+- `frontend/js/vendor/spine-webgl.js` 兼容 3.7 / 3.8，`spine-webgl-4.*.js` 按版本在本地加载。来源和校验见同目录 `spine-runtimes.json`，许可见 `frontend/assets/Spine-LICENSE.txt`，回归见 `tools/test_spine.py`、`tools/test_spine_compat.py`。
+
+
+## 第三十四轮 · 演出与独立编排
+
+`frontend/js/edit-workspace.js` 管理两份编辑内容、行引用与存档。`frontend/js/show-recipes.js` 负责效果组合。`frontend/js/show-hub.js` 与 `frontend/css/components/show-hub.css` 提供组合和多人互动窗口。

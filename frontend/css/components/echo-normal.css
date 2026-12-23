@@ -578,6 +578,11 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
 .cv-obj {
   outline: none;
 }
+/* 固定预览层：回声 MDFPreviewCanvas 常驻底图，不参与拖拽/交互点 */
+.cv-obj.cv-fixed {
+  pointer-events: none;
+  cursor: default;
+}
 .en-canvas .cv-obj .h { display: none; }
 
 .cv-obj.dragging {

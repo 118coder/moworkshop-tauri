@@ -67,7 +67,7 @@
 
   function create(canvas, spec) {
     const host = !!spec.host, count = Math.max(1, spec.seats || 2);
-    const keys = portraits(count), fps = () => MW.S?.tl?.fps || 30;
+    const keys = spec.portraits||portraits(count), fps = () => MW.S?.tl?.fps || 30;
     let params = {}, speaker = 0, epoch = 0, time = 0, last = 0, raf = 0, running = false;
     const state = keys.map((portrait, i) => ({
       portrait, role: i === 0 ? 'active' : 'inactive', wasActive: false,
@@ -126,30 +126,63 @@
       const sc = seatCoords(params.layout || 'linear', i, count, major());
       const sp = { portrait: keys[i], x: sc.x, interactive: meta(i) };
       const st = MW.FrameLayout.ivState(sp, t);
-      const name = host ? (i === 0 ? '主角' : '来客') : '座位' + (i + 1);
+      const name = spec.labels?.[i] || (host ? (i === 0 ? '主角' : '来客') : '座位' + (i + 1));
       const x = sp.x + st.dx, y = H + sc.yOff + st.dy;
-      if (st.alphaMul > 0.01) {
+      if (keys[i] && st.alphaMul > 0.01) {
         const rec = image(keys[i], draw), img = rec.ready ? rec.img : null;
-        const h = 860 * (st.scale || sc.scale || 1), w = img ? img.naturalWidth * h / img.naturalHeight : 360 * (st.scale || sc.scale || 1);
+        const scale = st.scale || sc.scale || 1;
+        const h = 860 * scale, w = img ? img.naturalWidth * h / img.naturalHeight : 360 * scale;
         g.save();
         g.globalAlpha = st.alphaMul;
         g.filter = `brightness(${st.dim})${st.blur > 0.2 ? ` blur(${st.blur}px)` : ''}`;
         if (img) g.drawImage(img, x - w / 2, y - h, w, h);
         else {
-          g.fillStyle = 'rgba(237,231,218,.16)';
+          // 没有立绘时也要让用户看得出“这里有一个角色”，避免十人预览变成一排灰块。
+          const hue = (i * 47 + 205) % 360;
+          const body = `hsla(${hue}, 35%, 62%, .20)`;
+          const edge = `hsla(${hue}, 55%, 78%, .34)`;
+          g.fillStyle = body;
+          g.strokeStyle = edge;
+          g.lineWidth = 5;
           g.beginPath();
-          g.roundRect(x - w / 2 + 24, y - h, w - 48, h - 10, 22);
+          g.roundRect(x - w / 2 + 28, y - h + 90, w - 56, h - 100, 26);
+          g.fill();
+          g.stroke();
+          g.fillStyle = edge;
+          g.beginPath();
+          g.arc(x, y - h + 190, Math.max(34, w * .16), 0, Math.PI * 2);
+          g.fill();
+          g.beginPath();
+          g.roundRect(x - w * .19, y - h + 275, w * .38, h * .34, w * .14);
           g.fill();
         }
         g.restore();
       }
+      // 标签按席位数自动收窄，并跟随前后排错开，十人预览时不会全部挤在同一条线上。
+      const labelScale = count >= 9 ? .72 : count >= 7 ? .84 : 1;
+      const labelWidth = Math.max(96, Math.min(220, 290 * labelScale));
+      const labelY = H - 42 + sc.yOff * .42;
+      const labelFont = Math.round(30 * labelScale);
+      const active = i === speaker;
+      const fullLabel = active ? `${name} · 说话` : name;
       g.save();
-      g.globalAlpha = Math.max(0.3, Math.min(1, st.alphaMul));
-      g.font = '600 30px "PingFang SC","Microsoft YaHei",sans-serif';
+      g.globalAlpha = Math.max(0.34, Math.min(1, st.alphaMul));
+      g.font = `600 ${labelFont}px "PingFang SC","Microsoft YaHei",sans-serif`;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillStyle = i === speaker ? '#ffe08a' : 'rgba(237,231,218,.6)';
-      g.fillText(name + (i === speaker ? ' · 说话' : ''), sp.x, H - 36);
+      let label = fullLabel;
+      while (label.length > 2 && g.measureText(label + '…').width > labelWidth - 24) label = label.slice(0, -1);
+      if (label !== fullLabel) label += '…';
+      const labelHeight = Math.max(34, labelFont + 14);
+      g.fillStyle = active ? 'rgba(87, 67, 24, .90)' : 'rgba(20, 27, 36, .82)';
+      g.strokeStyle = active ? 'rgba(255, 224, 138, .78)' : 'rgba(237, 231, 218, .16)';
+      g.lineWidth = active ? 2 : 1;
+      g.beginPath();
+      g.roundRect(sp.x - labelWidth / 2, labelY - labelHeight / 2, labelWidth, labelHeight, labelHeight / 2);
+      g.fill();
+      g.stroke();
+      g.fillStyle = active ? '#ffe08a' : 'rgba(237,231,218,.72)';
+      g.fillText(label, sp.x, labelY);
       g.restore();
     }
     function draw(t) {
@@ -169,14 +202,15 @@
       for (const i of state.map((_, i) => i).sort((a, b) => rowOrder(a) - rowOrder(b))) drawSeat(g, i, t);
       g.restore();
     }
+    let step=0;
     function frame(now) {
       if (!running) return;
       const dt = last ? Math.min(64, now - last) : 0;
       last = now;
       time += (dt * fps()) / 1000;
-      if (count > 1 && time - epoch >= PERIOD) {
+      if (keys.length > 1 && time - epoch >= PERIOD) {
         epoch = time;
-        handOver(host ? (speaker === 0 ? 1 : 0) : (speaker + 1) % count, time);
+        handOver(spec.order?.length ? spec.order[++step % spec.order.length] : host ? (speaker === 0 ? 1 : 0) : (speaker + 1) % keys.length, time);
       }
       draw(time);
       raf = requestAnimationFrame(frame);
@@ -189,7 +223,7 @@
       // 直接看某个人说话时的样子
       jump(i) {
         epoch = time;
-        handOver(Math.max(0, Math.min(count - 1, +i || 0)), time);
+        if(keys.length)handOver(Math.max(0, Math.min(keys.length - 1, +i || 0)), time);
         if (!running) draw(time);
       },
       start() {
@@ -208,3 +242,6 @@
 
   MW.InteractivePreview = { create, anchor, seatCoords, sign, portraits };
 })(window.MW);
+
+
+

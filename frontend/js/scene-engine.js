@@ -133,7 +133,7 @@
           if(rec.el.readyState>=2 && !rec.el.seeking){A.keepFrame(rec,rec.el);img=rec.el;}else img=rec.frame;if(rec.error)missing.add(l.name);
         }else missing.add(l.name);
       }else if(src&&safeSource(src)){
-        const rec=A.getImage(src.replace(/^char:/,''));if(rec.ready)img=rec.img;else if(rec.error)missing.add(l.name);
+        const key=src.replace(/^char:/,''),rec=A.getImage(key);if(rec.ready)img=A.spineFrame?.(key,t,l.id,fps)||rec.img;else if(rec.error)missing.add(l.name);
       }else missing.add(l.name);
       const drawImg=(l.type==='视频'&&videoRec&&img&&l.p&&l.p.key&&l.p.key!=='none'&&A.keyedVideo)?A.keyedVideo(videoRec,img,l.p):img;
       const iw=img?.videoWidth||img?.naturalWidth||img?.width,ih=img?.videoHeight||img?.naturalHeight||img?.height;
@@ -300,12 +300,12 @@
       i<backdrop||(l.target&&l.fx!=='camera.focus')||coversFrame(960+x,540+y,z,r));
     return {shown,acts,cast,visible,covers,effects,parents};
   }
-  function paintActor(g,l,s,missing){
+  function paintActor(g,l,s,missing,t,fps){
     const {local:m,img,w,h,dy,act,rot}=s;
     if(img){
       boundary(asset(l.src),w,h);g.save();g.setTransform(m);
       if(act?.flash)g.filter=`brightness(${1+act.flash*4})`;
-      g.drawImage(img,-w/2,-h/2+dy,w,h);
+      g.drawImage(A.spineFrame?.(asset(l.src).replace(/^char:/,''),t,l.id,fps)||img,-w/2,-h/2+dy,w,h);
       if(act?.emo)A.drawEmo(g,act.emo,0,-h*.38+dy,A.look());
       g.restore();
     }else if(!l.src||!safeSource(asset(l.src))||A.getImage(asset(l.src).replace(/^char:/,''))?.error)missing.add(l.name);
@@ -336,7 +336,7 @@
       const simpleActor=cast.has(l.id)&&!cast.get(l.id).act?.emo;
       if(!stack&&(simpleText||simpleActor)&&l.blend==='正常'){
         g.save();g.globalAlpha=clamp(k.o/100,0,1);
-        boxes.push(simpleActor?paintActor(g,l,cast.get(l.id),missing):content(g,l,t,k,acts,playing,doc.fps,scope,missing));g.restore();continue;
+        boxes.push(simpleActor?paintActor(g,l,cast.get(l.id),missing,t,doc.fps):content(g,l,t,k,acts,playing,doc.fps,scope,missing));g.restore();continue;
       }
       solo ||=size();solo.clearRect(0,0,W,H);
       if(l.type==='组合'){
@@ -353,7 +353,7 @@
         solo.clearRect(0,0,W,H);solo.save();solo.translate(k.x,k.y);solo.rotate(k.r*Math.PI/180);
         solo.scale((l.flip?-1:1)*k.s/100,(l.flipY?-1:1)*k.s/100);solo.drawImage(buffer.canvas,-W/2,-H/2);solo.restore();
         boxes.push({id:l.id,x:k.x,y:k.y,w:W*k.s/100,h:H*k.s/100,rot:k.r*Math.PI/180});
-      }else boxes.push(cast.has(l.id)?paintActor(solo,l,cast.get(l.id),missing):content(solo,l,t,k,acts,playing,doc.fps,scope,missing));
+      }else boxes.push(cast.has(l.id)?paintActor(solo,l,cast.get(l.id),missing,t,doc.fps):content(solo,l,t,k,acts,playing,doc.fps,scope,missing));
       for(const fx of stack||[])effect(solo,fx,t,doc);
       g.save();g.globalAlpha=clamp(k.o/100,0,1);g.globalCompositeOperation=blends[l.blend]||'source-over';g.drawImage(solo.canvas,0,0);g.restore();
     }

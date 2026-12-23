@@ -138,6 +138,9 @@
     return rec;
   }
 
+  function spineFrame(key,t,actor,fps) {
+    return MW.Spine?.frame(key,t,actor,requireAsset,fps);
+  }
   function resolveAnimAsset(key, tickIdx = 0) {
     if (!key || MW.isBuiltinMedia?.(key)) return null;
     const wc = wildcardFrames(key);
@@ -193,6 +196,7 @@
     MW.on('view', resize);
     MW.on('selection', invalidate);
     MW.on('project', resetPreview);
+    MW.on('asset-loaded',url=>{if(typeof url==='string'&&url.includes('mwspine_'))invalidate();});
     document.fonts?.addEventListener?.('loadingdone', resetType);
     document.fonts?.ready.then(resetType);
     // 首次预载立绘
@@ -236,6 +240,7 @@
 
   function preloadAsset(k) {
     if (!k || MW.isBuiltinMedia?.(k)) return;
+    if (MW.Spine?.is(k)) MW.Spine.entry(k);
     if (wildcardFrames(k, true)) return;
     getImage(k, true);
   }
@@ -555,7 +560,7 @@
           layers: null,
           curvePath: null,
         };
-        const subImg = subSp.portrait ? resolveAnimAsset(subSp.portrait, Math.floor(t)) : null;
+        const subImg = subSp.portrait ? spineFrame(subSp.portrait,t,subSp.name) || resolveAnimAsset(subSp.portrait, Math.floor(t)) : null;
         if (subImg) drawSpriteBitmap(g, subSp, pal, subImg, subSp.x, subSp.y);
       }
       g.restore();
@@ -573,7 +578,7 @@
     const wcMouth = sm?.mouth ? wildcardFrames(sm.mouth) : null;
     const mainLen = Math.max(1, wcMain?.frames?.length || 1);
     const tF = sm ? (localStep % mainLen) : (mainLen > 1 ? localStep % mainLen : 0);
-    const img = key ? resolveAnimAsset(key, tF) : null;
+    const img = key ? spineFrame(key,t,sp.name||sp.slot) || resolveAnimAsset(key, tF) : null;
 
     if (sp.mirror) {
       let cx = x;
@@ -4631,7 +4636,7 @@
         : Math.min(s1 - 0.05, mid);
       return { seg, frame, start: s0, exact: seg.line === n };
     },
-    /** 右键预览本句时自动播放本句台词：有录音播录音，无录音退回系统朗读；关闭预览即停。 */
+    /** 右键预览本句时自动播放本句台词：只播放本句绑定的语音轨；无语音的句子保持静音，不触发系统朗读。 */
     hidePreviewVoice() {
       const snd = MW.StageSound;
       try { snd?.stopAudition?.(); snd?.cancelSpeak?.(); } catch (e) {}
@@ -4639,24 +4644,21 @@
     playPreviewVoice(info) {
       const snd = MW.StageSound;
       if (!snd || !info?.seg || !info.exact || !info.seg.dialogue) return false;
-      if (!MW.S.sound || !MW.S.volume) { MW.toast?.('试听本句需要先打开声音并调高音量', 'warn', 1600); return false; }
-      this.hidePreviewVoice?.();
       const seg = info.seg;
       const tracks = typeof snd.tracks === 'function' ? snd.tracks(seg) : [];
       const voices = (tracks || []).filter((c) => c && c.voice);
-      if (voices.length) {
+      if (!voices.length || tracks?.noSpeech || snd.scriptSkipsSpeech?.()) return false;
+      if (!MW.S.sound || !MW.S.volume) { MW.toast?.('试听本句需要先打开声音并调高音量', 'warn', 1600); return false; }
+      this.hidePreviewVoice?.();
+      try {
         const fps = MW.S.tl?.fps || 30;
         const start = seg.stmtStart ?? seg.start ?? 0;
         const end = seg.stmtEnd ?? seg.end ?? start;
         const seconds = Math.max(0.2, ((end - start) || seg.frames || 0) / fps);
-        try {
-          const p = snd.auditionVoice(voices, seconds);
-          if (p && typeof p.catch === 'function') p.catch((e) => MW.toast?.(e?.message || String(e), 'warn'));
-        } catch (e) { MW.toast?.(e?.message || String(e), 'warn'); }
+        const p = snd.auditionVoice(voices, seconds);
+        if (p && typeof p.catch === 'function') p.catch((e) => MW.toast?.(e?.message || String(e), 'warn'));
         return true;
-      }
-      if (tracks?.noSpeech) return false;
-      try { return !!snd.speakDialogue?.(seg.dialogue, true); } catch (e) { return false; }
+      } catch (e) { MW.toast?.(e?.message || String(e), 'warn'); return false; }
     },
     showLinePreview(lineNo, opts = {}) {
       let box = document.querySelector('#rglLinePreview');
@@ -4746,7 +4748,7 @@
       box._previewState = null;
       if (typeof onClose === 'function') onClose();
     },
-    compositeTools:{ease,look,getImage,paintBg,getVideo,syncVideo,trackVideo,keepFrame,keyedVideo,sampleKeyColor,sampleKeyBorder,releaseVideos,actFor,drawEmo,drawTitleFx,
+    compositeTools:{ease,look,getImage,spineFrame,paintBg,getVideo,syncVideo,trackVideo,keepFrame,keyedVideo,sampleKeyColor,sampleKeyBorder,releaseVideos,actFor,drawEmo,drawTitleFx,
       drawParticles,drawCurtain,drawLens,drawChannels,drawFxShot,lensFilterString,aux,compositeTransition},
     propThumb(cv,key){drawProp(cv.getContext('2d'),{name:'',key,x:cv.width/2,y:cv.height/2+8,scale:cv.height/260,alpha:100},look());},
     backgroundThumb: (key, w = 160, h = 90) => {

@@ -44,6 +44,7 @@
 <link rel="stylesheet" href="css/components/tip.css">
 <link rel="stylesheet" href="css/components/feedback.css">
 <link rel="stylesheet" href="css/components/ui-state.css">
+<link rel="stylesheet" href="css/components/spine.css">
 <link rel="stylesheet" href="css/components/modal.css">
 <link rel="stylesheet" href="css/components/shell.css">
 <!-- components 层：各区域（工作区容器 / 舞台 / 时间轴 / 面板 / 弹窗内容 / 普通模式 / AVG / 剧本编辑器） -->
@@ -67,6 +68,7 @@
 <link rel="stylesheet" href="css/components/studios.css">
 <link rel="stylesheet" href="css/core/layout/composer.css">
 <link rel="stylesheet" href="css/components/composer.css">
+<link rel="stylesheet" href="css/components/show-hub.css">
 <link rel="stylesheet" href="css/core/layout/containers.css">
 <link rel="stylesheet" href="css/components/containers.css">
 <link rel="stylesheet" href="css/components/atelier.css">
@@ -625,6 +627,7 @@
       <button data-mode="stage" role="tab" aria-selected="false" title="演出台 · 图层、关键帧与模板（4）"><svg aria-hidden="true"><use href="#i-kite"/></svg>演出台</button>
     </div>
 
+    <button id="backToScript" class="btn small" type="button" data-edit-source="script" hidden title="当前编辑自由编排，点击切回原剧本">自由编排 · 回剧本</button>
     <button id="commandLanguage" class="btn small ghost" type="button" aria-pressed="true">中文指令</button>
     <button id="swReel" class="btn small ghost" hidden title="本集镜头本 · 逐镜预览与定位"><svg aria-hidden="true"><use href="#i-film"/></svg>镜头本 <span></span></button>
     <button id="swExercise" class="btn small" hidden title="结束练习">练习中，未改原稿 · 结束</button>
@@ -788,6 +791,11 @@
       </div>
 
       <div class="timeline-wrap" id="timelineWrap">
+        <div id="editSourceBar" class="edit-source-bar" role="group" aria-label="编辑内容来源">
+          <div class="edit-source-switch"><button type="button" data-edit-source="script" aria-pressed="true">剧本</button><button type="button" data-edit-source="timeline" aria-pressed="false" title="首次从当前剧本建立独立副本，此后分别保存">自由编排</button></div>
+          <span data-source-note aria-live="polite">建立自由编排后，剧本与时间轴可分别修改</span>
+          <button type="button" class="btn small ghost" data-show-hub="templates">演出模板</button><button type="button" class="btn small ghost" data-show-hub="dialogue">多人互动</button>
+        </div>
         <div class="tl-head">
           <div class="tl-title"><svg><use href="#i-film"/></svg>时间轴</div>
           <div class="seg" id="tlModeSeg">
@@ -903,6 +911,7 @@
 <script src="js/shared/script-card.js"></script>
 <script src="js/infra/http.js"></script>
 <script src="js/core.js"></script>
+<script src="js/edit-workspace.js"></script>
 <script src="js/ui-state.js"></script>
 <script src="js/runtime-log.js"></script>
 <script src="js/gpu-mode.js"></script>
@@ -921,6 +930,9 @@
 <script src="js/features/stage/background-painters.js"></script>
 <script src="js/features/stage/bubble-geometry.js"></script>
 <script src="js/domain/sound-magic.js"></script>
+<script src="js/vendor/spine-webgl.js"></script>
+<script src="js/spine-runtimes.js"></script>
+<script src="js/spine-portrait.js"></script>
 <script src="js/stage.js"></script>
 <script src="js/stage-pro.js"></script>
 <script src="js/sequences.js"></script>
@@ -953,6 +965,7 @@
 <script src="js/features/echo-normal/ipw-geometry.js"></script>
 <script src="js/features/echo-normal/media-ops.js"></script>
 <script src="js/features/echo-normal/char-ops.js"></script>
+<script src="js/spine-studio.js"></script>
 <script src="js/echo-normal.js"></script>
 <script src="js/ai-remote.js"></script>
 <script src="js/ui-gallery.js"></script>
@@ -976,6 +989,8 @@
 <script src="js/studio-camera.js"></script>
 <script src="js/casting.js"></script>
 <script src="js/motion-tools.js"></script>
+<script src="js/show-recipes.js"></script>
+<script src="js/show-hub.js"></script>
 <script src="js/composer.js"></script>
 <script src="js/workbench.js"></script>
 <script src="js/reel.js"></script>

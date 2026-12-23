@@ -292,6 +292,8 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
             action('undo');assert stack()==expected[::-1]
             action('dropFx:'+str(hue));assert stack()==expected[1:]
             action('undo');assert stack()==expected[::-1]
+            assert page.evaluate('() => MW.getLine(MW.Composer.linkedLine)') == stored
+            action('update')
             page.wait_for_function("() => !MW.Composer.pending && MW.getLine(MW.Composer.linkedLine).includes('color.hue')")
             page.evaluate('async n=>{MW.Composer.exit();await MW.Composer.edit(n)}',linked_line)
             assert stack()==expected[::-1],stack()
@@ -375,7 +377,7 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
               const rows=MW.lines().slice(first-1,first+99);
               const ids=new Set(rows.map((line,rowIdx)=>{try{return E.decode(line).extra.实例编号;}catch(err){throw Error('行解码失败 '+first+'+'+rowIdx+' sel='+MW.S.selection.line+' link='+C.linkedLine+' n='+MW.lines().length+' around='+JSON.stringify(MW.lines().slice(first-2,first+4).map(x=>x.slice(0,50)))+' :: '+err.message);}}));
               if(ids.size!==100)throw Error('实例身份重复 '+ids.size);
-              const index=first+49;await C.edit(index);await C.run('flipY');C.exit();await MW.compileNow();
+              const index=first+49;await C.edit(index);await C.run('flipY');if(MW.getLine(index)!==rows[49])throw Error('草稿提前写回');await C.run('update');C.exit();await MW.compileNow();
               const after=MW.lines().slice(first-1,first+99);
               const changed=rows.flatMap((line,i)=>line!==after[i]?[i]:[]);
               return {changed,buildMs,keys:after.reduce((n,l)=>n+E.decode(l).layers.reduce((a,b)=>a+b.keys.length,0),0)};

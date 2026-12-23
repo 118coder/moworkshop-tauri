@@ -120,6 +120,7 @@
 | `tools/test_free_workspace.py` | 自由工作区画布位置/拖动/布局切换 | 需 Playwright + msedge；`MW_TEST_DOC` 可换夹具；`MW_TEST_OUT` 可存截图 |
 | `tools/test_drag_gpu.py` | 面板拖拽浮签/落点/标签重排/分隔线/浮窗、舞台实时坐标、GPU 开关默认值 | 需 Playwright + msedge |
 | `tools/test_echo_layer_order.py` | 普通模式角色预览层序 + 舞台/缩略图逐槽位绘制顺序（zorder/Am/AmS/Bb/BbS） | 需 Playwright + msedge；**需要包含最新 `assign_scene_layers`/`EchoOrder` 的服务端** |
+| `tools/test_fixed_preview.py` | 普通模式固定预览：固定层在底层、切换图片后新图在上层、右键固定/解除固定预览、Ctrl+E/Ctrl+Q、音频类拒绝固定 | 需 Playwright + msedge；`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向当前源码 |
 | `tools/test_editor_enhancements.py` | 编辑器增强：矩形框+四角手柄、适配画布、MP4 黑白蒙版/Alpha 导出图层与逐槽位勾选、10 角色/8 常驻槽位 | 需 Playwright + msedge |
 | `tools/test_editor_ux.py` | 编辑器 UX：填充画布/恢复适配前位置/撤销清空、时间轴图层隐藏/聚焦/持久化、图层面板槽位徽标 | 需 Playwright + msedge |
 | `tools/test_round30.py` | 第三十轮回归：AVG 顶栏移除、文字混合选项完整链路、超级键 v2 算法与参数往返 | 需 Playwright + msedge；依赖新内核目录含 edge/feather |
@@ -255,3 +256,17 @@ py -3 -B tools/test_headless.py bin/moworkshop.exe
 6. **`contract_review.py` 是静态字符串/结构断言**：它只能防「前端又各自解释」的典型回退，不能替代真实浏览器回归；修改共享规则时两者都要跑。
 8. **第三十一轮前端优化回归**：`tools/test_round31.py` 覆盖容器设置舞台预览/多选批量/增量卡片/筛选收藏/拖拽/缺失素材/空态模板/系统容器独立统计/响应式/UIState/命令面板/性能无障碍；输出 `METRIC 容器列表…` 供 CI 日志追踪大列表筛选耗时与滚动保持。
 7. **重构模块清单已稳定**：两路重构已完成并集成（详见 `docs/FILE_MAP.md`「本轮新增模块最终位置（已落地）」）；后续若新增/移动文件，按 `docs/FILE_MAP.md` 维护清单并同步检查 `tools/check.py` 与工作流步骤即可。
+
+### Spine 立绘回归
+
+`python tools/test_spine.py` 使用 `MW_TEST_SERVER` 和 `MW_TEST_FRONTEND` 指定服务与前端目录。默认启动 Edge，测试自行生成两套皮肤和三个动作。`MW_SPINE_SAMPLE` 可指定含 IDLE、LAUGH、HATE 的九动作 3.7 本地文件夹，用完清除该变量。云端 editor 使用合成素材。覆盖取消、错误提示、批量导入、差分修改与撤销、保存重开、CRC、连续对白、短过渡、反向拖动、切出回场、演出台和 `movieFrame` 三帧比较。比较离线页和舞台裁剪区通道总和，并单独验证回看骨骼与逐通道平均绝对差。未调用视频编码器。
+
+
+`python -X utf8 -B tools/test_spine_compat.py` 在同一 Edge 页面轮换六组版本，覆盖中文、斜杠、括号、空格、无初始附件、组合皮肤、图层固定和隐藏、多目录同名贴图、多图集配对、PNG v2、物理回看与运行库 SHA256。默认使用合成素材。可设置 `MW_SPINE_FIXTURES` 指向含 `3.8`、`4.0`、`4.1`、`4.2`、`4.3` 五个子目录的本地目录，每组放 `spineboy-pro.json`、`spineboy-pro.skel`、`spineboy.atlas`、`spineboy.png`。测试不下载素材。结果在 `qa-report/spine-compat.json` 和 `qa-report/spine-compat-window.png`。4.3 实物验证版本为 4.3.75-beta。
+
+`tools/test_spine.py` 还可用 `MW_SPINE_VERSION` 切换合成骨骼版本，如 `4.2.22`、`4.3.75-beta`。云端 editor 组登记 `spine` 与 `spine_compat`，不带个人素材。实际运行前设置 `MW_TEST_SERVER`、`MW_TEST_FRONTEND` 并使用独立的临时工程目录。
+
+
+## 第三十四轮 · 演出与独立编排
+
+`tools/test_round34.py` 在云端 editor 组运行。覆盖双来源切换、撤销、另存重开、六组演出、叠加、多人发言、常驻主角、Tab 及取消。`tools/test_scene_ui.py` 校验明确应用前不改原行。

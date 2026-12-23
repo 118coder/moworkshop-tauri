@@ -70,7 +70,8 @@ with tempfile.TemporaryDirectory(prefix='richtext-rules-',dir=ROOT/'.build-tmp')
    }""")
    page.evaluate("async()=>{await MW.setMode('normal');await MWEcho.reload();}")
    # 通过真正的页签入口打开。无 id 的测试页签会在工程的异步载入完成时被折回首项。
-   page.locator('#echoNormal [data-open="media-Text"]').click()
+   page.wait_for_function("""()=>[...document.querySelectorAll('#echoNormal [data-open="media-Text"]')].some(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0})""")
+   page.locator('#echoNormal [data-open="media-Text"]:visible').first.click()
    page.wait_for_function("()=>MWEcho.state.active==='media-Text'")
    page.locator('#echoNormal :text-is("StrokeCheck"):visible').first.click()
    page.wait_for_timeout(150)
@@ -85,6 +86,13 @@ with tempfile.TemporaryDirectory(prefix='richtext-rules-',dir=ROOT/'.build-tmp')
     assert values and all(v['align']=='left' and v['justify'] in ('flex-start','flow-start','start') for v in values),(skin,values)
     assert page.locator('#cvInner .cv-demo-text img').count(), '字体预览没有使用共同 Canvas 绘制'
     alignment.append({'skin':skin,'fields':len(values),'allLeft':True})
+   # 皮肤异步切换时偶尔会留下上一轮测试的空弹窗，先按正常交互关闭，再等待遮罩真正消失。
+   stale_modal = page.locator('#modalRoot.open')
+   if stale_modal.count():
+    close_button = stale_modal.locator('[data-close]').first
+    if close_button.count(): close_button.click()
+    else: page.keyboard.press('Escape')
+    page.wait_for_function("()=>!document.querySelector('#modalRoot.open')")
    page.locator('#echoNormal :text-is("RichCheck"):visible').first.click()
    assert page.locator('#echoNormal .en-row').filter(has_text='描边宽度').count()
    page.locator('#echoNormal :text-is("StrokeCheck"):visible').first.click()
@@ -103,3 +111,5 @@ with tempfile.TemporaryDirectory(prefix='richtext-rules-',dir=ROOT/'.build-tmp')
    (OUT/'验收结果.json').write_text(json.dumps({'text':result,'features':features,'cardStrokePixels':card_black,'alignment':alignment,'errors':errors,'stalePackageBlocked':True},ensure_ascii=False,indent=2),encoding='utf-8')
    print('PASS rich-text body/header strokes, italic, inline size, actual stroke pixels, three skins left alignment and stale package guard')
  finally:proc.terminate();proc.wait(timeout=10)
+
+
