@@ -24,6 +24,7 @@ pub(super) fn settings_default() -> BTreeMap<String, String> {
         ("inline_method_apply", "both"),
         ("method_protocol", "none"),
         ("formula", "linear"),
+        ("interactive_exit_method_default", "slidefade"),
     ] {
         s.insert(k.into(), v.into());
     }

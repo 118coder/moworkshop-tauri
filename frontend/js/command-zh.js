@@ -46,7 +46,7 @@
     am_dur_default:'立绘切换时长',bb_dur_default:'气泡切换时长',bg_dur_default:'背景切换时长',tx_dur_default:'文字效果时长',formula:'动画曲线',
     dialog_mode:'对话模式',interactive_mode:'互动模式',mirror_left:'左侧镜像',mirror_right:'右侧镜像',major_side:'主角侧',
     host_char:'主角角色',interactive_host:'互动主角',weaken_type:'弱化方式',interactive_weaken:'互动弱化',weaken_rate:'弱化速度',
-    portrait_in:'入场时长',portrait_out:'退场时长',portrait_dist:'入场距离',
+    portrait_in:'入场时长',portrait_out:'退场时长',portrait_dist:'入场距离',interactive_exit_method_default:'默认互动退场',
     seat_system:'同场席位制',same_seat:'同场席位制',interactive_seats:'同场席位制'});
   // 互动模式取值包含内核接受的全部别名；反向统一回译成规范词（普通/turn 等）。
   const modeWords = dictEntries([
@@ -72,7 +72,7 @@
     ['seat_system',seatWords],['same_seat',seatWords],['interactive_seats',seatWords]
   ]);
   const methodWord = dict({replace:'直接替换',delay:'延迟替换',cross:'交叉溶解',black:'黑场',white:'白场',push:'推入',cover:'覆盖',
-    pass:'滑动',leap:'跃入',static:'静止',circular:'环绕',shake:'震动',shake8:'震屏',up:'向上',down:'向下',left:'向左',right:'向右',
+    pass:'滑动',leap:'跃入',static:'静止',circular:'环绕',shake:'震动',shake8:'震屏',fade:'淡出',slide:'滑出',slidefade:'滑出淡出',up:'向上',down:'向下',left:'向左',right:'向右',
     major:'大幅',minor:'小幅',entire:'全幅',in:'入场',out:'离场',both:'进出',all:'全部显示',w2w:'逐字',l2l:'逐行',run:'滚动',default:'默认'});
   // 参数化方法：DG45 = 方向 45°，shake10 = 震屏 10；纯数字缩放保持原样。
   const DIR_WORD = '方向', SHAKE_WORD = '震屏';
@@ -120,7 +120,7 @@
   const interactiveActionKey = dict({settings:'设置'});
   const interactiveKinds = {...turnNames,host:'主角模式',normal:'普通',interactive:'互动',mirror:'镜像翻转',flip:'翻转',clear:'立绘退场',exit:'退场',off:'退出互动模式',double:'同场双席制',single:'同场单席制'};
   const interactiveKeys = {mode:'模式',host:'主角',major:'主角侧',weaken:'弱化',rate:'弱化速度',dur:'切换时长',back:'后退距离',down:'下沉距离',
-    in_dur:'入场时长',out_dur:'退场时长',dist:'滑入距离',mirror_left:'左侧镜像',mirror_right:'右侧镜像',target:'目标',side:'方位',flip:'翻转'};
+    in_dur:'入场时长',out_dur:'退场时长',dist:'滑入距离',exit:'退场效果',mirror_left:'左侧镜像',mirror_right:'右侧镜像',target:'目标',side:'方位',flip:'翻转'};
   const interactiveOptions = new Map([
     ['mode',dictEntries([
       ['normal','普通'],['turn','双人交替'],['host','主角模式'],['off','退出互动模式'],['on','开启'],['interactive','互动'],
@@ -132,6 +132,7 @@
     ['weaken',dict({dim:'变暗',opacity:'半透明',blur:'模糊',exit:'退场',none:'保持'})],
     ['side',dict({left:'左',right:'右',both:'全部'})],
     ['flip',dict({toggle:'切换',1:'开启',0:'关闭',true:'真',false:'假',yes:'启用',no:'禁用',on:'开启',off:'关闭'})],
+    ['exit',dict({default:'全局预设',fade:'淡出',slide:'滑出',slidefade:'滑出淡出',replace:'直接替换'})],
     ['mirror_left',flags],['mirror_right',flags]
   ]);
   // 交替模式没有“主角”，major 显示成“首位站位”；主角模式仍叫“主角侧”。

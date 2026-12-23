@@ -22,7 +22,12 @@ impl SlotOccupant {
                 .map(Side::as_str)
                 .unwrap_or("center")
                 .to_string(),
-            weaken: cfg.weaken.as_str().to_string(),
+            // 退场精灵把动画类型编码在 weaken 的 exit:<mode> 中，前端按模式决定滑出/淡出/两者。
+            weaken: if exiting {
+                format!("exit:{}", self.exit_motion.as_str())
+            } else {
+                cfg.weaken.as_str().to_string()
+            },
             weaken_rate: cfg.rate,
             back_dx: self.sign * cfg.back,
             down_dy: cfg.down,
@@ -34,7 +39,10 @@ impl SlotOccupant {
             was_active: self.was_active,
             exit_start: self.exit_start.unwrap_or(0),
             exit_dur: if exiting { self.exit_dur } else { 0 },
-            exit_dx: self.sign * cfg.dist,
+            exit_dx: match self.exit_motion {
+                ExitMotion::Instant | ExitMotion::Fade => 0.0,
+                ExitMotion::Slide | ExitMotion::SlideFade => self.sign * cfg.dist,
+            },
             seat_scale: if self.keep_pos {
                 1.0
             } else {
@@ -109,8 +117,7 @@ impl PortraitManager {
             if let Some(mut occ) = self.seats.pop().flatten() {
                 occ.active = false;
                 occ.was_active = false;
-                occ.exit_start = Some(frame);
-                occ.exit_dur = self.cfg.out_dur.max(1);
+                self.start_exit(&mut occ, frame);
                 self.exiting.push(occ);
             }
         }
@@ -157,10 +164,12 @@ impl PortraitManager {
                 occ.seat = i;
                 occ.sign = sign;
                 occ.sprite.x = x;
-                if !natural {
-                    occ.sprite.y = 1080.0 + y_off;
-                    occ.sprite.anchor = "bottom".into();
-                }
+                occ.sprite.y = 1080.0 + y_off;
+                occ.sprite.anchor = if natural {
+                    "interactive-bottom".into()
+                } else {
+                    "bottom".into()
+                };
             }
         }
     }
@@ -194,7 +203,28 @@ impl PortraitManager {
         }
     }
 
-    /// 座位锚点：委托给 `seat_coords`（默认 `Linear` 保持原有 460/1460 与原图 160/1140 行为）。
+    /// 当前生效的退场预设：单独指定的覆盖优先，否则回退全局预设；未写帧数时用 out_dur。
+    pub(super) fn exit_spec(&self) -> (ExitMotion, u64, f64) {
+        let raw = self
+            .cfg
+            .exit_method_override
+            .as_deref()
+            .unwrap_or(self.cfg.exit_method_default.as_str());
+        resolve_exit_spec(raw, self.cfg.out_dur, self.cfg.dist)
+    }
+
+    fn start_exit(&self, occ: &mut SlotOccupant, frame: u64) {
+        let (motion, dur, _) = self.exit_spec();
+        occ.exit_start = Some(frame);
+        occ.exit_motion = motion;
+        occ.exit_dur = if motion == ExitMotion::Instant {
+            0
+        } else {
+            dur.max(1)
+        };
+    }
+
+    /// 座位锚点：委托给 `seat_coords`（默认 `Linear` 保持 460/1460；natural 统一走底部中心归一化）。
     pub(super) fn anchor_x(&self, seat: usize, n: usize, natural: bool) -> f64 {
         seat_coords(
             self.cfg.seat_layout,
@@ -290,10 +320,12 @@ impl PortraitManager {
                 self.effective_major(),
             );
             sp.x = x;
-            if !natural {
-                sp.y = 1080.0 + y_off;
-                sp.anchor = "bottom".into();
-            }
+            sp.y = 1080.0 + y_off;
+            sp.anchor = if natural {
+                "interactive-bottom".into()
+            } else {
+                "bottom".into()
+            };
         }
         let enter_dur = if settling { 0 } else { self.cfg.in_dur };
         let state_dur = if settling { self.cfg.dur } else { 0 };
@@ -316,6 +348,7 @@ impl PortraitManager {
             exit_dur: 0,
             last_spoke: if active { frame } else { 0 },
             keep_pos: fixed,
+            exit_motion: ExitMotion::SlideFade,
         });
     }
 
@@ -382,6 +415,10 @@ impl PortraitManager {
     pub(super) fn collect_sprites(&self) -> Vec<SpriteState> {
         let mut out = Vec::new();
         for occ in &self.exiting {
+            // 直接替换：不产生退场帧。
+            if occ.exit_start.is_some() && occ.exit_dur == 0 {
+                continue;
+            }
             let m = self.is_mirrored(&occ.sprite.name, side_of_sign(occ.sign), occ.sprite.x);
             out.push(occ.to_sprite(&self.cfg, m));
         }
@@ -415,8 +452,7 @@ impl PortraitManager {
         if let Some(mut occ) = self.seats.get_mut(seat).and_then(Option::take) {
             occ.active = false;
             occ.was_active = false;
-            occ.exit_start = Some(frame);
-            occ.exit_dur = self.cfg.out_dur.max(1);
+            self.start_exit(&mut occ, frame);
             self.exiting.push(occ);
         }
     }

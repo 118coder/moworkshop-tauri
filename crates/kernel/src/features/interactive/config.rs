@@ -81,12 +81,12 @@ impl Side {
         }
     }
 
-    pub fn anchor_x(self, natural: bool) -> f64 {
-        match (self, natural) {
-            (Self::Left, false) => 460.0,
-            (Self::Right, false) => 1460.0,
-            (Self::Left, true) => 160.0,
-            (Self::Right, true) => 1140.0,
+    /// 互动座位统一使用底部中心锚点：无论素材是 height 还是 natural，座位中心坐标一致。
+    /// natural 图片的可见区域归一化由前端按透明边界完成，因此不再保留 160/1140 的旧左上角锚点。
+    pub fn anchor_x(self, _natural: bool) -> f64 {
+        match self {
+            Self::Left => 460.0,
+            Self::Right => 1460.0,
         }
     }
 }
@@ -198,6 +198,7 @@ pub fn seat_coords(
         };
         a + (b - a) * t
     };
+    let _ = natural;
     let effective = match layout {
         SeatLayout::Court if n <= 4 => SeatLayout::Arc,
         SeatLayout::TwoRow if n <= 3 => SeatLayout::Arc,
@@ -223,11 +224,7 @@ pub fn seat_coords(
                 };
                 return (mirror(a + (b - a) * t, a, b), 0.0, 1.0);
             }
-            let (a, b) = if natural {
-                (60.0, 1260.0)
-            } else {
-                (220.0, 1700.0)
-            };
+            let (a, b) = (220.0, 1700.0);
             let t = seat as f64 / (n - 1) as f64;
             let u = 2.0 * t - 1.0;
             let depth = (1.0 - u * u).max(0.0);
@@ -238,18 +235,10 @@ pub fn seat_coords(
             let front = n.div_ceil(2);
             let back = n - front;
             if seat < front {
-                let (a, b) = if natural {
-                    (80.0, 1240.0)
-                } else {
-                    (260.0, 1660.0)
-                };
+                let (a, b) = (260.0, 1660.0);
                 (mirror(lerp(a, b, seat, front), a, b), 0.0, 0.98)
             } else {
-                let (a, b) = if natural {
-                    (140.0, 1180.0)
-                } else {
-                    (340.0, 1580.0)
-                };
+                let (a, b) = (340.0, 1580.0);
                 (mirror(lerp(a, b, seat - front, back), a, b), -85.0, 0.82)
             }
         }
@@ -258,29 +247,73 @@ pub fn seat_coords(
             let r2 = (n / 3).max(1);
             let r1 = n.saturating_sub(r0 + r2);
             if seat < r0 {
-                let (a, b) = if natural {
-                    (70.0, 1250.0)
-                } else {
-                    (240.0, 1680.0)
-                };
+                let (a, b) = (240.0, 1680.0);
                 (mirror(lerp(a, b, seat, r0), a, b), 0.0, 0.98)
             } else if seat < r0 + r1 {
-                let (a, b) = if natural {
-                    (130.0, 1190.0)
-                } else {
-                    (320.0, 1600.0)
-                };
+                let (a, b) = (320.0, 1600.0);
                 (mirror(lerp(a, b, seat - r0, r1), a, b), -65.0, 0.86)
             } else {
-                let (a, b) = if natural {
-                    (190.0, 1130.0)
-                } else {
-                    (400.0, 1520.0)
-                };
+                let (a, b) = (400.0, 1520.0);
                 (mirror(lerp(a, b, seat - r0 - r1, r2), a, b), -125.0, 0.74)
             }
         }
     }
+}
+
+/// 互动模式退场动画类型：与 `<设置:默认互动退场>:`（interactive_exit_method_default）的方法词对齐。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitMotion {
+    /// 直接替换：不播出场，立即消失。
+    Instant,
+    /// 原地淡出。
+    Fade,
+    /// 向舞台外侧滑出（叠加淡出）。
+    Slide,
+    /// 当前默认行为：向舞台外侧滑出并淡出。
+    SlideFade,
+}
+
+impl ExitMotion {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Instant => "instant",
+            Self::Fade => "fade",
+            Self::Slide => "slide",
+            Self::SlideFade => "slidefade",
+        }
+    }
+}
+
+/// 解析互动退场预设文本（`<fade=12>` / `cross=15` / `slide` / `replace` / `default`），
+/// 返回 (动画类型, 帧数, 滑出距离)。未写 `=帧数` 时沿用互动设置的 `out_dur`。
+pub fn resolve_exit_spec(raw: &str, out_dur: u64, dist: f64) -> (ExitMotion, u64, f64) {
+    let text = raw.trim().trim_start_matches('<').trim_end_matches('>').trim();
+    let (name, dur) = match text.split_once('=') {
+        Some((a, b)) => (a.trim().to_ascii_lowercase(), b.trim().parse::<u64>().ok()),
+        None => (text.to_ascii_lowercase(), None),
+    };
+    let motion = if name.is_empty() || name == "default" || name == "slidefade" || name == "slide_fade" {
+        ExitMotion::SlideFade
+    } else if name.contains("replace") || name == "instant" {
+        ExitMotion::Instant
+    } else if matches!(name.as_str(), "fade" | "cross" | "black" | "white") {
+        ExitMotion::Fade
+    } else if matches!(name.as_str(), "slide" | "push" | "cover") {
+        ExitMotion::Slide
+    } else if name.contains("fade") || name.contains("cross") {
+        ExitMotion::Fade
+    } else {
+        ExitMotion::SlideFade
+    };
+    let frames = match motion {
+        ExitMotion::Instant => 0,
+        _ => dur.unwrap_or(out_dur),
+    };
+    let travel = match motion {
+        ExitMotion::Instant | ExitMotion::Fade => 0.0,
+        ExitMotion::Slide | ExitMotion::SlideFade => dist,
+    };
+    (motion, frames, travel)
 }
 
 #[derive(Debug, Clone)]
@@ -305,6 +338,10 @@ pub struct InteractiveConfig {
     pub seat_system: SeatSystem,
     /// 站位阵型：linear（默认）/ arc / two_row / court。
     pub seat_layout: SeatLayout,
+    /// 全局互动退场预设（对应 `<设置:默认互动退场>:` / `interactive_exit_method_default`）。
+    pub exit_method_default: String,
+    /// 单独为某段互动指定的退场预设；空时自动回退到 `exit_method_default`。
+    pub exit_method_override: Option<String>,
 }
 
 impl Default for InteractiveConfig {
@@ -327,6 +364,8 @@ impl Default for InteractiveConfig {
             seats: 2,
             seat_system: SeatSystem::Single,
             seat_layout: SeatLayout::Linear,
+            exit_method_default: "slidefade".into(),
+            exit_method_override: None,
         }
     }
 }

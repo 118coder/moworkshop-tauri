@@ -47,6 +47,7 @@
         ['主角角色', 'host_char', 11], ['互动主角', 'interactive_host', 18],
         ['弱化方式', 'weaken_type', 13], ['互动弱化', 'interactive_weaken', 20], ['弱化速度', 'weaken_rate', 13],
         ['入场时长', 'portrait_in', 13], ['退场时长', 'portrait_out', 14], ['入场距离', 'portrait_dist', 15],
+        ['默认互动退场', 'interactive_exit_method_default', 33],
         ['同场席位制', 'seat_system', 13],
       ],
       am_dur: [['0', '0', 1], ['10', '10', 2], ['20', '20', 2], ['30', '30', 2], ['60', '60', 2], ['100', '100', 3]],
@@ -58,6 +59,7 @@
       tx_met: [['全部', '<all=>', 5], ['逐字', '<w2w=>', 5], ['逐行', '<l2l=>', 5], ['滚动', '<run=>', 5]],
       bg_met: [['直接替换', '<replace=>', 9], ['延迟替换', '<delay=>', 7], ['交叉溶解', '<cross=>', 7], ['黑场', '<black=>', 7], ['白场', '<white=>', 7], ['推入', '<push=>', 6], ['覆盖', '<cover=>', 7]],
       ab_met: [['直接替换', '<replace=>', 9], ['交叉溶解', '<cross=>', 7], ['淡入淡出', '<black=>', 7], ['左进右出', '<black_pass_left_minor=>', 23], ['上进上出', '<black_leap_down_minor=>', 23], ['震动*', '<shake_in_minor=45>', 19]],
+      exit_met: [['滑出淡出（默认）', '<slidefade=>', 11], ['原地淡出', '<fade=>', 6], ['滑出', '<slide=>', 7], ['直接替换', '<replace=>', 9], ['跟随全局预设', '<default=>', 9]],
       rich: [['加粗', 'b', 2], ['斜体', 'i', 2], ['下划线', 'u', 2], ['删除线', 'x', 2, 'sep'], ['字体颜色', 'fg:', 3], ['底纹颜色', 'bg:', 3], ['字号', 'fs:', 3, 'sep'], ['换行', '#', 2]],
       unrich: [['加粗', '/b', 3], ['斜体', '/i', 3], ['下划线', '/u', 3], ['删除线', '/x', 3, 'sep'], ['字体颜色', '/fg', 4], ['底纹颜色', '/bg', 4], ['字号', '/fs', 4]],
       dot: [['.(差分)', '.', 1], [',(下一个)', ',', 1]],
@@ -146,6 +148,7 @@
       return (mode === 'host' ? [['主角角色', 'host']] : []).concat([
         [mode === 'host' ? '主角侧' : '首位站位', 'major'], ['弱化', 'weaken'], ['弱化速度', 'rate'], ['切换时长', 'dur'],
         ['后退距离', 'back'], ['下沉距离', 'down'], ['入场时长', 'in_dur'], ['退场时长', 'out_dur'], ['滑入距离', 'dist'],
+        ['退场效果', 'exit'],
         ['模式', 'mode'], ['左侧镜像', 'mirror_left'], ['右侧镜像', 'mirror_right'],
       ]);
     }
@@ -158,6 +161,7 @@
       if (key === 'flip') return [['开启', '1'], ['关闭', '0'], ['切换', 'toggle']];
       if (key === 'mirror_left' || key === 'mirror_right') return [['开启', 'on'], ['关闭', 'off']];
       if (key === 'mode') return [['普通', 'normal'], ['双人交替', 'turn'], ['主角模式', 'host'], ['退出互动模式', 'off']];
+      if (key === 'exit') return [['跟随全局预设', 'default'], ['原地淡出', 'fade'], ['滑出', 'slide'], ['滑出淡出', 'slidefade'], ['直接替换', 'replace']];
       return (IV_NUM[key] || []).map((v, i) => [String(v) + (i === 0 ? '（默认）' : ''), String(v)]);
     }
 
@@ -511,6 +515,7 @@
         case 'am_dur': case 'tx_dur': case 'speed': case 'formula': case 'inline': case 'protocol':
         case 'bg_met': case 'tx_met': return fixed(ctx.type);
         case 'ab_met': return fixed('ab_met').concat([{ label: '（自定义）', act: 'customAb' }]);
+        case 'exit_met': return fixed('exit_met').concat([{ label: '（自定义：例如 fade=12）', act: 'customExit' }]);
         case 'rich': return [head('启用效果')].concat(fixed('rich'), [head('取消效果')], fixed('unrich'));
         case 'charactor': return dyn(charNames(), (n) => ctx.dot ? n + '.' : n, (n) => ctx.dot ? n.length + 1 : n.length);
         case 'subtype': {

@@ -71,10 +71,12 @@ impl PortraitManager {
             let natural = sp.fit == "natural";
             if !has_explicit_pos {
                 sp.x = self.anchor_x(target, self.seats.len(), natural);
-                if !natural {
-                    sp.y = 1080.0;
-                    sp.anchor = "bottom".into();
-                }
+                sp.y = 1080.0;
+                sp.anchor = if natural {
+                    "interactive-bottom".into()
+                } else {
+                    "bottom".into()
+                };
             }
             let sign = self.seat_sign(target, self.seats.len());
             if self.seats[target]
@@ -296,10 +298,12 @@ impl PortraitManager {
                     }
                 } else if !keep {
                     sp.x = self.anchor_x(target, self.seats.len(), natural);
-                    if !natural {
-                        sp.y = 1080.0;
-                        sp.anchor = "bottom".into();
-                    }
+                    sp.y = 1080.0;
+                    sp.anchor = if natural {
+                        "interactive-bottom".into()
+                    } else {
+                        "bottom".into()
+                    };
                 }
             }
             let sign = if has_explicit_pos || preserve_pos {
@@ -395,10 +399,12 @@ impl PortraitManager {
             next.anchor = old_anchor;
         } else {
             next.x = self.anchor_x(seat, self.seats.len(), natural);
-            if !natural {
-                next.y = 1080.0;
-                next.anchor = "bottom".into();
-            }
+            next.y = 1080.0;
+            next.anchor = if natural {
+                "interactive-bottom".into()
+            } else {
+                "bottom".into()
+            };
         }
         if let Some(occ) = self.seats[seat].as_mut() {
             occ.sprite = next;

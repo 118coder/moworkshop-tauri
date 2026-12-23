@@ -12,6 +12,8 @@
   const textOrigin=bubble=>rules('textOrigin',{bubble:{textX:bubble.textX,textY:bubble.textY}});
   window.MW.Coordinates=Object.freeze({fit,fromClient,localPoint,fixedBubble,textOrigin});
   function bounds(img){
+    const pn=window.MW.Features?.Stage?.PortraitNorm;
+    if(pn&&pn.bounds)return pn.bounds(img);
     if(!img)return [0,0,1,1];
     if(masks.has(img))return masks.get(img);
     const c=document.createElement('canvas'), n=128; c.width=c.height=n;
@@ -39,6 +41,8 @@
   }
   function box(sp){
     const img=sp.portrait&&MW.Stage.compositeTools.getImage(sp.portrait)?.img;
+    const pn=window.MW.Features?.Stage?.PortraitNorm;
+    if(pn&&pn.box){const nb=pn.box(sp,img);if(nb)return nb;}
     const top=sp.fit==='natural', scale=sp.scale||1, iw=img?.naturalWidth|| (top?700:460),ih=img?.naturalHeight||(top?1300:1000);
     const h=(top?ih:1000)*scale,w=h*iw/ih,[x,y,a,b]=bounds(img?.naturalWidth?img:null);
     return {x:sp.x+w*(x-(top?0:.5)),y:sp.y+h*(y-(top?0:1)),w:w*a,h:h*b};
@@ -48,7 +52,9 @@
     if(!sp.persistent||sp.fit!=='natural'||!sp.portrait||Math.abs(sp.x)>2||Math.abs(sp.y)>2)return false;
     const img=MW.Stage.compositeTools.getImage(sp.portrait)?.img,k=sp.scale||1;
     if(!img?.naturalWidth||Math.abs(img.naturalWidth*k-W)>3||Math.abs(img.naturalHeight*k-H)>3)return false;
-    bounds(img);return edgeMasks.has(img);
+    bounds(img);
+    const pn=window.MW.Features?.Stage?.PortraitNorm;
+    return pn&&pn.isEdgeMasked?pn.isEdgeMasked(img):edgeMasks.has(img);
   }
   function mattes(scene){return (scene.sprites||[]).filter(s=>s.alpha>0&&isMatte(s));}
   // 回声原图的左上角、负坐标和重叠都属于构图，不是自动站位的建议值。
@@ -86,15 +92,22 @@
     const iv = sp && sp.interactive;
     if (!iv || t == null) return { dx: 0, dy: 0, scale: 1, alphaMul: 1, dim: 1, blur: 0, portrait: sp?.portrait || '' };
     const enterP = iv.enterDur > 0 ? easeOut((t - (iv.enterStart || 0)) / iv.enterDur) : 1;
+    const exitRaw = String(iv.weaken || '');
+    const exitMode = exitRaw.startsWith('exit:') ? exitRaw.slice(5) : (iv.role === 'exiting' ? 'slidefade' : '');
     const exitP = iv.exitDur > 0 && t >= (iv.exitStart || 0) ? easeInOut((t - iv.exitStart) / iv.exitDur) : 0;
     const stateP = iv.stateDur > 0 ? easeOut((t - (iv.stateStart || 0)) / iv.stateDur) : 1;
     const targetActive = iv.role === 'active' ? 1 : 0;
     const fromActive = iv.wasActive ? 1 : 0;
     const activeness = fromActive + (targetActive - fromActive) * stateP;
-    const deact = clamp(1 - activeness, 0, 1);
-    const dx = (1 - enterP) * (iv.enterDx || 0) + exitP * (iv.exitDx || 0) + deact * (iv.backDx || 0);
+    // 退场中的精灵只播退场预设，不再叠加待命后退/下沉位移。
+    const exitingNow = iv.role === 'exiting' || exitRaw.startsWith('exit:');
+    const deact = exitingNow ? 0 : clamp(1 - activeness, 0, 1);
+    // 退场预设：instant 不产生帧；fade 只淡出；slide 只滑出；slidefade 滑出并淡出（默认，兼容旧工程）。
+    const exitSlide = exitMode !== 'instant' && exitMode !== 'fade';
+    const exitFade = exitMode !== 'instant' && exitMode !== 'slide';
+    const dx = (1 - enterP) * (iv.enterDx || 0) + (exitSlide ? exitP * (iv.exitDx || 0) : 0) + deact * (iv.backDx || 0);
     const dy = deact * (iv.downDy || 0);
-    let alphaMul = enterP * (1 - exitP);
+    let alphaMul = enterP * (exitFade ? (1 - exitP) : 1);
     const rate = clamp((iv.weakenRate ?? 65) / 100, 0, 1);
     const dim = iv.weaken === 'dim' ? 1 - deact * 0.62 * rate : 1;
     if (iv.weaken === 'opacity') alphaMul *= 1 - deact * 0.65 * rate;
@@ -125,8 +138,10 @@
     const iv=ivState(sp,t), sl=slideState(sp,t);
     const dx=(act?.dx||0)+iv.dx+sl.dx, dy=(act?.dy||0)+iv.dy+sl.dy, sc=(act?.scale||1)*(iv.scale||1), rot=act?.rot||0;
     if(!dx&&!dy&&!rot&&sc===1)return matrix;
+    const pn=window.MW.Features?.Stage?.PortraitNorm;
     let x=sp.x,y=sp.y;
-    if(sp.fit==='natural'){
+    if(pn&&sp.interactive&&(pn.isNaturalInteractive(sp)||sp.fit!=='natural')){const eff=pn.effective(sp);x=eff.x;y=eff.y;}
+    if(sp.fit==='natural'&&!(pn&&pn.isNaturalInteractive(sp))){
       const img=sp.portrait&&MW.Stage.compositeTools.getImage(sp.portrait)?.img;
       x+=(img?.naturalWidth||700)*(sp.scale||1)/2;y+=(img?.naturalHeight||1300)*(sp.scale||1)/2;
     }
