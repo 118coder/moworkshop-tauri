@@ -294,3 +294,8 @@
 - **调整图层**：新图层字段为普通模板图层（`type='效果'`、`fx='adjust.layer'`、`target=0`、`p={hue,saturation,exposure,contrast,blur,glow}`），随 `<compose>` data 往返，不需要内核改动或重建 WASM。
 - **测试登记**：新增 `tools/test_round45_ui_ae.py`，已加入 `tools/cloud_branch.py` 的 `FILES` 与 `tools/cloud_regression.py` 的 `editor` 组；`check.py` 递归 JS 语法检查自动覆盖 3 个新模块（当前共 168 个脚本）。
 - **维护提醒（保持）**：新增复杂功能仍必须先解耦分模块并登记 `docs/FILE_MAP.md`、`docs/modules/`、`docs/维修手册.md`、`tools/contract_review.py::_BUNDLES`（如需新控制器→目录映射）及云端清单。
+
+
+## 第45轮云端基线
+
+- 分支 `codex/daybreak-20261223-205553-083e90c` / 提交 `2f7b041643574e721859dbf3db6dbfcb658d770e`；run `51436141387` 12/12 全部通过（含新增 editor 组 `test_round45_ui_ae.py`）；PR #33 合并，文档/技能 PR #34 合并。

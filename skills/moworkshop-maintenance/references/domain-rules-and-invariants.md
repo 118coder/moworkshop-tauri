@@ -165,7 +165,7 @@ formula=linear                auto_hold=0
 - **AE 逐属性关键帧**：数据存 `layer.extra.animTracks`：变换 `x/y/s/r/o` 与 `params[key]`，每条轨道 `{keys:[{t,v,e,kid}]}`；`features/stage/scene-prop-tracks.js`（`MW.Features.Scene.PropTracks`）提供 `hasAny/get/evalTrack/apply/setKey/remove/shift/retime/keysOf/entryOf`。`scene-engine.js::pose()` 先按旧 `keys` 求基准，再用 `PropTracks.apply` 仅覆盖有轨道的属性；**不写 `animTracks` 时完全沿用旧行为**；`encode/decode` 往返保留旧 `keys` 与 `animTracks`（旧 `keys` 至少保留 1 个）；存在任意逐属性轨道时关闭批量采样快路径。`features/composer/timeline-props.js` 提供属性行（`x/y/s/r/o` + 数值参数/已挂载效果/调整图层参数）、小时钟与关键帧点；开小时钟从旧联合关键帧或当前值播种，关小时钟删除独立轨道并把当前值冻结回 `keys`/`p`；单轨最多 4096 键。
 - **调整图层**：`type='效果'`、`fx='adjust.layer'`、`target=0`；`scene-engine.js::effect()` 在绘制顺序中对位于其下方的已合成画面统一应用 `hue`(色相°，-180..180，默认0)、`saturation`(饱和度%，0..400，默认100)、`exposure`(曝光EV，-4..4，默认0)、`contrast`(对比度%，0..300，默认100)、`blur`(模糊px，0..80，默认0)、`glow`(发光px，0..100，默认0)；不修改工程镜头/滤镜/常驻状态；检查器与时间轴共用 `SceneEngine.adjustFields`；`encode/decode` 往返保留。
 - **容器设置内置模板条**：`#cmRack` 顶部 `.cr-template-card` 由 `containers.js::templatesHTML()` 取 `templates()` 中 `builtIn` 项（最多 12 张，测试要求至少 8 张）；按钮 `data-cm="rackTplOpen:<id>"` 经 `composer.js` 注入的 `useTemplate` 载入当前草稿（`replace()` 记录撤销）。回归：`tools/test_round45_ui_ae.py`（云端 `editor` 组）。
-- **边界**：本轮仅工作树增量，未产生新云端基线；`stage.css` 旧样式选择器未删除；第45轮独立交接文档未落盘。
+- **边界**：云端 run 51436141387 全量 12/12 通过（PR #33 合并，提交 `3492e36c0e49f15d7ee5a626223d8449bec4c452`）；`stage.css` 旧样式选择器保留但 DOM 已移除；第45轮交接文档已落盘。
 
 ## 10. 限制与错误码速查
 
