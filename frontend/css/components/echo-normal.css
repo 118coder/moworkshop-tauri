@@ -629,7 +629,7 @@ body[data-mode="normal"] #echoNormal .en-banner::after,
 .ipw-box {
   position: absolute;
   box-sizing: border-box;
-  border: 1.5px solid var(--dot);
+  border: calc(1.5px * var(--ipw-inv-scale, 1)) solid var(--dot);
   background: transparent;
   border-radius: 1px;
   pointer-events: none;

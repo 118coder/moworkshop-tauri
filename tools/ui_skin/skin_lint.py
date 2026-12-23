@@ -34,7 +34,7 @@ SKINS = os.path.join(ROOT, "frontend", "skins")
 # 业务 JS 会往元素上写的局部变量（样式里可以放心读）
 # 以及设置「外观」页皮肤卡片上写的 --p-app / --p-surface / --p-accent / --p-ink（那张卡片对应皮肤的配色，来自登记表）
 JS_LOCAL_VARS = {"--fill", "--rail", "--sp", "--speaker-color", "--dot", "--sp-ink",
-                  "--p-app", "--p-surface", "--p-accent", "--p-ink"}
+                  "--p-app", "--p-surface", "--p-accent", "--p-ink", "--ipw-inv-scale"}
 
 # structure 层里不允许出现的视觉属性（前缀匹配 + 精确名）
 VISUAL_EXACT = set("""color background background-color background-image border-color border-top-color

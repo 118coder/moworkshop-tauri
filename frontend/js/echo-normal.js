@@ -1867,7 +1867,7 @@
       if (d.mode !== 'posScale' || !d.p2) return '';
       const x = Math.min(d.p1[0], d.p2[0]), y = Math.min(d.p1[1], d.p2[1]);
       const w = Math.abs(d.p2[0] - d.p1[0]), h = Math.abs(d.p2[1] - d.p1[1]);
-      return `<i class="ipw-box ${d.color}" data-ipw-box="${d.id}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;--dot:${IPW_COLORS[d.color]}"></i>`;
+      return `<i class="ipw-box ${d.color}" data-ipw-box="${d.id}" title="拖动移动图片 · 拖四角等比例缩放" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;--dot:${IPW_COLORS[d.color]}"></i>`;
     };
     const line = (d) => {
       if (d.mode === 'posScale' || d.mode === 'point' || d.mode === 'xField' || !d.p2) return '';
@@ -1879,7 +1879,8 @@
     const pt = (d, which, p) => {
       const corner = d.mode === 'posScale';
       const names = { p1: corner ? '左上角' : '起点', p2: corner ? '右下角' : '终点', p3: '右上角', p4: '左下角' };
-      return `<i class="ipw-dot ${d.color} ${which}" data-ipw="${d.id}" data-p="${which}" title="${IPW_HELP[d.color]} · ${names[which] || which}" style="left:${p[0]}px;top:${p[1]}px;--dot:${IPW_COLORS[d.color]}"></i>`;
+      const resizeCls = corner && (which === 'p1' || which === 'p2') ? 'ipw-nwse' : corner ? 'ipw-nesw' : '';
+      return `<i class="ipw-dot ${d.color} ${which} ${resizeCls}" data-ipw="${d.id}" data-p="${which}" title="${IPW_HELP[d.color]} · ${names[which] || which}" style="left:${p[0]}px;top:${p[1]}px;--dot:${IPW_COLORS[d.color]}"></i>`;
     };
     const handles = (d) => {
       if (d.mode === 'posScale' && d.p2) {
@@ -3465,6 +3466,8 @@
       inner.style.left=(vp.clientWidth-fitted.width)/2+'px';
       inner.style.top=(vp.clientHeight-fitted.height)/2+'px';
       inner.style.transform=`scale(${fitted.scale})`;
+      // IPW 手柄/选框在画布内部，随画布缩放会缩到点不中；反缩放使其保持固定屏幕尺寸
+      inner.style.setProperty('--ipw-inv-scale', String(1 / Math.max(0.05, fitted.scale)));
     };
     fitCanvas();canvasResizeObserver=new ResizeObserver(fitCanvas);canvasResizeObserver.observe(vp);
     const obj = canvasTarget();
@@ -3503,7 +3506,9 @@
       }
       // 清空交互点选中
       if (S.ipwSel) { S.ipwSel = null; cv.querySelectorAll('.ipw-dot.selected').forEach((x) => x.classList.remove('selected')); }
-      if (!objEl || !e.target.closest('.cv-obj:not(.cv-fixed)')) return;
+      // 绿色选取框内部也可拖动移动整张图片（不必点到图像不透明像素）
+      const onBox = !!(e.target.closest && e.target.closest('.ipw-box'));
+      if (!objEl || !(onBox || e.target.closest('.cv-obj:not(.cv-fixed)'))) return;
       // 官方：字体/音频类没有 pos 字段，不能整体拖动；位置类通过橙色点编辑
       if (['Text', 'RichText', 'StrokeText', 'HPLabel', 'Audio', 'BGM'].includes(obj.type)) return;
       e.preventDefault();

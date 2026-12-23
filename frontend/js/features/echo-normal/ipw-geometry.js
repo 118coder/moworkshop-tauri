@@ -44,7 +44,7 @@
           if (rec?.img?.naturalWidth) { iw = rec.img.naturalWidth; ih = rec.img.naturalHeight; }
           else if (['Bubble', 'Balloon', 'DynamicBubble', 'ChatWindow', 'Background'].includes(ty)) { iw = 0; ih = 0; }
         }
-        out.push({ id: 'g0', color: 'green', p1: pos, p2: [pos[0] + iw * sc, pos[1] + ih * sc], fields: ['pos', 'scale'], mode: 'posScale', base: pos.slice(), baseScale: sc });
+        out.push({ id: 'g0', color: 'green', p1: pos, p2: [pos[0] + iw * sc, pos[1] + ih * sc], fields: ['pos', 'scale'], mode: 'posScale', base: pos.slice(), baseScale: sc, size: [iw, ih] });
       }
       // 官方 red 只属于 ChatWindow 的 am_left / am_right 竖线
       if (ty === 'ChatWindow') {
@@ -104,21 +104,30 @@
 
     function ipwBoxCornerPatch(d, which, point) {
       const [x1, y1] = d.p1, [x2, y2] = d.p2;
+      const [iw, ih] = Array.isArray(d.size) ? d.size : [Math.abs(x2 - x1), Math.abs(y2 - y1)];
+      const base = Number(d.baseScale) || 1;
       const ow = Math.max(1e-6, Math.abs(x2 - x1)), oh = Math.max(1e-6, Math.abs(y2 - y1));
       const diag = Math.hypot(ow, oh) || 1;
-      const scaleOf = (f) => Math.max(0.05, Math.round((d.baseScale * f) * 100) / 100);
-      if (which === 'p1') return { pos: [Math.round(point[0]), Math.round(point[1])] };
+      const scaleOf = (f) => Math.max(0.05, Math.round((base * f) * 100) / 100);
+      // 四个角都以对角为锚点做等比例缩放；原先 p1 只改 pos，无法从左上角放大。
+      if (which === 'p1') {
+        const f = Math.max(0.05, Math.hypot(point[0] - x2, point[1] - y2) / diag);
+        const sc = scaleOf(f);
+        return { pos: [Math.round(x2 - iw * sc), Math.round(y2 - ih * sc)], scale: sc };
+      }
       if (which === 'p2') {
         const f = Math.max(0.05, Math.hypot(point[0] - x1, point[1] - y1) / diag);
         return { scale: scaleOf(f) };
       }
       if (which === 'p3') {
         const f = Math.max(0.05, Math.hypot(point[0] - x1, point[1] - y2) / diag);
-        return { pos: [Math.round(x1), Math.round(y2 - oh * f)], scale: scaleOf(f) };
+        const sc = scaleOf(f);
+        return { pos: [Math.round(x1), Math.round(y2 - ih * sc)], scale: sc };
       }
       if (which === 'p4') {
         const f = Math.max(0.05, Math.hypot(point[0] - x2, point[1] - y1) / diag);
-        return { pos: [Math.round(x2 - ow * f), Math.round(y1)], scale: scaleOf(f) };
+        const sc = scaleOf(f);
+        return { pos: [Math.round(x2 - iw * sc), Math.round(y1)], scale: sc };
       }
       return {};
     }
@@ -134,11 +143,7 @@
     function ipwPatch(d, which, p1, p2, obj) {
       const off = d.offset || [0, 0];
       const rel = (p) => localPoint(p, off).map(Math.round);
-      if (d.mode === 'posScale') {
-        if (which === 'p1') return { pos: [Math.round(p1[0]), Math.round(p1[1])] };
-        if (which === 'p2') return ipwBoxCornerPatch(d, 'p2', p1);
-        return ipwBoxCornerPatch(d, which, p1);
-      }
+      if (d.mode === 'posScale') return ipwBoxCornerPatch(d, which, p1);
       if (d.mode === 'xField') return { [d.fields[0]]: Math.round(p1[0]) };
       if (d.mode === 'listPoint' || d.mode === 'control') {
         const src = obj && obj.args ? obj.args : {};

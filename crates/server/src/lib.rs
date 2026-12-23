@@ -361,6 +361,29 @@ fn bundle_episode_list(bundle: &ProjectBundle, chosen: &str) -> (String, Vec<Str
     (ep, eps)
 }
 
+/// 判断一份 `.emprojects` 是否是「从回声工坊工程导入」且尚未被用户在摸工坊里改写的副本。
+/// 只刷新这类副本，绝不覆盖用户在摸工坊里真实编辑过的本地工程。
+fn imported_echo_copy(bytes: &[u8]) -> bool {
+    let Ok((text, _)) = emproject_v3::decode_container(bytes) else { return false; };
+    let Ok(value) = serde_json::from_str::<Value>(&text) else { return false; };
+    let meta = value.get("project").unwrap_or(&value).get("meta");
+    let author = meta.and_then(|m| m.get("author")).and_then(Value::as_str).unwrap_or("");
+    let describe = meta.and_then(|m| m.get("describe")).and_then(Value::as_str).unwrap_or("");
+    author == "回声工坊工程" && describe.starts_with("从回声工坊工程导入")
+}
+
+/// 重新打开同名回声工程时刷新未改动的导入副本，避免旧副本（旧 scale/pos）遮蔽新读取的工程。
+fn refresh_imported_local_copy(app: &App, hint: &str, bytes: &[u8]) -> bool {
+    if !imported_echo_copy(bytes) { return false; }
+    let cand = safe_name(hint);
+    if cand.is_empty() || cand == "未命名工程" { return false; }
+    let path = emproject_path(&app.projects, &cand);
+    if !path.is_file() { return false; }
+    let Ok(existing) = fs::read(&path) else { return false; };
+    if existing == bytes || !imported_echo_copy(&existing) { return false; }
+    write_emproject_atomic(&app.projects, &cand, bytes).is_ok()
+}
+
 fn write_local_project_bytes(
     app: &App,
     hint: &str,
@@ -391,6 +414,10 @@ fn write_local_project_bytes(
         }
         if let Ok(existing) = fs::read(&path) {
             if existing == bytes {
+                return Ok(cand);
+            }
+            // 同名未改动的回声导入副本：用最新读取结果原地刷新，不再生成 -2 旧副本
+            if n == 0 && refresh_imported_local_copy(app, &raw, bytes) {
                 return Ok(cand);
             }
         }
@@ -587,6 +614,18 @@ fn open_project_path(app: &App, path: &Path, episode: Option<&str>) -> Result<Va
                 .ok()
                 .and_then(|g| g.clone())
                 .unwrap_or_default();
+            // 直接按路径打开 .rgpj 时同步刷新同名未改动的导入副本，避免项目列表里的旧副本遮住新 scale/pos
+            if let Ok(text) = String::from_utf8(bytes.clone()) {
+                let mut docs = std::collections::BTreeMap::new();
+                for ep in &state.episodes {
+                    if let Ok(r) = rgpj::import_rgpj(&text, &path.to_string_lossy(), Some(ep)) {
+                        docs.insert(ep.clone(), r.doc);
+                    }
+                }
+                if let Ok(local_bytes) = emproject_bundle_bytes(&doc, &state.episode, &state.episodes, &docs) {
+                    let _ = refresh_imported_local_copy(app, &project_file_stem(&path.to_string_lossy()), &local_bytes);
+                }
+            }
             let b = kernel_build(&doc);
             Ok(json!({
                 "ok": true, "kind": "rgpj", "doc": doc, "summary": kernel_summary(&b),
@@ -2872,6 +2911,51 @@ mod path_tests {
         let res2: Value = serde_json::from_slice(&body2).unwrap();
         assert_eq!(res2["ok"], true, "{res2}");
 
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn echo_import_copy_refreshes_scale_instead_of_leaving_stale_duplicate() {
+        let base = std::env::temp_dir().join(format!("mw-echo-scale-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let make_bytes = |scale: f64| {
+            let text = json!({
+                "config": {"Name": "缩放工程", "Width": 1920, "Height": 1080, "frame_rate": 30},
+                "mediadef": {"立绘": {"type": "Animation", "filepath": "a.png", "scale": scale, "pos": [502, 187]}},
+                "chartab": {},
+                "logfile": {"第一集": {"0": {"type": "wait", "time": 1.0}}}
+            }).to_string();
+            let imported = rgpj::import_rgpj(&text, "缩放工程.rgpj", None).unwrap();
+            let mut docs = std::collections::BTreeMap::new();
+            docs.insert(imported.episode.clone(), imported.doc.clone());
+            emproject_bundle_bytes(&imported.doc, &imported.episode, &imported.episodes, &docs).unwrap()
+        };
+        let stale = make_bytes(1.0);
+        let fresh = make_bytes(0.75);
+        assert!(imported_echo_copy(&stale) && imported_echo_copy(&fresh));
+        let app = Arc::new(App {
+            frontend: base.clone(),
+            projects: base.clone(),
+            last: Mutex::new(None),
+            preview: Default::default(),
+            asset_roots: Mutex::new(Vec::new()),
+            source_files: Mutex::new(std::collections::HashSet::new()),
+            search_roots: Vec::new(),
+            current_root: Mutex::new(None),
+            rgpj: Mutex::new(None),
+            started: Instant::now(),
+        });
+        let first = write_local_project_bytes(&app, "缩放工程", "缩放工程", &stale).unwrap();
+        assert_eq!(first, "缩放工程");
+        let second = write_local_project_bytes(&app, "缩放工程", "缩放工程", &fresh).unwrap();
+        assert_eq!(second, "缩放工程", "未改动的回声导入副本应原地刷新，不能生成 -2");
+        let saved = fs::read(emproject_path(&base, "缩放工程")).unwrap();
+        assert_eq!(saved, fresh, "刷新后应保留 .rgpj 的真实 scale=0.75");
+        // 用户改写的副本不能被覆盖
+        fs::write(emproject_path(&base, "缩放工程"), b"not-an-imported-copy").unwrap();
+        let third = write_local_project_bytes(&app, "缩放工程", "缩放工程", &fresh).unwrap();
+        assert_eq!(third, "缩放工程-2");
         let _ = fs::remove_dir_all(&base);
     }
 

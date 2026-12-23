@@ -453,12 +453,20 @@ body[data-mode="normal"] .ipw-layer {
 
 body[data-mode="normal"] .ipw-dot {
   position: absolute;
-  width: 10px;
-  height: 10px;
-  margin: -5px 0 0 -5px;
+  width: calc(12px * var(--ipw-inv-scale, 1));
+  height: calc(12px * var(--ipw-inv-scale, 1));
+  margin: calc(-6px * var(--ipw-inv-scale, 1)) 0 0 calc(-6px * var(--ipw-inv-scale, 1));
   box-sizing: border-box;
   pointer-events: auto;
   cursor: crosshair;
+}
+
+body[data-mode="normal"] .ipw-dot.ipw-nwse { cursor: nwse-resize; }
+body[data-mode="normal"] .ipw-dot.ipw-nesw { cursor: nesw-resize; }
+
+body[data-mode="normal"] .ipw-box {
+  pointer-events: auto;
+  cursor: move;
 }
 
 body[data-mode="normal"] .ipw-dot:hover, body[data-mode="normal"] .ipw-dot.selected {

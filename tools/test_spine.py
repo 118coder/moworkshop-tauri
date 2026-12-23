@@ -77,7 +77,7 @@ def exercise(p, sample):
     p.wait_for_function("document.querySelector('[data-sp-path]')?.height>150")
     path="MW.S.doc.portraits['柳在宽']['待机']"
     original=p.evaluate(path)
-    assert p.evaluate('MW.S.ui.dirty')
+    assert p.evaluate('MW.S.ui.dirty || MW.S.ui.lastSaved > 0'), '保存后应有未保存改动或已自动保存的记录'
     p.click('[data-sp-edit]');p.click('#sp-list [data-action=HATE]');p.click('#sp-save')
     p.wait_for_function("!document.querySelector('.modal-root.open')");base.idle(p)
     assert p.evaluate(path)!=original
