@@ -55,6 +55,7 @@ impl<'a> Sweep<'a> {
             header_color: "#EDE7DA".into(),
             header,
             text: String::new(),
+            is_rich_text: false,
             spans: vec![],
             x: geom.x,
             y: geom.y,
@@ -167,6 +168,7 @@ impl<'a> Sweep<'a> {
             vertical_align: geom.vertical_align,
             line_num_est: geom.line_num_est,
             text_rotate: geom.text_rotate,
+            is_rich_text: geom.is_rich_text,
         };
         let est_h = (geom.font_size * geom.line_distance.max(1.2) * 1.25).max(48.0);
         // 回声透明底气泡（filepath=None/'empty' 等）的 w/h 是整屏舞台 1920×1080，并不代表单条消息高度；

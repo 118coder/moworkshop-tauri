@@ -100,3 +100,12 @@ node tools/test_command_zh.mjs 8787
 - **新增角色属性/批改列**：更新 `char-ops.js`/`echo-normal.js` 的 `setCharCell`/`charField`、`diff-batch.js`、`crates/server/src/characters.rs` 的可编辑列与校验、内核角色表解析。
 - **新增对话框**：通过 `MW.native` / `MW.Dialogs` 统一入口，保持焦点陷阱/键盘关闭/练习守卫；避免直接 `alert/confirm/prompt`（Tauri 下体验差）。
 - **回归保护**：改动普通模式后至少跑 `ui_test.py --base ...`、`test_echo_layer_order.py`（如涉及层序/槽位）、`contract_review.py`；涉及媒体文本解析时跑 `test_headless.py` 与（授权环境）`compare.py`。
+
+## 第四十三轮（2026-12-24）· 媒体预览与 IPW 对齐
+
+- `frontend/js/domain/font-metrics.js`、`frontend/js/domain/echo-text.js` 已在 `frontend/index.html` 中放在 `core.js` 之前，普通模式预览与舞台共用同一字体度量/换行实现。
+- **`positioned(obj)`** 现在返回 `args` 中同步的 `pos`/`mt_pos`/`scale`/`ht_pos`（Balloon 为头部映射数组，其他有头气泡为 `[headerX,headerY]` 或 null），`bubbleTestTextHTML(obj,{geom,headerPos})` 用外部传入几何/头部位置绘制测试文本层；新增 `bubbleSampleLines(geom)` 生成样本文本。
+- **气泡预览**：有图片时 `echo-normal.js` 从 `MW.Stage.compositeTools.getImage(path)` 取自然尺寸；普通贴图按 `sw=max(1,trunc(iw*sc))`、`sh=max(1,trunc(ih*sc))` 设置 wrapper 与图片的绝对像素宽高，并依赖 `.cv-bubble-preview { overflow:hidden }` 裁剪超界文字；尺寸未知时加 `cv-unclipped`。DynamicBubble 在 `geom.isDynamic && geom.mtEnd && iw && ih` 时用 `MW.Stage.dynamicSample(geom,bubbleSampleLines(geom),iw,ih)` 生成布局，输出 `.cv-bubble-preview.cv-bubble-dyn`（宽高 = `lay.W/H`），内含 `canvas.cv-dyn-bg`（`data-dyn-bg`/`data-dyn-lay`）与带 `headerPos` 的文本层；`bindCanvas` 用 `MW.Stage.paintDynamicSample(cv,rec.img,lay)` 画九宫底图。透明/无图气泡仍为 1920×1080 测试文本层。
+- **IPW 几何**：`frontend/js/features/echo-normal/ipw-geometry.js` 对 `geom.w/h>0` 的原生气泡直接用几何的缩放后尺寸作为原生尺寸，不再二次按图片/scale 估算；DynamicBubble 省略重复蓝色 `b0` 锚点，仅保留洋红 `m0`。
+- **CSS**：`frontend/css/core/layout/echo-normal.css` 新增 `.cv-unclipped`、`.cv-bubble-empty` 与 `.cv-bubble-preview > canvas.cv-dyn-bg` 绝对定位规则。
+- **测试**：`tools/test_bubble_echo_parity.py` 的媒体预览/贴图裁剪/DynamicBubble 预览断言；`tools/test_echo_scale_and_ipw.py`、`tools/test_echo_layer_order.py` 仍通过。

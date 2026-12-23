@@ -109,3 +109,10 @@ py -3 -B tools/ui_skin/ui_audit.py --base http://127.0.0.1:8787 --live --skin ec
 ## 第三十四轮 · 演出与独立编排
 
 专业时间轴提供剧本和自由编排。首次建立自由编排复制当前剧本及行参数，之后分别维护。活动内容仍走 `MW.S.doc`。切换必须经过 `MW.EditWorkspace.switchTo`，避免混用撤销记录、选片和行引用。媒体、角色表、工程配置共享。
+
+## 第四十三轮（2026-12-24）· 右键整句预览与字体度量联动
+
+- `stage.js` 的 `resolveLineFrame`/`bubbleFullFrame` 修正 `effect='all'`：整句完成帧为 `start + eFrames`（`effectDelay` 仍叠加；`w2w`/`l2l` 才按字数/行数乘 `step`）；右键弹出的整句预览因此不会停在半句。
+- `showLinePreview` 画布由 256×144 放大到 `512×288`；`frontend/css/core/layout/rgl-editor.css` 的 `.rgl-linepreview` 宽 `min(560px,92vw)`、min-width 320px、max-width 600px，`pre` max-height 96px，长台词可读且不占满屏。
+- 预览中的气泡/文本使用与舞台相同的 `bubblePlan`、字体度量基线和换行；气泡/反射台坐标回归由 `tools/test_bubble_echo_parity.py` 覆盖。
+- 剧本编辑器/时间轴/弹窗无其它行为变更；`frontend/index.html` 新增加载 `js/domain/font-metrics.js`、`js/domain/echo-text.js`（必须在 `core.js` 前），`frontend/movie.html` 同样加载且保持 `media-codec.js` 紧邻 `core.js`。

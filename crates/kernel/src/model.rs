@@ -1046,6 +1046,9 @@ pub struct BubbleState {
     /// 主文本自定义字体文件（来自 Main_Text 的 fontfile）
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub font: String,
+    /// 主文本为 RichText（回声自动换行只按单行字数截断，不做纯文本的标点避头尾）
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_rich_text: bool,
     #[serde(default)]
     pub text_style: serde_json::Value,
 }
@@ -1055,6 +1058,7 @@ impl Default for BubbleState {
         Self {
             text_style: serde_json::Value::Null,
             font: String::new(),
+            is_rich_text: false,
             persistent: false,
             slot: 0,
             layer: String::new(),

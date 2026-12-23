@@ -4,11 +4,8 @@
   const MW = window.MW;
   const { $, $$, esc, clamp, fmtTime } = MW;
   let modal = { root: null, box: null, resolve: null };
-  let aiHistory = [];
-  let mcpState = { tools: [], selected: null, response: '' };
-  let recording = false, exportingMovie = false;
-  let activeRec = null;        // 录制器句柄，供「取消录制」调用
-  let recordCancelled = false;
+  /** 录制/出片运行态：弹窗框架与 features/dialogs 模块共享（由工厂注入）。 */
+  const state = { recording: false, exportingMovie: false, activeRec: null, recordCancelled: false };
 
   /* ---------------- 基础 ---------------- */
   function init() {
@@ -44,7 +41,7 @@
   async function confirmDiscard() { return await MW.confirmReplace(); }
 
   function open(opts) {
-    if(exportingMovie)return MW.toast('请等出片结束，或先停止出片','warn');
+    if(state.exportingMovie)return MW.toast('请等出片结束，或先停止出片','warn');
     MW.NativeChrome?.closeTransientPopups?.();
     MW.Stage?.hideLinePreview?.();
     const ctxRoot = $('#ctxRoot'); if (ctxRoot) ctxRoot.innerHTML = '';
@@ -82,8 +79,8 @@
   let closingModal = false;
   function close(force = false) {
     if (!modal.root.classList.contains('open') || closingModal) return;
-    if (exportingMovie) return MW.toast('出片中，可用「停止出片」取消','warn');
-    if (recording) return MW.toast('正在录制，完成后再关闭', 'warn');
+    if (state.exportingMovie) return MW.toast('出片中，可用「停止出片」取消','warn');
+    if (state.recording) return MW.toast('正在录制，完成后再关闭', 'warn');
     if (!force && modal.beforeClose) {
       closingModal = true;
       Promise.resolve(modal.beforeClose()).then((ok) => {
@@ -104,189 +101,6 @@
   }
   MW.closeModal = close;
 
-  function browserDownload(filename, content, mime = 'text/plain;charset=utf-8') {
-    const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = filename;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  }
-
-  async function blobToBase64(blob) {
-    const buf = await blob.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-    let bin = '';
-    const CHUNK = 0x8000;
-    for (let i = 0; i < bytes.length; i += CHUNK) {
-      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
-    }
-    return btoa(bin);
-  }
-
-  function exportFilterFor(filename) {
-    const lower = String(filename || '').toLowerCase();
-    if (lower.endsWith('.xml')) return 'Premiere Pro XML (*.xml)|*.xml|所有文件 (*.*)|*.*';
-    if (lower.endsWith('.srt')) return '字幕 SRT (*.srt)|*.srt|所有文件 (*.*)|*.*';
-    if (lower.endsWith('.rgpj')) return '回声工坊工程 (*.rgpj)|*.rgpj|所有文件 (*.*)|*.*';
-    if (lower.endsWith('.json')) return 'JSON 文件 (*.json)|*.json|所有文件 (*.*)|*.*';
-    if (lower.endsWith('.mp4')) return 'MP4 视频 (*.mp4)|*.mp4|所有文件 (*.*)|*.*';
-    if (lower.endsWith('.webm')) return 'WebM 视频 (*.webm)|*.webm|所有文件 (*.*)|*.*';
-    if (lower.endsWith('.log')) return '日志文件 (*.log)|*.log|所有文件 (*.*)|*.*';
-    return '所有文件 (*.*)|*.*';
-  }
-
-  function defaultExportDir() {
-    const src = String(MW.S.source?.path || '').trim();
-    if (src) { const i = Math.max(src.lastIndexOf('\\'), src.lastIndexOf('/')); if (i > 0) return src.slice(0, i); }
-    const bundle = String(MW.S.localBundle?.path || '').trim();
-    if (bundle) {
-      const clean = bundle.replace(/[\\/]+$/, '');
-      if (/\.(?:emprojects|rgpj|json)$/i.test(clean)) {
-        const i = Math.max(clean.lastIndexOf('\\'), clean.lastIndexOf('/'));
-        if (i > 0) return clean.slice(0, i);
-      }
-      return clean;
-    }
-    return String(MW.S.server?.projectsDir || '').replace(/[\\/]+$/, '');
-  }
-
-  function exportStampNow() {
-    const d = new Date(), p = (n) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-  }
-
-  // 本地绝对路径 → xmeml `<pathurl>`（与 Rust pr_pathurl 一致：盘符冒号 %3a，其余非保留字符 %XX）。
-  function encodePrPath(text) {
-    let out = '';
-    for (const b of new TextEncoder().encode(String(text || ''))) {
-      const c = String.fromCharCode(b);
-      if (/[A-Za-z0-9\-_.~\/]/.test(c)) out += c;
-      else out += '%' + b.toString(16).toUpperCase().padStart(2, '0');
-    }
-    return out;
-  }
-  function prFileUrl(absPath) {
-    const norm = String(absPath || '').replace(/\\/g, '/').replace(/\/{2,}/g, '/');
-    if (/^[A-Za-z]:\//.test(norm)) return 'file://localhost/' + norm[0] + '%3a' + encodePrPath(norm.slice(2));
-    if (norm.startsWith('/')) return 'file://localhost' + encodePrPath(norm);
-    return 'file://localhost/' + encodePrPath(norm);
-  }
-
-  // PR 文字轨 PNG：每个气泡文字片段按后端给的 bubble 状态画透明底文字图；失败时退回同尺寸空白 PNG。
-  async function renderTextAssetPngs(assets) {
-    const out = [];
-    if (!Array.isArray(assets) || !assets.length) return out;
-    try { await document.fonts?.ready; } catch (e) {}
-    for (const a of assets) {
-      const w = Math.max(1, Math.round(Number(a.width) || 1));
-      const h = Math.max(1, Math.round(Number(a.height) || 1));
-      let dataUrl = '';
-      try { dataUrl = MW.Stage?.renderBubbleTextPng?.(a.bubble || {}, w, h) || ''; } catch (e) { dataUrl = ''; }
-      if (!dataUrl) {
-        try {
-          const c = document.createElement('canvas'); c.width = Math.min(4096, w); c.height = Math.min(4096, h);
-          dataUrl = c.toDataURL('image/png');
-        } catch (e) { dataUrl = ''; }
-      }
-      const comma = dataUrl.indexOf(',');
-      if (comma < 0) continue;
-      out.push({ ...a, dataBase64: dataUrl.slice(comma + 1) });
-    }
-    return out;
-  }
-
-  /**
-   * 统一导出落盘入口：
-   * - 桌面版（Tauri WebView2 会拦截 blob: 导航并丢弃 <a download>）弹出原生另存为框并经 /api/export/save 原子写入；
-   * - 浏览器 / 无头测试环境仍使用 <a download>。
-   * opts.textAssets：PR XML 文字轨 PNG 素材清单，落盘到 XML 同目录 `<stem>_text/auto_TX_N.png` 并替换 XML 占位 pathurl。
-   */
-  async function saveExportFiles(files, opts = {}) {
-    const list = (Array.isArray(files) ? files : [files]).filter(Boolean);
-    if (!list.length) return { cancelled: false, paths: [] };
-    const isDesktop = !!(MW.native?.isNative?.() && MW.api?.exportSave);
-    if (!isDesktop) {
-      for (const f of list) browserDownload(f.filename, f.content, f.mime);
-      return { cancelled: false, paths: list.map((f) => f.filename), browser: true };
-    }
-    const initialDir = opts.initialDir || defaultExportDir();
-    let basePath = '';
-    const first = list[0];
-    const picked = await MW.native.pickSaveFile({
-      title: opts.title || '保存导出文件',
-      filter: exportFilterFor(first.filename),
-      initialDir,
-      defaultName: first.filename,
-    });
-    if (picked === null) return { cancelled: true, paths: [] };
-    if (picked) basePath = picked;
-    // PR 工程 XML：先把气泡文字画成 PNG，改写 XML 的 pathurl 占位，随后连同 XML 一起落盘。
-    const textFiles = [];
-    if (basePath && Array.isArray(opts.textAssets) && opts.textAssets.length && String(list[0].content ?? '').includes('mw-text://')) {
-      const sep = basePath.includes('\\') ? '\\' : '/';
-      const cut = Math.max(basePath.lastIndexOf('\\'), basePath.lastIndexOf('/'));
-      const dir = cut >= 0 ? basePath.slice(0, cut) : initialDir;
-      const pickedName = cut >= 0 ? basePath.slice(cut + 1) : String(list[0].filename || 'export.xml');
-      const stem = pickedName.replace(/\.xml$/i, '') || pickedName;
-      const textDir = (dir ? dir + sep : '') + stem + '_text';
-      const rendered = await renderTextAssetPngs(opts.textAssets);
-      let content = String(list[0].content ?? '');
-      for (const a of rendered) {
-        const abs = textDir + sep + a.file;
-        textFiles.push({ path: abs, dataBase64: a.dataBase64 });
-        content = content.split(a.token).join(prFileUrl(abs));
-      }
-      if (rendered.length) list[0] = { ...list[0], content };
-    }
-    const saved = [];
-    for (let i = 0; i < list.length; i++) {
-      const f = list[i];
-      const payload = f.content instanceof Blob
-        ? { dataBase64: await blobToBase64(f.content) }
-        : { content: String(f.content == null ? '' : f.content) };
-      if (basePath) {
-        if (i === 0) {
-          payload.path = basePath;
-        } else {
-          const sep = Math.max(basePath.lastIndexOf('\\'), basePath.lastIndexOf('/'));
-          const dir = sep >= 0 ? basePath.slice(0, sep) : initialDir;
-          const fileName = sep >= 0 ? basePath.slice(sep + 1) : first.filename;
-          const firstExtDot = String(first.filename || '').lastIndexOf('.');
-          const firstExt = firstExtDot >= 0 ? String(first.filename).slice(firstExtDot).toLowerCase() : '';
-          const dot = fileName.lastIndexOf('.');
-          const hasMatchingExt = firstExt && dot > 0 && fileName.slice(dot).toLowerCase() === firstExt;
-          const stem = hasMatchingExt ? fileName.slice(0, dot) : fileName;
-          const extDot = String(f.filename || '').lastIndexOf('.');
-          const ext = extDot >= 0 ? f.filename.slice(extDot) : '';
-          payload.path = (dir ? dir + (basePath.includes('\\') ? '\\' : '/') : '') + stem + ext;
-        }
-      } else {
-        payload.filename = f.filename;
-        if (initialDir) payload.outDir = initialDir;
-      }
-      const r = await MW.api.exportSave(payload);
-      saved.push(r.path);
-    }
-    const textPaths = [];
-    for (const item of textFiles) {
-      const r = await MW.api.exportSave({ path: item.path, dataBase64: item.dataBase64 });
-      textPaths.push(r.path);
-    }
-    return { cancelled: false, paths: saved, textPaths };
-  }
-
-  function download(filename, content, mime = 'text/plain;charset=utf-8') {
-    if (MW.native?.isNative?.() && MW.api?.exportSave) {
-      saveExportFiles([{ filename, content, mime }]).then((r) => {
-        if (!r.cancelled && r.paths?.length) MW.toast('已保存：' + r.paths[0], 'ok', 3200);
-      }).catch((e) => {
-        MW.toast('保存失败：' + (e?.message || e), 'err', 4200);
-      });
-      return;
-    }
-    browserDownload(filename, content, mime);
-  }
 
   /** 复制文本到剪贴板；优先 Clipboard API，失败时退回隐藏 textarea + execCommand。 */
   async function copyText(text) {
@@ -312,7 +126,6 @@
 
   /** 导出/演出完成回调：四步引导已移除，保留空壳以兼容调用点 */
   function exportDone() {}
-  function fxDone() {}
 
   async function applyRgl(newRgl, label = '应用修改') {
     if (!MW.S.doc || newRgl == null || newRgl === MW.S.doc.rgl) return false;
@@ -413,217 +226,7 @@
     });
   }
 
-  function openEpisodes() {
-    const eps = MW.S.episodes || [];
-    if (!eps.length) return openRgpj();
-    open({
-      title: '选择剧集', size: 'narrow', eyebrow: `${MW.S.source?.kind === 'rgpj' ? '回声工坊工程' : '摸工坊工程'} · 共 ${eps.length} 集`,
-      body: `<div class="episode-list">${eps.map((e,i) => {
-        const current = ((MW.currentEpisode && MW.currentEpisode()) || MW.S.source?.episode || '') === e;
-        return `<button type="button" data-ep="${esc(e)}" aria-current="${current}">
-          <span>${String(i+1).padStart(2,'0')}</span><strong>${esc(e)}</strong><span>${current?'当前':'打开 →'}</span></button>`;
-      }).join('')}</div>`,
-      mount(box) {
-        box.querySelector('[data-ep][aria-current="true"]')?.focus({preventScroll:true});
-        box.querySelectorAll('[data-ep]').forEach((row) => row.onclick = async () => {
-          try {
-            const ep=row.dataset.ep, cur=(MW.currentEpisode && MW.currentEpisode()) || MW.S.source?.episode || '';
-            if(ep===cur){close();if(MW.S.mode==='normal')window.MWEcho.openScript();return;}
-            close();
-            await window.MWEcho.openEpisode(ep);
-          } catch (e) { MW.toast(e.message, 'err'); }
-        });
-      },
-    });
-  }
 
-  /* ---------------- 导入 ---------------- */
-  function openImport() {
-    open({
-      title: '导入素材与剧本', eyebrow: 'Import', size: 'wide',
-      sub: '回声工坊三件套、聊天日志，或直接打开摸工坊 / 回声工坊工程。',
-      body: `<div class="import-source">
-        <button class="choice-card active" data-src="echo"><div class="ci"><svg><use href="#i-import"/></svg></div><div class="cn">回声工坊三件套</div><div class="cd">剧本 .rgl + 媒体定义 + 角色表</div></button>
-        <button class="choice-card" data-src="log"><div class="ci"><svg><use href="#i-note"/></svg></div><div class="cn">聊天日志</div><div class="cd">QQ / 海豹骰 → 台词</div></button>
-        <button class="choice-card" data-src="rgpj"><div class="ci"><svg><use href="#i-folder"/></svg></div><div class="cn">.emprojects / .rgpj 工程</div><div class="cd">两种工程自动识别打开</div></button>
-      </div>
-      <div class="import-pane active" data-pane="echo">
-        <div class="form-grid">
-          <div class="field"><label>剧本 .rgl</label><textarea class="textarea mono" id="impRgl" placeholder="粘贴中文指令或原始剧本，也可拖文件进来" style="min-height:110px"></textarea></div>
-          <div class="field"><label>媒体定义 .txt</label><textarea class="textarea mono" id="impMedia" placeholder="粘贴媒体定义（可留空）" style="min-height:110px"></textarea></div>
-          <div class="field"><label>角色表 .tsv <button class="btn tiny ghost" id="impXlsxBtn" style="float:right" title="从 Excel .xlsx 读取角色表">导入 xlsx</button></label><textarea class="textarea mono" id="impChars" placeholder="粘贴角色表，或点右上「导入 xlsx」（可留空）" style="min-height:110px"></textarea><input type="file" id="impXlsxFile" accept=".xlsx" hidden></div>
-          <div class="field"><label>应用方式</label><div class="merge-opt"><button class="chip active" data-merge="replace">替换当前</button><button class="chip" data-merge="append">合并</button></div>
-            <div class="form-note">合并时媒体与角色按名字去重，剧本追加到末尾。</div></div>
-        </div>
-        <div class="dropzone" id="impDrop"><svg><use href="#i-upload"/></svg>把 .rgl / .txt / .tsv / .xlsx 拖到这里，自动分栏</div>
-        <div class="preview-box"><div class="ph"><span>解析预览</span><span id="impStat">等待输入</span></div><pre id="impPre">粘贴或拖入文件后，这里会显示行数、角色数与问题。</pre></div>
-        <div class="modal-foot dlg-foot-flush"><button class="btn ghost" id="impCheck">先检查</button><div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="impApply">应用</button></div></div>
-      </div>
-      <div class="import-pane" data-pane="log">
-        <div class="field"><label>聊天记录</label><textarea class="textarea mono" id="logText" placeholder="把 QQ 导出、QQ 频道、复制文本或海豹骰日志粘进来" style="min-height:160px"></textarea></div>
-        <div class="field" style="margin-top:8px"><label>格式</label><select class="select" id="logFmt">${MW.Dialogs.storyFormats}</select></div>
-        <div class="preview-box"><div class="ph"><span>转成台词</span><span id="logStat">等待输入</span></div><pre id="logPre">识别后显示发言人数与转换结果。</pre></div>
-        <div class="modal-foot dlg-foot-flush"><button class="btn ghost" id="logCheck">识别</button><button class="btn" id="logSmart">分集建新工程</button><div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="logApply">应用</button></div></div>
-      </div>
-      <div class="import-pane dlg-import-pane-center" data-pane="rgpj">
-        <div class="ci dlg-import-icon"><svg><use href="#i-folder"/></svg></div>
-        <div class="dlg-import-desc">直接读取完整工程，保留媒体、角色、剧集</div>
-        <button class="btn primary" id="impOpenRgpj" style="margin-top:14px">打开工程文件</button>
-      </div>`,
-      mount(box) {
-        let src = 'echo', merge = 'replace';
-        box.querySelectorAll('.import-source [data-src]').forEach((b) => b.onclick = () => {
-          src = b.dataset.src;
-          box.querySelectorAll('.import-source .choice-card').forEach((x) => x.classList.toggle('active', x === b));
-          box.querySelectorAll('.import-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === src));
-          if (src === 'rgpj') setTimeout(() => { close(); openRgpj(); }, 10);
-        });
-        box.querySelectorAll('[data-merge]').forEach((b) => b.onclick = () => {
-          merge = b.dataset.merge;
-          box.querySelectorAll('[data-merge]').forEach((x) => x.classList.toggle('active', x === b));
-        });
-        box.querySelector('#impOpenRgpj').onclick = () => { close(); openRgpj(); };
-        const fileTo = (f) => {
-          const ext = f.name.split('.').pop().toLowerCase();
-          if (ext === 'xlsx') return loadXlsx(f);
-          const r = new FileReader();
-          r.onload = () => {
-            if (ext === 'rgl') box.querySelector('#impRgl').value = r.result;
-            else if (ext === 'tsv' || ext === 'csv') box.querySelector('#impChars').value = r.result;
-            else box.querySelector('#impMedia').value = r.result;
-            check();
-          };
-          r.readAsText(f, 'utf-8');
-        };
-        // xlsx 角色表：读成 base64 交给服务端解析成九列 TSV
-        const xlsxFile = box.querySelector('#impXlsxFile');
-        box.querySelector('#impXlsxBtn').onclick = () => xlsxFile.click();
-        xlsxFile.onchange = () => loadXlsx(xlsxFile.files?.[0]);
-        async function loadXlsx(f) {
-          if (!f) return;
-          box.querySelector('#impStat').textContent = '正在读取 xlsx…';
-          try {
-            const buf = await f.arrayBuffer();
-            let bin = ''; const u8 = new Uint8Array(buf);
-            for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
-            const b64 = btoa(bin);
-            const r = await MW.api.importXlsx(b64);
-            box.querySelector('#impChars').value = r.chars || '';
-            box.querySelector('#impStat').textContent = `${r.charRows} 角色（来自 ${f.name}）`;
-            box.querySelector('#impPre').textContent = `角色：${(r.charNames || []).join('、') || '无'}\n\n${(r.chars || '').split('\n').slice(0, 8).join('\n')}`;
-            MW.toast(`已读入 ${r.charRows} 个角色`, 'ok');
-          } catch (e) {
-            box.querySelector('#impStat').textContent = 'xlsx 读取失败';
-            box.querySelector('#impPre').textContent = e.message || String(e);
-          }
-          xlsxFile.value = '';
-        }
-        const drop = box.querySelector('#impDrop');
-        drop.onclick = () => {
-          const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true;
-          inp.accept = '.rgl,.txt,.tsv,.csv,.xlsx';
-          inp.onchange = () => [...inp.files].forEach(fileTo);
-          inp.click();
-        };
-        drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('drag'); };
-        drop.ondragleave = () => drop.classList.remove('drag');
-        drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('drag'); [...e.dataTransfer.files].forEach(fileTo); };
-
-        async function check() {
-          const rgl = MW.CommandZh.readScript(box.querySelector('#impRgl').value), media = box.querySelector('#impMedia').value, chars = box.querySelector('#impChars').value;
-          if (!rgl.trim() && !media.trim() && !chars.trim()) return;
-          box.querySelector('#impStat').textContent = '检查中…';
-          try {
-            const r = await MW.api.importEcho({ rgl, media, chars });
-            box.querySelector('#impStat').textContent = `${r.scriptLines} 行 · ${r.charRows} 角色 · ${(r.errors || []).length} 错误${r.restored ? ` · 自动还原 ${r.restored} 行扩展` : ''}`;
-            box.querySelector('#impPre').textContent = [
-              r.restored ? `摸工坊扩展：${r.restored} 行「# [摸工坊扩展] …」会自动还原成演出指令` : '',
-              `媒体：${r.mediaCount} 个（${(r.mediaTypes || []).join('、') || '无'}）`,
-              `角色：${(r.charNames || []).join('、') || '无'}`,
-              `剧本：${r.scriptLines} 行`,
-              ...(r.errors || []).slice(0, 6).map((e) => `错误 第${e.line || '?'}行 ${e.message}`),
-              ...(r.warnings || []).slice(0, 6).map((e) => `提醒 第${e.line || '?'}行 ${e.message}`),
-            ].join('\n');
-          } catch (e) { box.querySelector('#impPre').textContent = e.message; }
-        }
-        box.querySelector('#impCheck').onclick = check;
-        box.querySelector('#impApply').onclick = async () => {
-          const rgl = MW.CommandZh.readScript(box.querySelector('#impRgl').value);
-          if (!rgl.trim()) return MW.toast('至少要有剧本', 'warn');
-          const media = box.querySelector('#impMedia').value, chars = box.querySelector('#impChars').value;
-          // 回声工坊剧本里被标成「# [摸工坊扩展] …」的行先还原成真正的演出指令，再写进工程
-          let useRgl = rgl, restored = 0, settings=null;
-          try {
-            const rr = await MW.api.importEcho({ rgl, media: '', chars: '' });
-            if (rr && typeof rr.rgl === 'string') useRgl = rr.rgl;
-            restored = Number(rr && rr.restored) || 0;settings=rr?.lineSettings;
-          } catch (e) { return MW.toast(e.message,'warn',6000); }
-          MW.mark('导入剧本');
-          if (merge === 'replace') {
-            MW.S.doc.rgl = useRgl;
-            MW.S.doc.overrides.lines = settings?.lines||{};
-            MW.S.doc.overrides.lineConflicts = settings?.lineConflicts||[];
-            MW.S.selection.line=1; MW.S.time=0;
-            if (media.trim()) MW.S.doc.media = media;
-            if (chars.trim()) MW.S.doc.chars = chars;
-          } else {
-            const old = MW.S.doc.rgl.trimEnd();
-            const offset=old ? old.split('\n').length : 0;
-            useRgl=useRgl.replace(/^(\s*#\s*(?:mw-pos|机位):)(\d+)/gm,(_,prefix,n)=>prefix+(Number(n)+offset));
-            MW.S.doc.rgl = old ? old + '\n' + useRgl : useRgl;
-            for(const [n,ov] of Object.entries(settings?.lines||{}))MW.cloneLineOverrideTo(offset+Number(n),ov);
-            for(const c of settings?.lineConflicts||[]){
-              const id=crypto.randomUUID();
-              (MW.S.doc.overrides.lineConflicts??=[]).push({...c,id,sourceLine:offset+c.sourceLine,overrideData:{...c.overrideData,id}});
-            }
-            if (media.trim()) MW.S.doc.media = mergeText(MW.S.doc.media, media, /^([^\s=]+)\s*=/);
-            if (chars.trim()) MW.S.doc.chars = mergeText(MW.S.doc.chars, chars, null);
-          }
-          MW.S.ui.dirty = true;
-          close();
-          await MW.compileNow();
-          MW.emit('doc');
-          MW.toast(restored ? `已导入 · 自动还原了 ${restored} 行摸工坊扩展指令` : '已导入', 'ok', restored ? 3000 : 2600);
-        };
-        const logInput=box.querySelector('#logText'),fmt=box.querySelector('#logFmt');
-        let logDoc=null,seq=0;
-        logInput.oninput=fmt.onchange=()=>{seq++;logDoc=null;box.querySelector('#logStat').textContent='等待识别';box.querySelector('#logPre').textContent='内容已改变，请重新识别';};
-        box.querySelector('#logSmart').onclick=()=>MW.Dialogs.openSmart(logInput.value,fmt.value);
-        box.querySelector('#logCheck').onclick = async () => {
-          const token=++seq;logDoc=null;
-          const text = box.querySelector('#logText').value;
-          if (!text.trim()) return;
-          try {
-            const r = await MW.api.importLog(text, fmt.value);
-            if(token!==seq||!logInput.isConnected)return;
-            box.querySelector('#logStat').textContent = `${r.lines} 条 · ${r.speakers.length} 人`;
-            box.querySelector('#logPre').textContent = `${(r.warnings||[]).join('\n')}\n说话人：${r.speakers.join('、')}\n\n${r.rgl.slice(0, 600)}${r.rgl.length > 600 ? '\n…' : ''}`;
-            logDoc = r;
-          } catch (e) { if(token===seq&&logInput.isConnected)box.querySelector('#logPre').textContent = e.message; }
-        };
-        box.querySelector('#logApply').onclick = async () => {
-          if (!logDoc) return MW.toast('先点「识别」', 'warn');
-          const r = logDoc;
-          MW.mark('导入聊天日志');
-          MW.S.doc.rgl = r.rgl;
-          if (r.chars) MW.S.doc.chars = r.chars;
-          MW.S.ui.dirty = true;
-          close();
-          await MW.compileNow();
-          MW.emit('doc');
-          MW.toast(`已导入 ${r.lines} 条发言`);
-        };
-      },
-    });
-  }
-
-  function mergeText(base, add, keyRe) {
-    if (!keyRe) return base.trimEnd() + '\n' + add;
-    const seen = new Set();
-    base.split('\n').forEach((l) => { const m = l.match(keyRe); if (m) seen.add(m[1]); });
-    const extra = add.split('\n').filter((l) => { const m = l.match(keyRe); return m && !seen.has(m[1]) && !l.trim().startsWith('#'); });
-    return base.trimEnd() + '\n' + extra.join('\n');
-  }
 
   /* ---------------- 导出 ---------------- */
   function mountMovie(box){
@@ -922,7 +525,7 @@
             panel.querySelectorAll('[data-movie-layer]').forEach(el=>{opts.layers[el.dataset.movieLayer]=el.checked;});
           }
         }
-        exportingMovie=true;stopping=false;controls.forEach(el=>el.disabled=true);
+        state.exportingMovie=true;stopping=false;controls.forEach(el=>el.disabled=true);
         set(0,'正在准备…');cancel.scrollIntoView({block:'nearest'});
         const projectName=String(MW.S.doc?.meta?.name||'未命名工程').trim()||'未命名工程';
         const total=episodes.length;
@@ -1027,7 +630,7 @@
         try{MW.Log?.error?.('export','导出无法完成',{error:e&&e.message?e.message:String(e)});}catch(_){}
         set(0,'无法完成出片',e.message);log.scrollIntoView({block:'nearest'});
       }
-      finally{id='';exportingMovie=false;controls.forEach(el=>el.disabled=false);}
+      finally{id='';state.exportingMovie=false;controls.forEach(el=>el.disabled=false);}
     }
     return {mode,run,stop,selected:selectedEpisodes,quickMP4:()=>select.value==='quickMP4',show(){update();panel.scrollIntoView({block:'nearest'});}};
   }
@@ -1101,10 +704,10 @@
         const cancelWrap = box.querySelector('#expCancelWrap');
         const cancelBtn = box.querySelector('#expCancel');
         if (cancelBtn) cancelBtn.onclick = () => {
-          if(exportingMovie){movie.stop();return;}
-          recordCancelled = true;
-          recording = false;
-          try { if (activeRec && activeRec.state !== 'inactive') activeRec.stop(); } catch (e) {}
+          if(state.exportingMovie){movie.stop();return;}
+          state.recordCancelled = true;
+          state.recording = false;
+          try { if (state.activeRec && state.activeRec.state !== 'inactive') state.activeRec.stop(); } catch (e) {}
         };
         box.querySelector('#expRun').onclick = async () => {
           const btn = box.querySelector('#expRun');
@@ -1236,94 +839,6 @@
 
   }
 
-  async function recordWebm(seconds, set, box, toMp4 = false) {
-    const canvas = $('#stageCanvas');
-    if (!canvas.captureStream || !window.MediaRecorder) return MW.toast('这个浏览器不支持录制', 'err');
-    const mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m)) || '';
-    // 画面轨 + 声音轨（BGM/语音/音效经 Web Audio 混合）
-    MW.Stage?.setFullRes?.(true);
-    MW.Stage?.draw?.(MW.S.time);
-    const stream = canvas.captureStream(30);
-    try {
-      const audio = window.MW && MW.Sound && MW.Sound.audioStream && MW.Sound.audioStream();
-      if (audio) audio.getAudioTracks().forEach((t) => stream.addTrack(t));
-    } catch (e) { /* 音频不可用时仍录画面 */ }
-    const chunks = [];
-    const rec = new MediaRecorder(stream, {
-      mimeType: mime,
-      videoBitsPerSecond: 8000000,
-      audioBitsPerSecond: 128000,
-    });
-    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-    const done = new Promise((res) => rec.onstop = res);
-    recording = true;
-    activeRec = rec;
-    recordCancelled = false;
-    MW.Sound.unlock();MW.Sound.restart();
-    rec.start(200);
-    MW.S.time = 0; MW.S.playing = true; MW.emit('playing');
-    set(5, '录制画面…', '从 00:00 开始录 10 秒，含真实背景、立绘与声音');
-    const t0 = performance.now();
-    await new Promise((res) => {
-      const tick = () => {
-        if (recordCancelled) { res(); return; }
-        const p = Math.min(1, (performance.now() - t0) / (seconds * 1000));
-        set(5 + p * 88, '录制画面…');
-        if (p < 1) requestAnimationFrame(tick); else res();
-      };
-      requestAnimationFrame(tick);
-    });
-    MW.S.playing = false; MW.emit('playing');
-    MW.Sound.setPlaying(false);
-    try { if (rec.state !== 'inactive') rec.stop(); } catch (e) {}
-    await done;
-    recording = false;
-    activeRec = null;
-    MW.Stage?.setFullRes?.(false);
-    if (recordCancelled) {
-      recordCancelled = false;
-      set(0, '已取消录制');
-      MW.toast('已取消录制，工程未改动', 'warn');
-      return;
-    }
-    const blob = new Blob(chunks, { type: mime || 'video/webm' });
-
-    if (toMp4) {
-      // 请求后端用 ffmpeg 转成真正 H.264 MP4（带音轨）
-      try {
-        set(94, '编码 MP4…', `录制完成 ${(blob.size / 1024 / 1024).toFixed(1)} MB，正在用 ffmpeg 转码`);
-        const buf = await blob.arrayBuffer();
-        const bytes = new Uint8Array(buf);
-        let bin = '';
-        const CHUNK = 0x8000;
-        for (let i = 0; i < bytes.length; i += CHUNK) {
-          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
-        }
-        const b64 = btoa(bin);
-        const r = await MW.api.convertMP4(b64);
-        const bin2 = atob(r.mp4);
-        const out = new Uint8Array(bin2.length);
-        for (let i = 0; i < bin2.length; i++) out[i] = bin2.charCodeAt(i);
-        const mp4Blob = new Blob([out], { type: 'video/mp4' });
-        const name = `摸工坊-预览-${seconds}s.mp4`;
-        const saved = await saveExportFiles([{ filename: name, content: mp4Blob, mime: 'video/mp4' }], { title: '保存预览 MP4' });
-        exportDone();
-        set(100, saved.cancelled ? '已取消保存' : '完成', saved.cancelled ? '' : `MP4 已生成 · ${(out.length / 1024 / 1024).toFixed(1)} MB（H.264 + AAC）${saved.paths?.[0] ? '\n' + saved.paths[0] : ''}`);
-        if (!saved.cancelled) MW.toast('MP4 已导出（含声音）');
-      } catch (e) {
-        set(100, '转码失败，已保留 WebM', e.message);
-        await saveExportFiles([{ filename: `moworkshop-preview-${seconds}s.webm`, content: blob, mime: 'video/webm' }], { title: '保存预览 WebM' }).catch(() => {});
-        exportDone();
-        MW.toast('MP4 转码失败，已导出 WebM：' + e.message, 'err');
-      }
-      return;
-    }
-
-    const saved = await saveExportFiles([{ filename: `moworkshop-preview-${seconds}s.webm`, content: blob, mime: 'video/webm' }], { title: '保存预览 WebM' });
-    exportDone();
-    set(100, saved.cancelled ? '已取消保存' : '录制完成', saved.cancelled ? '' : `文件 ${(blob.size / 1024 / 1024).toFixed(1)} MB，已保存${saved.paths?.[0] ? '\n' + saved.paths[0] : ''}`);
-    if (!saved.cancelled) MW.toast('10 秒预览已录制');
-  }
 
   /* ---------------- 问题 ---------------- */
   const taskLog=[];
@@ -1421,9 +936,9 @@
           if(hint)hint.textContent='本窗口记录已清空（服务端日志文件保留）';
           render();
         };
-        const stop=box.querySelector('#logStop');stop.disabled=!recording&&!MW.S.playing;
+        const stop=box.querySelector('#logStop');stop.disabled=!state.recording&&!MW.S.playing;
         stop.onclick=()=>{
-          if(recording){recordCancelled=true;recording=false;if(activeRec?.state==='recording')activeRec.stop();}
+          if(state.recording){state.recordCancelled=true;state.recording=false;if(state.activeRec?.state==='recording')state.activeRec.stop();}
           MW.pause();logTask('已手动停止播放/录制');stop.disabled=true;render();
         };
         refresh(false);
@@ -1432,110 +947,18 @@
     });
   }
 
-  function openProblems() {
-    const d = MW.S.diags;
-    const items = [
-      ...(d.errors || []).map((e) => ({ ...e, sev: 'e' })),
-      ...(d.warnings || []).map((e) => ({ ...e, sev: 'w' })),
-    ].sort((a, b) => (a.line || 0) - (b.line || 0));
-    open({
-      title: '问题清单', eyebrow: 'Diagnostics', size: 'wide',
-      sub: items.length ? '错误会让导出失败；提醒只影响观感或资源完整性。' : '当前没有发现问题。',
-      body: `<div class="problem-summary">
-        <div class="box err"><div class="k">错误</div><div class="v">${d.errors.length}</div></div>
-        <div class="box warn"><div class="k">提醒</div><div class="v">${d.warnings.length}</div></div>
-        <div class="box"><div class="k">编译耗时</div><div class="v">${Math.round(MW.S.ui.compileMs)}<small>ms</small></div></div>
-      </div>
-      <div class="problem-list">${items.map((e, i) => `<div class="problem-item" data-line="${e.line || 0}">
-        <div class="pl">第 <b>${e.line || '?'}</b> 行</div>
-        <div class="pm"><span class="problem-sev ${e.sev}"></span>${esc(e.message)} <span class="code">${esc(e.code)}</span>
-          ${e.hint ? `<div class="ph">${esc(e.hint)}</div>` : ''}</div>
-        <div class="pa"><button class="btn small ghost" data-jump="${e.line || 0}">跳到</button>
-          ${e.sev === 'e' ? `<button class="btn small ghost danger" data-del="${e.line || 0}">删掉</button>` : ''}</div>
-      </div>`).join('') || '<div class="empty"><strong>干净</strong>没有错误，也没有资源缺失。</div>'}</div>`,
-      footer: `<span class="tiny">修完会自动重新编译</span><div class="right"><button class="btn ghost" id="probConsole">运行日志</button><button class="btn ghost" id="probRecompile">重新编译</button><button class="btn primary" data-close="1">知道了</button></div>`,
-      mount(box) {
-        box.querySelectorAll('[data-jump]').forEach((b) => b.onclick = () => {
-          const line = Number(b.dataset.jump);
-          close(); MW.selectLine(line, { seek: true }); MW.Editor.scrollToLine(line);
-        });
-        box.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => { const line = Number(b.dataset.del); if (line) { MW.deleteLine(line); setTimeout(openProblems, 350); } });
-        box.querySelector('#probConsole').onclick=openConsole;
-        box.querySelector('#probRecompile').onclick = () => { MW.compileNow(); close(); };
-      },
-    });
-  }
-
-  /* ---------------- 历史 ---------------- */
-  function openHistory() {
-    const list = [...MW.S.undo].reverse();
-    open({
-      title: '历史记录', eyebrow: 'History', size: 'narrow',
-      body: `<div class="history-list">
-        <div class="history-item current"><div class="hi"><svg><use href="#i-check"/></svg></div><span class="hn">当前状态</span><span class="ht">${new Date().toLocaleTimeString()}</span></div>
-        ${list.map((h, i) => `<div class="history-item" data-i="${MW.S.undo.length - 1 - i}"><div class="hi"><svg><use href="#i-clock"/></svg></div>
-          <span class="hn">${esc(h.label)}</span><span class="ht">${new Date(h.at).toLocaleTimeString()}</span></div>`).join('') || '<div class="empty">还没有编辑记录</div>'}
-      </div>`,
-      mount(box) {
-        box.querySelectorAll('[data-i]').forEach((row) => row.onclick = async () => {
-          const idx = Number(row.dataset.i);
-          const snap = MW.S.undo[idx];
-          if (!snap) return;
-          const nextDoc = structuredClone(snap.doc);
-          MW.mark('跳回历史前');
-          MW.S.doc = nextDoc;
-          MW.S.selection.line = snap.sel || 0;
-          MW.S.time = snap.time || 0;
-          MW.S.ui.dirty = true;
-          close();
-          await MW.compileNow(); MW.emit('doc'); MW.emit('save-state'); MW.autosave();
-          MW.toast('已回到：' + snap.label + '（可 Ctrl+Z 撤销）');
-        });
-      },
-    });
-  }
 
   /* ---------------- 设置 ---------------- */
-  /* 「外观」页的皮肤卡片：缩略图是按登记表里每套皮肤的代表色现画的（不另外准备图片）。
-     --p-* 这四个变量是数据（各皮肤的配色），样式在 components/dialogs.css 的 .skin-preview 里。 */
-  function skinCardsHTML() {
-    const skins = (window.MW.Skin && MW.Skin.list()) || [];
-    const cur = window.MW.Skin ? MW.Skin.current() : null;
-    return skins.map((s) => {
-      const p = s.preview || {};
-      const on = s.id === cur;
-      return `<button class="skin-card${on ? ' active' : ''}" data-skin="${esc(s.id)}" aria-pressed="${on}">
-        <span class="skin-preview" style="--p-app:${esc(p.app || '#888888')};--p-surface:${esc(p.surface || '#cccccc')};--p-accent:${esc(p.accent || '#666666')};--p-ink:${esc(p.ink || '#222222')}">
-          <i class="sp-top"></i><i class="sp-side"></i><i class="sp-card"></i><i class="sp-btn"></i><i class="sp-line"></i><i class="sp-line short"></i>
-        </span>
-        <span class="skin-name">${esc(s.name)}</span>
-        <span class="skin-desc">${esc(s.desc || '')}</span>
-      </button>`;
-    }).join('');
-  }
-
-  const readingOptions=MW.Preferences.reading;
-  function applyReading(){
-    const root=document.documentElement;
-    for(const [key,[,options]] of Object.entries(readingOptions)){
-      const val=localStorage.getItem('mw.'+key);
-      if(!Object.hasOwn(options,val)){delete root.dataset[key];root.style.removeProperty('--'+key);continue;}
-      root.dataset[key]=val;
-      if(key.endsWith('Size')){if(val==='auto')root.style.removeProperty('--'+key);else root.style.setProperty('--'+key,val+'px');}
-    }
-  }
-  applyReading();
   function openSettings(focusPane) {
     const themePref = window.MW.Skin ? MW.Skin.preference() : 'auto';
     const aiCfg = window.MWAIRemote ? MWAIRemote.get() : { baseUrl: 'https://api.openai.com/v1', apiFormat: 'chat', model: 'gpt-4o-mini', apiKey: '', enabled: true, models: [] };
     const aiFormats = (window.MWAIRemote && MWAIRemote.formats) || [{ id: 'chat', label: 'Chat Completions (/chat/completions)' }];
     const fmtAiCtx = (n) => n >= 1000000 ? (Math.round(n / 100000) / 10) + 'M' : n >= 1000 ? Math.round(n / 1000) + 'K' : String(n);
     const aiModelOpts = (aiCfg.models || []).map((m) => `<option value="${esc(m.id)}">${esc(m.id)}${m.name ? ' · ' + esc(m.name) : ''}${m.context ? ' · ' + fmtAiCtx(m.context) : ''}${m.vision ? ' · 视觉' : ''}</option>`).join('');
-    let unsubSkin = null;     // 订阅「皮肤被别处切换」的通知，弹窗关掉时取消
-    let flushAiSave = null;
+    let cleanupSettings = null;
     open({
       title: '设置', eyebrow: 'Preferences', size: 'wide', noPad: true,
-      onClose() { if (flushAiSave) { flushAiSave(); flushAiSave = null; } if (unsubSkin) { unsubSkin(); unsubSkin = null; } },
+      onClose() { if (cleanupSettings) { const done = cleanupSettings; cleanupSettings = null; done(); } },
       body: `<div style="display:flex;min-height:420px">
         <div class="settings-nav" role="tablist" aria-orientation="vertical" aria-label="设置分类">
           <button class="active" role="tab" aria-selected="true" data-pane="general"><svg><use href="#i-settings"/></svg>通用</button>
@@ -1550,7 +973,7 @@
           <div class="settings-pane active" data-pane="general">
             <div class="setting-line"><div class="sl"><div class="t">自动保存</div><div class="d">改动后 1.6 秒写入 projects 目录</div></div><div class="sc"><div class="toggle ${localStorage.getItem('mw.autosave') !== 'off' ? 'on' : ''}" data-set="autosave"></div></div></div>
             <div class="setting-line"><div class="sl"><div class="t">工程名</div><div class="d">${MW.S.doc ? '同时用于导出文件名' : '打开工程后可修改'}</div></div><div class="sc"><input class="input" id="setName" value="${esc(MW.S.doc?.meta?.name || '')}" ${MW.S.doc ? '' : 'disabled placeholder="未打开工程"'}></div></div>
-            ${Object.entries(readingOptions).map(([key,[label,options]])=>`<label class="setting-line"><span class="sl"><span class="t">${label}</span></span><span class="sc"><select class="select" data-reading="${key}">${Object.entries(options).sort(([a],[b])=>Number(b==='auto')-Number(a==='auto')).map(([v,t])=>`<option value="${v}" ${document.documentElement.dataset[key]===v?'selected':''}>${t}</option>`).join('')}</select></span></label>`).join('')}
+            ${Object.entries(settings.readingOptions).map(([key,[label,options]])=>`<label class="setting-line"><span class="sl"><span class="t">${label}</span></span><span class="sc"><select class="select" data-reading="${key}">${Object.entries(options).sort(([a],[b])=>Number(b==='auto')-Number(a==='auto')).map(([v,t])=>`<option value="${v}" ${document.documentElement.dataset[key]===v?'selected':''}>${t}</option>`).join('')}</select></span></label>`).join('')}
             <div class="setting-actions"><button class="btn small ghost" id="readingReset" type="button">恢复阅读设置</button></div>
             <div class="setting-line"><div class="sl"><div class="t">界面语言</div><div class="d">当前只有简体中文</div></div><div class="sc"><select class="select"><option>简体中文</option></select></div></div>
             <div class="setting-line"><div class="sl"><div class="t">指令显示语言</div><div class="d">剧本编辑器、卡片和提示中的指令映射；工程与导出始终保存内核原生语法</div></div><div class="sc"><select class="select" id="setCommandLang">${(MW.CommandZh?.languages?.() || []).map((x) => `<option value="${esc(x.id)}" ${x.selected ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div></div>
@@ -1563,7 +986,7 @@
                 <button data-v="dark"${themePref === 'dark' ? ' class="active"' : ''}>暗色</button>
                 <button data-v="auto"${themePref === 'auto' ? ' class="active"' : ''}>跟随系统</button>
               </div></div></div>
-            <div class="skin-grid">${skinCardsHTML()}</div>
+            <div class="skin-grid">${settings.skinCardsHTML()}</div>
             <div class="setting-actions"><button class="btn small" type="button" data-open-preview="1">打开 UI 样式预览与导出</button></div>
             <div class="form-note">换皮肤只改界面外观，不动工程和剧本，选择会自动记住。想做一套自己的皮肤，见 tools/ui_skin/换肤手册.md。</div>
           </div>
@@ -1648,636 +1071,16 @@
       </div>`,
       footer: `<span class="tiny">改动即时生效</span><div class="right"><button class="btn primary" data-close="1">完成</button></div>`,
       mount(box) {
-        MW.Preferences.mount(box,applyReading,download);
+        MW.Preferences.mount(box,settings.applyReading,download);
         const cmdLang = box.querySelector('#setCommandLang');
         if (cmdLang) cmdLang.onchange = () => { MW.CommandZh?.setLanguage?.(cmdLang.value); };
-        const reading=box.querySelectorAll('[data-reading]');
-        reading.forEach(el=>el.onchange=()=>{MW.pref(el.dataset.reading,el.value);applyReading();});
-        box.querySelector('#readingReset').onclick=()=>{reading.forEach(el=>{el.selectedIndex=0;localStorage.removeItem('mw.'+el.dataset.reading);});applyReading();};
-        const navBtns = Array.from(box.querySelectorAll('.settings-nav button'));
-        const activateNav = (b) => {
-          box.querySelector('.settings-panes').scrollTop = 0;
-          navBtns.forEach((x) => {
-            const on = x === b;
-            x.classList.toggle('active', on);
-            x.setAttribute('aria-selected', String(on));
-          });
-          box.querySelectorAll('.settings-pane').forEach((p) => p.classList.toggle('active', p.dataset.pane === b.dataset.pane));
-        };
-        navBtns.forEach((b, idx) => {
-          b.onclick = () => activateNav(b);
-          b.onkeydown = (e) => {
-            if (e.key === 'ArrowDown') { e.preventDefault(); const n = navBtns[(idx + 1) % navBtns.length]; n.focus(); activateNav(n); }
-            else if (e.key === 'ArrowUp') { e.preventDefault(); const n = navBtns[(idx - 1 + navBtns.length) % navBtns.length]; n.focus(); activateNav(n); }
-          };
-        });
-        box.querySelectorAll('[data-set]').forEach((t) => t.onclick = () => {
-          const k = t.dataset.set;
-          if (k === 'autosave') { const off = localStorage.getItem('mw.autosave') === 'off'; MW.pref('autosave', off ? 'on' : 'off'); t.classList.toggle('on', off); }
-          else if (k === 'loop') {
-            MW.S.loop = !MW.S.loop; MW.pref('loop', MW.S.loop ? '1' : '0'); t.classList.toggle('on', MW.S.loop);
-            const lb = $('#loopBtn'); if (lb) { lb.classList.toggle('active', MW.S.loop); lb.setAttribute('aria-pressed', String(MW.S.loop)); }
-          }
-          else if (k === 'tts') { MW.S.tts = !MW.S.tts; MW.pref('tts', MW.S.tts ? '1' : '0'); t.classList.toggle('on', MW.S.tts); if (!MW.S.tts && MW.StageSound) MW.StageSound.cancelSpeak(); MW.toast(MW.S.tts ? (MW.Sound.scriptSkipsSpeech() ? '已开启全局朗读，本集仍不自动朗读' : '已开启对白朗读') : '已关闭对白朗读'); }
-          else if (k === 'subtitles') {
-            MW.S.view.subtitles = !MW.S.view.subtitles; t.classList.toggle('on', MW.S.view.subtitles); MW.emit('view');
-            const sb = $('#subtitleBtn'); if (sb) { sb.classList.toggle('active', MW.S.view.subtitles); sb.setAttribute('aria-pressed', String(MW.S.view.subtitles)); }
-          }
-          else if (k === 'snap') {
-            MW.S.ui.snap = !MW.S.ui.snap; MW.pref('snap', MW.S.ui.snap ? 'on' : 'off'); t.classList.toggle('on', MW.S.ui.snap);
-            const sn = $('#snapBtn'); if (sn) { sn.classList.toggle('active', MW.S.ui.snap); sn.setAttribute('aria-pressed', String(MW.S.ui.snap)); }
-            MW.emit('snap');
-            MW.Timeline?.toolRail?.sync?.();
-          }
-        });
-        box.querySelectorAll('[data-open-preview]').forEach((btn) => {
-          btn.onclick = () => {
-            if (MW.native?.isNative?.()) {
-              return MW.toast('桌面端暂不支持打开独立预览新窗口，请在浏览器模式查看 UI 样式预览', 'warn', 3600);
-            }
-            const st = window.MW.Skin ? MW.Skin.state() : { skin: 'echo', theme: 'light' };
-            const u = `${location.pathname}?gallery=1&skin=${encodeURIComponent(st.skin)}&theme=${encodeURIComponent(st.theme)}`;
-            window.open(u, '_blank', 'noopener');
-          };
-        });
-        // 关于页：手动检查更新（走 MW.Updater，与启动静默检查同一入口）
-        const cu = box.querySelector('#aboutCheckUpdate');
-        if (cu) cu.onclick = () => { if (window.MW.Updater) MW.Updater.check({ manual: true }); };
-        const al = box.querySelector('#aboutLogs');
-        if (al) al.onclick = () => openConsole();
-        box.querySelector('#setVol').oninput = (e) => {
-          MW.S.volume = Number(e.target.value);
-          MW.Sound.setVolume(MW.S.volume);
-          MW.pref('volume', MW.S.volume);
-          const vs = $('#volSlider');
-          if (vs) { vs.value = String(MW.S.volume); vs.dispatchEvent(new Event('input', { bubbles: false })); }
-        };
-        box.querySelector('#setName').onchange = (e) => {
-          MW.S.doc.meta.name = e.target.value || '未命名工程';
-          MW.S.ui.dirty = true;
-          $('#projectName').textContent = MW.S.doc.meta.name;
-          $('#projectName').title = MW.S.doc.meta.name;
-          MW.emit('doc');
-          MW.autosave();
-        };
-        // 外观：明暗 / 皮肤（都只走 MW.Skin，业务这边不关心皮肤细节）
-        if (window.MW.Skin) {
-          const themeSeg = box.querySelector('#setTheme');
-          const cards = Array.from(box.querySelectorAll('.skin-card'));
-          const syncCards = () => cards.forEach((c) => {
-            const on = c.dataset.skin === MW.Skin.current();
-            c.classList.toggle('active', on);
-            c.setAttribute('aria-pressed', String(on));
-          });
-          themeSeg.querySelectorAll('button').forEach((b) => { b.onclick = () => {
-            MW.Skin.setTheme(b.dataset.v);
-            themeSeg.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
-          }; });
-          cards.forEach((c) => { c.onclick = async () => {
-            c.classList.add('is-loading');
-            try { await MW.Skin.use(c.dataset.skin); } finally { c.classList.remove('is-loading'); }
-            syncCards();
-          }; });
-          unsubSkin = MW.Skin.onChange(syncCards);
-        }
-        // AI 接口设置
-        const aiSave = () => {
-          if (!window.MWAIRemote) return null;
-          const toggle = box.querySelector('#aiEnabled');
-          const cfg = MWAIRemote.save({
-            baseUrl: box.querySelector('#aiBase').value.trim(),
-            apiFormat: box.querySelector('#aiFormat').value,
-            model: box.querySelector('#aiModel').value.trim(),
-            apiKey: box.querySelector('#aiKey').value.trim(),
-            enabled: !!(toggle && toggle.classList.contains('on')),
-          });
-          const sub = box.querySelector('#aiCfgSub');
-          if (sub) sub.textContent = MWAIRemote.formatLabel(cfg.apiFormat) + (cfg.enabled ? ' · 已启用' : ' · 已停用');
-          return cfg;
-        };
-        const aiEnabled = box.querySelector('#aiEnabled');
-        const aiPresetBailian = box.querySelector('#aiPresetBailian');
-        if (aiPresetBailian) aiPresetBailian.onclick = () => {
-          box.querySelector('#aiBase').value = 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1';
-          box.querySelector('#aiFormat').value = 'chat';
-          box.querySelector('#aiModel').value = 'deepseek-v4.1-flash-1214';
-          if (aiEnabled && !aiEnabled.classList.contains('on')) {
-            aiEnabled.classList.add('on');
-            aiEnabled.setAttribute('aria-checked', 'true');
-          }
-          aiSave();
-          box.querySelector('#aiKey')?.focus();
-          const out = box.querySelector('#aiTestOut');
-          if (out) out.textContent = '已填入阿里云百炼参数，请粘贴 API Key 后点「测试连接」。';
-        };
-        const aiToggle = () => {
-          if (!aiEnabled) return;
-          const on = !aiEnabled.classList.contains('on');
-          aiEnabled.classList.toggle('on', on);
-          aiEnabled.setAttribute('aria-checked', String(on));
-          aiSave();
-        };
-        if (aiEnabled) {
-          aiEnabled.onclick = aiToggle;
-          aiEnabled.onkeydown = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); aiToggle(); } };
-        }
-        let aiSaveTimer = null;
-        flushAiSave = () => { if (aiSaveTimer) { clearTimeout(aiSaveTimer); aiSaveTimer = null; } aiSave(); };
-        ['#aiBase', '#aiModel', '#aiKey', '#aiFormat'].forEach((sel) => {
-          const el = box.querySelector(sel);
-          if (!el) return;
-          el.onchange = aiSave;
-          el.addEventListener('input', () => {
-            clearTimeout(aiSaveTimer);
-            aiSaveTimer = setTimeout(aiSave, 300);
-          });
-        });
-        const aiKey = box.querySelector('#aiKey');
-        const aiKeyEye = box.querySelector('#aiKeyEye');
-        if (aiKey && aiKeyEye) aiKeyEye.onclick = () => {
-          const show = aiKey.type === 'password';
-          aiKey.type = show ? 'text' : 'password';
-          aiKeyEye.setAttribute('aria-pressed', String(show));
-          aiKeyEye.setAttribute('aria-label', show ? '隐藏 API Key' : '显示 API Key');
-          const use = aiKeyEye.querySelector('use');
-          if (use) use.setAttribute('href', show ? '#i-eye-off' : '#i-eye');
-        };
-        const aiRenderModels = (list, msg) => {
-          const opts = (list || []).map((m) => `<option value="${esc(m.id)}">${esc(m.id)}${m.name ? ' · ' + esc(m.name) : ''}${m.context ? ' · ' + fmtAiCtx(m.context) : ''}${m.vision ? ' · 视觉' : ''}</option>`).join('');
-          const dl = box.querySelector('#aiModelList');
-          const pick = box.querySelector('#aiModelPick');
-          const wrap = box.querySelector('#aiModelsBox');
-          const out = box.querySelector('#aiModelsOut');
-          if (dl) dl.innerHTML = opts;
-          if (pick) pick.innerHTML = '<option value="">从已识别的 ' + (list || []).length + ' 个模型中选择…</option>' + opts;
-          if (wrap) wrap.hidden = !(list && list.length);
-          if (out && msg) out.textContent = msg;
-        };
-        const aiPick = box.querySelector('#aiModelPick');
-        if (aiPick) aiPick.onchange = () => {
-          if (!aiPick.value) return;
-          const modelInput = box.querySelector('#aiModel');
-          if (modelInput) modelInput.value = aiPick.value;
-          aiSave();
-        };
-        const aiDetect = box.querySelector('#aiDetect');
-        if (aiDetect) aiDetect.onclick = async () => {
-          aiSave();
-          const out = box.querySelector('#aiTestOut');
-          aiDetect.disabled = true;
-          const old = aiDetect.textContent;
-          aiDetect.textContent = '识别中…';
-          if (out) out.textContent = '正在读取接口的模型列表…';
-          try {
-            const list = await MWAIRemote.fetchModels();
-            aiRenderModels(list, '已识别 ' + list.length + ' 个模型，选择后会填入上方');
-            if (out) out.textContent = '识别到 ' + list.length + ' 个可用模型';
-            MW.toast('识别到 ' + list.length + ' 个可用模型', 'ok', 1600);
-          } catch (e) {
-            if (out) out.textContent = '识别失败：' + e.message.slice(0, 160);
-            MW.toast('模型识别失败', 'err');
-          } finally {
-            aiDetect.disabled = false;
-            aiDetect.textContent = old;
-          }
-        };
-        const aiTest = box.querySelector('#aiTest');
-        if (aiTest) aiTest.onclick = async () => {
-          const cfg = aiSave();
-          const out = box.querySelector('#aiTestOut');
-          if (cfg && cfg.enabled === false) { out.textContent = '在线 AI 已停用，当前使用离线规则'; return; }
-          if (!MWAIRemote.enabled()) { out.textContent = '请先填好 Base URL、模型与 API Key'; return; }
-          out.textContent = '测试中…';
-          aiTest.disabled = true;
-          try {
-            const reply = await MWAIRemote.test();
-            out.textContent = '连接成功：' + String(reply).slice(0, 40);
-            MW.toast('AI 接口可用', 'ok', 1600);
-          } catch (e) {
-            out.textContent = '失败：' + e.message.slice(0, 160);
-            MW.toast('AI 接口测试失败', 'err');
-          } finally {
-            aiTest.disabled = false;
-          }
-        };
-        if (focusPane) {
-          const nav = box.querySelector(`.settings-nav button[data-pane="${focusPane}"]`);
-          if (nav) nav.click();
-        }
+        cleanupSettings = settings.bindSettings(box, focusPane, fmtAiCtx);
       },
     });
   }
 
-  /* ---------------- 角色立绘 ---------------- */
-  function openPortrait(name, subtype) {
-    name = name || (MW.S.selection.line ? (MW.parseLine(MW.getLine(MW.S.selection.line)).speakers || [])[0]?.name : '');
-    if (!name) return MW.toast('先选一个角色', 'warn');
-    const rows = ((MW.S.summary && MW.S.summary.characters) || []).filter((c) => c.name === name);
-    const cur = MW.S.doc.portraits[name] || {};
-    open({
-      title: `给「${name}」绑立绘`, eyebrow: 'Portrait', size: 'wide',
-      sub: '选一张图作为这个差分的立绘；真实工程默认已经按角色表绑好。',
-      body: `<div class="portrait-grid">${rows.map((r) => {
-        const key = (r.portraits || {})[r.subtype] || '';
-        const selected = cur[r.subtype] === key || (r.subtype === (subtype || 'default') && key);
-        return `<div class="portrait-cell ${selected ? 'selected' : ''}" data-sub="${esc(r.subtype)}" data-key="${esc(key)}">
-          ${key && !MW.isBuiltinMedia?.(key) ? MW.imgAttrs(key, '') : '<div class="dlg-portrait-empty">无图</div>'}
-          <div class="pn">${esc(r.subtype === 'default' ? '默认' : r.subtype)}</div></div>`;
-      }).join('') || '<div class="empty">这个角色没有差分</div>'}</div>`,
-      footer: `<span class="tiny">选中的图会写入当前工程的立绘映射，不动原工程文件</span><div class="right"><button class="btn ghost" data-close="1">取消</button></div>`,
-      mount(box) {
-        box.querySelectorAll('[data-sub]').forEach((cell) => cell.onclick = async () => {
-          const sub = cell.dataset.sub;
-          const key = cell.dataset.key;
-          if (key) {
-            MW.mark('绑立绘');
-            if (!MW.S.doc.portraits[name]) MW.S.doc.portraits[name] = {};
-            MW.S.doc.portraits[name][sub] = key;
-            MW.S.ui.dirty = true;
-            await MW.compileNow();
-            MW.toast(`「${name} · ${sub}」已绑图`);
-            box.querySelectorAll('[data-sub]').forEach((x) => x.classList.remove('selected'));
-            cell.classList.add('selected');
-          } else {
-            const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
-            inp.onchange = async () => {
-              const f = inp.files[0]; if (!f) return;
-              try {
-                const res = await fetch('/api/media/upload?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'X-MW-Video': '1' }, body: f });
-                const r = await res.json();
-                if (!res.ok || !r.ok || !r.path) throw Error(r.error?.message || '上传立绘失败');
-                MW.mark('绑立绘');
-                if (!MW.S.doc.portraits[name]) MW.S.doc.portraits[name] = {};
-                MW.S.doc.portraits[name][sub] = r.path;
-                MW.S.ui.dirty = true;
-                await MW.compileNow(); MW.emit('doc'); MW.emit('save-state'); MW.autosave();
-                MW.toast(`「${name} · ${sub}」已绑定并入库`);
-                cell.classList.add('selected');
-                cell.innerHTML = `<img src="${esc(MW.assetURL(r.path))}" alt=""><div class="pn">${esc(sub)}</div>`;
-              } catch (e) {
-                MW.toast('绑定立绘失败：' + (e.message || e), 'err', 3600);
-              }
-            };
-            inp.click();
-          }
-        });
-      },
-    });
-  }
 
-  /* ---------------- 媒体 / 角色表 ---------------- */
-  function openMedia() {
-    const initial = String(MW.S.doc.media || '');
-    let saved = false, taRef = null;
-    const doSave = async () => {
-      if (!taRef) return;
-      saved = true;
-      MW.mark('改媒体定义');
-      MW.S.doc.media = taRef.value;
-      MW.S.ui.dirty = true;
-      close(true);
-      await MW.compileNow();
-      MW.toast('媒体定义已更新');
-    };
-    open({
-      title: '媒体定义', eyebrow: 'MediaDef', size: 'wide',
-      sub: '回声工坊的 MediaDef 格式。改完点保存（或 Ctrl+S）会重新编译。',
-      body: `<textarea class="textarea mono dlg-doc-textarea" id="mediaText" spellcheck="false">${esc(initial)}</textarea>`,
-      footer: `<span class="tiny">${(MW.S.summary && Object.keys(MW.S.summary.mediaAssets || {}).length) || 0} 个资源</span><div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="mediaSave">保存并编译</button></div>`,
-      beforeClose: () => (!saved && taRef && taRef.value !== initial)
-        ? MW.native.confirm('媒体定义有未保存修改，确定放弃并关闭吗？', '放弃修改')
-        : true,
-      mount(box) {
-        taRef = box.querySelector('#mediaText');
-        box.querySelector('#mediaSave').onclick = doSave;
-        taRef.addEventListener('keydown', (e) => {
-          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); doSave(); }
-        });
-      },
-    });
-  }
 
-  function openChars() {
-    const initial = String(MW.S.doc.chars || '');
-    let saved = false, taRef = null;
-    const doSave = async () => {
-      if (!taRef) return;
-      saved = true;
-      MW.mark('改角色表');
-      MW.S.doc.chars = taRef.value;
-      MW.S.ui.dirty = true;
-      close(true);
-      await MW.compileNow();
-      MW.toast('角色表已更新');
-    };
-    open({
-      title: '角色表', eyebrow: 'CharTable', size: 'wide',
-      sub: 'Tab 分隔。列可自定义；Animation / Bubble 填媒体名（Ctrl+S 直接保存）。',
-      body: `<textarea class="textarea mono dlg-doc-textarea" id="charsText" spellcheck="false">${esc(initial)}</textarea>`,
-      footer: `<span class="tiny">SpeechRate 为 0 时使用全局语速</span><div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="charsSave">保存并编译</button></div>`,
-      beforeClose: () => (!saved && taRef && taRef.value !== initial)
-        ? MW.native.confirm('角色表有未保存修改，确定放弃并关闭吗？', '放弃修改')
-        : true,
-      mount(box) {
-        taRef = box.querySelector('#charsText');
-        box.querySelector('#charsSave').onclick = doSave;
-        taRef.addEventListener('keydown', (e) => {
-          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); doSave(); }
-        });
-      },
-    });
-  }
-
-  /* ---------------- 效果库 ---------------- */
-  function openFxPalette(line) {
-    line = line || MW.S.selection.line;
-    if (!line) return MW.toast('先选中一句台词', 'warn');
-    const ov = MW.getOv(line);
-    const fxs = ov.fx || [];
-    const items = [
-      ['cameraPush', '镜头推近', '缓慢压向人物，适合情绪收紧', 'camera'],
-      ['shake', '震屏', '一次性冲击，雷击/撞击', 'camera'],
-      ['rain', '雨', '密度可调，前景后景两层', 'weather'],
-      ['snow', '雪', '慢速飘落，带横向风', 'weather'],
-      ['fog', '雾', '远景发灰，空间变深', 'weather'],
-      ['dust', '浮尘', '灯下的细小颗粒', 'weather'],
-      ['vignette', '暗角', '把视线收到中心', 'wand'],
-      ['flash', '闪白', '切镜/雷击的瞬间', 'wand'],
-      ['glitch', '故障', '电子干扰，适合转场', 'wand'],
-      ['gradeCold', '冷调', '压低饱和，偏青蓝', 'wand'],
-      ['gradeWarm', '暖调', '偏琥珀，回忆感', 'wand'],
-      ['gradeNoir', '黑白', '高对比黑白', 'wand'],
-    ];
-    open({
-      title: '给这一句加演出', eyebrow: 'Performance', size: 'wide',
-      sub: `第 ${line} 行 · 效果会叠加到这一句上，随时可撤销`,
-      body: `<div class="export-grid" style="grid-template-columns:repeat(4,1fr)">${items.map(([id, n, d, ic]) => `<button class="choice-card" data-fx="${id}" style="padding:10px">
-        <div class="ci"><svg><use href="#i-${ic}"/></svg></div><div class="cn">${n}</div><div class="cd">${d}</div></button>`).join('')}</div>
-        <div class="section-label">本句已叠加<span class="line"></span></div>
-        <div class="fx-stack" id="fxList">${fxs.map((f, i) => `<div class="fx-item"><span class="fx-ico"><svg><use href="#i-wand"/></svg></span><span class="fx-name">${esc(MW.CommandZh.effect('fx',f.kind))}</span><span class="fx-amt">${f.amount}</span><button class="icon-btn" data-del-fx="${i}"><svg><use href="#i-close"/></svg></button></div>`).join('') || '<div class="dim dlg-dim">本句还没有叠加效果</div>'}</div>`,
-      footer: `<span class="tiny">效果写入覆盖层，不改剧本原文</span><div class="right"><button class="btn ghost" data-close="1">完成</button></div>`,
-      mount(box) {
-        const add = (kind, amount) => {
-          const list = [...(MW.getOv(line).fx || [])];
-          list.push({ kind, amount });
-          MW.setOv(line, { fx: list }, { label: '加效果' });
-          fxDone();
-          close(); openFxPalette(line);
-          MW.toast('已叠加');
-        };
-        box.querySelectorAll('[data-fx]').forEach((b) => b.onclick = () => {
-          const id = b.dataset.fx;
-          if (id === 'cameraPush') {
-            const cam = { ...(MW.getOv(line).camera || {}), push: 1.15 };
-            MW.setOv(line, { camera: cam }, { label: '镜头推近' }); fxDone(); close(); return MW.toast('镜头推近已应用');
-          }
-          if (id.startsWith('grade')) {
-            const g = { gradeCold: 'cold', gradeWarm: 'warm', gradeNoir: 'noir' }[id];
-            const cam = { ...(MW.getOv(line).camera || {}), grade: g };
-            MW.setOv(line, { camera: cam }, { label: '调色' }); fxDone(); close(); return MW.toast('调色已应用');
-          }
-          const amount = id === 'shake' ? 10 : id === 'flash' ? 0.65 : id === 'rain' ? 0.9 : 0.5;
-          add(id, amount);
-        });
-        box.querySelectorAll('[data-del-fx]').forEach((b) => b.onclick = () => {
-          const list = [...(MW.getOv(line).fx || [])];
-          list.splice(Number(b.dataset.delFx), 1);
-          MW.setOv(line, { fx: list }, { label: '删效果' });
-          close(); openFxPalette(line);
-        });
-      },
-    });
-  }
-
-  /* ---------------- AI ---------------- */
-  if (MW.on) MW.on('project', () => { aiHistory = []; });
-  function openAI() {
-    if (!aiHistory.length) aiHistory = [{ role: 'bot', text: '我是摸工坊的助手。可以直接帮你润色台词、续写剧情、加天气/镜头/眨眼、补音效、修复报错或检查问题。\n\n所有改动会先给你看 Diff 补丁，点「应用」才写入（随时 Ctrl+Z 撤销）。也可点右上角「MCP 工具」接入外部 AI。' }];
-    open({
-      title: 'AI 助手', eyebrow: 'AI & MCP', size: 'wide', noPad: true,
-      body: `<div class="ai-wrap">
-        <div class="ai-top"><div class="ai-orb"><svg><use href="#i-sparkle"/></svg></div><div><div class="who">摸工坊 · 编剧助理</div><div class="st">${window.MWAIRemote && MWAIRemote.enabled() ? '在线模型 · ' + esc(MWAIRemote.get().model) : '离线规则模式 · 通过 /api/assistant'}</div></div>
-          <button class="btn small ghost" data-ai-clear style="margin-left:auto" title="清空当前对话记录">清空</button>
-          <button class="btn small ghost" data-ai-mcp title="打开 MCP 工具台，供外部 AI 或本地调试调用">MCP 工具</button>
-          <button class="btn small ghost" data-ai-setup>接口</button>
-          <span class="badge soft">可撤销</span></div>
-        <div class="ai-chat" id="aiChat">${renderAIMessages()}</div>
-        <div class="ai-sugg">${['润色选中句', '续写 3 句对白', '这里加暴雨', '镜头推近', '修复当前报错', '检查有没有问题'].map((s) => `<button data-ask="${s}">${s}</button>`).join('')}</div>
-        <div class="ai-input"><input class="input" id="aiInput" placeholder="直接说你想写什么、改哪句或加什么演出…" autocomplete="off"><button class="send" id="aiSend" aria-label="发送"><svg><use href="#i-send"/></svg></button></div>
-      </div>`,
-      mount(box) {
-        const chat = box.querySelector('#aiChat');
-        const sendBtn = box.querySelector('#aiSend');
-        const inputEl = box.querySelector('#aiInput');
-        const suggBtns = Array.from(box.querySelectorAll('[data-ask]'));
-        let sending = false;
-        const setBusy = (on) => {
-          sending = on;
-          if (sendBtn) sendBtn.disabled = on;
-          suggBtns.forEach((b) => { b.disabled = on; });
-        };
-        const scroll = () => { chat.scrollTop = chat.scrollHeight; };
-        scroll();
-        // 事件委托处理 [data-apply]，避免出错或重绘后应用按钮失效
-        chat.addEventListener('click', async (ev) => {
-          const b = ev.target.closest('[data-apply]');
-          if (!b) return;
-          const m = aiHistory[Number(b.dataset.apply)];
-          if (!m || !m.patch) return;
-          if (m.patch.docRef && (m.patch.docRef !== MW.S.doc || m.patch.baseRgl !== MW.S.doc?.rgl)) {
-            const ok = await MW.native.confirm('当前剧本自该补丁生成后已发生变化，仍要用此补丁覆盖吗？', '补丁已过期');
-            if (!ok) return;
-          }
-          close();
-          await applyRgl(m.patch.rgl, 'AI 修改');
-          MW.toast('AI 的修改已应用');
-        });
-        const send = async (text) => {
-          if (sending) return;
-          text = (text || inputEl.value).trim();
-          if (!text) return;
-          const docRef = MW.S.doc;
-          const baseRgl = docRef?.rgl;
-          inputEl.value = '';
-          setBusy(true);
-          aiHistory.push({ role: 'user', text });
-          chat.innerHTML = renderAIMessages();
-          chat.insertAdjacentHTML('beforeend', `<div class="msg bot" id="aiTyping"><div class="avatar">AI</div><div class="bubble"><span class="typing"><i></i><i></i><i></i></span></div></div>`);
-          scroll();
-          try {
-            let r;
-            if (window.MWAIRemote && MWAIRemote.enabled()) {
-              try {
-                const rr = await MWAIRemote.chat(text, docRef, MW.S.selection.line);
-                const newRgl = MWAIRemote.applyEditsToRgl(baseRgl, rr.edits, MW.S.selection.line);
-                const diffText = MWAIRemote.formatEditsDiff ? MWAIRemote.formatEditsDiff(baseRgl, rr.edits, MW.S.selection.line) : '';
-                r = {
-                  reply: rr.reply,
-                  patch: (rr.edits && rr.edits.length) ? { rgl: newRgl, diff: diffText, editCount: rr.edits.length, docRef, baseRgl } : null,
-                  actions: ['在线模型 ' + rr.model, (rr.edits && rr.edits.length) ? `${rr.edits.length} 处改动` : '无改动'],
-                };
-              } catch (eRemote) {
-                const reason = String((eRemote && eRemote.message) || eRemote || '未知错误');
-                r = await MW.api.assistant(text, docRef, MW.S.selection.line);
-                r.reply = `（在线模型失败：${reason}，以下为本地规则回复）\n\n` + (r.reply || '');
-                r.actions = (r.actions || []).concat(['在线模型失败：' + reason]);
-                if (r.patch) { r.patch.docRef = docRef; r.patch.baseRgl = baseRgl; }
-              }
-            } else {
-              r = await MW.api.assistant(text, docRef, MW.S.selection.line);
-              if (r.patch) { r.patch.docRef = docRef; r.patch.baseRgl = baseRgl; }
-            }
-            if (MW.S.doc !== docRef) return;
-            aiHistory.push({ role: 'bot', text: r.reply, patch: r.patch, actions: r.actions });
-            chat.innerHTML = renderAIMessages();
-            scroll();
-          } catch (e) {
-            aiHistory.push({ role: 'bot', text: '失败了：' + e.message });
-            chat.innerHTML = renderAIMessages(); scroll();
-          } finally {
-            setBusy(false);
-          }
-        };
-        sendBtn.onclick = () => send();
-        inputEl.addEventListener('keydown', (e) => { if (!e.isComposing && e.keyCode !== 229 && e.key === 'Enter') send(); });
-        suggBtns.forEach((b) => b.onclick = () => send(b.dataset.ask));
-        const clrBtn = box.querySelector('[data-ai-clear]');
-        if (clrBtn) clrBtn.onclick = () => {
-          aiHistory = [{ role: 'bot', text: '已清空对话。你可以继续让我润色、续写、加演出或检查问题。' }];
-          chat.innerHTML = renderAIMessages();
-        };
-        const mcpBtn = box.querySelector('[data-ai-mcp]');
-        if (mcpBtn) mcpBtn.onclick = () => { close(); openMCP(); };
-        const setup = box.querySelector('[data-ai-setup]');
-        if (setup) setup.onclick = () => { close(); openSettings('ai'); };
-      },
-    });
-  }
-  function renderAIMessages() {
-    return aiHistory.map((m, i) => m.role === 'user'
-      ? `<div class="msg user"><div class="avatar">你</div><div><div class="bubble">${esc(m.text)}</div></div></div>`
-      : `<div class="msg bot"><div class="avatar">AI</div><div><div class="bubble">${esc(m.text)}</div>
-          ${m.patch ? `<div class="patch-card"><div class="pc-head"><svg><use href="#i-code"/></svg>${m.patch.editCount ? `${m.patch.editCount} 处改动` : `将写入 ${m.patch.rgl.split('\n').length} 行剧本`}</div>
-            <pre>${esc(m.patch.diff || MW.CommandZh.showScript(m.patch.rgl.split('\n').slice(0, 8).join('\n')))}${!m.patch.diff && m.patch.rgl.split('\n').length > 8 ? '\n…' : ''}</pre>
-            <div class="pc-actions"><button class="btn small ghost" data-apply="${i}">应用</button></div></div>` : ''}
-          ${m.actions && m.actions.length ? `<div class="meta">${m.actions.map((a) => esc(a)).join(' · ')}</div>` : ''}</div></div>`).join('');
-  }
-
-  /* ---------------- MCP ---------------- */
-  function openMCP() {
-    open({
-      title: 'MCP 工具台', eyebrow: 'Model Context Protocol', size: 'xwide', noPad: true,
-      body: `<div class="mcp-wrap">
-        <div class="mcp-top"><div class="mcp-url"><span class="proto">MCP</span><code>${location.origin || 'http://127.0.0.1:8787'}/api/mcp</code><button class="icon-btn" id="mcpCopy" title="复制配置"><svg><use href="#i-copy"/></svg></button></div>
-          <button class="btn small ghost" id="mcpInit">initialize</button><button class="btn small ghost" id="mcpList">tools/list</button></div>
-        <div class="mcp-body">
-          <div class="mcp-tools" id="mcpTools"><div class="empty">正在读取工具…</div></div>
-          <div class="mcp-console">
-            <div class="mcp-req"><textarea class="textarea mono" id="mcpReq" spellcheck="false">{
-  "jsonrpc": "2.0",
-  "id": 1,
-  "method": "tools/list"
-}</textarea>
-              <div class="row gap-6" style="margin-top:6px"><button class="btn small primary" id="mcpRun">发送请求</button><span class="tiny">操作编译快照，不改桌面稿件。保存副本、生成配音会写入文件。</span></div></div>
-            <pre class="mcp-res" id="mcpRes">// 响应会显示在这里</pre>
-          </div>
-        </div>
-        <div class="mcp-config"><span>stdio 桥</span><code>moworkshop mcp --url ${location.origin || 'http://127.0.0.1:8787'}</code></div>
-      </div>`,
-      mount(box) {
-        const toolsEl = box.querySelector('#mcpTools'), resEl = box.querySelector('#mcpRes'), reqEl = box.querySelector('#mcpReq');
-        const run = async (payload) => {
-          resEl.textContent = '请求中…';
-          try {
-            const r = await MW.api.mcp(payload,60000);
-            resEl.textContent = JSON.stringify(r, null, 2);
-            return r;
-          } catch (e) { resEl.textContent = '错误：' + e.message; }
-        };
-        const loadTools = async () => {
-          const r = await run({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
-          const tools = (r && r.result && r.result.tools) || [];
-          mcpState.tools = tools;
-          toolsEl.innerHTML = tools.map((t, i) => `<div class="mcp-tool ${i === 0 ? 'active' : ''}" data-tool="${esc(t.name)}">
-            <div class="tn"><span class="dot"></span>${esc(t.name)}</div><div class="td">${esc(t.description || '')}</div></div>`).join('') || '<div class="empty">没有工具</div>';
-          toolsEl.querySelectorAll('[data-tool]').forEach((el) => el.onclick = () => {
-            toolsEl.querySelectorAll('.mcp-tool').forEach((x) => x.classList.toggle('active', x === el));
-            const t = tools.find((x) => x.name === el.dataset.tool);
-            const props = (t && t.inputSchema && t.inputSchema.properties) || {};
-            const reqKeys = Array.isArray(t?.inputSchema?.required) ? t.inputSchema.required : [];
-            const args = {};
-            for (const k of reqKeys) { const p = props[k] || {}; args[k] = p.examples?.[0] ?? p.enum?.[0] ?? (p.type === 'integer' ? p.minimum ?? 1 : p.type === 'object' ? (k === 'doc' ? { rgl: '' } : {}) : ''); }
-            resEl.textContent = JSON.stringify(t, null, 2);
-            reqEl.value = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: t.name, arguments: args } }, null, 2);
-          });
-        };
-        loadTools();
-        box.querySelector('#mcpInit').onclick = () => { reqEl.value = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, null, 2); run(JSON.parse(reqEl.value)); };
-        box.querySelector('#mcpList').onclick = () => { reqEl.value = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, null, 2); loadTools(); };
-        box.querySelector('#mcpRun').onclick = () => {
-          try { run(JSON.parse(reqEl.value)); } catch (e) { resEl.textContent = 'JSON 不合法：' + e.message; }
-        };
-        box.querySelector('#mcpCopy').onclick = () => {
-          const cfg = JSON.stringify({ mcpServers: { moworkshop: { command: 'moworkshop', args: ['mcp', '--url', location.origin || 'http://127.0.0.1:8787'] } } }, null, 2);
-          copyText(cfg).then(() => MW.toast('MCP 配置已复制')).catch(() => MW.toast('复制失败，请手动复制', 'warn'));
-        };
-      },
-    });
-  }
-
-  /* ---------------- 工程管理 ---------------- */
-  /** 官方“新建空白项目”（GUI_NewProject）：名称/画布/帧率/图层，建空工程并立即保存 */
-  function openNewProject(purpose) {
-    if(!purpose)return MW.Atelier.start();
-    const zorder = ['BG2', 'BG1', 'Am3', 'Am2', 'Am1', 'AmS', 'Bb', 'BbS'];
-    open({
-      title: '新建空白工程', eyebrow: 'New Project', size: '',
-      sub: '名称、画布、帧率、图层；不复制示例内容。',
-      body: `<div class="form-grid">
-        <div class="field"><label>工程名</label><input class="input" id="npName" value="未命名工程"></div>
-        <div class="field"><label>作者</label><input class="input" id="npAuthor" value=""></div>
-        <div class="field" style="grid-column:1/-1"><label>封面路径（可选）</label><input class="input" id="npCover" placeholder="填写本机图片路径，留空则不设封面"></div>
-        <div class="field"><label>画布宽</label><input class="input" id="npW" type="number" value="1920"></div>
-        <div class="field"><label>画布高</label><input class="input" id="npH" type="number" value="1080"></div>
-        <div class="field"><label>帧率</label><input class="input" id="npFps" type="number" value="30"></div>
-        <div class="field"><label>图层顺序</label><input class="input mono" id="npZ" value="${zorder.join(',')}"></div>
-      </div>
-      <div class="form-note">画布宽高必须是正偶数，帧率 1–120；图层支持 Am1–Am10（同屏角色）、AmS1–AmS8（常驻立绘）、BbS1–BbS8（常驻气泡）；不会覆盖已有的同名工程。</div>`,
-      footer: `<button class="btn small ghost" data-close="1">取消</button>
-        <div class="right"><button class="btn primary" id="npOk">创建并打开</button></div>`,
-      mount(box) {
-        box.querySelector('#npOk').onclick = async () => {
-          const name = box.querySelector('#npName').value.trim() || '未命名工程';
-          const w = Math.round(Number(box.querySelector('#npW').value));
-          const h = Math.round(Number(box.querySelector('#npH').value));
-          const fps = Math.round(Number(box.querySelector('#npFps').value));
-          if (!(w > 0 && w % 2 === 0 && h > 0 && h % 2 === 0)) return MW.toast('画布宽高必须是正偶数', 'warn');
-          if (!(fps >= 1 && fps <= 120)) return MW.toast('帧率范围 1-120', 'warn');
-          if (!await confirmDiscard()) return;
-          const doc = {
-            meta: { name, author: box.querySelector('#npAuthor').value.trim(), cover: box.querySelector('#npCover').value.trim(), describe: '新建空白工程', licence: '', look: 'ink' },
-            config: { width: w, height: h, frameRate: fps, zorder: box.querySelector('#npZ').value.split(',').map((s) => s.trim()).filter(Boolean) },
-            media: '',
-            chars: 'Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate',
-            portraits: {},
-            rgl: '# ' + name,
-            overrides: { lines: {} },
-          };
-          try {
-            const known=await MW.api.projects(), key=name.replace(/[^\p{L}\p{N}_·.\-]/gu,'-').replace(/^-+|-+$/g,'').slice(0,64).toLowerCase();
-            if(!key||/^\.+$/.test(key))return MW.toast('请换一个工程名','warn');
-            if(known.projects.some(p=>p.name.toLowerCase()===key))return MW.toast('已有同名工程，请换个名字，避免覆盖原稿','warn');
-          }catch(e){return MW.toast('核对本地工程失败：'+e.message,'err');}
-          if(purpose==='avg'){doc.rgl='#s 开场\n[KP]:第一句话';doc.chars+='\nKP\tdefault\tNA\tNA\tNA\t220\t0';}
-          if(!await MW.replaceProject(()=>({doc}),{dirty:true,focus:purpose}))return;
-          close();
-          try { await MW.saveProject(true); } catch (e) {MW.toast('已打开，但尚未存盘：'+e.message,'warn');}
-          await MW.Atelier.focusPurpose(purpose);
-          MW.toast('已创建「' + name + '」');
-        };
-      },
-    });
-  }
 
   async function openProject() {
     if(MW.Atelier.practicing)return MW.Atelier.finish();
@@ -2412,87 +1215,6 @@
   MW.showContext = showContext;
 
   /* 原生级右键菜单：全应用禁用浏览器右键；已自定义菜单会先 preventDefault，不受影响 */
-  const TEXT_INPUT_TYPES = new Set(['text', 'search', 'url', 'tel', 'email', 'password', 'number', 'date', 'datetime-local', 'month', 'week', 'time']);
-  function fieldTarget(t) {
-    if (!t || !t.closest) return null;
-    const ta = t.closest('textarea');
-    if (ta && !ta.disabled) return ta;
-    const inp = t.closest('input');
-    if (inp && !inp.disabled) {
-      const type = String(inp.getAttribute('type') || 'text').toLowerCase();
-      if (TEXT_INPUT_TYPES.has(type)) return inp;
-    }
-    const ce = t.closest('[contenteditable="true"]');
-    return ce || null;
-  }
-  function fieldSelected(el) {
-    if (el.isContentEditable) return String(window.getSelection ? window.getSelection() : '');
-    const v = String(el.value || '');
-    if (el.selectionStart == null || el.selectionEnd == null) return v; // number/date 等不支持选区：整值处理
-    return v.slice(el.selectionStart, el.selectionEnd);
-  }
-  async function copyToClipboard(text, el) {
-    if (!text) return false;
-    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; } } catch (e) { /* 回退 execCommand */ }
-    try {
-      if (el && !el.isContentEditable && el.setSelectionRange) {
-        const a = el.selectionStart, b = el.selectionEnd;
-        try {
-          el.focus();
-          el.setSelectionRange(0, String(el.value || '').length);
-          const ok = document.execCommand('copy');
-          if (a != null && b != null) el.setSelectionRange(a, b);
-          return ok;
-        } catch (rangeErr) { /* number/date 等不支持 setSelectionRange */ }
-      }
-      return document.execCommand('copy');
-    } catch (e) { return false; }
-  }
-  async function cutFieldText(el) {
-    const sel = fieldSelected(el);
-    if (!sel) return;
-    const ok = await copyToClipboard(sel, el);
-    if (!ok) return MW.toast && MW.toast('复制失败，无法剪切', 'warn');
-    if (el.isContentEditable) { try { document.execCommand('delete'); } catch (e) {} el.dispatchEvent(new Event('input', { bubbles: true })); return; }
-    if (el.selectionStart == null || el.selectionEnd == null) {
-      el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); return;
-    }
-    const s = el.selectionStart;
-    const e = el.selectionEnd;
-    el.setRangeText('', s, e, 'start');
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-  }
-  async function pasteFieldText(el) {
-    let text = '';
-    try { if (navigator.clipboard && navigator.clipboard.readText) text = await navigator.clipboard.readText(); } catch (e) { /* 回退 */ }
-    if (!text) {
-      el.focus();
-      try { if (document.execCommand('paste')) { el.dispatchEvent(new Event('input', { bubbles: true })); return; } } catch (e) {}
-      if (MW.toast) MW.toast('无法读取剪贴板，请直接在输入框按 Ctrl+V', 'warn');
-      return;
-    }
-    if (el.isContentEditable) {
-      el.focus();
-      const sel = window.getSelection && window.getSelection();
-      if (sel && sel.rangeCount) {
-        const r = sel.getRangeAt(0); r.deleteContents();
-        const node = document.createTextNode(text); r.insertNode(node); r.setStartAfter(node); r.collapse(true); sel.removeAllRanges(); sel.addRange(r);
-      }
-      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
-      return;
-    }
-    if (el.selectionStart == null || el.selectionEnd == null) {
-      el.value = String(el.value || '') + text;
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.focus();
-      return;
-    }
-    const s = el.selectionStart;
-    const e = el.selectionEnd;
-    el.setRangeText(text, s, e, 'end');
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    el.focus();
-  }
   function installNativeContextMenu() {
     if (window.__mwNativeCtx) return;
     window.__mwNativeCtx = true;
@@ -2649,192 +1371,36 @@
     });
   }
 
-  function openTour() {
-    const steps = [
-      { sel: '#projectChip', t: '欢迎来到摸工坊', b: '这里是跑团 Replay 工作台：剧本、舞台、时间轴在同一个窗口，改一句立刻看到画面。', pos: 'bottom' },
-      { sel: '#modeSwitch', t: '四档模式', b: '普通模式写台词、看舞台；专业模式开放全轨道和细参数；AVG 模式按章节 / 片段 / 卡片 编排；演出台挑演出效果、调参数、存成自己的预设。按 1/2/3/4 切换。', pos: 'bottom' },
-      { sel: '#libTabs', t: '素材与风格', b: '角色、背景、BGM 都来自工程本身；风格包只改变气质，不改剧本。', pos: 'right' },
-      { sel: '#scriptList', t: '台词卡', b: '双击任意一句修改文字，点行选中后舞台/时间轴/检查器同步。问题行会直接标出来，并给一键修复。', pos: 'top' },
-      { sel: '#inspTabs', t: '检查器', b: '内容、演出、声音、更多。所有调整写在覆盖层里，原文保持干净，随时可重置。', pos: 'left' },
-      { sel: '#aiBtn', t: 'AI 与 MCP', b: '用一句话改戏；也能把同一套能力交给外部 AI（MCP 工具台可直接试跑）。', pos: 'bottom' },
-      { sel: '#exportBtn', t: '该出片了', b: '导出整集 MP4、选段或单帧，也可只带走剧本、字幕或工程。', pos: 'bottom' },
-    ];
-    let i = 0;
-    const root = $('#tourRoot');
-    const draw = () => {
-      const s = steps[i];
-      const el = document.querySelector(s.sel);
-      if (!el?.getClientRects().length) { i++; if (i < steps.length) draw(); else cleanup(); return; }
-      const r = el.getBoundingClientRect();
-      const pad = 6;
-      root.innerHTML = `<div class="tour-scrim"><div class="tour-hole" style="left:${r.left - pad}px;top:${r.top - pad}px;width:${r.width + pad * 2}px;height:${r.height + pad * 2}px"></div>
-        <div class="tour-tip" style="left:${Math.max(16, Math.min(window.innerWidth - 296, r.left + r.width / 2 - 140))}px;top:${s.pos === 'bottom' ? Math.min(window.innerHeight - 200, r.bottom + 14) : Math.max(16, r.top - 190)}px">
-          <div class="step">${i + 1} / ${steps.length}</div><div class="tt">${s.t}</div><div class="tb">${s.b}</div>
-          <div class="tf"><div class="dots">${steps.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
-            <button class="btn small ghost" data-tour="skip">跳过</button>
-            <button class="btn small primary" data-tour="next">${i === steps.length - 1 ? '开始' : '下一步'}</button></div></div></div>`;
-      root.querySelector('[data-tour="skip"]').onclick = cleanup;
-      root.querySelector('[data-tour="next"]').onclick = () => { i++; if (i < steps.length) draw(); else cleanup(); };
-    };
-    const cleanup = () => { root.innerHTML = ''; MW.pref('tourDone', '1'); };
-    draw();
-  }
 
-  function openAbout() {
-    open({
-      title: '关于摸工坊', eyebrow: 'About', size: 'narrow',
-      body: `<div class="welcome-hero"><div class="mark"><svg><use href="#i-logo"/></svg></div><h2>摸工坊</h2>
-        <p>跑团 Replay 工作台 · ${esc(MW.PRODUCT_VERSION)}<br>Rust 内核 + 独立前端 · 兼容回声工坊</p></div>
-        <div class="form-note" style="text-align:center;margin-top:12px">剧本是唯一事实来源；界面只做覆盖层。<br>仅确认写回 .rgpj 时更新原文件，并先备份。</div>`,
-    });
-  }
 
-  /* ---------------- 创意工坊：预设模板包 ---------------- */
-  async function openWorkshop() {
-    let data;
-    try { data = await MW.api.workshopList(); }
-    catch (e) { return MW.toast('打不开创意工坊：' + e.message, 'warn'); }
-    const list = data.templates || [];
-    const card = (t) => {
-      const m = t.meta || {}, id = t.id || '';
-      const cover = m.cover ? `<img src="${esc(m.cover)}" alt="" onerror="this.style.display='none'">` : `<div class="ws-cover-ph"><svg><use href="#i-wand"/></svg></div>`;
-      return `<div class="ws-card" data-id="${esc(id)}">
-        <div class="ws-cover">${cover}</div>
-        <div class="ws-body"><div class="ws-name">${esc(m.name || '未命名')}${t.builtin ? '<span class="ws-tag">内建</span>' : ''}</div>
-        <div class="ws-desc">${esc(m.describe || '没有描述')}</div>
-        <div class="ws-meta">${esc(m.author || '佚名')}${m.licence ? ' · ' + esc(m.licence) : ''}</div>
-        <div class="ws-actions"><button class="btn small primary" data-ws="apply" data-id="${esc(id)}">套用</button>
-        ${t.builtin ? '' : `<button class="btn small ghost" data-ws="del" data-id="${esc(id)}">删除</button>`}</div></div>
-      </div>`;
-    };
-    open({
-      title: '创意工坊', eyebrow: 'Workshop', size: 'wide',
-      sub: '预设模板包：一键套用现成的剧本骨架，或把当前工程发布成模板。仿回声工坊的工坊模板机制。',
-      body: `<div class="ws-bar"><div class="ws-bar-title">现成模板 <span class="pf-count">${list.length}</span></div>
-          <button class="btn small" id="wsPublish">发布当前工程为模板</button></div>
-        <div class="ws-grid">${list.map(card).join('') || '<div class="pf-empty">还没有模板</div>'}</div>
-        <div class="ws-publish" id="wsPublishPane" hidden>
-          <div class="form-grid">
-            <div class="field"><label>模板名</label><input class="input" id="wsName" placeholder="给模板起个名字"></div>
-            <div class="field"><label>作者</label><input class="input" id="wsAuthor" placeholder="你的名字"></div>
-            <div class="field"><label>描述</label><input class="input" id="wsDesc" placeholder="这个模板是做什么的"></div>
-          </div>
-          <div class="modal-foot dlg-foot-flush"><button class="btn ghost" id="wsCancel">取消</button><button class="btn primary" id="wsDoPublish">发布</button></div>
-        </div>`,
-      mount(box) {
-        const pubPane = box.querySelector('#wsPublishPane');
-        box.querySelector('#wsPublish').onclick = () => { pubPane.hidden = false; box.querySelector('#wsName').focus(); };
-        box.querySelector('#wsCancel').onclick = () => { pubPane.hidden = true; };
-        box.querySelector('#wsDoPublish').onclick = async () => {
-          const name = box.querySelector('#wsName').value.trim();
-          if (!name) return MW.toast('请填模板名', 'warn');
-          const meta = { name, author: box.querySelector('#wsAuthor').value.trim(), describe: box.querySelector('#wsDesc').value.trim(), cover: '', licence: '自由使用' };
-          try {
-            const r = await MW.api.workshopPublish(name, MW.S.doc, meta);
-            MW.toast(`已发布模板「${r.name}」`, 'ok');
-            close(); openWorkshop();
-          } catch (e) { MW.toast('发布失败：' + e.message, 'warn'); }
-        };
-        box.querySelectorAll('[data-ws]').forEach((b) => b.onclick = async (e) => {
-          e.stopPropagation();
-          const id = b.dataset.id;
-          if (!await MW.native.confirm(`确定${b.dataset.ws === 'apply' ? '套用这个模板（会替换当前剧本/媒体/角色表）' : '删除这个模板'}？`, '工作区模板')) return;
-          try {
-            if (b.dataset.ws === 'del') {
-              await MW.api.workshopDelete(id);
-              MW.toast('模板已删除', 'ok'); close(); openWorkshop();
-            } else {
-              if(!await confirmDiscard()||!await MW.replaceProject(()=>MW.api.workshopApply(id),{dirty:true}))return;
-              close();
-              MW.toast('已套用模板', 'ok');
-            }
-          } catch (er) { MW.toast('操作失败：' + er.message, 'warn'); }
-        });
-      },
-    });
-  }
-
-  /* ---------------- 超级键（Ultra Key）弹窗：视频抠像 + 循环播放 ---------------- */
-  function openSuperKey(line) {
-    const n = Number(line);
-    const cue = ((MW.S.tl && MW.S.tl.cues) || []).find(c => c.kind === 'video' && c.line === n);
-    if (!cue) return MW.toast('请先选中一个视频片段', 'warn');
-    if (MW.TrackState && MW.TrackState.isLocked(cue.track)) return MW.toast('轨道已锁定，解锁后再设置超级键', 'warn');
-    const p = cue.params || {}, key = p.key || 'none';
-    const src = String(p.src || '').split(/[\\/]/).pop();
-    open({
-      title: '超级键 · 视频抠像与循环', eyebrow: 'Ultra Key', size: 'narrow',
-      sub: esc(src || '选中视频'),
-      body: `<div class="form-grid">
-        <div class="field"><label>抠像方式</label><select class="select" id="skKey">
-          ${[['none','不抠像'],['green','绿幕（纯绿背景）'],['blue','蓝幕（纯蓝背景）'],['custom','自定义颜色']].map(([v,t])=>`<option value="${v}" ${key===v?'selected':''}>${t}</option>`).join('')}
-        </select></div>
-        <div class="field"><label>抠像颜色</label><input class="input" type="color" id="skColor" value="${esc(/^#[0-9a-f]{6}$/i.test(p.keycolor||'')?p.keycolor:'#00b140')}"></div>
-      </div>
-      <div class="form-grid">
-        <div class="field"><label>容差：<span id="skTolVal">${Number(p.tolerance??35)}</span></label><input type="range" id="skTol" min="0" max="100" step="1" value="${Number(p.tolerance??35)}"></div>
-        <div class="field"><label>柔边：<span id="skSoftVal">${Number(p.softness??12)}</span></label><input type="range" id="skSoft" min="0" max="100" step="1" value="${Number(p.softness??12)}"></div>
-        <div class="field"><label>溢色抑制：<span id="skSpillVal">${Number(p.spill??40)}</span></label><input type="range" id="skSpill" min="0" max="100" step="1" value="${Number(p.spill??40)}"></div>
-        <div class="field"><label>边缘收缩：<span id="skEdgeVal">${Number(p.edge??0)}</span></label><input type="range" id="skEdge" min="-100" max="100" step="1" value="${Number(p.edge??0)}"><div class="form-note">正值收边去绿边，负值扩边保留发丝</div></div>
-        <div class="field"><label>边缘羽化：<span id="skFeatherVal">${Number(p.feather??0)}</span></label><input type="range" id="skFeather" min="0" max="100" step="1" value="${Number(p.feather??0)}"></div>
-      </div>
-      <div class="form-grid" style="margin-top:4px">
-        <div class="field"><label for="skLoopMode">循环方式</label><select class="select" id="skLoopMode">
-          ${[['0','不循环（播一遍）'],['1','从头循环'],['2','倒退循环（播完倒放再正放）']].map(([v,t])=>`<option value="${v}" ${(p.loop==='2'?'2':p.loop==='1'?'1':'0')===v?'selected':''}>${t}</option>`).join('')}
-        </select></div>
-        <div class="field"><label>静音</label><div class="toggle-row"><div class="t">始终静音</div><div class="toggle ${p.mute==='1'?'on':''}" id="skMute" role="switch" aria-checked="${p.mute==='1'}"></div></div></div>
-      </div>
-      <div class="toggle-row" style="margin-top:4px"><div><div class="t">循环播放</div><div class="d">片段时长没走完时，视频自动从头或倒退继续播放；选循环后可在时间轴上无限拉长</div></div><div class="toggle ${p.loop==='1'||p.loop==='2'?'on':''}" id="skLoop" role="switch" aria-checked="${p.loop==='1'||p.loop==='2'}"></div></div>
-      <p class="form-note">超级键按色度抠像，只影响绘制结果，不改原视频文件；容差越大抠除色相范围越宽，柔边控制边缘过渡，溢色抑制中和边缘残绿。普通模式视频页还可直接在画面上取色。</p>`,
-      footer: '<button class="btn ghost" data-close="1">取消</button><div class="right"><button class="btn primary" id="skApply">应用超级键</button></div>',
-      mount(box) {
-        let loop = p.loop === '1' || p.loop === '2';
-        let loopMode = p.loop === '2' ? '2' : p.loop === '1' ? '1' : '0';
-        let mute = p.mute === '1';
-        const $ = s => box.querySelector(s);
-        const syncLoopUi = () => {
-          const on = loopMode !== '0';
-          $('#skLoop').classList.toggle('on', on);
-          $('#skLoop').setAttribute('aria-checked', String(on));
-          $('#skLoopMode').value = loopMode;
-          $('#skLoopMode').disabled = !on;
-        };
-        syncLoopUi();
-        $('#skLoopMode').onchange = () => { loopMode = $('#skLoopMode').value; loop = loopMode !== '0'; syncLoopUi(); };
-        $('#skMute').onclick = () => { mute = !mute; $('#skMute').classList.toggle('on', mute); $('#skMute').setAttribute('aria-checked', String(mute)); };
-        const syncColor = () => { $('#skColor').disabled = $('#skKey').value !== 'custom'; };
-        syncColor();
-        $('#skKey').onchange = syncColor;
-        for (const [id, out] of [['skTol','skTolVal'],['skSoft','skSoftVal'],['skSpill','skSpillVal'],['skEdge','skEdgeVal'],['skFeather','skFeatherVal']]) {
-          $(`#${id}`).oninput = () => { $(`#${out}`).textContent = $(`#${id}`).value; };
-        }
-        $('#skLoop').onclick = () => {
-          loop = !loop;
-          if (loop) loopMode = loopMode === '0' ? '1' : loopMode; else loopMode = '0';
-          syncLoopUi();
-        };
-        $('#skApply').onclick = async () => {
-          if (!MW.setVideoParams) return MW.toast('检查器尚未就绪', 'warn');
-          const patch = {
-            key: $('#skKey').value,
-            keycolor: $('#skColor').value,
-            tolerance: String(Math.round(+$('#skTol').value)),
-            softness: String(Math.round(+$('#skSoft').value)),
-            spill: String(Math.round(+$('#skSpill').value)),
-            edge: String(Math.round(+$('#skEdge').value)),
-            feather: String(Math.round(+$('#skFeather').value)),
-            loop: loop ? (loopMode === '2' ? '2' : '1') : '0',
-            mute: mute ? '1' : '0',
-          };
-          if (mute) patch.volume = '0';
-          close();
-          MW.setVideoParams(n, patch);
-          const loopLabel = patch.loop === '2' ? '倒退循环' : patch.loop === '1' ? '从头循环' : '';
-          MW.toast(patch.key === 'none' ? '已关闭超级键' + (loopLabel ? ' · ' + loopLabel : '') : '超级键已应用 · ' + ({green:'绿幕',blue:'蓝幕',custom:'自定义'}[patch.key] || patch.key), 'ok');
-        };
-      },
-    });
-  }
+  /* ---------------- 功能模块装配（features/dialogs/*.js 需在 dialogs.js 之前加载） ---------------- */
+  const dialogFeatures = (MW.Features && MW.Features.Dialogs) || {};
+  const exportIO = dialogFeatures.createExportIO({ MW, state, exportDone });
+  const fieldClip = dialogFeatures.createFieldClipboard({ MW });
+  const settings = dialogFeatures.createSettings({ MW, openConsole });
+  const aiMcp = dialogFeatures.createAIMcp({ MW, open, close, applyRgl, openSettings, copyText });
+  const documents = dialogFeatures.createDocuments({ MW, open, close });
+  const projectExtra = dialogFeatures.createProjectExtra({ MW, open, close, confirmDiscard, openRgpj });
+  const historyProblems = dialogFeatures.createHistoryProblems({ MW, open, close, openConsole });
+  const importDialog = dialogFeatures.createImport({ MW, open, close, openRgpj });
+  const { saveExportFiles, exportStampNow, download, recordWebm } = exportIO;
+  const { fieldTarget, fieldSelected, copyToClipboard, cutFieldText, pasteFieldText } = fieldClip;
+  const openEpisodes = projectExtra.openEpisodes;
+  const openNewProject = projectExtra.openNewProject;
+  const openTour = projectExtra.openTour;
+  const openAbout = projectExtra.openAbout;
+  const openWorkshop = projectExtra.openWorkshop;
+  const openSuperKey = projectExtra.openSuperKey;
+  const openProblems = historyProblems.openProblems;
+  const openHistory = historyProblems.openHistory;
+  const openImport = importDialog.openImport;
+  const openPortrait = documents.openPortrait;
+  const openMedia = documents.openMedia;
+  const openChars = documents.openChars;
+  const openFxPalette = documents.openFxPalette;
+  const openAI = aiMcp.openAI;
+  const openMCP = aiMcp.openMCP;
+  settings.applyReading();
 
   MW.Dialogs = {
     init, open, close, openNewProject, openRgpj, openEpisodes, openImport, openExport, openProblems, openHistory,

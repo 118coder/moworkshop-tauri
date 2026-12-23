@@ -339,7 +339,8 @@ with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
         xs,ys=zip(*ink);return min(xs),min(ys),max(xs),max(ys)
     png_box=title_box(render(doc=title,generate=True,format='png',start=4,width=960)['path'])
     mp4_box=title_box(render(doc=title,generate=True,start=4,end=7,width=960,audio=False)['path'])
-    assert abs(sum(png_box[::2])/2-480)<5 and abs(sum(png_box[1::2])/2-44)<6,png_box
+    # Arial hhea 上伸部 0.905em（SDL_ttf/FreeType 基线，不随 line_distance 变化）：64px 基线=40+ceil(57.9→58)，半宽后墨迹中心约 37。
+    assert abs(sum(png_box[::2])/2-480)<5 and abs(sum(png_box[1::2])/2-37)<6,png_box
     assert max(abs(a-b) for a,b in zip(png_box,mp4_box))<=3,(png_box,mp4_box)
     print('PASS 工程字体 PNG 与 MP4 解码边界',png_box,mp4_box,flush=True)
     before=set(tmp.iterdir())

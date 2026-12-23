@@ -132,7 +132,8 @@ def run(page,url):
    assert(r.textRotate===90&&Math.abs(rm.x-297)<.01&&Math.abs(rm.w-21)<.01&&Math.abs(rm.y+rm.h-886)<.01,{rm,angle:r.textRotate});
    const dest=document.createElement('canvas');dest.width=1920;dest.height=1080;MW.Stage.proof(dest,MW.S.doc,tl,rot.start);
    const rotated=bounds(dest,260,800,100,130,0,0,1);
-   assert(Math.abs((rotated[0]+rotated[2])/2-307.5)<6&&Math.abs(rotated[3]-886)<8,rotated);
+   // 回声行表面基线上伸部=SourceHan hhea ascent(1.16em→33px)；旋转后墨迹相对行框下移/左移 33px 基线。
+   assert(Math.abs((rotated[0]+rotated[2])/2-296.5)<4&&Math.abs(rotated[3]-884)<5,rotated);
    const plan=MW.Rules.call('bubbleGeometry',{name:'旋转标尺',media:MW.S.doc.media,config:MW.S.doc.config});
    for(const key of ['x','y','textX','textY','textRotate','fontSize','lineLimit','lineDistance','lineNumEst','align','verticalAlign'])
      assert(plan[key]===r[key],[key,plan[key],r[key]]);

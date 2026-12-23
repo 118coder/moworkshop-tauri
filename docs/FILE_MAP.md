@@ -4,7 +4,7 @@
 >
 > **口径与排除**：覆盖仓库中的应用源码、配置、测试、工具脚本与文档；排除以下非源码/生成/私有内容：`bin/`、`.build-tmp/`、`.git/`、`.ui-*-profile/`、`target/`、`node_modules/`、`交接文档/`、`内部测试/`、`references/`、`UI参考用-禁止删除/`、`回声工坊源码参考/`、`对话演出插件参考/`、`皮肤归档/`、`examples/`、`frontend/assets/`（图片/音频/字体/`moworkshop-rules.wasm` 产物；WASM 由 `tools/build_rules.py` 生成）、`tools/parity/cases/`、`tools/parity/golden/`、`tools/parity/echo_snapshot/`（参考快照与基准数据）、`src-tauri/icons/`（图标二进制）、`tools/__pycache__/`。`frontend/skins/echo/fonts/SourceHanSansCN-Regular.otf` 为二进制字体，仅在皮肤章节说明。
 >
-> **统计（最终）**：扫描范围内共 **365** 个源码/配置/测试/脚本/文档/维护技能文件（含本文件与 `skills/` 维护技能包；不含 1 个皮肤字体二进制 `frontend/skins/echo/fonts/SourceHanSansCN-Regular.otf`）；分组计数见文末「统计」。两路重构已全部完成并集成，最终模块位置与文件清单见下节。
+> **统计（2026-12-24 第四十三轮复核）**：扫描范围内共 **454** 个源码/配置/测试/脚本/文档/维护技能文件（含本文件与 `skills/` 维护技能包；不含 1 个皮肤字体二进制 `frontend/skins/echo/fonts/SourceHanSansCN-Regular.otf`、`frontend/assets/` 产物、`shots/`、`qa-report/` 等生成物）；分组计数见文末「统计」。第 43 轮新增文件与各轮增量见文末「2026-12-24 补充与复核」。
 >
 > 列说明：**层/类别** = 入口/控制器（entry/controller）、功能（feature）、领域（domain）、基础设施（infra）、共享（shared）、测试（test）、配置/构建（config）、脚本（script）、文档（docs）、数据（data）；**关键依赖** 只列主要模块/对象；**备注** 记已知耦合、限制或 TODO。
 
@@ -20,10 +20,10 @@
 | `crates/server/src/infra/` | 服务端基础设施适配（HTTP 路由组拆分等） | `mod.rs`、`http/mod.rs`、`http/get.rs`、`http/routes_core.rs`、`http/routes_workshop.rs`、`http/routes_perf.rs` | **已落地 6 个文件**；`lib.rs` 由约 2.75k 行降到约 1.6k 行，只保留启动/分发与共享工具，`route_get`/`route_post` 委托路由组 `owns`/`handle`；`routes_*` 依赖 `super::super::super::*` 的 `pub(crate)` 辅助 |
 | `frontend/js/shared/` | 最小共享层：无框架纯工具/协议 | `utils.js`（`MW.Shared`） | **已落地 1 个文件**；必须最先加载（`index.html`/`movie.html` 首脚本）；测于 `tests/frontend/test_frontend_domain.mjs` |
 | `frontend/js/infra/` | 浏览器基础设施适配（HTTP/WASM/存储/原生桥接） | `http.js`（`MW.Infra.createHttp`） | **已落地 1 个文件**；`core.js` 的 `MW.api` 复用；写保护 guard 由控制器注入 |
-| `frontend/js/domain/` | 前端纯领域规则/编解码/数学（不依赖 DOM/状态） | `media-codec.js`、`stage-math.js`、`canvas-fit.js` | **已落地 3 个文件**；对应 `MW.MediaCodec`、`MW.StageDomain`、`MW.CanvasFit`；均有 `tests/frontend/test_frontend_domain.mjs` 用例 |
+| `frontend/js/domain/` | 前端纯领域规则/编解码/数学（不依赖 DOM/状态） | `media-codec.js`、`stage-math.js`、`canvas-fit.js`、`font-metrics.js`、`echo-text.js`（另有 `commands.js`、`command-docs.js`、`command-languages.js`、`echo-labels.js`、`show-syntax.js`、`sound-magic.js`、`system-panels.js`） | **已落地**；`font-metrics.js`=`MW.FontMetrics`、`echo-text.js`=`MW.EchoText`，均于 `index.html`/`movie.html` 中先于 `core.js` 加载；均有 `tests/frontend/test_frontend_domain.mjs` 用例 |
 | `frontend/js/features/echo-normal/` | 普通模式功能模块（控制器 `echo-normal.js` 保留入口） | `ipw-geometry.js`、`media-ops.js`、`char-ops.js` | **已落地 3 个文件**；工厂函数注入 `MW/S/回调`，由 `echo-normal.js` 调用；`index.html` 已按依赖顺序在 `echo-normal.js` 前加载 |
 | `frontend/js/features/stage/` | 舞台功能模块（控制器 `stage.js` 保留入口） | `background-painters.js`、`bubble-geometry.js`、`gif-frames.js` | **已落地 3 个文件**；工厂函数注入 `W/H/seeded`/`assetURL/onReady`，由 `stage.js` 调用；`index.html`/`movie.html` 已按依赖顺序加载 |
-| `tests/frontend/` | 前端纯领域测试（新增） | `test_frontend_domain.mjs` | **已落地 1 个文件**（6 个纯领域用例）；被 `tools/check.py` 与 `.github/workflows/codex-windows.yml`（语义契约/图层顺序前）运行；已加入 `tools/cloud_branch.py` 云构建上传清单 |
+| `tests/frontend/` | 前端纯领域测试（新增） | `test_frontend_domain.mjs` | **已落地 1 个文件**（19 个纯领域用例，含 font-metrics / echo-text）；被 `tools/check.py` 与 `.github/workflows/codex-windows.yml`（语义契约/图层顺序前）运行；已加入 `tools/cloud_branch.py` 云构建上传清单 |
 
 > 说明：上表文件同时会出现在后面的完整分组表中（便于按目录查找）；若后续新增/改名文件，请同步「最终文件」列与对应分组行。需求中提到的 `frontend/js/features/...` 与 `crates/kernel/src/{domain,features/timeline}/` 是目标位置，**不是**额外的新技术栈；所有模块仍是原生 JS + Rust。旧入口路径（`timeline.rs`、`model.rs`、`server/lib.rs`、`echo-normal.js`、`stage.js`、`core.js` 等）全部保留。
 
@@ -339,14 +339,14 @@
 
 | 文件 | 层/类别 | 职责 | 关键依赖 | 备注 |
 |---|---|---|---|---|
-| `tools/check.py` | script（门禁入口） | 全栈统一检查：ASCII `CARGO_TARGET_DIR`/PATH 探测；皮肤登记/契约 lint/50 项语义契约/发布目录定位/模板·翻转·坐标·规则测试/前端纯领域回归/递归 JS 语法（`frontend/js/**/*.js`）/clippy/workspace lib 测试；`--live` 起临时服务跑无头回归与全皮肤审计；`--build-server` 编译同步 `bin/` | Python 标准库、cargo、node、sys.executable、`release_paths` | **首选门禁**；`--live` 未指定时经 `release_paths.default_server()` 选最新发布目录（或 `MW_TEST_SERVER`） |
+| `tools/check.py` | script（门禁入口） | 全栈统一检查：ASCII `CARGO_TARGET_DIR`/PATH 探测；皮肤登记/契约 lint/148 项语义契约/发布目录定位/模板·翻转·坐标·规则测试/前端纯领域回归/递归 JS 语法（`frontend/js/**/*.js`）/clippy/workspace lib 测试；`--live` 起临时服务跑无头回归与全皮肤审计；`--build-server` 编译同步 `bin/` | Python 标准库、cargo、node、sys.executable、`release_paths` | **首选门禁**；`--live` 未指定时经 `release_paths.default_server()` 选最新发布目录（或 `MW_TEST_SERVER`） |
 | `tools/release_paths.py` | script（辅助） | 发布目录定位：`release_candidates`/`latest_release_dir`/`default_server`/`default_frontend`；优先级 `MW_TEST_SERVER`/`MW_TEST_FRONTEND` > 最新 `bin/摸工坊-*`（需服务+frontend）> 仓库 `frontend/`；按日期→`cloudRun`→mtime→名称排序 | Python | **本轮新增**；浏览器/服务回归共用；可单独运行查看解析结果 |
 | `tools/test_release_paths.py` | script（测试） | `release_paths.py` 回归：排序/过滤/环境变量优先级/错误提示 | Python 临时目录 | **本轮新增**；`check.py` 与云端 workflow 运行 |
 | `tools/sync_skill.py` | script（维护） | 维护技能同步：`skills/moworkshop-maintenance/` ↔ 用户技能目录（`--check` 只校验，否则安全替换） | Python | **本轮新增**；改技能包后运行并 `--check` |
 | `tools/README.md` | docs | 无头测试/截图工具速查（前置服务、ui_test/ui_snapshot/URL 参数） | — | 部分命令写 `python`，本机用 `py -3`；细节以 `docs/testing.md` 为准 |
 | `tools/build_rules.py` | script（构建） | 构建共享规则 WASM：`cargo build --offline --locked --release --target wasm32-unknown-unknown -p moworkshop-rules-wasm` → 复制产物到 `frontend/assets/moworkshop-rules.wasm` | cargo、wasm32 target | `--online` 供 CI 安装依赖；`--target-dir` 默认 `E:/mw-build/rules-target`；共享 Rust 改动后必须运行 |
 | `tools/rules_harness.mjs` | script（测试辅助） | Node 测试用：加载 `frontend/js/kernel-rules.js` + WASM 到 `MW`，提供 `installRules(MW)` | node:fs/vm、WASM | 被 `.mjs` 规则测试 import；非测试本身 |
-| `tools/contract_review.py` | script（契约门禁） | 静态语义契约（当前 50 项）：内核真值字段存在 + 前端消费点走统一入口（字体/精灵分层/语音/常驻坐标/字体路径/行身份淡入/zorder 槽位/MP4 黑白蒙版与 MOV 界面移除/逐槽位过滤/UX/时间轴默认） | Python、读 JS/RS 源码 | 改共享规则/前端消费点时同步；不替代浏览器回归 |
+| `tools/contract_review.py` | script（契约门禁） | 静态语义契约（当前 148 项）：内核真值字段存在 + 前端消费点走统一入口（字体/精灵分层/语音/常驻坐标/字体路径/行身份淡入/zorder 槽位/MP4 黑白蒙版与 MOV 界面移除/逐槽位过滤/UX/时间轴默认） | Python、读 JS/RS 源码 | 改共享规则/前端消费点时同步；不替代浏览器回归 |
 | `tools/audit_features.py` | script（审计） | 生成源码索引覆盖清单（不宣称 parity；不扫描用户工程） | Python、读源码 | 辅助分析，不是验收门禁 |
 | `tools/ci_windows.py` | script（CI/打包） | 用已有 Windows 产物：隔离服务自检（`test_command_zh.mjs`/`script_roundtrip.py`）、桌面 `--self-check`（`MW_UI_READY | windows=1 | port=...`）、创建全新便携目录；不编译/不推送 | Python、已有 exe、Node | `--app/--server/--dest` 需显式或默认 `src-tauri/target/release/...`/`target/release/...`；不覆盖现有目录 |
 | `tools/cloud.py` | script（云端） | 本地触发 GitHub Actions：`status`/`shots`（可选 `--full --scenes`）/`build`/`watch`/`download`；只发 API 请求 | Python urllib、GITHUB_TOKEN/GH_TOKEN 或 git remote 凭据 | 不在本地编译/截图；工作流见 `docs/云端流程.md` |
@@ -508,19 +508,19 @@
 
 | 分组 | 文件数（不含二进制/排除项） | 说明 |
 |---|---|---|
-| Rust `crates/**`（Cargo 配置 + src + tests） | 74 | kernel 41 src + 3 tests + Cargo；server 22 src + Cargo；cli 1 + Cargo；desktop 1 + Cargo；rules-wasm 1 src + Cargo |
-| `frontend/js` | 62 | 50 顶层入口/功能/基础设施 + 12 子目录模块（shared/domain/infra/features） |
-| `frontend/css` | 51 | 2 core + 18 core/layout + 31 components |
+| Rust `crates/**` | 84 | kernel/server/cli/desktop/rules-wasm 源码 + Cargo + tests |
+| `src-tauri/**` | 12 | 源/配置 + `gen/schemas` 4 个生成 schema（不含图标） |
+| `frontend/js` | 99 | 97 个 .js（含 vendor 6 个 Spine 运行库与 `.gitattributes`/`spines.json` 2 个附属文件）+ 子目录 share/domain/infra/features；`node --check` 扫到 97 个 .js |
+| `frontend/css` | 58 | core reset/tokens + core/layout + components |
 | `frontend/skins` | 23 | 皮肤登记/模板/3 套皮肤；不含二进制字体 |
 | `frontend/*.html` | 2 | `index.html`、`movie.html` |
-| `src-tauri` | 11 | 源/配置 7 + `gen/schemas` 4 个生成 schema |
 | `.github/workflows` | 5 | CI / Tauri / 云端截图 / 单窗版 / parity |
-| `tools/**` | 101 | 顶层脚本+README 47、ui_skin 13、parity 脚本/JS 25、fixture 1、msvc 辅助 2、parity 数据/清单 13 |
-| `tests/frontend` | 1 | `test_frontend_domain.mjs`（6 个纯领域用例；本轮新增测试） |
-| `docs/**` | 22 | 本轮新增 15（含本文件）+ 仓库原有 7 |
+| `tools/**` | 129 | 顶层工具 74 个文件（63 py + 10 mjs + README）+ 子目录 ui_skin、parity、fixtures（含 `ascent-test.ttf`）、msvc；不含 parity 数据快照 |
+| `tests/frontend` | 1 | `test_frontend_domain.mjs`（19 个纯领域用例） |
+| `docs/**` | 28 | 本文件 + README/architecture/testing/API/STATUS/云端流程/parity-* + modules 10 + adr + 方案文档 |
 | `skills/moworkshop-maintenance` | 7 | `SKILL.md` + `references/*.md` ×6（维护技能包；镜像到用户技能目录，不重复统计） |
 | 根目录配置/说明/数据 | 6 | .gitignore/Cargo.toml/Cargo.lock/README/DESIGN/方案 |
-| **合计** | **365** | 校验时对当前工作区逐一比对，**0 缺失** |
+| **合计** | **454** | 2026-12-24 复核：crates84 + src-tauri12 + wf5 + js99 + css58 + skins23 + html2 + tools129 + tests1 + docs28 + skills7 + root6 = 454 |
 
 维护建议：
 
@@ -539,3 +539,38 @@
 ## 第三十四轮 · 演出与独立编排
 
 `frontend/js/edit-workspace.js` 管理两份编辑内容、行引用与存档。`frontend/js/show-recipes.js` 负责效果组合。`frontend/js/show-hub.js` 与 `frontend/css/components/show-hub.css` 提供组合和多人互动窗口。
+
+## 2026-12-24 补充与复核（第四十三轮及前几轮未登记文件）
+
+> 前几轮新增但尚未并入上方逐文件表的内容集中列在这里；职责/依赖一目了然，后续可继续并入对应分组表。
+
+### 第四十三轮核心新增
+
+| 文件 | 层 | 职责 | 备注 |
+|---|---|---|---|
+| `frontend/js/domain/font-metrics.js` | domain | sfnt `head`/`hhea`/`OS/2` 字体度量解析；`ascentPx`/`lineHeightPx` 按 FreeType 取整；`MW.FontMetrics` | 必须早于 `core.js` 加载；`stage.js` 的 `baselineOffset` 消费；19 项领域测试覆盖 |
+| `frontend/js/domain/echo-text.js` | domain | 回声 Text/RichText 换行（避头尾、手动 `^`/`#`、空行、`line_limit=0`）；`MW.EchoText.lines` | 必须早于 `core.js`；`layoutText` 的 `echoPlain/echoRich` 消费 |
+| `tools/test_bubble_echo_parity.py` | test | 8 项浏览器回归：基线/换行/DynamicBubble/裁剪/右键预览/媒体预览 | 自起临时服务/Edge；已进云端 `stage` 组与 `FILES` |
+| `tools/fixtures/ascent-test.ttf` | fixture | 由思源黑体子集化的主字体度量夹具（hhea asc=0.88/desc=-0.12、win=1.104/0.308） | 二进制，已加入 `cloud_branch.py` 的 `BINARY` |
+| `docs/modules/*.md`、`skills/moworkshop-maintenance/**` | docs | 第四十三轮规则/测试/云端/排障补充 | 通过 `tools/sync_skill.py` 同步镜像 |
+
+### 其它此前未逐行登记的源码/工具/文档
+
+| 分组 | 文件 |
+|---|---|
+| Rust（kernel） | `crates/kernel/src/features/perf/show.rs`、`crates/kernel/src/features/timeline/preview.rs` |
+| Rust（server） | `crates/server/src/emproject_v3.rs`、`logging.rs`、`preview.rs`、`infra/http/routes_ai.rs`、`infra/http/routes_logs.rs` |
+| 前端顶层 | `frontend/js/drop-open.js`、`movie-encode-worker.js`、`runtime-log.js`、`sound-studio.js` |
+| 前端 domain | `command-docs.js`、`command-languages.js`、`commands.js`、`echo-labels.js`、`font-metrics.js`、`echo-text.js`、`show-syntax.js`、`sound-magic.js`、`system-panels.js` |
+| 前端 features | `features/perf/preset-container.js`、`features/stage/interactive-preview.js`、`features/timeline/{clip-editor,quick-jump,tool-rail}.js` |
+| 前端 vendor | `vendor/.gitattributes`、`spine-runtimes.json`、`spine-webgl-4.{0,1,2,3}.js`（Spine 许可见 `frontend/assets/Spine-LICENSE.txt`） |
+| CSS | `css/components/sound-studio.css`、`css/core/layout/sound-studio.css` |
+| 工具/测试 | `tools/cloud_regression.py`、`fetch_ffmpeg.py`、`test_echo_scale_and_ipw.py`、`test_editor_polish.py`、`test_editor_round11.py`～`round17.py`、`test_editor_scroll_gap.py`、`test_ffmpeg_bundle.py`、`test_fixed_preview.py`、`test_long_text_ui.py`、`test_media_kind_badges.py`、`test_preview_realtime.py`、`test_round30.py`、`test_round31.py`、`test_round34.py`、`test_system_containers.py`、`test_bubble_echo_parity.py`、`fixtures/ascent-test.ttf` |
+| 文档 | `docs/EMPROJ3单文件便携架构.md`、`原生指令统一语法.md`、`指令语言映射表.md`、`时间轴升级与前瞻架构提案.md`、`架构优化与前瞻演进提案.md`、`演出台防冲突与多人站位及预设容器方案.md` |
+| 其它 | `src-tauri/resources/README.txt` |
+
+### 交接与验收口径
+
+- 最新交接：`交接文档/交接文档-20261224-第四十三轮-气泡文字坐标与字体度量统一与云端回归.md`；上一轮：`交接文档/交接文档-20261223-第四十二轮-PR31合并与云端产物下载.md`。
+- 维护技能源在 `skills/moworkshop-maintenance/`，镜像在 `C:\Users\12290\.agents\skills\moworkshop-maintenance\`；`py -3 -B tools/sync_skill.py --check` 校验一致。
+- 第 43 轮检查：`py -3 -B tools/check.py --no-clippy --no-tests`（JS 97）、`py -3 -B tools/contract_review.py`（148）、`node tests/frontend/test_frontend_domain.mjs`（19）、`py -3 -B tools/test_bubble_echo_parity.py`（8 项）均通过；云端全量通过后产物下载到 `云端交付/`。

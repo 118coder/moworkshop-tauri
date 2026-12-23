@@ -123,3 +123,15 @@ py -3 -B tools/ui_skin/ui_audit.py --base http://127.0.0.1:8787 --live --skin ec
 ## 第三十四轮 · 演出与独立编排
 
 组合使用 `ShowRecipes.stack` 生成独立效果层，内层延长只保持切点处的场景和角色，不重排旧关键帧。外层一条 `<compose>`。演出台只在明确应用时更新原行，原行变更则保留草稿。多人示意用 `InteractivePreview`，实际席位由内核 `arrange_dialog` 决定。
+
+## 第四十三轮（2026-12-24）· 气泡/文字坐标与回声同源
+
+- **字体度量与基线**：`frontend/js/domain/font-metrics.js`（`MW.FontMetrics`）解析 sfnt 的 `head`/`hhea`/`OS/2`，按 FreeType 规则取 ascender（`OS/2.fsSelection` bit7 置位用 typo 度量），`ascentPx = ceil(ascent/upm*size - 1e-4)`、`lineHeightPx = ceil((ascent+descent)/upm*size - 1e-4)`。`stage.js` 的 `loadFontMetrics` 在默认思源字体和自定义字体加载时解析度量并缓存到 `_metricsByFamily`；`baselineOffset(g,family,size)` 返回 ascent（与 `lineDistance` 无关，无度量才回退 Canvas），`bubbleFontHeight(g,family,size)` 返回 `(ascent+descent)` 取整。默认字体路径 `SourceHanSansCN-Regular.otf`（可带 `./`/`/`/`assets/`）直接映射内置字体栈 `FONT_STACK`。
+- **换行**：`frontend/js/domain/echo-text.js`（`MW.EchoText.lines`）实现回声规则；`stage.js` 的 `layoutText` 在 `echoPlain`/`echoRich` 模式调用它，`echoWrapModeOf(b)` 依据 `isRichText`/glyphs/样式段判定富文本，`bubblePlan` 把 `^` 开头传给 `forceManual`。非回声（宽度）模式保持原换行逻辑。
+- **DynamicBubble**：`dynamicBubbleMetrics(g,b,img,textOverride)` 用缩放后尺寸 `mw=trunc(natW*scale)`/`mh=trunc(natH*scale)` 与缩放九宫刻度 `x1/y1/x2/y2`，文本撑开 `xlim/ylim`，`fit_axis` 固定对应轴；`dynamicHeaderMetrics` 在 `ht_pos > mt_end` 时把头部顺移到扩展区。`drawDynamicNineSlice` 将缩放刻度换算为原图源坐标，`collage` 按缩放源块平铺裁剪，`stretch` 拉伸；`drawDynamicBubble` 裁剪到 `lay.W/H`，绘制正文各行与头部。`drawBubble` 在图片模式/透明 `shape='none'` 且 `w/h>0` 时把文字裁剪到 `b.x/b.y/b.w/b.h`，选择框在恢复裁剪后绘制。
+- **头部/效果/右键预览**：头部只取 `plan.rows.slice(0,1)`，字体独立用 `h.font||''`；`bubbleFullFrame` 对 `effect='all'` 返回 `start + eFrames`（仅 `w2w`/`l2l` 按字/行累加）；`showLinePreview` 画布 `512×288`，`frontend/css/core/layout/rgl-editor.css` 的 `.rgl-linepreview` 宽 `min(560px,92vw)`、最大 600px。
+- **导出接口**：`MW.Stage.dynamicSample`/`paintDynamicSample` 暴露给普通模式媒体预览；`renderThumb`/`renderFrame`/`movieFrame` 仍走同一 `bubblePlan`/`drawBubble`。
+- **测试**：`tests/frontend/test_frontend_domain.mjs`（19 passes）、`tools/test_bubble_echo_parity.py`（8 项）、`tools/test_stage_coordinates.py`、`tools/test_free_workspace.py`、`tools/test_movie.py`。
+- **已知近似**：`crates/kernel/src/export.rs::dynamic_bubble_target_dims` 的 PR/XML 导出尺寸仍是近似换行/1.25 行高，不影响舞台/预览/在线出片。
+
+> 第四十三轮测试入口：`tools/test_bubble_echo_parity.py` 已登记 `tools/cloud_branch.py`（`FILES` + `BINARY` 含 `tools/fixtures/ascent-test.ttf`）与 `tools/cloud_regression.py` 的 `stage` 组；`node tests/frontend/test_frontend_domain.mjs` 为 19 passes；`py -3 -B tools/contract_review.py` 为 148 项。
