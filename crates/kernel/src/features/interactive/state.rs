@@ -121,6 +121,9 @@ impl PortraitManager {
         }
         // 若刚切回 normal 模式，仍在退场动画中的互动立绘补完最后一程退场帧
         for occ in &self.exiting {
+            if occ.exit_start.is_some() && occ.exit_dur == 0 {
+                continue;
+            }
             if !sprites.iter().any(|s| s.name == occ.sprite.name) {
                 let m = self.is_mirrored(&occ.sprite.name, side_of_sign(occ.sign), occ.sprite.x);
                 sprites.push(occ.to_sprite(&self.cfg, m));

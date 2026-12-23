@@ -240,6 +240,7 @@
         if (k === 'bg_method_default') return { type: 'bg_met' };
         if (k === 'tx_dur_default') return { type: 'tx_dur' };
         if (k === 'tx_method_default') return { type: 'tx_met' };
+        if (k === 'interactive_exit_method_default') return { type: 'exit_met' };
         if (k === 'formula') return { type: 'formula' };
         if (k === 'inline_method_apply') return { type: 'inline' };
         if (k === 'method_protocol') return { type: 'protocol' };

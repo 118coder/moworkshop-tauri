@@ -23,12 +23,24 @@
     const isTransparentMode = typeof ctx.isTransparentMode === 'function' ? ctx.isTransparentMode : () => false;
     const isProofing = typeof ctx.isProofing === 'function' ? ctx.isProofing : () => false;
 
-    function drawSpriteBitmap(g, sp, pal, img, x, y, noGlow = false) {
+    function drawSpriteBitmap(g, sp, pal, img, x, y, noGlow = false, geom = null) {
       const natural = sp.fit === 'natural';
       const height = 1000 * (sp.scale || 1);
       const col = sp.color || pal.accent;
       // 透明/黑白蒙版导出禁止烘焙角色发光光晕，避免 Premiere 轨道遮罩出现异常白色/彩色外描边。
       const showGlow = !noGlow && sp.primary && getRenderScale() >= 1 && !(isTransparentMode() && isProofing());
+      if (img && geom) {
+        // 互动模式 natural 立绘：按透明可见边界裁剪后，以座位底部中心为锚点归一化绘制。
+        if (showGlow) {
+          g.save();
+          g.shadowColor = col + '55'; g.shadowBlur = 34;
+          g.drawImage(img, geom.x, geom.y, geom.w, geom.h);
+          g.restore();
+        } else {
+          g.drawImage(img, geom.x, geom.y, geom.w, geom.h);
+        }
+        return true;
+      }
       if (img && natural) {
         const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
         const dw = iw * (sp.scale || 1), dh = ih * (sp.scale || 1);
@@ -75,10 +87,17 @@
     function drawSprite(g, sp, pal, t, primaryLine, isCurrent, act, segStart = 0) {
       const alpha = clamp(sp.alpha, 0, 100) / 100;
       const natural = sp.fit === 'natural';
-      const height = 1000 * (sp.scale || 1);
+      const PN = window.MW.Features?.Stage?.PortraitNorm;
+      let drawSp = sp;
       let x = sp.x, y = sp.y;
       const pt = curveOffsetAt(sp, t);
       if (pt) { x = pt[0]; y = pt[1]; }
+      if (!natural && PN && sp.interactive) {
+        const eff = PN.effective(sp);
+        if (!pt) { x = eff.x; y = eff.y; }
+        drawSp = { ...sp, scale: eff.scale };
+      }
+      const height = 1000 * (drawSp.scale || 1);
       const col = sp.color || pal.accent;
       g.save();
       g.globalAlpha = alpha;
@@ -104,6 +123,8 @@
             fit: layer.fit || 'natural',
             layers: null,
             curvePath: null,
+            anchor: '',
+            interactive: null,
           };
           const subImg = subSp.portrait ? spineFrame(subSp.portrait,t,subSp.name) || gifFrame(subSp.portrait, t, subSp.name || subSp.slot) || resolveAnimAsset(subSp.portrait, Math.floor(t)) : null;
           if (subImg) drawSpriteBitmap(g, subSp, pal, subImg, subSp.x, subSp.y);
@@ -126,10 +147,13 @@
       const actor = sp.name || sp.slot;
       // GIF 立绘按 actor 全局时钟取帧（与 Spine 一致），取不到时回退原图/首帧。
       const img = key ? spineFrame(key,t,actor) || gifFrame(key, t, actor) || resolveAnimAsset(key, tF) : null;
+      // 互动模式 natural 座位立绘：按主图透明边界算一次归一化几何，眼睛/嘴部图层复用同一变换避免错位。
+      const geom = natural && PN && PN.isNaturalInteractive(sp) ? PN.geometry(sp, img) : null;
 
       if (sp.mirror) {
         let cx = x;
-        if (natural) {
+        if (geom) cx = geom.cx;
+        else if (natural) {
           const iw = img ? (img.naturalWidth || img.width) : height * 0.7;
           cx = x + iw * (sp.scale || 1) / 2;
         }
@@ -137,13 +161,13 @@
         g.scale(-1, 1);
         g.translate(-cx, 0);
       }
-      const drewMain = drawSpriteBitmap(g, sp, pal, img, x, y);
+      const drewMain = drawSpriteBitmap(g, drawSp, pal, img, x, y, false, geom);
       if (sm && (sm.eye || sm.mouth)) {
         if (sm.eye) {
           const eLen = Math.max(1, wcEye?.frames?.length || 1);
           const eTick = spriteBlinkTick(eLen, sm.blinkMean || 4, sm.blinkStd || 1, fps, t, sp.name || key || 'eye');
           const eyeImg = gifFrame(sm.eye, t, actor) || resolveAnimAsset(sm.eye, eTick);
-          if (eyeImg) drawSpriteBitmap(g, sp, pal, eyeImg, x, y, true);
+          if (eyeImg) drawSpriteBitmap(g, drawSp, pal, eyeImg, x, y, true, geom);
         }
         if (sm.mouth) {
           const mLen = Math.max(1, wcMouth?.frames?.length || 1);
@@ -154,15 +178,15 @@
             ? spriteMouthTick(mLen, sm, fps, relF)
             : 0;
           const mouthImg = gifFrame(sm.mouth, t, actor) || resolveAnimAsset(sm.mouth, mTick);
-          if (mouthImg) drawSpriteBitmap(g, sp, pal, mouthImg, x, y, true);
+          if (mouthImg) drawSpriteBitmap(g, drawSp, pal, mouthImg, x, y, true, geom);
         }
       }
       if (!drewMain) {
-        // 无立绘：剪影占位（有真实尺寸时按真实尺寸）
-        const iw = natural ? height*.7 : height * 0.46;
-        const ih = natural ? height*1.3 : height;
-        const left = natural ? x : x - iw / 2;
-        const top = natural ? y : y - ih;
+        // 无立绘：剪影占位（有真实尺寸时按真实尺寸）；互动归一化立绘按可见框占位。
+        const iw = geom ? geom.vis.w : (natural ? height*.7 : height * 0.46);
+        const ih = geom ? geom.vis.h : (natural ? height*1.3 : height);
+        const left = geom ? geom.vis.x : (natural ? x : x - iw / 2);
+        const top = geom ? geom.vis.y : (natural ? y : y - ih);
         const grad = g.createLinearGradient(0, top, 0, top + ih);
         grad.addColorStop(0, col + '22'); grad.addColorStop(1, 'rgba(0,0,0,.35)');
         g.fillStyle = grad;

@@ -60,6 +60,7 @@
     'portrait_in': { desc: '互动模式下角色入场滑入动画持续帧数（默认 15）。' },
     'portrait_out': { desc: '互动模式下角色退场动画持续帧数（默认 15）。' },
     'portrait_dist': { desc: '互动模式下角色入场/退场滑动的像素距离（默认 64）。' },
+    'interactive_exit_method_default': { desc: '设置互动模式角色退场的全局预设（与“默认立绘切换”同一套 <方法=帧数> 语法）。没有单独指定退场效果时自动使用这里；未写帧数沿用退场时长。', ex: '<slidefade> / <fade=12> / <slide> / <replace>' },
     'seat_system': { desc: '同场席位制：single 单席切换，double 双席同屏对称站位。', ex: 'single / double' },
 
     // 曲线 / 作用对象 / 协议
@@ -127,6 +128,7 @@
     if (it.back) return { desc: '返回上一级分组列表。', ex: '', next: 'Enter / 点击返回' };
     if (it.act === 'done') return { desc: '结束当前指令的参数补全并关闭菜单。', ex: '', next: 'Enter / Esc 结束' };
     if (it.act === 'customAb') return { desc: '手动输入自定义的切换效果名称，自动包裹为 <效果名=>。' };
+    if (it.act === 'customExit') return { desc: '手动输入互动退场方法或方法=帧数（如 fade=12），自动包裹为 <…>。' };
     if (it.act === 'importSE') return { desc: '填入外部音效文件完整路径，插入 {路径} 到句尾。' };
     if (it.act === 'importBGM') return { desc: '填入外部背景音乐文件完整路径。' };
     if (it.act === 'colorPicker') return { desc: '弹出调色板选择任意 RGB 颜色并插入十六进制色值。' };
@@ -217,6 +219,7 @@
         if (key.startsWith('<音效魔术=')) return { desc: '仅对这一句台词生效的变声预设，不影响后续句子。' };
         if (key.startsWith('<节奏音=')) return { desc: '仅对这一句台词生效的节奏音音效。' };
         return { desc: `仅对这一句说话角色应用「${it.label}」入场/切换效果。` };
+      case 'exit_met': return { desc: `设定互动退场方式为「${it.label}」；未写帧数时沿用退场时长。`, next: 'Tab 可继续输入 =帧数' };
       default: return null;
     }
   }

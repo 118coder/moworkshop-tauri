@@ -2126,8 +2126,10 @@
     }
     const m = S.sel;
     if (!m) return;
-    const cur = Number(m.args[key] == null ? 0 : m.args[key]);
-    const next = Math.round((cur + delta) * 1000) / 1000;
+    const def = key === 'interactive_scale' ? 1 : 0;
+    const cur = Number(m.args[key] == null ? def : m.args[key]);
+    let next = Math.round((cur + delta) * 1000) / 1000;
+    if (key === 'interactive_scale') next = Math.max(0.02, next);
     patchMedia(m.name, { [key]: next }, '调整' + key);
     render();
   }

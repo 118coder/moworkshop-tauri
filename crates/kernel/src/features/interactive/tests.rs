@@ -523,3 +523,90 @@
         assert_eq!(SeatLayout::parse("三阶"), Some(SeatLayout::Court));
         assert_eq!(SeatLayout::parse("two_row"), Some(SeatLayout::TwoRow));
     }
+
+    #[test]
+    fn natural_seats_use_bottom_center_anchor() {
+        let mut pm = PortraitManager::default();
+        let mut diag = Diagnostics::default();
+        pm.apply_directive("mode=turn", 0, &mut diag, 1);
+
+        // natural 立绘入座：统一锚点到底部中心，并标记 interactive-bottom 供前端归一化。
+        let mut sp = mk_sprite("甲");
+        sp.fit = "natural".into();
+        sp.x = 160.0;
+        sp.y = 200.0;
+        sp.anchor = "top-left".into();
+        let out = pm.build_turn_or_host_sprites(10, Some(sp), false, vec![]);
+        let a = out.iter().find(|s| s.name == "甲").unwrap();
+        assert_eq!((a.x, a.y), (460.0, 1080.0));
+        assert_eq!(a.anchor, "interactive-bottom");
+
+        let mut sp2 = mk_sprite("乙");
+        sp2.fit = "natural".into();
+        sp2.x = 180.0;
+        sp2.y = 100.0;
+        sp2.anchor = "top-left".into();
+        let out = pm.build_turn_or_host_sprites(50, Some(sp2), false, vec![]);
+        let b = out.iter().find(|s| s.name == "乙").unwrap();
+        assert_eq!((b.x, b.y), (1460.0, 1080.0));
+        assert_eq!(b.anchor, "interactive-bottom");
+
+        // 剧本显式摆放的位置继续按原样保留，不被自动归一化覆盖。
+        let mut sp3 = mk_sprite("丙");
+        sp3.fit = "natural".into();
+        sp3.x = 321.0;
+        sp3.y = 456.0;
+        sp3.anchor = "top-left".into();
+        let out = pm.build_turn_or_host_sprites(90, Some(sp3), true, vec![]);
+        let c = out.iter().find(|s| s.name == "丙").unwrap();
+        assert_eq!((c.x, c.y), (321.0, 456.0));
+        assert_eq!(c.anchor, "top-left");
+    }
+
+    #[test]
+    fn exit_preset_falls_back_to_global_and_supports_instant() {
+        let mut pm = PortraitManager::default();
+        let mut diag = Diagnostics::default();
+        assert_eq!(pm.cfg.exit_method_default, "slidefade");
+        let (motion, dur, travel) = pm.exit_spec();
+        assert_eq!(motion, ExitMotion::SlideFade);
+        assert_eq!(dur, 15);
+        assert!((travel - 64.0).abs() < 1e-6);
+
+        // 全局预设 <设置:默认互动退场>:<fade=12>（与默认立绘切换同一套方法语法）。
+        assert!(pm.apply_set("interactive_exit_method_default", "<fade=12>"));
+        let (motion, dur, travel) = pm.exit_spec();
+        assert_eq!(motion, ExitMotion::Fade);
+        assert_eq!(dur, 12);
+        assert_eq!(travel, 0.0);
+
+        // 单独指定退场效果覆盖全局；未写帧数时沿用 out_dur。
+        pm.apply_directive("turn,exit=slide,out_dur=20", 0, &mut diag, 1);
+        let (motion, dur, travel) = pm.exit_spec();
+        assert_eq!(motion, ExitMotion::Slide);
+        assert_eq!(dur, 20);
+        assert!((travel - 64.0).abs() < 1e-6);
+
+        // 清掉单独覆盖后自动回退到全局预设。
+        pm.apply_directive("turn,exit=default", 0, &mut diag, 2);
+        let (motion, dur, travel) = pm.exit_spec();
+        assert_eq!(motion, ExitMotion::Fade);
+        assert_eq!(dur, 12);
+        assert_eq!(travel, 0.0);
+
+        // 直接替换：退场当帧即消失，不产生退场精灵帧。
+        assert!(pm.apply_set("interactive_exit_method_default", "<replace>"));
+        pm.apply_directive("turn,exit=default", 0, &mut diag, 3);
+        let (motion, dur, travel) = pm.exit_spec();
+        assert_eq!(motion, ExitMotion::Instant);
+        assert_eq!((dur, travel), (0, 0.0));
+        let out = pm.build_turn_or_host_sprites(10, Some(mk_sprite("甲")), false, vec![]);
+        assert_eq!(out.len(), 1);
+        pm.exit_all(20);
+        assert!(pm.collect_sprites().is_empty(), "直接替换不应产生退场帧");
+
+        // <default> 重置回默认滑出淡出。
+        assert!(pm.apply_set("interactive_exit_method_default", "<default>"));
+        assert_eq!(pm.cfg.exit_method_default, "slidefade");
+        assert!(diag.errors.is_empty(), "errors={:?}", diag.errors);
+    }

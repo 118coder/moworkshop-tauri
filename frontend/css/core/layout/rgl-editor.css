@@ -266,20 +266,38 @@ body[data-mode="normal"] .rgl-popup {
   padding: 0;
 }
 
+/* Tab 指令补全固定宽高：列表内部滚动，说明区固定高度，切换指令时边界不抖动。 */
+body[data-mode="normal"] .rgl-popup:not(.rgl-ctx) {
+  width: min(360px, calc(100vw - 16px));
+  min-width: min(360px, calc(100vw - 16px));
+  max-width: min(360px, calc(100vw - 16px));
+  height: min(360px, calc(100vh - 16px));
+  max-height: min(360px, calc(100vh - 16px));
+}
+
 body[data-mode="normal"] .rgl-popup .rgl-list {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
   padding: 5px;
 }
 
 body[data-mode="normal"] .rgl-popup .rgl-doc {
-  flex: 0 0 auto;
+  flex: 0 0 104px;
+  height: 104px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 7px 10px 8px;
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+body[data-mode="normal"] .rgl-popup .rgl-doc-desc {
+  overflow-wrap: anywhere;
 }
 
 body[data-mode="normal"] .rgl-popup .rgl-doc[hidden] {
@@ -296,9 +314,8 @@ body[data-mode="normal"] .rgl-popup .rgl-doc-meta {
 
 body[data-mode="normal"] .rgl-popup .rgl-doc-ex {
   padding: 1px 5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
   max-width: 100%;
 }
 

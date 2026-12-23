@@ -294,11 +294,13 @@
       const box = popup.querySelector('#rglPopupDoc');
       if (!box) return;
       const doc = choiceDocs[choice];
-      if (!doc || !doc.desc) { box.hidden = true; return; }
+      // 说明区始终保留固定高度：没有说明时也留空占位，切换指令时弹窗边界不抖动。
+      box.hidden = false;
+      box.scrollTop = 0;
+      if (!doc || !doc.desc) { box.innerHTML = '<div class="rgl-doc-desc" aria-hidden="true"></div>'; return; }
       const exHtml = doc.ex ? `<code class="rgl-doc-ex">${esc(doc.ex)}</code>` : '';
       const nextHtml = doc.next ? `<span class="rgl-doc-next">${esc(doc.next)}</span>` : '';
       box.innerHTML = `<div class="rgl-doc-desc">${esc(doc.desc)}</div>${(exHtml || nextHtml) ? `<div class="rgl-doc-meta">${exHtml}${nextHtml}</div>` : ''}`;
-      box.hidden = false;
     }
     function choose(index,scroll=true) {
       choices[choice]?.setAttribute('aria-selected','false');
@@ -405,6 +407,10 @@
       if (act === 'customAb') {
         const v = await MW.native.prompt('自定义切换效果名（插入 <名字=>）', '', '自定义效果');
         if (v) insert('<' + v + '=>', v.length + 2);
+      } else if (act === 'customExit') {
+        const raw = await MW.native.prompt('自定义互动退场（方法或 方法=帧数，例如 fade=12）', '', '自定义互动退场');
+        const v = String(raw || '').trim().replace(/^[<〈]|[>〉]$/g, '');
+        if (v) insert('<' + v + '=>', v.length + 2);
       } else if (act === 'importSE' || act === 'importBGM') {
         const v = await MW.native.prompt(act === 'importBGM' ? '背景音乐文件完整路径' : '音效文件完整路径（插入 {路径}）', '', '音效路径');
         if (v) insert(act === 'importBGM' ? v : '{' + v + '}', act === 'importBGM' ? v.length : v.length + 2);
@@ -458,8 +464,10 @@
       const bounds=input.getBoundingClientRect();
       const above=y-gap-Math.max(bounds.top,pad), below=Math.min(bounds.bottom,innerHeight-pad)-y-height-gap;
       popup.style.maxHeight='';
-      const down=below>=popup.offsetHeight || below>=above;
-      popup.style.maxHeight=Math.min(390,Math.max(88,down?below:above))+'px';
+      const wanted=popup.offsetHeight;
+      const down=below>=wanted || below>=above;
+      const avail=Math.max(88,down?below:above);
+      if(wanted>avail)popup.style.maxHeight=Math.min(390,avail)+'px';
       popup.style.left=Math.max(pad,Math.min(x,bounds.right-popup.offsetWidth,innerWidth-popup.offsetWidth-pad))+'px';
       const top=down?y+height+gap:y-gap-popup.offsetHeight;
       popup.style.top=Math.max(pad,Math.min(top,innerHeight-popup.offsetHeight-pad))+'px';

@@ -42,8 +42,9 @@ mod switch;
 mod tests;
 
 pub use config::{
-    parse_turn_seats, seat_coords, InteractiveConfig, InteractiveMode, SeatLayout, SeatSystem,
-    Side, SwitchTiming, WeakenType, MAX_INTERACTIVE_SEATS,
+    parse_turn_seats, resolve_exit_spec, seat_coords, ExitMotion, InteractiveConfig,
+    InteractiveMode, SeatLayout, SeatSystem, Side, SwitchTiming, WeakenType,
+    MAX_INTERACTIVE_SEATS,
 };
 
 #[derive(Debug, Clone)]
@@ -65,6 +66,8 @@ struct SlotOccupant {
     last_spoke: u64,
     /// 保留入座时的原位置（首次进入互动/已在场/剧本显式摆放）：之后再开口也不吸到座位锚点。
     keep_pos: bool,
+    /// 本次退场使用的动画类型；写入精灵 interactive.weaken 的 `exit:<mode>` 供前端按模式播放。
+    exit_motion: ExitMotion,
 }
 
 #[derive(Debug, Clone, Default)]

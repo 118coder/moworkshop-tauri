@@ -86,6 +86,17 @@ impl PortraitManager {
                 }
                 true
             }
+            // 全局互动退场预设：与 <设置:默认立绘切换>: / am_method_default 同构，
+            // 取 <方法=帧数>（如 <cross=15> / <fade=12> / <slide> / <replace>），未写帧数时沿用 out_dur。
+            "interactive_exit_method_default" | "exit_method_default" => {
+                let raw = val.trim().trim_start_matches('<').trim_end_matches('>').trim();
+                self.cfg.exit_method_default = if raw.is_empty() || raw.eq_ignore_ascii_case("default") {
+                    "slidefade".into()
+                } else {
+                    raw.to_string()
+                };
+                true
+            }
             _ => false,
         }
     }
@@ -207,6 +218,20 @@ impl PortraitManager {
         }
         if let Some(l) = p.get("layout").and_then(SeatLayout::parse) {
             self.cfg.seat_layout = l;
+        }
+        // 单独指定退场效果：exit=/exit_method=/exit_effect=（如 exit=fade,exit=cross=15,exit=slide）。
+        // 留空、default、预设、全局 会清掉本次覆盖，自动回退到全局预设（<设置:默认互动退场>:）。
+        if let Some(v) = ["exit", "exit_method", "exit_effect", "退场效果", "退场"]
+            .iter()
+            .find_map(|k| p.get(k))
+            .map(str::trim)
+        {
+            let low = v.to_ascii_lowercase();
+            if v.is_empty() || matches!(low.as_str(), "default" | "global" | "preset" | "预设" | "全局" | "默认") {
+                self.cfg.exit_method_override = None;
+            } else {
+                self.cfg.exit_method_override = Some(v.to_string());
+            }
         }
         if let Some(b) = p.get("mirror_left").and_then(parse_bool_flag) {
             self.cfg.mirror_left = b;

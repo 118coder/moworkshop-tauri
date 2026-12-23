@@ -175,6 +175,16 @@
     return group('混合选项', rows);
   }
 
+  /** 互动模式定位微调（保存在媒体定义参数里，随工程文本持久化；仅互动模式生效）。 */
+  function interactiveRows(a) {
+    return group('互动定位微调', [
+      '<div class="form-note">互动模式自动按透明可见边界裁剪并以底部中心归一化；这里可按工程像素微调位置和缩放（默认 0 / 0 / 1，只影响互动座位）。</div>',
+      numRow('水平偏移 X', a.interactive_dx ?? 0, 'interactive_dx', 10),
+      numRow('垂直偏移 Y', a.interactive_dy ?? 0, 'interactive_dy', 10),
+      numRow('缩放倍率', a.interactive_scale ?? 1, 'interactive_scale', 0.05),
+    ]);
+  }
+
   function propsHTML(t) {
     if (t && t.kind === 'char') return diffPropsHTML(t);
     if (!S.sel) {
@@ -341,6 +351,7 @@
         numRow('拍率', a.tick, 'tick', 1),
         boolRow('循环播放', 'loop', a.loop !== false),
       ]));
+      groups.push(interactiveRows(a));
       return groups.join('');
     }
     if (ty === 'Sprite') {
@@ -349,6 +360,7 @@
         numRow('缩放', a.scale, 'scale', 0.01),
         posRow('位置', 'pos', a.pos),
       ]));
+      groups.push(interactiveRows(a));
       groups.push(group('眨眼与口型', [
         pathRow('眼睛图层', 'eyepath', a.eyepath),
         pathRow('嘴部图层', 'mouthpath', a.mouthpath),
@@ -469,7 +481,8 @@
         return;
       }
       if (!m) return;
-      patchMedia(m.name, { [key]: num }, '设置' + key);
+      const val = key === 'interactive_scale' ? Math.max(0.02, num) : num;
+      patchMedia(m.name, { [key]: val }, '设置' + key);
       render();
       return;
     }
