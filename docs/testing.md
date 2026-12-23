@@ -121,6 +121,7 @@
 | `tools/test_drag_gpu.py` | 面板拖拽浮签/落点/标签重排/分隔线/浮窗、舞台实时坐标、GPU 开关默认值 | 需 Playwright + msedge |
 | `tools/test_echo_layer_order.py` | 普通模式角色预览层序 + 舞台/缩略图逐槽位绘制顺序（zorder/Am/AmS/Bb/BbS） | 需 Playwright + msedge；**需要包含最新 `assign_scene_layers`/`EchoOrder` 的服务端** |
 | `tools/test_fixed_preview.py` | 普通模式固定预览：固定层在底层、切换图片后新图在上层、右键固定/解除固定预览、Ctrl+E/Ctrl+Q、音频类拒绝固定 | 需 Playwright + msedge；`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向当前源码 |
+| `tools/test_echo_scale_and_ipw.py` | 回声工坊 .rgpj 缩放/位置原样识别、同名导入副本原地刷新、绿色选取框四角等比缩放与框内拖动移动 | 需 Playwright + msedge；`MW_TEST_SERVER`/`MW_TEST_FRONTEND` 指向当前源码 |
 | `tools/test_editor_enhancements.py` | 编辑器增强：矩形框+四角手柄、适配画布、MP4 黑白蒙版/Alpha 导出图层与逐槽位勾选、10 角色/8 常驻槽位 | 需 Playwright + msedge |
 | `tools/test_editor_ux.py` | 编辑器 UX：填充画布/恢复适配前位置/撤销清空、时间轴图层隐藏/聚焦/持久化、图层面板槽位徽标 | 需 Playwright + msedge |
 | `tools/test_round30.py` | 第三十轮回归：AVG 顶栏移除、文字混合选项完整链路、超级键 v2 算法与参数往返 | 需 Playwright + msedge；依赖新内核目录含 edge/feather |
