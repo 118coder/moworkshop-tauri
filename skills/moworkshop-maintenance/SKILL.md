@@ -511,3 +511,10 @@ py -3 -B tools/ci_windows.py --app "<摸工坊.exe>" --server "<moworkshop-serve
 ## 第三十四轮 · 演出与独立编排
 
 维护 `edit-workspace.js`、`composer.js`、`show-recipes.js` 和 `show-hub.js` 时，保留两份来源各自的撤销、选行、播放位置、草稿及保存重开能力。勿恢复演出台退出自动回写。重定位也要覆盖非活动来源。修改后跑 `tools/test_round34.py`，全量由云端执行。
+
+
+## 第四十六轮（2026-12-24）· 互动立绘归一化 / 退场全局预设 / Tab 固定尺寸
+
+- 互动 natural 座位立绘：内核 `features/interactive/{seats,turn}.rs` 统一把座位 `x/y` 设为 `460/1460,1080` 且 `anchor='interactive-bottom'`；前端 `features/stage/portrait-normalize.js`（`MW.Features.Stage.PortraitNorm`，在 `frame-layout.js` 前加载）按透明边界裁剪、底部中心归一化到 `1000×scale×interactive_scale`；绘制见 `frame-layout.js` 的 `box/motion/ivState` 与 `features/stage/sprite-renderer.js`。媒体参数 `interactive_dx/interactive_dy/interactive_scale` 由 `features/echo-normal/props-form.js::interactiveRows` 编辑并写回 `doc.media`；剧本显式摆放/保留原位的 natural 立绘不受影响。
+- 互动退场预设：`<设置:默认互动退场>:<方法=帧数>`（`interactive_exit_method_default`）与 `<设置:默认立绘切换>:` 同构，默认 `slidefade`；单次覆盖用互动指令 `exit=`/`exit_method=`/`exit_effect=`/`退场效果=`，`default`/`空` 清除覆盖自动回退全局预设；支持 `fade/slide/slidefade/replace`；前端 `ivState` 按 `interactive.weaken` 的 `exit:<mode>` 播放，`replace` 内核直接跳过退场帧。修改时同步 `config/directive/seats/state`、`features/timeline/params.rs`、`frame-layout.js`、`command-zh/docs/languages`、`rgl-completion/context`。
+- Tab 补全提示框：`rgl-editor.css` 固定 `.rgl-popup:not(.rgl-ctx)` 360×360、`.rgl-doc` 104px 可滚、`.rgl-list` 内部滚；`rgl-editor.js` 保留无文档占位并先测高再定位，切换选项不抖动。回归见 `tools/test_round46_ui_interactive.py`（云端 `editor` 组）。

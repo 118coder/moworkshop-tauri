@@ -153,3 +153,10 @@ py -3 -B tools/ui_skin/ui_audit.py --base http://127.0.0.1:8787 --live --skin ec
 - **容器时间轴 AE 属性行**：`containers.js` 容器界面内置模板条（`data-cm="rackTplOpen:<id>"`，走 `useTemplate` 加载内置模板）；`composer.js` 图层行可展开，属性行由 `features/composer/timeline-props.js` 渲染，支持位置/缩放/旋转/不透明度、图层与已挂载效果数值参数、调整图层 6 参数；小时钟开启写入 `layer.extra.animTracks`（旧 `layer.keys` 自动换算），关闭删除轨道并冻结当前值；轨道求值见 `features/stage/scene-prop-tracks.js` 与 `scene-engine.js`。
 - **加载顺序**：`index.html`：`features/library/library-files.js` → `features/library/material-panels.js` → `panels.js`；`features/composer/timeline-props.js` → `composer.js`；`features/stage/scene-prop-tracks.js` → `scene-engine.js`（`movie.html` 同步 `scene-prop-tracks.js`）。
 - **回归**：`tools/test_round45_ui_ae.py`（已进云端 `editor` 组）覆盖素材库精简、演出特效插入、容器模板条、逐属性关键帧往返与调整图层；完整加载顺序与数据兼容见 [refactor-module-map.md](refactor-module-map.md) 第 7 节。
+
+
+## 第四十六轮（2026-12-24）· Tab 补全弹窗固定尺寸与默认互动退场补全
+
+- **固定弹窗规格**：`frontend/css/core/layout/rgl-editor.css` 对 `.rgl-popup:not(.rgl-ctx)` 固定 `width/height/min/max` 为 `min(360px, calc(100vw-16px))` × `min(360px, calc(100vh-16px))`；`.rgl-list` 内部纵向滚动（`flex:1;min-height:0;overflow-y:auto`），`.rgl-doc` 固定 `flex:0 0 104px;height:104px` 并内部滚动；示例文本 `white-space:normal;overflow-wrap:anywhere`。`rgl-editor.js` 的 `updatePopupDoc` 始终显示说明区（无说明也保留占位），`placePopup` 先清内联 `maxHeight` 测得固定高度再决定上下翻转。
+- **默认互动退场指令**：`domain/command-docs.js` 增加 `interactive_exit_method_default` 说明；`command-zh.js` 显示为 `<设置:默认互动退场>:` 并映射 `fade/slide/slidefade/replace/default` 与互动参数 `exit=退场效果`；`rgl-completion.js` 的 `set` 菜单增加该设置项（光标落点 +2 在 `>:` 之后）、新增 `exit_met` 选项（滑出淡出（默认）/原地淡出/滑出/直接替换/跟随全局预设 + 自定义 `customExit`）与互动参数 `exit`；`rgl-context.js` 把 `<set:interactive_exit_method_default>:` 映射到 `exit_met`；`command-zh.js` 的互动下拉补 `exit` 值映射。
+- **测试**：`tools/test_round46_ui_interactive.py::test_tab_popup_fixed` 连续切换命令检查弹窗宽高/说明区高度恒定，并走一遍 `<设置:默认互动退场>:<淡出=>` 补全与中英往返。

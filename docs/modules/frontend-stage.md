@@ -168,3 +168,13 @@ py -3 -B tools/ui_skin/ui_audit.py --base http://127.0.0.1:8787 --live --skin ec
 - **调整图层（`scene-engine.js`）**：`fx='adjust.layer'`（`type='效果'`、`target=0`）在绘制顺序上作用于其下方全部合成结果；参数 `hue`（-180..180）、`saturation`（0..400）、`exposure`（-4..4 EV，映射 `brightness(2^ev)`）、`contrast`（0..300）、`blur`（0..80px）、`glow`（0..100px）存 `layer.p`，可用逐属性轨道/旧关键帧打点；半透明结果走同一交叉淡化。`E.adjustFields` 导出字段定义供检查器与 `features/composer/timeline-props.js` 共用。仅前端模板引擎，不改 Rust/共享规则、不需要重建 WASM。
 - **出片兼容**：`movie.html` 在 `cine.js` 后、`scene-engine.js` 前加载 `scene-prop-tracks.js`（共 47 个外链脚本），离线出片与预览使用同一 `pose`/`adjust.layer` 路径；素材库/容器时间轴 UI 模块不进入 `movie.html`。
 - **回归**：`tools/test_round45_ui_ae.py` 覆盖小时钟开/关、逐属性关键帧插值、`compose` 往返与调整图层渲染；已进云端 `editor` 组与 `cloud_branch.py` `FILES`。
+
+
+## 第四十六轮（2026-12-24）· 互动立绘归一化 / 手动微调 / 退场预设渲染
+
+- **新增 `frontend/js/features/stage/portrait-normalize.js`**（`MW.Features.Stage.PortraitNorm`）：统一互动立绘几何。`bounds(img)` 128×128 透明度采样（同时维护 `edgeMasks`，`FrameLayout.bounds/isMatte` 委托它）；`isNaturalInteractive(sp)` 只认内核互动座位写入的 `fit='natural' && anchor='interactive-bottom'`；`manual(sp)` 从 `doc.media` 对应 Animation/Sprite 读取 `interactive_dx/interactive_dy/interactive_scale`（仅互动座位/height 互动立绘生效，剧本显式摆放/保留原位的 natural 立绘不套用）；`geometry` 把可见内容底部中心落在 `(sp.x+dx, sp.y+dy)`、可见高度归一到 `1000×sp.scale×interactive_scale`（整图绘制框按透明边界反推）；`effective/box/visibleBox` 供布局/绘制共用。
+- **加载顺序**：`index.html` 与 `movie.html` 均在 `js/frame-layout.js` 之前加载 `js/features/stage/portrait-normalize.js`（`frame-layout.js` 在运行时委托；`portrait-normalize.js` 不依赖 DOM 初始化）。
+- **`frame-layout.js`**：`box(sp)` 对互动立绘返回归一化可见框（height 互动叠加手动 dx/dy/scale）；`motion()` 互动立绘以座位底部中心（含手动偏移）为旋转/缩放/退场滑动轴心；`ivState()` 从 `interactive.weaken` 的 `exit:<mode>` 读取退场预设：`instant` 不产生帧、`fade` 只淡出、`slide` 只滑出、`slidefade` 滑出并淡出（缺省向后兼容）；退场中的精灵不再叠加待命后退 `backDx`/下沉 `downDy`。
+- **`features/stage/sprite-renderer.js`**：`drawSpriteBitmap` 接受 `geom` 参数，按归一化整图框绘制并复用给眼睛/嘴部图层；`drawSprite` 对 height 互动立绘应用手动缩放/偏移，镜像轴心与占位剪影也使用同一几何/可见框，保证盒子与画面一致。
+- **`features/echo-normal/props-form.js` / `echo-normal.js`**：Animation 与 Sprite 属性面板新增「互动定位微调」组（水平偏移 X / 垂直偏移 Y / 缩放倍率，默认 0/0/1）；写回媒体定义即持久化并触发编译/重绘；`interactive_scale` 步进默认 1、下限 0.02。
+- **回归**：`tools/test_round46_ui_interactive.py` 覆盖 natural 归一化框、手动字段写回与生效、退场 fade/slide/slidefade/replace 与覆盖回退；已登记云端 `editor` 组与 `cloud_branch.py` `FILES`。

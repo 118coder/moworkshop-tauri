@@ -118,3 +118,9 @@ node tools/test_command_zh.mjs 8787
 - 加载顺序：域模块 `media-codec.js` → `echo-labels.js` → `canvas-fit.js` → `ipw-geometry.js` → `media-ops.js` → `char-ops.js`（中间有 `spine-studio.js`）→ `props-form.js` → `char-page.js` → `media-tools.js` → `video-page.js` → `episodes.js` → `dialogs-io.js` → `echo-normal.js`；全部必须在控制器之前。
 - 修改入口与对应测试见 [refactor-module-map.md](refactor-module-map.md)「echo-normal.js → features/echo-normal/」表。`tools/contract_review.py` 的 `_BUNDLES` 已把 `echo-normal.js` 与该目录合并读取。
 - 回归基线：JS 165 个脚本语法通过；`node tests/frontend/test_frontend_domain.mjs` 19 passes；`tools/contract_review.py` 148 项；本机与云端 `ui_test.py`、`test_echo_layer_order.py`、`test_echo_scale_and_ipw.py`、`test_bubble_echo_parity.py`、`test_free_workspace.py` 等通过；云端 run 51427436341（提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）12/12 通过。
+
+
+## 第四十六轮（2026-12-24）· 立绘互动微调字段
+
+- `features/echo-normal/props-form.js` 抽 `interactiveRows(a)`，在 Animation / Sprite 属性面板追加「互动定位微调」组：`水平偏移 X`（`interactive_dx`，步进 10）、`垂直偏移 Y`（`interactive_dy`，步进 10）、`缩放倍率`（`interactive_scale`，步进 0.05，默认显示 1）。字段写入媒体定义文本（`patchMedia`）即持久化并触发编译/重绘；`echo-normal.js::stepValue` 对 `interactive_scale` 缺省按 1 起算并限制下限 0.02，`applyInlineValue` 同步下限保护。
+- 语义：仅在互动模式生效；normal 立绘/剧本显式摆放位置不变，实际读取与归一化在 `features/stage/portrait-normalize.js`。

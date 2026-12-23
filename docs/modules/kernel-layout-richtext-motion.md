@@ -93,3 +93,11 @@ py -3 -B tools/test_stage_coordinates.py       # 预览边界/气泡坐标（需
 - `interactive.rs` 2317→88 行：`PortraitManager`/`SlotOccupant` 留在门面，`config`（模式/座位几何）、`directive`（`<set:*>`/`<interactive:*>`）、`seats`（占座/进出场/精灵收集）、`turn`（交替/Host 编排）、`state`（场景同步/回位）、`switch`（台词内切换）分别拆到 `features/interactive/`；`interactive::tests` 路径保持。
 - `perf.rs` 仍为 58 行门面；`catalog_build.rs` 2286→343 行（13 个类别子模块）、`show.rs` 609→41 行（`show/{syntax,spec,expand,render}.rs`）、`apply.rs` 577→379 行（`apply/{context,state,paths}.rs`），`apply_fx`/`apply_camera` 保留。`catalog_build/build()` 仍按固定顺序汇总目录，新增效果必须加到对应类别文件而不是把大表塞回门面。
 - 回归基线：内核 214 项、server 40 项、snippets 7 项、`contract_review.py` 148 项、WASM 规则/模板/翻转/坐标测试通过；云端 run 51427436341（提交 `de27aae14cd29f1dc9c7dc9c97ef181424755614`）12/12 通过。完整模块表见 [refactor-module-map.md](refactor-module-map.md)。
+
+
+## 第四十六轮（2026-12-24）· 互动自然立绘锚点与退场全局预设
+
+- **自然立绘座位锚点统一**：`features/interactive/config.rs` 的 `Side::anchor_x(_natural)` 不再区分 natural 的旧 `160/1140`，统一返回 `460/1460`；`seat_coords` 的阵型坐标也不再按 natural 分叉；`seats.rs::place/reseat_all` 与 `turn.rs` 三处摆位把 natural 座位的 `y` 统一为 `1080` 并把 `anchor` 设为 `interactive-bottom`（height 仍为 `bottom`），供前端 `PortraitNorm` 做透明边界裁剪与底部中心归一化；剧本显式摆放/保留原位的立绘不改写坐标与 anchor。
+- **退场全局预设**：`config.rs` 新增 `ExitMotion{Instant,Fade,Slide,SlideFade}`、`resolve_exit_spec(raw,out_dur,dist)` 与 `InteractiveConfig.exit_method_default/exit_method_override`；`directive.rs::apply_set` 识别 `interactive_exit_method_default`/`exit_method_default`（`<fade=12>`、`<slide>`、`<replace>`、`<default>`，空/default 重置为 `slidefade`）；互动指令支持 `exit=/exit_method=/exit_effect=/退场效果=` 单次覆盖，`default/global/预设/全局/默认/空` 清掉覆盖自动回退全局预设。
+- **退场执行**：`seats.rs::exit_spec` 取覆盖优先、否则全局预设，未写帧数沿用 `out_dur`；`start_exit` 设置 `exit_start/exit_motion/exit_dur`（Instant 为 0）；`to_sprite` 在退场精灵 `interactive.weaken` 写 `exit:<mode>`、按模式给 `exitDx`；`collect_sprites` 与 `state.rs::apply_normal_mode` 跳过 `exit_start.is_some() && exit_dur==0` 的直接替换精灵，不产生退场帧。`features/timeline/params.rs::settings_default` 增加默认 `interactive_exit_method_default="slidefade"`。
+- **测试**：`features/interactive/tests.rs` 增加 `natural_seats_use_bottom_center_anchor` 与 `exit_preset_falls_back_to_global_and_supports_instant`；前端 `<设置:默认互动退场>:` 中文映射/补全/文档在 `command-zh.js`、`command-docs.js`、`command-languages.js`、`features/editor/rgl-{completion,context}.js`。
