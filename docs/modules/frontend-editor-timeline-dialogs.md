@@ -160,3 +160,7 @@ py -3 -B tools/ui_skin/ui_audit.py --base http://127.0.0.1:8787 --live --skin ec
 - **固定弹窗规格**：`frontend/css/core/layout/rgl-editor.css` 对 `.rgl-popup:not(.rgl-ctx)` 固定 `width/height/min/max` 为 `min(360px, calc(100vw-16px))` × `min(360px, calc(100vh-16px))`；`.rgl-list` 内部纵向滚动（`flex:1;min-height:0;overflow-y:auto`），`.rgl-doc` 固定 `flex:0 0 104px;height:104px` 并内部滚动；示例文本 `white-space:normal;overflow-wrap:anywhere`。`rgl-editor.js` 的 `updatePopupDoc` 始终显示说明区（无说明也保留占位），`placePopup` 先清内联 `maxHeight` 测得固定高度再决定上下翻转。
 - **默认互动退场指令**：`domain/command-docs.js` 增加 `interactive_exit_method_default` 说明；`command-zh.js` 显示为 `<设置:默认互动退场>:` 并映射 `fade/slide/slidefade/replace/default` 与互动参数 `exit=退场效果`；`rgl-completion.js` 的 `set` 菜单增加该设置项（光标落点 +2 在 `>:` 之后）、新增 `exit_met` 选项（滑出淡出（默认）/原地淡出/滑出/直接替换/跟随全局预设 + 自定义 `customExit`）与互动参数 `exit`；`rgl-context.js` 把 `<set:interactive_exit_method_default>:` 映射到 `exit_met`；`command-zh.js` 的互动下拉补 `exit` 值映射。
 - **测试**：`tools/test_round46_ui_interactive.py::test_tab_popup_fixed` 连续切换命令检查弹窗宽高/说明区高度恒定，并走一遍 `<设置:默认互动退场>:<淡出=>` 补全与中英往返。
+
+## 第四十七轮（2026-12-24）· 演出台编辑快捷键补充
+
+- `composer.js::key` 在编辑页新增：空格短按播放（按住空格+左键或中键拖动平移舞台，松手不触发播放）、`P/S/R/T` 展开并滚动到 位置 X / 缩放 / 旋转 / 不透明度 属性行、`J` / `Shift+J` 在旧 `layer.keys` 与逐属性轨 `extra.animTracks` 关键帧时间并集上前后跳转，`K` 仍记录关键帧；输入框聚焦时全部让位文本编辑，避免与打字冲突。演出台内除输入框/文本域/下拉外禁用原生右键菜单（`contextmenu` 由 composer/containers 自定义菜单接管）。

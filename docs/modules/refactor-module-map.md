@@ -299,3 +299,9 @@
 ## 第45轮云端基线
 
 - 分支 `codex/daybreak-20261223-205553-083e90c` / 提交 `2f7b041643574e721859dbf3db6dbfcb658d770e`；run `51436141387` 12/12 全部通过（含新增 editor 组 `test_round45_ui_ae.py`）；PR #33 合并，文档/技能 PR #34 合并。
+
+## 第 47 轮补充（2026-12-24）· 演出台 AE 化
+
+- `frontend/js/features/composer/` 新增 `scrub-number.js`（可拖拽数值/算式/scrub 事件）、`comp-tabs.js`（首页+图层合成标签状态）、`rack-hall.js`（系统模板线框卡片）、`ae-panels.js`（特效堆栈卡片/参数码表/动作预设）；加载顺序在 `index.html` 中为 `scene-engine.js` → 上述 4 个模块 → `containers.js` → `timeline-props.js` → `composer.js`。`movie.html` 不加这些编辑器模块。
+- 入口职责：`composer.js` 保留标签切换/画布交互/键盘/右键缓动/拖拽投放编排，数值输入交互委托 `ScrubNumber`，卡片 HTML 委托 `AePanels`；`containers.js` 保留首页筛选/批量/预览/系统容器逻辑，模板线框 HTML 委托 `RackHall`、数值拖动统一 `data-scrub`；`scene-engine.js::framePlan` 仅在 `extra.solo` 存在时做独奏过滤。
+- 测试/资产：`tools/test_round47_stage_ae.py`；无新增 Rust/WASM/CSS 文件（修改 layout/components 的 composer/containers 共 4 个 CSS）。改动前先读 `docs/维修手册.md` 第 47 轮排障行与 `docs/modules/frontend-stage.md` 第 47 轮节。

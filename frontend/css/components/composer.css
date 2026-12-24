@@ -116,3 +116,80 @@
 #composer .cm-prop-dot.legacy{border:1px solid var(--fg-3);opacity:.45}
 #composer .cm-adjust-note{border:1px solid var(--line-1);border-radius:var(--r-2);background:var(--accent-soft);color:var(--fg-2);font-size:12px;line-height:1.5}
 }
+
+
+/* 第 47 轮视觉：合成标签 / 控制点 / 运动路径 / 紧凑图层标签 / 特效堆栈 / 可拖拽数值 */
+@layer components {
+#composer #cmTabsBar{background:var(--bg-sunken);border-bottom:1px solid var(--line-1);scrollbar-width:none}
+#composer #cmTabsBar .cm-comp-tab{background:transparent;border:1px solid transparent;border-bottom:2px solid transparent;border-radius:var(--r-2) var(--r-2) 0 0;color:var(--fg-2);font-size:12px}
+#composer #cmTabsBar .cm-comp-tab:hover{background:var(--hover);color:var(--fg-1)}
+#composer #cmTabsBar .cm-comp-tab.active{background:var(--bg-surface);color:var(--accent-ink);border-color:var(--line-1);border-bottom-color:var(--accent);font-weight:650}
+#composer #cmTabsBar .cm-comp-close{background:transparent;color:var(--fg-3);border-radius:var(--r-2)}
+#composer #cmTabsBar .cm-comp-close:hover{background:var(--danger);color:var(--fg-on-accent)}
+#cmMotionPath path{fill:none;stroke:var(--accent);stroke-width:2;stroke-dasharray:9 8;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+#cmMotionPath circle{fill:var(--accent);stroke:var(--bg-surface);stroke-width:2;vector-effect:non-scaling-stroke}
+#cmSelection .cm-h{background:var(--bg-surface);border:2px solid var(--accent);border-radius:var(--r-1);box-shadow:var(--shadow-1)}
+#cmSelection .cm-h:hover{background:var(--accent)}
+#cmSelection .cm-h-rotate{background:var(--accent-soft);border-color:var(--accent-line);border-radius:50%}
+#cmAnchor{background:var(--accent);border:2px solid var(--fg-on-accent);box-shadow:var(--shadow-1)}
+#composer .cm-color-tag{background:var(--fg-3);border-radius:var(--r-1)}
+#composer .cm-color-tag[data-type=角色]{background:var(--accent)}
+#composer .cm-color-tag[data-type=常驻立绘]{background:var(--accent-2)}
+#composer .cm-color-tag[data-type=场景]{background:var(--info)}
+#composer .cm-color-tag[data-type=视频]{background:var(--accent-2)}
+#composer .cm-color-tag[data-type=文字]{background:var(--warn)}
+#composer .cm-color-tag[data-type=音效]{background:var(--ok)}
+#composer .cm-color-tag[data-type=效果]{background:var(--danger)}
+#composer .cm-layer-row.selected .cm-label{background:var(--accent-soft)}
+#composer .cm-layer-row.muted .cm-layer-name{opacity:.5}
+#composer .cm-label button.cm-ic{background:transparent;color:var(--fg-3);border-radius:var(--r-1)}
+#composer .cm-label button.cm-ic:hover{background:var(--hover);color:var(--fg-1)}
+#composer .cm-label button.cm-solo.on{color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,transparent)}
+#composer .cm-label button.cm-adjust-ic.on{color:var(--accent-ink);background:var(--accent-soft)}
+#composer .cm-row-switches select{background:var(--bg-sunken);color:var(--fg-2);border:1px solid transparent;border-radius:var(--r-1);font-size:10px}
+#composer .cm-row-switches select:hover{border-color:var(--line-2);color:var(--fg-1)}
+#composer .cm-prop-row.cm-prop-focus{background:var(--accent-soft);color:var(--accent-ink)}
+#composer .cm-prop-val{background:transparent;border-color:transparent;color:var(--accent-ink)}
+#composer .cm-prop-val:hover{background:var(--accent-soft);border-color:var(--accent-line)}
+#composer .cm-tree-head{background:transparent;border:1px solid transparent;border-radius:var(--r-2);color:var(--fg-2)}
+#composer .cm-tree-head:hover{background:var(--hover);color:var(--fg-1)}
+#composer .cm-tree-head[aria-expanded="true"]{color:var(--fg-1)}
+#composer .cm-tree-head svg{width:13px;height:13px;color:var(--fg-3)}
+#composer .cm-slot-child{border:1px solid var(--line-1);background:var(--bg-surface);border-radius:var(--r-2)}
+#composer .cm-slot-child:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+#composer .cm-slot-child.on{border-color:var(--accent);color:var(--accent-ink)}
+#composer .cm-motion-presets button{display:flex;flex-direction:column;align-items:center;gap:4px;height:auto;min-height:52px;padding:7px 4px;white-space:normal;text-align:center;border:1px solid var(--line-1);background:var(--bg-surface)}
+#composer .cm-motion-presets button:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+#composer .cm-motion-presets button svg{width:18px;height:18px;color:var(--accent-ink)}
+#composer .cm-fx-card{background:var(--bg-surface);border:1px solid var(--line-1);border-radius:var(--r-2)}
+#composer .cm-fx-card:hover{border-color:var(--line-2)}
+#composer .cm-fx-card.primary{border-color:var(--accent-line)}
+#composer .cm-fx-card.selected{box-shadow:0 0 0 1px var(--accent-line)}
+#composer .cm-fx-card.off{opacity:.62}
+#composer .cm-fx-head{background:var(--bg-sunken);border-bottom:1px solid var(--line-1)}
+#composer .cm-fx-card.folded .cm-fx-head{border-bottom-color:transparent}
+#composer .cm-fx-name{background:transparent;color:var(--fg-1);font-weight:650;font-size:12px;border-radius:var(--r-1)}
+#composer .cm-fx-name:hover{background:var(--accent-soft);color:var(--accent-ink)}
+#composer .cm-fx-fold,#composer .cm-fx-eye,#composer .cm-fx-watch{background:transparent;color:var(--fg-3);border-radius:var(--r-1)}
+#composer .cm-fx-fold:hover,#composer .cm-fx-eye:hover,#composer .cm-fx-watch:hover{background:var(--hover);color:var(--fg-1)}
+#composer .cm-fx-eye.on{color:var(--accent-ink)}
+#composer .cm-fx-watch.on{color:var(--accent-ink);background:var(--accent-soft)}
+#composer .cm-fx-animate{width:20px;min-width:20px;height:20px;padding:0;display:grid;place-items:center;background:transparent;color:var(--fg-3);border:1px solid transparent;border-radius:var(--r-1);font-size:10px}
+#composer .cm-fx-animate:hover{background:var(--hover);color:var(--fg-1)}
+#composer .cm-fx-animate.on{color:var(--accent-ink);background:var(--accent-soft);border-color:var(--accent-line)}
+#composer .cm-fx-grip{color:var(--fg-3);cursor:grab}
+#composer .cm-fx-card[draggable=true]:active{cursor:grabbing}
+#composer .cm-fx-head>button:not(.cm-fx-name):not(.cm-fx-fold):not(.cm-fx-eye){background:transparent;color:var(--fg-3);font-size:11px}
+#composer .cm-fx-head button{font-size:11px}
+#composer .cm-fx-head>button:not(.cm-fx-name):not(.cm-fx-fold):not(.cm-fx-eye):hover{background:var(--hover);color:var(--fg-1)}
+#composer .cm-fx-head>button[data-cm^="dropFx"]:hover{background:var(--danger);color:var(--fg-on-accent)}
+#composer .cm-fx-param-name{color:var(--fg-2);font-size:11px}
+#composer .cm-fx-param-name small{color:var(--fg-3)}
+#composer .cm-fx-empty{color:var(--fg-3);font-size:11px}
+#composer .cm-fx-tip{color:var(--fg-3);font-size:11px}
+#composer input[data-scrub]{background:transparent;border-color:transparent;color:var(--accent-ink);font-variant-numeric:tabular-nums;font-weight:600}
+#composer input[data-scrub]:hover{background:var(--accent-soft);border-color:var(--accent-line);cursor:ew-resize}
+#composer input[data-scrub]:focus{background:var(--bg-surface);border-color:var(--accent);cursor:text;color:var(--fg-1)}
+#composer input[data-scrub].is-scrubbing{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
+#composer .cm-drop-hover{outline:2px dashed var(--accent);outline-offset:-3px}
+}

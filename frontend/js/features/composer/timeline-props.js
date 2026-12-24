@@ -140,7 +140,7 @@
         <div class="cm-label cm-prop-label">
           <button type="button" class="cm-stopwatch${on ? ' on' : ''}" data-cm="stopwatch:${owner.id}:${esc(token)}" title="${on ? '关闭 ' : '开启 '}${esc(desc.label)} 关键帧动画" aria-label="${on ? '关闭' : '开启'} ${esc(desc.label)} 关键帧动画" aria-pressed="${on}"${lock}><svg aria-hidden="true"><use href="#i-stopwatch"/></svg></button>
           <span class="cm-prop-name" title="${esc(desc.label)}">${esc(desc.label)}</span>
-          <input class="cm-prop-val" type="number" data-track-input data-owner="${owner.id}" data-token="${esc(token)}" min="${desc.min}" max="${desc.max}" step="${desc.step}" value="${rounded}" aria-label="${esc(desc.label)}"${lock}>
+          <input class="cm-prop-val" type="text" inputmode="decimal" data-scrub data-step="${desc.step}" data-precision="${String(desc.step).includes('.') ? String(desc.step).split('.')[1].length : 0}" data-track-input data-owner="${owner.id}" data-token="${esc(token)}" min="${desc.min}" max="${desc.max}" step="${desc.step}" value="${rounded}" aria-label="${esc(desc.label)}"${lock}>
         </div>
         <div class="cm-track cm-prop-track" data-prop-track="${owner.id}:${esc(token)}">
           <span class="cm-prop-rail" aria-hidden="true"></span>${dots}

@@ -3,7 +3,7 @@
 body[data-mode=avg][data-composer='1'] #composer{display:grid}
 body[data-mode=avg][data-composer='1'] #avgStudio{display:none}
 body[data-cm-page=rack] #composer{grid-template-rows:52px minmax(0,1fr)}
-body[data-cm-page=rack] #composer>:not(#cmHead,#cmRack){display:none}
+body[data-cm-page=rack] #composer>:not(#cmHead,#cmTabsBar,#cmRack){display:none}
 body[data-cm-page=rack] #composer #cmRack{display:grid;position:relative;grid-column:1/-1;grid-template-columns:var(--cr-side-w,236px) minmax(0,1fr) var(--cr-detail-w,328px);gap:1px;min-height:0}
 #cmRack.side-collapsed{grid-template-columns:minmax(0,1fr) var(--cr-detail-w,328px)}
 #cmRack.side-collapsed .cr-side{display:none}
@@ -248,4 +248,46 @@ body[data-cm-page=rack] #composer #cmRack{display:grid;position:relative;grid-co
 #cmRack .cr-template-card{flex:0 0 auto;width:158px;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:7px 9px;text-align:left;cursor:pointer}
 #cmRack .cr-template-card b,#cmRack .cr-template-card small{display:block;width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 @media (max-width:1100px){#cmRack .cr-templates{padding:6px 12px 0}}
+}
+
+
+/* 第 47 轮：首页容器大厅分区 / 系统交互模板线框 / 卡片状态徽标 / 可拖拽数值 */
+@layer structure {
+body[data-cm-page=rack] #composer{grid-template-rows:52px 34px minmax(0,1fr)}
+body[data-cm-page=rack] #cmTabsBar{grid-column:1/-1;grid-row:2}
+body[data-cm-page=rack] #composer #cmRack{grid-column:1/-1;grid-row:3}
+body[data-cm-page=rack] #composer>:not(#cmHead,#cmTabsBar,#cmRack){display:none}
+#cmRack #crGrid{display:flex;flex-direction:column;gap:14px;grid-template-columns:none}
+#cmRack .cr-sec{display:grid;gap:8px;min-width:0}
+#cmRack .cr-sec[hidden]{display:none}
+#cmRack .cr-sec-head{display:flex;align-items:baseline;gap:8px;margin:0;min-width:0}
+#cmRack .cr-sec-head b{flex:none}
+#cmRack .cr-sec-head small{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cmRack .cr-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,176px),1fr));gap:12px;grid-auto-rows:max-content;align-items:start}
+#cmRack .cr-tpl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,188px),1fr));gap:10px}
+#cmRack .cr-sys-template{display:grid;gap:0;width:100%;height:auto;min-width:0;padding:0;overflow:hidden;text-align:left;cursor:pointer}
+#cmRack .cr-wire{position:relative;width:100%;aspect-ratio:1.92;overflow:hidden}
+#cmRack .cr-wire-stage .cr-wire-seat{position:absolute;left:var(--x);bottom:calc(100% - var(--y));width:13%;max-width:26px;aspect-ratio:.62;transform:translateX(-50%);transform-origin:50% 100%}
+#cmRack .cr-wire-stage .cr-wire-seat.is-lead{width:16%;max-width:32px}
+#cmRack .cr-wire-wave i{position:absolute;left:calc(6% + var(--i) * 7.7%);bottom:18%;width:4.2%;height:var(--h);transform-origin:50% 100%}
+#cmRack .cr-wire-film i{position:absolute;top:22%;width:24%;aspect-ratio:1.2}
+#cmRack .cr-wire-film i:nth-child(1){left:7%}
+#cmRack .cr-wire-film i:nth-child(2){left:38%}
+#cmRack .cr-wire-film i:nth-child(3){left:69%}
+#cmRack .cr-wire-sliders i{position:absolute;left:12%;width:var(--w);height:8%}
+#cmRack .cr-wire-sliders i:nth-child(1){top:20%}
+#cmRack .cr-wire-sliders i:nth-child(2){top:40%}
+#cmRack .cr-wire-sliders i:nth-child(3){top:60%}
+#cmRack .cr-wire-sliders i:nth-child(4){top:80%}
+#cmRack .cr-wire-sliders i b{position:absolute;top:50%;right:8%;width:10px;height:10px;transform:translate(50%,-50%)}
+#cmRack .cr-sys-template-meta{display:grid;gap:2px;padding:8px 9px 9px;min-width:0}
+#cmRack .cr-sys-template-meta strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cmRack .cr-sys-template-meta small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cmRack .cr-sys-template .cr-wire-tag{position:absolute;right:7px;top:6px;padding:1px 5px}
+#cmRack .cr-status{position:absolute;left:7px;top:39px;display:inline-flex;align-items:center;gap:4px;padding:2px 6px;max-width:calc(100% - 14px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;z-index:1}
+#cmRack .cr-status i{width:6px;height:6px;flex:none}
+#cmRack .cr-tpl-help{display:inline-grid;place-items:center;flex:none;width:18px;height:18px;margin-left:auto;cursor:help}
+#cmRack .cr-sys-params input[data-scrub]{cursor:ew-resize;text-align:right}
+#cmRack[data-density=compact] .cr-cards{grid-template-columns:1fr;gap:7px}
+@media(max-width:1000px){#cmRack .cr-cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr))}}
 }

@@ -182,3 +182,51 @@
 #cmRack .cr-template-card b{font-weight:600}
 #cmRack .cr-template-card small{font-size:10px;color:var(--fg-3)}
 }
+
+
+/* 第 47 轮视觉：大厅分区标题 / 线框模板与 400ms 悬停微动画 / 已上场徽标 / 帮助问号 / 控件数值 */
+@layer components {
+#cmRack .cr-sec-head b{font-size:13px;font-weight:700;color:var(--fg-1)}
+#cmRack .cr-sec-head small{color:var(--fg-3);font-size:11px}
+#cmRack .cr-tpl-grid{--i:0;--d:0s}
+#cmRack .cr-sys-template{background:var(--bg-surface);border:1px solid var(--line-1);border-radius:var(--r-3);color:var(--fg-1);font:inherit}
+#cmRack .cr-sys-template:hover{border-color:var(--accent-line);box-shadow:var(--shadow-1)}
+#cmRack .cr-sys-template.active{border-color:var(--accent);background:var(--accent-soft)}
+#cmRack .cr-sys-template-meta strong{color:var(--fg-1);font-size:12px}
+#cmRack .cr-sys-template-meta small{color:var(--fg-3);font-size:11px}
+#cmRack .cr-wire{background:linear-gradient(160deg,var(--accent-soft),var(--bg-sunken));color:var(--accent-ink)}
+#cmRack .cr-wire-floor{position:absolute;left:8%;right:8%;bottom:14%;height:2px;background:var(--line-2);border-radius:2px}
+#cmRack .cr-wire-mid{position:absolute;left:50%;top:16%;bottom:16%;width:1px;background:var(--line-1)}
+#cmRack .cr-wire-spot{position:absolute;left:50%;top:10%;width:52%;height:70%;transform:translateX(-50%);border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--accent) 18%,transparent),transparent)}
+#cmRack .cr-wire-seat{background:linear-gradient(180deg,var(--fg-3),var(--line-2));border-radius:44% 44% 18% 18%;opacity:.78}
+#cmRack .cr-wire-seat.is-lead{background:linear-gradient(180deg,var(--accent),var(--accent-2));opacity:1}
+#cmRack .cr-wire-wave i{background:linear-gradient(180deg,var(--accent),var(--accent-2));border-radius:99px 99px 2px 2px;opacity:.8}
+#cmRack .cr-wire-film i{background:var(--bg-surface);border:1px solid var(--accent-line);border-radius:var(--r-3);box-shadow:var(--shadow-1)}
+#cmRack .cr-wire-sliders i{background:var(--line-2);border-radius:99px}
+#cmRack .cr-wire-sliders i b{background:var(--accent);box-shadow:var(--shadow-1)}
+#cmRack .cr-wire-tag{background:var(--bg-surface);color:var(--fg-2);border:1px solid var(--line-1);border-radius:var(--r-1);font-weight:600;font-size:10px}
+#cmRack .cr-sys-template:hover .cr-wire-seat{animation:crSeatTalk 1.2s ease-in-out calc(.4s + var(--d)) infinite alternate}
+#cmRack .cr-sys-template:hover .cr-wire-seat.is-lead{animation-name:crSeatLead}
+#cmRack .cr-sys-template:hover .cr-wire-wave i{animation:crWave 1.1s ease-in-out calc(.4s + var(--i) * .06s) infinite alternate}
+#cmRack .cr-sys-template:hover .cr-wire-film i{animation:crFilm 1.1s ease-in-out calc(.4s + var(--i,0) * .12s) infinite alternate}
+#cmRack .cr-sys-template:hover .cr-wire-sliders i{animation:crSlideUp 1.1s ease-in-out calc(.4s + var(--i) * .1s) infinite alternate}
+#cmRack .cr-status{background:color-mix(in srgb,var(--bg-inverse) 76%,transparent);color:var(--fg-inverse);border-radius:var(--r-1);font-size:10px;font-weight:650}
+#cmRack .cr-status.on{color:var(--ok)}
+#cmRack .cr-status.on i{background:var(--ok);box-shadow:0 0 0 2px color-mix(in srgb,var(--ok) 28%,transparent)}
+#cmRack .cr-status.off{color:var(--fg-2)}
+#cmRack .cr-status.off i{background:var(--fg-3)}
+#cmRack .cr-tpl-help{background:var(--accent-soft);color:var(--accent-ink);border:1px solid var(--accent-line);border-radius:50%;font-size:11px;font-weight:700}
+#cmRack .cr-sys-params input[data-scrub]{color:var(--accent-ink);background:transparent;border-color:transparent;font-weight:600;font-variant-numeric:tabular-nums}
+#cmRack .cr-sys-params input[data-scrub]:hover{background:var(--accent-soft);border-color:var(--accent-line)}
+#cmRack .cr-sys-params input[data-scrub]:focus{background:var(--bg-surface);border-color:var(--accent);color:var(--fg-1)}
+#cmRack .cr-sys-params input[data-scrub].is-scrubbing{background:var(--accent-soft);border-color:var(--accent)}
+#cmRack .cr-preview-wrap canvas{max-height:270px;object-fit:contain}
+@keyframes crSeatTalk{0%{transform:translateX(-50%) scale(1);filter:saturate(.8)}100%{transform:translateX(-50%) translateY(-6%) scale(1.1);filter:saturate(1.2);opacity:1}}
+@keyframes crSeatLead{0%{transform:translateX(-50%) scale(1)}100%{transform:translateX(-50%) translateY(-4%) scale(1.08)}}
+@keyframes crWave{0%{transform:scaleY(.45);opacity:.55}100%{transform:scaleY(1.15);opacity:1}}
+@keyframes crFilm{0%{transform:translateY(0);opacity:.65}100%{transform:translateY(-4%);opacity:1}}
+@keyframes crSlideUp{0%{transform:translateY(2px);opacity:.6}100%{transform:translateY(-3px);opacity:1}}
+@media(prefers-reduced-motion:reduce){
+#cmRack .cr-sys-template:hover .cr-wire-seat,#cmRack .cr-sys-template:hover .cr-wire-wave i,#cmRack .cr-sys-template:hover .cr-wire-film i,#cmRack .cr-sys-template:hover .cr-wire-sliders i{animation:none}
+}
+}
