@@ -543,4 +543,52 @@ body[data-mode="normal"] .rgl-popup button { border-radius: 0; }
   .topbar #mcpBtn,
   .topbar .top-actions .sep { display: none; }
 }
+
+/* ---------- 演出台 AE v2：纯平直角原生桌面覆盖 ---------- */
+#composer :is(button, input, select, .cm-fx-card, .cm-clip, #cmTabsBar .cm-comp-tab) {
+  border-radius: var(--r-1);
+  box-shadow: none;
+}
+#composer #cmTabsBar {
+  background: var(--cm-panel-bar);
+  border-bottom: 1px solid var(--line-2);
+}
+#composer #cmTabsBar .cm-comp-tab.active {
+  background: var(--bg-raised);
+  box-shadow: inset 0 2px 0 var(--accent);
+  border-bottom-color: transparent;
+}
+#composer #cmToolStrip {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--line-2);
+}
+#composer #cmControls,
+#composer #cmLibrary {
+  background: var(--bg-raised);
+}
+#composer .cm-player {
+  background: var(--bg-surface);
+  border-top: 1px solid var(--line-2);
+}
+#composer .cm-tools {
+  background: var(--cm-panel-bar);
+  border-bottom: 1px solid var(--line-2);
+}
+#composer .cm-fx-head {
+  background: var(--cm-panel-bar);
+  border-bottom: 1px solid var(--line-1);
+}
+#composer .sw-beat-label {
+  background: var(--ec-lbl-music-bg);
+  color: var(--ec-lbl-music-fg);
+  border-left-color: var(--kind-music);
+  border-radius: 0;
+}
+#composer .cm-g-curve {
+  stroke-linejoin: round;
+}
+#composer .cm-slot-thumb {
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-1);
+}
 }
