@@ -96,6 +96,132 @@ def matrix(p):
     p.locator('.sp-window').screenshot(path=base.REPORT/'spine-compat-window.png')
     p.click('.sp-window .modal-close');p.wait_for_function("!document.querySelector('.modal-root.open')")
 
+    # Legacy 2.1 / 3.4 / 3.5 / 3.6 / 3.7 / 3.8.75 JSON, 3.4/3.5/3.6 binary SKEL, 4.x atlas, fuzzy texture, .txt atlas & PMA.
+    legacy=p.evaluate(r'''async()=>{
+      const api=MW.Spine,assert=(v,msg)=>{if(!v)throw Error(msg)};
+      const cv=document.createElement('canvas');cv.width=64;cv.height=96;const g=cv.getContext('2d');
+      g.fillStyle='rgba(255,128,64,0.5)';g.fillRect(4,4,56,88);
+      const png=await new Promise(r=>cv.toBlob(r,'image/png'));
+      const webp=await new Promise(r=>cv.toBlob(r,'image/webp'));
+      const checksum=m=>{const c=api.paint(m,m.initial,.2),o=document.createElement('canvas');o.width=c.width;o.height=c.height;const og=o.getContext('2d');og.drawImage(c,0,0);return og.getImageData(0,0,o.width,o.height).data.reduce((n,x)=>n+x,0)};
+      const atlas3x=`tex/body.png\nsize: 64,96\nformat: RGBA8888\nfilter: Linear,Linear\nrepeat: none\nfigure\n  rotate: false\n  xy: 0,0\n  size: 64,96\n  orig: 64,96\n  offset: 0,0\n  index: -1`;
+      const atlas4x=`tex/body.png\nsize: 64,96\npma: true\nscale: 1\nfilter: Linear,Linear\nfigure\n  bounds: 0,0,64,96\n  offsets: 0,0,64,96\n  rotate: 0`;
+
+      // 1) Spine 2.1 JSON (missing skeleton.spine, flipX, inheritRotation/Scale, skinnedmesh, ffd, curve array)
+      const json21={
+        bones:[{name:'root',flipX:true},{name:'arm',parent:'root',inheritRotation:false,inheritScale:false}],
+        slots:[{name:'body',bone:'arm',attachment:'fig'}],
+        skins:{default:{body:{fig:{type:'skinnedmesh',path:'figure',uvs:[0,0,1,0,1,1,0,1],triangles:[0,1,2,2,3,0],vertices:[1,0,0,0,1,1,0,64,0,1,1,0,64,96,1,1,0,0,96,1],hull:4}}}},
+        animations:{idle:{bones:{root:{rotate:[{time:0,angle:0,curve:[0.25,0,0.75,1]},{time:1,angle:15}]},arm:{flipX:[{time:0,x:false},{time:0.5,x:true}]}}}}
+      };
+      const m21=await api.read([new File([JSON.stringify(json21)],'old21.json'),new File([atlas3x],'old21.atlas'),new File([png],'tex/body.png')]);
+      assert(m21.version.startsWith('2.1')&&m21.converted&&checksum(m21)>0,'2.1 JSON failed');m21.release();
+
+      // 2) Spine 3.6 JSON (2-part version string, curve array, paths->path, draworder lowercase, object skins)
+      const json36={
+        skeleton:{spine:'3.6'},
+        bones:[{name:'root'}],
+        slots:[{name:'body',bone:'root',attachment:'figure'}],
+        skins:{default:{body:{figure:{width:64,height:96}}}},
+        animations:{walk:{bones:{root:{rotate:[{time:0,angle:0,curve:[0.2,0,0.8,1]},{time:1,angle:20}]}},draworder:[{time:0}]}}
+      };
+      const m36j=await api.read([new File([JSON.stringify(json36)],'a36.json'),new File([atlas4x],'a36.txt'),new File([webp],'tex/body.webp')],{pma:'pma'});
+      assert(m36j.version==='3.6.0'&&m36j.converted&&m36j.pmaMode==='pma'&&checksum(m36j)>0,'3.6 JSON + 4x atlas + .txt + webp fuzzy + pma failed');
+      const packed=await api.pack(m36j,{...m36j.initial,pma:'straight'});const round=await api.unpack(packed);
+      assert(round.options.pma==='straight','pma roundtrip failed');
+      m36j.release();
+
+      // 3) Spine 3.8.75 JSON compatibility
+      const json3875={skeleton:{spine:'3.8.75'},bones:[{name:'root'}],slots:[{name:'body',bone:'root',attachment:'figure'}],skins:[{name:'default',attachments:{body:{figure:{width:64,height:96}}}}],animations:{idle:{bones:{root:{rotate:[{time:0,angle:0},{time:1,angle:12}]}}}}};
+      const m3875=await api.read([new File([JSON.stringify(json3875)],'a3875.json'),new File([atlas3x],'a3875.atlas'),new File([png],'tex/body.png')]);
+      assert(m3875.version==='3.8.75'&&m3875.converted&&checksum(m3875)>0,'3.8.75 JSON failed');m3875.release();
+
+      // 4) Spine 3.4 / 3.5 / 3.6 binary (.skel) byte-accurate decoder tests
+      const makeWriter=()=>{
+        const out=[];
+        const enc=new TextEncoder();
+        const w={
+          byte(v){out.push(v&255);},
+          bool(v){out.push(v?1:0);},
+          int(v,opt=true){if(!opt)v=((v<<1)^(v>>31))>>>0;else v=v>>>0;do{let b=v&0x7f;v>>>=7;if(v)b|=0x80;out.push(b);}while(v);},
+          i32(v){const b=new Uint8Array(4);new DataView(b.buffer).setInt32(0,v,false);out.push(...b);},
+          u32(v){const b=new Uint8Array(4);new DataView(b.buffer).setUint32(0,v>>>0,false);out.push(...b);},
+          f32(v){const b=new Uint8Array(4);new DataView(b.buffer).setFloat32(0,v,false);out.push(...b);},
+          str(s){if(s==null){w.int(0);return;}if(s===''){w.int(1);return;}const u=enc.encode(s);w.int(u.length+1);out.push(...u);},
+          bytes(){return new Uint8Array(out);}
+        };
+        return w;
+      };
+      const buildSkel=(ver)=>{
+        const maj=Number(ver.split('.')[0]),min=Number(ver.split('.')[1]);
+        const is35=min>=5,is36=min>=6;
+        const w=makeWriter();
+        w.str('hash1234');w.str(ver);
+        w.f32(64);w.f32(96);
+        w.bool(true); // nonessential
+        if(is35)w.f32(30);
+        w.str('./images/');
+        // Bones: 1 bone 'root'
+        w.int(1);w.str('root');w.f32(0);w.f32(0);w.f32(0);w.f32(1);w.f32(1);w.f32(0);w.f32(0);w.f32(0);
+        if(is35)w.int(0);else{w.bool(true);w.bool(true);}
+        w.u32(0x9b9b9bff); // nonessential bone color
+        // Slots: 1 slot '躯干'
+        w.int(1);w.str('躯干');w.int(0);w.u32(0xffffffff);
+        if(is36)w.i32(-1); // no darkColor
+        w.str('figure');w.int(0); // normal blend
+        w.int(0);w.int(0);w.int(0); // ik/transform/path constraints
+        // Default skin with 1 region attachment (+ point attachment in 3.6)
+        w.int(1);w.int(0);w.int(is36?2:1);
+        w.str('figure');w.str(null);w.byte(0); // region
+        w.str(null);w.f32(0);w.f32(0);w.f32(0);w.f32(1);w.f32(1);w.f32(64);w.f32(96);w.u32(0xffffffff);
+        if(is36){w.str('pt');w.str(null);w.byte(5);w.f32(0);w.f32(10);w.f32(20);w.u32(0x00ff00ff);}
+        w.int(0); // extra skins
+        w.int(1);w.str('step');w.int(-3,false);w.f32(0.5);w.str('ok'); // events
+        // Animations: 1 anim 'idle'
+        w.int(1);w.str('idle');
+        w.int(1);w.int(0);w.int(is36?2:1); // slot timelines
+        w.byte(1);w.int(2); // SLOT_COLOR
+        w.f32(0);w.u32(0xffffffff);w.byte(2);w.f32(0.25);w.f32(0);w.f32(0.75);w.f32(1);
+        w.f32(1);w.u32(0xffcc88ff);
+        if(is36){w.byte(2);w.int(1);w.f32(0);w.u32(0xffffffff);w.u32(0x112233);} // SLOT_TWO_COLOR
+        w.int(1);w.int(0);w.int(1); // bone timelines
+        w.byte(0);w.int(2);w.f32(0);w.f32(0);w.byte(1);w.f32(1);w.f32(25); // rotate stepped
+        w.int(0);w.int(0);w.int(0);w.int(0); // ik/tc/pc/deform
+        w.int(1);w.f32(0);w.int(0); // drawOrder
+        w.int(1);w.f32(0.5);w.int(0);w.int(7,false);w.f32(1.25);w.bool(true);w.str('go'); // event
+        return w.bytes();
+      };
+      const skelVersions=['3.4.02','3.5.51','3.6.53'];
+      const skelResults=[];
+      for(const ver of skelVersions){
+        const bytes=buildSkel(ver);
+        const m=await api.read([new File([bytes],'legacy.skel'),new File([atlas3x],'legacy.atlas'),new File([png],'tex/body.png')]);
+        assert(m.version===ver&&m.converted&&checksum(m)>0,`skel ${ver} failed`);
+        const noLoop={...m.initial,loop:false};
+        api.sample(m,noLoop,0.5);const rMid=m.rig.bones[0].rotation;
+        api.sample(m,noLoop,1.0);const r1=m.rig.bones[0].rotation;
+        assert(rMid===0&&r1===25,`skel ${ver} stepped rotate mismatch ${rMid}/${r1}`);
+        skelResults.push({ver,bones:m.data.bones.length,slots:m.data.slots.length,events:m.data.events.length});
+        m.release();
+      }
+      // 5) Unsupported future version still rejected
+      let rejected=false;
+      try{await api.read([new File([JSON.stringify({skeleton:{spine:'9.9.9'},bones:[{name:'root'}],slots:[],skins:[{name:'default',attachments:{}}]})],'f.json'),new File([atlas3x],'f.atlas'),new File([png],'tex/body.png')]);}
+      catch(e){rejected=e.message.includes('9.9.9');}
+      assert(rejected,'9.9.9 should be rejected');
+      return {ok:true,skelResults};
+    }''')
+    print('legacy',json.dumps(legacy,ensure_ascii=False),flush=True)
+
+    # Verify PMA selector inside SpineStudio UI
+    p.evaluate("()=>MW.SpineStudio.open({characters:[],commit:()=>''})")
+    p.evaluate("()=>{const d=new DataTransfer();for(const f of compatSource('3.8.99','P/'))d.items.add(f);const i=document.querySelector('#sp-files');i.files=d.files;i.dispatchEvent(new Event('change'))}")
+    p.wait_for_selector('#sp-editor:not([hidden])')
+    assert p.locator('#sp-pma').is_visible()
+    p.select_option('#sp-pma','pma')
+    p.wait_for_function("document.querySelector('#sp-pma').value==='pma'&&document.querySelector('#sp-save').disabled===false")
+    p.click('.sp-window .modal-close');p.wait_for_function("!document.querySelector('.modal-root.open')")
+
     return results
 
 

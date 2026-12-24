@@ -31,7 +31,7 @@
         let at=i+12;const len=view.getUint32(i+8);
         if(len>65536||at+len>end)break;
         const info=JSON.parse(dec.decode(bytes.subarray(at,at+len)));at+=len;
-        if(![1,2].includes(info.version)||!Array.isArray(info.parts)||info.parts.length>18)break;
+        if(![1,2].includes(info.version)||!Array.isArray(info.parts)||info.parts.length>66)break;
         const files=info.parts.map(([name,size])=>{
           if(typeof name!=='string'||!Number.isSafeInteger(size)||size<=0||at+size>end)fail('立绘中的素材不完整');
           const part=blob.slice(at,at+size);at+=size;return new File([part],name);
@@ -66,9 +66,24 @@
   const pathOf=f=>normalPath(f.webkitRelativePath||f.name);
   const directory=path=>path.slice(0,path.lastIndexOf('/')+1);
   const atlasFile=f=>/\.atlas(?:\.txt)?$/i.test(f.name);
+  const plainTxtFile=f=>/\.txt$/i.test(f.name)&&!/\.atlas\.txt$/i.test(f.name)&&!/\.skel\.txt$/i.test(f.name)&&!/\.json\.txt$/i.test(f.name);
+  const imageFile=f=>/\.(png|jpe?g|webp)$/i.test(f.name);
+  const imgStem=s=>keyOf(s).replace(/\.(png|jpe?g|webp)$/i,'');
   const skeletonFile=f=>/\.(?:skel(?:\.(?:bytes|txt))?|json(?:\.txt)?|bytes)$/i.test(f.name);
-  const sourceStem=name=>name.replace(/\.(atlas(?:\.txt)?|skel(?:\.(bytes|txt))?|json(?:\.txt)?|bytes)$/i,'');
+  const sourceStem=name=>name.replace(/\.(atlas(?:\.txt)?|skel(?:\.(bytes|txt))?|json(?:\.txt)?|bytes|txt)$/i,'');
   const fileStem=f=>sourceStem(keyOf(f.name));
+  async function findAtlases(files){
+    const direct=files.filter(atlasFile);
+    if(direct.length)return direct;
+    const legacy=MW.SpineLegacy,hits=[];
+    if(legacy?.looksLikeAtlasText){
+      for(const f of files.filter(plainTxtFile)){
+        if(f.size>2*1024*1024)continue;
+        try{if(legacy.looksLikeAtlasText(await f.text()))hits.push(f);}catch{}
+      }
+    }
+    return hits;
+  }
   async function header(file){
     if(file.size>16*1024*1024)fail('骨骼文件超过 16 MB');
     const buf=await file.arrayBuffer();
@@ -76,7 +91,7 @@
     // A binary hash may start with a literal opening brace.
     try{return {buf,json:null,version:runtimes.detect(bytes)};}
     catch(error){
-      const text=dec.decode(buf).trimStart();
+      const text=dec.decode(buf).replace(/^\uFEFF/,'').trimStart();
       if(!text.startsWith('{'))throw error;
       const json=JSON.parse(text);return {buf,json,version:runtimes.detect(bytes,json)};
     }
@@ -87,7 +102,8 @@
       try{const h=await header(file);candidates.push({name:pathOf(file),version:h.version,format:h.json?'JSON':'SKEL'});}
       catch(e){errors.push({name:pathOf(file),message:e.message});}
     }
-    return {candidates,errors,atlases:files.filter(atlasFile).map(pathOf)};
+    const atlases=(await findAtlases(files)).map(pathOf);
+    return {candidates,errors,atlases};
   }
   function matchingAtlas(skeleton,atlases){
     const stem=sourceStem(skeleton).toLowerCase();
@@ -96,7 +112,7 @@
     const near=atlases.filter(p=>directory(p)===directory(skeleton));
     return near.length===1?near[0]:atlases.length===1?atlases[0]:'';
   }
-  function selectSource(files,test,wanted,kind){
+  function selectSource(files,test,wanted,kind,allowFuzzy=false,singleFallback=false){
     wanted=normalPath(wanted);
     const all=files.filter(test),exact=all.filter(f=>pathOf(f)===wanted);
     if(exact.length===1)return exact[0];
@@ -104,18 +120,23 @@
     if(lower.length===1)return lower[0];
     const basename=all.filter(f=>keyOf(f.name)===keyOf(wanted));
     if(basename.length===1)return basename[0];
+    if(allowFuzzy&&!basename.length){
+      const ws=imgStem(wanted),sameStem=all.filter(f=>imgStem(f.name)===ws);
+      if(sameStem.length===1)return sameStem[0];
+      if(singleFallback&&all.length===1)return all[0];
+    }
     if(!basename.length&&all.length===1&&kind==='图集')return all[0];
     fail(basename.length||exact.length>1?`${kind}重名，请选择文件夹以保留子目录，或单独选择同一套文件`:`缺少${kind} ${wanted}`);
   }
   // A blank line ends a page. Region names may contain spaces, Unicode, folders and parentheses.
   function atlasPages(text){
     const pages=[];let page=null;
-    for(const raw of text.replace(/^\uFEFF/,'').split(/\r?\n/)){
+    for(const raw of text.replace(/^\uFEFF/,'').replace(/\r\r\n/g,'\n').split(/\r?\n/)){
       const line=raw.trim();if(!line){page=null;continue;}
-      if(!page){if(line.includes(':'))continue;page={name:line,pma:false};pages.push(page);}
+      if(!page){if(line.includes(':'))continue;page={name:line.replace(/\\/g,'/'),pma:false};pages.push(page);}
       else if(/^pma\s*:/i.test(line))page.pma=/true/i.test(line);
     }
-    if(!pages.length||pages.length>16)fail('请选择含 1–16 张贴图的图集');
+    if(!pages.length||pages.length>64)fail('请选择含 1–64 张贴图的图集');
     if(new Set(pages.map(p=>p.name)).size!==pages.length)fail('图集页重名');
     return pages;
   }
@@ -131,29 +152,46 @@
       const target=list.find(x=>x.format==='SKEL')||list[0];sk=files.find(f=>pathOf(f)===target.name);
     }
     if(!sk)fail('选中的骨骼文件已丢失，请重新选择');
-    const atlasPath=choice.atlas||matchingAtlas(pathOf(sk),files.filter(atlasFile).map(pathOf));
-    if(!atlasPath)fail(files.some(atlasFile)?'找到多份图集，请选择与骨骼配套的图集':'缺少图集 .atlas 或 .atlas.txt');
-    const atlas=selectSource(files,atlasFile,atlasPath,'图集');
+    const atlasList=await findAtlases(files);
+    const atlasPath=choice.atlas||matchingAtlas(pathOf(sk),atlasList.map(pathOf));
+    if(!atlasPath)fail(atlasList.length?'找到多份图集，请选择与骨骼配套的图集':'缺少图集 .atlas / .atlas.txt');
+    const atlas=selectSource(files,f=>atlasList.includes(f),atlasPath,'图集');
     if(atlas.size>2*1024*1024)fail('图集文件超过 2 MB');
-    const text=(await atlas.text()).replace(/^\uFEFF/,''),pages=atlasPages(text);
+    const text=(await atlas.text()).replace(/^\uFEFF/,'').replace(/\r\r\n/g,'\n'),pages=atlasPages(text);
+    const singlePage=pages.length===1;
     const sourceParts=[sk,atlas,...pages.map(({name})=>{
       if(!/\.(png|jpe?g|webp)$/i.test(name))fail('仅支持 PNG、JPEG 或 WebP 贴图');
-      return selectSource(files,f=>/\.(png|jpe?g|webp)$/i.test(f.name),directory(pathOf(atlas))+name,'贴图');
+      return selectSource(files,imageFile,directory(pathOf(atlas))+name,'贴图',true,singlePage);
     })];
     if(sourceParts.reduce((v,p)=>v+p.size,0)>limit)fail('每套立绘最多 64 MB');
-    const parts=sourceParts.map(f=>new File([f],pathOf(f))),{buf,json,version}=await header(sk);
+    const pmaMode=choice.pma==='pma'||choice.pma==='straight'?choice.pma:'auto';
+    const parts=sourceParts.map(f=>new File([f],pathOf(f))),{buf,json:rawJson,version}=await header(sk);
     const S=await runtimes.resolve(version),adapter=runtimes.adapter(S,version);
-    if(json&&json.skins&&!Array.isArray(json.skins))json.skins=Object.entries(json.skins).map(([name,attachments])=>({name,attachments}));
+    const legacy=MW.SpineLegacy;
+    let json=rawJson,converted=false,legacyNote='';
+    if(!adapter.modern&&legacy){
+      if(json){
+        const res=legacy.normalizeJson(json,version);
+        json=res.json;converted=res.converted;legacyNote=res.note;
+      }else if(legacy.isLegacyMinor(legacy.minorOf(version))){
+        const res=legacy.readBinary(new Uint8Array(buf),version);
+        json=res.json;converted=res.converted;legacyNote=res.note;
+      }
+    }else if(json&&json.skins&&!Array.isArray(json.skins)){
+      json={...json,skins:Object.entries(json.skins).map(([name,attachments])=>({name,attachments}))};
+    }
     const {scene,gl}=renderer(adapter),textures=new Map();let pixels=0;
     const release=()=>{for(const t of textures.values()){t.dispose();t.getImage().close();}textures.clear();};
     try{
       for(const [i,page] of pages.entries()){
-        const image=await createImageBitmap(parts[i+2],{premultiplyAlpha:page.pma?'none':'premultiply'});
+        const isPma=pmaMode==='pma'?true:pmaMode==='straight'?false:page.pma;
+        const image=await createImageBitmap(parts[i+2],{premultiplyAlpha:isPma?'none':'premultiply'});
         pixels+=image.width*image.height;
         if(pixels>32*1024*1024||Math.max(image.width,image.height)>gl.getParameter(gl.MAX_TEXTURE_SIZE)){image.close();fail('图集尺寸超过当前设备上限');}
         textures.set(page.name,adapter.texture(scene.context,image));
       }
-      const atlasData=adapter.atlas(text.trim(),textures),loader=new S.AtlasAttachmentLoader(atlasData);
+      const atlasText=(!adapter.modern&&legacy?.normalizeAtlasFor3x)?legacy.normalizeAtlasFor3x(text):text.trim();
+      const atlasData=adapter.atlas(atlasText,textures),loader=new S.AtlasAttachmentLoader(atlasData);
       let data;
       try{data=json?new S.SkeletonJson(loader).readSkeletonData(json):new S.SkeletonBinary(loader).readSkeletonData(new Uint8Array(buf));}
       catch(e){fail(`Spine ${version} 解析失败。请确认骨骼、图集、贴图来自同一次标准导出。${e.message}`);}
@@ -162,8 +200,8 @@
       const rig=new S.Skeleton(data),size=new S.Vector2(),origin=new S.Vector2();
       const idle=Math.max(0,data.animations.findIndex(a=>/(^|[/ _-])(idle|stand|default)(?:[_ -]?0?1)?$/i.test(a.name)));
       const firstSkin=data.skins.find(s=>s.getAttachments().length)||data.skins[0];
-      const initial={skin:firstSkin.name,action:data.animations[idle]?.name||'',loop:true,speed:1};
-      const model={data,rig,parts,release,initial,version,adapter,pixels,stem:fileStem(sk)};
+      const initial={skin:firstSkin.name,action:data.animations[idle]?.name||'',loop:true,speed:1,pma:pmaMode};
+      const model={data,rig,parts,release,initial,version,adapter,pixels,stem:fileStem(sk),converted,legacyNote,pmaMode,atlasPma:pages.some(p=>p.pma)};
       const legacyIdle=data.animations.find(a=>/^(idle|stand|default)(?:[_ -]?0?1)?$/i.test(a.name))||data.animations[0];
       pose(model,{...initial,skin:data.skins[0].name,action:legacyIdle?.name||''},0);rig.getBounds(origin,size,[]);
       const oldScale=Math.min(1600/size.x,1080/size.y);
@@ -326,12 +364,13 @@
   const cache=new Map();
   // The cover and options differ per action. Share only byte-identical rigs and atlases.
   const rigs=new Map();
-  async function acquire(files){
-    const header=JSON.stringify(files.map(f=>[f.name,f.size]));
+  async function acquire(files,pmaMode='auto'){
+    const mode=pmaMode==='pma'||pmaMode==='straight'?pmaMode:'auto';
+    const header=JSON.stringify([mode,files.map(f=>[f.name,f.size])]);
     const digest=await crypto.subtle.digest('SHA-256',await new Blob([header,...files]).arrayBuffer());
     const key=Array.from(new Uint8Array(digest)).join('.');
     let asset=rigs.get(key);
-    if(!asset){asset={promise:read(files),refs:0};rigs.set(key,asset);}
+    if(!asset){asset={promise:read(files,{pma:mode}),refs:0};rigs.set(key,asset);}
     asset.refs++;
     let base;
     try{base=await asset.promise;}catch(e){if(rigs.get(key)===asset)rigs.delete(key);throw e;}
@@ -345,7 +384,8 @@
     const url=MW.assetURL(path);if(!url?.startsWith('/api/asset?'))fail('仅支持工程内或本机的 Spine 素材');
     const response=await fetch(url);if(!response.ok)fail('立绘无法读取，请重新定位素材');
     const {files,options,view}=await unpack(await response.blob());
-    const model=await acquire(files);
+    const pmaMode=options.pma==='pma'||options.pma==='straight'?options.pma:'auto';
+    const model=await acquire(files,pmaMode);
     try{
       if(view){
         if(!['x','y','w','h','zoom'].every(k=>Number.isFinite(view[k]))||view.w<1||view.h<1||view.w>1600||view.h>1080||view.zoom<=0)fail('立绘取景数据损坏，请重新导入');
@@ -353,7 +393,7 @@
       }else if(model.legacyView)model.view=model.legacyView;
       sample(model,options,0);
     }catch(e){model.release();throw e;}
-    return {model,options};
+    return {model,options:{...options,pma:pmaMode}};
   }
   function trimCache(active){
     const counts=new Map();let pixels=0;
