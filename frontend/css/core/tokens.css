@@ -125,6 +125,17 @@
   --wave: var(--accent);     /* 波形 */
   --grid-line: var(--line-2);/* 网格 / 参考线 */
 
+  /* ---------- 演出台 AE 合成工作台令牌 ---------- */
+  --cm-pasteboard: #232528;
+  --cm-scrub: #0e5f80;
+  --cm-kf-blue: #158cba;
+  --cm-kf-ease: #ff851b;
+  --cm-panel-bar: #e3e5e8;
+  --cm-well: #dcdfe3;
+  --cm-row-alt: #f5f6f8;
+  --cm-row-child: #eceef1;
+  --cm-row-sel: #dcecf4;
+
   /* ---------- 字体与字号 ---------- */
   --font-ui: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", "Consolas", "JetBrains Mono", monospace;
@@ -260,6 +271,16 @@
   --kind-dice: #ef7373;
 
   --playhead: #ff7d8c;
+
+  --cm-pasteboard: #141518;
+  --cm-scrub: #73b6ff;
+  --cm-kf-blue: #4db8ff;
+  --cm-kf-ease: #eda63b;
+  --cm-panel-bar: #22252b;
+  --cm-well: #111317;
+  --cm-row-alt: #1b1d22;
+  --cm-row-child: #14161a;
+  --cm-row-sel: #263547;
 
   --shadow-1: 0 1px 2px rgba(0, 0, 0, .40), 0 4px 8px -4px rgba(0, 0, 0, .50);
   --shadow-2: 0 2px 4px rgba(0, 0, 0, .40), 0 10px 22px -8px rgba(0, 0, 0, .60);
