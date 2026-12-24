@@ -133,7 +133,7 @@
       const rounded = Math.round(value * 100) / 100;
       const track = PT.entryOf(owner, desc.prop, desc.paramKey);
       const dots = track
-        ? track.keys.map((k) => `<button type="button" class="cm-prop-dot" data-prop-key="${k.t}" data-owner="${owner.id}" data-token="${esc(token)}" style="left:${timePos(k.t)}%" title="${displayTime(k.t)} 秒 · 第 ${k.t} 帧" aria-label="第 ${k.t} 帧关键帧"></button>`).join('')
+        ? track.keys.map((k) => `<button type="button" class="cm-prop-dot${k.e && k.e !== '匀速' ? ' ease' : ''}" data-prop-key="${k.t}" data-ease="${esc(k.e || '平滑')}" data-owner="${owner.id}" data-token="${esc(token)}" style="left:${timePos(k.t)}%" title="${displayTime(k.t)} 秒 · 第 ${k.t} 帧 · ${esc(k.e || '平滑')}" aria-label="第 ${k.t} 帧关键帧"></button>`).join('')
         : legacyTimes(desc).map((t) => `<span class="cm-prop-dot legacy" style="left:${timePos(t)}%" title="联合关键帧 · 第 ${t} 帧"></span>`).join('');
       const lock = owner.lock ? ' disabled' : '';
       return `<div class="cm-row cm-prop-row${owner.id === ctx.selected() ? ' selected' : ''}" data-prop-row="${owner.id}:${esc(token)}" data-owner="${owner.id}">

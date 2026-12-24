@@ -58,7 +58,9 @@
         input = `<input type="text" ${attrKey} value="${esc(f.p && f.p[key] != null ? f.p[key] : '')}">`;
       } else {
         const rounded = Math.round(value * 1000) / 1000;
-        input = `<input type="text" inputmode="decimal" data-scrub ${attrKey} data-step="${p.step || 1}" data-precision="${p.step && String(p.step).includes('.') ? String(p.step).split('.')[1].length : 0}" min="${p.min ?? ''}" max="${p.max ?? ''}" value="${rounded}">`;
+        const hasRange = p.min != null && p.max != null && Number.isFinite(+p.min) && Number.isFinite(+p.max) && +p.max > +p.min;
+        const slider = hasRange ? `<input type="range" class="cm-fx-slider" data-fx-slider="${f.id}:${esc(key)}" min="${+p.min}" max="${+p.max}" step="${p.step || 1}" value="${Math.min(+p.max, Math.max(+p.min, rounded))}" aria-label="${esc(p.name || key)} 滑条">` : '';
+        input = `<span class="cm-fx-numwrap"><input type="text" inputmode="decimal" data-scrub ${attrKey} data-step="${p.step || 1}" data-precision="${p.step && String(p.step).includes('.') ? String(p.step).split('.')[1].length : 0}" min="${p.min ?? ''}" max="${p.max ?? ''}" value="${rounded}">${slider}</span>`;
       }
       return `<label class="cm-fx-param">${watch}${legacy}<span class="cm-fx-param-name" title="${esc(p.name || key)}">${esc(p.name || key)}${p.unit ? ` <small>${esc(p.unit)}</small>` : ''}</span>${input}</label>`;
     }).join('');
@@ -68,7 +70,7 @@
     return `<section class="cm-fx-card${primary ? ' primary' : ''}${selected ? ' selected' : ''}${folded ? ' folded' : ''}${f.hidden ? ' off' : ''}" data-fx-card="${f.id}" draggable="true">
       <div class="cm-fx-head">
         <button type="button" class="cm-fx-fold" data-cm="fxFold:${f.id}" aria-expanded="${!folded}" title="${folded ? '展开参数' : '收起参数'}">${icon(folded ? 'chevron-right' : 'chevron-down')}</button>
-        <button type="button" class="cm-fx-eye${f.hidden ? '' : ' on'}" data-cm="eye:${f.id}" aria-pressed="${!f.hidden}" title="${f.hidden ? '启用效果' : '停用效果'}">${icon(f.hidden ? 'eye-off' : 'eye')}</button>
+        <button type="button" class="cm-fx-eye${f.hidden ? '' : ' on'}" data-cm="eye:${f.id}" aria-pressed="${!f.hidden}" title="${f.hidden ? '启用效果' : '停用效果'}"><em class="cm-fx-badge" aria-hidden="true">fx</em></button>
         <button type="button" class="cm-fx-name" data-cm="select:${f.id}" title="${esc(name)} · 点击编辑">${esc(name)}</button>
         <span class="cm-fx-grip" title="拖动调整渲染顺序">${icon('drag')}</span>
         ${up}${down}

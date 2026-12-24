@@ -124,6 +124,9 @@ def test_ae_timeline_and_adjustment(page):
     assert page.locator('#cmRack .cr-template-card').count() >= 8
     tpl_name = page.locator('#cmRack .cr-template-card').first.locator('b').inner_text()
     page.locator('#cmRack .cr-template-card').first.click()
+    # 第 52 轮起首页打开模板先弹出「模板预览与容器替换」弹窗，点击「打开到演出台」后载入。
+    page.wait_for_selector('#cmTemplateModal [data-tp="apply"]', timeout=10000)
+    page.locator('#cmTemplateModal [data-tp="apply"]').click()
     page.wait_for_function(f"()=>MW.Composer.doc.name==={tpl_name!r} && MW.Composer.doc.layers.length>1", timeout=10000)
     assert page.evaluate("()=>MW.Composer.doc.layers.filter(MW.Containers.isSlot).length") >= 2
 

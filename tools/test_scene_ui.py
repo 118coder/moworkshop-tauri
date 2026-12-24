@@ -341,8 +341,10 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
             assert max(feet)-min(feet)<1.5,feet
             print('PASS 三种透明边距换角，动作、翻转和效果未改变，脚底坐标',feet)
             action('select:'+str(actor));action('memoryStack')
-            assert [x[0] for x in stack()[-3:]]==['color.saturation','color.exposure','color.glow']
-            action('undo');assert stack()==expected[::-1]
+            # 第 52 轮起「回忆色调」收敛为单个调整图层（fx='adjust.layer'），不再拆成多个 color.* 图层。
+            adj=page.evaluate("()=>MW.Composer.doc.layers.find(l=>l.fx==='adjust.layer')")
+            assert adj and adj['target']==0 and adj['p']['saturation']=='55' and adj['p']['exposure']=='0.3' and adj['p']['glow']=='12',adj
+            action('undo');assert not page.evaluate("()=>MW.Composer.doc.layers.some(l=>l.fx==='adjust.layer')") and stack()==expected[::-1]
             action('select:'+str(actor));action('wrap')
             inner=page.evaluate('MW.Composer.layer.id');action('wrap')
             outer=page.evaluate('MW.Composer.layer.id')
