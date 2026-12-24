@@ -501,13 +501,15 @@
     const stack=localEffects(owner.id).filter(f=>f!==l);
     if(l.type==='效果')stack.unshift(l);
     const addButtons=Array.from(MW.Cine.adjustments.values(),d=>btn('adjust:'+d.id,d.name,'','',d.doc)).join('');
+    const aeCommon=(MW.Optics?.effects||[]).filter(d=>d.group==='cineAe');
+    const aeSelect=aeCommon.length?`<select id="cmQuickAeFx" aria-label="添加 AE 常用特效"><option value="">+ AE 常用特效…</option>${aeCommon.map(d=>`<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}</select>`:'';
     const ebtn=(act,label,id='',cls='',tip='',dis=false)=>{const html=btn(act,label,id,cls,tip);return dis?html.replace('<button type="button"','<button type="button" disabled'):html;};
     const cards=stack.map(f=>{
       const primary=f===l;
       const open=primary?!fxFolded.has(f.id):fxExpanded.has(f.id);
       return AePanels?AePanels.effectCardHTML(f,{defs,E,PT,head:now(),open,primary,selected:primary,esc,icon,btn:ebtn}):'';
     }).join('');
-    return `<section class="cm-stack"><h3>${isAdj?'调整图层':'特效控件'} <small>${stack.length} 个特效</small></h3><div class="cm-line cm-fx-add">${addButtons}${btn('memoryStack','回忆色调','','','展开为饱和度、曝光和发光三项')}</div><div class="cm-fx-cards" data-owner="${owner.id}">${cards||'<p class="cm-fx-empty">还没有特效；点上方预设给「'+esc(owner.name)+'」添加一个。</p>'}</div><p class="cm-fx-tip">从上往下处理；拖动卡片或 ↑↓ 调整渲染顺序，码表按钮可单独给参数打关键帧。</p></section>`;
+    return `<section class="cm-stack"><h3>${isAdj?'调整图层':'特效控件'} <small>${stack.length} 个特效</small></h3><div class="cm-line cm-fx-add">${aeSelect}${addButtons}${btn('memoryStack','回忆色调','','','展开为饱和度、曝光和发光三项')}</div><div class="cm-fx-cards" data-owner="${owner.id}">${cards||'<p class="cm-fx-empty">还没有特效；从上方下拉框或左侧预设添加 AE 特效。</p>'}</div><p class="cm-fx-tip">从上往下处理；拖动卡片或 ↑↓ 调整渲染顺序，码表按钮可单独给参数打关键帧。</p></section>`;
   }
   function slotBindings(l){
     const scene=l.type==='场景';if(!scene&&!['角色','常驻立绘'].includes(l.type))return [];
@@ -1360,6 +1362,7 @@
       try{E.validateGroups(doc.layers.map(x=>x===rl?{...x,parent:+val}:x));stop();remember();rl.parent=+val;render();}
       catch(err){el.value=rl.parent||0;error(err);}return;
     }
+    if(el.id==='cmQuickAeFx'){const fxId=val;el.value='';if(fxId)run('fx:'+fxId);return;}
     if(el.id==='cmGroup'){section=val;effectList();return;}
     if(el.id==='cmFrame'){const was=now();seek(+val,false);motion.scrubbed(was,now());return;}
     if(el.hasAttribute('data-track-input')&&doc){

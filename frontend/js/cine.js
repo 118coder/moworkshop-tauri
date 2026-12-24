@@ -50,7 +50,10 @@
     adjustments.set(id,{...def,filter:raw=>filter(clamp(Number.isFinite(+raw)?+raw:value,min,max))});
   }
   const index=new Map(effects.map(e=>[e.id,e]));
-  function extend(cat){return {...cat,groups:[...groups,...cat.groups],effects:[...effects,...cat.effects]};}
+  function extend(cat){
+    const aeFirst=groups.filter(g=>g.id==='cineAe'),rest=groups.filter(g=>g.id!=='cineAe');
+    return {...cat,groups:[...aeFirst,...rest,...cat.groups],effects:[...effects,...cat.effects]};
+  }
   function seed(i){const v=Math.sin(i*197.17+11.6)*13758.5453;return v-Math.floor(v);}
   const unit=n=>clamp(n,0,1),smooth=n=>(n=unit(n),n*n*(3-2*n));
   const param=(v,def,lo,hi)=>Number.isFinite(+v)?clamp(+v,lo,hi):def;

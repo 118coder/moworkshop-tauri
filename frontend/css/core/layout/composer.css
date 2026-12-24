@@ -101,6 +101,7 @@ body[data-mode=stage][data-composer='1'] #perfStudio{display:none}
 
 @layer structure {
 #cmControls .cm-stack .cm-line { flex-wrap:wrap; gap:4px }
+#cmControls #cmQuickAeFx { flex:1 1 132px; min-width:120px; height:27px }
 #cmControls .cm-stack-row { display:grid; grid-template-columns:minmax(0,1fr) repeat(5,auto); gap:2px; margin-block:4px }
 #cmControls .cm-stack-row button { min-width:0; padding-inline:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 }

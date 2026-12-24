@@ -21,19 +21,24 @@ body[data-cm-page=rack] #composer #cmRack{display:grid;position:relative;grid-co
 #cmRack .cr-side,#cmRack #crDetails{padding:20px 16px;overflow:auto;overscroll-behavior:contain}
 #cmRack .cr-side{display:flex;flex-direction:column}
 #cmRack .cr-side :is(h2,button),#cmRack :is(.cr-filter-row,.cr-search,.cr-footer,.cr-footer>span,.cr-batch,.cr-prophead,.cr-check,.cr-layer-ops,.cr-preview-head,.cr-preview-bar,.cr-sec-head,.cr-sys-section-head,.cr-sys-ops){display:flex;align-items:center;gap:8px}
-#cmRack .cr-side-head{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:0 0 14px}
+#cmRack .cr-side-head{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:0 0 10px}
 #cmRack .cr-side-head h2{margin:0;display:flex;align-items:center;gap:8px}
-#cmRack .cr-side h2 svg{width:20px;height:20px}
-#cmRack .cr-side>button{width:100%;height:38px;justify-content:flex-start;margin:2px 0;padding-inline:11px;flex:none}
-#cmRack .cr-side h3{display:flex;align-items:center;gap:6px;margin:18px 0 7px}
+#cmRack .cr-side h2 svg{width:18px;height:18px}
+#cmRack .cr-totals-bar{display:grid;gap:4px;flex:none}
+#cmRack .cr-type-nav{display:grid;gap:1px;flex:none}
+#cmRack .cr-type-nav>button{display:flex;align-items:center;gap:7px;width:100%;height:31px;justify-content:flex-start;padding-inline:10px;flex:none}
+#cmRack .cr-add-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;flex:none}
+#cmRack .cr-add-grid>button{display:flex;align-items:center;gap:4px;width:100%;height:30px;justify-content:flex-start;padding-inline:8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cmRack .cr-add-grid>button svg{width:13px;height:13px;flex:none}
+#cmRack .cr-side h3{display:flex;align-items:center;gap:6px;margin:12px 0 5px}
 #cmRack .cr-side h3 small{margin-left:auto}
 #cmRack .cr-side-list{display:grid;gap:2px;margin-bottom:4px}
-#cmRack .cr-side-list button{height:32px;padding-inline:9px;gap:7px}
+#cmRack .cr-side-list button{height:29px;padding-inline:9px;gap:7px}
 #cmRack .cr-side-list button span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
-#cmRack .cr-side-list svg{width:15px;height:15px;flex:none}
+#cmRack .cr-side-list svg{width:14px;height:14px;flex:none}
 #cmRack .cr-dot{width:7px;height:7px;flex:none}
-#cmRack .cr-totals{padding:12px 13px;flex:none}
-#cmRack .cr-side-note{margin:12px 4px 0;flex:none}
+#cmRack .cr-totals{padding:7px 10px;flex:none}
+#cmRack .cr-side-note{margin:10px 2px 0;flex:none}
 #cmRack .cr-main{display:flex;flex-direction:column;overflow:hidden;min-width:0}
 #cmRack .cr-filter{padding:16px 20px 6px;display:grid;gap:8px;flex:none}
 #cmRack .cr-search{flex:1;min-width:0;padding:0 10px 0 12px;gap:7px}
@@ -45,10 +50,12 @@ body[data-cm-page=rack] #composer #cmRack{display:grid;position:relative;grid-co
 #cmRack .cr-seg button{height:28px;padding-inline:11px}
 #cmRack .cr-mini-filter{display:flex;align-items:center;gap:5px;min-width:0}
 #cmRack .cr-mini-filter select{height:30px;max-width:128px;padding-inline:6px}
-#cmRack .cr-side-toggle,#cmRack .cr-density-btn{height:30px;padding-inline:9px;gap:5px;display:inline-flex;align-items:center}
+#cmRack .cr-side-toggle,#cmRack .cr-density-btn,#cmRack .cr-tools-toggle{height:30px;padding-inline:9px;gap:5px;display:inline-flex;align-items:center;white-space:nowrap}
 #cmRack .cr-side-toggle svg{width:14px;height:14px}
-#cmRack .cr-batch{padding:5px 20px 8px;flex-wrap:wrap;gap:5px;flex:none;min-height:0}
-#cmRack .cr-batch button{height:28px;padding-inline:8px;display:inline-flex;align-items:center;gap:4px}
+#cmRack .cr-batch{padding:4px 20px 6px;flex-wrap:wrap;gap:5px;flex:none;min-height:0}
+#cmRack .cr-batch .sw-team{display:inline-flex;align-items:center;flex-wrap:wrap;gap:5px}
+#cmRack .cr-batch.is-compact .cr-batch-act,#cmRack .cr-batch.is-compact .sw-team{display:none}
+#cmRack .cr-batch button{height:27px;padding-inline:8px;display:inline-flex;align-items:center;gap:4px}
 #cmRack .cr-batch button svg{width:13px;height:13px}
 #cmRack .cr-missing-banner{padding:8px 20px;display:flex;align-items:center;flex-wrap:wrap;gap:7px;flex:none}
 #cmRack .cr-missing-banner[hidden]{display:none}
@@ -237,17 +244,18 @@ body[data-cm-page=rack] #composer #cmRack{display:grid;position:relative;grid-co
 }
 }
 
-/* 容器界面内置模板条 */
+/* 容器界面内置模板分区（放入 #crGrid，避免压扁裁切） */
 @layer structure {
-#cmRack .cr-templates{flex:none;display:grid;gap:5px;padding:8px 20px 2px;min-width:0}
-#cmRack .cr-templates-head{display:flex;align-items:center;gap:8px;min-width:0}
+#cmRack .cr-sec-builtin{display:grid;gap:8px;min-width:0}
+#cmRack .cr-sec-builtin[hidden]{display:none}
+#cmRack .cr-templates-head{display:flex;align-items:baseline;gap:8px;min-width:0}
 #cmRack .cr-templates-head b{display:flex;align-items:center;gap:5px;white-space:nowrap}
 #cmRack .cr-templates-head b svg{width:14px;height:14px}
-#cmRack .cr-templates-head span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#cmRack .cr-template-list{display:flex;gap:6px;overflow-x:auto;padding-bottom:3px}
-#cmRack .cr-template-card{flex:0 0 auto;width:158px;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:7px 9px;text-align:left;cursor:pointer}
+#cmRack .cr-templates-head small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cmRack .cr-template-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,172px),1fr));gap:8px;min-width:0}
+#cmRack .cr-template-card{width:100%;min-width:0;min-height:50px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;padding:8px 10px;text-align:left;cursor:pointer}
 #cmRack .cr-template-card b,#cmRack .cr-template-card small{display:block;width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-@media (max-width:1100px){#cmRack .cr-templates{padding:6px 12px 0}}
+#cmRack .cr-source-chips{max-height:60px}
 }
 
 
@@ -257,7 +265,7 @@ body[data-cm-page=rack] #composer{grid-template-rows:52px 34px minmax(0,1fr)}
 body[data-cm-page=rack] #cmTabsBar{grid-column:1/-1;grid-row:2}
 body[data-cm-page=rack] #composer #cmRack{grid-column:1/-1;grid-row:3}
 body[data-cm-page=rack] #composer>:not(#cmHead,#cmTabsBar,#cmRack){display:none}
-#cmRack #crGrid{display:flex;flex-direction:column;gap:14px;grid-template-columns:none}
+#cmRack #crGrid{display:flex;flex-direction:column;gap:14px;grid-template-columns:none;align-items:stretch}
 #cmRack .cr-sec{display:grid;gap:8px;min-width:0}
 #cmRack .cr-sec[hidden]{display:none}
 #cmRack .cr-sec-head{display:flex;align-items:baseline;gap:8px;margin:0;min-width:0}
