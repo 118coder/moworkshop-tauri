@@ -249,8 +249,9 @@
       if ((mbt.Sprite || []).includes(anim)) return '简易精灵立绘';
       if ((mbt.GroupedAnimation || []).includes(anim)) return '组合立绘';
       if ((mbt.BuiltInAnimation || []).includes(anim)) return '内置动画';
-      if ((mbt.Animation || []).includes(anim)) return MW.Spine?.is?.(path) ? 'Spine立绘' : '普通立绘';
+      if ((mbt.Animation || []).includes(anim)) return MW.Live2D?.is?.(path) ? 'Live2D立绘' : MW.Spine?.is?.(path) ? 'Spine立绘' : '普通立绘';
     }
+    if (path && MW.Live2D?.is?.(path)) return 'Live2D立绘';
     if (path && MW.Spine?.is?.(path)) return 'Spine立绘';
     return path ? '普通立绘' : '';
   }

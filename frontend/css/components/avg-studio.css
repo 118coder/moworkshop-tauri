@@ -379,6 +379,7 @@ body[data-mode="avg"] #avgBlocks .avg-blk .blk-raw {
   font-size: var(--fs-1);
   color: var(--fg-2);
 }
+body[data-mode="avg"] #avgBlocks .avg-blk.cont-next .hd b { opacity: .55; }
 
 body[data-mode="avg"] #avgBlocks .avg-blk .blk-raw-edit { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--fg-2); }
 

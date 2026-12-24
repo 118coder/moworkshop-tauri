@@ -380,13 +380,9 @@ body[data-mode="avg"] #avgBlocks .avg-blk {
   padding: 8px 10px;
 }
 
-/* 连续对话：同一说话人的相邻卡收窄间距（12→4）、隐藏重复的说话人标签 */
+/* 连续对话：同一说话人的相邻卡收窄间距（重复说话人名在组件层弱化显示） */
 body[data-mode="avg"] #avgBlocks .avg-blk.cont-next {
   margin-top: -8px;
-}
-
-body[data-mode="avg"] #avgBlocks .avg-blk.cont-next .hd b {
-  display: none;
 }
 
 body[data-mode="avg"] #avgBlocks .avg-blk .hd {

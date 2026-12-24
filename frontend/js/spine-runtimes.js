@@ -24,28 +24,10 @@
     }));
     return pending.get(key);
   }
-  // Binary 2.x/3.x starts with a length-prefixed hash. 4.x starts with 8 hash bytes.
-  // Inspect only the actual header. Texture names or arbitrary data are never version evidence.
+  // Version detection delegates to the Rust kernel (`rig.spine.detect`), inspecting only the real header.
   function detect(bytes,json){
-    if(json){
-      const raw=json.skeleton?.spine;
-      const v=legacy()?.normalizeVersion(raw)||(typeof raw==='string'&&/^\d+\.\d+(?:\.\d+)?(?:[-+\w.]*)?$/.test(raw.trim())?raw.trim():'')||legacy()?.inferJsonVersion(json);
-      if(!v)throw Error('JSON 中缺少有效的 skeleton.spine 版本，请使用 Spine 导出数据');
-      return v;
-    }
-    const readString=at=>{
-      let n=0,shift=0,next;
-      do{if(at>=bytes.length||shift>28)return null;next=bytes[at++];n|=(next&127)<<shift;shift+=7;}while(next&128);
-      if(n===0)return {value:null,at};
-      if(n<0||n>1024||at+n-1>bytes.length)return null;
-      return {value:new TextDecoder().decode(bytes.subarray(at,at+n-1)),at:at+n-1};
-    };
-    const oldHash=readString(0),oldVersion=oldHash&&readString(oldHash.at),newVersion=readString(8);
-    const verRe=/^\d+\.\d+(?:\.\d+)?(?:[-+\w.]*)?$/;
-    for(const v of [newVersion?.value,oldVersion?.value]){
-      if(verRe.test(v||''))return legacy()?.normalizeVersion(v)||v;
-    }
-    throw Error('无法从文件头识别 Spine 骨骼版本。文件可能未完整导出或采用了私有格式，请从原工程重新导出标准 JSON / SKEL');
+    if(json)return legacy().detectJson(json);
+    return legacy().detectBytes(bytes);
   }
   function adapter(S,version){
     const key=minor(version),modern=+key>=4,pose43=key==='4.3',runtimeKey=legacySupported.includes(key)?'3.8':key;

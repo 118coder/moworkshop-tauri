@@ -128,17 +128,9 @@
     if(!basename.length&&all.length===1&&kind==='图集')return all[0];
     fail(basename.length||exact.length>1?`${kind}重名，请选择文件夹以保留子目录，或单独选择同一套文件`:`缺少${kind} ${wanted}`);
   }
-  // A blank line ends a page. Region names may contain spaces, Unicode, folders and parentheses.
+  // Delegated to Rust kernel (`rig.spine.parseAtlasPages`).
   function atlasPages(text){
-    const pages=[];let page=null;
-    for(const raw of text.replace(/^\uFEFF/,'').replace(/\r\r\n/g,'\n').split(/\r?\n/)){
-      const line=raw.trim();if(!line){page=null;continue;}
-      if(!page){if(line.includes(':'))continue;page={name:line.replace(/\\/g,'/'),pma:false};pages.push(page);}
-      else if(/^pma\s*:/i.test(line))page.pma=/true/i.test(line);
-    }
-    if(!pages.length||pages.length>64)fail('请选择含 1–64 张贴图的图集');
-    if(new Set(pages.map(p=>p.name)).size!==pages.length)fail('图集页重名');
-    return pages;
+    return MW.SpineLegacy.parseAtlasPages(text);
   }
   async function read(files,choice={}){
     if(!Array.isArray(files)||!files.length)fail('请选择骨骼、图集和全部贴图');
@@ -171,10 +163,10 @@
     let json=rawJson,converted=false,legacyNote='';
     if(!adapter.modern&&legacy){
       if(json){
-        const res=legacy.normalizeJson(json,version);
+        const res=await legacy.normalizeJsonAsync(json,version);
         json=res.json;converted=res.converted;legacyNote=res.note;
       }else if(legacy.isLegacyMinor(legacy.minorOf(version))){
-        const res=legacy.readBinary(new Uint8Array(buf),version);
+        const res=await legacy.readBinaryAsync(new Uint8Array(buf),version);
         json=res.json;converted=res.converted;legacyNote=res.note;
       }
     }else if(json&&json.skins&&!Array.isArray(json.skins)){

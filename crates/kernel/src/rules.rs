@@ -1150,6 +1150,8 @@ pub fn revision() -> String {
         include_str!("media.rs"),
         include_str!("motion.rs"),
         include_str!("formulas.rs"),
+        include_str!("rig_spine.rs"),
+        include_str!("rig_live2d.rs"),
     ] {
         for byte in bytes.as_bytes().iter().filter(|&&byte|byte != 13) {
             hash ^= *byte as u64;
@@ -1276,6 +1278,63 @@ pub fn dispatch(r: &Value) -> R {
             text(r, "mode", "stretch")
         ))),
         "fit" | "fromClient" | "localPoint" | "fixedBubble" | "textOrigin" => coordinates(op, r),
+        "rig.spine.detect" => {
+            if let Some(json) = r.get("json").filter(|v| !v.is_null()) {
+                let raw = json
+                    .get("skeleton")
+                    .and_then(|s| s.get("spine"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let ver = crate::rig_spine::normalize_version(raw)
+                    .or_else(|| crate::rig_spine::infer_json_version(json))
+                    .ok_or_else(|| err("JSON 中缺少有效的 skeleton.spine 版本，请使用 Spine 导出数据"))?;
+                Ok(json!(ver))
+            } else if let Some(b64) = r.get("bytesB64").and_then(Value::as_str) {
+                let bytes = crate::rig_spine::decode_base64(b64)?;
+                Ok(json!(crate::rig_spine::detect_version_bytes(&bytes)?))
+            } else if let Some(arr_v) = r.get("bytes").and_then(Value::as_array) {
+                let bytes: Vec<u8> = arr_v
+                    .iter()
+                    .take(1024)
+                    .filter_map(|v| v.as_u64().map(|x| x as u8))
+                    .collect();
+                Ok(json!(crate::rig_spine::detect_version_bytes(&bytes)?))
+            } else {
+                Err(err("缺少骨骼数据"))
+            }
+        }
+        "rig.spine.normalizeJson" => {
+            let ver = r.get("version").and_then(Value::as_str);
+            crate::rig_spine::normalize_json(&r["json"], ver)
+        }
+        "rig.spine.decodeSkel" => {
+            let b64 = text(r, "bytesB64", "");
+            let bytes = crate::rig_spine::decode_base64(b64)?;
+            crate::rig_spine::decode_legacy_skel(&bytes, text(r, "version", ""))
+        }
+        "rig.spine.looksLikeAtlas" => Ok(json!(crate::rig_spine::looks_like_atlas(text(r, "text", "")))),
+        "rig.spine.parseAtlasPages" => crate::rig_spine::parse_atlas_pages(text(r, "text", "")),
+        "rig.spine.normalizeAtlas" => Ok(json!(crate::rig_spine::normalize_atlas_for_3x(text(r, "text", "")))),
+        "rig.live2d.inspectMoc3" => {
+            let header = if let Some(b64) = r.get("headerB64").and_then(Value::as_str) {
+                crate::rig_spine::decode_base64(b64)?
+            } else if let Some(arr_v) = r.get("header").and_then(Value::as_array) {
+                arr_v
+                    .iter()
+                    .take(64)
+                    .filter_map(|v| v.as_u64().map(|x| x as u8))
+                    .collect()
+            } else {
+                return Err(err("缺少 MOC3 文件头"));
+            };
+            let total = r
+                .get("byteLength")
+                .and_then(Value::as_u64)
+                .map(|x| x as usize)
+                .unwrap_or(header.len());
+            crate::rig_live2d::inspect_moc3(&header, total)
+        }
+        "rig.live2d.inspectModel3" => crate::rig_live2d::inspect_model3(&r["model3"]),
         _ => Err(err("不支持的内核规则操作")),
     }
 }

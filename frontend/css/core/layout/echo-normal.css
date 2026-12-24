@@ -416,8 +416,8 @@ body[data-mode="normal"] .workspace {
 
 .en-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(clamp(150px, 12vw, 196px), 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(clamp(138px, 11vw, 174px), 1fr));
+  gap: 8px;
 }
 
 .en-card {
@@ -545,6 +545,11 @@ body[data-mode="normal"] .workspace {
   position: absolute;
   top: 3px;
   transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.cv-ruler-x i:last-child {
+  transform: translateX(-100%);
 }
 
 .cv-ruler-x i::after {

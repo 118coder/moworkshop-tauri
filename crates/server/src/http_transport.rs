@@ -136,6 +136,36 @@ pub(crate) fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()
         }
         route_get_logged(&raw_path, &app)
     } else if method == "POST" {
+        if raw_path.split('?').next() == Some("/api/rig/spine/decode-skel") {
+            if !check_origin() {
+                return reply_json(
+                    &mut stream,
+                    403,
+                    json!({"ok":false,"error":{"code":"E_ORIGIN","message":"请从本机工作台发起操作"}}),
+                );
+            }
+            if raw_body.len() > 32 * 1024 * 1024 {
+                return reply_json(
+                    &mut stream,
+                    413,
+                    json!({"ok":false,"error":{"code":"E_SKEL_LIMIT","message":"二进制骨骼文件超过 32 MB"}}),
+                );
+            }
+            let version = raw_path
+                .split_once('?')
+                .map(|(_, q)| q)
+                .and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("version=")))
+                .map(url_decode)
+                .unwrap_or_default();
+            return match moworkshop_kernel::rig_spine::decode_legacy_skel(&raw_body, &version) {
+                Ok(value) => reply_json(&mut stream, 200, json!({"ok":true,"value":value})),
+                Err(message) => reply_json(
+                    &mut stream,
+                    400,
+                    json!({"ok":false,"error":{"code":"E_SKEL","message":message}}),
+                ),
+            };
+        }
         let v: Value = match serde_json::from_slice(&raw_body) {
             Ok(v) => v,
             Err(e) => {

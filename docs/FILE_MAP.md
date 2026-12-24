@@ -82,7 +82,9 @@
 | `crates/kernel/src/features/timeline/dialog.rs` | feature（timeline 子模块） | 对白执行：说话/陪衬立绘、气泡与逐字参数、句级淡入 Cue；独立 Am/Bb 转场、`AudioEvent`（SE/Voice 延迟/分类/星标） | `super::*` | **本轮新增** |
 | `crates/kernel/src/features/timeline/tests.rs` | test | 时间轴内核回归测试集（从 `timeline.rs` 拆出） | `super::*` | **本轮新增**；含层序/槽位/聊天窗/排期/回声对齐/独立转场/延迟放置/交叉溶解/BGM 队列/音频延迟测试 |
 | `crates/kernel/src/sequence.rs` | feature（timeline 子模块） | `# mw-sequence:` 序列头解析、natural/fit/markers 同步、轨道重叠/帧率映射、`<global>` 轨道 cue | `timeline.rs` 通过 `#[path = "sequence.rs"] mod sequence;` 引入 | 2 个单测；行号指回原稿；单作品最多 256 序列 |
-| `crates/kernel/src/rules.rs` | domain/shared | 原生+WASM 共享规则 JSON 协议：catalog/revision、textStyle、richText、decode/encode、ease、pose、flipState、frame、validateGroups、setKey/retime*、坐标操作 | serde_json、richtext、layout、model | 5 个单测；`revision()` 哈希 `rules/richtext/layout/model.rs`；**改后必须重建 WASM** |
+| `crates/kernel/src/rig_spine.rs` | domain（骨骼兼容） | 纯 Rust Spine 格式识别/兼容转换/二进制 `.skel` 解码/图集规范化：`detect_version_bytes`/`infer_json_version`/`normalize_json`（2.1/3.0–3.7/3.8.75→3.8，含 `ensure_two_color_dark_slots`）/`decode_legacy_skel`（3.4/3.5/3.6 `.skel`→3.8 JSON）/`looks_like_atlas`/`parse_atlas_pages`/`normalize_atlas_for_3x`（4.x→3.x）/`decode_base64` | serde_json、std | **第 50 轮新增**；同时编入 `moworkshop-rules.wasm` 与 `moworkshop-server`，消除 JS 重复解析；纳入 `rules.rs` `revision()` |
+| `crates/kernel/src/rig_live2d.rs` | domain（Live2D 元数据） | 纯 Rust Live2D `.moc3` 头校验（`MOC3` 魔数/最小 64B/Cubism 3.0–5.3 版本 1..=6）与 `.model3.json` 引用及 EyeBlink/LipSync 参数提取 | serde_json、std | **第 50 轮新增**；同时编入 `moworkshop-rules.wasm` 与 `moworkshop-server`；纳入 `rules.rs` `revision()` |
+| `crates/kernel/src/rules.rs` | domain/shared | 原生+WASM 共享规则 JSON 协议：catalog/revision、textStyle、richText、decode/encode、ease、pose、flipState、frame、validateGroups、setKey/retime*、坐标操作、`rig.spine.*` 与 `rig.live2d.*` | serde_json、richtext、layout、model、rig_spine、rig_live2d | 单测含 5 项规则；`revision()` 哈希 9 个源（原 7 个 + `rig_spine.rs`/`rig_live2d.rs`）；**改后必须重建 WASM** |
 | `crates/kernel/src/export.rs` | feature（导出门面） | 导出：RGL/echo-safe、SRT、CSV、工程 JSON、manifest、Premiere XML（按 effective_zorder 发轨，可按 `tracks` 过滤轨道分组） | model、syntax、error、features/export/* | 门面 58 行（原 3790 行）；实现拆到 `features/export/` 10 个模块；17 个单测；扩展行注释与恢复 |
 | `crates/kernel/src/rgpj.rs` | feature（回声兼容门面） | `.rgpj` 导入/导出/备份/结构转换/资源根：`import_rgpj`、`export_rgpj`、`backup_rgpj`、`asset_roots` 等 | model、echo_log、media、serde_json、features/rgpj/* | 门面 181 行（原 1677 行）；实现拆到 `features/rgpj/` 8 个模块；9 个单测；默认只读，写回显式；保留其它剧集 |
 | `crates/kernel/src/render.rs` | feature/infra（边界例外） | 视频导出命令编排：`find_ffmpeg`、`media_command`、`build_encode_command`、`encode`、`frame_manifest` | model、error、std::process | 3 个单测；含 I/O 与 ffmpeg 查找，架构上属历史例外（见 architecture §7） |
@@ -550,6 +552,12 @@
 - `frontend/js/spine-studio.js` 和 `frontend/css/components/spine.css` 提供导入、Alpha 模式切换与差分编辑窗口。媒体及角色表提交由 `frontend/js/echo-normal.js` 负责。
 - `frontend/js/vendor/spine-webgl.js` 兼容 3.7 / 3.8，`spine-webgl-4.*.js` 按版本在本地加载。来源和校验见同目录 `spine-runtimes.json`，许可见 `frontend/assets/Spine-LICENSE.txt`，回归见 `tools/test_spine.py`、`tools/test_spine_compat.py`。
 
+### Live2D 立绘（PurismCore MIT 开源驱动）
+
+- `frontend/js/vendor/purismcore.js` 来自 [SakuraMotion/PurismCore](https://github.com/SakuraMotion/PurismCore) v1.1.0（`Core-v5`，MIT 许可证，内嵌 WASM，零 Live2D 专有 SDK），支持 Cubism 3.0–5.3 `.moc3`；许可见 `frontend/assets/PurismCore-LICENSE.txt`。
+- `frontend/js/live2d-portrait.js` 负责按需懒加载 PurismCore、`.model3.json`/`.moc3`/`.motion3.json`/`.exp3.json`/`.physics3.json`/`.pose3.json`/`.cdi3.json` 解析、WebGL 蒙版 FBO / 混合模式 / 乘叠与滤色 / 直通与预乘 Alpha 渲染、单文件 PNG `mwL2` 封装（与 Spine `mwSp` 同构），供 `stage-assets.js`（预览 / 演出台 / `movie.html` 离线出片）共用。
+- `frontend/js/live2d-studio.js` 提供导入、表情/动作批量差分、Alpha 模式切换与参数微调弹窗；入口挂在普通模式立绘页底栏（`Live2D立绘`）。
+
 
 ## 第三十四轮 · 演出与独立编排
 
@@ -936,3 +944,9 @@
 - **兼容旧测试与旧工程**：保留 `cr-template-card`、`rackTplOpen`、`#crGrid .cr-card` 计数、系统容器 `.cr-card` 与选择器；旧模板不含 `extra.solo`/`animTracks` 时 `SceneEngine.framePlan`/`pose` 与原行为一致；旧 `animate:*` 参数按钮在特效卡片主参数上保留兼容，新参数码表用 `extra.animTracks.params[key]` 独立轨道。
 - **基础组件**：可拖拽数值统一用 `ScrubNumber`（`data-scrub` + `data-step`/`min`/`max`）；调整图层沿用第 45 轮 `adjust.layer` + `E.adjustFields`，后续可用逐属性轨道/旧关键帧打点；预设与关键帧双向通过 `motionPresets/motionKeys`（写入 `layer.keys`，可由时间轴继续微调）。
 - **统计（第 47 轮增量口径）**：`frontend/js/**/*.js` 169→**173**（+4，均 `features/composer/`：composer 1→**5**、features 86→**90**），`frontend/index.html` 外链 163→**167**，`frontend/movie.html` 48 不变，`tools/` 顶层 76→**77**（+`test_round47_stage_ae.py`）；修改 4 个 CSS 文件（结构层/组件层各 2），未新增 Rust/WASM/文档文件。
+
+## 第五十轮（2026-12-24）· 内核层 Spine/Live2D 统一解析 + MIT PurismCore Live2D + 识图 UI 细节
+
+- **Rust 内核与服务端**：新增 `crates/kernel/src/rig_spine.rs`、`crates/kernel/src/rig_live2d.rs`（`lib.rs` 导出并纳入 `rules.rs` `revision()`），并在 `crates/kernel/src/rules.rs` 注册 `rig.spine.{detect,normalizeJson,decodeSkel,looksLikeAtlas,parseAtlasPages,normalizeAtlas}` 与 `rig.live2d.{inspectMoc3,inspectModel3}`；`crates/server/src/http_transport.rs` 新增原样二进制端点 `POST /api/rig/spine/decode-skel?version=...`（32 MB 上限、`check_origin()` 校验），绕开 WASM 8 MB 请求限制处理大型 `.skel`。
+- **JS 薄桥与 Live2D 渲染**：`frontend/js/spine-legacy.js` 瘦身为纯内核桥接（~80 行，零重复解析逻辑），`spine-runtimes.js` / `spine-portrait.js` / `live2d-portrait.js` 统一委托内核解析校验；新增 MIT 开源 `frontend/js/vendor/purismcore.js`（PurismCore v1.1.0 Core-v5，内嵌 WASM，许可证 `frontend/assets/PurismCore-LICENSE.txt`）、`frontend/js/live2d-portrait.js`（WebGL 蒙版 FBO / 反向蒙版 / 混合模式 / `uPma` 防双预乘 / `mwL2` 单文件 PNG 封装）与 `frontend/js/live2d-studio.js`（导入与编辑弹窗）；`index.html` 与 `movie.html` 同源加载。
+- **识图界面优化**：`css/components/timeline.css`（隐藏轨道提示靠右）、`css/core/layout/dialogs.css`（Toast 移至右下角）、`css/core/layout/echo-normal.css`（收紧立绘卡片网格与标尺末项）、`js/avg-studio.js`（单帧演出标「即时」）、`css/core/layout/avg-studio.css` & `css/components/avg-studio.css`（连续对话保留弱化说话人名）、`js/echo-normal.js` / `js/panels.js`（`Spine立绘` + `Live2D立绘` 徽章与按钮）。

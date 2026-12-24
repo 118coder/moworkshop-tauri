@@ -64,7 +64,7 @@
     Pos: [{ t: 'Pos', n: '固定点' }, { t: 'FreePos', n: '自由点' }, { t: 'PosGrid', n: '点网格' }, { t: 'BezierCurve', n: '曲线' }],
     Text: [{ t: 'Text', n: '字体' }, { t: 'StrokeText', n: '描边字体' }, { t: 'RichText', n: '富文本' }, { t: 'HPLabel', n: '血条标签' }],
     Bubble: [{ t: 'Bubble', n: '气泡' }, { t: 'Balloon', n: '气球' }, { t: 'DynamicBubble', n: '动态气泡' }, { t: 'ChatWindow', n: '聊天窗' }],
-    Animation: [{ t: 'Animation', n: '立绘' }, { t: 'Sprite', n: '简易精灵立绘' }, { t: 'Spine', n: 'spine立绘' }],
+    Animation: [{ t: 'Animation', n: '立绘' }, { t: 'Sprite', n: '简易精灵立绘' }, { t: 'Spine', n: 'Spine立绘' }, { t: 'Live2D', n: 'Live2D立绘' }],
     Background: [{ t: 'Background', n: '背景' }],
     Audio: [{ t: 'Audio', n: '音效' }, { t: 'BGM', n: '背景音乐' }],
   };
@@ -375,6 +375,7 @@
     bindAttrDialog();
     MW.hydrateWildcardImgs?.(root);
     root.querySelectorAll('canvas[data-sp-path]').forEach(cv=>MW.SpineStudio.preview(cv,cv.dataset.spPath));
+    root.querySelectorAll('canvas[data-l2d-path]').forEach(cv=>MW.Live2DStudio?.preview(cv,cv.dataset.l2dPath));
     restoreScroll(sc);
     // 仅在显示层解析内置逻辑键，保留媒体定义原文，缩略图与舞台共用一套绘制。
     root.querySelectorAll('canvas[data-en-prop]').forEach(cv=>MW.Stage.propThumb(cv,cv.dataset.enProp));
@@ -572,6 +573,40 @@
     return list;
   }
 
+  function openLive2D(editing){
+    const characters=[...new Set(charsRows().map(r=>r.Name).filter(Boolean))];
+    MW.Live2DStudio.open({editing,characters,commit(rows,actor){
+      const doc=MW.S.doc, used=new Set(S.media.map(m=>m.name)), portraits={...doc.portraits};
+      const claim=(base,set)=>{let n=base,i=2;while(set.has(n))n=base+'_'+i++;set.add(n);return n;};
+      let media=doc.media||'', chars=doc.chars;
+      if(editing){
+        media=MediaCodec.patchMediaText(media,editing.name,'filepath',rows[0].path);
+        if(!parseMediaText(media).some(m=>m.name===editing.name&&m.args.filepath===rows[0].path))throw Error('原立绘已改变，请重新打开');
+        for(const r of charsRows())if(r.Animation===editing.name)portraits[r.Name]={...portraits[r.Name],[r.Subtype||'default']:rows[0].path};
+      }else{
+        for(const row of rows){
+          row.name=claim(row.name,used);
+          const x=Math.round((1920-row.view.w)/2),y=1080-row.view.h;
+          media+=`${media&&!media.endsWith('\n')?'\n':''}${row.name} = Animation(filepath=${MediaCodec.ser(row.path)}, scale=1, pos=(${x},${y}), tick=1, loop=True)\n`;
+        }
+        if(actor){
+          const lines=charTableLines(),head=ensureCharHead(lines),base=charsRows().filter(r=>r.Name===actor);
+          if(!base.length||!head.includes('Animation')||!head.includes('Subtype'))throw Error('请检查角色表的差分与立绘列');
+          const template=base.find(r=>r.Subtype==='default')||base[0],diffs=new Set(diffsOf(actor));
+          portraits[actor]={...portraits[actor]};
+          for(const row of rows){
+            row.diff=claim(row.diff,diffs);
+            const record={...template,Name:actor,Subtype:row.diff,Animation:row.name};
+            lines.push(head.map(k=>record[k]??'').join('\t'));portraits[actor][row.diff]=row.path;
+          }
+          chars=lines.join('\n');
+        }
+      }
+      MW.mark(editing?'切换 Live2D 差分':'导入 Live2D 立绘');Object.assign(doc,{media,chars,portraits});
+      S.q='';S.filter='';S.multi=[];syncMedia();S.sel=S.media.find(m=>m.name===rows[0].name);
+      MW.compileSoon();render();return editing?`已更新 ${editing.name}`:`已导入 ${rows.length} 个 Live2D 立绘`;
+    }});
+  }
   function openSpine(editing){
     const characters=[...new Set(charsRows().map(r=>r.Name).filter(Boolean))];
     MW.SpineStudio.open({editing,characters,commit(rows,actor){
@@ -665,6 +700,7 @@
     Background: '背景', Audio: '音效', BGM: '背景音乐', Video: '视频',
   };
   function cardKindLabel(type, source) {
+    if (type === 'Animation' && MW.Live2D?.is?.(source)) return 'Live2D立绘';
     if (type === 'Animation' && MW.Spine?.is?.(source)) return 'Spine立绘';
     return CARD_KIND_LABEL[type] || (TYPE_META[type] && TYPE_META[type].label) || String(type || '');
   }
@@ -907,6 +943,7 @@
     }
     const path = displayImage(source, S.selDiff);
     if ((ty === 'Animation' || ty === 'Sprite') && (/^char:/.test(source) || /^(liu|cui)-[a-z]+$/.test(path) || isImagePath(path))) {
+      if(MW.Live2D?.is(source))return `<canvas data-l2d-path="${esc(source)}" class="sp-live" aria-label="Live2D 动态预览"></canvas>`;
       if(MW.Spine.is(source))return `<canvas data-sp-path="${esc(source)}" class="sp-live" aria-label="Spine 动态预览"></canvas>`;
       // 回声 Animation/Sprite：media = 原图像素 × scale，左上角贴在 pos，不能强加 1000px 高度。
       // 兼容摸工坊旧原生媒体：显式 height + anchor='bottom' 时保留 height 属性与底部锚点。
@@ -1233,9 +1270,10 @@
     const list = NEW_BUTTONS[t.type] || [];
     return `<footer class="en-actions en-newbar">
       ${list.length ? list.map((v) => `<button class="variant" data-newmedia="${v.t}" data-name="${esc(v.n)}"
-        title="${v.t==='Spine'?'导入骨骼、图集和贴图，选择动作差分':'左键选择本机文件导入；右键从文件批量新增'}">${icon(v.t==='Spine'?'layers':(TYPE_META[v.t] || {}).icon || 'plus')}${esc(v.n)}</button>`).join('') : '<span class="en-newlabel">新增</span>'}
+        title="${v.t==='Spine'?'导入骨骼、图集和贴图，选择动作差分':v.t==='Live2D'?'导入 Cubism .model3.json / .moc3 及贴图（PurismCore 开源驱动）':'左键选择本机文件导入；右键从文件批量新增'}">${icon((v.t==='Spine'||v.t==='Live2D')?'layers':(TYPE_META[v.t] || {}).icon || 'plus')}${esc(v.n)}</button>`).join('') : '<span class="en-newlabel">新增</span>'}
       <span class="sp"></span>
       ${t.type==='Animation'&&MW.Spine.is(S.sel?.args.filepath)?'<button class="btn small" data-sp-edit>切换差分</button>':''}
+      ${t.type==='Animation'&&MW.Live2D?.is(S.sel?.args.filepath)?'<button class="btn small" data-l2d-edit>切换差分/参数</button>':''}
       <span class="status">${S.sel ? '已选：' + esc(S.sel.name) : '未选材料'}</span>
     </footer>`;
   }
@@ -1589,9 +1627,13 @@
     });
     root.querySelectorAll('[data-batch-media]').forEach(b=>b.onclick=()=>batchAdd(b.dataset.batchMedia));
     root.querySelectorAll('[data-sp-edit]').forEach(b=>b.onclick=()=>openSpine(S.sel));
+    root.querySelectorAll('[data-l2d-edit]').forEach(b=>b.onclick=()=>openLive2D(S.sel));
     root.querySelectorAll('[data-newmedia]').forEach((b) => {
       if(b.dataset.newmedia==='Spine'){
         b.onclick=()=>openSpine();b.oncontextmenu=e=>{e.preventDefault();openSpine();};return;
+      }
+      if(b.dataset.newmedia==='Live2D'){
+        b.onclick=()=>openLive2D();b.oncontextmenu=e=>{e.preventDefault();openLive2D();};return;
       }
       b.onclick = async () => {
         const type = b.dataset.newmedia;
@@ -1690,6 +1732,7 @@
     old.replaceWith(fresh);
     MW.hydrateWildcardImgs?.(fresh);
     fresh.querySelectorAll('canvas[data-sp-path]').forEach(cv=>MW.SpineStudio.preview(cv,cv.dataset.spPath));
+    fresh.querySelectorAll('canvas[data-l2d-path]').forEach(cv=>MW.Live2DStudio?.preview(cv,cv.dataset.l2dPath));
     fresh.querySelectorAll('canvas[data-en-prop]').forEach((cv) => {
       try { MW.Stage.propThumb(cv, cv.dataset.enProp); } catch (e) { /* 单张缩略图失败不影响画布 */ }
     });

@@ -400,10 +400,11 @@ body[data-mode="pro"] .tl-head::-webkit-scrollbar { display: none; }
     transition: background-color var(--dur-slow) var(--ease-out);
   }
 
-  /* 屏幕下方还有隐藏轨道时的渐进式提示胶囊 */
+  /* 屏幕下方还有隐藏轨道时的渐进式提示胶囊（停靠右侧，避免遮挡左侧轨道名） */
   .tl-fold-hint {
     position: absolute;
-    left: 38px;
+    right: 16px;
+    left: auto;
     bottom: 8px;
     z-index: 20;
     height: 22px;
