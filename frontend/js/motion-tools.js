@@ -25,9 +25,9 @@
       if(k==='toggle'){tutor.hidden=!tutor.hidden;paintGuide();return;}
       if(k==='0'){
         if(document.body.dataset.cmPage!=='rack')run('page:rack');
-        else {const target=doc().layers.find(l=>person(l)&&l.off);if(!target)run('rackAdd:角色');else $(`[data-use="${target.id}"]`)?.focus();}
+        else {const target=doc().layers.find(l=>person(l)&&l.off);if(!target)run('rackAdd:角色');else $(`[data-use="${target.id}"]`)?.focus({preventScroll:true});}
       }else if(document.body.dataset.cmPage==='rack')run('page:edit');
-      else if(k==='1'){$('#cmFrame').focus();$('#cmFrame').select();}
+      else if(k==='1'){$('#cmFrame').focus({preventScroll:true});$('#cmFrame').select();}
       else hint('按住画面上的角色，拖到想要的位置');
     });
     function learn(step,l){
@@ -68,22 +68,42 @@
       }
     }
     function marker(t=head()){
-      const d=doc(),old=d.markers?.find(m=>m.t===t);stop();
+      const d=doc(),old=d.markers?.find(m=>m.t===t),start=clamp(Math.round(Number.isFinite(+t)?+t:head()),0,d.n-1);stop();
       if(!old&&d.markers?.length>=300)return hint('每个模板最多 300 个剧情标记');
-      D.open({title:old?'编辑剧情标记':'添加剧情标记',size:'narrow',sub:`第 ${t} 帧 · ${sec(t,d)}。移动片段会吸附到标记；按住 Alt 临时取消。`,body:`<label class="field">剧情名称<input class="input" id="swBeatName" value="${esc(old?.name||'')}" placeholder="第一次碰撞、落地……" maxlength="36"></label>`,footer:`<button class="btn ghost" data-close>取消</button><div class="right">${old?'<button class="btn" id="swBeatRemove">删除标记</button>':''}<button class="btn primary" id="swBeatSave">确定</button></div>`,mount(box){
-        const input=box.querySelector('input'),save=()=>{const name=input.value.trim();if(!name)return hint('给这一刻起个名字');if(doc()!==d)return D.close();remember();if(old)old.name=name;else (d.markers??=[]).push({name,t});d.markers.sort((a,b)=>a.t-b.t);D.close();render();};
-        box.querySelector('#swBeatSave').onclick=save;input.onkeydown=e=>{if(!e.isComposing&&e.key==='Enter'){e.preventDefault();save();}};
+      D.open({title:old?'编辑剧情标记':'添加剧情标记',size:'narrow',sub:`第 ${start} 帧 · ${sec(start,d)}。可改名称与帧号；移动片段会吸附到标记，按住 Alt 临时取消。`,body:`<label class="field">剧情名称<input class="input" id="swBeatName" value="${esc(old?.name||'')}" placeholder="第一次碰撞、落地……" maxlength="36"></label><label class="field">所在帧<input class="input" id="swBeatFrame" type="number" min="0" max="${d.n-1}" step="1" value="${start}"></label>`,footer:`<button class="btn ghost" data-close>取消</button><div class="right">${old?'<button class="btn" id="swBeatRemove">删除标记</button>':''}<button class="btn primary" id="swBeatSave">确定</button></div>`,mount(box){
+        const input=box.querySelector('#swBeatName'),frameInput=box.querySelector('#swBeatFrame');
+        const save=()=>{
+          const name=input.value.trim();if(!name)return hint('给这一刻起个名字');
+          const frame=clamp(Math.round(+frameInput.value),0,d.n-1);if(!Number.isFinite(frame))return hint('请输入有效的帧号');
+          if(doc()!==d)return D.close();
+          if(old&&frame!==old.t&&d.markers.some(m=>m!==old&&m.t===frame))return hint('第 '+frame+' 帧已有标记');
+          remember();if(old){old.name=name;old.t=frame;}else (d.markers??=[]).push({name,t:frame});
+          d.markers.sort((a,b)=>a.t-b.t);D.close();render();MW.toast(old?'已更新标记「'+name+'」':'已添加标记「'+name+'」','ok',1200);
+        };
+        const onKey=e=>{if(!e.isComposing&&e.key==='Enter'){e.preventDefault();save();}};
+        box.querySelector('#swBeatSave').onclick=save;input.onkeydown=onKey;frameInput.onkeydown=onKey;
         if(old)box.querySelector('#swBeatRemove').onclick=()=>{if(doc()===d){remember();d.markers.splice(d.markers.indexOf(old),1);render();}D.close();};
       }});
     }
     function beats(){
       const sheet=$('.cm-sheet'),ruler=$('.cm-ruler .cm-track'),d=doc();if(!sheet||!ruler)return;
-      ruler.title='双击时间尺添加剧情标记 · 拖动片段时按 Alt 可取消吸附';
+      ruler.title='双击时间尺或按 M 添加标记 · Shift+M 下一标记 · Ctrl+Shift+M 上一标记 · 拖动片段时按 Alt 可取消吸附';
       for(const m of d.markers||[]){
-        const fraction=m.t/Math.max(1,d.n-1),line=document.createElement('i'),b=document.createElement('button');line.className='sw-beat';
+        const fraction=m.t/Math.max(1,d.n-1),line=document.createElement('i'),b=document.createElement('button');line.className='sw-beat'+(m.t===head()?' at':'');line.dataset.beatFrame=String(m.t);
         line.style.left=`calc(var(--cm-label) + 10px + (100% - var(--cm-label) - 20px) * ${fraction})`;sheet.appendChild(line);
-        b.className='sw-beat-label';b.textContent=m.name;b.title=m.name+' · 第 '+m.t+' 帧，点击跳转，双击或右键修改';b.style.left=fraction*100+'%';if(fraction>.78)b.style.transform='translateX(-100%)';ruler.append(b);
-        b.onpointerdown=e=>e.stopPropagation();b.onclick=()=>seek(m.t);b.ondblclick=b.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();marker(m.t);};
+        b.className='sw-beat-label'+(m.t===head()?' at':'');b.textContent=m.name;b.dataset.beatFrame=String(m.t);b.title=m.name+' · 第 '+m.t+' 帧，点击跳转，双击编辑，右键更多';b.style.left=fraction*100+'%';if(fraction>.78)b.style.transform='translateX(-100%)';ruler.append(b);
+        b.onpointerdown=e=>e.stopPropagation();b.onclick=()=>seek(m.t);
+        b.ondblclick=e=>{e.preventDefault();e.stopPropagation();marker(m.t);};
+        b.oncontextmenu=e=>{
+          e.preventDefault();e.stopPropagation();
+          const cur=doc(),live=cur.markers?.find(x=>x.t===m.t&&x.name===m.name);if(!live)return;
+          MW.showContext(e.clientX,e.clientY,[
+            {label:'跳转到标记',icon:'pin',action:()=>seek(live.t)},
+            {label:'编辑标记…',icon:'text',action:()=>marker(live.t)},
+            {sep:true},
+            {label:'删除标记',icon:'trash',danger:true,action:()=>{if(doc()!==cur||!cur.markers?.includes(live))return;remember();cur.markers.splice(cur.markers.indexOf(live),1);render();MW.toast('已删除标记「'+live.name+'」','ok',1200);}},
+          ]);
+        };
       }
       const el=$('[data-cm="ghost"]');el.classList.toggle('on',ghost);el.setAttribute('aria-pressed',String(ghost));
       paintGroup();
