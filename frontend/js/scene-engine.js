@@ -132,7 +132,10 @@
     g.save();g.translate(cx,cy);g.rotate(rot);g.scale(l.flip?-scale:scale,l.flipY?-scale:scale);
     let w=W,h=H;const shift=['角色','常驻立绘'].includes(l.type)?l.dy||0:0;
     if(l.type==='场景'){
-      g.translate(-960,-540);if(safeSource(src)){A.paintBg(g,src,t,A.look(),null);if(/\.(png|jpe?g|webp)$/i.test(src)&&A.getImage(src).error)missing.add(l.name);}else missing.add(l.name);
+      g.translate(-960,-540);
+      if(/^#[0-9a-f]{6}$/i.test(String(src||''))){g.fillStyle=src;g.fillRect(0,0,W,H);}
+      else if(safeSource(src)){A.paintBg(g,src,t,A.look(),null);if(/\.(png|jpe?g|webp)$/i.test(src)&&A.getImage(src).error)missing.add(l.name);}
+      else missing.add(l.name);
     }else if(l.type==='文字'&&l.fx.startsWith('cine.')){
       const dims=MW.Cine.typography(g,l,progress(l,t));w=dims?.w||90;h=dims?.h||72;
     }else if(l.type==='文字'){
@@ -191,7 +194,12 @@
       z.save();z.clearRect(0,0,W,H);z.translate(960+dx,540+dy);z.rotate(angle);z.scale(zoom,zoom);z.drawImage(g.canvas,-960,-540);z.restore();
     };
     const camera=cameraTransform(l,t,doc);
-    if(l.fx==='adjust.layer'){
+    if(l.fx==='transform.flipX'||l.fx==='transform.flipY'){
+      // 翻转预设：作为独立效果图层镜像绘制顺序位于本层下方的全部合成结果。
+      z.clearRect(0,0,W,H);z.save();z.translate(W/2,H/2);
+      z.scale(l.fx==='transform.flipX'?-1:1,l.fx==='transform.flipY'?1:-1);
+      z.drawImage(g.canvas,-W/2,-H/2);z.restore();
+    }else if(l.fx==='adjust.layer'){
       // AE 风格调整图层：作用于绘制顺序上位于它下方的全部合成结果，参数可独立打点。
       const hue=finite(P.hue,0,-180,180), sat=finite(P.saturation,100,0,400), expv=finite(P.exposure,0,-4,4);
       const contrast=finite(P.contrast,100,0,300), blur=finite(P.blur,0,0,80), glow=finite(P.glow,0,0,100);
@@ -247,7 +255,7 @@
     }
     z.restore();g.save();g.globalAlpha=clamp(keys.o/100*(['memory','dream','tense','horror','retro','cyber'].includes(k)?amount:1),0,1);
     if(g.globalAlpha>=1)g.clearRect(0,0,W,H);
-    else if(q.c.kind==='color'||l.fx==='adjust.layer'){
+    else if(q.c.kind==='color'||l.fx==='adjust.layer'||String(l.fx||'').startsWith('transform.')){
       // 交叉淡化原图和处理结果，保留半透明立绘边缘的覆盖率。
       g.globalCompositeOperation='destination-out';g.fillStyle='#000';g.fillRect(0,0,W,H);
       g.globalCompositeOperation='lighter';
@@ -389,7 +397,10 @@
         }
         solo.clearRect(0,0,W,H);solo.save();solo.translate(k.x,k.y);solo.rotate(k.r*Math.PI/180);
         solo.scale((l.flip?-1:1)*k.s/100,(l.flipY?-1:1)*k.s/100);solo.drawImage(buffer.canvas,-W/2,-H/2);solo.restore();
-        boxes.push({id:l.id,x:k.x,y:k.y,w:W*k.s/100,h:H*k.s/100,rot:k.r*Math.PI/180});
+        if(l.extra?.nullObject){
+          // 空对象（Null Object）：只作为父级变换控制点，选择框用小方点表示，不直接绘制画面内容。
+          boxes.push({id:l.id,x:k.x,y:k.y,w:Math.max(48,120*k.s/100),h:Math.max(48,120*k.s/100),rot:k.r*Math.PI/180});
+        }else boxes.push({id:l.id,x:k.x,y:k.y,w:W*k.s/100,h:H*k.s/100,rot:k.r*Math.PI/180});
       }else boxes.push(cast.has(l.id)?paintActor(solo,l,cast.get(l.id),missing,t,doc.fps):content(solo,l,t,k,acts,playing,doc.fps,scope,missing));
       for(const fx of stack||[])effect(solo,fx,t,doc);
       g.save();g.globalAlpha=clamp(k.o/100,0,1);g.globalCompositeOperation=blends[l.blend]||'source-over';g.drawImage(solo.canvas,0,0);g.restore();

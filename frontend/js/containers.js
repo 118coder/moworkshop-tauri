@@ -28,6 +28,24 @@
     const $=s=>root.querySelector(s),{esc,clamp}=MW,E=MW.SceneEngine;
     const Scrub=MW.Features?.Composer?.ScrubNumber, RackHall=MW.Features?.Composer?.RackHall;
     const SP=()=>MW.SystemPanels, UI=()=>MW.UIState;
+    const solidColor=l=>l?.type==='场景'&&/^#[0-9a-f]{6}$/i.test(String(l.src||''));
+    let sysStudio=null;
+    function studio(){
+      if(sysStudio)return sysStudio;
+      const make=MW.Features?.Composer?.createSystemStudio;
+      if(!make)return null;
+      sysStudio=make({
+        esc,icon,clamp,SP:()=>MW.SystemPanels,E:MW.SceneEngine,Scrub:MW.Features?.Composer?.ScrubNumber,
+        beginEdit(){change(()=>{});},
+        change(fn){change(fn);countsUI();},
+        markDirty(){markDirtyUI();},
+        write:async(l)=>{await write(l);countsUI();cards();},
+        onClose(){countsUI();cards();},
+        toast:(m,k,t)=>MW.toast(m,k,t),
+      });
+      return sysStudio;
+    }
+    function openStudio(l){if(!l)return;const s=studio();if(s)s.open(l);}
     const defaultWidths=()=>({side:236,detail:360});
     const prefs=loadPrefs();
     let group=prefs.group||'全部', q=prefs.q||'', state=prefs.state||'全部', extra=prefs.extra||'全部', sort=prefs.sort||'default';
@@ -59,12 +77,13 @@
     const byId=id=>all().find(l=>String(l.id)===String(id));
     function label(l){
       if(isSys(l))return SP()?.describe(l.panel,l.p)||l.name;
+      if(solidColor(l))return `纯色 ${l.src}`;
       if(l.type==='文字')return l.src||'';
       return sources(l.type).find(x=>x[0]===l.src)?.[1]||String(l.src||'').split(/[\\/]/).pop()||'未选择';
     }
     function refCount(l){if(!l||isSys(l))return 0;return slots().filter(x=>x!==l&&x.type===l.type&&x.src===l.src).length;}
     function isMissing(l){
-      if(!l||isSys(l)||l.type==='文字'||l.type==='音效')return false;
+      if(!l||isSys(l)||solidColor(l)||l.type==='文字'||l.type==='音效')return false;
       if(missing.has(l.id))return true;
       const src=String(l.src||'');if(!src)return false;
       return !sources(l.type).some(x=>x[0]===src);
@@ -135,6 +154,7 @@
       if(l.type==='文字')return `<strong>${esc(String(l.src||'').slice(0,40)||'空文字')}</strong>`;
       if(l.type==='音效')return `${icon('audio-lines')}<small>${esc(label(l))}</small>`;
       if(l.type==='视频')return `${icon('film')}<small>${((l.b-l.a)/doc().fps).toFixed(2)} 秒</small>`;
+      if(solidColor(l))return `<i class="cr-solid-swatch" style="background:${esc(l.src)}"></i>`;
       if(l.type==='场景'&&(/^(bg:|black$|white$|void$)/.test(String(src||''))))return `<canvas data-backdrop="${esc(src)}" width="384" height="216"></canvas>`;
       const safe=src&&!/^(?:https?:|data:|blob:|\/\/)/i.test(src);
       if(!safe)return icon(ico[l.type]);
@@ -430,6 +450,7 @@
       const spec=l.panel.preview,seats=spec?(spec.host?2:spec.seats):0;
       return `<div class="cr-prophead"><b>系统容器属性</b><span class="grow"></span>${btn('rackCopy','','copy','','复制这个容器')}${btn('rackDelete','','trash','','移除容器')}</div>
         ${sysMeta(l)}
+        <div class="cr-detail-actions">${btn('sysStudio:'+l.id,'独立编辑与实时预览','external','primary','在独立界面调整参数，并实时查看预览效果')}</div>
         ${spec?`<div class="cr-sys-preview"><canvas width="640" height="360" data-sys-canvas aria-label="互动座位示意预览"></canvas>
           <div class="cr-sys-speaker" role="group" aria-label="预览里让谁说话">${Array.from({length:seats},(_,i)=>`<button type="button" data-cm="sysSpeaker:${l.id}:${i}" aria-pressed="${i===previewSpeaker}" title="看${spec.host?(i===0?'主角':'来客'):'座位 '+(i+1)}说话时的样子">${i+1}</button>`).join('')}</div></div>`:''}
         <section class="cr-sys-section cr-sys-basic">
@@ -1127,7 +1148,15 @@
           const panel=SP()?.get(arg);if(!panel)return;
           let made=systems.find(s=>s.panel?.id===panel.id);
           if(!made){made={id:SYS_ID+(++seq),type:SYS,panel,name:panel.name,p:SP().defaultsOf(panel),extra:'',line:0,raw:'',auto:false};systems.push(made);MW.toast(`已添加「${panel.name}」，调整后点「写入剧本」`,'ok',2200);}
-          reset(made.id);countsUI();cards();return;
+          reset(made.id);countsUI();cards();
+          openStudio(made);
+          return;
+        }
+        case 'sysStudio':{
+          const s=find(arg)||systems.find(x=>x.id===focus);if(s)openStudio(s);return;
+        }
+        case 'sysStudioClose':{
+          if(sysStudio)sysStudio.close();return;
         }
         case 'sysBack':picking=null;cards();return;
         case 'sysPick':{
