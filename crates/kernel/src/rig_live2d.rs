@@ -18,7 +18,8 @@ const MIN_MOC3_BYTES: usize = 64;
 
 fn normal_rel_path(raw: &str) -> String {
     let mut parts = Vec::new();
-    for seg in raw.replace('\\', "/").split('/') {
+    let normalized = raw.replace('\\', "/");
+    for seg in normalized.split('/') {
         if seg.is_empty() || seg == "." {
             continue;
         }

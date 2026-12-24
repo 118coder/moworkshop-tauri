@@ -1469,7 +1469,7 @@ pub fn decode_legacy_skel(bytes: &[u8], version: &str) -> Result<Value, String> 
     // Bones
     let bone_count = r.read_count("骨骼")?;
     let mut bones = Vec::with_capacity(bone_count);
-    let mut bone_names = Vec::with_capacity(bone_count);
+    let mut bone_names: Vec<String> = Vec::with_capacity(bone_count);
     for i in 0..bone_count {
         let name = r.read_string()?.unwrap_or_default();
         let parent = if i == 0 {
