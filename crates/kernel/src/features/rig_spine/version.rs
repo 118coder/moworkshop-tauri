@@ -79,7 +79,7 @@ pub fn is_legacy_minor(minor: &str) -> bool {
     maj == 2 || (maj == 3 && min <= 6)
 }
 
-fn non_empty_str<'a>(v: Option<&'a Value>) -> Option<&'a str> {
+fn non_empty_str(v: Option<&Value>) -> Option<&str> {
     v.and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())

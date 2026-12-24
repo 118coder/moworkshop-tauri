@@ -259,15 +259,13 @@ pub fn normalize_json(raw: &Value, explicit_version: Option<&str>) -> Result<Val
         }
     }
 
-    if let Some(skins_val) = root.get("skins").cloned() {
-        if let Value::Object(skins_map) = skins_val {
-            let arr: Vec<Value> = skins_map
-                .into_iter()
-                .map(|(name, attachments)| json!({ "name": name, "attachments": attachments }))
-                .collect();
-            root.insert("skins".into(), Value::Array(arr));
-            converted = true;
-        }
+    if let Some(Value::Object(skins_map)) = root.get("skins").cloned() {
+        let arr: Vec<Value> = skins_map
+            .into_iter()
+            .map(|(name, attachments)| json!({ "name": name, "attachments": attachments }))
+            .collect();
+        root.insert("skins".into(), Value::Array(arr));
+        converted = true;
     }
     if let Some(Value::Array(skins)) = root.get_mut("skins") {
         for skin in skins {
