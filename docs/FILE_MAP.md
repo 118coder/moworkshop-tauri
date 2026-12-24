@@ -544,9 +544,10 @@
 
 ### Spine 立绘
 
-- `frontend/js/spine-runtimes.js` 识别 JSON 或 SKEL 版本，隔离 3.7、3.8、4.0、4.1、4.2、4.3 的接口差异。
-- `frontend/js/spine-portrait.js` 负责配套图集、组合皮肤、命名附件覆盖、PNG v1/v2、共享纹理、角色时钟、混合动作和物理采样。`frontend/js/stage.js` 和 `frontend/js/scene-engine.js` 接入同一渲染器。
-- `frontend/js/spine-studio.js` 和 `frontend/css/components/spine.css` 提供导入与切换窗口。媒体及角色表提交由 `frontend/js/echo-normal.js` 负责。
+- `frontend/js/spine-legacy.js` 纯 JS 离线兼容层（`index.html` 与 `movie.html` 共用）：将 Spine 2.1 / 3.0–3.7 JSON（含缺失版本号、2 段版本号、`curve` 数组、`paths`/`ffd`/`draworder`/`flipX`/`inherit*`/`skinnedmesh`）与 Spine 3.4 / 3.5 / 3.6 二进制 `.skel` 规范化为 3.8 JSON，并将 4.x 图集语法（`bounds`/`offsets`/`scale`/`pma`）转换为 3.x `TextureAtlas` 格式。
+- `frontend/js/spine-runtimes.js` 识别 JSON 或 SKEL 版本，覆盖 2.1 / 3.0–3.6（兼容转换至 3.8 运行库）以及 3.7、3.8、4.0、4.1、4.2、4.3 原生运行库。
+- `frontend/js/spine-portrait.js` 负责配套图集（`.atlas`/`.atlas.txt`/嗅探 `.txt`，最多 64 页，贴图模糊扩展名匹配）、`auto/pma/straight` 预乘 Alpha 模式、组合皮肤、命名附件覆盖、PNG v1/v2、共享纹理、角色时钟、混合动作和物理采样。`frontend/js/stage.js` 和 `frontend/js/scene-engine.js` 接入同一渲染器。
+- `frontend/js/spine-studio.js` 和 `frontend/css/components/spine.css` 提供导入、Alpha 模式切换与差分编辑窗口。媒体及角色表提交由 `frontend/js/echo-normal.js` 负责。
 - `frontend/js/vendor/spine-webgl.js` 兼容 3.7 / 3.8，`spine-webgl-4.*.js` 按版本在本地加载。来源和校验见同目录 `spine-runtimes.json`，许可见 `frontend/assets/Spine-LICENSE.txt`，回归见 `tools/test_spine.py`、`tools/test_spine_compat.py`。
 
 

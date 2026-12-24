@@ -8,13 +8,13 @@
   function open({editing,characters,commit}){
     const doc=MW.S.doc;
     if(!doc||MW.S.ui.previewDoc||MW.Atelier?.practicing)return MW.toast('请先回到可编辑的工程','warn');
-    let model,closed=false,busy=false,token=0,raf,elapsed=0,playing=true,previous=0,options,sourceFiles=[],loading=false;
+    let model,closed=false,busy=false,token=0,raf,elapsed=0,playing=true,previous=0,options,sourceFiles=[],activeFiles=[],activeChoice=null,loading=false;
     const picked=new Set();
     MW.Dialogs.open({title:editing?'切换 Spine 差分':'导入 Spine 立绘',size:'xwide sp-window',
       sub:editing?`正在编辑 ${esc(editing.name)} · 保存会同步使用这张立绘的角色`:'选择一套骨骼、图集和贴图，预览后加入立绘库。',
       body:`<section id="sp-source" class="sp-source">
         <svg aria-hidden="true"><use href="#i-layers"/></svg><strong>把同一套 Spine 文件拖到这里</strong>
-        <span>自动匹配 Spine 3.7 / 3.8 / 4.0–4.3 · .skel 或 .json ＋ .atlas ＋ 全部贴图</span>
+        <span>自动匹配 Spine 2.1 / 3.x / 4.0–4.3 · .skel 或 .json ＋ .atlas/.txt ＋ 全部贴图</span>
         <div><button type="button" class="btn primary" id="sp-pick">选择文件夹</button><button type="button" class="btn" id="sp-pick-files">多选文件</button></div>
         <section id="sp-source-choice" hidden>
           <label for="sp-source-set">骨骼文件</label><select id="sp-source-set" class="select"></select>
@@ -31,7 +31,8 @@
           <div class="sp-fields"><div class="sp-row"><strong id="sp-meta"></strong><button class="btn small ghost" id="sp-reselect">重新选择</button></div>
             <label>立绘名称<input id="sp-name" class="input" maxlength="48" placeholder="例如 周" ${editing?'readonly':''}></label>
             <div class="sp-row"><label>皮肤<select id="sp-skin" class="select"></select></label>
-            <label>播放速度<select id="sp-speed" class="select">${[.5,.75,1,1.25,1.5,2].map(n=>`<option value="${n}">${n} ×</option>`).join('')}</select></label></div>
+            <label>播放速度<select id="sp-speed" class="select">${[.5,.75,1,1.25,1.5,2].map(n=>`<option value="${n}">${n} ×</option>`).join('')}</select></label>
+            <label title="3.x 图集无 pma 标记；边缘发黑时切为预乘，边缘发亮时切为直通">Alpha<select id="sp-pma" class="select"><option value="auto">自动</option><option value="pma">预乘</option><option value="straight">直通</option></select></label></div>
             <div class="sp-row"><strong>动作差分</strong>${editing?'':'<label class="sp-check"><input id="sp-batch" type="checkbox">一次导入多个</label>'}</div>
             <div id="sp-list" role="group" aria-label="动作差分"></div>
             ${editing?'':`<label>同步添加到角色<select class="select" id="sp-actor"><option value="">只加入立绘库</option>${characters.map(n=>`<option value="${esc(n)}">${esc(n)} · 新增差分</option>`).join('')}</select></label>`}
@@ -64,7 +65,7 @@
           el('save').disabled=busy||loading||!nameOK||!names.length;
           el('save').textContent=editing?'保存差分':`导入 ${names.length} 个立绘`;
           el('note').textContent=el('actor')?.value?`将为${el('actor').value}新增差分，保留已有设置。剧本中用 [${el('actor').value}.${label(names[0]||'')}] 切换。`:'同一角色连续说话或切换表情时，循环动作会接着播放。';
-          status(!nameOK?'名称请以汉字、字母或下划线开头，只使用文字、数字和下划线。':!names.length?'请至少选一个动作。':`${model.parts.length-2} 张贴图 · ${model.data.skins.length} 套皮肤 · ${model.data.animations.length} 个动作 · ${model.data.slots.length} 个图层`,!nameOK||!names.length);
+          status(!nameOK?'名称请以汉字、字母或下划线开头，只使用文字、数字和下划线。':!names.length?'请至少选一个动作。':`${model.parts.length-2} 张贴图 · ${model.data.skins.length} 套皮肤 · ${model.data.animations.length} 个动作 · ${model.data.slots.length} 个图层${model.legacyNote?' · '+model.legacyNote:''}`,!nameOK||!names.length);
         }
         function layerFields(){
           const q=el('layer-search').value.trim().toLowerCase(),all=api.layers(model,options);
@@ -123,10 +124,11 @@
         function show(data,config){
           model?.release();model=data;options=structuredClone(config||model.initial);elapsed=previous=0;playing=true;
           el('play').textContent='暂停';el('source').hidden=true;el('editor').hidden=false;
-          el('meta').textContent=`Spine ${model.version} · ${model.data.bones.length} 根骨骼`;
+          el('meta').textContent=`Spine ${model.version}${model.converted?' (兼容)':''} · ${model.data.bones.length} 根骨骼`;
           el('name').value=editing?.name||clean(model.stem).replace(/^(?=\d)/,'_').slice(0,48)||'新立绘';
           el('skin').replaceChildren(...model.data.skins.map(m=>new Option(m.name==='default'?'默认皮肤':m.name,m.name)));
           el('skin').value=options.skin;el('skin').disabled=model.data.skins.length===1;el('speed').value=options.speed;
+          el('pma').value=options.pma||'auto';
           picked.clear();picked.add(options.action);if(el('batch'))el('batch').checked=false;
           const list=model.data.animations.length?[...model.data.animations]:[{name:'',duration:0}];
           list.sort((a,b)=>Number(b.name===model.initial.action)-Number(a.name===model.initial.action));
@@ -154,7 +156,10 @@
               choice={skeleton:scan.candidates[0].name};
             }
             const {model:m,options:o}=files?{model:await api.read(files,choice)}:await api.load(editing.args.filepath);
-            if(closed||seq!==token){m.release();return;}loading=false;show(m,o);
+            if(closed||seq!==token){m.release();return;}loading=false;
+            activeFiles=files||m.parts.slice();
+            activeChoice=choice?{...choice}:{skeleton:m.parts[0].name,atlas:m.parts[1].name};
+            show(m,o);
           }catch(e){if(!closed&&seq===token){status(e.message,true);el('save').disabled=true;}}
           finally{loading=false;}
         }
@@ -176,6 +181,18 @@
         if(!editing){el('batch').onchange=()=>{picked.clear();picked.add(options.action);safeDraw();};el('actor').onchange=safeDraw;}
         el('skin').onchange=()=>{options.skin=el('skin').value;options.skins=[options.skin];skinFields();safeDraw();};el('name').oninput=()=>safeDraw();
         el('speed').onchange=()=>{options.speed=+el('speed').value;previous=0;};
+        el('pma').onchange=async()=>{
+          if(!model||busy||loading||closed)return;
+          const nextPma=el('pma').value,prevOpts=structuredClone(options),seq=++token;
+          loading=true;status('正在切换 Alpha 预乘模式…');el('save').disabled=true;
+          try{
+            const m=await api.read(activeFiles,{...(activeChoice||{}),pma:nextPma});
+            if(closed||seq!==token){m.release();return;}
+            model?.release();model=m;options={...prevOpts,pma:nextPma};
+            previous=0;loading=false;safeDraw();
+          }catch(e){if(!closed&&seq===token){el('pma').value=prevOpts.pma||'auto';status(e.message,true);el('save').disabled=false;}}
+          finally{loading=false;}
+        };
         el('zoom').onclick=()=>{const flag=canvas.classList.toggle('sp-zoom');el('zoom').setAttribute('aria-pressed',String(flag));el('zoom').textContent=flag?'看全身':'看表情';};
         el('play').onclick=()=>{playing=!playing;previous=0;el('play').textContent=playing?'暂停':'播放';};
         el('seek').oninput=()=>{playing=false;el('play').textContent='播放';elapsed=duration()*Math.min(.99999,+el('seek').value/1000);safeDraw();};
