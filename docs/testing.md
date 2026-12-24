@@ -360,3 +360,20 @@ py -3 -B tools/test_round45_ui_ae.py
 - `test_interactive_exit_preset`：以 `<set:interactive_exit_method_default>:<fade=12>` 等脚本验证退场精灵 `weaken=exit:fade`/`exit:slide`/`exit:slidefade`、`exitDur/exitDx` 与 `ivState` 偏移/透明度；验证 `<interactive:turn>:exit=slide` 覆盖、`<interactive:turn>:exit=default` 回退全局预设、缺省旧行为 `slidefade`、以及 `<replace>` 直接替换不出现退场精灵。
 
 登记：`tools/cloud_branch.py` 的 `FILES` 已加入 `tools/test_round46_ui_interactive.py`；`tools/cloud_regression.py` 的 `editor` 组已加入 `round46_ui_interactive`。静态门禁：`py -3 -B tools/check.py --no-clippy --no-tests`（169 个 JS 脚本）、`py -3 -B tools/contract_review.py`（148 项）、`node tests/frontend/test_frontend_domain.mjs`（19 passes）。
+
+## 11. 第四十七轮（2026-12-24）演出台 AE 化回归
+
+新增 `tools/test_round47_stage_ae.py`（3 条用例）：
+
+- `test_compat_and_components`：旧 `<compose>` 解码/pose/framePlan/encode 往返；`ScrubNumber.evalExpr/parseNumber` 算式与 clamp；`RackHall.wireframeHTML` 输出座位线框；`AePanels.motionPresets/motionKeys`；逐属性 `animTracks` 不破坏默认 pose。
+- `test_rack_hall`：首页实体/系统/模板分区；系统模板线框 `.cr-wire` 在 hover 后启用 CSS animation（含 0.4s 延迟）；`.cr-status.on` 已上场徽标；点击「三人交替设置与预览」模板创建/聚焦系统容器、`?` 帮助与无 `.cr-sys-doc`；数值参数算式回车、悬浮拖动实时更新 `data-sys-line`。
+- `test_comp_tabs_timeline_and_fx`：双击容器卡打开独立合成标签、切换/关闭/重新打开；时间轴展开、独奏 `framePlan`、混合模式、父级分组绑定、双击改名同步标签；关键帧右键缓动菜单；逐属性数值拖动只占一个撤销点且单次撤销回到原值、算式输入；动作预设写关键帧并显示 `#cmMotionPath`；9 个控制点/锚点拖动缩放；滚轮缩放与空格平移/重置；特效卡片折叠、参数修改、参数码表 `extra.animTracks.params.value` 开/关、拖拽排序。
+
+运行与云端登记：
+
+```bash
+py -3 -B tools/test_round47_stage_ae.py   # 经 release_paths 选当前构建；测试全部经云端执行
+```
+
+- 已加入 `tools/cloud_branch.py` 的 `FILES`（`tools/test_round47_stage_ae.py`）与 `tools/cloud_regression.py` 的 `editor` 组；无需新增二进制夹具或 Rust/WASM 构建。
+- 本轮静态口径：`py -3 -B tools/contract_review.py` 148 passed；`py -3 -B tools/check.py --no-clippy --no-tests` 通过（JS 语法 173 个脚本、CSS 契约/皮肤/语义/发布路径/模板兼容/前端领域回归全过）。

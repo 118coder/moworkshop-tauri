@@ -912,3 +912,26 @@
 - `frontend/js/command-zh.js`、`frontend/js/domain/{command-docs,command-languages}.js`、`frontend/js/features/editor/rgl-{completion,context}.js`：`<设置:默认互动退场>:` 显示/回译、文档、补全、`exit` 参数与 `customExit`。
 - `frontend/index.html` / `frontend/movie.html`：在 `frame-layout.js` 前加载 `features/stage/portrait-normalize.js`。
 - 统计（第 46 轮增量口径）：`frontend/js/**/*.js` 168→**169**（features stage 22→**23**、features 85→**86**），`frontend/index.html` 外链 162→**163**，`frontend/movie.html` 47→**48**，`tools/` 顶层 75→**76**（+`test_round46_ui_interactive.py`）。
+
+## 第四十七轮（2026-12-24）· 演出台 AE 化前端重构
+
+> 仍为纯前端增量：不改 Rust 内核、服务端与共享规则 7 文件，不需要重建 WASM；数据兼容通过可选字段/复用现有 `layer.extra.animTracks`、`layer.extra.solo`、系统容器与 `<compose>` 原样往返实现。
+
+### 新增模块 / 测试
+
+| 文件 | 层/类别 | 职责 | 加载 / 登记 |
+|---|---|---|---|
+| `frontend/js/features/composer/scrub-number.js` | feature（composer） | AE 风格可拖拽数值输入：`MW.Features.Composer.ScrubNumber = {bind,evalExpr,parseNumber,format}`；左右拖动按步长增减（Shift 10×、Alt/Ctrl 0.1×），单击保持文本编辑，四则算式 `+ - * / ()` 回车求值并 clamp，统一在松手/回车提交并触发 `scrubstart/scrubpreview/scrubend/scrubdone` | `index.html` 在 `containers.js`/`composer.js` 前加载；`test_round47_stage_ae.py` |
+| `frontend/js/features/composer/comp-tabs.js` | feature（composer） | 顶部合成标签栏状态：`MW.Features.Composer.createCompTabs({esc,icon})`；常驻 `首页：容器与模板`，图层标签按 `layer:id` 独立打开/切换/关闭，同步图层改名/删除与每标签播放头 | 同上 |
+| `frontend/js/features/composer/rack-hall.js` | feature（composer） | 首页系统交互模板卡片与线框图：`MW.Features.Composer.RackHall = {wireframeHTML,templateCardHTML,groupLabel}`；互动面板生成主位/座位剪影舞台线框，声音/画面/规则生成波形/胶片/滑块线框（悬停 400ms 后 CSS 微动画） | 同上 |
+| `frontend/js/features/composer/ae-panels.js` | feature（composer） | 右侧可折叠特效堆栈卡片与动作预设：`MW.Features.Composer.AePanels = {effectFields,effectValue,hasParamAnim,effectCardHTML,motionPresets,motionKeys}`；压缩卡片（折叠/显隐/置前/置后/重置/删除/参数/参数码表）与 `jump/shake/fadeUp/pulse` 预设关键帧生成 | 同上 |
+| `tools/test_round47_stage_ae.py` | script（测试） | 第 47 轮回归：首页分区/模板线框悬停/系统模板添加/可拖拽数值与算式；合成标签、图层独奏/混合/父级/重命名/缓动右键菜单、逐属性拖拽单撤销与算式、动作预设/运动路径、八向控制点、滚轮缩放/空格平移、特效堆栈折叠/参数/码表/拖拽排序；旧模板与基础组件纯逻辑 | `tools/cloud_branch.py` `FILES`、`tools/cloud_regression.py` `editor` 组 |
+
+### 行为、加载顺序与数据兼容
+
+- **加载顺序**：`index.html` 在 `scene-engine.js` 后、`containers.js`/`composer.js` 前依次加载 `scrub-number.js` → `comp-tabs.js` → `rack-hall.js` → `ae-panels.js`；`timeline-props.js` 仍保持 `composer.js` 前。`movie.html` 不加载这些编辑器模块（只用共享 `scene-engine.js` 的 solo 过滤，旧工程无 `extra.solo` 时行为不变）。
+- **`frontend/js/composer.js`**：新增顶部 `#cmTabsBar` 合成标签（`tabComp/closeComp/openComp`）、`#cmMotionPath` 运动路径、8 个 `.cm-h-*` 缩放/旋转控制点与 `#cmAnchor` 锚点、`#cmViewZoom` 重置视图；画布支持滚轮缩放（50%–400%）与空格/中键拖动平移；时间轴压缩为 26px/23px 行并在图层行加入独奏/锁定/显隐/类型色标/双击改名/混合模式/父级下拉/调整图层按钮；属性行输入改为 `data-scrub`，可拖拽/算式/单撤销；关键帧圆点右键菜单切换缓动或删除；P/S/R/T 展开并定位属性、J/Shift+J 跳关键帧、K 打点；左侧容器/素材箱改为角色树并新增动作预设可拖到画布/时间轴；右侧特效参数改为特效堆栈卡片（复用 `AePanels`）。
+- **`frontend/js/containers.js` / 首页模板大厅**：`#crGrid` 分区为「实体容器 / 系统容器 / 系统交互模板」，实体卡保留 `.cr-card` 节点复用与旧选择器；新增 `.cr-status` 已上场绿徽标；系统模板用 `.cr-sys-template` + `.cr-wire-*` 线框，点击走 `sysTemplate:<panelId>` 添加或定位系统容器；系统参数数值输入改为 `data-scrub` 拖动时实时更新 `l.p`/指令预览/互动示意，长说明收进 `?`（`.cr-tpl-help`）；卡片双击进入独立合成标签，详情栏默认宽 328→360。
+- **兼容旧测试与旧工程**：保留 `cr-template-card`、`rackTplOpen`、`#crGrid .cr-card` 计数、系统容器 `.cr-card` 与选择器；旧模板不含 `extra.solo`/`animTracks` 时 `SceneEngine.framePlan`/`pose` 与原行为一致；旧 `animate:*` 参数按钮在特效卡片主参数上保留兼容，新参数码表用 `extra.animTracks.params[key]` 独立轨道。
+- **基础组件**：可拖拽数值统一用 `ScrubNumber`（`data-scrub` + `data-step`/`min`/`max`）；调整图层沿用第 45 轮 `adjust.layer` + `E.adjustFields`，后续可用逐属性轨道/旧关键帧打点；预设与关键帧双向通过 `motionPresets/motionKeys`（写入 `layer.keys`，可由时间轴继续微调）。
+- **统计（第 47 轮增量口径）**：`frontend/js/**/*.js` 169→**173**（+4，均 `features/composer/`：composer 1→**5**、features 86→**90**），`frontend/index.html` 外链 163→**167**，`frontend/movie.html` 48 不变，`tools/` 顶层 76→**77**（+`test_round47_stage_ae.py`）；修改 4 个 CSS 文件（结构层/组件层各 2），未新增 Rust/WASM/文档文件。

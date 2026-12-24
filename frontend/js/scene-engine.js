@@ -273,7 +273,13 @@
     return a*dx+b*dy<=960*Math.abs(scale)+1e-6&&b*dx+a*dy<=540*Math.abs(scale)+1e-6;
   }
   function framePlan(doc,t){
-    const active=doc.layers.filter(l=>live(l,t)&&MW.Containers.enabled(l,doc));
+    let active=doc.layers.filter(l=>live(l,t)&&MW.Containers.enabled(l,doc));
+    const soloIds=active.filter(l=>l.extra&&l.extra.solo).map(l=>l.id);
+    if(soloIds.length){
+      const keep=new Set(soloIds);
+      for(let depth=0;depth<8;depth++){let grew=false;for(const l of active)if(l.parent&&keep.has(l.parent)&&!keep.has(l.id)){keep.add(l.id);grew=true;}if(!grew)break;}
+      active=active.filter(l=>keep.has(l.id)||(l.target&&keep.has(l.target)));
+    }
     const samples=sampleLayers(active,t);
     const shown=active.map((l,i)=>{
       const [sampled,f]=samples?samples[i]:[pose(l,t),flipState(l,t)],v=sampled.v;

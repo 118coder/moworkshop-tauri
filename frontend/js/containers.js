@@ -26,11 +26,12 @@
     const {root,icon,ico,btn,opts,sources,doc,select,add,change,upload,open,remove,clone,decorate,onPanel,used}=args;
     const templates=args.templates,useTemplate=args.useTemplate;
     const $=s=>root.querySelector(s),{esc,clamp}=MW,E=MW.SceneEngine;
+    const Scrub=MW.Features?.Composer?.ScrubNumber, RackHall=MW.Features?.Composer?.RackHall;
     const SP=()=>MW.SystemPanels, UI=()=>MW.UIState;
-    const defaultWidths=()=>({side:236,detail:328});
+    const defaultWidths=()=>({side:236,detail:360});
     const prefs=loadPrefs();
     let group=prefs.group||'全部', q=prefs.q||'', state=prefs.state||'全部', extra=prefs.extra||'全部', sort=prefs.sort||'default';
-    let focus, gridScroll=0;
+    let focus, gridScroll=0, sysScrub=null, tplRenderKey='';
     let systems=[],picking=null,live=null,previewSpeaker=0,bindGen=0,lineGen=0,seq=0;
     let density=prefs.density==='compact'?'compact':'comfortable';
     let sideCollapsed=prefs.sideCollapsed===true;
@@ -198,8 +199,10 @@
       const sys=isSys(l),id=l.id,n=esc(l.name);
       const art=`<div class="cr-art" data-kind="${sys?'系统':esc(l.type)}" data-builtin="${l.src==='@builtin/impact.webm'}" data-art-key="${esc(artKey(l))}">${previewHTML(l,false)}<span class="cr-kind">${sys?(l.auto?'来自剧本':'系统'):esc(l.type)}</span></div>`;
       const fav=favorites.has(String(l.id));
+      const status=sys?'已启用':(l.off?'候场':'已上场');
       return `<button type="button" class="cr-card-main" data-cm="rackPick:${id}" aria-pressed="false" title="${n}">
           ${art}
+          <span class="cr-status ${sys||!l.off?'on':'off'}" data-cr-status title="${sys?'系统容器持续生效':(l.off?'候场：勾选后加入演出':'已上场')}"><i></i>${status}</span>
           <strong class="cr-name">${n}</strong>
           <small class="cr-sub">${esc(label(l))}</small>
           <span class="cr-chips">${cardChips(l)}</span>
@@ -229,6 +232,8 @@
       }
       const name=card.querySelector('.cr-name');if(name)name.textContent=l.name;
       const sub=card.querySelector('.cr-sub');if(sub)sub.textContent=label(l);
+      const stat=card.querySelector('[data-cr-status]');
+      if(stat){const on=sys||!l.off;stat.className=`cr-status ${on?'on':'off'}`;stat.innerHTML=`<i></i>${sys?'已启用':(on?'已上场':'候场')}`;}
       const chips=card.querySelector('.cr-chips');if(chips)chips.innerHTML=cardChips(l);
       const cb=card.querySelector('input[data-use]');
       if(cb){cb.checked=on;cb.setAttribute('aria-label',l.name+' 上场');}
@@ -295,20 +300,26 @@
         cardEls.clear();
       }else{
         delete box.dataset.emptyKey;
-        if(box.dataset.mode==='empty'||box.querySelector('.ui-empty,.cr-empty'))box.innerHTML='';
+        if(box.dataset.mode==='empty'||box.querySelector('.ui-empty,.cr-empty')||!box.querySelector('.cr-cards')){tplRenderKey='';box.innerHTML=`<section class="cr-sec cr-sec-entity" data-sec="entity"><header class="cr-sec-head"><b>实体容器</b><small data-sec-note="entity"></small></header><div class="cr-cards" data-cards="entity" role="list"></div></section><section class="cr-sec cr-sec-sys" data-sec="sys"><header class="cr-sec-head"><b>系统容器</b><small data-sec-note="sys"></small></header><div class="cr-cards" data-cards="sys" role="list"></div></section><section class="cr-sec cr-sec-tpl" data-sec="tpl"><header class="cr-sec-head"><b>系统交互模板</b><small>悬停预览 · 点击添加或定位系统容器</small></header><div class="cr-tpl-grid" data-cards="tpl"></div></section>`;}
         box.dataset.mode='grid';
-        const frag=document.createDocumentFragment();
-        for(const l of list){
-          const key=String(l.id);let el=cardEls.get(key);
-          if(!el){
-            el=document.createElement('article');el.dataset.container=key;el.setAttribute('role','listitem');
-            el.innerHTML=cardInnerHTML(l);cardEls.set(key,el);
-            const art=el.querySelector('.cr-art');observeArt(art);
+        const entBox=box.querySelector('[data-cards="entity"]'),sysBox=box.querySelector('[data-cards="sys"]');
+        const entList=list.filter(l=>!isSys(l)),sysList=list.filter(isSys);
+        const secEnt=box.querySelector('[data-sec="entity"]'),secSys=box.querySelector('[data-sec="sys"]'),secTpl=box.querySelector('[data-sec="tpl"]');
+        if(secEnt){secEnt.hidden=!entList.length;const note=secEnt.querySelector('[data-sec-note]');if(note)note.textContent=`${entList.length} 个 · 勾选上场，双击进入独立时间轴`;}
+        if(secSys){secSys.hidden=!sysList.length;const note=secSys.querySelector('[data-sec-note]');if(note)note.textContent=`${sysList.length} 个 · 不占时间轴，写入剧本指令`;}
+        const place=(l,parent)=>{const key=String(l.id);let el=cardEls.get(key);if(!el){el=document.createElement('article');el.dataset.container=key;el.setAttribute('role','listitem');el.innerHTML=cardInnerHTML(l);cardEls.set(key,el);const art=el.querySelector('.cr-art');observeArt(art);}el.querySelector('.sw-variants')?.remove();syncCard(el,l);if(parent)parent.appendChild(el);};
+        for(const l of entList)place(l,entBox);
+        for(const l of sysList)place(l,sysBox);
+        const showTpl=!q.trim()&&group==='全部'&&state==='全部'&&extra==='全部';
+        if(secTpl){
+          secTpl.hidden=!showTpl;
+          if(showTpl&&SP()&&RackHall){
+            const panels=SP().list(),activeIds=new Set(systems.map(s=>s.panel?.id).filter(Boolean));
+            const key=panels.map(p=>p.id).join('|')+'#'+[...activeIds].sort().join(',');
+            const tplBox=secTpl.querySelector('[data-cards="tpl"]');
+            if(tplBox&&tplRenderKey!==key){tplRenderKey=key;tplBox.innerHTML=panels.map(p=>RackHall.templateCardHTML(p,{esc,active:activeIds.has(p.id)})).join('');}
           }
-          el.querySelector('.sw-variants')?.remove();
-          syncCard(el,l);frag.appendChild(el);
         }
-        box.appendChild(frag);
       }
       // 恢复卡片焦点（保持节点引用，不重建卡片）
       if(activeCard&&cardEls.has(String(activeCard))){
@@ -398,7 +409,7 @@
       else if(p.type==='characters')input=`<select data-sys="${p.key}">${opts([['','（自动：第一个开口的角色）'],...charOptions()],v)}</select>`;
       else if(p.type==='color')input=`<input type="color" data-sys="${p.key}" value="${esc(v)}">`;
       else if(p.type==='text')input=`<input data-sys="${p.key}" value="${esc(v)}">`;
-      else input=`<input type="number" data-sys="${p.key}" min="${p.min??''}" max="${p.max??''}" step="${p.step??1}" value="${esc(v)}">`;
+      else input=`<input type="text" inputmode="decimal" data-scrub data-sys="${p.key}" data-step="${p.step??1}" data-precision="${String(p.step??1).includes('.')?String(p.step).split('.')[1].length:0}" min="${p.min??''}" max="${p.max??''}" step="${p.step??1}" value="${esc(v)}">`;
       const wide=p.type==='characters'||(p.doc||'').length>16?' wide':'';
       return `<label class="cr-sys-field${wide}"${title}><span>${esc(p.name)}${p.unit?` <small>${esc(p.unit)}</small>`:''}</span>${input}</label>`;
     }
@@ -416,8 +427,8 @@
         ${spec?`<div class="cr-sys-preview"><canvas width="640" height="360" data-sys-canvas aria-label="互动座位示意预览"></canvas>
           <div class="cr-sys-speaker" role="group" aria-label="预览里让谁说话">${Array.from({length:seats},(_,i)=>`<button type="button" data-cm="sysSpeaker:${l.id}:${i}" aria-pressed="${i===previewSpeaker}" title="看${spec.host?(i===0?'主角':'来客'):'座位 '+(i+1)}说话时的样子">${i+1}</button>`).join('')}</div></div>`:''}
         <section class="cr-sys-section cr-sys-basic">
+          <div class="cr-sys-section-head"><h4>基本信息</h4><small>${esc(l.panel.name||'')}</small><span class="cr-tpl-help" role="img" aria-label="${esc(l.panel.doc||'')}" title="${esc(l.panel.doc||'')}">?</span></div>
           <label class="cr-sys-name"><span>名称</span><input id="crName" value="${esc(l.name)}" maxlength="54"></label>
-          <p class="cr-sys-doc">${esc(l.panel.doc)}</p>
         </section>
         <section class="cr-sys-section">
           <div class="cr-sys-section-head"><h4>参数</h4><small>${l.panel.params.length} 项</small></div>
@@ -689,7 +700,7 @@
         }
       }
       const sideScroll=$('.cr-side')?.scrollTop||0,detailsScroll=$('#crDetails')?.scrollTop||0;
-      live?.stop();live=null;forgetThumbIo();cardEls.clear();
+      live?.stop();live=null;forgetThumbIo();cardEls.clear();tplRenderKey='';
       const list=slots(),n=active().length,ns=systems.length,sp=SP(),s=stats();
       const types=['全部',...assets,...(sp?[SYS]:[])];
       const recentList=recent.map(id=>byId(id)).filter(Boolean).slice(0,6);
@@ -917,13 +928,10 @@
       else if(key==='end')idx=list.length-1;
       else if(key==='arrowleft'||key==='arrowright')idx=clamp(idx+(key==='arrowright'?1:-1),0,list.length-1);
       else if(key==='arrowup'||key==='arrowdown'){
-        const box=$('#crGrid');let cols=1;
-        if(box&&getComputedStyle(box).display.includes('grid')){
-          const colsRaw=getComputedStyle(box).gridTemplateColumns.split(' ').filter(Boolean);
+        const box=$('#crGrid'),grid=box?.querySelector('.cr-cards');let cols=1;
+        if(grid&&getComputedStyle(grid).display.includes('grid')){
+          const colsRaw=getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean);
           cols=Math.max(1,colsRaw.length);
-        }else{
-          const first=cardEls.get(String(list[0].id));const r0=first?.getBoundingClientRect();
-          cols=1;
         }
         idx=clamp(idx+(key==='arrowdown'?cols:-cols),0,list.length-1);
       }
@@ -939,8 +947,8 @@
       if(k===' '){if(l&&!isSys(l)&&!l.lock){change(()=>{l.off=!l.off;});if(!l.off)used?.(l);countsUI();cards();}return true;}
       if(k==='enter'){
         if(l&&isSys(l))command('sysWrite',l.id).catch(err=>MW.toast(err.message,'warn'));
-        else if(l&&!l.off){open('edit');select(l);}
-        else if(l){open('edit');select(l);}
+        else if(l&&!l.off){open('edit',l.id);select(l);}
+        else if(l){open('edit',l.id);select(l);}
         return true;
       }
       if(k==='delete'){command('rackBatchDelete').catch(err=>MW.toast(err.message,'warn'));return true;}
@@ -1025,8 +1033,8 @@
           const left=matching();if(left.length){focus=left[0].id;selected.add(focus);}
           MW.toast('已删除容器','ok',2000);countsUI();cards();return;
         }
-        case 'rackEdit':if(l&&!isSys(l)){if(l.off){MW.toast('这个容器正在候场，先勾选上场再精调','warn',2200);return;}open('edit');select(l);}return;
-        case 'rackGo':open('edit');return;
+        case 'rackEdit':if(l&&!isSys(l)){if(l.off){MW.toast('这个容器正在候场，先勾选上场再精调','warn',2200);return;}open('edit',l.id);select(l);}return;
+        case 'rackGo':{const go=active().includes(byId(focus))?byId(focus):(active().find(x=>x.type==='角色')||active().at(-1));open('edit',go?.id);return;}
         case 'rackLocateFrame':{
           if(l&&!isSys(l)){const at=previewFrame(l);if(typeof args?.seek==='function')args.seek(at);MW.toast(`已把播放头移到第 ${at} 帧`,'ok',1400);}
           return;
@@ -1098,6 +1106,12 @@
           savePrefs();MW.toast(allFav?`已取消收藏 ${sel.length} 个`:`已收藏 ${sel.length} 个`,'ok',1600);countsUI();cards();return;
         }
         /* ---- 系统容器 ---- */
+        case 'sysTemplate':{
+          const panel=SP()?.get(arg);if(!panel)return;
+          let made=systems.find(s=>s.panel?.id===panel.id);
+          if(!made){made={id:SYS_ID+(++seq),type:SYS,panel,name:panel.name,p:SP().defaultsOf(panel),extra:'',line:0,raw:'',auto:false};systems.push(made);MW.toast(`已添加「${panel.name}」，调整后点「写入剧本」`,'ok',2200);}
+          reset(made.id);countsUI();cards();return;
+        }
         case 'sysBack':picking=null;cards();return;
         case 'sysPick':{
           const panel=SP()?.get(arg);if(!panel)return;
@@ -1190,6 +1204,26 @@
         return;
       }
     },true);
+    root.addEventListener('scrubstart',e=>{
+      if(document.body.dataset.cmPage!=='rack')return;
+      const el=e.target,tag=(el.tagName||'').toLowerCase();
+      if(!el.closest||!el.closest('#cmRack')||tag!=='input')return;
+      const field=el.dataset?.sys;if(!field)return;
+      const l=find(focus),param=l?.panel?.params?.find(p=>p.key===field);
+      if(!l||param?.type!=='number'||sysScrub)return;
+      sysScrub=el;change(()=>{});gridScroll=$('#crGrid')?.scrollTop||0;
+    });
+    root.addEventListener('scrubpreview',e=>{
+      if(document.body.dataset.cmPage!=='rack')return;
+      const el=e.target;if(!el.dataset?.sys)return;
+      const l=find(focus);if(!l||!isSys(l))return;
+      const field=el.dataset.sys,param=l.panel.params.find(p=>p.key===field);if(param?.type!=='number')return;
+      const value=String(clamp(+e.detail?.value||0,param.min??-Infinity,param.max??Infinity));
+      l.p[field]=value;if(el.value!==value&&document.activeElement!==el)el.value=value;
+      try{const prev={...l.p};const casc=l.panel.cascade?.(l.p,field,prev);if(casc)for(const [k,v] of Object.entries(casc)){l.p[k]=String(v);const f=$(`#crDetails [data-sys="${k}"]`);if(f)f.value=String(v);}}catch(_){}
+      updateSys(l);markDirtyUI();
+    });
+    root.addEventListener('scrubdone',()=>{if(sysScrub)sysScrub=null;});
     root.addEventListener('input',e=>{
       const el=e.target;
       if(document.body.dataset.cmPage!=='rack')return;
@@ -1208,9 +1242,13 @@
       }
       if(el.dataset.sys){
         const param=l.panel.params.find(p=>p.key===el.dataset.sys);
-        if(param?.type==='number'&&UI()){
-          const res=UI().validate(el,{label:param.name||'参数',number:true,min:param.min??null,max:param.max??null,unit:param.unit||''});
-          if(!res.ok){MW.toast(res.message,'warn',2600);el.value=String(l.p[el.dataset.sys]??'');return;}
+        if(param?.type==='number'){
+          const parsed=Scrub?Scrub.parseNumber(el.value,el,Number(l.p[el.dataset.sys])||0):el.value;
+          el.value=String(parsed);
+          if(UI()){
+            const res=UI().validate(el,{label:param.name||'参数',number:true,min:param.min??null,max:param.max??null,unit:param.unit||''});
+            if(!res.ok){MW.toast(res.message,'warn',2600);el.value=String(l.p[el.dataset.sys]??'');return;}
+          }
         }
         const value=param?.type==='number'?String(clamp(+el.value||0,param.min??-Infinity,param.max??Infinity)):el.value;
         const prev={...l.p};l.p[el.dataset.sys]=value;
