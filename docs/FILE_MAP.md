@@ -948,6 +948,26 @@
 
 ## 第五十轮（2026-12-24）· 内核层 Spine/Live2D 统一解析 + MIT PurismCore Live2D + 识图 UI 细节
 
+## 第五十一轮（2026-12-24）· 演出台真 AE 合成工作台 v2
+
+| 文件 | 层/类别 | 职责 | 加载 / 登记 |
+|---|---|---|---|
+| `frontend/js/features/composer/ae-toolstrip.js` | feature（composer） | AE 专用 32px 工具带（`V/H/Z/W/Y/G/Ctrl+T`）、面包屑、合成元信息及视口叠加开关（安全区/透明格/运动路径） | `index.html` 在 `composer.js` 前加载；`_BUNDLES` 自动覆盖 `features/composer` |
+| `frontend/js/features/composer/ae-graph-editor.js` | feature（composer） | 可切换 AE 速度曲线图形编辑器（`∿` / `Shift+F3`）：采样真实速度曲线、填充区、橙色缓动切线手柄、点击切换缓动（单撤销点）、同步播放头 | 同上 |
+| `frontend/js/features/composer/ae-panels.js` | feature（composer） | 升级为紧凑平直 AE 效果控件行（斜体 `fx` 开关徽标 + 内联滑条 `data-fx-slider` + 虚线 ScrubNumber） | 同上 |
+| `frontend/js/composer.js` | controller | 接入 `#cmToolStrip`、`#cmSafeArea`、`#cmGraphPane`、8 列图层矩阵头与 `#` 行序、缓动沙漏 `⧗` 关键帧（`F9`）、`<details>` 折叠低频区、`H/Z/W/Y` 视口工具模式 | 同上 |
+| `frontend/css/{core/tokens,core/layout/composer,components/composer}.css` + `frontend/skins/echo/{tokens,components}.css` | style | 新增 `--cm-pasteboard / --cm-scrub / --cm-kf-blue / --cm-kf-ease / --cm-panel-bar / --cm-well / --cm-row-alt / --cm-row-child / --cm-row-sel`（亮/暗双主题）并严格遵守五层 CSS 纯净性 | `skin_registry.py --check` / `skin_lint.py --strict` |
+
+## 第五十二轮（2026-12-24）· 调整图层收敛 + 素材箱分类树 + 右键定义为容器 + 模板预览替换调参
+
+| 文件 | 层/类别 | 职责 | 加载 / 登记 |
+|---|---|---|---|
+| `frontend/js/features/composer/media-bin.js` | feature（composer） | AE 风格「容器箱」（`添加角色容器 / 添加背景容器 / 添加常驻立绘容器 / 添加视频容器 / 添加音效容器 / 添加文字容器 / 添加调整图层`），支持点击添加、拖拽插入时间轴上方/中间/下方与落点帧计算（`dropPlacement`） | `index.html` 在 `composer.js` 前加载；`_BUNDLES` 自动覆盖 |
+| `frontend/js/features/composer/template-preview-modal.js` | feature（composer） | 模板预览替换调参弹窗 & 时间轴双击容器直达素材库选择器（`open` / `openLayerPicker`）：4 列棋盘格立绘不裁头脚、分类筛选（含道具/已导入/内置并去重 `char:*` 通配占位）、`全部图片` 切换、异步图加载自动重绘预览画布、实时拖动调参 | 同上 |
+| `frontend/js/features/composer/layer-groups.js` | feature（composer） | AE 式「模板折叠（真实 `组合` 预合成 / `打开折叠模板` / `解开模板折叠`）」与「整合成文件夹（纯折叠收纳，存于 `layer.extra.folder`，零渲染顺序影响）」，以及分组右键菜单与次级菜单（排列与时间 / 整理与视图 / 色标标签 / 拆分 / 批量文件夹显隐锁） | 同上 |
+| `frontend/js/features/composer/fx-console.js` | feature（composer） | FX Console 快捷特效搜索台（`Ctrl+Space` 或时间轴 `fx 控制台` 按钮呼出）：动态索引调整图层/全部 `cat.effects`/`color.*`/动作预设/我的预设，支持中文拼音首字母（如 `sx`→色相、`bhd`→饱和度、`bg`→曝光、`tztc`→调整图层、`zp`→震屏）、模糊匹配与最近使用记录；`Enter` 立即添加、`Shift+Enter` 连续叠加 | 同上 |
+| `frontend/js/composer.js` | controller | 接入 `容器箱` 拖拽上/中/下插入、双击容器选材弹窗、Ctrl/Shift 多选、模板折叠作用域面包屑（`‹ 上层`）、纯折叠文件夹行渲染与分组右键菜单 | 同上 |
+
 - **Rust 内核与服务端**：新增 `crates/kernel/src/rig_spine.rs`（32 行薄门面）+ `crates/kernel/src/features/rig_spine/{base64,version,json_norm,binary_reader,binary_att,binary_anim,binary_skel,atlas,tests}.rs`（单模块 68–391 行）与 `crates/kernel/src/rig_live2d.rs`（226 行），`lib.rs` 导出并全部纳入 `rules.rs` `revision()`（同步更新 `tools/test_kernel_rules.mjs` 正则支持子路径与 `tools/contract_review.py` `_BUNDLES`）；在 `crates/kernel/src/rules.rs` 注册 `rig.spine.{detect,normalizeJson,decodeSkel,looksLikeAtlas,parseAtlasPages,normalizeAtlas}` 与 `rig.live2d.{inspectMoc3,inspectModel3}`；`crates/server/src/http_transport.rs` 新增原样二进制端点 `POST /api/rig/spine/decode-skel?version=...`（32 MB 上限、`check_origin()` 校验），绕开 WASM 8 MB 请求限制处理大型 `.skel`。
 - **JS 薄桥与 Live2D 模块化**：`frontend/js/spine-legacy.js` 瘦身为纯内核桥接（99 行，零重复解析逻辑），`spine-runtimes.js`（64 行）/ `spine-portrait.js` / `live2d-portrait.js` 统一委托内核解析校验；新增 MIT 开源 `frontend/js/vendor/purismcore.js`（PurismCore v1.1.0 Core-v5，内嵌 WASM，许可证 `frontend/assets/PurismCore-LICENSE.txt`）、`frontend/js/features/live2d/{pack,motion,renderer}.js`（54/166/164 行）、`frontend/js/live2d-portrait.js`（228 行薄控制器，WebGL 蒙版 FBO / 反向蒙版 / 混合模式 / `uPma` 防双预乘 / `mwL2` 单文件 PNG 封装）与 `frontend/js/live2d-studio.js`（227 行导入与编辑弹窗）；`index.html` 与 `movie.html` 同序加载。
 - **识图界面优化**：`css/components/timeline.css`（隐藏轨道提示靠右）、`css/core/layout/dialogs.css`（Toast 移至右下角）、`css/core/layout/echo-normal.css`（收紧立绘卡片网格与标尺末项）、`js/avg-studio.js`（单帧演出标「即时」）、`css/core/layout/avg-studio.css` & `css/components/avg-studio.css`（连续对话保留弱化说话人名）、`js/echo-normal.js` / `js/panels.js`（`Spine立绘` + `Live2D立绘` 徽章与按钮）。

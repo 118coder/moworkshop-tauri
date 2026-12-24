@@ -177,8 +177,12 @@ body[data-composer='1'].cm-scrubbing,body[data-composer='1'].cm-scrubbing *{curs
 #composer .cm-tree-head b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #composer .cm-tree-kids{display:grid;gap:3px;padding-left:10px}
 #composer .cm-tree-kids .cm-tree-kids{padding-left:8px}
-#composer .cm-slot-child{min-height:40px}
-#composer .cm-slot-child .cm-slot-thumb{width:34px;height:34px}
+#composer .cm-slot span.cm-slot-thumb{width:28px;height:28px;flex:0 0 28px;display:grid;place-items:center;overflow:hidden}
+#composer .cm-slot-thumb img{width:100%;height:100%;object-fit:cover;object-position:top center;display:block}
+#composer .cm-slot-child{min-height:36px;padding:3px 6px}
+#composer .cm-slot-child span.cm-slot-thumb{width:28px;height:28px;flex:0 0 28px}
+#composer .cm-tree-head{height:32px;overflow:hidden}
+#composer .cm-tree-head span.cm-slot-thumb{width:22px;height:22px;flex:0 0 22px}
 #composer .cm-motion-presets{grid-template-columns:repeat(2,minmax(0,1fr))}
 #composer .cm-fx-cards{display:grid;gap:8px}
 #composer .cm-fx-card{display:grid;min-width:0;overflow:hidden}
@@ -197,4 +201,165 @@ body[data-composer='1'].cm-scrubbing,body[data-composer='1'].cm-scrubbing *{curs
 #composer .cm-fx-tip{margin:0 0 6px}
 #composer input[data-scrub]{cursor:ew-resize}
 @media(max-height:720px){#composer{grid-template-rows:43px 30px minmax(220px,1fr) var(--cm-height,185px)}}
+}
+
+/* AE v2 演出台布局补充（纯结构，无视觉字面量） */
+@layer structure {
+#composer{--cm-label:412px;grid-template-rows:44px 30px 32px minmax(0,1fr) var(--cm-height,clamp(220px,36vh,390px))}
+body[data-cm-page="rack"] #composer{grid-template-rows:44px 30px 0px minmax(0,1fr) 0px}
+body[data-cm-page="rack"] #cmToolStrip{display:none}
+#cmTabsBar{grid-column:1/-1;grid-row:2}
+#cmToolStrip{grid-column:1/-1;grid-row:3;display:flex;align-items:center;gap:5px;padding:0 10px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;flex:none}
+#cmToolStrip .cm-ts-tools{display:inline-flex;align-items:center;gap:3px;flex:none}
+#composer #cmToolStrip .cm-ts-btn{width:26px;min-width:26px;height:24px;padding:0;display:grid;place-items:center}
+#composer #cmToolStrip .cm-ts-btn svg{width:14px;height:14px}
+#cmToolStrip .cm-ts-sep{width:1px;height:16px;flex:none;margin:0 3px}
+#cmToolStrip .cm-ts-crumb{display:inline-flex;align-items:center;gap:5px;flex:none}
+#composer #cmToolStrip .cm-ts-link{height:22px;padding:0 4px}
+#cmToolStrip .cm-ts-meta{padding:2px 7px;flex:none}
+#composer #cmToolStrip .cm-ts-ov{height:22px;padding:0 7px;flex:none}
+#cmLibrary{grid-column:1;grid-row:4}
+.cm-preview{grid-column:2;grid-row:4}
+#cmControls{grid-column:3;grid-row:4}
+#composer .cm-bottom{grid-column:1/-1;grid-row:5;position:relative}
+body[data-cm-page="rack"] #cmRack{grid-row:4/-1}
+#cmViewport{margin:0;padding:12px}
+#cmSafeArea{position:absolute;inset:0;pointer-events:none;z-index:1;display:none}
+#cmStage.cm-show-safe #cmSafeArea{display:block}
+#cmSafeArea .cm-safe-out{position:absolute;inset:5%;pointer-events:none}
+#cmSafeArea .cm-safe-in{position:absolute;inset:10%;pointer-events:none}
+#cmStage.cm-hide-path #cmMotionPath{display:none}
+#cmAnchor{width:14px;height:14px;transform:translate(-50%,-50%)}
+#cmAnchor::before{content:'';position:absolute;left:50%;top:-4px;bottom:-4px;width:1px;transform:translateX(-50%)}
+#cmAnchor::after{content:'';position:absolute;top:50%;left:-4px;right:-4px;height:1px;transform:translateY(-50%)}
+#composer[data-ae-tool="hand"] #cmViewport{cursor:grab}
+#composer[data-ae-tool="zoom"] #cmViewport{cursor:zoom-in}
+#composer[data-ae-tool="rotate"] #cmCanvas{cursor:crosshair}
+#composer[data-ae-tool="anchor"] #cmCanvas{cursor:crosshair}
+#composer .cm-fx-cards{gap:2px}
+#composer .cm-fx-head{padding:2px 6px;min-height:24px}
+#composer .cm-fx-badge{display:grid;place-items:center;width:18px;height:15px}
+#composer .cm-fx-body{gap:2px;padding:3px 6px 5px}
+#composer .cm-fx-param{grid-template-columns:18px 16px minmax(0,92px) minmax(0,1fr);gap:4px;min-height:22px;padding:0 2px}
+#composer .cm-fx-numwrap{display:flex;align-items:center;gap:5px;min-width:0}
+#composer .cm-fx-param .cm-fx-numwrap input[data-scrub]{width:54px;flex:none;height:20px;padding:0 4px}
+#composer .cm-fx-param input.cm-fx-slider{flex:1;width:auto;min-width:44px;height:14px;padding:0;margin:0}
+#composer .cm-fx-animate-slot{width:14px;height:16px}
+#composer details.cm-fold-sec{margin-top:6px;padding-top:4px}
+#composer details.cm-fold-sec>summary{display:flex;align-items:center;justify-content:space-between;gap:6px;height:26px;padding:0 4px;cursor:pointer;list-style:none}
+#composer details.cm-fold-sec>summary::-webkit-details-marker{display:none}
+#composer .cm-ruler .cm-label{padding:0 5px;height:26px;display:flex;align-items:center;overflow:hidden}
+#composer .cm-ruler .cm-label .cm-matrix-head,#composer .cm-ruler .cm-label .cm-matrix-head span{position:static;top:auto;bottom:auto;padding:0;max-width:none;overflow:hidden;white-space:nowrap}
+#composer .cm-ruler .cm-label .cm-matrix-head,#composer .cm-layer-label{display:grid;grid-template-columns:18px 18px 18px 18px 20px 4px minmax(0,1fr) 128px;align-items:center;column-gap:2px;width:100%;height:26px;padding:0 5px}
+#composer .cm-ruler .cm-label .cm-matrix-head{padding:0}
+#composer .cm-ruler .cm-label .cm-matrix-head>span{display:flex;align-items:center;justify-content:center;height:100%}
+#composer .cm-ruler .cm-label .cm-matrix-head .cm-mh-name{justify-content:flex-start;padding-left:4px}
+#composer .cm-ruler .cm-label .cm-matrix-head .cm-mh-switches{display:grid;grid-template-columns:20px 52px 52px;column-gap:2px;padding-left:0}
+#composer .cm-ruler .cm-label .cm-matrix-head .cm-mh-switches>span{grid-column:auto;display:flex;align-items:center;justify-content:center}
+#composer .cm-ruler .cm-label .cm-matrix-head .cm-mh-switches>span:first-child{grid-column:2}
+#composer .cm-layer-label>button.cm-expand,#composer .cm-layer-label>button.cm-ic{width:18px;min-width:18px;height:20px;padding:0;display:grid;place-items:center}
+#composer .cm-layer-label button.cm-layer-name{min-width:0;width:100%;height:22px;padding:0 4px;display:flex;align-items:center;justify-content:flex-start;gap:4px;overflow:hidden}
+#composer .cm-layer-label button.cm-layer-name span{display:block;min-width:0;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;height:20px;text-align:left}
+#composer .cm-layer-label .cm-row-switches{display:grid;grid-template-columns:20px 52px 52px;column-gap:2px;align-items:center;width:128px}
+#composer .cm-layer-label .cm-row-switches select{width:52px;min-width:52px;height:20px;padding:0 2px}
+#composer .cm-layer-idx{flex:none;width:20px;text-align:center}
+#composer #cmTracks.cm-graph-dim{pointer-events:none}
+#cmGraphPane{position:absolute;left:0;right:0;top:40px;bottom:0;z-index:8;display:flex;flex-direction:column;overflow:hidden}
+#cmGraphPane[hidden]{display:none}
+#cmGraphPane .cm-graph-head{display:flex;align-items:center;gap:7px;height:28px;flex:none;padding:0 10px}
+#cmGraphPane .cm-graph-head select,#cmGraphPane .cm-graph-head button{height:21px;padding:0 7px}
+#cmGraphPane .cm-graph-canvas{flex:1;min-height:0;overflow:hidden}
+#cmGraphPane .cm-graph-canvas svg{display:block;width:100%;height:100%}
+#cmGraphPane .cm-graph-empty{padding:16px;text-align:center}
+@media(max-width:1250px){#composer{--cm-label:340px}#composer .cm-ruler .cm-label .cm-matrix-head,#composer .cm-layer-label{grid-template-columns:16px 16px 16px 16px 18px 4px minmax(0,1fr) 114px}#composer .cm-layer-label .cm-row-switches,#composer .cm-ruler .cm-label .cm-matrix-head .cm-mh-switches{grid-template-columns:18px 46px 46px;width:114px}#composer .cm-layer-label .cm-row-switches select{width:46px;min-width:46px}}
+@media(max-height:720px){#composer{grid-template-rows:40px 28px 28px minmax(200px,1fr) var(--cm-height,185px)}}
+}
+
+/* 第 52–53 轮：容器箱 / 拖拽插入线 / 容器与 fx 角标 / 模板预览与美化素材选择器（纯结构） */
+@layer structure {
+#composer .cm-media-bin{margin-bottom:8px;padding-bottom:6px}
+#composer .cm-bin-grid{display:grid;grid-template-columns:1fr;gap:4px;padding:2px 0 4px}
+#composer .cm-bin-tile{display:flex;align-items:center;gap:8px;width:100%;height:auto;min-height:38px;padding:5px 8px;justify-content:flex-start;text-align:left;cursor:grab}
+#composer .cm-bin-ico{width:24px;height:24px;flex:0 0 24px;display:grid;place-items:center}
+#composer .cm-bin-ico svg{width:15px;height:15px}
+#composer .cm-bin-item .cm-bin-meta{display:flex;flex-direction:column;min-width:0;flex:1}
+#composer .cm-bin-item .cm-bin-meta b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#composer .cm-bin-item .cm-bin-meta small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#composer .cm-bin-hint{margin:2px 2px 4px}
+#composer .cm-layer-row{position:relative}
+#composer .cm-layer-row.cm-drop-above::before,#composer .cm-layer-row.cm-drop-below::after{content:'';position:absolute;left:0;right:0;height:2px;z-index:9;pointer-events:none}
+#composer .cm-layer-row.cm-drop-above::before{top:-1px}
+#composer .cm-layer-row.cm-drop-below::after{bottom:-1px}
+#composer .cm-layer-row.cm-drop-middle .cm-track::after{content:'';position:absolute;top:0;bottom:0;left:var(--drop-x,0%);width:2px;z-index:9;pointer-events:none}
+#composer .cm-layer-label .cm-row-fx-chip,#composer .cm-layer-label .cm-row-ctr-chip{flex:none;padding:0 4px;height:15px;display:inline-flex;align-items:center;margin-left:3px}
+#cmTemplateModal{position:fixed;inset:0;z-index:var(--z-modal);display:grid;place-items:center;padding:18px}
+#cmTemplateModal .cm-tp-dialog{width:min(1120px,96vw);max-height:min(840px,92vh);display:flex;flex-direction:column;overflow:hidden}
+#cmTemplateModal .cm-tp-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;flex:none}
+#cmTemplateModal .cm-tp-head>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+#cmTemplateModal .cm-tp-x{width:28px;height:28px;flex:none;display:grid;place-items:center;padding:0}
+#cmTemplateModal .cm-tp-stage-box{padding:10px 14px 8px;display:flex;flex-direction:column;gap:6px;flex:none}
+#cmTemplateModal .cm-tp-vp{position:relative;width:min(100%,640px);aspect-ratio:16/9;margin:0 auto;overflow:hidden}
+#cmTemplateModal .cm-tp-canvas{display:block;width:100%;height:100%}
+#cmTemplateModal .cm-tp-bar{display:flex;align-items:center;gap:8px;max-width:640px;width:100%;margin:0 auto}
+#cmTemplateModal .cm-tp-bar .cm-tp-scrub{flex:1;min-width:120px}
+#cmTemplateModal .cm-tp-list-wrap{flex:1;min-height:110px;display:flex;flex-direction:column;overflow:hidden;padding:8px 14px 10px}
+#cmTemplateModal .cm-tp-list-head{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex:none}
+#cmTemplateModal .cm-tp-list-head .grow,#cmTemplateModal .cm-tp-foot .grow{flex:1}
+#cmTemplateModal .cm-tp-clist{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:6px;overflow:auto;min-height:0}
+#cmTemplateModal .cm-tp-citem{display:flex;align-items:center;gap:8px;height:auto;min-height:54px;padding:6px 8px;text-align:left;min-width:0}
+#cmTemplateModal .cm-tp-cthumb{width:46px;height:40px;flex:0 0 46px;display:grid;place-items:center;overflow:hidden}
+#cmTemplateModal .cm-tp-cthumb img,#cmTemplateModal .cm-tp-athumb img,#cmTemplateModal .cm-tp-bgcv{width:100%;height:100%;object-fit:cover;object-position:top center;display:block}
+#cmTemplateModal .cm-tp-cthumb img.is-portrait,#cmTemplateModal .cm-tp-athumb img.is-portrait{object-fit:contain;object-position:center bottom}
+#cmTemplateModal .cm-tp-cinfo{display:flex;flex-direction:column;min-width:0;flex:1}
+#cmTemplateModal .cm-tp-cinfo b,#cmTemplateModal .cm-tp-cinfo small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cmTemplateModal .cm-tp-cbadge{flex:none;padding:1px 5px}
+#cmTemplateModal .cm-tp-replace-grid{flex:1;min-height:0;display:grid;grid-template-columns:minmax(420px,1.08fr) minmax(380px,1fr);gap:0;overflow:hidden}
+#cmTemplateModal .cm-tp-picker{display:flex;flex-direction:column;gap:8px;padding:12px;overflow:hidden;min-height:0}
+#cmTemplateModal .cm-tp-pbar{display:flex;align-items:center;gap:6px;flex:none}
+#cmTemplateModal .cm-tp-search{height:28px;padding:0 9px;flex:1;min-width:0}
+#cmTemplateModal .cm-tp-allbtn{height:28px;padding:0 10px;flex:none;white-space:nowrap}
+#cmTemplateModal .cm-tp-cats{display:flex;flex-wrap:wrap;gap:4px;flex:none}
+#cmTemplateModal .cm-tp-cat{height:23px;padding:0 8px;white-space:nowrap}
+#cmTemplateModal .cm-tp-count{flex:none}
+#cmTemplateModal .cm-tp-agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:8px;overflow:auto;min-height:0;align-content:start;padding-right:2px}
+#cmTemplateModal .cm-tp-asset{display:flex;flex-direction:column;gap:0;height:auto;padding:0;min-width:0;text-align:left;overflow:hidden}
+#cmTemplateModal .cm-tp-athumb{position:relative;width:100%;height:96px;flex:none;display:grid;place-items:center;overflow:hidden}
+#cmTemplateModal .cm-tp-check{position:absolute;top:4px;right:4px;width:18px;height:18px;display:grid;place-items:center}
+#cmTemplateModal .cm-tp-ameta{display:flex;flex-direction:column;gap:1px;padding:5px 6px;min-width:0}
+#cmTemplateModal .cm-tp-ameta b,#cmTemplateModal .cm-tp-ameta small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cmTemplateModal .cm-tp-adjust{display:flex;flex-direction:column;gap:10px;padding:12px 14px;overflow:auto;min-height:0}
+#cmTemplateModal .cm-tp-vp-drag{width:100%;max-width:560px;touch-action:none}
+#cmTemplateModal .cm-tp-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px 10px}
+#cmTemplateModal .cm-tp-form label{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+#cmTemplateModal .cm-tp-form input{width:76px;height:24px;padding:0 6px}
+#cmTemplateModal .cm-tp-toggles{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;padding-top:2px}
+#cmTemplateModal .cm-tp-foot{display:flex;align-items:center;gap:8px;padding:9px 14px;flex:none}
+#cmTemplateModal :is(.cm-tp-foot,.cm-tp-list-head,.cm-tp-bar,.cm-tp-toggles) button{height:26px;padding:0 10px;white-space:nowrap}
+#cmTemplateModal .cm-tp-prop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;height:100%}
+#composer .cm-layer-label .cm-row-pre-chip,#composer .cm-layer-label .cm-row-fld-chip{flex:none;padding:0 4px;height:15px;display:inline-flex;align-items:center;margin-left:3px}
+#composer .cm-folder-track{position:relative}
+#composer .cm-folder-bar{position:absolute;top:9px;height:8px;min-width:6px}
+#composer .cm-folder-hint{display:flex;align-items:center;justify-content:flex-end;padding-right:6px;width:128px;min-width:128px;box-sizing:border-box}
+#composer .cm-folder-row .cm-layer-label .cm-row-switches.cm-folder-hint{display:flex;justify-content:flex-end;align-items:center}
+#composer .cm-folder-row .cm-layer-label button.cm-folder-name{overflow:hidden;min-width:0}
+#composer .cm-in-folder .cm-layer-label{padding-left:18px}
+#composer .cm-scope-up{height:20px;padding:0 6px;margin-right:4px;flex:none}
+#cmFxConsole{position:fixed;inset:0;z-index:var(--z-modal);display:flex;align-items:flex-start;justify-content:center;padding-top:min(14vh,120px);padding-inline:16px}
+#cmFxConsole .cm-fxc-box{width:min(640px,94vw);max-height:min(520px,74vh);display:flex;flex-direction:column;overflow:hidden}
+#cmFxConsole .cm-fxc-top{display:flex;align-items:center;gap:10px;padding:10px 14px;flex:none}
+#cmFxConsole .cm-fxc-logo{width:26px;height:26px;flex:0 0 26px;display:grid;place-items:center}
+#cmFxConsole .cm-fxc-input{flex:1;min-width:0;height:30px;padding:0 4px}
+#cmFxConsole .cm-fxc-kbd{flex:none;padding:2px 7px;white-space:nowrap}
+#cmFxConsole .cm-fxc-meta{display:flex;align-items:center;gap:8px;padding:5px 14px;flex:none}
+#cmFxConsole .cm-fxc-meta .grow{flex:1}
+#cmFxConsole .cm-fxc-list{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;padding:4px}
+#cmFxConsole .cm-fxc-item{display:flex;align-items:center;gap:10px;width:100%;height:auto;min-height:42px;padding:6px 10px;text-align:left;flex:none}
+#cmFxConsole .cm-fxc-badge{width:24px;height:22px;flex:0 0 24px;display:grid;place-items:center}
+#cmFxConsole .cm-fxc-main{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+#cmFxConsole .cm-fxc-main b{display:flex;align-items:center;gap:6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cmFxConsole .cm-fxc-main small.cm-fxc-doc{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cmFxConsole .cm-fxc-rec{padding:0 4px;flex:none}
+#cmFxConsole .cm-fxc-ini{flex:none;padding:1px 6px}
+#cmFxConsole .cm-fxc-dest{flex:none;max-width:130px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cmFxConsole .cm-fxc-empty{padding:26px 16px;text-align:center}
 }

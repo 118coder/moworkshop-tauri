@@ -193,3 +193,170 @@
 #composer input[data-scrub].is-scrubbing{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
 #composer .cm-drop-hover{outline:2px dashed var(--accent);outline-offset:-3px}
 }
+
+/* AE v2 演出台视觉层（纯 token，零硬编码色值） */
+@layer components {
+#cmToolStrip{background:var(--bg-surface);border-bottom:1px solid var(--line-1);font-size:var(--fs-1);color:var(--fg-2)}
+#composer #cmToolStrip .cm-ts-btn{background:transparent;border:1px solid transparent;border-radius:var(--r-2);color:var(--fg-2)}
+#composer #cmToolStrip .cm-ts-btn:hover{background:var(--hover);color:var(--fg-1)}
+#composer #cmToolStrip .cm-ts-btn.on{background:var(--accent);border-color:var(--accent);color:var(--fg-on-accent)}
+#cmToolStrip .cm-ts-sep{background:var(--line-2)}
+#composer #cmToolStrip .cm-ts-link{background:transparent;color:var(--fg-2);font-size:var(--fs-1)}
+#composer #cmToolStrip .cm-ts-link:hover{background:var(--hover);color:var(--accent-ink)}
+#cmToolStrip .cm-ts-crumb b{color:var(--fg-1);font-size:var(--fs-2)}
+#cmToolStrip .cm-ts-meta{background:var(--bg-sunken);border:1px solid var(--line-1);border-radius:var(--r-1);color:var(--fg-3);font-family:var(--font-mono);font-size:var(--fs-1)}
+#composer #cmToolStrip .cm-ts-ov{background:var(--bg-sunken);border:1px solid var(--line-1);border-radius:var(--r-1);color:var(--fg-2);font-size:var(--fs-1)}
+#composer #cmToolStrip .cm-ts-ov.on{background:var(--accent-soft);border-color:var(--accent);color:var(--cm-scrub);font-weight:var(--fw-semibold)}
+#cmViewport{background:var(--cm-pasteboard)}
+#cmStage{box-shadow:0 0 0 1px var(--line-2)}
+#cmStage.cm-show-grid{background-image:conic-gradient(var(--cm-panel-bar) 25%,var(--bg-raised) 0 50%,var(--cm-panel-bar) 0 75%,var(--bg-raised) 0);background-size:20px 20px}
+#cmSafeArea .cm-safe-out{border:1px dashed color-mix(in srgb,var(--fg-on-accent) 32%,transparent)}
+#cmSafeArea .cm-safe-in{border:1px dashed color-mix(in srgb,var(--fg-on-accent) 20%,transparent)}
+#cmMotionPath path{stroke:var(--cm-kf-blue);stroke-width:1.8;stroke-dasharray:6 5}
+#cmMotionPath circle{fill:var(--cm-kf-ease);stroke:var(--bg-surface)}
+#cmSelection{border:1.5px solid var(--cm-kf-blue);box-shadow:none}
+#cmSelection .cm-h{border-color:var(--cm-kf-blue)}
+#cmAnchor{background:transparent;border:1.5px solid var(--cm-kf-ease);border-radius:50%;box-shadow:none}
+#cmAnchor::before,#cmAnchor::after{background:var(--cm-kf-ease)}
+#composer[data-ae-tool="anchor"] #cmAnchor{box-shadow:0 0 0 2px color-mix(in srgb,var(--cm-kf-ease) 40%,transparent)}
+#composer .cm-fx-card{border-radius:var(--r-1);border-color:var(--line-1)}
+#composer .cm-fx-head{background:var(--cm-panel-bar)}
+#composer .cm-fx-badge{background:var(--accent);color:var(--fg-on-accent);font-style:italic;font-family:Georgia,serif;font-weight:var(--fw-bold);font-size:10px;border-radius:var(--r-1)}
+#composer .cm-fx-eye:not(.on) .cm-fx-badge{background:var(--line-2);color:var(--fg-3)}
+#composer .cm-fx-param:nth-child(even){background:var(--cm-row-alt)}
+#composer .cm-fx-param input[data-scrub],#composer .cm-prop-val{color:var(--cm-scrub);border-bottom:1px dashed color-mix(in srgb,var(--cm-scrub) 55%,transparent);border-radius:0}
+#composer .cm-fx-param input.cm-fx-slider{accent-color:var(--accent);background:transparent;border:0;cursor:pointer}
+#composer details.cm-fold-sec{border-top:1px solid var(--line-1)}
+#composer details.cm-fold-sec>summary{background:var(--bg-sunken);color:var(--fg-2);font-size:var(--fs-1);font-weight:var(--fw-semibold);border-radius:var(--r-1)}
+#composer details.cm-fold-sec>summary:hover{background:var(--hover);color:var(--fg-1)}
+#composer details.cm-fold-sec>summary::before{content:'▸';margin-right:4px;font-size:10px}
+#composer details.cm-fold-sec[open]>summary::before{content:'▾'}
+#composer .cm-ruler .cm-label{background:var(--cm-panel-bar);font-size:10px;color:var(--fg-3);font-weight:var(--fw-semibold)}
+#composer .cm-matrix-head>span{border-left:1px solid var(--line-1);border-right:0}
+#composer .cm-matrix-head>span:first-child{border-left:0}
+#composer .cm-matrix-head .cm-mh-switches>span{border-right:0;border-left:0}
+#composer .cm-layer-idx{font-size:10px;font-style:normal;color:var(--fg-3);font-family:var(--font-mono)}
+#composer .cm-layer-label button.cm-layer-name span{line-height:20px}
+#composer #cmTracks.cm-graph-dim{opacity:.14}
+#composer .cm-layer-row:nth-child(even) .cm-label{background:var(--cm-row-alt)}
+#composer .cm-layer-row.selected .cm-label{background:var(--cm-row-sel)}
+#composer .cm-prop-row .cm-label{background:var(--cm-row-child)}
+#composer .cm-prop-row .cm-track{background:var(--cm-well)}
+#composer #cmTracks .cm-track{background:color-mix(in srgb,var(--cm-well) 62%,var(--bg-surface))}
+#composer .cm-ruler .cm-track{background:var(--cm-panel-bar)}
+#composer .cm-clip{border:1px solid color-mix(in srgb,var(--fg-1) 24%,transparent);border-radius:var(--r-1)}
+#composer button.cm-dot,#composer button.cm-prop-dot{background:var(--cm-kf-blue);border-color:color-mix(in srgb,var(--fg-1) 45%,transparent)}
+#composer button.cm-dot.ease,#composer button.cm-prop-dot.ease{background:var(--cm-kf-ease);border:0;transform:translate(-50%,-50%);clip-path:polygon(0 0,100% 0,62% 50%,100% 100%,0 100%,38% 50%);border-radius:0}
+#cmGraphBtn.on{background:var(--accent);color:var(--fg-on-accent)}
+#cmGraphPane{background:var(--cm-well);border-top:1px solid var(--line-2)}
+#cmGraphPane .cm-graph-head{background:var(--cm-panel-bar);border-bottom:1px solid var(--line-1);font-size:var(--fs-1)}
+#cmGraphPane .cm-graph-meta{color:var(--fg-3);font-family:var(--font-mono);font-size:10px}
+#cmGraphPane .cm-g-grid line{stroke:var(--line-2);stroke-width:.7;opacity:.55}
+#cmGraphPane .cm-g-area{fill:color-mix(in srgb,var(--cm-kf-blue) 16%,transparent)}
+#cmGraphPane .cm-g-curve{fill:none;stroke:var(--cm-kf-blue);stroke-width:2.4;vector-effect:non-scaling-stroke}
+#cmGraphPane .cm-g-handle-line{stroke:var(--cm-kf-ease);stroke-width:1.4;vector-effect:non-scaling-stroke}
+#cmGraphPane .cm-g-handle{fill:var(--cm-kf-ease);stroke:var(--bg-surface);stroke-width:1}
+#cmGraphPane .cm-g-kf{cursor:pointer;stroke:var(--bg-surface);stroke-width:1}
+#cmGraphPane .cm-g-kf.lin{fill:var(--cm-kf-blue)}
+#cmGraphPane .cm-g-kf.ease{fill:var(--cm-kf-ease)}
+#cmGraphPane .cm-g-needle{stroke:var(--playhead);stroke-width:1.6;pointer-events:none}
+#cmGraphPane .cm-graph-empty{color:var(--fg-3)}
+}
+
+/* 第 52–53 轮视觉层（纯 token） */
+@layer components {
+#composer .cm-media-bin{border-bottom:1px solid var(--line-1)}
+#composer .cm-bin-item{background:var(--bg-surface);border:1px solid var(--line-1);border-radius:var(--r-1);color:var(--fg-1)}
+#composer .cm-bin-item:hover{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent-ink)}
+#composer .cm-bin-ico{background:var(--bg-sunken);border:1px solid var(--line-1);color:var(--accent-ink);border-radius:var(--r-1);font-size:13px}
+#composer .cm-bin-adj{background:var(--accent-soft);border-color:var(--accent-line)}
+#composer .cm-bin-adj .cm-bin-ico{background:var(--accent);border-color:var(--accent);color:var(--fg-on-accent)}
+#composer .cm-bin-item .cm-bin-meta b{font-size:var(--fs-2);font-weight:var(--fw-semibold)}
+#composer .cm-bin-item .cm-bin-meta small{font-size:10px;color:var(--fg-3)}
+#composer .cm-bin-hint{font-size:10px;color:var(--fg-3);line-height:1.4}
+#composer .cm-layer-row.cm-drop-above::before,#composer .cm-layer-row.cm-drop-below::after{background:var(--accent)}
+#composer .cm-layer-row.cm-drop-middle .cm-label,#composer .cm-layer-row.cm-drop-middle .cm-track{background:color-mix(in srgb,var(--accent) 16%,var(--bg-surface))}
+#composer .cm-layer-row.cm-drop-middle .cm-track::after{background:var(--cm-kf-ease)}
+#composer .cm-layer-label .cm-row-fx-chip{font-style:normal;font-size:9px;font-weight:var(--fw-bold);background:var(--accent-soft);color:var(--cm-scrub);border:1px solid var(--accent-line);border-radius:var(--r-1)}
+#composer .cm-layer-label .cm-row-ctr-chip{font-style:normal;font-size:9px;font-weight:var(--fw-bold);background:var(--ok-soft);color:var(--ok-ink);border:1px solid color-mix(in srgb,var(--ok) 40%,transparent);border-radius:var(--r-1)}
+#cmShowFxRows.on{background:var(--accent);color:var(--fg-on-accent)}
+#cmTemplateModal{background:var(--scrim)}
+#cmTemplateModal .cm-tp-dialog{background:var(--bg-surface);border:1px solid var(--line-2);border-radius:var(--r-2);box-shadow:var(--shadow-3);color:var(--fg-1);font-size:var(--fs-2)}
+#cmTemplateModal .cm-tp-head{background:var(--cm-panel-bar);border-bottom:1px solid var(--line-1)}
+#cmTemplateModal .cm-tp-head b{font-size:var(--fs-3);font-weight:var(--fw-bold)}
+#cmTemplateModal .cm-tp-head small,#cmTemplateModal .cm-tp-tip,#cmTemplateModal .cm-tp-empty,#cmTemplateModal .cm-tp-count{color:var(--fg-3);font-size:var(--fs-1)}
+#cmTemplateModal .cm-tp-stage-box{background:var(--cm-pasteboard);border-bottom:1px solid var(--line-2)}
+#cmTemplateModal .cm-tp-vp{background:var(--bg-inverse);border:1px solid var(--line-2)}
+#cmTemplateModal .cm-tp-vp-drag{cursor:move}
+#cmTemplateModal .cm-tp-clock{font-family:var(--font-mono);font-size:var(--fs-1);color:var(--fg-inverse)}
+#cmTemplateModal .cm-tp-bar button{background:var(--bg-raised);border:1px solid var(--line-2);color:var(--fg-1);border-radius:var(--r-1)}
+#cmTemplateModal .cm-tp-list-wrap{background:var(--bg-surface)}
+#cmTemplateModal .cm-tp-citem{background:var(--bg-raised);border:1px solid var(--line-1);border-radius:var(--r-1);color:var(--fg-1);cursor:pointer}
+#cmTemplateModal .cm-tp-citem:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+#cmTemplateModal .cm-tp-citem.on{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent);background:var(--accent-soft)}
+#cmTemplateModal .cm-tp-cthumb,#cmTemplateModal .cm-tp-athumb{background:var(--bg-sunken);border-bottom:1px solid var(--line-1);font-size:10px;color:var(--fg-3)}
+#cmTemplateModal .cm-tp-cthumb{border:1px solid var(--line-1)}
+#cmTemplateModal .is-checker{background-image:conic-gradient(var(--cm-panel-bar) 25%,var(--bg-raised) 0 50%,var(--cm-panel-bar) 0 75%,var(--bg-raised) 0);background-size:14px 14px}
+#cmTemplateModal .cm-tp-cbadge{font-style:normal;font-size:10px;font-weight:var(--fw-semibold);background:var(--bg-sunken);color:var(--fg-2);border:1px solid var(--line-1);border-radius:var(--r-1)}
+#cmTemplateModal .cm-tp-cbadge.explicit{background:var(--ok-soft);color:var(--ok-ink);border-color:color-mix(in srgb,var(--ok) 45%,transparent)}
+#cmTemplateModal .cm-tp-picker{background:var(--bg-raised);border-right:1px solid var(--line-1)}
+#cmTemplateModal .cm-tp-search,#cmTemplateModal .cm-tp-form input,#cmTemplateModal .cm-tp-txt-label input{background:var(--bg-surface);border:1px solid var(--line-2);border-radius:var(--r-1);color:var(--fg-1);font-family:var(--font-mono);font-size:var(--fs-1)}
+#cmTemplateModal .cm-tp-form input[data-scrub]{color:var(--cm-scrub);border-bottom:1px dashed color-mix(in srgb,var(--cm-scrub) 55%,transparent);cursor:ew-resize;font-weight:var(--fw-semibold)}
+#cmTemplateModal .cm-tp-asset{background:var(--bg-surface);border:1px solid var(--line-1);border-radius:var(--r-1);color:var(--fg-1);cursor:pointer}
+#cmTemplateModal .cm-tp-asset:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+#cmTemplateModal .cm-tp-asset.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--accent-soft)}
+#cmTemplateModal .cm-tp-check{font-style:normal;font-size:11px;font-weight:var(--fw-bold);background:var(--accent);color:var(--fg-on-accent);border-radius:var(--r-1)}
+#cmTemplateModal .cm-tp-ameta b{font-size:var(--fs-1);font-weight:var(--fw-semibold);color:var(--fg-1)}
+#cmTemplateModal .cm-tp-ameta small{font-size:10px;color:var(--fg-3)}
+#cmTemplateModal .cm-tp-cat{font-size:var(--fs-1)}
+#cmTemplateModal .cm-tp-adjust{background:var(--cm-pasteboard);color:var(--fg-inverse)}
+#cmTemplateModal .cm-tp-form{background:var(--bg-surface);border:1px solid var(--line-1);padding:8px 10px;color:var(--fg-2);font-size:var(--fs-1)}
+#cmTemplateModal button{background:var(--bg-sunken);border:1px solid var(--line-2);border-radius:var(--r-1);color:var(--fg-1);font:inherit;cursor:pointer}
+#cmTemplateModal button:hover{background:var(--hover)}
+#cmTemplateModal button.primary{background:var(--accent);border-color:var(--accent);color:var(--fg-on-accent);font-weight:var(--fw-semibold)}
+#cmTemplateModal button.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
+#cmTemplateModal button:disabled{opacity:.45;cursor:default}
+#cmTemplateModal .cm-tp-foot{background:var(--cm-panel-bar);border-top:1px solid var(--line-1)}
+#cmTemplateModal .cm-tp-prop i{font-style:normal;font-size:24px;line-height:1.1}
+#cmTemplateModal .cm-tp-prop small{font-size:10px;color:var(--fg-2);font-weight:var(--fw-semibold)}
+#composer .cm-layer-row.multi-sel .cm-label,#composer .cm-layer-row.multi-sel .cm-track{background:color-mix(in srgb,var(--accent) 14%,var(--bg-surface))}
+#composer .cm-layer-row.multi-sel .cm-label{box-shadow:inset 2px 0 0 var(--accent)}
+#composer .cm-folder-row .cm-label,#composer .cm-folder-row .cm-track{background:var(--cm-panel-bar);border-bottom:1px solid var(--line-1)}
+#composer .cm-folder-row .cm-folder-name{font-weight:var(--fw-semibold);color:var(--fg-1)}
+#composer .cm-folder-hint small{font-size:10px;color:var(--fg-3)}
+#composer .cm-folder-bar{background:color-mix(in srgb,var(--fg-3) 35%,transparent);border:1px solid var(--line-2);border-radius:var(--r-1)}
+#composer .cm-in-folder .cm-label{box-shadow:inset 12px 0 0 var(--bg-sunken),inset 13px 0 0 var(--line-2)}
+#composer .cm-layer-label .cm-row-pre-chip{font-style:normal;font-size:9px;font-weight:var(--fw-bold);background:var(--warn-soft);color:var(--warn-ink);border:1px solid color-mix(in srgb,var(--warn) 42%,transparent);border-radius:var(--r-1)}
+#composer .cm-layer-label .cm-row-fld-chip{font-style:normal;font-size:9px;font-weight:var(--fw-semibold);background:var(--bg-sunken);color:var(--fg-2);border:1px solid var(--line-2);border-radius:var(--r-1)}
+#composer .cm-color-tag[data-type="文件夹"]{background:var(--fg-3)}
+#composer .cm-color-tag[data-label-color="blue"]{background:var(--accent)}
+#composer .cm-color-tag[data-label-color="teal"]{background:var(--cm-kf-blue)}
+#composer .cm-color-tag[data-label-color="green"]{background:var(--ok)}
+#composer .cm-color-tag[data-label-color="amber"]{background:var(--cm-kf-ease)}
+#composer .cm-color-tag[data-label-color="purple"]{background:color-mix(in srgb,var(--accent) 55%,var(--danger))}
+#composer .cm-color-tag[data-label-color="red"]{background:var(--danger)}
+#composer .cm-scope-up{background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:var(--r-1);color:var(--accent-ink);font-size:11px;font-weight:var(--fw-semibold);cursor:pointer}
+#cmFxConsoleBtn{color:var(--accent-ink);border-color:var(--accent-line);background:var(--accent-soft);font-weight:var(--fw-semibold)}
+#cmFxConsole{background:color-mix(in srgb,var(--bg-inverse) 48%,transparent)}
+#cmFxConsole .cm-fxc-box{background:var(--bg-surface);border:1px solid var(--accent-line);border-radius:var(--r-2);box-shadow:var(--shadow-3);color:var(--fg-1);font-size:var(--fs-2)}
+#cmFxConsole .cm-fxc-top{background:var(--cm-panel-bar);border-bottom:1px solid var(--line-2)}
+#cmFxConsole .cm-fxc-logo{font-family:Georgia,serif;font-style:italic;font-weight:var(--fw-bold);font-size:14px;background:var(--accent);color:var(--fg-on-accent);border-radius:var(--r-1)}
+#cmFxConsole .cm-fxc-input{background:transparent;border:0;outline:none;color:var(--fg-1);font-size:var(--fs-3);font-weight:var(--fw-medium)}
+#cmFxConsole .cm-fxc-input::placeholder{color:var(--fg-3);font-weight:400;font-size:var(--fs-2)}
+#cmFxConsole .cm-fxc-kbd{font-family:var(--font-mono);font-size:10px;color:var(--fg-2);background:var(--bg-sunken);border:1px solid var(--line-2);border-radius:var(--r-1)}
+#cmFxConsole .cm-fxc-meta{background:var(--bg-raised);border-bottom:1px solid var(--line-1);font-size:10px;color:var(--fg-3)}
+#cmFxConsole .cm-fxc-item{background:transparent;border:0;border-radius:var(--r-1);color:var(--fg-1);cursor:pointer;font:inherit}
+#cmFxConsole .cm-fxc-item.on,#cmFxConsole .cm-fxc-item:hover{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+#cmFxConsole .cm-fxc-badge{font-style:normal;font-size:11px;font-weight:var(--fw-bold);background:var(--bg-sunken);color:var(--fg-2);border:1px solid var(--line-1);border-radius:var(--r-1)}
+#cmFxConsole .cm-fxc-badge.is-fx,#cmFxConsole .cm-fxc-badge.is-color{font-family:Georgia,serif;font-style:italic;background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-line)}
+#cmFxConsole .cm-fxc-badge.is-adj{background:var(--accent);color:var(--fg-on-accent);border-color:var(--accent)}
+#cmFxConsole .cm-fxc-badge.is-motion{background:var(--warn-soft);color:var(--warn-ink);border-color:color-mix(in srgb,var(--warn) 40%,transparent)}
+#cmFxConsole .cm-fxc-badge.is-mine{background:var(--ok-soft);color:var(--ok-ink);border-color:color-mix(in srgb,var(--ok) 40%,transparent)}
+#cmFxConsole .cm-fxc-main b{font-size:var(--fs-2);font-weight:var(--fw-semibold);color:var(--fg-1)}
+#cmFxConsole .cm-fxc-main small.cm-fxc-doc{font-size:10px;color:var(--fg-3)}
+#cmFxConsole .cm-fxc-rec{font-style:normal;font-size:9px;font-weight:var(--fw-semibold);background:var(--ok-soft);color:var(--ok-ink);border-radius:var(--r-1)}
+#cmFxConsole .cm-fxc-ini{font-family:var(--font-mono);font-size:10px;color:var(--fg-3);background:var(--bg-sunken);border:1px solid var(--line-1);border-radius:var(--r-1)}
+#cmFxConsole .cm-fxc-ini.hit{color:var(--accent-ink);background:var(--accent-soft);border-color:var(--accent-line);font-weight:var(--fw-bold)}
+#cmFxConsole .cm-fxc-dest{font-size:10px;color:var(--fg-3)}
+#cmFxConsole .cm-fxc-empty{color:var(--fg-3);font-size:var(--fs-2)}
+}

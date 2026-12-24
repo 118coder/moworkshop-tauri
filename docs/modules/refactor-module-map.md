@@ -313,6 +313,37 @@
 | `crates/kernel/src/rig_spine.rs` | 2221 | 32 | `features/rig_spine/{base64(68),version(229),json_norm(391),binary_reader(223),binary_att(214),binary_anim(313),binary_skel(330),atlas(224),tests(251)}.rs` |
 | `crates/kernel/src/rig_live2d.rs` | 226 | 226 | 保持单模块（<.moc3 头校验与 .model3.json 解析） |
 | `frontend/js/spine-legacy.js` | 810 | 99 | 薄桥，委托 `MW.Rules.call('rig.spine.*')` 与 `POST /api/rig/spine/decode-skel` |
+
+## 第 51 轮补充（2026-12-24）· 演出台真 AE 合成工作台 v2
+
+- 新增 `frontend/js/features/composer/ae-toolstrip.js`（AE 工具带 `V/H/Z/W/Y/G/Ctrl+T` + 视口叠加开关）与 `frontend/js/features/composer/ae-graph-editor.js`（可切换 `∿` 速度曲线图形编辑器，与时间轴共享 `layer.keys`）。
+- 加载顺序：`index.html` 在 `timeline-props.js` 后、`composer.js` 前挂载 `ae-toolstrip.js` → `ae-graph-editor.js`；`movie.html` 不加载；`contract_review.py` `_BUNDLES['frontend/js/composer.js']` 自动聚合整个 `features/composer/`。
+
+## 第 52 轮补充（2026-12-24）· 调整图层收敛 + 素材箱 + 容器定义 + 模板预览替换
+
+- 新增 `frontend/js/features/composer/media-bin.js`（分类素材箱树）与 `frontend/js/features/composer/template-preview-modal.js`（模板预览 + 现有素材库选图 + 实时坐标/大小/旋转/翻转调整 + `确认替换图片` 事务弹窗）。
+- 加载顺序：`index.html` 在 `ae-graph-editor.js` 后、`composer.js` 前挂载 `media-bin.js` → `template-preview-modal.js`。
+
+## 第 53 轮补充（2026-12-24）· 容器箱拖拽插入与双击选素材弹窗
+
+- `frontend/js/features/composer/media-bin.js` 升级为 `容器箱`：提供 7 类可拖拽容器磁贴（角色/背景/常驻立绘/视频/音效/文字/调整图层）与 `dropPlacement()` 上/中/下投放位置判定。
+- `frontend/js/features/composer/template-preview-modal.js` 新增 `openLayerPicker()`：双击时间轴容器片段打开 4 列棋盘格选材弹窗（立绘完整展示、分类筛选、`全部图片` 切换、实时 16:9 拖动调整坐标/缩放/旋转/不透明/翻转并确认提交）。
+- `frontend/js/composer.js` 接入投放提示线、`insertAtPlacement()`、`pointerdown` 双击检测（`lastClipTap` 避开重绘销毁节点）与 `[data-layer-name]` 重命名保留。
+
+## 第 54 轮补充（2026-12-24）· 模板折叠（预合成）、整合成文件夹与分组右键菜单
+
+- 新增 `frontend/js/features/composer/layer-groups.js`（挂载于 `index.html` 的 `composer.js` 之前）：
+  - `precompose / unprecompose`：真实 `type='组合'` 预合成，保留独立嵌套渲染与 transform。
+  - `wrapFolder / unwrapFolder / removeFromFolder / renameFolder / setFolderFlag`：纯折叠收纳，存于 `layer.extra.folder`，零渲染顺序影响。
+  - `buildContextMenu / buildFolderMenu`：整洁分组右键菜单与次级弹出菜单（`排列与时间 ▸` / `整理与视图 ▸` / `色标标签 ▸` / `拆分` / `重置变换` / `适配画布居中` / `全选同类`）。
+- `frontend/js/features/composer/template-preview-modal.js`：修复预览画布异步解码自动重绘与 `char:*` 通配占位去重/`prop:*` 徽标渲染。
+
+## 第 55 轮补充（2026-12-24）· FX Console（`Ctrl+Space` 首字母快搜特效）
+
+- 新增 `frontend/js/features/composer/fx-console.js`（挂载于 `index.html` 的 `composer.js` 之前）：
+  - 呼出：`Ctrl+Space`（`composer.js::key` 在 `typing` 分支前拦截）或时间轴工具栏 `fx 控制台` 按钮。
+  - 搜索：动态聚合 `调整图层`、`回忆色调`、`cat.effects`（含 `color.*`、`cine.*`、`fx.*`、`act.*`）、`motionPresets` 与用户预设；复用 `MW.AvgTools.initials` 并补充多音字/英文别名表（`sx`/`bhd`/`bg`/`mh`/`fg`/`zp`/`tztc` 等）。
+  - 交互：`↑↓` / `Home` / `End` 选行，`Enter` 添加并关闭，`Shift+Enter` 连续叠加，`localStorage.mw.fxConsole.recent` 记录最近使用。
 | `frontend/js/live2d-portrait.js` | 640 | 228 | `features/live2d/{pack(54),motion(166),renderer(164)}.js`（`index.html` 与 `movie.html` 均在控制器前按同序加载） |
 
 - `rules.rs` `revision()` 纳入 `rig_spine.rs` + 全部 8 个生产子模块 + `rig_live2d.rs`（共 17 个文件）；`tools/test_kernel_rules.mjs` 正则已支持子路径 `[\w./-]+`；`tools/contract_review.py` `_BUNDLES` 已登记 `rig_spine.rs` 与 `live2d-portrait.js`。

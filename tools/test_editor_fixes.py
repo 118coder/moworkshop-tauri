@@ -2904,6 +2904,9 @@ def test_builtin_story_presets_and_templates(page):
     row = page.locator('#cmLibrary .cm-saved.builtin', has_text='立绘右跌')
     assert row.count() == 1
     row.locator('[data-cm^="open:"]').click()
+    # 第 52 轮起打开模板先弹出「模板预览与容器替换」弹窗，点击「打开到演出台」后载入。
+    page.wait_for_selector('#cmTemplateModal [data-tp="apply"]', timeout=8000)
+    page.locator('#cmTemplateModal [data-tp="apply"]').click()
     page.wait_for_function("()=>MW.Composer.doc && MW.Composer.doc.layers.some(l=>l.type==='角色')", timeout=8000)
     binds = ev("()=>MW.Composer.doc.layers.map(l=>[l.type,l.extra&&l.extra['素材绑定']])")
     assert ['场景', 'background'] in binds and ['角色', 'current_diff'] in binds, binds
