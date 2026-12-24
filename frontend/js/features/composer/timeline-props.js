@@ -47,11 +47,8 @@
       for (const f of numericDefs(layer)) {
         out.push({ kind: 'param', owner: layer, paramKey: f.key, label: f.name, name: f.name, min: f.min, max: f.max, step: f.step, def: f.def });
       }
-      for (const fx of localEffects(layer.id) || []) {
-        for (const f of numericDefs(fx)) {
-          out.push({ kind: 'param', owner: fx, paramKey: f.key, label: fx.name + ' · ' + f.name, name: f.name, min: f.min, max: f.max, step: f.step, def: f.def, mounted: true });
-        }
-      }
+      // 特效已独立成时间轴图层：特效参数在自己的图层行展开，不再挂到目标图层下重复显示。
+      void localEffects;
       return out;
     }
 

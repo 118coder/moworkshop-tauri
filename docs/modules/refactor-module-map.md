@@ -347,3 +347,12 @@
 | `frontend/js/live2d-portrait.js` | 640 | 228 | `features/live2d/{pack(54),motion(166),renderer(164)}.js`（`index.html` 与 `movie.html` 均在控制器前按同序加载） |
 
 - `rules.rs` `revision()` 纳入 `rig_spine.rs` + 全部 8 个生产子模块 + `rig_live2d.rs`（共 17 个文件）；`tools/test_kernel_rules.mjs` 正则已支持子路径 `[\w./-]+`；`tools/contract_review.py` `_BUNDLES` 已登记 `rig_spine.rs` 与 `live2d-portrait.js`。
+
+## 第 56 轮补充（2026-12-24）· 演出台面板收敛 + 系统模板独立编辑台 + AE 基础图层
+
+- 新增 `frontend/js/features/composer/system-template-studio.js`（`MW.Features.Composer.createSystemStudio(ctx)`：系统交互模板独立编辑台 + 实时预览）；`index.html` 顺序：`ae-panels.js` → `system-template-studio.js` → `containers.js` → … → `composer.js`；`contract_review.py` 的 `_BUNDLES['frontend/js/composer.js']` 自动聚合 `features/composer/`，`movie.html` 不加载。
+- `containers.js`：`sysTemplate`/`sysStudio` 打开独立编辑台；详情栏保留原 `data-sys` 面板并新增独立入口；纯色图层卡片/缩略图（`solidColor`）适配。
+- `composer.js`：`inspector` 去掉与时间轴重复的入出点/翻转/关键帧/变换数值/混合/父级下拉；`effectPanel` 仅渲染当前选中特效自身的参数卡；移除 `adjustmentStack` 堆叠与 `fx 子层` 折叠；新增 `transformDefs`、`solidLayer`、`nullObject` 命令与 `data-solid-color`；根右键在时间轴空白区走 `layerGroups.buildTimelineMenu`。
+- `scene-engine.js`：`effect()` 支持 `transform.flipX/flipY` 镜像预设；`content()` 支持 `场景` 纯色 `#rrggbb` 填充；`render()` 对 `extra.nullObject` 组合输出小选择框并仍渲染子层。
+- `features/composer/timeline-props.js`：`propsFor` 不再把 `localEffects` 参数挂到目标图层行；`features/composer/fx-console.js` 新增翻转预设索引与别名；`features/composer/layer-groups.js` 新增 `buildTimelineMenu` 与图层「添加预设效果 ▸」；`features/composer/template-preview-modal.js` 移除翻转切换按钮（`applyTransformToLayer` 保留旧字段兼容）。
+- 测试：更新 `tools/test_round47_stage_ae.py`、`tools/test_scene_ui.py`；新增 `tools/test_round56_stage_ae_cleanup.py`（云端 `editor` 组 + `cloud_branch.py` `FILES`）；当前工作树 JS 187（vendor 含）、`features/composer/` 12 个模块。

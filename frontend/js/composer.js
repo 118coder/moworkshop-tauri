@@ -42,7 +42,7 @@
   let binDragActive=false, lastClipTap={id:0,t:0,x:0,y:0}, compScope=0, selectedIds=new Set();
   function syncSelIds(){if(selected&&!selectedIds.has(selected)){selectedIds.clear();selectedIds.add(selected);}for(const id of [...selectedIds])if(!doc?.layers.some(x=>x.id===id))selectedIds.delete(id);}
   function pickedIds(fallbackId){syncSelIds();if(fallbackId&&!selectedIds.has(fallbackId))return [fallbackId];return selectedIds.size?[...selectedIds]:(fallbackId?[fallbackId]:(selected?[selected]:[]));}
-  function visibleDisplayOrder(){const shown=onStage(),byId=new Map(shown.map(x=>[x.id,x]));const isFoldedFx=l=>!showFxRows&&l.type==='效果'&&l.target>0&&String(l.fx||'').startsWith('color.');const parentOf=l=>(byId.get(l?.target)??l)?.parent||0;const rows=shown.filter(l=>parentOf(l)===compScope&&!isFoldedFx(l)).slice().reverse();return layerGroups?layerGroups.arrangeRows(rows,doc).filter(r=>r.kind==='layer').map(r=>r.layer.id):rows.map(r=>r.id);}
+  function visibleDisplayOrder(){const shown=onStage(),byId=new Map(shown.map(x=>[x.id,x]));const parentOf=l=>(byId.get(l?.target)??l)?.parent||0;const rows=shown.filter(l=>parentOf(l)===compScope).slice().reverse();return layerGroups?layerGroups.arrangeRows(rows,doc).filter(r=>r.kind==='layer').map(r=>r.layer.id):rows.map(r=>r.id);}
   function clearDropHints(){root.querySelectorAll('.cm-drop-hover,.cm-drop-above,.cm-drop-below,.cm-drop-middle').forEach(x=>{x.classList.remove('cm-drop-hover','cm-drop-above','cm-drop-below','cm-drop-middle');x.style.removeProperty('--drop-x');});}
   function insertAtPlacement(type,placement){
     const targetId=placement?.targetId||0,zone=placement?.zone||'below',at=placement?.frame!=null?E.frame(placement.frame,doc.n):now();
@@ -75,6 +75,8 @@
     MW.toast(`已插入「${made.name}」到时间轴${targetId?posTxt:''}（双击片段可选素材）`,'ok',2000);
   }
   let showFxRows=false, binFilter='', mediaBin=null;
+  function nextSolidName(){let i=1;while(doc.layers.some(l=>l.name===`纯色图层 ${i}`))i++;return `纯色图层 ${i}`;}
+  function nextNullName(){let i=1;while(doc.layers.some(l=>l.name===`空对象 ${i}`))i++;return `空对象 ${i}`;}
   function openTemplatePreview(item,mode='reuse'){
     if(!item||!tplPreview){if(item){stop();replace(fromTemplate(item),mode==='open'&&!item.builtIn?(item.id||''):'');render();}return;}
     stop();tplPreview.open(fromTemplate(item),{id:item.id||'',name:item.name||'未命名模板',builtIn:!!item.builtIn,mode});
@@ -82,6 +84,12 @@
   function renderToolstrip(){const bar=$('#cmToolStrip');if(!bar||!aeTools||!doc)return;bar.innerHTML=aeTools.html({name:doc.name,res:'1920×1080',fps:doc.fps,dur:displayTime(doc.n)+'s',layers:onStage().length});aeTools.syncViewport(root);}
   function renderGraph(){const pane=$('#cmGraphPane'),btnG=$('#cmGraphBtn');if(btnG)btnG.classList.toggle('on',!!aeGraph?.isOpen());if(pane&&aeGraph){aeGraph.render(pane,doc,current(),now());$('#cmTracks')?.classList.toggle('cm-graph-dim',aeGraph.isOpen());}}
   const ico={组合:'boxes',场景:'image',角色:'user',常驻立绘:'pin',视频:'film',音效:'audio-lines',文字:'text',效果:'sparkle'};
+  const isSolidLayer=l=>l?.type==='场景'&&/^#[0-9a-f]{6}$/i.test(String(l.src||''));
+  // 翻转收口为「预设效果」：不再散落在图层按钮上，统一作为独立效果图层（type='效果'）挂到时间轴。
+  const transformDefs=new Map([
+    ['transform.flipX',{id:'transform.flipX',group:'transform',tag:'transform',kind:'flip',name:'水平翻转',doc:'作为独立效果图层水平镜像绘制顺序位于本层下方的全部画面；可单独启停、排序与裁剪时间区间。',timing:'persist',macroParams:[],params:[]}],
+    ['transform.flipY',{id:'transform.flipY',group:'transform',tag:'transform',kind:'flip',name:'垂直翻转',doc:'作为独立效果图层垂直镜像绘制顺序位于本层下方的全部画面；可单独启停、排序与裁剪时间区间。',timing:'persist',macroParams:[],params:[]}],
+  ]);
   const btn=(act,label,id='',cls='',tip='')=>`<button type="button" data-cm="${act}" class="${cls}" title="${esc(tip||label)}" aria-label="${esc(label||tip)}">${id?icon(id):''}${label}</button>`;
   const opt=(v,label,cur)=>`<option value="${esc(v)}" ${String(v)===String(cur)?'selected':''}>${esc(label)}</option>`;
   const opts=(list,cur)=>list.map(v=>Array.isArray(v)?opt(v[0],v[1],cur):opt(v,v,cur)).join('');
@@ -482,6 +490,7 @@
   }
   const typeHints={场景:'背景与布景',角色:'替换人物',常驻立绘:'独立图片',视频:'叠加短片',文字:'标题和字幕',效果:'预设库'};
   function slotThumb(l){
+    if(isSolidLayer(l))return `<span class="cm-slot-thumb cm-slot-solid" style="background:${esc(l.src)}" title="纯色 ${esc(l.src)}"></span>`;
     const src=MW.S.summary?.mediaAssets?.[l.src]||l.src||'';
     const safe=src&&!/^(?:https?:|data:|blob:|\/\/)/i.test(src)&&!/^(?:bg:|black$|white$|void$)/.test(src);
     if(safe){const url=MW.assetURL(String(src).replace(/^char:/,''));if(url)return `<span class="cm-slot-thumb"><img src="${esc(url)}" alt="" loading="lazy" onerror="this.style.display='none'"></span>`;}
@@ -547,13 +556,16 @@
         <h3>导入和导出</h3>${btn('download','导出当前模板','download')}${btn('import','导入模板','import')}<p>模板文件包含动作与素材引用，不包含外部图片和视频文件。</p>
         <h3>剧本中的模板</h3>${MW.lines().map((s,i)=>s.trim().startsWith('<compose>:')?`<button class="cm-slot" data-cm="edit:${i+1}">第 ${i+1} 行 · ${esc(nameOf(s))}</button>`:'').join('')||'<p>点「应用到剧本」后，可从这里重新打开。</p>'}</div>`;
     }else{
-      left.innerHTML=menu+`<div class="cm-filter"><input id="cmSearch" placeholder="搜索名称或指令…" aria-label="搜索效果" value="${esc(filter)}"><select id="cmGroup" aria-label="分类">${opts(['全部',...cat.groups.filter(g=>!['video','flow'].includes(g.id)).map(g=>[g.id,g.name]),'我的预设'],section)}</select></div>${btn('quick','单句效果与指令','wand','cm-wide')}<div class="cm-list" id="cmEffects"></div>`;effectList();
+      left.innerHTML=menu+`<div class="cm-filter"><input id="cmSearch" placeholder="搜索名称或指令…" aria-label="搜索效果" value="${esc(filter)}"><select id="cmGroup" aria-label="分类">${opts(['全部',...cat.groups.filter(g=>!['video','flow'].includes(g.id)).map(g=>[g.id,g.name]),'变换预设','我的预设'],section)}</select></div>${btn('quick','单句效果与指令','wand','cm-wide')}<div class="cm-list" id="cmEffects"></div>`;effectList();
     }
     $('.cm-list').scrollTop=scroll;
   }
   function effectList(){
-    const groups=cat.groups.filter(g=>!['video','flow'].includes(g.id));
+    const groups=cat.groups.filter(g=>!['video','flow'].includes(g.id)&&(section==='全部'||section===g.id));
     const motionHTML=AePanels?`<h3>动作预设 <small>${AePanels.motionPresets.length}</small></h3><div class="cm-presets cm-motion-presets">${AePanels.motionPresets.map(p=>`<button type="button" data-cm="motionPreset:${p.id}" title="${esc(p.desc)} · 应用到当前选中图层"><svg aria-hidden="true"><use href="#i-${esc(p.icon)}"/></svg><span>${esc(p.name)}</span></button>`).join('')}</div>`:'';
+    const flipWords='水平翻转 垂直翻转 翻转 镜像 flip flipx flipy'.toLowerCase();
+    const flipHit=!filter.trim()||flipWords.includes(filter.trim().toLowerCase())||'水平翻转'.includes(filter.trim())||'垂直翻转'.includes(filter.trim());
+    const flipHTML=(section==='全部'||section==='变换预设')&&flipHit?`<h3>变换预设 <small>2</small></h3><div class="cm-presets cm-flip-presets"><button type="button" data-cm="fx:transform.flipX" data-preset-drag="transform.flipX" draggable="true" title="新增独立特效图层：水平镜像下方全部画面，可单独启停/排序/裁剪区间">水平翻转</button><button type="button" data-cm="fx:transform.flipY" data-preset-drag="transform.flipY" draggable="true" title="新增独立特效图层：垂直镜像下方全部画面，可单独启停/排序/裁剪区间">垂直翻转</button></div>`:'';
     const hit=e=>`${e.name} ${e.id} ${e.doc} ${e.sample||''} ${e.tag==='cine'?'光影卷':''}`.toLowerCase().includes(filter.trim().toLowerCase());
     const list=groups.filter(g=>section==='全部'||section===g.id).map(g=>{
       const choices=cat.effects.filter(e=>e.group===g.id&&!['reset','clear','stop'].includes(e.kind)&&hit(e));
@@ -567,28 +579,20 @@
       const pheads=[builtin?`<h3>内置预设</h3><div class="cm-presets">${builtin}</div>`:'',mine?`<h3>我的预设</h3><div class="cm-presets">${mine}</div>`:''].join('');
       if(pheads)list.unshift(pheads);
     }
-    $('#cmEffects').innerHTML=(section==='全部'&&!filter.trim()?motionHTML:'')+(list.join('')||'<p>没有找到匹配的预设。</p>');MW.Cine.swatches($('#cmEffects'));
+    const top=(section!=='我的预设'?flipHTML:'')+(section==='全部'&&!filter.trim()?motionHTML:'');
+    $('#cmEffects').innerHTML=top+(list.join('')||(top?'':'<p>没有找到匹配的预设。</p>'));MW.Cine.swatches($('#cmEffects'));
   }
   // 列表直接引用图层。排序只交换同一目标的局部处理项，不动其他角色。
   function localEffects(target){
     return doc.layers.filter(f=>f.type==='效果' && f.target===target && !f.off && !f.fx.startsWith('act.') && !['camera.focus','fx.mask'].includes(f.fx));
   }
-  function adjustmentStack(l){
-    const isAdj=l.type==='效果'&&l.fx==='adjust.layer';
-    const owner=isAdj?l:(l.type==='效果'?(doc.layers.find(x=>x.id===l.target)||l):l);
-    if(!owner||owner.type==='音效')return '';
-    const stack=localEffects(owner.id).filter(f=>f!==l);
-    if(l.type==='效果')stack.unshift(l);
-    const addButtons=Array.from(MW.Cine.adjustments.values(),d=>btn('adjust:'+d.id,d.name,'','',d.doc)).join('');
-    const aeCommon=(MW.Optics?.effects||[]).filter(d=>d.group==='cineAe');
-    const aeSelect=aeCommon.length?`<select id="cmQuickAeFx" aria-label="添加 AE 常用特效"><option value="">+ AE 常用特效…</option>${aeCommon.map(d=>`<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}</select>`:'';
+  function effectPanel(l){
+    if(!AePanels||!l||l.type!=='效果')return '';
+    const open=!fxFolded.has(l.id);
     const ebtn=(act,label,id='',cls='',tip='',dis=false)=>{const html=btn(act,label,id,cls,tip);return dis?html.replace('<button type="button"','<button type="button" disabled'):html;};
-    const cards=stack.map(f=>{
-      const primary=f===l;
-      const open=primary?!fxFolded.has(f.id):fxExpanded.has(f.id);
-      return AePanels?AePanels.effectCardHTML(f,{defs,E,PT,head:now(),open,primary,selected:primary,esc,icon,btn:ebtn}):'';
-    }).join('');
-    return `<section class="cm-stack"><h3>${isAdj?'调整图层':'特效控件'} <small>${stack.length} 个特效</small></h3><div class="cm-line cm-fx-add">${isAdj?'':btn('adjustLayer','+ 调整图层','wand','','添加单个统一调色图层（避免色相/饱和度拆成多行占满时间轴）')}${aeSelect}${addButtons}${btn('memoryStack','回忆色调','','','写入一个调整图层并预设饱和度/曝光/发光')}</div><div class="cm-fx-cards" data-owner="${owner.id}">${cards||'<p class="cm-fx-empty">还没有特效；建议先添加「调整图层」集中调节色相/饱和度/曝光/模糊/发光。</p>'}</div><p class="cm-fx-tip">从上往下处理；调色子效果默认折叠进所属图层（时间轴显示 fx 角标），拖动卡片或 ↑↓ 调整顺序。</p></section>`;
+    const card=AePanels.effectCardHTML(l,{defs,E,PT,head:now(),open,primary:true,selected:true,esc,icon,btn:ebtn});
+    const label=l.fx==='adjust.layer'?'调整图层参数':String(l.fx||'').startsWith('transform.')?'预设变换参数':'特效参数';
+    return `<section class="cm-stack"><h3>${label} <small>独立特效图层</small></h3><div class="cm-fx-cards" data-owner="${l.id}">${card||'<p class="cm-fx-empty">此效果没有可调参数。</p>'}</div><p class="cm-fx-tip">特效作为独立图层挂在时间轴，可单独启停、排序和裁剪区间；参数可点小时钟打关键帧。</p></section>`;
   }
   function slotBindings(l){
     const scene=l.type==='场景';if(!scene&&!['角色','常驻立绘'].includes(l.type))return [];
@@ -659,51 +663,47 @@
   }
   function inspector(){
     const box=$('#cmControls'),l=current(),same=+box.dataset.id===selected,top=same?box.scrollTop:0;
-    if(!l){box.innerHTML='<h3>特效控件</h3><p>先在「容器设置」勾选要上场的素材，再拖动画面来定位。</p>';return;}
+    if(!l){box.innerHTML='<h3>图层属性</h3><p>先在时间轴选择图层，或到「容器设置」勾选素材。</p>';return;}
     box.dataset.id=l.id;
-    const k=E.pose(l,here(l)),def=defs.get(l.fx),fx=l.type==='效果',video=l.type==='视频',isAdjust=l.fx==='adjust.layer';
-    const num=(label,key,min,max,step=1)=>`<label>${label}<input data-pose="${key}" type="text" inputmode="decimal" data-scrub data-step="${step}" data-precision="${String(step).includes('.')?String(step).split('.')[1].length:0}" min="${min}" max="${max}" step="${step}" value="${Math.round(k[key]*100)/100}"></label>`;
-    const choices=sources(l.type);if(!choices.some(([v])=>v===l.src))choices.unshift([l.src,l.src.split(/[\\/]/).pop()||'未选择']);
+    const k=E.pose(l,here(l)),def=defs.get(l.fx),fx=l.type==='效果',video=l.type==='视频',isAdjust=l.fx==='adjust.layer',isSolid=isSolidLayer(l),isNull=!!(l.type==='组合'&&l.extra?.nullObject),isTransform=String(l.fx||'').startsWith('transform.');
+    const choices=sources(l.type);if(!choices.some(([v])=>v===l.src))choices.unshift([l.src,l.src.split(/[\/]/).pop()||'未选择']);
     let source='';
     if(l.type==='音效'){
-      box.innerHTML=`<div class="cm-insp-title"><b>${icon('audio-lines')} 音效控件</b><span class="grow"></span>${btn('park','候场')}</div><fieldset ${l.lock?'disabled':''}><label>名称<input data-l="name" value="${esc(l.name)}" maxlength="54"></label><label>声音<select data-l="src" id="cmSource">${opts(choices,l.src)}</select></label><label>音量 %<input type="number" min="0" max="100" data-param="volume" value="${esc(l.p.volume)}"></label><label>播放倍速<input type="number" min="0.25" max="4" step="0.05" data-param="rate" value="${esc(l.p.rate)}"></label><p>拖动色块设置落点，拖两端裁剪。打开声音后播放试听。</p></fieldset>${templatePanels(l)}`;return;
+      box.innerHTML=`<div class="cm-insp-title"><b>${icon('audio-lines')}音效属性</b><span class="grow"></span>${btn('park','候场','','','移回容器设置，不丢关键帧')}${btn('copy','', 'copy','','复制图层')}</div><fieldset ${l.lock?'disabled':''}><label>名称<input data-l="name" value="${esc(l.name)}" maxlength="54"></label><label>声音<select data-l="src" id="cmSource">${opts(choices,l.src)}</select></label><label>音量 %<input type="number" min="0" max="100" data-param="volume" value="${esc(l.p.volume)}"></label><label>播放倍速<input type="number" min="0.25" max="4" step="0.05" data-param="rate" value="${esc(l.p.rate)}"></label><p>拖动时间轴色块设置落点，拖两端裁剪区间。打开声音后播放试听。</p></fieldset>${templatePanels(l)}`;box.scrollTop=top;return;
     }
     if(fx){
       if(isAdjust)source='<p class="cm-adjust-note">调整图层：统一处理绘制顺序位于它下方的全部图层。把它排到要影响的图层上方，修改下方参数即可。</p>';
-      else {
+      else if(isTransform)source='<p class="cm-adjust-note">预设变换效果：作为独立效果图层镜像绘制顺序位于本层下方的全部画面；在时间轴调整它的片段区间即可控制生效范围。</p>';
+      else{
         const acts=l.fx.startsWith('act.');const targets=onStage().filter(x=>(l.fx!=='cine.eyelid'||x.type==='场景')&&!['效果','音效'].includes(x.type)&&(!acts||['角色','常驻立绘'].includes(x.type))).map(x=>[x.id,x.name]);
-        if(!acts&&l.fx!=='cine.eyelid')targets.unshift([0,'下方所有图层']);
+        if(!acts&&l.fx!=='cine.eyelid')targets.unshift([0,'下方所有图层（独立特效）']);
         source=`<label>作用对象<select data-l="target">${opts(targets,l.target)}</select></label>`;
         if(l.fx==='cine.lut')source+=btn('lutImport','导入色表 · CUBE / PNG','upload');
       }
-    }else if(l.type==='组合')source=`<div class="cm-line">${btn('inside:'+l.id,'进入组合')}${btn('ungroup','解散组合')}</div><p>子层保留各自的动画，组合整体使用下方变换。解散时移除组合自身的动画。</p>`;
-    else if(l.type==='文字')source=`<label>文字<input data-l="src" value="${esc(l.src)}" placeholder="使用 ^ 换行"></label>${def?.sample?`<p>${esc(def.doc)} 用 ^ 换行。</p>`:''}`;
+    }else if(l.type==='组合'){
+      source=isNull?'<p class="cm-adjust-note">空对象（Null Object）：只作为父级变换控制点，不直接绘制画面；把其他图层的「父级」设为它即可联动位置/旋转/缩放。</p>'
+        :`<div class="cm-line">${btn('inside:'+l.id,'进入组合')}${btn('ungroup','解散组合')}</div><p>子层保留各自的动画，组合整体使用下方变换。解散时移除组合自身的动画。</p>`;
+    }else if(l.type==='文字')source=`<label>文字<input data-l="src" value="${esc(l.src)}" placeholder="使用 ^ 换行"></label>${def?.sample?`<p>${esc(def.doc)} 用 ^ 换行。</p>`:''}`;
+    else if(isSolid)source=`<label>纯色颜色<input type="color" data-solid-color value="${esc(l.src)}"></label><p class="cm-adjust-note">纯色图层：整屏填充当前颜色，可像普通图层一样裁剪区间、加关键帧、设父级或混合模式。</p>`;
     else source=`<label>素材<select data-l="src" id="cmSource">${opts(choices,l.src)}</select></label><div class="cm-line">${btn('upload',video?'替换视频':'替换图片','upload')}</div>${video?`<div class="cm-line">${btn('fitVideo','匹配视频时长','clock')}${btn('fill','铺到结尾')}</div>`:''}`;
     const bindings=slotBindings(l);
-    if(bindings.length)source+=`<label>素材槽 ${l.id} · 套用时绑定<select data-slot-bind>${opts(bindings,l.extra?.素材绑定||'')}</select></label><p>插入时按当前台词取背景、说话人、差分或常驻对象，保存到当前实例；手动换图改为固定素材。</p>`;
-    const fields=video?[{key:'volume',name:'音量',min:0,max:100,step:1},{key:'rate',name:'播放速度',min:.25,max:4,step:.05},{key:'in',name:'素材入点（秒）',min:0,max:6000,step:.01},{key:'loop',name:'循环',options:[{label:'不循环',value:'0'},{label:'循环',value:'1'}]},{key:'key',name:'超级键',options:[{label:'不抠像',value:'none'},{label:'绿幕',value:'green'},{label:'蓝幕',value:'blue'},{label:'自定义颜色',value:'custom'}]},{key:'keycolor',name:'抠像颜色',type:'color'},{key:'tolerance',name:'抠像容差',min:0,max:100,step:1},{key:'softness',name:'抠像柔边',min:0,max:100,step:1},{key:'spill',name:'溢色抑制',min:0,max:100,step:1},{key:'edge',name:'边缘收缩',min:-100,max:100,step:1},{key:'feather',name:'边缘羽化',min:0,max:100,step:1}]:[];
-    box.innerHTML=`<div class="cm-insp-title"><b>${icon(ico[l.type])}特效控件</b><span class="grow"></span>${!fx&&l.type!=='组合'?btn('park','候场','','','移回容器设置，不丢关键帧'):''}${btn('copy','', 'copy','','复制图层')}${fx?btn('remove','','trash','','移除效果'):''}</div>
+    if(bindings.length&&!isSolid)source+=`<label>素材槽 ${l.id} · 套用时绑定<select data-slot-bind>${opts(bindings,l.extra?.素材绑定||'')}</select></label><p>插入时按当前台词取背景、说话人、差分或常驻对象，保存到当前实例；手动换图改为固定素材。</p>`;
+    const fields=video?[{key:'in',name:'素材入点（秒）',min:0,max:6000,step:.01},{key:'loop',name:'循环',options:[{label:'不循环',value:'0'},{label:'循环',value:'1'}]},{key:'key',name:'超级键',options:[{label:'不抠像',value:'none'},{label:'绿幕',value:'green'},{label:'蓝幕',value:'blue'},{label:'自定义颜色',value:'custom'}]},{key:'keycolor',name:'抠像颜色',type:'color'},{key:'tolerance',name:'抠像容差',min:0,max:100,step:1},{key:'softness',name:'抠像柔边',min:0,max:100,step:1},{key:'spill',name:'溢色抑制',min:0,max:100,step:1},{key:'edge',name:'边缘收缩',min:-100,max:100,step:1},{key:'feather',name:'边缘羽化',min:0,max:100,step:1}]:[];
+    box.innerHTML=`<div class="cm-insp-title"><b>${icon(ico[l.type]||'box')}${fx?'特效图层':'图层属性'}</b><span class="grow"></span>${!fx&&l.type!=='组合'?btn('park','候场','','','移回容器设置，不丢关键帧'):''}${btn('copy','', 'copy','','复制图层')}${fx?btn('remove','','trash','','移除效果'):''}</div>
       ${l.lock?`<div class="cm-line">图层已锁定 ${btn('lock:'+l.id,'解锁','unlock')}</div>`:''}
-      ${fx&&!def&&!isAdjust?`<p role="status">缺失效果 ${esc(l.fx)}，保留原数据，请检查版本。</p>`:''}
-      ${adjustmentStack(l)}
-      <fieldset ${l.lock?'disabled':''}><label>${fx?'效果':'容器'}名称<input data-l="name" value="${esc(l.name)}" maxlength="54"></label>${source}
+      ${fx&&!def&&!isAdjust&&!isTransform?`<p role="status">缺失效果 ${esc(l.fx)}，保留原数据，请检查版本。</p>`:''}
+      <fieldset ${l.lock?'disabled':''}><label>${fx?'效果':'图层'}名称<input data-l="name" value="${esc(l.name)}" maxlength="54"></label>${source}
       ${originLabel()}
-      ${fx?'':`<div class="cm-line">${btn('wrap','新建外层组合')}${l.parent?btn('select:'+l.parent,'返回上层'):''}</div><label>所属组合<select data-parent-group>${opts([[0,'最外层'],...onStage().filter(g=>g.type==='组合'&&g.id!==l.id&&!g.lock).map(g=>[g.id,g.name])],l.parent||0)}</select></label>`}
-      ${fx?'':`<div class="cm-line">${btn('fadeIn','当前容器淡入','','','从当前帧开始创建约 0.3 秒的透明度动画')}</div><details class="cm-fold-sec" open><summary>翻转关键帧与混合模式</summary><div class="cm-line">${btn('flip','水平翻转','','','从当前帧切换水平翻转')}${btn('flipY','垂直翻转','','','从当前帧切换垂直翻转')}${btn('delFlip','删除当前翻转点','','','删除当前帧的翻转状态')}</div><p>翻转在关键帧瞬间切换，圆点可拖动。</p><label>混合模式<select data-l="blend">${opts(Object.keys(E.blends),l.blend)}</select></label></details>`}
-      <div class="cm-pair"><label>入点 秒<input type="number" data-time="a" min="0" step="0.01" value="${displayTime(l.a)}"></label><label>出点 秒<input type="number" data-time="b" min="0" step="0.01" value="${displayTime(l.b)}"></label></div>
-      <h3>${fx?'特效':'变换'}关键帧 <small id="cmKeyCount">${l.keys.length} 个</small></h3><div class="cm-keybar">${btn('prevKey','','prev','','上一个关键帧')}<button id="cmKeyBtn" data-cm="key" class="${hasKey(l)?'on':''}">◆ 记录关键帧</button>${btn('nextKey','','next','','下一个关键帧')}${btn('delKey','','trash','','删除当前关键帧')}</div>
-      <div class="cm-pair">${!fx||/^(cine\.|particle\.|fx\.(shockwave|slash|impact|rays|mask))/.test(l.fx)?num('水平','x',-9999,9999)+num('垂直','y',-9999,9999)+num('缩放 %','s',0,1000)+num('旋转 °','r',-3600,3600):''}${num(fx?'效果 %':'不透明 %','o',0,100)}<label>到下一帧<select data-pose="e">${opts(Object.keys(E.curves),k.e)}</select></label></div>
-      ${l.keys.length>1?btn('curve','曲线预演 →','','sw-curve','对比七种缓动，确认后才应用'):''}
-      <p>移动播放头，再拖动画面或改数值，会自动记录当前位置。</p>
-      ${fields.length?`<h3>${esc(def?.name||'视频')} · 参数</h3>${fields.map(p=>`<label>${!p.options&&!['color','text'].includes(p.type)&&p.key==='volume'?btn('animate:'+p.key,k.v?.[p.key]!=null?'◆':'◇','',k.v?.[p.key]!=null?'on':'',k.v?.[p.key]!=null?'关闭参数动画，保留当前值':'开启参数动画，移动播放头后改值自动打点'):''}${esc(p.name)}${p.options?`<select data-param="${p.key}">${opts(p.options.map(o=>[o.value,o.label]),l.p[p.key])}</select>`:p.type==='color'||p.type==='text'?`<input data-param="${p.key}" type="${p.type}" value="${esc(l.p[p.key])}">`:`<input data-param="${p.key}" type="text" inputmode="decimal" data-scrub data-step="${p.step||1}" min="${p.min??''}" max="${p.max??''}" value="${esc(l.p[p.key])}">`}</label>`).join('')}`:''}
-      </fieldset>${templatePanels(l)}`;box.scrollTop=top;
+      ${fx||isNull?'':`<div class="cm-line">${btn('wrap','新建外层组合')}${l.parent?btn('select:'+l.parent,'返回上层'):''}</div>`}
+      ${fields.length?`<h3>${esc(def?.name||'视频')} · 参数</h3>${fields.map(p=>`<label>${esc(p.name)}${p.options?`<select data-param="${p.key}">${opts(p.options.map(o=>[o.value,o.label]),l.p[p.key])}</select>`:p.type==='color'||p.type==='text'?`<input data-param="${p.key}" type="${p.type}" value="${esc(l.p[p.key])}">`:`<input data-param="${p.key}" type="text" inputmode="decimal" data-scrub data-step="${p.step||1}" min="${p.min??''}" max="${p.max??''}" value="${esc(l.p[p.key])}">`}</label>`).join('')}`:''}
+      </fieldset>${effectPanel(l)}${templatePanels(l)}`;box.scrollTop=top;
   }
   function mount(){
     if($('#cmCanvas'))return;
     root.innerHTML=`<header id="cmHead"></header><div id="cmTabsBar" role="tablist" aria-label="合成标签"></div><div id="cmToolStrip"></div><section id="cmRack"></section><aside id="cmLibrary"></aside>
       <div class="cm-preview"><div id="cmViewport"><div id="cmStage"><canvas width="1920" height="1080" id="cmCanvas"></canvas><div id="cmSafeArea" aria-hidden="true"><i class="cm-safe-out"></i><i class="cm-safe-in"></i></div><svg id="cmMotionPath" aria-hidden="true" viewBox="0 0 1920 1080" preserveAspectRatio="none"></svg><div id="cmSelection" hidden><i data-handle="nw" class="cm-h cm-h-nw" title="缩放"></i><i data-handle="n" class="cm-h cm-h-n" title="缩放"></i><i data-handle="ne" class="cm-h cm-h-ne" title="缩放"></i><i data-handle="e" class="cm-h cm-h-e" title="缩放"></i><i data-handle="se" class="cm-h cm-h-se" title="缩放"></i><i data-handle="s" class="cm-h cm-h-s" title="缩放"></i><i data-handle="sw" class="cm-h cm-h-sw" title="缩放"></i><i data-handle="w" class="cm-h cm-h-w" title="缩放"></i><i data-handle="rotate" class="cm-h cm-h-rotate" title="拖动旋转"></i><b id="cmAnchor" title="中心锚点"></b></div><button id="cmWarn" hidden></button><div id="swEmpty" hidden><span></span><button class="primary"></button></div></div></div>
       <div class="cm-line cm-player"><output id="cmClock"></output><span class="grow"></span>${btn('prev','','prev','','上一帧 · ←')}<button id="cmPlay" data-cm="play" class="primary"></button>${btn('next','','next','','下一帧 · →')}${btn('loop','','loop','on','循环播放')}<button id="cmViewZoom" data-cm="resetView" title="重置画布视图（滚轮缩放 · 空格拖拽平移）">100%</button><span class="grow"></span>第<input id="cmFrame" type="number" min="0" aria-label="当前帧">帧</div></div>
-      <aside id="cmControls"></aside><section class="cm-bottom"><div id="cmResize" title="上下拖动调整时间轴高度"></div><div class="cm-line cm-tools"><b>图层时间轴</b>${btn('undo','','undo','','撤销 Ctrl+Z')}${btn('redo','','redo','','重做 Ctrl+Y')}<i></i>${btn('up','','arrow-up','','上移图层')}${btn('down','','arrow-down','','下移图层')}${btn('copy','','copy','','复制图层')}${btn('remove','','trash','','删除图层')}<i></i>${btn('markIn','入点','','','设入点 · I')}${btn('markOut','出点','','','设出点 · O')}${btn('key','◆ 打点','','','记录关键帧 · K')}${btn('easyEase','⧗ 缓动','','','F9 · 在线性与缓入缓出间切换关键帧')}${btn('copyKey','复制帧')}${btn('pasteKey','粘贴帧')}<i></i><button type="button" id="cmFxConsoleBtn" data-cm="fxConsole" title="FX 控制台 · 拼音首字母快速搜索添加特效 (Ctrl+Space)">fx 控制台</button><button type="button" id="cmShowFxRows" data-cm="toggleFxRows" title="显示或隐藏已折叠到特效控件里的色相/饱和度等子效果行">fx 子层</button><button type="button" id="cmGraphBtn" data-cm="graphToggle" title="切换速度曲线图形编辑器 (Shift+F3)">∿ 图形编辑器</button>${btn('beat','标记','pin','','标记当前时刻 · 双击时间尺')}${btn('marquee','框选','','','框选片段与关键帧 · Shift 加拖动')}${btn('avoid','角色避让','','','开启后按起始左右顺序自动分开角色和常驻立绘；对碰或交叉走位时可改为自由叠放')}${btn('ghost','淡影','','','显示角色前后两个关键姿势')}<button id="swCarry" hidden></button><span class="grow"></span><small>Ctrl+Space 搜索特效 · ⧗ 缓动 · ◆ 线性</small>${btn('out','','zoom-out','','缩小时间轴')}<span id="cmZoom"></span>${btn('in','','zoom-in','','放大时间轴')}</div>
+      <aside id="cmControls"></aside><section class="cm-bottom"><div id="cmResize" title="上下拖动调整时间轴高度"></div><div class="cm-line cm-tools"><b>图层时间轴</b>${btn('undo','','undo','','撤销 Ctrl+Z')}${btn('redo','','redo','','重做 Ctrl+Y')}<i></i>${btn('up','','arrow-up','','上移图层')}${btn('down','','arrow-down','','下移图层')}${btn('copy','','copy','','复制图层')}${btn('remove','','trash','','删除图层')}<i></i>${btn('markIn','入点','','','设入点 · I')}${btn('markOut','出点','','','设出点 · O')}${btn('key','◆ 打点','','','记录关键帧 · K')}${btn('easyEase','⧗ 缓动','','','F9 · 在线性与缓入缓出间切换关键帧')}${btn('copyKey','复制帧')}${btn('pasteKey','粘贴帧')}<i></i><button type="button" id="cmFxConsoleBtn" data-cm="fxConsole" title="FX 控制台 · 拼音首字母快速搜索添加特效 (Ctrl+Space)">fx 控制台</button><button type="button" id="cmGraphBtn" data-cm="graphToggle" title="切换速度曲线图形编辑器 (Shift+F3)">∿ 图形编辑器</button>${btn('beat','标记','pin','','标记当前时刻 · 双击时间尺')}${btn('marquee','框选','','','框选片段与关键帧 · Shift 加拖动')}${btn('avoid','角色避让','','','开启后按起始左右顺序自动分开角色和常驻立绘；对碰或交叉走位时可改为自由叠放')}${btn('ghost','淡影','','','显示角色前后两个关键姿势')}<button id="swCarry" hidden></button><span class="grow"></span><small>Ctrl+Space 搜索特效 · ⧗ 缓动 · ◆ 线性</small>${btn('out','','zoom-out','','缩小时间轴')}<span id="cmZoom"></span>${btn('in','','zoom-in','','放大时间轴')}</div>
       <div id="cmTracks" class="cm-scroll"></div><div id="cmGraphPane" hidden></div></section>`;
   }
   function timeline(){
@@ -711,13 +711,10 @@
     const ae=document.activeElement;
     if(ae&&sc.contains(ae)&&typeof ae.blur==='function'){const prev=suppressChange;suppressChange=true;try{ae.blur();}finally{suppressChange=prev;}}
     const shown=onStage(),byId=new Map(shown.map(x=>[x.id,x]));
-    const isFoldedFx=l=>!showFxRows&&l.type==='效果'&&l.target>0&&String(l.fx||'').startsWith('color.');
     const parentOf=l=>(byId.get(l?.target)??l)?.parent||0;
     if(compScope&&!byId.has(compScope))compScope=0;
     syncSelIds();
-    const scope=compScope,rows=shown.filter(l=>parentOf(l)===scope&&!isFoldedFx(l));
-    const hiddenFxCount=shown.filter(l=>parentOf(l)===scope&&isFoldedFx(l)).length;
-    const fxBtn=$('#cmShowFxRows');if(fxBtn){fxBtn.classList.toggle('on',showFxRows);fxBtn.textContent=hiddenFxCount?`fx 子层 (${hiddenFxCount})`:'fx 子层';}
+    const scope=compScope,rows=shown.filter(l=>parentOf(l)===scope);
     const path=[];for(let g=byId.get(scope);g&&path.length<6;g=byId.get(g.parent))path.unshift(btn('openPrecomp:'+g.id,esc(g.name),'','','所在折叠模板'));
     const scopeBar=path.length?`<button type="button" class="cm-scope-up" data-cm="scopeUp" title="返回上一层">‹ 上层</button>${path.join(' › ')}`:'';
 
@@ -750,9 +747,10 @@
       const isAdj=l.type==='效果'&&l.fx==='adjust.layer';
       const isCtr=!!(l.extra&&l.extra.isContainer);
       const isPre=l.type==='组合';
+      const isNull=isPre&&!!l.extra?.nullObject;
+      const isSolid=isSolidLayer(l);
       const childN=isPre?doc.layers.filter(z=>z.parent===l.id).length:0;
-      const childFxN=localEffects(l.id).filter(f=>String(f.fx||'').startsWith('color.')).length;
-      const badges=(isPre?`<em class="cm-row-pre-chip" title="AE 式预合成，双击片段或右键「打开折叠模板」进入编辑">预合成 ${childN}</em>`:'')+(isCtr?'<em class="cm-row-ctr-chip" title="已定义为可替换容器">容器</em>':'')+(childFxN&&!showFxRows?`<em class="cm-row-fx-chip" title="已折叠 ${childFxN} 项调色效果，点此层在右侧「特效控件」编辑">fx ${childFxN}</em>`:'');
+      const badges=(isNull?'<em class="cm-row-pre-chip" title="空对象：只作父级变换控制点，不直接绘制画面">空对象</em>':'')+(isPre&&!isNull?`<em class="cm-row-pre-chip" title="AE 式预合成，双击片段或右键「打开折叠模板」进入编辑">预合成 ${childN}</em>`:'')+(isSolid?'<em class="cm-row-ctr-chip" title="纯色图层：选它可在右侧改颜色">纯色</em>':'')+(isCtr?'<em class="cm-row-ctr-chip" title="已定义为可替换容器">容器</em>':'')+(l.type==='效果'?'<em class="cm-row-ctr-chip" title="独立特效图层：可启停、排序、裁剪区间">特效图层</em>':'');
       const parentOpts=[[0,'无'],...onStage().filter(g=>g.type==='组合'&&g.id!==l.id&&!g.lock).map(g=>[g.id,g.name])];
       const isMulti=selectedIds.has(l.id)&&selectedIds.size>1;
       const lblColor=l.extra?.colorTag?` data-label-color="${esc(l.extra.colorTag)}"`:'';
@@ -763,7 +761,7 @@
         ${btn('eye:'+l.id,'',l.hidden?'eye-off':'eye','cm-ic',l.hidden?'显示':'隐藏')}${btn('solo:'+l.id,'','circle-check','cm-ic cm-solo'+(l.extra?.solo?' on':''),l.extra?.solo?'取消独奏':'独奏')}${btn('lock:'+l.id,'',l.lock?'lock':'unlock','cm-ic',l.lock?'解锁':'锁定')}
         <i class="cm-layer-idx" aria-hidden="true">${idx}</i>
         <i class="cm-color-tag" data-type="${esc(l.type)}"${lblColor} title="图层类型：${esc(l.type)}" aria-hidden="true"></i>
-        <button type="button" class="cm-layer-name" data-cm="select:${l.id}" data-layer-name="${l.id}" title="${esc(l.name)} · 双击重命名 · Ctrl/Shift 多选 · 右键模板折叠/整合成文件夹">${icon(ico[l.type])}<span>${esc(l.name)}</span>${badges}</button>
+        <button type="button" class="cm-layer-name" data-cm="select:${l.id}" data-layer-name="${l.id}" title="${esc(l.name)} · 双击重命名 · Ctrl/Shift 多选 · 右键模板折叠/整合成文件夹">${icon(isNull?'crosshair':(ico[l.type]||'box'))}<span>${esc(l.name)}</span>${badges}</button>
         <span class="cm-row-switches">
           <button type="button" class="cm-ic cm-adjust-ic${isAdj?' on':''}" data-cm="${isAdj?'select:'+l.id:'adjustLayer'}" title="${isAdj?'调整图层（作用于下方全部图层）':'添加调整图层'}" aria-label="${isAdj?'调整图层':'添加调整图层'}"${!isAdj&&l.lock?' disabled':''}>◐</button>
           <select data-row-blend="${l.id}" title="混合模式" aria-label="混合模式"${l.lock?' disabled':''}>${opts(Object.keys(E.blends),l.blend)}</select>
@@ -1421,6 +1419,26 @@
         selected=adj.id;group='图层';render();
         MW.toast('已添加调整图层：作用于其下方所有图层','ok',2000);return;
       }
+      case 'solidLayer':{
+        if(doc.layers.length>=256)throw Error('单个模板最多 256 层');
+        stop();remember();
+        const solid=make(doc,'场景','#ffffff',0,doc.n,'',nextSolidName());
+        solid.extra={...(solid.extra||{}),isSolid:true};
+        solid.keys=[E.numKey(0,960,540,100,0,100)];
+        // 纯色图层默认放到最上层，方便当遮罩/压场底色；可在时间轴自由拖动排序。
+        doc.layers.splice(doc.layers.indexOf(solid),1);doc.layers.push(solid);
+        selected=solid.id;group='图层';render();
+        MW.toast('已创建纯色图层，可在右侧修改颜色','ok',2200);return;
+      }
+      case 'nullObject':{
+        if(doc.layers.length>=256)throw Error('单个模板最多 256 层');
+        stop();remember();
+        const nul=make(doc,'组合','',0,doc.n,'',nextNullName());
+        nul.extra={...(nul.extra||{}),nullObject:true};
+        nul.keys=[E.numKey(0,960,540,100,0,100)];
+        selected=nul.id;group='图层';render();
+        MW.toast('已创建空对象：把其他图层的父级设成它即可联动','ok',2200);return;
+      }
       case 'animate':{
         if(PT&&PT.has(l,null,arg)){propsTools().freeze({kind:'param',owner:l,paramKey:arg},here(l));break;}
         const k=E.pose(l,here(l));
@@ -1508,7 +1526,30 @@
       MW.showContext(e.clientX,e.clientY,layerGroups.buildFolderMenu({folder,onCmd:(c,a)=>run(a!=null?c+':'+a:c)}));
       return;
     }
-    const row=e.target.closest('[data-row]'),l=row?doc.layers.find(x=>x.id===+row.dataset.row):current();
+    const rowEl=e.target.closest('[data-row]');
+    const inRow=e.target.closest('.cm-layer-row,.cm-prop-row,.cm-folder-row,.cm-region-row');
+    if(e.target.closest('#cmTracks')&&!rowEl&&!inRow){
+      // 时间轴空白区 / 时间尺右键：仿 AE 基础图层创建（调整图层 / 纯色图层 / 空对象）。
+      if(layerGroups){
+        const items=layerGroups.buildTimelineMenu({
+          x:e.clientX,y:e.clientY,doc,now:now(),
+          onCmd:(c,a)=>run(a!=null?c+':'+a:c),onUndo:()=>history(),onRedo:()=>history(false),
+          canUndo:!!undoStack.length,canRedo:!!redoStack.length,
+        });
+        MW.showContext(e.clientX,e.clientY,items);
+      }else{
+        MW.showContext(e.clientX,e.clientY,[
+          {label:'新建调整图层（Adjustment Layer）',icon:'sparkle',action:()=>run('adjustLayer')},
+          {label:'新建纯色图层（Solid Layer）',icon:'image',action:()=>run('solidLayer')},
+          {label:'新建空对象（Null Object）',icon:'crosshair',action:()=>run('nullObject')},
+          {sep:true},
+          {label:'撤销',icon:'undo',disabled:!undoStack.length,action:()=>history()},
+          {label:'重做',icon:'redo',disabled:!redoStack.length,action:()=>history(false)},
+        ]);
+      }
+      return;
+    }
+    const row=rowEl,l=row?doc.layers.find(x=>x.id===+row.dataset.row):current();
     if(l&&!selectedIds.has(l.id)){selectedIds=new Set([l.id]);select(l);}
     else if(l){selected=l.id;inspector();timeline();}
     if(layerGroups){
@@ -1710,6 +1751,11 @@
       try{E.validateGroups(doc.layers.map(x=>x===rl?{...x,parent:+val}:x));stop();remember();rl.parent=+val;render();}
       catch(err){el.value=rl.parent||0;error(err);}return;
     }
+    if(el.hasAttribute('data-solid-color')&&l&&!l.lock&&doc){
+      const color=String(el.value||'').toLowerCase();
+      if(!/^#[0-9a-f]{6}$/.test(color))return;
+      stop();remember();l.src=color;render();return;
+    }
     if(el.id==='cmQuickAeFx'){const fxId=val;el.value='';if(fxId)run('fx:'+fxId);return;}
     if(el.id==='cmGroup'){section=val;effectList();return;}
     if(el.id==='cmFrame'){const was=now();seek(+val,false);motion.scrubbed(was,now());return;}
@@ -1756,7 +1802,7 @@
     ready=(async()=>{
       const [catalog,v]=await Promise.all([MW.api.perfCatalog(),MW.api.perfVideos().catch(()=>({}))]);
       if(request!==generation||!active)return;
-      cat=MW.Cine.extend(catalog);defs.clear();for(const f of cat.effects)defs.set(f.id,f);
+      cat=MW.Cine.extend(catalog);defs.clear();for(const f of cat.effects)defs.set(f.id,f);for(const [id,def] of transformDefs)defs.set(id,def);
       // 效果目录里「一直生效」的项会自动成为容器设置里的系统容器面板。
       MW.SystemPanels?.setCatalog(cat);
       templates=cat.items.filter(i=>i.kind==='template');videos=v.videos||[];

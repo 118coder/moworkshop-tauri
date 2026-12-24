@@ -110,20 +110,23 @@ def test_rack_hall(page):
     }""")
     assert anim and anim['name'] != 'none' and '0.4s' in anim['delay'], anim
 
-    # 点击系统模板 → 生成/定位系统容器并展开面板
+    # 点击系统模板 → 生成/定位系统容器并打开独立编辑台（带实时预览，不再挤在主面板里）
     page.locator('#cmRack .cr-sec-tpl .cr-sys-template').filter(has_text='三人交替设置与预览').first.click()
-    page.wait_for_selector('#crDetails [data-sys="back"]')
+    page.wait_for_selector('#cmSysStudio')
+    assert page.evaluate("()=>document.querySelector('#cmSysStudio').parentElement===document.body"), '独立界面应挂在 body 而不是主面板内'
+    assert page.locator('#cmSysStudio [data-ss-kind]').text_content() == '互动座位'
     page.wait_for_function("()=>[...document.querySelectorAll('#cmRack .cr-card')].some(c=>c.textContent.includes('三人交替设置与预览')&&c.textContent.includes('已启用'))")
     assert page.locator('#cmRack .cr-sec-sys').is_visible()
-    assert page.locator('#crDetails .cr-tpl-help[title]').count() >= 1
-    assert page.locator('#crDetails .cr-sys-doc').count() == 0, '长说明应收进 ? 提示'
-    back = page.locator('#crDetails [data-sys="back"]')
+    page.wait_for_function("""()=>{const c=document.querySelector('#cmSysStudio [data-ss-canvas]');if(!c)return false;const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=400)if(d[i]+d[i+1]+d[i+2]>30)n++;return n>40;}""")
+    back = page.locator('#cmSysStudio [data-ss="back"]')
     assert back.evaluate("e=>e.type") == 'text' and back.evaluate("e=>e.hasAttribute('data-scrub')")
+    page.locator('#cmSysStudio [data-ss-seat="1"]').click()
+    assert page.locator('#cmSysStudio [data-ss-seat="1"]').get_attribute('aria-pressed') == 'true'
 
-    # 算式回车（基础组件：四则运算）
+    # 算式回车（基础组件：四则运算）+ 指令预览实时更新
     back.fill('45+15')
     back.press('Enter')
-    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent.includes('后退距离=60')")
+    page.wait_for_function("()=>document.querySelector('#cmSysStudio [data-ss-line]').textContent.includes('后退距离=60')")
     assert back.input_value() == '60'
 
     # 悬浮拖动数值：实时更新参数与指令预览
@@ -132,10 +135,19 @@ def test_rack_hall(page):
     page.mouse.down()
     page.mouse.move(box['x'] + box['width'] / 2 + 30, box['y'] + box['height'] / 2, steps=4)
     page.mouse.up()
-    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent.includes('后退距离=75')")
+    page.wait_for_function("()=>document.querySelector('#cmSysStudio [data-ss-line]').textContent.includes('后退距离=75')")
     assert back.input_value() == '75'
     assert page.evaluate("()=>MW.Composer.active && document.body.dataset.cmPage==='rack'")
-    print('PASS 首页模板大厅：分区/线框悬停微动画/系统模板/可拖拽数值与算式', flush=True)
+
+    # 关闭独立编辑台后参数保留，并可从详情栏重新打开
+    page.locator('#cmSysStudio [data-ss-act="close"]').last.click()
+    page.wait_for_function("()=>!document.querySelector('#cmSysStudio')")
+    assert page.input_value('#crDetails [data-sys="back"]') == '75'
+    page.locator('#crDetails [data-cm^="sysStudio:"]').click()
+    page.wait_for_selector('#cmSysStudio')
+    page.locator('#cmSysStudio [data-ss-act="close"]').last.click()
+    page.wait_for_function("()=>!document.querySelector('#cmSysStudio')")
+    print('PASS 首页模板大厅：分区/线框悬停微动画/系统模板独立编辑台/可拖拽数值与算式', flush=True)
 
 
 def test_comp_tabs_timeline_and_fx(page):
@@ -285,11 +297,20 @@ def test_comp_tabs_timeline_and_fx(page):
     page.wait_for_timeout(100)
     assert page.locator('#cmPlay').get_attribute('data-play') != 'true', '空格拖动平移不应触发播放'
 
-    # 特效堆栈卡片：折叠/参数/码表/兼容旧 animate 按钮/拖拽排序
+    # 右侧卡片去重：时间范围/翻转/关键帧录制/变换数值全部交给时间轴，常规图层不嵌入特效堆栈
     page.evaluate("(id)=>MW.Composer.run('select:'+id)", role_id)
+    for sel in ['#cmControls [data-cm="flip"]', '#cmControls [data-cm="flipY"]', '#cmControls [data-time]', '#cmControls #cmKeyBtn', '#cmControls [data-cm="fadeIn"]', '#cmControls [data-pose]']:
+        assert page.locator(sel).count() == 0, sel
+    assert page.locator('#cmControls .cm-fx-card').count() == 0
+
+    # 特效作为独立图层：选中特效才显示自己的参数卡；目标图层行不再折叠 fx 子层
     page.evaluate("()=>MW.Composer.run('adjust:color.hue')")
     page.wait_for_function("()=>MW.Composer.layer?.fx==='color.hue'")
-    page.wait_for_selector('#cmControls .cm-fx-card')
+    hue_id = page.evaluate("()=>MW.Composer.layer.id")
+    page.wait_for_selector('#cmControls .cm-fx-card.primary')
+    page.wait_for_function("(id)=>!!document.querySelector(`#cmTracks .cm-layer-row[data-row='${id}']`)", arg=hue_id)
+    page.locator(f'#cmTracks [data-row="{role_id}"]').wait_for()
+    assert page.locator(f'#cmTracks .cm-layer-row[data-row="{role_id}"] .cm-row-fx-chip').count() == 0
     card = page.locator('#cmControls .cm-fx-card.primary')
     assert card.locator('.cm-fx-fold').count() == 1
     assert card.locator('.cm-fx-eye').count() == 1
@@ -304,7 +325,6 @@ def test_comp_tabs_timeline_and_fx(page):
     page.wait_for_function("()=>document.querySelector('#cmControls .cm-fx-card.primary .cm-fx-body')?.hidden===true")
     card.locator('.cm-fx-fold').click()
     page.wait_for_function("()=>document.querySelector('#cmControls .cm-fx-card.primary .cm-fx-body')?.hidden===false")
-    hue_id = page.evaluate("()=>MW.Composer.layer.id")
     page.locator('#cmControls [data-param="value"]').fill('130')
     page.locator('#cmControls [data-param="value"]').press('Enter')
     page.wait_for_function("(id)=>MW.Composer.doc.layers.find(l=>l.id===id)?.p?.value==='130'", arg=hue_id)
@@ -315,22 +335,25 @@ def test_comp_tabs_timeline_and_fx(page):
 
     page.evaluate("()=>MW.Composer.run('adjust:color.saturation')")
     page.wait_for_function("()=>MW.Composer.layer?.fx==='color.saturation'")
+    sat_id = page.evaluate("()=>MW.Composer.layer.id")
+    assert page.locator('#cmControls .cm-fx-card').count() == 1, '右侧只显示当前选中特效自身的参数卡'
+    page.wait_for_function("([a,b])=>!!document.querySelector(`#cmTracks .cm-layer-row[data-row='${a}']`)&&!!document.querySelector(`#cmTracks .cm-layer-row[data-row='${b}']`)", arg=[hue_id, sat_id])
     order_before = page.evaluate("(id)=>MW.Composer.doc.layers.filter(l=>l.target===id).map(l=>l.fx)", role_id)
-    cards = page.locator('#cmControls .cm-fx-card')
-    assert cards.count() >= 2, cards.count()
-    page.evaluate("""()=>{
-      const cards=[...document.querySelectorAll('#cmControls .cm-fx-card')];
-      if(cards.length<2)throw new Error('特效堆栈卡片不足 2 个');
-      const dt=new DataTransfer();
-      cards[1].dispatchEvent(new DragEvent('dragstart',{bubbles:true,cancelable:true,dataTransfer:dt}));
-      cards[0].dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:dt}));
-      cards[0].dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));
-      cards[1].dispatchEvent(new DragEvent('dragend',{bubbles:true,cancelable:true,dataTransfer:dt}));
-    }""")
-    page.wait_for_function("([id,before])=>MW.Composer.doc.layers.filter(l=>l.target===id).map(l=>l.fx).join()!==before.join()", arg=[role_id, order_before])
+    page.evaluate("(id)=>MW.Composer.run('earlier:'+id)", sat_id)
     order_after = page.evaluate("(id)=>MW.Composer.doc.layers.filter(l=>l.target===id).map(l=>l.fx)", role_id)
     assert order_after != order_before, (order_before, order_after)
-    print('PASS 合成标签/AE 时间轴/八向控制点/缩放平移/特效堆栈与拖拽排序', flush=True)
+    # 独立开关 + 时间轴区间裁剪（不再去右侧卡片找重复控件）
+    page.locator(f'#cmTracks [data-cm="eye:{sat_id}"]').click()
+    page.wait_for_function("(id)=>MW.Composer.doc.layers.find(l=>l.id===id)?.hidden===true", arg=sat_id)
+    page.locator(f'#cmTracks [data-cm="eye:{sat_id}"]').click()
+    page.wait_for_function("(id)=>MW.Composer.doc.layers.find(l=>l.id===id)?.hidden===false", arg=sat_id)
+    page.evaluate("(id)=>MW.Composer.run('select:'+id)", sat_id)
+    page.evaluate("()=>{const inp=document.querySelector('#cmFrame');inp.value='8';inp.dispatchEvent(new Event('change',{bubbles:true}));}")
+    page.evaluate("()=>MW.Composer.run('markOut')")
+    page.wait_for_function("(id)=>MW.Composer.doc.layers.find(l=>l.id===id)?.b===9", arg=sat_id)
+    page.evaluate("()=>MW.Composer.undo()")
+    page.wait_for_function("(id)=>MW.Composer.doc.layers.find(l=>l.id===id)?.b===MW.Composer.doc.n", arg=sat_id)
+    print('PASS 合成标签/AE 时间轴/八向控制点/缩放平移/独立特效图层与排序/右侧卡片去重', flush=True)
 
 
 def test_compat_and_components(page):

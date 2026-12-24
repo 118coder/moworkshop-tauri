@@ -195,12 +195,14 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
                 page.locator('#modalRoot button').last.click()
             page.evaluate("async () => await MW.setMode('stage')")
             page.locator('#composer [data-cm=rackGo]').click()
-            page.locator('#composer [data-cm=flip]').click()
-            page.locator('#cmFrame').fill('10')
-            page.locator('#composer [data-cm=flipY]').click()
+            # 翻转已收口为预设效果：右侧卡片不再有零散翻转按钮；旧 flip/flipKeys 数据仍保持兼容渲染。
+            assert page.locator('#cmControls [data-cm=flip]').count() == 0
+            assert page.locator('#cmControls [data-cm=flipY]').count() == 0
+            page.evaluate("()=>MW.Composer.run('flip')")
+            page.locator('#cmFrame').fill('10'); page.locator('#cmFrame').dispatch_event('change')
+            page.evaluate("()=>MW.Composer.run('flipY')")
             getkeys = lambda: page.evaluate('() => MW.Composer.layer.flipKeys')
             assert getkeys() == [{'t': 0, 'x': True, 'y': None}, {'t': 10, 'x': None, 'y': True}], getkeys()
-            assert page.locator('#composer [data-cm=flipY]').get_attribute('aria-pressed') == 'true'
             page.locator('#composer [data-cm=undo]').first.click()
             assert len(getkeys()) == 1
             page.locator('#composer [data-cm=redo]').first.click()
@@ -215,13 +217,14 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
             assert moved > 10, getkeys()
             page.locator('#composer [data-cm=undo]').first.click()
             assert getkeys()[-1]['t'] == 10
-            page.locator('#cmFrame').fill('10')
-            page.locator('#composer [data-cm=delFlip]').click()
+            page.locator('#cmFrame').fill('10'); page.locator('#cmFrame').dispatch_event('change')
+            page.evaluate("()=>MW.Composer.run('delFlip')")
             assert len(getkeys()) == 1
             page.locator('#composer [data-cm=undo]').first.click()
             assert len(getkeys()) == 2
-            page.locator('#cmFrame').fill('20')
-            page.locator('#composer [data-cm=fadeIn]').click()
+            page.locator('#cmFrame').fill('20'); page.locator('#cmFrame').dispatch_event('change')
+            assert page.locator('#cmControls [data-cm=fadeIn]').count() == 0, '右侧卡片不再重复关键帧快捷按钮'
+            page.evaluate("()=>MW.Composer.run('fadeIn')")
             fade = page.evaluate('() => ({start:MW.SceneEngine.pose(MW.Composer.layer,20).o, end:MW.SceneEngine.pose(MW.Composer.layer,29).o, keys:MW.Composer.layer.keys.map(k=>k.t)})')
             assert fade['start'] == 0 and fade['end'] == 100 and 20 in fade['keys'] and 29 in fade['keys'], fade
             page.locator('#composer [data-cm=undo]').first.click()
@@ -270,12 +273,12 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
             action('rackEdit')
             assert page.evaluate('MW.Composer.layer.id')==actor
             change('#cmFrame',0)
-            action('adjust:color.hue')
+            page.evaluate("()=>MW.Composer.run('adjust:color.hue')")
             hue=page.evaluate('MW.Composer.layer.id')
             action('animate:value')
             change('#cmFrame',8)
             change('[data-param=value]',120)
-            action('adjust:color.saturation')
+            page.evaluate("()=>MW.Composer.run('adjust:color.saturation')")
             sat=page.evaluate('MW.Composer.layer.id')
             change('[data-param=value]',220)
             def stack():
@@ -290,6 +293,7 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
             action('resetFx:'+str(sat))
             assert stack()[0][2]==100 and stack()[1]==expected[0]
             action('undo');assert stack()==expected[::-1]
+            page.evaluate("(id)=>MW.Composer.run('select:'+id)", hue)
             action('dropFx:'+str(hue));assert stack()==expected[1:]
             action('undo');assert stack()==expected[::-1]
             assert page.evaluate('() => MW.getLine(MW.Composer.linkedLine)') == stored
@@ -316,7 +320,7 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
             # 由真实浏览器绘制透明 PNG，走本机服务的上传、换角对照预览和确认流程。
             import base64
             action('select:'+str(actor))
-            action('flipY')
+            page.evaluate("()=>MW.Composer.run('flipY')")
             def tracks():
                 return page.evaluate("""id=>{const ls=MW.Composer.doc.layers,l=ls.find(x=>x.id===id);return [l.keys,l.flipKeys,ls.filter(x=>x.target===id)];}""",actor)
             slot=page.locator('#composer [data-slot-bind]')
@@ -340,7 +344,8 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
                 feet.append(page.evaluate('id=>{const l=MW.Composer.doc.layers.find(x=>x.id===id);return MW.Casting.measure(l.src).foot+(l.dy||0)}',actor))
             assert max(feet)-min(feet)<1.5,feet
             print('PASS 三种透明边距换角，动作、翻转和效果未改变，脚底坐标',feet)
-            action('select:'+str(actor));action('memoryStack')
+            page.evaluate("(id)=>MW.Composer.run('select:'+id)", actor)
+            page.evaluate("()=>MW.Composer.run('memoryStack')")
             # 第 52 轮起「回忆色调」收敛为单个调整图层（fx='adjust.layer'），不再拆成多个 color.* 图层。
             adj=page.evaluate("()=>MW.Composer.doc.layers.find(l=>l.fx==='adjust.layer')")
             assert adj and adj['target']==0 and adj['p']['saturation']=='55' and adj['p']['exposure']=='0.3' and adj['p']['glow']=='12',adj
