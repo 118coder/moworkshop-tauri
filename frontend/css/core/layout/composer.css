@@ -363,3 +363,46 @@ body[data-cm-page="rack"] #cmRack{grid-row:4/-1}
 #cmFxConsole .cm-fxc-dest{flex:none;max-width:130px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #cmFxConsole .cm-fxc-empty{padding:26px 16px;text-align:center}
 }
+
+/* 第 56 轮：系统交互模板独立编辑台（全屏弹窗：左参数 / 右实时预览） */
+@layer structure {
+#cmSysStudio{position:fixed;inset:0;z-index:var(--z-modal);display:grid;place-items:center;padding:18px}
+#cmSysStudio .cm-ss-dialog{width:min(1180px,96vw);height:min(780px,92vh);max-height:92vh;display:flex;flex-direction:column;overflow:hidden}
+#cmSysStudio .cm-ss-head{display:flex;align-items:center;gap:10px;padding:10px 14px;flex:none;min-width:0}
+#cmSysStudio .cm-ss-title{display:flex;flex-direction:column;gap:2px;min-width:0;flex:none;max-width:34%}
+#cmSysStudio .cm-ss-title b,#cmSysStudio .cm-ss-title small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cmSysStudio .cm-ss-doc{flex:1;min-width:0;margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cmSysStudio .cm-ss-x{width:28px;height:28px;flex:none;display:grid;place-items:center;padding:0}
+#cmSysStudio .cm-ss-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(330px,400px) minmax(0,1fr);gap:0;overflow:hidden}
+#cmSysStudio .cm-ss-side{display:flex;flex-direction:column;gap:12px;padding:12px 14px;overflow:auto;min-height:0}
+#cmSysStudio .cm-ss-sec{display:flex;flex-direction:column;gap:7px;flex:none}
+#cmSysStudio .cm-ss-sec-head{display:flex;align-items:center;gap:8px;min-height:22px}
+#cmSysStudio .cm-ss-sec-head h4{margin:0}
+#cmSysStudio .cm-ss-sec-head .grow{flex:1}
+#cmSysStudio .cm-ss-fields{display:flex;flex-direction:column;gap:6px}
+#cmSysStudio .cm-ss-field{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+#cmSysStudio .cm-ss-field>span{display:flex;align-items:center;gap:4px;flex:none;max-width:54%;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cmSysStudio .cm-ss-field input,#cmSysStudio .cm-ss-field select{flex:1;min-width:0;height:28px;padding:0 8px}
+#cmSysStudio .cm-ss-field.wide{flex-wrap:wrap}
+#cmSysStudio .cm-ss-field.wide>span{max-width:100%;flex:1 1 100%}
+#cmSysStudio .cm-ss-line{display:block;padding:7px 9px;word-break:break-all;max-height:94px;overflow:auto}
+#cmSysStudio .cm-ss-stage{display:flex;flex-direction:column;gap:8px;padding:12px 14px;min-width:0;min-height:0;overflow:hidden}
+#cmSysStudio .cm-ss-stage-head{display:flex;align-items:center;gap:8px;flex:none;min-width:0}
+#cmSysStudio .cm-ss-stage-head .grow{flex:1}
+#cmSysStudio .cm-ss-canvas-wrap{flex:1;min-height:0;display:grid;place-items:center;overflow:hidden}
+#cmSysStudio .cm-ss-canvas-wrap canvas{display:block;max-width:100%;max-height:100%;width:auto;height:auto}
+#cmSysStudio .cm-ss-speakers{display:flex;align-items:center;gap:5px;flex-wrap:wrap;flex:none}
+#cmSysStudio .cm-ss-foot{display:flex;align-items:center;gap:8px;padding:9px 14px;flex:none}
+#cmSysStudio .cm-ss-foot .grow{flex:1}
+#cmSysStudio .cm-ss-foot button{height:28px;padding:0 12px;white-space:nowrap}
+#cmSysStudio .cm-ss-sec-head button{height:24px;padding:0 8px;white-space:nowrap}
+#cmSysStudio button{height:26px;padding:0 9px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+#cmSysStudio svg{width:14px;height:14px;flex:none}
+#cmSysStudio input[data-scrub]{cursor:ew-resize}
+@media(max-width:820px){#cmSysStudio .cm-ss-body{grid-template-columns:1fr;overflow:auto}#cmSysStudio .cm-ss-stage{min-height:260px}}
+}
+
+/* 第 56 轮：纯色图层缩略图占位 */
+@layer structure {
+#cmRack .cr-solid-swatch{display:block;width:100%;height:100%}
+}

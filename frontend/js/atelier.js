@@ -148,7 +148,7 @@
   function helpOff(){if(!shown)return;shown=false;$('#swKeys')?.remove();if(focusBefore?.isConnected)focusBefore.focus({preventScroll:true});}
   function helpOn(){
     focusBefore=document.activeElement;shown=true;
-    const map={'#undoBtn':'Ctrl Z','#redoBtn':'Ctrl Y','#exportBtn':'Ctrl E','#playBtn':'空格','#cmPlay':'空格','[data-cm="up"]':'Alt ↑','[data-cm="down"]':'Alt ↓','[data-cm="prev"]':'←','[data-cm="next"]':'→','#cmKeyBtn':'K','[data-cm="markIn"]':'I','[data-cm="markOut"]':'O','[data-cm="save"]':'Ctrl S','[data-cm="rackAdd:角色"]':'A','#libTabs [data-tab=video]':'Alt V','[data-cm="copy"]':'Ctrl D'};
+    const map={'#undoBtn':'Ctrl Z','#redoBtn':'Ctrl Y','#exportBtn':'Ctrl E','#playBtn':'空格','#cmPlay':'空格','[data-cm="up"]':'Alt ↑','[data-cm="down"]':'Alt ↓','[data-cm="prev"]':'←','[data-cm="next"]':'→','[data-cm="prevKey"]':'J','[data-cm="nextKey"]':'K','[data-cm="prevMarker"]':'Ctrl+Shift+M','[data-cm="nextMarker"]':'Shift+M','[data-cm="marquee"]':'Shift 拖','[data-cm="save"]':'Ctrl S','[data-cm="rackAdd:角色"]':'A','#libTabs [data-tab=video]':'Alt V','[data-cm="copy"]':'Ctrl D'};
     for(let i=1;i<=4;i++)map[`#modeSwitch button:nth-child(${i})`]=String(i);
     const hints=document.createElement('div');hints.id='swKeys';document.body.append(hints);
     for(const [q,k] of Object.entries(map)){

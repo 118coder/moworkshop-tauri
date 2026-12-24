@@ -21,8 +21,12 @@
     'adjust.layer': 'tztc',
     'memory.stack': 'tztchysd',
     'color.exposure': 'bg',
+    'transform.flipX': 'spfz',
+    'transform.flipY': 'czfz',
   };
   const EXTRA_ALIASES = {
+    'transform.flipX': ['spfz', 'flipx', 'flip', 'hflip', '水平翻转', '镜像', '翻转'],
+    'transform.flipY': ['czfz', 'flipy', 'vflip', '垂直翻转', '镜像', '翻转'],
     'adjust.layer': ['tztc', 'tz', 'dtc', 'adj', 'adjustment', 'adjust'],
     'memory.stack': ['hysd', 'hy', 'memory', 'retro', '回忆', '复古'],
     'color.hue': ['sx', 'hue', 'sexiang', '色相'],
@@ -149,6 +153,28 @@
       badgeCls: 'adj',
       global: true,
     });
+    push({
+      key: 'flip:flipX',
+      kind: 'fx',
+      id: 'transform.flipX',
+      name: '水平翻转',
+      groupName: '变换预设',
+      doc: '新增独立特效图层：水平镜像下方全部画面，可单独启停、排序与裁剪时间区间',
+      badge: '⇋',
+      badgeCls: 'fx',
+      global: true,
+    });
+    push({
+      key: 'flip:flipY',
+      kind: 'fx',
+      id: 'transform.flipY',
+      name: '垂直翻转',
+      groupName: '变换预设',
+      doc: '新增独立特效图层：垂直镜像下方全部画面，可单独启停、排序与裁剪时间区间',
+      badge: '⇵',
+      badgeCls: 'fx',
+      global: true,
+    });
 
     const seenFx = new Set();
     for (const fx of cat?.effects || []) {
@@ -228,7 +254,7 @@
           const hit = entries.find((e) => e.key === k);
           if (hit && !used.has(hit.key)) { picked.push({ entry: hit, recent: true }); used.add(hit.key); }
         }
-        const defaults = ['adjust:layer', 'color:color.hue', 'color:color.saturation', 'color:color.exposure', 'color:color.blur', 'color:color.glow', 'preset:memoryStack', 'fx:fx.shake', 'fx:cine.sill', 'fx:cine.rain', 'fx:cine.dust', 'fx:cine.plume'];
+        const defaults = ['adjust:layer', 'color:color.hue', 'color:color.saturation', 'color:color.exposure', 'color:color.blur', 'color:color.glow', 'preset:memoryStack', 'flip:flipX', 'flip:flipY', 'fx:fx.shake', 'fx:cine.sill', 'fx:cine.rain', 'fx:cine.dust', 'fx:cine.plume'];
         for (const k of defaults) {
           const hit = entries.find((e) => e.key === k);
           if (hit && !used.has(hit.key)) { picked.push({ entry: hit, recent: false }); used.add(hit.key); }
