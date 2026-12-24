@@ -305,3 +305,14 @@
 - `frontend/js/features/composer/` 新增 `scrub-number.js`（可拖拽数值/算式/scrub 事件）、`comp-tabs.js`（首页+图层合成标签状态）、`rack-hall.js`（系统模板线框卡片）、`ae-panels.js`（特效堆栈卡片/参数码表/动作预设）；加载顺序在 `index.html` 中为 `scene-engine.js` → 上述 4 个模块 → `containers.js` → `timeline-props.js` → `composer.js`。`movie.html` 不加这些编辑器模块。
 - 入口职责：`composer.js` 保留标签切换/画布交互/键盘/右键缓动/拖拽投放编排，数值输入交互委托 `ScrubNumber`，卡片 HTML 委托 `AePanels`；`containers.js` 保留首页筛选/批量/预览/系统容器逻辑，模板线框 HTML 委托 `RackHall`、数值拖动统一 `data-scrub`；`scene-engine.js::framePlan` 仅在 `extra.solo` 存在时做独奏过滤。
 - 测试/资产：`tools/test_round47_stage_ae.py`；无新增 Rust/WASM/CSS 文件（修改 layout/components 的 composer/containers 共 4 个 CSS）。改动前先读 `docs/维修手册.md` 第 47 轮排障行与 `docs/modules/frontend-stage.md` 第 47 轮节。
+
+## 第 50 轮补充（2026-12-24）· Spine / Live2D 内核与前端模块化拆分
+
+| 门面/控制器 | 拆前 | 拆后 | 子模块 |
+|---|---:|---:|---|
+| `crates/kernel/src/rig_spine.rs` | 2221 | 32 | `features/rig_spine/{base64(68),version(229),json_norm(391),binary_reader(223),binary_att(214),binary_anim(313),binary_skel(330),atlas(224),tests(251)}.rs` |
+| `crates/kernel/src/rig_live2d.rs` | 226 | 226 | 保持单模块（<.moc3 头校验与 .model3.json 解析） |
+| `frontend/js/spine-legacy.js` | 810 | 99 | 薄桥，委托 `MW.Rules.call('rig.spine.*')` 与 `POST /api/rig/spine/decode-skel` |
+| `frontend/js/live2d-portrait.js` | 640 | 228 | `features/live2d/{pack(54),motion(166),renderer(164)}.js`（`index.html` 与 `movie.html` 均在控制器前按同序加载） |
+
+- `rules.rs` `revision()` 纳入 `rig_spine.rs` + 全部 8 个生产子模块 + `rig_live2d.rs`（共 17 个文件）；`tools/test_kernel_rules.mjs` 正则已支持子路径 `[\w./-]+`；`tools/contract_review.py` `_BUNDLES` 已登记 `rig_spine.rs` 与 `live2d-portrait.js`。

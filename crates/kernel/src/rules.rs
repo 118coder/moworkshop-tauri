@@ -1151,6 +1151,14 @@ pub fn revision() -> String {
         include_str!("motion.rs"),
         include_str!("formulas.rs"),
         include_str!("rig_spine.rs"),
+        include_str!("features/rig_spine/base64.rs"),
+        include_str!("features/rig_spine/version.rs"),
+        include_str!("features/rig_spine/json_norm.rs"),
+        include_str!("features/rig_spine/binary_reader.rs"),
+        include_str!("features/rig_spine/binary_att.rs"),
+        include_str!("features/rig_spine/binary_anim.rs"),
+        include_str!("features/rig_spine/binary_skel.rs"),
+        include_str!("features/rig_spine/atlas.rs"),
         include_str!("rig_live2d.rs"),
     ] {
         for byte in bytes.as_bytes().iter().filter(|&&byte|byte != 13) {
