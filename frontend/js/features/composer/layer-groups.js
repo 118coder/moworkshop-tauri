@@ -279,7 +279,7 @@
       setTimeout(() => showCtx(x, y, merged), 0);
     }
 
-    function buildContextMenu({ x, y, doc, layer: l, selectedIds, now, canSplit, hasCopiedKey, canUndo, canRedo, onCmd, onUndo, onRedo }) {
+    function buildContextMenu({ x, y, doc, layer: l, selectedIds, now, canSplit, hasCopiedKey, canUndo, canRedo, fxCount = 0, showFxRows = false, onCmd, onUndo, onRedo }) {
       const multi = selectedIds && selectedIds.length > 1;
       const countTxt = multi ? `（${selectedIds.length} 层）` : '';
       const hasAnyFolder = (doc?.layers || []).some((z) => !!folderOf(z));
@@ -320,6 +320,10 @@
           { label: '入点裁到播放头', icon: 'chevron-right', kbd: 'I', disabled: !!l.lock, action: () => onCmd('markIn', l.id) },
           { label: '出点裁到播放头', icon: 'chevron-left', kbd: 'O', disabled: !!l.lock, action: () => onCmd('markOut', l.id) },
           { label: '铺到场景末尾', icon: 'clock', disabled: !!l.lock, action: () => onCmd('fill', l.id) },
+          { label: '把图层移到播放头', icon: 'clock', disabled: !!l.lock, action: () => onCmd('moveToPlayhead', l.id) },
+          { sep: true },
+          { label: '跳到图层入点', icon: 'chevron-right', action: () => onCmd('seekLayerStart', l.id) },
+          { label: '跳到图层出点', icon: 'chevron-left', action: () => onCmd('seekLayerEnd', l.id) },
           { sep: true },
           { label: '重置变换（居中/100%）', icon: 'refresh', disabled: !!l.lock, action: () => onCmd('resetTransform', l.id) },
           { label: '适配画布居中', icon: 'image', disabled: !!l.lock, action: () => onCmd('fitCenter', l.id) },
@@ -338,6 +342,12 @@
           { sep: true },
           { label: '复制当前关键帧', icon: 'copy', action: () => onCmd('copyKey', l.id) },
           { label: '粘贴关键帧', icon: 'pin', disabled: !!l.lock || !hasCopiedKey, action: () => onCmd('pasteKey', l.id) },
+          { label: '上一关键帧', icon: 'chevron-left', kbd: 'J', action: () => onCmd('prevKey', l.id) },
+          { label: '下一关键帧', icon: 'chevron-right', kbd: 'K', action: () => onCmd('nextKey', l.id) },
+          ...(fxCount ? [
+            { sep: true },
+            { label: `${showFxRows ? '收起' : '展开'} FX 子层（${fxCount}）`, icon: 'sparkle', action: () => onCmd('toggleFxRows') },
+          ] : []),
           ...(hasAnyFolder ? [
             { sep: true },
             { label: '展开全部文件夹', icon: 'chevron-down', action: () => onCmd('expandFolders') },
@@ -345,7 +355,15 @@
           ] : []),
         ];
 
+        const presetSub = [
+          { label: '水平翻转（预设效果）', icon: 'blend', action: () => onCmd('fx', 'transform.flipX') },
+          { label: '垂直翻转（预设效果）', icon: 'blend', action: () => onCmd('fx', 'transform.flipY') },
+          { sep: true },
+          { label: '调整图层（Adjustment）', icon: 'sparkle', action: () => onCmd('adjustLayer') },
+          { label: '回忆色调调整图层', icon: 'wand', action: () => onCmd('memoryStack') },
+        ];
         main.push({ sep: true });
+        main.push({ label: '添加预设效果 ▸', icon: 'sparkle', action: () => openSubMenu(x, y, presetSub, '图层菜单', main) });
         main.push({ label: '排列与时间 ▸', icon: 'clock', action: () => openSubMenu(x, y, arrangeSub, '图层菜单', main) });
         main.push({ label: '整理与视图 ▸', icon: 'sparkle', action: () => openSubMenu(x, y, moreSub, '图层菜单', main) });
         main.push({ sep: true });
@@ -357,7 +375,9 @@
         main.push({ label: `删除图层${countTxt}`, icon: 'trash', danger: true, disabled: !!l.lock && !multi, action: () => onCmd('removeSelected', l.id) });
       } else {
         main.push(...['场景', '角色', '常驻立绘', '视频', '文字', '音效'].map((type) => ({ label: `添加${type}容器`, icon: 'plus', action: () => onCmd('add', type) })));
-        main.push({ label: '添加调整图层', icon: 'sparkle', action: () => onCmd('adjustLayer') });
+        main.push({ label: '添加调整图层（Adjustment）', icon: 'sparkle', action: () => onCmd('adjustLayer') });
+        main.push({ label: '添加纯色图层（Solid）', icon: 'image', action: () => onCmd('solidLayer') });
+        main.push({ label: '添加空对象（Null Object）', icon: 'crosshair', action: () => onCmd('nullObject') });
         if (hasAnyFolder) {
           main.push({ sep: true });
           main.push({ label: '展开全部文件夹', icon: 'chevron-down', action: () => onCmd('expandFolders') });
@@ -367,6 +387,49 @@
         main.push({ label: '撤销', icon: 'undo', disabled: !canUndo, action: onUndo });
         main.push({ label: '重做', icon: 'redo', disabled: !canRedo, action: onRedo });
       }
+      return main;
+    }
+
+    // 时间轴/图层区空白处右键：仿 AE「新建 ▸」基础图层（调整/纯色/空对象）与预设效果。
+    function buildTimelineMenu({ x, y, doc, now, markerCount = 0, fxCount = 0, showFxRows = false, onCmd, onUndo, onRedo, canUndo, canRedo }) {
+      const frame = `第 ${now} 帧`;
+      const newSub = [
+        { label: '调整图层（Adjustment Layer）', icon: 'sparkle', action: () => onCmd('adjustLayer') },
+        { label: '纯色图层（Solid Layer）', icon: 'image', action: () => onCmd('solidLayer') },
+        { label: '空对象（Null Object）', icon: 'crosshair', action: () => onCmd('nullObject') },
+        { sep: true },
+        { label: '场景 / 角色 / 文字等容器…', icon: 'plus', action: () => openSubMenu(x, y, ['场景', '角色', '常驻立绘', '视频', '文字', '音效'].map((type) => ({ label: `添加${type}容器`, icon: 'plus', action: () => onCmd('add', type) })), '新建图层', newSub) },
+      ];
+      const presetSub = [
+        { label: '水平翻转（预设效果）', icon: 'blend', action: () => onCmd('fx', 'transform.flipX') },
+        { label: '垂直翻转（预设效果）', icon: 'blend', action: () => onCmd('fx', 'transform.flipY') },
+        { sep: true },
+        { label: '调整图层 · 回忆色调', icon: 'wand', action: () => onCmd('memoryStack') },
+      ];
+      const hasAnyFolder = (doc?.layers || []).some((z) => !!folderOf(z));
+      const main = [
+        { label: `新建图层 ▸（${frame}）`, icon: 'plus', action: () => openSubMenu(x, y, newSub, '时间轴菜单', main) },
+        { label: '新建预设效果 ▸', icon: 'sparkle', action: () => openSubMenu(x, y, presetSub, '时间轴菜单', main) },
+        { sep: true },
+        { label: '新增调整图层', icon: 'sparkle', action: () => onCmd('adjustLayer') },
+        { label: '新增纯色图层', icon: 'image', action: () => onCmd('solidLayer') },
+        { label: '新增空对象', icon: 'crosshair', action: () => onCmd('nullObject') },
+        { sep: true },
+        { label: `在此帧添加标记（Marker · ${frame}）`, icon: 'pin', kbd: 'M', action: () => onCmd('addMarkerAt', now) },
+        ...(markerCount ? [
+          { label: '上一标记', icon: 'chevron-left', kbd: 'Ctrl+Shift+M', action: () => onCmd('prevMarker') },
+          { label: '下一标记', icon: 'chevron-right', kbd: 'Shift+M', action: () => onCmd('nextMarker') },
+        ] : []),
+        ...(fxCount ? [{ label: `${showFxRows ? '收起' : '展开'} FX 子层（${fxCount}）`, icon: 'sparkle', action: () => onCmd('toggleFxRows') }] : []),
+        { sep: true },
+      ];
+      if (hasAnyFolder) {
+        main.push({ label: '展开全部文件夹', icon: 'chevron-down', action: () => onCmd('expandFolders') });
+        main.push({ label: '收起全部文件夹', icon: 'chevron-right', action: () => onCmd('collapseFolders') });
+        main.push({ sep: true });
+      }
+      main.push({ label: '撤销', icon: 'undo', disabled: !canUndo, action: onUndo });
+      main.push({ label: '重做', icon: 'redo', disabled: !canRedo, action: onRedo });
       return main;
     }
 
@@ -401,6 +464,7 @@
       arrangeRows,
       buildContextMenu,
       buildFolderMenu,
+      buildTimelineMenu,
       esc,
     };
   }

@@ -118,8 +118,9 @@ def test_ae_timeline_and_adjustment(page):
     ev("async()=>{await MW.setMode('stage');await MW.Composer.enter();}")
     page.wait_for_function("()=>MW.Composer.active && document.querySelector('#composer [data-cm=rackGo]')", timeout=12000)
 
-    # 容器界面内置模板填充
+    # 容器界面内置模板填充（第 59 轮起模板只在左侧「系统容器」分类显示）
     ev("()=>MW.Composer.run('page:rack')")
+    page.locator('#cmRack [data-cm="rackGroup:系统"]').click()
     page.wait_for_selector('#cmRack .cr-template-card')
     assert page.locator('#cmRack .cr-template-card').count() >= 8
     tpl_name = page.locator('#cmRack .cr-template-card').first.locator('b').inner_text()

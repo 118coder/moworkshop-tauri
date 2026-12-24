@@ -1,7 +1,7 @@
 /* Layer: feature (composer)
  * Responsibility: 演出台可切换的 AE 速度曲线图形编辑器（Speed Graph Editor）：
  *                 按选中图层的变换属性绘制真实速度曲线、填充区、缓动切线手柄、影响率读数与同步播放头；
- *                 点击/拖拽手柄切换关键帧缓动曲线（单撤销点），与时间轴共享唯一关键帧真值。
+ *                 仅作曲线预览与定位（缓动统一在时间轴关键帧右键菜单设置），与时间轴共享唯一关键帧真值。
  * Depends on: 注入的 esc / E (SceneEngine) / PT (PropTracks) / onChange / onSeek / remember
  * Exposes: MW.Features.Composer.createAeGraphEditor(ctx) ->
  *          { isOpen, toggle, prop, setProp, render, syncNeedle }
@@ -89,14 +89,13 @@
         ? `${pathD} L ${xOf(data.speeds[data.speeds.length - 1].t).toFixed(1)} ${H - PAD_B} L ${xOf(data.speeds[0].t).toFixed(1)} ${H - PAD_B} Z`
         : '';
 
-      const curveNames = Object.keys(E?.curves || EASE_INFLUENCE);
       const markers = data.keys.map((k) => {
         const x = xOf(k.t), y = H - PAD_B;
         const inf = EASE_INFLUENCE[k.e] || [0.33, 0.67];
         const isLin = k.e === '匀速';
         const hx = Math.min(W - 6, x + 28 + inf[1] * 26);
         const handle = isLin ? '' : `<line x1="${x.toFixed(1)}" y1="${y}" x2="${hx.toFixed(1)}" y2="${y}" class="cm-g-handle-line"/><circle cx="${hx.toFixed(1)}" cy="${y}" r="4" class="cm-g-handle"/>`;
-        return `${handle}<rect x="${(x - 4.5).toFixed(1)}" y="${(y - 4.5).toFixed(1)}" width="9" height="9" class="cm-g-kf${isLin ? ' lin' : ' ease'}" data-g-kf="${k.t}" title="第 ${k.t} 帧 · ${esc(k.e || '平滑')}（点击切换缓动）"/>`;
+        return `${handle}<rect x="${(x - 4.5).toFixed(1)}" y="${(y - 4.5).toFixed(1)}" width="9" height="9" class="cm-g-kf${isLin ? ' lin' : ' ease'}" data-g-kf="${k.t}" title="第 ${k.t} 帧 · ${esc(k.e || '平滑')}（点击定位；在时间轴关键帧右键改缓动）"/>`;
       }).join('');
 
       const activeKey = data.keys.find((k) => k.t === head) || data.keys.find((k) => k.t <= head) || data.keys[0];
@@ -108,13 +107,11 @@
       const nx = xOf(head);
 
       const propOpts = PROPS.map(([v, label]) => `<option value="${v}"${v === p ? ' selected' : ''}>${esc(label)}</option>`).join('');
-      const easeOpts = curveNames.map((n) => `<option value="${esc(n)}"${n === (activeKey?.e || '平滑') ? ' selected' : ''}>${esc(n)}</option>`).join('');
 
       pane.innerHTML = `<div class="cm-graph-head">
           <b>图形编辑器 · ${esc(layer.name)}</b>
           <select id="cmGraphProp" aria-label="曲线属性">${propOpts}</select>
-          <select id="cmGraphEase" aria-label="当前关键帧缓动"${data.keys.length ? '' : ' disabled'}>${easeOpts}</select>
-          <span class="cm-graph-meta">${infText} · 峰值 ${maxLabel}/s</span>
+          <span class="cm-graph-meta">${infText} · 峰值 ${maxLabel}/s · 关键帧右键改缓动</span>
           <span class="grow"></span>
           <button type="button" data-cm="graphClose" title="返回图层轨道视图">返回轨道</button>
         </div>
@@ -135,23 +132,11 @@
 
       const propSel = pane.querySelector('#cmGraphProp');
       if (propSel) propSel.onchange = () => { activeProp = propSel.value; if (ctx.onRefresh) ctx.onRefresh(); };
-      const easeSel = pane.querySelector('#cmGraphEase');
-      if (easeSel) easeSel.onchange = () => {
-        if (!activeKey || layer.lock) return;
-        if (ctx.remember) ctx.remember();
-        activeKey.e = easeSel.value;
-        if (ctx.onChange) ctx.onChange();
-      };
       pane.querySelectorAll('[data-g-kf]').forEach((el) => {
         el.onclick = () => {
           const t = +el.dataset.gKf;
-          const k = (layer.keys || []).find((x) => x.t === t);
-          if (!k || layer.lock) return;
+          if (!(layer.keys || []).some((x) => x.t === t)) return;
           if (ctx.onSeek) ctx.onSeek(t);
-          if (ctx.remember) ctx.remember();
-          const list = curveNames.length ? curveNames : ['匀速', '平滑', '减速', '加速'];
-          k.e = list[(list.indexOf(k.e || '平滑') + 1) % list.length];
-          if (ctx.onChange) ctx.onChange();
         };
       });
     }

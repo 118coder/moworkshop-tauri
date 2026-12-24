@@ -89,10 +89,13 @@ def test_rack_hall(page):
     open_rack(page)
     role_id = ensure_role(page)
     page.wait_for_function("()=>!!document.querySelector('#cmRack .cr-status.on')")
-    # 分区：实体容器 / 系统容器 / 系统交互模板；卡片带已上场徽标
+    # 分区：全部首页只显示容器卡片；系统模板仅在「系统容器」分类显示
     assert page.locator('#cmRack .cr-sec-entity').is_visible()
-    assert page.locator('#cmRack .cr-sec-tpl').is_visible()
     assert page.locator('#cmRack .cr-card[data-kind="角色"] .cr-status.on').count() >= 1
+    assert page.locator('#cmRack .cr-sec-tpl .cr-sys-template').count() == 0
+    page.locator('#cmRack [data-cm="rackGroup:系统"]').click()
+    page.wait_for_timeout(180)
+    assert page.locator('#cmRack .cr-sec-tpl').is_visible()
     tpl = page.locator('#cmRack .cr-sec-tpl .cr-sys-template')
     assert tpl.count() >= 8, tpl.count()
     seat_tpl = page.locator('#cmRack .cr-sec-tpl .cr-sys-template').filter(has=page.locator('.cr-wire-seat')).first
@@ -110,20 +113,23 @@ def test_rack_hall(page):
     }""")
     assert anim and anim['name'] != 'none' and '0.4s' in anim['delay'], anim
 
-    # 点击系统模板 → 生成/定位系统容器并展开面板
+    # 点击系统模板 → 生成/定位系统容器并打开独立编辑台（带实时预览，不再挤在主面板里）
     page.locator('#cmRack .cr-sec-tpl .cr-sys-template').filter(has_text='三人交替设置与预览').first.click()
-    page.wait_for_selector('#crDetails [data-sys="back"]')
+    page.wait_for_selector('#cmSysStudio')
+    assert page.evaluate("()=>document.querySelector('#cmSysStudio').parentElement===document.body"), '独立界面应挂在 body 而不是主面板内'
+    assert page.locator('#cmSysStudio [data-ss-kind]').text_content() == '互动座位'
     page.wait_for_function("()=>[...document.querySelectorAll('#cmRack .cr-card')].some(c=>c.textContent.includes('三人交替设置与预览')&&c.textContent.includes('已启用'))")
     assert page.locator('#cmRack .cr-sec-sys').is_visible()
-    assert page.locator('#crDetails .cr-tpl-help[title]').count() >= 1
-    assert page.locator('#crDetails .cr-sys-doc').count() == 0, '长说明应收进 ? 提示'
-    back = page.locator('#crDetails [data-sys="back"]')
+    page.wait_for_function("""()=>{const c=document.querySelector('#cmSysStudio [data-ss-canvas]');if(!c)return false;const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=400)if(d[i]+d[i+1]+d[i+2]>30)n++;return n>40;}""")
+    back = page.locator('#cmSysStudio [data-ss="back"]')
     assert back.evaluate("e=>e.type") == 'text' and back.evaluate("e=>e.hasAttribute('data-scrub')")
+    page.locator('#cmSysStudio [data-ss-seat="1"]').click()
+    assert page.locator('#cmSysStudio [data-ss-seat="1"]').get_attribute('aria-pressed') == 'true'
 
-    # 算式回车（基础组件：四则运算）
+    # 算式回车（基础组件：四则运算）+ 指令预览实时更新
     back.fill('45+15')
     back.press('Enter')
-    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent.includes('后退距离=60')")
+    page.wait_for_function("()=>document.querySelector('#cmSysStudio [data-ss-line]').textContent.includes('后退距离=60')")
     assert back.input_value() == '60'
 
     # 悬浮拖动数值：实时更新参数与指令预览
@@ -132,10 +138,19 @@ def test_rack_hall(page):
     page.mouse.down()
     page.mouse.move(box['x'] + box['width'] / 2 + 30, box['y'] + box['height'] / 2, steps=4)
     page.mouse.up()
-    page.wait_for_function("()=>document.querySelector('#crDetails [data-sys-line]').textContent.includes('后退距离=75')")
+    page.wait_for_function("()=>document.querySelector('#cmSysStudio [data-ss-line]').textContent.includes('后退距离=75')")
     assert back.input_value() == '75'
     assert page.evaluate("()=>MW.Composer.active && document.body.dataset.cmPage==='rack'")
-    print('PASS 首页模板大厅：分区/线框悬停微动画/系统模板/可拖拽数值与算式', flush=True)
+
+    # 关闭独立编辑台后参数保留，并可从详情栏重新打开
+    page.locator('#cmSysStudio [data-ss-act="close"]').last.click()
+    page.wait_for_function("()=>!document.querySelector('#cmSysStudio')")
+    assert page.input_value('#crDetails [data-sys="back"]') == '75'
+    page.locator('#crDetails [data-cm^="sysStudio:"]').click()
+    page.wait_for_selector('#cmSysStudio')
+    page.locator('#cmSysStudio [data-ss-act="close"]').last.click()
+    page.wait_for_function("()=>!document.querySelector('#cmSysStudio')")
+    print('PASS 首页模板大厅：分区/线框悬停微动画/系统模板独立编辑台/可拖拽数值与算式', flush=True)
 
 
 def test_comp_tabs_timeline_and_fx(page):
@@ -207,14 +222,13 @@ def test_comp_tabs_timeline_and_fx(page):
     page.evaluate("()=>{MW.native.prompt=window.__p47;}")
     page.wait_for_function("(id)=>document.querySelector(`#cmTabsBar [data-cm=\"tabComp:layer:${id}\"]`)?.textContent.includes('改名角色')", arg=role_id)
 
-    # 关键帧右键缓动菜单
-    curves = page.evaluate("()=>Object.keys(MW.SceneEngine.curves)")
-    cur_ease = page.evaluate("(id)=>MW.Composer.doc.layers.find(l=>l.id===id).keys[0].e", role_id)
-    pick = next((x for x in curves if x != cur_ease), curves[0])
+    # 关键帧右键缓动菜单（AE 标签：缓入缓出 / 缓入 / 缓出 / 线性 / 保持）
     page.locator(f'#cmTracks .cm-layer-row[data-row="{role_id}"] .cm-dot').first.click(button='right')
     page.wait_for_selector('#ctxRoot .ctx-menu')
-    page.locator('#ctxRoot').get_by_text(pick, exact=True).click()
-    page.wait_for_function("([id,e])=>{const l=MW.Composer.doc.layers.find(x=>x.id===id);return l.keys[0].e===e;}", arg=[role_id, pick])
+    for label in ['缓入缓出（Easy Ease）', '缓入（Ease In）', '缓出（Ease Out）', '线性（Linear）', '保持（Hold）']:
+        assert page.locator('#ctxRoot .ctx-item').filter(has_text=label).count() == 1, label
+    page.locator('#ctxRoot').get_by_text('缓入（Ease In）').click()
+    page.wait_for_function("(id)=>{const l=MW.Composer.doc.layers.find(x=>x.id===id);return l.keys[0].e==='加速';}", arg=role_id)
 
     # 逐属性可拖拽数值：拖动只产生一次撤销；松手后单次撤销回到原值
     page.wait_for_function("(id)=>!!document.querySelector(`#cmTracks .cm-prop-row[data-owner=\"${id}\"]`)", arg=role_id)
@@ -285,8 +299,13 @@ def test_comp_tabs_timeline_and_fx(page):
     page.wait_for_timeout(100)
     assert page.locator('#cmPlay').get_attribute('data-play') != 'true', '空格拖动平移不应触发播放'
 
-    # 特效堆栈卡片：折叠/参数/码表/兼容旧 animate 按钮/拖拽排序
+    # 右侧卡片去重：时间范围/翻转/关键帧录制/变换数值全部交给时间轴
     page.evaluate("(id)=>MW.Composer.run('select:'+id)", role_id)
+    for sel in ['#cmControls [data-cm="flip"]', '#cmControls [data-cm="flipY"]', '#cmControls [data-time]', '#cmControls #cmKeyBtn', '#cmControls [data-cm="fadeIn"]', '#cmControls [data-pose]']:
+        assert page.locator(sel).count() == 0, sel
+    assert page.locator('#cmControls .cm-fx-card').count() == 0
+
+    # AE 图层挂载特效控件：一个图层可叠加多个特效；折叠/参数/码表/兼容旧 animate/拖拽排序
     page.evaluate("()=>MW.Composer.run('adjust:color.hue')")
     page.wait_for_function("()=>MW.Composer.layer?.fx==='color.hue'")
     page.wait_for_selector('#cmControls .cm-fx-card')
@@ -330,7 +349,15 @@ def test_comp_tabs_timeline_and_fx(page):
     page.wait_for_function("([id,before])=>MW.Composer.doc.layers.filter(l=>l.target===id).map(l=>l.fx).join()!==before.join()", arg=[role_id, order_before])
     order_after = page.evaluate("(id)=>MW.Composer.doc.layers.filter(l=>l.target===id).map(l=>l.fx)", role_id)
     assert order_after != order_before, (order_before, order_after)
-    print('PASS 合成标签/AE 时间轴/八向控制点/缩放平移/特效堆栈与拖拽排序', flush=True)
+    # 挂载效果默认折叠进图层行：目标行显示 fx 2 角标；fx 子层可展开查看子层
+    page.wait_for_function("(id)=>!!document.querySelector(`#cmTracks .cm-layer-row[data-row='${id}'] .cm-row-fx-chip`)", arg=role_id)
+    assert 'fx 2' in page.locator(f'#cmTracks .cm-layer-row[data-row="{role_id}"] .cm-row-fx-chip').text_content()
+    assert page.locator(f'#cmTracks .cm-layer-row[data-row="{hue_id}"]').count() == 0
+    fx_chip = f'#cmTracks .cm-layer-row[data-row="{role_id}"] .cm-row-fx-chip'
+    page.locator(fx_chip).click()
+    page.wait_for_function("(id)=>!!document.querySelector(`#cmTracks .cm-layer-row[data-row='${id}']`)", arg=hue_id)
+    page.locator(fx_chip).click()
+    print('PASS 合成标签/AE 时间轴/八向控制点/缩放平移/图层挂载特效控件与拖拽排序/右侧卡片去重', flush=True)
 
 
 def test_compat_and_components(page):

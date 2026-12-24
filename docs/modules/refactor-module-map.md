@@ -347,3 +347,33 @@
 | `frontend/js/live2d-portrait.js` | 640 | 228 | `features/live2d/{pack(54),motion(166),renderer(164)}.js`（`index.html` 与 `movie.html` 均在控制器前按同序加载） |
 
 - `rules.rs` `revision()` 纳入 `rig_spine.rs` + 全部 8 个生产子模块 + `rig_live2d.rs`（共 17 个文件）；`tools/test_kernel_rules.mjs` 正则已支持子路径 `[\w./-]+`；`tools/contract_review.py` `_BUNDLES` 已登记 `rig_spine.rs` 与 `live2d-portrait.js`。
+
+## 第 56 轮补充（2026-12-24）· 演出台面板收敛 + 系统模板独立编辑台 + AE 基础图层
+
+- 新增 `frontend/js/features/composer/system-template-studio.js`（`MW.Features.Composer.createSystemStudio(ctx)`：系统交互模板独立编辑台 + 实时预览）；`index.html` 顺序：`ae-panels.js` → `system-template-studio.js` → `containers.js` → … → `composer.js`；`contract_review.py` 的 `_BUNDLES['frontend/js/composer.js']` 自动聚合 `features/composer/`，`movie.html` 不加载。
+- `containers.js`：`sysTemplate`/`sysStudio` 打开独立编辑台；详情栏保留原 `data-sys` 面板并新增独立入口；纯色图层卡片/缩略图（`solidColor`）适配。
+- `composer.js`：`inspector` 去掉与时间轴重复的入出点/翻转/关键帧/变换数值/混合/父级下拉；保留 `adjustmentStack` 右侧图层挂载特效控件堆栈与时间轴 `fx N` 角标/`fx 子层` 折叠（AE 多特效控件心智）；新增 `transformDefs`、`solidLayer`、`nullObject` 命令与 `data-solid-color`；根右键在时间轴空白区走 `layerGroups.buildTimelineMenu`。
+- `scene-engine.js`：`effect()` 支持 `transform.flipX/flipY` 镜像预设；`content()` 支持 `场景` 纯色 `#rrggbb` 填充；`render()` 对 `extra.nullObject` 组合输出小选择框并仍渲染子层。
+- `features/composer/timeline-props.js`：`propsFor` 保留挂载在图层上的 `localEffects` 参数行；`features/composer/fx-console.js` 新增翻转预设索引与别名；`features/composer/layer-groups.js` 新增 `buildTimelineMenu` 与图层「添加预设效果 ▸」；`features/composer/template-preview-modal.js` 移除翻转切换按钮（`applyTransformToLayer` 保留旧字段兼容）。
+- 测试：更新 `tools/test_round47_stage_ae.py`、`tools/test_scene_ui.py`；新增 `tools/test_round56_stage_ae_cleanup.py`（云端 `editor` 组 + `cloud_branch.py` `FILES`）；当前工作树 JS 187（vendor 含）、`features/composer/` 12 个模块。
+
+## 第 57 轮补充（2026-12-25）· 演出台滚动保持 + 工具条清理 + AE 标点/跳转/右键
+
+- `containers.js`：`reset()` 保留网格滚动、`refresh()` 捕获/恢复 `gridScroll`、`renderDetails()` 捕获/恢复详情滚动，并监听 `#crGrid` 滚动更新视口状态；`composer.js::inspector()` 恒保留 `#cmControls.scrollTop`；`motion-tools.js` 焦点调用使用 `preventScroll`。
+- `composer.js`：删除工具条 8 个冗余按钮（`markIn/markOut/key/easyEase/copyKey/pasteKey/fxConsole/toggleFxRows` 按钮）与 `fxConsole` 分支；`fx N` 角标可点击切换 fx 子层；关键帧/属性轨道/图形编辑器关键帧右键统一 AE 缓动菜单；新增 `prevMarker/nextMarker/addMarkerAt/seekLayerStart/seekLayerEnd/moveToPlayhead/step` 等动作与 `J/K/PageUp/PageDown/Home/End/M/Shift+M/Ctrl+Shift+M/F9` 快捷键；同步当前标记高亮。
+- `motion-tools.js`：标记对话框可编辑名称/帧号并删除，标记标签右键菜单与高亮；`layer-groups.js`：图层右键补时间/关键帧/FX 子层项，时间轴空白右键补标记与 fx 子层项；`ae-graph-editor.js`：移除缓动下拉与点击循环缓动，只保留速度曲线预览/定位。
+- 测试：更新 `tools/test_round47_stage_ae.py`、`tools/test_round56_stage_ae_cleanup.py`；新增 `tools/test_round57_stage_ae.py`（云端 `editor` 组 + `cloud_branch.py` `FILES`）。
+- 第 57 轮补充：工具条删掉 4 个文字导航按钮；`features/composer/timeline-props.js::rowsHTML` 改为 AE 式 `变换` 组（折叠 + 重置）与属性行 `◀ 秒表 ▶`（`keyTimes`/`propPrev`/`propNext`）；`composer.js` 新增 `toggleTransform`/`propPrev`/`propNext` 动作，`sync()` 同步导航按钮禁用态，`resetTransform` 同时清掉独立变换轨道。锚点仍固定中心、X/Y 仍分两行。
+
+## 第 58 轮补充（2026-12-25）· 容器首页归属 + 系统模板 + 我的模板页 + 秒表多点
+
+- `composer.js`：初始与 `exit()` 的 `page` 改为 `rack`（首次进入=容器首页）；顶部三选项卡 `容器设置/演出编辑/我的模板`；新增 `renderTemplatesPage()` 与 `page:templates`（`#cmRack .cm-tpl-page`，只列自存模板+剧本演出，点卡片先弹预览）；`save()` 不再切左库 `我的模板`；秒表动作与 `sync()` 增加 `.on/.at` 与自动打点提示。
+- `containers.js`：`cr-sec-builtin` 移入 `cr-sec-sys` 的 `.cr-builtin`（系统内置演出模板）；`showTpl` 放宽到 `全部/系统`；`group=系统` 无实例时 `forceTemplates` 走模板区而非空态；`全部` 空态仍保留三步开始。新增 `.cm-tpl-*` 布局/视觉与 `.cr-builtin` 样式（核心布局 + 组件层各归其位）。
+- 测试：新增 `tools/test_round58_stage_home.py`（云端 `editor` 组 + `cloud_branch.py` `FILES`）；更新 `test_round30.py`、`test_workspace_views.py`、`test_editor_fixes.py`。
+
+## 第 59 轮补充（2026-12-25）· 系统模板区收口 + 剧本入口回首页 + ◆ 当前帧打点
+
+- `containers.js`：`showTpl` 仅 `group===SYS`；非系统分类清空 `.cr-builtin` 与 `sys-template` DOM；`reset(id,keepGroup)` 让系统模板/系统容器添加后保留当前分类。
+- `composer.js`：`edit()` 改落 `page='rack'`（保存旧编辑 head、`compTabs.activate('home')`）；新增 `propKey` 当前帧加/删关键帧动作（支持旧联合关键帧迁移、移除最后一点自动关动画并冻结当前值）；`sync()` 同步 `.cm-prop-key.at`；秒表提示补充 ◆ 用法。
+- `timeline-props.js` / `index.html` / CSS：属性行增加 `◆`（`#i-keyframe`、`data-cm="propKey:owner:token"`）；重置按钮收为 AE 式蓝色文字，导航/秒表使用 `--cm-kf-blue`。
+- 测试：`test_round58_stage_home.py` 增补第 59 轮断言；`test_round45_ui_ae.py`、`test_round47_stage_ae.py`、`test_round56_stage_ae_cleanup.py`、`test_editor_fixes.py` 改为先进入「系统容器」分类找模板；`test_scene_ui.py` 在 `edit()` 后显式 `page:edit`。

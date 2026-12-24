@@ -369,8 +369,6 @@
               <label>旋转 °<input type="text" inputmode="decimal" data-scrub data-tp-f="r" data-step="1" min="-3600" max="3600" value="${Math.round(pose.r)}"></label>
               <label>不透明 %<input type="text" inputmode="decimal" data-scrub data-tp-f="o" data-step="1" min="0" max="100" value="${Math.round(pose.o)}"></label>
               <div class="cm-tp-toggles">
-                <button type="button" data-tp="flipX" class="${l.flip ? 'on' : ''}">水平翻转</button>
-                <button type="button" data-tp="flipY" class="${l.flipY ? 'on' : ''}">垂直翻转</button>
                 <button type="button" data-tp="resetPose">重置调整</button>
               </div>
             </div>
@@ -477,8 +475,6 @@
         else if (act === 'replace' && activeContainerId) enterReplace(activeContainerId);
         else if (act === 'cancelReplace') cancelReplace();
         else if (act === 'confirmReplace') confirmReplace();
-        else if (act === 'flipX' && stageLayer) { stageLayer.flip = !stageLayer.flip; e.target.closest('button').classList.toggle('on', !!stageLayer.flip); drawCanvas(); }
-        else if (act === 'flipY' && stageLayer) { stageLayer.flipY = !stageLayer.flipY; e.target.closest('button').classList.toggle('on', !!stageLayer.flipY); drawCanvas(); }
         else if (act === 'resetPose' && stageLayer && stageOrig) {
           const curSrc = stageLayer.src;
           const idx = workDoc.layers.findIndex((x) => x.id === stageLayer.id);
