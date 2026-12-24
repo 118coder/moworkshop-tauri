@@ -1,6 +1,7 @@
 //! Unit tests for Spine format detection, legacy JSON, binary .skel, atlas, and Base64.
 
 use super::*;
+use serde_json::json;
 
 fn put_varint(out: &mut Vec<u8>, val: i32, opt_pos: bool) {
     let mut v = if opt_pos {
