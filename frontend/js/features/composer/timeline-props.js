@@ -125,7 +125,27 @@
       return value;
     }
 
-    function rowHTML(desc, head) {
+    /** 某属性当前全部关键帧时间：优先独立属性轨道，否则回退旧联合关键帧。 */
+    function keyTimes(desc) {
+      const owner = desc.owner;
+      const track = PT.entryOf(owner, desc.kind === 'prop' ? desc.prop : null, desc.kind === 'param' ? desc.paramKey : null);
+      const times = track && Array.isArray(track.keys) ? track.keys.map((k) => k.t) : legacyTimes(desc);
+      return [...new Set(times)].sort((a, b) => a - b);
+    }
+
+    function groupHTML(layer, open) {
+      const lock = layer.lock ? ' disabled' : '';
+      return `<div class="cm-row cm-prop-group-row${open ? ' open' : ''}" data-prop-group="${layer.id}">
+        <div class="cm-label cm-prop-group-label">
+          <button type="button" class="cm-prop-group-toggle" data-cm="toggleTransform:${layer.id}" title="${open ? '收起' : '展开'}变换属性" aria-label="${open ? '收起' : '展开'}变换属性" aria-expanded="${open}">${open ? '▾' : '▸'}</button>
+          <span class="cm-prop-group-name">变换</span>
+          <span class="cm-prop-group-val"><button type="button" class="cm-prop-reset" data-cm="resetTransform:${layer.id}" title="重置变换（位置居中 / 缩放 100% / 旋转 0° / 不透明度 100%）"${lock}>重置</button></span>
+        </div>
+        <div class="cm-track cm-prop-group-track" aria-hidden="true"></div>
+      </div>`;
+    }
+
+    function rowHTML(desc, head, inTransform = false) {
       const owner = desc.owner;
       const token = tokenOf(desc);
       const on = isAnimated(desc);
@@ -136,9 +156,16 @@
         ? track.keys.map((k) => `<button type="button" class="cm-prop-dot${k.e && k.e !== '匀速' ? ' ease' : ''}" data-prop-key="${k.t}" data-ease="${esc(k.e || '平滑')}" data-owner="${owner.id}" data-token="${esc(token)}" style="left:${timePos(k.t)}%" title="${displayTime(k.t)} 秒 · 第 ${k.t} 帧 · ${esc(k.e || '平滑')}" aria-label="第 ${k.t} 帧关键帧"></button>`).join('')
         : legacyTimes(desc).map((t) => `<span class="cm-prop-dot legacy" style="left:${timePos(t)}%" title="联合关键帧 · 第 ${t} 帧"></span>`).join('');
       const lock = owner.lock ? ' disabled' : '';
-      return `<div class="cm-row cm-prop-row${owner.id === ctx.selected() ? ' selected' : ''}" data-prop-row="${owner.id}:${esc(token)}" data-owner="${owner.id}">
+      const times = keyTimes(desc);
+      const prev = [...times].reverse().find((t) => t < head);
+      const next = times.find((t) => t > head);
+      return `<div class="cm-row cm-prop-row${inTransform ? ' in-transform' : ''}${owner.id === ctx.selected() ? ' selected' : ''}" data-prop-row="${owner.id}:${esc(token)}" data-owner="${owner.id}">
         <div class="cm-label cm-prop-label">
-          <button type="button" class="cm-stopwatch${on ? ' on' : ''}" data-cm="stopwatch:${owner.id}:${esc(token)}" title="${on ? '关闭 ' : '开启 '}${esc(desc.label)} 关键帧动画" aria-label="${on ? '关闭' : '开启'} ${esc(desc.label)} 关键帧动画" aria-pressed="${on}"${lock}><svg aria-hidden="true"><use href="#i-stopwatch"/></svg></button>
+          <span class="cm-prop-navs" role="group" aria-label="${esc(desc.label)} 关键帧导航">
+            <button type="button" class="cm-prop-nav cm-prop-prev" data-cm="propPrev:${owner.id}:${esc(token)}" title="上一关键帧（${esc(desc.label)}）" aria-label="上一关键帧（${esc(desc.label)}）"${prev == null || owner.lock ? ' disabled' : ''}><svg aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+            <button type="button" class="cm-stopwatch${on ? ' on' : ''}" data-cm="stopwatch:${owner.id}:${esc(token)}" title="${on ? '关闭 ' : '开启 '}${esc(desc.label)} 关键帧动画" aria-label="${on ? '关闭' : '开启'} ${esc(desc.label)} 关键帧动画" aria-pressed="${on}"${lock}><svg aria-hidden="true"><use href="#i-stopwatch"/></svg></button>
+            <button type="button" class="cm-prop-nav cm-prop-next" data-cm="propNext:${owner.id}:${esc(token)}" title="下一关键帧（${esc(desc.label)}）" aria-label="下一关键帧（${esc(desc.label)}）"${next == null || owner.lock ? ' disabled' : ''}><svg aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+          </span>
           <span class="cm-prop-name" title="${esc(desc.label)}">${esc(desc.label)}</span>
           <input class="cm-prop-val" type="text" inputmode="decimal" data-scrub data-step="${desc.step}" data-precision="${String(desc.step).includes('.') ? String(desc.step).split('.')[1].length : 0}" data-track-input data-owner="${owner.id}" data-token="${esc(token)}" min="${desc.min}" max="${desc.max}" step="${desc.step}" value="${rounded}" aria-label="${esc(desc.label)}"${lock}>
         </div>
@@ -148,11 +175,18 @@
       </div>`;
     }
 
-    function rowsHTML(layer, head) {
-      return propsFor(layer).map((desc) => rowHTML(desc, head)).join('');
+    /** AE 式属性区：变换组（可折叠 + 重置）在顶层，变换属性缩进；效果数值参数列在组后。 */
+    function rowsHTML(layer, head, opts = {}) {
+      const open = opts.transformOpen !== false;
+      const all = propsFor(layer);
+      const transform = all.filter((desc) => desc.kind === 'prop');
+      const others = all.filter((desc) => desc.kind !== 'prop');
+      return groupHTML(layer, open)
+        + (open ? transform.map((desc) => rowHTML(desc, head, true)).join('') : '')
+        + others.map((desc) => rowHTML(desc, head, false)).join('');
     }
 
-    return { propsFor, tokenOf, parseToken, valueOf, isAnimated, legacyTimes, seed, freeze, rowHTML, rowsHTML };
+    return { propsFor, tokenOf, parseToken, valueOf, isAnimated, legacyTimes, keyTimes, seed, freeze, rowHTML, rowsHTML };
   }
 
   MW.Features.Composer.createTimelineProps = createTimelineProps;
