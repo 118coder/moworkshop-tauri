@@ -35,6 +35,7 @@
     let systems=[],picking=null,live=null,previewSpeaker=0,bindGen=0,lineGen=0,seq=0;
     let density=prefs.density==='compact'?'compact':'comfortable';
     let sideCollapsed=prefs.sideCollapsed===true;
+    let toolsOpen=false;
     let widths={...defaultWidths(),...(prefs.widths||{})};
     widths.side=clamp(numberOr(widths.side,236),170,360);widths.detail=clamp(numberOr(widths.detail,328),250,460);
     let favorites=new Set((Array.isArray(prefs.favorites)?prefs.favorites:[]).map(String));
@@ -178,16 +179,17 @@
       if(isSys(l)){
         const changed=sp?.changedKeys?.(l.panel,l.p)?.length||0,ex=String(l.extra||'').trim();
         chips.push(`<span class="cr-chip ${l.auto?'info':'sys'}">${l.auto?'来自剧本':'系统'}</span>`);
-        chips.push(`<span class="cr-chip ${changed||ex?'warn':''}">${changed?`已调整 ${changed} 项`:ex?'已调整（附加）':'默认值'}</span>`);
-        if(l.line)chips.push(`<span class="cr-chip ok">绑定第 ${l.line} 行</span>`);
+        if(changed||ex)chips.push(`<span class="cr-chip warn">${changed?`已调 ${changed} 项`:'含附加'}</span>`);
+        if(l.line)chips.push(`<span class="cr-chip ok">第 ${l.line} 行</span>`);
         return chips.join('');
       }
-      const on=!l.off;
-      chips.push(`<span class="cr-chip ${on?'ok':'muted'}">${on?'上场':'候场'}</span>`);
+      // 上场/候场主徽标已在左上角显示；底部芯片保持轻量化排版，保留关键状态与关键帧计数。
+      chips.push(`<span class="cr-chip cr-chip-state ${l.off?'muted':'ok'}">${l.off?'候场':'上场'}</span>`);
       if(l.lock)chips.push('<span class="cr-chip warn">已锁定</span>');
       if(l.hidden)chips.push('<span class="cr-chip muted">已隐藏</span>');
       if(isMissing(l))chips.push('<span class="cr-chip danger">素材缺失</span>');
-      chips.push(`<span class="cr-chip">关键帧 ${l.keys?.length||0}</span>`);
+      const kc=l.keys?.length||0;
+      if(kc>0)chips.push(`<span class="cr-chip cr-chip-quiet">关键帧 ${kc}</span>`);
       const fx=doc().layers.filter(x=>x.type==='效果'&&x.target===l.id&&!x.hidden).length;
       if(fx)chips.push(`<span class="cr-chip">效果 ${fx}</span>`);
       if(l.parent){const p=doc().layers.find(x=>x.id===l.parent);if(p)chips.push(`<span class="cr-chip">组：${esc(p.name)}</span>`);}
@@ -300,17 +302,22 @@
         cardEls.clear();
       }else{
         delete box.dataset.emptyKey;
-        if(box.dataset.mode==='empty'||box.querySelector('.ui-empty,.cr-empty')||!box.querySelector('.cr-cards')){tplRenderKey='';box.innerHTML=`<section class="cr-sec cr-sec-entity" data-sec="entity"><header class="cr-sec-head"><b>实体容器</b><small data-sec-note="entity"></small></header><div class="cr-cards" data-cards="entity" role="list"></div></section><section class="cr-sec cr-sec-sys" data-sec="sys"><header class="cr-sec-head"><b>系统容器</b><small data-sec-note="sys"></small></header><div class="cr-cards" data-cards="sys" role="list"></div></section><section class="cr-sec cr-sec-tpl" data-sec="tpl"><header class="cr-sec-head"><b>系统交互模板</b><small>悬停预览 · 点击添加或定位系统容器</small></header><div class="cr-tpl-grid" data-cards="tpl"></div></section>`;}
+        if(box.dataset.mode==='empty'||box.querySelector('.ui-empty,.cr-empty')||!box.querySelector('.cr-cards')){tplRenderKey='';box.innerHTML=`<section class="cr-sec cr-sec-entity" data-sec="entity"><header class="cr-sec-head"><b>实体容器</b><small data-sec-note="entity"></small></header><div class="cr-cards" data-cards="entity" role="list"></div></section><section class="cr-sec cr-sec-sys" data-sec="sys"><header class="cr-sec-head"><b>系统容器</b><small data-sec-note="sys"></small></header><div class="cr-cards" data-cards="sys" role="list"></div></section><section class="cr-sec cr-sec-builtin" data-sec="builtin">${templatesHTML()}</section><section class="cr-sec cr-sec-tpl" data-sec="tpl"><header class="cr-sec-head"><b>系统交互模板</b><small>悬停预览 · 点击添加或定位系统容器</small></header><div class="cr-tpl-grid" data-cards="tpl"></div></section>`;}
         box.dataset.mode='grid';
         const entBox=box.querySelector('[data-cards="entity"]'),sysBox=box.querySelector('[data-cards="sys"]');
         const entList=list.filter(l=>!isSys(l)),sysList=list.filter(isSys);
-        const secEnt=box.querySelector('[data-sec="entity"]'),secSys=box.querySelector('[data-sec="sys"]'),secTpl=box.querySelector('[data-sec="tpl"]');
+        const secEnt=box.querySelector('[data-sec="entity"]'),secSys=box.querySelector('[data-sec="sys"]'),secBuiltin=box.querySelector('[data-sec="builtin"]'),secTpl=box.querySelector('[data-sec="tpl"]');
         if(secEnt){secEnt.hidden=!entList.length;const note=secEnt.querySelector('[data-sec-note]');if(note)note.textContent=`${entList.length} 个 · 勾选上场，双击进入独立时间轴`;}
         if(secSys){secSys.hidden=!sysList.length;const note=secSys.querySelector('[data-sec-note]');if(note)note.textContent=`${sysList.length} 个 · 不占时间轴，写入剧本指令`;}
         const place=(l,parent)=>{const key=String(l.id);let el=cardEls.get(key);if(!el){el=document.createElement('article');el.dataset.container=key;el.setAttribute('role','listitem');el.innerHTML=cardInnerHTML(l);cardEls.set(key,el);const art=el.querySelector('.cr-art');observeArt(art);}el.querySelector('.sw-variants')?.remove();syncCard(el,l);if(parent)parent.appendChild(el);};
         for(const l of entList)place(l,entBox);
         for(const l of sysList)place(l,sysBox);
         const showTpl=!q.trim()&&group==='全部'&&state==='全部'&&extra==='全部';
+        if(secBuiltin){
+          const html=showTpl?templatesHTML():'';
+          secBuiltin.hidden=!html;
+          if(html&&!secBuiltin.querySelector('.cr-template-card'))secBuiltin.innerHTML=html;
+        }
         if(secTpl){
           secTpl.hidden=!showTpl;
           if(showTpl&&SP()&&RackHall){
@@ -382,9 +389,8 @@
         <div class="cr-stage-preview">
           <div class="cr-preview-head"><span>舞台即时预览</span><span class="cr-preview-meta" data-cr-preview-meta>第 ${frame} 帧${l.off?' · 候场临时显示':''}</span></div>
           <div class="cr-preview-wrap"><canvas id="crPreviewCanvas" width="1920" height="1080" aria-label="当前容器在舞台上的预览，拖动调整位置，滚轮缩放"></canvas><span class="cr-preview-hint">${l.lock?'容器已锁定，先在时间轴解锁':'拖动移动 · 滚轮缩放'}</span></div>
-          <div class="cr-preview-bar"><span>${l.lock?'已锁定':'只显示当前容器及背景，安全区为 90%'}</span><span class="grow"></span><button type="button" class="mini" data-cm="rackLocateFrame" title="把播放头移到容器当前帧">${icon('crosshair')}同步帧</button></div>
+          <div class="cr-preview-bar"><span>${l.lock?'已锁定':'拖动调整位置 · 90% 安全区'}</span><span class="grow"></span><button type="button" class="mini" data-cm="rackLocateFrame" title="把播放头移到容器当前帧">${icon('crosshair')}同步帧</button></div>
         </div>
-        <div class="cr-art large" data-kind="${type}" data-builtin="${l.src==='@builtin/impact.webm'}">${previewHTML(l,true)}</div>
         <label>容器名称<input id="crName" value="${esc(l.name)}" maxlength="54" ${l.lock?'disabled':''} autocomplete="off"></label>
         <label>${type==='文字'?'文字内容':'素材载体'}${type==='文字'?`<input id="crSource" value="${esc(l.src)}" ${l.lock?'disabled':''}>`:`<select id="crSource" ${l.lock?'disabled':''}>${opts(choices,l.src)}</select>`}</label>
         ${['文字','音效'].includes(type)?'':btn('rackUpload',type==='视频'?'从电脑选择视频':'从电脑选择图片','upload','cr-load')}
@@ -652,7 +658,16 @@
       const cnt=panel.querySelector('#crCount');if(cnt)cnt.textContent=`当前 ${list.length} 个 / 共 ${all().length} 个`;
       const sel=selectedLayers();
       const selCount=panel.querySelector('#crSelCount');
-      if(selCount)selCount.textContent=sel.length?`已选 ${sel.length} 项`:'未选择（Ctrl/Shift 可多选）';
+      if(selCount)selCount.textContent=sel.length>1?`已选 ${sel.length} 项`:(sel.length?'已选 1 项 · Ctrl/Shift 可多选':'Ctrl/Shift 可多选批量操作');
+      const batch=panel.querySelector('.cr-batch');
+      const expandBatch=toolsOpen||sel.length>1;
+      if(batch)batch.classList.toggle('is-compact',!expandBatch);
+      const tbtn=panel.querySelector('[data-cm="rackToolsToggle"]');
+      if(tbtn){
+        tbtn.setAttribute('aria-expanded',String(expandBatch));
+        tbtn.classList.toggle('on',expandBatch);
+        tbtn.textContent=expandBatch?'收起工具':'批量 / 工具';
+      }
       const st=sel.filter(l=>!isSys(l));
       const setDis=(cmd,cond)=>{const b=panel.querySelector(`[data-cm="${cmd}"]`);if(b)b.disabled=!cond;};
       setDis('rackBatchOn',st.length>0);setDis('rackBatchOff',st.some(l=>!l.off));
@@ -683,10 +698,8 @@
       const tpls=(typeof templates==='function'?templates():templates)||[];
       const builtin=tpls.filter(t=>t&&t.builtIn).slice(0,12);
       if(!builtin.length)return '';
-      return `<section class="cr-templates" aria-label="内置模板">
-        <div class="cr-templates-head"><b>${icon('sparkle')}内置模板</b><span>${builtin.length} 个 · 一键填充容器与动作</span></div>
-        <div class="cr-template-list">${builtin.map(t=>`<button type="button" class="cr-template-card" data-cm="rackTplOpen:${esc(t.id)}" title="${esc(t.name)}"><b>${esc(t.name)}</b><small>${esc(String(t.doc||'多层演出容器模板').slice(0,42))}</small></button>`).join('')}</div>
-      </section>`;
+      return `<header class="cr-sec-head cr-templates-head"><b>${icon('sparkle')}内置演出模板</b><small>${builtin.length} 个 · 一键填充容器与动作</small></header>
+        <div class="cr-template-list">${builtin.map(t=>`<button type="button" class="cr-template-card" data-cm="rackTplOpen:${esc(t.id)}" title="${esc(t.name)}"><b>${esc(t.name)}</b><small>${esc(String(t.doc||'多层演出容器模板').slice(0,42))}</small></button>`).join('')}</div>`;
     }
     function refresh(){
       const panel=$('#cmRack');if(!panel)return;
@@ -713,14 +726,16 @@
       panel.style.setProperty('--cr-detail-w',widths.detail+'px');
       panel.innerHTML=`<aside class="cr-side" aria-label="容器分类">
           <div class="cr-side-head"><h2>${icon('boxes')}容器设置</h2><button type="button" class="mini cr-side-close" data-cm="rackSideToggle" title="收起分类栏" aria-label="收起分类栏">${icon('chevron-left')}</button></div>
-          <div class="cr-totals" data-cr-total-main><b>${n}</b> 已上场 <span> / ${list.length} 个舞台容器</span></div>
-          <div class="cr-totals cr-totals-sys" data-cr-total-sys ${sp?'':'hidden'}><b>${ns}</b> 系统容器 <span> / 已调整 ${s.adjusted} · 绑定 ${s.bound} 行 · 不占时间轴</span></div>
+          <div class="cr-totals-bar">
+            <div class="cr-totals" data-cr-total-main><b>${n}</b> 已上场 <span> / ${list.length} 个舞台容器</span></div>
+            <div class="cr-totals cr-totals-sys" data-cr-total-sys ${sp?'':'hidden'}><b>${ns}</b> 系统容器 <span> / 已调整 ${s.adjusted} · 绑定 ${s.bound} 行 · 不占时间轴</span></div>
+          </div>
           <h3>按类型浏览</h3>
-          ${types.map(k=>{const sys=k===SYS;return `<button type="button" data-cm="rackGroup:${k}" class="${group===k?'on':''}">${icon(sys?'sliders-horizontal':ico[k]||'grid')}${k==='全部'?'全部容器':k+'容器'}<span class="grow"></span><small data-cr-gcount="${k}">${sys?ns:k==='全部'?all().length:list.filter(l=>l.type===k).length}</small></button>`;}).join('')}
+          <div class="cr-type-nav">${types.map(k=>{const sys=k===SYS;return `<button type="button" data-cm="rackGroup:${k}" class="${group===k?'on':''}">${icon(sys?'sliders-horizontal':ico[k]||'grid')}${k==='全部'?'全部容器':k+'容器'}<span class="grow"></span><small data-cr-gcount="${k}">${sys?ns:k==='全部'?all().length:list.filter(l=>l.type===k).length}</small></button>`;}).join('')}</div>
           ${favList.length?`<h3>${icon('star-add')}收藏容器 <small>${favorites.size}</small></h3><div class="cr-side-list">${favList.map(l=>`<button type="button" data-cm="rackReveal:${l.id}" title="${esc(l.name)}">${icon(isSys(l)?'sliders-horizontal':ico[l.type]||'box')}<span>${esc(l.name)}</span>${isSys(l)?'':`<i class="cr-dot ${l.off?'off':''}" title="${l.off?'候场':'上场'}"></i>`}</button>`).join('')}</div>`:''}
           ${recentList.length?`<h3>${icon('clock')}最近使用</h3><div class="cr-side-list">${recentList.map(l=>`<button type="button" data-cm="rackReveal:${l.id}" title="${esc(l.name)}">${icon(isSys(l)?'sliders-horizontal':ico[l.type]||'box')}<span>${esc(l.name)}</span></button>`).join('')}</div>`:''}
-          <h3>添加容器</h3>${assets.map(k=>btn('rackAdd:'+k,k+'容器','plus','cr-add')).join('')}${sp?btn('rackAdd:'+SYS,SYS+'容器','sliders-horizontal','cr-add','互动、声音、画面滤镜这类持续生效的系统设置'):''}
-          <p class="cr-side-note">舞台容器跟着模板保存，不会自动出现在其他剧本里。</p>${sp?`<p class="cr-side-note">系统容器是可调节的系统设置面板，写入的是剧本里的一行指令，不占时间轴。</p>`:''}
+          <h3>快速添加</h3><div class="cr-add-grid">${assets.map(k=>btn('rackAdd:'+k,k+'容器','plus','cr-add')).join('')}${sp?btn('rackAdd:'+SYS,SYS+'容器','sliders-horizontal','cr-add','互动、声音、画面滤镜这类持续生效的系统设置'):''}</div>
+          <p class="cr-side-note">舞台容器随模板保存；系统容器写入剧本指令，不占时间轴。</p>
         </aside>
         <main class="cr-main">
           <div class="cr-filter">
@@ -729,29 +744,30 @@
               <div class="cr-seg" role="group" aria-label="上场状态">${['全部','已上场','候场'].map(k=>btn('rackState:'+k,k,'',state===k?'on':'')).join('')}</div>
               <label class="cr-mini-filter"><span>筛选</span><select id="crExtraFilter" aria-label="更多筛选">${opts(extras,extra)}</select></label>
               <label class="cr-mini-filter"><span>排序</span><select id="crSort" aria-label="容器排序">${opts(sorts,sort)}</select></label>
+              <span class="grow"></span>
+              <button type="button" class="mini cr-tools-toggle" data-cm="rackToolsToggle" aria-expanded="false" title="展开/收起批量操作与导图/阵容/换角/补图工具">批量 / 工具</button>
               <button type="button" class="mini cr-side-toggle" data-cm="rackSideToggle" title="${sideCollapsed?'展开分类栏':'收起分类栏'}">${icon('panel-left-open')}<span>分类栏</span></button>
               <button type="button" class="mini cr-density-btn" data-cm="rackDensity" aria-pressed="${density==='compact'}">${density==='compact'?'紧凑列表':'大图网格'}</button>
             </div>
           </div>
-          <div class="cr-batch" role="toolbar" aria-label="容器批量操作">
+          <div class="cr-batch is-compact" role="toolbar" aria-label="容器批量操作">
             <b id="crCount" role="status" aria-live="polite"></b>
             <span id="crSelCount" class="cr-selcount" aria-live="polite"></span>
             <span class="grow"></span>
-            <button type="button" data-cm="rackAll">${icon('list-checks')}勾选筛选结果</button>
-            <button type="button" data-cm="rackNone">取消勾选</button>
-            <button type="button" data-cm="rackBatchOn">${icon('check')}上场所选</button>
-            <button type="button" data-cm="rackBatchOff">${icon('eye-off')}候场所选</button>
-            <button type="button" data-cm="rackBatchLock">${icon('lock')}锁定</button>
-            <button type="button" data-cm="rackBatchUnlock">${icon('unlock')}解锁</button>
-            <button type="button" data-cm="rackBatchReplace">${icon('upload')}替换素材</button>
-            <button type="button" data-cm="rackBatchCopy">${icon('copy')}复制</button>
-            <button type="button" data-cm="rackBatchDelete">${icon('trash')}删除</button>
-            <button type="button" data-cm="rackBatchFav">${icon('star-add')}收藏</button>
-            <button type="button" data-cm="rackNoneSelect">取消选择</button>
+            <button type="button" class="cr-batch-act" data-cm="rackAll">${icon('list-checks')}勾选筛选结果</button>
+            <button type="button" class="cr-batch-act" data-cm="rackNone">取消勾选</button>
+            <button type="button" class="cr-batch-act" data-cm="rackBatchOn">${icon('check')}上场所选</button>
+            <button type="button" class="cr-batch-act" data-cm="rackBatchOff">${icon('eye-off')}候场所选</button>
+            <button type="button" class="cr-batch-act" data-cm="rackBatchLock">${icon('lock')}锁定</button>
+            <button type="button" class="cr-batch-act" data-cm="rackBatchUnlock">${icon('unlock')}解锁</button>
+            <button type="button" class="cr-batch-act" data-cm="rackBatchReplace">${icon('upload')}替换素材</button>
+            <button type="button" class="cr-batch-act" data-cm="rackBatchCopy">${icon('copy')}复制</button>
+            <button type="button" class="cr-batch-act" data-cm="rackBatchDelete">${icon('trash')}删除</button>
+            <button type="button" class="cr-batch-act" data-cm="rackBatchFav">${icon('star-add')}收藏</button>
+            <button type="button" class="cr-batch-act" data-cm="rackNoneSelect">取消选择</button>
           </div>
           <div class="cr-missing-banner" id="crMissingBanner" hidden></div>
           <div id="swQueue" hidden></div>
-          ${templatesHTML()}
           <div id="crGrid" role="list" aria-multiselectable="true" aria-label="容器列表"></div>
           <div class="cr-footer"><span>${icon('check')}勾选=加入演出；取消勾选只候场，保留关键帧</span><span class="grow"></span>${btn('rackGo',`编辑时间轴 · <b id="crGoCount">${n}</b>`,'chevron-right','primary')}</div>
         </main>
@@ -976,6 +992,7 @@
           if(extra==='已收藏'&&!on){countsUI();cards();}else{countsUI();cards();}return;
         }
         case 'rackDensity':density=density==='compact'?'comfortable':'compact';savePrefs();panelDensity();return;
+        case 'rackToolsToggle':toolsOpen=!toolsOpen;chromeUI();return;
         case 'rackSideToggle':{
           const panel=$('#cmRack');if(!panel)return;
           if(window.matchMedia?.('(max-width: 1100px)').matches){

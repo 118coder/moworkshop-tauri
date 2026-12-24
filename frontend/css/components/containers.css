@@ -12,16 +12,18 @@
 #cmRack h2{font-size:17px;font-weight:700}
 #cmRack .cr-side h3{color:var(--fg-3);font-size:12px}
 #cmRack .cr-side h3 small{font-weight:400}
-#cmRack .cr-side>button{border:1px solid transparent;border-radius:var(--r-2);background:transparent;color:var(--fg-2);cursor:pointer;font-size:12px}
-#cmRack .cr-side>button:hover{background:var(--accent-soft);color:var(--accent-ink)}
+#cmRack .cr-type-nav>button,#cmRack .cr-add-grid>button{border:1px solid transparent;border-radius:var(--r-2);background:transparent;color:var(--fg-2);cursor:pointer;font-size:12px}
+#cmRack .cr-type-nav>button:hover,#cmRack .cr-add-grid>button:hover{background:var(--accent-soft);color:var(--accent-ink)}
+#cmRack .cr-type-nav>button.on{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+#cmRack .cr-add-grid>button{border-color:var(--line-1);background:var(--bg-app);font-size:11px}
 #cmRack .cr-side-list button{background:transparent;border:0;border-radius:var(--r-2);color:var(--fg-2);cursor:pointer;display:flex;align-items:center;font-size:12px}
 #cmRack .cr-side-list button:hover{background:var(--accent-soft);color:var(--accent-ink)}
 #cmRack .cr-side-list svg{color:var(--fg-3)}
 #cmRack .cr-dot{border-radius:50%;background:var(--ok)}
 #cmRack .cr-dot.off{background:var(--fg-3)}
-#cmRack .cr-side-note{color:var(--fg-3);font-size:12px;line-height:1.55}
-#cmRack .cr-totals{background:var(--accent-soft);border-radius:var(--r-3);color:var(--accent-ink)}
-#cmRack .cr-totals b{font-size:21px}
+#cmRack .cr-side-note{color:var(--fg-3);font-size:11px;line-height:1.45}
+#cmRack .cr-totals{background:var(--accent-soft);border-radius:var(--r-3);color:var(--accent-ink);font-size:12px}
+#cmRack .cr-totals b{font-size:15px}
 #cmRack .cr-totals span{color:var(--fg-2);font-size:11px}
 #cmRack .cr-totals-sys{background:var(--bg-sunken);color:var(--fg-1)}
 #cmRack .cr-search{border:1px solid var(--line-1);border-radius:var(--r-3);background:var(--bg-surface);color:var(--fg-3)}
@@ -34,8 +36,8 @@
 #cmRack .cr-seg .on{background:var(--accent-soft);color:var(--accent-ink)}
 #cmRack .cr-mini-filter{color:var(--fg-2);font-size:12px}
 #cmRack .cr-mini-filter select{border:1px solid var(--line-1);border-radius:var(--r-2);background:var(--bg-surface);color:var(--fg-1);font-size:12px;cursor:pointer}
-#cmRack .cr-side-toggle,#cmRack .cr-density-btn{border:1px solid var(--line-1);border-radius:var(--r-2);background:var(--bg-surface);color:var(--fg-2);font-size:12px;cursor:pointer}
-#cmRack .cr-side-toggle:hover,#cmRack .cr-density-btn:hover{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-line)}
+#cmRack .cr-side-toggle,#cmRack .cr-density-btn,#cmRack .cr-tools-toggle{border:1px solid var(--line-1);border-radius:var(--r-2);background:var(--bg-surface);color:var(--fg-2);font-size:12px;cursor:pointer}
+#cmRack .cr-side-toggle:hover,#cmRack .cr-density-btn:hover,#cmRack .cr-tools-toggle:hover,#cmRack .cr-tools-toggle.on{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-line)}
 #cmRack .cr-batch button{border:1px solid var(--line-1);border-radius:var(--r-2);background:var(--bg-surface);color:var(--fg-2);font-size:12px;cursor:pointer}
 #cmRack .cr-batch button:hover:not(:disabled){background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent-line)}
 #cmRack .cr-batch button:disabled{opacity:.42;cursor:not-allowed}
@@ -57,6 +59,7 @@
 #cmRack .cr-chip.danger{background:color-mix(in srgb,var(--danger) 18%,var(--bg-sunken));color:var(--fg-1)}
 #cmRack .cr-chip.info,#cmRack .cr-chip.sys{background:var(--accent-soft);color:var(--accent-ink)}
 #cmRack .cr-chip.muted{color:var(--fg-3)}
+#cmRack .cr-chip.cr-chip-state,#cmRack .cr-chip.cr-chip-quiet{background:transparent;color:var(--fg-3)}
 #cmRack .cr-chip.fav{background:var(--accent-soft);color:var(--accent-ink)}
 #cmRack .cr-art{background:linear-gradient(135deg,var(--accent-2-soft),var(--accent-soft)),var(--bg-sunken);color:var(--fg-2)}
 #cmRack .cr-art[data-kind=角色]{background:linear-gradient(155deg,var(--accent-soft),var(--bg-sunken)),var(--bg-surface)}
@@ -174,8 +177,8 @@
 }
 
 @layer components {
-#cmRack .cr-templates-head b{color:var(--fg-1);font-size:12px}
-#cmRack .cr-templates-head span{color:var(--fg-3);font-size:11px}
+#cmRack .cr-templates-head b{color:var(--fg-1);font-size:13px;font-weight:700}
+#cmRack .cr-templates-head small,#cmRack .cr-templates-head span{color:var(--fg-3);font-size:11px}
 #cmRack .cr-templates-head b svg{color:var(--accent-ink)}
 #cmRack .cr-template-card{border:1px solid var(--line-1);border-radius:var(--r-2);background:var(--bg-surface);color:var(--fg-1);font-size:12px}
 #cmRack .cr-template-card:hover{border-color:var(--accent-line);background:var(--accent-soft)}
@@ -220,6 +223,7 @@
 #cmRack .cr-sys-params input[data-scrub]:hover{background:var(--accent-soft);border-color:var(--accent-line)}
 #cmRack .cr-sys-params input[data-scrub]:focus{background:var(--bg-surface);border-color:var(--accent);color:var(--fg-1)}
 #cmRack .cr-sys-params input[data-scrub].is-scrubbing{background:var(--accent-soft);border-color:var(--accent)}
+#cmRack .cr-batch.is-compact .sw-team{display:none}
 #cmRack .cr-preview-wrap canvas{max-height:270px;object-fit:contain}
 @keyframes crSeatTalk{0%{transform:translateX(-50%) scale(1);filter:saturate(.8)}100%{transform:translateX(-50%) translateY(-6%) scale(1.1);filter:saturate(1.2);opacity:1}}
 @keyframes crSeatLead{0%{transform:translateX(-50%) scale(1)}100%{transform:translateX(-50%) translateY(-4%) scale(1.08)}}

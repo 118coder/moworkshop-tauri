@@ -84,6 +84,10 @@
     { id: 'shake', name: '镜头震动', icon: 'sliders-horizontal', desc: '左右上下快速抖动（约 0.45 秒）' },
     { id: 'fadeUp', name: '淡入上浮', icon: 'arrow-up', desc: '从下方 40px 淡入到当前位置（约 0.6 秒）' },
     { id: 'pulse', name: '强调脉冲', icon: 'sparkle', desc: '放大到 118% 再回到原大小（约 0.6 秒）' },
+    { id: 'popIn', name: '弹性入场', icon: 'plus', desc: '从 60% 透明弹入至 110% 再回落（约 0.5 秒）' },
+    { id: 'fadeOut', name: '柔和淡出', icon: 'arrow-down', desc: '向下微移 32px 并淡出（约 0.55 秒）' },
+    { id: 'breathe', name: '呼吸浮动', icon: 'loop', desc: '轻柔上下呼吸与微幅缩放（约 1.6 秒）' },
+    { id: 'zoomImpact', name: '快速推镜', icon: 'zoom-in', desc: '迅速拉近到 126% 强调重点（约 0.4 秒）' },
   ];
 
   /** 生成相对当前基础姿势的变换关键帧：[{dt, values, e}]，dt 为帧偏移。 */
@@ -124,6 +128,36 @@
         { dt: 0, values: { s: b.s }, e: '减速' },
         { dt: Math.round(d * 0.45), values: { s: b.s * 1.18 }, e: '减速' },
         { dt: d, values: { s: b.s }, e: '平滑' },
+      ];
+    }
+    if (id === 'popIn') {
+      const d = Math.round(f * 0.5);
+      return [
+        { dt: 0, values: { s: b.s * 0.6, o: 0 }, e: '减速' },
+        { dt: Math.round(d * 0.65), values: { s: b.s * 1.1, o: b.o }, e: '减速' },
+        { dt: d, values: { s: b.s, o: b.o }, e: '平滑' },
+      ];
+    }
+    if (id === 'fadeOut') {
+      const d = Math.round(f * 0.55);
+      return [
+        { dt: 0, values: { y: b.y, o: b.o }, e: '加速' },
+        { dt: d, values: { y: b.y + 32, o: 0 }, e: '平滑' },
+      ];
+    }
+    if (id === 'breathe') {
+      const d = Math.round(f * 1.6);
+      return [
+        { dt: 0, values: { y: b.y, s: b.s }, e: '平滑' },
+        { dt: Math.round(d * 0.5), values: { y: b.y - 12, s: b.s * 1.025 }, e: '平滑' },
+        { dt: d, values: { y: b.y, s: b.s }, e: '平滑' },
+      ];
+    }
+    if (id === 'zoomImpact') {
+      const d = Math.round(f * 0.4);
+      return [
+        { dt: 0, values: { s: b.s }, e: '减速' },
+        { dt: d, values: { s: b.s * 1.26 }, e: '平滑' },
       ];
     }
     return [];
