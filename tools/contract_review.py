@@ -48,6 +48,8 @@ _BUNDLES = {
     "crates/kernel/src/syntax.rs": "crates/kernel/src/features/syntax",
     "crates/kernel/src/snippets.rs": "crates/kernel/src/features/snippets",
     "crates/kernel/src/importer.rs": "crates/kernel/src/features/importer",
+    "crates/kernel/src/rig_spine.rs": "crates/kernel/src/features/rig_spine",
+    "frontend/js/live2d-portrait.js": "frontend/js/features/live2d",
     "crates/kernel/src/features/perf/catalog_build.rs": "crates/kernel/src/features/perf/catalog_build",
     "crates/kernel/src/features/perf/show.rs": "crates/kernel/src/features/perf/show",
     "crates/kernel/src/features/perf/apply.rs": "crates/kernel/src/features/perf/apply",

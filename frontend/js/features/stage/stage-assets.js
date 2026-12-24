@@ -97,6 +97,7 @@
     }
 
     function spineFrame(key,t,actor,fps) {
+      if (MW.Live2D?.is(key)) return MW.Live2D.frame(key,t,actor,requireAsset,fps);
       return MW.Spine?.frame(key,t,actor,requireAsset,fps);
     }
     /* GIF 时间基准对齐 Spine 的 per-actor clock：角色第一次出场的帧为 0，
@@ -197,6 +198,7 @@
     function preloadAsset(k) {
       if (!k || MW.isBuiltinMedia?.(k)) return;
       if (MW.Spine?.is(k)) MW.Spine.entry(k);
+      if (MW.Live2D?.is(k)) MW.Live2D.entry(k);
       if (Gif?.isGif?.(k)) Gif.preload(k);
       if (wildcardFrames(k, true)) return;
       getImage(k, true);

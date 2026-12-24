@@ -1,2 +1,3 @@
 # Keep upstream distribution bytes identical across Windows and Linux.
 spine-webgl*.js -text
+purismcore.js -text

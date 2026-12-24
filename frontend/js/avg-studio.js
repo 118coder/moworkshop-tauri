@@ -434,7 +434,7 @@
               : b.parsed?.cmd==='compose'?MW.AvgTools.story(b):`<div class="blk-raw">${esc(MW.CommandZh.show(b.raw))}</div>`)}
           ${MW.AvgTools.meter(b)}
         </div>
-        ${b.frames > 0 ? `<div class="ft"><span class="avg-badge">${Math.round(b.frames / (S.tl ? S.tl.fps : 30) * 100) / 100}s</span>${b.start === A.preview.frame ? ' <span class="avg-badge">播放头</span>' : ''}</div>` : ''}
+        ${b.frames > 0 ? `<div class="ft"><span class="avg-badge">${(b.kind === 'perf' || b.kind === 'fx') && b.frames <= 1 ? '即时' : `${Math.round(b.frames / (S.tl ? S.tl.fps : 30) * 100) / 100}s`}</span>${b.start === A.preview.frame ? ' <span class="avg-badge">播放头</span>' : ''}</div>` : ''}
       </article>`;
     }).join('');
   }

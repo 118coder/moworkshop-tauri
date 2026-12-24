@@ -17,6 +17,8 @@ pub mod project;
 pub mod render;
 pub mod rgpj;
 pub mod richtext;
+pub mod rig_live2d;
+pub mod rig_spine;
 pub mod rules;
 pub mod smart;
 pub mod snippets;

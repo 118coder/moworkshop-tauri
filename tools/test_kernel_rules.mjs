@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';import fs from 'node:fs';import {installRules} from './rules_harness.mjs';
 const MW={};await installRules(MW);const call=(op,args={})=>MW.Rules.call(op,args);
 const rules=fs.readFileSync(new URL('../crates/kernel/src/rules.rs',import.meta.url),'utf8');
-const inputs=[...rules.split('pub fn revision()')[1].split('] {')[0].matchAll(/include_str!\("([\w.]+)"\)/g)].map(m=>m[1]);
+const inputs=[...rules.split('pub fn revision()')[1].split('] {')[0].matchAll(/include_str!\("([\w./-]+)"\)/g)].map(m=>m[1]);
 for(const file of ['rules.rs','richtext.rs','layout.rs','model.rs','media.rs','motion.rs','formulas.rs'])assert.ok(inputs.includes(file),file);
 let hash=14695981039346656037n;for(const f of inputs)for(const b of fs.readFileSync(new URL('../crates/kernel/src/'+f,import.meta.url))){if(b===13)continue;hash^=BigInt(b);hash=BigInt.asUintN(64,hash*1099511628211n);}
 assert.equal(call('catalog').revision,hash.toString(16).padStart(16,'0'),'WASM must be rebuilt when shared Rust sources change');
