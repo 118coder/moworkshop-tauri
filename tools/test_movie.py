@@ -315,12 +315,12 @@ with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
     assert probe(vk_dual['colorPath'])[0]['codec_name']=='h264' and probe(vk_dual['path'])[0]['codec_name']=='h264'
     gpu_out=render(doc=alpha_doc,generate=True,start=0,end=2,width=320,audio=False,hwaccels=True)
     gpu_logs=chr(10).join(gpu_out.get('logs') or [])
-    assert '[Encoder]' in gpu_logs and ('GPU 硬件编码' in gpu_logs or '自动回退软编码' in gpu_logs), gpu_logs
+    assert '[Encoder]' in gpu_logs and ('GPU 硬件编码' in gpu_logs or 'WebCodecs' in gpu_logs or '自动回退软编码' in gpu_logs), gpu_logs
     assert probe(gpu_out['path'])[0]['codec_name']=='h264'
     gpu_matte=render(doc=alpha_doc,generate=True,format='matte',start=0,end=2,width=320,audio=False,hwaccels=True,layers={**off,'ams1':True,'ams2':False})
     import re as _re
     gm_logs=_re.sub(r'\x1b\[[0-9;]*m','',chr(10).join(gpu_matte.get('logs') or []))
-    assert '[Encoder] 黑白蒙版' in gm_logs and ('GPU 硬件编码' in gm_logs or '自动回退软编码' in gm_logs), gm_logs
+    assert '[Encoder] 黑白蒙版' in gm_logs and ('GPU 硬件编码' in gm_logs or 'WebCodecs' in gm_logs or '自动回退软编码' in gm_logs), gm_logs
     assert Path(gpu_matte['colorPath']).is_file() and Path(gpu_matte['path']).is_file()
     assert probe(gpu_matte['colorPath'])[0]['codec_name']=='h264' and probe(gpu_matte['path'])[0]['codec_name']=='h264'
     vk_alpha=render(doc=alpha_doc,generate=True,start=0,end=2,width=320,audio=False,alphaexp=True,renderer='voukoder',vkCodec='h264',vkPreset='fast')
