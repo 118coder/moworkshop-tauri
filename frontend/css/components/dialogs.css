@@ -611,7 +611,8 @@
 #moviePanel .movie-line [data-span] {background:var(--bg-surface);border:1px solid var(--line-2);padding:6px 12px}
 #moviePanel .movie-line [data-span]:hover {background:var(--hover);border-color:var(--accent)}
 #moviePanel .movie-line [aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink)}
-#movieTimes{display:block;color:var(--fg-2);font-variant-numeric:tabular-nums;margin:0 0 8px}
+#movieTimes{display:block;color:var(--fg-2);font-variant-numeric:tabular-nums;margin:0 0 2px}
+#movieEstimate{display:block;color:var(--accent-ink);font-size:var(--fs-1);font-variant-numeric:tabular-nums;margin:0 0 8px}
 /* 出片参数按时间、尺寸、声音分组。窄窗折行，结果路径保持可选。 */
 #moviePanel {margin-top:14px; background:var(--bg-sunken);border:1px solid var(--line-2);border-radius:var(--r-3);padding:14px 16px;line-height:1.65;font-size:var(--fs-2);color:var(--fg-2)}
 #moviePanel [hidden],#moviePanel[hidden],#copyMovie[hidden]{display:none}
@@ -619,8 +620,8 @@
 #moviePanel strong {color:var(--fg-1);font-weight:600}
 .movie-line {display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
 .movie-line .select{width:auto;max-width:100%}
-#movieLength,#movieRangeNote{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--fg-2)}
-#movieLength{color:var(--accent-ink)}
+.movie-crf-inline .input{width:68px;min-width:68px;height:30px;text-align:center;font-variant-numeric:tabular-nums}
+#movieLength{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--accent-ink)}
 .movie-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:14px;margin:14px 0}
 .movie-fields label {display:grid;gap:5px;min-width:0}
 .movie-fields :is(input,select){min-width:0;width:100%;font-variant-numeric:tabular-nums}

@@ -100,6 +100,17 @@ body[data-mode="avg"] #avgStudio .avg-tab.active { background: var(--ec-solid); 
 .btn.ghost { background: transparent; border-color: var(--ec-outline); color: var(--fg-1); }
 .btn.ghost:hover { background: var(--hover); border-color: var(--fg-2); }
 .btn.ghost:active { background: var(--press); }
+.btn.follow-play, .btn.small.follow-play {
+  border-radius: var(--r-pill);
+  border-color: var(--line-2);
+  background: var(--bg-sunken);
+  color: var(--fg-3);
+}
+.btn.follow-play[aria-pressed="true"], .btn.follow-play[aria-pressed="true"]:hover {
+  background: var(--ok-soft);
+  border-color: color-mix(in srgb, var(--ok) 58%, transparent);
+  color: var(--ok-ink);
+}
 
 .btn.primary {
   background: var(--ec-solid);
