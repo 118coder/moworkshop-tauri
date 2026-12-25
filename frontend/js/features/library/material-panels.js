@@ -51,7 +51,7 @@
         }).join('');
         return `<div class="cast-card cast-tree${picked ? ' selected' : ''}${open ? ' open' : ''}" draggable="true" data-char="${esc(name)}" title="${esc(name)}">
           <div class="cast-line">
-            <button type="button" class="cast-toggle" data-act="cast-toggle" data-char="${esc(name)}" aria-expanded="${open}" aria-label="${open ? '收起' : '展开'} ${esc(name)} 的差分"><svg aria-hidden="true"><use href="#i-${open ? 'chevron-down' : 'chevron-right'}"/></svg></button>
+            <button type="button" class="cast-toggle" data-act="cast-toggle" data-char="${esc(name)}" aria-expanded="${open}" title="${open ? '收起' : '展开'} ${esc(name)} 的差分" aria-label="${open ? '收起' : '展开'} ${esc(name)} 的差分"><svg aria-hidden="true"><use href="#i-${open ? 'chevron-down' : 'chevron-right'}"/></svg></button>
             <div class="cast-face">${castAvatar(info, name)}</div>
             <div class="cast-info">
               <div class="cast-name"><span class="color-dot" style="background:${info ? info.color : 'var(--fg-3)'}"></span><span class="cast-name-text" title="${esc(name)}">${esc(name)}</span>${done || !animName ? '' : '<span class="var-dot">未绑定图片</span>'}</div>
