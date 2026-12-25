@@ -5,6 +5,8 @@
   'use strict';
   const {S,$,esc}=MW, key='mw.recentProjects.v1';
   const home=$('#projectHome');
+  const syncHomeVersion=()=>{const v=$('#homeVersion');if(v&&MW.PRODUCT_VERSION)v.textContent='v'+MW.PRODUCT_VERSION;};
+  syncHomeVersion();
   let recent=null;
   try{
     const saved=JSON.parse(localStorage.getItem(key));
@@ -88,6 +90,7 @@
   }
   async function show(){
     document.body.dataset.home='1';document.title='摸工坊 · 最近项目';
+    syncHomeVersion();
     S.mode='normal';document.body.dataset.mode='normal';S.ready=true;
     home.inert=false;
     try{
@@ -122,6 +125,8 @@
   $('#homeOpen').onclick=()=>MW.Dialogs.openProject();
   $('#homeNew').onclick=()=>MW.Dialogs.openNewProject('normal');
   $('#homeSmart').onclick=()=>MW.Dialogs.openSmart();
+  const homeDemo=$('#homeDemo');
+  if(homeDemo)homeDemo.onclick=()=>MW.Atelier?.practiceStart?.().catch(e=>MW.toast('打开示范工程失败：'+e.message,'err'));
   $('#clearRecent').onclick=()=>{store([]);draw();};
   $('#recentList').onclick=async e=>{
     const b=e.target.closest('[data-recent]');if(!b)return;

@@ -439,8 +439,11 @@
       { label: '在下方插入台词', icon: 'bubble', action: () => c.insertLine && c.insertLine(at) },
       { label: '插入背景切换', icon: 'image', action: () => c.insertBg && c.insertBg(at) },
       { label: '给这行加效果', icon: 'wand', action: () => c.fx && c.fx(at) },
-      { sep: true },
     );
+    if (typeof c.stageEdit === 'function') {
+      items.push({ label: '进入演出台编辑', icon: 'sliders-horizontal', disabled: !first, action: () => c.stageEdit(first) });
+    }
+    items.push({ sep: true });
     if (Array.isArray(c.middle) && c.middle.length) {
       items.push(...c.middle.filter(Boolean), { sep: true });
     }

@@ -252,6 +252,10 @@
   <circle cx="12" cy="13" r="8" />
   <path d="M12 9v4l2.5 1.5M9 2h6M12 2v3M18.5 5.5l1.8-1.8" />
 </g></symbol>
+    <symbol id="i-keyframe" viewBox="0 0 24 24"><path d="M12 3.2 20.8 12 12 20.8 3.2 12Z" fill="currentColor"/></symbol>
+    <symbol id="i-keyframe-hollow" viewBox="0 0 24 24"><path d="M12 3.6 20.4 12 12 20.4 3.6 12Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-kf-prev" viewBox="0 0 12 12"><path d="M2.6 1.5 9.6 6l-7 4.5z" fill="currentColor"/></symbol>
+    <symbol id="i-kf-next" viewBox="0 0 12 12"><path d="M9.4 1.5 2.4 6l7 4.5z" fill="currentColor"/></symbol>
     <symbol id="i-layers" viewBox="0 0 24 24"><g stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" fill="none">
   <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" />
   <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" />
@@ -571,11 +575,17 @@
 
 <main id="projectHome" aria-label="项目首页">
   <section>
-    <h1>摸工坊</h1>
+    <div class="home-head">
+      <div>
+        <h1>摸工坊 <span class="home-ver" id="homeVersion"></span></h1>
+        <p class="home-sub">纯视频制作工作台 · 兼容回声工坊 .rgpj（默认只读，不破坏原工程）</p>
+      </div>
+    </div>
     <div class="home-actions">
-      <button id="homeOpen"><svg><use href="#i-folder"/></svg>打开项目</button>
-      <button id="homeNew"><svg><use href="#i-plus"/></svg>新建空白项目</button>
-      <button id="homeSmart"><svg><use href="#i-sparkle"/></svg>新建智能项目</button>
+      <button id="homeOpen" class="home-card-primary"><svg><use href="#i-folder"/></svg><strong>打开工程</strong><small>回声 .rgpj / 本地 .emprojects</small></button>
+      <button id="homeSmart"><svg><use href="#i-sparkle"/></svg><strong>从对话稿新建</strong><small>自动识别角色与分集</small></button>
+      <button id="homeDemo"><svg><use href="#i-play"/></svg><strong>体验示范工程</strong><small>临时副本试玩，不动原稿</small></button>
+      <button id="homeNew"><svg><use href="#i-plus"/></svg><strong>新建空白工程</strong><small>从零开始制作视频</small></button>
     </div>
     <header><h2>最近项目</h2><button id="clearRecent" class="btn small ghost">清除历史</button></header>
     <div id="recentList" aria-live="polite">正在读取项目…</div>
@@ -880,7 +890,7 @@
 
 <!-- 演出台：效果库 / 预览 / 参数 / 本句时间轴（内容由 js/perf-stage.js 按内核给的目录画出来） -->
 <section id="composer" aria-label="演出模板制作台"></section>
-<div id="perfStudio" aria-label="演出台">
+<div id="perfStudio" aria-label="快捷单句演出">
   <aside id="perfLib"></aside>
   <section id="perfView"></section>
   <aside id="perfParams"></aside>
@@ -1053,6 +1063,7 @@
 <script src="js/features/composer/comp-tabs.js"></script>
 <script src="js/features/composer/rack-hall.js"></script>
 <script src="js/features/composer/ae-panels.js"></script>
+<script src="js/features/composer/system-template-studio.js"></script>
 <script src="js/containers.js"></script>
 <script src="js/atelier.js"></script>
 <script src="js/smart-project.js"></script>
@@ -1066,6 +1077,9 @@
 <script src="js/features/composer/timeline-props.js"></script>
 <script src="js/features/composer/ae-toolstrip.js"></script>
 <script src="js/features/composer/ae-graph-editor.js"></script>
+<script src="js/features/composer/ae-timeline-enhancements.js"></script>
+<script src="js/features/composer/ae-effects-panel.js"></script>
+<script src="js/features/composer/ae-menubar.js"></script>
 <script src="js/features/composer/media-bin.js"></script>
 <script src="js/features/composer/template-preview-modal.js"></script>
 <script src="js/features/composer/layer-groups.js"></script>

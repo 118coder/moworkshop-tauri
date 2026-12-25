@@ -23,7 +23,7 @@
     console: '调试控制台还没有日志。进入调试后，选一句台词即可看到变量与资源快照。',
   };
   const VIEWS = [
-    { id: 'card', name: '卡片' }, { id: 'text', name: '源码' }, { id: 'renpy', name: "Ren'Py" }, { id: 'json', name: 'JSON' },
+    { id: 'card', name: '卡片' }, { id: 'text', name: '源码' }, { id: 'json', name: 'JSON' },
   ];
   /** 菜单里默认用的角色名：取角色表里第一个非 KP 的 */
   function firstCast() {
@@ -357,6 +357,7 @@
         <button data-avg-act="insert" data-avg-write="1" title="Tab · 插入卡片">＋ 插入</button>
         <button id="avgPreviewPlay" data-avg-act="preview" aria-pressed="false" title="在右侧画面试播当前本段">${MW.Atelier.svg('play')}试播</button>
         <details id="swMore"><summary aria-label="更多视图与快捷键">${MW.Atelier.svg('more')}</summary><div>
+          <div class="avg-more-note">线性视频剧本（非游戏引擎）</div>
           ${VIEWS.slice(2).map(v=>`<button data-view="${v.id}" aria-pressed="${A.view===v.id}">${v.name} 预览</button>`).join('')}
           <button data-avg-act="layout" title="Alt+L 切换布局">${A.layout === 'advanced' ? '切到基础布局' : '切到高级布局'}</button>
           <button data-sw-dialog title="为这个工程设计对白样式">${MW.Atelier.svg('bubble')}对话框设计</button>
@@ -615,6 +616,7 @@
       insertLine: (n) => MW.insertLine(n, `[${firstCast()}]:新台词`, '插入台词'),
       insertBg: (n) => MW.insertLine(n, `<background>:${(S.summary?.mediaByType?.Background || [])[0] || 'black'}`, '插入背景'),
       fx: (n) => (MW.Perf && MW.Perf.openAt ? MW.Perf.openAt(n) : MW.Dialogs.openFxPalette(n)),
+      stageEdit: (n) => MW.Composer?.editTimeline?.(n),
       middle: [
         { label: block ? '解散演出段（保留内容）' : `第 ${start}–${end} 行包成演出段`, icon: 'layers', disabled: !block && overlap, action: toggleGroup },
       ],
@@ -854,9 +856,11 @@
     });
 
     inspectorEl.addEventListener('click', (e) => {
-      const pos = e.target.closest('[data-pos-dist]');
       const b = blockOf(A.selected[0]);
-      if (pos && b && !A.debug) { MW.CharStage.PosState.setBoth(b.line, pos.dataset.posDist, pos.dataset.posKey); return; }
+      const posReset = e.target.closest('[data-pos-reset]');
+      if (posReset && b && !A.debug) { MW.CharStage.PosState.clear(b.line).then(()=>{ if(S.mode==='avg') MW.AVG.enter(true); }); return; }
+      const pos = e.target.closest('[data-pos-dist]');
+      if (pos && b && !A.debug) { MW.CharStage.PosState.setBoth(b.line, pos.dataset.posDist, pos.dataset.posKey).then(()=>{ if(S.mode==='avg') MW.AVG.enter(true); }); return; }
       const act = e.target.closest('[data-avg-act]');
       if (!act) return;
       const k = act.dataset.avgAct;
@@ -873,6 +877,8 @@
       else if (k === 'paste-prop') pasteProps();
     });
     inspectorEl.addEventListener('change', (e) => {
+      const tune=e.target.closest('[data-pos-tune]');
+      if(tune){const b=blockOf(A.selected[0]);if(b&&!A.debug){try{tune.blur();}catch(_){}if(MW.CharStage.applyStationInput(b.line,tune.dataset.posTune,tune.value)&&S.mode==='avg')MW.AVG.enter(true);}return;}
       const fade=e.target.closest('[data-avg-fade]');
       if(fade){const b=blockOf(A.selected[0]);if(b&&!A.debug)MW.setLineFade(b.line,Number(fade.value));return;}
       const el = e.target.closest('[data-prop]'); if (!el) return;

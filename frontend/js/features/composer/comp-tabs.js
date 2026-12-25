@@ -86,10 +86,15 @@
 
     function html() {
       const home = `<button type="button" class="cm-comp-tab${activeId === HOME ? ' active' : ''}" data-cm="tabComp:${HOME}" title="${esc(HOME_LABEL)}" aria-selected="${activeId === HOME}">${icon('boxes')}<span>${esc(HOME_LABEL)}</span></button>`;
-      const rest = tabs.map((t) => `<span class="cm-comp-tab-wrap${activeId === t.id ? ' active' : ''}">
-        <button type="button" class="cm-comp-tab${activeId === t.id ? ' active' : ''}" data-cm="tabComp:${esc(t.id)}" title="${esc(t.name)}" aria-selected="${activeId === t.id}">${icon(t.type === '音效' ? 'audio-lines' : t.type === '场景' ? 'image' : t.type === '文字' ? 'text' : t.type === '效果' ? 'sparkle' : 'user')}<span>${esc(t.name)}</span></button>
+      const rest = tabs.map((t) => {
+        const isMain = t.id === 'main';
+        const label = isMain ? `${t.name} [合成]` : t.name;
+        const icoName = isMain ? 'film' : (t.type === '音效' ? 'audio-lines' : t.type === '场景' ? 'image' : t.type === '文字' ? 'text' : t.type === '效果' ? 'sparkle' : t.type === '组合' ? 'boxes' : 'user');
+        return `<span class="cm-comp-tab-wrap${activeId === t.id ? ' active' : ''}${isMain ? ' is-main' : ''}">
+        <button type="button" class="cm-comp-tab${activeId === t.id ? ' active' : ''}" data-cm="tabComp:${esc(t.id)}" title="${esc(label)}" aria-selected="${activeId === t.id}">${icon(icoName)}<span>${esc(label)}</span></button>
         <button type="button" class="cm-comp-close" data-cm="closeComp:${esc(t.id)}" title="关闭标签（不删除容器）" aria-label="关闭 ${esc(t.name)} 标签">${icon('close')}</button>
-      </span>`).join('');
+      </span>`;
+      }).join('');
       return `${home}${rest}`;
     }
 
