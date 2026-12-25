@@ -265,11 +265,11 @@
         <div class="movie-outnote" id="movieOutNote"></div>
         <div data-film data-video class="movie-line"><label><input type="checkbox" id="movieAudio" checked> 混入配音、音效与音乐</label><label><input type="checkbox" id="movieSrt" ${prefs.movieSrt?'checked':''}> 同时导出字幕 SRT</label></div>
         <div class="movie-line" id="movieRendererRow">
-          <label>渲染算法<select class="select" id="movieRenderer" aria-label="渲染算法"><option value="echo">回声工坊原生算法</option><option value="voukoder">Voukoder 渲染（专业编码）</option></select></label>
-          <label data-vk hidden>编码<select class="select" id="movieVkCodec"><option value="h264">H.264（GPU 优先 / x264）</option><option value="hevc">H.265 / HEVC（GPU 优先 / x265）</option></select></label>
-          <label data-vk hidden>质量预设<select class="select" id="movieVkPreset"></select></label>
+          <label>导出档位<select class="select" id="movieRenderer" aria-label="导出档位"><option value="echo">极速 H.264（推荐 · 自动 GPU）</option><option value="voukoder">高级编码（H.265 / 无损管道）</option></select></label>
+          <label data-vk hidden>编码<select class="select" id="movieVkCodec"><option value="h264">H.264（高速直封装）</option><option value="hevc">H.265 / HEVC（省体积）</option></select></label>
+          <label data-vk hidden>预设<select class="select" id="movieVkPreset"></select></label>
         </div>
-        <div class="movie-line" id="movieGpuRow"><label><input type="checkbox" id="movieHw" ${prefs.hwaccels?'checked':''}> GPU 高速渲染（硬件编码，黑白蒙版/Alpha 也优先 GPU）</label><label data-mp4only><input type="checkbox" id="movieAlphaExp" ${prefs.alphaexp?'checked':''}> 同时导出 Alpha 蒙版 (.alpha.mp4)</label></div>
+        <div class="movie-line" id="movieGpuRow"><label><input type="checkbox" id="movieHw" ${prefs.hwaccels?'checked':''}> GPU 高速渲染（自动匹配新老显卡硬件加速）</label><label data-mp4only><input type="checkbox" id="movieAlphaExp" ${prefs.alphaexp?'checked':''}> 同时导出 Alpha 蒙版 (.alpha.mp4)</label></div>
         <div class="movie-outnote" id="movieGpuStatus" hidden></div>
         <div data-transparent class="movie-layer-box" hidden>
           <b>蒙版 / 透明导出图层（MP4 黑白蒙版）</b>
@@ -348,20 +348,29 @@
       }
       if(gpuInfo.error){gpuStatus.textContent='无法预检硬件编码器，导出时将自动探测并回退软编码。';return;}
       const h264=gpuInfo.h264||'',hevc=gpuInfo.hevc||'';
-      const dual=gpuInfo.dualH264?'（原视频 + 黑白蒙版/Alpha 双路 GPU）':'（双路会话受限时蒙版自动回退 libx264）';
+      const dual=gpuInfo.dualH264?'双路蒙版 GPU':'单路 GPU（受限回退多线程 x264）';
+      const leg=gpuInfo.h264Legacy?'（兼容模式）':'';
+      const vkMode=rendererSel?.value==='voukoder';
+      const vkC=vkCodecSel?.value||'h264';
+      const vkP=vkPresetSel?.value||'general';
+      const pipeNote=vkMode&&vkC==='h264'&&vkP==='high'
+        ?'当前为无损 PNG 管道（慢）'
+        :vkMode&&vkC==='hevc'
+          ?'已用高质 JPEG q=0.96 喂 GPU，跳过慢速 PNG'
+          :'已启用 WebCodecs H.264 直封装（跳过慢速 PNG）';
       if(h264||hevc){
         const parts=[];
-        if(h264)parts.push(`H.264 → ${h264}`);
-        if(hevc)parts.push(`HEVC → ${hevc}`);
-        gpuStatus.textContent=`已就绪 GPU 编码：${parts.join(' · ')} ${dual}`;
+        if(h264)parts.push(`H.264→${h264}${leg}`);
+        if(hevc)parts.push(`HEVC→${hevc}`);
+        gpuStatus.textContent=`✓ 已就绪：${parts.join(' · ')}（${dual}）· ${pipeNote}${!hevc?' · HEVC 将回退 CPU libx265（较慢）':''}`;
       }else{
         const note=gpuInfo.h264Note||gpuInfo.hevcNote||'未检测到可用硬件编码器';
-        gpuStatus.textContent=`未检测到可用 GPU 编码器（导出时将自动回退软编码）：${note}`;
+        gpuStatus.textContent=`未检测到专用 GPU 编码器，将使用多线程 CPU / WebCodecs 高速编码（HEVC 软编较慢）：${note}`;
       }
     }
     const VK_PRESETS={
-      h264:[['general','通用（slow）'],['fast','快速（faster）'],['high','高压缩（veryslow）']],
-      hevc:[['general8','通用 8bit（推荐）'],['general10','通用 10bit（体积更小）'],['anime10','动漫 / 低帧率 10bit'],['high8','电影级高压缩 8bit（极慢）'],['high10','电影级高压缩 10bit（极慢）'],['fast','快速']],
+      h264:[['general','通用 · 高速（推荐）'],['fast','快速 · 高速'],['high','高压缩 · 无损 PNG（慢）']],
+      hevc:[['general8','通用 8bit（推荐 · GPU）'],['general10','通用 10bit（体积更小）'],['anime10','动漫 10bit'],['high8','电影级高压缩 8bit（慢）'],['high10','电影级高压缩 10bit（慢）'],['fast','快速']],
     };
     function syncVkPresets(force){
       const codec=vkCodecSel?.value||'h264';
@@ -372,6 +381,7 @@
       if(list.some(([v])=>v===prev))vkPresetSel.value=prev;
     }
     if(vkCodecSel)vkCodecSel.addEventListener('change',()=>{syncVkPresets(true);update();});
+    if(vkPresetSel)vkPresetSel.addEventListener('change',update);
     if(rendererSel)rendererSel.addEventListener('change',update);
     const outDirInput=$('#movieOutDir');
     const projectDir=()=>{

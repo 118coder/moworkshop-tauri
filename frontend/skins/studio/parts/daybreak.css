@@ -28,8 +28,7 @@ body{font-family:"Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;letter-
 #composer .cm-mode button.on{color:var(--accent-ink);background:var(--bg-surface);box-shadow:var(--shadow-1);border:1px solid var(--line-2)}
 #composer #cmTitle{border-color:transparent;background:var(--bg-surface);font-size:13px;height:31px}
 #composer .cm-duration input{background:var(--bg-surface)}
-#composer{--cm-label:220px;background:var(--bg-app);gap:7px;padding:0 8px 8px;grid-template-rows:44px minmax(0,1fr) var(--cm-height,clamp(208px,32vh,398px));grid-template-columns:clamp(225px,17vw,306px) minmax(0,1fr) clamp(278px,21vw,374px)}
-body[data-cm-page=rack] #composer{grid-template-rows:44px minmax(0,1fr)}
+#composer{background:var(--bg-app);gap:7px;padding:0 8px 8px}
 #composer #cmHead{background:transparent;padding:5px 4px 0;border:none}
 #composer>:is(.cm-bottom,#cmLibrary,#cmControls,.cm-preview),#composer #cmRack>*,#avgStudio>:is(#avgTree,#avgBlocks,#avgPreview,#avgInspector){border:0;box-shadow:var(--shadow-1);border-radius:12px}
 #composer .cm-preview{background:var(--sw-desk)}#cmStage{box-shadow:0 4px 23px #050b2530}
@@ -51,7 +50,7 @@ body[data-cm-page=rack] #composer{grid-template-rows:44px minmax(0,1fr)}
 #composer :is(input,select):not(:focus){border-color:transparent}#composer .cm-keybar button:nth-child(2){background:var(--accent-soft);color:var(--accent-ink)}
 #composer .cm-tools{padding:6px 14px;gap:4px}#composer .cm-clip{border:1px solid color-mix(in srgb,var(--tint) 37%,transparent);border-radius:5px;background:color-mix(in srgb,var(--tint) 20%,var(--bg-surface))}
 #composer .cm-clip[data-type=效果]{--tint:var(--kind-title)}#composer .cm-clip[data-type=常驻立绘]{--tint:var(--kind-music)}
-#composer .cm-row{height:34px;border-bottom:1px solid var(--line-1)}#composer .cm-ruler{height:27px}
+#composer .cm-row{height:34px;border-bottom:1px solid var(--line-1)}
 #composer button.cm-dot{width:9px;height:9px;border-radius:2px;border:1px solid var(--accent-ink)}#composer .selected button.cm-dot{background:var(--accent-ink);border-color:var(--bg-surface)}#composer .selected button.cm-dot.at{background:var(--sw-sun);border-color:var(--sw-night)}
 #composer #cmRack{background:transparent;gap:7px}#composer #cmRack>:is(.cr-side,#crDetails){background:var(--bg-surface);padding:19px}
 #cmRack .cr-side .cr-totals{background:var(--accent-soft);color:var(--accent-ink);border-radius:10px;border:0;padding:16px}
@@ -79,7 +78,7 @@ body[data-mode=avg]:not([data-avg-view=perf]) #avgInspector{height:calc(100% - v
 #avgStudio #avgBlocks .avg-blk .ft{color:var(--fg-3)}
 #avgStudio .avg-viewseg button.active,#avgStudio .avg-viewseg button.on{background:var(--accent-soft);color:var(--accent-ink)}
 /* 剪辑页：媒体、播放器、参数为独立白面；时间尺和轨道连成完整下半区。 */
-body[data-mode=pro]:not([data-focus]) #workspace{background:var(--bg-app);gap:6px;padding:7px;grid-template-columns:clamp(238px,20vw,345px) minmax(0,1fr) clamp(275px,21vw,370px);grid-template-rows:37px minmax(0,1fr) 39px clamp(202px,31vh,396px)}
+body[data-mode=pro]:not([data-focus]) #workspace{background:var(--bg-app);gap:6px;padding:7px;grid-template-columns:clamp(210px,19vw,345px) minmax(0,1fr) clamp(232px,20vw,370px);grid-template-rows:37px minmax(0,1fr) 39px clamp(202px,31vh,396px)}
 body[data-mode=pro] #workspace>:is(#library,#inspector),body[data-mode=pro] :is(#scriptDock,#timelineWrap){border:0;border-radius:10px;box-shadow:var(--shadow-1);overflow:hidden}
 body[data-mode=pro] #stageArea{background:var(--sw-desk);border-radius:11px}body[data-mode=pro] .stage-topbar{background:var(--sw-desk);color:#f1f4ff}body[data-mode=pro] .stage-topbar :is(button,span){color:#f0f3ff}
 body[data-mode=pro] #proQuick{border-radius:9px;padding-inline:11px;border:0}#proQuick .pro-quick-items button{font-size:12px;border-radius:7px}
@@ -101,7 +100,7 @@ body[data-mode=normal] #echoNormal{--echo-paper:var(--sw-frost);--echo-text:#1b2
 @media(max-width:1450px){#modeSwitch{margin:0;gap:0}#modeSwitch button{padding-inline:12px}#app .topbar{gap:8px;padding-inline:12px}#mcpBtn{display:none}.top-actions{gap:2px}#composer .cm-mode button{padding-inline:8px}#composer .cm-tools small{display:none}#proQuick .pro-quick-items [data-pf-quick]:nth-of-type(n+5){display:none}}
 @media(max-width:1250px){#modeSwitch button{padding-inline:10px}#aiBtn,#projectChip .dot{display:none}#app .topbar{padding-inline:10px;gap:7px}#projectChip{padding:0;border:0}#composer #cmHead{gap:6px}#composer .cm-mode button{padding-inline:7px}#composer #cmTitle{min-width:95px;width:12vw}#composer .cm-state{display:none}#composer .cm-duration{margin:0}#composer #cmDuration{width:61px}#proQuick .pro-quick-items [data-pf-quick]{display:none}}
 @media(max-width:1100px){#modeSwitch button svg,#composer .cm-mode svg,#historyBtn,#stHint{display:none}#modeSwitch button{font-size:13px;padding-inline:9px}#app .topbar{gap:5px;padding-inline:6px}#composer .cm-tools{gap:1px;padding-inline:6px}#composer .cm-mode button{padding-inline:5px}#app .topbar{overflow-x:auto}#exportBtn{padding-inline:9px}body[data-mode=avg]:not([data-avg-view=perf]) #avgStudio:not(.perf-full){grid-template-columns:158px minmax(290px,1fr) minmax(320px,37vw);--sw-view:clamp(196px,calc(20.5vw + 50px),51%)}}
-@media(max-height:745px){:root{--top-h:48px;--status-h:24px}#composer{--cm-height:190px}#composer .cm-row{height:29px}}
+@media(max-height:745px){:root{--top-h:48px;--status-h:24px}#composer .cm-row{height:29px}}
 @media(prefers-reduced-motion:reduce){button:enabled{transition:none}}
 }
 @layer skin {
@@ -115,16 +114,10 @@ body[data-mode=pro] #stageArea .stage-topbar{border:none;padding-inline:8px;box-
 body[data-mode=pro] .stage-topbar :is(button,#fitChip){background:#34405d;color:#f4f6ff;border:0;box-shadow:none}
 body[data-mode=pro] .stage-topbar button:hover{background:#455782}
 body[data-mode=pro] #library{container:mediaShelf / inline-size}
-body[data-mode=pro] #libTabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding:5px 6px;overflow:hidden}
-body[data-mode=pro] #libTabs .lib-tab{gap:3px;justify-content:center;padding:0;min-width:0;height:30px;white-space:nowrap;font-size:12px}
-@container mediaShelf (max-width:255px){#libTabs button svg{display:none}}
 body[data-mode=pro] #scriptDock{container:scriptSheet / inline-size}
 #scriptDock :is(.srow-top,.cmd-line) :is(.speaker,.sub,.meta,.tag,.cmd-name){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #scriptDock :is(.srow-top,.cmd-line) .cmd-name{flex:none}#scriptDock .srow-top .speaker{flex:1;min-width:0}
 @container scriptSheet (max-width:440px){
- #scriptDock .srow:not(.chapter){grid-template-columns:26px 2px 26px minmax(0,1fr);column-gap:6px;padding-right:8px}
- #scriptDock .srow.chapter{grid-template-columns:26px minmax(0,1fr)}#scriptDock .chapter-line{padding-left:6px;gap:4px}
- #scriptDock .srow-avatar .av{width:26px;height:30px}#scriptDock .srow-avatar .av img{width:100%;height:100%}
  #scriptDock .srow-actions{position:absolute;right:3px;top:3px;border-radius:7px;opacity:0;background:var(--bg-surface);pointer-events:none;box-shadow:var(--shadow-1)}
  #scriptDock .srow:is(:hover,:focus-within) .srow-actions{opacity:1;pointer-events:auto}
  #scriptDock .srow-top .meta{font-size:10px;gap:3px}#scriptDock :is(.srow-top,.cmd-line){gap:5px}
