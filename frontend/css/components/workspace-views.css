@@ -9,9 +9,10 @@ body[data-home] #app {grid-template-columns:1fr;grid-template-rows:36px 1fr}
 body[data-home] #app .topbar {grid-column:1;grid-row:1}
 #projectHome section {width:min(100%,680px);padding:clamp(18px,3vw,38px)}
 #projectHome :is(h1,h2,p){margin:0}
-.home-actions {display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0 24px}
-.home-actions button {display:grid;place-items:center;align-content:center;gap:14px;min-height:clamp(98px,18vh,148px)}
-.home-actions svg {width:42px;height:42px}
+.home-head {display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.home-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:20px 0 22px}
+.home-actions button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:clamp(92px,14vh,124px);padding:14px 12px}
+.home-actions svg {width:28px;height:28px;flex:none}
 #projectHome header,#recentList button {display:flex;align-items:center;justify-content:space-between;gap:16px}
 #recentList {overflow:auto;margin-top:8px;max-height:35vh;min-height:88px}
 #recentList button {padding:10px 12px;width:100%}
@@ -71,10 +72,15 @@ body[data-mode=pro][data-focus=stage] {
 @layer components {
 #projectHome {background-color:var(--bg-sunken);background-image:radial-gradient(var(--line-1) 1px,transparent 1px);background-size:18px 18px;color:var(--fg-1)}
 #projectHome section {background:var(--bg-surface);border:1px solid var(--line-1);border-radius:14px;box-shadow:var(--shadow-2)}
-#projectHome h1 {font-size:27px;font-weight:700;letter-spacing:.05em}
+#projectHome h1 {font-size:27px;font-weight:700;letter-spacing:.05em;display:flex;align-items:baseline;gap:10px}
+.home-ver {font-size:12px;font-weight:600;letter-spacing:0;color:var(--accent-ink);background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:var(--r-pill);padding:1px 8px}
+.home-sub {color:var(--fg-2);font-size:12px;margin-top:4px}
 #projectHome h2 {font-size:15px;font-weight:600}
 .home-actions button,.video-files button {border:1px solid var(--line-1);border-radius:8px;background:var(--bg-sunken);color:var(--fg-1);cursor:pointer}
 .home-actions button {font-weight:600;font-size:15px}
+.home-actions button small {font-size:12px;font-weight:400;color:var(--fg-2)}
+.home-actions button.home-card-primary {background:var(--accent-soft);border-color:var(--accent-line)}
+.home-actions button.home-card-primary strong {color:var(--accent-ink)}
 .home-actions svg,.video-files b {color:var(--accent-ink)}
 #recentList button {color:var(--fg-1);border-top:1px solid var(--line-1);cursor:pointer}
 #recentList :is(p,span),.video-library p {color:var(--fg-2);font-size:12px}

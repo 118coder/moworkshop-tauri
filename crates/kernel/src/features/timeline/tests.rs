@@ -536,16 +536,22 @@
     #[test]
     fn stage_position_moves_sprite() {
         let mut p = project_of("[柳在宽]:近·中右站这里\n# mw-pos:1 dist=near pos=cright");
-        // 给角色绑定立绘媒体，站位改写才有对象
+        // 给角色绑定立绘媒体（媒体库配置坐标/高度/缩放作为站位基准）
         p.characters.rows[0]
             .fields
             .insert("Animation".into(), "liu".into());
         p.media.push(crate::model::MediaObject {
             name: "liu".into(),
             media_type: "Animation".into(),
-            args: [("filepath".to_string(), serde_json::json!("char:liu"))]
-                .into_iter()
-                .collect(),
+            args: [
+                ("filepath".to_string(), serde_json::json!("char:liu")),
+                ("pos".to_string(), serde_json::json!([438, 1080])),
+                ("height".to_string(), serde_json::json!(1010)),
+                ("scale".to_string(), serde_json::json!(1.0)),
+                ("anchor".to_string(), serde_json::json!("bottom")),
+            ]
+            .into_iter()
+            .collect(),
         });
         let mut d = Diagnostics::default();
         let tl = compile(&p, &mut d);
@@ -557,14 +563,57 @@
             .find(|s| s.name == "柳在宽")
             .unwrap();
         assert!(
-            (sp.x - 1240.0).abs() < 1.0,
-            "中右应落在 x≈1240，实际 {}",
+            (sp.x - 534.0).abs() < 1.0,
+            "中右应在媒体基准 438 上偏移 +96（≈534），实际 {}",
             sp.x
         );
         assert_eq!(sp.fit, "height");
         assert!(sp.y - sp.scale * 1000.0 >= 23.9, "放大的立绘不能裁掉脸");
         assert_eq!(sp.portrait, "liu");
-        assert!(sp.scale > 1.0, "近景应放大立绘，实际 {}", sp.scale);
+        assert!((sp.scale - 1.01 * 1.18).abs() < 0.001, "近景按媒体缩放 ×1.18，实际 {}", sp.scale);
+    }
+
+    #[test]
+    fn stage_mark_is_relative_to_media_and_supports_explicit_tuning() {
+        let mut p = project_of(
+            "[柳在宽]:基准\n# mw-pos:1 dist=mid pos=center\n[柳在宽]:远左\n# mw-pos:3 dist=far pos=left\n[柳在宽]:微调\n# mw-pos:5 dist=mid pos=center dx=40 dy=-20 scale=0.9",
+        );
+        p.characters.rows[0]
+            .fields
+            .insert("Animation".into(), "liu".into());
+        p.media.push(crate::model::MediaObject {
+            name: "liu".into(),
+            media_type: "Animation".into(),
+            args: [
+                ("filepath".to_string(), serde_json::json!("char:liu")),
+                ("pos".to_string(), serde_json::json!([438, 1080])),
+                ("height".to_string(), serde_json::json!(1010)),
+                ("scale".to_string(), serde_json::json!(1.0)),
+                ("anchor".to_string(), serde_json::json!("bottom")),
+            ]
+            .into_iter()
+            .collect(),
+        });
+        let tl = compile(&p, &mut Diagnostics::default());
+        let actor = |line| {
+            &tl.segments
+                .iter()
+                .find(|s| s.line == line)
+                .unwrap()
+                .scene
+                .sprites[0]
+        };
+        // 中·中 = 媒体库配置原样（不改坐标与缩放）
+        assert!((actor(1).x - 438.0).abs() < 0.5, "基准 x 应保持 438，实际 {}", actor(1).x);
+        assert!((actor(1).scale - 1.01).abs() < 0.001, "基准缩放应保持 1.01，实际 {}", actor(1).scale);
+        // 远·左：x=-192，缩放 ×0.86，y 上移 40
+        assert!((actor(3).x - 246.0).abs() < 0.5, "远左 x 应为 438-192=246，实际 {}", actor(3).x);
+        assert!((actor(3).scale - 1.01 * 0.86).abs() < 0.001, "远层缩放应 ×0.86，实际 {}", actor(3).scale);
+        assert!((actor(3).y - 1040.0).abs() < 0.5, "远层应上移 40，实际 {}", actor(3).y);
+        // 显式 dx/dy/scale 覆盖档位推算，并原样写回位置
+        assert!((actor(5).x - 478.0).abs() < 0.5, "显式 dx=40 应为 478，实际 {}", actor(5).x);
+        assert!((actor(5).y - 1060.0).abs() < 0.5, "显式 dy=-20 应为 1060，实际 {}", actor(5).y);
+        assert!((actor(5).scale - 0.909).abs() < 0.001, "显式 scale=0.9 应为 1.01×0.9，实际 {}", actor(5).scale);
     }
 
     #[test]
@@ -594,8 +643,34 @@
         };
         assert_eq!(actor(1).y, 1080.0);
         assert_eq!(actor(1).portrait, "portrait.png");
-        assert!((actor(2).scale - 1.01 * 1.38).abs() < 0.001);
+        assert!((actor(2).scale - 1.01 * 1.18).abs() < 0.001);
         assert!((actor(2).y - 1000.0 * actor(2).scale - 24.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn stage_mark_keeps_echo_natural_media_baseline() {
+        // 回声 .rgpj 常见 Animation：没有 height，pos 是左上角、scale 0.75（natural 模式）。
+        let mut p = project_of("[柳在宽]:原图模式\n# mw-pos:1 dist=near pos=cright");
+        p.characters.rows[0]
+            .fields
+            .insert("Animation".into(), "liu".into());
+        p.media.push(crate::model::MediaObject {
+            name: "liu".into(),
+            media_type: "Animation".into(),
+            args: [
+                ("filepath".to_string(), serde_json::json!("char:liu")),
+                ("pos".to_string(), serde_json::json!([502, 187])),
+                ("scale".to_string(), serde_json::json!(0.75)),
+            ]
+            .into_iter()
+            .collect(),
+        });
+        let tl = compile(&p, &mut Diagnostics::default());
+        let sp = &tl.segments.iter().find(|s| s.line == 1).unwrap().scene.sprites[0];
+        assert_eq!(sp.fit, "natural", "原图模式不能被站位强行改成 height");
+        assert!((sp.x - 598.0).abs() < 0.5, "左上角 x 在媒体基准 502 上 +96，实际 {}", sp.x);
+        assert!((sp.y - 187.0).abs() < 0.5, "原图模式不改 y，实际 {}", sp.y);
+        assert!((sp.scale - 0.75 * 1.18).abs() < 0.001, "按媒体 scale 0.75 × 1.18，实际 {}", sp.scale);
     }
 
     #[test]

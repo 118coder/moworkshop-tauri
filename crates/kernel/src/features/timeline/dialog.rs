@@ -51,20 +51,10 @@ impl<'a> Sweep<'a> {
         let (am_method_spec, bb_method_spec) =
             dialog_method_specs(project, i, inline_method, &self.settings);
 
-        // 语义站位（# mw-pos:行 dist= pos=）：把「远/中/近 × 左/中左/中/中右/右」映射到设计基准坐标。
+        // 语义站位（# mw-pos:行）：以媒体库中该角色立绘配置的坐标/缩放为基准，
+        // 按远近层级、左右偏移与可选的 dx/dy/scale 微调统一换算；没有标记就保持媒体库配置。
         // 先取出来再进循环，避免同时借用 self.plan 与 self.scene。
-        let stage_pos = self
-            .plan
-            .positions
-            .get(&(line as u32))
-            .map(|(d, p)| {
-                if d.is_empty() && p.is_empty() {
-                    None
-                } else {
-                    Some(stage_position(d, p))
-                }
-            })
-            .unwrap_or(None);
+        let stage_mark = self.plan.positions.get(&(line as u32)).cloned();
 
         for (idx, cr) in characters.iter().enumerate() {
             let subtype = cr.subtype.clone().unwrap_or_else(|| "default".into());
@@ -110,6 +100,7 @@ impl<'a> Sweep<'a> {
             let animation = binding.unwrap_or("NA");
             if animation != "NA" {
                 let (mut geom, key) = layout::sprite_geom(project, animation, idx);
+                let base_geom = geom.clone();
                 let user_moved = if let Some((mx, my)) = self.moved.get(animation) {
                     geom.x = *mx;
                     geom.y = *my;
@@ -117,20 +108,13 @@ impl<'a> Sweep<'a> {
                 } else {
                     false
                 };
-                // 站位格以脚底中心为落点。原图模式的坐标本来是左上角，不能直接套用脚底坐标。
-                if let Some((sx, sy, sscale)) = stage_pos.filter(|_| primary) {
-                    if geom.mode == "natural" {
-                        geom.mode = "height".into();
-                        geom.height = 1000.0;
-                        geom.scale = 1.0;
-                    }
-                    geom.anchor = "bottom".into();
-                    geom.scale *= sscale;
-                    geom.x = sx;
-                    // 放大时让画框裁掉腿而非头，保留 24 像素头顶余量。
-                    geom.y = sy.max(geom.height * geom.scale + 24.0);
+                // 站位以媒体库配置为基准，不沿用上一句的运行中拖动坐标。
+                if let Some(mark) = stage_mark.as_ref().filter(|_| primary) {
+                    let mut placed = base_geom;
+                    apply_station_mark(&mut placed, mark);
+                    geom = placed;
                 }
-                if idx == 0 && (user_moved || stage_pos.is_some()) {
+                if idx == 0 && (user_moved || stage_mark.is_some()) {
                     built_explicit_pos = true;
                 }
                 if self.media_index.contains_key(animation) {

@@ -28,6 +28,24 @@
     const $=s=>root.querySelector(s),{esc,clamp}=MW,E=MW.SceneEngine;
     const Scrub=MW.Features?.Composer?.ScrubNumber, RackHall=MW.Features?.Composer?.RackHall;
     const SP=()=>MW.SystemPanels, UI=()=>MW.UIState;
+    const solidColor=l=>l?.type==='场景'&&/^#[0-9a-f]{6}$/i.test(String(l.src||''));
+    let sysStudio=null;
+    function studio(){
+      if(sysStudio)return sysStudio;
+      const make=MW.Features?.Composer?.createSystemStudio;
+      if(!make)return null;
+      sysStudio=make({
+        esc,icon,clamp,SP:()=>MW.SystemPanels,E:MW.SceneEngine,Scrub:MW.Features?.Composer?.ScrubNumber,
+        beginEdit(){change(()=>{});},
+        change(fn){change(fn);countsUI();},
+        markDirty(){markDirtyUI();},
+        write:async(l)=>{await write(l);countsUI();cards();},
+        onClose(){countsUI();cards();},
+        toast:(m,k,t)=>MW.toast(m,k,t),
+      });
+      return sysStudio;
+    }
+    function openStudio(l){if(!l)return;const s=studio();if(s)s.open(l);}
     const defaultWidths=()=>({side:236,detail:360});
     const prefs=loadPrefs();
     let group=prefs.group||'全部', q=prefs.q||'', state=prefs.state||'全部', extra=prefs.extra||'全部', sort=prefs.sort||'default';
@@ -59,12 +77,13 @@
     const byId=id=>all().find(l=>String(l.id)===String(id));
     function label(l){
       if(isSys(l))return SP()?.describe(l.panel,l.p)||l.name;
+      if(solidColor(l))return `纯色 ${l.src}`;
       if(l.type==='文字')return l.src||'';
       return sources(l.type).find(x=>x[0]===l.src)?.[1]||String(l.src||'').split(/[\\/]/).pop()||'未选择';
     }
     function refCount(l){if(!l||isSys(l))return 0;return slots().filter(x=>x!==l&&x.type===l.type&&x.src===l.src).length;}
     function isMissing(l){
-      if(!l||isSys(l)||l.type==='文字'||l.type==='音效')return false;
+      if(!l||isSys(l)||solidColor(l)||l.type==='文字'||l.type==='音效')return false;
       if(missing.has(l.id))return true;
       const src=String(l.src||'');if(!src)return false;
       return !sources(l.type).some(x=>x[0]===src);
@@ -135,6 +154,7 @@
       if(l.type==='文字')return `<strong>${esc(String(l.src||'').slice(0,40)||'空文字')}</strong>`;
       if(l.type==='音效')return `${icon('audio-lines')}<small>${esc(label(l))}</small>`;
       if(l.type==='视频')return `${icon('film')}<small>${((l.b-l.a)/doc().fps).toFixed(2)} 秒</small>`;
+      if(solidColor(l))return `<i class="cr-solid-swatch" style="background:${esc(l.src)}"></i>`;
       if(l.type==='场景'&&(/^(bg:|black$|white$|void$)/.test(String(src||''))))return `<canvas data-backdrop="${esc(src)}" width="384" height="216"></canvas>`;
       const safe=src&&!/^(?:https?:|data:|blob:|\/\/)/i.test(src);
       if(!safe)return icon(ico[l.type]);
@@ -294,7 +314,12 @@
       const activeRole=activeNode?(activeNode.classList.contains('cr-card-main')?'rackPick':activeNode.dataset?.cm?activeNode.dataset.cm.split(':')[0]:''):'';
       const ids=new Set(list.map(l=>String(l.id)));
       for(const [id,el] of [...cardEls])if(!ids.has(id)){el.remove();cardEls.delete(id);}
-      if(!list.length){
+      // 系统内置演出模板 / 系统交互模板只在左侧「系统容器」分类展示；全部容器首页不再混入模板区块。
+      const showTpl=!q.trim()&&group===SYS&&state==='全部'&&extra==='全部';
+      const builtinHTML=showTpl?templatesHTML():'';
+      const hasTemplates=showTpl&&(!!builtinHTML||!!(SP()&&RackHall&&SP().list().length));
+      const forceTemplates=group===SYS&&hasTemplates;
+      if(!list.length&&!forceTemplates){
         forgetThumbIo();box.dataset.mode='empty';
         if(!box.querySelector('.ui-empty'))box.innerHTML=emptyBlock();
         else if(box.dataset.emptyKey!==`${all().length}|${group}|${state}|${extra}|${q}`){box.innerHTML=emptyBlock();}
@@ -302,28 +327,33 @@
         cardEls.clear();
       }else{
         delete box.dataset.emptyKey;
-        if(box.dataset.mode==='empty'||box.querySelector('.ui-empty,.cr-empty')||!box.querySelector('.cr-cards')){tplRenderKey='';box.innerHTML=`<section class="cr-sec cr-sec-entity" data-sec="entity"><header class="cr-sec-head"><b>实体容器</b><small data-sec-note="entity"></small></header><div class="cr-cards" data-cards="entity" role="list"></div></section><section class="cr-sec cr-sec-sys" data-sec="sys"><header class="cr-sec-head"><b>系统容器</b><small data-sec-note="sys"></small></header><div class="cr-cards" data-cards="sys" role="list"></div></section><section class="cr-sec cr-sec-builtin" data-sec="builtin">${templatesHTML()}</section><section class="cr-sec cr-sec-tpl" data-sec="tpl"><header class="cr-sec-head"><b>系统交互模板</b><small>悬停预览 · 点击添加或定位系统容器</small></header><div class="cr-tpl-grid" data-cards="tpl"></div></section>`;}
+        if(box.dataset.mode==='empty'||box.querySelector('.ui-empty,.cr-empty')||!box.querySelector('.cr-cards')){tplRenderKey='';box.innerHTML=`<section class="cr-sec cr-sec-entity" data-sec="entity"><header class="cr-sec-head"><b>实体容器</b><small data-sec-note="entity"></small></header><div class="cr-cards" data-cards="entity" role="list"></div></section><section class="cr-sec cr-sec-sys" data-sec="sys"><header class="cr-sec-head"><b>系统容器</b><small data-sec-note="sys"></small></header><div class="cr-cards" data-cards="sys" role="list"></div><div class="cr-builtin" data-sec="builtin"></div></section><section class="cr-sec cr-sec-tpl" data-sec="tpl"><header class="cr-sec-head"><b>系统交互模板</b><small>悬停预览 · 点击添加或定位系统容器</small></header><div class="cr-tpl-grid" data-cards="tpl"></div></section>`;}
         box.dataset.mode='grid';
         const entBox=box.querySelector('[data-cards="entity"]'),sysBox=box.querySelector('[data-cards="sys"]');
         const entList=list.filter(l=>!isSys(l)),sysList=list.filter(isSys);
         const secEnt=box.querySelector('[data-sec="entity"]'),secSys=box.querySelector('[data-sec="sys"]'),secBuiltin=box.querySelector('[data-sec="builtin"]'),secTpl=box.querySelector('[data-sec="tpl"]');
         if(secEnt){secEnt.hidden=!entList.length;const note=secEnt.querySelector('[data-sec-note]');if(note)note.textContent=`${entList.length} 个 · 勾选上场，双击进入独立时间轴`;}
-        if(secSys){secSys.hidden=!sysList.length;const note=secSys.querySelector('[data-sec-note]');if(note)note.textContent=`${sysList.length} 个 · 不占时间轴，写入剧本指令`;}
+        if(secSys){
+          const showSys=!!sysList.length||!!builtinHTML;
+          secSys.hidden=!showSys;
+          const note=secSys.querySelector('[data-sec-note]');
+          if(note)note.textContent=sysList.length?`${sysList.length} 个 · 不占时间轴，写入剧本指令`:'0 个 · 系统自带演出模板在下方，不占时间轴';
+        }
         const place=(l,parent)=>{const key=String(l.id);let el=cardEls.get(key);if(!el){el=document.createElement('article');el.dataset.container=key;el.setAttribute('role','listitem');el.innerHTML=cardInnerHTML(l);cardEls.set(key,el);const art=el.querySelector('.cr-art');observeArt(art);}el.querySelector('.sw-variants')?.remove();syncCard(el,l);if(parent)parent.appendChild(el);};
         for(const l of entList)place(l,entBox);
         for(const l of sysList)place(l,sysBox);
-        const showTpl=!q.trim()&&group==='全部'&&state==='全部'&&extra==='全部';
         if(secBuiltin){
-          const html=showTpl?templatesHTML():'';
-          secBuiltin.hidden=!html;
-          if(html&&!secBuiltin.querySelector('.cr-template-card'))secBuiltin.innerHTML=html;
+          secBuiltin.hidden=!builtinHTML;
+          if(builtinHTML){if(!secBuiltin.querySelector('.cr-template-card'))secBuiltin.innerHTML=builtinHTML;}
+          else if(secBuiltin.innerHTML)secBuiltin.innerHTML='';
         }
         if(secTpl){
           secTpl.hidden=!showTpl;
-          if(showTpl&&SP()&&RackHall){
+          const tplBox=secTpl.querySelector('[data-cards="tpl"]');
+          if(!showTpl){tplRenderKey='';if(tplBox&&tplBox.innerHTML)tplBox.innerHTML='';}
+          else if(SP()&&RackHall){
             const panels=SP().list(),activeIds=new Set(systems.map(s=>s.panel?.id).filter(Boolean));
             const key=panels.map(p=>p.id).join('|')+'#'+[...activeIds].sort().join(',');
-            const tplBox=secTpl.querySelector('[data-cards="tpl"]');
             if(tplBox&&tplRenderKey!==key){tplRenderKey=key;tplBox.innerHTML=panels.map(p=>RackHall.templateCardHTML(p,{esc,active:activeIds.has(p.id)})).join('');}
           }
         }
@@ -430,6 +460,7 @@
       const spec=l.panel.preview,seats=spec?(spec.host?2:spec.seats):0;
       return `<div class="cr-prophead"><b>系统容器属性</b><span class="grow"></span>${btn('rackCopy','','copy','','复制这个容器')}${btn('rackDelete','','trash','','移除容器')}</div>
         ${sysMeta(l)}
+        <div class="cr-detail-actions">${btn('sysStudio:'+l.id,'独立编辑与实时预览','external','primary','在独立界面调整参数，并实时查看预览效果')}</div>
         ${spec?`<div class="cr-sys-preview"><canvas width="640" height="360" data-sys-canvas aria-label="互动座位示意预览"></canvas>
           <div class="cr-sys-speaker" role="group" aria-label="预览里让谁说话">${Array.from({length:seats},(_,i)=>`<button type="button" data-cm="sysSpeaker:${l.id}:${i}" aria-pressed="${i===previewSpeaker}" title="看${spec.host?(i===0?'主角':'来客'):'座位 '+(i+1)}说话时的样子">${i+1}</button>`).join('')}</div></div>`:''}
         <section class="cr-sys-section cr-sys-basic">
@@ -618,7 +649,7 @@
     }
     function renderDetails(l){
       const det=$('#crDetails');if(!det)return;
-      const seq=++detailsSeq;
+      const seq=++detailsSeq,detTop=det.scrollTop||0;
       live?.stop();live=null;pdrag=null;
       det.innerHTML=details(l);
       det.dataset.id=l?String(l.id):'';
@@ -633,6 +664,7 @@
         if(img)img.addEventListener('error',()=>{addMissing(l.id);syncCard($(`[data-container="${l.id}"]`),l);const alert=det.querySelector('.cr-missing-alert');if(alert)alert.hidden=false;});
       }
       if(seq!==detailsSeq)return;
+      if(Math.abs(det.scrollTop-detTop)>0.5)det.scrollTop=detTop;
     }
     /* ---------- 主区域统计/批量条 ---------- */
     function countsUI(){
@@ -694,12 +726,36 @@
       const sideBtn=panel.querySelector('[data-cm="rackSideToggle"]');if(sideBtn)sideBtn.title=sideCollapsed?'展开分类栏':'收起分类栏';
       const footer=panel.querySelector('.cr-footer span');if(footer)footer.innerHTML=`${icon('check')}勾选=加入演出；取消勾选只候场，保留关键帧`;
     }
+    const TPL_FRIENDLY_DOCS={
+      '角色聚光登场':'左侧角色聚光入场并停驻画面',
+      '切片特写':'斜切画幅特写推镜展示角色',
+      '立绘/CG 滑入':'立绘与 CG 缩放平滑滑入',
+      '角色退场':'角色渐隐平稳退出画面',
+      '角色左右摆头':'角色轻幅左右旋转摆动',
+      '立绘右跌':'角色向右倒下坠落动作',
+      '立绘入场→横移→退场':'右侧入场横移后平滑退场',
+      '立绘受击+惊叹符号':'受击冲击抖动并弹出情绪符号',
+      '背景推进 · 镜头平移':'平滑拉近并缓慢平移镜头',
+      '背景推进·镜头平移':'平滑拉近并缓慢平移镜头',
+      '背景震动（关键帧）':'关键帧驱动的背景短促震动',
+      '三行屏幕文字':'三行标题字幕错落淡入展示',
+    };
+    function cleanTplDoc(t){
+      const name=String(t?.name||'').trim();
+      if(TPL_FRIENDLY_DOCS[name])return TPL_FRIENDLY_DOCS[name];
+      if(name.includes('背景推进'))return '平滑拉近并缓慢平移镜头';
+      let s=String(t?.doc||'').trim();
+      if(!s)return '多层演出容器模板 · 点击预览与替换';
+      s=s.replace(/\s*示例\s*\[.*$/,'').replace(/^[a-z0-9_/]+:\s*/i,'').replace(/\b(offsetx|offsety|pfrom|pto|sfro|fadetime|type|enter)=[^\s,]+/gi,'').replace(/\b\d+ms[≈~]?[^\s,;]*/gi,'').replace(/\{[^}]*\}|\[[^\]]*\]/g,'').replace(/[,:;\/]+\s*$/g,'').replace(/\s+/g,' ').trim();
+      if(!s||/[=+]/.test(s)||s.length<4)return '预设动作与图层编排 · 点击预览与替换';
+      return s.slice(0,32);
+    }
     function templatesHTML(){
       const tpls=(typeof templates==='function'?templates():templates)||[];
       const builtin=tpls.filter(t=>t&&t.builtIn).slice(0,12);
       if(!builtin.length)return '';
-      return `<header class="cr-sec-head cr-templates-head"><b>${icon('sparkle')}内置演出模板</b><small>${builtin.length} 个 · 一键填充容器与动作</small></header>
-        <div class="cr-template-list">${builtin.map(t=>`<button type="button" class="cr-template-card" data-cm="rackTplOpen:${esc(t.id)}" title="${esc(t.name)}"><b>${esc(t.name)}</b><small>${esc(String(t.doc||'多层演出容器模板').slice(0,42))}</small></button>`).join('')}</div>`;
+      return `<header class="cr-sec-head cr-templates-head"><b>${icon('sparkle')}系统内置演出模板</b><small>${builtin.length} 个 · 一键填充容器与动作</small></header>
+        <div class="cr-template-list">${builtin.map(t=>`<button type="button" class="cr-template-card" data-cm="rackTplOpen:${esc(t.id)}" title="${esc(t.name)}"><b>${esc(t.name)}</b><small>${esc(cleanTplDoc(t))}</small></button>`).join('')}</div>`;
     }
     function refresh(){
       const panel=$('#cmRack');if(!panel)return;
@@ -712,7 +768,8 @@
           if(card)cap={card:card.dataset.container,role:activeEl.classList.contains('cr-card-main')?'rackPick':activeEl.dataset?.cm?.split(':')[0]||''};
         }
       }
-      const sideScroll=$('.cr-side')?.scrollTop||0,detailsScroll=$('#crDetails')?.scrollTop||0;
+      const sideScroll=$('.cr-side')?.scrollTop||0,detailsScroll=$('#crDetails')?.scrollTop||0,gridNow=$('#crGrid')?.scrollTop||0;
+      gridScroll=gridNow;
       live?.stop();live=null;forgetThumbIo();cardEls.clear();tplRenderKey='';
       const list=slots(),n=active().length,ns=systems.length,sp=SP(),s=stats();
       const types=['全部',...assets,...(sp?[SYS]:[])];
@@ -781,8 +838,9 @@
       const det=$('#crDetails');if(det)det.scrollTop=detailsScroll;
       syncBinding();
     }
-    function reset(id){
-      focus=id;q='';group=state='全部';extra='全部';gridScroll=0;picking=null;selected=new Set();if(id!=null)selected.add(id);
+    function reset(id,keepGroup=false){
+      const keepScroll=$('#crGrid')?.scrollTop??gridScroll??0;
+      focus=id;q='';if(!keepGroup)group='全部';state='全部';extra='全部';gridScroll=keepScroll;picking=null;selected=new Set();if(id!=null)selected.add(id);
       missing.clear();dragCtx=null;pdrag=null;savePrefs();
     }
     /* ---------- 系统容器复制/写回操作 ---------- */
@@ -1127,13 +1185,21 @@
           const panel=SP()?.get(arg);if(!panel)return;
           let made=systems.find(s=>s.panel?.id===panel.id);
           if(!made){made={id:SYS_ID+(++seq),type:SYS,panel,name:panel.name,p:SP().defaultsOf(panel),extra:'',line:0,raw:'',auto:false};systems.push(made);MW.toast(`已添加「${panel.name}」，调整后点「写入剧本」`,'ok',2200);}
-          reset(made.id);countsUI();cards();return;
+          reset(made.id,true);countsUI();cards();
+          openStudio(made);
+          return;
+        }
+        case 'sysStudio':{
+          const s=find(arg)||systems.find(x=>x.id===focus);if(s)openStudio(s);return;
+        }
+        case 'sysStudioClose':{
+          if(sysStudio)sysStudio.close();return;
         }
         case 'sysBack':picking=null;cards();return;
         case 'sysPick':{
           const panel=SP()?.get(arg);if(!panel)return;
           const made={id:SYS_ID+(++seq),type:SYS,panel,name:panel.name,p:SP().defaultsOf(panel),extra:'',line:0,raw:'',auto:false};
-          systems.push(made);reset(made.id);countsUI();cards();MW.toast(`已添加「${panel.name}」，调整后点「写入剧本」`,'ok',2200);return;
+          systems.push(made);reset(made.id,true);countsUI();cards();MW.toast(`已添加「${panel.name}」，调整后点「写入剧本」`,'ok',2200);return;
         }
         case 'sysReset':{
           const s=find(arg);
@@ -1241,6 +1307,8 @@
       updateSys(l);markDirtyUI();
     });
     root.addEventListener('scrubdone',()=>{if(sysScrub)sysScrub=null;});
+    // 用户滚动容器网格时持续记住视口位置；点击其它容器/切换选中不得把网格强制拉回顶部。
+    root.addEventListener('scroll',e=>{if(e.target?.id==='crGrid'&&document.body.dataset.cmPage==='rack')gridScroll=e.target.scrollTop;},true);
     root.addEventListener('input',e=>{
       const el=e.target;
       if(document.body.dataset.cmPage!=='rack')return;

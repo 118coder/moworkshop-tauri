@@ -114,7 +114,7 @@ body {
   background: var(--mac-switch-on);
 }
 .input, .select, .textarea,
-input[type="text"], input[type="number"], select {
+input[type="text"]:not([data-scrub]), input[type="number"], select {
   border-radius: var(--r-2);
   border-color: var(--line-2);
   background: var(--bg-surface);

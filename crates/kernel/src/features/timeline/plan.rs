@@ -27,9 +27,30 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// 语义站位标记（`# mw-pos:<行>`）：`dist`/`pos` 是远近与左右档位，
+/// `dx`/`dy`/`scale` 是相对媒体库基准坐标/缩放的微调覆写（可选）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct StageMark {
+    pub dist: String,
+    pub pos: String,
+    pub dx: Option<f64>,
+    pub dy: Option<f64>,
+    pub scale: Option<f64>,
+}
+
+impl StageMark {
+    pub fn is_empty(&self) -> bool {
+        self.dist.is_empty()
+            && self.pos.is_empty()
+            && self.dx.is_none()
+            && self.dy.is_none()
+            && self.scale.is_none()
+    }
+}
+
 type EditorMarks = (
     std::collections::BTreeSet<u32>,
-    std::collections::BTreeMap<u32, (String, String)>,
+    std::collections::BTreeMap<u32, StageMark>,
     Vec<crate::model::CustomTrack>,
 );
 
@@ -77,18 +98,28 @@ fn read_editor_marks(project: &Project) -> EditorMarks {
                 .next()
                 .unwrap_or("");
             if let Ok(line) = n.parse::<u32>() {
-                let mut dist = String::new();
-                let mut pos = String::new();
+                let mut mark = StageMark::default();
                 for kv in rest.split_whitespace() {
                     if let Some(v) = kv.strip_prefix("dist=") {
-                        dist = v.trim_matches(',').to_string();
-                    }
-                    if let Some(v) = kv.strip_prefix("pos=") {
-                        pos = v.trim_matches(',').to_string();
+                        let v = v.trim_matches(',');
+                        if v != "-" {
+                            mark.dist = v.to_string();
+                        }
+                    } else if let Some(v) = kv.strip_prefix("pos=") {
+                        let v = v.trim_matches(',');
+                        if v != "-" {
+                            mark.pos = v.to_string();
+                        }
+                    } else if let Some(v) = kv.strip_prefix("dx=") {
+                        mark.dx = v.trim_matches(',').parse::<f64>().ok();
+                    } else if let Some(v) = kv.strip_prefix("dy=") {
+                        mark.dy = v.trim_matches(',').parse::<f64>().ok();
+                    } else if let Some(v) = kv.strip_prefix("scale=") {
+                        mark.scale = v.trim_matches(',').parse::<f64>().ok();
                     }
                 }
-                if !dist.is_empty() && dist != "-" || !pos.is_empty() && pos != "-" {
-                    positions.insert(line, (dist, pos));
+                if !mark.is_empty() {
+                    positions.insert(line, mark);
                 }
             }
         }
@@ -97,24 +128,50 @@ fn read_editor_marks(project: &Project) -> EditorMarks {
     (muted, positions, tracks)
 }
 
-/// 语义站位 -> 1920×1080 设计基准的画面坐标 (x, y) 与高度倍率。
-/// 距离（远/中/近）缩放立绘，位置（左/中左/中/中右/右）横向排布。
-pub(crate) fn stage_position(dist: &str, pos: &str) -> (f64, f64, f64) {
-    let x = match pos {
-        "left" => 360.0,
-        "cleft" => 680.0,
-        "center" => 960.0,
-        "cright" => 1240.0,
-        "right" => 1560.0,
-        _ => 960.0,
-    };
-    let (y, scale) = match dist {
-        "far" => (980.0, 0.72),
-        "mid" => (1040.0, 1.0),
-        "near" => (1080.0, 1.38),
-        _ => (1080.0, 1.0),
-    };
-    (x, y, scale)
+/// 站位网格的横向偏移（相对媒体库配置 x；1920 宽度的 ±5% / ±10%）。
+pub(crate) const STATION_HEADROOM: f64 = 24.0;
+
+pub(crate) fn station_dx(pos: &str) -> f64 {
+    match pos {
+        "left" => -192.0,
+        "cleft" => -96.0,
+        "center" => 0.0,
+        "cright" => 96.0,
+        "right" => 192.0,
+        _ => 0.0,
+    }
+}
+
+/// 远近层级相对媒体库基准缩放的倍率，以及相对基准 y 的上下偏移。
+pub(crate) fn station_dist(dist: &str) -> (f64, f64) {
+    match dist {
+        "far" => (0.86, -40.0),
+        "mid" => (1.0, 0.0),
+        "near" => (1.18, 0.0),
+        _ => (1.0, 0.0),
+    }
+}
+
+/// 把站位标记应用到媒体库算出的基础几何上：坐标、缩放都以媒体库配置为基准。
+pub(crate) fn apply_station_mark(geom: &mut crate::layout::SpriteGeom, mark: &StageMark) {
+    let (dist_scale, dist_dy) = station_dist(&mark.dist);
+    let factor = mark.scale.unwrap_or(dist_scale);
+    let dx = mark.dx.unwrap_or_else(|| station_dx(&mark.pos));
+    let explicit_dy = mark.dy;
+    let dy = explicit_dy.unwrap_or(dist_dy);
+    let base_x = geom.x;
+    let base_y = geom.y;
+    geom.scale = (geom.scale * factor).max(0.01);
+    geom.x = base_x + dx;
+    geom.y = base_y + dy;
+    // 放大时让画框裁掉腿而非头，保留头顶余量；显式 dy 或自然模式不强制改坐标。
+    if geom.mode != "natural"
+        && geom.anchor == "bottom"
+        && explicit_dy.is_none()
+        && factor > 1.0
+    {
+        geom.y = geom.y.max(geom.height * geom.scale + STATION_HEADROOM);
+    }
 }
 
 fn ext_of(stmt: &Statement) -> Option<(&str, &str)> {

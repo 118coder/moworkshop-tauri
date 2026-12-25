@@ -474,7 +474,7 @@ def run():
                 # 已有用户场景。空白 profile 的 650 ms 首次引导不能在卡片右击时截走鼠标。
                 page.add_init_script("localStorage.setItem('mw.tourDone','1')")
                 page.goto(url + '?mode=pro', wait_until='networkidle')
-                page.wait_for_selector('#coordsBtn')
+                page.wait_for_selector('#coordsBtn', timeout=30000)
                 page.evaluate("()=>{try{MW.Dialogs.close();}catch{}MW.Skin.setTheme('light');}")
                 test_cards_locate_avg(page)
                 test_timeline_hierarchy_and_order(page)

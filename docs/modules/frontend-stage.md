@@ -188,3 +188,60 @@ py -3 -B tools/ui_skin/ui_audit.py --base http://127.0.0.1:8787 --live --skin ec
 - **AE 时间轴**：图层行高 26px、属性行 23px；图层标签列 208→280px，加入展开/显隐/独奏/锁定/类型色标/名称（双击 `data-layer-name` 改名）/调整图层、混合模式 `[data-row-blend]` 与父级 `[data-row-parent]` 选择；属性值输入改 `data-scrub` 文本输入（`ScrubNumber` 统一绑定，拖动预览通过 `applyScrubPreview` 只走 `sync()`，松手/回车产生一次 `remember()` 撤销点，拖动期间 `scrubActive` 阻止重复入栈）。关键帧圆点右键菜单（`.cm-dot` 与 `.cm-prop-dot[data-prop-key]`）可切换 `E.curves` 缓动或删除；P/S/R/T 展开并滚动到位置 X/缩放/旋转/不透明度行，J/Shift+J 在旧关键帧与逐属性轨道时间的并集上跳转。
 - **基础组件与数据**：`ScrubNumber` 支持左右拖动（Shift 10×、Alt/Ctrl 0.1×）与 `+ - * / ()` 算式回车；调整图层仍为 `type='效果'`、`fx='adjust.layer'`、`target=0`；参数码表使用 `layer.extra.animTracks.params[key]`，旧 `layer.keys`/`p` 完全兼容；预设 `motionKeys` 生成关键帧并合并进 `layer.keys`，后续可在时间轴继续编辑。
 - **回归**：`tools/test_round47_stage_ae.py`（云端 `editor` 组），覆盖首页大厅分区/线框悬停/模板添加/系统数值拖动与算式、合成标签、独奏/混合/父级/改名/缓动菜单、属性拖拽单撤销/算式、动作预设与运动路径、八向控制点、缩放/空格平移、特效卡片折叠/参数/码表/拖拽排序、旧数据兼容。已知边界：锚点位置固定为选区中心（视觉锚点），不新增锚点数据字段；暂不提供节点图/曲线编辑器（按规格保持预设曲线）。
+
+## 第五十六轮（2026-12-24）· 演出台面板收敛与 AE 基础图层
+
+- **系统交互模板独立编辑台**：新增 `frontend/js/features/composer/system-template-studio.js`（`MW.Features.Composer.createSystemStudio(ctx)`），由 `containers.js` 在 `sysTemplate` / `sysStudio` / 详情栏「独立编辑与实时预览」打开。全屏弹窗（`#cmSysStudio`，挂 `document.body`）左栏参数（`data-ss`、ScrubNumber 算式/拖拽、枚举/角色/颜色/附加指令/指令预览/还原默认/写入剧本），右栏实时预览：互动模板复用 `MW.InteractivePreview`（同内核座位公式 + 说话座位切换）；画面类目录模板用 `MW.SceneEngine.render` 合成示例背景与真实效果；声音模板用参数驱动波形/脉冲示意。改动走 `beginEdit/change` 同一撤销栈；关闭后回到容器设置且参数保留。加载顺序在 `index.html` 的 `containers.js` 前（`ae-panels.js` 后），`movie.html` 不加载。详情栏原 `data-sys` 参数面板保留以兼容旧回归，仅新增独立入口。
+- **AE 图层挂载特效控件（按 AE Effect Controls 心智）**：保留 `adjustmentStack` 右侧特效控件堆栈——一个图层（`target` 指向该层）可叠加多个特效（如色相/饱和度/曝光/gamma 等），在右侧按顺序开关、拖拽/↑↓ 排序、调参、重置、删除；主特效参数用 `data-param`，其余用 `data-fx-param`，码表/旧 `animate:<key>` 兼容按钮保留。时间轴继续把挂载在图层上的 `color.*` 子效果默认折叠进所属图层行，显示 `fx N` 角标，并提供 `fx 子层` 按钮展开/收起子层行；展开后可拖片段裁剪各子效果区间。`features/composer/timeline-props.js::propsFor` 继续在目标图层展开时列出已挂载特效的数值参数行。只有全局调整/预设（`target=0`，如 `adjust.layer`、`transform.flipX/flipY`）和动作/镜头等本来就独立的效果作为单独效果图层行。兼容层：`layer.target` 局部挂载语义不变；右侧去重只移除与时间轴重复的入出点/翻转/关键帧录制/变换数值/混合/父级下拉，不会取消效果挂载。
+- **右侧卡片去重**：`composer.js::inspector` 移除入/出点（`data-time`）、翻转关键帧与混合模式、关键帧条（`cmKeyBtn`/前后/删除）、变换数值（`data-pose`）、到下一帧缓动、淡入按钮、所属组合下拉（混合/父级/逐属性数值/关键帧留在时间轴）。右侧仅保留名称、素材/文字/音色、视频抠像等核心参数、纯色颜色、空对象说明、组合操作与独立特效参数卡；模板外部控制/区域保留在底部。
+- **翻转预设化**：`composer.js` 注册 `transform.flipX` / `transform.flipY` 预设定义（`tag='transform'`，无参数）；`scene-engine.js::effect` 按中心镜像下方已合成画布（半透明共用交叉淡化），作为独立 `type='效果'`、`target=0`、满区间图层。入口：效果预设「变换预设」、FX 控制台（`spfz`/`czfz`/「翻转」）、图层/时间轴右键预设；`template-preview-modal.js` 移除零散翻转按钮。旧 `layer.flip/flipY/flipKeys` 与 `action('flip')/('flipY')/('delFlip')` 仅保数据兼容与旧轨道圆点，不再提供新 UI 按钮。
+- **时间轴空白区右键（仿 AE 新建图层）**：`features/composer/layer-groups.js::buildTimelineMenu` 在 `#cmTracks` 空白区/时间尺右键提供 `新建图层 ▸`（调整图层 / 纯色图层 / 空对象，含容器二级）、`新建预设效果 ▸` 与顶部快捷项。`composer.js` 新增 `solidLayer`：`type='场景'`、`src='#rrggbb'`、`extra.isSolid`，`scene-engine.js::content` 直接填色并支持变换/区间/混合，容器卡片/左树显示纯色块，右侧 `[data-solid-color]` 改色；`nullObject`：`type='组合'`、`extra.nullObject`，仅作父级变换控制点（不直接绘制，选择框为小方点，子层仍走同一组合缓冲跟随父级矩阵），右侧不显示「进入组合」。
+- **回归**：更新 `tools/test_round47_stage_ae.py`、`tools/test_scene_ui.py`；新增 `tools/test_round56_stage_ae_cleanup.py`（登记 `tools/cloud_branch.py` `FILES`、`tools/cloud_regression.py` `editor` 组）。
+
+## 第五十七轮（2026-12-25）· 演出台与时间轴优化（滚动保持 + AE 标点/跳转/右键）
+
+- **切换容器不再跳顶**：`containers.js::reset()` 保留当前 `#crGrid.scrollTop`；`refresh()` 在重建面板前记录并恢复网格与详情滚动；`renderDetails()` 重建详情 HTML 前后保存/恢复 `scrollTop`；捕获阶段监听 `#crGrid` 滚动持续更新 `gridScroll`。`composer.js::inspector()` 恒保留 `#cmControls.scrollTop`；`motion-tools.js` 的聚焦调用改用 `focus({preventScroll:true})`。
+- **红框冗余按钮清理**：删除工具条 `markIn`（入点）/`markOut`（出点）/`key`（◆ 打点）/`easyEase`（缓动）/`copyKey`（复制帧）/`pasteKey`（粘贴帧）与 `#cmFxConsoleBtn`（fx 控制台）/`#cmShowFxRows`（fx 子层）共 8 个按钮，移除 `fxConsole` 分支和残余 CSS；能力保留在右键菜单、快捷键（I/O、F9、Ctrl+C/V、Ctrl+Space）与图层行角标（点击 `fx N` 角标展开/收起 fx 子层）。
+- **缓动收口到关键帧右键**：时间轴 `.cm-dot`、属性轨道 `.cm-prop-dot` 与图形编辑器 `[data-g-kf]` 右键统一提供 AE 语义菜单：跳转到该帧、缓入缓出（Easy Ease，F9）、缓入（Ease In，Shift+F9）、缓出（Ease Out，Ctrl+Shift+F9）、线性（Linear）、保持（Hold）、急停（Snap）、弹跳（Bounce）、删除该关键帧；当前曲线有 ✓。图形编辑器移除缓动下拉与点击循环，只做速度曲线预览与定位。
+- **标点 / 标记**：`motion-tools.js::marker()` 支持新增/编辑名称与帧号、删除；标记标签点击跳转、双击/右键编辑、右键菜单（跳转/编辑/删除）；当前帧标记高亮；工具条增加 `添加标记`，快捷键 `M` 添加、`Shift+M` 下一标记、`Ctrl+Shift+M` 上一标记。
+- **播放头拖拽增强**：时间尺任意位置、属性空轨、时间轴下方空白区都可按住拖动播放头（不抢片段/关键帧/按钮/输入框）；时间尺上新增常驻 `#cmScrubGrip` 拖动手柄；拖动时 `body.cm-scrubbing` 高亮游标并显示 `#cmScrubTip`（秒 + 帧）；播放头线 `#cmNeedle` 提升到时间尺之上并保留三角指示。
+- **跳转与右键**：工具条增加 `◀ 关键帧 / 关键帧 ▶ / ◀ 标记 / 标记 ▶`；`J/K` 记上一/下一关键帧（`Shift+J` 兼容下一关键帧），`PageUp/PageDown` 逐帧、`Shift+PageUp/Down` 十帧、`Home/End` 首尾；图层右键「排列与时间 ▸」增加把图层移到播放头、跳到图层入点/出点，「整理与视图 ▸」增加上一/下一关键帧与展开/收起 FX 子层；时间轴空白右键增加「在此帧添加标记」、上一/下一标记与 fx 子层开关。
+- **回归**：新增 `tools/test_round57_stage_ae.py`（云端 `editor` 组 + `cloud_branch.py` `FILES`）；更新 `tools/test_round47_stage_ae.py`、`tools/test_round56_stage_ae_cleanup.py`（fx 子层改点角标、关键帧右键改 AE 标签）。已知边界：`K` 现按 AE 习惯用于下一关键帧，记录关键帧仍用图层右键/属性码表；时间轴右键的标点/关键帧菜单只作用于工程 `doc.markers` 与现有 key 数据，不新增图层级标记字段。
+
+### 第 57 轮补充（2026-12-25）· 属性面板对齐 AE 变换组
+
+- **工具条再收敛**：移除上一节新增的 4 个文字导航按钮（`prevKey/nextKey/prevMarker/nextMarker`）；关键帧跳转回到 AE 式「属性行内导航」，标记跳转保留 `M / Shift+M / Ctrl+Shift+M`、点击标记标签与右键/空白菜单。
+- **AE 式属性区**（`features/composer/timeline-props.js::rowsHTML`）：图层展开后先显示 `变换` 组行（`data-prop-group`，可折叠 `toggleTransform:<id>` + 右侧 `重置` `resetTransform:<id>`），组内五个变换属性（位置 X/Y、缩放、旋转、不透明度）缩进显示；每个属性行左侧为 `◀`（上一关键帧 `propPrev:<id>:<token>`）、秒表、`▶`（下一关键帧 `propNext:<id>:<token>`），中间属性名，右侧蓝值输入；无上一/下一帧自动禁用并在 `sync()` 随播放头更新。重置会同时清掉 `x/y/s/r/o` 独立属性轨道并回到居中/100%/0° 状态。
+- **测试**：`test_round57_stage_ae.py` 增加变换组存在/五个属性行、属性行 ◀▶ 跳转及禁用态、组折叠/展开、重置；不再断言工具条有 4 个文字导航按钮。已知边界：锚点仍为画布中心固定值，不新增锚点编辑字段；位置 X/Y 仍分两行显示（数据与属性轨道保持独立）。
+
+## 第五十八轮（2026-12-25）· 容器首页归属 + 系统模板 + 我的模板页 + 秒表自动打点
+
+- **首次打开默认容器首页**：`composer.js` 初始 `page='rack'`、`exit()` 复位 `page='rack'`；进入演出台（含草稿恢复）先展示容器首页 `#cmRack`，不再直接落到时间轴；显式 `edit(line)` / 双击容器卡片 / `page:edit` 才进入时间轴。
+- **内置演出模板迁入系统容器区**：`containers.js` 把 `cr-sec-builtin` 从顶层独立分区改为 `cr-sec-sys` 系统容器区内的 `.cr-builtin`（标题「系统内置演出模板」），只在 `group=全部/系统` 且无筛选时显示；点左侧「系统容器」时即使 0 个系统容器实例也显示内置模板与系统交互模板，不再落到「没有符合条件的容器」空态；真正无容器且 `全部` 时仍保留三步开始空态与快速模板按钮（`forceTemplates` 仅 `group===SYS`）。
+- **效果预设 → 演出编辑**：顶部三选项卡改为 `容器设置 / 演出编辑 / 我的模板`；左侧库页签同步显示「演出编辑」；右侧/图层按钮与右键文案改「打开演出编辑」；动作 id `tab:效果预设`/`libTab:效果预设` 保留兼容。
+- **我的模板独立管理页**：顶部「我的模板」改走 `page:templates`（`openPage('templates')`），渲染 `#cmRack .cm-tpl-page`，隐藏时间轴/库/检查器；只列出自存模板卡片（预览/套用副本/换角套用/删除/导入导出/保存当前为模板）与剧本中的演出列表；点卡片先弹模板预览与容器替换弹窗，不直接进时间轴。旧 `tab:我的模板` 动作重定向到该页；`save()` 不再把左库切到 `我的模板`。
+- **秒表多点交互**：属性行 `◀ 秒表 ▶` 放大并增强可点区；秒表开启时当前帧高亮 `.at`，提示「移动播放头并修改数值会自动打点」；实测开启后在 15 帧改值会自动追加第二个关键帧并产生插值，关闭秒表移除该属性轨道并保留当前值。`sync()` 同步 `.on/.at` 与 `◀/▶` 禁用态。
+- **回归**：新增 `tools/test_round58_stage_home.py`（云端 `editor` 组 + `cloud_branch.py` `FILES`）；更新 `test_round30.py`、`test_workspace_views.py`、`test_editor_fixes.py`（内置模板改在容器首页系统区验证）。
+
+## 第五十九轮（2026-12-25）· 模板区只归系统容器 + 剧本入口回首页 + ◆ 当前帧打点
+
+- **模板区块只在「系统容器」显示**：`containers.js::cards()` 的 `showTpl` 改为 `group===SYS`（不再包含「全部」）；切到其他分类时同步清空 `.cr-builtin` 与 `[data-cards="tpl"]` 的旧 DOM。全部容器首页只看实体容器/系统容器实例，点左侧「系统容器」才出现「系统内置演出模板」与「系统交互模板」；在系统分类点模板添加系统容器后保留分类（`reset(id,true)`），不会跳回全部把模板区收掉。
+- **从剧本点演出台回容器首页**：`composer.js::edit(line,atFrame)` 改为 `page='rack'` 并 `compTabs.activate('home')` 后进入，加载对应 `<compose>` 行但停在 `#cmRack`；要进时间轴由用户双击容器卡片/点「编辑时间轴」/`page:edit` 显式进入。`test_scene_ui.py` 中需要继续操作时间轴的步骤补了显式 `page:edit`。
+- **AE 式 ◆ 当前帧打点**：属性行在 `◀ 秒表 ▶` 右侧增加 `◆`（`propKey:<id>:<token>`，`#i-keyframe`）：不动数值也能在当前帧打关键帧；未开动画时自动开启并打首点，已动画时追加当前帧点，当前帧已有关键帧再点只移除该点（移除最后一个则关闭动画并保留当前值）。秒表仍保持 AE 语义：开启打首点、移播放头改值自动追加、再点关闭动画。重置改为 AE 式蓝色文字按钮，关键帧导航/秒表颜色统一为 `--cm-kf-blue`，`sync()` 同步 `◆` 的 `.at` 与提示。
+- **回归**：扩展 `tools/test_round58_stage_home.py`（全部首页无模板、系统分类才有、剧本入口 `edit()` 落 rack、◆ 连打三点/移除当前点）；更新 `test_round45_ui_ae.py`、`test_round47_stage_ae.py`、`test_round56_stage_ae_cleanup.py`、`test_editor_fixes.py`、`test_scene_ui.py` 先点「系统容器」或显式进时间轴。
+
+## 第六十轮（2026-12-25）· 演出台 AE 化全面落地
+
+- **真实级联菜单与顶菜单栏**：`dialogs.js::showContext` 支持递归 `children`、`swatch` 色标与 `checked` 勾选（`ArrowRight`/`ArrowLeft`/`Escape` 逐级导航，保留 `data-act` 与 `class="ctx-menu"` 契约）。新增 `features/composer/ae-menubar.js` 提供 `文件/编辑/合成/图层/效果/动画/视图` 7 菜单与「合成设置」弹窗（`Ctrl+K`）。`layer-groups.js` 全量改用原生 `children` 级联子菜单（效果/添加预设效果/变换/时间/关键帧/排列与时间/整理与视图）。
+- **效果与预设树 + 用户预设**：新增 `features/composer/ae-effects-panel.js`，提供可搜索折叠分类树、拼音首字母匹配、`我的动画预设`（`localStorage['mw.ae.userPresets.v1']` CRUD 与 JSON 导入/导出）；`fx-console.js` 补全 12 项 `optics.js` `cineAe` 效果拼音别名并索引用户预设。右侧 `特效控件` 工具条收口为单行 `[+ 效果 ▾] [◐ 调整] [存预设] [重置]` + 快捷调色芯片 + `对齐画布` 条 + 卡片右键菜单；修复 `ae-panels.js` 非数值行缺失首列槽位导致「方向」截断的问题。
+- **项目箱 / 双层时间尺 / 高级时间操作**：`media-bin.js` 升级为 2 列紧凑新建网格（含纯色/空对象）、搜索过滤与可折叠 `合成`/`工程素材速选`；`ae-timeline-enhancements.js` 提供时间格式（秒/时间码/帧号）、工作区（`doc.extra.workArea`，`B/N` 与拖拽边缘）、时间伸缩弹窗、反向关键帧、定格、批量缓动与画布对齐。时间尺拆为上层工作区/标记带 + 下层刻度带（零重叠）；`composer.js` 支持 `.cm-prop-dot` 水平拖拽与 Shift 多选删点、垂直拖层排序、拖拽效果直接作用于悬停图层、Shy 过滤/图层搜索/缩放滑条、播放倍速与预览分辨率及 PNG 导出，并修复 `run()` 静默丢弃连续同步命令的问题。
+- **双模图形编辑器与锚点**：`ae-graph-editor.js` 同时支持 `PropTracks` 与旧 `layer.keys`、效果参数曲柄与 `速度图/值图` 切换，Y 轴改用清晰 HTML 标签并支持值图拖动关键帧（单撤销）与工作区阴影；`scene-engine.js` 支持可选 `layer.extra.anchor` 偏移（零影响旧模板）。
+- **容器首页视觉修复**：`containers.css` 修复 `.cr-status.on` 暗底暗字；`containers.js::cleanTplDoc` 清理系统内置演出模板中的命令语法/JSON 片段。
+- **回归**：新增 `tools/test_round60_stage_ae_complete.py`（入云 `cloud_branch.py` `FILES` + `cloud_regression.py` `editor` 组）。
+
+
+## 第六十二轮（2026-12-25）· 角色站位基准 / AE 时钟刻度关键帧 / 默认入口
+
+- `frontend/js/char-stage.js`：`Station` 统一以媒体库 Animation 的 `pos/scale/height/anchor` 为基准（与内核 `plan.rs::apply_station_mark` 常量同步：左右 ±96/±192、远 ×0.86 且上移 40、近 ×1.18、高度底部锚点放大保护头顶 24px）；`posSectionHTML` 展示媒体基准卡与统一设置栏（远近层级/左右偏移/位置 X,Y/缩放大小/恢复基准），AVG 与专业检查器共用。
+- `frontend/js/composer.js`：`enter()` 普通进入固定首页 `page='rack'`；`editTimeline(line)` 仅由专业/AVG 右键「进入演出台编辑」调用，`<compose>` 行直连模板时间轴，普通行打开独立草稿时间轴；时间尺主/次刻度、等宽双段时钟、播放头/菱形/空心关键帧与秒表三角导航 CSS 见 `components/composer.css`。
+- `tools/test_round62_stage_station_ae_entry.py`（云 `editor` 组）：媒体基准/相对档位/显式微调/编译一致性、AE 视觉断言、首页与右键直达时间轴。

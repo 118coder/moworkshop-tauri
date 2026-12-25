@@ -30,6 +30,7 @@ def run(page,url):
  assert result['fixed']['x']==300 and result['fixed']['y']==180
  assert result['trace'] and all(abs(t['x']-428)<1e-6 and abs(t['y']-212)<1e-6 for t in result['trace'])
  print('PASS 真实内核编译 -> 帧布局 -> Canvas绘制，气泡原点和文本局部坐标一致',flush=True)
+ page.wait_for_function("()=>window.MWEcho&&typeof MWEcho.reload==='function'",timeout=15000)
  page.evaluate("async()=>{await MW.setMode('normal');await MWEcho.reload();MWEcho.open({kind:'media',type:'Bubble'})}")
  page.locator('#echoNormal :text-is("坐标气泡"):visible').first.click();page.locator('#cvInner .cv-bubble-text').first.wait_for()
  pos=page.evaluate('''()=>{const m=MWEcho.state.media.find(m=>m.name==='坐标气泡');const node=document.querySelector('#cvInner .cv-obj');return {style:[node.style.left,node.style.top],args:m.args}}''')

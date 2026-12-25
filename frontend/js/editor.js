@@ -71,7 +71,7 @@
       const at = hits[codeFindIdx];
       ta.setSelectionRange(at, at + q.length);
       const lineNo = ta.value.slice(0, at).split('\n').length;
-      revealCode([lineNo, lineNo]);
+      revealCode({ from: lineNo, to: lineNo });
       searchEl.title = `匹配 ${codeFindIdx + 1} / ${hits.length}（Enter 下一处 · Shift+Enter 上一处 · Esc 关闭）`;
     };
     searchEl.addEventListener('input', (e) => {
@@ -151,12 +151,19 @@
     });
     const codeGutter = $('#codeGutter');
     if (codeGutter) {
-      codeGutter.addEventListener('click', (e) => {
-        const numEl = e.target.closest?.('span, div');
-        const n = Number(numEl?.textContent?.trim());
+      // 仅双击行号跳转到对应台词，避免单击误触；跳转时锁定当前滚动位置并保留整行高亮色块。
+      codeGutter.addEventListener('dblclick', (e) => {
+        const numEl = e.target.closest?.('.ln');
+        const n = Number(numEl?.dataset.line || numEl?.textContent?.trim());
         if (!Number.isInteger(n) || n < 1) return;
+        e.preventDefault();
+        const prevTop = codeTa.scrollTop, prevLeft = codeTa.scrollLeft;
+        locateMark = { from: n, to: n };
         MW.selectLine(n, { seek: true });
-        revealCode([n, n]);
+        paintCode();
+        if (codeTa.scrollTop !== prevTop) codeTa.scrollTop = prevTop;
+        if (codeTa.scrollLeft !== prevLeft) codeTa.scrollLeft = prevLeft;
+        syncCodeScroll();
       });
     }
     codeTa.addEventListener('contextmenu', (e) => {
@@ -740,6 +747,7 @@
       insertLine: (n) => MW.insertLine(n + 1, `[${defaultSpeaker()}]:新台词`, '插入台词'),
       insertBg: (n) => MW.insertLine(n + 1, `<background>:${defaultBg()}`, '插入背景'),
       fx: (n) => (MW.Perf && MW.Perf.openAt ? MW.Perf.openAt(n) : MW.Dialogs.openFxPalette(n)),
+      stageEdit: (n) => MW.Composer?.editTimeline?.(n),
       duplicate: () => MW.duplicateLine(idx),
       move: (dir) => MW.moveLine(idx, dir),
       remove: () => MW.deleteLine(idx),
@@ -857,7 +865,7 @@
         el.className=name;gutter.children[i].className=('ln '+cls).trim();
       }else{
         h+=`<span class="${name}">${tokenize(line)}</span>\n`;
-        g+=`<div class="ln ${cls}">${n}</div>`;
+        g+=`<div class="ln ${cls}" data-line="${n}" title="双击跳到第 ${n} 行台词">${n}</div>`;
       }
       paintedCode[i]={line,cls};
     });
@@ -1054,10 +1062,13 @@
   function revealCode(mark) {
     const ta = $('#codeInput');
     if (!ta || !mark) return;
+    const from = Number(Array.isArray(mark) ? mark[0] : mark.from) || 0;
+    const to = Number(Array.isArray(mark) ? mark[1] : mark.to) || from;
+    if (!from) return;
     const style = getComputedStyle(ta);
     const lh = parseFloat(style.lineHeight) || 21;
     const padTop = parseFloat(style.paddingTop) || 0;
-    const top = padTop + (mark.from - 1) * lh, bottom = padTop + mark.to * lh;
+    const top = padTop + (from - 1) * lh, bottom = padTop + to * lh;
     const view = ta.clientHeight, cur = ta.scrollTop;
     if (top >= cur && bottom <= cur + view) { syncCodeScroll(); return; }
     ta.scrollTop = clamp(top - view * 0.35, 0, Math.max(0, ta.scrollHeight - view));

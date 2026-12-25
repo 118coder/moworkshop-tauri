@@ -35,7 +35,8 @@
       if (!viewEl) return;
       const a = MW.getLine(P.anchor);
       viewEl.innerHTML = `<div class="pf-head pf-view-head">
-        <span class="pf-anchor">${svgIn('pin')}<span>锚点</span><b>第 ${P.anchor || '—'} 行</b><span class="pf-anchor-text">${a ? esc(lineLabel(a)) : '剧本里还没有台词'}</span></span>
+        <button class="btn small ghost" data-pf-act="compose" title="返回演出台（容器首页与 AE 合成）">← 返回演出台</button>
+        <span class="pf-anchor">${svgIn('pin')}<span>单句快加 · 锚点</span><b>第 ${P.anchor || '—'} 行</b><span class="pf-anchor-text">${a ? esc(lineLabel(a)) : '剧本里还没有台词'}</span></span>
         <button class="icon-btn" data-pf-act="anchor-prev" data-tip="上一句 [" aria-label="锚点移到上一句"><svg><use href="#i-chevron-left"/></svg></button>
         <button class="icon-btn" data-pf-act="anchor-next" data-tip="下一句 ]" aria-label="锚点移到下一句"><svg><use href="#i-chevron-right"/></svg></button>
         <span class="sp"></span>

@@ -159,13 +159,13 @@ body[data-mode="avg"] #avgStudio .avg-tab.active { background: var(--ec-solid); 
 
 /* ---------- 输入框 / 下拉 / 开关：白底 + 1px 描边 + 平直方角 ---------- */
 .input, .select, .textarea,
-input[type="text"], input[type="number"], select {
+input[type="text"]:not([data-scrub]), input[type="number"], select {
   background-color: var(--ec-input-bg);
   border-color: var(--line-2);
   border-radius: var(--r-2);
 }
 .input:hover, .select:hover, .textarea:hover,
-input[type="text"]:hover, input[type="number"]:hover, select:hover { border-color: var(--fg-3); }
+input[type="text"]:not([data-scrub]):hover, input[type="number"]:hover, select:hover { border-color: var(--fg-3); }
 .input:focus, .select:focus, .textarea:focus,
 input[type="text"]:focus, input[type="number"]:focus, select:focus {
   border-color: var(--accent);
@@ -475,23 +475,43 @@ body[data-mode="normal"] #echoNormal {
 #echoNormal .en-tab.active .x:hover { background: var(--ec-n-hover); color: var(--ec-n-fg); }
 #echoNormal .en-tab .x:hover { background: var(--ec-n-rail-hover); color: var(--ec-n-rail-fg); }
 
-/* ---------- 剧本编辑器：原版语义色 + 右侧实心蓝/灰工具条（对照参考图 8） ---------- */
+/* ---------- 剧本编辑器：仿回声工坊原生深色代码区（黑白对比，取自 rplgendark） + 右侧实心蓝/灰工具条 ---------- */
 body[data-mode="normal"] #echoNormal .rgl-editor {
   --bg-surface: var(--ec-n-code-bg);
   --fg-1: var(--ec-n-code-fg);
+  --fg-2: var(--ec-n-code-fg-2);
+  --fg-3: var(--ec-n-code-comment);
+  --line-1: var(--ec-n-code-line);
+  --selection: color-mix(in srgb, var(--ec-n-code-select) 72%, transparent);
   --info-ink: var(--ec-n-code-dialog);
   --accent-ink: var(--ec-n-code-place);
   --ok-ink: var(--ec-n-code-setdync);
   --success-ink: var(--ec-n-code-setdync);
   --warn-ink: var(--ec-n-code-method);
-  --fg-3: var(--ec-n-code-comment);
+  --warn-soft: color-mix(in srgb, var(--ec-n-code-method) 22%, var(--ec-n-code-bg));
+  --danger-ink: var(--ec-n-code-exception);
+  --danger-soft: color-mix(in srgb, var(--ec-n-code-exception) 24%, var(--ec-n-code-bg));
   --accent: var(--ec-n-code-dialog);
+  --accent-soft: var(--ec-n-code-active-bg);
+  background: var(--ec-n-code-bg);
+}
+body[data-mode="normal"] #echoNormal .rgl-editor .rgl-gutter {
+  background: var(--ec-n-code-gutter);
+  border-right-color: var(--ec-n-code-line);
+  color: var(--ec-n-code-comment);
+}
+body[data-mode="normal"] #echoNormal .rgl-editor .rgl-highlight {
+  background: var(--ec-n-code-bg);
+  color: var(--ec-n-code-fg);
+}
+body[data-mode="normal"] #echoNormal .rgl-editor .rgl-input {
+  caret-color: var(--ec-n-code-fg);
 }
 body[data-mode="normal"] #echoNormal .rgl-editor .rgl-g { color: var(--ec-n-code-digit); }
 body[data-mode="normal"] #echoNormal .rgl-editor .rgl-gutter .ln.active,
 body[data-mode="normal"] #echoNormal .rgl-editor .rgl-gutter .ln.preview {
   color: var(--ec-n-code-fg);
-  background: var(--ec-n-light);
+  background: var(--ec-n-code-active-bg);
 }
 body[data-mode="normal"] #echoNormal .rgl-editor .rgl-r { color: var(--ec-n-code-exception); }
 

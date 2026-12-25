@@ -47,7 +47,7 @@ body[data-cm-page=rack] #composer{grid-template-rows:44px minmax(0,1fr)}
 #composer .cm-battle small{font-size:11px;text-shadow:0 1px 3px #142758;color:#ecf1ff}#composer .cm-battle svg{color:var(--sw-sun)}
 #composer .cm-battle:hover:before{transform:scale(1.04)}
 #composer :is(.cm-insp-title,.cm-intro) b,#avgStudio .avg-head b{font-weight:700;font-size:14px}
-#composer #cmControls{padding-inline:16px}#composer fieldset{padding-top:12px}#composer fieldset h3{padding-top:13px}
+#composer #cmControls{padding-inline:0}#composer fieldset{padding-top:12px}#composer fieldset h3{padding-top:13px}
 #composer :is(input,select):not(:focus){border-color:transparent}#composer .cm-keybar button:nth-child(2){background:var(--accent-soft);color:var(--accent-ink)}
 #composer .cm-tools{padding:6px 14px;gap:4px}#composer .cm-clip{border:1px solid color-mix(in srgb,var(--tint) 37%,transparent);border-radius:5px;background:color-mix(in srgb,var(--tint) 20%,var(--bg-surface))}
 #composer .cm-clip[data-type=效果]{--tint:var(--kind-title)}#composer .cm-clip[data-type=常驻立绘]{--tint:var(--kind-music)}

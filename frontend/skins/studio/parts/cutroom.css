@@ -62,7 +62,7 @@ body[data-mode=pro] #libTabs .lib-tab.active,#composer .cm-tabs button.on{color:
 #composer .cm-tabs{padding:4px 8px}#composer .cm-tabs button{border-radius:0}#composer .cm-slot,#cmRack .cr-card,#cmRack .cr-side .cr-totals{border-radius:4px}
 #composer .cm-slot small,#composer .cm-battle small,#avgStudio #avgBlocks .avg-blk :is(.hd,.kind){font-size:12px;line-height:1.5}
 #composer .cm-battle{border-radius:4px;background:linear-gradient(110deg,#16324e,#284a6b);border-left:3px solid #67aeff}
-#composer .cm-guide{font-size:13px;line-height:1.65}#composer #cmControls{padding-inline:14px}
+#composer .cm-guide{font-size:13px;line-height:1.65}#composer #cmControls{padding-inline:0}
 #composer .cm-row{background:var(--cut-track)}#composer .cm-clip{border-radius:2px}#composer .cm-ruler{background:var(--cut-bar)}
 #cmRack .cr-main{background:var(--bg-sunken)}#cmRack #crGrid{gap:12px;padding:16px}
 #avgStudio #avgTree :is(.avg-search,.avg-item),#avgStudio #avgBlocks .avg-blk.selected{border-radius:3px}
