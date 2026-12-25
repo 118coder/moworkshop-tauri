@@ -681,7 +681,7 @@
         const k=el.dataset.crGcount;
         el.textContent=k===SYS?s.systems:k==='全部'?s.slots+s.systems:slots().filter(l=>l.type===k).length;
       }
-      const go=panel.querySelector('#crGoCount');if(go)go.textContent=s.active;
+      const go=panel.querySelector('#crGoCount');if(go){go.textContent=s.active;const goBtn=go.closest('button');if(goBtn){const lbl=`编辑时间轴 · ${s.active}`;goBtn.title=lbl;goBtn.setAttribute('aria-label',lbl);}}
     }
     function selectedLayers(){return [...selected].map(byId).filter(Boolean);}
     function chromeUI(){

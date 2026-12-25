@@ -50,6 +50,65 @@
       }
     }
 
+    // 离线出片静态帧复用需要区分静态 PNG/WebP 与 APNG/动态 WebP；
+    // 只读文件前 4KB 探测 acTL（APNG）或 VP8X 动画位 / ANIM（动态 WebP），结果永久缓存。
+    const animProbeCache = new Map();
+    function checkStaticImage(url, rec) {
+      if (!getOffline() || !url || !rec) return;
+      const clean = String(url).split('?')[0].toLowerCase();
+      const pathPart = (() => {
+        try {
+          const m = String(url).match(/[?&]path=([^&]+)/);
+          return m ? decodeURIComponent(m[1]).toLowerCase() : clean;
+        } catch (_) { return clean; }
+      })();
+      if (/\.(?:jpe?g|bmp)$/i.test(pathPart)) { rec.isAnimated = false; return; }
+      if (!/\.(?:png|webp)$/i.test(pathPart)) return;
+      if (animProbeCache.has(url)) { rec.isAnimated = animProbeCache.get(url); return; }
+      rec.isAnimated = null; // unknown until probed -> conservative (do not reuse)
+      fetch(url, { headers: { Range: 'bytes=0-4095' } }).then(r => {
+        if (!r.ok && r.status !== 206) throw 0;
+        return r.arrayBuffer();
+      }).then(buf => {
+        const b = new Uint8Array(buf);
+        let animated = false;
+        if (pathPart.endsWith('.png') && b.length >= 16 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) {
+          // 扫描 PNG chunk：acTL 出现在首个 IDAT 之前即 APNG；若前 4KB 未见 IDAT/IEND 则保守视作动态。
+          let pos = 8, decided = false;
+          while (pos + 8 <= b.length) {
+            const len = ((b[pos] << 24) | (b[pos + 1] << 16) | (b[pos + 2] << 8) | b[pos + 3]) >>> 0;
+            const type = String.fromCharCode(b[pos + 4], b[pos + 5], b[pos + 6], b[pos + 7]);
+            if (type === 'acTL') { animated = true; decided = true; break; }
+            if (type === 'IDAT' || type === 'IEND') { decided = true; break; }
+            pos += 12 + len;
+          }
+          if (!decided) animated = true;
+        } else if (pathPart.endsWith('.webp') && b.length >= 21 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46) {
+          const vp8 = String.fromCharCode(b[12], b[13], b[14], b[15]);
+          if (vp8 === 'VP8X' && (b[20] & 0x02)) animated = true;
+        }
+        animProbeCache.set(url, animated);
+        rec.isAnimated = animated;
+      }).catch(() => {
+        animProbeCache.set(url, true);
+        rec.isAnimated = true;
+      });
+    }
+    function isStaticImage(key) {
+      if (!key) return true;
+      if (MW.isBuiltinMedia?.(key)) return true;
+      if (MW.hasWildcard?.(key)) return false;
+      const resolved = key === 'liu' || key === 'cui' ? key + '-normal' : key;
+      if (/^(?:liu|cui)(?:-[a-z]+)?$/.test(resolved)) return true;
+      const url = MW.assetURL(resolved);
+      if (!url) return false;
+      if (/\.(?:jpe?g|bmp)$/i.test(resolved)) return true;
+      const rec = imgCache.get(url);
+      if (rec && rec.isAnimated === false) return true;
+      if (animProbeCache.get(url) === false) return true;
+      return false;
+    }
+
     function readyImg(rec) {
       return rec && rec.ready && !rec.error && rec.img?.complete && rec.img.naturalWidth > 0 ? rec.img : null;
     }
@@ -184,6 +243,7 @@
         rec.img.onerror = () => done(false);
         if (warm && !getOffline()) rec.img.decoding = 'async';
         rec.img.src = url;
+        checkStaticImage(url, rec);
       }
       if (!warm) requireAsset(rec, !rec.ready && !rec.error);
       return rec;
@@ -258,7 +318,7 @@
       wildcardCache.clear(); voiceEnvCache.clear(); imgCache.clear(); gifClockTl = null;
     }
 
-    return { requireAsset, trackVideo, readyImg, wildcardFrames, voiceEnvelope, spineFrame, gifFrame, resolveAnimAsset, getImage, portraitImg, preloadAsset, preloadSeg, preload, beginFrameDeps, endFrameDeps, getFrameImageRecords, imageCacheSize, reset };
+    return { requireAsset, trackVideo, readyImg, wildcardFrames, voiceEnvelope, spineFrame, gifFrame, resolveAnimAsset, getImage, portraitImg, preloadAsset, preloadSeg, preload, beginFrameDeps, endFrameDeps, getFrameImageRecords, imageCacheSize, isStaticImage, reset };
   }
 
   MW.Features.Stage.createStageAssets = createStageAssets;

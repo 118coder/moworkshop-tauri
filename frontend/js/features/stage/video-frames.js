@@ -38,11 +38,12 @@
       const P = cue.params || {};
       const fps = (MW.S.tl && MW.S.tl.fps) || 30;
       const timing = StageDomain.mediaTiming(P, {});
-      const dur = Math.max(cfg.count / Math.max(1, cfg.fps), 1 / 30);
+      const offset = Number(cfg.offset) || 0;
+      const dur = Math.max(Number(cfg.sourceDur) || (offset + cfg.count / Math.max(1, cfg.fps)), 1 / 30);
       const sourceTime = StageDomain.mediaOffset(timing.from, (lt + .5) * timing.rate / fps, dur, timing.loopMode);
       const at = timing.loop && sourceTime < dur ? sourceTime : Math.min(sourceTime, Math.max(0, dur - .025));
-      // 与 <video> 取帧一致：at 落在第 k 帧时间片 [k/fps,(k+1)/fps) 就取第 k 帧。
-      const idx = Math.min(cfg.count - 1, Math.max(0, Math.floor(at * cfg.fps + 1e-4)));
+      // 与 <video> 取帧一致：at 落在第 k 帧时间片 [k/fps,(k+1)/fps) 就取第 k 帧；支持服务端按导出区间裁剪后的 offset。
+      const idx = Math.min(cfg.count - 1, Math.max(0, Math.floor((at - offset) * cfg.fps + 1e-4)));
       return { idx, timing, at };
     }
     function loadVideoFrame(cfg, idx) {

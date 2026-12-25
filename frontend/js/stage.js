@@ -1466,7 +1466,8 @@
       proofing=true;suppressText=withoutText;transparentMode=!!opts.transparent;
       activeLayers=opts.layers&&typeof opts.layers==='object'?opts.layers:null;
       Object.assign(S,{doc,tl:timeline,time:t,playing:offline,view:{...S.view,grid:false,safe:false,subtitles:false}});
-      ctx=dest.getContext('2d',{alpha:transparentMode});draw(t);
+      ctx=dest.getContext('2d',{alpha:transparentMode});
+      return draw(t);
     }finally{ctx=savedCtx;renderScale=oldScale;lastSeg=oldSeg;proofing=false;suppressText=false;transparentMode=false;activeLayers=savedLayers;Object.assign(S,saved);}
   }
   // 右键预览要看到整句：算出这句气泡的文字全部露出来的最早帧。
@@ -1493,25 +1494,42 @@
   // 只在以下条件都成立时才沿用像素。时间仍逐帧推进；动画、镜头、演出、
   // 动图、转场或依赖未知时绝不猜测。逐字/逐行只沿用至下一个显字边界。
   function staticUntil(frame, seg, t) {
+    const tl = MW.S.tl;
+    const hasVisualSegCue = !!(seg.cues && seg.cues.some((idx) => {
+      const c = tl?.cues?.[idx];
+      return c && c.kind !== 'audio';
+    }));
     if (!frame || frame.rig || frame.replay.length || isDragging() || MW.S.view.subtitles || MW.DialogDesign?.current()
-        || MW.Rig?.get(seg.line) || seg.cues?.length || seg.amCross || seg.bbCross
+        || MW.Rig?.get(seg.line) || hasVisualSegCue || seg.amCross || seg.bbCross
         || seg.placementAm?.length || seg.placementBb?.length || seg.transition?.frames > 0
         || seg.amTransition?.frames > 0 || seg.bbTransition?.frames > 0) return t;
     const sc = seg.scene, cam = sc.camera || {}, lens = sc.lens || {};
     if (sc.title || sc.shake || sc.flash || sc.glitch || sc.dice || sc.props?.length || Object.keys(sc.hp || {}).length
         || Object.values(sc.weather || {}).some(Boolean) || cam.shake || cam.pulse || cam.handheld
         || lens.film || lens.scan || lens.speed || lens.godray) return t;
+    const isStatic = (key) => {
+      if (!key) return true;
+      if (offline && Assets?.isStaticImage) return Assets.isStaticImage(key);
+      return MW.isBuiltinMedia(key) || /\.(?:jpe?g|bmp)$/i.test(key) || /^(?:liu|cui)(?:-[a-z]+)?$/.test(key);
+    };
     const bg = sc.background?.key || '';
     if (sc.background && !/^(?:bg:)?(?:black|white|greenscreen|notetext|empty|transparent|none|na|street|hall)$/i.test(bg)
-        && !/\.(?:jpe?g|bmp)$/i.test(bg)) return t;
-    // PNG 也可能是 APNG。只有包内的静态头像、明确的静态格式可以整帧复用。
-    const movable = key => key && !MW.isBuiltinMedia(key) && (MW.hasWildcard(key)
-      || (!/\.(?:jpe?g|bmp)$/i.test(key) && !/^(?:liu|cui)(?:-[a-z]+)?$/.test(key)));
+        && !isStatic(bg)) return t;
+    // 离线出片会通过 Range 探测 PNG/WebP 文件头（acTL/VP8X），仅在确认为静态图时复用。
+    const movable = key => key && !isStatic(key);
     for (const sp of sc.sprites || []) {
       if (sp.interactive || sp.slide || sp.spriteMeta || sp.curvePath || movable(sp.portrait)
           || sp.layers?.some(l => movable(l.portrait))) return t;
     }
     let until = seg.end;
+    if (tl?.cues?.length) {
+      for (const c of tl.cues) {
+        if (!c || c.kind === 'audio') continue;
+        const cs = c.start || 0, ce = cs + (c.frames || 0);
+        if (cs <= t && ce > t) return t;
+        if (cs > t && cs < until) until = cs;
+      }
+    }
     for (const b of frame.bubbles) {
       if (b.curvePath || b.chatHistory != null || b.mainHpStyle || movable(b.image) || b.headers?.some(h => h.hpStyle)
           || Object.values(b.glyphs || {}).some(movable)) return t;
@@ -2310,7 +2328,8 @@
     for(let pass=0;pass<5;pass++){
       if(doc!==S.doc||tl!==S.tl)throw Error('工程已改变，请重新截图');
       const deps=beginFrameDeps();
-      try{proof(dest,S.doc,S.tl,t,false,opts);}finally{endFrameDeps();}
+      let proofRes=null;
+      try{proofRes=proof(dest,S.doc,S.tl,t,false,opts);}finally{endFrameDeps();}
       // 首帧绘制才首次遇到的 GIF：等解码完成后重画，保证截图/离线出片拿到正确帧而不是占位图。
       const gifPending = Gif?.pending?.() || [];
       if(gifPending.length){await Promise.all(gifPending);continue;}
@@ -2326,7 +2345,19 @@
       const usedVideos=getLastUsedVideos();
       const bad=[...usedVideos].find(r=>r.error||r.el.error);
       if(bad)throw Error('无法解码音视频：'+bad.src+' '+(bad.el.error?.message||''));
-      if(!pending.length&&[...usedVideos].every(r=>r.ready&&!r.el.seeking&&r.el.readyState>=2&&(!offline||r.movieAudio)))return [...usedVideos, ...getLastUsedFrameVideos()];
+      if(!pending.length&&[...usedVideos].every(r=>r.ready&&!r.el.seeking&&r.el.readyState>=2&&(!offline||r.movieAudio))){
+        const used=[...usedVideos, ...getLastUsedFrameVideos()];
+        if(opts?.trackStatic){
+          let until=t;
+          if(!used.length&&proofRes?.frame&&proofRes?.seg&&!MW.S.view.subtitles){
+            // 仅当无视频/无动图且所有静态条件满足时返回可复用的帧边界（不包含 until）。
+            const rawUntil=staticUntil(proofRes.frame,proofRes.seg,t);
+            if(rawUntil>t+1)until=rawUntil;
+          }
+          return {used,staticUntil:until};
+        }
+        return used;
+      }
       await Promise.all(pending.map(async r=>{try{await r.img.decode();r.ready=true;}catch{const raw=String(r.url||'').split('path=').pop()||'';let name=raw;try{name=decodeURIComponent(raw);}catch{}throw Error('图片缺失或损坏：'+name);}}));
       await settle(12000);
     }

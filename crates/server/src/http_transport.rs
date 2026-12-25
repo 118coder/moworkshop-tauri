@@ -9,20 +9,58 @@ use std::sync::Arc;
 
 
 pub(crate) fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()> {
+    let _ = stream.set_nodelay(true);
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(15)));
+    let mut leftover = Vec::<u8>::new();
     let mut buf = vec![0u8; 16384];
-    let mut data = Vec::new();
-    let n = stream.read(&mut buf)?;
-    data.extend_from_slice(&buf[..n]);
+    for _req_idx in 0..64 {
+        let keep_alive = match handle_one(&mut stream, &app, &mut leftover, &mut buf) {
+            Ok(k) => k,
+            Err(e) => return Err(e),
+        };
+        if !keep_alive {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn handle_one(
+    stream: &mut TcpStream,
+    app: &App,
+    leftover: &mut Vec<u8>,
+    buf: &mut [u8],
+) -> std::io::Result<bool> {
+    let mut data = std::mem::take(leftover);
+    if data.is_empty() {
+        let n = match stream.read(buf) {
+            Ok(0) => return Ok(false),
+            Ok(n) => n,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::ConnectionReset
+                        | std::io::ErrorKind::ConnectionAborted
+                ) =>
+            {
+                return Ok(false);
+            }
+            Err(e) => return Err(e),
+        };
+        data.extend_from_slice(&buf[..n]);
+    }
     let header_end = loop {
         if let Some(end) = find(&data, b"\r\n\r\n") {
             break end;
         }
         if data.len() > 32768 {
-            return Ok(());
+            return Ok(false);
         }
-        let n = stream.read(&mut buf)?;
+        let n = stream.read(buf)?;
         if n == 0 {
-            return Ok(());
+            return Ok(false);
         }
         data.extend_from_slice(&buf[..n]);
     };
@@ -32,8 +70,10 @@ pub(crate) fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()
     let mut it = req.split_whitespace();
     let method = it.next().unwrap_or("GET").to_string();
     let raw_path = it.next().unwrap_or("/").to_string();
+    let version = it.next().unwrap_or("HTTP/1.1");
     let mut content_len = 0usize;
     let mut range: Option<String> = None;
+    let mut conn_hdr = "";
     for l in lines {
         if let Some((k, v)) = l.split_once(':') {
             if k.eq_ignore_ascii_case("content-length") {
@@ -43,58 +83,70 @@ pub(crate) fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()
             if k.eq_ignore_ascii_case("range") {
                 range = Some(v.trim().to_string());
             }
+            if k.eq_ignore_ascii_case("connection") {
+                conn_hdr = v.trim();
+            }
         }
     }
+    let want_keep = if conn_hdr.eq_ignore_ascii_case("close") {
+        false
+    } else if conn_hdr.eq_ignore_ascii_case("keep-alive") {
+        true
+    } else {
+        version == "HTTP/1.1"
+    };
     if method == "POST"
         && (raw_path.starts_with("/api/perf/upload-video?")
             || raw_path.starts_with("/api/perf/upload-texture?")
             || raw_path.starts_with("/api/media/upload?"))
     {
-        return video_store::upload(
-            &app,
-            &mut stream,
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(120)));
+        video_store::upload(
+            app,
+            stream,
             &head,
             &raw_path,
             content_len,
             &data[header_end + 4..],
-        );
+        )?;
+        return Ok(false);
     }
     const MAX_HTTP_BODY: usize = 128 * 1024 * 1024;
     let Some(expected_len) = header_end
         .checked_add(4)
         .and_then(|n| content_len.min(MAX_HTTP_BODY).checked_add(n))
     else {
-        return reply_json(
-            &mut stream,
+        reply_json(
+            stream,
             400,
             json!({"ok":false,"error":{"code":"E_BODY","message":"invalid Content-Length"}}),
-        );
+        )?;
+        return Ok(false);
     };
     if content_len > MAX_HTTP_BODY {
-        return reply_json(
-            &mut stream,
+        reply_json(
+            stream,
             413,
             json!({"ok":false,"error":{"code":"E_BODY_LIMIT","message":"request body too large"}}),
-        );
+        )?;
+        return Ok(false);
     }
     while data.len() < expected_len {
-        match stream.read(&mut buf) {
+        match stream.read(buf) {
             Ok(0) => break,
             Ok(k) => data.extend_from_slice(&buf[..k]),
             Err(_) => break,
         }
     }
+    if data.len() > expected_len {
+        *leftover = data[expected_len..].to_vec();
+    }
 
     // 素材一律流式发送：带 Range 头就只发那一段（视频拖进度条靠它），否则发整个文件。
     // 都直接从磁盘边读边发，长视频不会把内存撑爆。
     if (method == "GET" || method == "HEAD") && raw_path.starts_with("/api/asset") {
-        return serve_asset_stream(
-            &mut stream,
-            &app,
-            &raw_path,
-            range.as_deref(),
-            method == "HEAD",
-        );
+        serve_asset_stream(stream, app, &raw_path, range.as_deref(), method == "HEAD")?;
+        return Ok(false);
     }
 
     let raw_body = if data.len() > header_end + 4 {
@@ -128,28 +180,31 @@ pub(crate) fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()
             Some("/api/media/scan" | "/api/media/check")
         ) && !check_origin()
         {
-            return reply_json(
-                &mut stream,
+            reply_json(
+                stream,
                 403,
                 json!({"ok":false,"error":{"code":"E_ORIGIN","message":"请从本机工作台发起操作"}}),
-            );
+            )?;
+            return Ok(false);
         }
-        route_get_logged(&raw_path, &app)
+        route_get_logged(&raw_path, app)
     } else if method == "POST" {
         if raw_path.split('?').next() == Some("/api/rig/spine/decode-skel") {
             if !check_origin() {
-                return reply_json(
-                    &mut stream,
+                reply_json(
+                    stream,
                     403,
                     json!({"ok":false,"error":{"code":"E_ORIGIN","message":"请从本机工作台发起操作"}}),
-                );
+                )?;
+                return Ok(false);
             }
             if raw_body.len() > 32 * 1024 * 1024 {
-                return reply_json(
-                    &mut stream,
+                reply_json(
+                    stream,
                     413,
                     json!({"ok":false,"error":{"code":"E_SKEL_LIMIT","message":"二进制骨骼文件超过 32 MB"}}),
-                );
+                )?;
+                return Ok(false);
             }
             let version = raw_path
                 .split_once('?')
@@ -158,22 +213,29 @@ pub(crate) fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()
                 .map(url_decode)
                 .unwrap_or_default();
             return match moworkshop_kernel::rig_spine::decode_legacy_skel(&raw_body, &version) {
-                Ok(value) => reply_json(&mut stream, 200, json!({"ok":true,"value":value})),
-                Err(message) => reply_json(
-                    &mut stream,
-                    400,
-                    json!({"ok":false,"error":{"code":"E_SKEL","message":message}}),
-                ),
+                Ok(value) => {
+                    reply_json(stream, 200, json!({"ok":true,"value":value}))?;
+                    Ok(false)
+                }
+                Err(message) => {
+                    reply_json(
+                        stream,
+                        400,
+                        json!({"ok":false,"error":{"code":"E_SKEL","message":message}}),
+                    )?;
+                    Ok(false)
+                }
             };
         }
         let v: Value = match serde_json::from_slice(&raw_body) {
             Ok(v) => v,
             Err(e) => {
-                return reply_json(
-                    &mut stream,
+                reply_json(
+                    stream,
                     400,
                     json!({ "ok": false, "error": { "code": "E_JSON", "message": format!("请求不是合法 JSON：{}", e) } }),
-                )
+                )?;
+                return Ok(false);
             }
         };
         if (matches!(
@@ -190,13 +252,14 @@ pub(crate) fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()
         ) && raw_path.starts_with("/api/mcp")))
             && !check_origin()
         {
-            return reply_json(
-                &mut stream,
+            reply_json(
+                stream,
                 403,
                 json!({"ok":false,"error":{"code":"E_ORIGIN","message":"请从本机工作台发起操作"}}),
-            );
+            )?;
+            return Ok(false);
         }
-        route_post(&raw_path, v, &app)
+        route_post(&raw_path, v, app)
     } else {
         (405, "text/plain", b"method not allowed".to_vec())
     };
@@ -209,13 +272,15 @@ pub(crate) fn handle(mut stream: TcpStream, app: Arc<App>) -> std::io::Result<()
         500 => "Internal Server Error",
         _ => "OK",
     };
+    let conn_out = if want_keep { "keep-alive" } else { "close" };
     let head = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Allow-Methods: GET,POST,OPTIONS\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-        status, reason, mime, body.len()
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Allow-Methods: GET,POST,OPTIONS\r\nCache-Control: no-store\r\nConnection: {}\r\n\r\n",
+        status, reason, mime, body.len(), conn_out
     );
     stream.write_all(head.as_bytes())?;
     stream.write_all(&body)?;
-    stream.flush()
+    stream.flush()?;
+    Ok(want_keep)
 }
 
 /// 解析 `Range: bytes=a-b` / `bytes=a-` / `bytes=-n`，返回文件内的 [起, 止]（含两端）。

@@ -349,14 +349,15 @@
       if(gpuInfo.error){gpuStatus.textContent='无法预检硬件编码器，导出时将自动探测并回退软编码。';return;}
       const h264=gpuInfo.h264||'',hevc=gpuInfo.hevc||'';
       const dual=gpuInfo.dualH264?'（原视频 + 黑白蒙版/Alpha 双路 GPU）':'（双路会话受限时蒙版自动回退 libx264）';
+      const leg=gpuInfo.h264Legacy?'（旧显卡兼容模式）':'';
       if(h264||hevc){
         const parts=[];
-        if(h264)parts.push(`H.264 → ${h264}`);
+        if(h264)parts.push(`H.264 → ${h264}${leg}`);
         if(hevc)parts.push(`HEVC → ${hevc}`);
-        gpuStatus.textContent=`已就绪 GPU 编码：${parts.join(' · ')} ${dual}`;
+        gpuStatus.textContent=`已就绪 GPU 编码：${parts.join(' · ')} ${dual}${!hevc?'（HEVC 将回退 CPU libx265，速度较慢）':''}`;
       }else{
         const note=gpuInfo.h264Note||gpuInfo.hevcNote||'未检测到可用硬件编码器';
-        gpuStatus.textContent=`未检测到可用 GPU 编码器（导出时将自动回退软编码）：${note}`;
+        gpuStatus.textContent=`未检测到专用 GPU 编码器，H.264 将使用多线程 CPU libx264（HEVC 软编较慢）：${note}`;
       }
     }
     const VK_PRESETS={
