@@ -638,6 +638,7 @@
   /* ---------------- 进出模式 ---------------- */
   async function enter() {
     active = true;
+    document.body.dataset.perfQuick = '1';
     // 新手引导是模态的：挡在效果库上什么也点不了，进演出台先收起
     try { if (MW.Dialogs && MW.Dialogs.closeTour && document.getElementById('tourRoot') && document.getElementById('tourRoot').innerHTML) MW.Dialogs.closeTour(); } catch (e) {}
     build();
@@ -657,6 +658,7 @@
     renderAll();
   }
   function exit() {
+    delete document.body.dataset.perfQuick;
     if (!active) return;
     active = false;
     // 离开即保留，返回时不能误删其它模式已经采用的演出。

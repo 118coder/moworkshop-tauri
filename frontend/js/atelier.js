@@ -45,10 +45,11 @@
       if(MW.Perf.pending)await MW.Perf.pending;MW.Perf.exit();
       if(inEdit)MW.Composer.exit();if(MW.Composer.pending)await MW.Composer.pending;
       const norm=window.MWEcho?.state;
-      practice={doc:S.doc,source:S.source,episodes:S.episodes,selection:{...S.selection},time:S.time,mode,inEdit,page,
+      practice={doc:S.doc,source:S.source,episodes:S.episodes,selection:{...S.selection},time:S.time,mode,inEdit,page,wasHome:!!MW.Home?.active,
         ui:{dirty:S.ui.dirty,saveError:S.ui.saveError,lastSaved:S.ui.lastSaved},undo:S.undo,redo:S.redo,workspace:MW.Composer.suspend(),
         avg:structuredClone(S.avg),normal:norm&&{tabs:norm.tabs,active:norm.active,sel:norm.sel,page:norm.page,selDiff:norm.selDiff,lineSel:norm.lineSel}};
       S.doc=structuredClone(r.doc);S.doc.meta.name='第一场戏 · 练习稿';S.source=null;S.episodes=[];S.ui.dirty=false;S.undo=[];S.redo=[];S.time=0;S.selection.line=2;
+      if(MW.Home?.active)MW.Home.enter();
       MW.emit('project',{});MW.emit('history');MW.emit('save-state');
       document.body.dataset.practice='1';$('#swExercise').hidden=false;
       await MW.compileNow();MW.emit('doc');await MW.setMode('stage');await MW.Composer.enter();await MW.Composer.run('battle');
@@ -77,8 +78,11 @@
           Object.assign(S.selection,p.selection);Object.assign(S.ui,p.ui);MW.Composer.resume(p.workspace);
           delete document.body.dataset.practice;$('#swExercise').hidden=true;MW.emit('project',{});
           Object.assign(S.avg,p.avg);if(p.normal)Object.assign(window.MWEcho.state,p.normal);
-          await MW.compileNow();MW.emit('doc');await MW.setMode(p.mode);
-          if(p.inEdit){await MW.Composer.enter();if(p.page==='rack')await MW.Composer.run('page:rack');}
+          if(p.wasHome&&MW.Home?.show){await MW.Home.show();}
+          else{
+            await MW.compileNow();MW.emit('doc');await MW.setMode(p.mode);
+            if(p.inEdit){await MW.Composer.enter();if(p.page==='rack')await MW.Composer.run('page:rack');}
+          }
           MW.emit('history');MW.emit('save-state');MW.toast(keep?'练习稿已另存，已回到原工程':'已回到原工程');
         }catch(e){MW.toast(e.message,'warn');}finally{switching=false;}
       };
@@ -148,7 +152,7 @@
   function helpOff(){if(!shown)return;shown=false;$('#swKeys')?.remove();if(focusBefore?.isConnected)focusBefore.focus({preventScroll:true});}
   function helpOn(){
     focusBefore=document.activeElement;shown=true;
-    const map={'#undoBtn':'Ctrl Z','#redoBtn':'Ctrl Y','#exportBtn':'Ctrl E','#playBtn':'空格','#cmPlay':'空格','[data-cm="up"]':'Alt ↑','[data-cm="down"]':'Alt ↓','[data-cm="prev"]':'←','[data-cm="next"]':'→','#cmKeyBtn':'K','[data-cm="markIn"]':'I','[data-cm="markOut"]':'O','[data-cm="save"]':'Ctrl S','[data-cm="rackAdd:角色"]':'A','#libTabs [data-tab=video]':'Alt V','[data-cm="copy"]':'Ctrl D'};
+    const map={'#undoBtn':'Ctrl Z','#redoBtn':'Ctrl Y','#exportBtn':'Ctrl E','#playBtn':'空格','#cmPlay':'空格','[data-cm="up"]':'Alt ↑','[data-cm="down"]':'Alt ↓','[data-cm="prev"]':'←','[data-cm="next"]':'→','[data-cm="marquee"]':'Shift 拖','[data-cm="save"]':'Ctrl S','[data-cm="rackAdd:角色"]':'A','#libTabs [data-tab=video]':'Alt V','[data-cm="copy"]':'Ctrl D'};
     for(let i=1;i<=4;i++)map[`#modeSwitch button:nth-child(${i})`]=String(i);
     const hints=document.createElement('div');hints.id='swKeys';document.body.append(hints);
     for(const [q,k] of Object.entries(map)){
@@ -176,7 +180,7 @@
     if(!small){delete document.body.dataset.drawer;return;}
     const open=pref(layoutKey(),false);document.body.dataset.drawer=open?'open':'closed';handle.setAttribute('aria-expanded',String(open));
     const label=cm?MW.Composer.layer?.name:(MW.segmentOfLine(S.selection.line)?.dialogue?.speaker||`第 ${S.selection.line||1} 行`);
-    handle.textContent=(open?'收起 › ':'‹ 属性 · ')+(label||'未选择');
+    handle.textContent=(open?'收起 › ':'‹ ')+(cm?'预设/素材':('属性 · '+(label||'未选择')));
   }
   $('#swDrawer').onclick=()=>{save(layoutKey(),document.body.dataset.drawer!=='open');drawer();MW.Stage.resize();};
   window.addEventListener('resize',drawer);

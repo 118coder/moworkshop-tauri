@@ -740,6 +740,7 @@
       insertLine: (n) => MW.insertLine(n + 1, `[${defaultSpeaker()}]:新台词`, '插入台词'),
       insertBg: (n) => MW.insertLine(n + 1, `<background>:${defaultBg()}`, '插入背景'),
       fx: (n) => (MW.Perf && MW.Perf.openAt ? MW.Perf.openAt(n) : MW.Dialogs.openFxPalette(n)),
+      stageEdit: (n) => MW.Composer?.editTimeline?.(n),
       duplicate: () => MW.duplicateLine(idx),
       move: (dir) => MW.moveLine(idx, dir),
       remove: () => MW.deleteLine(idx),

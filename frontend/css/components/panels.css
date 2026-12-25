@@ -1024,7 +1024,17 @@ body[data-focus-insp="1"][data-insp-has-sel="1"] .inspector::after {
   border-color: var(--accent-line);
 }
 
-/* ---------- 对白站位网格（参考 LetGal「距离与位置」） ---------- */
+/* ---------- 对白站位：以媒体库坐标为基准的统一设置（AVG / 专业检查器共用） ---------- */
+.pos-sec .pos-base { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 3px 8px; padding: 6px 8px; margin: 4px 0 6px; border: 1px solid var(--line-1); border-radius: var(--r-2); background: var(--bg-sunken); }
+.pos-sec .pos-base-main { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pos-sec .pos-base-k { flex: none; font-size: var(--fs-1); color: var(--fg-3); }
+.pos-sec .pos-base-main b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); color: var(--fg-1); }
+.pos-sec .pos-base-vals { grid-column: 1; display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: var(--fs-1); color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.pos-sec .pos-base-vals b { color: var(--fg-2); font-weight: var(--fw-medium); }
+.pos-sec .pos-base-mode { color: var(--fg-3); }
+.pos-sec .pos-reset { grid-row: 1 / 3; grid-column: 2; align-self: center; height: 24px; padding: 0 7px; font-size: var(--fs-1); border: 1px solid var(--line-2); border-radius: var(--r-1); background: var(--bg-surface); color: var(--fg-2); cursor: pointer; white-space: nowrap; }
+.pos-sec .pos-reset:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-ink); }
+.pos-sec .pos-reset:disabled { opacity: .45; cursor: default; }
 .pos-sec .pos-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 .pos-sec .pos-dlabel { flex: 0 0 24px; color: var(--fg-3); font-size: var(--fs-1); }
 .pos-sec .pos-cells { flex: 1 1 auto; display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
@@ -1034,6 +1044,16 @@ body[data-focus-insp="1"][data-insp-has-sel="1"] .inspector::after {
 }
 .pos-sec .pos-cell:hover { border-color: var(--accent); color: var(--fg-1); }
 .pos-sec .pos-cell.on { background: var(--accent); color: var(--fg-on-accent); border-color: var(--accent); }
+.pos-sec .pos-tune { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px 8px; margin-top: 8px; }
+.pos-sec .pos-f { display: grid; gap: 3px; min-width: 0; font-size: var(--fs-1); color: var(--fg-3); }
+.pos-sec .pos-f-dist { grid-column: 1 / -1; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 8px; }
+.pos-sec .pos-f-dist select { width: 100%; min-width: 0; height: 26px; }
+.pos-sec .pos-num { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.pos-sec .pos-num input { width: 100%; min-width: 0; height: 26px; padding: 0 5px; text-align: right; font-variant-numeric: tabular-nums; }
+.pos-sec .pos-num em { flex: none; font-style: normal; font-size: var(--fs-1); color: var(--fg-3); }
+.pos-sec .pos-now { margin-top: 6px; font-size: var(--fs-1); color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.pos-sec .pos-now b { color: var(--accent-ink); }
+.pos-sec .pos-now i { font-style: normal; color: var(--fg-3); }
 .pos-sec .pos-hint { margin-top: 6px; font-size: var(--fs-1); color: var(--fg-3); line-height: var(--lh-tight); }
 
 }

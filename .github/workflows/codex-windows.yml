@@ -188,8 +188,11 @@ jobs:
           key: rt-desktop-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}-v1
       - name: 下载内置 FFmpeg（随桌面程序/便携包分发）
         run: python -B tools/fetch_ffmpeg.py --dest src-tauri/resources
-      - name: 重新编译内嵌 Rust 服务的桌面程序
-        run: cargo build --locked --release --manifest-path src-tauri/Cargo.toml
+      - name: 重新编译内嵌 Rust 服务的桌面程序并跑更新器单测
+        run: |
+          cargo build --locked --release --manifest-path src-tauri/Cargo.toml
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked --release --manifest-path src-tauri/Cargo.toml --bin moworkshop-app
       - name: 中文指令、剧本往返、单窗自检及打包
         run: python -B tools/ci_windows.py --ffmpeg-dir src-tauri/resources --require-ffmpeg
       - name: 验证便携包内置 FFmpeg 与默认出片

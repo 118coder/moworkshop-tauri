@@ -234,6 +234,11 @@
         e.target.closest?.('button, a, [role="switch"], [role="button"], [role="tab"], [role="menuitem"], [role="option"]')) return false;
     return true;
   }
+  function notTypingKey(e) {
+    const el = e?.target || document.activeElement;
+    const tag = (el?.tagName || '').toLowerCase();
+    return !(['input', 'textarea', 'select'].includes(tag) || el?.isContentEditable);
+  }
   async function goRackCommand() {
     if (!MW.Composer) return;
     if (MW.S.mode !== 'stage') MW.setMode('stage');
@@ -251,6 +256,13 @@
       { id: 'app.shortcuts', title: '查看快捷键总表', desc: '列出全部全局与工作区快捷键', category: '帮助', scope: 'global', keys: ['F1'], run: () => MW.Dialogs?.openShortcuts?.() },
       { id: 'app.cmdk', title: '命令 / 全局搜索', desc: '搜索台词、资源，或执行注册表里的命令', category: '导航', scope: 'global', keys: ['Ctrl+Shift+P'], run: () => MW.GlobalSearch?.open?.() },
       { id: 'app.save', title: '保存工程', desc: '保存当前剧本和工程设置', category: '工程', scope: 'global', keys: ['Ctrl+S'], run: () => MW.saveProject?.() },
+      { id: 'app.export', title: '导出工程 / 视频', desc: '打开导出弹窗（含快捷场景预设）', category: '工程', scope: 'global', keys: ['Ctrl+E'], when: () => !(MW.S.mode === 'normal' && window.MWEcho?.state?.active?.startsWith('media-')), run: () => MW.Dialogs?.openExport?.() },
+      { id: 'app.undo', title: '撤销', desc: '撤销上一步工程修改', category: '编辑', scope: 'global', keys: ['Ctrl+Z'], when: notTypingKey, run: () => MW.undo?.() },
+      { id: 'app.redo', title: '重做', desc: '重做上一步已撤销修改', category: '编辑', scope: 'global', keys: ['Ctrl+Y'], when: notTypingKey, run: () => MW.redo?.() },
+      { id: 'mode.normal', title: '切到普通模式（回声兼容）', desc: '打开 .rgpj 与管理媒体/角色/剧本', category: '模式', scope: 'global', keys: ['1'], when: notTypingKey, run: () => MW.setMode?.('normal') },
+      { id: 'mode.pro', title: '切到专业模式（剪辑与出片）', desc: '多轨时间轴、精细参数与导出', category: '模式', scope: 'global', keys: ['2'], when: notTypingKey, run: () => MW.setMode?.('pro') },
+      { id: 'mode.avg', title: '切到 AVG 模式（写视频剧本）', desc: '线性卡片/源码编写对话', category: '模式', scope: 'global', keys: ['3'], when: notTypingKey, run: () => MW.setMode?.('avg') },
+      { id: 'mode.stage', title: '切到演出台（容器与 AE 合成）', desc: '容器首页、关键帧时间轴与我的模板', category: '模式', scope: 'global', keys: ['4'], when: notTypingKey, run: () => MW.setMode?.('stage') },
       { id: 'app.togglePlay', title: '播放 / 暂停', desc: '播放或暂停当前演出/预览（普通模式不触发；聚焦按钮时归按钮）', category: '播放', scope: 'global', keys: ['Space'], when: canTogglePlayKey, run: () => MW.togglePlay?.() },
       { id: 'stage.rack.open', title: '演出台：打开容器设置', desc: '管理上场/候场容器、系统容器和素材', category: '演出台', scope: 'global', keys: [], run: goRackCommand },
       { id: 'stage.rack.density', title: '容器设置：切换大图/紧凑密度', desc: '在大图网格和紧凑列表之间切换', category: '演出台', scope: 'global', keys: [], run: async () => { await goRackCommand(); await MW.Composer.run?.('rackDensity'); } },

@@ -255,8 +255,9 @@ def run():
                 page.on('pageerror', lambda e: page_errors.append(str(e)))
                 page.set_default_timeout(15000)
                 page.add_init_script("localStorage.setItem('mw.tourDone','1');localStorage.setItem('mw.autosave','off');")
-                page.goto(url, wait_until='networkidle')
-                page.wait_for_selector('#coordsBtn')
+                page.goto(url, wait_until='domcontentloaded')
+                page.wait_for_function("()=>window.MW && MW.S && MW.S.ready && MW.Skin", timeout=30000)
+                page.wait_for_selector('#coordsBtn', state='visible', timeout=30000)
                 page.evaluate("()=>{try{MW.Dialogs.close();}catch{}MW.Skin.setTheme('light');}")
                 idle(page)
                 tests = [

@@ -17,12 +17,12 @@
   background: var(--bg-surface);
 }
 
-body[data-mode="stage"] #perfLib,
-body[data-mode="stage"] #perfView {
+body[data-mode="stage"][data-perf-quick="1"] #perfLib,
+body[data-mode="stage"][data-perf-quick="1"] #perfView {
   border-right: 1px solid var(--line-1);
 }
 
-body[data-mode="stage"] #perfMini {
+body[data-mode="stage"][data-perf-quick="1"] #perfMini {
   border-top: 1px solid var(--line-1);
 }
 

@@ -73,7 +73,7 @@ def main():
             check(*PY, f'tools/test_{item}.py', *args)
 
     if group == 'editor':
-        tests('editor_enhancements editor_ux editor_fixes editor_scroll_gap editor_round8 editor_round9 echo_layer_order workspace_views editor_polish editor_round10 round30 round31 round34 fixed_preview echo_scale_and_ipw long_text_ui media_kind_badges gif_continuous spine spine_compat editor_round11 editor_round12 editor_round13 editor_round14 editor_round15 editor_round16 editor_round17 round45_ui_ae round46_ui_interactive round47_stage_ae')
+        tests('editor_enhancements editor_ux editor_fixes editor_scroll_gap editor_round8 editor_round9 echo_layer_order workspace_views editor_polish editor_round10 round30 round31 round34 fixed_preview echo_scale_and_ipw long_text_ui media_kind_badges gif_continuous spine spine_compat editor_round11 editor_round12 editor_round13 editor_round14 editor_round15 editor_round16 editor_round17 round45_ui_ae round46_ui_interactive round47_stage_ae round56_stage_ae_cleanup round57_stage_ae round58_stage_home round60_stage_ae_complete demo020_smoke round62_stage_station_ae_entry')
     elif group == 'stage':
         tests('richtext_rules_ui stage_coordinates bubble_echo_parity stage_editing free_workspace drag_gpu scene_ui')
         with launch() as url:
