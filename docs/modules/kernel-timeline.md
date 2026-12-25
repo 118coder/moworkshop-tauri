@@ -15,12 +15,12 @@
 | 文件 | 内容 |
 |---|---|
 | `crates/kernel/src/timeline.rs` | 编排门面/主干（1683→615 行）：`Sweep` 主循环、`compile(project, diag) -> Timeline`、`assign_scene_layers`、`validate`、`pick`/`drain_ends` 等共享辅助；通过 `#[path = ...]` 挂载 `features/timeline/*` 与 `sequence.rs`，公共签名 `compile` 不变 |
-| `crates/kernel/src/features/timeline/plan.rs` | 排期：`plan`、`stmt_frames`、方法/默认值、编辑器注释标记（`# mw-track:`/`# mw-pos:`）、语义站位映射、`<at>`/`<perf>` 段排期 |
+| `crates/kernel/src/features/timeline/plan.rs` | 排期：`plan`、`stmt_frames`、方法/默认值、编辑器注释标记（`# mw-track:`/`# mw-pos:`）、语义站位 `StageMark` 与 `apply_station_mark`（以媒体库坐标/缩放为基准，远/中/近与左/中左/中/中右/右相对偏移，可选 `dx/dy/scale` 微调）、`<at>`/`<perf>` 段排期 |
 | `crates/kernel/src/features/timeline/place.rs` | 舞台放置：常驻立绘槽位分配、位置表达式（相对名/网格/四则/运行时 move）求值 |
 | `crates/kernel/src/features/timeline/bubbles.rs` | 气泡/聊天窗：聊天历史快照、消息追加、常驻气泡槽位与替换 |
 | `crates/kernel/src/features/timeline/effects.rs` | 现场效果：天气/滤镜/道具/镜头的场景写入、一次性效果归属与收尾 |
 | `crates/kernel/src/features/timeline/dispatch.rs` | 指令执行调度：`execute`/`run` 按排期改写舞台状态并记录 Cue；放置行记录 `PlacementTransition` 目标；BGM 入队/在下一占时段弹出 |
-| `crates/kernel/src/features/timeline/dialog.rs` | 对白执行：重建说话/陪衬立绘、生成气泡与逐字参数、本句淡入 Cue；分别产出 Am/Bb 独立转场与 `AudioEvent`（SE/Voice 延迟、星标、分类） |
+| `crates/kernel/src/features/timeline/dialog.rs` | 对白执行：重建说话/陪衬立绘（主说话人应用 `mw-pos` 相对媒体库基准的站位几何）、生成气泡与逐字参数、本句淡入 Cue；分别产出 Am/Bb 独立转场与 `AudioEvent`（SE/Voice 延迟、星标、分类） |
 | `crates/kernel/src/features/timeline/params.rs` | 第四十四轮新增：设置默认值、切换方法/文字效果解析、对白计时与台词参数（`settings_default`/`stmt_frames`/`resolve_tx_effect` 等） |
 | `crates/kernel/src/features/timeline/labels.rs` | 第四十四轮新增：指令标签/文本截断、旁白判定、分组目标解析、常驻槽位上限诊断与段落标签 |
 | `crates/kernel/src/features/timeline/audio.rs` | 第四十四轮新增：对白声音引用编译成 `AudioEvent`、BGM 队列消费、角色语音素材与单句淡入 Cue |

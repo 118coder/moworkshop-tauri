@@ -6,7 +6,8 @@
 #avgBlocks .avg-toolbar #swCompose{color:var(--fg-on-accent);background:var(--accent);font-weight:600;padding-inline:12px}
 #avgBlocks .avg-toolbar #swCompose:hover{filter:brightness(1.08)}
 #swMore{position:relative;flex:none}#swMore summary{list-style:none;display:flex}#swMore summary::-webkit-details-marker{display:none}
-#swMore[open]>div{display:grid;position:absolute;z-index:22;right:0;top:100%;padding:6px;min-width:148px;gap:3px;border:1px solid var(--line-2);border-radius:var(--r-3);background:var(--bg-surface);box-shadow:var(--shadow-2)}#swMore[open]>div button{justify-content:flex-start}
+#swMore[open]>div{display:grid;position:absolute;z-index:22;right:0;top:100%;padding:6px;min-width:176px;gap:3px;border:1px solid var(--line-2);border-radius:var(--r-3);background:var(--bg-surface);box-shadow:var(--shadow-2)}#swMore[open]>div button{justify-content:flex-start}
+.avg-more-note{padding:4px 8px 6px;margin-bottom:2px;font-size:var(--fs-1);color:var(--fg-3);white-space:nowrap;border-bottom:1px solid var(--line-1)}
 #swStrip{display:inline-flex;flex:none;align-items:center;gap:3px;margin-left:auto;position:sticky;z-index:2;right:0;background:var(--bg-surface);box-shadow:-10px 0 9px var(--bg-surface);padding-left:6px}
 #swStrip button{padding:3px 6px;font-size:12px}#swStrip [draggable]{cursor:grab}
 .sw-gap{flex:none;box-sizing:border-box;line-height:34px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--accent-ink);background:var(--accent-soft);border-block:1px dashed var(--accent);font-size:12px;font-weight:600}.sw-gap.blocked{color:var(--danger,var(--fg-1));border-color:currentColor}

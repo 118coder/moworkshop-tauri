@@ -23,7 +23,7 @@
     console: '调试控制台还没有日志。进入调试后，选一句台词即可看到变量与资源快照。',
   };
   const VIEWS = [
-    { id: 'card', name: '卡片' }, { id: 'text', name: '源码' }, { id: 'renpy', name: "Ren'Py" }, { id: 'json', name: 'JSON' },
+    { id: 'card', name: '卡片' }, { id: 'text', name: '源码' }, { id: 'json', name: 'JSON' },
   ];
   /** 菜单里默认用的角色名：取角色表里第一个非 KP 的 */
   function firstCast() {
@@ -357,6 +357,7 @@
         <button data-avg-act="insert" data-avg-write="1" title="Tab · 插入卡片">＋ 插入</button>
         <button id="avgPreviewPlay" data-avg-act="preview" aria-pressed="false" title="在右侧画面试播当前本段">${MW.Atelier.svg('play')}试播</button>
         <details id="swMore"><summary aria-label="更多视图与快捷键">${MW.Atelier.svg('more')}</summary><div>
+          <div class="avg-more-note">线性视频剧本（非游戏引擎）</div>
           ${VIEWS.slice(2).map(v=>`<button data-view="${v.id}" aria-pressed="${A.view===v.id}">${v.name} 预览</button>`).join('')}
           <button data-avg-act="layout" title="Alt+L 切换布局">${A.layout === 'advanced' ? '切到基础布局' : '切到高级布局'}</button>
           <button data-sw-dialog title="为这个工程设计对白样式">${MW.Atelier.svg('bubble')}对话框设计</button>
@@ -403,8 +404,9 @@
       const contNext = A.view === 'card' && prev && prev.kind === b.kind
         && b.kind === 'dialog' && prev.speaker && prev.speaker === b.speaker && prev.title === b.title ? 'cont-next' : '';
       if (A.view === 'text') {
-        // 源码视图就是对应剧本的 RGL 原文：每行都能直接改，写回同一行真实剧本。
+        // 源码视图就是对应剧本的 RGL 原文：左侧行号仅双击跳转台词（避免单击误触）并锁定滚动与色块高亮。
         return `<div class="avg-blk-text ${sel ? 'selected' : ''}${locateHit(b.line) ? ' locate' : ''}" data-blk="${esc(b.id)}" data-line="${b.line}" tabindex="0" role="option" aria-selected="${sel}">
+          <span class="bt-ln" data-avg-ln="${b.line}" title="双击跳到第 ${b.line} 行台词">${b.line}</span>
           <span class="bt-kind">${esc(KIND_LABEL[b.kind] || b.kind)}</span>
           <input class="bt-input bt-raw" data-avg-raw="${b.line}" value="${esc(MW.CommandZh.show(b.raw))}" aria-label="第 ${b.line} 行剧本源码" title="第 ${b.line} 行剧本源码：回车或失焦写回剧本" spellcheck="false" ${A.debug ? 'readonly' : ''}>
           <div class="blk-progress" hidden><i></i></div>
@@ -615,6 +617,7 @@
       insertLine: (n) => MW.insertLine(n, `[${firstCast()}]:新台词`, '插入台词'),
       insertBg: (n) => MW.insertLine(n, `<background>:${(S.summary?.mediaByType?.Background || [])[0] || 'black'}`, '插入背景'),
       fx: (n) => (MW.Perf && MW.Perf.openAt ? MW.Perf.openAt(n) : MW.Dialogs.openFxPalette(n)),
+      stageEdit: (n) => MW.Composer?.editTimeline?.(n),
       middle: [
         { label: block ? '解散演出段（保留内容）' : `第 ${start}–${end} 行包成演出段`, icon: 'layers', disabled: !block && overlap, action: toggleGroup },
       ],
@@ -766,6 +769,7 @@
       if (tab) { const t = A.openTabs.find((x) => x.id === tab.dataset.open); if (t) openTab(t.kind, t.id, t.title); return; }
       const close=e.target.closest('[data-close]'); if(close){closeTab(close.dataset.close);return;}
       const blk = e.target.closest('[data-blk]');
+      if (e.target.closest('.bt-ln')) return;
       if (blk && !e.target.matches('input,textarea,button,summary,pre')) selectBlock(blk.dataset.blk, { add: e.ctrlKey || e.metaKey, range: e.shiftKey });
     });
     blocksEl.addEventListener('focusin',e=>{
@@ -818,6 +822,32 @@
       if (e.key === 'Enter' && (e.target.matches('[data-blank]') || e.target.matches('[data-edit-raw]') || e.target.matches('[data-avg-raw]'))) { e.preventDefault(); e.target.blur(); }
     });
     blocksEl.addEventListener('dblclick', (e) => {
+      const lnHit = e.target.closest('.bt-ln');
+      if (lnHit) {
+        e.preventDefault();
+        e.stopPropagation();
+        const lineNo = Number(lnHit.dataset.avgLn || lnHit.textContent?.trim());
+        const b = blockByLine(lineNo);
+        if (!b) return;
+        const list = $('.avg-block-list', blocksEl);
+        const prevTop = list?.scrollTop || 0, prevLeft = list?.scrollLeft || 0;
+        locateMark = { from: b.line, to: b.line };
+        locateDoc = S.doc && S.doc.rgl;
+        A.selected = [b.id]; A.anchor = A.preview.blockId = b.id;
+        MW.selectLine(b.line, { seek: true });
+        $$('.avg-blk-text', blocksEl).forEach((el) => {
+          const isSel = el.dataset.blk === b.id;
+          el.classList.toggle('selected', isSel);
+          el.setAttribute('aria-selected', String(isSel));
+          el.classList.toggle('locate', locateHit(Number(el.dataset.line)));
+        });
+        renderInspector();
+        if (list) {
+          if (list.scrollTop !== prevTop) list.scrollTop = prevTop;
+          if (list.scrollLeft !== prevLeft) list.scrollLeft = prevLeft;
+        }
+        return;
+      }
       if(e.target.closest('input,textarea,button,summary,details'))return;
       const blk = e.target.closest('[data-blk]'); if (!blk) return;
       const b = blockOf(blk.dataset.blk); if (!b) return;
@@ -854,9 +884,11 @@
     });
 
     inspectorEl.addEventListener('click', (e) => {
-      const pos = e.target.closest('[data-pos-dist]');
       const b = blockOf(A.selected[0]);
-      if (pos && b && !A.debug) { MW.CharStage.PosState.setBoth(b.line, pos.dataset.posDist, pos.dataset.posKey); return; }
+      const posReset = e.target.closest('[data-pos-reset]');
+      if (posReset && b && !A.debug) { MW.CharStage.PosState.clear(b.line).then(()=>{ if(S.mode==='avg') MW.AVG.enter(true); }); return; }
+      const pos = e.target.closest('[data-pos-dist]');
+      if (pos && b && !A.debug) { MW.CharStage.PosState.setBoth(b.line, pos.dataset.posDist, pos.dataset.posKey).then(()=>{ if(S.mode==='avg') MW.AVG.enter(true); }); return; }
       const act = e.target.closest('[data-avg-act]');
       if (!act) return;
       const k = act.dataset.avgAct;
@@ -873,6 +905,8 @@
       else if (k === 'paste-prop') pasteProps();
     });
     inspectorEl.addEventListener('change', (e) => {
+      const tune=e.target.closest('[data-pos-tune]');
+      if(tune){const b=blockOf(A.selected[0]);if(b&&!A.debug){try{tune.blur();}catch(_){}if(MW.CharStage.applyStationInput(b.line,tune.dataset.posTune,tune.value)&&S.mode==='avg')MW.AVG.enter(true);}return;}
       const fade=e.target.closest('[data-avg-fade]');
       if(fade){const b=blockOf(A.selected[0]);if(b&&!A.debug)MW.setLineFade(b.line,Number(fade.value));return;}
       const el = e.target.closest('[data-prop]'); if (!el) return;

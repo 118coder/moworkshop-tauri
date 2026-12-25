@@ -1540,7 +1540,7 @@
         { label: '在播放头裁切（Ctrl+K）', icon: 'scissors', action: () => splitSelectedClip() },
         track != null && track > 0 ? { label: '自动排轨（不指定轨道）', icon: 'arrow-up', action: () => setLineTrack(line, 0) } : null,
         track != null ? { label: '换到下一条轨道', icon: 'arrow-down', action: () => setLineTrack(line, (track || 0) + 1) } : null,
-        { label: '在演出台里改', icon: 'wand', action: () => MW.Perf && MW.Perf.editLine && MW.Perf.editLine(line) },
+        { label: '进入演出台编辑', icon: 'wand', action: () => MW.Composer && MW.Composer.editTimeline && MW.Composer.editTimeline(line) },
         { label: '复制这一句', icon: 'copy', action: () => MW.duplicateLine(line) },
         { sep: true },
         { label: '删除选中片段（Delete）', icon: 'trash', danger: true, action: () => deleteSelectedClip() },

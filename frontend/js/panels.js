@@ -1196,12 +1196,19 @@
   /* ---------------- 检查器交互 ---------------- */
   function onInspClick(e) {
     const edit=e.target.closest('[data-roll]');if(edit)return changeReplay(edit,edit.dataset.roll);
-    // 站位网格（语义化「距离 × 位置」，写在剧本注释里，跨模式同步）
+    // 站位网格 / 统一设置栏（以媒体库坐标为基准，写在剧本注释里，跨模式同步）
+    const posReset = e.target.closest('[data-pos-reset]');
+    if (posReset && MW.CharStage) {
+      const ln = Number(posReset.dataset.posReset) || MW.S.selection.line;
+      if (!ln) return;
+      MW.CharStage.PosState.clear(ln).then(renderInspector);
+      return;
+    }
     const posCell = e.target.closest('[data-pos-key]');
     if (posCell && MW.CharStage) {
-      const ln = MW.S.selection.line;
+      const ln = Number(posCell.closest('.pos-sec')?.dataset.posLine) || MW.S.selection.line;
       if (!ln) return MW.toast('先选中一句对白', 'warn');
-      MW.CharStage.PosState.setBoth(ln, posCell.dataset.posDist, posCell.dataset.posKey);
+      MW.CharStage.PosState.setBoth(ln, posCell.dataset.posDist, posCell.dataset.posKey).then(renderInspector);
       renderInspector();
       return;
     }
@@ -1273,6 +1280,15 @@
     if(e.target.matches('.replay-editor input[data-value]'))return changeReplay(e.target,'change');
     const el = e.target;
     const line = MW.S.selection.line;
+    const tuneEl = el.closest && el.closest('[data-pos-tune]');
+    if (tuneEl && MW.CharStage) {
+      const ln = Number(tuneEl.closest('.pos-sec')?.dataset.posLine) || line;
+      if (ln && MW.CharStage.applyStationInput(ln, tuneEl.dataset.posTune, tuneEl.value)) {
+        try { el.blur(); } catch (_) {}
+        renderInspector();
+      }
+      return;
+    }
     if (!line) {
       if (el.dataset.bind) updateMeta(el);
       return;

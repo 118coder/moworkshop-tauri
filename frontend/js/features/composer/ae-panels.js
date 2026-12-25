@@ -46,7 +46,7 @@
     const rows = fields.map((p) => {
       const key = p.key, value = effectValue(f, key, head, E);
       const isNum = !p.options && !['color', 'text'].includes(p.type);
-      const watch = isNum ? `<button type="button" class="cm-fx-watch${hasParamAnim(f, key, PT) ? ' on' : ''}" data-cm="fxAnim:${f.id}:${esc(key)}" data-fx-anim="${f.id}:${esc(key)}" aria-pressed="${hasParamAnim(f, key, PT)}" title="${hasParamAnim(f, key, PT) ? '关闭参数关键帧' : '开启参数关键帧'}">${icon('stopwatch')}</button>` : '';
+      const watch = isNum ? `<button type="button" class="cm-fx-watch${hasParamAnim(f, key, PT) ? ' on' : ''}" data-cm="fxAnim:${f.id}:${esc(key)}" data-fx-anim="${f.id}:${esc(key)}" aria-pressed="${hasParamAnim(f, key, PT)}" title="${hasParamAnim(f, key, PT) ? '关闭参数关键帧' : '开启参数关键帧'}">${icon('stopwatch')}</button>` : '<span class="cm-fx-watch-slot"></span>';
       const legacy = primary && isNum ? `<button type="button" class="cm-fx-animate${hasParamAnim(f, key, PT) ? ' on' : ''}" data-cm="animate:${esc(key)}" title="${hasParamAnim(f, key, PT) ? '关闭参数动画，保留当前值' : '开启参数动画，移动播放头后改值自动打点'}">${hasParamAnim(f, key, PT) ? '◆' : '◇'}</button>` : '<span class="cm-fx-animate-slot"></span>';
       const attrKey = primary ? `data-param="${esc(key)}"` : `data-fx-param="${f.id}:${esc(key)}"`;
       let input;
@@ -65,17 +65,17 @@
       return `<label class="cm-fx-param">${watch}${legacy}<span class="cm-fx-param-name" title="${esc(p.name || key)}">${esc(p.name || key)}${p.unit ? ` <small>${esc(p.unit)}</small>` : ''}</span>${input}</label>`;
     }).join('');
     const folded = !open;
-    const up = btn('earlier:' + f.id, '↑', '', '', '提前处理', f.lock);
-    const down = btn('later:' + f.id, '↓', '', '', '推后处理', f.lock);
+    const up = btn('earlier:' + f.id, '↑', '', 'cm-fx-subact', '提前处理', f.lock);
+    const down = btn('later:' + f.id, '↓', '', 'cm-fx-subact', '推后处理', f.lock);
     return `<section class="cm-fx-card${primary ? ' primary' : ''}${selected ? ' selected' : ''}${folded ? ' folded' : ''}${f.hidden ? ' off' : ''}" data-fx-card="${f.id}" draggable="true">
       <div class="cm-fx-head">
         <button type="button" class="cm-fx-fold" data-cm="fxFold:${f.id}" aria-expanded="${!folded}" title="${folded ? '展开参数' : '收起参数'}">${icon(folded ? 'chevron-right' : 'chevron-down')}</button>
         <button type="button" class="cm-fx-eye${f.hidden ? '' : ' on'}" data-cm="eye:${f.id}" aria-pressed="${!f.hidden}" title="${f.hidden ? '启用效果' : '停用效果'}"><em class="cm-fx-badge" aria-hidden="true">fx</em></button>
-        <button type="button" class="cm-fx-name" data-cm="select:${f.id}" title="${esc(name)} · 点击编辑">${esc(name)}</button>
+        <button type="button" class="cm-fx-name" data-cm="select:${f.id}" title="${esc(name)} · 点击编辑 · 右键更多">${esc(name)}</button>
         <span class="cm-fx-grip" title="拖动调整渲染顺序">${icon('drag')}</span>
         ${up}${down}
-        ${btn('resetFx:' + f.id, '重置', '', '', '恢复默认参数并移除参数动画', f.lock)}
-        ${btn('dropFx:' + f.id, '', 'trash', '', '删除此效果', f.lock)}
+        ${btn('dropFx:' + f.id, '', 'trash', 'cm-fx-subact cm-fx-drop', '删除此效果', f.lock)}
+        ${btn('resetFx:' + f.id, '重置', '', 'cm-fx-reset', '恢复默认参数并移除参数动画', f.lock)}
       </div>
       <div class="cm-fx-body"${folded ? ' hidden' : ''}>${rows || '<p class="cm-fx-empty">此效果没有可调参数。</p>'}</div>
     </section>`;

@@ -2791,9 +2791,16 @@
         syncMedia();
         // 打开另一个真实工程后重新检测脱机素材（同一工程只弹一次）
         setTimeout(maybeRelocate, 500);
-        // 普通模式左树/页签/属性必须跟随 doc 更新（导入、改名、切集后不再停在旧数据）
-        clearTimeout(MW._normRenderTimer);
-        MW._normRenderTimer = setTimeout(() => { try { render(); } catch (e) { console.error(e); } }, 120);
+        // 普通模式左树/页签/属性必须跟随 doc 更新（导入、改名、切集后不再停在旧数据）；
+        // 若用户正在内联输入数值/名称（.val-inline-input），先延后重绘以免打断输入。
+        const deferDocRender = () => {
+          clearTimeout(MW._normRenderTimer);
+          MW._normRenderTimer = setTimeout(() => {
+            if (root && root.querySelector('.val-inline-input')) { deferDocRender(); return; }
+            try { render(); } catch (e) { console.error(e); }
+          }, 120);
+        };
+        deferDocRender();
       });
       MW.on('asset-loaded', MW.debounce(() => {
         if (MW.S.mode !== 'normal' || !S.ready) return;
