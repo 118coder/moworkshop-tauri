@@ -21,8 +21,12 @@
     'adjust.layer': 'tztc',
     'memory.stack': 'tztchysd',
     'color.exposure': 'bg',
+    'transform.flipX': 'spfz',
+    'transform.flipY': 'czfz',
   };
   const EXTRA_ALIASES = {
+    'transform.flipX': ['spfz', 'flipx', 'flip', 'hflip', '水平翻转', '镜像', '翻转'],
+    'transform.flipY': ['czfz', 'flipy', 'vflip', '垂直翻转', '镜像', '翻转'],
     'adjust.layer': ['tztc', 'tz', 'dtc', 'adj', 'adjustment', 'adjust'],
     'memory.stack': ['hysd', 'hy', 'memory', 'retro', '回忆', '复古'],
     'color.hue': ['sx', 'hue', 'sexiang', '色相'],
@@ -36,6 +40,18 @@
     'fx.vignette': ['aj', 'yj', 'vignette', '暗角'],
     'fx.glitch': ['gz', 'glitch', '故障'],
     'fx.zoomblur': ['jjmh', 'zbmh', 'zoomblur', '径向模糊'],
+    'cine.gblur': ['gsmh', 'gblur', 'gaussian', 'blur', '高斯模糊', '模糊'],
+    'cine.dropshadow': ['ty', 'yy', 'dropshadow', 'shadow', '投影', '阴影'],
+    'cine.aeglow': ['hg', 'fg', 'glow', 'aeglow', '辉光', '发光'],
+    'cine.chroma': ['rgb', 'sc', 'chroma', 'chromatic', '色差', '色散'],
+    'cine.vignette': ['aj', 'yj', 'vignette', 'ccvignette', '暗角'],
+    'cine.levels': ['sj', 'levels', '色阶'],
+    'cine.tint': ['ssd', 'tint', '双色调', '着色'],
+    'cine.mosaic': ['msk', 'mosaic', '马赛克', '像素化'],
+    'cine.linearwipe': ['xxcc', 'linearwipe', 'wipe', '线性擦除', '擦除'],
+    'cine.radialwipe': ['jxcc', 'radialwipe', '扇形擦除', '径向擦除'],
+    'cine.turbulence': ['tlzh', 'turbulence', 'displace', '湍流置换', '扭曲'],
+    'cine.ramp': ['jbdj', 'ramp', 'gradient', '渐变叠加', '渐变'],
   };
 
   const localInitialsCache = new Map();
@@ -110,7 +126,7 @@
     return 0;
   }
 
-  function buildEntries(cat, motionPresets) {
+  function buildEntries(cat, motionPresets, userPresets) {
     const entries = [];
     const groupNames = new Map();
     for (const g of cat?.groups || []) groupNames.set(g.id, g.name || g.id);
@@ -147,6 +163,28 @@
       doc: '创建低饱和暖光发光调整图层（不拆分成多个色相/饱和度层）',
       badge: '◐',
       badgeCls: 'adj',
+      global: true,
+    });
+    push({
+      key: 'flip:flipX',
+      kind: 'fx',
+      id: 'transform.flipX',
+      name: '水平翻转',
+      groupName: '变换预设',
+      doc: '新增独立特效图层：水平镜像下方全部画面，可单独启停、排序与裁剪时间区间',
+      badge: '⇋',
+      badgeCls: 'fx',
+      global: true,
+    });
+    push({
+      key: 'flip:flipY',
+      kind: 'fx',
+      id: 'transform.flipY',
+      name: '垂直翻转',
+      groupName: '变换预设',
+      doc: '新增独立特效图层：垂直镜像下方全部画面，可单独启停、排序与裁剪时间区间',
+      badge: '⇵',
+      badgeCls: 'fx',
       global: true,
     });
 
@@ -200,6 +238,22 @@
       });
     });
 
+    for (const up of userPresets || []) {
+      if (!up || !up.id) continue;
+      push({
+        key: 'userPreset:' + up.id,
+        kind: 'userPreset',
+        presetId: up.id,
+        id: 'user.' + up.id,
+        name: up.name || '动画预设',
+        groupName: '我的动画预设',
+        doc: `${up.effects?.length || 0} 个效果 · ${up.hasAnim ? '含动画' : '静态'}`,
+        badge: '★',
+        badgeCls: 'mine',
+        global: false,
+      });
+    }
+
     return entries;
   }
 
@@ -210,6 +264,7 @@
     const getTarget = ctx.getTarget || (() => null);
     const onApply = ctx.onApply || (() => {});
 
+    const getUserPresets = ctx.getUserPresets || (() => []);
     let overlay = null;
     let query = '';
     let activeIdx = 0;
@@ -228,7 +283,7 @@
           const hit = entries.find((e) => e.key === k);
           if (hit && !used.has(hit.key)) { picked.push({ entry: hit, recent: true }); used.add(hit.key); }
         }
-        const defaults = ['adjust:layer', 'color:color.hue', 'color:color.saturation', 'color:color.exposure', 'color:color.blur', 'color:color.glow', 'preset:memoryStack', 'fx:fx.shake', 'fx:cine.sill', 'fx:cine.rain', 'fx:cine.dust', 'fx:cine.plume'];
+        const defaults = ['adjust:layer', 'color:color.hue', 'color:color.saturation', 'color:color.exposure', 'color:color.blur', 'color:color.glow', 'preset:memoryStack', 'flip:flipX', 'flip:flipY', 'fx:fx.shake', 'fx:cine.sill', 'fx:cine.rain', 'fx:cine.dust', 'fx:cine.plume'];
         for (const k of defaults) {
           const hit = entries.find((e) => e.key === k);
           if (hit && !used.has(hit.key)) { picked.push({ entry: hit, recent: false }); used.add(hit.key); }
@@ -357,7 +412,7 @@
         return;
       }
       prevFocus = document.activeElement;
-      entries = buildEntries(cat, getMotionPresets());
+      entries = buildEntries(cat, getMotionPresets(), getUserPresets());
       query = '';
       activeIdx = 0;
 
@@ -419,7 +474,7 @@
       toggle,
       isOpen: () => !!overlay,
       initials,
-      match: (q, cat) => buildEntries(cat || getCatalog(), getMotionPresets()).filter((e) => scoreEntry(e, q) > 0),
+      match: (q, cat) => buildEntries(cat || getCatalog(), getMotionPresets(), getUserPresets()).filter((e) => scoreEntry(e, q) > 0),
     };
   }
 

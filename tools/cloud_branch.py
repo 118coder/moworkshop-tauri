@@ -24,13 +24,15 @@ src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/build.rs src-tauri/capabilit
 src-tauri/tauri.conf.json src-tauri/src/main.rs src-tauri/src/updater.rs src-tauri/icons/icon.ico src-tauri/icons/icon-moworkshop.ico src-tauri/resources/README.txt frontend/index.html frontend/assets/impact.webm frontend/assets/moworkshop-rules.wasm frontend/assets/moworkshop-echo-m.svg frontend/assets/moworkshop-echo-m-small.svg frontend/assets/moworkshop-echo-m.png
 frontend/assets/echo/icons/save.png frontend/assets/echo/icons/setting.png frontend/assets/echo/icons/template.png frontend/assets/echo/icons/import.png frontend/assets/echo/icons/export.png frontend/assets/echo/icons/close.png frontend/assets/echo/icons/script.png frontend/assets/echo/icons/display.png frontend/assets/echo/icons/project.png frontend/assets/echo/icons/open.png
 frontend/js/vendor/.gitattributes frontend/js/vendor/spine-runtimes.json frontend/assets/Spine-LICENSE.txt frontend/assets/PurismCore-LICENSE.txt frontend/assets/Lucide-LICENSE.txt tools/ci_windows.py tools/fetch_ffmpeg.py tools/test_ffmpeg_bundle.py tools/release_update.py tools/test_command_zh.mjs tools/script_roundtrip.py
-crates/kernel/tests/snippets_context.rs tools/build_rules.py tools/test_kernel_rules.mjs tools/rules_harness.mjs tools/test_richtext_rules_ui.py tools/test_coordinate_contract.mjs tools/test_scene_roundtrip.mjs tools/test_scene_flip.mjs tools/test_stage_coordinates.py tools/test_bubble_echo_parity.py tools/fixtures/ascent-test.ttf tools/fixtures/easing_contract.json tests/frontend/test_frontend_domain.mjs frontend/movie.html tools/contract_review.py tools/test_scene_ui.py tools/test_movie.py tools/test_editor_enhancements.py tools/test_editor_ux.py tools/test_echo_layer_order.py tools/release_paths.py tools/test_release_paths.py tools/sync_skill.py tools/README.md tools/check.py tools/test_editor_fixes.py tools/test_system_containers.py tools/test_editor_polish.py tools/test_editor_scroll_gap.py tools/test_editor_round8.py tools/test_editor_round9.py tools/test_editor_round10.py tools/test_round30.py tools/test_round31.py tools/test_round34.py tools/test_fixed_preview.py tools/test_echo_scale_and_ipw.py tools/test_long_text_ui.py tools/test_media_kind_badges.py tools/test_gif_continuous.py tools/test_spine.py tools/test_spine_compat.py tools/test_editor_round11.py tools/test_editor_round12.py tools/test_editor_round13.py tools/test_editor_round14.py tools/test_editor_round15.py tools/test_editor_round16.py tools/test_editor_round17.py tools/test_round45_ui_ae.py tools/test_round46_ui_interactive.py tools/test_round47_stage_ae.py
+crates/kernel/tests/snippets_context.rs tools/build_rules.py tools/test_kernel_rules.mjs tools/rules_harness.mjs tools/test_richtext_rules_ui.py tools/test_coordinate_contract.mjs tools/test_scene_roundtrip.mjs tools/test_scene_flip.mjs tools/test_stage_coordinates.py tools/test_bubble_echo_parity.py tools/fixtures/ascent-test.ttf tools/fixtures/easing_contract.json tests/frontend/test_frontend_domain.mjs frontend/movie.html tools/contract_review.py tools/test_scene_ui.py tools/test_movie.py tools/test_editor_enhancements.py tools/test_editor_ux.py tools/test_echo_layer_order.py tools/release_paths.py tools/test_release_paths.py tools/sync_skill.py tools/README.md tools/check.py tools/test_editor_fixes.py tools/test_system_containers.py tools/test_editor_polish.py tools/test_editor_scroll_gap.py tools/test_editor_round8.py tools/test_editor_round9.py tools/test_editor_round10.py tools/test_round30.py tools/test_round31.py tools/test_round34.py tools/test_fixed_preview.py tools/test_echo_scale_and_ipw.py tools/test_long_text_ui.py tools/test_media_kind_badges.py tools/test_gif_continuous.py tools/test_spine.py tools/test_spine_compat.py tools/test_editor_round11.py tools/test_editor_round12.py tools/test_editor_round13.py tools/test_editor_round14.py tools/test_editor_round15.py tools/test_editor_round16.py tools/test_editor_round17.py tools/test_round45_ui_ae.py tools/test_round46_ui_interactive.py tools/test_round47_stage_ae.py tools/test_round56_stage_ae_cleanup.py tools/test_round57_stage_ae.py tools/test_round58_stage_home.py tools/test_round60_stage_ae_complete.py tools/test_demo020_smoke.py
 tools/cloud_branch.py tools/cloud_regression.py tools/test_preview_realtime.py tools/ui_skin/ui_live.mjs tools/ui_skin/ui_a11y.py tools/ui_skin/skin_lint.py tools/test_stage_editing.py tools/test_free_workspace.py tools/test_drag_gpu.py tools/test_workspace_views.py tools/test_parity_text_prefs.py tools/test_headless.py tools/test_relink.py tools/test_dubbing.py tools/ui_skin/ui_audit.py tools/ui_skin/skin_registry.py'''.split()
 # 原示例图和图标必须已在基线；不把任何用户本机图片当作新增文件上传。
 BUILTIN = ['src-tauri/icons/icon.ico'] + ['frontend/assets/portraits/'+k+'.png' for k in
            'cui-angry cui-cold cui-happy cui-normal cui-think liu-angry liu-normal liu-relieved'.split()]
 TEXT_SUFFIXES = {'.rs', '.toml', '.md', '.txt', '.js', '.mjs', '.css', '.html', '.json', '.svg', '.yml', '.yaml'}
 BINARY = {'tools/fixtures/ascent-test.ttf', 'frontend/assets/impact.webm', 'frontend/assets/moworkshop-rules.wasm', 'src-tauri/icons/icon.ico', 'src-tauri/icons/icon-moworkshop.ico', 'frontend/assets/moworkshop-echo-m.png', 'frontend/assets/echo/icons/save.png', 'frontend/assets/echo/icons/setting.png', 'frontend/assets/echo/icons/template.png', 'frontend/assets/echo/icons/import.png', 'frontend/assets/echo/icons/export.png', 'frontend/assets/echo/icons/close.png', 'frontend/assets/echo/icons/script.png', 'frontend/assets/echo/icons/display.png', 'frontend/assets/echo/icons/project.png', 'frontend/assets/echo/icons/open.png'}
+# 明确退役并需从远端基线树删除的旧文件（仅在 publish 时对 base_tree 中仍存在的项发 sha=null）
+REMOVED = {'frontend/js/dubbing.js'}
 _token = None
 
 
@@ -127,10 +129,13 @@ def publish(files, digest, message, branch_prefix='codex/daybreak-'):
     if not set(BUILTIN) <= remote.keys():
         raise SystemExit('远端基线缺少既有的演示图或图标，未上传任何内容。')
     changed = {k: d for k, d in files.items() if blob_id(d) != remote.get(k)}
-    if not changed:
+    to_remove = sorted(k for k in REMOVED if k in remote and k not in files)
+    if not changed and not to_remove:
         raise SystemExit('远端基线已经相同，无需创建分支。')
     # 文字放入同一棵 Git 树。二进制只允许程序内置的原创演示片段、规则包与品牌图标。
     entries = []
+    for k in to_remove:
+        entries.append({'path': k, 'mode': '100644', 'type': 'blob', 'sha': None})
     for k, data in changed.items():
         node = {'path': k, 'mode': '100644', 'type': 'blob'}
         if k in BINARY:
@@ -147,7 +152,7 @@ def publish(files, digest, message, branch_prefix='codex/daybreak-'):
     for i in range(0, len(entries), 20):
         tree_now = api('git/trees', {'base_tree': tree_now, 'tree': entries[i:i+20]})['sha']
     check = {e['path']: e['sha'] for e in api('git/trees/'+tree_now+'?recursive=1')['tree']}
-    if not all(check.get(k) == blob_id(v) for k, v in files.items()):
+    if not all(check.get(k) == blob_id(v) for k, v in files.items()) or any(k in check for k in to_remove):
         raise SystemExit('远端文件逐项校验失败，未建分支。')
     commit = api('git/commits', {'message': message, 'tree': tree_now, 'parents': [base]})
     branch = branch_prefix+datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')+'-'+digest[:7]

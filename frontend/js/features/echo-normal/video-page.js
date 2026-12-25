@@ -394,6 +394,7 @@
       `<div class="en-row"><label>循环</label><select class="en-select" data-video-asset="loop">${[['none', '不循环'], ['loop', '从头循环'], ['pingpong', '倒退循环']].map(([val, label]) => `<option value="${val}" ${d.loop === val ? 'selected' : ''}>${label}</option>`).join('')}</select></div>`,
       '<div class="form-note">设置会写进这个视频素材：拖入时间轴或插入时自动带上；不循环=播一遍，倒退循环=播到末尾倒放再正放往复，从头循环=播完从头重播。选择循环后可把片段往右无限拉长。</div>',
     ]) + group('超级键 · Ultra Key', [
+      `<div class="en-row"><label>快捷预设</label><span class="en-video-key-actions" role="group" aria-label="抠像快捷预设"><button type="button" class="mini" data-video-key-preset="none">不抠像</button><button type="button" class="mini" data-video-key-preset="green">绿幕</button><button type="button" class="mini" data-video-key-preset="blue">蓝幕</button><button type="button" class="mini" data-video-key-preset="black">黑底去色</button></span></div>`,
       `<div class="en-row"><label>状态</label><span class="en-video-key-badge" data-video-key-badge>${d.key === 'none' ? '未启用' : '已启用'}</span></div>`,
       `<div class="en-row"><label>抠像方式</label><select class="en-select" data-video-key="key">${keyOpts.map(([v0, t0]) => `<option value="${v0}" ${d.key === v0 ? 'selected' : ''}>${t0}</option>`).join('')}</select></div>`,
       `<div class="en-row"><label>抠像颜色</label><span class="en-video-keycolor-row"><input class="en-input en-video-keycolor" type="color" data-video-key="keycolor" value="${esc(d.keycolor)}" ${d.key === 'custom' ? '' : 'disabled'}><button type="button" class="mini" data-video-key-pick title="在预览画面上点一下，吸取要抠除的背景色">画面取色</button><button type="button" class="mini" data-video-key-auto title="自动取画面四边的背景主色">自动取色</button></span></div>`,
@@ -496,6 +497,19 @@
         else if (e.key === 'Escape') { videoNameInput.value = videoSelected.name; videoNameInput.blur(); }
       });
     }
+    root.querySelectorAll('[data-video-key-preset]').forEach((btn) => {
+      btn.onclick = () => {
+        const v = selectedVideo(); if (!v) return;
+        const d = videoKeyDraftOf(v);
+        const mode = btn.dataset.videoKeyPreset;
+        if (mode === 'none') { d.key = 'none'; }
+        else if (mode === 'green') { Object.assign(d, { key: 'green', keycolor: '#00b140', tolerance: 42, softness: 16, spill: 35, edge: 8, feather: 12 }); }
+        else if (mode === 'blue') { Object.assign(d, { key: 'blue', keycolor: '#0047bb', tolerance: 42, softness: 16, spill: 30, edge: 8, feather: 12 }); }
+        else if (mode === 'black') { Object.assign(d, { key: 'custom', keycolor: '#000000', tolerance: 24, softness: 18, spill: 0, edge: 0, feather: 10 }); }
+        refreshVideoKeyControls();
+        MW.toast(mode === 'none' ? '已设为不抠像，点「应用超级键」生效' : `已套用「${btn.textContent}」预设，可微调滑块后点「应用超级键」`, 'ok', 1800);
+      };
+    });
     root.querySelectorAll('[data-video-key]').forEach((el) => {
       const update = () => {
         const v = selectedVideo(); if (!v) return;

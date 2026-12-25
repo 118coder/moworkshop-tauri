@@ -1479,5 +1479,22 @@ ok("回声旧工程气泡/文字坐标同源：字体文件度量基线 + Text/R
    and "font-metrics: sfnt hhea/OS-2" in read(ROOT / "tests" / "frontend" / "test_frontend_domain.mjs")
    and "echo-text: 回声 Text/RichText 换行" in read(ROOT / "tests" / "frontend" / "test_frontend_domain.mjs"))
 
+ok("Demo 0.2.0 统一契约：四处版本号一致 + 默认 echo 皮肤 + AVG 纯视频定位 + perf-stage 收口",
+   (lambda: (
+       (lambda core_v, cargo_v, tauri_cargo_v, tauri_conf_v: (
+           re.fullmatch(r"\d+\.\d+\.\d+", core_v or "") is not None
+           and core_v == cargo_v == tauri_cargo_v == tauri_conf_v
+       ))(
+           (re.search(r"MW\.PRODUCT_VERSION\s*=\s*'([^']+)'", _raw(ROOT / "frontend" / "js" / "core.js")) or [None, ""])[1],
+           (re.search(r'\[workspace\.package\]\s*\r?\nversion\s*=\s*"([^"]+)"', _raw(ROOT / "Cargo.toml")) or [None, ""])[1],
+           (re.search(r'\[package\]\s*\r?\nname\s*=\s*"moworkshop-app"\s*\r?\nversion\s*=\s*"([^"]+)"', _raw(ROOT / "src-tauri" / "Cargo.toml")) or [None, ""])[1],
+           (re.search(r'"version"\s*:\s*"([^"]+)"', _raw(ROOT / "src-tauri" / "tauri.conf.json")) or [None, ""])[1],
+       )
+       and 'default: "echo"' in _raw(ROOT / "frontend" / "skins" / "index.js")
+       and not (ROOT / "frontend" / "js" / "dubbing.js").exists()
+       and 'data-perf-quick="1"' in _raw(ROOT / "frontend" / "css" / "core" / "layout" / "perf-stage.css")
+   ))(),
+   "请检查 Cargo.toml / src-tauri/Cargo.toml / tauri.conf.json / core.js 版本号、echo 默认皮肤、dubbing.js 清理与 perf-stage 收口")
+
 print(f"\n{passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

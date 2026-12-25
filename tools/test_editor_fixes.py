@@ -2806,7 +2806,7 @@ def test_pro_template_controls_and_slot_bindings(page):
     ev("async()=>{await MW.setMode('pro');}")
     page.wait_for_timeout(200)
     ev("()=>{MW.selectLine(2,{seek:false});}")
-    ev("async()=>{await MW.setMode('stage');await MW.Composer.enter();}")
+    ev("async()=>{await MW.setMode('stage');await MW.Composer.enter();await MW.Composer.run('page:edit');}")
     page.wait_for_function("()=>MW.Composer.active&&MW.Composer.doc&&document.querySelector('#cmCanvas')", timeout=8000)
     ev("()=>{MW.selectLine(2,{seek:false});}")
     page.wait_for_timeout(120)
@@ -2895,15 +2895,15 @@ def test_builtin_story_presets_and_templates(page):
     idle(page)
     ev("()=>{MW.selectLine(2,{seek:false});}")
     ev("async()=>{await MW.Composer.enter();}")
-    page.wait_for_function("()=>MW.Composer.active && document.querySelector('#composer [data-cm=\"tab:我的模板\"]')", timeout=10000)
-    page.locator('#composer [data-cm="tab:我的模板"]').click()
-    page.wait_for_selector('#cmLibrary .cm-saved.builtin')
-    assert page.locator('#cmLibrary .cm-saved.builtin').count() >= 8
-    assert page.locator('#cmLibrary .cm-saved.builtin [data-cm^="delete:"]').count() == 0
-    assert '内置模板' in page.locator('#cmLibrary').inner_text()
-    row = page.locator('#cmLibrary .cm-saved.builtin', has_text='立绘右跌')
+    page.wait_for_function("()=>MW.Composer.active && document.querySelector('#composer [data-cm=\"page:templates\"]')", timeout=10000)
+    # 内置演出模板已迁入系统容器区（模板只在「系统容器」分类显示，不再占用「我的模板」）
+    page.locator('#cmRack [data-cm="rackGroup:系统"]').click()
+    page.wait_for_selector('#cmRack .cr-sec-sys .cr-template-card')
+    assert page.locator('#cmRack .cr-sec-sys .cr-template-card').count() >= 8
+    assert page.locator('#cmRack .cr-sec-sys .cr-template-card [data-cm^="delete:"]').count() == 0
+    row = page.locator('#cmRack .cr-sec-sys .cr-template-card', has_text='立绘右跌')
     assert row.count() == 1
-    row.locator('[data-cm^="open:"]').click()
+    row.click()
     # 第 52 轮起打开模板先弹出「模板预览与容器替换」弹窗，点击「打开到演出台」后载入。
     page.wait_for_selector('#cmTemplateModal [data-tp="apply"]', timeout=8000)
     page.locator('#cmTemplateModal [data-tp="apply"]').click()

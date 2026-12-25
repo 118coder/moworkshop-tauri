@@ -1,9 +1,9 @@
 /* Layer: feature (composer)
- * Responsibility: 演出台「容器箱」组件：
- *                 提供【添加角色容器】【添加背景容器】【添加常驻立绘容器】【添加视频容器】
- *                 【添加音效容器】【添加文字容器】【添加调整图层】，支持点击添加与拖拽到时间轴上方/中间/下方。
- *                 同时导出 dropPlacement(rowEl, clientY, trackEl, clientX, docN) 计算插入位置与落点帧。
- * Depends on: 注入的 esc / icon / closedSet
+ * Responsibility: 演出台 AE 风格「项目 / 容器箱」组件：
+ *                 - 顶部搜索框 + 快速新建图层 2 列网格（角色/背景/立绘/视频/音效/文字/调整图层/纯色/空对象）。
+ *                 - 可折叠工程文件夹（合成 / 工程素材速选），支持直接拖入时间轴上方/中间/下方。
+ *                 - 同时导出 dropPlacement(rowEl, clientY, trackEl, clientX, docN) 计算插入位置与落点帧。
+ * Depends on: 注入的 esc / icon / sources / closedSet
  * Exposes: MW.Features.Composer.createMediaBin(ctx) -> { html, parsePayload, dropPlacement, categories }
  */
 (function () {
@@ -13,39 +13,103 @@
   MW.Features.Composer = MW.Features.Composer || {};
 
   const ITEMS = [
-    { type: '角色', title: '添加角色容器', sub: '可双击选立绘与调参', icon: 'user', kind: 'container' },
-    { type: '场景', title: '添加背景容器', sub: '可替换场景或纯色底', icon: 'image', kind: 'container' },
-    { type: '常驻立绘', title: '添加常驻立绘容器', sub: '持续显示在画面上', icon: 'pin', kind: 'container' },
-    { type: '视频', title: '添加视频容器', sub: '叠加短片与绿幕抠像', icon: 'film', kind: 'container' },
-    { type: '音效', title: '添加音效容器', sub: '内置音效或工程音频', icon: 'audio-lines', kind: 'container' },
-    { type: '文字', title: '添加文字容器', sub: '标题与屏幕字幕', icon: 'text', kind: 'container' },
-    { type: '调整图层', title: '添加调整图层', sub: '单层管色相/饱和/模糊/发光', icon: 'wand', kind: 'adjust' },
+    { type: '角色', short: '角色容器', title: '添加角色容器', icon: 'user', kind: 'container', cmd: 'binContainer:角色' },
+    { type: '场景', short: '背景容器', title: '添加背景容器', icon: 'image', kind: 'container', cmd: 'binContainer:场景' },
+    { type: '常驻立绘', short: '常驻立绘', title: '添加常驻立绘容器', icon: 'pin', kind: 'container', cmd: 'binContainer:常驻立绘' },
+    { type: '视频', short: '视频叠加', title: '添加视频容器', icon: 'film', kind: 'container', cmd: 'binContainer:视频' },
+    { type: '音效', short: '音效音频', title: '添加音效容器', icon: 'audio-lines', kind: 'container', cmd: 'binContainer:音效' },
+    { type: '文字', short: '文字字幕', title: '添加文字容器', icon: 'text', kind: 'container', cmd: 'binContainer:文字' },
+    { type: '调整图层', short: '调整图层', title: '添加调整图层（统一调色/模糊/发光）', icon: 'wand', kind: 'adjust', cmd: 'adjustLayer' },
+    { type: '纯色图层', short: '纯色图层', title: '添加纯色图层（Solid Layer）', icon: 'image', kind: 'solid', cmd: 'solidLayer' },
+    { type: '空对象', short: '空对象', title: '添加空对象（Null Object，作父级控制点）', icon: 'crosshair', kind: 'null', cmd: 'nullObject' },
   ];
 
   function createMediaBin(ctx = {}) {
     const esc = ctx.esc || ((s) => String(s == null ? '' : s));
     const icon = ctx.icon || (() => '');
     const closed = ctx.closedSet || new Set();
+    const sourcesFn = typeof ctx.sources === 'function' ? ctx.sources : () => [];
 
-    function html() {
-      const rootOpen = !closed.has('bin:root');
-      const cards = ITEMS.map((it) => {
+    function html(filterText, meta = {}) {
+      const q = String(filterText || '').trim().toLowerCase();
+      const rootOpen = !!q || !closed.has('bin:root');
+      const hit = (s) => !q || String(s || '').toLowerCase().includes(q);
+      const filteredItems = ITEMS.filter((it) => hit(`${it.type} ${it.short} ${it.title}`));
+      const cards = filteredItems.map((it) => {
         const isAdj = it.kind === 'adjust';
-        const payload = isAdj ? '调整图层::' : `${it.type}::`;
-        const cmd = isAdj ? 'adjustLayer' : `binContainer:${esc(it.type)}`;
-        return `<button type="button" class="cm-bin-item cm-bin-tile${isAdj ? ' cm-bin-adj' : ''}" data-cm="${cmd}" data-bin-type="${esc(it.type)}" draggable="true" data-bin-drag="${esc(payload)}" title="${esc(it.title)}（点击添加，或按住拖到时间轴上方/中间/下方）">
-          <span class="cm-bin-ico">${isAdj ? '◐' : icon(it.icon)}</span>
-          <span class="cm-bin-meta"><b>${esc(it.title)}</b><small>${esc(it.sub)}</small></span>
+        const isSpecial = it.kind === 'solid' || it.kind === 'null';
+        const payload = `${it.type}::`;
+        const glyph = isAdj ? '◐' : icon(it.icon);
+        return `<button type="button" class="cm-bin-item cm-bin-tile${isAdj ? ' cm-bin-adj' : ''}${isSpecial ? ' cm-bin-spec' : ''}" data-cm="${esc(it.cmd)}" data-bin-type="${esc(it.type)}" draggable="true" data-bin-drag="${esc(payload)}" title="${esc(it.title)}（点击添加，或拖到时间轴上方/中间/下方）">
+          <span class="cm-bin-ico">${glyph}</span>
+          <span class="cm-bin-meta"><b>${esc(it.short)}</b></span>
         </button>`;
       }).join('');
 
-      return `<div class="cm-tree-group cm-media-bin" data-media-bin>
-        <button type="button" class="cm-tree-head cm-tree-root" data-cm="libBranch:bin:root" aria-expanded="${rootOpen}">
-          <span class="cm-tree-arrow">${rootOpen ? '▾' : '▸'}</span>${icon('boxes')}<b>容器箱</b><small>${ITEMS.length} 项</small>
+      // 合成文件夹（主合成 + 预合成列表）
+      const compOpen = !!q || !closed.has('bin:comps');
+      const doc = meta.doc || null;
+      const precomps = (doc?.layers || []).filter((l) => l.type === '组合' && !l.extra?.nullObject);
+      const compRows = [];
+      if (doc && hit(`${doc.name || '主合成'} 合成`)) {
+        compRows.push(`<button type="button" class="cm-bin-asset" data-cm="tabComp:main" title="主合成 · ${doc.n || 0} 帧 · ${doc.fps || 30} fps">${icon('film')}<span>${esc(doc.name || '主合成')}</span><small>主合成</small></button>`);
+      }
+      for (const pc of precomps) {
+        if (!hit(pc.name)) continue;
+        compRows.push(`<button type="button" class="cm-bin-asset" data-cm="openPrecomp:${pc.id}" title="双击或点击进入预合成「${esc(pc.name)}」">${icon('boxes')}<span>${esc(pc.name)}</span><small>预合成</small></button>`);
+      }
+      const compSection = compRows.length ? `<div class="cm-tree-group cm-bin-sec">
+        <button type="button" class="cm-tree-head cm-tree-root" data-cm="libBranch:bin:comps" aria-expanded="${compOpen}">
+          <span class="cm-tree-arrow">${compOpen ? '▾' : '▸'}</span>${icon('folder')}<b>合成</b><small>${compRows.length}</small>
         </button>
-        <div class="cm-bin-grid"${rootOpen ? '' : ' hidden'}>${cards}</div>
-        <p class="cm-bin-hint"${rootOpen ? '' : ' hidden'}>按住容器拖到时间轴，可插入对应轨道的<strong>上方 / 中间 / 下方</strong>。</p>
-      </div>`;
+        <div class="cm-bin-assets"${compOpen ? '' : ' hidden'}>${compRows.join('')}</div>
+      </div>` : '';
+
+      // 工程素材速选（背景 / 立绘 / 视频 / 音效），可直接拖入时间轴生成对应图层
+      const assetGroups = [
+        ['场景', '背景素材', 'image'],
+        ['角色', '角色立绘', 'user'],
+        ['视频', '视频素材', 'film'],
+        ['音效', '音频音效', 'audio-lines'],
+      ];
+      const assetRows = [];
+      for (const [type, label, ico] of assetGroups) {
+        const list = (sourcesFn(type) || []).slice(0, 12).filter(([src, name]) => hit(`${label} ${name} ${src}`));
+        if (!list.length) continue;
+        const gKey = 'bin:src:' + type;
+        const gOpen = !!q || !closed.has(gKey);
+        const itemsHtml = list.slice(0, 8).map(([src, name]) => {
+          const payload = `${type}:${encodeURIComponent(src)}:${encodeURIComponent(name || src)}`;
+          return `<button type="button" class="cm-bin-asset" data-cm="binAsset:${esc(payload)}" draggable="true" data-bin-asset="${esc(payload)}" title="点击或拖入时间轴添加「${esc(name || src)}」">${icon(ico)}<span>${esc(name || src)}</span><small>${esc(type)}</small></button>`;
+        }).join('');
+        assetRows.push(`<div class="cm-tree-branch">
+          <button type="button" class="cm-tree-head" data-cm="libBranch:${esc(gKey)}" aria-expanded="${gOpen}">
+            <span class="cm-tree-arrow">${gOpen ? '▾' : '▸'}</span>${icon('folder')}<b>${esc(label)}</b><small>${list.length}</small>
+          </button>
+          <div class="cm-bin-assets"${gOpen ? '' : ' hidden'}>${itemsHtml}</div>
+        </div>`);
+      }
+      const mediaOpen = !!q || !closed.has('bin:media');
+      const mediaSection = assetRows.length ? `<div class="cm-tree-group cm-bin-sec">
+        <button type="button" class="cm-tree-head cm-tree-root" data-cm="libBranch:bin:media" aria-expanded="${mediaOpen}">
+          <span class="cm-tree-arrow">${mediaOpen ? '▾' : '▸'}</span>${icon('folder')}<b>工程素材速选</b><small>${assetRows.length} 类</small>
+        </button>
+        <div class="cm-tree-kids"${mediaOpen ? '' : ' hidden'}>${assetRows.join('')}</div>
+      </div>` : '';
+
+      return `<div class="cm-bin-search-wrap">
+        ${icon('search')}
+        <input id="cmBinSearch" type="search" placeholder="筛选容器或素材…" aria-label="筛选项目与容器箱" value="${esc(filterText || '')}">
+      </div>
+      <div class="cm-tree-group cm-media-bin" data-media-bin>
+        <button type="button" class="cm-tree-head cm-tree-root" data-cm="libBranch:bin:root" aria-expanded="${rootOpen}">
+          <span class="cm-tree-arrow">${rootOpen ? '▾' : '▸'}</span>${icon('boxes')}<b>新建图层 / 容器</b><small>${filteredItems.length} 项</small>
+        </button>
+        <div class="cm-bin-grid"${rootOpen ? '' : ' hidden'}>${cards || '<p class="cm-bin-empty">无匹配项</p>'}</div>
+        <p class="cm-bin-hint"${rootOpen ? '' : ' hidden'}>点击新增，或拖至轨道 <strong>上 / 中 / 下方</strong>。</p>
+      </div>
+      ${compSection}
+      ${mediaSection}`;
     }
 
     function parsePayload(raw) {
@@ -69,10 +133,6 @@
 
     /**
      * 计算拖拽到时间轴某个 .cm-layer-row 时的插入位置与落点帧。
-     * 注意：时间轴 UI 从上到下渲染的是 doc.layers 的倒序，所以：
-     *   - 'above'（屏幕上方）对应更靠前的渲染层（在 doc.layers 里插在目标之后）
-     *   - 'below'（屏幕下方）对应更靠后的渲染层（在 doc.layers 里插在目标之前）
-     *   - 'middle'（轴中间）插入到目标层位置并按鼠标水平 X 决定落点帧
      */
     function dropPlacement(rowEl, clientY, trackEl, clientX, docN) {
       let zone = 'below';
