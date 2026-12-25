@@ -77,12 +77,12 @@ def test_avg_layout(page):
     assert info['nav'] is False, info
     assert info['display'] == 'grid' and abs(info['top'] - info['topH']) <= 1.5, info
     assert info['dlg'] and '对话框设计' in info['dlgText'], info
-    # 演出台入口仍然保留：容器设置/效果预设/我的模板
+    # 演出台入口仍然保留：容器设置/演出编辑/我的模板
     ev("async()=>{await MW.setMode('stage');}")
     page.wait_for_function("()=>MW.S.mode==='stage' && MW.Composer?.active")
     page.wait_for_selector('#cmHead .cm-mode button')
     labels = page.locator('#cmHead .cm-mode button').all_text_contents()
-    assert labels == ['容器设置', '效果预设', '我的模板'], labels
+    assert labels == ['容器设置', '演出编辑', '我的模板'], labels
     ev("async()=>{await MW.setMode('avg');}")
     page.wait_for_function("()=>MW.S.mode==='avg'")
     print('PASS AVG：移除顶部工作导航行、内容贴顶，对话框设计/容器设置入口仍可达', flush=True)

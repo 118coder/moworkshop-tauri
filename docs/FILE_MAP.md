@@ -971,3 +971,67 @@
 - **Rust 内核与服务端**：新增 `crates/kernel/src/rig_spine.rs`（32 行薄门面）+ `crates/kernel/src/features/rig_spine/{base64,version,json_norm,binary_reader,binary_att,binary_anim,binary_skel,atlas,tests}.rs`（单模块 68–391 行）与 `crates/kernel/src/rig_live2d.rs`（226 行），`lib.rs` 导出并全部纳入 `rules.rs` `revision()`（同步更新 `tools/test_kernel_rules.mjs` 正则支持子路径与 `tools/contract_review.py` `_BUNDLES`）；在 `crates/kernel/src/rules.rs` 注册 `rig.spine.{detect,normalizeJson,decodeSkel,looksLikeAtlas,parseAtlasPages,normalizeAtlas}` 与 `rig.live2d.{inspectMoc3,inspectModel3}`；`crates/server/src/http_transport.rs` 新增原样二进制端点 `POST /api/rig/spine/decode-skel?version=...`（32 MB 上限、`check_origin()` 校验），绕开 WASM 8 MB 请求限制处理大型 `.skel`。
 - **JS 薄桥与 Live2D 模块化**：`frontend/js/spine-legacy.js` 瘦身为纯内核桥接（99 行，零重复解析逻辑），`spine-runtimes.js`（64 行）/ `spine-portrait.js` / `live2d-portrait.js` 统一委托内核解析校验；新增 MIT 开源 `frontend/js/vendor/purismcore.js`（PurismCore v1.1.0 Core-v5，内嵌 WASM，许可证 `frontend/assets/PurismCore-LICENSE.txt`）、`frontend/js/features/live2d/{pack,motion,renderer}.js`（54/166/164 行）、`frontend/js/live2d-portrait.js`（228 行薄控制器，WebGL 蒙版 FBO / 反向蒙版 / 混合模式 / `uPma` 防双预乘 / `mwL2` 单文件 PNG 封装）与 `frontend/js/live2d-studio.js`（227 行导入与编辑弹窗）；`index.html` 与 `movie.html` 同序加载。
 - **识图界面优化**：`css/components/timeline.css`（隐藏轨道提示靠右）、`css/core/layout/dialogs.css`（Toast 移至右下角）、`css/core/layout/echo-normal.css`（收紧立绘卡片网格与标尺末项）、`js/avg-studio.js`（单帧演出标「即时」）、`css/core/layout/avg-studio.css` & `css/components/avg-studio.css`（连续对话保留弱化说话人名）、`js/echo-normal.js` / `js/panels.js`（`Spine立绘` + `Live2D立绘` 徽章与按钮）。
+
+## 第五十六轮（2026-12-24）· 演出台面板收敛与 AE 基础图层
+
+| 文件 | 层/类别 | 职责 | 加载 / 登记 |
+|---|---|---|---|
+| `frontend/js/features/composer/system-template-studio.js` | feature（composer） | 系统交互模板独立编辑台：`MW.Features.Composer.createSystemStudio(ctx)` → `{open,close,isOpen,refresh}`；全屏弹窗 + 左侧参数/指令预览 + 右侧实时预览（互动 `InteractivePreview` / 画面 `SceneEngine` / 声音波形） | `index.html` 在 `ae-panels.js` 后、`containers.js` 前加载；`_BUNDLES` 自动覆盖；`test_round56_stage_ae_cleanup.py` |
+| `frontend/js/composer.js` | controller | `inspector` 精简（移除入出点/翻转/关键帧/变换数值/混合/父级下拉）；保留 `adjustmentStack` 图层挂载特效控件堆栈与 `fx N` 角标/`fx 子层` 折叠；`transform.flipX/flipY` 预设定义与效果预设「变换预设」；`solidLayer`/`nullObject` 命令与 `data-solid-color`；时间轴空白区右键走 `buildTimelineMenu` | `index.html` 末尾；`test_round56_stage_ae_cleanup.py`、`test_round47_stage_ae.py`、`test_scene_ui.py` |
+| `frontend/js/containers.js` | controller | `sysTemplate`/`sysStudio` 打开系统模板独立编辑台；详情栏新增独立入口；纯色图层卡片/缩略图（`solidColor`）与缺失判断适配 | 同上 |
+| `frontend/js/scene-engine.js` | domain | `effect()` 支持 `transform.flipX/flipY` 镜像预设；`content()` 支持 `场景` 纯色 `#rrggbb` 填充；`render()` 对 `extra.nullObject` 组合用小选择框并保留子层父级渲染 | 预览与离线出片共用（`movie.html` 已加载） |
+| `frontend/js/features/composer/timeline-props.js` | feature（composer） | `propsFor` 保留挂载 `localEffects` 参数行（AE 图层展开可见挂载特效参数） | 同上 |
+| `frontend/js/features/composer/fx-console.js` | feature（composer） | 新增 `transform.flipX/flipY`（水平/垂直翻转）索引、首字母与别名 | 同上 |
+| `frontend/js/features/composer/layer-groups.js` | feature（composer） | 新增 `buildTimelineMenu`（AE 式 `新建图层 ▸` 调整/纯色/空对象，`新建预设效果 ▸`）与图层右键「添加预设效果 ▸」 | 同上 |
+| `frontend/js/features/composer/template-preview-modal.js` | feature（composer） | 移除零散水平/垂直翻转按钮（`applyTransformToLayer` 保留旧字段兼容） | 同上 |
+| `tools/test_round56_stage_ae_cleanup.py` | script（测试） | 第 56 轮回归：系统模板独立编辑台三类预览、AE 图层挂载多特效控件/折叠 fx 子层/开关排序参数区间、翻转预设（效果预设/FX 控制台/右键 + 真实镜像像素）、时间轴空白区右键新建调整/纯色/空对象（父级联动） | `cloud_branch.py` `FILES`、`cloud_regression.py` `editor` 组 |
+
+- **CSS**：`frontend/css/core/layout/composer.css` 新增 `#cmSysStudio` 布局（全屏弹窗/双栏/画布自适应/紧凑字段），`frontend/css/components/composer.css` 新增 token 化视觉（遮罩/面板/按钮/只读指令区/纯色块/聚焦）；`skin_lint --strict --warn-as-error` 0 错误。
+- **数据兼容**：纯色图层用 `type='场景' + src='#rrggbb'`（不改内核 `TYPES`）；空对象用 `type='组合' + extra.nullObject`；翻转预设为 `type='效果' + fx='transform.flipX/flipY'`；挂载效果沿用 `layer.target` 与 `adjustmentStack` 右侧多特效控件（时间轴折叠 `color.*` 为 `fx N` 子层，`fx 子层` 可展开）；旧 `layer.flip/flipKeys` 仅保留兼容渲染。
+
+## 第五十七轮（2026-12-25）· 演出台滚动保持 + 按钮清理 + 时间轴标点/跳转/右键（AE 对齐）
+
+| 文件 | 层/类别 | 职责 | 加载 / 登记 |
+|---|---|---|---|
+| `frontend/js/containers.js` | controller | 修复切换容器跳顶：`reset()` 不再 `gridScroll=0`；`refresh()` 保存/恢复 `#crGrid.scrollTop`；`renderDetails()` 保存/恢复 `#crDetails.scrollTop`；捕获阶段监听 `#crGrid` 滚动持续记录视口 | 原加载顺序；`test_round57_stage_ae.py`、`test_round31.py` |
+| `frontend/js/composer.js` | controller | 删除红框 8 个工具按钮（入点/出点/打点/缓动/复制帧/粘贴帧/fx 控制台/fx 子层）及 `fxConsole` 死回调；`inspector()` 保留检查器滚动；时间轴 `fx N` 角标可点击切换 fx 子层；关键帧右键收口 AE 缓动（Easy Ease/Ease In/Ease Out/Linear/Hold/Snap/Bounce，当前项 ✓）；新增标点跳转/编辑、关键帧跳转、逐帧步进、图层移动与入出点定位；播放头拖拽支持时间尺/空白区/`#cmScrubGrip`，拖动时 `cm-scrubbing` + `#cmScrubTip`；`sync` 高亮当前标记 | `index.html` 末尾；`test_round57_stage_ae.py`、`test_round47_stage_ae.py`、`test_round56_stage_ae_cleanup.py` |
+| `frontend/js/motion-tools.js` | feature（演出台） | 标记对话框支持名称 + 帧号编辑/删除；标记标签可点击跳转、右键菜单（跳转/编辑/删除）、当前帧高亮；`focus()` 带 `preventScroll` | `composer.js` 注入；`test_round57_stage_ae.py` |
+| `frontend/js/features/composer/layer-groups.js` | feature（composer） | 图层右键补「把图层移到播放头 / 跳到图层入点/出点 / 上一关键帧 / 下一关键帧 / 展开收起 FX 子层」；时间轴空白右键补「在此帧添加标记」「上一/下一标记」「展开/收起 FX 子层」 | 同上 |
+| `frontend/js/features/composer/ae-graph-editor.js` | feature（composer） | 图形编辑器移除缓动下拉与点击循环切换缓动，只保留速度曲线预览/关键帧定位；改缓动统一走时间轴关键帧右键（含 `[data-g-kf]` 右键） | 同上 |
+| `frontend/js/features/composer/timeline-props.js` | feature（composer） | 第 57 轮补充：AE 式「变换」组行（可折叠 + 重置）与属性行 `◀`/秒表/`▶` 关键帧导航（`keyTimes`/`propPrev`/`propNext`）；重置清理独立变换轨道；其余效果参数行保持原样 | 同上 |
+| `tools/test_round57_stage_ae.py` | script（测试） | 第 57 轮回归：网格/详情/检查器滚动保持；8 按钮清理与 fx 角标/右键切换子层；关键帧+属性轨道右键缓动菜单与 F9；变换组折叠/重置/属性行 ◀▶ 跳转；标记增删改查/高亮/跳转；J/K、PageUp/PageDown、Shift 步进、Home/End、图层右键时间操作 | `cloud_branch.py` `FILES`、`cloud_regression.py` `editor` 组 |
+
+## 第五十八轮（2026-12-25）· 容器首页归属 + 系统模板 + 我的模板页 + 秒表多点
+
+| 文件 | 层/类别 | 职责 | 加载 / 登记 |
+|---|---|---|---|
+| `frontend/js/composer.js` | controller | 初始/退出默认 `page='rack'`；顶部三选项卡 `容器设置 / 演出编辑 / 我的模板`；新增 `renderTemplatesPage()` 与 `page:templates`（我的模板独立管理页，点卡片先弹预览而非直接进时间轴）；`save()` 保持当前页；秒表动作加开启/关闭提示与 `.at` 同步 | 原加载顺序；`test_round58_stage_home.py`、`test_round57_stage_ae.py` |
+| `frontend/js/containers.js` | controller | 内置演出模板从顶层分区移入 `cr-sec-sys` 的 `.cr-builtin`（标题「系统内置演出模板」）；`group=全部/系统` 无筛选时显示；`group=系统` 无实例时显示模板而非空态；`全部` 空态保留三步开始 | 同上；`test_round58_stage_home.py`、`test_round31.py` |
+| `frontend/css/core/layout/containers.css`、`frontend/css/components/containers.css` | style | 新增 `templates` 页面布局与 `.cm-tpl-*` 视觉；`.cr-builtin` 在系统区内的分隔样式 | `skin_lint --strict` 0 错误；`test_round58_stage_home.py` |
+| `frontend/css/core/layout/composer.css`、`frontend/css/components/composer.css` | style | 秒表/属性导航图标放大与 `.on/.at` 状态样式 | 同上 |
+| `frontend/js/features/composer/timeline-props.js` | feature（composer） | 秒表 title 说明 AE 自动打点语义 | 同上 |
+| `tools/test_round58_stage_home.py` | script（测试） | 第 58 轮回归：首次进入=容器首页、内置模板在系统容器区/系统分类、三选项卡更名、我的模板独立页预览弹窗、秒表开启→移动播放头改值自动追加多点→关闭保留静态 | `cloud_branch.py` `FILES`、`cloud_regression.py` `editor` 组 |
+| `tools/test_round30.py`、`tools/test_workspace_views.py`、`tools/test_editor_fixes.py` | script（测试） | 同步三选项卡文案、我的模板页入口、内置模板在容器首页系统区验证 | 云端 `editor` 组 |
+
+## 第五十九轮（2026-12-25）· 系统模板区收口 + 剧本入口回首页 + ◆ 当前帧打点
+
+| 文件 | 层/类别 | 职责 | 加载 / 登记 |
+|---|---|---|---|
+| `frontend/js/containers.js` | controller | `showTpl` 限定 `group===SYS`；其他分类清空模板 DOM；`reset(id,keepGroup)` 在系统模板/系统容器添加后保留分类 | 原加载顺序；`test_round58_stage_home.py`、`round45/47/56` |
+| `frontend/js/composer.js` | controller | `edit(line,atFrame)` 默认落容器首页 `page='rack'`；新增 `propKey` 当前帧加/删关键帧；`sync()` 同步 ◆ `.at`；秒表/重置提示与 AE 语义对齐 | 同上；`test_scene_ui.py` |
+| `frontend/js/features/composer/timeline-props.js` | feature（composer） | 属性行新增 `◆` 当前帧打点按钮（`propKey:owner:token`）与 tooltip；保留 `◀ 秒表 ▶` | 同上；`test_round58_stage_home.py` |
+| `frontend/index.html`、`frontend/css/core/layout/composer.css`、`frontend/css/components/composer.css` | markup + style | 新增 `#i-keyframe` 图标；◆ 按钮布局与 `.at` 状态；重置按钮改 AE 文字式；导航/秒表统一 `--cm-kf-blue` | `skin_lint --strict` 0 错误；`test_round58_stage_home.py` |
+| `tools/test_round58_stage_home.py`、`test_round45_ui_ae.py`、`test_round47_stage_ae.py`、`test_round56_stage_ae_cleanup.py`、`test_editor_fixes.py`、`test_scene_ui.py` | script（测试） | 第 59 轮断言：全部首页无模板/系统分类才有、剧本 `edit()` 落 rack、◆ 连打多点与删点；旧测试先点系统分类或显式 `page:edit` | 云端 `editor` 组 |
+
+## 第六十轮（2026-12-25）· 演出台 AE 化全面落地（菜单栏/级联菜单/效果树/预设/项目箱/双层时间尺/双模曲线）
+
+| 文件 | 层/类别 | 职责 | 加载 / 登记 |
+|---|---|---|---|
+| `frontend/js/dialogs.js`、`css/core/layout/dialogs.css`、`css/components/feedback.css` | shared UI | `MW.showContext` 升级支持递归 `children` 真实级联子菜单、色标 `swatch`、勾选态 `checked` 与键盘左右/Esc 逐级导航（保留 `data-act` 与 `class="ctx-menu"` 契约） | 原加载顺序 |
+| `frontend/js/features/composer/ae-menubar.js` | feature（composer） | AE 7 菜单顶栏（文件/编辑/合成/图层/效果/动画/视图）、动态效果分类子菜单与「合成设置」弹窗（`Ctrl+K`） | `index.html` 在 `composer.js` 前 |
+| `frontend/js/features/composer/ae-effects-panel.js` | feature（composer） | AE 可搜索折叠「效果与预设」分类树（拼音首字母、`我的动画预设` localStorage CRUD、JSON 导入导出） | 同上 |
+| `frontend/js/features/composer/ae-timeline-enhancements.js` | feature（composer） | 时间格式（秒/时间码/帧号）、工作区（`doc.extra.workArea`）、时间伸缩弹窗、反向关键帧、定格、批量缓动、对齐画布纯逻辑 | 同上 |
+| `frontend/js/features/composer/{layer-groups,media-bin,timeline-props,ae-graph-editor,ae-panels,fx-console,comp-tabs}.js` | feature（composer） | 原生级联右键菜单（含效果/变换/时间/关键帧/复制粘贴特效）；2 列 AE 项目箱（纯色/空对象/合成/素材速选）；双模图形编辑器（速度图/值图、PropTracks、HTML 清晰 Y 轴、值图拖动）；修复效果卡 `select` 行 label 截断；12 项 `cineAe` 拼音别名 | 同上 |
+| `frontend/js/composer.js`、`containers.js`、`scene-engine.js` | controller + engine | 修复 `run()` 同步命令被 `busy` 静默丢弃；挂载 `#cmMenuBar`/双层时间尺+工作区/Shy 过滤/缩放滑条/倍速与分辨率/PNG 截图；`.cm-prop-dot` 水平拖动与 Shift 多选删点；垂直拖层排序；拖效果到悬停图层；系统模板说明文案去代码化；可选 `layer.extra.anchor` 锚点偏移 | 同上；`test_round60_stage_ae_complete.py` |
+| `frontend/css/core/layout/composer.css`、`css/components/{composer,containers,atelier}.css` | style | 6 行网格、双层时间尺与工作区、项目箱/效果树/对齐条/弹窗表单、修复 `.cr-status.on` 暗底暗字与 `.sw-beat-label` 重叠 | `skin_lint --strict` 0 错误 |
+| `tools/test_round60_stage_ae_complete.py` | script（测试） | 第 60 轮 AE 化端到端回归（菜单栏/三级级联/效果树/预设/项目箱/双层时间尺/双模曲线/关键帧拖拽） | 云端 `editor` 组 + `cloud_branch.py` |

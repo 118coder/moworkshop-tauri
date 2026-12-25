@@ -1151,54 +1151,179 @@
     if (!root) return;
     const list = (items || []).filter(Boolean);
     if (!list.length) return;
-    root.innerHTML = `<div class="ctx-menu" role="menu" style="left:0;top:0;visibility:hidden">
-      ${list.map((it, i) => it.sep ? '<div class="ctx-sep" role="separator"></div>' : `<button type="button" role="menuitem" class="ctx-item ${it.danger ? 'danger' : ''}" data-i="${i}"${it.act ? ` data-act="${esc(it.act)}"` : ''} ${it.disabled?'disabled':''}><svg aria-hidden="true"><use href="#i-${it.icon || 'chevron-right'}"/></svg>${esc(it.label)}${it.kbd ? `<span class="k">${esc(it.kbd)}</span>` : ''}</button>`).join('')}
-    </div>`;
-    const menu = root.querySelector('.ctx-menu');
-    const buttons = Array.from(menu.querySelectorAll('button.ctx-item:enabled'));
-    let activeIdx = -1;
-    const setActiveBtn = (idx) => {
-      if (!buttons.length) return;
-      activeIdx = ((idx % buttons.length) + buttons.length) % buttons.length;
-      buttons[activeIdx].focus({ preventScroll: true });
-    };
-    const place = () => {
-      const w = menu.offsetWidth, h = menu.offsetHeight;
-      const vw = window.innerWidth, vh = window.innerHeight;
-      const left = Math.max(8, Math.min(x, vw - w - 8));
-      const top = Math.max(8, Math.min(y, vh - h - 8));
-      menu.style.left = left + 'px';
-      menu.style.top = top + 'px';
-    };
-    menu.style.visibility = 'visible';
-    place();
-    requestAnimationFrame(place);
     let ctxClosed = false;
+    const openMenus = [];
+    let hoverTimer = null;
+
+    const itemHTML = (it, i) => {
+      if (it.sep) return '<div class="ctx-sep" role="separator"></div>';
+      const hasSub = Array.isArray(it.children) && it.children.length > 0;
+      const swatch = it.swatch !== undefined
+        ? `<i class="ctx-swatch${it.swatch ? ' is-' + esc(it.swatch) : ' is-default'}" aria-hidden="true"></i>`
+        : (it.checked ? `<svg class="ctx-check" aria-hidden="true"><use href="#i-check"/></svg>` : `<svg aria-hidden="true"><use href="#i-${it.icon || 'chevron-right'}"/></svg>`);
+      const tail = hasSub
+        ? (String(it.label || '').includes('▸') ? '' : `<svg class="ctx-arrow" aria-hidden="true"><use href="#i-chevron-right"/></svg>`)
+        : (it.kbd ? `<span class="k">${esc(it.kbd)}</span>` : '');
+      return `<button type="button" role="menuitem" class="ctx-item${it.danger ? ' danger' : ''}${hasSub ? ' has-sub' : ''}${it.checked ? ' is-checked' : ''}" data-i="${i}"${it.act ? ` data-act="${esc(it.act)}"` : ''}${hasSub ? ' aria-haspopup="menu" aria-expanded="false"' : ''}${it.disabled ? ' disabled' : ''}>${swatch}<span class="ctx-label">${esc(it.label)}</span>${tail}</button>`;
+    };
+
+    const closeFrom = (level) => {
+      while (openMenus.length > level) {
+        const entry = openMenus.pop();
+        if (entry.trigger) {
+          entry.trigger.setAttribute('aria-expanded', 'false');
+          entry.trigger.classList.remove('sub-open');
+        }
+        entry.el.remove();
+      }
+    };
+
     const closeCtx = () => {
       if (ctxClosed) return;
       ctxClosed = true;
+      clearTimeout(hoverTimer);
       root.innerHTML = '';
+      openMenus.length = 0;
       document.removeEventListener('pointerdown', onDown, true);
       document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('blur', closeCtx);
       window.removeEventListener('resize', closeCtx);
     };
-    const onDown = (ev) => { if (!menu.contains(ev.target)) closeCtx(); };
-    const onKey = (ev) => {
-      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeCtx(); return; }
-      if (!buttons.length) return;
-      if (ev.key === 'ArrowDown') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(activeIdx < 0 ? 0 : activeIdx + 1); }
-      else if (ev.key === 'ArrowUp') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(activeIdx < 0 ? buttons.length - 1 : activeIdx - 1); }
-      else if (ev.key === 'Home') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(0); }
-      else if (ev.key === 'End') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(buttons.length - 1); }
-      else if (ev.key === 'Tab') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(ev.shiftKey ? activeIdx - 1 : activeIdx + 1); }
+
+    const buildMenu = (subList, level, anchorX, anchorY, anchorRect, triggerBtn) => {
+      const cleanList = (subList || []).filter(Boolean);
+      if (!cleanList.length) return null;
+      const tpl = document.createElement('template');
+      tpl.innerHTML = '<div class="ctx-menu" role="menu"></div>';
+      const menu = tpl.content.firstElementChild;
+      if (level > 0) menu.classList.add('ctx-submenu');
+      menu.dataset.ctxLevel = String(level);
+      menu.style.left = '0px';
+      menu.style.top = '0px';
+      menu.style.visibility = 'hidden';
+      menu.innerHTML = cleanList.map(itemHTML).join('');
+      root.appendChild(menu);
+      const buttons = Array.from(menu.querySelectorAll('button.ctx-item:enabled'));
+      const entry = { el: menu, list: cleanList, buttons, activeIdx: -1, trigger: triggerBtn || null };
+      openMenus.push(entry);
+      if (triggerBtn) {
+        triggerBtn.setAttribute('aria-expanded', 'true');
+        triggerBtn.classList.add('sub-open');
+      }
+
+      const place = () => {
+        const w = menu.offsetWidth, h = menu.offsetHeight;
+        const vw = window.innerWidth, vh = window.innerHeight;
+        let left, top;
+        if (level === 0) {
+          left = Math.max(8, Math.min(anchorX, vw - w - 8));
+          top = Math.max(8, Math.min(anchorY, vh - h - 8));
+        } else {
+          left = anchorRect.right - 2;
+          if (left + w > vw - 8) left = Math.max(8, anchorRect.left - w + 2);
+          top = Math.max(8, Math.min(anchorRect.top - 4, vh - h - 8));
+        }
+        menu.style.left = left + 'px';
+        menu.style.top = top + 'px';
+      };
+      menu.style.visibility = 'visible';
+      place();
+      requestAnimationFrame(place);
+
+      const openChild = (btn, focusFirst) => {
+        const idx = Number(btn.dataset.i);
+        const it = cleanList[idx];
+        if (!it || !Array.isArray(it.children) || !it.children.length || it.disabled) return;
+        const existing = openMenus[level + 1];
+        if (existing && existing.trigger === btn) {
+          if (focusFirst && existing.buttons.length) {
+            existing.activeIdx = 0;
+            existing.buttons[0].focus({ preventScroll: true });
+          }
+          return;
+        }
+        closeFrom(level + 1);
+        const child = buildMenu(it.children, level + 1, 0, 0, btn.getBoundingClientRect(), btn);
+        if (child && focusFirst && child.buttons.length) {
+          child.activeIdx = 0;
+          child.buttons[0].focus({ preventScroll: true });
+        }
+      };
+
+      menu.addEventListener('pointerover', (ev) => {
+        const b = ev.target.closest('button.ctx-item');
+        if (!b || !menu.contains(b)) return;
+        const bIdx = entry.buttons.indexOf(b);
+        if (bIdx >= 0) entry.activeIdx = bIdx;
+        clearTimeout(hoverTimer);
+        const it = cleanList[Number(b.dataset.i)];
+        if (it && Array.isArray(it.children) && it.children.length && !it.disabled) {
+          hoverTimer = setTimeout(() => { if (!ctxClosed && menu.isConnected) openChild(b, false); }, 70);
+        } else if (openMenus.length > level + 1) {
+          hoverTimer = setTimeout(() => { if (!ctxClosed && menu.isConnected) closeFrom(level + 1); }, 110);
+        }
+      });
+
+      menu.querySelectorAll('[data-i]').forEach((b) => {
+        b.onclick = (ev) => {
+          const it = cleanList[Number(b.dataset.i)];
+          if (!it || it.disabled) { ev.stopPropagation(); return; }
+          if (Array.isArray(it.children) && it.children.length) {
+            ev.stopPropagation();
+            clearTimeout(hoverTimer);
+            openChild(b, false);
+            return;
+          }
+          ev.stopPropagation(); closeCtx();
+          if (it.action) it.action();
+        };
+      });
+
+      return entry;
     };
-    menu.addEventListener('pointermove', (ev) => {
-      const b = ev.target.closest('button.ctx-item:enabled');
-      if (!b) return;
-      const idx = buttons.indexOf(b);
-      if (idx >= 0 && idx !== activeIdx) activeIdx = idx;
-    });
+
+    root.innerHTML = '';
+    buildMenu(list, 0, x, y, null, null);
+
+    const onDown = (ev) => { if (!root.contains(ev.target)) closeCtx(); };
+    const setActiveBtn = (entry, idx) => {
+      if (!entry || !entry.buttons.length) return;
+      entry.activeIdx = ((idx % entry.buttons.length) + entry.buttons.length) % entry.buttons.length;
+      entry.buttons[entry.activeIdx].focus({ preventScroll: true });
+    };
+    const onKey = (ev) => {
+      const top = openMenus[openMenus.length - 1];
+      if (!top) return;
+      if (ev.key === 'Escape') {
+        ev.preventDefault(); ev.stopPropagation();
+        if (openMenus.length > 1) {
+          const trigger = top.trigger;
+          closeFrom(openMenus.length - 1);
+          trigger?.focus?.({ preventScroll: true });
+        } else closeCtx();
+        return;
+      }
+      if (!top.buttons.length) return;
+      if (ev.key === 'ArrowDown') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(top, top.activeIdx < 0 ? 0 : top.activeIdx + 1); }
+      else if (ev.key === 'ArrowUp') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(top, top.activeIdx < 0 ? top.buttons.length - 1 : top.activeIdx - 1); }
+      else if (ev.key === 'Home') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(top, 0); }
+      else if (ev.key === 'End') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(top, top.buttons.length - 1); }
+      else if (ev.key === 'Tab') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(top, ev.shiftKey ? top.activeIdx - 1 : top.activeIdx + 1); }
+      else if (ev.key === 'ArrowRight') {
+        const curBtn = top.buttons[top.activeIdx];
+        const it = curBtn && top.list[Number(curBtn.dataset.i)];
+        if (it && Array.isArray(it.children) && it.children.length) {
+          ev.preventDefault(); ev.stopPropagation(); curBtn.click();
+          const sub = openMenus[openMenus.length - 1];
+          if (sub && sub !== top && sub.buttons.length) setActiveBtn(sub, 0);
+        }
+      } else if (ev.key === 'ArrowLeft' && openMenus.length > 1) {
+        ev.preventDefault(); ev.stopPropagation();
+        const trigger = top.trigger;
+        closeFrom(openMenus.length - 1);
+        trigger?.focus?.({ preventScroll: true });
+      }
+    };
     document.addEventListener('keydown', onKey, true);
     setTimeout(() => {
       if (ctxClosed) return;
@@ -1206,11 +1331,6 @@
       window.addEventListener('blur', closeCtx);
       window.addEventListener('resize', closeCtx);
     }, 0);
-    menu.querySelectorAll('[data-i]').forEach((b) => b.onclick = (e) => {
-      e.stopPropagation(); closeCtx();
-      const it = list[Number(b.dataset.i)];
-      if (it && it.action) it.action();
-    });
   }
   MW.showContext = showContext;
 
