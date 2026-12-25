@@ -393,6 +393,19 @@ body[data-mode="avg"] #avgBlocks .avg-blk-text {
   color: var(--fg-2);
 }
 
+body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-ln {
+  border-radius: var(--r-1);
+  color: var(--fg-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-1);
+  font-variant-numeric: tabular-nums;
+}
+
+body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-ln:hover {
+  background: var(--hover);
+  color: var(--fg-1);
+}
+
 body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-kind {
   border-radius: var(--r-1);
   background: var(--accent-soft);
@@ -413,18 +426,24 @@ body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-raw {
   font-family: var(--font-mono);
 }
 
-/* 「定位剧本位置」高亮的整句（源码视图）：浅色底 + 左侧色条，剧本一改就消失；选中态优先级更高 */
+/* 「定位剧本位置 / 双击行号跳转」高亮的整句（源码视图）：明显色块 + 左侧色条 + 行号高亮 */
 body[data-mode="avg"] #avgBlocks .avg-blk-text.locate {
-  background: color-mix(in srgb, var(--info-soft) 60%, var(--bg-surface));
-  border-left-color: var(--info);
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg-surface));
+  border-left-width: 3px;
+  border-left-color: var(--accent);
+}
+body[data-mode="avg"] #avgBlocks .avg-blk-text.locate .bt-ln {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: var(--fw-semibold);
 }
 body[data-mode="avg"] #avgBlocks .avg-blk-text.locate .bt-input {
-  background: color-mix(in srgb, var(--info-soft) 40%, var(--bg-surface));
-  border-color: color-mix(in srgb, var(--info) 34%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-surface));
+  border-color: var(--accent-line);
 }
 body[data-mode="avg"] #avgBlocks .avg-blk-text.locate .bt-kind {
-  background: var(--info-soft);
-  color: var(--info-ink);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 
 body[data-mode="avg"] #avgBlocks .avg-blk-text.selected {

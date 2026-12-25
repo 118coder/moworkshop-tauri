@@ -112,9 +112,22 @@ body[data-mode=stage][data-composer='1'] #perfStudio{display:none}
 #composer .cm-label button.cm-expand svg{width:12px;height:12px}
 #composer .cm-prop-row{height:27px}
 #composer .cm-prop-label{padding-left:22px;gap:3px}
+#composer .cm-prop-row.in-transform .cm-prop-label{padding-left:34px}
+#composer .cm-row.cm-prop-group-row{height:26px}
+#composer .cm-prop-group-label{display:flex;align-items:center;gap:4px;padding-left:16px}
+#composer .cm-label .cm-prop-group-toggle{display:grid;place-items:center;flex:none;width:18px;min-width:18px;height:20px;padding:0}
+#composer .cm-label .cm-prop-group-name{display:block;flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#composer .cm-label .cm-prop-group-val{display:flex;align-items:center;flex:none}
+#composer .cm-label .cm-prop-reset{height:19px;padding:0 4px;flex:none}
+#composer .cm-label .cm-prop-navs{display:inline-flex;align-items:center;flex:none;gap:1px}
+#composer .cm-prop-navs .cm-kf-navs{display:inline-flex;align-items:center;flex:none}
+#composer .cm-label .cm-prop-nav{display:grid;place-items:center;flex:none;width:16px;min-width:16px;height:20px;padding:0}
+#composer .cm-prop-nav svg{width:12px;height:12px}
 #composer .cm-prop-name{flex:1 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-#composer .cm-stopwatch{display:grid;place-items:center;flex:none;width:20px;min-width:20px;height:20px;padding:0}
-#composer .cm-stopwatch svg{width:13px;height:13px}
+#composer .cm-label .cm-stopwatch{display:grid;place-items:center;flex:none;width:20px;min-width:20px;height:20px;padding:0}
+#composer .cm-stopwatch svg{width:16px;height:16px}
+#composer .cm-label .cm-prop-key{display:grid;place-items:center;flex:none;width:18px;min-width:18px;height:20px;padding:0}
+#composer .cm-prop-key svg{width:11px;height:11px}
 #composer .cm-prop-val{flex:none;width:58px;height:21px;padding:0 4px;text-align:right}
 #composer .cm-prop-track{position:relative}
 #composer .cm-prop-rail{position:absolute;left:0;right:0;top:50%;height:1px;pointer-events:none}
@@ -362,4 +375,437 @@ body[data-cm-page="rack"] #cmRack{grid-row:4/-1}
 #cmFxConsole .cm-fxc-ini{flex:none;padding:1px 6px}
 #cmFxConsole .cm-fxc-dest{flex:none;max-width:130px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #cmFxConsole .cm-fxc-empty{padding:26px 16px;text-align:center}
+}
+
+/* 第 56 轮：系统交互模板独立编辑台（全屏弹窗：左参数 / 右实时预览） */
+@layer structure {
+#cmSysStudio{position:fixed;inset:0;z-index:var(--z-modal);display:grid;place-items:center;padding:18px}
+#cmSysStudio .cm-ss-dialog{width:min(1180px,96vw);height:min(780px,92vh);max-height:92vh;display:flex;flex-direction:column;overflow:hidden}
+#cmSysStudio .cm-ss-head{display:flex;align-items:center;gap:10px;padding:10px 14px;flex:none;min-width:0}
+#cmSysStudio .cm-ss-title{display:flex;flex-direction:column;gap:2px;min-width:0;flex:none;max-width:34%}
+#cmSysStudio .cm-ss-title b,#cmSysStudio .cm-ss-title small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cmSysStudio .cm-ss-doc{flex:1;min-width:0;margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cmSysStudio .cm-ss-x{width:28px;height:28px;flex:none;display:grid;place-items:center;padding:0}
+#cmSysStudio .cm-ss-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(330px,400px) minmax(0,1fr);gap:0;overflow:hidden}
+#cmSysStudio .cm-ss-side{display:flex;flex-direction:column;gap:12px;padding:12px 14px;overflow:auto;min-height:0}
+#cmSysStudio .cm-ss-sec{display:flex;flex-direction:column;gap:7px;flex:none}
+#cmSysStudio .cm-ss-sec-head{display:flex;align-items:center;gap:8px;min-height:22px}
+#cmSysStudio .cm-ss-sec-head h4{margin:0}
+#cmSysStudio .cm-ss-sec-head .grow{flex:1}
+#cmSysStudio .cm-ss-fields{display:flex;flex-direction:column;gap:6px}
+#cmSysStudio .cm-ss-field{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+#cmSysStudio .cm-ss-field>span{display:flex;align-items:center;gap:4px;flex:none;max-width:54%;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cmSysStudio .cm-ss-field input,#cmSysStudio .cm-ss-field select{flex:1;min-width:0;height:28px;padding:0 8px}
+#cmSysStudio .cm-ss-field.wide{flex-wrap:wrap}
+#cmSysStudio .cm-ss-field.wide>span{max-width:100%;flex:1 1 100%}
+#cmSysStudio .cm-ss-line{display:block;padding:7px 9px;word-break:break-all;max-height:94px;overflow:auto}
+#cmSysStudio .cm-ss-stage{display:flex;flex-direction:column;gap:8px;padding:12px 14px;min-width:0;min-height:0;overflow:hidden}
+#cmSysStudio .cm-ss-stage-head{display:flex;align-items:center;gap:8px;flex:none;min-width:0}
+#cmSysStudio .cm-ss-stage-head .grow{flex:1}
+#cmSysStudio .cm-ss-canvas-wrap{flex:1;min-height:0;display:grid;place-items:center;overflow:hidden}
+#cmSysStudio .cm-ss-canvas-wrap canvas{display:block;max-width:100%;max-height:100%;width:auto;height:auto}
+#cmSysStudio .cm-ss-speakers{display:flex;align-items:center;gap:5px;flex-wrap:wrap;flex:none}
+#cmSysStudio .cm-ss-foot{display:flex;align-items:center;gap:8px;padding:9px 14px;flex:none}
+#cmSysStudio .cm-ss-foot .grow{flex:1}
+#cmSysStudio .cm-ss-foot button{height:28px;padding:0 12px;white-space:nowrap}
+#cmSysStudio .cm-ss-sec-head button{height:24px;padding:0 8px;white-space:nowrap}
+#cmSysStudio button{height:26px;padding:0 9px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+#cmSysStudio svg{width:14px;height:14px;flex:none}
+#cmSysStudio input[data-scrub]{cursor:ew-resize}
+@media(max-width:820px){#cmSysStudio .cm-ss-body{grid-template-columns:1fr;overflow:auto}#cmSysStudio .cm-ss-stage{min-height:260px}}
+}
+
+/* 第 60 轮：AE 完整工作台结构补充（菜单栏 / 双层时间尺与工作区 / 2列项目箱 / 效果树 / 对齐条 / 过滤与缩放滑条 / 双模图形编辑器 / 弹窗表单；纯结构零视觉字面量） */
+@layer structure {
+#composer{grid-template-rows:44px 26px 30px 32px minmax(0,1fr) var(--cm-height,clamp(220px,36vh,390px))}
+body[data-cm-page="rack"] #composer,body[data-cm-page="templates"] #composer{grid-template-rows:44px 26px 30px 0px minmax(0,1fr) 0px}
+#cmMenuBar{grid-column:1/-1;grid-row:2;display:flex;align-items:center;gap:2px;padding:0 10px;overflow-x:auto;overflow-y:hidden;white-space:nowrap;flex:none}
+#composer #cmMenuBar .cm-mb-btn{height:22px;padding:0 8px;flex:none}
+#cmTabsBar{grid-column:1/-1;grid-row:3}
+#cmToolStrip{grid-column:1/-1;grid-row:4}
+#cmLibrary{grid-column:1;grid-row:5}
+.cm-preview{grid-column:2;grid-row:5}
+#cmControls{grid-column:3;grid-row:5}
+#composer .cm-bottom{grid-column:1/-1;grid-row:6}
+body[data-cm-page="rack"] #cmRack,body[data-cm-page="templates"] #cmRack{grid-row:5/-1}
+
+#composer .cm-ruler{height:40px}
+#composer .cm-ruler .cm-label{height:40px;align-items:flex-end;padding-bottom:3px}
+#composer .cm-ruler .cm-track{display:block;height:40px;margin:0 10px;position:relative}
+#composer .cm-ruler-wa{position:absolute;left:0;right:0;top:0;height:18px;overflow:hidden}
+#cmWorkArea{position:absolute;top:2px;height:14px;min-width:8px;z-index:1;cursor:grab}
+#cmWorkArea i[data-wa]{position:absolute;top:0;bottom:0;width:6px;cursor:ew-resize}
+#cmWorkArea i[data-wa="in"]{left:0}
+#cmWorkArea i[data-wa="out"]{right:0}
+#composer .cm-ruler-ticks{position:absolute;left:0;right:0;top:18px;bottom:0;overflow:hidden;pointer-events:none}
+#composer .cm-ruler-ticks .cm-tick-label{position:absolute;top:1px;padding:0 0 0 4px;white-space:nowrap;overflow:visible;max-width:none;pointer-events:none}
+#composer .cm-ruler-ticks .cm-major-tick{position:absolute;bottom:0;width:1px;height:9px;pointer-events:none}
+#composer .cm-ruler-ticks .cm-minor-tick{position:absolute;bottom:0;width:1px;height:4px;pointer-events:none}
+#cmNeedle:before{top:12px;left:-4px;width:10px;height:8px}
+#composer .cm-clip{display:flex;align-items:center;overflow:hidden;padding:0 8px}
+#composer .cm-clip-name{display:block;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;pointer-events:none}
+#composer .cm-track .cm-dot{top:50%}
+#composer .cm-label button.cm-color-tag{flex:none;width:6px;min-width:6px;height:16px;padding:0;margin:0 2px;cursor:pointer}
+#composer .cm-label .cm-shy-ic{width:18px;min-width:18px;height:20px;padding:0}
+#composer .cm-ruler .cm-label .cm-matrix-head .cm-mh-switches{grid-template-columns:18px 52px 52px;column-gap:2px}
+#composer .cm-ruler .cm-label .cm-matrix-head .cm-mh-switches>span:first-child{grid-column:auto}
+#composer .cm-layer-label .cm-row-switches{grid-template-columns:18px 52px 52px;column-gap:2px;width:126px}
+#composer .cm-ruler .cm-label .cm-matrix-head,#composer .cm-layer-label{grid-template-columns:18px 18px 18px 18px 20px 8px minmax(0,1fr) 126px}
+@media(max-width:1250px){#composer .cm-ruler .cm-label .cm-matrix-head,#composer .cm-layer-label{grid-template-columns:16px 16px 16px 16px 18px 8px minmax(0,1fr) 110px}#composer .cm-layer-label .cm-row-switches,#composer .cm-ruler .cm-label .cm-matrix-head .cm-mh-switches{grid-template-columns:16px 46px 46px;width:110px}}
+
+#composer .cm-fx-watch-slot{display:block;width:18px;height:18px;flex:none}
+#composer .cm-fx-param{grid-template-columns:18px 16px minmax(56px,88px) minmax(0,1fr);gap:4px}
+#composer .cm-fx-param select,#composer .cm-fx-param input:not([type=color]):not(.cm-fx-slider){width:100%;max-width:100%;min-width:0}
+#composer .cm-fx-param .cm-fx-numwrap input[data-scrub]{width:54px;flex:none}
+#composer .cm-fx-bar{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;margin-bottom:5px;overflow-x:auto}
+#composer .cm-fx-bar button{height:24px;padding:0 6px;flex:none}
+#composer .cm-fx-qstrip{display:flex;flex-wrap:wrap;gap:3px;margin-bottom:7px}
+#composer .cm-fx-qstrip button.cm-fx-qchip{height:21px;padding:0 6px;flex:none}
+#composer .cm-align-strip{display:flex;align-items:center;gap:3px;padding:5px 0 7px;margin-bottom:4px;flex-wrap:wrap}
+#composer .cm-align-lbl{margin-right:4px;flex:none}
+#composer .cm-align-strip button{height:22px;min-width:26px;padding:0 6px;flex:none}
+
+#composer .cm-bin-search-wrap{display:flex;align-items:center;gap:5px;padding:0 7px;height:26px;margin:6px 0 5px}
+#composer .cm-bin-search-wrap svg{width:13px;height:13px;flex:none}
+#composer .cm-bin-search-wrap input{flex:1;min-width:0;height:22px;padding:0 2px}
+#composer .cm-bin-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+#composer .cm-bin-tile{min-height:30px;padding:4px 6px;gap:5px}
+#composer .cm-bin-ico{width:20px;height:20px;flex:0 0 20px}
+#composer .cm-bin-ico svg{width:13px;height:13px}
+#composer .cm-bin-sec{margin-top:4px}
+#composer .cm-bin-assets{display:grid;gap:2px;padding-left:6px}
+#composer .cm-bin-asset{display:flex;align-items:center;gap:6px;width:100%;height:24px;padding:0 6px;justify-content:flex-start;text-align:left;min-width:0;cursor:grab}
+#composer .cm-bin-asset span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#composer .cm-bin-asset small{flex:none}
+#composer .cm-bin-empty{margin:4px 0;grid-column:1/-1;text-align:center}
+
+#composer .cm-fxp-bar{display:flex;flex-direction:column;gap:5px;padding:7px 9px 6px;flex:none}
+#composer .cm-fxp-search-wrap{display:flex;align-items:center;gap:5px;padding:0 6px;height:26px}
+#composer .cm-fxp-search-wrap svg{width:13px;height:13px;flex:none}
+#composer .cm-fxp-search-wrap input{flex:1;min-width:0;height:22px;padding:0 2px}
+#composer .cm-fxp-clear{width:18px;min-width:18px;height:18px;padding:0;flex:none}
+#composer .cm-fxp-tools{display:flex;align-items:center;gap:4px}
+#composer .cm-fxp-tools select{flex:1;min-width:0;height:24px;padding:0 4px}
+#composer .cm-fxp-mini{width:24px;min-width:24px;height:24px;padding:0;flex:none}
+#composer .cm-fxp-preset-ops{display:grid;grid-template-columns:1.4fr repeat(3,minmax(0,1fr));gap:3px}
+#composer .cm-fxp-preset-ops button{height:23px;padding:0 4px;gap:3px}
+#composer .cm-fxp-preset-ops svg{width:12px;height:12px}
+#composer .cm-fxp-tree{padding:4px 8px 14px;display:flex;flex-direction:column;gap:2px}
+#composer .cm-fxp-sec{display:flex;flex-direction:column;gap:2px}
+#composer .cm-fxp-head{display:flex;align-items:center;gap:5px;width:100%;height:24px;padding:0 6px;justify-content:flex-start;text-align:left}
+#composer .cm-fxp-head b{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#composer .cm-fxp-arrow{width:10px;flex:none;text-align:center}
+#composer .cm-fxp-rows{display:grid;gap:1px;padding-left:8px}
+#composer .cm-fxp-row{display:flex;align-items:center;gap:6px;width:100%;height:24px;padding:0 6px;justify-content:flex-start;text-align:left;cursor:grab}
+#composer .cm-fxp-badge{width:20px;height:16px;flex:0 0 20px;display:grid;place-items:center}
+#composer .cm-fxp-name{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#composer .cm-fxp-sub{flex:none}
+#composer .cm-fxp-swatches{padding:4px 0 6px 8px}
+#composer .cm-fxp-user-empty{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px}
+#composer .cm-fxp-user-empty button{height:22px;padding:0 7px}
+#composer .cm-fxp-empty{padding:12px 6px;text-align:center}
+
+#composer .cm-player #cmTimeFmtBtn{height:22px;padding:0 6px;flex:none}
+#composer .cm-player :is(#cmPlaySpeed,#cmPreviewRes,#cmViewZoomPreset){height:23px;padding:0 4px;flex:none}
+#composer .cm-player #cmPlaySpeed{width:56px}
+#composer .cm-player #cmPreviewRes{width:52px}
+#composer .cm-player #cmViewZoomPreset{width:56px}
+#composer .cm-tools #cmTlFilter{width:118px;height:23px;padding:0 7px;flex:none}
+#composer .cm-tl-pills{display:inline-flex;align-items:center;gap:2px;flex:none}
+#composer .cm-tl-pills button{height:22px;padding:0 6px;flex:none}
+#composer .cm-tools #cmZoomSlider{width:68px;height:16px;padding:0;margin:0 2px;flex:none}
+
+#cmGraphPane .cm-graph-canvas{display:grid;grid-template-columns:46px minmax(0,1fr);align-items:stretch}
+#cmGraphPane .cm-g-ylabels{display:flex;flex-direction:column;justify-content:space-between;padding:12px 6px 18px 4px;text-align:right;flex:none}
+#cmGraphPane .cm-graph-modes{display:inline-flex;align-items:center;gap:2px;flex:none}
+#cmGraphPane .cm-graph-modes button{height:20px;padding:0 7px}
+#cmGraphPane .cm-g-kf.is-val{cursor:ns-resize}
+
+.cm-set-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+.cm-str-presets{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px}
+.cm-set-note{margin:6px 0 0}
+}
+
+/* 第 56 轮：纯色图层缩略图占位 */
+@layer structure {
+#cmRack .cr-solid-swatch{display:block;width:100%;height:100%}
+}
+
+/* 第 65 轮：AE 对齐时间轴/传输栏/效果树/效果控件精修（纯结构，修复 max-height 覆盖顺序） */
+@layer structure {
+#composer{
+  --cm-label:364px;
+  --cm-sw-w:118px;
+  grid-template-rows:40px 24px 26px 28px minmax(0,1fr) var(--cm-height,clamp(242px,40vh,420px));
+}
+body[data-cm-page="rack"] #composer,body[data-cm-page="templates"] #composer{
+  grid-template-rows:40px 24px 26px 0px minmax(0,1fr) 0px;
+}
+#composer #cmHead{padding:0 10px;gap:7px}
+#composer #cmToolStrip{padding:0 8px;gap:4px}
+#composer .cm-tabs{padding:0 6px;gap:2px;height:28px;flex:none}
+#composer .cm-tabs button{height:27px;padding:0 8px}
+#composer .cm-list,#cmControls{padding:0 9px 10px}
+#composer #cmViewport{padding:8px 10px}
+
+/* 预览传输条：三区紧凑居中，消除超宽屏空白断层 */
+#composer .cm-player{
+  justify-content:center;
+  align-items:center;
+  gap:8px;
+  min-height:30px;
+  height:30px;
+  padding:2px 8px;
+  overflow-x:auto;
+  overflow-y:hidden;
+  flex-wrap:nowrap;
+}
+#composer .cm-pl-group{display:inline-flex;align-items:center;gap:4px;flex:none}
+#composer .cm-pl-sep{display:block;width:1px;height:15px;flex:none}
+#composer .cm-player button{height:22px;padding:0 6px}
+#composer .cm-player #cmPlay{width:32px;height:24px;padding:0}
+#composer .cm-player #cmTimeFmtBtn{height:22px;min-width:28px;padding:0 5px}
+#composer .cm-player #cmClock{height:22px;min-width:130px;padding:0 7px}
+#composer .cm-player :is(#cmPlaySpeed,#cmPreviewRes,#cmViewZoomPreset){height:22px;padding:0 3px}
+#composer .cm-player #cmPlaySpeed{width:52px}
+#composer .cm-player #cmPreviewRes{width:48px}
+#composer .cm-player #cmViewZoomPreset{width:50px}
+#composer .cm-player #cmFrame{width:54px;height:22px;padding:0 5px;text-align:center}
+
+/* 时间轴工具栏：紧凑规整、统一控件高度、合理弹性填充筛选框 */
+#composer #cmResize{height:4px}
+#composer .cm-bottom .cm-tools{
+  min-height:30px;
+  height:30px;
+  padding:0 8px;
+  gap:3px;
+  overflow-x:auto;
+  overflow-y:hidden;
+}
+#composer .cm-tools b{margin-right:6px;flex:none}
+#composer .cm-tools i{height:14px;margin:0 4px;flex:none}
+#composer .cm-tools button{height:22px;padding:0 6px;gap:3px}
+#composer .cm-tools svg{width:13px;height:13px}
+#composer .cm-tools #cmTlFilter{flex:0 1 176px;width:140px;min-width:96px;height:22px;padding:0 7px}
+#composer .cm-tl-pills button{height:20px;padding:0 6px}
+#composer .cm-tools #cmZoomSlider{width:64px;height:14px}
+#composer .cm-tools #cmZoom{min-width:28px}
+#cmGraphPane{top:34px}
+
+/* 时间轴标尺与列对齐：--cm-sw-w 统一驱动表头 / 图层 / 文件夹 */
+#composer .cm-ruler{height:38px}
+#composer .cm-ruler .cm-label{height:38px;padding:0 0 2px}
+#composer .cm-ruler .cm-track{height:38px}
+#composer .cm-ruler-wa{height:16px}
+#composer .cm-ruler-ticks{top:16px}
+#composer #cmScrubGrip{height:38px}
+#composer .cm-row.cm-layer-row{height:25px}
+#composer .cm-row.cm-prop-group-row{height:22px}
+#composer .cm-row.cm-prop-row{height:23px}
+#composer .cm-ruler .cm-label .cm-matrix-head,#composer .cm-layer-label{
+  grid-template-columns:18px 18px 18px 18px 20px 6px minmax(0,1fr) var(--cm-sw-w);
+  column-gap:2px;
+  height:24px;
+  padding:0 5px;
+}
+#composer .cm-ruler .cm-label .cm-matrix-head{padding:0 5px}
+#composer .cm-ruler .cm-label .cm-matrix-head .cm-mh-switches,
+#composer .cm-layer-label .cm-row-switches{
+  grid-template-columns:18px 48px 48px;
+  column-gap:2px;
+  width:var(--cm-sw-w);
+}
+#composer .cm-layer-label .cm-row-switches select{width:48px;min-width:48px;height:19px;padding:0 2px}
+#composer .cm-folder-hint{width:var(--cm-sw-w);min-width:var(--cm-sw-w);padding-right:4px}
+#composer .cm-prop-group-label{padding-left:22px;padding-right:8px;gap:4px}
+#composer .cm-prop-label{padding-left:22px;padding-right:8px;gap:4px}
+#composer .cm-prop-row.in-transform .cm-prop-label{padding-left:38px}
+#composer .cm-prop-val{width:60px;height:19px;padding:0 4px}
+#composer .cm-label .cm-prop-navs{gap:1px}
+#composer .cm-label .cm-prop-reset{height:18px;padding:0 5px}
+
+/* 左侧 AE 效果和预设树（图 1 风格）：单行标题 + ≡ 菜单 + 全宽搜索栏 + 极简折叠树 */
+#composer .cm-fxp-bar{gap:4px;padding:5px 7px;position:relative}
+#composer .cm-fxp-headbar{display:flex;align-items:center;gap:5px;min-width:0;height:22px}
+#composer .cm-fxp-title{flex:none;white-space:nowrap}
+#composer .cm-fxp-headbar select{flex:1;min-width:0;height:21px;padding:0 4px}
+#composer .cm-fxp-menu{position:relative;flex:none}
+#composer .cm-fxp-menu>summary{
+  list-style:none;
+  width:22px;
+  min-width:22px;
+  height:21px;
+  padding:0;
+  display:grid;
+  place-items:center;
+  cursor:pointer;
+}
+#composer .cm-fxp-menu>summary::-webkit-details-marker{display:none}
+#composer .cm-fxp-menu-pop{
+  position:absolute;
+  right:0;
+  top:calc(100% + 2px);
+  z-index:20;
+  min-width:152px;
+  display:flex;
+  flex-direction:column;
+  gap:1px;
+  padding:4px;
+}
+#composer .cm-fxp-menu-pop button{
+  height:24px;
+  padding:0 8px;
+  justify-content:flex-start;
+  gap:6px;
+  width:100%;
+}
+#composer .cm-fxp-menu-pop hr{margin:3px 2px;height:1px;border:0}
+#composer .cm-fxp-search-wrap{height:24px;padding:0 6px}
+#composer .cm-fxp-search-wrap input{height:20px}
+#composer .cm-fxp-tree{padding:2px 0 12px;gap:0}
+#composer .cm-fxp-sec{gap:0}
+#composer .cm-fxp-head{height:22px;padding:0 7px;gap:4px}
+#composer .cm-fxp-rows{gap:0;padding-left:0}
+#composer .cm-fxp-row{height:21px;padding:0 8px 0 20px;gap:5px}
+#composer .cm-fxp-badge{width:14px;height:14px;flex:0 0 14px}
+#composer .cm-fxp-swatches{padding:5px 7px 6px}
+#composer .cm-fxp-user-empty{padding:4px 10px 4px 20px}
+
+/* 左侧容器箱紧凑化 */
+#composer .cm-bin-search-wrap{height:24px;margin:5px 0 4px}
+#composer .cm-bin-tile{min-height:26px;padding:2px 6px;gap:5px}
+#composer .cm-bin-ico{width:18px;height:18px;flex:0 0 18px}
+#composer .cm-bin-asset{height:22px;padding:0 5px;gap:5px}
+#composer .cm-battle{min-height:44px;padding:6px 10px;gap:2px}
+#composer .cm-guide,#composer .cm-bin-hint{margin:2px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 右侧 AE 效果控件（图 2 风格）：扁平表格行、单行快挂条、弱化冗余操作 */
+#composer .cm-insp-title{height:32px}
+#composer .cm-align-strip{padding:4px 0 5px;margin-bottom:2px;gap:2px;flex-wrap:nowrap;overflow-x:auto}
+#composer .cm-align-strip button{height:21px;min-width:24px;padding:0 5px}
+#composer .cm-stack h3{margin:7px 0 5px}
+#composer .cm-fx-bar{gap:3px;margin-bottom:4px}
+#composer .cm-fx-bar button{height:22px;padding:0 6px}
+#composer .cm-fx-qstrip{
+  flex-wrap:nowrap;
+  overflow-x:auto;
+  gap:2px;
+  margin-bottom:5px;
+  padding-bottom:3px;
+}
+#composer .cm-fx-qstrip button.cm-fx-qchip{height:19px;padding:0 5px}
+#composer .cm-fx-cards{gap:0}
+#composer .cm-fx-head{padding:1px 4px;min-height:23px;gap:2px}
+#composer .cm-fx-fold,#composer .cm-fx-eye{width:18px;min-width:18px;height:21px}
+#composer .cm-fx-name{height:21px;padding:0 3px}
+#composer .cm-fx-head button.cm-fx-subact{width:18px;min-width:18px;height:19px;padding:0}
+#composer .cm-fx-head button.cm-fx-reset{height:19px;padding:0 4px}
+#composer .cm-fx-body{gap:0;padding:1px 0 4px}
+#composer .cm-fx-param{
+  grid-template-columns:18px 14px minmax(64px,1fr) minmax(88px,1.15fr);
+  gap:3px;
+  min-height:22px;
+  padding:0 5px;
+}
+#composer .cm-fx-param .cm-fx-numwrap input[data-scrub]{width:50px;height:19px;padding:0 3px}
+#composer .cm-fx-param input.cm-fx-slider{min-width:34px;height:12px}
+#composer .cm-fx-param select{height:20px;padding:0 4px}
+#composer .cm-fx-empty{margin:4px 0;padding:5px 4px}
+#composer fieldset{gap:6px;padding-top:7px}
+#composer details.cm-fold-sec>summary{height:24px}
+
+/* 响应式：确保窄屏与矮屏（含 1280×720 及宽扁窗口）都清晰露出时间轴多行 */
+@media(max-width:1360px){
+  #composer .cm-player{gap:4px;padding-inline:5px}
+  #composer .cm-pl-group{gap:2px}
+  #composer .cm-player button{padding:0 4px}
+  #composer .cm-player #cmClock{min-width:110px;padding:0 5px}
+  #composer .cm-player #cmPlaySpeed{width:46px}
+  #composer .cm-player #cmPreviewRes{width:44px}
+  #composer .cm-player #cmViewZoomPreset{width:44px}
+  #composer .cm-player #cmFrame{width:42px;padding:0 3px}
+}
+@media(max-width:1250px){
+  #composer{--cm-label:316px;--cm-sw-w:106px}
+  #composer .cm-ruler .cm-label .cm-matrix-head,#composer .cm-layer-label{
+    grid-template-columns:16px 16px 16px 16px 18px 6px minmax(0,1fr) var(--cm-sw-w);
+  }
+  #composer .cm-ruler .cm-label .cm-matrix-head .cm-mh-switches,
+  #composer .cm-layer-label .cm-row-switches{
+    grid-template-columns:16px 43px 43px;
+    width:var(--cm-sw-w);
+  }
+  #composer .cm-layer-label .cm-row-switches select{width:43px;min-width:43px}
+  #composer .cm-player{justify-content:flex-start;gap:4px}
+  #composer .cm-player #cmClock{min-width:118px}
+  #composer .cm-tools #cmTlFilter{width:112px;flex:0 1 132px}
+}
+@media(max-height:760px){
+  #composer{grid-template-rows:38px 23px 25px 27px minmax(180px,1fr) var(--cm-height,clamp(210px,42vh,320px))}
+  body[data-cm-page="rack"] #composer,body[data-cm-page="templates"] #composer{
+    grid-template-rows:38px 23px 25px 0px minmax(0,1fr) 0px;
+  }
+}
+@media(max-height:660px){
+  #composer{grid-template-rows:36px 22px 24px 26px minmax(150px,1fr) var(--cm-height,clamp(190px,44vh,280px))}
+}
+}
+
+/* 第 66 轮：标准 AE 左右工作区（左=特效控件|图层属性，右=效果和预设|素材箱|容器；纯结构零视觉字面量） */
+@layer structure {
+#composer{
+  grid-template-columns:clamp(248px,19vw,316px) minmax(0,1fr) clamp(232px,18vw,292px);
+}
+#cmControls{grid-column:1;grid-row:5;display:flex;flex-direction:column;padding:0;overflow:hidden}
+.cm-preview{grid-column:2;grid-row:5}
+#cmLibrary{grid-column:3;grid-row:5}
+#composer #cmControls .cm-tabs{flex:none;height:28px;padding:0 6px;gap:2px}
+#composer #cmControls .cm-insp-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 9px 12px}
+#composer #cmControls .cm-insp-body.is-fx{padding:0}
+#composer .cm-tab-cnt{margin-left:3px}
+#composer .cm-fx-only{display:flex;flex-direction:column;min-width:0}
+#composer .cm-fx-headbar{
+  display:flex;
+  align-items:center;
+  gap:4px;
+  min-height:26px;
+  height:26px;
+  padding:0 6px;
+  flex:none;
+  position:relative;
+}
+#composer .cm-fx-crumb{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#composer .cm-fx-iconbtn{width:20px;min-width:20px;height:20px;padding:0;display:grid;place-items:center;flex:none}
+#composer .cm-fx-iconbtn svg{width:13px;height:13px}
+#composer .cm-fx-menu{position:relative;flex:none}
+#composer .cm-fx-menu>summary{list-style:none;cursor:pointer;display:grid;place-items:center}
+#composer .cm-fx-menu>summary::-webkit-details-marker{display:none}
+#composer .cm-fx-menu-pop{
+  position:absolute;
+  right:0;
+  top:calc(100% + 2px);
+  z-index:22;
+  min-width:160px;
+  display:flex;
+  flex-direction:column;
+  gap:1px;
+  padding:4px;
+}
+#composer .cm-fx-menu-pop button{
+  height:23px;
+  padding:0 8px;
+  justify-content:flex-start;
+  gap:6px;
+  width:100%;
+}
+#composer .cm-fx-menu-pop hr{margin:3px 2px;height:1px;border:0}
+#composer .cm-fx-lock{padding:4px 8px}
+#composer .cm-fx-empty-cta{display:flex;justify-content:center;padding:4px 8px 10px}
+#composer .cm-fx-empty-cta button{height:24px;padding:0 8px}
+#composer .cm-fx-only .cm-fx-empty{padding:14px 10px;text-align:center}
+#composer .cm-bin-only{padding-top:2px}
+#composer .cm-bin-only .cm-bin-search-wrap{margin-top:6px}
+@media(max-width:1000px){
+  #composer{grid-template-columns:228px minmax(300px,1fr) 216px}
+}
 }

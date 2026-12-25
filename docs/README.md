@@ -133,6 +133,7 @@ py -3 tools/check.py --audit-skin echo --audit-theme dark
 | `docs/parity-semantic-audit.md` | parity 语义审计记录 |
 | `docs/云端流程.md` | GitHub Actions 云端截图 / 构建 / 下载流程 |
 | `docs/回声工坊完整复刻与迭代提速策划案.md` | 迭代策划背景资料 |
+| `docs/Demo稳定版总策划案-20261225.md` | Demo `0.2.0` 稳定版总策划案与未来演进路线图（已拍板定稿） |
 
 根目录还有 `README.md`（用户向运行/构建说明）与 `DESIGN.md`（视觉设计规范），以及 `tools/README.md`（无头测试与截图工具速查）。
 

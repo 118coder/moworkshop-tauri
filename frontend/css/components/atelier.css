@@ -24,9 +24,11 @@ body[data-practice] :is(#commandLanguage,#mcpBtn,#aiBtn,#swNew,#compileState){di
 @media(prefers-reduced-motion:reduce){.sw-demo i:before,.sw-demo.blend i+i:before{animation:none}.sw-demo:not(.blend) i+i:before{left:74%}}
 }
 @layer skin {
-body[data-drawer][data-cm-page=edit] #composer{grid-template-columns:clamp(190px,20vw,230px) minmax(0,1fr);padding-right:26px;--cm-label:174px}
-body[data-drawer] #composer #cmControls,body[data-drawer][data-mode=pro] #workspace #inspector{position:fixed;top:calc(var(--top-h) + 8px);bottom:calc(var(--status-h) + 8px);right:28px;z-index:70;width:300px;max-width:45vw;background:var(--bg-surface);box-shadow:var(--shadow-2);border:1px solid var(--line-2);border-radius:var(--r-3)}
-body[data-drawer=closed] #composer #cmControls,body[data-drawer=closed][data-mode=pro] #workspace #inspector{display:none}
+body[data-drawer][data-cm-page=edit] #composer{grid-template-columns:clamp(220px,22vw,280px) minmax(0,1fr);padding-right:26px}
+body[data-drawer][data-cm-page=edit] #composer #cmLibrary{position:fixed;top:calc(var(--top-h) + 8px);bottom:calc(var(--status-h) + 8px);right:28px;z-index:70;width:280px;max-width:45vw;background:var(--bg-surface);box-shadow:var(--shadow-2);border:1px solid var(--line-2);border-radius:var(--r-3)}
+body[data-drawer=closed][data-cm-page=edit] #composer #cmLibrary{display:none}
+body[data-drawer][data-mode=pro] #workspace #inspector{position:fixed;top:calc(var(--top-h) + 8px);bottom:calc(var(--status-h) + 8px);right:28px;z-index:70;width:300px;max-width:45vw;background:var(--bg-surface);box-shadow:var(--shadow-2);border:1px solid var(--line-2);border-radius:var(--r-3)}
+body[data-drawer=closed][data-mode=pro] #workspace #inspector{display:none}
 body[data-drawer][data-mode=pro]:not([data-focus=stage],[data-focus=timeline],[data-focus=script]) #app #workspace{grid-template-columns:clamp(185px,17vw,235px) minmax(210px,.8fr) minmax(0,1fr) 0;padding-right:23px}
 body[data-drawer] #composer .cm-tools small{display:none}
 body[data-drawer] #composer .cm-mode button{padding-inline:6px}
@@ -71,8 +73,8 @@ body[data-drawer] #composer .cm-mode button{padding-inline:6px}
 #swEmpty:not([hidden]){position:absolute;inset:0;display:grid;justify-content:center;align-content:center;justify-items:center;gap:12px;background:var(--bg-inverse);color:var(--fg-inverse);font-size:14px}
 #composer #cmWarn{background:var(--bg-inverse);color:var(--fg-inverse);pointer-events:auto;font-size:12px;max-width:90%;overflow:hidden;text-overflow:ellipsis;z-index:3}
 #composer .cm-clip[data-type=音效]{--tint:var(--kind-sfx);background:repeating-linear-gradient(90deg,var(--accent-soft) 0 3px,var(--accent-line) 3px 4px)}
-#composer .sw-beat-label{font-size:11px;height:20px;position:absolute;top:3px;max-width:132px;padding:0 6px;border-left:2px solid var(--kind-music);background:color-mix(in srgb,var(--kind-music) 12%,var(--bg-surface));color:var(--kind-music);border-radius:0 4px 4px 0;overflow:hidden;text-overflow:ellipsis;z-index:2}
-#composer .sw-beat-label:hover{z-index:3;background:var(--bg-raised)}.sw-beat{pointer-events:none;position:absolute;z-index:1;top:0;bottom:0;border-left:1px dashed var(--kind-music);opacity:.75}
+#composer .sw-beat-label{font-size:10px;height:15px;line-height:14px;position:absolute;top:1px;max-width:132px;padding:0 5px;border-left:2px solid var(--kind-music);background:color-mix(in srgb,var(--kind-music) 14%,var(--bg-surface));color:var(--kind-music);border-radius:0 3px 3px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;z-index:3}
+#composer .sw-beat-label:hover,#composer .sw-beat-label.at{z-index:3;background:var(--kind-music);color:var(--fg-on-accent)}#composer .sw-beat.at{opacity:1;border-left-style:solid;border-left-width:2px}.sw-beat{pointer-events:none;position:absolute;z-index:1;top:0;bottom:0;border-left:1px dashed var(--kind-music);opacity:.75}
 #swLoupe{position:fixed;height:72px;z-index:calc(var(--z-modal) + 1);pointer-events:none;background:var(--bg-raised);color:var(--fg-2);box-shadow:var(--shadow-2);border:1px solid var(--accent-line);border-radius:var(--r-3);font-size:11px}
 #swLoupe i{position:absolute;top:24px;border-left:1px solid var(--line-2);height:16px;font-style:normal}#swLoupe b{position:absolute;top:-20px;left:-6px;color:var(--accent)}#swLoupe .pick{color:var(--danger);border-color:var(--danger)}#swLoupe span{position:absolute;left:12px;bottom:4px}
 #swBox{position:fixed;z-index:calc(var(--z-modal) - 1);pointer-events:none;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}

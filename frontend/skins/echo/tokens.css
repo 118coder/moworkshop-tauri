@@ -215,16 +215,22 @@
   --ec-n-warn-ink: #8f4700;
   --ec-n-danger-ink: #c60000;
   --ec-n-info-ink: #0e5f80;
-  --ec-n-code-bg: #ffffff;
-  --ec-n-code-fg: #333333;
-  --ec-n-code-comment: #606060;
-  --ec-n-code-dialog: #0e5f80;
-  --ec-n-code-place: #e60074;
-  --ec-n-code-setdync: #008000;
-  --ec-n-code-method: #996600;
-  --ec-n-code-digit: #6600cc;
-  --ec-n-code-fuction: #008080;
-  --ec-n-code-exception: #cc0000;
+  /* 普通模式剧本编辑器：仿造回声工坊原生深色终端/代码风格，与浅色外壳形成黑白对比（取自 rplgendark 源码色板，微调至 WCAG AA） */
+  --ec-n-code-bg: #222222;
+  --ec-n-code-gutter: #262626;
+  --ec-n-code-line: #3e3d40;
+  --ec-n-code-active-bg: #2b4155;
+  --ec-n-code-select: #554959;
+  --ec-n-code-fg: #eeeeee;
+  --ec-n-code-fg-2: #cccccc;
+  --ec-n-code-comment: #bfbfbf;
+  --ec-n-code-dialog: #c188e9;
+  --ec-n-code-place: #ff66b0;
+  --ec-n-code-setdync: #57c457;
+  --ec-n-code-method: #e6a930;
+  --ec-n-code-digit: #b88cff;
+  --ec-n-code-fuction: #40c8c8;
+  --ec-n-code-exception: #ff7070;
 
   /* 兼容别名 */
   --cut-bar: var(--bg-raised);
@@ -417,7 +423,12 @@
   --ec-n-danger-ink: #ff8a8a;
   --ec-n-info-ink: #aaaaff;
   --ec-n-code-bg: #222222;
-  --ec-n-code-fg: #dddddd;
+  --ec-n-code-gutter: #262626;
+  --ec-n-code-line: #3e3d40;
+  --ec-n-code-active-bg: #2b4155;
+  --ec-n-code-select: #554959;
+  --ec-n-code-fg: #eeeeee;
+  --ec-n-code-fg-2: #cccccc;
   --ec-n-code-comment: #bfbfbf;
   --ec-n-code-dialog: #c188e9;
   --ec-n-code-place: #ff66b0;

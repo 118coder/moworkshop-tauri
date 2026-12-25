@@ -442,6 +442,18 @@ body[data-mode="avg"] #avgBlocks .avg-blk-text {
   padding: 2px 8px;
 }
 
+body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-ln {
+  flex: 0 0 32px;
+  min-width: 32px;
+  height: 22px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  user-select: none;
+  cursor: pointer;
+}
+
 body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-kind {
   height: 18px;
   padding: 0 6px;

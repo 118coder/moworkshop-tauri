@@ -42,7 +42,7 @@ pub mod preview;
 #[path = "features/timeline/tests.rs"]
 mod tests;
 
-pub(crate) use planning::{plan, stage_position};
+pub(crate) use planning::{apply_station_mark, plan, StageMark};
 pub(crate) use place::resolve_pos_with_moved;
 use effects::apply_override;
 pub(crate) use effects::{add_prop, apply_fx_body, apply_weather};
@@ -94,8 +94,8 @@ pub(crate) struct Plan {
     max_track: u32,
     /// 被小眼睛停用的轨道号（mw-track 注释）
     muted_tracks: std::collections::BTreeSet<u32>,
-    /// 语义站位：行号 -> (距离, 位置)；mw-pos 注释
-    positions: std::collections::BTreeMap<u32, (String, String)>,
+    /// 语义站位：行号 -> 站位标记；mw-pos 注释（相对媒体库配置坐标/缩放）
+    positions: std::collections::BTreeMap<u32, StageMark>,
     /// 自定义轨道（mw-track 注释里的 custom/name/layer/order）
     custom_tracks: Vec<CustomTrack>,
 }
