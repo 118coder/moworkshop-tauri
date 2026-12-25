@@ -97,7 +97,7 @@
     const rgl = ((S.doc && S.doc.rgl) || '').split('\n');
     const times = (S.tl && S.tl.stmts) || [];
     const segs = rgl.map((raw, i) => ({ ...times[i], raw, line:i+1, kind:MW.parseLine(raw).type })).filter(s=>!/^\s*[<〈]AVG分段[>〉](?:[:：].*)?\s*$/i.test(s.raw)&&!/^\s*#\s*(?:机位:|mw-(?:pos:|track:|dialog:|fragment\b))/i.test(s.raw));
-    const ep = (S.source && S.source.episode) || (S.doc && S.doc.meta && S.doc.meta.name) || '当前工程';
+    const ep = (MW.currentEpisode && MW.currentEpisode()) || (S.source && S.source.episode) || (S.localBundle && S.localBundle.episode) || (S.doc && S.doc.meta && S.doc.meta.name) || '当前工程';
 
     // 剧本：优先剧本里的 #s 行，其次 timeline.chapters，最后退化成单个剧本（用 episodes 命名）
     chapters = [];
@@ -394,7 +394,7 @@
   /* ---------------- 中栏：卡片四视图 ---------------- */
   function blocksHTML() {
     const list = visibleBlocks();
-    if (!list.length) return MW.UIState ? MW.UIState.emptyHTML({ className: 'avg-empty', icon: 'gallery-horizontal-end', title: searchText ? EMPTY.search : EMPTY.block, hint: searchText ? '清空搜索或换个关键词。' : '双击左侧片段或点「新建片段」。' }) : `<div class="avg-empty">${searchText ? esc(EMPTY.search) : esc(EMPTY.block)}</div>`;
+    if (!list.length) return MW.UIState ? MW.UIState.emptyHTML({ className: 'avg-empty', icon: 'gallery-horizontal-end', title: searchText ? EMPTY.search : EMPTY.block, hint: searchText ? '清空搜索或换个关键词。' : '双击左侧片段或点「新建片段」。', actions: searchText ? [{ html: '<button type="button" class="btn sm" data-avg-act="search-clear">清空搜索</button>' }] : [] }) : `<div class="avg-empty">${searchText ? esc(EMPTY.search) : esc(EMPTY.block)}</div>`;
     if (A.view === 'renpy') return renpyHTML(list);
     if (A.view === 'json') return jsonHTML(list);
     return list.map((b, i) => {
@@ -682,11 +682,24 @@
       const sc = e.target.closest('[data-script]');
       if (sc) {
         const name = sc.dataset.script;
-        const epName = (S.source && S.source.episode) || (S.doc && S.doc.meta && S.doc.meta.name) || '当前剧本';
+        const epName = (MW.currentEpisode && MW.currentEpisode()) || (S.source && S.source.episode) || (S.localBundle && S.localBundle.episode) || (S.doc && S.doc.meta && S.doc.meta.name) || '当前剧本';
         if (name === epName) {
+          if (e.target.closest('.avg-caret')) {
+            treeCollapsed = !treeCollapsed;
+            try { localStorage.setItem('mw.avgTreeCollapsed', treeCollapsed ? '1' : '0'); } catch (_) {}
+            renderTree();
+            return;
+          }
+          if (treeCollapsed) {
+            treeCollapsed = false;
+            try { localStorage.setItem('mw.avgTreeCollapsed', '0'); } catch (_) {}
+          }
           const ch = chapters[0];
           if (ch) openTab('chapter', ch.id, ch.title);
+          else renderTree();
         } else if (window.MWEcho && window.MWEcho.openScript) {
+          treeCollapsed = false;
+          try { localStorage.setItem('mw.avgTreeCollapsed', '0'); } catch (_) {}
           S.ui.pendingScriptReveal = name;
           Promise.resolve(window.MWEcho.openScript(name)).then(() => { if (MW.AVG && MW.AVG.enter) MW.AVG.enter(); });
         } else {
@@ -761,6 +774,7 @@
         else if (k === 'paste-prop') pasteProps();
         else if (k === 'play-selected') playSelected();
         else if (k === 'cont-exit') { continuous = null; MW.toast('已退出连续对话'); renderSoon(); }
+        else if (k === 'search-clear') { searchText = ''; renderTabs(); renderTree(); }
         return;
       }
       const view = e.target.closest('[data-view]');
@@ -908,7 +922,17 @@
       const tune=e.target.closest('[data-pos-tune]');
       if(tune){const b=blockOf(A.selected[0]);if(b&&!A.debug){try{tune.blur();}catch(_){}if(MW.CharStage.applyStationInput(b.line,tune.dataset.posTune,tune.value)&&S.mode==='avg')MW.AVG.enter(true);}return;}
       const fade=e.target.closest('[data-avg-fade]');
-      if(fade){const b=blockOf(A.selected[0]);if(b&&!A.debug)MW.setLineFade(b.line,Number(fade.value));return;}
+      if(fade){
+        const b=blockOf(A.selected[0]);
+        if(b&&!A.debug){
+          const raw=Number(fade.value);
+          const clamped=Number.isFinite(raw)?Math.max(0,Math.min(600,Math.round(raw))):0;
+          if(!Number.isFinite(raw)||raw!==clamped){MW.toast?.('淡入帧数已限制为 0–600 帧','warn',1800);}
+          fade.value=String(clamped);
+          MW.setLineFade(b.line,clamped);
+        }
+        return;
+      }
       const el = e.target.closest('[data-prop]'); if (!el) return;
       applyProp(el.dataset.prop, el.value);
     });

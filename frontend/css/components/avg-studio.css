@@ -124,11 +124,54 @@ body[data-avg-status]:not([data-avg-status=""]) #avgStudio [data-avg-write]:disa
   opacity: 1;
 }
 
+#avgStudio .avg-toolbar .follow-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-2);
+  background: var(--bg-sunken);
+  color: var(--fg-3);
+  white-space: nowrap;
+}
+#avgStudio .avg-toolbar .follow-play::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: transparent;
+  border: 1.5px solid var(--fg-3);
+  box-sizing: border-box;
+}
+#avgStudio .avg-toolbar .follow-play::after {
+  content: "关";
+  font-size: 10px;
+  line-height: 1.35;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--bg-surface);
+  color: var(--fg-3);
+  border: 1px solid var(--line-1);
+}
 #avgStudio .avg-toolbar .follow-play[aria-pressed="true"],
 #avgStudio .avg-toolbar .follow-play[aria-pressed="true"]:hover {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent-ink);
+  background: var(--ok-soft);
+  border-color: color-mix(in srgb, var(--ok) 58%, transparent);
+  color: var(--ok-ink);
+  font-weight: var(--fw-semibold);
+}
+#avgStudio .avg-toolbar .follow-play[aria-pressed="true"]::before {
+  background: var(--ok);
+  border-color: var(--ok);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 24%, transparent);
+}
+#avgStudio .avg-toolbar .follow-play[aria-pressed="true"]::after {
+  content: "开";
+  background: var(--ok);
+  border-color: var(--ok);
+  color: var(--bg-surface);
 }
 
 #avgStudio button:focus-visible, #avgStudio input:focus-visible, #avgStudio textarea:focus-visible {

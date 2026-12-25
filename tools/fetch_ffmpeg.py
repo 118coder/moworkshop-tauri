@@ -20,10 +20,11 @@ import tempfile
 import urllib.request
 import zipfile
 
-# 固定 FFmpeg 7.1.1：其 NVENC SDK 12.2 兼容常见 RTX 驱动（如 55x–57x）并向后兼容 610+ 新驱动；
-# 避免滚动版 FFmpeg 9.x（要求 NVENC API 13.1 / 驱动 610+）导致显卡用户误判硬件不可用。
-URL = 'https://github.com/GyanD/codexffmpeg/releases/download/7.1.1/ffmpeg-7.1.1-essentials_build.zip'
-FALLBACK_URL = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
+# 固定 FFmpeg 6.0（nv-codec-headers 12.0）：NVENC API 12.0 兼容老显卡与旧驱动（522.25+，涵盖 GTX 9xx/10xx/16xx 与 RTX 20/30/40/50 系），
+# 并向后兼容 55x/56x/57x/610+ 新驱动；避免 FFmpeg 7.1.1+（实测要求 NVENC API 13.0 / 570+）及 9.x（13.1 / 610+）导致显卡用户误判硬件不可用。
+URL = 'https://github.com/GyanD/codexffmpeg/releases/download/6.0/ffmpeg-6.0-essentials_build.zip'
+# 回退源同样锁定在 6.1.1（NVENC API 12.1 / 531+），禁止回退到滚动 release 造成驱动兼容门槛飙升。
+FALLBACK_URL = 'https://github.com/GyanD/codexffmpeg/releases/download/6.1.1/ffmpeg-6.1.1-essentials_build.zip'
 FILES = ('ffmpeg.exe', 'ffprobe.exe')
 LICENSE_NAME = 'FFMPEG-LICENSE.txt'
 LICENSE_CANDIDATES = ('license', 'license.txt', 'copying', 'copying.txt')
@@ -141,12 +142,20 @@ def verify_tool(exe):
         raise RuntimeError(f'{exe} 无法运行：{p.stderr.decode("utf-8", "replace")[:300]}')
     first = p.stdout.decode('utf-8', 'replace').splitlines()[0] if p.stdout else ''
     log('  ', Path(exe).name, first[:120])
+    if Path(exe).name.lower() == 'ffmpeg.exe':
+        ep = subprocess.run([str(exe), '-hide_banner', '-encoders'], capture_output=True, timeout=60)
+        enc_text = ep.stdout.decode('utf-8', 'replace') if ep.returncode == 0 else ''
+        for required in ('libx264', 'prores_ks', 'aac', 'libmp3lame'):
+            if f' {required} ' not in enc_text:
+                raise RuntimeError(f'{exe} 缺少必要编码器：{required}')
+        hw = [name for name in ('h264_nvenc', 'hevc_nvenc', 'h264_qsv', 'hevc_qsv', 'h264_amf', 'hevc_amf') if f' {name} ' in enc_text]
+        log('   硬件编码接口：', ', '.join(hw) if hw else '（无）')
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--dest', type=Path, default=Path('src-tauri/resources'))
-    ap.add_argument('--url', default=None, help='自定义 FFmpeg zip 下载地址（默认使用 7.1.1，失败回退 release）')
+    ap.add_argument('--url', default=None, help='自定义 FFmpeg zip 下载地址（默认锁定 6.0 / NVENC 12.0，失败回退 6.1.1 / NVENC 12.1）')
     ap.add_argument('--from-dir', type=Path, help='不下载，直接从本机 FFmpeg bin 目录复制')
     ap.add_argument('--keep-zip', type=Path, help='把下载的官方 zip 另存到此路径')
     ap.add_argument('--no-verify', action='store_true')

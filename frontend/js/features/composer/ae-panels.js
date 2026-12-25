@@ -31,6 +31,18 @@
     if (PT && PT.has && PT.has(f, null, key)) return true;
     return Array.isArray(f.keys) && f.keys.some((k) => k.v && k.v[key] != null);
   }
+  function paramKeyTimes(f, key, PT) {
+    if (!f) return [];
+    const times = new Set();
+    if (PT && PT.entryOf) {
+      const tr = PT.entryOf(f, null, key);
+      if (tr && Array.isArray(tr.keys)) for (const k of tr.keys) if (Number.isFinite(+k.t)) times.add(+k.t);
+    }
+    if (!times.size && Array.isArray(f.keys)) {
+      for (const k of f.keys) if (k && k.v && k.v[key] != null && Number.isFinite(+k.t)) times.add(+k.t);
+    }
+    return [...times].sort((a, b) => a - b);
+  }
   function escAttr(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
   /**
@@ -43,11 +55,30 @@
     const def = defs && defs.get ? defs.get(f.fx) : null;
     const name = def ? def.name : (f.fx === 'adjust.layer' ? '调整图层' : '缺失效果 · ' + f.fx);
     const fields = effectFields(f, defs, E);
+    const lock = f.lock ? ' disabled' : '';
     const rows = fields.map((p) => {
       const key = p.key, value = effectValue(f, key, head, E);
       const isNum = !p.options && !['color', 'text'].includes(p.type);
-      const watch = isNum ? `<button type="button" class="cm-fx-watch${hasParamAnim(f, key, PT) ? ' on' : ''}" data-cm="fxAnim:${f.id}:${esc(key)}" data-fx-anim="${f.id}:${esc(key)}" aria-pressed="${hasParamAnim(f, key, PT)}" title="${hasParamAnim(f, key, PT) ? '关闭参数关键帧' : '开启参数关键帧'}">${icon('stopwatch')}</button>` : '<span class="cm-fx-watch-slot"></span>';
-      const legacy = primary && isNum ? `<button type="button" class="cm-fx-animate${hasParamAnim(f, key, PT) ? ' on' : ''}" data-cm="animate:${esc(key)}" title="${hasParamAnim(f, key, PT) ? '关闭参数动画，保留当前值' : '开启参数动画，移动播放头后改值自动打点'}">${hasParamAnim(f, key, PT) ? '◆' : '◇'}</button>` : '<span class="cm-fx-animate-slot"></span>';
+      let navs;
+      if (isNum) {
+        const anim = hasParamAnim(f, key, PT);
+        const times = paramKeyTimes(f, key, PT);
+        const prev = [...times].reverse().find((t) => t < head);
+        const next = times.find((t) => t > head);
+        const atKey = times.includes(head);
+        const label = p.name || key;
+        const keyTitle = atKey ? '移除当前帧关键帧（不动数值）' : '在当前帧添加关键帧（不动数值也能打点）';
+        navs = `<span class="cm-prop-navs cm-fx-navs${anim ? ' is-animated' : ''}" role="group" aria-label="${esc(label)} 关键帧导航">
+          <button type="button" class="cm-stopwatch cm-fx-watch${anim ? ' on' : ''}" data-cm="fxAnim:${f.id}:${esc(key)}" data-fx-anim="${f.id}:${esc(key)}" aria-pressed="${anim}" title="${anim ? '关闭参数关键帧（保留当前值）' : '开启参数关键帧：在当前帧打点；移动播放头改值自动打点'}"${lock}>${icon('stopwatch')}</button>
+          <span class="cm-kf-navs">
+            <button type="button" class="cm-prop-nav cm-prop-prev" data-cm="propPrev:${f.id}:k:${esc(key)}" title="上一关键帧（${esc(label)}）" aria-label="上一关键帧（${esc(label)}）"${prev == null || f.lock ? ' disabled' : ''}><svg aria-hidden="true"><use href="#i-kf-prev"/></svg></button>
+            <button type="button" class="cm-prop-key${atKey ? ' at' : ''}" data-cm="propKey:${f.id}:k:${esc(key)}" title="${keyTitle}" aria-label="${esc(label)} ${keyTitle}" aria-pressed="${atKey}"${lock}><svg aria-hidden="true"><use href="#${atKey ? 'i-keyframe' : 'i-keyframe-hollow'}"/></svg></button>
+            <button type="button" class="cm-prop-nav cm-prop-next" data-cm="propNext:${f.id}:k:${esc(key)}" title="下一关键帧（${esc(label)}）" aria-label="下一关键帧（${esc(label)}）"${next == null || f.lock ? ' disabled' : ''}><svg aria-hidden="true"><use href="#i-kf-next"/></svg></button>
+          </span>
+        </span>`;
+      } else {
+        navs = '<span class="cm-fx-navs-slot" aria-hidden="true"></span>';
+      }
       const attrKey = primary ? `data-param="${esc(key)}"` : `data-fx-param="${f.id}:${esc(key)}"`;
       let input;
       if (p.options) {
@@ -59,20 +90,20 @@
       } else {
         const rounded = Math.round(value * 1000) / 1000;
         const hasRange = p.min != null && p.max != null && Number.isFinite(+p.min) && Number.isFinite(+p.max) && +p.max > +p.min;
-        const slider = hasRange ? `<input type="range" class="cm-fx-slider" data-fx-slider="${f.id}:${esc(key)}" min="${+p.min}" max="${+p.max}" step="${p.step || 1}" value="${Math.min(+p.max, Math.max(+p.min, rounded))}" aria-label="${esc(p.name || key)} 滑条">` : '';
-        input = `<span class="cm-fx-numwrap"><input type="text" inputmode="decimal" data-scrub ${attrKey} data-step="${p.step || 1}" data-precision="${p.step && String(p.step).includes('.') ? String(p.step).split('.')[1].length : 0}" min="${p.min ?? ''}" max="${p.max ?? ''}" value="${rounded}">${slider}</span>`;
+        const slider = hasRange ? `<input type="range" class="cm-fx-slider" draggable="false" data-fx-slider="${f.id}:${esc(key)}" min="${+p.min}" max="${+p.max}" step="${p.step || 1}" value="${Math.min(+p.max, Math.max(+p.min, rounded))}" aria-label="${esc(p.name || key)} 滑条">` : '';
+        input = `<span class="cm-fx-numwrap"><input type="text" inputmode="decimal" data-scrub draggable="false" ${attrKey} data-step="${p.step || 1}" data-precision="${p.step && String(p.step).includes('.') ? String(p.step).split('.')[1].length : 0}" min="${p.min ?? ''}" max="${p.max ?? ''}" value="${rounded}">${slider}</span>`;
       }
-      return `<label class="cm-fx-param">${watch}${legacy}<span class="cm-fx-param-name" title="${esc(p.name || key)}">${esc(p.name || key)}${p.unit ? ` <small>${esc(p.unit)}</small>` : ''}</span>${input}</label>`;
+      return `<div class="cm-fx-param">${navs}<span class="cm-fx-param-name" title="${esc(p.name || key)}">${esc(p.name || key)}${p.unit ? ` <small>${esc(p.unit)}</small>` : ''}</span>${input}</div>`;
     }).join('');
     const folded = !open;
     const up = btn('earlier:' + f.id, '↑', '', 'cm-fx-subact', '提前处理', f.lock);
     const down = btn('later:' + f.id, '↓', '', 'cm-fx-subact', '推后处理', f.lock);
-    return `<section class="cm-fx-card${primary ? ' primary' : ''}${selected ? ' selected' : ''}${folded ? ' folded' : ''}${f.hidden ? ' off' : ''}" data-fx-card="${f.id}" draggable="true">
+    return `<section class="cm-fx-card${primary ? ' primary' : ''}${selected ? ' selected' : ''}${folded ? ' folded' : ''}${f.hidden ? ' off' : ''}" data-fx-card="${f.id}">
       <div class="cm-fx-head">
         <button type="button" class="cm-fx-fold" data-cm="fxFold:${f.id}" aria-expanded="${!folded}" title="${folded ? '展开参数' : '收起参数'}">${icon(folded ? 'chevron-right' : 'chevron-down')}</button>
         <button type="button" class="cm-fx-eye${f.hidden ? '' : ' on'}" data-cm="eye:${f.id}" aria-pressed="${!f.hidden}" title="${f.hidden ? '启用效果' : '停用效果'}"><em class="cm-fx-badge" aria-hidden="true">fx</em></button>
-        <button type="button" class="cm-fx-name" data-cm="select:${f.id}" title="${esc(name)} · 点击编辑 · 右键更多">${esc(name)}</button>
-        <span class="cm-fx-grip" title="拖动调整渲染顺序">${icon('drag')}</span>
+        <button type="button" class="cm-fx-name" data-cm="select:${f.id}" data-fx-drag="${f.id}" draggable="true" title="${esc(name)} · 点击编辑 · 按住拖动排序 · 右键更多">${esc(name)}</button>
+        <span class="cm-fx-grip" data-fx-drag="${f.id}" draggable="true" title="拖动调整渲染顺序">${icon('drag')}</span>
         ${up}${down}
         ${btn('dropFx:' + f.id, '', 'trash', 'cm-fx-subact cm-fx-drop', '删除此效果', f.lock)}
         ${btn('resetFx:' + f.id, '重置', '', 'cm-fx-reset', '恢复默认参数并移除参数动画', f.lock)}

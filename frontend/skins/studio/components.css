@@ -60,6 +60,8 @@ button:not(:disabled),[role=button]:not([aria-disabled=true]),a[href],summary,se
 :is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.small){min-height:24px;padding:0 8px;font-size:11px}
 :is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.tiny){min-height:21px;padding:0 6px;font-size:11px}
 :is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.ghost){border-color:var(--line-2);background:transparent}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.follow-play,.btn.small.follow-play){border-radius:var(--r-pill);border-color:var(--line-2);background:var(--bg-sunken);color:var(--fg-3)}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.follow-play[aria-pressed="true"],.btn.follow-play[aria-pressed="true"]:hover){background:var(--ok-soft);border-color:color-mix(in srgb,var(--ok) 58%,transparent);color:var(--ok-ink)}
 :is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.primary){border-color:var(--accent);background:var(--accent);color:var(--fg-on-accent);font-weight:650;box-shadow:none}
 :is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.primary):hover{border-color:var(--accent-hover);background:var(--accent-hover)}
 :is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.primary):active:not(:disabled){border-color:var(--accent-press);background:var(--accent-press)}
@@ -75,7 +77,10 @@ button:not(:disabled),[role=button]:not([aria-disabled=true]),a[href],summary,se
 :is(#app,#modalRoot) .seg button{min-height:24px;padding:0 10px;border:1px solid transparent;border-radius:3px;background:transparent;color:var(--fg-2);font-size:11px;font-weight:550;box-shadow:none}
 :is(#app,#modalRoot) .seg button:hover{background:var(--hover);color:var(--fg-1)}
 :is(#app,#modalRoot) .seg button.active,:is(#app,#modalRoot) .seg button.on{border-color:var(--line-1);background:var(--bg-raised);color:var(--fg-1);box-shadow:0 1px 2px color-mix(in srgb,var(--fg-1) 12%,transparent)}
-:is(#app,#modalRoot,#composer,#avgStudio) :is(.input,.select,.textarea),:is(#app,#modalRoot,#composer,#avgStudio) input[type=text],:is(#app,#modalRoot,#composer,#avgStudio) input[type=number],:is(#app,#modalRoot,#composer,#avgStudio) select{min-height:var(--ctl-h);padding:4px 8px;border:1px solid var(--pr-field-border);border-radius:var(--r-3);background-color:var(--pr-field-bg);color:var(--fg-1);font-size:12px;box-shadow:none}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.input,.select,.textarea),:is(#app,#modalRoot,#composer,#avgStudio) input[type=text]:not([data-scrub]),:is(#app,#modalRoot,#composer,#avgStudio) input[type=number],:is(#app,#modalRoot,#composer,#avgStudio) select{min-height:var(--ctl-h);padding:4px 8px;border:1px solid var(--pr-field-border);border-radius:var(--r-3);background-color:var(--pr-field-bg);color:var(--fg-1);font-size:12px;box-shadow:none}
+#composer :is(.cm-row-switches select,#cmPlaySpeed,#cmPreviewRes,#cmViewZoomPreset,#cmGroup){min-height:0;padding:0 2px;font-size:10px}
+#composer :is(#cmPreviewRes,#cmViewZoomPreset){width:auto;min-width:58px}
+#composer input[data-scrub]{min-height:0;background:transparent;border-color:transparent;box-shadow:none;padding:0 2px}
 :is(#app,#modalRoot,#composer,#avgStudio) :is(.textarea){padding:7px 9px;line-height:1.6}
 :is(#app,#modalRoot,#composer,#avgStudio) :is(.input,.select,.textarea):hover,:is(#app,#modalRoot,#composer,#avgStudio) input[type=text]:hover,:is(#app,#modalRoot,#composer,#avgStudio) input[type=number]:hover,:is(#app,#modalRoot,#composer,#avgStudio) select:hover{border-color:var(--pr-field-hover)}
 :is(#app,#modalRoot,#composer,#avgStudio) :is(.input,.select,.textarea):focus,:is(#app,#modalRoot,#composer,#avgStudio) input[type=text]:focus,:is(#app,#modalRoot,#composer,#avgStudio) input[type=number]:focus,:is(#app,#modalRoot,#composer,#avgStudio) select:focus{outline:none;border-color:var(--focus);box-shadow:0 0 0 1px var(--focus)}

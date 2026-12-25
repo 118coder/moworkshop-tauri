@@ -187,7 +187,7 @@
     ['transform.flipX',{id:'transform.flipX',group:'transform',tag:'transform',kind:'flip',name:'水平翻转',doc:'作为独立效果图层水平镜像绘制顺序位于本层下方的全部画面；可单独启停、排序与裁剪时间区间。',timing:'persist',macroParams:[],params:[]}],
     ['transform.flipY',{id:'transform.flipY',group:'transform',tag:'transform',kind:'flip',name:'垂直翻转',doc:'作为独立效果图层垂直镜像绘制顺序位于本层下方的全部画面；可单独启停、排序与裁剪时间区间。',timing:'persist',macroParams:[],params:[]}],
   ]);
-  const btn=(act,label,id='',cls='',tip='')=>`<button type="button" data-cm="${act}" class="${cls}" title="${esc(tip||label)}" aria-label="${esc(label||tip)}">${id?icon(id):''}${label}</button>`;
+  const btn=(act,label,id='',cls='',tip='')=>{const plain=String(label==null?'':label).replace(/<[^>]*>/g,'').trim();const t=tip||plain;return `<button type="button" data-cm="${act}" class="${cls}" title="${esc(t)}" aria-label="${esc(plain||tip)}">${id?icon(id):''}${label}</button>`;};
   const opt=(v,label,cur)=>`<option value="${esc(v)}" ${String(v)===String(cur)?'selected':''}>${esc(label)}</option>`;
   const opts=(list,cur)=>list.map(v=>Array.isArray(v)?opt(v[0],v[1],cur):opt(v,v,cur)).join('');
   let page='rack';const onStage=()=>doc.layers.filter(l=>MW.Containers.enabled(l,doc));
@@ -779,7 +779,7 @@
           </div>
         </details>
       </div>
-      <div class="cm-fx-cards" data-owner="${owner.id}">${cards||'<p class="cm-fx-empty">暂无特效 · 从右侧「效果和预设」拖入或点 +</p>'}</div>
+      <div class="cm-fx-cards" data-owner="${owner.id}">${cards||'<p class="cm-fx-empty">暂无特效 · 从右侧拖入或点&nbsp;+</p>'}</div>
     </section>`;
   }
   function slotBindings(l){
@@ -1480,7 +1480,7 @@
       const times=propsTools().keyTimes(desc),at=now();
       const target=cmd==='propPrev'?[...times].reverse().find(t=>t<at):times.find(t=>t>at);
       if(target==null){MW.toast(cmd==='propPrev'?'已到该属性最前关键帧':'已到该属性最后关键帧','ok',1100);return;}
-      seek(target,false);sync();return;
+      seek(target,true);return;
     }
     if(cmd==='stopwatch'&&doc&&PT){
       const {owner,token}=ownerToken(arg),parsed=propsTools().parseToken(token);
@@ -2308,7 +2308,20 @@
     if(layerDrag){try{e.dataTransfer.setData('text/plain','mw-layer-reorder:'+layerDrag.dataset.layerDrag);e.dataTransfer.effectAllowed='move';}catch(_){}return;}
     const preset=e.target.closest('[data-preset-drag]');
     if(preset){try{e.dataTransfer.setData('text/plain','mw-preset:'+preset.dataset.presetDrag);e.dataTransfer.effectAllowed='copy';}catch(_){}return;}
-    const card=e.target.closest('.cm-fx-card[data-fx-card]');
+    const fxDrag=e.target.closest('[data-fx-drag]');
+    if(fxDrag){
+      const card=fxDrag.closest('.cm-fx-card[data-fx-card]');
+      if(card){
+        try{
+          e.dataTransfer.setData('text/plain','mw-fxcard:'+fxDrag.dataset.fxDrag);
+          e.dataTransfer.effectAllowed='move';
+          if(e.dataTransfer.setDragImage)e.dataTransfer.setDragImage(card,Math.min(48,Math.max(12,card.offsetWidth/2)),14);
+        }catch(_){}
+      }
+      return;
+    }
+    if(e.target.closest('#cmControls .cm-fx-body,#cmControls .cm-fx-card :is(input,select,textarea,.cm-fx-param)')){e.preventDefault();return;}
+    const card=e.target.matches&&e.target.matches('.cm-fx-card[data-fx-card]')?e.target:null;
     if(card){try{e.dataTransfer.setData('text/plain','mw-fxcard:'+card.dataset.fxCard);e.dataTransfer.effectAllowed='move';}catch(_){}}
   });
   function dropTarget(e){
@@ -2660,10 +2673,15 @@
       if(page==='rack'&&e.key==='Escape'&&e.target.id==='crSearch'){
         e.preventDefault();e.target.blur();rack.clearFilters();return true;
       }
+      if(page==='edit'&&e.key==='Escape'&&e.target.id==='cmSearch'){
+        e.preventDefault();if(e.target.value){filter='';e.target.value='';library();}else e.target.blur();return true;
+      }
       if(e.key==='Enter'&&e.target.matches('#composer input')){e.preventDefault();e.target.blur();}
       return true;
     }
     if(k==='escape'){
+      const openPop=root.querySelector('.cm-fx-menu[open], .cm-fxp-menu[open]');
+      if(openPop){e.preventDefault();openPop.open=false;return true;}
       if(page==='rack'){
         const hasFilter=!!(rack.hasFilter?.());
         if(hasFilter){e.preventDefault();rack.clearFilters();MW.toast('已清除全部筛选','ok',1200);return true;}

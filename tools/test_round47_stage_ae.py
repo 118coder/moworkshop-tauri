@@ -317,7 +317,9 @@ def test_comp_tabs_timeline_and_fx(page):
     assert card.locator('[data-cm^="resetFx:"]').count() == 1
     assert card.locator('[data-cm^="dropFx:"]').count() == 1
     assert card.locator('[data-fx-anim]').count() >= 1
-    assert card.locator('[data-cm="animate:value"]').count() == 1
+    assert card.locator('[data-cm^="propPrev:"][data-cm$=":k:value"]').count() == 1
+    assert card.locator('[data-cm^="propKey:"][data-cm$=":k:value"]').count() == 1
+    assert card.locator('[data-cm^="propNext:"][data-cm$=":k:value"]').count() == 1
     assert card.locator('input[data-scrub]').count() >= 1
     card.locator('.cm-fx-fold').click()
     page.wait_for_function("()=>document.querySelector('#cmControls .cm-fx-card.primary .cm-fx-body')?.hidden===true")

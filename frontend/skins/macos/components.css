@@ -110,6 +110,17 @@ body {
   background: var(--hover);
   border-color: var(--line-1);
 }
+.btn.follow-play, .btn.small.follow-play {
+  border-radius: var(--r-pill);
+  border-color: var(--line-2);
+  background: var(--bg-sunken);
+  color: var(--fg-3);
+}
+.btn.follow-play[aria-pressed="true"], .btn.follow-play[aria-pressed="true"]:hover {
+  background: var(--ok-soft);
+  border-color: color-mix(in srgb, var(--ok) 58%, transparent);
+  color: var(--ok-ink);
+}
 .toggle.on {
   background: var(--mac-switch-on);
 }
