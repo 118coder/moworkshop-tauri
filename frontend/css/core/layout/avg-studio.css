@@ -228,9 +228,17 @@ body[data-mode="avg"] #avgTree .avg-ch {
   min-height: 28px;
 }
 
+body[data-mode="avg"] #avgTree .avg-ch-nested {
+  padding-left: 20px;
+}
+
 body[data-mode="avg"] #avgTree .avg-fr {
   min-height: 26px;
   padding-left: 12px;
+}
+
+body[data-mode="avg"] #avgTree .avg-fr-nested {
+  padding-left: 26px;
 }
 
 body[data-mode="avg"] #avgTree .avg-fr::before {
@@ -239,6 +247,10 @@ body[data-mode="avg"] #avgTree .avg-fr::before {
   top: 0;
   bottom: 0;
   width: 1px;
+}
+
+body[data-mode="avg"] #avgTree .avg-fr-nested::before {
+  left: 28px;
 }
 
 body[data-mode="avg"] #avgTree .avg-caret {

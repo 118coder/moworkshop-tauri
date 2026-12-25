@@ -286,7 +286,7 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
             change('#cmFrame',0)
             action('adjust:color.hue')
             hue=page.evaluate('MW.Composer.layer.id')
-            action('animate:value')
+            action(f'propKey:{hue}:k:value')
             change('#cmFrame',8)
             change('[data-param=value]',120)
             action('adjust:color.saturation')

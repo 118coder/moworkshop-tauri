@@ -204,7 +204,8 @@ body.cm-scrubbing,body.cm-scrubbing #cmTracks,body.cm-scrubbing #cmTracks *{curs
 #composer .cm-fx-animate:hover{background:var(--hover);color:var(--fg-1)}
 #composer .cm-fx-animate.on{color:var(--accent-ink);background:var(--accent-soft);border-color:var(--accent-line)}
 #composer .cm-fx-grip{color:var(--fg-3);cursor:grab}
-#composer .cm-fx-card[draggable=true]:active{cursor:grabbing}
+#composer .cm-fx-name[draggable=true]{cursor:grab}
+#composer .cm-fx-name[draggable=true]:active,#composer .cm-fx-grip[draggable=true]:active{cursor:grabbing}
 #composer .cm-fx-head>button:not(.cm-fx-name):not(.cm-fx-fold):not(.cm-fx-eye){background:transparent;color:var(--fg-3);font-size:11px}
 #composer .cm-fx-head button{font-size:11px}
 #composer .cm-fx-head>button:not(.cm-fx-name):not(.cm-fx-fold):not(.cm-fx-eye):hover{background:var(--hover);color:var(--fg-1)}

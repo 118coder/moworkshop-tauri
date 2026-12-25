@@ -33,12 +33,55 @@
 .btn.ghost:hover { background: var(--hover); border-color: var(--fg-3); }
 .btn.ghost:active { background: var(--press); }
 
-/* 开关：开启态用强调淡底，和普通次操作区分 */
+/* 开关：圆点 + 开/关胶囊徽标，亮暗主题与各皮肤都能一眼分辨 */
+.btn.follow-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-2);
+  background: var(--bg-sunken);
+  color: var(--fg-3);
+  white-space: nowrap;
+}
+.btn.follow-play::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: transparent;
+  border: 1.5px solid var(--fg-3);
+  box-sizing: border-box;
+}
+.btn.follow-play::after {
+  content: "关";
+  font-size: 10px;
+  line-height: 1.35;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--bg-surface);
+  color: var(--fg-3);
+  border: 1px solid var(--line-1);
+}
 .btn.follow-play[aria-pressed="true"],
 .btn.follow-play[aria-pressed="true"]:hover {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent-ink);
+  background: var(--ok-soft);
+  border-color: color-mix(in srgb, var(--ok) 58%, transparent);
+  color: var(--ok-ink);
+  font-weight: var(--fw-semibold);
+}
+.btn.follow-play[aria-pressed="true"]::before {
+  background: var(--ok);
+  border-color: var(--ok);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 24%, transparent);
+}
+.btn.follow-play[aria-pressed="true"]::after {
+  content: "开";
+  background: var(--ok);
+  border-color: var(--ok);
+  color: var(--bg-surface);
 }
 
 /* 实心强调：每个区域只给一个主操作 */

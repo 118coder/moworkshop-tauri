@@ -603,8 +603,12 @@ body[data-mode="pro"] #scriptList .srow.blank {
   }
   #scriptDock :is(.dock-tools, .dock-tabs) button {
     height: 26px;
-    padding: 0 5px;
+    padding: 0 4px;
     white-space: nowrap;
+  }
+  #scriptDock .dock-tools .btn.follow-play {
+    gap: 3px;
+    padding: 0 5px;
   }
   #scriptDock .dock-tabs svg {
     display: none;

@@ -646,10 +646,24 @@
   function mediaBody(t) {
     const list = mediaOf(t);
     const ed = EDITORS.find((e) => e.key === t.type) || { label: t.type };
+    const qText = (S.q || '').trim();
+    const hasTypeFilter = !!(S.filter && filterOptions(t).some((o) => o.value === S.filter));
+    const filtering = !!(qText || hasTypeFilter);
+    const emptyEl = filtering
+      ? (MW.UIState
+          ? MW.UIState.emptyHTML({
+              icon: 'search',
+              title: '没有匹配的素材',
+              hint: qText ? `关键词「${qText}」没有命中结果，清空筛选可查看全部分类。` : '当前类型筛选下没有素材，清空筛选可查看全部。',
+              className: 'en-empty',
+              actions: [{ html: '<button type="button" class="btn sm" data-act="clear-filter">清空筛选</button>' }],
+            })
+          : '<div class="en-empty">没有匹配的素材</div>')
+      : (MW.UIState ? MW.UIState.emptyHTML({ icon: 'library-big', title: '这个分类下没有材料', hint: '可以在左侧切换分类，或导入新的素材。', className: 'en-empty' }) : '<div class="en-empty">这个分类下没有材料</div>');
     return `${toolbarHTML(t, list.length, '搜索' + ed.label + '名…')}
       <div class="en-grid-wrap">
         <div class="en-grid">
-          ${list.length ? list.map((m, i) => cardHTML(m, i, t)).join('') : (MW.UIState ? MW.UIState.emptyHTML({ icon: 'library-big', title: '这个分类下没有材料', hint: '可以在左侧切换分类，或导入新的素材。', className: 'en-empty' }) : '<div class="en-empty">这个分类下没有材料</div>')}
+          ${list.length ? list.map((m, i) => cardHTML(m, i, t)).join('') : emptyEl}
         </div>
       </div>`;
   }
@@ -1992,6 +2006,7 @@
       case 'allDiffs': batchCharacters(null);break;
       case 'batchDiff': if(t?.kind==='char')batchCharacters(t.name);break;
       case 'search': render(); break;
+      case 'clear-filter': S.q = ''; S.filter = ''; render(); refocus('#enSearch'); break;
       case 'swap': toggleSwap(); break;
       case 'apply': doApply(); break;
       case 'applyDiff': doApplyDiff(); break;

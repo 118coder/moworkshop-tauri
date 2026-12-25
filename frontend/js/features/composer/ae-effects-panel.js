@@ -179,7 +179,6 @@
         .map(([v, label]) => `<option value="${esc(v)}"${String(v) === String(sectionFilter) ? ' selected' : ''}>${esc(label)}</option>`).join('');
       return `<div class="cm-fxp-bar">
         <div class="cm-fxp-headbar">
-          <b class="cm-fxp-title">效果和预设</b>
           <select id="cmGroup" aria-label="效果分类" title="筛选效果分类">${opts}</select>
           <details class="cm-fxp-menu">
             <summary class="cm-fxp-mini" title="效果和预设面板菜单" aria-label="效果和预设面板菜单">≡</summary>

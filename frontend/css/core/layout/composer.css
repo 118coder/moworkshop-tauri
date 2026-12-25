@@ -206,7 +206,7 @@ body[data-composer='1'].cm-scrubbing,body[data-composer='1'].cm-scrubbing *{curs
 #composer .cm-fx-head button{height:23px;padding:0 5px}
 #composer .cm-fx-body{display:grid;gap:6px;padding:6px 8px 8px}
 #composer .cm-fx-card.folded .cm-fx-body{display:none}
-#composer .cm-fx-param{display:grid;grid-template-columns:20px 20px minmax(0,1fr) 82px;align-items:center;gap:5px}
+#composer .cm-fx-param{display:grid;grid-template-columns:62px minmax(0,1fr) 82px;align-items:center;gap:5px}
 #composer .cm-fx-param-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #composer .cm-fx-param input:not([type=color]),#composer .cm-fx-param select{width:82px;height:22px;padding:0 5px}
 #composer .cm-fx-watch{width:20px;min-width:20px;height:20px;padding:0;display:grid;place-items:center}
@@ -253,7 +253,7 @@ body[data-cm-page="rack"] #cmRack{grid-row:4/-1}
 #composer .cm-fx-head{padding:2px 6px;min-height:24px}
 #composer .cm-fx-badge{display:grid;place-items:center;width:18px;height:15px}
 #composer .cm-fx-body{gap:2px;padding:3px 6px 5px}
-#composer .cm-fx-param{grid-template-columns:18px 16px minmax(0,92px) minmax(0,1fr);gap:4px;min-height:22px;padding:0 2px}
+#composer .cm-fx-param{grid-template-columns:62px minmax(0,92px) minmax(0,1fr);gap:4px;min-height:22px;padding:0 2px}
 #composer .cm-fx-numwrap{display:flex;align-items:center;gap:5px;min-width:0}
 #composer .cm-fx-param .cm-fx-numwrap input[data-scrub]{width:54px;flex:none;height:20px;padding:0 4px}
 #composer .cm-fx-param input.cm-fx-slider{flex:1;width:auto;min-width:44px;height:14px;padding:0;margin:0}
@@ -453,8 +453,16 @@ body[data-cm-page="rack"] #cmRack,body[data-cm-page="templates"] #cmRack{grid-ro
 #composer .cm-ruler .cm-label .cm-matrix-head,#composer .cm-layer-label{grid-template-columns:18px 18px 18px 18px 20px 8px minmax(0,1fr) 126px}
 @media(max-width:1250px){#composer .cm-ruler .cm-label .cm-matrix-head,#composer .cm-layer-label{grid-template-columns:16px 16px 16px 16px 18px 8px minmax(0,1fr) 110px}#composer .cm-layer-label .cm-row-switches,#composer .cm-ruler .cm-label .cm-matrix-head .cm-mh-switches{grid-template-columns:16px 46px 46px;width:110px}}
 
-#composer .cm-fx-watch-slot{display:block;width:18px;height:18px;flex:none}
-#composer .cm-fx-param{grid-template-columns:18px 16px minmax(56px,88px) minmax(0,1fr);gap:4px}
+#composer .cm-fx-watch-slot,#composer .cm-fx-navs-slot{display:block;width:62px;height:18px;flex:none}
+#composer .cm-fx-param .cm-fx-navs{display:inline-flex;align-items:center;gap:1px;width:62px;flex:none}
+#composer .cm-fx-param .cm-fx-navs .cm-kf-navs{display:inline-flex;align-items:center;gap:0}
+#composer .cm-fx-param .cm-fx-navs .cm-stopwatch{width:17px;min-width:17px;height:17px;padding:0;display:grid;place-items:center}
+#composer .cm-fx-param .cm-fx-navs .cm-stopwatch svg{width:13px;height:13px}
+#composer .cm-fx-param .cm-fx-navs .cm-prop-nav{width:13px;min-width:13px;height:16px;padding:0;display:grid;place-items:center}
+#composer .cm-fx-param .cm-fx-navs .cm-prop-nav svg{width:10px;height:10px}
+#composer .cm-fx-param .cm-fx-navs .cm-prop-key{width:14px;min-width:14px;height:16px;padding:0;display:grid;place-items:center}
+#composer .cm-fx-param .cm-fx-navs .cm-prop-key svg{width:11px;height:11px}
+#composer .cm-fx-param{grid-template-columns:62px minmax(52px,86px) minmax(0,1fr);gap:4px}
 #composer .cm-fx-param select,#composer .cm-fx-param input:not([type=color]):not(.cm-fx-slider){width:100%;max-width:100%;min-width:0}
 #composer .cm-fx-param .cm-fx-numwrap input[data-scrub]{width:54px;flex:none}
 #composer .cm-fx-bar{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;margin-bottom:5px;overflow-x:auto}
@@ -702,7 +710,7 @@ body[data-cm-page="rack"] #composer,body[data-cm-page="templates"] #composer{
 #composer .cm-fx-head button.cm-fx-reset{height:19px;padding:0 4px}
 #composer .cm-fx-body{gap:0;padding:1px 0 4px}
 #composer .cm-fx-param{
-  grid-template-columns:18px 14px minmax(64px,1fr) minmax(88px,1.15fr);
+  grid-template-columns:62px minmax(48px,1fr) minmax(88px,1.15fr);
   gap:3px;
   min-height:22px;
   padding:0 5px;
