@@ -349,14 +349,39 @@ fn probe_stderr_path(tag: &str) -> PathBuf {
 
 /// 对单个硬件编码器做一次约 0.3 秒的试编码（使用 256×256 与实际编码参数），结果按 ffmpeg 路径与参数缓存。
 /// 编码器列表有名字不代表驱动/显卡真的可用；捕获 stderr 摘要以便日志与导出面板给出真实原因。
+struct GpuPick {
+    encoder: Option<&'static str>,
+    ten_bit: bool,
+    legacy_nvenc: bool,
+    fallback_note: String,
+    reasons: Vec<String>,
+}
+
+fn is_fatal_nvenc_err(why: &str) -> bool {
+    let s = why.to_ascii_lowercase();
+    s.contains("driver does not support")
+        || s.contains("minimum required")
+        || s.contains("cannot load")
+        || s.contains("no nvenc")
+        || s.contains("no capable devices")
+}
+
 fn probe_encoder_detail(
     ffmpeg: &Path,
     id: &str,
     want_hevc: bool,
     ten_bit: bool,
+    legacy_nvenc: bool,
 ) -> (bool, String) {
     static CACHE: OnceLock<Mutex<HashMap<String, (bool, String)>>> = OnceLock::new();
-    let key = format!("{}|{}|{}|{}", ffmpeg.display(), id, want_hevc, ten_bit);
+    let key = format!(
+        "{}|{}|{}|{}|{}",
+        ffmpeg.display(),
+        id,
+        want_hevc,
+        ten_bit,
+        legacy_nvenc
+    );
     if let Some(v) = CACHE
         .get_or_init(Default::default)
         .lock()
@@ -382,7 +407,14 @@ fn probe_encoder_detail(
         "-frames:v",
         "1",
     ]);
-    cmd.args(codec_args(id, 18, ten_bit, want_hevc, vk_preset));
+    cmd.args(codec_args_compat(
+        id,
+        18,
+        ten_bit,
+        want_hevc,
+        vk_preset,
+        legacy_nvenc,
+    ));
     cmd.args(["-f", "null", "-"]);
     let ok = match cmd
         .stdin(Stdio::null())
@@ -414,24 +446,18 @@ fn probe_encoder_detail(
     res
 }
 
-struct GpuPick {
-    encoder: Option<&'static str>,
-    ten_bit: bool,
-    fallback_note: String,
-    reasons: Vec<String>,
-}
-
 fn pick_gpu_encoder_detail(ffmpeg: &Path, codec: &str, want_10bit: bool) -> GpuPick {
     let want_hevc = codec == "hevc";
     let mut reasons = Vec::new();
     let mut fallback_note = String::new();
     if want_hevc && want_10bit {
         for id in ["hevc_nvenc", "hevc_qsv"] {
-            let (ok, why) = probe_encoder_detail(ffmpeg, id, true, true);
+            let (ok, why) = probe_encoder_detail(ffmpeg, id, true, true, false);
             if ok {
                 return GpuPick {
                     encoder: Some(id),
                     ten_bit: true,
+                    legacy_nvenc: false,
                     fallback_note,
                     reasons,
                 };
@@ -442,13 +468,16 @@ fn pick_gpu_encoder_detail(ffmpeg: &Path, codec: &str, want_10bit: bool) -> GpuP
         }
         fallback_note = "10-bit 硬件编码不可用，已切换 8-bit 硬件编码（如需 10-bit 可关闭 GPU 使用 libx265）".into();
     }
+    // H.264 仅自动选择专用硬件编码器（NVENC → QSV → AMF）：
+    // 实测 h264_mf 在笔记本独显上反而慢于多线程 libx264 且体积近 2 倍，故不自动选用；
+    // HEVC 保留 hevc_mf（实测 >130fps，远快于 CPU libx265 的 8–10fps）。
     let list: &[&'static str] = if want_hevc {
         &["hevc_nvenc", "hevc_qsv", "hevc_amf", "hevc_mf"]
     } else {
-        &["h264_nvenc", "h264_qsv", "h264_amf", "h264_mf"]
+        &["h264_nvenc", "h264_qsv", "h264_amf"]
     };
     for id in list {
-        let (ok, why) = probe_encoder_detail(ffmpeg, id, want_hevc, false);
+        let (ok, why) = probe_encoder_detail(ffmpeg, id, want_hevc, false, false);
         if ok {
             let note = if !reasons.is_empty() {
                 if !fallback_note.is_empty() {
@@ -462,17 +491,35 @@ fn pick_gpu_encoder_detail(ffmpeg: &Path, codec: &str, want_10bit: bool) -> GpuP
             return GpuPick {
                 encoder: Some(*id),
                 ten_bit: false,
+                legacy_nvenc: false,
                 fallback_note: note,
                 reasons,
             };
         }
-        if !why.is_empty() {
+        // 老显卡（如 GTX 9xx/10xx 或早期驱动）可能不支持 -tune hq / -spatial-aq，
+        // 仅在非驱动/设备级错误时回试精简 NVENC 参数。
+        if id.contains("nvenc") && !is_fatal_nvenc_err(&why) {
+            let (ok2, why2) = probe_encoder_detail(ffmpeg, id, want_hevc, false, true);
+            if ok2 {
+                return GpuPick {
+                    encoder: Some(*id),
+                    ten_bit: false,
+                    legacy_nvenc: true,
+                    fallback_note: format!("已为旧显卡/驱动启用 {id} 兼容参数"),
+                    reasons,
+                };
+            }
+            if !why2.is_empty() {
+                reasons.push(format!("{id}(兼容): {why2}"));
+            }
+        } else if !why.is_empty() {
             reasons.push(format!("{id}: {why}"));
         }
     }
     GpuPick {
         encoder: None,
         ten_bit: false,
+        legacy_nvenc: false,
         fallback_note: String::new(),
         reasons,
     }
@@ -484,9 +531,18 @@ fn pick_gpu_encoder(ffmpeg: &Path, codec: &str) -> Option<&'static str> {
 }
 
 /// 验证同一张显卡驱动是否允许同时开启主画面 + 蒙版两路硬件编码会话。
-fn probe_dual_gpu(ffmpeg: &Path, main_enc: &str, main_10bit: bool, mask_enc: &str) -> bool {
+fn probe_dual_gpu(
+    ffmpeg: &Path,
+    main_enc: &str,
+    main_10bit: bool,
+    main_legacy: bool,
+    mask_enc: &str,
+) -> bool {
     static CACHE: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
-    let key = format!("{}|{main_enc}|{main_10bit}|{mask_enc}", ffmpeg.display());
+    let key = format!(
+        "{}|{main_enc}|{main_10bit}|{main_legacy}|{mask_enc}",
+        ffmpeg.display()
+    );
     if let Some(v) = CACHE
         .get_or_init(Default::default)
         .lock()
@@ -518,7 +574,14 @@ fn probe_dual_gpu(ffmpeg: &Path, main_enc: &str, main_10bit: bool, mask_enc: &st
         "-frames:v",
         "2",
     ]);
-    cmd.args(codec_args(main_enc, 18, main_10bit, want_hevc, vk_preset));
+    cmd.args(codec_args_compat(
+        main_enc,
+        18,
+        main_10bit,
+        want_hevc,
+        vk_preset,
+        main_legacy,
+    ));
     cmd.args(["-f", "null", "-", "-map", "[vb]", "-frames:v", "2"]);
     cmd.args(mask_gpu_codec_args(mask_enc, 12));
     cmd.args(["-f", "null", "-"]);
@@ -542,17 +605,18 @@ pub(super) fn probe_gpu_summary(ffmpeg: &Path) -> Value {
     let hevc = pick_gpu_encoder_detail(ffmpeg, "hevc", false);
     let dual_h264 = h264
         .encoder
-        .is_some_and(|enc| probe_dual_gpu(ffmpeg, enc, false, enc));
+        .is_some_and(|enc| probe_dual_gpu(ffmpeg, enc, false, h264.legacy_nvenc, enc));
     json!({
         "h264": h264.encoder.unwrap_or(""),
         "hevc": hevc.encoder.unwrap_or(""),
         "dualH264": dual_h264,
+        "h264Legacy": h264.legacy_nvenc,
         "h264Note": h264.reasons.join("；"),
         "hevcNote": hevc.reasons.join("；"),
     })
 }
 
-/// 灰度蒙版/Alpha 通道软编码参数：低 CRF 的 libx264，抑制半透明轮廓 DCT 振铃。
+/// 灰度蒙版/Alpha 通道软编码参数：低 CRF 的 libx264（不限线程数，跑满 CPU 核心），抑制半透明轮廓 DCT 振铃。
 fn mask_codec_args(crf: u64) -> Vec<String> {
     let mask_crf = crf.min(12);
     vec![
@@ -560,8 +624,6 @@ fn mask_codec_args(crf: u64) -> Vec<String> {
         "libx264".into(),
         "-preset".into(),
         "fast".into(),
-        "-threads".into(),
-        "4".into(),
         "-crf".into(),
         mask_crf.to_string(),
         "-pix_fmt".into(),
@@ -640,12 +702,13 @@ fn publish_file(src: &Path, dst: &Path) -> std::io::Result<()> {
     }
 }
 
-fn codec_args(
+fn codec_args_compat(
     encoder: &str,
     crf: u64,
     is_vk: bool,
     want_hevc: bool,
     vk_preset: &str,
+    legacy_nvenc: bool,
 ) -> Vec<String> {
     let mut a: Vec<String> = vec!["-c:v".into(), encoder.into()];
     if encoder == "libx265" {
@@ -666,32 +729,36 @@ fn codec_args(
         if is_vk {
             a.extend(["-preset".into(), vk_h264_preset(vk_preset).into()]);
         } else {
-            a.extend(["-preset".into(), "veryfast".into(), "-threads".into(), "4".into()]);
+            // 不再硬锁 -threads 4，让 libx264 自动跑满全部 CPU 核心（16 线程实测提速 >2x）。
+            a.extend(["-preset".into(), "veryfast".into()]);
         }
         a.extend(["-crf".into(), crf.to_string(), "-pix_fmt".into(), "yuv420p".into()]);
     } else if encoder.contains("nvenc") {
-        let preset = match (is_vk, vk_preset) {
-            (true, "fast") => "p3",
-            (true, "high" | "high8" | "high10") => "p6",
-            _ => "p5",
+        let preset = if legacy_nvenc {
+            "p4"
+        } else {
+            match (is_vk, vk_preset) {
+                (true, "fast") => "p3",
+                (true, "high" | "high8" | "high10") => "p6",
+                _ => "p5",
+            }
         };
-        let ten_bit = want_10bit_hevc(is_vk, want_hevc, vk_preset);
+        let ten_bit = !legacy_nvenc && want_10bit_hevc(is_vk, want_hevc, vk_preset);
         a.extend([
             "-preset".into(),
             preset.into(),
-            "-tune".into(),
-            "hq".into(),
             "-rc".into(),
             "vbr".into(),
             "-cq".into(),
             crf.to_string(),
             "-b:v".into(),
             "0".into(),
-            "-spatial-aq".into(),
-            "1".into(),
             "-pix_fmt".into(),
             if ten_bit { "p010le" } else { "yuv420p" }.into(),
         ]);
+        if !legacy_nvenc {
+            a.extend(["-tune".into(), "hq".into(), "-spatial-aq".into(), "1".into()]);
+        }
         if ten_bit {
             a.extend(["-profile:v".into(), "main10".into()]);
         }
@@ -931,6 +998,7 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
         }
     }
     let layers = Value::Object(layer_map);
+    let h264_pipe = renderer == "echo" && ((fmt == "mp4" && !alphaexp) || fmt == "matte");
     let mut plan = json!({
         "ok": true,
         "phase": "预检",
@@ -944,6 +1012,9 @@ pub(super) fn render(app: &App, doc: &ProjectDoc, a: &Value, background: bool) -
         "alpha": mov || alphaexp || matte || png,
         "matte": matte,
         "alphaexp": alphaexp,
+        "dup": !png && !audio_only,
+        "rawMatte": matte,
+        "h264Pipe": h264_pipe,
         "layers": layers,
         "renderer": renderer,
         "vkCodec": vk_codec,
@@ -1207,6 +1278,7 @@ impl Job {
         };
         let gpu = gpu_pick.as_ref().and_then(|p| p.encoder);
         let use_gpu = gpu.is_some();
+        let main_legacy_nvenc = gpu_pick.as_ref().is_some_and(|p| p.legacy_nvenc);
         let v_codec = gpu.unwrap_or(software);
         let main_is_10bit = if use_gpu {
             gpu_pick.as_ref().is_some_and(|p| p.ten_bit)
@@ -1237,14 +1309,14 @@ impl Job {
                         && vk_codec == "hevc"
                         && matches!(vk_preset, "general10" | "anime10" | "high10");
                     let p = pick_gpu_encoder_detail(&self.ffmpeg, main_codec, main_10);
-                    p.encoder.map(|enc| (enc, p.ten_bit))
+                    p.encoder.map(|enc| (enc, p.ten_bit, p.legacy_nvenc))
                 } else {
-                    gpu.zip(Some(main_is_10bit))
+                    gpu.map(|enc| (enc, main_is_10bit, main_legacy_nvenc))
                 };
                 match main_ref {
-                    Some((main_enc, m10)) => {
+                    Some((main_enc, m10, m_leg)) => {
                         matte_single_gpu_available = true;
-                        probe_dual_gpu(&self.ffmpeg, main_enc, m10, m_enc).then_some(m_enc)
+                        probe_dual_gpu(&self.ffmpeg, main_enc, m10, m_leg, m_enc).then_some(m_enc)
                     }
                     None => Some(m_enc),
                 }
@@ -1367,19 +1439,37 @@ impl Job {
                 "silent.mov"
             }));
         } else if matte && matte_target {
-            // 黑白蒙版：浏览器把选中图层烘成黑底白剪影 PNG；
-            // 勾选 GPU 且支持双路会话时直接走显卡编码，否则回退低 CRF libx264 yuv420p。
-            cmd.args([
-                "-f",
-                "image2pipe",
-                "-framerate",
-                &self.plan["fps"].to_string(),
-                "-vcodec",
-                "png",
-                "-i",
-                "pipe:0",
-                "-an",
-            ]);
+            // 黑白蒙版：新版前端直接送 1 字节/像素无损 rawvideo gray（跳过 PNG 编解码，NVENC 实测 ~200fps）；
+            // 旧调用方未设置 rawMatte 时继续兼容黑底白剪影 PNG 管道。
+            if self.plan["rawMatte"] == true {
+                let w = self.plan["width"].as_u64().unwrap_or(1920);
+                let h = self.plan["height"].as_u64().unwrap_or(1080);
+                cmd.args([
+                    "-f",
+                    "rawvideo",
+                    "-pix_fmt",
+                    "gray",
+                    "-s",
+                    &format!("{w}x{h}"),
+                    "-r",
+                    &self.plan["fps"].to_string(),
+                    "-i",
+                    "pipe:0",
+                    "-an",
+                ]);
+            } else {
+                cmd.args([
+                    "-f",
+                    "image2pipe",
+                    "-framerate",
+                    &self.plan["fps"].to_string(),
+                    "-vcodec",
+                    "png",
+                    "-i",
+                    "pipe:0",
+                    "-an",
+                ]);
+            }
             if let Some(m_enc) = mask_gpu {
                 cmd.args(mask_gpu_codec_args(m_enc, crf));
             } else {
@@ -1419,12 +1509,13 @@ impl Job {
                 "[vrgb]",
                 "-an",
             ]);
-            cmd.args(codec_args(
+            cmd.args(codec_args_compat(
                 v_codec,
                 crf,
                 is_vk_main,
                 want_hevc,
                 main_vk_preset,
+                main_legacy_nvenc,
             ));
             let finished = self.plan["audio"] == false;
             if finished {
@@ -1453,12 +1544,13 @@ impl Job {
                 "pipe:0",
                 "-an",
             ]);
-            cmd.args(codec_args(
+            cmd.args(codec_args_compat(
                 v_codec,
                 crf,
                 is_vk_main,
                 want_hevc,
                 main_vk_preset,
+                main_legacy_nvenc,
             ));
             let finished = self.plan["audio"] == false;
             if finished {
@@ -1472,6 +1564,54 @@ impl Job {
             "encoder.log"
         };
         cmd.stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(fs::File::create(dir.join(log_file)).map_err(err)?);
+        Ok(Process(cmd.spawn().map_err(err)?))
+    }
+    /// WebCodecs 零重编码通道：接收浏览器直出的 Annex-B H.264 码流，仅做 MP4 封装（-c:v copy）。
+    fn h264_copy_encoder(&self, dir: &Path, matte_target: bool) -> Result<Process> {
+        let matte = self.plan["format"].as_str() == Some("matte");
+        let finished = self.plan["audio"] == false;
+        let out_name = if matte && matte_target {
+            if finished {
+                "matte.mp4"
+            } else {
+                "matte-silent.mp4"
+            }
+        } else if finished {
+            "movie.mp4"
+        } else {
+            "silent.mp4"
+        };
+        let log_file = if matte && matte_target {
+            "matte-encoder.log"
+        } else {
+            "encoder.log"
+        };
+        let mut cmd = krender::media_command(&self.ffmpeg);
+        cmd.args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-nostdin",
+            "-y",
+            "-fflags",
+            "+genpts",
+            "-r",
+            &self.plan["fps"].to_string(),
+            "-f",
+            "h264",
+            "-i",
+            "pipe:0",
+            "-an",
+            "-c:v",
+            "copy",
+        ]);
+        if finished {
+            cmd.args(["-movflags", "+faststart"]);
+        }
+        cmd.arg(dir.join(out_name))
+            .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(fs::File::create(dir.join(log_file)).map_err(err)?);
         Ok(Process(cmd.spawn().map_err(err)?))
@@ -1496,8 +1636,41 @@ impl Job {
         }
         Ok(())
     }
+    fn probe_media_duration(&self, path: &Path) -> Option<f64> {
+        let probe_name = if cfg!(windows) {
+            "ffprobe.exe"
+        } else {
+            "ffprobe"
+        };
+        let cand = self.ffmpeg.with_file_name(probe_name);
+        let exe = if cand.is_file() {
+            cand
+        } else {
+            PathBuf::from(probe_name)
+        };
+        let out = krender::media_command(&exe)
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+            ])
+            .arg(path)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let s = String::from_utf8_lossy(&out.stdout);
+        let d = s.trim().parse::<f64>().ok()?;
+        (d.is_finite() && d > 0.0).then_some(d)
+    }
     /// 把时间轴上用到的视频按导出帧率预抽取成 JPEG 帧序列（放在本次任务的临时目录里）。
-    /// 出片页直接按帧号取图，避免 `<video>.currentTime` 每帧随机跳位（1080p 单次约 150–200ms）。
+    /// 非循环素材仅按导出区间实际用到的 [offset, offset+span] 裁剪抽取，避免长素材全量落盘拖慢启动。
     fn prepare_video_frames(&self, dir: &Path) -> (Value, HashMap<String, PathBuf>) {
         let mut map = serde_json::Map::new();
         let mut dirs: HashMap<String, PathBuf> = HashMap::new();
@@ -1508,8 +1681,13 @@ impl Job {
         let start = self.plan["start"].as_u64().unwrap_or(0);
         let end = self.plan["end"].as_u64().unwrap_or(start);
         let total = payload["timeline"]["totalFrames"].as_u64().unwrap_or(0);
+        struct SrcWin {
+            min_from: f64,
+            max_end: f64,
+            any_loop: bool,
+        }
         let mut srcs: Vec<String> = Vec::new();
-        let mut seen: std::collections::HashSet<String> = Default::default();
+        let mut wins: HashMap<String, SrcWin> = HashMap::new();
         if let Some(cues) = payload["timeline"]["cues"].as_array() {
             for c in cues {
                 if c["kind"].as_str() != Some("video") || c["muted"].as_bool() == Some(true) {
@@ -1532,8 +1710,30 @@ impl Job {
                 if ce <= start || cs >= end {
                     continue;
                 }
-                if seen.insert(src.to_string()) {
+                let p = &c["params"];
+                let from = p["from"].as_f64().unwrap_or(0.0).max(0.0);
+                let rate = p["rate"].as_f64().unwrap_or(1.0).max(0.01);
+                let loop_on = matches!(p["loop"].as_bool(), Some(true))
+                    || matches!(p["loop"].as_str(), Some("loop" | "pingpong" | "1" | "true"))
+                    || matches!(p["loopMode"].as_str(), Some("loop" | "pingpong"));
+                let vis_s = cs.max(start);
+                let vis_e = ce.min(end);
+                let s0 = from + (vis_s.saturating_sub(cs) as f64) * rate / (fps as f64);
+                let s1 = from + (vis_e.saturating_sub(cs) as f64) * rate / (fps as f64);
+                if let Some(w) = wins.get_mut(src) {
+                    w.min_from = w.min_from.min(s0);
+                    w.max_end = w.max_end.max(s1);
+                    w.any_loop |= loop_on;
+                } else {
                     srcs.push(src.to_string());
+                    wins.insert(
+                        src.to_string(),
+                        SrcWin {
+                            min_from: s0,
+                            max_end: s1,
+                            any_loop: loop_on,
+                        },
+                    );
                 }
             }
         }
@@ -1550,29 +1750,53 @@ impl Job {
             if fs::create_dir_all(&folder).is_err() {
                 continue;
             }
+            let win = wins.get(&src);
+            let source_dur = self.probe_media_duration(&path);
+            let mut offset = 0.0f64;
+            let mut span_opt: Option<f64> = None;
+            let mut max_frames = 36000u64;
+            if let Some(w) = win {
+                if !w.any_loop {
+                    let lead = (w.min_from - 0.5).max(0.0);
+                    let tail = w.max_end + 0.5;
+                    let full_d = source_dur.unwrap_or(tail + 10.0);
+                    if lead > 0.5 || tail + 1.0 < full_d {
+                        offset = lead;
+                        let span = (tail - offset).max(0.5).min((full_d - offset).max(0.5));
+                        span_opt = Some(span);
+                        max_frames = ((span * fps as f64).ceil() as u64 + 60).clamp(1, 36000);
+                    }
+                }
+            }
             let mut cmd = krender::media_command(&self.ffmpeg);
-            cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i"])
-                .arg(&path)
-                .args([
-                    "-an",
-                    "-vf",
-                    &format!("fps={fps}"),
-                    "-q:v",
-                    "2",
-                    "-start_number",
-                    "0",
-                    "-frames:v",
-                    "7200",
-                ])
-                .arg(folder.join("%05d.jpg"))
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
+            cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]);
+            if offset > 0.0 {
+                cmd.args(["-accurate_seek", "-ss", &format!("{offset:.3}")]);
+            }
+            cmd.arg("-i").arg(&path);
+            if let Some(span) = span_opt {
+                cmd.args(["-t", &format!("{span:.3}")]);
+            }
+            cmd.args([
+                "-an",
+                "-vf",
+                &format!("fps={fps}"),
+                "-q:v",
+                "2",
+                "-start_number",
+                "0",
+                "-frames:v",
+                &max_frames.to_string(),
+            ])
+            .arg(folder.join("%05d.jpg"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
             if let Ok(child) = cmd.spawn() {
-                children.push((src, id, folder, child));
+                children.push((src, id, folder, offset, source_dur, child));
             }
         }
-        for (src, id, folder, mut child) in children {
+        for (src, id, folder, offset, source_dur, mut child) in children {
             let _ = child.wait();
             let count = fs::read_dir(&folder)
                 .map(|rd| {
@@ -1588,9 +1812,13 @@ impl Job {
                 continue;
             }
             self.task.log(format!(
-                "\x1b[36m[VideoCache]\x1b[0m {src} → {count} 帧（按导出帧率抽取）"
+                "\x1b[36m[VideoCache]\x1b[0m {src} → {count} 帧（按导出区间裁剪，起始 {offset:.2}s）"
             ));
-            map.insert(src, json!({"id": id, "fps": fps, "count": count}));
+            let mut meta = json!({"id": id, "fps": fps, "count": count, "offset": offset});
+            if let Some(d) = source_dur {
+                meta["sourceDur"] = json!(d);
+            }
+            map.insert(src, meta);
             dirs.insert(id, folder);
         }
         (Value::Object(map), dirs)
@@ -1603,6 +1831,10 @@ impl Job {
         let mov = fmt == "mov";
         let matte = fmt == "matte";
         let audio_only = fmt == "audio";
+        let raw_matte = matte && self.plan["rawMatte"] == true;
+        let h264_pipe = self.plan["h264Pipe"] == true && !png && !audio_only;
+        let matte_frame_bytes = self.plan["width"].as_u64().unwrap_or(0)
+            * self.plan["height"].as_u64().unwrap_or(0);
         let alphaexp = fmt == "mp4" && self.plan["alphaexp"] == true;
         let voukoder = self.plan["renderer"].as_str() == Some("voukoder");
         let is_png_stream = mov || alphaexp || (voukoder && (fmt == "mp4" || matte));
@@ -1666,13 +1898,13 @@ impl Job {
                 .spawn()
                 .map_err(err)?,
         );
-        let mut proc = if png || audio_only {
+        let mut proc = if png || audio_only || h264_pipe {
             None
         } else {
             Some(self.encoder(dir, false, false)?)
         };
-        // 黑白蒙版导出同时编码原视频与蒙版两条流，共用同一份浏览器画面与音频。
-        let mut mproc = if matte {
+        // 黑白蒙版导出同时编码原视频与蒙版两条流；启用 h264Pipe 时延迟至浏览器握手后按实际通道拉起。
+        let mut mproc = if matte && !h264_pipe {
             Some(self.encoder(dir, false, true)?)
         } else {
             None
@@ -1682,8 +1914,12 @@ impl Job {
         let mut n_matte = 0u64;
         let mut pcm = 0u64;
         let mut mixing = false;
+        let mut h264_mode = false;
         let mut last = Instant::now();
         let mut serial = 0u64;
+        let mut last_frame: Vec<u8> = Vec::new();
+        let mut last_matte: Vec<u8> = Vec::new();
+        let progress_step = fps.max(1) * 2;
         let app = self.app.clone();
         let secret = Arc::new(token);
         let mut warnings = json!([]);
@@ -1795,7 +2031,57 @@ impl Job {
                     let _ = send_bytes(&mut socket, "text/plain", b"ok");
                     break;
                 }
-                _ if kind.starts_with("/frames/") && !mixing && !audio_only => {
+                "/mode/h264" if h264_pipe && !mixing && !h264_mode && n == 0 && n_matte == 0 => {
+                    h264_mode = true;
+                    let hw_label = if String::from_utf8_lossy(&bytes).contains("hw") {
+                        "WebCodecs 硬件 H.264"
+                    } else {
+                        "WebCodecs 高速 H.264"
+                    };
+                    self.task.log(format!(
+                        "\x1b[36m[Encoder]\x1b[0m {hw_label} → FFmpeg 零重编码直封装 (-c:v copy)"
+                    ));
+                    proc = Some(self.h264_copy_encoder(dir, false)?);
+                    if matte {
+                        self.task.log(format!(
+                            "\x1b[36m[Encoder]\x1b[0m 黑白蒙版 · {hw_label}（零重编码直封装，-c:v copy）"
+                        ));
+                        mproc = Some(self.h264_copy_encoder(dir, true)?);
+                    }
+                }
+                _ if kind.starts_with("/h264/") && h264_mode && !mixing => {
+                    let count = kind[6..].parse::<u64>().map_err(|_| "H.264 批次格式错误")?;
+                    if !(1..=120).contains(&count) || n + count > frames || bytes.is_empty() {
+                        return Err("H.264 帧数异常".into());
+                    }
+                    write_pipe(&mut proc, &bytes, dir)?;
+                    let prev_n = n;
+                    n += count;
+                    self.task.update("绘制画面", n);
+                    if n == frames || n / progress_step > prev_n / progress_step {
+                        self.task.log(format!(
+                            "\x1b[33m[Progress]\x1b[0m {}/{} 帧 ({:.0}%)",
+                            n,
+                            frames,
+                            (n as f64 / frames.max(1) as f64) * 100.0
+                        ));
+                    }
+                }
+                _ if kind.starts_with("/mh264/") && h264_mode && matte && !mixing => {
+                    let count = kind[7..].parse::<u64>().map_err(|_| "H.264 蒙版批次格式错误")?;
+                    if !(1..=120).contains(&count) || n_matte + count > frames || bytes.is_empty() {
+                        return Err("H.264 蒙版帧数异常".into());
+                    }
+                    write_pipe(&mut mproc, &bytes, dir)?;
+                    n_matte += count;
+                }
+                _ if kind.starts_with("/frames/") && !mixing && !audio_only && !h264_mode => {
+                    if !png && proc.is_none() {
+                        proc = Some(self.encoder(dir, false, false)?);
+                        if matte && mproc.is_none() {
+                            mproc = Some(self.encoder(dir, false, true)?);
+                        }
+                    }
                     let count = kind[8..].parse::<u64>().map_err(|_| "帧批次格式错误")?;
                     if !(1..=16).contains(&count) || n + count > frames {
                         return Err("帧数异常".into());
@@ -1804,7 +2090,7 @@ impl Job {
                         if !bytes.starts_with(b"\x89PNG") {
                             return Err("不是有效 PNG".into());
                         }
-                        fs::write(dir.join("movie.png"), bytes).map_err(err)?;
+                        fs::write(dir.join("movie.png"), &bytes).map_err(err)?;
                     } else if is_png_stream {
                         if !bytes.starts_with(b"\x89PNG") {
                             return Err("画面帧不是有效 PNG".into());
@@ -1816,9 +2102,14 @@ impl Job {
                         }
                         write_pipe(&mut proc, &bytes, dir)?;
                     }
+                    if !png && count == 1 {
+                        last_frame.clear();
+                        last_frame.extend_from_slice(&bytes);
+                    }
+                    let prev_n = n;
                     n += count;
                     self.task.update("绘制画面", n);
-                    if n == frames || n.is_multiple_of(fps.max(1) * 2) {
+                    if n == frames || n / progress_step > prev_n / progress_step {
                         self.task.log(format!(
                             "\x1b[33m[Progress]\x1b[0m {}/{} 帧 ({:.0}%)",
                             n,
@@ -1827,16 +2118,56 @@ impl Job {
                         ));
                     }
                 }
-                _ if kind.starts_with("/matte/") && matte && !mixing => {
+                _ if kind.starts_with("/matte/") && matte && !mixing && !h264_mode => {
                     let count = kind[7..].parse::<u64>().map_err(|_| "蒙版批次格式错误")?;
                     if !(1..=16).contains(&count) || n_matte + count > frames {
                         return Err("蒙版帧数异常".into());
                     }
-                    if !bytes.starts_with(b"\x89PNG") {
+                    if raw_matte {
+                        if matte_frame_bytes == 0
+                            || bytes.len() as u64 != matte_frame_bytes.saturating_mul(count)
+                        {
+                            return Err("蒙版原始帧尺寸不匹配".into());
+                        }
+                    } else if !bytes.starts_with(b"\x89PNG") {
                         return Err("蒙版帧不是有效 PNG".into());
                     }
                     write_pipe(&mut mproc, &bytes, dir)?;
+                    if count == 1 {
+                        last_matte.clear();
+                        last_matte.extend_from_slice(&bytes);
+                    }
                     n_matte += count;
+                }
+                _ if kind.starts_with("/dup/") && !mixing && !audio_only && !png => {
+                    let count = kind[5..].parse::<u64>().map_err(|_| "重复帧格式错误")?;
+                    if !(1..=120).contains(&count)
+                        || n + count > frames
+                        || last_frame.is_empty()
+                        || (matte && (n_matte + count > frames || last_matte.is_empty()))
+                    {
+                        return Err("重复帧数量或缓存异常".into());
+                    }
+                    for _ in 0..count {
+                        write_pipe(&mut proc, &last_frame, dir)?;
+                        if matte {
+                            write_pipe(&mut mproc, &last_matte, dir)?;
+                        }
+                    }
+                    let prev_n = n;
+                    n += count;
+                    if matte {
+                        n_matte += count;
+                    }
+                    self.task.update("绘制画面", n);
+                    if n == frames || n / progress_step > prev_n / progress_step {
+                        self.task.log(format!(
+                            "\x1b[33m[Progress]\x1b[0m {}/{} 帧 ({:.0}%)",
+                            n,
+                            frames,
+                            (n as f64 / frames.max(1) as f64) * 100.0
+                        ));
+                    }
                 }
                 _ => return Err(format!("出片数据顺序错误：{kind}")),
             }
@@ -1955,9 +2286,18 @@ struct Packet {
     kind: String,
     bytes: Vec<u8>,
 }
-fn send_bytes(s: &mut TcpStream, mime: &str, bytes: &[u8]) -> std::io::Result<()> {
-    write!(s,"HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; media-src 'self' blob:; img-src 'self' data: blob:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",bytes.len())?;
+fn send_bytes_conn(
+    s: &mut TcpStream,
+    mime: &str,
+    bytes: &[u8],
+    keep_alive: bool,
+) -> std::io::Result<()> {
+    let conn = if keep_alive { "keep-alive" } else { "close" };
+    write!(s,"HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; media-src 'self' blob:; img-src 'self' data: blob:; connect-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'\r\nContent-Length: {}\r\nConnection: {conn}\r\n\r\n",bytes.len())?;
     s.write_all(bytes)
+}
+fn send_bytes(s: &mut TcpStream, mime: &str, bytes: &[u8]) -> std::io::Result<()> {
+    send_bytes_conn(s, mime, bytes, false)
 }
 fn receive(
     mut s: TcpStream,
@@ -1968,95 +2308,137 @@ fn receive(
 ) -> std::io::Result<()> {
     // Windows 接受的连接会继承监听器的非阻塞选项，大图和视频不能半途丢掉剩余字节。
     s.set_nonblocking(false)?;
+    let _ = s.set_nodelay(true);
     s.set_read_timeout(Some(Duration::from_secs(130)))?;
     s.set_write_timeout(Some(Duration::from_secs(30)))?;
-    let mut bytes = vec![];
+    let mut leftover = Vec::<u8>::new();
     let mut buf = [0; 8192];
-    let split = loop {
-        if let Some(i) = find(&bytes, b"\r\n\r\n") {
-            break i;
+    for _req_idx in 0..64 {
+        let mut bytes = std::mem::take(&mut leftover);
+        if bytes.is_empty() {
+            let n = match s.read(&mut buf) {
+                Ok(0) => return Ok(()),
+                Ok(n) => n,
+                Err(_) => return Ok(()),
+            };
+            bytes.extend_from_slice(&buf[..n]);
         }
-        let n = s.read(&mut buf)?;
-        if n == 0 || bytes.len() > 32768 {
-            return Ok(());
-        }
-        bytes.extend_from_slice(&buf[..n]);
-    };
-    let header = String::from_utf8_lossy(&bytes[..split]).to_string();
-    let mut words = header.lines().next().unwrap_or("").split_whitespace();
-    let method = words.next().unwrap_or("");
-    let uri = words.next().unwrap_or("");
-    let field = |name: &str| {
-        header
-            .lines()
-            .filter_map(|l| l.split_once(':'))
-            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.trim())
-            .unwrap_or("")
-    };
-    if field("Host") != s.local_addr()?.to_string() {
-        return Ok(());
-    }
-    if method == "GET" || method == "HEAD" {
-        if uri.starts_with(&format!("/api/asset?key={secret}&path=")) {
-            let raw = url_decode(uri.split_once("&path=").unwrap().1);
-            let ext = Path::new(&raw)
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("")
-                .to_lowercase();
-            if !matches!(
-                ext.as_str(),
-                "jpg"
-                    | "jpeg"
-                    | "png"
-                    | "webp"
-                    | "gif"
-                    | "bmp"
-                    | "wav"
-                    | "ogg"
-                    | "mp3"
-                    | "flac"
-                    | "aac"
-                    | "opus"
-                    | "wma"
-                    | "aiff"
-                    | "aif"
-                    | "m4b"
-                    | "m4a"
-                    | "webm"
-                    | "mp4"
-                    | "mov"
-                    | "mkv"
-                    | "ttf" | "otf" | "ttc" | "woff" | "woff2"
-            ) {
+        let split = loop {
+            if let Some(i) = find(&bytes, b"\r\n\r\n") {
+                break i;
+            }
+            let n = s.read(&mut buf)?;
+            if n == 0 || bytes.len() > 32768 {
                 return Ok(());
             }
-            return serve_asset_stream(
-                &mut s,
-                &app,
-                uri,
-                Some(field("Range")).filter(|x| !x.is_empty()),
-                method == "HEAD",
-            );
+            bytes.extend_from_slice(&buf[..n]);
+        };
+        let header = String::from_utf8_lossy(&bytes[..split]).to_string();
+        let mut words = header.lines().next().unwrap_or("").split_whitespace();
+        let method = words.next().unwrap_or("");
+        let uri = words.next().unwrap_or("");
+        let version = words.next().unwrap_or("HTTP/1.1");
+        let field = |name: &str| {
+            header
+                .lines()
+                .filter_map(|l| l.split_once(':'))
+                .find(|(k, _)| k.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v.trim())
+                .unwrap_or("")
+        };
+        let conn_hdr = field("Connection");
+        let want_keep = if conn_hdr.eq_ignore_ascii_case("close") {
+            false
+        } else if conn_hdr.eq_ignore_ascii_case("keep-alive") {
+            true
+        } else {
+            version == "HTTP/1.1"
+        };
+        if field("Host") != s.local_addr()?.to_string() {
+            return Ok(());
         }
-        let vprefix = format!("/vframe/{secret}/");
-        if let Some(rest) = uri.strip_prefix(&vprefix) {
-            let mut parts = rest.split('/');
-            let (vid, file) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-            if parts.next().is_none()
-                && (1..=8).contains(&vid.len())
-                && vid.chars().all(|c| c.is_ascii_alphanumeric())
-            {
-                if let Some(idx) = file
-                    .strip_suffix(".jpg")
-                    .and_then(|s| s.parse::<u32>().ok())
+        if method == "GET" || method == "HEAD" {
+            if uri.starts_with(&format!("/api/asset?key={secret}&path=")) {
+                let raw = url_decode(uri.split_once("&path=").unwrap().1);
+                let ext = Path::new(&raw)
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .unwrap_or("")
+                    .to_lowercase();
+                if !matches!(
+                    ext.as_str(),
+                    "jpg"
+                        | "jpeg"
+                        | "png"
+                        | "webp"
+                        | "gif"
+                        | "bmp"
+                        | "wav"
+                        | "ogg"
+                        | "mp3"
+                        | "flac"
+                        | "aac"
+                        | "opus"
+                        | "wma"
+                        | "aiff"
+                        | "aif"
+                        | "m4b"
+                        | "m4a"
+                        | "webm"
+                        | "mp4"
+                        | "mov"
+                        | "mkv"
+                        | "ttf" | "otf" | "ttc" | "woff" | "woff2"
+                ) {
+                    return Ok(());
+                }
+                return serve_asset_stream(
+                    &mut s,
+                    &app,
+                    uri,
+                    Some(field("Range")).filter(|x| !x.is_empty()),
+                    method == "HEAD",
+                );
+            }
+            let vprefix = format!("/vframe/{secret}/");
+            if let Some(rest) = uri.strip_prefix(&vprefix) {
+                let mut parts = rest.split('/');
+                let (vid, file) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+                if parts.next().is_none()
+                    && (1..=8).contains(&vid.len())
+                    && vid.chars().all(|c| c.is_ascii_alphanumeric())
                 {
-                    if let Some(folder) = vframes.get(vid) {
-                        if let Ok(data) = fs::read(folder.join(format!("{idx:05}.jpg"))) {
-                            return send_bytes(&mut s, "image/jpeg", &data);
+                    if let Some(idx) = file
+                        .strip_suffix(".jpg")
+                        .and_then(|s| s.parse::<u32>().ok())
+                    {
+                        if let Some(folder) = vframes.get(vid) {
+                            if let Ok(data) = fs::read(folder.join(format!("{idx:05}.jpg"))) {
+                                send_bytes_conn(&mut s, "image/jpeg", &data, want_keep)?;
+                                if want_keep {
+                                    continue;
+                                }
+                                return Ok(());
+                            }
                         }
                     }
+                }
+                return write!(
+                    s,
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+            }
+            if uri == "/movie.html"
+                || uri == "/skins/echo/fonts.css"
+                || uri == "/skins/echo/fonts/SourceHanSansCN-Regular.otf"
+                || uri.starts_with("/js/") || uri.starts_with("/assets/") {
+                let (status, mime, body) = route_get(uri, &app);
+                if status == 200 {
+                    send_bytes_conn(&mut s, mime, &body, want_keep)?;
+                    if want_keep {
+                        continue;
+                    }
+                    return Ok(());
                 }
             }
             return write!(
@@ -2064,52 +2446,45 @@ fn receive(
                 "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             );
         }
-        if uri == "/movie.html"
-            || uri == "/skins/echo/fonts.css"
-            || uri == "/skins/echo/fonts/SourceHanSansCN-Regular.otf"
-            || uri.starts_with("/js/") || uri.starts_with("/assets/") {
-            let (status, mime, body) = route_get(uri, &app);
-            if status == 200 {
-                return send_bytes(&mut s, mime, &body);
-            }
+        if method != "POST" || field("X-Movie") != secret {
+            return Ok(());
         }
-        return write!(
-            s,
-            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        );
-    }
-    if method != "POST" || field("X-Movie") != secret {
+        let Ok(serial) = field("X-Sequence").parse::<u64>() else {
+            return Ok(());
+        };
+        let Ok(len) = field("Content-Length").parse::<usize>() else {
+            return Ok(());
+        };
+        // 两个只读查询不消费帧包序号。
+        let lookup = matches!(uri, "/api/asset/frames" | "/api/audio/envelope");
+        if len > 64 * 1024 * 1024 || (lookup && len > 16384) {
+            return Ok(());
+        }
+        let mut body = bytes.split_off(split + 4);
+        if body.len() > len {
+            leftover = body.split_off(len);
+        } else {
+            let offset = body.len();
+            body.resize(len, 0);
+            s.read_exact(&mut body[offset..])?;
+        }
+        if lookup {
+            let Ok(req) = serde_json::from_slice(&body) else { return Ok(()); };
+            let (_, mime, data) = route_post(uri, req, &app);
+            send_bytes_conn(&mut s, mime, &data, want_keep)?;
+            if want_keep {
+                continue;
+            }
+            return Ok(());
+        }
+        let _ = send.send(Packet {
+            serial,
+            socket: s,
+            kind: uri.into(),
+            bytes: body,
+        });
         return Ok(());
     }
-    let Ok(serial) = field("X-Sequence").parse::<u64>() else {
-        return Ok(());
-    };
-    let Ok(len) = field("Content-Length").parse::<usize>() else {
-        return Ok(());
-    };
-    // 两个只读查询不消费帧包序号。
-    let lookup = matches!(uri, "/api/asset/frames" | "/api/audio/envelope");
-    if len > 64 * 1024 * 1024 || (lookup && len > 16384) {
-        return Ok(());
-    }
-    let mut body = bytes.split_off(split + 4);
-    if body.len() > len {
-        return Ok(());
-    }
-    let offset = body.len();
-    body.resize(len, 0);
-    s.read_exact(&mut body[offset..])?;
-    if lookup {
-        let Ok(req) = serde_json::from_slice(&body) else { return Ok(()); };
-        let (_, mime, data) = route_post(uri, req, &app);
-        return send_bytes(&mut s, mime, &data);
-    }
-    let _ = send.send(Packet {
-        serial,
-        socket: s,
-        kind: uri.into(),
-        bytes: body,
-    });
     Ok(())
 }
 
@@ -2159,9 +2534,12 @@ mod tests {
             let mut plan = json!({
                 "format": fmt,
                 "fps": 10,
+                "width": extra.get("width").cloned().unwrap_or(json!(64)),
+                "height": extra.get("height").cloned().unwrap_or(json!(64)),
                 "crf": 23,
                 "audio": false,
                 "alphaexp": extra.get("alphaexp").cloned().unwrap_or(json!(false)),
+                "rawMatte": extra.get("rawMatte").cloned().unwrap_or(json!(false)),
                 "hwaccels": extra.get("hwaccels").cloned().unwrap_or(json!(false)),
                 "renderer": extra.get("renderer").cloned().unwrap_or(json!("echo")),
                 "vkCodec": extra.get("vkCodec").cloned().unwrap_or(json!("h264")),
@@ -2285,6 +2663,17 @@ mod tests {
         assert!(fs::metadata(dir_vk_sw.join("movie.mp4")).unwrap().len() > 100);
         assert!(fs::metadata(dir_vk_sw.join("alpha.mp4")).unwrap().len() > 100);
 
+        // 2e. 黑白蒙版 rawvideo gray 管道单测（无 PNG 编解码开销）
+        let dir_raw_m = root.join("matte_raw");
+        fs::create_dir_all(&dir_raw_m).unwrap();
+        let jrm = mk_job("matte", json!({ "rawMatte": true }));
+        let mut prm = Some(jrm.encoder(&dir_raw_m, false, true).unwrap());
+        let gray_frame = vec![200u8; 64 * 64];
+        write_pipe(&mut prm, &gray_frame, &dir_raw_m).unwrap();
+        write_pipe(&mut prm, &gray_frame, &dir_raw_m).unwrap();
+        jrm.finish(&mut prm, &dir_raw_m).unwrap();
+        assert!(fs::metadata(dir_raw_m.join("matte.mp4")).unwrap().len() > 100);
+
         // 3. 独立音轨 MP3
         let dir_au = root.join("au");
         fs::create_dir_all(&dir_au).unwrap();
@@ -2304,6 +2693,19 @@ mod tests {
         assert!(mf_quality(12) > mf_quality(18));
         assert!(mf_quality(18) > mf_quality(24));
         assert_eq!(mf_quality(51), 30);
+    }
+
+    #[test]
+    fn codec_args_legacy_nvenc_and_libx264_auto_threads() {
+        let std_nv = codec_args_compat("h264_nvenc", 18, false, false, "", false);
+        assert!(std_nv.contains(&"-tune".to_string()) && std_nv.contains(&"-spatial-aq".to_string()));
+        let leg_nv = codec_args_compat("h264_nvenc", 18, false, false, "", true);
+        assert!(!leg_nv.contains(&"-tune".to_string()) && !leg_nv.contains(&"-spatial-aq".to_string()));
+        assert!(leg_nv.contains(&"p4".to_string()));
+        let x264 = codec_args_compat("libx264", 18, false, false, "", false);
+        assert!(!x264.contains(&"-threads".to_string()));
+        let mask = mask_codec_args(18);
+        assert!(!mask.contains(&"-threads".to_string()));
     }
 
     #[test]
