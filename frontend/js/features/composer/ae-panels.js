@@ -46,7 +46,7 @@
     const rows = fields.map((p) => {
       const key = p.key, value = effectValue(f, key, head, E);
       const isNum = !p.options && !['color', 'text'].includes(p.type);
-      const watch = isNum ? `<button type="button" class="cm-fx-watch${hasParamAnim(f, key, PT) ? ' on' : ''}" data-cm="fxAnim:${f.id}:${esc(key)}" data-fx-anim="${f.id}:${esc(key)}" aria-pressed="${hasParamAnim(f, key, PT)}" title="${hasParamAnim(f, key, PT) ? '关闭参数关键帧' : '开启参数关键帧'}">${icon('stopwatch')}</button>` : '';
+      const watch = isNum ? `<button type="button" class="cm-fx-watch${hasParamAnim(f, key, PT) ? ' on' : ''}" data-cm="fxAnim:${f.id}:${esc(key)}" data-fx-anim="${f.id}:${esc(key)}" aria-pressed="${hasParamAnim(f, key, PT)}" title="${hasParamAnim(f, key, PT) ? '关闭参数关键帧' : '开启参数关键帧'}">${icon('stopwatch')}</button>` : '<span class="cm-fx-watch-slot"></span>';
       const legacy = primary && isNum ? `<button type="button" class="cm-fx-animate${hasParamAnim(f, key, PT) ? ' on' : ''}" data-cm="animate:${esc(key)}" title="${hasParamAnim(f, key, PT) ? '关闭参数动画，保留当前值' : '开启参数动画，移动播放头后改值自动打点'}">${hasParamAnim(f, key, PT) ? '◆' : '◇'}</button>` : '<span class="cm-fx-animate-slot"></span>';
       const attrKey = primary ? `data-param="${esc(key)}"` : `data-fx-param="${f.id}:${esc(key)}"`;
       let input;

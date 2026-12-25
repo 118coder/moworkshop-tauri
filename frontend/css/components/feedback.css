@@ -59,11 +59,21 @@
   font-size: var(--fs-2);
   transition: background-color var(--dur-fast) var(--ease-out);
 }
-.ctx-item:hover { background: var(--hover); }
+.ctx-item:hover,
+.ctx-item.sub-open { background: var(--hover); }
+.ctx-item.is-checked svg.ctx-check { color: var(--accent-ink); }
 .ctx-item.danger { color: var(--danger-ink); }
 .ctx-item.danger:hover { background: var(--danger-soft); }
 .ctx-item .k { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--fg-3); }
 .ctx-item svg { color: var(--fg-3); }
+.ctx-item .ctx-arrow { color: var(--fg-3); }
+.ctx-item .ctx-swatch { border-radius: var(--r-1); border: 1px solid var(--line-2); background: var(--fg-3); }
+.ctx-item .ctx-swatch.is-blue { background: var(--accent); border-color: var(--accent); }
+.ctx-item .ctx-swatch.is-teal { background: var(--cm-kf-blue); border-color: var(--cm-kf-blue); }
+.ctx-item .ctx-swatch.is-green { background: var(--ok); border-color: var(--ok); }
+.ctx-item .ctx-swatch.is-amber { background: var(--cm-kf-ease); border-color: var(--cm-kf-ease); }
+.ctx-item .ctx-swatch.is-purple { background: color-mix(in srgb, var(--accent) 55%, var(--danger)); border-color: color-mix(in srgb, var(--accent) 55%, var(--danger)); }
+.ctx-item .ctx-swatch.is-red { background: var(--danger); border-color: var(--danger); }
 .ctx-sep { background: var(--line-1); }
 
 @keyframes popIn { from { opacity: 0; transform: translateY(-4px) scale(.97); } }

@@ -408,4 +408,47 @@ mod tests {
         assert_eq!(std::str::from_utf8(&bytes[3..]).unwrap(), "$x = '摸工坊'");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn version_gt_handles_numeric_demo_versions() {
+        assert!(version_gt("0.2.0", "0.0.1"));
+        assert!(version_gt("0.2.1", "0.2.0"));
+        assert!(version_gt("v0.10.0", "0.2.9"));
+        assert!(version_gt("1.0.0", "0.99.99"));
+        assert!(!version_gt("0.2.0", "0.2.0"));
+        assert!(!version_gt("0.2.0", "0.2.1"));
+        assert!(!version_gt("0.0.1", "0.2.0"));
+    }
+
+    #[test]
+    fn portable_updater_script_contains_backup_rollback_and_tools() {
+        let dir = std::env::temp_dir().join(format!("mw-upd-portable-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let exe = dir.join("摸工坊.exe");
+        let next = dir.join(".update-next");
+        let script = write_portable_updater(&exe, &dir, &next, 4242).unwrap();
+        let bytes = std::fs::read(&script).unwrap();
+        assert_eq!(&bytes[..3], &[0xEF, 0xBB, 0xBF]);
+        let body = std::str::from_utf8(&bytes[3..]).unwrap();
+        assert!(body.contains(".update-backup"));
+        assert!(body.contains("catch {"));
+        assert!(body.contains("ffmpeg.exe"));
+        assert!(body.contains("摸工坊.exe"));
+        assert!(body.contains("WaitForExit(30000)"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn installer_updater_script_handles_nsis_and_msi() {
+        let dir = std::env::temp_dir().join(format!("mw-upd-inst-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let exe = dir.join("摸工坊.exe");
+        let installer = dir.join("MoWorkshop_0.2.1_x64-setup.exe");
+        let script = write_installer_updater(&exe, &dir, &installer, 99).unwrap();
+        let body = std::str::from_utf8(&std::fs::read(&script).unwrap()[3..]).unwrap();
+        assert!(body.contains("'/S'"));
+        assert!(body.contains("msiexec.exe"));
+        assert!(body.contains("'/qn'"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

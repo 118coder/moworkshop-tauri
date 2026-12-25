@@ -632,7 +632,7 @@
       }
       finally{id='';state.exportingMovie=false;controls.forEach(el=>el.disabled=false);}
     }
-    return {mode,run,stop,selected:selectedEpisodes,quickMP4:()=>select.value==='quickMP4',show(){update();panel.scrollIntoView({block:'nearest'});}};
+    return {mode,run,stop,selected:selectedEpisodes,quickMP4:()=>select.value==='quickMP4',show(scroll=true){update();if(scroll)panel.scrollIntoView({block:'nearest'});}};
   }
 
   function openExport(initialFormat='video') {
@@ -646,7 +646,12 @@
     open({
       title: '导出', eyebrow: 'Export', size: 'wide',
       sub: '选择交付格式。视频可以只出当前画面、一个镜头，或整集。',
-      body: `${MW.Atelier.matrix()}<div class="export-grid">${formats.map((f, i) => `<button class="export-card ${i === 0 ? 'active' : ''}" data-fmt="${f.id}">
+      body: `${MW.Atelier.matrix()}<div class="exp-presets" role="group" aria-label="快捷导出场景">
+        <span class="exp-presets-label">快捷场景</span>
+        <button type="button" class="exp-preset active" data-exp-preset="bilibili"><b>发 B 站 / 常规成片</b><small>MP4 · H.264 + 音轨 + 字幕</small></button>
+        <button type="button" class="exp-preset" data-exp-preset="pr"><b>进 PR 精剪</b><small>多轨 XML + 同名 SRT</small></button>
+        <button type="button" class="exp-preset" data-exp-preset="share"><b>打包分享</b><small>工程 + 全部素材 ZIP</small></button>
+      </div><div class="export-grid">${formats.map((f, i) => `<button class="export-card ${i === 0 ? 'active' : ''}" data-fmt="${f.id}">
         <div class="en"><svg><use href="#i-${f.icon}"/></svg>${f.name}</div><div class="ed">${f.desc}</div><div class="eb">${f.ext}</div></button>`).join('')}</div>
         <section id="moviePanel" hidden></section><section id="expXmlOpts" hidden style="margin-top:8px">
           <div class="exp-track-head"><b>导出轨道</b><span class="exp-track-acts"><button type="button" class="btn small ghost" data-exp-track-act="all">全选</button><button type="button" class="btn small ghost" data-exp-track-act="none">清空</button></span></div>
@@ -682,7 +687,7 @@
       footer: `<span class="tiny" id="expSummary">${MW.S.summary ? MW.S.summary.stats.dialogueCount + ' 句 · ' + MW.fmtTime(MW.S.summary.stats.totalFrames, MW.S.tl ? MW.S.tl.fps : 30) : ''}</span>
         <div class="right"><button class="btn ghost" data-close="1">取消</button><button class="btn primary" id="expRun"><svg><use href="#i-export"/></svg>开始导出</button></div>`,
       mount(box) {
-        MW.Atelier.bindMatrix(box);let fmt = 'video';
+        MW.Atelier.bindMatrix(box);let fmt = 'video', mounting = true;
         const compat = false, movie=mountMovie(box);
         box.querySelectorAll('[data-fmt]').forEach((b) => b.onclick = () => {
           fmt = b.dataset.fmt;
@@ -690,13 +695,40 @@
           box.querySelector('#expOptions').hidden=fmt==='video';
           box.querySelector('#moviePanel').hidden=fmt!=='video';
           box.querySelector('#expProgress').hidden=true;
-          if(fmt==='video')movie.show();else if(initialFormat==='video')box.querySelector('.modal-body').scrollTop=0;
+          if(fmt==='video')movie.show(!mounting);else if(initialFormat==='video')box.querySelector('.modal-body').scrollTop=0;
           box.querySelectorAll('[data-fmt]').forEach((x) => x.classList.toggle('active', x === b));
           box.querySelector('#expNote').textContent = fmt==='xml'?'生成 Premiere Pro / FCP7 多轨 XML (xmeml v4)，含 BG/Am/Bb/Text/BGM/SE/Voice 轨与关键帧；可在上方勾选只导出需要的轨道，并选择是否同时导出字幕 SRT。':fmt === 'video'
             ? '离线出片使用本机 Edge / Chrome，程序已内置 FFmpeg 并默认用它编码 MP4。混入已绑定的素材，不会自动朗读；字幕可在下方勾选另存 SRT。'
             : '导出由 Rust 内核生成，和界面看到的时间轴完全同源。';
         });
         [...box.querySelectorAll('.export-card')].find(el=>el.dataset.fmt===initialFormat)?.click();
+        mounting = false;
+        const mb = box.querySelector('.modal-body'); if (mb) mb.scrollTop = 0;
+        const presetBtns = [...box.querySelectorAll('[data-exp-preset]')];
+        const syncPresetActive = (p) => presetBtns.forEach((el) => el.classList.toggle('active', el.dataset.expPreset === p));
+        syncPresetActive(initialFormat === 'xml' ? 'pr' : initialFormat === 'pack' ? 'share' : initialFormat === 'video' ? 'bilibili' : '');
+        presetBtns.forEach((btn) => btn.onclick = () => {
+          const p = btn.dataset.expPreset;
+          syncPresetActive(p);
+          const pickCard = (id) => [...box.querySelectorAll('.export-card')].find((el) => el.dataset.fmt === id)?.click();
+          if (p === 'bilibili') {
+            pickCard('video');
+            const fmtSel = box.querySelector('#movieFormat'); if (fmtSel) { fmtSel.value = 'mp4'; fmtSel.dispatchEvent(new Event('change')); }
+            const au = box.querySelector('#movieAudio'); if (au) au.checked = true;
+            const srt = box.querySelector('#movieSrt'); if (srt) srt.checked = true;
+            MW.toast('已切换为「发 B 站」预设：MP4 + 音轨 + SRT', 'ok', 1600);
+          } else if (p === 'pr') {
+            pickCard('xml');
+            const srt = box.querySelector('#expXmlSrt'); if (srt) srt.checked = true;
+            MW.toast('已切换为「进 PR 精剪」预设：多轨 XML + SRT', 'ok', 1600);
+          } else if (p === 'share') {
+            pickCard('pack');
+            MW.toast('已切换为「打包分享」预设：含素材 ZIP 离线彩排', 'ok', 1600);
+          }
+        });
+        box.querySelectorAll('[data-fmt]').forEach((b) => b.addEventListener('click', () => {
+          syncPresetActive(b.dataset.fmt === 'xml' ? 'pr' : b.dataset.fmt === 'pack' ? 'share' : b.dataset.fmt === 'video' ? 'bilibili' : '');
+        }));
         box.querySelectorAll('[data-exp-track-act]').forEach((btn) => btn.onclick = () => {
           const on = btn.dataset.expTrackAct === 'all';
           box.querySelectorAll('[data-exp-track]').forEach((el) => { el.checked = on; });
@@ -961,9 +993,11 @@
       onClose() { if (cleanupSettings) { const done = cleanupSettings; cleanupSettings = null; done(); } },
       body: `<div style="display:flex;min-height:420px">
         <div class="settings-nav" role="tablist" aria-orientation="vertical" aria-label="设置分类">
+          <div class="settings-group" aria-hidden="true">常用</div>
           <button class="active" role="tab" aria-selected="true" data-pane="general"><svg><use href="#i-settings"/></svg>通用</button>
           <button role="tab" aria-selected="false" data-pane="appearance"><svg><use href="#i-eye"/></svg>外观</button>
           <button role="tab" aria-selected="false" data-pane="play"><svg><use href="#i-play"/></svg>播放</button>
+          <div class="settings-group" aria-hidden="true">进阶</div>
           <button role="tab" aria-selected="false" data-pane="replay"><svg><use href="#i-sparkle"/></svg>回声偏好</button>
           <button role="tab" aria-selected="false" data-pane="ai"><svg><use href="#i-sparkle"/></svg>AI 接口</button>
           <button role="tab" aria-selected="false" data-pane="engine"><svg><use href="#i-terminal"/></svg>内核</button>
@@ -1045,7 +1079,7 @@
               <tr><td>接口</td><td class="mono">${location.origin || 'http://127.0.0.1:8787'} /api</td></tr>
               <tr><td>工程目录</td><td class="mono">${esc((MW.S.server && MW.S.server.projectsDir) || 'E:/网页小工具/摸工坊/projects')}</td></tr>
               <tr><td>当前来源</td><td>${MW.S.source ? '回声工坊 .rgpj · ' + esc(MW.S.source.episode) : '内置示例'}</td></tr>
-              <tr><td>编译器</td><td class="mono">moworkshop ${MW.S.server ? MW.S.server.version : '0.3'}</td></tr>
+              <tr><td>编译器</td><td class="mono">moworkshop ${MW.S.server ? MW.S.server.version : esc(MW.PRODUCT_VERSION)}</td></tr>
             </table></div>
             <div class="section-label">MCP 接入<span class="line"></span></div>
             <div class="preview-box"><pre>{
@@ -1151,54 +1185,179 @@
     if (!root) return;
     const list = (items || []).filter(Boolean);
     if (!list.length) return;
-    root.innerHTML = `<div class="ctx-menu" role="menu" style="left:0;top:0;visibility:hidden">
-      ${list.map((it, i) => it.sep ? '<div class="ctx-sep" role="separator"></div>' : `<button type="button" role="menuitem" class="ctx-item ${it.danger ? 'danger' : ''}" data-i="${i}"${it.act ? ` data-act="${esc(it.act)}"` : ''} ${it.disabled?'disabled':''}><svg aria-hidden="true"><use href="#i-${it.icon || 'chevron-right'}"/></svg>${esc(it.label)}${it.kbd ? `<span class="k">${esc(it.kbd)}</span>` : ''}</button>`).join('')}
-    </div>`;
-    const menu = root.querySelector('.ctx-menu');
-    const buttons = Array.from(menu.querySelectorAll('button.ctx-item:enabled'));
-    let activeIdx = -1;
-    const setActiveBtn = (idx) => {
-      if (!buttons.length) return;
-      activeIdx = ((idx % buttons.length) + buttons.length) % buttons.length;
-      buttons[activeIdx].focus({ preventScroll: true });
-    };
-    const place = () => {
-      const w = menu.offsetWidth, h = menu.offsetHeight;
-      const vw = window.innerWidth, vh = window.innerHeight;
-      const left = Math.max(8, Math.min(x, vw - w - 8));
-      const top = Math.max(8, Math.min(y, vh - h - 8));
-      menu.style.left = left + 'px';
-      menu.style.top = top + 'px';
-    };
-    menu.style.visibility = 'visible';
-    place();
-    requestAnimationFrame(place);
     let ctxClosed = false;
+    const openMenus = [];
+    let hoverTimer = null;
+
+    const itemHTML = (it, i) => {
+      if (it.sep) return '<div class="ctx-sep" role="separator"></div>';
+      const hasSub = Array.isArray(it.children) && it.children.length > 0;
+      const swatch = it.swatch !== undefined
+        ? `<i class="ctx-swatch${it.swatch ? ' is-' + esc(it.swatch) : ' is-default'}" aria-hidden="true"></i>`
+        : (it.checked ? `<svg class="ctx-check" aria-hidden="true"><use href="#i-check"/></svg>` : `<svg aria-hidden="true"><use href="#i-${it.icon || 'chevron-right'}"/></svg>`);
+      const tail = hasSub
+        ? (String(it.label || '').includes('▸') ? '' : `<svg class="ctx-arrow" aria-hidden="true"><use href="#i-chevron-right"/></svg>`)
+        : (it.kbd ? `<span class="k">${esc(it.kbd)}</span>` : '');
+      return `<button type="button" role="menuitem" class="ctx-item${it.danger ? ' danger' : ''}${hasSub ? ' has-sub' : ''}${it.checked ? ' is-checked' : ''}" data-i="${i}"${it.act ? ` data-act="${esc(it.act)}"` : ''}${hasSub ? ' aria-haspopup="menu" aria-expanded="false"' : ''}${it.disabled ? ' disabled' : ''}>${swatch}<span class="ctx-label">${esc(it.label)}</span>${tail}</button>`;
+    };
+
+    const closeFrom = (level) => {
+      while (openMenus.length > level) {
+        const entry = openMenus.pop();
+        if (entry.trigger) {
+          entry.trigger.setAttribute('aria-expanded', 'false');
+          entry.trigger.classList.remove('sub-open');
+        }
+        entry.el.remove();
+      }
+    };
+
     const closeCtx = () => {
       if (ctxClosed) return;
       ctxClosed = true;
+      clearTimeout(hoverTimer);
       root.innerHTML = '';
+      openMenus.length = 0;
       document.removeEventListener('pointerdown', onDown, true);
       document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('blur', closeCtx);
       window.removeEventListener('resize', closeCtx);
     };
-    const onDown = (ev) => { if (!menu.contains(ev.target)) closeCtx(); };
-    const onKey = (ev) => {
-      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeCtx(); return; }
-      if (!buttons.length) return;
-      if (ev.key === 'ArrowDown') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(activeIdx < 0 ? 0 : activeIdx + 1); }
-      else if (ev.key === 'ArrowUp') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(activeIdx < 0 ? buttons.length - 1 : activeIdx - 1); }
-      else if (ev.key === 'Home') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(0); }
-      else if (ev.key === 'End') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(buttons.length - 1); }
-      else if (ev.key === 'Tab') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(ev.shiftKey ? activeIdx - 1 : activeIdx + 1); }
+
+    const buildMenu = (subList, level, anchorX, anchorY, anchorRect, triggerBtn) => {
+      const cleanList = (subList || []).filter(Boolean);
+      if (!cleanList.length) return null;
+      const tpl = document.createElement('template');
+      tpl.innerHTML = '<div class="ctx-menu" role="menu"></div>';
+      const menu = tpl.content.firstElementChild;
+      if (level > 0) menu.classList.add('ctx-submenu');
+      menu.dataset.ctxLevel = String(level);
+      menu.style.left = '0px';
+      menu.style.top = '0px';
+      menu.style.visibility = 'hidden';
+      menu.innerHTML = cleanList.map(itemHTML).join('');
+      root.appendChild(menu);
+      const buttons = Array.from(menu.querySelectorAll('button.ctx-item:enabled'));
+      const entry = { el: menu, list: cleanList, buttons, activeIdx: -1, trigger: triggerBtn || null };
+      openMenus.push(entry);
+      if (triggerBtn) {
+        triggerBtn.setAttribute('aria-expanded', 'true');
+        triggerBtn.classList.add('sub-open');
+      }
+
+      const place = () => {
+        const w = menu.offsetWidth, h = menu.offsetHeight;
+        const vw = window.innerWidth, vh = window.innerHeight;
+        let left, top;
+        if (level === 0) {
+          left = Math.max(8, Math.min(anchorX, vw - w - 8));
+          top = Math.max(8, Math.min(anchorY, vh - h - 8));
+        } else {
+          left = anchorRect.right - 2;
+          if (left + w > vw - 8) left = Math.max(8, anchorRect.left - w + 2);
+          top = Math.max(8, Math.min(anchorRect.top - 4, vh - h - 8));
+        }
+        menu.style.left = left + 'px';
+        menu.style.top = top + 'px';
+      };
+      menu.style.visibility = 'visible';
+      place();
+      requestAnimationFrame(place);
+
+      const openChild = (btn, focusFirst) => {
+        const idx = Number(btn.dataset.i);
+        const it = cleanList[idx];
+        if (!it || !Array.isArray(it.children) || !it.children.length || it.disabled) return;
+        const existing = openMenus[level + 1];
+        if (existing && existing.trigger === btn) {
+          if (focusFirst && existing.buttons.length) {
+            existing.activeIdx = 0;
+            existing.buttons[0].focus({ preventScroll: true });
+          }
+          return;
+        }
+        closeFrom(level + 1);
+        const child = buildMenu(it.children, level + 1, 0, 0, btn.getBoundingClientRect(), btn);
+        if (child && focusFirst && child.buttons.length) {
+          child.activeIdx = 0;
+          child.buttons[0].focus({ preventScroll: true });
+        }
+      };
+
+      menu.addEventListener('pointerover', (ev) => {
+        const b = ev.target.closest('button.ctx-item');
+        if (!b || !menu.contains(b)) return;
+        const bIdx = entry.buttons.indexOf(b);
+        if (bIdx >= 0) entry.activeIdx = bIdx;
+        clearTimeout(hoverTimer);
+        const it = cleanList[Number(b.dataset.i)];
+        if (it && Array.isArray(it.children) && it.children.length && !it.disabled) {
+          hoverTimer = setTimeout(() => { if (!ctxClosed && menu.isConnected) openChild(b, false); }, 70);
+        } else if (openMenus.length > level + 1) {
+          hoverTimer = setTimeout(() => { if (!ctxClosed && menu.isConnected) closeFrom(level + 1); }, 110);
+        }
+      });
+
+      menu.querySelectorAll('[data-i]').forEach((b) => {
+        b.onclick = (ev) => {
+          const it = cleanList[Number(b.dataset.i)];
+          if (!it || it.disabled) { ev.stopPropagation(); return; }
+          if (Array.isArray(it.children) && it.children.length) {
+            ev.stopPropagation();
+            clearTimeout(hoverTimer);
+            openChild(b, false);
+            return;
+          }
+          ev.stopPropagation(); closeCtx();
+          if (it.action) it.action();
+        };
+      });
+
+      return entry;
     };
-    menu.addEventListener('pointermove', (ev) => {
-      const b = ev.target.closest('button.ctx-item:enabled');
-      if (!b) return;
-      const idx = buttons.indexOf(b);
-      if (idx >= 0 && idx !== activeIdx) activeIdx = idx;
-    });
+
+    root.innerHTML = '';
+    buildMenu(list, 0, x, y, null, null);
+
+    const onDown = (ev) => { if (!root.contains(ev.target)) closeCtx(); };
+    const setActiveBtn = (entry, idx) => {
+      if (!entry || !entry.buttons.length) return;
+      entry.activeIdx = ((idx % entry.buttons.length) + entry.buttons.length) % entry.buttons.length;
+      entry.buttons[entry.activeIdx].focus({ preventScroll: true });
+    };
+    const onKey = (ev) => {
+      const top = openMenus[openMenus.length - 1];
+      if (!top) return;
+      if (ev.key === 'Escape') {
+        ev.preventDefault(); ev.stopPropagation();
+        if (openMenus.length > 1) {
+          const trigger = top.trigger;
+          closeFrom(openMenus.length - 1);
+          trigger?.focus?.({ preventScroll: true });
+        } else closeCtx();
+        return;
+      }
+      if (!top.buttons.length) return;
+      if (ev.key === 'ArrowDown') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(top, top.activeIdx < 0 ? 0 : top.activeIdx + 1); }
+      else if (ev.key === 'ArrowUp') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(top, top.activeIdx < 0 ? top.buttons.length - 1 : top.activeIdx - 1); }
+      else if (ev.key === 'Home') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(top, 0); }
+      else if (ev.key === 'End') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(top, top.buttons.length - 1); }
+      else if (ev.key === 'Tab') { ev.preventDefault(); ev.stopPropagation(); setActiveBtn(top, ev.shiftKey ? top.activeIdx - 1 : top.activeIdx + 1); }
+      else if (ev.key === 'ArrowRight') {
+        const curBtn = top.buttons[top.activeIdx];
+        const it = curBtn && top.list[Number(curBtn.dataset.i)];
+        if (it && Array.isArray(it.children) && it.children.length) {
+          ev.preventDefault(); ev.stopPropagation(); curBtn.click();
+          const sub = openMenus[openMenus.length - 1];
+          if (sub && sub !== top && sub.buttons.length) setActiveBtn(sub, 0);
+        }
+      } else if (ev.key === 'ArrowLeft' && openMenus.length > 1) {
+        ev.preventDefault(); ev.stopPropagation();
+        const trigger = top.trigger;
+        closeFrom(openMenus.length - 1);
+        trigger?.focus?.({ preventScroll: true });
+      }
+    };
     document.addEventListener('keydown', onKey, true);
     setTimeout(() => {
       if (ctxClosed) return;
@@ -1206,11 +1365,6 @@
       window.addEventListener('blur', closeCtx);
       window.addEventListener('resize', closeCtx);
     }, 0);
-    menu.querySelectorAll('[data-i]').forEach((b) => b.onclick = (e) => {
-      e.stopPropagation(); closeCtx();
-      const it = list[Number(b.dataset.i)];
-      if (it && it.action) it.action();
-    });
   }
   MW.showContext = showContext;
 

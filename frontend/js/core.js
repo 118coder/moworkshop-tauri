@@ -3,8 +3,8 @@
   'use strict';
   const MW = (window.MW = window.MW || {});
 
-  // 产品对外版本（检查更新 / 关于页统一读这里）。规则：无特意标注时每次发布只 +0.0.1。
-  MW.PRODUCT_VERSION = '0.0.1';
+  // 产品对外版本（检查更新 / 关于页 / 首页统一读这里；与 Cargo.toml / src-tauri/tauri.conf.json 同步，纯数字兼容 updater.rs）。
+  MW.PRODUCT_VERSION = '0.2.0';
 
   /* ---------------- 原生 UI 对话框（替代浏览器 confirm/prompt/alert） ----------------
    * 浏览器原生弹窗在 Tauri 里会带 "127.0.0.1:端口 显示" 的浏览器标题，不是应用原生窗口。

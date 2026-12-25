@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "moworkshop-cli"
-version = "0.3.0"
+version = "0.2.0"
 dependencies = [
  "moworkshop-kernel",
  "moworkshop-server",
@@ -148,14 +148,14 @@ dependencies = [
 
 [[package]]
 name = "moworkshop-desktop"
-version = "0.3.0"
+version = "0.2.0"
 dependencies = [
  "moworkshop-server",
 ]
 
 [[package]]
 name = "moworkshop-kernel"
-version = "0.3.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "serde",
@@ -165,7 +165,7 @@ dependencies = [
 
 [[package]]
 name = "moworkshop-rules-wasm"
-version = "0.3.0"
+version = "0.2.0"
 dependencies = [
  "moworkshop-kernel",
  "serde_json",
@@ -173,7 +173,7 @@ dependencies = [
 
 [[package]]
 name = "moworkshop-server"
-version = "0.3.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "flate2",

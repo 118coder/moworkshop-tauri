@@ -96,7 +96,7 @@ entrypoints (server main/lib, cli, desktop, src-tauri)
 
 #### 2.2.2 脚本加载顺序（与当前 HTML 实际一致）
 
-`frontend/index.html` 启动前还有内联 GPU 标记脚本、CSS 层与皮肤登记表 `skins/index.js`；以下保留第 44 轮基线的 **159 个外链脚本** 编号顺序（第 45 轮新增 3 个脚本后实际为 **162 个**，插入位置见列表后说明；同步执行，依赖由顺序保证）：
+`frontend/index.html` 启动前还有内联 GPU 标记脚本、CSS 层与皮肤登记表 `skins/index.js`；当前（第 61 轮 Demo `0.2.0`）实际外链脚本 **183 个**、样式表 **60 个**（以 `frontend/index.html` 实际为准）。以下保留第 44 轮基线的 **159 个外链脚本** 编号顺序作历史对照（同步执行，依赖由顺序保证）：
 
 ```
   1. skins/index.js

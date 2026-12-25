@@ -23,7 +23,7 @@
     console: '调试控制台还没有日志。进入调试后，选一句台词即可看到变量与资源快照。',
   };
   const VIEWS = [
-    { id: 'card', name: '卡片' }, { id: 'text', name: '源码' }, { id: 'renpy', name: "Ren'Py" }, { id: 'json', name: 'JSON' },
+    { id: 'card', name: '卡片' }, { id: 'text', name: '源码' }, { id: 'json', name: 'JSON' },
   ];
   /** 菜单里默认用的角色名：取角色表里第一个非 KP 的 */
   function firstCast() {
@@ -357,6 +357,7 @@
         <button data-avg-act="insert" data-avg-write="1" title="Tab · 插入卡片">＋ 插入</button>
         <button id="avgPreviewPlay" data-avg-act="preview" aria-pressed="false" title="在右侧画面试播当前本段">${MW.Atelier.svg('play')}试播</button>
         <details id="swMore"><summary aria-label="更多视图与快捷键">${MW.Atelier.svg('more')}</summary><div>
+          <div class="avg-more-note">线性视频剧本（非游戏引擎）</div>
           ${VIEWS.slice(2).map(v=>`<button data-view="${v.id}" aria-pressed="${A.view===v.id}">${v.name} 预览</button>`).join('')}
           <button data-avg-act="layout" title="Alt+L 切换布局">${A.layout === 'advanced' ? '切到基础布局' : '切到高级布局'}</button>
           <button data-sw-dialog title="为这个工程设计对白样式">${MW.Atelier.svg('bubble')}对话框设计</button>
