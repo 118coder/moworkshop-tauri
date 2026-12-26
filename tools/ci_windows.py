@@ -11,6 +11,13 @@ import time
 from urllib.request import urlopen
 import uuid
 
+# Windows CI 控制台默认 cp1252，中文日志需强制 UTF-8 输出。
+try:
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+except Exception:
+    pass
+
 ROOT = Path(__file__).resolve().parents[1]
 
 

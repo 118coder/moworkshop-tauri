@@ -20,6 +20,13 @@ import tempfile
 import urllib.request
 import zipfile
 
+# Windows CI 控制台默认 cp1252，中文日志需强制 UTF-8 输出。
+try:
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+except Exception:
+    pass
+
 # 固定 FFmpeg 6.0（nv-codec-headers 12.0）：NVENC API 12.0 兼容老显卡与旧驱动（522.25+，涵盖 GTX 9xx/10xx/16xx 与 RTX 20/30/40/50 系），
 # 并向后兼容 55x/56x/57x/610+ 新驱动；避免 FFmpeg 7.1.1+（实测要求 NVENC API 13.0 / 570+）及 9.x（13.1 / 610+）导致显卡用户误判硬件不可用。
 URL = 'https://github.com/GyanD/codexffmpeg/releases/download/6.0/ffmpeg-6.0-essentials_build.zip'
