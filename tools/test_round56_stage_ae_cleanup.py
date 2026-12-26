@@ -119,10 +119,18 @@ def test_system_template_studio(page):
     page.locator('#cmSysStudio [data-ss="back"]').fill('60')
     page.locator('#cmSysStudio [data-ss="back"]').press('Enter')
     page.wait_for_function("()=>document.querySelector('#cmSysStudio [data-ss-line]').textContent.includes('后退距离=60')")
-    # 关闭后参数仍保留在系统容器上
+    # 关闭后切回「编辑容器」校验参数仍保留在系统容器上，再回「模板总览 → 系统规则」测下一张
     page.locator('#cmSysStudio [data-ss-act="close"]').last.click()
     page.wait_for_function("()=>!document.querySelector('#cmSysStudio')")
+    page.locator('#cmHead [data-cm="page:rack"]').click()
+    page.wait_for_function("()=>document.body.dataset.cmPage==='rack'")
+    page.locator('#cmRack .cr-card').filter(has_text='三人交替设置与预览').first.click()
     assert page.input_value('#crDetails [data-sys="back"]') == '60'
+    page.locator('#cmHead [data-cm="page:templates"]').click()
+    page.wait_for_function("()=>document.body.dataset.cmPage==='templates'")
+    page.locator('#cmRack [data-cm="tplTab:sys"]').click()
+    page.wait_for_timeout(180)
+    tpl = page.locator('#cmRack .cr-sys-template')
 
     # 2) 声音模板 → 参数驱动波形示意
     tpl.filter(has_text='全局变声').first.click()

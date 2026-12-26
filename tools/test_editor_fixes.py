@@ -2898,12 +2898,14 @@ def test_builtin_story_presets_and_templates(page):
     ev("()=>{MW.selectLine(2,{seek:false});}")
     ev("async()=>{await MW.Composer.enter();}")
     page.wait_for_function("()=>MW.Composer.active && document.querySelector('#composer [data-cm=\"page:templates\"]')", timeout=10000)
-    # 内置演出模板已迁入系统容器区（模板只在「系统容器」分类显示，不再占用「我的模板」）
-    page.locator('#cmRack [data-cm="rackGroup:系统"]').click()
-    page.wait_for_selector('#cmRack .cr-sec-sys .cr-template-card')
-    assert page.locator('#cmRack .cr-sec-sys .cr-template-card').count() >= 8
-    assert page.locator('#cmRack .cr-sec-sys .cr-template-card [data-cm^="delete:"]').count() == 0
-    row = page.locator('#cmRack .cr-sec-sys .cr-template-card', has_text='立绘右跌')
+    # 内置演出模板已统一在「模板总览 → 内置示例」展示（不可删除）
+    page.locator('#composer [data-cm="page:templates"]').click()
+    page.wait_for_function("()=>document.body.dataset.cmPage==='templates'")
+    page.locator('#cmRack [data-cm="tplTab:builtin"]').click()
+    page.wait_for_selector('#cmRack .cm-tpl-card')
+    assert page.locator('#cmRack .cm-tpl-card').count() >= 8
+    assert page.locator('#cmRack .cm-tpl-card [data-cm^="delete:"]').count() == 0
+    row = page.locator('#cmRack .cm-tpl-card', has_text='立绘右跌')
     assert row.count() == 1
     row.click()
     # 第 52 轮起打开模板先弹出「模板预览与容器替换」弹窗，点击「打开到演出台」后载入。

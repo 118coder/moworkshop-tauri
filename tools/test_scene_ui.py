@@ -193,7 +193,7 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
             assert pro_result['frames'] == 7, pro_result
             if page.locator('#modalRoot.open').count():
                 page.locator('#modalRoot button').last.click()
-            page.evaluate("async () => { await MW.setMode('stage'); await MW.Composer.run('page:rack'); }")
+            page.evaluate("async () => { await MW.setMode('stage'); await MW.Composer.enter(); MW.Composer.run('page:rack'); }")
             page.locator('#composer [data-cm=rackGo]').click()
             # 翻转已收口为预设效果：右侧卡片不再有零散翻转按钮；旧 flip/flipKeys 数据仍保持兼容渲染。
             assert page.locator('#cmControls [data-cm=flip]').count() == 0
