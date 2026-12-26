@@ -1993,6 +1993,7 @@ dependencies = [
 name = "moworkshop-app"
 version = "0.2.0"
 dependencies = [
+ "flate2",
  "hex",
  "moworkshop-server",
  "reqwest 0.12.28",

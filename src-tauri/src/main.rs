@@ -294,14 +294,19 @@ fn main() {
                 { dir.to_owned() }
             };
             #[cfg(feature = "embedded-frontend")]
-            let frontend = embedded::ensure_frontend(&data.join("cache"))?;
+            let cache = data.join("cache");
+            #[cfg(feature = "embedded-frontend")]
+            let frontend = embedded::ensure_frontend(&cache)?;
+            // 单文件版自带 ffmpeg/ffprobe：首次启动解压到缓存，无需玩家安装或配置 PATH。
+            #[cfg(feature = "embedded-frontend")]
+            let tools = embedded::ensure_tools(&cache)?;
             #[cfg(not(feature = "embedded-frontend"))]
             let frontend = [dir.join("frontend"), resource.join("frontend"), resource.join("_up_/frontend"),
                 dir.join("../frontend"), PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../frontend")]
                 .into_iter().find(|p| p.join("index.html").is_file()).ok_or("找不到 frontend/index.html")?;
-            // 随包内置的 FFmpeg：便携版在 exe 同级，安装包在 Tauri resources。
+            // 随包内置的 FFmpeg：单文件版在缓存目录，便携版在 exe 同级，安装包在 Tauri resources。
             // 在启动服务线程前写入环境变量，服务端与内核的所有 ffmpeg/ffprobe 调用都会优先用它。
-            let tool_dirs = [
+            let mut tool_dirs = vec![
                 dir.to_path_buf(),
                 dir.join("resources"),
                 resource.clone(),
@@ -309,6 +314,8 @@ fn main() {
                 resource.join("_up_/resources"),
                 resource.join("_up_"),
             ];
+            #[cfg(feature = "embedded-frontend")]
+            tool_dirs.insert(0, tools);
             for (env_name, file_name) in [("MW_FFMPEG", "ffmpeg.exe"), ("MW_FFPROBE", "ffprobe.exe")] {
                 if std::env::var_os(env_name).is_none() {
                     if let Some(p) = tool_dirs.iter().map(|d| d.join(file_name)).find(|p| p.is_file()) {
@@ -360,7 +367,13 @@ fn main() {
                                 std::thread::sleep(std::time::Duration::from_millis(150));
                                 if w.title().unwrap_or_default() == "MW_UI_READY" { break; }
                             }
-                            let _ = std::fs::write(path, format!("{} | windows={} | port={port}", w.title().unwrap_or_default(), w.app_handle().webview_windows().len()));
+                            let ffmpeg = std::env::var("MW_FFMPEG").unwrap_or_default();
+                            let ffprobe = std::env::var("MW_FFPROBE").unwrap_or_default();
+                            let _ = std::fs::write(path, format!(
+                                "{} | windows={} | port={port} | ffmpeg={ffmpeg} | ffprobe={ffprobe}",
+                                w.title().unwrap_or_default(),
+                                w.app_handle().webview_windows().len()
+                            ));
                             w.app_handle().exit(0);
                         });
                     }
