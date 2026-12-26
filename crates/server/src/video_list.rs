@@ -15,6 +15,7 @@ pub(crate) fn is_video_file(path: &Path) -> bool {
     )
 }
 
+#[cfg(test)]
 fn has_export_stamp(stem: &str) -> bool {
     let b = stem.as_bytes();
     let mut i = 0usize;
@@ -34,6 +35,7 @@ fn has_export_stamp(stem: &str) -> bool {
 /// 离线出片生成的成片/黑白蒙版/Alpha/字幕，属于导出产物，不算用户素材，媒体视频页不再列出。
 /// 兼容旧命名 `成片-<12位任务号>.mp4` / `黑白蒙版-<12位任务号>.mp4`，以及新命名
 /// `项目名-剧本名-YYYYMMDD-HHMMSS(.alpha|-黑白蒙版)?.mp4`。
+#[cfg(test)]
 pub(crate) fn is_exported_video_name(name: &str) -> bool {
     let lower = name.trim().to_ascii_lowercase();
     let Some(stem) = lower.strip_suffix(".mp4") else {
