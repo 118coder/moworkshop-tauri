@@ -74,6 +74,16 @@ jobs:
           }
           Get-ChildItem artifacts | Select-Object Name,Length
 
+      - name: 编译纯单文件版（内嵌 frontend，独立 EXE）
+        shell: pwsh
+        run: |
+          npx tauri build --target x86_64-pc-windows-msvc --features embedded-frontend --bundles none
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item "src-tauri/target/x86_64-pc-windows-msvc/release/moworkshop-app.exe" "artifacts/MoWorkshop-single-file.exe"
+      - name: 单文件版独立启动自检（无 frontend 目录）
+        shell: pwsh
+        run: python -B tools/test_single_file.py artifacts/MoWorkshop-single-file.exe
+
       - name: Publish GitHub Release + update manifest
         shell: pwsh
         env:

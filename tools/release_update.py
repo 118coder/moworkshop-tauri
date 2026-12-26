@@ -140,6 +140,7 @@ def main():
 
     # 2) 安装包资产：MSI + NSIS exe（取构建产物里现有的）
     installers = [p for p in sorted(artifacts.glob('*.msi'))] + [p for p in sorted(artifacts.glob('*-setup.exe'))]
+    single = artifacts / 'MoWorkshop-single-file.exe'
     # 客户端 installer 用 NSIS exe（静默 /S）；msi 也一并发供手动下载
     manifest_assets = [{
         'kind': 'portable',
@@ -158,6 +159,15 @@ def main():
             'size': p.stat().st_size,
         })
 
+    if single.is_file():
+        manifest_assets.append({
+            'kind': 'single',
+            'name': single.name,
+            'url': f'https://github.com/{REPO}/releases/download/{tag}/{single.name}',
+            'sha256': sha256(single),
+            'size': single.stat().st_size,
+        })
+
     manifest = {'version': version, 'notes': args.notes, 'assets': manifest_assets}
     mpath = artifacts / 'update-manifest.json'
     mpath.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
@@ -168,7 +178,8 @@ def main():
     # 3) 发布 Release 并上传
     release = ensure_release(tag, version, token)
     rid = release['id']
-    for p in [portable] + installers + [mpath]:
+    uploads = [portable] + installers + ([single] if single.is_file() else []) + [mpath]
+    for p in uploads:
         asset = upload_asset(rid, p, token)
         print('已上传:', asset.get('name'))
     print(f'[OK] 发行包已发布: {release.get("html_url", "")}')

@@ -5,6 +5,8 @@ use std::{net::TcpListener, path::PathBuf};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 mod updater;
+#[cfg(feature = "embedded-frontend")]
+mod embedded;
 
 use tauri_plugin_dialog::DialogExt;
 
@@ -284,6 +286,16 @@ fn main() {
             let exe = std::env::current_exe()?;
             let dir = exe.parent().ok_or("无法定位程序目录")?;
             let resource = app.path().resource_dir()?;
+            // 单文件版把工程与内嵌前端缓存都放在本机应用数据目录，exe 旁边不产生任何附属文件夹。
+            let mut data = {
+                #[cfg(feature = "embedded-frontend")]
+                { app.path().app_local_data_dir()? }
+                #[cfg(not(feature = "embedded-frontend"))]
+                { dir.to_owned() }
+            };
+            #[cfg(feature = "embedded-frontend")]
+            let frontend = embedded::ensure_frontend(&data.join("cache"))?;
+            #[cfg(not(feature = "embedded-frontend"))]
             let frontend = [dir.join("frontend"), resource.join("frontend"), resource.join("_up_/frontend"),
                 dir.join("../frontend"), PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../frontend")]
                 .into_iter().find(|p| p.join("index.html").is_file()).ok_or("找不到 frontend/index.html")?;
@@ -304,7 +316,6 @@ fn main() {
                     }
                 }
             }
-            let mut data = dir.to_owned();
             if std::fs::create_dir_all(data.join("projects")).is_err()
                 || std::fs::create_dir_all(data.join(".webview")).is_err() {
                 data = app.path().app_local_data_dir()?;
