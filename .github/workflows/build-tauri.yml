@@ -77,7 +77,7 @@ jobs:
       - name: 编译纯单文件版（内嵌 frontend，独立 EXE）
         shell: pwsh
         run: |
-          npx tauri build --target x86_64-pc-windows-msvc --features embedded-frontend --bundles none
+          cargo build --locked --release --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --features embedded-frontend --bin moworkshop-app
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item "src-tauri/target/x86_64-pc-windows-msvc/release/moworkshop-app.exe" "artifacts/MoWorkshop-single-file.exe"
       - name: 单文件版独立启动自检（无 frontend 目录）
