@@ -99,9 +99,11 @@ def nonempty_canvas(page, selector, step=400, threshold=40):
 def test_system_template_studio(page):
     fresh(page)
     open_rack(page)
-    page.locator('#cmRack [data-cm="rackGroup:系统"]').click()
+    page.locator('#cmHead [data-cm="page:templates"]').click()
+    page.wait_for_function("()=>document.body.dataset.cmPage==='templates'")
+    page.locator('#cmRack [data-cm="tplTab:sys"]').click()
     page.wait_for_timeout(180)
-    tpl = page.locator('#cmRack .cr-sec-tpl .cr-sys-template')
+    tpl = page.locator('#cmRack .cr-sys-template')
     assert tpl.count() >= 8, tpl.count()
 
     # 1) 互动模板 → 独立编辑台 + 实时座位预览

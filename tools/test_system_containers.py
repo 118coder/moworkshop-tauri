@@ -145,7 +145,7 @@ def test(page, url):
     # 示例工程只有小白、小黑带立绘；补一个复用现有立绘媒体的第三角色，用来验证三人座位。
     page.evaluate("""()=>{
       const d=MW.S.doc; d.chars=d.chars.replace(/\\r/g,'');
-      if(!/^第三位\\t/m.test(d.chars))d.chars+='\\n第三位\\tdefault\\tcui\\tbubble_right\\tNA\\t210\\t0\\t第三位\\tNA';
+      if(!/^第三位\\t/m.test(d.chars))d.chars+='\\n第三位\\tdefault\\thei\\tbubble_right\\tNA\\t210\\t0\\t第三位\\tNA';
       MW.scheduleCompile();
     }""")
     page.wait_for_function("()=>MW.S.summary && (MW.S.summary.characters||[]).some(c=>c.name==='第三位')")

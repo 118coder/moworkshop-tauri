@@ -564,18 +564,20 @@ def test_video_list_hides_exported_outputs(page, projects):
     page.locator('#echoNormal [data-open="media-Video"]').click()
     page.wait_for_timeout(350)
     page.locator('#echoNormal [data-video-refresh]').click()
-    page.wait_for_function("()=>MWEcho.state.videos && MWEcho.state.videos.length >= 2", timeout=10000)
+    page.wait_for_function("()=>Array.isArray(MWEcho.state.videos) && MWEcho.state.videos.some(v=>v.path==='@video/导入视频.mp4')", timeout=10000)
     page.wait_for_timeout(250)
     info = ev("""async()=>({
       api:(await MW.api.perfVideos()).videos.map(v=>v.path),
       cards:[...document.querySelectorAll('#echoNormal .en-video-card')].map(b=>b.dataset.videoCard),
     })""")
     paths = info['api']
-    assert '@video/导入视频.mp4' in paths and '@/用户放入.mp4' in paths, info
+    assert '@video/导入视频.mp4' in paths, info
+    # 第 81 轮起不再自动递归扫描工程根目录未导入视频（避免大量无关视频挤爆素材库）
+    assert '@/用户放入.mp4' not in paths, info
     assert not any(('成片' in p or '黑白蒙版' in p) for p in paths), info
     assert set(info['cards']) == set(paths), info
     assert not any(('成片' in c or '黑白蒙版' in c) for c in info['cards']), info
-    print('PASS 视频媒体页隐藏成片/黑白蒙版等导出产物，只保留用户录入/导入的视频', flush=True)
+    print('PASS 视频媒体页只列出用户主动导入的 @video/ 素材，不自动扫描目录及导出产物', flush=True)
 
 
 def script_fixture():
@@ -1443,7 +1445,7 @@ def test_interactive_slide_transition(page):
         '[小白]:回到普通',
     ]
     media = "bai = Animation(filepath='char:bai',pos=(120,1080),height=1010,scale=1.0,anchor='bottom')"
-    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tliu\tNA\tNA\t0\t0"
+    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tbai\tNA\tNA\t0\t0"
     fresh(page, rgl='\n'.join(lines), media=media, chars=chars)
     ev("async()=>{await MW.setMode('pro');}")
     info = ev("""()=>{
@@ -2129,8 +2131,8 @@ def test_normal_char_page_echo_alignment(page):
     """普通模式角色差分列表对齐回声工坊：列表式UI、绿色标题条、右侧分组/自定义列、底部只留角色差分、右键功能。"""
     ev = page.evaluate
     chars = ('Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\t显示名\n'
-             '小白\tdefault\tliu\tNA\tTencent::301005\t0\t0\t柳\n'
-             '小白\t笑\tliu\tNA\tTencent::301005\t0\t0\t笑柳\n')
+             '小白\tdefault\tbai\tNA\tTencent::301005\t0\t0\t柳\n'
+             '小白\t笑\tbai\tNA\tTencent::301005\t0\t0\t笑柳\n')
     fresh(page, chars=chars)
     ev("async()=>{await MW.setMode('normal');await MWEcho.reload();MWEcho.open({id:'char-小白',kind:'char',name:'小白'});}")
     page.wait_for_selector('#echoNormal .en-grid-diffs .en-diff-card')

@@ -111,20 +111,20 @@ def test_first_open_home_and_system_templates(page):
     assert page.locator('#cmRack .cr-sec-tpl .cr-sys-template').count() == 0
     assert '系统内置演出模板' not in page.locator('#crGrid').inner_text()
 
-    # 左侧「系统容器」分类：即使 0 个系统容器实例，才展示系统内置模板 + 系统交互模板
+    # 第 76 轮起「编辑容器」只管容器，内置示例与系统规则模板统一在「模板总览」展示
     page.locator('#cmRack [data-cm="rackGroup:系统"]').click()
-    page.wait_for_timeout(220)
-    assert page.locator('#cmRack .cr-sec-sys .cr-template-card').count() >= 8
-    assert page.locator('#cmRack .cr-sec-sys .cr-template-card').first.is_visible()
-    assert '系统内置演出模板' in page.locator('#cmRack .cr-sec-sys').inner_text()
-    assert page.locator('#cmRack .cr-sec-tpl .cr-sys-template').count() >= 8
-    assert '没有符合条件的容器' not in page.locator('#crGrid').inner_text()
-    # 切回全部：模板区块再次隐藏
-    page.locator('#cmRack [data-cm="rackGroup:全部"]').click()
-    page.wait_for_timeout(160)
+    page.wait_for_timeout(180)
     assert page.locator('#cmRack .cr-sec-sys .cr-template-card').count() == 0
     assert page.locator('#cmRack .cr-sec-tpl .cr-sys-template').count() == 0
-    print('PASS 首次进入=容器首页 + 系统模板仅在「系统容器」分类显示', flush=True)
+    page.locator('#cmHead [data-cm="page:templates"]').click()
+    page.wait_for_function("()=>document.body.dataset.cmPage==='templates'")
+    page.locator('#cmRack [data-cm="tplTab:builtin"]').click()
+    page.wait_for_timeout(180)
+    assert page.locator('#cmRack .cm-tpl-card').count() >= 8
+    page.locator('#cmRack [data-cm="tplTab:sys"]').click()
+    page.wait_for_timeout(180)
+    assert page.locator('#cmRack .cr-sys-template').count() >= 8
+    print('PASS 首次进入=启动台首页 + 容器页纯净 + 内置/系统模板在「模板总览」分类显示', flush=True)
 
 
 def test_tabs_and_my_templates_page(page):

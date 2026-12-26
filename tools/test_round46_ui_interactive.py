@@ -22,7 +22,7 @@ MEDIA = "\n".join([
     "bai = Animation(filepath='char:bai',pos=(160,1080),scale=0.3)",
     "hei = Animation(filepath='char:hei',pos=(1140,1080),scale=0.3)",
 ])
-CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n甲\tdefault\tliu\tNA\tNA\t0\t0\n乙\tdefault\tcui\tNA\tNA\t0\t0"
+CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n甲\tdefault\tbai\tNA\tNA\t0\t0\n乙\tdefault\thei\tNA\tNA\t0\t0"
 
 
 def start_server(projects):

@@ -183,7 +183,7 @@ def bubble_text_style(page):
     page.evaluate(r'''async()=>{
       const doc=MW.S.doc;
       doc.media += `\n测试标题 = Text(fontsize=40,line_limit=12,color=(255,255,255,255))\n测试主文 = RichText(fontsize=40,line_limit=20,color=(36,41,47,255))\n测试气泡 = Bubble(filepath='empty',Main_Text=$测试主文,Header_Text=$测试标题,pos=(100,150),mt_pos=(120,90),ht_pos=(30,20),line_distance=1.5,line_num_est=7,align='left',vertical_align='top')`;
-      doc.chars += '\n甲\tdefault\tliu\t测试气泡';
+      doc.chars += '\n甲\tdefault\tbai\t测试气泡';
       doc.rgl += '\n[甲]:测试气泡文字大小检查';
       doc.config.zorder=['BG2','BG1','Am3','Am2','Am1','AmS','Bb','BbS'];
       await MW.compileNow();

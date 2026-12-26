@@ -114,7 +114,7 @@ def test(page, url):
         loc('[data-pro=script]').click();loc('#library').wait_for();loc('#scriptDock').wait_for()
         print('PASS 三种专业视图、预览播放退出、右键添加轨道')
         mode('stage');loc('#cmRack').wait_for();snap('rack')
-        assert loc('#cmHead .cm-mode button').all_text_contents()==['容器设置','演出编辑','我的模板']
+        assert loc('#cmHead .cm-mode button').all_text_contents()==['演出台首页','编辑容器','模板总览','演出编辑']
         loc('#cmHead [data-cm="tab:效果预设"]').click();loc('#cmEffects').wait_for()
         loc('#cmHead [data-cm="page:templates"]').click();loc('#cmRack .cm-tpl-page [data-cm=import]').wait_for()
         loc('#cmHead [data-cm="page:rack"]').click();loc('[data-cm=rackGo]').click();loc('#cmCanvas').wait_for()

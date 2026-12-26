@@ -116,15 +116,14 @@ def test_persistent_effect_insert(page):
 def test_ae_timeline_and_adjustment(page):
     ev = page.evaluate
     ev("async()=>{await MW.setMode('stage');await MW.Composer.enter();}")
-    page.wait_for_function("()=>MW.Composer.active && document.querySelector('#composer [data-cm=rackGo]')", timeout=12000)
+    page.wait_for_function("()=>MW.Composer.active && document.body.dataset.cmPage==='hub'", timeout=12000)
 
-    # 容器界面内置模板填充（第 59 轮起模板只在左侧「系统容器」分类显示）
-    ev("()=>MW.Composer.run('page:rack')")
-    page.locator('#cmRack [data-cm="rackGroup:系统"]').click()
-    page.wait_for_selector('#cmRack .cr-template-card')
-    assert page.locator('#cmRack .cr-template-card').count() >= 8
-    tpl_name = page.locator('#cmRack .cr-template-card').first.locator('b').inner_text()
-    page.locator('#cmRack .cr-template-card').first.click()
+    # 模板总览内置示例填充（第 76 轮起内置示例与系统规则统一迁至「模板总览」画廊）
+    ev("()=>MW.Composer.run('page:templates')")
+    page.wait_for_selector('#cmRack .cm-tpl-card')
+    assert page.locator('#cmRack .cm-tpl-card').count() >= 8
+    tpl_name = page.locator('#cmRack .cm-tpl-card').first.locator('b').inner_text()
+    page.locator('#cmRack .cm-tpl-card').first.click()
     # 第 52 轮起首页打开模板先弹出「模板预览与容器替换」弹窗，点击「打开到演出台」后载入。
     page.wait_for_selector('#cmTemplateModal [data-tp="apply"]', timeout=10000)
     page.locator('#cmTemplateModal [data-tp="apply"]').click()
