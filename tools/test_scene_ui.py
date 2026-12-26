@@ -269,6 +269,15 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
                     menu = page.locator('#cmControls .cm-fx-menu')
                     if menu.count() and menu.get_attribute('open') is None:
                         menu.locator('> summary').click()
+                    # 第 80 轮起「效果和预设」全部默认折叠：目标在折叠分组内时先点开分组头
+                    target_btn = page.locator(f'#composer [data-cm="{cmd}"]').first
+                    if target_btn.count() and not target_btn.is_visible():
+                        page.evaluate("""(c)=>{
+                            const b=document.querySelector(`#cmEffects [data-cm="${c}"]`);
+                            const sec=b&&b.closest('.cm-fxp-sec');
+                            const tg=sec&&sec.querySelector('[data-fxp-toggle]');
+                            if(tg)tg.click();
+                        }""", cmd)
                 elif cmd in ('wrap', 'ungroup', 'park', 'upload', 'fitVideo', 'fill', 'lutImport') or cmd.startswith('inside:'):
                     props_tab = page.locator('#cmControls [data-cm="inspTab:props"]')
                     if props_tab.count() and props_tab.get_attribute('aria-selected') != 'true':

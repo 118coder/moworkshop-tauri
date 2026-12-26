@@ -232,7 +232,7 @@ def test(page, url, mock_ai):
     page.fill('#rglFindR', '雪')
     assert page.is_checked('#rglRegex')
     page.keyboard.press('Escape')
-    page.wait_for_timeout(150)
+    page.wait_for_function("()=>document.querySelector('#rglFindBar')?.hidden", timeout=5000)
     assert page.locator('#rglFindBar').is_hidden()
     print('PASS 查找替换两行回声样式与正则勾选')
 

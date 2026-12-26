@@ -328,7 +328,8 @@ def test_timeline_context_menu_new_layers(page):
     page.locator('#ctxRoot').get_by_text('新建图层 ▸').first.click()
     page.locator('#ctxRoot').get_by_text('调整图层（Adjustment Layer）').click()
     page.wait_for_function("()=>MW.Composer.layer?.fx==='adjust.layer'")
-    assert page.locator('#cmControls [data-param="exposure"]').count() == 1
+    # 第 80 轮起新调整图层默认为空（不自带 6 条内置滑块）
+    assert page.locator('#cmControls [data-param="exposure"]').count() == 0
 
     # 3) 新建 ▸ 空对象（Null Object），可被其它图层设为父级联动
     open_empty_menu()

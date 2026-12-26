@@ -2899,7 +2899,7 @@ def test_builtin_story_presets_and_templates(page):
     ev("async()=>{await MW.Composer.enter();}")
     page.wait_for_function("()=>MW.Composer.active && document.querySelector('#composer [data-cm=\"page:templates\"]')", timeout=10000)
     # 内置演出模板已统一在「模板总览 → 内置示例」展示（不可删除）
-    page.locator('#composer [data-cm="page:templates"]').click()
+    page.locator('#cmHead [data-cm="page:templates"]').click()
     page.wait_for_function("()=>document.body.dataset.cmPage==='templates'")
     page.locator('#cmRack [data-cm="tplTab:builtin"]').click()
     page.wait_for_selector('#cmRack .cm-tpl-card')
