@@ -13,6 +13,7 @@
   const GROUP_LABEL = {
     interactive: '互动规则', sound: '声音规则', cinema: '画面规则', system: '系统规则',
     fx: '画面规则', camera: '镜头规则', perf: '演出规则',
+    lens: '画面滤镜', mood: '氛围规则', particle: '粒子天气',
   };
 
   function groupLabel(group) { return GROUP_LABEL[group] || group || '规则模板'; }
@@ -42,8 +43,9 @@
       const bars = Array.from({ length: 11 }, (_, i) => `<i style="--h:${22 + ((i * 37) % 62)}%;--i:${i}"></i>`).join('');
       return `<div class="cr-wire cr-wire-wave" data-wire="wave" aria-hidden="true">${bars}<b class="cr-wire-tag">声音</b></div>`;
     }
-    if (group === 'cinema' || group === 'fx' || group === 'camera') {
-      return `<div class="cr-wire cr-wire-film" data-wire="film" aria-hidden="true"><i></i><i></i><i></i><b class="cr-wire-tag">画面</b></div>`;
+    if (group === 'cinema' || group === 'fx' || group === 'camera' || group === 'lens' || group === 'mood' || group === 'particle') {
+      const tagMap = { camera: '镜头', lens: '滤镜', mood: '氛围', particle: '粒子' };
+      return `<div class="cr-wire cr-wire-film" data-wire="film" aria-hidden="true"><i></i><i></i><i></i><b class="cr-wire-tag">${tagMap[group] || '画面'}</b></div>`;
     }
     const rows = Array.from({ length: 4 }, (_, i) => `<i style="--w:${30 + i * 13}%;--i:${i}"><b></b></i>`).join('');
     return `<div class="cr-wire cr-wire-sliders" data-wire="sliders" aria-hidden="true">${rows}<b class="cr-wire-tag">规则</b></div>`;

@@ -673,7 +673,7 @@
     if (!path || MW.isBuiltinMedia?.(path)) return '';
     if (!/^char:/.test(path)) return path;
     const variant = selection && portraitOf(selection.name, selection.diff);
-    return variant && !/^char:/.test(variant) ? variant : path.slice(5).replace(/^(liu|cui)$/, '$1-normal');
+    return variant && !/^char:/.test(variant) ? variant : path.slice(5).replace(/^(bai|hei)$/, '$1-normal');
   }
   function isImagePath(p) {
 
@@ -956,7 +956,7 @@
       if (!srcLow || ECHO_EMPTY_KEYS.has(srcLow)) return `<div class="cv-demo-bgempty" style="width:${W}px;height:${H}px"></div>`;
     }
     const path = displayImage(source, S.selDiff);
-    if ((ty === 'Animation' || ty === 'Sprite') && (/^char:/.test(source) || /^(liu|cui)-[a-z]+$/.test(path) || isImagePath(path))) {
+    if ((ty === 'Animation' || ty === 'Sprite') && (/^char:/.test(source) || /^(bai|hei)-[a-z]+$/.test(path) || isImagePath(path))) {
       if(MW.Live2D?.is(source))return `<canvas data-l2d-path="${esc(source)}" class="sp-live" aria-label="Live2D 动态预览"></canvas>`;
       if(MW.Spine.is(source))return `<canvas data-sp-path="${esc(source)}" class="sp-live" aria-label="Spine 动态预览"></canvas>`;
       // 回声 Animation/Sprite：media = 原图像素 × scale，左上角贴在 pos，不能强加 1000px 高度。
@@ -964,7 +964,7 @@
       const extra = a.height != null
         ? `height="${Math.max(1, Number(a.height) || 1000)}" draggable="false"`
         : 'draggable="false"';
-      if (/^char:/.test(source) || /^(liu|cui)-[a-z]+$/.test(path) || isImagePath(path)) return spriteCompositeHTML(obj, source, extra, S.selDiff);
+      if (/^char:/.test(source) || /^(bai|hei)-[a-z]+$/.test(path) || isImagePath(path)) return spriteCompositeHTML(obj, source, extra, S.selDiff);
     }
     if (ty === 'GroupedAnimation') {
       const gHtml = spriteCompositeHTML(obj, '', 'draggable="false"');

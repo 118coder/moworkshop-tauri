@@ -19,7 +19,7 @@ os.environ['TEMP'] = os.environ['TMP'] = str(TMP)
 SERVER = default_server()
 FRONT = default_frontend()
 REPORT = ROOT / 'qa-report'
-CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tNA\tNA\tNA\t0\t0"
+CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tNA\tNA\tNA\t0\t0"
 
 
 def start_server(projects):
@@ -120,12 +120,12 @@ def wait_drop_idle(page):
 def test_open_dialog_accepts_both(page, projects):
     """「打开工程文件」同时能打开 .emprojects 与 .rgpj：不再误报 UTF-8 错误，且都保留正确来源。"""
     ev = page.evaluate
-    fresh(page, rgl='[柳在宽]:摸工坊工程打开测试内容。', chars=CHARS)
+    fresh(page, rgl='[小白]:摸工坊工程打开测试内容。', chars=CHARS)
     saved = ev("async()=>{const r=await MW.saveProject(true,'打开测试工程');return {name:r.name,path:r.path};}")
     em_path = actual_project_path(projects, saved)
     assert em_path.is_file(), f'.emprojects 未生成：{em_path}'
 
-    fresh(page, rgl='[柳在宽]:回声工坊工程打开测试内容。', chars=CHARS)
+    fresh(page, rgl='[小白]:回声工坊工程打开测试内容。', chars=CHARS)
     rg = ev("async()=>{const r=await MW.api.exportDoc(MW.S.doc,'rgpj');return {content:r.content,filename:r.filename};}")
     rg_path = TMP / '回声打开测试.rgpj'
     rg_path.write_text(rg['content'], encoding='utf-8')
@@ -175,14 +175,14 @@ def test_open_dialog_accepts_both(page, projects):
 def test_drop_emprojects_home(page, projects):
     """首页拖入 .emprojects：先提示识别结果与未保存警告；取消不改当前工程，确认后打开为本地工程。"""
     ev = page.evaluate
-    fresh(page, rgl='[柳在宽]:拖入摸工坊测试内容。', chars=CHARS)
+    fresh(page, rgl='[小白]:拖入摸工坊测试内容。', chars=CHARS)
     saved = ev("async()=>{const r=await MW.saveProject(true,'拖入摸工坊工程');return {name:r.name,path:r.path};}")
     em_path = actual_project_path(projects, saved)
     em_bytes = em_path.read_bytes()
     b64 = base64.b64encode(em_bytes).decode('ascii')
 
     # 制造未保存改动并回到首页
-    ev("""async()=>{MW.S.doc.rgl='[柳在宽]:旧工程未保存改动。';MW.S.ui.dirty=true;
+    ev("""async()=>{MW.S.doc.rgl='[小白]:旧工程未保存改动。';MW.S.ui.dirty=true;
       await MW.Home.show();}""")
     page.wait_for_function("()=>document.body.dataset.home==='1'", timeout=5000)
 
@@ -219,7 +219,7 @@ def test_drop_emprojects_home(page, projects):
 def test_drop_rgpj(page, projects):
     """编辑器里拖入 .rgpj：自动识别为回声工坊工程，确认后导入成本地工程。"""
     ev = page.evaluate
-    fresh(page, rgl='[柳在宽]:回声拖入成功内容。', chars=CHARS)
+    fresh(page, rgl='[小白]:回声拖入成功内容。', chars=CHARS)
     ev("async()=>{await MW.setMode('pro');}")
     rg = ev("async()=>{const r=await MW.api.exportDoc(MW.S.doc,'rgpj');return {content:r.content};}")
     b64 = base64.b64encode(rg['content'].encode('utf-8')).decode('ascii')

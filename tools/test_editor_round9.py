@@ -18,7 +18,7 @@ os.environ['TEMP'] = os.environ['TMP'] = str(TMP)
 SERVER = default_server()
 FRONT = default_frontend()
 REPORT = ROOT / 'qa-report'
-CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tNA\tNA\tNA\t0\t0"
+CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tNA\tNA\tNA\t0\t0"
 
 
 def start_server(projects):
@@ -146,9 +146,9 @@ def test_sound_chips(page, sounds):
     """剧本卡片：本句有音效就列出名称和时长（最多 3 条，多的折成 +N），不再是一个数字角标。"""
     ev = page.evaluate
     rgl = '\n'.join([
-        '[柳在宽]:第一句没有声音。',
-        '[柳在宽]:第二句一个声音{长音}',
-        '[柳在宽]:第三句四个声音{长音}{短音}{长音;6}{短音;12}',
+        '[小白]:第一句没有声音。',
+        '[小白]:第二句一个声音{长音}',
+        '[小白]:第三句四个声音{长音}{短音}{长音;6}{短音;12}',
         '',
     ])
     fresh(page, rgl=rgl, media=sounds['media'], chars=CHARS)
@@ -167,7 +167,7 @@ def test_sound_chips(page, sounds):
     assert ev("()=>document.querySelector('#scriptList .srow[data-line=\"1\"] .srow-sounds')") is None, '没有声音的句子不画声音条目'
     assert '🔊' not in page.locator('#scriptList').inner_text(), '旧的数字角标应已去掉'
     # 改了这一句的声音，卡片跟着变
-    ev("async()=>{await MW.replaceLine(2,'[柳在宽]:第二句没有声音了。','去掉音效');}")
+    ev("async()=>{await MW.replaceLine(2,'[小白]:第二句没有声音了。','去掉音效');}")
     idle(page)
     page.wait_for_function("()=>!document.querySelector('#scriptList .srow[data-line=\"2\"] .srow-sounds')", timeout=8000)
     print('PASS 剧本卡片列出本句声音的名称和时长（最多 3 条，其余 +N）', flush=True)
@@ -176,12 +176,12 @@ def test_sound_chips(page, sounds):
 def test_timeline_sfx_length(page, sounds):
     """专业时间轴音效层：声音块按音频实际长度铺开，不再是一条细线。"""
     ev = page.evaluate
-    rgl = '\n'.join([f'[柳在宽]:第 {i} 句比较长一些，用来测试音效块的长度。' for i in range(1, 31)] + [''])
+    rgl = '\n'.join([f'[小白]:第 {i} 句比较长一些，用来测试音效块的长度。' for i in range(1, 31)] + [''])
     fresh(page, rgl=rgl, media=sounds['media'], chars=CHARS)
     ev("async()=>{await MW.setMode('pro');}")
     page.wait_for_timeout(200)
     full_tracks(page)
-    ev("async()=>{await MW.replaceLine(2,'[柳在宽]:第 2 句比较长一些，用来测试音效块的长度。{长音}','加音效');}")
+    ev("async()=>{await MW.replaceLine(2,'[小白]:第 2 句比较长一些，用来测试音效块的长度。{长音}','加音效');}")
     idle(page)
     page.wait_for_function("""()=>{const c=document.querySelector('.tl-lane[data-lane="sfx"] .clip.sfx');return c&&parseFloat(c.style.width)>120;}""", timeout=15000)
     geo = ev("""()=>{const c=document.querySelector('.tl-lane[data-lane="sfx"] .clip.sfx');
@@ -195,7 +195,7 @@ def test_restore_at_end(page):
     """演出台「结尾还原」：开关只给会留下画面的演出；打开后补复位行，复位行跟演出一起撤；滤镜写回演出前的值。"""
     ev = page.evaluate
     rgl = '\n'.join(['<background>:bg_street', '<fx:fx.blur>:amount=(0.25,0.25)',
-                     '[柳在宽]:第一句台词。', '[柳在宽]:第二句台词。', '[柳在宽]:第三句台词。', ''])
+                     '[小白]:第一句台词。', '[小白]:第二句台词。', '[小白]:第三句台词。', ''])
     fresh(page, rgl=rgl, chars=CHARS)
     enter_stage(page, 4)
     page.locator('#perfLib [data-pf-group=camera]').click()
@@ -238,7 +238,7 @@ def test_restore_at_end(page):
     idle(page)
     ls = lines(page)
     own = next(k for k, l in enumerate(ls) if l.startswith('<fx:fx.blur>') and l != '<fx:fx.blur>:amount=(0.25,0.25)')
-    dlg = next(k for k, l in enumerate(ls) if l.startswith('[柳在宽]:第二句'))
+    dlg = next(k for k, l in enumerate(ls) if l.startswith('[小白]:第二句'))
     back = max(k for k, l in enumerate(ls) if l == '<fx:fx.blur>:amount=(0.25,0.25)')
     assert own < dlg < back, ls
     assert not errors(page), errors(page)
@@ -255,7 +255,7 @@ def test_restore_at_end(page):
 def test_presets_in_columns(page):
     """演出台各效果栏目带上基于这类效果的内置 / 自存预设，栏目计数跟着变；「我的预设」里内置的仍只读。"""
     ev = page.evaluate
-    fresh(page, rgl='\n'.join(['<background>:bg_street', '[柳在宽]:第一句台词。', '[柳在宽]:第二句台词。', '']), chars=CHARS)
+    fresh(page, rgl='\n'.join(['<background>:bg_street', '[小白]:第一句台词。', '[小白]:第二句台词。', '']), chars=CHARS)
     enter_stage(page, 2)
     cat = ev("()=>({effects:MW.Perf.catalog.effects.map(e=>({id:e.id,group:e.group})),items:MW.Perf.catalog.items.filter(i=>i.kind!=='command').map(i=>({id:i.id,effectId:i.effectId,builtIn:!!i.builtIn}))})")
     group_of = {e['id']: e['group'] for e in cat['effects']}
@@ -356,7 +356,7 @@ def test_speed_chip(page):
 def test_locate_to_source(page):
     """右键「定位剧本位置」直接落到源码并高亮整句：专业模式落到专业源码，AVG 落到 AVG 源码，普通模式不变。"""
     ev = page.evaluate
-    ls = [f'[柳在宽]:第 {i} 句定位测试台词。' for i in range(1, 31)]
+    ls = [f'[小白]:第 {i} 句定位测试台词。' for i in range(1, 31)]
     ls.insert(5, '<fx:fx.flash>:time=(0,8)')
     fresh(page, rgl='\n'.join(ls + ['']), chars=CHARS)
     ev("async()=>{await MW.setMode('pro');await MW.compileNow();MW.Editor.setMode('script');MW.selectLine(20,{seek:true});}")
@@ -413,12 +413,12 @@ def test_locate_to_source(page):
 def test_mode_memory(page):
     """各模式记住自己的位置：专业停在第 100 句 → 去普通模式改第 3 句（还插了一行）→ 切回专业仍是原来那一句。"""
     ev = page.evaluate
-    ls = [f'[柳在宽]:第 {i} 句，用来测试各模式记住自己的位置。' for i in range(1, 121)]
+    ls = [f'[小白]:第 {i} 句，用来测试各模式记住自己的位置。' for i in range(1, 121)]
     fresh(page, rgl='\n'.join(ls), chars=CHARS)
     ev("async()=>{await MW.setMode('pro');MW.Editor.setMode('script');MW.selectLine(100,{seek:true});}")
     idle(page)
     page.wait_for_selector('#scriptList .srow[data-line="100"]')
-    ev("async()=>{await MW.setMode('normal');MW.insertLineBefore(1,'[柳在宽]:开头新插的一句','测试插入');MW.selectLine(4,{seek:true});}")
+    ev("async()=>{await MW.setMode('normal');MW.insertLineBefore(1,'[小白]:开头新插的一句','测试插入');MW.selectLine(4,{seek:true});}")
     idle(page)
     assert ev("()=>MW.S.selection.line") == 4
     ev("async()=>{await MW.setMode('pro');}")

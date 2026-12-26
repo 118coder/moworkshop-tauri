@@ -120,27 +120,27 @@ pub fn sample_doc() -> ProjectDoc {
 <BGM>:音乐_雪夜
 <fx:weather.snow>:amount=(0.35,0.35)
 [KP]:雪落在旧宅的屋檐上，像有人在外头轻轻叩门。{音效_门;10}
-[KP]:柳在宽站在街灯下，呼出的白气很快散掉。他没带伞。
-[柳在宽.default]:……门是虚掩的。
-[柳在宽.生气]:崔允，你最好解释一下。书房里为什么会有第二组脚印？
-[崔允.冷淡]:先进去。外面太冷，我不想在雪里跟你吵。
+[KP]:小白站在街灯下，呼出的白气很快散掉。他没带伞。
+[小白.default]:……门是虚掩的。
+[小白.生气]:小黑，你最好解释一下。书房里为什么会有第二组脚印？
+[小黑.冷淡]:先进去。外面太冷，我不想在雪里跟你吵。
 <background><cross=24>:bg_hall
 <fx:prop.show>:name=怀表
-[崔允.思考]:玄关的钟停在十一点四十七分。我上次来，它还走着。
-[柳在宽.default]:钟摆上有血。[b]很新。[/b]
+[小黑.思考]:玄关的钟停在十一点四十七分。我上次来，它还走着。
+[小白.default]:钟摆上有血。[b]很新。[/b]
 <dice>:(侦查,100,45,17)
 [KP]:骰子滚过地板，停在[b][fg:#E8B45A]17[/fg][/b]。成功。你注意到钟摆后面卡着一小片深色布料。
-[崔允.害怕]:那不是我的。
+[小黑.害怕]:那不是我的。
 <fx:prop.clear>:
 <background><black_pass_up_major=28>:bg_study
 <BGM>:音乐_弦乐
 <fx:prop.show>:name=手电筒,pos=(1268,612)
 <fx:fx.vignette>:amount=(0.45,0.45)
 [KP]:书房里没有开灯。只有书桌上一盏绿罩台灯，把两个人的影子拉得很长。
-[柳在宽.default]:<w2w=4>你听见了吗？
+[小白.default]:<w2w=4>你听见了吗？
 <wait>:20
 [KP]:阁楼上传来一声很轻的响动，像有人把箱子合上。
-[崔允.冷淡]:……老管家说他今晚不在城里。
+[小黑.冷淡]:……老管家说他今晚不在城里。
 [老管家]:少爷，门我没有锁。
 <fx:camera.push>:time=(0,45),amount=(1.18,1.18)
 <fx:fx.flash>:time=(0,45),amount=(0.55,0.55)
@@ -149,7 +149,7 @@ pub fn sample_doc() -> ProjectDoc {
 <background><cross=20>:bg_window
 <fx:weather.rain>:amount=(1,1)
 <BGM>:stop
-[柳在宽.生气]:跑。{音效_雷;6}
+[小白.生气]:跑。{音效_雷;6}
 <wait>:30
 #s 第二幕 · 阁楼
 <background><cross=30>:bg_study
@@ -158,13 +158,13 @@ pub fn sample_doc() -> ProjectDoc {
 <fx:fx.vignette>:amount=(0.35,0.35)
 <fx:prop.show>:name=旧照片
 [KP]:照片上是二十年前的旧宅，门口站着四个人。第四个被剪掉了。
-[崔允.思考]:剪口很整齐。不是临时起意。
-[柳在宽.释然]:……我知道是谁了。
+[小黑.思考]:剪口很整齐。不是临时起意。
+[小白.释然]:……我知道是谁了。
 <dice>:(灵感,100,60,52)
 [KP]:灵感成功。你想起老管家那句话里的破绽：他说“门我没有锁”，可他今晚根本不该有钥匙。
 <fx:camera.reset>:time=(0,0)
 <fx:fx.vignette>:amount=(0.6,0.6)
-[柳在宽.default]:<l2l>所以，第三个人一直在这栋房子里。
+[小白.default]:<l2l>所以，第三个人一直在这栋房子里。
 [KP]:[b]第一幕 · 完[/b]
 #e
 "#;
@@ -180,8 +180,8 @@ bg_window = Background(filepath='bg:window',pos=(0,0),label='雨夜窗')
 bg_void = Background(filepath='bg:void',pos=(0,0),label='虚空')
 
 # 立绘
-liu = Animation(filepath='char:liu',pos=(438,1080),height=1010,scale=1.0,anchor='bottom')
-cui = Animation(filepath='char:cui',pos=(1500,1080),height=1010,scale=1.0,anchor='bottom')
+bai = Animation(filepath='char:bai',pos=(438,1080),height=1010,scale=1.0,anchor='bottom')
+hei = Animation(filepath='char:hei',pos=(1500,1080),height=1010,scale=1.0,anchor='bottom')
 
 # 气泡
 bubble_left = Bubble(pos=(96,690),size=(820,318),font_size=34,line_limit=18,shape='round',tail='left',fill='#F6F0E2',text_color='#211D18',name_plate='true')
@@ -203,32 +203,40 @@ bubble_caption = Bubble(pos=(196,132),size=(1528,232),font_size=31,line_limit=36
     let chars =
         "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\tHeader\tHitPoint\n\
 KP\tdefault\tNA\tbubble_caption\tNA\t240\t0\t旁白\tNA\n\
-柳在宽\tdefault\tliu\tbubble_left\tNA\t205\t0\t柳在宽\tNA\n\
-柳在宽\t生气\tliu\tbubble_left\tNA\t195\t0\t柳在宽\tNA\n\
-柳在宽\t释然\tliu\tbubble_left\tNA\t215\t0\t柳在宽\tNA\n\
-崔允\tdefault\tcui\tbubble_right\tNA\t230\t0\t崔允\tNA\n\
-崔允\t冷淡\tcui\tbubble_right\tNA\t225\t0\t崔允\tNA\n\
-崔允\t思考\tcui\tbubble_right\tNA\t210\t0\t崔允\tNA\n\
-崔允\t开心\tcui\tbubble_right\tNA\t240\t0\t崔允\tNA\n\
-崔允\t害怕\tcui\tbubble_right\tNA\t210\t0\t崔允\tNA\n\
+小白\tdefault\tbai\tbubble_left\tNA\t205\t0\t小白\tNA\n\
+小白\t生气\tbai\tbubble_left\tNA\t195\t0\t小白\tNA\n\
+小白\t释然\tbai\tbubble_left\tNA\t215\t0\t小白\tNA\n\
+小白\t思考\tbai\tbubble_left\tNA\t210\t0\t小白\tNA\n\
+小白\t开心\tbai\tbubble_left\tNA\t220\t0\t小白\tNA\n\
+小白\t害怕\tbai\tbubble_left\tNA\t205\t0\t小白\tNA\n\
+小黑\tdefault\thei\tbubble_right\tNA\t230\t0\t小黑\tNA\n\
+小黑\t冷淡\thei\tbubble_right\tNA\t225\t0\t小黑\tNA\n\
+小黑\t思考\thei\tbubble_right\tNA\t210\t0\t小黑\tNA\n\
+小黑\t开心\thei\tbubble_right\tNA\t240\t0\t小黑\tNA\n\
+小黑\t害怕\thei\tbubble_right\tNA\t210\t0\t小黑\tNA\n\
+小黑\t生气\thei\tbubble_right\tNA\t215\t0\t小黑\tNA\n\
 老管家\tdefault\tNA\tbubble_caption\tNA\t190\t0\t老管家\tNA\n";
     let mut portraits = BTreeMap::new();
     portraits.insert(
-        "柳在宽".to_string(),
+        "小白".to_string(),
         BTreeMap::from([
-            ("default".to_string(), "liu-normal".to_string()),
-            ("生气".to_string(), "liu-angry".to_string()),
-            ("释然".to_string(), "liu-relieved".to_string()),
+            ("default".to_string(), "bai-normal".to_string()),
+            ("生气".to_string(), "bai-angry".to_string()),
+            ("释然".to_string(), "bai-relieved".to_string()),
+            ("思考".to_string(), "bai-think".to_string()),
+            ("开心".to_string(), "bai-happy".to_string()),
+            ("害怕".to_string(), "bai-scared".to_string()),
         ]),
     );
     portraits.insert(
-        "崔允".to_string(),
+        "小黑".to_string(),
         BTreeMap::from([
-            ("default".to_string(), "cui-normal".to_string()),
-            ("冷淡".to_string(), "cui-cold".to_string()),
-            ("思考".to_string(), "cui-think".to_string()),
-            ("开心".to_string(), "cui-happy".to_string()),
-            ("害怕".to_string(), "cui-normal".to_string()),
+            ("default".to_string(), "hei-normal".to_string()),
+            ("冷淡".to_string(), "hei-cold".to_string()),
+            ("思考".to_string(), "hei-think".to_string()),
+            ("开心".to_string(), "hei-happy".to_string()),
+            ("害怕".to_string(), "hei-scared".to_string()),
+            ("生气".to_string(), "hei-angry".to_string()),
         ]),
     );
     ProjectDoc {
@@ -256,10 +264,10 @@ pub fn troubleshooting_doc() -> ProjectDoc {
     d.chars = d
         .chars
         .lines()
-        .filter(|s| !s.starts_with("老管家\t") && !s.starts_with("崔允\t害怕\t"))
+        .filter(|s| !s.starts_with("老管家\t") && !s.starts_with("小黑\t害怕\t"))
         .collect::<Vec<_>>()
         .join("\n");
-    if let Some(p) = d.portraits.get_mut("崔允") {
+    if let Some(p) = d.portraits.get_mut("小黑") {
         p.remove("害怕");
     }
     d.rgl = d.rgl.replace("<fx:prop.show>:name=怀表", "<animation>:遗失的怀表");

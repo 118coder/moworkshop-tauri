@@ -12,7 +12,7 @@
   MW.Features.Composer = MW.Features.Composer || {};
 
   const STORE_KEY = 'mw.ae.userPresets.v1';
-  const CLOSED_KEY = 'mw.ae.fxPanelClosed.v1';
+  const OPEN_KEY = 'mw.ae.fxPanelOpen.v1';
 
   function loadJson(key, fallback) {
     try {
@@ -33,11 +33,11 @@
     const getCat = ctx.getCatalog || (() => null);
     const getMotionPresets = ctx.getMotionPresets || (() => []);
     const getInitials = ctx.initials || ((s) => String(s || '').toLowerCase());
-    const closed = new Set(loadJson(CLOSED_KEY, []));
+    const openSet = new Set(loadJson(OPEN_KEY, []));
     let userList = loadJson(STORE_KEY, []);
     if (!Array.isArray(userList)) userList = [];
 
-    function persistClosed() { saveJson(CLOSED_KEY, [...closed]); }
+    function persistOpen() { saveJson(OPEN_KEY, [...openSet]); }
     function persistPresets() { saveJson(STORE_KEY, userList); }
 
     function matchQuery(item, qLow) {
@@ -155,7 +155,7 @@
       if (!secList.length) return '<p class="cm-fxp-empty">没有匹配的效果或预设；试试输入首字母（如 gs 高斯 / sx 色相 / hg 辉光 / zp 震屏）。</p>';
 
       return secList.map((s) => {
-        const isOpen = !!q || !closed.has(s.id);
+        const isOpen = !!q || openSet.has(s.id);
         const body = s.items.length
           ? (s.isCine
             ? `<div class="cm-presets sw-cine cm-fxp-swatches">${s.items.map((it) => `<button type="button" data-cm="${esc(it.cmd)}" data-fxp-kind="${esc(it.kind)}" data-fxp-id="${esc(it.id)}" data-preset-drag="${esc(it.id)}" draggable="true" title="${esc(it.doc)}"><canvas width="256" height="144" data-cine="${esc(it.cineId)}" aria-hidden="true"></canvas><span>${esc(it.name)}</span></button>`).join('')}</div>`
@@ -287,17 +287,17 @@
     }
 
     function setAllOpen(open) {
-      if (open) closed.clear();
-      else {
-        for (const s of sections('')) closed.add(s.id);
+      openSet.clear();
+      if (open) {
+        for (const s of sections('')) openSet.add(s.id);
       }
-      persistClosed();
+      persistOpen();
     }
 
     function toggleSection(id) {
-      if (closed.has(id)) closed.delete(id);
-      else closed.add(id);
-      persistClosed();
+      if (openSet.has(id)) openSet.delete(id);
+      else openSet.add(id);
+      persistOpen();
     }
 
     return {

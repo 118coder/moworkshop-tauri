@@ -933,7 +933,7 @@ mod path_tests {
         let rows = list_videos(&app, 80);
         let paths: Vec<&str> = rows.iter().filter_map(|v| v["path"].as_str()).collect();
         assert!(paths.contains(&"@video/用户导入.mp4"), "{paths:?}");
-        assert!(paths.contains(&"@/用户放入.mp4"), "{paths:?}");
+        assert!(!paths.contains(&"@/用户放入.mp4"), "{paths:?}");
         assert!(!paths.iter().any(|p| p.contains("成片") || p.contains("黑白蒙版")), "{paths:?}");
         assert!(is_exported_video_name("成片-7ac2aef92b78.mp4"));
         assert!(is_exported_video_name("黑白蒙版-7ac2aef92b78.alpha.mp4"));

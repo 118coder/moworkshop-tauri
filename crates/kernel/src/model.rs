@@ -599,7 +599,7 @@ pub struct ProjectDoc {
     pub media: String,
     pub chars: String,
     pub overrides: Overrides,
-    /// 角色 -> 差分 -> 立绘资源键（如 liu-normal）
+    /// 角色 -> 差分 -> 立绘资源键（如 bai-normal）
     pub portraits: BTreeMap<String, BTreeMap<String, String>>,
 }
 

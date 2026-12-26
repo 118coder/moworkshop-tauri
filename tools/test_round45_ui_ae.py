@@ -116,15 +116,14 @@ def test_persistent_effect_insert(page):
 def test_ae_timeline_and_adjustment(page):
     ev = page.evaluate
     ev("async()=>{await MW.setMode('stage');await MW.Composer.enter();}")
-    page.wait_for_function("()=>MW.Composer.active && document.querySelector('#composer [data-cm=rackGo]')", timeout=12000)
+    page.wait_for_function("()=>MW.Composer.active && document.body.dataset.cmPage==='hub'", timeout=12000)
 
-    # 容器界面内置模板填充（第 59 轮起模板只在左侧「系统容器」分类显示）
-    ev("()=>MW.Composer.run('page:rack')")
-    page.locator('#cmRack [data-cm="rackGroup:系统"]').click()
-    page.wait_for_selector('#cmRack .cr-template-card')
-    assert page.locator('#cmRack .cr-template-card').count() >= 8
-    tpl_name = page.locator('#cmRack .cr-template-card').first.locator('b').inner_text()
-    page.locator('#cmRack .cr-template-card').first.click()
+    # 模板总览内置示例填充（第 76 轮起内置示例与系统规则统一迁至「模板总览」画廊）
+    ev("()=>MW.Composer.run('page:templates')")
+    page.wait_for_selector('#cmRack .cm-tpl-card')
+    assert page.locator('#cmRack .cm-tpl-card').count() >= 8
+    tpl_name = page.locator('#cmRack .cm-tpl-card').first.locator('b').inner_text()
+    page.locator('#cmRack .cm-tpl-card').first.click()
     # 第 52 轮起首页打开模板先弹出「模板预览与容器替换」弹窗，点击「打开到演出台」后载入。
     page.wait_for_selector('#cmTemplateModal [data-tp="apply"]', timeout=10000)
     page.locator('#cmTemplateModal [data-tp="apply"]').click()
@@ -182,22 +181,23 @@ def test_ae_timeline_and_adjustment(page):
     frozen = ev(f"()=>{{const l=MW.Composer.doc.layers.find(l=>l.id==={layer_id});return l.keys.map(k=>k.x)}}")
     assert len(set(frozen)) == 1, frozen
 
-    # 调整图层：添加、参数控件、编码往返与统一调色渲染
+    # 调整图层：新创建时为空图层（无内置预设参数），需由用户自行挂载效果；编码往返与旧版非空参数兼容渲染
     ev("()=>MW.Composer.run('adjustLayer')")
     page.wait_for_function("()=>MW.Composer.layer?.fx==='adjust.layer'", timeout=8000)
     adj = ev("""()=>{const l=MW.Composer.layer;return {
-      type:l.type,fx:l.fx,target:l.target,p:l.p,
+      id:l.id,type:l.type,fx:l.fx,target:l.target,p:l.p,
       fields:[...document.querySelectorAll('#cmControls [data-param]')].map(x=>x.dataset.param)
     }}""")
     assert adj['type'] == '效果' and adj['fx'] == 'adjust.layer' and adj['target'] == 0, adj
-    for key in ('hue', 'saturation', 'exposure', 'contrast', 'blur', 'glow'):
-        assert key in adj['fields'], (key, adj)
-    exp = page.locator('#cmControls [data-param=exposure]')
+    assert adj['fields'] == [], adj
+    ev("()=>MW.Composer.run('adjust:color.exposure')")
+    page.wait_for_function("()=>MW.Composer.layer?.fx==='color.exposure'", timeout=8000)
+    exp = page.locator('#cmControls [data-param=value]')
     exp.fill('1')
     exp.press('Enter')
     idle(page, 160)
-    rt2 = ev("""()=>{const line=MW.SceneEngine.encode(MW.Composer.doc);const d=MW.SceneEngine.decode(line);const l=d.layers.find(x=>x.fx==='adjust.layer');return {ok:!!l,target:l?.target,val:l?.p?.exposure}}""")
-    assert rt2['ok'] and rt2['target'] == 0 and rt2['val'] == '1', rt2
+    rt2 = ev(f"""()=>{{const line=MW.SceneEngine.encode(MW.Composer.doc);const d=MW.SceneEngine.decode(line);const l=d.layers.find(x=>x.fx==='adjust.layer');const fx=d.layers.find(x=>x.fx==='color.exposure'&&x.target==={adj['id']});return {{ok:!!l,target:l?.target,fxOk:!!fx,val:fx?.p?.value}}}}""")
+    assert rt2['ok'] and rt2['target'] == 0 and rt2['fxOk'] and rt2['val'] == '1', rt2
     pix = ev("""()=>{
       const line='<compose>:name=adjtest,time=(0,10),data={"版本":2,"schemaVersion":2,"帧率":30,"图层":[{"编号":1,"名称":"bg","类型":"场景","素材":"bg:street","入点":0,"出点":10,"关键帧":[[0,960,540,100,0,100,"平滑"]],"参数":{}}]}';
       const base=MW.SceneEngine.decode(line), adj=structuredClone(base);

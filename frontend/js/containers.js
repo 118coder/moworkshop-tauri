@@ -24,8 +24,24 @@
   }
   function create(args){
     const {root,icon,ico,btn,opts,sources,doc,select,add,change,upload,open,remove,clone,decorate,onPanel,used}=args;
-    const templates=args.templates,useTemplate=args.useTemplate;
+    const templates=args.templates,useTemplate=args.useTemplate,newFromContainer=args.newFromContainer;
     const $=s=>root.querySelector(s),{esc,clamp}=MW,E=MW.SceneEngine;
+    let tplCacheKey='',tplCacheDocs=[];
+    function templateRefCount(l){
+      if(!l||isSys(l))return 0;
+      const list=(typeof templates==='function'?templates():[])||[];
+      const key=list.map(t=>`${t.id||t.name}:${String(t.line||'').length}`).join('|');
+      if(key!==tplCacheKey){
+        tplCacheKey=key;
+        tplCacheDocs=list.map(t=>{try{return E.decode(t.line).layers.filter(x=>x&&!isSys(x));}catch{return [];}});
+      }
+      const nm=String(l.name||'').trim(),sr=String(l.src||'').trim();
+      let n=0;
+      for(const ls of tplCacheDocs){
+        if(ls.some(x=>x.type===l.type&&((sr&&x.src===sr)||(nm&&x.name===nm))))n++;
+      }
+      return n;
+    }
     const Scrub=MW.Features?.Composer?.ScrubNumber, RackHall=MW.Features?.Composer?.RackHall;
     const SP=()=>MW.SystemPanels, UI=()=>MW.UIState;
     const solidColor=l=>l?.type==='场景'&&/^#[0-9a-f]{6}$/i.test(String(l.src||''));
@@ -213,6 +229,8 @@
       const fx=doc().layers.filter(x=>x.type==='效果'&&x.target===l.id&&!x.hidden).length;
       if(fx)chips.push(`<span class="cr-chip">效果 ${fx}</span>`);
       if(l.parent){const p=doc().layers.find(x=>x.id===l.parent);if(p)chips.push(`<span class="cr-chip">组：${esc(p.name)}</span>`);}
+      const tref=templateRefCount(l);
+      if(tref>0)chips.push(`<span class="cr-chip ref" title="被 ${tref} 个模板引用，修改或删除前请留意">被 ${tref} 个模板引用</span>`);
       if(favorites.has(String(l.id)))chips.push('<span class="cr-chip fav">已收藏</span>');
       return chips.join('');
     }
@@ -314,11 +332,11 @@
       const activeRole=activeNode?(activeNode.classList.contains('cr-card-main')?'rackPick':activeNode.dataset?.cm?activeNode.dataset.cm.split(':')[0]:''):'';
       const ids=new Set(list.map(l=>String(l.id)));
       for(const [id,el] of [...cardEls])if(!ids.has(id)){el.remove();cardEls.delete(id);}
-      // 系统内置演出模板 / 系统交互模板只在左侧「系统容器」分类展示；全部容器首页不再混入模板区块。
-      const showTpl=!q.trim()&&group===SYS&&state==='全部'&&extra==='全部';
-      const builtinHTML=showTpl?templatesHTML():'';
-      const hasTemplates=showTpl&&(!!builtinHTML||!!(SP()&&RackHall&&SP().list().length));
-      const forceTemplates=group===SYS&&hasTemplates;
+      // 编辑容器保持纯净，只管理当前项目的容器（系统规则模板与内置示例统一放在「模板总览」）。
+      const showTpl=false;
+      const builtinHTML='';
+      const hasTemplates=false;
+      const forceTemplates=false;
       if(!list.length&&!forceTemplates){
         forgetThumbIo();box.dataset.mode='empty';
         if(!box.querySelector('.ui-empty'))box.innerHTML=emptyBlock();
@@ -428,8 +446,8 @@
         ${['文字','音效'].includes(type)?'':`<p class="cr-refcount" data-cr-ref>${ref?`当前素材还被另外 <b>${ref}</b> 个容器引用；替换时可选择只换当前或全部一起换`:'仅当前容器使用此素材；替换时可选择是否同步其他引用'}</p>`}
         <label class="cr-check"><input type="checkbox" data-use="${l.id}" ${l.off?'':'checked'}>加入演出</label>
         ${quickDetails(l,frame)}
-        <p class="cr-keynote">${l.lock?'容器已锁定，可在时间轴解锁。':`已保留 ${l.keys?.length||0} 个关键帧；取消勾选只候场，不删除动作。`}</p>
-        <div class="cr-detail-actions">${l.off?'':btn('rackEdit','到演出台精调','sliders-horizontal')}</div>`;
+        <p class="cr-keynote">${l.lock?'容器已锁定，可在时间轴解锁。':`已保留 ${l.keys?.length||0} 个关键帧；取消勾选只候场，不删除动作。`}${templateRefCount(l)?` · 被 ${templateRefCount(l)} 个模板引用`:''}</p>
+        <div class="cr-detail-actions">${btn('rackNewFrom:'+l.id,'以此新建演出','plus','primary')}${l.off?'':btn('rackEdit','到演出台精调','sliders-horizontal')}</div>`;
     }
     function previewFrame(l){
       if(!l||isSys(l))return 0;
@@ -725,30 +743,6 @@
       if(dens){dens.setAttribute('aria-pressed',String(density==='compact'));dens.textContent=density==='compact'?'紧凑列表':'大图网格';dens.title=density==='compact'?'切换为大图网格':'切换为紧凑列表';}
       const sideBtn=panel.querySelector('[data-cm="rackSideToggle"]');if(sideBtn)sideBtn.title=sideCollapsed?'展开分类栏':'收起分类栏';
       const footer=panel.querySelector('.cr-footer span');if(footer)footer.innerHTML=`${icon('check')}勾选=加入演出；取消勾选只候场，保留关键帧`;
-    }
-    const TPL_FRIENDLY_DOCS={
-      '角色聚光登场':'左侧角色聚光入场并停驻画面',
-      '切片特写':'斜切画幅特写推镜展示角色',
-      '立绘/CG 滑入':'立绘与 CG 缩放平滑滑入',
-      '角色退场':'角色渐隐平稳退出画面',
-      '角色左右摆头':'角色轻幅左右旋转摆动',
-      '立绘右跌':'角色向右倒下坠落动作',
-      '立绘入场→横移→退场':'右侧入场横移后平滑退场',
-      '立绘受击+惊叹符号':'受击冲击抖动并弹出情绪符号',
-      '背景推进 · 镜头平移':'平滑拉近并缓慢平移镜头',
-      '背景推进·镜头平移':'平滑拉近并缓慢平移镜头',
-      '背景震动（关键帧）':'关键帧驱动的背景短促震动',
-      '三行屏幕文字':'三行标题字幕错落淡入展示',
-    };
-    function cleanTplDoc(t){
-      const name=String(t?.name||'').trim();
-      if(TPL_FRIENDLY_DOCS[name])return TPL_FRIENDLY_DOCS[name];
-      if(name.includes('背景推进'))return '平滑拉近并缓慢平移镜头';
-      let s=String(t?.doc||'').trim();
-      if(!s)return '多层演出容器模板 · 点击预览与替换';
-      s=s.replace(/\s*示例\s*\[.*$/,'').replace(/^[a-z0-9_/]+:\s*/i,'').replace(/\b(offsetx|offsety|pfrom|pto|sfro|fadetime|type|enter)=[^\s,]+/gi,'').replace(/\b\d+ms[≈~]?[^\s,;]*/gi,'').replace(/\{[^}]*\}|\[[^\]]*\]/g,'').replace(/[,:;\/]+\s*$/g,'').replace(/\s+/g,' ').trim();
-      if(!s||/[=+]/.test(s)||s.length<4)return '预设动作与图层编排 · 点击预览与替换';
-      return s.slice(0,32);
     }
     function templatesHTML(){
       const tpls=(typeof templates==='function'?templates():templates)||[];
@@ -1109,6 +1103,7 @@
           MW.toast('已删除容器','ok',2000);countsUI();cards();return;
         }
         case 'rackEdit':if(l&&!isSys(l)){if(l.off){MW.toast('这个容器正在候场，先勾选上场再精调','warn',2200);return;}open('edit',l.id);select(l);}return;
+        case 'rackNewFrom':{const t=doc().layers.find(x=>x.id===+arg)||l;if(t&&!isSys(t)&&typeof newFromContainer==='function')newFromContainer(t);return;}
         case 'rackGo':{const go=active().includes(byId(focus))?byId(focus):(active().find(x=>x.type==='角色')||active().at(-1));open('edit',go?.id);return;}
         case 'rackLocateFrame':{
           if(l&&!isSys(l)){const at=previewFrame(l);if(typeof args?.seek==='function')args.seek(at);MW.toast(`已把播放头移到第 ${at} 帧`,'ok',1400);}
@@ -1456,5 +1451,29 @@
     if(MW.on)MW.on('asset-loaded',()=>{if(document.body.dataset.cmPage==='rack'){schedulePreview();for(const el of root.querySelectorAll('#crGrid .cr-card')){const l=byId(el.dataset.container);if(l&&isMissing(l)&&!missing.has(l.id))syncCard(el,l);}}});
     return {refresh,command,reset,keyAction,navKey,clearFilters,hasFilter:()=>!!(q.trim()||group!=='全部'||state!=='全部'||extra!=='全部'),get selected(){return [...selected];},get focus(){return focus;}};
   }
-  MW.Containers={create,isSlot,isSys,enabled};
+  const TPL_FRIENDLY_DOCS={
+    '角色聚光登场':'左侧角色聚光入场并停驻画面',
+    '切片特写':'斜切画幅特写推镜展示角色',
+    '立绘/CG 滑入':'立绘与 CG 缩放平滑滑入',
+    '角色退场':'角色渐隐平稳退出画面',
+    '角色左右摆头':'角色轻幅左右旋转摆动',
+    '立绘右跌':'角色向右倒下坠落动作',
+    '立绘入场→横移→退场':'右侧入场横移后平滑退场',
+    '立绘受击+惊叹符号':'受击冲击抖动并弹出情绪符号',
+    '背景推进 · 镜头平移':'平滑拉近并缓慢平移镜头',
+    '背景推进·镜头平移':'平滑拉近并缓慢平移镜头',
+    '背景震动（关键帧）':'关键帧驱动的背景短促震动',
+    '三行屏幕文字':'三行标题字幕错落淡入展示',
+  };
+  function cleanTplDoc(t){
+    const name=String(t?.name||'').trim();
+    if(TPL_FRIENDLY_DOCS[name])return TPL_FRIENDLY_DOCS[name];
+    if(name.includes('背景推进'))return '平滑拉近并缓慢平移镜头';
+    let s=String(t?.doc||'').trim();
+    if(!s)return '多层演出容器模板 · 点击预览与替换';
+    s=s.replace(/\s*示例\s*\[.*$/,'').replace(/^[a-z0-9_/]+:\s*/i,'').replace(/^:\s*/,'').replace(/\b(offsetx|offsety|pfrom|pto|sfro|sto|fadetime|type|enter)=[^\s,]+/gi,'').replace(/\b\d+ms[≈~]?[^\s,;]*/gi,'').replace(/\{[^}]*\}|\[[^\]]*\]/g,'').replace(/[,:;\/]+\s*$/g,'').replace(/\s+/g,' ').trim();
+    if(!s||/[=+]/.test(s)||s.length<4)return '预设动作与图层编排 · 点击预览与替换';
+    return s.slice(0,36);
+  }
+  MW.Containers={create,isSlot,isSys,enabled,cleanTplDoc};
 })(window.MW);

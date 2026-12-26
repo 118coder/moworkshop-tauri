@@ -175,6 +175,7 @@ def run(page,url):
    assert exported==coords['playing'],(exported,coords)
    print('PASS 实际出片 PNG 与播放标题边界一致',exported,flush=True)
  page.locator('#modeSwitch [data-mode=stage]').click();page.locator('#cmRack').wait_for()
+ page.evaluate("()=>MW.Composer.run('page:rack')");page.locator('#cmRack .cr-main').wait_for()
  page.locator('#cmRack .cr-main').click(button='right',position={'x':400,'y':180})
  page.screenshot(path=str(TMP/'coordinates-menu.jpg'),quality=85) if os.getenv('MW_SHOTS') else None
  page.locator('#ctxRoot').get_by_text('添加文字容器',exact=True).click()

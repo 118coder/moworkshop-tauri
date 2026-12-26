@@ -98,8 +98,8 @@
       if (!key) return true;
       if (MW.isBuiltinMedia?.(key)) return true;
       if (MW.hasWildcard?.(key)) return false;
-      const resolved = key === 'liu' || key === 'cui' ? key + '-normal' : key;
-      if (/^(?:liu|cui)(?:-[a-z]+)?$/.test(resolved)) return true;
+      const resolved = key === 'bai' || key === 'hei' ? key + '-normal' : key;
+      if (/^(?:bai|hei)(?:-[a-z]+)?$/.test(resolved)) return true;
       const url = MW.assetURL(resolved);
       if (!url) return false;
       if (/\.(?:jpe?g|bmp)$/i.test(resolved)) return true;
@@ -212,7 +212,7 @@
     /* ---------------- 素材加载 ---------------- */
     function getImage(key, warm = false) {
       if (!key || MW.isBuiltinMedia?.(key) || MW.hasWildcard?.(key)) return null;
-      const url = MW.assetURL(key === 'liu' || key === 'cui' ? key + '-normal' : key);
+      const url = MW.assetURL(key === 'bai' || key === 'hei' ? key + '-normal' : key);
       if (!url) return null;
       if (!warm) {
         if (frameDependencies) frameImages.add(url);

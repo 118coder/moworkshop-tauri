@@ -480,7 +480,7 @@ body[data-mode="avg"] #avgBlocks .avg-blk-text .bt-input {
   padding: 0 8px;
 }
 
-body[data-mode="avg"] #avgBlocks .avg-blk-text .blk-progress {
+body[data-mode="avg"] #avgBlocks :is(.avg-blk, .avg-blk-text) .blk-progress {
   position: absolute;
   left: 0;
   right: 0;
@@ -489,8 +489,8 @@ body[data-mode="avg"] #avgBlocks .avg-blk-text .blk-progress {
   overflow: hidden;
   pointer-events: none;
 }
-body[data-mode="avg"] #avgBlocks .avg-blk-text .blk-progress[hidden] { display: none; }
-body[data-mode="avg"] #avgBlocks .avg-blk-text .blk-progress i {
+body[data-mode="avg"] #avgBlocks :is(.avg-blk, .avg-blk-text) .blk-progress[hidden] { display: none; }
+body[data-mode="avg"] #avgBlocks :is(.avg-blk, .avg-blk-text) .blk-progress i {
   display: block;
   height: 100%;
   width: 0;
@@ -580,6 +580,39 @@ body[data-mode="avg"] #avgPreview .avg-prev-canvas {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+body[data-mode="avg"] #avgPreview .avg-prev-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 4px;
+}
+
+body[data-mode="avg"] #avgPreview .avg-prev-play {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+
+body[data-mode="avg"] #avgPreview .avg-prev-play svg {
+  width: 12px;
+  height: 12px;
+}
+
+body[data-mode="avg"] #avgPreview .avg-prev-seek {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 18px;
+  margin: 0;
+}
+
+body[data-mode="avg"] #avgPreview .avg-prev-clock {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 body[data-mode="avg"] #avgPreview .avg-prev-sub {

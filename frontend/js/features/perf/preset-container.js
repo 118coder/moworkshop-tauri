@@ -91,7 +91,7 @@
         uid: `slot-char-${targetId}`,
         name: '角色容器',
         type: '角色',
-        src: charSrc || 'liu-normal',
+        src: charSrc || 'bai-normal',
         slot: 'current_diff',
         a: 0,
         b: total,

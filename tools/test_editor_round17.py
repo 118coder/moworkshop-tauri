@@ -16,7 +16,7 @@ os.environ['TEMP'] = os.environ['TMP'] = str(TMP)
 SERVER = default_server()
 FRONT = default_frontend()
 REPORT = ROOT / 'qa-report'
-CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tNA\tNA\tNA\t0\t0"
+CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tNA\tNA\tNA\t0\t0"
 
 
 def start_server(projects):
@@ -48,8 +48,8 @@ def fresh(page):
       await MW.replaceProject(()=>MW.api.sample());
       const d=MW.S.doc;
       d.meta.name='定时与复制日志测试';
-      d.rgl='[柳在宽]:第一句测试。\\n[柳在宽]:第二句测试。';
-      d.chars=`Name\\tSubtype\\tAnimation\\tBubble\\tVoice\\tSpeechRate\\tPitchRate\\n柳在宽\\tdefault\\tNA\\tNA\\tNA\\t0\\t0`;
+      d.rgl='[小白]:第一句测试。\\n[小白]:第二句测试。';
+      d.chars=`Name\\tSubtype\\tAnimation\\tBubble\\tVoice\\tSpeechRate\\tPitchRate\\n小白\\tdefault\\tNA\\tNA\\tNA\\t0\\t0`;
       d.overrides.lines={};
       await MW.compileNow();
       MW.pause(); MW.seekFrame(0);
@@ -122,7 +122,7 @@ def test_at_duration_tab_and_compile(page):
     # 规范修复语法在真实内核编译中零错误零提醒（含运行日志里那三行旧写法对应的新写法）
     diags = ev("""async()=>{
       const d=MW.S.doc;
-      d.rgl='<fx:fx.flash>:time=(0,24),amount=(0.9,0.9),color=#fff8ea\\n<fx:fx.shake>:time=(0,30),strength=(20,20)\\n<at>:duration=59\\n[柳在宽]:第一句。';
+      d.rgl='<fx:fx.flash>:time=(0,24),amount=(0.9,0.9),color=#fff8ea\\n<fx:fx.shake>:time=(0,30),strength=(20,20)\\n<at>:duration=59\\n[小白]:第一句。';
       await MW.compileNow();
       const g=MW.S.diags||{};
       return {errors:(g.errors||[]).map(e=>e.code+':'+e.message),warnings:(g.warnings||[]).map(e=>e.code+':'+e.message)};
@@ -164,7 +164,7 @@ def test_stage_command_placeholders(page):
     fresh(page)
     ev("""async()=>{
       const d=MW.S.doc;
-      d.rgl='<background>:bg_street\\n[柳在宽]:第一句台词。\\n[柳在宽]:第二句台词。';
+      d.rgl='<background>:bg_street\\n[小白]:第一句台词。\\n[小白]:第二句台词。';
       await MW.compileNow();
       MW.pause(); MW.selectLine(2,{seek:false});
       await MW.setMode('stage');

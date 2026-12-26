@@ -424,7 +424,7 @@
     return `
     <header class="g-head">
       <div class="g-brand">
-        <svg class="g-logo" aria-hidden="true"><use href="#i-logo"/></svg>
+        <img class="g-logo" src="assets/moworkshop-echo-m.png" alt="摸工坊" draggable="false">
         <div class="g-title-wrap">
           <h1 class="g-title">摸工坊 · 活样式指南</h1>
           <span class="g-sub" id="gSub">读取当前皮肤…</span>
@@ -630,7 +630,7 @@
             </div>
             <div class="field" style="margin-top:8px"><label>帧率</label><div class="val mono">30 fps</div></div>
           </div>`)}
-          ${item('.quote-card（--sp 说话人色）', `<div class="quote-card" style="--sp:#a99bd8"><div class="who">崔允 · 冷淡</div>「这门，今晚不会再开了。」</div>`)}
+          ${item('.quote-card（--sp 说话人色）', `<div class="quote-card" style="--sp:#a99bd8"><div class="who">小黑 · 冷淡</div>「这门，今晚不会再开了。」</div>`)}
         </div>
       </section>
 

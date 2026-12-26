@@ -4,7 +4,7 @@
   const D = MW.Dialogs;
   const formats = {auto:'自动识别',dialogue:'姓名：对白',plain:'逐行旁白',qqexport:'QQ 导出',qqcopy:'QQ 复制',qqchannel:'QQ 频道',sealdice:'海豹骰',fvtt:'FVTT 日志',rendered:'尖括号发言',rgloid:'RGL 仅取对白'};
   const options = Object.entries(formats).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
-  const friendly = {liu:'左侧立绘',cui:'右侧立绘',NA:'无立绘',bubble_left:'左气泡',bubble_right:'右气泡',bubble_caption:'字幕'};
+  const friendly = {bai:'左侧立绘',hei:'右侧立绘',NA:'无立绘',bubble_left:'左气泡',bubble_right:'右气泡',bubble_caption:'字幕'};
   D.openSmart = (seed='',format='auto') => {
     if (MW.Atelier?.practicing || MW.S.ui.previewDoc) return MW.toast('请先退出练习或示例预览','warn');
     D.open({title:'从稿件新建工程',size:'xwide smart-dialog',sub:'先看分集和角色分配。生成独立工程后，再选择要打开的那一集。',

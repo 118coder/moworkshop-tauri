@@ -17,7 +17,7 @@ os.environ['TEMP'] = os.environ['TMP'] = str(TMP)
 SERVER = default_server()
 FRONT = default_frontend()
 REPORT = ROOT / 'qa-report'
-CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tNA\tNA\tNA\t0\t0"
+CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tNA\tNA\tNA\t0\t0"
 
 
 def start_server(projects):
@@ -49,8 +49,8 @@ def setup_batch_project(page):
       await MW.replaceProject(()=>MW.api.sample());
       const d=MW.S.doc;
       d.meta.name='批量项目';
-      d.rgl='[柳在宽]:第一集 的内容。';
-      d.chars=`Name\\tSubtype\\tAnimation\\tBubble\\tVoice\\tSpeechRate\\tPitchRate\\n柳在宽\\tdefault\\tNA\\tNA\\tNA\\t0\\t0`;
+      d.rgl='[小白]:第一集 的内容。';
+      d.chars=`Name\\tSubtype\\tAnimation\\tBubble\\tVoice\\tSpeechRate\\tPitchRate\\n小白\\tdefault\\tNA\\tNA\\tNA\\t0\\t0`;
       await MW.compileNow();
       MW.S.episodes=['第一集','第二集','第三集'];
       MW.S.localBundle={name:'批量工程',path:'X:/tmp/批量工程.emprojects',episode:'第一集',episodes:[...MW.S.episodes]};
@@ -60,7 +60,7 @@ def setup_batch_project(page):
       MW.api.load=async(name,ep)=>{
         const copy=JSON.parse(JSON.stringify(window.__baseDoc));
         copy.meta.name='批量项目';
-        copy.rgl='[柳在宽]:'+ep+' 的内容。';
+        copy.rgl='[小白]:'+ep+' 的内容。';
         return {doc:copy,episode:ep,episodes:['第一集','第二集','第三集']};
       };
       MW.api.movieDoc=async(action,doc,opts)=>{

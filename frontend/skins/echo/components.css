@@ -106,10 +106,17 @@ body[data-mode="avg"] #avgStudio .avg-tab.active { background: var(--ec-solid); 
   background: var(--bg-sunken);
   color: var(--fg-3);
 }
-.btn.follow-play[aria-pressed="true"], .btn.follow-play[aria-pressed="true"]:hover {
-  background: var(--ok-soft);
-  border-color: color-mix(in srgb, var(--ok) 58%, transparent);
-  color: var(--ok-ink);
+.btn.follow-play[aria-pressed="true"], .btn.follow-play[aria-pressed="true"]:hover,
+#avgStudio .avg-toolbar .follow-play[aria-pressed="true"], #avgStudio .avg-toolbar .follow-play[aria-pressed="true"]:hover {
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 72%, transparent);
+  color: var(--warn-ink);
+}
+.btn.follow-play[aria-pressed="true"]::after,
+#avgStudio .avg-toolbar .follow-play[aria-pressed="true"]::after {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: var(--ec-n-headbar-fg);
 }
 
 .btn.primary {

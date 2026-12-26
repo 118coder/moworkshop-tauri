@@ -68,25 +68,25 @@ def exercise(p, sample):
         p.select_option('#sp-skin','blue')
         assert p.evaluate(pixel)<before
     p.fill('#sp-name','测试立绘')
-    p.check('#sp-batch');p.click('#sp-list [data-action=LAUGH]');p.select_option('#sp-actor','柳在宽')
+    p.check('#sp-batch');p.click('#sp-list [data-action=LAUGH]');p.select_option('#sp-actor','小白')
     p.select_option('#sp-speed','1.5')
     for w,h in [(1100,720),(690,720),(1440,900)]:
         p.set_viewport_size({'width':w,'height':h})
         assert p.evaluate("()=>{const b=document.querySelector('.sp-window').getBoundingClientRect();return b.left>=-1&&b.right<=innerWidth+1&&b.bottom<=innerHeight+1}")
     p.click('#sp-save');p.wait_for_selector('[data-sp-edit]');base.idle(p)
     p.wait_for_function("document.querySelector('[data-sp-path]')?.height>150")
-    path="MW.S.doc.portraits['柳在宽']['待机']"
+    path="MW.S.doc.portraits['小白']['待机']"
     original=p.evaluate(path)
     assert p.evaluate('MW.S.ui.dirty || MW.S.ui.lastSaved > 0'), '保存后应有未保存改动或已自动保存的记录'
     p.click('[data-sp-edit]');p.click('#sp-list [data-action=HATE]');p.click('#sp-save')
     p.wait_for_function("!document.querySelector('.modal-root.open')");base.idle(p)
     assert p.evaluate(path)!=original
     p.evaluate('MW.undo()');base.idle(p);assert p.evaluate(path)==original
-    p.evaluate(r'''async()=>{const d=MW.S.doc;d.rgl='<background>:white\n[柳在宽.待机]:第一句话\n[柳在宽.待机]:第二句话\n[柳在宽.大笑]:第三句话\n[崔允]:另外一句\n[柳在宽.待机]:第四句话';
+    p.evaluate(r'''async()=>{const d=MW.S.doc;d.rgl='<background>:white\n[小白.待机]:第一句话\n[小白.待机]:第二句话\n[小白.大笑]:第三句话\n[小黑]:另外一句\n[小白.待机]:第四句话';
       await MW.compileNow();await MW.api.save('SpineTest',d);await MW.replaceProject(()=>MW.api.load('SpineTest'));await MW.compileNow();}''')
     base.idle(p)
     print(p.evaluate('''async()=>{
-      const {tl,doc}=MW.S,api=MW.Spine,actor='柳在宽',a=doc.portraits[actor]['待机'],b=doc.portraits[actor]['大笑'];
+      const {tl,doc}=MW.S,api=MW.Spine,actor='小白',a=doc.portraits[actor]['待机'],b=doc.portraits[actor]['大笑'];
       const check=(x,s)=>{if(!x)throw Error(s)};
       const segs=tl.segments.filter(s=>s.scene.sprites.some(sp=>sp.name===actor));
       check(segs.length===4&&segs.every((s,i)=>s.scene.sprites[0].portrait===[a,a,b,a][i]),'compiled portraits');

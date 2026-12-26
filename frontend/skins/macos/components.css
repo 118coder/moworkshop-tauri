@@ -117,9 +117,9 @@ body {
   color: var(--fg-3);
 }
 .btn.follow-play[aria-pressed="true"], .btn.follow-play[aria-pressed="true"]:hover {
-  background: var(--ok-soft);
-  border-color: color-mix(in srgb, var(--ok) 58%, transparent);
-  color: var(--ok-ink);
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 72%, transparent);
+  color: var(--warn-ink);
 }
 .toggle.on {
   background: var(--mac-switch-on);

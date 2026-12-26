@@ -39,7 +39,7 @@ def media_green_box_and_fit(page):
     page.evaluate(r'''async()=>{
       await MW.replaceProject(()=>MW.api.sample());
       const doc=MW.S.doc;
-      doc.media += `\n适配测试 = Animation(filepath='liu-normal',pos=(100,100),scale=0.5)`;
+      doc.media += `\n适配测试 = Animation(filepath='bai-normal',pos=(100,100),scale=0.5)`;
       await MW.compileNow();
       await MW.setMode('normal');
       await MWEcho.reload();
@@ -165,11 +165,11 @@ def many_layers_timeline(page):
       let media='', chars='Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate';
       for(let i=0;i<names.length;i++){
         const n=names[i];
-        media+=`\nA${i+1} = Animation(filepath='liu-normal',pos=(${40+i*60},20))`;
+        media+=`\nA${i+1} = Animation(filepath='bai-normal',pos=(${40+i*60},20))`;
         chars+=`\n${n}\tdefault\tA${i+1}\tNA\tNA\t0\t0`;
       }
       for(let i=1;i<=8;i++){
-        media+=`\nS${i} = Animation(filepath='cui-normal',pos=(${200+i*50},420))`;
+        media+=`\nS${i} = Animation(filepath='hei-normal',pos=(${200+i*50},420))`;
         media+=`\nB${i} = Bubble(filepath='empty',pos=(${100+i*30},100))`;
       }
       doc.media += media;
@@ -215,7 +215,7 @@ def many_layers_timeline(page):
     }''')
     page.evaluate('''async()=>{
       for(let k=0;k<80;k++){
-        const a=MW.Stage.compositeTools.getImage('liu-normal'),b=MW.Stage.compositeTools.getImage('cui-normal');
+        const a=MW.Stage.compositeTools.getImage('bai-normal'),b=MW.Stage.compositeTools.getImage('hei-normal');
         if(a?.ready&&a.img?.naturalWidth&&b?.ready&&b.img?.naturalWidth)return true;
         await new Promise(r=>setTimeout(r,50));
       }
@@ -225,13 +225,13 @@ def many_layers_timeline(page):
       const seg=MW.S.tl.segments.find(s=>s.dialogue&&String(s.dialogue.text||'').includes('十人同屏')&&s.frames>0);
       const dest=document.createElement('canvas');dest.width=480;dest.height=270;
       const proto=CanvasRenderingContext2D.prototype,di=proto.drawImage;
-      const counts={liu:0,cui:0};
+      const counts={bai:0,hei:0};
       try{
         proto.drawImage=function(img,...a){
           const src=String(img&&img.src||'');
           if(this.canvas!==dest&&this.canvas.width===480&&this.canvas.height===270){
-            if(/liu-normal/.test(src))counts.liu++;
-            if(/cui-normal/.test(src))counts.cui++;
+            if(/bai-normal/.test(src))counts.bai++;
+            if(/hei-normal/.test(src))counts.hei++;
           }
           return di.apply(this,[img,...a]);
         };
@@ -240,7 +240,7 @@ def many_layers_timeline(page):
       return counts;
     }''')
     # 动态立绘每槽 1 次 = 10；常驻立绘每槽 1 次 = 8（含重叠/透明都不漏）
-    assert draws['liu'] >= 10 and draws['cui'] >= 8, draws
+    assert draws['bai'] >= 10 and draws['hei'] >= 8, draws
     shot(page, '时间轴-扩展图层轴.png', '#tlScroll')
     # 透明/蒙版导出对话框：出现逐槽位勾选，组关闭时槽位禁用
     page.evaluate("()=>MW.Dialogs.openExport('video')")

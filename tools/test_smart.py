@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory(dir=base,prefix='smart-') as scratch:
     for ep,info in zip(eps['episodes'],p['episodes'],strict=True):
         assert ep==info['name'] and info['start']==len(act)+1
         rows,tl=read(f,ep);act+=rows;assert len(act)==info['end'] and tl['totalFrames']==info['frames']
-        assert {s['portrait'] for seg in tl['segments'] for s in seg['scene']['sprites']}=={'liu-normal','cui-normal'}
+        assert {s['portrait'] for seg in tl['segments'] for s in seg['scene']['sprites']}=={'bai-normal','hei-normal'}
         assert all(seg['scene']['bubbles'] for seg in tl['segments'] if seg.get('dialogue'))
     assert act==['['+s.replace('：',']:') for s in cases],act[:3]
     print('2003 utterances / 11 episodes, compile, cast, bubbles and exact export order: PASS',hashlib.sha256(f.read_bytes()).hexdigest())

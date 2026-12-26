@@ -67,21 +67,21 @@
 }
 .btn.follow-play[aria-pressed="true"],
 .btn.follow-play[aria-pressed="true"]:hover {
-  background: var(--ok-soft);
-  border-color: color-mix(in srgb, var(--ok) 58%, transparent);
-  color: var(--ok-ink);
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 72%, transparent);
+  color: var(--warn-ink);
   font-weight: var(--fw-semibold);
 }
 .btn.follow-play[aria-pressed="true"]::before {
-  background: var(--ok);
-  border-color: var(--ok);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 24%, transparent);
+  background: var(--warn);
+  border-color: var(--warn);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 28%, transparent);
 }
 .btn.follow-play[aria-pressed="true"]::after {
   content: "开";
-  background: var(--ok);
-  border-color: var(--ok);
-  color: var(--bg-surface);
+  background: var(--warn);
+  border-color: var(--warn);
+  color: var(--fg-on-accent);
 }
 
 /* 实心强调：每个区域只给一个主操作 */

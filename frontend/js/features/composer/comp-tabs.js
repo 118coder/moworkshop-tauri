@@ -11,7 +11,7 @@
   MW.Features.Composer = MW.Features.Composer || {};
 
   const HOME = 'home';
-  const HOME_LABEL = '首页：容器与模板';
+  const HOME_LABEL = '演出台首页';
 
   function createCompTabs(ctx = {}) {
     const esc = ctx.esc || ((s) => String(s == null ? '' : s));

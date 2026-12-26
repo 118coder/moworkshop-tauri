@@ -6,7 +6,7 @@
   const media=s=>MW.S.summary?.mediaAssets?.[s]||s;
   const fileName=s=>String(s||'').split(/[\\/]/).pop();
   const safe=s=>typeof s==='string'&&!/^(?:https?:|data:|blob:|\/\/)/i.test(s);
-  const srcURL=s=>safe(media(s))?MW.assetURL(media(s).replace(/^char:/,'').replace(/^(liu|cui)$/,'$1-normal')):'';
+  const srcURL=s=>safe(media(s))?MW.assetURL(media(s).replace(/^char:/,'').replace(/^(bai|hei)$/,'$1-normal')):'';
   const texAccept='image/png,image/jpeg,image/webp',vidAccept='video/mp4,video/webm,.mov,.mkv';
   function choose(multiple,accept,handler,folder=false){
     const el=document.createElement('input');el.type='file';el.accept=accept;el.multiple=multiple;if(folder)el.webkitdirectory=true;

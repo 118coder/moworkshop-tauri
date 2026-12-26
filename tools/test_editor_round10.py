@@ -20,7 +20,7 @@ os.environ['TEMP'] = os.environ['TMP'] = str(TMP)
 SERVER = default_server()
 FRONT = default_frontend()
 REPORT = ROOT / 'qa-report'
-CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tNA\tNA\tNA\t0\t0"
+CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tNA\tNA\tNA\t0\t0"
 
 
 def start_server(projects):
@@ -86,7 +86,7 @@ def upload(page, name, data, route='/api/media/upload'):
 def test_middle_button(page):
     """中键：窗口层拦下默认行为（不触发自动滚动 / 整页下拉）；时间轴中键按住拖动可平移，页面滚动位置不变。"""
     ev = page.evaluate
-    fresh(page, rgl='\n'.join(f'[柳在宽]:第 {i} 句中键测试' for i in range(1, 40)), chars=CHARS)
+    fresh(page, rgl='\n'.join(f'[小白]:第 {i} 句中键测试' for i in range(1, 40)), chars=CHARS)
     ev("async()=>{await MW.setMode('pro');}")
     full_tracks(page)
     res = ev("""()=>{
@@ -117,7 +117,7 @@ def test_middle_button(page):
 def test_blink_soft(page):
     """眨眼回神：柔边眼睑用贝塞尔曲线 + blur 过渡；幕布 cue 带上 soft 参数，舞台绘制不报错。"""
     ev = page.evaluate
-    fresh(page, rgl='<fx:curtain.blink>:time=(0,8),soft=30\n[柳在宽]:眨眼测试', chars=CHARS)
+    fresh(page, rgl='<fx:curtain.blink>:time=(0,8),soft=30\n[小白]:眨眼测试', chars=CHARS)
     data = ev("""async()=>{
       await MW.compileNow();
       const tl=MW.S.tl, c=tl.cues.find(c=>c.kind==='curtain');
@@ -184,7 +184,7 @@ def test_text_mixed_options(page):
 def test_custom_tracks(page):
     """自定义轨道：添加 / 改层级 / 拖动排序 / 删除；层级写进 config.zorder；图片/音频 cue 编译进内核并参与绘制。"""
     ev = page.evaluate
-    fresh(page, rgl='[柳在宽]:自定义轨道测试第一句。\n[柳在宽]:自定义轨道测试第二句。', chars=CHARS)
+    fresh(page, rgl='[小白]:自定义轨道测试第一句。\n[小白]:自定义轨道测试第二句。', chars=CHARS)
     ev("async()=>{await MW.setMode('pro');}")
     full_tracks(page)
     img = upload(page, '图层测试.png', __import__('base64').b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PzWvWQAAAABJRU5ErkJggg=='))
@@ -199,7 +199,7 @@ def test_custom_tracks(page):
       const rgl=MW.getLine(1);
       doc.rgl=[mark,'<at>:time=(0,24),track='+n,'<fx:layer.image>:time=(0,24),src="'+img+'",x=960,y=540,scale=1,alpha=100',
         '<at>:time=(8,20),track='+n,'<fx:layer.audio>:time=(8,20),src="'+wav+'",volume=80,loop=0',
-        '[柳在宽]:自定义轨道测试第一句。','[柳在宽]:自定义轨道测试第二句。'].join(String.fromCharCode(10));
+        '[小白]:自定义轨道测试第一句。','[小白]:自定义轨道测试第二句。'].join(String.fromCharCode(10));
       await MW.compileNow();
       const tl=MW.S.tl;
       const ct=(tl.customTracks||[]).find(t=>t.track===n);
@@ -231,7 +231,7 @@ def test_custom_tracks(page):
     # 自定义轨道上的图像能真实画出来（画布有非透明像素）
     painted = ev("""async()=>{
       const n=MW.TrackState.customTracks()[0].n;
-      const rgl='<at>:time=(0,24),track='+n+'\\n<fx:layer.image>:time=(0,24),src="@builtin/impact.webm",x=960,y=540,scale=1,alpha=100\\n[柳在宽]:画图';
+      const rgl='<at>:time=(0,24),track='+n+'\\n<fx:layer.image>:time=(0,24),src="@builtin/impact.webm",x=960,y=540,scale=1,alpha=100\\n[小白]:画图';
       const any=[...document.querySelectorAll('#tlLanes .tl-lane')].length;
       return {any,cues:(MW.S.tl.cues||[]).filter(c=>c.kind==='image'||c.kind==='audio').length};
     }""")
@@ -284,7 +284,7 @@ def test_video_mute_loop(page):
     assert mathres['offs'] == [0, 1, 2, 3, 4, 3, 2], mathres
     # 片段参数里有 mute/loop；拖动片段右边界可无限拉长（超过素材时长的限制不存在）且保持循环
     ev("async()=>{await MW.setMode('pro');}")
-    ev("(p)=>{const d=MW.S.doc;d.rgl='<fx:video.bg>:time=(0,30),src='+p+',loop=2,volume=0,mute=1'+String.fromCharCode(10)+'[柳在宽]:视频测试';}", vpath)
+    ev("(p)=>{const d=MW.S.doc;d.rgl='<fx:video.bg>:time=(0,30),src='+p+',loop=2,volume=0,mute=1'+String.fromCharCode(10)+'[小白]:视频测试';}", vpath)
     ev("async()=>{await MW.compileNow();}")
     idle(page)
     full_tracks(page)

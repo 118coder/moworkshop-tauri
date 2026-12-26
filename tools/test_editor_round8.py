@@ -81,7 +81,7 @@ def test_theme_auto(browser, url):
 def test_cards_locate_avg(page):
     fresh(page, rgl='\n'.join([
         '[旁白,山崎]:多角色测试台词',
-        '[柳在宽]:普通测试台词',
+        '[小白]:普通测试台词',
         '[xxx,xxx]:方括号原文',
     ]))
     page.evaluate("async()=>{await MW.setMode('avg');MW.AVG.enter();}")
@@ -154,12 +154,12 @@ def test_cards_locate_avg(page):
 def test_timeline_hierarchy_and_order(page):
     rgl = '\n'.join([
         '<background>:bg_street',
-        '<animation>:liu',
-        '<animation>:cui',
+        '<animation>:bai',
+        '<animation>:hei',
         '<bubble>:bubble_left("","")',
         '<BGM>:音乐_雪夜',
-        '[柳在宽.default]:第一句{音效_门}',
-        '[柳在宽.default]:第二句',
+        '[小白.default]:第一句{音效_门}',
+        '[小白.default]:第二句',
     ])
     fresh(page, rgl=rgl)
     page.evaluate("async()=>{await MW.setMode('pro');await MW.compileNow();}")
@@ -221,7 +221,7 @@ def test_timeline_hierarchy_and_order(page):
 
 
 def test_timeline_sync_trim_delete(page):
-    rgl = '\n'.join(['[柳在宽.default]:第一句用来测试时间轴裁剪同步', '[柳在宽.default]:第二句测试', '[柳在宽.default]:第三句测试'])
+    rgl = '\n'.join(['[小白.default]:第一句用来测试时间轴裁剪同步', '[小白.default]:第二句测试', '[小白.default]:第三句测试'])
     fresh(page, rgl=rgl)
     page.evaluate("async()=>{await MW.setMode('pro');MW.Timeline.setZoom(100);await MW.compileNow();}")
     idle(page)
@@ -262,7 +262,7 @@ def test_timeline_sync_trim_delete(page):
 
 
 def test_library_drop_and_edge_trim(page):
-    rgl = chr(10).join(['<background>:bg_street', '[柳在宽.default]:拖入测试台词'])
+    rgl = chr(10).join(['<background>:bg_street', '[小白.default]:拖入测试台词'])
     fresh(page, rgl=rgl)
     page.evaluate("async()=>{await MW.setMode('pro');MW.S.ui.libTab='scene';MW.Panels.renderLibrary();}")
     idle(page)
@@ -355,7 +355,7 @@ def test_library_drop_and_edge_trim(page):
 def test_library_drop_uses_line_position(page):
     """拖入背景/立绘/音效必须落在拖拽提示线对应的帧：0 帧不推进主线，句中音效写相对延迟。"""
     long_text = '很长' * 18
-    rgl = '\n'.join(['<background>:bg_street', f'[柳在宽.default]:第一句{long_text}', f'[柳在宽.default]:第二句{long_text}', f'[柳在宽.default]:第三句{long_text}'])
+    rgl = '\n'.join(['<background>:bg_street', f'[小白.default]:第一句{long_text}', f'[小白.default]:第二句{long_text}', f'[小白.default]:第三句{long_text}'])
 
     def prepare():
         fresh(page, rgl=rgl)
@@ -418,7 +418,7 @@ def test_library_drop_uses_line_position(page):
 
 def test_pro_library_collapse_and_grid(page):
     """专业素材库：分组可折叠（记忆状态）+ 场景/角色/声音使用双列网格。"""
-    fresh(page, rgl='<background>:bg_street\n[柳在宽.default]:素材库折叠与网格测试台词。\n')
+    fresh(page, rgl='<background>:bg_street\n[小白.default]:素材库折叠与网格测试台词。\n')
     page.evaluate("async()=>{await MW.setMode('pro');localStorage.removeItem('mw.libCollapsed');MW.S.ui.libTab='scene';MW.Panels.renderLibrary();}")
     idle(page)
     page.wait_for_selector('#libBody [data-lib-sec="scene-bg"] .asset-card[data-act="bg"]')

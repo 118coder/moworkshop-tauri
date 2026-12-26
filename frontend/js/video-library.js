@@ -8,11 +8,24 @@
     <p role="status"></p><div class="video-files"></div></section>`;
   const ASSET_DRAG_MIME='application/x-mw-asset';
   let files=null, loading=null;
+  // 只保留用户主动导入的视频（@video/）或当前剧本/媒体库已明确引用的视频，避免把工程目录里的成片/零散视频全扫进来挤爆列表。
+  function filterUserVideos(list){
+    const arr=Array.isArray(list)?list:[];
+    const doc=MW.S&&MW.S.doc;
+    const refs=((doc&&doc.rgl)||'')+'\n'+((doc&&doc.media)||'');
+    const refsLow=refs.toLowerCase();
+    return arr.filter(v=>{
+      const p=String(v&&v.path||'').trim();
+      if(!p)return false;
+      if(p.startsWith('@video/'))return true;
+      return refsLow.includes(p.toLowerCase())||refsLow.includes(p.replace(/\\/g,'/').toLowerCase());
+    });
+  }
   // 普通模式视频页与专业素材箱共用；缓存只存本机列表，不写工程。
   async function load(force=false){
     if(!force&&files)return files;
     if(loading&&!force)return loading;
-    loading=(async()=>{try{const {videos=[]}=await MW.api.perfVideos();files=videos;return files;}finally{loading=null;}})();
+    loading=(async()=>{try{const {videos=[]}=await MW.api.perfVideos();files=filterUserVideos(videos);return files;}finally{loading=null;}})();
     return loading;
   }
   const videos=()=>files||[];
@@ -46,11 +59,12 @@
     async function refresh(){
       const id=++request;
       try{
-        const {videos=[]}=await MW.api.perfVideos();
+        const {videos:rawVideos=[]}=await MW.api.perfVideos();
+        const videos=filterUserVideos(rawVideos);
         if(id!==request || !root.isConnected)return;
         const pick=MW.libPick&&MW.libPick();
         const picked=path=>pick&&pick.kind==='video'&&(pick.path===path||pick.name===videos.find(v=>v.path===path)?.name);
-        status.textContent=videos.length?`${videos.length} 个视频 · 点选后可在时间轴片段右键「从素材箱中替换」，点「插入」添加新片段`:'还没有视频，导入后可重复使用。';
+        status.textContent=videos.length?`${videos.length} 个视频 · 点选后可在时间轴片段右键「从素材箱中替换」，点「插入」添加新片段`:'还没有主动导入的视频；点「导入视频」添加素材（不会自动扫入工程目录下的其他视频）。';
         const loopOf=v=>['loop','pingpong'].includes(v.loop)?v.loop:(v.superkey&&v.superkey.loop)||'none';
         list.innerHTML=videos.map(v=>`<div class="video-file-row${picked(v.path)?' selected':''}" data-video-row="${MW.esc(v.path)}">
           <button draggable="true" class="video-file-main${picked(v.path)?' selected':''}" title="${MW.esc(v.path)}"><span>${MW.esc(v.name)}</span><b>插入</b></button>

@@ -111,7 +111,7 @@
 
     #[test]
     fn echo_export_round_trips_losslessly() {
-        let src = "#s 第一章\n[KP]:第一句\n<fx:camera.push>:time=(0,30),amount=(1.2,1.2)\n<at>:time=(10,10)\n<fx:fx.shockwave>:time=(0,12)\n<fx:particle.sakura>:time=(0,0)\n<fx:curtain.closeopen>:time=(0,24),mode=eye\n<fx:trans.iris>:time=(0,30)\n<fx:video.bg>:time=(0,0),src=@/video/op.mp4\n<perf>:start,name=雨夜\n[柳在宽]:一起走\n<perf>:end\n[KP]:第二句\n";
+        let src = "#s 第一章\n[KP]:第一句\n<fx:camera.push>:time=(0,30),amount=(1.2,1.2)\n<at>:time=(10,10)\n<fx:fx.shockwave>:time=(0,12)\n<fx:particle.sakura>:time=(0,0)\n<fx:curtain.closeopen>:time=(0,24),mode=eye\n<fx:trans.iris>:time=(0,30)\n<fx:video.bg>:time=(0,0),src=@/video/op.mp4\n<perf>:start,name=雨夜\n[小白]:一起走\n<perf>:end\n[KP]:第二句\n";
         let p = project_of(src);
         let (back, n) = restore_rgl(&export_echo_safe_rgl(&p));
         assert_eq!(n, 9);

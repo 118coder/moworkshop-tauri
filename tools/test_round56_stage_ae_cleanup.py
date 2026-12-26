@@ -99,9 +99,11 @@ def nonempty_canvas(page, selector, step=400, threshold=40):
 def test_system_template_studio(page):
     fresh(page)
     open_rack(page)
-    page.locator('#cmRack [data-cm="rackGroup:系统"]').click()
+    page.locator('#cmHead [data-cm="page:templates"]').click()
+    page.wait_for_function("()=>document.body.dataset.cmPage==='templates'")
+    page.locator('#cmRack [data-cm="tplTab:sys"]').click()
     page.wait_for_timeout(180)
-    tpl = page.locator('#cmRack .cr-sec-tpl .cr-sys-template')
+    tpl = page.locator('#cmRack .cr-sys-template')
     assert tpl.count() >= 8, tpl.count()
 
     # 1) 互动模板 → 独立编辑台 + 实时座位预览
@@ -117,10 +119,18 @@ def test_system_template_studio(page):
     page.locator('#cmSysStudio [data-ss="back"]').fill('60')
     page.locator('#cmSysStudio [data-ss="back"]').press('Enter')
     page.wait_for_function("()=>document.querySelector('#cmSysStudio [data-ss-line]').textContent.includes('后退距离=60')")
-    # 关闭后参数仍保留在系统容器上
+    # 关闭后切回「编辑容器」校验参数仍保留在系统容器上，再回「模板总览 → 系统规则」测下一张
     page.locator('#cmSysStudio [data-ss-act="close"]').last.click()
     page.wait_for_function("()=>!document.querySelector('#cmSysStudio')")
+    page.locator('#cmHead [data-cm="page:rack"]').click()
+    page.wait_for_function("()=>document.body.dataset.cmPage==='rack'")
+    page.locator('#cmRack .cr-card').filter(has_text='三人交替设置与预览').first.click()
     assert page.input_value('#crDetails [data-sys="back"]') == '60'
+    page.locator('#cmHead [data-cm="page:templates"]').click()
+    page.wait_for_function("()=>document.body.dataset.cmPage==='templates'")
+    page.locator('#cmRack [data-cm="tplTab:sys"]').click()
+    page.wait_for_timeout(180)
+    tpl = page.locator('#cmRack .cr-sys-template')
 
     # 2) 声音模板 → 参数驱动波形示意
     tpl.filter(has_text='全局变声').first.click()
@@ -227,11 +237,13 @@ def test_flip_presets(page):
     page.wait_for_function("()=>document.body.dataset.cmPage==='edit'")
     page.evaluate("(id)=>MW.Composer.run('select:'+id)", role_id)
 
-    # 效果预设里的变换预设（旧零散翻转按钮已移除）
+    # 效果预设里的变换预设（默认全部折叠，先展开「常用与变换预设」或按关键词检索）
     page.locator('#cmLibrary [data-cm="libTab:效果预设"]').click()
+    page.locator('#cmSearch').fill('水平翻转')
     page.wait_for_selector('#cmEffects [data-cm="fx:transform.flipX"]')
     assert page.locator('#cmControls [data-cm=flip]').count() == 0 and page.locator('#cmControls [data-cm=flipY]').count() == 0
     page.locator('#cmEffects [data-cm="fx:transform.flipX"]').click()
+    page.locator('#cmLibrary [data-fxp-clear]').click()
     page.wait_for_function("()=>MW.Composer.layer?.fx==='transform.flipX'")
     info = page.evaluate("""()=>{const l=MW.Composer.layer;return {id:l.id,type:l.type,target:l.target,a:l.a,b:l.b,n:MW.Composer.doc.n,name:l.name};}""")
     assert info['type'] == '效果' and info['target'] == 0 and info['a'] == 0 and info['b'] == info['n'] and info['name'] == '水平翻转', info
@@ -316,7 +328,8 @@ def test_timeline_context_menu_new_layers(page):
     page.locator('#ctxRoot').get_by_text('新建图层 ▸').first.click()
     page.locator('#ctxRoot').get_by_text('调整图层（Adjustment Layer）').click()
     page.wait_for_function("()=>MW.Composer.layer?.fx==='adjust.layer'")
-    assert page.locator('#cmControls [data-param="exposure"]').count() == 1
+    # 第 80 轮起新调整图层默认为空（不自带 6 条内置滑块）
+    assert page.locator('#cmControls [data-param="exposure"]').count() == 0
 
     # 3) 新建 ▸ 空对象（Null Object），可被其它图层设为父级联动
     open_empty_menu()

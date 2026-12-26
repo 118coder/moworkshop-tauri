@@ -6,7 +6,7 @@
   const W = 1920, H = 1080, MID = 960;
   const CN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
   // 工程里一个角色都没有时的示例立绘（程序内置的四张）。
-  const SAMPLES = ['liu-normal', 'cui-normal', 'liu-angry', 'cui-cold'];
+  const SAMPLES = ['bai-normal', 'hei-normal', 'bai-angry', 'hei-cold'];
   const PERIOD = 84; // 每隔多少帧换一个人说话，约 2.8 秒
   const images = new Map();
 

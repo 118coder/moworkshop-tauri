@@ -85,7 +85,7 @@ def add_dialog(page, frame, mode='video.play', sec=60, source='@builtin/impact.w
 def test_video_same_source_twice(page):
     """同一视频可以重复插入：整屏视频按播放头 0:30 和 25:00 各落一段，不再甩到时间轴末尾。"""
     ev = page.evaluate
-    rgl = "<background>:white\n[柳在宽]:开头一句。\n<wait>:46800\n[柳在宽]:结尾一句。"
+    rgl = "<background>:white\n[小白]:开头一句。\n<wait>:46800\n[小白]:结尾一句。"
     fresh(page, rgl=rgl)
     ev("async()=>{await MW.setMode('pro');await MW.compileNow();}")
     idle(page)
@@ -127,7 +127,7 @@ def test_video_same_source_twice(page):
 def test_pr_add_edit_shortcuts(page):
     """PR 式添加编辑点：Ctrl+K 在无选中时切播放头下片段；点击片段不移动播放头；Ctrl+Shift+K 多轨全切。"""
     ev = page.evaluate
-    rgl = '<background>:white\n<fx:video.bg>:time=(0,90),volume=(0,0),src=@builtin/impact.webm,loop=1\n[柳在宽]:这是一个用来测试多轨裁切的台词内容。'
+    rgl = '<background>:white\n<fx:video.bg>:time=(0,90),volume=(0,0),src=@builtin/impact.webm,loop=1\n[小白]:这是一个用来测试多轨裁切的台词内容。'
     fresh(page, rgl=rgl)
     ev("async()=>{await MW.setMode('pro');await MW.compileNow();MW.Timeline.setZoom(100);MW.seekFrame(20,{select:false});MW.Timeline.render();}")
     idle(page)
@@ -138,11 +138,11 @@ def test_pr_add_edit_shortcuts(page):
     data = ev("()=>({lines:MW.lines(),vids:(MW.S.tl.cues||[]).filter(c=>c.kind==='video').map(c=>({line:c.line,start:c.start,frames:c.frames})),cmdk:!!document.querySelector('#cmdkRoot #gsInput'),stmts:(MW.S.tl.stmts||[]).filter(s=>s.frames>0&&s.track===0).map(s=>({line:s.line,start:s.start,frames:s.frames}))})")
     assert not data['cmdk'], '专业模式 Ctrl+K 不应再被全局搜索/命令面板抢走'
     assert len(data['vids']) == 2 and sorted(v['start'] for v in data['vids']) == [0, 20], data
-    assert sum(1 for l in data['lines'] if l.startswith('[柳在宽]:')) == 2, data['lines']
-    assert any('这是' == l.split(':', 1)[1] for l in data['lines'] if l.startswith('[柳在宽]:')), data['lines']
+    assert sum(1 for l in data['lines'] if l.startswith('[小白]:')) == 2, data['lines']
+    assert any('这是' == l.split(':', 1)[1] for l in data['lines'] if l.startswith('[小白]:')), data['lines']
 
     # 选中片段后：点击片段不移动播放头，Ctrl+K 只切选中片段
-    fresh(page, rgl='<background>:white\n[柳在宽]:第一句需要裁切的测试台词内容。\n[柳在宽]:第二句。')
+    fresh(page, rgl='<background>:white\n[小白]:第一句需要裁切的测试台词内容。\n[小白]:第二句。')
     ev("async()=>{await MW.setMode('pro');await MW.compileNow();MW.Timeline.setZoom(100);MW.seekFrame(12,{select:false});}")
     idle(page)
     clip = page.locator('#tlLanes .tl-lane[data-lane="main"] .clip[data-line="2"]').first
@@ -155,13 +155,13 @@ def test_pr_add_edit_shortcuts(page):
     body1 = data2['lines'][1].split(':', 1)[1]; body2 = data2['lines'][2].split(':', 1)[1]
     assert body1 and body2 and body1 + body2 == '第一句需要裁切的测试台词内容。', data2['lines']
     # Ctrl+Shift+K：即使有选中片段也强制切播放头下所有轨
-    fresh(page, rgl='<background>:white\n<fx:video.bg>:time=(0,90),volume=(0,0),src=@builtin/impact.webm,loop=1\n[柳在宽]:多轨全切测试台词内容。')
+    fresh(page, rgl='<background>:white\n<fx:video.bg>:time=(0,90),volume=(0,0),src=@builtin/impact.webm,loop=1\n[小白]:多轨全切测试台词内容。')
     ev("async()=>{await MW.setMode('pro');await MW.compileNow();MW.Timeline.setZoom(100);MW.seekFrame(20,{select:false});MW.Timeline.render();}")
     idle(page)
     page.locator('#tlLanes .tl-lane[data-lane="video"] .clip').first.click()
     page.keyboard.press('Control+Shift+K'); page.wait_for_timeout(1000)
     idle(page)
-    data3 = ev("()=>({vids:(MW.S.tl.cues||[]).filter(c=>c.kind==='video').map(c=>({start:c.start,frames:c.frames})),dialog:MW.lines().filter(l=>l.startsWith('[柳在宽]:')).length})")
+    data3 = ev("()=>({vids:(MW.S.tl.cues||[]).filter(c=>c.kind==='video').map(c=>({start:c.start,frames:c.frames})),dialog:MW.lines().filter(l=>l.startsWith('[小白]:')).length})")
     assert sorted(v['start'] for v in data3['vids']) == [0, 20] and data3['dialog'] == 2, data3
     print('PASS PR 添加编辑点：Ctrl+K 按播放头裁切（无选中也可用）、点击片段不跳播放头、Ctrl+Shift+K 多轨全切', flush=True)
 
@@ -169,7 +169,7 @@ def test_pr_add_edit_shortcuts(page):
 def test_alt_drag_copy_and_clipboard(page):
     """Alt 拖拽复制片段并移动（原片段保留）；Ctrl+C / Ctrl+V 粘贴到播放头；S / 缩放快捷键。"""
     ev = page.evaluate
-    fresh(page, rgl='<background>:white\n<fx:video.bg>:time=(0,90),volume=(0,0),src=@builtin/impact.webm,loop=1\n[柳在宽]:视频拖拽复制测试台词。')
+    fresh(page, rgl='<background>:white\n<fx:video.bg>:time=(0,90),volume=(0,0),src=@builtin/impact.webm,loop=1\n[小白]:视频拖拽复制测试台词。')
     full_tracks(page)
     ev("async()=>{await MW.setMode('pro');await MW.compileNow();MW.Timeline.setZoom(100);MW.S.ui.snap=false;}")
     idle(page)
@@ -214,7 +214,7 @@ def test_alt_drag_copy_and_clipboard(page):
 def test_global_search_shortcut_moved(page):
     """专业模式 Ctrl+K 归时间轴；Ctrl+Shift+P 打开全局搜索/命令面板。"""
     ev = page.evaluate
-    fresh(page, rgl='<background>:white\n[柳在宽]:快捷键迁移测试台词。')
+    fresh(page, rgl='<background>:white\n[小白]:快捷键迁移测试台词。')
     ev("async()=>{await MW.setMode('pro');await MW.compileNow();MW.Timeline.setZoom(100);MW.seekFrame(10,{select:false});}")
     idle(page)
     ev("()=>{if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();}")

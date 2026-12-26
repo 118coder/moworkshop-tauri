@@ -68,8 +68,12 @@
           return el && el.parentElement ? { el, parent: el.parentElement, nextSibling: el.nextSibling } : null;
         }).filter(Boolean);
       }
+      const head = $('.dock-head');
       const tools = $('.dock-head .dock-tools');
-      if (tools) dockToolsSnapshot.forEach(({ el }) => { if (el.parentElement !== tools) tools.appendChild(el); });
+      dockToolsSnapshot.forEach(({ el }) => {
+        const dest = el.id === 'scriptSearchWrap' ? head : tools;
+        if (dest && el.parentElement !== dest) dest.appendChild(el);
+      });
     } else if (dockToolsSnapshot) {
       // 逆序插回，两个节点原本同父时相对顺序才不会颠倒
       dockToolsSnapshot.slice().reverse().forEach(({ el, parent, nextSibling }) => {

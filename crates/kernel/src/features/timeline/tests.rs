@@ -14,7 +14,7 @@
             portraits: BTreeMap::new(),
         };
         p.characters.rows.push(CharRow {
-            name: "柳在宽".into(),
+            name: "小白".into(),
             subtype: "默认".into(),
             fields: [
                 ("Animation".to_string(), "NA".to_string()),
@@ -36,7 +36,7 @@
     #[test]
     fn voice_end_follows_recording_length() {
         for seconds in [1, 3] {
-            let mut p = project_of(&format!("[柳在宽]:测试{{'@/voice.wav';*{seconds}}}"));
+            let mut p = project_of(&format!("[小白]:测试{{'@/voice.wav';*{seconds}}}"));
             p.config.frame_rate = 30;
             p.overrides.lines.entry("1".into()).or_default().fade = Some(LineFadeSpec {
                 frames: 9,
@@ -52,7 +52,7 @@
 
     #[test]
     fn line_fade_compiles_to_speaker_scoped_timeline_cue() {
-        let mut p = project_of("[柳在宽]:你好。\n[柳在宽]:下一句。");
+        let mut p = project_of("[小白]:你好。\n[小白]:下一句。");
         let line = p.overrides.lines.entry("1".into()).or_default();
         line.id = Some("line-stable-1".into());
         line.fade = Some(LineFadeSpec {
@@ -76,7 +76,7 @@
                 cue.kind.as_str(),
                 cue.target.as_str()
             ),
-            (1, 0, 9, "alpha", "柳在宽")
+            (1, 0, 9, "alpha", "小白")
         );
         assert_eq!(
             cue.params.get("lineId").map(String::as_str),
@@ -202,7 +202,7 @@
 
     #[test]
     fn dialog_appends_to_chat_window_with_header_target() {
-        let mut p = chat_project("[柳在宽]:对白进入聊天窗");
+        let mut p = chat_project("[小白]:对白进入聊天窗");
         let row = &mut p.characters.rows[0];
         row.fields.insert("Bubble".into(), "左窗:乙".into());
         row.fields.insert("显示名".into(), "柳老板".into());
@@ -218,7 +218,7 @@
 
     #[test]
     fn invalid_chat_subkey_is_reported_without_creating_a_window() {
-        let mut p = chat_project("[柳在宽]:不应误加");
+        let mut p = chat_project("[小白]:不应误加");
         p.characters.rows[0]
             .fields
             .insert("Bubble".into(), "左窗:不存在".into());
@@ -289,7 +289,7 @@
 
     #[test]
     fn echo_rate_is_not_characters_per_minute() {
-        let mut p = project_of("[柳在宽]:还有几分钟？\n[柳在宽]:快。{NA;*3}");
+        let mut p = project_of("[小白]:还有几分钟？\n[小白]:快。{NA;*3}");
         p.characters.rows[0].subtype = "default".into();
         p.characters.rows[0]
             .fields
@@ -348,7 +348,7 @@
 
     #[test]
     fn offscreen_role_is_not_a_missing_binding() {
-        let mut p = project_of("[柳在宽]:门外有人。");
+        let mut p = project_of("[小白]:门外有人。");
         for missing in [false, true] {
             if missing {
                 p.characters.rows[0].fields.remove("Animation");
@@ -454,7 +454,7 @@
 
     #[test]
     fn short_interruption_returns_to_original_dialog() {
-        let mut p = project_of("<bubble>:地点(\"\",\"夜\")\n[柳在宽]:长句\n<at>:time=(5,5)\n[柳在宽]:插话");
+        let mut p = project_of("<bubble>:地点(\"\",\"夜\")\n[小白]:长句\n<at>:time=(5,5)\n[小白]:插话");
         p.characters.rows[0]
             .fields
             .insert("Bubble".into(), "对白".into());
@@ -482,11 +482,11 @@
             r#"<bubble>:地点气泡("","下午-后山")
 <animation>:常驻
 <background>:外景
-[柳在宽,乙]:合影
+[小白,乙]:合影
 [乙]:换人
 <bubble>:牌("","夜")
 <animation>:另一位
-[柳在宽]:继续
+[小白]:继续
 <bubble>:NA
 <animation>:NA
 [乙]:收尾"#,
@@ -503,10 +503,10 @@
         assert_eq!(at(4).sprites.len(), 3);
         assert_eq!(
             at(4).sprites.iter().find(|s| s.primary).unwrap().name,
-            "柳在宽"
+            "小白"
         );
         assert_eq!(at(4).bubbles.len(), 2);
-        assert_eq!(at(4).bubbles[1].header, "柳在宽");
+        assert_eq!(at(4).bubbles[1].header, "小白");
         assert_eq!(at(5).sprites.len(), 2);
         assert_eq!(at(5).sprites[0].alpha, 100.);
         assert_eq!(at(5).bubbles[0].text, "下午-后山");
@@ -535,16 +535,16 @@
 
     #[test]
     fn stage_position_moves_sprite() {
-        let mut p = project_of("[柳在宽]:近·中右站这里\n# mw-pos:1 dist=near pos=cright");
+        let mut p = project_of("[小白]:近·中右站这里\n# mw-pos:1 dist=near pos=cright");
         // 给角色绑定立绘媒体（媒体库配置坐标/高度/缩放作为站位基准）
         p.characters.rows[0]
             .fields
-            .insert("Animation".into(), "liu".into());
+            .insert("Animation".into(), "bai".into());
         p.media.push(crate::model::MediaObject {
-            name: "liu".into(),
+            name: "bai".into(),
             media_type: "Animation".into(),
             args: [
-                ("filepath".to_string(), serde_json::json!("char:liu")),
+                ("filepath".to_string(), serde_json::json!("char:bai")),
                 ("pos".to_string(), serde_json::json!([438, 1080])),
                 ("height".to_string(), serde_json::json!(1010)),
                 ("scale".to_string(), serde_json::json!(1.0)),
@@ -560,7 +560,7 @@
             .scene
             .sprites
             .iter()
-            .find(|s| s.name == "柳在宽")
+            .find(|s| s.name == "小白")
             .unwrap();
         assert!(
             (sp.x - 534.0).abs() < 1.0,
@@ -569,23 +569,23 @@
         );
         assert_eq!(sp.fit, "height");
         assert!(sp.y - sp.scale * 1000.0 >= 23.9, "放大的立绘不能裁掉脸");
-        assert_eq!(sp.portrait, "liu");
+        assert_eq!(sp.portrait, "bai");
         assert!((sp.scale - 1.01 * 1.18).abs() < 0.001, "近景按媒体缩放 ×1.18，实际 {}", sp.scale);
     }
 
     #[test]
     fn stage_mark_is_relative_to_media_and_supports_explicit_tuning() {
         let mut p = project_of(
-            "[柳在宽]:基准\n# mw-pos:1 dist=mid pos=center\n[柳在宽]:远左\n# mw-pos:3 dist=far pos=left\n[柳在宽]:微调\n# mw-pos:5 dist=mid pos=center dx=40 dy=-20 scale=0.9",
+            "[小白]:基准\n# mw-pos:1 dist=mid pos=center\n[小白]:远左\n# mw-pos:3 dist=far pos=left\n[小白]:微调\n# mw-pos:5 dist=mid pos=center dx=40 dy=-20 scale=0.9",
         );
         p.characters.rows[0]
             .fields
-            .insert("Animation".into(), "liu".into());
+            .insert("Animation".into(), "bai".into());
         p.media.push(crate::model::MediaObject {
-            name: "liu".into(),
+            name: "bai".into(),
             media_type: "Animation".into(),
             args: [
-                ("filepath".to_string(), serde_json::json!("char:liu")),
+                ("filepath".to_string(), serde_json::json!("char:bai")),
                 ("pos".to_string(), serde_json::json!([438, 1080])),
                 ("height".to_string(), serde_json::json!(1010)),
                 ("scale".to_string(), serde_json::json!(1.0)),
@@ -618,12 +618,12 @@
 
     #[test]
     fn explicit_height_preserves_scale_and_headroom_only_at_marked_line() {
-        let mut p = project_of("[柳在宽]:普通\n[柳在宽]:近景\n# mw-pos:2 dist=near pos=center");
+        let mut p = project_of("[小白]:普通\n[小白]:近景\n# mw-pos:2 dist=near pos=center");
         p.characters.rows[0]
             .fields
-            .insert("Animation".into(), "liu".into());
+            .insert("Animation".into(), "bai".into());
         p.media.push(crate::model::MediaObject {
-            name: "liu".into(),
+            name: "bai".into(),
             media_type: "Animation".into(),
             args: [
                 ("filepath".to_string(), serde_json::json!("portrait.png")),
@@ -650,15 +650,15 @@
     #[test]
     fn stage_mark_keeps_echo_natural_media_baseline() {
         // 回声 .rgpj 常见 Animation：没有 height，pos 是左上角、scale 0.75（natural 模式）。
-        let mut p = project_of("[柳在宽]:原图模式\n# mw-pos:1 dist=near pos=cright");
+        let mut p = project_of("[小白]:原图模式\n# mw-pos:1 dist=near pos=cright");
         p.characters.rows[0]
             .fields
-            .insert("Animation".into(), "liu".into());
+            .insert("Animation".into(), "bai".into());
         p.media.push(crate::model::MediaObject {
-            name: "liu".into(),
+            name: "bai".into(),
             media_type: "Animation".into(),
             args: [
-                ("filepath".to_string(), serde_json::json!("char:liu")),
+                ("filepath".to_string(), serde_json::json!("char:bai")),
                 ("pos".to_string(), serde_json::json!([502, 187])),
                 ("scale".to_string(), serde_json::json!(0.75)),
             ]
@@ -675,9 +675,9 @@
 
     #[test]
     fn compile_minimal() {
-        let mut p = project_of("#s 第一幕\n[KP]:你好\n<wait>:10\n[柳在宽.默认]:再见");
+        let mut p = project_of("#s 第一幕\n[KP]:你好\n<wait>:10\n[小白.默认]:再见");
         p.characters.rows.push(CharRow {
-            name: "柳在宽".into(),
+            name: "小白".into(),
             subtype: "默认".into(),
             fields: [
                 ("Animation".to_string(), "NA".to_string()),
@@ -722,7 +722,7 @@
     fn overlay_effects_do_not_delay_the_story() {
         // 粒子、立绘小动作叠在后面的台词上，不占时间
         let (tl, _) =
-            build("[KP]:第一句\n<fx:particle.sakura>:time=(0,0)\n<fx:act.jump>:time=(0,24),target=柳在宽\n[KP]:第二句");
+            build("[KP]:第一句\n<fx:particle.sakura>:time=(0,0)\n<fx:act.jump>:time=(0,24),target=小白\n[KP]:第二句");
         let a = stmt(&tl, 1).end;
         let b = stmt(&tl, 4);
         assert_eq!(b.start, a, "第二句应该紧跟着第一句");
@@ -732,7 +732,7 @@
         assert_eq!(tl.cues.len(), 2);
         assert_eq!(tl.cues[0].kind, "particle");
         assert_eq!(tl.cues[0].id, "particle.sakura");
-        assert_eq!(tl.cues[1].target, "柳在宽");
+        assert_eq!(tl.cues[1].target, "小白");
         // 粒子从写下它的那一刻开始：第一句还没有，第二句全程都有
         let real: Vec<&Segment> = tl.segments.iter().filter(|s| s.frames > 0).collect();
         assert!(!real[0].cues.contains(&0));
@@ -2212,7 +2212,7 @@
         let mut p = project_of(
             "<background>:神宫
              <bubble>:地点(\"\",\"上午·北海庭院\")
-             [柳在宽]:在将要出庭院的门下……",
+             [小白]:在将要出庭院的门下……",
         );
         p.media = crate::media::parse_media_def(
             "神宫 = Background(filepath='@/bg.png',pos=(0,0))
@@ -2266,7 +2266,7 @@
         // 被后续台词接住的放置行 0 帧；末尾没有后续画面的放置行保留 1 帧预览锚点。
         let mut p = project_of(
             "<bubble>:地点(\"\",\"夜\")
-             [柳在宽]:第一句
+             [小白]:第一句
              <bubble>:NA",
         );
         p.media = crate::media::parse_media_def(
@@ -2519,7 +2519,7 @@
             "<background>:bg_demo",
             "<at>:duration=90",
             "<BGM>:bgm_demo",
-            "[柳在宽]:测试",
+            "[小白]:测试",
         ].join("\n");
         let (tl, _) = build(&src);
         let bg = tl.segments.iter().find(|s| s.line == 2).unwrap();
@@ -2533,7 +2533,7 @@
     fn bgm_fade_effect_compiles_to_timed_audio_cue() {
         let (tl, warnings) = build("<BGM>:A
 <fx:fx.bgm.fade>:time=(0,30),mode=in
-[柳在宽]:你好。");
+[小白]:你好。");
         assert!(warnings.is_empty(), "warnings: {warnings:?}");
         let cue = tl
             .cues
@@ -2568,11 +2568,11 @@
         let (tl, _) = build(concat!(
             "<fx:camera.push>:time=(0,10),amount=(1.1,1.1)\n",
             "<fx:camera.pan>:time=(0,0),x=(40,40),y=(0,0)\n",
-            "[柳在宽]:第一句\n",
+            "[小白]:第一句\n",
             "<fx:camera.push>:time=(0,20),amount=(1.3,1.3)\n",
             "<fx:camera.push>:time=(20,21),amount=(1.1,1.1)\n",
             "<fx:camera.pan>:time=(20,21),x=(40,40),y=(0,0)\n",
-            "[柳在宽]:第二句\n"
+            "[小白]:第二句\n"
         ));
         let seg = tl.segment_at(stmt(&tl, 7).start).unwrap();
         assert!((seg.scene.camera.push - 1.1).abs() < 1e-9, "推近应写回 1.1：{}", seg.scene.camera.push);
@@ -2585,13 +2585,13 @@
             "<fx:fx.bars>:size=(120,120)\n",
             "<fx:fx.mask>:radius=(420,420)\n",
             "<fx:fx.grade>:grade=cold\n",
-            "[柳在宽]:第零句\n",
+            "[小白]:第零句\n",
             "<fx:fx.blur>:amount=(0.6,0.6)\n",
             "<fx:fx.mask>:radius=(300,300)\n",
-            "[柳在宽]:第一句\n",
+            "[小白]:第一句\n",
             "<fx:fx.blur>:amount=(0.2,0.2)\n",
             "<fx:fx.mask>:radius=(420,420)\n",
-            "[柳在宽]:第二句\n"
+            "[小白]:第二句\n"
         ));
         let mid = tl.segment_at(stmt(&tl, 8).start).unwrap();
         assert!((mid.scene.lens.blur - 0.6).abs() < 1e-9, "演出期间滤镜 0.6：{}", mid.scene.lens.blur);
@@ -2610,16 +2610,16 @@
             "<fx:fx.vignette>:amount=(0.3,0.3)\n",
             "<fx:fx.dim>:amount=(0.5,0.5)\n",
             "<fx:fx.grade>:grade=cold\n",
-            "[柳在宽]:第零句\n",
+            "[小白]:第零句\n",
             "<fx:fx.memory>:amount=(1,1)\n",
-            "[柳在宽]:第一句\n",
+            "[小白]:第一句\n",
             "<fx:fx.memory>:amount=(0,0)\n",
             "<fx:fx.blur>:amount=(0.2,0.2)\n",
             "<fx:fx.bars>:size=(120,120)\n",
             "<fx:fx.vignette>:amount=(0.3,0.3)\n",
             "<fx:fx.dim>:amount=(0.5,0.5)\n",
             "<fx:fx.grade>:grade=cold\n",
-            "[柳在宽]:第二句\n"
+            "[小白]:第二句\n"
         ));
         let before = tl.segment_at(stmt(&tl, 6).start).unwrap();
         let mid = tl.segment_at(stmt(&tl, 8).start).unwrap();
@@ -2635,12 +2635,12 @@
         assert_eq!(end.scene.grade, "cold", "氛围顺手定色调，还原时写回之前的色调");
 
         // 半径写到 0 = 关掉聚光蒙层（蒙层没有 amount 参数）
-        let (tl, _) = build("<fx:fx.mask>:radius=(420,420)\n[柳在宽]:第一句\n<fx:fx.mask>:radius=(0,0)\n[柳在宽]:第二句");
+        let (tl, _) = build("<fx:fx.mask>:radius=(420,420)\n[小白]:第一句\n<fx:fx.mask>:radius=(0,0)\n[小白]:第二句");
         let seg = tl.segment_at(stmt(&tl, 4).start).unwrap();
         assert!(seg.scene.lens.mask.abs() < 1e-9, "radius=0 应关掉蒙层：{}", seg.scene.lens.mask);
 
         // 手持晃动、粒子：这一句结束时停掉
-        let (tl, _) = build("<fx:camera.handheld>:strength=(4,4)\n<fx:particle.sakura>:time=(0,0)\n[柳在宽]:第一句\n<fx:camera.handheld>:strength=(0,0)\n<fx:particle.stop>:\n[柳在宽]:第二句");
+        let (tl, _) = build("<fx:camera.handheld>:strength=(4,4)\n<fx:particle.sakura>:time=(0,0)\n[小白]:第一句\n<fx:camera.handheld>:strength=(0,0)\n<fx:particle.stop>:\n[小白]:第二句");
         let seg = tl.segment_at(stmt(&tl, 6).start).unwrap();
         assert!(seg.scene.camera.handheld.abs() < 1e-9);
         let stop_at = stmt(&tl, 5).start;
@@ -2648,7 +2648,7 @@
         assert!(tl.cues.iter().filter(|c| c.id == "particle.sakura").all(|c| c.start + c.frames == stop_at));
 
         // 幕布：合上之后接着打开，两句台词之间不被幕布挡住
-        let (tl, _) = build("[柳在宽]:第一句\n<fx:curtain.close>:time=(0,10)\n<fx:curtain.open>:time=(0,12)\n[柳在宽]:第二句");
+        let (tl, _) = build("[小白]:第一句\n<fx:curtain.close>:time=(0,10)\n<fx:curtain.open>:time=(0,12)\n[小白]:第二句");
         assert_eq!(stmt(&tl, 4).start, stmt(&tl, 3).end);
     }
 
@@ -2657,12 +2657,12 @@
         // 0 帧注释 / set / BGM 紧邻 <background> 之前时，prev_real 仍须指向前一段真实画面，避免闪帧或丢失出发画面。
         let (tl, _) = build(
             "<background>:white\n\
-             [柳在宽]:第一句\n\
+             [小白]:第一句\n\
              # 一条 0 帧注释\n\
              <set:secondary_alpha>:70\n\
              <fx:trans.fadeblack>:time=(0,20)\n\
              <background>:black\n\
-             [柳在宽]:第二句\n",
+             [小白]:第二句\n",
         );
         let first_real = tl.segments.iter().find(|s| s.line == 2 && s.frames > 0).unwrap();
         let bg_seg = tl.segments.iter().find(|s| s.line == 6 && s.frames > 0).unwrap();

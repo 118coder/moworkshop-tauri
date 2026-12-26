@@ -72,8 +72,8 @@ SETUP_JS = r'''async (LONG) => {
   const d = MW.S.doc;
   d.meta.name = LONG;
   d.meta.describe = (LONG + '，').repeat(2);
-  const charMap = [['KP', L(0)], ['老管家', L(1)], ['柳在宽', L(2)], ['崔允', L(3)]];
-  const diffMap = { '柳在宽': [['生气', L(4)], ['释然', L(5)]], '崔允': [['冷淡', L(6)], ['思考', L(7)], ['开心', L(8)], ['害怕', L(9)]] };
+  const charMap = [['KP', L(0)], ['老管家', L(1)], ['小白', L(2)], ['小黑', L(3)]];
+  const diffMap = { '小白': [['生气', L(4)], ['释然', L(5)]], '小黑': [['冷淡', L(6)], ['思考', L(7)], ['开心', L(8)], ['害怕', L(9)]] };
   const cmap = new Map(charMap), dmap = new Map();
   for (const [name, arr] of Object.entries(diffMap)) for (const [a, b] of arr) dmap.set(name + '\u0001' + a, b);
   // 角色表 TSV：Name / Subtype 两列改长文本
@@ -97,13 +97,13 @@ SETUP_JS = r'''async (LONG) => {
   d.rgl = rgl;
   // 各类型 30 字媒体名 + 一个 30 字缺失长文件名素材（验证长路径展示与加载失败不破布局）
   d.media = String(d.media || '') + '\n' + [
-    `${L(21)} = Animation(filepath='assets/portraits/liu-normal.png',pos=(438,1080),height=1010,scale=1.0,anchor='bottom')`,
+    `${L(21)} = Animation(filepath='assets/portraits/bai-normal.png',pos=(438,1080),height=1010,scale=1.0,anchor='bottom')`,
     `${L(22)} = Background(filepath='bg:street',pos=(0,0),label='${LONG}')`,
     `${L(23)} = Text(fontsize=32,line_limit=20,color=(20,20,20,255))`,
     `${L(24)} = Audio(filepath='sfx:door')`,
     `${L(25)} = BGM(filepath='bgm:snow',volume=0.5)`,
     `${L(26)} = Bubble(pos=(96,690),size=(820,318),font_size=34,line_limit=18,shape='round',tail='left',fill='#F6F0E2',text_color='#211D18',name_plate='true')`,
-    `${L(27)} = Animation(filepath='assets/portraits/cui-normal.png',pos=(1500,1080),height=1010,scale=1.0,anchor='bottom')`,
+    `${L(27)} = Animation(filepath='assets/portraits/hei-normal.png',pos=(1500,1080),height=1010,scale=1.0,anchor='bottom')`,
     `${L(29)} = Animation(filepath='assets/portraits/${LONG}.png',pos=(500,200),scale=1)`,
   ].join('\n');
   // 立绘映射 / 覆盖键同步改长文本

@@ -337,6 +337,42 @@
   font-size: var(--fs-1);
   color: var(--fg-3);
 }
+#scriptSearchWrap {
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-2);
+  background: var(--bg-surface);
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+#scriptSearchWrap:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+#scriptSearchWrap .search-ico {
+  color: var(--fg-3);
+}
+#scriptSearchWrap .input {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--fs-1);
+  color: var(--fg-1);
+}
+#scriptSearchWrap .input:focus {
+  outline: none;
+  border: 0;
+  box-shadow: none;
+}
+#scriptSearchWrap .search-clr {
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--fg-3);
+  cursor: pointer;
+}
+#scriptSearchWrap .search-clr:hover {
+  background: var(--hover);
+  color: var(--fg-1);
+}
 .script-list {
   background: var(--bg-surface);
 }

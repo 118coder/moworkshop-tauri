@@ -70,7 +70,7 @@ def station_values(page):
       const sec=document.querySelector('#avgInspector .pos-sec')||document.querySelector('.pos-sec'); if(!sec)return null;
       const val=k=>{const el=sec.querySelector(`[data-pos-tune="${k}"]`);return el?el.value:null;};
       const num=k=>Number(val(k));
-      const sp=MW.S.tl.segments.find(s=>s.line===8)?.scene?.sprites?.find(x=>x.name==='柳在宽');
+      const sp=MW.S.tl.segments.find(s=>s.line===8)?.scene?.sprites?.find(x=>x.name==='小白');
       return {
         base: sec.querySelector('.pos-base')?.innerText.replace(/\\s+/g,' ').trim(),
         summary: sec.querySelector('.pos-summary')?.textContent,
@@ -87,7 +87,7 @@ def test_avg_station_media_baseline(page):
     page.evaluate("async()=>{await MW.setMode('avg');}")
     page.wait_for_function("()=>MW.S.mode==='avg' && !!document.querySelector('#avgBlocks [data-blk]') && MW.S.ready")
     page.evaluate("async()=>{await MW.selectLine(8);}")
-    page.wait_for_function("()=>document.querySelector('#avgInspector .pos-sec .pos-base')?.innerText.includes('柳在宽')", timeout=8000)
+    page.wait_for_function("()=>document.querySelector('#avgInspector .pos-sec .pos-base')?.innerText.includes('小白')", timeout=8000)
     page.wait_for_selector('#avgInspector .pos-sec [data-pos-tune="dist"]')
     v = station_values(page)
     assert v and '438' in v['base'] and '1080' in v['base'] and '100%' in v['base'], v
@@ -281,7 +281,7 @@ def test_default_home_and_rightclick_stage_edit(page):
     page.wait_for_function("()=>MW.Composer.active && !!document.querySelector('#cmRack')", timeout=12000)
     page.wait_for_timeout(300)
     home = page.evaluate("()=>({page:document.body.dataset.cmPage,rack:!!document.querySelector('#cmRack')?.getClientRects().length,tracks:!!document.querySelector('#cmTracks')?.getClientRects().length,homeTab:document.querySelector('#cmTabsBar .cm-comp-tab.active')?.textContent})")
-    assert home['page'] == 'rack' and home['rack'] and not home['tracks'], home
+    assert home['page'] == 'hub' and home['rack'] and not home['tracks'], home
     assert '首页' in (home['homeTab'] or ''), home
 
     # 3) 专业模式右键「进入演出台编辑」：同样直接进时间轴并关联该行
@@ -300,7 +300,7 @@ def test_default_home_and_rightclick_stage_edit(page):
     page.locator('#modeSwitch button[data-mode="pro"]').click()
     page.wait_for_function("()=>!MW.Composer.active && MW.S.mode==='pro'")
     page.locator('#modeSwitch button[data-mode="stage"]').click()
-    page.wait_for_function("()=>MW.Composer.active && document.body.dataset.cmPage==='rack' && !!document.querySelector('#cmRack')", timeout=12000)
+    page.wait_for_function("()=>MW.Composer.active && document.body.dataset.cmPage==='hub' && !!document.querySelector('#cmRack')", timeout=12000)
     assert page.evaluate("()=>!document.querySelector('#cmTracks')?.getClientRects().length")
     print('PASS 演出台普通打开=首页；专业/AVG 右键「进入演出台编辑」才直达时间轴并关联 <compose> 行', flush=True)
 

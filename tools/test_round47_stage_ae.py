@@ -89,22 +89,22 @@ def test_rack_hall(page):
     open_rack(page)
     role_id = ensure_role(page)
     page.wait_for_function("()=>!!document.querySelector('#cmRack .cr-status.on')")
-    # 分区：全部首页只显示容器卡片；系统模板仅在「系统容器」分类显示
+    # 分区：第 76 轮起「编辑容器」为纯容器编辑器，内置/系统规则模板统一在「模板总览」展示
     assert page.locator('#cmRack .cr-sec-entity').is_visible()
     assert page.locator('#cmRack .cr-card[data-kind="角色"] .cr-status.on').count() >= 1
     assert page.locator('#cmRack .cr-sec-tpl .cr-sys-template').count() == 0
-    page.locator('#cmRack [data-cm="rackGroup:系统"]').click()
+    page.locator('#cmHead [data-cm="page:templates"]').click()
+    page.wait_for_function("()=>document.body.dataset.cmPage==='templates'")
+    page.locator('#cmRack [data-cm="tplTab:sys"]').click()
     page.wait_for_timeout(180)
-    assert page.locator('#cmRack .cr-sec-tpl').is_visible()
-    tpl = page.locator('#cmRack .cr-sec-tpl .cr-sys-template')
+    tpl = page.locator('#cmRack .cr-sys-template')
     assert tpl.count() >= 8, tpl.count()
-    seat_tpl = page.locator('#cmRack .cr-sec-tpl .cr-sys-template').filter(has=page.locator('.cr-wire-seat')).first
+    seat_tpl = page.locator('#cmRack .cr-sys-template').filter(has=page.locator('.cr-wire-seat')).first
     assert seat_tpl.count() == 1
     seat_tpl.hover()
     page.wait_for_timeout(80)
     anim = page.evaluate("""()=>{
-      const t=document.querySelector('#cmRack .cr-sec-tpl .cr-sys-template');
-      const cards=[...document.querySelectorAll('#cmRack .cr-sec-tpl .cr-sys-template')];
+      const cards=[...document.querySelectorAll('#cmRack .cr-sys-template')];
       const hit=cards.find(c=>c.querySelector('.cr-wire-seat'));
       if(!hit)return null;
       const seat=hit.querySelector('.cr-wire-seat');
@@ -114,12 +114,10 @@ def test_rack_hall(page):
     assert anim and anim['name'] != 'none' and '0.4s' in anim['delay'], anim
 
     # 点击系统模板 → 生成/定位系统容器并打开独立编辑台（带实时预览，不再挤在主面板里）
-    page.locator('#cmRack .cr-sec-tpl .cr-sys-template').filter(has_text='三人交替设置与预览').first.click()
+    page.locator('#cmRack .cr-sys-template').filter(has_text='三人交替设置与预览').first.click()
     page.wait_for_selector('#cmSysStudio')
     assert page.evaluate("()=>document.querySelector('#cmSysStudio').parentElement===document.body"), '独立界面应挂在 body 而不是主面板内'
     assert page.locator('#cmSysStudio [data-ss-kind]').text_content() == '互动座位'
-    page.wait_for_function("()=>[...document.querySelectorAll('#cmRack .cr-card')].some(c=>c.textContent.includes('三人交替设置与预览')&&c.textContent.includes('已启用'))")
-    assert page.locator('#cmRack .cr-sec-sys').is_visible()
     page.wait_for_function("""()=>{const c=document.querySelector('#cmSysStudio [data-ss-canvas]');if(!c)return false;const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=400)if(d[i]+d[i+1]+d[i+2]>30)n++;return n>40;}""")
     back = page.locator('#cmSysStudio [data-ss="back"]')
     assert back.evaluate("e=>e.type") == 'text' and back.evaluate("e=>e.hasAttribute('data-scrub')")
@@ -140,11 +138,15 @@ def test_rack_hall(page):
     page.mouse.up()
     page.wait_for_function("()=>document.querySelector('#cmSysStudio [data-ss-line]').textContent.includes('后退距离=75')")
     assert back.input_value() == '75'
-    assert page.evaluate("()=>MW.Composer.active && document.body.dataset.cmPage==='rack'")
 
-    # 关闭独立编辑台后参数保留，并可从详情栏重新打开
+    # 关闭独立编辑台 → 切回「编辑容器」可见已生成的系统容器且参数保留，并可重新打开编辑台
     page.locator('#cmSysStudio [data-ss-act="close"]').last.click()
     page.wait_for_function("()=>!document.querySelector('#cmSysStudio')")
+    page.locator('#cmHead [data-cm="page:rack"]').click()
+    page.wait_for_function("()=>document.body.dataset.cmPage==='rack'")
+    page.wait_for_function("()=>[...document.querySelectorAll('#cmRack .cr-card')].some(c=>c.textContent.includes('三人交替设置与预览')&&c.textContent.includes('已启用'))")
+    assert page.locator('#cmRack .cr-sec-sys').is_visible()
+    page.locator('#cmRack .cr-card').filter(has_text='三人交替设置与预览').first.click()
     assert page.input_value('#crDetails [data-sys="back"]') == '75'
     page.locator('#crDetails [data-cm^="sysStudio:"]').click()
     page.wait_for_selector('#cmSysStudio')
@@ -164,18 +166,18 @@ def test_comp_tabs_timeline_and_fx(page):
     page.wait_for_function("()=>document.body.dataset.cmPage==='edit'")
     page.wait_for_selector(f'#cmTabsBar [data-cm="tabComp:layer:{role_id}"]')
     labels = page.evaluate("()=>[...document.querySelectorAll('#cmTabsBar .cm-comp-tab')].map(b=>b.textContent.trim())")
-    assert labels[0] == '首页：容器与模板', labels
+    assert labels[0] == '演出台首页', labels
     assert any(layer_name in t for t in labels[1:]), labels
     assert page.locator(f'#cmTabsBar .cm-comp-tab.active').text_content().strip().find(layer_name) >= 0
 
     # 切换首页与图层标签、关闭标签
     page.locator('#cmTabsBar [data-cm="tabComp:home"]').click()
-    page.wait_for_function("()=>document.body.dataset.cmPage==='rack'")
+    page.wait_for_function("()=>document.body.dataset.cmPage==='hub'")
     page.locator(f'#cmTabsBar [data-cm="tabComp:layer:{role_id}"]').click()
     page.wait_for_function("()=>document.body.dataset.cmPage==='edit'")
     page.locator(f'#cmTabsBar [data-cm="closeComp:layer:{role_id}"]').click()
     page.wait_for_function("()=>document.querySelectorAll('#cmTabsBar .cm-comp-tab').length===1")
-    assert page.evaluate("()=>document.body.dataset.cmPage==='rack'")
+    assert page.evaluate("()=>document.body.dataset.cmPage==='hub'")
     page.evaluate("(id)=>MW.Composer.run('openComp:'+id)", role_id)
     page.wait_for_function("()=>document.body.dataset.cmPage==='edit'")
 
@@ -366,7 +368,7 @@ def test_compat_and_components(page):
     fresh(page)
     info = page.evaluate("""()=>{
       const C=MW.Features.Composer;
-      const old='<compose>:name=old,time=(0,10),data={"版本":2,"schemaVersion":2,"帧率":30,"图层":[{"编号":1,"名称":"bg","类型":"场景","素材":"bg:street","入点":0,"出点":10,"关键帧":[[0,960,540,100,0,100,"平滑"]],"参数":{}},{"编号":2,"名称":"人","类型":"角色","素材":"liu-normal","入点":0,"出点":10,"关键帧":[[0,500,580,100,0,100,"平滑"],[5,600,580,100,0,100,"平滑"]],"参数":{}}]}';
+      const old='<compose>:name=old,time=(0,10),data={"版本":2,"schemaVersion":2,"帧率":30,"图层":[{"编号":1,"名称":"bg","类型":"场景","素材":"bg:street","入点":0,"出点":10,"关键帧":[[0,960,540,100,0,100,"平滑"]],"参数":{}},{"编号":2,"名称":"人","类型":"角色","素材":"bai-normal","入点":0,"出点":10,"关键帧":[[0,500,580,100,0,100,"平滑"],[5,600,580,100,0,100,"平滑"]],"参数":{}}]}';
       const d=MW.SceneEngine.decode(old);
       const pose=MW.SceneEngine.pose(d.layers[1],2).x;
       const plan=MW.SceneEngine.framePlan(d,2);
@@ -390,7 +392,7 @@ def test_compat_and_components(page):
     assert info['presets'] >= 4 and info['keys'] >= 2 and info['curves'] >= 4, info
     # 逐属性轨道（第45轮）在旧数据之外仍可独立使用且不破坏默认 pose
     info2 = page.evaluate("""()=>{
-      const E=MW.SceneEngine,d=E.decode('<compose>:name=t,time=(0,10),data={"版本":2,"schemaVersion":2,"帧率":30,"图层":[{"编号":1,"名称":"人","类型":"角色","素材":"liu-normal","入点":0,"出点":10,"关键帧":[[0,500,580,100,0,100,"平滑"],[9,600,580,100,0,100,"平滑"]],"参数":{},"animTracks":{"y":{"keys":[{"t":0,"v":300,"e":"平滑","kid":"a"},{"t":9,"v":300,"e":"平滑","kid":"b"}]}}}]}');
+      const E=MW.SceneEngine,d=E.decode('<compose>:name=t,time=(0,10),data={"版本":2,"schemaVersion":2,"帧率":30,"图层":[{"编号":1,"名称":"人","类型":"角色","素材":"bai-normal","入点":0,"出点":10,"关键帧":[[0,500,580,100,0,100,"平滑"],[9,600,580,100,0,100,"平滑"]],"参数":{},"animTracks":{"y":{"keys":[{"t":0,"v":300,"e":"平滑","kid":"a"},{"t":9,"v":300,"e":"平滑","kid":"b"}]}}}]}');
       const l=d.layers[0];
       return {x0:E.pose(l,0).x,x9:E.pose(l,9).x,y5:E.pose(l,5).y};
     }""")
