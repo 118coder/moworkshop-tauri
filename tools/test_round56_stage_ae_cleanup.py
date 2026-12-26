@@ -227,11 +227,13 @@ def test_flip_presets(page):
     page.wait_for_function("()=>document.body.dataset.cmPage==='edit'")
     page.evaluate("(id)=>MW.Composer.run('select:'+id)", role_id)
 
-    # 效果预设里的变换预设（旧零散翻转按钮已移除）
+    # 效果预设里的变换预设（默认全部折叠，先展开「常用与变换预设」或按关键词检索）
     page.locator('#cmLibrary [data-cm="libTab:效果预设"]').click()
+    page.locator('#cmSearch').fill('水平翻转')
     page.wait_for_selector('#cmEffects [data-cm="fx:transform.flipX"]')
     assert page.locator('#cmControls [data-cm=flip]').count() == 0 and page.locator('#cmControls [data-cm=flipY]').count() == 0
     page.locator('#cmEffects [data-cm="fx:transform.flipX"]').click()
+    page.locator('#cmLibrary [data-fxp-clear]').click()
     page.wait_for_function("()=>MW.Composer.layer?.fx==='transform.flipX'")
     info = page.evaluate("""()=>{const l=MW.Composer.layer;return {id:l.id,type:l.type,target:l.target,a:l.a,b:l.b,n:MW.Composer.doc.n,name:l.name};}""")
     assert info['type'] == '效果' and info['target'] == 0 and info['a'] == 0 and info['b'] == info['n'] and info['name'] == '水平翻转', info

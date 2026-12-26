@@ -157,21 +157,21 @@ body[data-avg-status]:not([data-avg-status=""]) #avgStudio [data-avg-write]:disa
 }
 #avgStudio .avg-toolbar .follow-play[aria-pressed="true"],
 #avgStudio .avg-toolbar .follow-play[aria-pressed="true"]:hover {
-  background: var(--ok-soft);
-  border-color: color-mix(in srgb, var(--ok) 58%, transparent);
-  color: var(--ok-ink);
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 72%, transparent);
+  color: var(--warn-ink);
   font-weight: var(--fw-semibold);
 }
 #avgStudio .avg-toolbar .follow-play[aria-pressed="true"]::before {
-  background: var(--ok);
-  border-color: var(--ok);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 24%, transparent);
+  background: var(--warn);
+  border-color: var(--warn);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 28%, transparent);
 }
 #avgStudio .avg-toolbar .follow-play[aria-pressed="true"]::after {
   content: "开";
-  background: var(--ok);
-  border-color: var(--ok);
-  color: var(--bg-surface);
+  background: var(--warn);
+  border-color: var(--warn);
+  color: var(--fg-on-accent);
 }
 
 #avgStudio button:focus-visible, #avgStudio input:focus-visible, #avgStudio textarea:focus-visible {
@@ -502,15 +502,59 @@ body[data-mode="avg"] #avgBlocks .avg-blk-text.follow-current {
   box-shadow: 0 0 0 2px var(--focus);
 }
 
-body[data-mode="avg"] #avgBlocks .avg-blk-text .blk-progress {
+body[data-mode="avg"] #avgBlocks :is(.avg-blk, .avg-blk-text).playing-now {
+  border-bottom-color: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+body[data-mode="avg"] #avgBlocks :is(.avg-blk, .avg-blk-text) .blk-progress {
   border-radius: 0 0 var(--r-2) var(--r-2);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
-body[data-mode="avg"] #avgBlocks .avg-blk-text .blk-progress i {
+body[data-mode="avg"] #avgBlocks :is(.avg-blk, .avg-blk-text) .blk-progress i {
   background: var(--accent);
-}
-body[data-mode="avg"] #avgBlocks .avg-blk-text .blk-progress i {
   transition: width 70ms linear;
+}
+
+body[data-mode="avg"] #avgPreview .avg-prev-bar {
+  border-bottom: 1px solid var(--line-1);
+  background: var(--bg-surface);
+}
+body[data-mode="avg"] #avgPreview .avg-prev-play {
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-pill);
+  background: var(--bg-sunken);
+  color: var(--fg-1);
+  cursor: pointer;
+}
+body[data-mode="avg"] #avgPreview .avg-prev-play[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+body[data-mode="avg"] #avgPreview .avg-prev-seek {
+  cursor: pointer;
+  background: transparent;
+}
+body[data-mode="avg"] #avgPreview .avg-prev-seek::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(90deg, var(--accent) var(--fill, 0%), color-mix(in srgb, var(--line-2) 86%, var(--fg-3) 14%) var(--fill, 0%));
+}
+body[data-mode="avg"] #avgPreview .avg-prev-seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--accent) 0 28%, var(--bg-surface) 34% 100%);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--fg-1) 22%, transparent);
+}
+body[data-mode="avg"] #avgPreview .avg-prev-clock {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-1);
+  color: var(--fg-2);
 }
 
 /* Ren'Py / JSON 只读视图 */

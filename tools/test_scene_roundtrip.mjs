@@ -47,7 +47,7 @@ assert.equal(metaDoc.regions[0].end,20);
 console.log('PASS schemaVersion2 controls/regions 持久化');
 
 // 复制图层必须换新 uid 与 kid
-const dupDoc={n:30,fps:30,docId:'doc-dup',layers:[{id:1,uid:'layer-origin',a:0,b:30,type:'角色',src:'liu-normal',p:{},extra:{},target:0,parent:0,keys:[{t:0,x:100,y:200,s:100,r:0,o:100,e:'平滑',kid:'key-origin'}]}],markers:[]};
+const dupDoc={n:30,fps:30,docId:'doc-dup',layers:[{id:1,uid:'layer-origin',a:0,b:30,type:'角色',src:'bai-normal',p:{},extra:{},target:0,parent:0,keys:[{t:0,x:100,y:200,s:100,r:0,o:100,e:'平滑',kid:'key-origin'}]}],markers:[]};
 const copy=E.duplicate(dupDoc,dupDoc.layers[0],false);
 assert.notEqual(copy.uid,'layer-origin');
 assert.notEqual(copy.keys[0].kid,'key-origin');

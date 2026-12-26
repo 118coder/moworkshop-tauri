@@ -385,15 +385,63 @@ body[data-mode="pro"] #scriptDock {
   padding: 0 8px;
 }
 
-.script-toolbar .search {
-  margin-left: auto;
+#scriptSearchWrap {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 5px;
+  height: 26px;
+  padding: 0 4px 0 8px;
+  min-width: 0;
 }
-
+#scriptSearchWrap[hidden] {
+  display: none;
+}
+#scriptSearchWrap .search-ico {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  pointer-events: none;
+}
+#scriptSearchWrap .input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0 2px;
+}
+#scriptSearchWrap .search-clr {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+}
+#scriptSearchWrap .search-clr svg {
+  width: 11px;
+  height: 11px;
+}
+body[data-mode="pro"] .dock-head:has(#scriptSearchWrap:not([hidden])) {
+  height: auto;
+  min-height: 30px;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  row-gap: 4px;
+  padding-top: 3px;
+  padding-bottom: 5px;
+  overflow: visible;
+}
+body[data-mode="pro"] .dock-head #scriptSearchWrap {
+  flex: 1 0 100%;
+  order: 99;
+  width: 100%;
+  margin: 0;
+  box-sizing: border-box;
+}
+.script-toolbar .search {
+  margin-left: auto;
+}
 .script-toolbar .search .input {
-  height: 23px;
   width: 136px;
 }
 

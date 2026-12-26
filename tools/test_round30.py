@@ -18,7 +18,7 @@ os.environ['TEMP'] = os.environ['TMP'] = str(TMP)
 SERVER = default_server()
 FRONT = default_frontend()
 REPORT = ROOT / 'qa-report'
-CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tNA\tNA\tNA\t0\t0"
+CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tNA\tNA\tNA\t0\t0"
 
 
 def start_server(projects):
@@ -60,7 +60,7 @@ def fresh(page, rgl=None, media=None, chars=None):
 
 def test_avg_layout(page):
     ev = page.evaluate
-    fresh(page, rgl='<background>:white\n[柳在宽]:AVG 顶部检查', chars=CHARS)
+    fresh(page, rgl='<background>:white\n[小白]:AVG 顶部检查', chars=CHARS)
     ev("async()=>{await MW.setMode('avg');}")
     page.wait_for_function("()=>MW.S.mode==='avg'")
     page.wait_for_selector('#avgBlocks .avg-toolbar')
@@ -82,7 +82,7 @@ def test_avg_layout(page):
     page.wait_for_function("()=>MW.S.mode==='stage' && MW.Composer?.active")
     page.wait_for_selector('#cmHead .cm-mode button')
     labels = page.locator('#cmHead .cm-mode button').all_text_contents()
-    assert labels == ['容器设置', '演出编辑', '我的模板'], labels
+    assert labels == ['演出台首页', '编辑容器', '模板总览', '演出编辑'], labels
     ev("async()=>{await MW.setMode('avg');}")
     page.wait_for_function("()=>MW.S.mode==='avg'")
     print('PASS AVG：移除顶部工作导航行、内容贴顶，对话框设计/容器设置入口仍可达', flush=True)
@@ -164,7 +164,7 @@ def test_mix_complete(page):
 
 def test_superkey_algorithm(page):
     ev = page.evaluate
-    fresh(page, rgl='<background>:white\n[柳在宽]:抠像测试', chars=CHARS)
+    fresh(page, rgl='<background>:white\n[小白]:抠像测试', chars=CHARS)
     px = ev("""()=>{
       const A=MW.Stage.compositeTools;
       function mk(w,h,cols){const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');cols.forEach(([x,w2,col])=>{g.fillStyle=col;g.fillRect(x,0,w2,h);});return c;}
@@ -223,7 +223,7 @@ def test_superkey_ui_roundtrip(page):
     rgl = ('<fx:video.bg>:time=(0,20),src=@builtin/impact.webm,key=green,tolerance=40,softness=10,spill=30,edge=0,feather=0,loop=0'
            if has_catalog else
            '<fx:video.bg>:time=(0,20),src=@builtin/impact.webm,key=green,tolerance=40,softness=10,spill=30,loop=0')
-    fresh(page, rgl=rgl + chr(10) + '[柳在宽]:超级键参数测试', chars=CHARS)
+    fresh(page, rgl=rgl + chr(10) + '[小白]:超级键参数测试', chars=CHARS)
     ev("async()=>{await MW.setMode('pro');await MW.compileNow();}")
     idle(page)
     ev("()=>{MW.selectLine(1,{seek:false});MW.S.ui.inspTab='content';MW.Panels.renderInspector();}")

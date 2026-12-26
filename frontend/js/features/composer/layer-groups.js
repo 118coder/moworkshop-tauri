@@ -441,25 +441,16 @@
         { sep: true },
         { label: '场景 / 角色 / 文字等容器…', icon: 'plus', children: containerSub },
       ];
-      const presetSub = [
-        { label: '水平翻转（预设效果）', icon: 'blend', action: () => onCmd('fx', 'transform.flipX') },
-        { label: '垂直翻转（预设效果）', icon: 'blend', action: () => onCmd('fx', 'transform.flipY') },
-        { sep: true },
-        { label: '调整图层 · 回忆色调', icon: 'wand', action: () => onCmd('memoryStack') },
-      ];
       const hasAnyFolder = (doc?.layers || []).some((z) => !!folderOf(z));
       const main = [
         { label: `新建图层 ▸（${frame}）`, icon: 'plus', children: newSub },
-        { label: '新建预设效果 ▸', icon: 'sparkle', children: presetSub },
-        { sep: true },
-        { label: `在此帧添加标记（Marker · ${frame}）`, icon: 'pin', kbd: 'M', action: () => onCmd('addMarkerAt', now) },
         ...(markerCount ? [
+          { sep: true },
           { label: '上一标记', icon: 'chevron-left', kbd: 'Ctrl+Shift+M', action: () => onCmd('prevMarker') },
           { label: '下一标记', icon: 'chevron-right', kbd: 'Shift+M', action: () => onCmd('nextMarker') },
         ] : []),
         ...(fxCount ? [{ label: `${showFxRows ? '收起' : '展开'} FX 子层（${fxCount}）`, icon: 'sparkle', action: () => onCmd('toggleFxRows') }] : []),
         { sep: true },
-        { label: '合成设置…', icon: 'settings', kbd: 'Ctrl+K', action: () => onCmd('compSettings') },
         { label: '全选可见图层', icon: 'layers', kbd: 'Ctrl+A', action: () => onCmd('selectAllLayers') },
         { sep: true },
       ];

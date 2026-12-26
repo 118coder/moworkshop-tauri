@@ -22,7 +22,7 @@ os.environ['TEMP'] = os.environ['TMP'] = str(TMP)
 SERVER = default_server()
 FRONT = default_frontend()
 REPORT = ROOT / 'qa-report'
-CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tNA\tNA\tNA\t0\t0\n崔允\tdefault\tNA\tNA\tNA\t0\t0"
+CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tNA\tNA\tNA\t0\t0\n小黑\tdefault\tNA\tNA\tNA\t0\t0"
 
 
 def start_server(projects):
@@ -54,7 +54,7 @@ def fresh(page, rgl=None):
       if(chars!=null)d.chars=chars;
       d.overrides.lines={};
       await MW.compileNow();
-    }""", {'rgl': rgl or '<background>:white\n[柳在宽]:第一句测试\n[柳在宽]:第二句测试', 'chars': CHARS})
+    }""", {'rgl': rgl or '<background>:white\n[小白]:第一句测试\n[小白]:第二句测试', 'chars': CHARS})
     idle(page)
 
 
@@ -236,26 +236,26 @@ def test_batch_drag_missing_templates(page):
     second = ids[0]
     ev("""(id)=>{
       const t=document.querySelector(`[data-container="${id}"]`);const dt=new DataTransfer();
-      dt.setData('application/x-mw-asset',JSON.stringify({kind:'cast',name:'崔允',subtype:'default',animation:'cui-cold'}));
+      dt.setData('application/x-mw-asset',JSON.stringify({kind:'cast',name:'小黑',subtype:'default',animation:'hei-cold'}));
       t.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:dt}));
       t.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));
     }""", second)
     page.wait_for_timeout(280)
-    assert ev("(id)=>MW.Composer.doc.layers.find(l=>l.id===id).src", second) == 'cui-cold', '素材箱拖入应替换载体'
+    assert ev("(id)=>MW.Composer.doc.layers.find(l=>l.id===id).src", second) == 'hei-cold', '素材箱拖入应替换载体'
     # 共享引用替换：两个角色改为同源后，select 触发确认；取消=只改当前
     page.locator('#cmRack .cr-card').filter(has=page.locator('.cr-kind', has_text='角色')).nth(1).locator('.cr-card-main').click()
     page.wait_for_timeout(160)
-    ev("""()=>{const ls=MW.Composer.doc.layers.filter(l=>l.type==='角色');ls[0].src='liu-normal';ls[1].src='liu-normal';return MW.Composer.run('page:rack');}""")
+    ev("""()=>{const ls=MW.Composer.doc.layers.filter(l=>l.type==='角色');ls[0].src='bai-normal';ls[1].src='bai-normal';return MW.Composer.run('page:rack');}""")
     page.wait_for_timeout(220)
     stub_confirm(page, False)
     page.locator('#crGrid .cr-card').filter(has=page.locator('.cr-kind', has_text='角色')).first.locator('.cr-card-main').click()
     page.wait_for_timeout(120)
     src_select = page.locator('#crSource')
-    src_select.select_option('cui-cold'); page.wait_for_timeout(260)
+    src_select.select_option('hei-cold'); page.wait_for_timeout(260)
     assert ev("()=>window.__confirmCalls") >= 1, '共享引用替换应询问只换当前/全部'
     cur_src = ev("()=>MW.SceneEngine.pose && MW.Composer.doc.layers.filter(l=>l.type==='角色')[0].src")
-    assert cur_src == 'cui-cold', cur_src
-    assert ev("()=>MW.Composer.doc.layers.filter(l=>l.type==='角色')[1].src") == 'liu-normal', '取消确认只改当前，不变另一个'
+    assert cur_src == 'hei-cold', cur_src
+    assert ev("()=>MW.Composer.doc.layers.filter(l=>l.type==='角色')[1].src") == 'bai-normal', '取消确认只改当前，不变另一个'
     # 缺失素材提示 + 重新定位按钮
     ev("()=>{const l=MW.Composer.doc.layers.find(l=>l.type==='角色');l.src='missing-asset-xyz.png';return MW.Composer.run('page:rack');}")
     page.wait_for_timeout(260)
@@ -373,7 +373,7 @@ def test_resize_and_perf_a11y(page):
     # 大工程容器列表：增量筛选耗时、懒缩略图、滚动/焦点保持
     ev("""()=>{
       const d=MW.Composer.doc;const base=d.layers.find(l=>l.type==='角色');
-      for(let i=0;i<38;i++){const c=structuredClone(base);c.id=1000+i;c.uid='perf-'+i;c.name='压测角色 '+i;c.src=i%2?'liu-normal':'cui-cold';c.off=true;d.layers.push(c);}
+      for(let i=0;i<38;i++){const c=structuredClone(base);c.id=1000+i;c.uid='perf-'+i;c.name='压测角色 '+i;c.src=i%2?'bai-normal':'hei-cold';c.off=true;d.layers.push(c);}
       return MW.Composer.run('page:rack');
     }""")
     page.wait_for_function("()=>document.querySelectorAll('#cmRack .cr-card').length>=39")

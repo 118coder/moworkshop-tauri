@@ -62,7 +62,7 @@
     let k = String(raw == null ? '' : raw).trim().replace(/\\/g, '/');
     if (/^char:/i.test(k)) k = k.slice(5);
     const bare = k.split('/').pop() || '';
-    if (bare === 'liu' || bare === 'cui') k = k + '-normal';
+    if (bare === 'bai' || bare === 'hei') k = k + '-normal';
     return k.toLowerCase();
   }
 

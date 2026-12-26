@@ -43,9 +43,12 @@ body::before {
   place-items: center;
 }
 
-.echo-rail .rail-logo svg {
-  width: 26px;
-  height: 26px;
+.echo-rail .rail-logo svg,
+.echo-rail .rail-logo .brand-icon {
+  width: 28px;
+  height: 28px;
+  display: block;
+  object-fit: contain;
 }
 
 .echo-rail .rail-btn {

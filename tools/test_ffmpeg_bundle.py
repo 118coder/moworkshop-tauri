@@ -210,7 +210,7 @@ def test_portable(portable, do_export):
             assert p.returncode == 0, p.stderr[:300]
             doc = json.loads(p.stdout)['doc']
             doc['config'] = dict(doc.get('config') or {}, frameRate=10, width=320, height=180)
-            doc['rgl'] = '[柳在宽]:内置 FFmpeg 默认出片测试。\n<wait>:5'
+            doc['rgl'] = '[小白]:内置 FFmpeg 默认出片测试。\n<wait>:5'
             src = tmp / '内置ffmpeg测试.json'
             src.write_text(json.dumps(doc, ensure_ascii=False), 'utf-8')
             args = dict(format='mp4', generate=True, width=320, audio=False, start=0, end=5)

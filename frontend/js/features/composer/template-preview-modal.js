@@ -108,7 +108,7 @@
       if (s.startsWith('@texture/')) return { cat: 'imported', badge: '已导入' };
       if (/^(?:bg:|black$|white$|void$)/.test(resolved)) return { cat: 'builtin', badge: '内置背景' };
       if (resolved.startsWith('prop:')) return { cat: 'prop', badge: '道具' };
-      if (/^(?:liu|cui)-/.test(s)) return { cat: 'builtin', badge: '示例立绘' };
+      if (/^(?:bai|hei)-/.test(s)) return { cat: 'builtin', badge: '示例立绘' };
       if (defaultType === '场景') return { cat: 'bg', badge: '背景' };
       if (defaultType === '视频') return { cat: 'video', badge: '视频' };
       return { cat: 'role', badge: name && name.includes('·') ? name.split('·')[0].trim() : '立绘' };

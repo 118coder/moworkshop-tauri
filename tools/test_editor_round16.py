@@ -17,7 +17,7 @@ os.environ['TEMP'] = os.environ['TMP'] = str(TMP)
 SERVER = default_server()
 FRONT = default_frontend()
 REPORT = ROOT / 'qa-report'
-CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tNA\tNA\tNA\t0\t0"
+CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tNA\tNA\tNA\t0\t0"
 
 
 def start_server(projects):
@@ -49,8 +49,8 @@ def fresh(page):
       await MW.replaceProject(()=>MW.api.sample());
       const d=MW.S.doc;
       d.meta.name='日志与播放测试';
-      d.rgl='[柳在宽]:第一句播放测试，用来确认播放时间会继续推进。\\n[柳在宽]:第二句播放测试，继续推进。\\n[柳在宽]:第三句播放测试，仍然推进。';
-      d.chars=`Name\\tSubtype\\tAnimation\\tBubble\\tVoice\\tSpeechRate\\tPitchRate\\n柳在宽\\tdefault\\tNA\\tNA\\tNA\\t0\\t0`;
+      d.rgl='[小白]:第一句播放测试，用来确认播放时间会继续推进。\\n[小白]:第二句播放测试，继续推进。\\n[小白]:第三句播放测试，仍然推进。';
+      d.chars=`Name\\tSubtype\\tAnimation\\tBubble\\tVoice\\tSpeechRate\\tPitchRate\\n小白\\tdefault\\tNA\\tNA\\tNA\\t0\\t0`;
       d.overrides.lines={};
       await MW.compileNow();
       MW.pause(); MW.seekFrame(0); MW.S.speed=1;

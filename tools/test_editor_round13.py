@@ -21,8 +21,8 @@ os.environ['TEMP'] = os.environ['TMP'] = str(TMP)
 SERVER = default_server()
 FRONT = default_frontend()
 REPORT = ROOT / 'qa-report'
-CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tNA\tNA\tNA\t0\t0"
-CHARS_BUBBLE = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tNA\t测试气泡\tNA\t0\t0"
+CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tNA\tNA\tNA\t0\t0"
+CHARS_BUBBLE = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tNA\t测试气泡\tNA\t0\t0"
 
 
 def start_server(projects):
@@ -76,7 +76,7 @@ def set_durations(page, count, frames=30):
 def test_source_follow_pro(page):
     """专业模式源码页：播放时当前行高亮、自动滚动并显示行底进度条；跟随按钮可开关。"""
     ev = page.evaluate
-    lines = [f'[柳在宽]:第 {i} 句源码跟随播放测试，文字长度足够让这一句停留一会儿。' for i in range(1, 61)]
+    lines = [f'[小白]:第 {i} 句源码跟随播放测试，文字长度足够让这一句停留一会儿。' for i in range(1, 61)]
     fresh(page, rgl='\n'.join(lines), chars=CHARS)
     set_durations(page, 60, 30)
     ev("""async()=>{
@@ -127,7 +127,7 @@ def test_source_follow_pro(page):
 def test_source_follow_avg(page):
     """AVG 模式源码视图：试播时当前行高亮、滚动并显示行底进度条；暂停清理。"""
     ev = page.evaluate
-    lines = [f'[柳在宽]:第 {i} 句 AVG 源码跟随播放测试，文字长度足够让这一句停留一会儿。' for i in range(1, 61)]
+    lines = [f'[小白]:第 {i} 句 AVG 源码跟随播放测试，文字长度足够让这一句停留一会儿。' for i in range(1, 61)]
     fresh(page, rgl='\n'.join(lines), chars=CHARS)
     set_durations(page, 60, 30)
     ev("""async()=>{
@@ -172,7 +172,7 @@ def test_bubble_wrap_respects_preview(page):
     media = ("测试字 = Text(fontsize=36,line_limit=36,color=(0,0,0,255))\n"
              "测试气泡 = Bubble(filepath='empty',Main_Text=$测试字,Header_Text=None,pos=(0,0),mt_pos=(115,102),align='left',vertical_align='top',line_distance=1.5,line_num_est=4)")
     text = '“啧，看起来……如此强烈地寻求着伊多伽美的神力，似乎是为了其虚构能力吧。”'
-    rgl = f'[柳在宽]:{text}'
+    rgl = f'[小白]:{text}'
     fresh(page, rgl=rgl, media=media, chars=CHARS_BUBBLE)
     ev("async()=>{await MW.setMode('pro');MW.selectLine(1,{seek:true});}")
     idle(page)
@@ -212,7 +212,7 @@ def test_bubble_wrap_respects_preview(page):
 def test_timeline_markers(page):
     """时间轴打标：M/按钮/双击标尺、标尺旗与下拉跳转、前后快捷键、搜索、编辑、右键删除、撤销。"""
     ev = page.evaluate
-    lines = [f'[柳在宽]:第 {i} 句时间轴打标测试。' for i in range(1, 61)]
+    lines = [f'[小白]:第 {i} 句时间轴打标测试。' for i in range(1, 61)]
     fresh(page, rgl='\n'.join(lines), chars=CHARS, markers=[])
     set_durations(page, 60, 30)
     ev("""async()=>{
@@ -305,7 +305,7 @@ def test_timeline_markers(page):
 def test_markers_persist_save_reload(page):
     """时间轴标记随 .emprojects 保存并重开恢复（id/帧/名称/颜色 + 标尺旗与下拉）。"""
     ev = page.evaluate
-    lines = [f'[柳在宽]:第 {i} 句打标保存测试。' for i in range(1, 41)]
+    lines = [f'[小白]:第 {i} 句打标保存测试。' for i in range(1, 41)]
     fresh(page, rgl='\n'.join(lines), chars=CHARS, markers=[])
     set_durations(page, 40, 30)
     ev("""async()=>{

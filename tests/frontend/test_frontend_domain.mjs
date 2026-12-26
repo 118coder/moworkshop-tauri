@@ -73,7 +73,7 @@ ok('media-codec: parseMediaText + patchMediaText roundtrip', () => {
   const text = [
     '# 注释',
     "测试气泡 = Bubble(filepath='a,b.png',pos=(10,20),scale=0.5,Main_Text=$文本A)",
-    '测试立绘 = Animation(filepath=\'liu-normal\',pos=(100,100),scale=0.5)',
+    '测试立绘 = Animation(filepath=\'bai-normal\',pos=(100,100),scale=0.5)',
   ].join('\n');
   const parsed = C.parseMediaText(text);
   assert.equal(parsed.length, 2);
@@ -96,7 +96,7 @@ ok('media-codec: parseMediaText + patchMediaText roundtrip', () => {
   const p2 = C.parseMediaText(patchedNew).find((m) => m.name === '测试气泡');
   assert.equal(p2.args.label_color, 'Rose');
   assert.deepEqual(plain(p2.args.pos), [250, 180]);
-  assert.equal(C.parseMediaText(patchedNew).find((m) => m.name === '测试立绘').args.filepath, 'liu-normal');
+  assert.equal(C.parseMediaText(patchedNew).find((m) => m.name === '测试立绘').args.filepath, 'bai-normal');
 
   const grouped = C.groupMedia(parsed, {
     Bubble: { editor: 'Bubble' },

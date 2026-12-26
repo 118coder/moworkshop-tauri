@@ -19,9 +19,9 @@ fn builtin(style: &str) -> Result<Value, String> {
         k == bg
             || k == "bubble_caption"
             || (style != "caption"
-                && matches!(k.as_str(), "liu" | "cui" | "bubble_left" | "bubble_right"))
+                && matches!(k.as_str(), "bai" | "hei" | "bubble_left" | "bubble_right"))
     });
-    for key in ["liu", "cui"] {
+    for key in ["bai", "hei"] {
         if media.get(key).is_some() {
             media[key]["filepath"] = json!(format!("char:{key}-normal"));
         }
@@ -30,7 +30,7 @@ fn builtin(style: &str) -> Result<Value, String> {
     let slots = if style == "caption" {
         json!({"0":caption})
     } else {
-        json!({"0":{"Animation":"liu","Bubble":"bubble_left"},"1":{"Animation":"cui","Bubble":"bubble_right"}})
+        json!({"0":{"Animation":"bai","Bubble":"bubble_left"},"1":{"Animation":"hei","Bubble":"bubble_right"}})
     };
     let mut config = rgpj::config_struct(&doc);
     config["Cover"] = json!("");

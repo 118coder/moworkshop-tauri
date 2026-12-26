@@ -370,7 +370,12 @@
     for(const l of shown){
       if((l.parent||0)!==parent)continue;
       if(l.type==='效果'){
-        if(!l.fx.startsWith('act.')&&(!l.target||l.fx==='camera.focus'||l.fx==='fx.mask'))effect(g,l,t,doc);
+        if(!l.fx.startsWith('act.')&&(!l.target||l.fx==='camera.focus'||l.fx==='fx.mask')){
+          effect(g,l,t,doc);
+          if(l.fx==='adjust.layer'){
+            for(const childFx of (plan.effects.get(l.id)||[]))effect(g,childFx,t,doc);
+          }
+        }
         continue;
       }
       if(l.type==='音效'){

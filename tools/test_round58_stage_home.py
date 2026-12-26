@@ -89,17 +89,21 @@ def ensure_role(page):
 def test_first_open_home_and_system_templates(page):
     fresh(page)
     enter_stage(page)
-    # 首次进入演出台 = 容器首页（不是时间轴）
-    assert page.evaluate("()=>document.body.dataset.cmPage") == 'rack'
-    page.wait_for_selector('#cmRack #crGrid .cr-cards[data-cards="entity"]')
-    assert page.locator('#cmRack #crGrid').is_visible()
+    # 首次进入演出台 = 启动台首页（hub），非时间轴
+    assert page.evaluate("()=>document.body.dataset.cmPage") == 'hub'
+    page.wait_for_selector('#cmRack [data-cm="page:rack"]')
     assert page.evaluate("()=>!document.querySelector('#cmTracks')?.getClientRects().length")
-    # 退出再进仍回容器首页
+    # 退出再进仍回启动台首页
     page.evaluate("()=>MW.Composer.exit()")
     page.wait_for_function("()=>!MW.Composer.active")
     page.evaluate("async()=>{await MW.setMode('stage');await MW.Composer.enter();}")
-    page.wait_for_function("()=>MW.Composer.active && document.body.dataset.cmPage==='rack'")
+    page.wait_for_function("()=>MW.Composer.active && document.body.dataset.cmPage==='hub'")
+    # 显式进入「编辑容器」（rack）验证系统模板仅在系统分类展示
+    page.locator('#cmHead [data-cm="page:rack"]').click()
+    page.wait_for_function("()=>document.body.dataset.cmPage==='rack'")
     page.wait_for_selector('#cmRack #crGrid .cr-cards[data-cards="entity"]')
+    assert page.locator('#cmRack #crGrid').is_visible()
+    assert page.evaluate("()=>!document.querySelector('#cmTracks')?.getClientRects().length")
 
     # 「全部容器」首页不再显示内置演出模板 / 系统交互模板（只保留实体容器 + 系统容器实例）
     assert page.locator('#cmRack .cr-sec-entity .cr-template-card').count() == 0
@@ -128,7 +132,7 @@ def test_tabs_and_my_templates_page(page):
     enter_stage(page)
     page.wait_for_selector('#cmHead .cm-mode button')
     labels = page.locator('#cmHead .cm-mode button').all_text_contents()
-    assert labels == ['容器设置', '演出编辑', '我的模板'], labels
+    assert labels == ['演出台首页', '编辑容器', '模板总览', '演出编辑'], labels
 
     # 效果预设 → 演出编辑
     page.locator('#cmHead [data-cm="tab:效果预设"]').click()
@@ -136,12 +140,14 @@ def test_tabs_and_my_templates_page(page):
     assert page.evaluate("()=>document.body.dataset.cmPage") == 'edit'
     assert '效果和预设' in page.locator('#cmLibrary .cm-tabs').inner_text()
 
-    # 保存一份自存模板，再进入「我的模板」：独立管理页，不打开时间轴
+    # 保存一份自存模板，再进入「模板总览 → 我的模板」：独立管理页，不打开时间轴
     page.evaluate("async()=>{await MW.Composer.run('save');}")
     page.wait_for_timeout(500)
     page.locator('#cmHead [data-cm="page:templates"]').click()
     page.wait_for_function("()=>document.body.dataset.cmPage==='templates'")
     page.wait_for_selector('#cmRack .cm-tpl-page')
+    page.locator('#cmRack [data-cm="tplTab:mine"]').click()
+    page.wait_for_timeout(200)
     assert page.evaluate("()=>!document.querySelector('#cmTracks')?.getClientRects().length")
     assert not page.locator('#cmLibrary').is_visible()
     assert page.locator('#cmRack .cm-tpl-page [data-cm="import"]').count() == 1
@@ -213,7 +219,7 @@ def test_stopwatch_auto_keyframes(page):
 def test_script_entry_and_keyframe_button(page):
     fresh(page)
     page.evaluate("async()=>{await MW.setMode('stage');await MW.Composer.enter();}")
-    page.wait_for_function("()=>MW.Composer.active && document.body.dataset.cmPage==='rack'")
+    page.wait_for_function("()=>MW.Composer.active && document.body.dataset.cmPage==='hub'")
     # 把当前演出应用到剧本，得到一条真实的 <compose> 行，随后模拟从剧本入口回演出台。
     page.evaluate("async()=>{await MW.Composer.run('apply');}")
     page.wait_for_function("()=>MW.lines().some(l=>l.trim().startsWith('<compose>:'))", timeout=12000)
@@ -222,9 +228,7 @@ def test_script_entry_and_keyframe_button(page):
     page.evaluate("()=>MW.Composer.exit()")
     page.wait_for_function("()=>!MW.Composer.active")
     page.evaluate("async line=>{await MW.setMode('avg');await MW.Composer.edit(line);}", line)
-    page.wait_for_function("()=>MW.Composer.active && document.body.dataset.cmPage==='rack'")
-    assert page.locator('#cmRack').is_visible()
-    assert page.evaluate("()=>!document.querySelector('#cmTracks')?.getClientRects().length")
+    page.wait_for_function("()=>MW.Composer.active && document.body.dataset.cmPage==='edit'")
     assert page.evaluate("()=>MW.Composer.linkedLine") == line
 
     # 显式进入时间轴仍可用

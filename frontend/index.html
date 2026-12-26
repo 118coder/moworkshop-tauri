@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMxNThjYmEiLz48ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxMC41IDExKSBzY2FsZSgxLjIpIj48cGF0aCBkPSJNMyA5IDE1LjUgMTQuNSAzMCA0bC02IDI1LTktN0w3IDMxbDIuNS0xM3oiIGZpbGw9IiNmZmYiLz48cGF0aCBkPSJNMiA1bDggMy0zIDJ6IiBmaWxsPSIjZmZmIi8+PC9nPjxwYXRoIGQ9Ik0yMi41IDMwLjQgNDAuNSAyMS44IDI3LjMgMzUuMiAyMi41IDQxLjJ6IiBmaWxsPSIjMGI1ZjgyIi8+PGNpcmNsZSBjeD0iNTMiIGN5PSI1MSIgcj0iNC42IiBmaWxsPSIjZjZiMzM2Ii8+PC9zdmc+">
+<link rel="icon" type="image/svg+xml" href="assets/moworkshop-echo-m-small.svg">
+<link rel="alternate icon" type="image/png" href="assets/moworkshop-echo-m.png">
 <title>摸工坊 · 跑团 Replay 工作台</title>
 <meta name="description" content="摸工坊：把跑团日志变成有画面的视频。四档模式（普通 / 专业 / AVG / 演出台）、实时预览、时间轴、AI 与 MCP。">
 <!-- GPU 加速模式默认全程开启：首帧绘制前就挂上，避免启动时先按软件合成画一遍 -->
@@ -82,7 +83,7 @@
 <body data-mode="normal" data-home="1">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
-    <symbol id="i-logo" viewBox="0 0 36 36"><g fill="currentColor" stroke="none"><path d="M3 9 15.5 14.5 30 4l-6 25-9-7L7 31l2.5-13z"/><path d="M2 5l8 3-3 2z"/></g><path d="M10 17 25 9 14 21l-4 6z" stroke="none" fill="var(--bg-rail)"/><circle cx="27.8" cy="29.5" r="3.2" fill="var(--sw-sun,#f6b336)" stroke="none"/></symbol>
+    <symbol id="i-logo" viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="11" fill="none" stroke="currentColor" stroke-width="4.5"/><path d="M14 49V26h6l12 18 12-18h6v23" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/></symbol>
     <symbol id="i-duet" viewBox="0 0 24 24"><path d="M3 4h13v10H9l-4 3v-3H3zM7 8h5m6 1h3v10h-2v2l-4-2H9v-2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
     <symbol id="i-kite" viewBox="0 0 24 24"><path d="M12 3l9 6-9 6-9-6zM3 14l9 6 9-6M9 9h6m-3-2v4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
     <symbol id="i-reel" viewBox="0 0 24 24"><path d="M3 5h18M4 9h7v4H4zM14 9h6v4h-6zM4 16h11v4H4zM9 3v4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
@@ -576,6 +577,7 @@
 <main id="projectHome" aria-label="项目首页">
   <section>
     <div class="home-head">
+      <img class="home-logo" src="assets/moworkshop-echo-m.png" alt="摸工坊" draggable="false">
       <div>
         <h1>摸工坊 <span class="home-ver" id="homeVersion"></span></h1>
         <p class="home-sub">纯视频制作工作台 · 兼容回声工坊 .rgpj（默认只读，不破坏原工程）</p>
@@ -595,7 +597,7 @@
   <!-- 回声工坊风格：左侧深灰图标栏（点击委托到已有功能，不改原 JS） -->
   <nav class="echo-rail" id="echoRail" aria-label="主导航">
     <div class="rail-logo" data-hit="#projectChip" title="摸工坊 · 工程">
-      <svg><use href="#i-logo"/></svg>
+      <img class="brand-icon" src="assets/moworkshop-echo-m-small.svg" alt="摸工坊" draggable="false">
     </div>
     <button class="rail-btn active" data-mode="normal" data-hit="#modeSwitch" title="普通模式 · 工作台">
       <span class="echo-ico" data-ico="project"></span>
@@ -694,7 +696,7 @@
           <div class="scene-crumb">
             <span class="chapter" id="crumbChapter">第一幕</span>
             <span class="arrow">/</span>
-            <span class="label" id="crumbLabel">柳在宽 · 崔允</span>
+            <span class="label" id="crumbLabel">小白 · 小黑</span>
           </div>
           <div class="stage-badge"><b id="badgeTime">00:00.00</b><span><span class="sep">/</span> <span id="badgeFps">30</span> fps</span></div>
           <div class="stage-tools">
@@ -742,9 +744,10 @@
           <div class="script-view" id="scriptView">
             <div class="script-toolbar">
               <span class="tiny" id="scriptCount">51 行 · 22 句台词</span>
-              <div class="search" id="scriptSearchWrap" hidden>
-                <svg style="width:12px;height:12px;color:var(--fg-3)"><use href="#i-search"/></svg>
-                <input class="input" id="scriptSearch" placeholder="筛台词…">
+              <div class="search script-search-bar" id="scriptSearchWrap" hidden>
+                <svg class="search-ico" aria-hidden="true"><use href="#i-search"/></svg>
+                <input class="input" id="scriptSearch" type="text" autocomplete="off" placeholder="筛台词…" aria-label="筛选台词">
+                <button type="button" class="search-clr" id="scriptSearchClear" title="清空并关闭 (Esc)" aria-label="清空并关闭"><svg><use href="#i-close"/></svg></button>
               </div>
               <button class="icon-btn" id="filterToggle" data-tip="只看有问题的行"><svg><use href="#i-warning"/></svg></button>
             </div>
@@ -1062,6 +1065,7 @@
 <script src="js/features/composer/scrub-number.js"></script>
 <script src="js/features/composer/comp-tabs.js"></script>
 <script src="js/features/composer/rack-hall.js"></script>
+<script src="js/features/composer/stage-hub.js"></script>
 <script src="js/features/composer/ae-panels.js"></script>
 <script src="js/features/composer/system-template-studio.js"></script>
 <script src="js/containers.js"></script>

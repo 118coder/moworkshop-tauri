@@ -23,7 +23,7 @@
     #[test]
     fn native_position_refs_remain_executable() {
         let mut doc = crate::project::sample_doc();
-        doc.rgl = "<move:liu>:右边\n<move:cui>:网格[1,2]+(-10,25)\n<move:liu>:右边-左边".to_owned();
+        doc.rgl = "<move:bai>:右边\n<move:hei>:网格[1,2]+(-10,25)\n<move:bai>:右边-左边".to_owned();
         let original = log_struct(&doc.rgl).unwrap();
         assert_eq!(original["0"]["value"]["pos1"], "$右边");
         assert_eq!(original["1"]["value"]["pos1"]["object"], "$网格");
@@ -37,7 +37,7 @@
     #[test]
     fn workspace_stays_with_its_episode() {
         let mut doc = crate::project::sample_doc();
-        doc.rgl = "[柳在宽]:开场".into();
+        doc.rgl = "[小白]:开场".into();
         doc.meta.describe = "说明\n[mw-edit-workspace-v1]\n{\"version\":1}".into();
         let text = export_rgpj(&doc, None, "开场").unwrap();
         let back = import_rgpj(&text, "copy.rgpj", Some("开场")).unwrap().doc;
@@ -47,7 +47,7 @@
     #[test]
     fn native_timing_and_portraits_survive_rgpj_roundtrip() {
         let mut doc = crate::project::sample_doc();
-        doc.rgl = "[柳在宽.default]:信上说，门廊里会亮三次灯。\n[崔允.思考]:刚才是第二次。".into();
+        doc.rgl = "[小白.default]:信上说，门廊里会亮三次灯。\n[小黑.思考]:刚才是第二次。".into();
         doc.overrides.global.auto_hold = 13;
         let before = crate::project::compile_doc(&doc).1.total_frames;
         let text = export_rgpj(&doc, None, "开场").unwrap();
@@ -64,7 +64,7 @@
     #[test]
     fn timeline_markers_survive_rgpj_roundtrip() {
         let mut doc = crate::project::sample_doc();
-        doc.rgl = "[柳在宽]:你好。\n[崔允.冷淡]:再见。".into();
+        doc.rgl = "[小白]:你好。\n[小黑.冷淡]:再见。".into();
         doc.overrides.markers = vec![
             TimelineMarker {
                 id: "mk-1".into(),
@@ -94,7 +94,7 @@
     #[test]
     fn line_identity_and_fade_survive_rgpj_roundtrip() {
         let mut doc = crate::project::sample_doc();
-        doc.rgl = "[柳在宽]:你好。".into();
+        doc.rgl = "[小白]:你好。".into();
         doc.overrides.lines.insert(
             "1".into(),
             LineOverride {
@@ -122,7 +122,7 @@
         doc.overrides.line_conflicts.push(LineIdentityConflict {
             id: "line-conflict-1".into(),
             source_line: 2,
-            raw: "[柳在宽]:重复".into(),
+            raw: "[小白]:重复".into(),
             override_data: LineOverride {
                 id: Some("line-conflict-1".into()),
                 fade: Some(LineFadeSpec {
@@ -190,10 +190,10 @@
             "<clear>:聊天",
             "<table:甲.身份>:医生",
             "<table:甲.笑.身份>:乘客",
-            "<animation>:(liu,cui)",
+            "<animation>:(bai,hei)",
             "<animation>:NA",
             "<bubble>:NA",
-            "<move:liu>:(80,120)",
+            "<move:bai>:(80,120)",
             "[甲]:早{*}",
             "[甲]:早{*早上好}",
             "[甲]:早{音效;*}",

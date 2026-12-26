@@ -262,29 +262,92 @@ body[data-cm-page=rack] #composer #cmRack{display:grid;position:relative;grid-co
 
 /* 第 47 轮：首页容器大厅分区 / 系统交互模板线框 / 卡片状态徽标 / 可拖拽数值 */
 @layer structure {
-body[data-cm-page=rack] #composer,body[data-cm-page=templates] #composer{grid-template-rows:52px 34px minmax(0,1fr)}
-body[data-cm-page=rack] #cmTabsBar,body[data-cm-page=templates] #cmTabsBar{grid-column:1/-1;grid-row:2}
+body[data-cm-page=hub] #composer,body[data-cm-page=rack] #composer,body[data-cm-page=templates] #composer{grid-template-rows:52px 34px minmax(0,1fr)}
+body[data-cm-page=hub] #cmTabsBar,body[data-cm-page=rack] #cmTabsBar,body[data-cm-page=templates] #cmTabsBar{grid-column:1/-1;grid-row:2}
 body[data-cm-page=rack] #composer #cmRack{display:grid;grid-column:1/-1;grid-row:3;min-height:0}
-body[data-cm-page=templates] #composer #cmRack{display:block;grid-column:1/-1;grid-row:3;min-height:0;overflow:auto;padding:0 22px 26px}
-body[data-cm-page=rack] #composer>:not(#cmHead,#cmTabsBar,#cmRack),body[data-cm-page=templates] #composer>:not(#cmHead,#cmTabsBar,#cmRack){display:none}
-#cmRack .cm-tpl-page{max-width:1120px;margin:0 auto;display:grid;gap:18px}
-#cmRack .cm-tpl-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap}
-#cmRack .cm-tpl-hero-copy{display:grid;gap:4px;min-width:0}
-#cmRack .cm-tpl-hero-copy h2{display:flex;align-items:center;gap:7px;margin:0}
-#cmRack .cm-tpl-hero-copy p{margin:0}
-#cmRack .cm-tpl-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-#cmRack .cm-tpl-sec{display:grid;gap:10px;min-width:0}
-#cmRack .cm-tpl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:12px}
-#cmRack .cm-tpl-card{display:flex;flex-direction:column;min-width:0}
-#cmRack .cm-tpl-card-main{display:flex;align-items:flex-start;gap:10px;width:100%;height:auto;padding:12px;text-align:left}
-#cmRack .cm-tpl-thumb{display:grid;place-items:center;flex:none;width:42px;height:42px}
-#cmRack .cm-tpl-meta{display:grid;gap:3px;min-width:0;flex:1}
-#cmRack .cm-tpl-meta b,#cmRack .cm-tpl-meta small,#cmRack .cm-tpl-meta em{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#cmRack .cm-tpl-card-actions{display:flex;gap:4px;flex-wrap:wrap;padding:0 10px 10px}
-#cmRack .cm-tpl-card-actions button{height:26px;padding-inline:7px}
+body[data-cm-page=hub] #composer #cmRack{display:block;grid-column:1/-1;grid-row:3;min-height:0;overflow:auto;padding:0 22px 26px}
+body[data-cm-page=templates] #composer #cmRack{display:grid;grid-column:1/-1;grid-row:3;grid-template-columns:minmax(0,1fr);min-height:0;overflow:hidden;padding:0}
+body[data-cm-page=hub] #composer>:not(#cmHead,#cmTabsBar,#cmRack),body[data-cm-page=rack] #composer>:not(#cmHead,#cmTabsBar,#cmRack),body[data-cm-page=templates] #composer>:not(#cmHead,#cmTabsBar,#cmRack){display:none}
+#cmRack .cm-tpl-page{display:grid;grid-template-columns:232px minmax(0,1fr);width:100%;height:100%;min-height:0;min-width:0;overflow:hidden}
+#cmRack .cm-tpl-rail{display:flex;flex-direction:column;gap:12px;min-height:0;min-width:0;padding:14px 12px 12px;overflow:hidden}
+#cmRack .cm-tpl-search{display:flex;align-items:center;gap:6px;flex:none;height:34px;padding:0 8px 0 10px}
+#cmRack .cm-tpl-search svg{width:14px;height:14px;flex:none}
+#cmRack .cm-tpl-search input{flex:1;min-width:0;height:100%;padding:0}
+#cmRack .cm-tpl-search-clr{display:grid;place-items:center;flex:none;width:20px;height:20px;padding:0}
+#cmRack .cm-tpl-search-clr svg{width:12px;height:12px}
+#cmRack .cm-tpl-nav{display:flex;flex-direction:column;gap:2px;flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
+#cmRack .cm-tpl-nav-item{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;height:32px;padding:0 10px;flex:none;text-align:left}
+#cmRack .cm-tpl-nav-lbl{display:inline-flex;align-items:center;gap:8px;min-width:0;overflow:hidden}
+#cmRack .cm-tpl-nav-lbl svg{width:15px;height:15px;flex:none}
+#cmRack .cm-tpl-nav-lbl span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cmRack .cm-tpl-count{flex:none;min-width:22px;height:18px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center}
+#cmRack .cm-tpl-subnav{display:flex;flex-direction:column;gap:1px;padding:2px 0 4px 18px;margin-left:12px}
+#cmRack .cm-tpl-subnav-item{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;height:26px;padding:0 8px;flex:none;text-align:left}
+#cmRack .cm-tpl-subnav-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cmRack .cm-tpl-rail-foot{display:flex;flex-direction:column;gap:6px;flex:none;padding-top:10px}
+#cmRack .cm-tpl-foot-primary,#cmRack .cm-tpl-foot-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;height:32px;padding:0 10px}
+#cmRack .cm-tpl-foot-primary svg,#cmRack .cm-tpl-foot-btn svg{width:14px;height:14px;flex:none}
+#cmRack .cm-tpl-foot-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#cmRack .cm-tpl-main{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
+#cmRack .cm-tpl-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none;height:46px;padding:0 22px}
+#cmRack .cm-tpl-head-title{display:inline-flex;align-items:center;gap:8px;min-width:0}
+#cmRack .cm-tpl-head-title h2{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#cmRack .cm-tpl-head-badge{flex:none;padding:2px 8px}
+#cmRack .cm-tpl-head-side{display:inline-flex;align-items:center;gap:10px;min-width:0}
+#cmRack .cm-tpl-head-side small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#cmRack .cm-tpl-mini{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 9px;flex:none}
+#cmRack .cm-tpl-mini svg{width:12px;height:12px}
+#cmRack .cm-tpl-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 22px 28px;display:flex;flex-direction:column;gap:22px}
+#cmRack .cm-tpl-sec{display:flex;flex-direction:column;gap:10px;min-width:0}
+#cmRack .cm-tpl-empty-strip{display:flex;align-items:center;gap:12px;padding:11px 14px;flex-wrap:wrap}
+#cmRack .cm-tpl-strip-ico{display:grid;place-items:center;flex:none;width:32px;height:32px}
+#cmRack .cm-tpl-strip-ico svg{width:16px;height:16px}
+#cmRack .cm-tpl-strip-copy{display:flex;flex-direction:column;gap:2px;flex:1 1 240px;min-width:0}
+#cmRack .cm-tpl-strip-acts{display:inline-flex;align-items:center;gap:6px;flex:none}
+#cmRack .cm-tpl-strip-acts button{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 11px}
+#cmRack .cm-tpl-strip-acts button svg{width:13px;height:13px}
+#cmRack .cm-tpl-empty-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:42px 24px;text-align:center;max-width:520px;margin:28px auto 0;width:100%}
+#cmRack .cm-tpl-empty-card.is-slim{margin-top:12px;padding:32px 24px}
+#cmRack .cm-tpl-empty-card p{margin:0;max-width:40ch}
+#cmRack .cm-tpl-empty-ico{display:grid;place-items:center;width:44px;height:44px;margin-bottom:2px}
+#cmRack .cm-tpl-empty-ico svg{width:22px;height:22px}
+#cmRack .cm-tpl-empty-acts{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap;justify-content:center}
+#cmRack .cm-tpl-empty-acts button{display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 14px}
+#cmRack .cm-tpl-empty-acts button svg{width:14px;height:14px}
+#cmRack .cm-tpl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,236px),1fr));gap:12px}
+#cmRack .cm-tpl-card{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+#cmRack .cm-tpl-card-main{display:flex;flex-direction:column;align-items:stretch;width:100%;height:auto;padding:0;text-align:left;gap:0}
+#cmRack .cm-tpl-cover{position:relative;display:block;width:100%;aspect-ratio:16/9;overflow:hidden}
+#cmRack .cm-tpl-cv{display:block;width:100%;height:100%}
+#cmRack .cm-tpl-cv-meta{position:absolute;right:6px;bottom:6px;z-index:1;padding:1px 6px;pointer-events:none}
+#cmRack .cm-tpl-play-bar{position:absolute;left:0;right:0;bottom:0;height:2px;pointer-events:none;z-index:2}
+#cmRack .cm-tpl-play-bar i{display:block;height:100%;width:0}
+#cmRack .cm-tpl-meta{display:grid;gap:3px;min-width:0;padding:10px 11px 11px}
+#cmRack .cm-tpl-meta b,#cmRack .cm-tpl-meta small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cmRack .cm-tpl-card-actions{display:flex;align-items:center;gap:5px;padding:7px 9px}
+#cmRack .cm-tpl-card-actions button{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:26px;padding:0 8px;flex:1 1 auto;min-width:0;white-space:nowrap}
+#cmRack .cm-tpl-card-actions button svg{width:12px;height:12px;flex:none}
+#cmRack .cm-tpl-card-actions button.is-icon{flex:0 0 26px;padding:0}
+#cmRack .cm-tpl-subsec{display:flex;flex-direction:column;gap:8px;min-width:0}
+#cmRack .cm-tpl-subhead{display:flex;align-items:center;gap:7px;padding-top:2px}
+#cmRack .cm-tpl-subhead em{padding:1px 6px}
 #cmRack .cm-tpl-scripts{display:grid;gap:6px}
-#cmRack .cm-tpl-script{display:flex;align-items:center;gap:8px;width:100%;height:36px;text-align:left;justify-content:flex-start}
+#cmRack .cm-tpl-script{display:flex;align-items:center;gap:10px;width:100%;height:38px;text-align:left;justify-content:flex-start}
 #cmRack .cm-tpl-script b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cmRack .cm-tpl-script-go{display:inline-flex;align-items:center;gap:3px;flex:none}
+#cmRack .cm-tpl-script-go svg{width:13px;height:13px}
+@media(max-width:860px){
+  #cmRack .cm-tpl-page{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+  #cmRack .cm-tpl-rail{flex-direction:row;flex-wrap:wrap;gap:8px;padding:10px 12px}
+  #cmRack .cm-tpl-search{flex:1 1 200px}
+  #cmRack .cm-tpl-nav{flex-direction:row;flex-wrap:wrap;overflow:visible;flex:1 1 100%}
+  #cmRack .cm-tpl-nav-item{width:auto}
+  #cmRack .cm-tpl-subnav{flex-direction:row;flex-wrap:wrap;padding:0;margin:0;flex:1 1 100%}
+  #cmRack .cm-tpl-subnav-item{width:auto}
+  #cmRack .cm-tpl-rail-foot{flex-direction:row;flex-wrap:wrap;padding-top:0;flex:1 1 100%}
+  #cmRack .cm-tpl-foot-primary,#cmRack .cm-tpl-foot-btn{width:auto}
+  #cmRack .cm-tpl-foot-row{display:inline-flex}
+}
 #cmRack #crGrid{display:flex;flex-direction:column;gap:14px;grid-template-columns:none;align-items:stretch}
 #cmRack .cr-sec{display:grid;gap:8px;min-width:0}
 #cmRack .cr-sec[hidden]{display:none}

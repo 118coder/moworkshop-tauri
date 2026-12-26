@@ -1099,16 +1099,19 @@
 }
 
 .welcome-hero .mark {
-  width: 58px;
-  height: 58px;
-  margin: 0 auto 14px;
+  width: 68px;
+  height: 68px;
+  margin: 0 auto 12px;
   display: grid;
   place-items: center;
 }
 
-.welcome-hero .mark svg {
-  width: 30px;
-  height: 30px;
+.welcome-hero .mark svg,
+.welcome-hero .mark .brand-icon {
+  width: 64px;
+  height: 64px;
+  display: block;
+  object-fit: contain;
 }
 
 .welcome-hero p {

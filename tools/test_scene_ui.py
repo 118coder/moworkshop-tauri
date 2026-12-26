@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
               const oldUndo=MW.S.undo.slice(), oldRedo=MW.S.redo.slice();
               try {
                 MW.S.doc=structuredClone(originalDoc);
-                MW.S.doc.rgl='[柳在宽]:第一句\\n[柳在宽]:第二句';
+                MW.S.doc.rgl='[小白]:第一句\\n[小白]:第二句';
                 MW.S.doc.overrides.lines={};
                 const id=MW.lineIdentity(1);
                 await MW.setLineFade(1,9);
@@ -54,8 +54,8 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
                 const timelineBadge=[...document.querySelectorAll('#tlLanes .clip[data-cue]')].find(el=>Number(el.dataset.line)===1&&el.textContent.includes('\u53e5\u5b50\u6f14\u51fa'));
                 if(!timelineBadge||!timelineBadge.textContent.includes('\u7acb\u7ed8\u6de1\u5165'))throw new Error('\u65f6\u95f4\u8f74\u672a\u663e\u793a\u5c40\u90e8\u6de1\u5165\u533a\u95f4');
                 const cue=MW.S.tl.cues.find(c=>c.id==='line.fade');
-                if(!cue || cue.line!==1 || cue.start!==0 || cue.frames!==9 || cue.kind!=='alpha' || cue.target!=='柳在宽' || cue.params.lineId!==id) throw new Error('单句淡入没有进入时间轴 cue: '+JSON.stringify(cue));
-                MW.applyScript('[柳在宽]:插入句\\n'+MW.S.doc.rgl,n=>n+1);
+                if(!cue || cue.line!==1 || cue.start!==0 || cue.frames!==9 || cue.kind!=='alpha' || cue.target!=='小白' || cue.params.lineId!==id) throw new Error('单句淡入没有进入时间轴 cue: '+JSON.stringify(cue));
+                MW.applyScript('[小白]:插入句\\n'+MW.S.doc.rgl,n=>n+1);
                 const moved=MW.lineByIdentity(id);
                 if(!id || fade.frames!==9 || fade.id!==id || moved!==2) throw new Error(JSON.stringify({id,fade,moved}));
                 await MW.duplicateLine(2);
@@ -335,10 +335,10 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
             def tracks():
                 return page.evaluate("""id=>{const ls=MW.Composer.doc.layers,l=ls.find(x=>x.id===id);return [l.keys,l.flipKeys,ls.filter(x=>x.target===id)];}""",actor)
             slot=page.locator('#composer [data-slot-bind]')
-            slot.select_option('["柳在宽","default","生气"]')
-            assert page.evaluate('MW.Composer.layer.src')=='liu-angry'
-            slot.select_option('["柳在宽","default"]')
-            assert page.evaluate('MW.Composer.layer.src')=='liu-normal'
+            slot.select_option('["小白","default","生气"]')
+            assert page.evaluate('MW.Composer.layer.src')=='bai-angry'
+            slot.select_option('["小白","default"]')
+            assert page.evaluate('MW.Composer.layer.src')=='bai-normal'
             initial_tracks=tracks()
             feet=[]
             for i,(w,h,pad) in enumerate([(180,640,20),(680,360,90),(360,720,220)]):
@@ -446,7 +446,7 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
             print('PASS 全局字幕添加和移除')
             result=page.evaluate("""async()=>{
               const S=MW.S,E=MW.SceneEngine,clock=()=>performance.now();
-              S.doc.rgl=Array.from({length:1200},(_,i)=>`[柳在宽]:压力测试第${i+1}句`).join('\\n');
+              S.doc.rgl=Array.from({length:1200},(_,i)=>`[小白]:压力测试第${i+1}句`).join('\\n');
               S.doc.overrides.lines={};S.ui.timelineMode='pro';
               const start=clock();await MW.compileNow();const compile=clock()-start;
               if(S.tl.stmts.length!==1200)throw Error('剧本数量错误 '+S.tl.stmts.length);
@@ -486,7 +486,7 @@ with tempfile.TemporaryDirectory(prefix='scene-ui-', dir=ROOT / '.build-tmp') as
                 if(mode==='stretch'&&E.pose(l,30).x!==20||mode==='wait'&&E.pose(l,25).x!==10||mode==='loop'&&(!E.flipState(l,36).x||E.flipState(l,32).x||E.pose(l,40).x!==20))throw Error('区间重排错误 '+mode);
               }
               const seq='# mw-sequence:'+JSON.stringify({id:'time-map',name:'时序',mode:'markers',frames:100,markers:[['登场',20,30],['转身',40,80]]});
-              S.doc.rgl='[柳在宽]:对白测试\n'+seq+'\n'+E.encode(doc);S.doc.overrides.lines={};await MW.compileNow();await MW.setLineFade(1,9);await MW.compileNow();
+              S.doc.rgl='[小白]:对白测试\n'+seq+'\n'+E.encode(doc);S.doc.overrides.lines={};await MW.compileNow();await MW.setLineFade(1,9);await MW.compileNow();
               const cue=S.tl.cues.find(c=>c.kind==='compose');if(!cue||E.cueTime(doc,cue,30)!==20||E.cueTime(doc,cue,80)!==40)throw Error('分段回采失败 '+JSON.stringify(cue));
               const id=MW.getOv(1).id,seg=S.tl.segments.find(s=>s.line===3&&s.frames>0);if(!seg)throw Error('没有合成片段');
               const thumb=MW.Stage.renderThumb(seg,288,162),frame=document.createElement('canvas');frame.width=288;frame.height=162;MW.Stage.renderFrame(frame,seg.end-1);

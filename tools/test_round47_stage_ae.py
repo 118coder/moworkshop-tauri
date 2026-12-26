@@ -164,18 +164,18 @@ def test_comp_tabs_timeline_and_fx(page):
     page.wait_for_function("()=>document.body.dataset.cmPage==='edit'")
     page.wait_for_selector(f'#cmTabsBar [data-cm="tabComp:layer:{role_id}"]')
     labels = page.evaluate("()=>[...document.querySelectorAll('#cmTabsBar .cm-comp-tab')].map(b=>b.textContent.trim())")
-    assert labels[0] == '首页：容器与模板', labels
+    assert labels[0] == '演出台首页', labels
     assert any(layer_name in t for t in labels[1:]), labels
     assert page.locator(f'#cmTabsBar .cm-comp-tab.active').text_content().strip().find(layer_name) >= 0
 
     # 切换首页与图层标签、关闭标签
     page.locator('#cmTabsBar [data-cm="tabComp:home"]').click()
-    page.wait_for_function("()=>document.body.dataset.cmPage==='rack'")
+    page.wait_for_function("()=>document.body.dataset.cmPage==='hub'")
     page.locator(f'#cmTabsBar [data-cm="tabComp:layer:{role_id}"]').click()
     page.wait_for_function("()=>document.body.dataset.cmPage==='edit'")
     page.locator(f'#cmTabsBar [data-cm="closeComp:layer:{role_id}"]').click()
     page.wait_for_function("()=>document.querySelectorAll('#cmTabsBar .cm-comp-tab').length===1")
-    assert page.evaluate("()=>document.body.dataset.cmPage==='rack'")
+    assert page.evaluate("()=>document.body.dataset.cmPage==='hub'")
     page.evaluate("(id)=>MW.Composer.run('openComp:'+id)", role_id)
     page.wait_for_function("()=>document.body.dataset.cmPage==='edit'")
 
@@ -366,7 +366,7 @@ def test_compat_and_components(page):
     fresh(page)
     info = page.evaluate("""()=>{
       const C=MW.Features.Composer;
-      const old='<compose>:name=old,time=(0,10),data={"版本":2,"schemaVersion":2,"帧率":30,"图层":[{"编号":1,"名称":"bg","类型":"场景","素材":"bg:street","入点":0,"出点":10,"关键帧":[[0,960,540,100,0,100,"平滑"]],"参数":{}},{"编号":2,"名称":"人","类型":"角色","素材":"liu-normal","入点":0,"出点":10,"关键帧":[[0,500,580,100,0,100,"平滑"],[5,600,580,100,0,100,"平滑"]],"参数":{}}]}';
+      const old='<compose>:name=old,time=(0,10),data={"版本":2,"schemaVersion":2,"帧率":30,"图层":[{"编号":1,"名称":"bg","类型":"场景","素材":"bg:street","入点":0,"出点":10,"关键帧":[[0,960,540,100,0,100,"平滑"]],"参数":{}},{"编号":2,"名称":"人","类型":"角色","素材":"bai-normal","入点":0,"出点":10,"关键帧":[[0,500,580,100,0,100,"平滑"],[5,600,580,100,0,100,"平滑"]],"参数":{}}]}';
       const d=MW.SceneEngine.decode(old);
       const pose=MW.SceneEngine.pose(d.layers[1],2).x;
       const plan=MW.SceneEngine.framePlan(d,2);
@@ -390,7 +390,7 @@ def test_compat_and_components(page):
     assert info['presets'] >= 4 and info['keys'] >= 2 and info['curves'] >= 4, info
     # 逐属性轨道（第45轮）在旧数据之外仍可独立使用且不破坏默认 pose
     info2 = page.evaluate("""()=>{
-      const E=MW.SceneEngine,d=E.decode('<compose>:name=t,time=(0,10),data={"版本":2,"schemaVersion":2,"帧率":30,"图层":[{"编号":1,"名称":"人","类型":"角色","素材":"liu-normal","入点":0,"出点":10,"关键帧":[[0,500,580,100,0,100,"平滑"],[9,600,580,100,0,100,"平滑"]],"参数":{},"animTracks":{"y":{"keys":[{"t":0,"v":300,"e":"平滑","kid":"a"},{"t":9,"v":300,"e":"平滑","kid":"b"}]}}}]}');
+      const E=MW.SceneEngine,d=E.decode('<compose>:name=t,time=(0,10),data={"版本":2,"schemaVersion":2,"帧率":30,"图层":[{"编号":1,"名称":"人","类型":"角色","素材":"bai-normal","入点":0,"出点":10,"关键帧":[[0,500,580,100,0,100,"平滑"],[9,600,580,100,0,100,"平滑"]],"参数":{},"animTracks":{"y":{"keys":[{"t":0,"v":300,"e":"平滑","kid":"a"},{"t":9,"v":300,"e":"平滑","kid":"b"}]}}}]}');
       const l=d.layers[0];
       return {x0:E.pose(l,0).x,x9:E.pose(l,9).x,y5:E.pose(l,5).y};
     }""")

@@ -39,11 +39,11 @@ LAYER_PROJECT_JS = r'''async()=>{
   let media='', chars='Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate';
   for(let i=0;i<names.length;i++){
     const n=names[i];
-    media+=`\nA${i+1} = Animation(filepath='liu-normal',pos=(${40+i*60},20))`;
+    media+=`\nA${i+1} = Animation(filepath='bai-normal',pos=(${40+i*60},20))`;
     chars+=`\n${n}\tdefault\tA${i+1}\tNA\tNA\t0\t0`;
   }
   for(let i=1;i<=8;i++){
-    media+=`\nS${i} = Animation(filepath='cui-normal',pos=(${200+i*50},420))`;
+    media+=`\nS${i} = Animation(filepath='hei-normal',pos=(${200+i*50},420))`;
     media+=`\nB${i} = Bubble(filepath='empty',pos=(${100+i*30},100))`;
   }
   doc.media += media;
@@ -86,7 +86,7 @@ def canvas_fit_cover_and_restore(page):
     page.evaluate(r'''async()=>{
       await MW.replaceProject(()=>MW.api.sample());
       const doc=MW.S.doc;
-      doc.media += `\nUX适配 = Animation(filepath='liu-normal',pos=(100,100),scale=0.5)`;
+      doc.media += `\nUX适配 = Animation(filepath='bai-normal',pos=(100,100),scale=0.5)`;
       await MW.compileNow();
       await MW.setMode('normal');
       await MWEcho.reload();

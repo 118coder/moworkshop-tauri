@@ -19,8 +19,8 @@ SERVER = default_server(ROOT)
 FRONT = default_frontend(ROOT)
 
 MEDIA = "\n".join([
-    "liu = Animation(filepath='char:liu',pos=(160,1080),scale=0.3)",
-    "cui = Animation(filepath='char:cui',pos=(1140,1080),scale=0.3)",
+    "bai = Animation(filepath='char:bai',pos=(160,1080),scale=0.3)",
+    "hei = Animation(filepath='char:hei',pos=(1140,1080),scale=0.3)",
 ])
 CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n甲\tdefault\tliu\tNA\tNA\t0\t0\n乙\tdefault\tcui\tNA\tNA\t0\t0"
 
@@ -142,7 +142,7 @@ def test_tab_popup_fixed(page):
 
 
 def wait_images(page):
-    page.wait_for_function("""()=>{const g=k=>{const r=MW.Stage.compositeTools.getImage(k);return !!(r&&r.ready&&r.img&&r.img.naturalWidth)};return g('liu')&&g('cui');}""", timeout=15000)
+    page.wait_for_function("""()=>{const g=k=>{const r=MW.Stage.compositeTools.getImage(k);return !!(r&&r.ready&&r.img&&r.img.naturalWidth)};return g('bai')&&g('hei');}""", timeout=15000)
 
 
 def scene_sprite_info(page):
@@ -182,7 +182,7 @@ def test_interactive_normalization_and_manual(page):
     # 媒体属性面板加手动微调字段并写回媒体定义
     page.evaluate("async()=>{await MW.setMode('normal');await MWEcho.reload();MWEcho.open({id:'media-Animation',kind:'media',type:'Animation'});}")
     page.wait_for_selector('#echoNormal .en-card')
-    page.locator('#echoNormal .en-card').filter(has_text='liu').first.click()
+    page.locator('#echoNormal .en-card').filter(has_text='bai').first.click()
     page.wait_for_selector('#enProps [data-val-act="num:interactive_dx"]')
     heads = page.evaluate("()=>[...document.querySelectorAll('#enProps .en-group-head')].map(x=>x.textContent.trim())")
     assert '互动定位微调' in heads, heads
@@ -197,7 +197,7 @@ def test_interactive_normalization_and_manual(page):
         inp = page.locator('#enProps .val-inline-input')
         inp.fill(str(val))
         inp.press('Enter')
-        page.wait_for_function("([k,v])=>{const m=MW.MediaCodec.parseMediaText(MW.S.doc.media).find(x=>x.name==='liu');return m&&m.args[k]===v;}", arg=[key, val])
+        page.wait_for_function("([k,v])=>{const m=MW.MediaCodec.parseMediaText(MW.S.doc.media).find(x=>x.name==='bai');return m&&m.args[k]===v;}", arg=[key, val])
 
     set_num('interactive_dx', 120)
     set_num('interactive_dy', -40)

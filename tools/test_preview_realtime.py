@@ -53,7 +53,7 @@ HELPERS = r'''async () => {
   }
   function script(n,roles=10) {
     const doc=structuredClone(sample), lines=Array.from({length:n}, (_,i) =>
-      '[柳在宽]:脚步停在第'+String(i+1).padStart(4,'0')+'级台阶，灯光微亮甲');
+      '[小白]:脚步停在第'+String(i+1).padStart(4,'0')+'级台阶，灯光微亮甲');
     doc.rgl=lines.join('\n'); doc.overrides.lines={};
     for (let i=10; i<roles; i++) doc.chars+=`配角${i}\tdefault\tNA\tbubble_caption\tNA\t210\t0\t配角${i}\tNA\n`;
     return doc;
@@ -77,7 +77,7 @@ HELPERS = r'''async () => {
     S.sound=false; S.ui.inspTab='content'; S.view.quality='preview';
     S.view.subtitles=S.view.grid=S.view.safe=false;
     MW.selectLine(line); await settle();
-    await Promise.all(['liu-normal','cui-normal'].map(k=>Stage.compositeTools.getImage(k).img.decode()));
+    await Promise.all(['bai-normal','hei-normal'].map(k=>Stage.compositeTools.getImage(k).img.decode()));
     check(S.tl?.segments?.length, 'empty project');
     await settle();
   }
@@ -194,10 +194,10 @@ SAMPLE = r'''async ([layers,keys])=>{
 # raw pixels is confined to the comparison; playback timings are CPU submission cost.
 STAGE = r'''async scenario=>{
   const {S,script,load,Stage,hash,stats,cv,pixels,check,settle}=Q, doc=script(1);
-  if(scenario==='static')doc.rgl='[柳在宽]:灯还亮着，保持静止的同一幅画面。';
-  if(scenario==='reveal')doc.rgl='[柳在宽]:窗外的雨声忽然停了。<w2w=4>';
-  if(scenario==='motion'){doc.rgl='<background>:bg_street\n[柳在宽,崔允]:[b]雨幕中的两个人[/b]';doc.overrides.lines[2]={fx:[{kind:'rain',amount:.35}]};}
-  if(scenario==='transition')doc.rgl='<background>:bg_hall\n[KP]:出发\n<background><cross=30>:bg_study\n[柳在宽]:到达';
+  if(scenario==='static')doc.rgl='[小白]:灯还亮着，保持静止的同一幅画面。';
+  if(scenario==='reveal')doc.rgl='[小白]:窗外的雨声忽然停了。<w2w=4>';
+  if(scenario==='motion'){doc.rgl='<background>:bg_street\n[小白,小黑]:[b]雨幕中的两个人[/b]';doc.overrides.lines[2]={fx:[{kind:'rain',amount:.35}]};}
+  if(scenario==='transition')doc.rgl='<background>:bg_hall\n[KP]:出发\n<background><cross=30>:bg_study\n[小白]:到达';
   const line=scenario==='motion'?2:scenario==='transition'?3:1;
   await load(doc,line);const seg=MW.segmentOfLine(line);check(seg?.frames>0,'missing '+scenario+' segment');
   if(scenario==='motion')check(seg.scene.weather.rain>0&&seg.scene.sprites.length===2,'weather or actors missing');
@@ -258,7 +258,7 @@ INTEGRITY = r'''async () => {
     change(S.doc); await MW.compileNow(); await verify(name); cases.push(name);
   }
   for(const [i,v] of ['初始','甲乙','甲加长一整句','[b]甲乙[/b]','[b]乙甲[/b]','一','多^行', '台词<all=0>','注释'].entries()){
-    await test('dialog-'+i,d=>{const a=d.rgl.split('\n');a[3]='[柳在宽]:'+v;d.rgl=a.join('\n');});
+    await test('dialog-'+i,d=>{const a=d.rgl.split('\n');a[3]='[小白]:'+v;d.rgl=a.join('\n');});
   }
   await test('same',()=>{});
   await test('alpha',d=>d.overrides.lines[4]={alpha:49});
@@ -277,14 +277,14 @@ INTEGRITY = r'''async () => {
     '[KP]:停留\n<wait>:18\n[KP]:下一句', '[KP]:改变\n<wait>:18\n[KP]:下一句',
     '[KP]:出发\n<at>:time=(5,5)\n<fx:fx.shockwave>:time=(0,10)\n[KP]:抵达',
     '[KP]:返回\n<at>:time=(5,5)\n<fx:fx.shockwave>:time=(0,10)\n[KP]:抵达',
-    '[柳在宽]:登场\n<table:柳在宽.Animation>:NA\n[柳在宽]:离场',
-    '[柳在宽]:登场\n<table:柳在宽.Animation>:NA\n[柳在宽]:归来',
-    '[未登记]:测试\n<坏指令>:错误','[KP]:恢复\n[柳在宽]:测试',
-    '[KP]:换行\r\n[柳在宽]:测试\r\n','[KP]:空行\r\n[柳在宽]:测试\r\n',
+    '[小白]:登场\n<table:小白.Animation>:NA\n[小白]:离场',
+    '[小白]:登场\n<table:小白.Animation>:NA\n[小白]:归来',
+    '[未登记]:测试\n<坏指令>:错误','[KP]:恢复\n[小白]:测试',
+    '[KP]:换行\r\n[小白]:测试\r\n','[KP]:空行\r\n[小白]:测试\r\n',
     '[KP]:一\n[KP]:一\n[KP]:一','[KP]:一\n[KP]:二\n[KP]:一',
-    '[KP]:声音{音效_门;3}\n[柳在宽]:离开', '[KP]:响动{音效_门;3}\n[柳在宽]:离开',
-    '[KP]:重复\n[KP]:一\n[KP]:二','[KP]:重复','', '[柳在宽,崔允]:短句\n[KP]:下一行',
-    '[柳在宽,崔允]:换字\n[KP]:下一行'].entries())await test('timeline-'+i,d=>{d.rgl=rgl;});
+    '[KP]:声音{音效_门;3}\n[小白]:离开', '[KP]:响动{音效_门;3}\n[小白]:离开',
+    '[KP]:重复\n[KP]:一\n[KP]:二','[KP]:重复','', '[小白,小黑]:短句\n[KP]:下一行',
+    '[小白,小黑]:换字\n[KP]:下一行'].entries())await test('timeline-'+i,d=>{d.rgl=rgl;});
   await test('rate',d=>d.config.frameRate=24);
   await test('char-table',d=>d.chars=d.chars.replace('205','135'));
   await test('media',d=>d.media=d.media.replace('820,318','920,318'));
@@ -346,7 +346,7 @@ INTEGRITY = r'''async () => {
   MW.api.compile=async(...a)=>{calls++;peak=Math.max(peak,++active);
     try{const pending=compile(...a);if(calls===1){ready();await wait(100);}return await pending;}finally{active--;}};
   const off=MW.on('compiled',()=>published.push(S.tl.segments[0].dialogue.text));
-  const edit=x=>{S.doc.rgl='[柳在宽]:编辑'+x+'\n[KP]:下一句';return MW.compileNow();};
+  const edit=x=>{S.doc.rgl='[小白]:编辑'+x+'\n[KP]:下一句';return MW.compileNow();};
   try{
     const jobs=[edit('起始')];await dispatched;
     for(let i=0;i<50;i++)jobs.push(edit(i));await Promise.all(jobs);
@@ -378,7 +378,7 @@ PENDING = r'''async () => {
   let off;
   try {
     S.doc.media+="\n延迟图 = Background(filepath='qa-deferred.png',pos=(0,0))\n";
-    S.doc.rgl='<background>:延迟图\n[柳在宽]:第一版';await MW.compileNow();MW.selectLine(2);
+    S.doc.rgl='<background>:延迟图\n[小白]:第一版';await MW.compileNow();MW.selectLine(2);
     off=MW.on('stage-drawn',()=>published++);
     check(Stage.draw(S.time)===false,'incomplete frame published');
     S.doc.rgl=S.doc.rgl.replace('第一版','最终版');await MW.compileNow();await wait(110);

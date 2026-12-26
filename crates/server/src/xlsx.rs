@@ -373,7 +373,7 @@ mod tests {
             <row r=\"3\"><c r=\"A3\" t=\"s\"><v>5</v></c><c r=\"B3\" t=\"s\"><v>4</v></c><c r=\"F3\"><v>195</v></c></row>\
             </sheetData></worksheet>";
         let bytes = make_xlsx(
-            &["名字", "差分", "语速", "柳在宽", "default", "崔允"],
+            &["名字", "差分", "语速", "小白", "default", "小黑"],
             sheet,
         );
         let tsv = xlsx_to_char_tsv(&bytes).unwrap();
@@ -384,13 +384,13 @@ mod tests {
         );
         assert_eq!(lines.len(), 3, "表头 + 2 行");
         let r1: Vec<&str> = lines[1].split('\t').collect();
-        assert_eq!(r1[0], "柳在宽");
+        assert_eq!(r1[0], "小白");
         assert_eq!(r1[1], "default");
         assert_eq!(r1[5], "210");
         assert_eq!(r1[2], "NA"); // 缺列补 NA
         assert_eq!(r1[6], "0"); // 缺列补 0
         let r2: Vec<&str> = lines[2].split('\t').collect();
-        assert_eq!(r2[0], "崔允");
+        assert_eq!(r2[0], "小黑");
     }
 
     #[test]

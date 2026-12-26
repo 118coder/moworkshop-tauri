@@ -407,9 +407,9 @@
 /* ============ 首启 / 关于 ============ */
 .welcome-hero .mark {
   border-radius: var(--r-5);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
-  box-shadow: var(--shadow-1);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 .welcome-hero .mark svg { color: var(--accent); }
 .welcome-hero h2 {

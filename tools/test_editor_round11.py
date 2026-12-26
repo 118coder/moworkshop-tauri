@@ -18,7 +18,7 @@ os.environ['TEMP'] = os.environ['TMP'] = str(TMP)
 SERVER = default_server()
 FRONT = default_frontend()
 REPORT = ROOT / 'qa-report'
-CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tNA\tNA\tNA\t0\t0"
+CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tNA\tNA\tNA\t0\t0"
 
 
 def start_server(projects):
@@ -66,7 +66,7 @@ def test_media_volume_persist_and_playback(page):
         "雨声 = Audio(filepath='@/audio/rain.wav',volume=40)",
         "曲 = BGM(filepath='@/audio/bgm.wav',volume=25)",
     ])
-    rgl = "<BGM>:曲\n[柳在宽]:听听雨声。{雨声}"
+    rgl = "<BGM>:曲\n[小白]:听听雨声。{雨声}"
     fresh(page, rgl=rgl, media=media, chars=CHARS)
     ev("""()=>{
       if(!window.__origAudio){
@@ -134,10 +134,10 @@ def test_media_rename_sync_and_validation(page):
         "雨伞 = Background(filepath='@/bg/umbrella.png',scale=1)",
     ])
     rgl = "\n".join([
-        "[柳在宽]:窗外下雨音效真好听，下雨音效2也不错。{下雨音效;5}",
+        "[小白]:窗外下雨音效真好听，下雨音效2也不错。{下雨音效;5}",
         "<全局:节奏音=下雨音效 每几轮播放一次节奏音=2 从第几句开始=1 模式=叠加>",
-        "[柳在宽]<节奏音=下雨音效>:再来{下雨音效;*0.5}",
-        "[柳在宽]:还有{下雨音效2}",
+        "[小白]<节奏音=下雨音效>:再来{下雨音效;*0.5}",
+        "[小白]:还有{下雨音效2}",
     ])
     fresh(page, rgl=rgl, media=media, chars=CHARS)
     ev("async()=>{await MW.setMode('normal');await MWEcho.reload();}")
@@ -155,7 +155,7 @@ def test_media_rename_sync_and_validation(page):
         assert '窗外下雨音效真好听，下雨音效2也不错' in out, out
         assert '{下雨2音效;5}' in out and '{下雨2音效;*0.5}' in out and '{下雨音效2}' in out, out
         assert '节奏音=下雨2音效 每几轮' in out, out
-        assert '[柳在宽]<节奏音=下雨2音效>:' in out, out
+        assert '[小白]<节奏音=下雨2音效>:' in out, out
         assert '节奏音=下雨音效 ' not in out, out
         # 校验失败一：新名与现有资源冲突 → 不改动并明确提示
         before = ev("()=>({media:MW.S.doc.media,rgl:MW.S.doc.rgl,chars:MW.S.doc.chars})")
@@ -193,7 +193,7 @@ def test_episode_switch_preserves_edits_no_false_prompt(page, projects):
       for(const ep of ['第一期','第二期','第三期']){
         const d=structuredClone(base);
         d.meta={...d.meta,name:title};
-        d.rgl='[柳在宽]:'+ep+'的初始内容。';
+        d.rgl='[小白]:'+ep+'的初始内容。';
         const res=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},
           body:JSON.stringify({doc:d,format:'rgpj',episode:ep})});
         const j=await res.json(); if(!j.ok) throw Error(j.error?.message||'export failed');
@@ -217,7 +217,7 @@ def test_episode_switch_preserves_edits_no_false_prompt(page, projects):
         }""")
         res = ev("""async()=>{
           await MWEcho.openEpisode('第二期'); await new Promise(r=>setTimeout(r,240));
-          MW.mark('编辑第二期'); MW.S.doc.rgl='[柳在宽]:第二期的新编辑内容。'; MW.S.ui.dirty=true; await MW.compileNow();
+          MW.mark('编辑第二期'); MW.S.doc.rgl='[小白]:第二期的新编辑内容。'; MW.S.ui.dirty=true; await MW.compileNow();
           const dirtyBefore=MW.S.ui.dirty;
           await MWEcho.openEpisode('第一期'); await new Promise(r=>setTimeout(r,280));
           const atFirst={ep:MW.currentEpisode(),rgl:MW.S.doc.rgl,dirty:MW.S.ui.dirty,confs:window.__confs.slice()};

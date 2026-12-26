@@ -213,7 +213,7 @@
         box.querySelector('#rgpjBrowse')?.addEventListener('click', async () => {
           try {
             const paths = await MW.native.pickFiles('any', false, { title: '选择工程文件（.emprojects / .rgpj）', initialDir: pathValue(), filter: '工程文件 (*.emprojects;*.rgpj)|*.emprojects;*.rgpj|摸工坊工程 (*.emprojects)|*.emprojects|回声工坊工程 (*.rgpj)|*.rgpj|所有文件 (*.*)|*.*' });
-            if (paths && paths[0]) { pathEl.value = fileName(paths[0]); box.querySelector('#rgpjList').click(); }
+            if (paths && paths[0] && pathEl.isConnected) { pathEl.value = fileName(paths[0]); box.querySelector('#rgpjList')?.click(); }
           } catch (e) { MW.toast('未能调用系统选择器：' + (e && e.message ? e.message : e), 'warn'); }
         });
         box.querySelector('#rgpjOpen').onclick = () => list(null);
@@ -1137,7 +1137,7 @@
             <div class="form-note">外部工具编辑的是工程快照，不会自动改动当前窗口。保留修改请保存为副本，再打开核对。</div>
           </div>
           <div class="settings-pane" data-pane="about">
-            <div class="welcome-hero" style="padding:6px 0 0"><div class="mark"><svg><use href="#i-logo"/></svg></div>
+            <div class="welcome-hero" style="padding:6px 0 0"><div class="mark"><img class="brand-icon" src="assets/moworkshop-echo-m.png" alt="摸工坊" draggable="false"></div>
               <h2>摸工坊</h2><p>跑团 Replay 工作台 · ${esc(MW.PRODUCT_VERSION)}<br>Rust 内核 · 四种工作模式 · 兼容回声工坊 .rgl / .rgpj</p></div>
             <div class="setting-actions" style="justify-content:center;margin-top:12px"><button class="btn small" type="button" data-open-preview="1">UI 样式预览与导出模式</button>
               <button class="btn small" type="button" id="aboutLogs">运行日志与导出日志</button>

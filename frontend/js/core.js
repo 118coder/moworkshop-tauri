@@ -141,6 +141,7 @@
             return Array.isArray(paths) ? paths : [];
           } catch (e) {
             if (opts.strictBuiltin) throw e;
+            console.warn('[FileExplorer] 内置资源管理器打开失败，回退系统选择框：', e);
           }
         }
         return await pickNativeFiles(k, multiple, { title, filter, initialDir, defaultName: opts.defaultName || '' });
@@ -494,7 +495,7 @@
     // 程序化背景、内置配乐/音效与内置音色不是磁盘图片，不能拼成 portraits/*.png。
     if (/^(?:bg|bgm|sfx|tone):/i.test(k)) return /^(?:bgm|sfx):/i.test(k) ? (MW.builtinAudioURL?.(k) || '') : '';
     if (/^(?:音乐_|音效_)/.test(k)) return MW.builtinAudioURL?.(k) || '';
-    if (/^char:/i.test(k)) { k = k.slice(5); if (k === 'liu' || k === 'cui') k += '-normal'; }
+    if (/^char:/i.test(k)) { k = k.slice(5); if (k === 'bai' || k === 'hei') k += '-normal'; }
     // 「读取剧集」也会暂时让服务登记另一本工程，正在排练的 @/ 素材仍应来自当前工程。
     if(k.startsWith('@/') && S.source?.path){
       const file = S.source.path.replace(/\\/g,'/');

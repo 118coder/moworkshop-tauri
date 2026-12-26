@@ -129,7 +129,9 @@ def test_effects_tree_presets_and_fx_console(page):
     page.evaluate("()=>MW.Composer.run('adjust:color.hue')")
     page.wait_for_function("()=>MW.Composer.layer?.fx==='color.hue'")
     page.evaluate("()=>MW.Composer.run('saveAnimPreset')")
+    page.locator('#cmSearch').fill('测试闪耀预设')
     page.wait_for_function("()=>document.querySelector('#cmEffects')?.textContent?.includes('测试闪耀预设')")
+    page.locator('#cmLibrary [data-fxp-clear]').click()
     page.evaluate("()=>{MW.native.prompt=window.__p60;}")
 
     # FX Console 搜索新 AE 特效拼音别名

@@ -61,7 +61,7 @@ button:not(:disabled),[role=button]:not([aria-disabled=true]),a[href],summary,se
 :is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.tiny){min-height:21px;padding:0 6px;font-size:11px}
 :is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.ghost){border-color:var(--line-2);background:transparent}
 :is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.follow-play,.btn.small.follow-play){border-radius:var(--r-pill);border-color:var(--line-2);background:var(--bg-sunken);color:var(--fg-3)}
-:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.follow-play[aria-pressed="true"],.btn.follow-play[aria-pressed="true"]:hover){background:var(--ok-soft);border-color:color-mix(in srgb,var(--ok) 58%,transparent);color:var(--ok-ink)}
+:is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.follow-play[aria-pressed="true"],.btn.follow-play[aria-pressed="true"]:hover){background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 72%,transparent);color:var(--warn-ink)}
 :is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.primary){border-color:var(--accent);background:var(--accent);color:var(--fg-on-accent);font-weight:650;box-shadow:none}
 :is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.primary):hover{border-color:var(--accent-hover);background:var(--accent-hover)}
 :is(#app,#modalRoot,#composer,#avgStudio) :is(.btn.primary):active:not(:disabled){border-color:var(--accent-press);background:var(--accent-press)}

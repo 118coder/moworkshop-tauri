@@ -24,8 +24,8 @@ FRONT = default_frontend(ROOT)
 
 DIRECTIVE = '<interactive:turn3>:weaken=none'
 MODESET = '<interactive:settings>:double'
-W2W = '[柳在宽]:这一句话很长很长要在右键预览里完整显示出来<w2w=5>'
-MIXED, ALONE, PAIR, THIRD = '[KP,柳在宽]:混合句', '[柳在宽]:独自一句', '[柳在宽,崔允]:两人同句', '[第三位]:第三人'
+W2W = '[小白]:这一句话很长很长要在右键预览里完整显示出来<w2w=5>'
+MIXED, ALONE, PAIR, THIRD = '[KP,小白]:混合句', '[小白]:独自一句', '[小白,小黑]:两人同句', '[第三位]:第三人'
 
 
 def append_before_end(page, lines):
@@ -142,7 +142,7 @@ def test(page, url):
     page.locator('#rglInput').click()
     page.keyboard.press('Control+End')
 
-    # 示例工程只有柳在宽、崔允带立绘；补一个复用现有立绘媒体的第三角色，用来验证三人座位。
+    # 示例工程只有小白、小黑带立绘；补一个复用现有立绘媒体的第三角色，用来验证三人座位。
     page.evaluate("""()=>{
       const d=MW.S.doc; d.chars=d.chars.replace(/\\r/g,'');
       if(!/^第三位\\t/m.test(d.chars))d.chars+='\\n第三位\\tdefault\\tcui\\tbubble_right\\tNA\\t210\\t0\\t第三位\\tNA';
@@ -192,25 +192,25 @@ def test(page, url):
 
     # ---- 2. 双席制新开场规则：无图角色屏蔽；单个有立绘角色也能开场并保留原位置；第二位入座，第三人补中座 ----
     w2w = sprites_at(page, l_w2w)
-    assert [(s['name'], s['role']) for s in w2w] == [('柳在宽', 'active')], f'单个有立绘角色也应开场：{w2w}'
+    assert [(s['name'], s['role']) for s in w2w] == [('小白', 'active')], f'单个有立绘角色也应开场：{w2w}'
     assert abs(w2w[0]['x'] - 438) <= 1, f'第一位应保留普通模式预设位置 438，不该被拉到 460：{w2w}'
     mix = sprites_at(page, l_mix)
-    assert [(s['name'], s['role']) for s in mix] == [('柳在宽', 'active')], f'旁白无立绘被屏蔽，不占座也不影响柳在宽：{mix}'
+    assert [(s['name'], s['role']) for s in mix] == [('小白', 'active')], f'旁白无立绘被屏蔽，不占座也不影响小白：{mix}'
     assert mix[0]['side'] == 'left', mix
     alone = sprites_at(page, l_alone)
-    assert [(s['name'], s['role']) for s in alone] == [('柳在宽', 'active')], f'独自一句仍保持第一席：{alone}'
+    assert [(s['name'], s['role']) for s in alone] == [('小白', 'active')], f'独自一句仍保持第一席：{alone}'
     pair = sprites_at(page, l_pair)
     by = {s['name']: s for s in pair}
-    assert set(by) == {'柳在宽', '崔允'} and len(pair) == 2, pair
-    assert by['柳在宽']['role'] == 'active' and by['柳在宽']['primary'] and by['柳在宽']['side'] == 'left', by
-    assert abs(by['柳在宽']['x'] - 438) <= 1, f'已入座的第一席再开口仍在原位置：{by}'
-    assert by['崔允']['role'] == 'inactive' and not by['崔允']['primary'] and by['崔允']['side'] == 'right', by
+    assert set(by) == {'小白', '小黑'} and len(pair) == 2, pair
+    assert by['小白']['role'] == 'active' and by['小白']['primary'] and by['小白']['side'] == 'left', by
+    assert abs(by['小白']['x'] - 438) <= 1, f'已入座的第一席再开口仍在原位置：{by}'
+    assert by['小黑']['role'] == 'inactive' and not by['小黑']['primary'] and by['小黑']['side'] == 'right', by
     third = sprites_at(page, l_third)
     bt = {s['name']: s for s in third}
-    assert set(bt) == {'柳在宽', '崔允', '第三位'} and len(third) == 3, third
+    assert set(bt) == {'小白', '小黑', '第三位'} and len(third) == 3, third
     assert bt['第三位']['role'] == 'active' and bt['第三位']['side'] == 'center', bt
-    assert bt['柳在宽']['role'] == 'inactive' and bt['柳在宽']['side'] == 'left' and abs(bt['柳在宽']['x'] - 438) <= 1, bt
-    assert bt['崔允']['role'] == 'inactive' and bt['崔允']['side'] == 'right', bt
+    assert bt['小白']['role'] == 'inactive' and bt['小白']['side'] == 'left' and abs(bt['小白']['x'] - 438) <= 1, bt
+    assert bt['小黑']['role'] == 'inactive' and bt['小黑']['side'] == 'right', bt
     print('PASS 双席制新规则：无图角色屏蔽、单人开场保留原位、第二位入座、第三人补中座')
 
     # ---- 3. 系统容器：互动面板 ----

@@ -7,7 +7,7 @@ root=Path(__file__).resolve().parents[1]
 exe=Path(sys.argv[1]).resolve();base=root/'.build-tmp';base.mkdir(exist_ok=True)
 front=exe.parent/'frontend'
 if not front.is_dir():front=root/'frontend'
-img=front/'assets/portraits/liu-normal.png'
+img=front/'assets/portraits/bai-normal.png'
 def sound(p):
     with wave.open(str(p),'wb') as w:
         w.setparams((1,2,16000,0,'NONE',''));w.writeframes(b'\x10\x20'*16000)

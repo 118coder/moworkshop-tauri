@@ -343,27 +343,9 @@ body[data-mode="pro"] .stage-area {
 
 /* 左右面板宽、剧本坞 / 时间轴 / 走带的高度：全部读 token，见 budget.css 与 controls.css */
 
-/* 剧本坞：JS 已把 #scriptSearchWrap / #filterToggle reparent 进 dock-tools，工具栏可整行隐藏 */
+/* 剧本坞：JS 已把 #scriptSearchWrap 移入 .dock-head、#filterToggle 移入 .dock-tools，工具栏可整行隐藏 */
 body[data-mode="pro"] .script-toolbar {
   display: none;
-}
-
-body[data-mode="pro"] #scriptSearchWrap {
-  position: absolute;
-  top: 30px;
-  right: 8px;
-  width: 200px;
-  z-index: 8;
-  padding: 6px;
-}
-
-body[data-mode="pro"] #scriptSearchWrap svg {
-  width: 12px;
-  height: 12px;
-}
-
-body[data-mode="pro"] #scriptSearchWrap .input {
-  height: 28px;
 }
 
 /* 查找/筛选：并入 dock-tools 后统一 24px 图标按钮 */

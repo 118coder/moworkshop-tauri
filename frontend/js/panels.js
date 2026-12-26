@@ -19,7 +19,7 @@
     const animation = row.animation?.trim();
     const bound = animation && animation !== 'NA' && Object.hasOwn(media, animation) ? media[animation] : '';
     const key = pmap[subtype || 'default'] || pmap.default || Object.values(pmap)[0] || bound || '';
-    const normKey = key && !MW.isBuiltinMedia?.(key) ? key.replace(/^char:/, '').replace(/^(liu|cui)$/, '$1-normal') : '';
+    const normKey = key && !MW.isBuiltinMedia?.(key) ? key.replace(/^char:/, '').replace(/^(bai|hei)$/, '$1-normal') : '';
     return {
       ...row,
       color: row.color || '#7FB3D5',

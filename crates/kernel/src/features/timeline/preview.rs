@@ -344,11 +344,11 @@ mod tests {
     #[test]
     fn repeated_edits_match_full_build() {
         let mut d = project::sample_doc();
-        d.rgl = "[KP]:序幕\n[柳在宽]:雪夜\n[KP]:归途".into();
+        d.rgl = "[KP]:序幕\n[小白]:雪夜\n[KP]:归途".into();
         let mut p = Preview::new(d.clone());
         assert!(matches!(verify(&mut p, d.clone()), Update::Same));
         for t in ["薄暮", "薄暮微凉", "雪", "[b]雪[/b]", "薄暮", "风起"] {
-            d.rgl = format!("[KP]:序幕\n[柳在宽]:{t}\n[KP]:归途");
+            d.rgl = format!("[KP]:序幕\n[小白]:{t}\n[KP]:归途");
             let u = verify(&mut p, d.clone());
             assert!(matches!(u, Update::Text { index: 1, .. }));
         }
@@ -367,7 +367,7 @@ mod tests {
     #[test]
     fn chapter_wait_and_background_keep_their_own_clocks() {
         let mut d = project::sample_doc();
-        let script = |v: &str| format!("#s 开场\n<background>:bg_street\n[柳在宽]:{v}<w2w=4>\n<wait>:12\n\n# 备注\n#e\n#s 次幕\n<background>:bg_hall\n[KP]:稍后\n<wait>:7\n[崔允]:到了\n#e");
+        let script = |v: &str| format!("#s 开场\n<background>:bg_street\n[小白]:{v}<w2w=4>\n<wait>:12\n\n# 备注\n#e\n#s 次幕\n<background>:bg_hall\n[KP]:稍后\n<wait>:7\n[小黑]:到了\n#e");
         d.rgl = script("低语");
         let mut p = Preview::new(d.clone());
         for t in ["夜里有人低语", "窗户", "听", "[b]听[/b]", "再次推开门"] {
@@ -385,7 +385,7 @@ mod tests {
     #[test]
     fn sliders_follow_full_alpha_and_inheritance_rules() {
         let mut d = project::sample_doc();
-        d.rgl = "[KP]:晨光\n[柳在宽,崔允(55)]:到达\n[崔允]:傍晚".into();
+        d.rgl = "[KP]:晨光\n[小白,小黑(55)]:到达\n[小黑]:傍晚".into();
         let mut p = Preview::new(d.clone());
         for alpha in [Some(70), Some(0), Some(100), None] {
             d.overrides.lines.entry("2".into()).or_default().alpha = alpha;
@@ -402,11 +402,11 @@ mod tests {
         verify(&mut p, d.clone());
         d.overrides.lines.remove("2");
         verify(&mut p, d.clone());
-        d.rgl = "<background>:bg_street\n[柳在宽]:第一句\n[KP]:第二句".into();
+        d.rgl = "<background>:bg_street\n[小白]:第一句\n[KP]:第二句".into();
         verify(&mut p, d.clone());
         d.overrides.lines.entry("2".into()).or_default().alpha = Some(22);
         verify(&mut p, d.clone());
-        d.rgl = "<background>:bg_street\n[柳在宽]:第一句\n<wait>:60".into();
+        d.rgl = "<background>:bg_street\n[小白]:第一句\n<wait>:60".into();
         verify(&mut p, d.clone());
         d.overrides.lines.get_mut("2").unwrap().alpha = Some(73);
         assert!(matches!(verify(&mut p, d), Update::Replanned(_)));
@@ -415,7 +415,7 @@ mod tests {
     #[test]
     fn lookup_and_writes_keep_original_row_semantics() {
         let mut d = project::sample_doc();
-        d.rgl = "[柳在宽]:之前\n<table:柳在宽.Animation>:NA\n[柳在宽]:之后".into();
+        d.rgl = "[小白]:之前\n<table:小白.Animation>:NA\n[小白]:之后".into();
         let b = crate::build(&d);
         let mut table = b.project.characters.clone();
         table.rows.push(table.rows[0].clone());

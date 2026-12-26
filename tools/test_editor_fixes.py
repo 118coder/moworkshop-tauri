@@ -95,7 +95,7 @@ def test_avg_and_labels(page):
         '[旁白]:他说[xxx,xxx]与[未知]要正常显示',
         '[xxx,xxx]:多人方括号',
         '[xxx,xxx]',
-        "[柳在宽]:配音测试句{'@/voice.wav';*2}",
+        "[小白]:配音测试句{'@/voice.wav';*2}",
     ]
     fresh(page, rgl='\n'.join(lines))
     page.evaluate("async()=>{await MW.setMode('avg');MW.AVG.enter();}")
@@ -174,7 +174,7 @@ def test_pro_cards_and_theme(page):
 
 
 def test_library_replace(page):
-    fresh(page, rgl='<background>:bg_street\n[柳在宽]:测试背景替换')
+    fresh(page, rgl='<background>:bg_street\n[小白]:测试背景替换')
     page.evaluate("async()=>{await MW.setMode('pro');MW.S.ui.libTab='scene';MW.Panels.renderLibrary();}")
     full_tracks(page)
     page.wait_for_selector('#libBody .asset-card[data-act="bg"]')
@@ -208,7 +208,7 @@ def test_library_replace(page):
 
 
 def test_timeline_selection_and_cut(page):
-    lines = ['[柳在宽]:这是第一句需要裁切的测试台词内容'] + [f'[柳在宽]:测试台词第{i}句内容' for i in range(2, 26)]
+    lines = ['[小白]:这是第一句需要裁切的测试台词内容'] + [f'[小白]:测试台词第{i}句内容' for i in range(2, 26)]
     fresh(page, rgl='\n'.join(lines))
     page.evaluate("()=>{MW.Timeline.setZoom(100);}")
     page.wait_for_selector('#tlLanes .clip')
@@ -237,7 +237,7 @@ def test_timeline_selection_and_cut(page):
     page.wait_for_function("()=>MW.lines().length===26", timeout=8000)
     idle(page)
     split = page.evaluate("()=>{const a=MW.lines()[0],b=MW.lines()[1];return {a,b,ov1:MW.getOv(1),ov2:MW.getOv(2)};}")
-    assert split['a'].startswith('[柳在宽]:') and split['b'].startswith('[柳在宽]:'), split
+    assert split['a'].startswith('[小白]:') and split['b'].startswith('[小白]:'), split
     body1, body2 = split['a'].split(':', 1)[1], split['b'].split(':', 1)[1]
     assert body1 and body2 and body1 + body2 == '这是第一句需要裁切的测试台词内容', split
     assert split['ov1'].get('duration') and split['ov2'].get('duration'), split
@@ -250,7 +250,7 @@ def test_timeline_selection_and_cut(page):
 
 
 def test_video_split(page):
-    fresh(page, rgl='<fx:video.bg>:time=(0,40),src=@builtin/impact.webm,loop=1\n[柳在宽]:视频裁切测试')
+    fresh(page, rgl='<fx:video.bg>:time=(0,40),src=@builtin/impact.webm,loop=1\n[小白]:视频裁切测试')
     full_tracks(page)
     page.evaluate("()=>{MW.Timeline.setZoom(100);}")
     page.wait_for_selector('#tlLanes .tl-lane[data-lane="video"] .clip', state='attached')
@@ -271,7 +271,7 @@ def test_video_split(page):
 
 
 def test_superkey(page):
-    rgl = '<fx:video.bg>:time=(0,20),src=@builtin/impact.webm,key=green,tolerance=40,softness=10,spill=30,loop=0\n[柳在宽]:超级键测试'
+    rgl = '<fx:video.bg>:time=(0,20),src=@builtin/impact.webm,key=green,tolerance=40,softness=10,spill=30,loop=0\n[小白]:超级键测试'
     fresh(page, rgl=rgl)
     full_tracks(page)
     params = page.evaluate("()=>{const c=(MW.S.tl.cues||[]).find(c=>c.kind==='video');return c&&c.params;}")
@@ -319,10 +319,10 @@ def test_bgm_fade_effect(page):
     lines = [
         '<BGM>:音乐_雪夜',
         '<fx:fx.bgm.fade>:time=(0,30),mode=in',
-        '[柳在宽]:淡入之后测试台词。',
+        '[小白]:淡入之后测试台词。',
         '<fx:fx.bgm.fade>:time=(0,30),mode=out',
         '<BGM>:stop',
-        '[柳在宽]:第二句测试台词。',
+        '[小白]:第二句测试台词。',
     ]
     fresh(page, rgl=chr(10).join(lines))
     ev("async()=>{await MW.setMode('pro');await MW.compileNow();}")
@@ -387,9 +387,9 @@ def test_bgm_global_crossfade_preview(page):
     rgl = '\n'.join([
         '<BGM>:音乐_雪夜',
         '<fx:fx.bgm.fade>:time=(0,30),mode=in',
-        '[柳在宽]:第一段测试。',
+        '[小白]:第一段测试。',
         '<BGM>:音乐_弦乐',
-        '[柳在宽]:第二段测试。',
+        '[小白]:第二段测试。',
         '<wait>:30',
     ])
     fresh(page, rgl=rgl)
@@ -494,7 +494,7 @@ def test_video_asset_rename_and_superkey(page):
     assert meta['sel'].startswith('@video/') and meta['key'] == 'none' and meta['apply'] and meta['canvas'], meta
     old_path = meta['sel']
     ev("""async(oldPath)=>{const d=MW.S.doc;
-      d.rgl='<fx:video.bg>:time=(0,30),src='+oldPath+',loop=1'+String.fromCharCode(10)+'[柳在宽]:测试';
+      d.rgl='<fx:video.bg>:time=(0,30),src='+oldPath+',loop=1'+String.fromCharCode(10)+'[小白]:测试';
       await MW.compileNow();}""", old_path)
     page.fill('#enVideoName', '开场视频')
     page.locator('[data-video-rename]').click()
@@ -581,8 +581,8 @@ def test_video_list_hides_exported_outputs(page, projects):
 def script_fixture():
     rows = [f'# 行 {i+1}' for i in range(460)]
     rows[0] = rows[200] = ''
-    rows[198] = '[柳在宽]:还有十分钟。'
-    rows[209] = '[柳在宽]:' + '台词' * 180
+    rows[198] = '[小白]:还有十分钟。'
+    rows[209] = '[小白]:' + '台词' * 180
     return '\n'.join(rows)
 
 
@@ -688,7 +688,7 @@ def test_script_interactions(page):
 def test_viewport_stability(page):
     ev=page.evaluate
     ev("MW.setMode('pro')")
-    fresh(page,rgl='\n'.join(f'[柳在宽]:长稿第 {i} 句。' for i in range(260)))
+    fresh(page,rgl='\n'.join(f'[小白]:长稿第 {i} 句。' for i in range(260)))
     ev("""()=>{MW.Workbench.reveal('lines');MW.Editor.setMode('script');MW.selectLine(2)}""");idle(page)
     ev("()=>{document.querySelector('#scriptList').scrollTop=7200;document.querySelector('#tlScroll').scrollLeft=4500}");idle(page)
     read="()=>[document.querySelector('#scriptList').scrollTop,document.querySelector('#tlScroll').scrollLeft]"
@@ -721,18 +721,18 @@ def test_viewport_stability(page):
 def test_sound_headers(page):
     ev=page.evaluate
     ev("MW.setMode('pro')")
-    base="""[柳在宽]<音效魔术=机器人>:这句变声。
-[柳在宽]:这句正常。
+    base="""[小白]<音效魔术=机器人>:这句变声。
+[小白]:这句正常。
 <音效预设:夜巡=牛头人 强度=70 音高=-3 回声=20 节奏音=森林语 每=3 首=3 模式=替换>
 <全局:音效魔术=夜巡>
-[柳在宽]:第一句。
+[小白]:第一句。
 [KP]<音效魔术=空灵呼唤>:第二句。
-[柳在宽]<cross=3>:第三句。<w2w=2>
+[小白]<cross=3>:第三句。<w2w=2>
 [KP]<音效魔术=关闭>:第四句。
-[柳在宽]:第五句。
+[小白]:第五句。
 [KP]:第六句。
 <全局:音效魔术=关闭>
-[柳在宽]:恢复录音。"""
+[小白]:恢复录音。"""
     fresh(page,rgl=base)
     assert ev('MW.S.diags.errors')==[]
     assert ev('''()=>MW.S.tl.segments.filter(s=>s.dialogue).map(s=>{
@@ -742,7 +742,7 @@ def test_sound_headers(page):
     assert ev(r'''async()=>{
       const d=MW.S.doc,m=MW.SoundMagic,r=await MW.api.bootstrap();
       const a=await MW.api.exportDoc(d,'rgl'),b=await MW.api.exportDoc(d,'srt'),j=JSON.parse((await MW.api.exportDoc(d,'json')).content);
-      const raw="[柳在宽]<cross=3><音效魔术=机器人>:保留<音效魔术=山谷>字样<w2w=2>{门;2}";
+      const raw="[小白]<cross=3><音效魔术=机器人>:保留<音效魔术=山谷>字样<w2w=2>{门;2}";
       const p=MW.parseLine(raw);
       return r.doc.rgl===d.rgl&&r.doc.meta.describe===d.meta.describe&&a.content.includes(d.rgl)&&b.content.includes('第三句')&&!b.content.includes('音效魔术')&&j.doc.rgl===d.rgl&&j.timeline.totalFrames===MW.S.tl.totalFrames&&
         p.method==='cross=3'&&p.sounds[0]==='门;2'&&p.text==='保留<音效魔术=山谷>字样'&&MW.CommandZh.read(MW.CommandZh.chinese(raw))===raw&&
@@ -770,11 +770,11 @@ def test_sound_headers(page):
     page.wait_for_selector('#rglInput:not([readonly])')
     ev('''()=>{const t=document.querySelector('#rglInput');t.focus();const i=t.value.indexOf(':这句正常');t.setSelectionRange(i,i)}''')
     page.keyboard.press('Tab');page.get_by_role('option',name='音效魔术 · 夜巡',exact=True).click();idle(page)
-    assert ev('MW.getLine(2)')=='[柳在宽]<音效魔术=夜巡>:这句正常。'
+    assert ev('MW.getLine(2)')=='[小白]<音效魔术=夜巡>:这句正常。'
     page.keyboard.press('Control+z');idle(page);assert ev('MW.S.doc.rgl')==base
     ev('''()=>{const t=document.querySelector('#rglInput');t.focus();const i=t.value.indexOf('正常');t.setSelectionRange(i,i);MW.S.doc.overrides.lines[2]={id:'保留'}}''')
     page.click('[data-ract=magic]');page.click('[data-sm-name="五音不全"]');page.click('#sm-custom summary');page.fill('#sm-alias','走音');page.click('#sm-apply');idle(page)
-    assert ev("MW.getLine(3)==='[柳在宽]<音效魔术=走音>:这句正常。' && MW.S.doc.overrides.lines[3]?.id==='保留'")
+    assert ev("MW.getLine(3)==='[小白]<音效魔术=走音>:这句正常。' && MW.S.doc.overrides.lines[3]?.id==='保留'")
     assert ev("document.querySelector('#rglInput').selectionStart===document.querySelector('#rglInput').value.indexOf('正常')")
     page.keyboard.press('Control+z');idle(page);assert ev('MW.S.doc.rgl')==base and ev('MW.S.doc.overrides.lines[2]?.id')=='保留'
     page.keyboard.press('Control+y');idle(page);assert ev('MW.S.doc.overrides.lines[3]?.id')=='保留'
@@ -784,7 +784,7 @@ def test_sound_headers(page):
 def test_sound_magic(page):
     ev=page.evaluate
     ev("MW.setMode('pro')")
-    base='\n'.join(f'[柳在宽]:第 {i} 句。海风吹来了。' for i in range(1,40))
+    base='\n'.join(f'[小白]:第 {i} 句。海风吹来了。' for i in range(1,40))
     fresh(page,rgl=base)
     report=ev(r"""()=>{
       const m=MW.SoundMagic,ctx=new OfflineAudioContext(2,1,m.rate),text='海风吹来了，你听到了吗？'.repeat(4);
@@ -890,9 +890,9 @@ def test_builtin_audio_and_normal_keys(page):
 def test_default_diff_rename_guard(page):
     """立绘设置里 default 是初始立绘，不能重命名差分（按钮禁用 + 入口守卫 + 服务端拒绝）。"""
     ev = page.evaluate
-    ev("async()=>{await MW.setMode('normal');await MWEcho.reload();MWEcho.open({id:'char-柳在宽',kind:'char',name:'柳在宽'});}")
+    ev("async()=>{await MW.setMode('normal');await MWEcho.reload();MWEcho.open({id:'char-小白',kind:'char',name:'小白'});}")
     page.wait_for_selector('#echoNormal [data-diffcard]')
-    card = page.locator('#echoNormal [data-diffcard]').filter(has_text='柳在宽.default').first
+    card = page.locator('#echoNormal [data-diffcard]').filter(has_text='小白.default').first
     if card.count():
         card.click(); page.wait_for_timeout(180)
     info = ev("""()=>{
@@ -902,7 +902,7 @@ def test_default_diff_rename_guard(page):
       return b ? {disabled:!!b.disabled, title:b.title||'', edit:b.getAttribute('data-edit')} : null;
     }""")
     assert info and info['disabled'] and 'default' in info['title'] and not info['edit'], info
-    r = ev("""async()=>{try{const doc=MW.S.doc;const out=await MW.api.rename(doc,'subtype','default','改名',{charName:'柳在宽'});return {ok:true,out};}catch(e){return {ok:false,msg:String(e&&e.message||e)};}}""")
+    r = ev("""async()=>{try{const doc=MW.S.doc;const out=await MW.api.rename(doc,'subtype','default','改名',{charName:'小白'});return {ok:true,out};}catch(e){return {ok:false,msg:String(e&&e.message||e)};}}""")
     assert not r['ok'] and ('default' in r['msg'] or 'E_DEFAULT_SUBTYPE' in r['msg']), r
     print('PASS 立绘设置：default 初始立绘不可重命名（按钮禁用、入口守卫、服务端拒绝）', flush=True)
 
@@ -913,16 +913,16 @@ def test_bgm_preview_alignment(page):
     rgl = '\n'.join([
         '<background>:bg:street',
         '<BGM>:音乐_雪夜',
-        '[柳在宽]:第一句测试台词。',
-        '[柳在宽]:第二句测试台词。',
+        '[小白]:第一句测试台词。',
+        '[小白]:第二句测试台词。',
         '<BGM>:音乐_弦乐',
-        '[柳在宽]:第三句测试台词。',
-        '[柳在宽]:第四句测试台词。',
+        '[小白]:第三句测试台词。',
+        '[小白]:第四句测试台词。',
         '<BGM>:stop',
-        '[柳在宽]:第五句测试台词。',
+        '[小白]:第五句测试台词。',
         '<BGM>:音乐_雪夜',
-        '[柳在宽]:第六句测试台词。',
-        '[柳在宽]:第七句测试台词。',
+        '[小白]:第六句测试台词。',
+        '[小白]:第七句测试台词。',
         '<wait>:60',
     ])
     fresh(page, rgl=rgl)
@@ -1021,7 +1021,7 @@ def test_bgm_preview_alignment(page):
 def test_follow_playback(page):
     """剧本跟随播放：专业/AVG 播放时当前卡片高亮并随进度滚动；【剧本跟随播放】按钮可开关且两种模式同步。"""
     ev = page.evaluate
-    lines = [f'[柳在宽]:第 {i} 句跟随播放测试。' for i in range(1, 41)]
+    lines = [f'[小白]:第 {i} 句跟随播放测试。' for i in range(1, 41)]
     fresh(page, rgl='\n'.join(lines))
     ev("""async()=>{
       MW.pause(); MW.S.speed=10;
@@ -1071,9 +1071,9 @@ def test_follow_playback(page):
     assert ev("()=>!document.querySelector('#scriptList .srow.follow-current')") is True
 
     # AVG 模式：试播走右侧预览、只播当前选择的本段；跟随播放按本段高亮滚动，不自动切页签。
-    lines2 = [f'[柳在宽]:第一段第 {i} 句。' for i in range(1, 13)]
+    lines2 = [f'[小白]:第一段第 {i} 句。' for i in range(1, 13)]
     lines2.append('<background>:bg:street')
-    lines2 += [f'[柳在宽]:第二段第 {i} 句。' for i in range(1, 13)]
+    lines2 += [f'[小白]:第二段第 {i} 句。' for i in range(1, 13)]
     fresh(page, rgl='\n'.join(lines2))
     ev("""async()=>{
       MW.pause(); MW.S.speed=10; MW.FollowPlay.set(true);
@@ -1182,7 +1182,7 @@ def test_follow_playback(page):
 def test_avg_source_gap_drag_toolbar(page):
     """AVG：源码视图直接改对应剧本行、卡片间隔右键插入台词/演出、拖入转场不切碎片段、工具条小三点不截断。"""
     ev = page.evaluate
-    lines = ['<background>:bg:street', '[柳在宽]:第一句', '[柳在宽]:第二句', '[柳在宽]:第三句', '[柳在宽]:第四句', '[柳在宽]:第五句']
+    lines = ['<background>:bg:street', '[小白]:第一句', '[小白]:第二句', '[小白]:第三句', '[小白]:第四句', '[小白]:第五句']
     fresh(page, rgl='\n'.join(lines))
     ev("async()=>{MW.pause();MW.FollowPlay.set(true);await MW.setMode('avg');MW.AVG.enter();}")
     page.wait_for_selector('#avgBlocks .avg-blk')
@@ -1192,7 +1192,7 @@ def test_avg_source_gap_drag_toolbar(page):
     ev("()=>document.querySelector('#avgBlocks [data-view=\"text\"]').click()")
     page.wait_for_selector('#avgBlocks [data-avg-raw="1"]')
     src = ev("()=>[...document.querySelectorAll('#avgBlocks [data-avg-raw]')].map(i=>i.value)")
-    assert len(src) == 6 and 'bg:street' in src[0] and '第一句' in src[1] and src[1].startswith('[柳在宽]'), src
+    assert len(src) == 6 and 'bg:street' in src[0] and '第一句' in src[1] and src[1].startswith('[小白]'), src
     inp = page.locator('#avgBlocks [data-avg-raw="1"]')
     inp.fill(inp.input_value().replace('bg:street', 'bg:hall'))
     inp.press('Enter')
@@ -1237,7 +1237,7 @@ def test_avg_source_gap_drag_toolbar(page):
     assert '<fx:fx.flash>' in ev("()=>MW.getLine(4)"), ev("()=>MW.lines()")
 
     # 3) 拖入转场：插入到鼠标所在间隔，不把后文切到新片段，更不会跑到段尾
-    fresh(page, rgl='\n'.join(['<background>:bg:street', '[柳在宽]:第一句', '[柳在宽]:第二句', '[柳在宽]:第三句']))
+    fresh(page, rgl='\n'.join(['<background>:bg:street', '[小白]:第一句', '[小白]:第二句', '[小白]:第三句']))
     ev("async()=>{MW.pause();await MW.setMode('avg');MW.AVG.enter();}")
     page.wait_for_selector('#avgBlocks .avg-blk')
     page.wait_for_timeout(200)
@@ -1258,9 +1258,9 @@ def test_avg_source_gap_drag_toolbar(page):
         cards:document.querySelectorAll('#avgBlocks [data-blk]').length,sel:MW.S.selection.line};
     }""")
     assert dragged['gapText'] and '第 3 行' in dragged['gapText'], dragged
-    assert dragged['lines'][0] == '<background>:bg:street' and dragged['lines'][1] == '[柳在宽]:第一句', dragged['lines']
+    assert dragged['lines'][0] == '<background>:bg:street' and dragged['lines'][1] == '[小白]:第一句', dragged['lines']
     assert dragged['lines'][2].startswith('<fx:trans.') and dragged['lines'][3] == '<background>:bg:street', dragged['lines']
-    assert dragged['lines'][4] == '[柳在宽]:第二句' and len(dragged['lines']) == 6, dragged['lines']
+    assert dragged['lines'][4] == '[小白]:第二句' and len(dragged['lines']) == 6, dragged['lines']
     assert dragged['tab'] == tab_before and dragged['tabs'] == 1, f'拖入同景转场不应切出新片段页签：{dragged}'
     assert dragged['cards'] == 6, f'后文卡片应留在当前片段（不应只剩前几张）：{dragged}'
 
@@ -1289,7 +1289,7 @@ def test_avg_source_gap_drag_toolbar(page):
 def test_emprojects_save(page):
     """本机保存改为 projects/<名>.emprojects 单文件：列表/打开/弹窗/旧版文件夹兼容/删除。"""
     ev = page.evaluate
-    fresh(page, rgl='[柳在宽]:单文件工程测试。\n[柳在宽]:第二句。')
+    fresh(page, rgl='[小白]:单文件工程测试。\n[小白]:第二句。')
     info = ev("""async()=>{
       const title='单文件工程测试';
       MW.S.doc.meta.name=title;
@@ -1307,12 +1307,12 @@ def test_emprojects_save(page):
     head, env, raw = read_emproject(file)
     assert env.get('format') == 'emprojects' and env.get('version') == 3 and env.get('encoding') == 'gzip', env.keys()
     assert head.get('title') == '单文件工程测试' and head.get('version') == 3, head
-    assert '[柳在宽]:单文件工程测试。' in env['doc']['rgl'], env['doc']['rgl'][:80]
+    assert '[小白]:单文件工程测试。' in env['doc']['rgl'], env['doc']['rgl'][:80]
     assert len(raw) < len(json.dumps(env, ensure_ascii=False).encode('utf-8')), '压缩后的 .emprojects 应小于明文 JSON'
     row = next(p for p in info['items'] if p['name'] == info['name'])
     assert row.get('format') == 'emprojects' and row.get('file') == info['name'] + '.emprojects', row
     assert row.get('title') == '单文件工程测试' and row.get('hasScript') is True, row
-    assert info['loadedRgl'].startswith('[柳在宽]:单文件工程测试。'), info
+    assert info['loadedRgl'].startswith('[小白]:单文件工程测试。'), info
 
     # 工程弹窗里显示 .emprojects 文件名
     ev("()=>MW.Dialogs.openProject()")
@@ -1323,7 +1323,7 @@ def test_emprojects_save(page):
 
     # 通过服务和页面重新打开单文件工程
     opened = ev("""async(name)=>{const r=await MW.replaceProject(()=>MW.api.load(name));return r?r.doc.rgl:null;}""", info['name'])
-    assert opened and opened.startswith('[柳在宽]:单文件工程测试。'), opened
+    assert opened and opened.startswith('[小白]:单文件工程测试。'), opened
     page.wait_for_function('()=>!MW.S.ui.compileBusy', timeout=12000)
 
     # 旧版文件夹工程仍可列出和打开（project.json + script.rgl）
@@ -1336,7 +1336,7 @@ def test_emprojects_save(page):
       return {items:list.projects,rgl:r.doc.rgl};}""")
     lrow = next(p for p in legacy_info['items'] if p['name'] == '旧版文件夹工程')
     assert lrow.get('format') == 'legacy' and lrow.get('file') == '旧版文件夹工程', lrow
-    assert legacy_info['rgl'].startswith('[柳在宽]:单文件工程测试。'), legacy_info
+    assert legacy_info['rgl'].startswith('[小白]:单文件工程测试。'), legacy_info
 
     # 删除：单文件工程消失；旧版文件夹也能删除
     left = ev("""async(names)=>{for(const n of names)await MW.api.deleteProject(n);
@@ -1436,20 +1436,20 @@ def test_interactive_slide_transition(page):
     """互动模式开启/关闭：普通站位 -> 座位、座位 -> 普通站位都带滑动过渡，不是硬切。"""
     ev = page.evaluate
     lines = [
-        '[柳在宽]:普通站位',
+        '[小白]:普通站位',
         '<interactive:turn>:on',
-        '[柳在宽]:进入互动',
+        '[小白]:进入互动',
         '<interactive:turn>:off',
-        '[柳在宽]:回到普通',
+        '[小白]:回到普通',
     ]
-    media = "liu = Animation(filepath='char:liu',pos=(120,1080),height=1010,scale=1.0,anchor='bottom')"
-    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tliu\tNA\tNA\t0\t0"
+    media = "bai = Animation(filepath='char:bai',pos=(120,1080),height=1010,scale=1.0,anchor='bottom')"
+    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tliu\tNA\tNA\t0\t0"
     fresh(page, rgl='\n'.join(lines), media=media, chars=chars)
     ev("async()=>{await MW.setMode('pro');}")
     info = ev("""()=>{
       const pick=(line)=>{
         const seg=MW.segmentOfLine(line), st=MW.stmtOfLine(line);
-        const sp=seg&&seg.scene&&seg.scene.sprites&&seg.scene.sprites.find(x=>x.name==='柳在宽');
+        const sp=seg&&seg.scene&&seg.scene.sprites&&seg.scene.sprites.find(x=>x.name==='小白');
         return sp?{line,start:st?st.start:seg.start,x:sp.x,slide:sp.slide||null,
           interactive:!!sp.interactive,enterDur:sp.interactive?sp.interactive.enterDur:0}:null;
       };
@@ -1653,7 +1653,7 @@ def test_fx_target_and_tab(page):
     assert info['oldShown'] == '<fx:shake=background>:strength=16,dur=24', info
     assert info['oldRead'] == '<fx:shake=background>:strength=16,dur=24', info
     assert info['oldPlain'] == '<fx>:shake,strength=16,dur=24', info
-    fresh(page, rgl='<fx:fx.shake=background>:time=(0,24),strength=(16,16),dir=xy\n[柳在宽]:震一下。\n<fx:fx.flash>:time=(0,18),amount=(0.8,0.8),color=#ff0000\n[柳在宽]:闪一下。')
+    fresh(page, rgl='<fx:fx.shake=background>:time=(0,24),strength=(16,16),dir=xy\n[小白]:震一下。\n<fx:fx.flash>:time=(0,18),amount=(0.8,0.8),color=#ff0000\n[小白]:闪一下。')
     compiled = ev("""()=>MW.S.tl.segments.filter(s=>s.scene&&(s.scene.shake>0||s.scene.flash>0)).map(s=>({
       line:s.line,shake:s.scene.shake,flash:s.scene.flash,color:s.scene.flashColor||'',target:s.scene.fxParams?.target||''}))""")
     assert any(c['line'] == 1 and c['target'] == 'background' and c['shake'] == 16 for c in compiled), compiled
@@ -2010,13 +2010,13 @@ def test_avg_shared_cards_and_interactions(page):
         '#s 札幌',
         '<background>:bg:street',
         '[旁白]:他说[fg:#c53950]约定[/fg]要遵守。',
-        '[柳在宽]:第一句。',
+        '[小白]:第一句。',
         '# mw-fragment 北海道神宫_入口',
         '[旁白]:第二段第一句。',
-        '[柳在宽]:第二段第二句。',
-        '[柳在宽]:第二段第三句。',
+        '[小白]:第二段第二句。',
+        '[小白]:第二段第三句。',
         '<background>:bg:other',
-        '[柳在宽]:第三段第一句。',
+        '[小白]:第三段第一句。',
     ]
     fresh(page, rgl='\n'.join(lines))
     assert ev("()=>!document.querySelector('#projectChip .fmt')"), '顶栏工程名后不应再显示 .rgl/.rgpj'
@@ -2062,7 +2062,7 @@ def test_avg_shared_cards_and_interactions(page):
     ta = page.locator('#avgBlocks .inline-edit')
     ta.fill('改后的[fg:#c53950]约定[/fg]。')
     ta.press('Enter')
-    page.wait_for_function("()=>MW.getLine(4)==='[柳在宽]:改后的[fg:#c53950]约定[/fg]。'", timeout=8000)
+    page.wait_for_function("()=>MW.getLine(4)==='[小白]:改后的[fg:#c53950]约定[/fg]。'", timeout=8000)
     page.wait_for_timeout(220)
     assert '改后的' in ev("()=>document.querySelector('#avgBlocks .avg-blk[data-line=\"4\"]').innerText")
     assert not ev("()=>!!document.querySelector('#avgBlocks .inline-edit')")
@@ -2129,10 +2129,10 @@ def test_normal_char_page_echo_alignment(page):
     """普通模式角色差分列表对齐回声工坊：列表式UI、绿色标题条、右侧分组/自定义列、底部只留角色差分、右键功能。"""
     ev = page.evaluate
     chars = ('Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\t显示名\n'
-             '柳在宽\tdefault\tliu\tNA\tTencent::301005\t0\t0\t柳\n'
-             '柳在宽\t笑\tliu\tNA\tTencent::301005\t0\t0\t笑柳\n')
+             '小白\tdefault\tliu\tNA\tTencent::301005\t0\t0\t柳\n'
+             '小白\t笑\tliu\tNA\tTencent::301005\t0\t0\t笑柳\n')
     fresh(page, chars=chars)
-    ev("async()=>{await MW.setMode('normal');await MWEcho.reload();MWEcho.open({id:'char-柳在宽',kind:'char',name:'柳在宽'});}")
+    ev("async()=>{await MW.setMode('normal');await MWEcho.reload();MWEcho.open({id:'char-小白',kind:'char',name:'小白'});}")
     page.wait_for_selector('#echoNormal .en-grid-diffs .en-diff-card')
     page.wait_for_timeout(180)
     info = ev("""()=>{
@@ -2151,7 +2151,7 @@ def test_normal_char_page_echo_alignment(page):
     assert info['gridDisplay'] == 'flex' and info['dir'] == 'column', info
     assert info['cardCols'].startswith('92px'), info
     assert info['headBg'] == 'rgb(81, 184, 88)', info
-    assert '柳在宽.default' in info['headText'], info
+    assert '小白.default' in info['headText'], info
     assert '立绘：' in info['infoText'] and '气泡：' in info['infoText'] and '语音：' in info['infoText'], info
     assert info['labels'] == ['角色', '媒体', '语音', '自定义'], info
     for lab in ('名字', '差分', '立绘', '气泡', '音源', '语速', '语调', '显示名'):
@@ -2215,7 +2215,7 @@ def test_inline_property_edit_and_audio_formats(page):
     """普通模式属性行内编辑：路径/媒体名/数值直接改不弹输入框；带引号 Windows 路径自动清洗；选择按钮一次直开资源管理器；音频格式白名单。"""
     ev = page.evaluate
     media = "\n".join([
-        "A = Animation(filepath='assets/portraits/liu-normal.png',scale=1)",
+        "A = Animation(filepath='assets/portraits/bai-normal.png',scale=1)",
         "音效_键盘 = Audio(filepath='@/audio/old.mp3',volume=100)",
     ])
     chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\nA\tdefault\tA\tNA\tNA\t0\t0"
@@ -2749,15 +2749,15 @@ def test_pro_template_controls_and_slot_bindings(page):
     ev = page.evaluate
     rgl = "\n".join([
         '<animation>:AnimS',
-        '[柳在宽.生气]:第一句用来测试模板外部控制与素材槽绑定。',
-        '[柳在宽]:第二句切回默认差分。',
-        '[柳在宽]:第三句继续验证联动。',
+        '[小白.生气]:第一句用来测试模板外部控制与素材槽绑定。',
+        '[小白]:第二句切回默认差分。',
+        '[小白]:第三句继续验证联动。',
         '',
     ])
-    media = "A = Animation(filepath='liu-normal')\n生气 = Animation(filepath='liu-angry')\nAnimS = Animation(filepath='liu-normal')"
-    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tA\tNA\tNA\t0\t0\n柳在宽\t生气\t生气\tNA\tNA\t0\t0"
+    media = "A = Animation(filepath='bai-normal')\n生气 = Animation(filepath='bai-angry')\nAnimS = Animation(filepath='bai-normal')"
+    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tA\tNA\tNA\t0\t0\n小白\t生气\t生气\tNA\tNA\t0\t0"
     fresh(page, rgl=rgl, media=media, chars=chars)
-    ev("async()=>{MW.S.doc.portraits={柳在宽:{default:'liu-normal',生气:'liu-angry'}};await MW.compileNow();}")
+    ev("async()=>{MW.S.doc.portraits={小白:{default:'bai-normal',生气:'bai-angry'}};await MW.compileNow();}")
     idle(page)
     ev("async()=>{await MW.setMode('stage');await MW.Composer.enter();}")
     page.wait_for_function("()=>MW.Composer.active&&MW.Composer.doc&&document.querySelector('#cmCanvas')", timeout=8000)
@@ -2831,12 +2831,12 @@ def test_builtin_story_presets_and_templates(page):
     ev = page.evaluate
     rgl = "\n".join([
         '<background>:bg_street',
-        '[柳在宽.default]:第一句用于套用内置演出模板。',
+        '[小白.default]:第一句用于套用内置演出模板。',
         '',
     ])
-    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tliu-normal\tNA\tNA\t0\t0"
+    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tbai-normal\tNA\tNA\t0\t0"
     fresh(page, rgl=rgl, chars=chars)
-    ev("async()=>{MW.S.doc.portraits={柳在宽:{default:'liu-normal'}};await MW.compileNow();MW.selectLine(2,{seek:false});}")
+    ev("async()=>{MW.S.doc.portraits={小白:{default:'bai-normal'}};await MW.compileNow();MW.selectLine(2,{seek:false});}")
     idle(page)
     cat = ev("""async()=>{
       const r=await MW.api.perfCatalog();
@@ -2925,8 +2925,8 @@ def test_builtin_story_presets_and_templates(page):
 def test_perf_mini_timeline_drag(page):
     """演出台底部的本句时间轴：拖动演出条可把演出改到本句任意帧（写回 <at>）。"""
     ev = page.evaluate
-    rgl = "\n".join(['<background>:bg_street', '[柳在宽.default]:这一句很长，用来给演出条留出足够的时间轴拖动空间。', ''])
-    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tliu-normal\tNA\tNA\t0\t0"
+    rgl = "\n".join(['<background>:bg_street', '[小白.default]:这一句很长，用来给演出条留出足够的时间轴拖动空间。', ''])
+    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tbai-normal\tNA\tNA\t0\t0"
     fresh(page, rgl=rgl, chars=chars)
     ev("""async()=>{
       MW.S.doc.overrides.lines['2']={duration:180};
@@ -2954,7 +2954,7 @@ def test_perf_mini_timeline_drag(page):
     page.mouse.up()
     page.wait_for_function("()=>{const ls=MW.lines();const i=ls.findIndex(l=>l.includes('<fx:act.sway>'));return i>0&&ls[i-1].startsWith('<at>:time=(');}", timeout=10000)
     idle(page)
-    after = ev("""()=>{const ls=MW.lines();const line=ls.findIndex(l=>l.includes('<fx:act.sway>'))+1;const at=ls[line-2];const st=MW.stmtOfLine(line);const anchorLine=ls.findIndex(l=>l.startsWith('[柳在宽'))+1;const anchor=MW.stmtOfLine(anchorLine);return {line,at,st:st&&{start:st.start,frames:st.frames,advances:st.advances},anchor:anchor&&{start:anchor.start,frames:anchor.frames},left:document.querySelector('#perfMini .pf-mini-clip.fx')?.style.left};}""")
+    after = ev("""()=>{const ls=MW.lines();const line=ls.findIndex(l=>l.includes('<fx:act.sway>'))+1;const at=ls[line-2];const st=MW.stmtOfLine(line);const anchorLine=ls.findIndex(l=>l.startsWith('[小白'))+1;const anchor=MW.stmtOfLine(anchorLine);return {line,at,st:st&&{start:st.start,frames:st.frames,advances:st.advances},anchor:anchor&&{start:anchor.start,frames:anchor.frames},left:document.querySelector('#perfMini .pf-mini-clip.fx')?.style.left};}""")
     delta = after['st']['start'] - after['anchor']['start']
     assert after['at'].startswith('<at>:time=(') and 20 <= delta <= 150, (before, after)
     assert after['st']['frames'] == before['st']['frames'] and after['st']['advances'] is False, (before, after)
@@ -2970,12 +2970,12 @@ def test_script_progress_bar_and_tlhead_scrollbar(page):
     ev = page.evaluate
     rgl = "\n".join([
         '<background>:bg_street',
-        '[柳在宽.default]:第一句剧本卡片进度条测试台词，长度足够撑满这一句的时间。',
-        '[柳在宽.default]:第二句剧本卡片进度条测试台词，长度也足够撑满这一句的时间。',
-        '[柳在宽.default]:第三句剧本卡片进度条测试台词，长度同样足够撑满这一句的时间。',
+        '[小白.default]:第一句剧本卡片进度条测试台词，长度足够撑满这一句的时间。',
+        '[小白.default]:第二句剧本卡片进度条测试台词，长度也足够撑满这一句的时间。',
+        '[小白.default]:第三句剧本卡片进度条测试台词，长度同样足够撑满这一句的时间。',
         '',
     ])
-    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tliu-normal\tNA\tNA\t0\t0"
+    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tbai-normal\tNA\tNA\t0\t0"
     fresh(page, rgl=rgl, chars=chars)
     ev("""async()=>{
       for(const n of ['2','3','4']) MW.S.doc.overrides.lines[n]={duration:90};
@@ -3005,8 +3005,8 @@ def test_pro_sequence_drag_and_conflicts(page):
     ev = page.evaluate
     seq = '# mw-sequence:' + json.dumps({'id': 's1', 'name': '第一幕', 'mode': 'natural', 'fps': 30, 'track': 1, 'start': 0}, ensure_ascii=False)
     glob = '# mw-global:' + json.dumps({'id': 'g1', 'kind': 'marker', 'value': '标记点', 'start': 30, 'frames': 1}, ensure_ascii=False)
-    rgl = "\n".join([glob, seq, '[柳在宽]:序列第一句比较长一些用来测试标记对齐。', '[柳在宽]:序列第二句也比较长一些方便检查冲突。', ''])
-    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tA\tNA\tNA\t0\t0"
+    rgl = "\n".join([glob, seq, '[小白]:序列第一句比较长一些用来测试标记对齐。', '[小白]:序列第二句也比较长一些方便检查冲突。', ''])
+    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tA\tNA\tNA\t0\t0"
     fresh(page, rgl=rgl, media="A = Animation()", chars=chars)
     ev("async()=>{await MW.setMode('pro');}")
     page.wait_for_timeout(200)
@@ -3067,7 +3067,7 @@ def test_pro_sequence_drag_and_conflicts(page):
 def test_flash_color_script_and_override(page):
     """闪白颜色代码：剧本行 <fx:fx.flash>:time=(0,30),amount=(1,1),color=... 与覆盖层 fx 颜色都进入 scene.flashColor，增量预览也不丢。"""
     ev = page.evaluate
-    fresh(page, rgl='<fx:fx.flash>:time=(0,30),amount=(1,1),color=#ff0000\n[柳在宽]:第一句。\n[柳在宽]:第二句。')
+    fresh(page, rgl='<fx:fx.flash>:time=(0,30),amount=(1,1),color=#ff0000\n[小白]:第一句。\n[小白]:第二句。')
     def state(line=None):
         return ev("""line=>{const s=MW.S.tl.segments.find(x=>line?x.line===line:x.scene.flash>0);
           return s?{line:s.line,flash:s.scene.flash,color:s.scene.flashColor}:null;}""", line)
@@ -3088,14 +3088,14 @@ def test_flash_color_script_and_override(page):
 def test_pro_timeline_sfx_drag_and_locate(page):
     """专业模式：定位剧本位置不重置滚动、时间轴右键可定位剧本、音效片段可自由拖动改时间/跨句移动。"""
     ev = page.evaluate
-    lines = [f'[柳在宽]:第 {i} 句比较长一些用来测试音效拖动。' for i in range(1, 31)] + ['']
+    lines = [f'[小白]:第 {i} 句比较长一些用来测试音效拖动。' for i in range(1, 31)] + ['']
     media = "\n".join(["A = Animation()", "提示 = Audio(filepath='@/audio/tip.wav',volume=100)"])
-    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tA\tNA\tNA\t0\t0"
+    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tA\tNA\tNA\t0\t0"
     fresh(page, rgl='\n'.join(lines), media=media, chars=chars)
     ev("async()=>{await MW.setMode('pro');}")
     page.wait_for_timeout(200)
     full_tracks(page)
-    ev("async()=>{await MW.replaceLine(2,'[柳在宽]:第 2 句比较长一些用来测试音效拖动。{提示}', '加音效');}")
+    ev("async()=>{await MW.replaceLine(2,'[小白]:第 2 句比较长一些用来测试音效拖动。{提示}', '加音效');}")
     idle(page)
     # 1) 剧本卡片右键“定位剧本位置”：直接落到源码并高亮整句；切回卡片时不丢原来的滚动位置
     ev("()=>{MW.Editor.setMode('script');MW.selectLine(20,{seek:true});}")
@@ -3185,8 +3185,8 @@ def test_preview_autoplay_and_voice_chooser(page):
     ev = page.evaluate
     chars = ('Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n'
              'NPC\tdefault\tNA\tNA\tAzure::zh-CN-XiaochenNeural:general:1.0:Default\t0\t0\n'
-             '柳在宽\tdefault\tNA\tNA\tNA\t0\t0')
-    fresh(page, rgl='[柳在宽]:第一句测试。\n[柳在宽]:第二句测试。', chars=chars)
+             '小白\tdefault\tNA\tNA\tNA\t0\t0')
+    fresh(page, rgl='[小白]:第一句测试。\n[小白]:第二句测试。', chars=chars)
     ev("async()=>{await MW.setMode('normal');await MWEcho.reload();await MWEcho.openScript();}")
     page.wait_for_selector('#rglInput:not([readonly])')
     ev("""()=>{

@@ -3,6 +3,10 @@
    只管位置、尺寸、排列、层级；视觉规则在 components/file-explorer.css。
    ============================================================ */
 @layer structure {
+#fxModalRoot {
+  z-index: calc(var(--z-modal) + 20);
+}
+
 .fx-explorer {
   display: flex;
   height: min(68vh, 600px);
@@ -120,14 +124,63 @@
   padding-left: 28px;
 }
 
+.fx-subbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 2px 12px 6px;
+}
+
 .fx-crumbs {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.fx-viewtools {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   flex: 0 0 auto;
-  min-height: 24px;
-  padding: 0 12px 8px;
+}
+
+.fx-sortwrap { display: inline-flex; align-items: center; }
+.fx-sort-select {
+  height: 26px;
+  padding: 0 6px;
+}
+.fx-ico.fx-sortdir {
+  width: 26px;
+  height: 26px;
+}
+.fx-ico.fx-sortdir svg {
+  width: 13px;
+  height: 13px;
+}
+
+.fx-viewseg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+}
+.fx-viewbtn {
+  width: 26px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.fx-viewbtn svg {
+  width: 14px;
+  height: 14px;
 }
 
 .fx-crumb {
@@ -160,7 +213,7 @@
 .fx-listhead,
 .fx-row {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) 86px 132px;
+  grid-template-columns: 34px minmax(0, 1fr) 82px 138px;
   align-items: center;
   column-gap: 8px;
   padding: 0 12px;
@@ -171,6 +224,27 @@
   height: 30px;
 }
 
+.fx-listhead[hidden] {
+  display: none;
+}
+
+.fx-sortbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+}
+.fx-sortbtn.fx-sizecol {
+  justify-content: flex-end;
+  text-align: right;
+}
+.fx-sort-ind {
+  flex: 0 0 auto;
+}
+
 .fx-list {
   flex: 1 1 auto;
   min-height: 0;
@@ -178,10 +252,99 @@
   padding: 4px 6px 8px;
 }
 
+.fx-list.is-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
+  gap: 8px;
+  padding: 10px 10px 12px;
+}
+
 .fx-row {
   min-height: 34px;
   padding: 0 6px;
   user-select: none;
+}
+
+.fx-row.fx-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-height: 0;
+  padding: 6px 6px 8px;
+}
+
+.fx-tile .fx-checkcol {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  z-index: 2;
+}
+
+.fx-thumb {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+}
+
+.fx-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.fx-thumb-ico {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fx-thumb-ico svg {
+  width: 34px;
+  height: 34px;
+}
+
+.fx-thumb-ext {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  padding: 1px 5px;
+}
+
+.fx-tile-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 2px;
+}
+
+.fx-tile .fx-filename {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  word-break: break-all;
+}
+
+.fx-tile-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fx-sizecol {
+  text-align: right;
 }
 
 .fx-checkcol {

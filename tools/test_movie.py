@@ -29,23 +29,23 @@ def check_sound_magic(doc, prepare=None):
     # 真正调用成片混音，检查分块、任意裁切、录音变声、工程素材与内置音效。
     sample=dict(doc,media=doc['media']+"\n试音 = Audio(filepath='@/tone.wav')",
         rgl="""<全局:节奏音=森林语 每=3 首=3 模式=替换>
-[柳在宽]:这里安静
+[小白]:这里安静
 # 过场
 <wait>:5
-[柳在宽]:还在安静
-[柳在宽]:你好呀，我们在这里等了你很久很久。
-[柳在宽]:静音
-[柳在宽]:静音
-[柳在宽]:你好呀，我们在这里等了你很久很久。
+[小白]:还在安静
+[小白]:你好呀，我们在这里等了你很久很久。
+[小白]:静音
+[小白]:静音
+[小白]:你好呀，我们在这里等了你很久很久。
 # 节奏音:关闭
 <音效预设:夜巡=机器人 强度=90 音高=0 回声=8>
-[柳在宽]<音效魔术=夜巡>:原音对比测试句子{'@/tone.wav';*2}
-[柳在宽]:原音对比测试句子{'@/tone.wav';*2}
+[小白]<音效魔术=夜巡>:原音对比测试句子{'@/tone.wav';*2}
+[小白]:原音对比测试句子{'@/tone.wav';*2}
 # 节奏音:音效/音效_门 每=2 首=2 模式=替换
-[柳在宽]:跳过。
-[柳在宽]:敲门。
+[小白]:跳过。
+[小白]:敲门。
 # 节奏音:音效/试音 模式=叠加
-[柳在宽]:素材。""")
+[小白]:素材。""")
     if prepare is not None: sample=prepare(sample)  # 旧服务兼容验证使用同一份前端转换
     fixture=tmp/'声音专项.json';fixture.write_text(json.dumps(sample),'utf8')
     tl=json.loads(run(exe,'compile',fixture))['timeline']
@@ -72,8 +72,8 @@ def check_builtin_audio(doc):
         d['config'].update(frameRate=30,width=320,height=180)
         out=render(doc=d,generate=True,format='audio',audioFormat='wav',width=320)
         return max(map(abs,pcm(out['path'])))
-    bgm=peak("<background>:bg:street\n<BGM>:音乐_雪夜\n[柳在宽]:第一句测试。\n[柳在宽]:第二句测试。\n<wait>:30")
-    sfx=peak("<background>:bg:street\n[柳在宽]:敲门。{音效_门;10}\n<wait>:20")
+    bgm=peak("<background>:bg:street\n<BGM>:音乐_雪夜\n[小白]:第一句测试。\n[小白]:第二句测试。\n<wait>:30")
+    sfx=peak("<background>:bg:street\n[小白]:敲门。{音效_门;10}\n<wait>:20")
     assert bgm>60 and sfx>250,(bgm,sfx)
     print('PASS 内置 BGM/SFX 离线混合峰值（非零、无缺失警告）',bgm,sfx,flush=True)
 
@@ -87,10 +87,10 @@ def check_bgm_fade(doc):
     d['rgl']=nl.join([
         '<BGM>:BGM1',
         '<fx:fx.bgm.fade>:time=(0,10),mode=in',
-        '[柳在宽]:第一句测试。',
+        '[小白]:第一句测试。',
         '<fx:fx.bgm.fade>:time=(0,10),mode=out',
         '<BGM>:stop',
-        '[柳在宽]:第二句测试。',
+        '[小白]:第二句测试。',
     ])
     fixture=tmp/'背景音乐淡入淡出.json';fixture.write_text(json.dumps(d,ensure_ascii=False),'utf8')
     tl=json.loads(run(exe,'compile',fixture))['timeline']
@@ -118,9 +118,9 @@ def check_bgm_crossfade(doc):
     d['rgl']=nl.join([
         '<BGM>:BGM1',
         '<fx:fx.bgm.fade>:time=(0,10),mode=in',
-        '[柳在宽]:第一句测试。',
+        '[小白]:第一句测试。',
         '<BGM>:BGM2',
-        '[柳在宽]:第二句测试。',
+        '[小白]:第二句测试。',
         '<wait>:30',
     ])
     fixture=tmp/'背景音乐交叉淡化.json';fixture.write_text(json.dumps(d,ensure_ascii=False),'utf8')
@@ -168,7 +168,7 @@ with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
     run('ffmpeg','-v','error','-f','lavfi','-i','sine=frequency=580:duration=1.6','tone.wav')
     run('ffmpeg','-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=10:duration=1.6','-i','tone.wav','-c:v','libx264','-c:a','aac','test.mp4')
     doc=json.loads(run(exe,'call','get_project'))['doc'];doc['config']['frameRate']=10
-    doc['rgl']="[柳在宽,崔允]:第一句测试。{'@/tone.wav';*2}\n[崔允,柳在宽]:延迟。{'@/tone.wav';5}\n<wait>:105"
+    doc['rgl']="[小白,小黑]:第一句测试。{'@/tone.wav';*2}\n[小黑,小白]:延迟。{'@/tone.wav';5}\n<wait>:105"
     source.write_text(json.dumps(doc),'utf8');original=source.read_bytes()
     plan=render();assert not plan['generated'] and not (tmp/'成片').exists() and Path(plan['directory']).parent==tmp and not Path(plan['directory']).exists() and plan['fps']==10
     print('预检无写入',plan['frames'],'帧',flush=True)
@@ -344,7 +344,7 @@ with tempfile.TemporaryDirectory(dir=base,prefix='movie-ci-') as name:
     assert max(abs(a-b) for a,b in zip(png_box,mp4_box))<=3,(png_box,mp4_box)
     print('PASS 工程字体 PNG 与 MP4 解码边界',png_box,mp4_box,flush=True)
     before=set(tmp.iterdir())
-    for args in [dict(start=3,end=3),dict(doc={'rgl':'<fx:video.play>:time=(0,10),src=@/不存在.mp4'}),dict(doc={'rgl':"[柳在宽]:试音。{'@/丢失.wav';*1}",'chars':doc['chars'],'media':doc['media']},end=20)]:
+    for args in [dict(start=3,end=3),dict(doc={'rgl':'<fx:video.play>:time=(0,10),src=@/不存在.mp4'}),dict(doc={'rgl':"[小白]:试音。{'@/丢失.wav';*1}",'chars':doc['chars'],'media':doc['media']},end=20)]:
         error=json.loads(run(exe,'render',source,'--projects',tmp,'--frontend',front,'--args',json.dumps(dict(args,generate=True)),ok=False))['error']
         assert error['code']==('E_RANGE' if 'start' in args else 'E_RENDER') and error['message'],error
         print('错误保护',error['message'][:90])

@@ -96,6 +96,7 @@
         e.preventDefault(); e.stopPropagation();
         searchEl.value = ''; MW.S.ui.search = ''; codeFindQuery = ''; codeFindIdx = -1;
         $('#scriptSearchWrap').hidden = true;
+        const fb = $('#findBtn'); if (fb) { fb.classList.remove('active'); fb.setAttribute('aria-pressed', 'false'); }
         render({ soft: false });
       } else if (e.key === 'Enter' && MW.S.ui.dock === 'code') {
         e.preventDefault();
@@ -111,9 +112,19 @@
     });
     $('#addLineBtn').addEventListener('click', openInsertMenu);
     $('#addFxBtn').addEventListener('click', () => MW.Perf && MW.Perf.openAt ? MW.Perf.openAt(MW.S.selection.line) : MW.Dialogs.openFxPalette(MW.S.selection.line));
+    const closeSearch = () => {
+      searchEl.value = ''; MW.S.ui.search = ''; codeFindQuery = ''; codeFindIdx = -1;
+      searchEl.title = '';
+      $('#scriptSearchWrap').hidden = true;
+      const fb = $('#findBtn'); if (fb) { fb.classList.remove('active'); fb.setAttribute('aria-pressed', 'false'); }
+      render({ soft: false });
+    };
+    $('#scriptSearchClear')?.addEventListener('click', closeSearch);
     $('#findBtn').addEventListener('click', () => {
       const w = $('#scriptSearchWrap');
       w.hidden = !w.hidden;
+      const fb = $('#findBtn');
+      if (fb) { fb.classList.toggle('active', !w.hidden); fb.setAttribute('aria-pressed', String(!w.hidden)); }
       if (!w.hidden) { searchEl.focus(); searchEl.select(); }
     });
     $('#scriptFollowBtn')?.addEventListener('click', () => MW.FollowPlay?.toggle());

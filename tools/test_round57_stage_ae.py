@@ -393,15 +393,15 @@ def test_markers_navigation_and_menus(page):
     page.locator('#ctxRoot .ctx-item').filter(has_text='删除标记').click()
     page.wait_for_function("()=>MW.Composer.doc.markers.length===1&&MW.Composer.doc.markers[0].t===12")
 
-    # 4) 时间轴空白右键菜单包含「在此帧添加标记」与标记跳转
+    # 4) 时间轴空白右键菜单精简后保留新建图层 / 全选可见图层 / 撤销 / 重做（标记操作通过工具栏与快捷键完成）
     page.evaluate("""()=>{
       const sheet=document.querySelector('#cmTracks .cm-sheet');
       sheet.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:520,clientY:320,button:2}));
     }""")
     page.wait_for_selector('#ctxRoot .ctx-menu')
     joined = ' | '.join(page.locator('#ctxRoot .ctx-item').all_text_contents())
-    assert '在此帧添加标记' in joined, joined
-    assert '上一标记' in joined and '下一标记' in joined, joined
+    assert '新建图层' in joined and '全选可见图层' in joined, joined
+    assert '撤销' in joined and '重做' in joined, joined
     page.keyboard.press('Escape')
     page.wait_for_function("()=>!document.querySelector('#ctxRoot .ctx-menu')")
 

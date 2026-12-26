@@ -8,9 +8,9 @@ def sources(p):
     fresh(p)
     result=p.evaluate(r'''async()=>{
       const W=MW.EditWorkspace,S=MW.S,original=S.doc.rgl,desc=S.doc.meta.describe;
-      await MW.insertLine(2,'[柳在宽]:剧本修改');const script=S.doc.rgl,ref=MW.lineRef(2);
+      await MW.insertLine(2,'[小白]:剧本修改');const script=S.doc.rgl,ref=MW.lineRef(2);
       await W.switchTo('timeline');const independent=MW.lineRef(2)!==ref;
-      await MW.insertLine(2,'[崔允]:编排修改');const timeline=S.doc.rgl;
+      await MW.insertLine(2,'[小黑]:编排修改');const timeline=S.doc.rgl;
       S.doc.overrides.lines['2']={duration:87};
       await W.switchTo('script');const ok=S.doc.rgl===script&&!S.doc.overrides.lines['2']&&MW.lineRef(2)===ref;
       MW.undo();const undone=S.doc.rgl===original&&W.active==='script';MW.redo();
@@ -63,7 +63,7 @@ def dialogue(p):
     assert not result[0] and '现在轮到我了' in result[1][3] and len(result[2])>=2,result
     assert all(any(name==speaker and role=='active' for name,role in sprites) for speaker,sprites in result[2] if speaker!='老管家'),result
     assert all(role!='active' for _,role in result[2][-1][1]),result
-    host=p.evaluate("""async()=>{const names=['柳在宽','崔允'];const rows=MW.ShowHub.dialogueLines({names,mode:'host',host:names[1],speakers:[...names,names[0]]});
+    host=p.evaluate("""async()=>{const names=['小白','小黑'];const rows=MW.ShowHub.dialogueLines({names,mode:'host',host:names[1],speakers:[...names,names[0]]});
       const r=await MW.api.compile({...MW.S.doc,rgl:rows.join('\\n')});return [r.diagnostics.errors,r.timeline.segments.filter(s=>s.dialogue).map(s=>s.scene.sprites.find(p=>p.name===names[1])?.x)]}""")
     assert not host[0] and len(host[1])==3 and host[1][0]!=None and len(set(host[1]))==1,host
     print('PASS 多人台词排序、发言和实际席位',flush=True)
@@ -101,7 +101,7 @@ def library_and_conflict(p):
 
 
 def tab_insertion(p):
-    fresh(p,'[柳在宽]:开头\n\n[崔允]:保留结尾')
+    fresh(p,'[小白]:开头\n\n[小黑]:保留结尾')
     p.evaluate("async()=>{await MW.setMode('normal');await MWEcho.reload();await MWEcho.openScript();}")
     p.wait_for_selector('#rglInput:not([readonly])')
     p.evaluate(r"""()=>{const t=document.querySelector('#rglInput'),at=t.value.indexOf('\n')+1;t.focus();t.setSelectionRange(at,at);}""")

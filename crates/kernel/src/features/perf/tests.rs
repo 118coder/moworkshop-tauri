@@ -248,9 +248,9 @@ fn at_and_perf_marks() {
 
 #[test]
 fn parse_line_maps_to_catalog() {
-    let v = parse_line("<fx:act.jump>:time=(0,30),target=柳在宽").unwrap();
+    let v = parse_line("<fx:act.jump>:time=(0,30),target=小白").unwrap();
     assert_eq!(v["id"], "act.jump");
-    assert_eq!(v["params"]["target"], "柳在宽");
+    assert_eq!(v["params"]["target"], "小白");
     assert_eq!(v["params"]["strength"], "1");
     let v = parse_line("<fx:trans.iris>:time=(0,30)").unwrap();
     assert_eq!(v["id"], "trans.iris");
@@ -477,7 +477,7 @@ fn line_timing_tells_whether_the_story_waits() {
     assert_eq!(line_timing("<fx:camera.push>:time=(0,30),amount=(1.2,1.2)"), Some((30, true)));
     assert_eq!(line_timing("<fx:video.bg>:time=(0,0),src=clip.mp4"), Some((0, false)));
     assert_eq!(line_timing("<fx:video.play>:time=(0,60),src=clip.mp4"), Some((60, true)));
-    assert_eq!(line_timing("[柳在宽]:今晚的雨"), None);
+    assert_eq!(line_timing("[小白]:今晚的雨"), None);
     assert_eq!(line_timing("# 注释"), None);
     let p = parse_line("<fx:fx.flash>:time=(0,24)").unwrap();
     assert_eq!((p["frames"].as_u64(), p["advance"].as_bool()), (Some(24), Some(true)));

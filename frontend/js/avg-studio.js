@@ -227,11 +227,18 @@
   function previewIsOn() { return playback.previewIsOn(); }
   function syncPreviewPlayBtn() {
     const btn = blocksEl?.querySelector('#avgPreviewPlay');
+    const barBtn = previewEl?.querySelector('#avgPreviewBarPlay');
     const playing = previewIsOn();
     if (btn) {
       btn.innerHTML = `${MW.Atelier.svg(playing ? 'pause' : 'play')}${playing ? '暂停试播' : '试播'}`;
       btn.setAttribute('aria-pressed', playing ? 'true' : 'false');
       btn.title = playing ? '暂停右侧画面试播（当前本段）' : '在右侧画面试播当前本段';
+    }
+    if (barBtn) {
+      barBtn.innerHTML = MW.Atelier.svg(playing ? 'pause' : 'play');
+      barBtn.setAttribute('aria-pressed', playing ? 'true' : 'false');
+      barBtn.setAttribute('aria-label', playing ? '暂停试播' : '试播当前本段');
+      barBtn.title = playing ? '暂停试播' : '试播当前本段';
     }
     const st = previewEl?.querySelector('#avgSyncStatus');
     if (st && !A.debug) st.textContent = playing ? '试播中' : '预览就绪';
@@ -289,24 +296,24 @@
     const target = list.scrollTop + (b.top - a.top) - Math.max(0, (a.height - b.height) * 0.32);
     list.scrollTop = Math.max(0, Math.min(list.scrollHeight - list.clientHeight, target));
   }
-  /** AVG 源码视图当前播放行底部的细进度条（播放/定位时同步，只改 DOM 不改数据）。 */
+  /** AVG 卡片视图与源码视图当前播放行底部的细进度条（播放时始终显示进度，自动滚动与聚焦高亮仍由跟随开关控制）。 */
   function paintAvgProgress() {
     const list = blocksEl && $('.avg-block-list', blocksEl);
     if (!list) return;
     let seg = null;
-    if (A.view === 'text' && S.playing && followEnabled() && !A.debug && !A.perfFullscreen) {
+    if ((A.view === 'card' || A.view === 'text') && S.playing && !A.debug && !A.perfFullscreen) {
       const t = Number(S.time) || 0;
       const hit = MW.segAt ? MW.segAt(t) : null;
       seg = hit && hit.frames > 0 && t >= hit.start && t < hit.start + hit.frames ? hit : null;
     }
     const line = seg ? seg.line : 0;
     if (line !== avgProgressLine) avgProgressLine = line;
-    let bar = null;
-    if (line) {
-      const row = list.querySelector(`.avg-blk-text[data-line="${line}"]`);
-      bar = row && row.querySelector('.blk-progress');
-    }
+    const rowSel = A.view === 'text' ? '.avg-blk-text' : '.avg-blk';
+    const activeRow = line ? list.querySelector(`${rowSel}[data-line="${line}"]`) : null;
+    const bar = activeRow && activeRow.querySelector('.blk-progress');
     for (const el of list.querySelectorAll('.blk-progress')) el.hidden = el !== bar;
+    for (const el of list.querySelectorAll('.playing-now')) el.classList.remove('playing-now');
+    if (activeRow) activeRow.classList.add('playing-now');
     if (bar && seg) {
       const pct = clamp((Number(S.time) - seg.start) / Math.max(1, seg.frames), 0, 1) * 100;
       const fill = bar.firstElementChild;
@@ -437,6 +444,7 @@
           ${MW.AvgTools.meter(b)}
         </div>
         ${b.frames > 0 ? `<div class="ft"><span class="avg-badge">${(b.kind === 'perf' || b.kind === 'fx') && b.frames <= 1 ? '即时' : `${Math.round(b.frames / (S.tl ? S.tl.fps : 30) * 100) / 100}s`}</span>${b.start === A.preview.frame ? ' <span class="avg-badge">播放头</span>' : ''}</div>` : ''}
+        <div class="blk-progress" hidden><i></i></div>
       </article>`;
     }).join('');
   }
@@ -967,7 +975,10 @@
   const appendShortcuts = help.appendShortcuts;
   const showHelp = help.showHelp;
   const previewView = F.createPreviewView({
-    MW, S, A, $, esc, fmtTime, EMPTY, blockOf, blockByLine, previewIsOn,
+    MW, S, A, $, esc, fmtTime, clamp, EMPTY, blockOf, blockByLine, previewIsOn,
+    getRange: () => previewRange || activeSegmentRange(),
+    togglePreviewPlayback: () => togglePreviewPlayback(),
+    paintAvgProgress: () => paintAvgProgress(),
     getPreviewEl: () => previewEl, getRoot: () => root,
   });
   const paintPreviewCaption = previewView.paintPreviewCaption;

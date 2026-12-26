@@ -134,8 +134,8 @@ def run():
                   const d = MW.S.doc;
                   d.media += "\\n" + [
                     `${spineName} = Animation(filepath='assets/portraits/mwspine_0123456789ab_1_test.png',pos=(0,0),scale=1)`,
-                    `${animName} = Animation(filepath='assets/portraits/liu-normal.png',pos=(0,0),scale=1)`,
-                    `${spriteName} = Sprite(filepath='assets/portraits/cui-normal.png',pos=(0,0),scale=1)`,
+                    `${animName} = Animation(filepath='assets/portraits/bai-normal.png',pos=(0,0),scale=1)`,
+                    `${spriteName} = Sprite(filepath='assets/portraits/hei-normal.png',pos=(0,0),scale=1)`,
                     `${bgName} = Background(filepath='bg:street',pos=(0,0))`,
                     `${sfxName} = Audio(filepath='sfx:door')`,
                     `${bgmName} = BGM(filepath='bgm:snow',volume=0.5)`,
@@ -161,8 +161,8 @@ def run():
                 assert_card(page, ANIM_NAME, '普通立绘')
                 assert_card(page, SPRITE_NAME, '简易精灵立绘')
                 # 示例工程里原有立绘同样带「普通立绘」徽章
-                assert_card(page, 'liu', '普通立绘', long=False)
-                assert_card(page, 'cui', '普通立绘', long=False)
+                assert_card(page, 'bai', '普通立绘', long=False)
+                assert_card(page, 'hei', '普通立绘', long=False)
                 assert page.locator('#echoNormal .en-card .en-card-type').count() >= 8
                 shot(page, '类型标识-01-普通模式立绘页.png')
                 print('PASS 普通模式立绘页：Spine立绘 / 普通立绘 / 简易精灵立绘 徽章正确且不挤标题', flush=True)
@@ -216,7 +216,7 @@ def run():
                 for cname in ('KP', '老管家'):
                     c = by_name.get(cname)
                     assert c and c['kind'] == '旁白 / 无立绘' and c['data'] == '' and 'cast-kind' not in c['cls'], c
-                for cname in ('柳在宽', '崔允'):
+                for cname in ('小白', '小黑'):
                     c = by_name.get(cname)
                     assert c and c['kind'] == '普通立绘' and c['data'] == '普通立绘', (cname, c)
                 shot(page, '类型标识-04-专业模式CAST.png')

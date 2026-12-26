@@ -1510,7 +1510,7 @@
     const isStatic = (key) => {
       if (!key) return true;
       if (offline && Assets?.isStaticImage) return Assets.isStaticImage(key);
-      return MW.isBuiltinMedia(key) || /\.(?:jpe?g|bmp)$/i.test(key) || /^(?:liu|cui)(?:-[a-z]+)?$/.test(key);
+      return MW.isBuiltinMedia(key) || /\.(?:jpe?g|bmp)$/i.test(key) || /^(?:bai|hei)(?:-[a-z]+)?$/.test(key);
     };
     const bg = sc.background?.key || '';
     if (sc.background && !/^(?:bg:)?(?:black|white|greenscreen|notetext|empty|transparent|none|na|street|hall)$/i.test(bg)

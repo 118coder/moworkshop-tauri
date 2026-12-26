@@ -47,7 +47,7 @@
     const layer=(type,name,a,b,fx='',p={})=>({id:id++,uid:E.newId('layer'),name,type,src:'',a,b,fx,p,target:0,parent:0,hidden:false,lock:false,flip:false,blend:'正常',keys:[E.numKey(a)]});
     const visible=l=>['角色','常驻立绘'].includes(l.type)&&!l.off&&!l.hidden&&l.a<=at&&l.b>at;
     let actor=d.layers.find(l=>l.id===selected&&visible(l))||d.layers.find(visible);
-    if(recipe.parts.some(p=>p[0].startsWith('act.'))&&!actor){actor=layer('角色','表演角色',at,at+n);actor.src=preview?.layers.find(l=>l.type==='角色')?.src||'liu-normal';actor.keys[0].y=580;d.layers.push(actor);}
+    if(recipe.parts.some(p=>p[0].startsWith('act.'))&&!actor){actor=layer('角色','表演角色',at,at+n);actor.src=preview?.layers.find(l=>l.type==='角色')?.src||'bai-normal';actor.keys[0].y=580;d.layers.push(actor);}
     if(d.layers.length+recipe.parts.length>256)throw Error('图层过多，请拆分演出');
     const recipeId=E.newId('stack');
     for(const [fx,a,b,values] of recipe.parts){
@@ -64,7 +64,7 @@
   function build(recipe,fps=30,line=MW.S.selection.line,portrait){
     const E=MW.SceneEngine,S=MW.S,stmt=MW.stmtOfLine(line),seg=MW.segAt(stmt?.start??S.time);
     const source=seg?.scene?.background?.key||'bg:street';
-    const speaker=portrait||seg?.dialogue?.speakers?.[0]?.portrait||seg?.scene?.sprites?.find(s=>!s.persistent)?.portrait||'liu-normal';
+    const speaker=portrait||seg?.dialogue?.speakers?.[0]?.portrait||seg?.scene?.sprites?.find(s=>!s.persistent)?.portrait||'bai-normal';
     if(recipe.item){
       const d=E.decode(recipe.item.line),n=d.n*fps/d.fps;d.fps=fps;E.retime(d,n);
       const out=E.project(d);if(!out.layers.length)throw Error('模板没有上场图层，请先在演出台勾选');

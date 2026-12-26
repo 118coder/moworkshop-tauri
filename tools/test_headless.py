@@ -27,7 +27,7 @@ def repeat():
  tools=json.loads(run('tools'))['tools'];schema={v['name']:v for v in tools};assert len(schema)==len(tools)
  doc={'rgl':'<bubble>:地点气泡("","清晨")\n[甲]:早\n# mw-pos:2 dist=near pos=left\n# 机位:2 {}\n[乙]:好\n<bubble>:NA\n<fx:particle.snow_m>:time=(0,60),amount=(0.5,0.5)','chars':'Name\tSubtype\tAnimation\tBubble\n甲\tdefault\tA\tB\n乙\tdefault\tC\tB','media':'A = Animation()\nB = Bubble()\nC = Animation()'}
  doc['chars']='Name\tSubtype\tAnimation\tBubble\tSpeechRate\t身份\r\n甲\tdefault\tA\tB\t0\t店员\r\n\r\n乙\tdefault\tC\tB\t0\t店员\r\n乙\t笑\tC\tB\t0\t店员\r\n'
- doc['media']+="\n肖像 = Animation(filepath='liu',pos=(41,29),scale=0.5)"
+ doc['media']+="\n肖像 = Animation(filepath='bai',pos=(41,29),scale=0.5)"
  Path(tmp,'source.json').write_text(json.dumps({'doc':doc}),'utf8')
  assert json.loads(run('call','get_script','--project','source.json'))['text']==doc['rgl']
  snap=json.loads(run('state','source.json'))
@@ -179,7 +179,7 @@ def repeat():
  assert [x['after'] for x in data[56]['changes']]==['乘客','乘客']
  assert [r[i]['result']['_meta']['code'] for i in (59,60,61,62,63,66)]==['E_CHARACTER','E_RANGE','E_CHARACTER','E_CHARACTER','E_CHARACTER','E_CONFLICT']
  new=data[67]['doc'];assert data[65]['applied'] and data[65]['revision']==data[67]['revision']!=snap['revision']
- assert new['chars']==doc['chars'].replace('default\tA','default\t肖像').replace('default\tC','default\t肖像') and new['portraits']=={'甲':{'default':'liu'},'乙':{'default':'liu'}}
+ assert new['chars']==doc['chars'].replace('default\tA','default\t肖像').replace('default\tC','default\t肖像') and new['portraits']=={'甲':{'default':'bai'},'乙':{'default':'bai'}}
  saved_cast=emproject(Path(tmp,'copies/cast-copy.emprojects'))
  assert saved_cast['format']=='emprojects' and saved_cast['version']==3 and {**saved_cast['project'],**saved_cast['doc']}==new
  assert not Path(tmp,'copies/cast-copy').exists(),'单文件工程不应再创建同名文件夹'

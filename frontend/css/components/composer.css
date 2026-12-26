@@ -218,7 +218,19 @@ body.cm-scrubbing,body.cm-scrubbing #cmTracks,body.cm-scrubbing #cmTracks *{curs
 #composer input[data-scrub]:hover{background:var(--accent-soft);border-color:var(--accent-line);cursor:ew-resize}
 #composer input[data-scrub]:focus{background:var(--bg-surface);border-color:var(--accent);cursor:text;color:var(--fg-1)}
 #composer input[data-scrub].is-scrubbing{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
-#composer .cm-drop-hover{outline:2px dashed var(--accent);outline-offset:-3px}
+#composer .cm-drop-hover{outline:2px dashed var(--accent);outline-offset:-3px;background:color-mix(in srgb,var(--accent) 6%,transparent)}
+#composer.cm-fx-dragging #cmTracks.cm-has-fx-target .cm-layer-row:not(.cm-fx-drop-target):not(.cm-fx-drop-blocked){opacity:.52;transition:opacity var(--dur-fast) var(--ease-out)}
+#composer .cm-layer-row.cm-fx-drop-target{z-index:6;box-shadow:inset 0 0 0 2px var(--accent)}
+#composer .cm-layer-row.cm-fx-drop-target .cm-label,#composer .cm-layer-row.cm-fx-drop-target .cm-track{background:color-mix(in srgb,var(--accent) 18%,var(--bg-surface))}
+#composer .cm-layer-row.cm-fx-drop-blocked{z-index:6;box-shadow:inset 0 0 0 2px var(--danger)}
+#composer .cm-layer-row.cm-fx-drop-blocked .cm-label,#composer .cm-layer-row.cm-fx-drop-blocked .cm-track{background:color-mix(in srgb,var(--danger) 12%,var(--bg-surface))}
+#composer .cm-fx-drop-pill{border-radius:var(--r-pill);background:var(--accent);color:var(--fg-on-accent);font-size:11px;font-weight:var(--fw-semibold);box-shadow:var(--shadow-2)}
+#composer .cm-fx-drop-pill.is-global{background:var(--bg-inverse);color:var(--fg-inverse);border:1px solid var(--accent)}
+#composer .cm-fx-drop-pill.is-blocked{background:var(--danger);color:var(--fg-on-accent)}
+.cm-drag-ghost{border:1.5px solid var(--accent);border-radius:var(--r-2);background:var(--bg-raised);color:var(--fg-1);font-size:12px;font-weight:var(--fw-semibold);box-shadow:var(--shadow-3);white-space:nowrap}
+.cm-drag-ghost em{font-style:normal;font-size:10px;border-radius:var(--r-1);background:var(--accent);color:var(--fg-on-accent)}
+.cm-drag-ghost.is-global{border-color:var(--warn)}
+.cm-drag-ghost.is-global em{background:var(--warn)}
 }
 
 /* AE v2 演出台视觉层（纯 token，零硬编码色值） */
@@ -302,7 +314,7 @@ body.cm-scrubbing,body.cm-scrubbing #cmTracks,body.cm-scrubbing #cmTracks *{curs
 #composer .cm-bin-item .cm-bin-meta b{font-size:var(--fs-2);font-weight:var(--fw-semibold)}
 #composer .cm-bin-item .cm-bin-meta small{font-size:10px;color:var(--fg-3)}
 #composer .cm-bin-hint{font-size:10px;color:var(--fg-3);line-height:1.4}
-#composer .cm-layer-row.cm-drop-above::before,#composer .cm-layer-row.cm-drop-below::after{background:var(--accent)}
+#composer .cm-layer-row.cm-drop-above::before,#composer .cm-layer-row.cm-drop-below::after{background:var(--accent);box-shadow:0 0 6px color-mix(in srgb,var(--accent) 70%,transparent)}
 #composer .cm-layer-row.cm-drop-middle .cm-label,#composer .cm-layer-row.cm-drop-middle .cm-track{background:color-mix(in srgb,var(--accent) 16%,var(--bg-surface))}
 #composer .cm-layer-row.cm-drop-middle .cm-track::after{background:var(--cm-kf-ease)}
 #composer .cm-layer-label .cm-row-fx-chip{font-style:normal;font-size:9px;font-weight:var(--fw-bold);background:var(--accent-soft);color:var(--cm-scrub);border:1px solid var(--accent-line);border-radius:var(--r-1);cursor:pointer}
@@ -519,6 +531,32 @@ body.cm-scrubbing,body.cm-scrubbing #cmTracks,body.cm-scrubbing #cmTracks *{curs
 @layer components {
 #composer .cm-slot-solid{border:1px solid var(--line-2);border-radius:var(--r-1)}
 #cmRack .cr-solid-swatch{border-radius:var(--r-1)}
+#cmRack .cr-chip.ref{background:var(--warn-soft);color:var(--warn-ink);border-color:color-mix(in srgb,var(--warn) 45%,transparent)}
+#composer .cm-hub-hero h2{font-size:20px;font-weight:700;color:var(--fg-1)}
+#composer .cm-hub-hero p{font-size:var(--fs-2);color:var(--fg-2)}
+#composer .cm-hub-resume{border:1px solid var(--accent-line);border-radius:var(--r-3);background:var(--accent-soft)}
+#composer .cm-hub-resume-ico{border-radius:var(--r-2);background:var(--accent);color:var(--fg-on-accent)}
+#composer .cm-hub-resume-title b{font-size:var(--fs-3);color:var(--fg-1)}
+#composer .cm-hub-resume-meta small{font-size:var(--fs-1);color:var(--fg-2);font-variant-numeric:tabular-nums}
+#composer .cm-hub-badge{padding:1px 7px;border-radius:var(--r-pill);font-size:10px;background:var(--bg-surface);color:var(--fg-2);border:1px solid var(--line-2)}
+#composer .cm-hub-badge.is-dirty{background:var(--warn-soft);color:var(--warn-ink);border-color:color-mix(in srgb,var(--warn) 50%,transparent)}
+#composer .cm-hub-btn-primary{border:0;border-radius:var(--r-2);background:var(--accent);color:var(--fg-on-accent);font-weight:var(--fw-semibold);cursor:pointer}
+#composer .cm-hub-btn-primary:hover{background:var(--accent-hover)}
+#composer .cm-hub-btn-ghost{border:1px solid var(--line-2);border-radius:var(--r-2);background:var(--bg-surface);color:var(--fg-1);cursor:pointer}
+#composer .cm-hub-btn-ghost:hover{border-color:var(--accent);color:var(--accent-ink)}
+#composer .cm-hub-card{border:1px solid var(--line-2);border-radius:var(--r-3);background:var(--bg-surface);transition:border-color var(--dur) var(--ease-out),box-shadow var(--dur) var(--ease-out)}
+#composer .cm-hub-card:hover{border-color:var(--accent);box-shadow:var(--shadow-1)}
+#composer .cm-hub-card.is-primary{border-color:var(--accent-line);background:linear-gradient(180deg,color-mix(in srgb,var(--accent-soft) 55%,var(--bg-surface)),var(--bg-surface))}
+#composer .cm-hub-card-main{border:0;background:transparent;color:var(--fg-1);cursor:pointer}
+#composer .cm-hub-card-main b{font-size:15px;font-weight:650;color:var(--fg-1)}
+#composer .cm-hub-card-main small{font-size:var(--fs-2);line-height:1.55;color:var(--fg-2)}
+#composer .cm-hub-card-ico{border-radius:var(--r-2);background:var(--bg-sunken);color:var(--accent-ink)}
+#composer .cm-hub-card.is-primary .cm-hub-card-ico{background:var(--accent);color:var(--fg-on-accent)}
+#composer .cm-hub-stat{font-style:normal;font-size:var(--fs-1);color:var(--accent-ink);margin-top:auto;font-variant-numeric:tabular-nums}
+#composer .cm-hub-quick{border-top:1px solid var(--line-1);background:color-mix(in srgb,var(--bg-sunken) 65%,transparent);font-size:var(--fs-1);color:var(--fg-3)}
+#composer .cm-hub-quick button{border:1px solid var(--line-2);border-radius:var(--r-pill);background:var(--bg-surface);color:var(--fg-1);font-size:11px;cursor:pointer}
+#composer .cm-hub-quick button:hover{border-color:var(--accent);color:var(--accent-ink);background:var(--accent-soft)}
+.cm-newcomp-meta{font-size:var(--fs-1);color:var(--fg-2);padding:8px 10px;border-radius:var(--r-2);background:var(--bg-sunken);border:1px solid var(--line-1)}
 #cmSysStudio .cm-ss-sec-head h4{font-size:13px;font-weight:650}
 #cmSysStudio .cm-ss-line{border-radius:var(--r-1);font-family:var(--font-mono);font-size:var(--fs-1)}
 #cmSysStudio .cm-ss-canvas-wrap{border-radius:var(--r-2)}

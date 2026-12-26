@@ -120,8 +120,8 @@ def set_zorder(page, z):
 
 def open_char(page):
     page.evaluate('''async()=>{await MW.setMode('normal');await MWEcho.reload();
-      const t=MWEcho.state.tabs.find(x=>x.id==='char-柳在宽');
-      if(t)MWEcho.open(t);else MWEcho.open({id:'char-柳在宽',kind:'char',name:'柳在宽'});
+      const t=MWEcho.state.tabs.find(x=>x.id==='char-小白');
+      if(t)MWEcho.open(t);else MWEcho.open({id:'char-小白',kind:'char',name:'小白'});
     }''')
     page.wait_for_timeout(420)
     page.wait_for_selector('#cvInner .cv-obj[data-echo-layer]')
@@ -224,7 +224,7 @@ def stage_trace(page):
     set_zorder(page, DEFAULT)
     page.evaluate('''async()=>{await MW.setMode('pro');await MW.Stage.settle(3000);}''')
     page.wait_for_timeout(300)
-    wait_images(page, ['liu-normal'])
+    wait_images(page, ['bai-normal'])
 
     def events(z):
         set_zorder(page, z)
@@ -236,7 +236,7 @@ def stage_trace(page):
           try{
             // 证明确实画到了舞台离屏画布（proof 先画到内部缓冲，再整体贴到 dest）
             proto.drawImage=function(img,...a){
-              if(img&&this.canvas!==dest&&this.canvas.width===480&&this.canvas.height===270&&/liu-normal/.test(String(img.src||'')))ev.push('sprite');
+              if(img&&this.canvas!==dest&&this.canvas.width===480&&this.canvas.height===270&&/bai-normal/.test(String(img.src||'')))ev.push('sprite');
               return di.apply(this,[img,...a]);
             };
             proto.fillText=function(t,x,y,...a){
@@ -264,7 +264,7 @@ def three_slots(page):
     # 内核逐槽位图层：甲/乙/丙 -> Am1/Am2/Am3，<animation> -> AmS；舞台按 zorder 逐槽位绘制
     page.evaluate(r'''async()=>{
       const doc=MW.S.doc;
-      doc.media += `\nAnimA = Animation(filepath='liu-normal',pos=(80,80))\nAnimB = Animation(filepath='cui-normal',pos=(520,80))\nAnimC = Animation(filepath='liu-angry',pos=(960,80))\nAnimS = Animation(filepath='cui-think',pos=(200,420))`;
+      doc.media += `\nAnimA = Animation(filepath='bai-normal',pos=(80,80))\nAnimB = Animation(filepath='hei-normal',pos=(520,80))\nAnimC = Animation(filepath='bai-angry',pos=(960,80))\nAnimS = Animation(filepath='hei-think',pos=(200,420))`;
       doc.chars += '\n甲\tdefault\tAnimA\tNA\tNA\t0\t0\t甲\tNA\n乙\tdefault\tAnimB\tNA\tNA\t0\t0\t乙\tNA\n丙\tdefault\tAnimC\tNA\tNA\t0\t0\t丙\tNA';
       doc.rgl += '\n<animation>:AnimS\n[甲,乙,丙]:三人层序测试';
       doc.config.zorder=['BG2','BG1','Am3','Am2','Am1','AmS','Bb','BbS'];
@@ -283,14 +283,14 @@ def three_slots(page):
       const seg=MW.S.tl.segments.find(s=>s.dialogue&&String(s.dialogue.text||'').includes('三人层序测试')&&s.frames>0);
       MW.Stage.prepareSeg(seg);
     }''')
-    wait_images(page, ['liu-normal','cui-normal','liu-angry','cui-think'])
+    wait_images(page, ['bai-normal','hei-normal','bai-angry','hei-think'])
 
     def order(z):
         set_zorder(page, z)
         return page.evaluate('''(t)=>{
           const dest=document.createElement('canvas');dest.width=480;dest.height=270;
           const proto=CanvasRenderingContext2D.prototype,di=proto.drawImage,ev=[];
-          const names={'liu-normal':'甲','cui-normal':'乙','liu-angry':'丙','cui-think':'AnimS'};
+          const names={'bai-normal':'甲','hei-normal':'乙','bai-angry':'丙','hei-think':'AnimS'};
           try{
             proto.drawImage=function(img,...a){
               const src=String(img&&img.src||'');

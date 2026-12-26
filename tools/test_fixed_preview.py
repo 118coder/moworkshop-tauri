@@ -92,9 +92,9 @@ def run():
     url = f'http://127.0.0.1:{port}/?mode=pro&shot=fixedpreview'
     with tempfile.TemporaryDirectory(prefix='fixedpreview-', dir=TMP) as projects:
         # 使用前端内置演示立绘（三张不同图片），避免测试写入用户工程或依赖外部素材
-        red = 'assets/portraits/liu-normal.png'
-        blue = 'assets/portraits/cui-normal.png'
-        green = 'assets/portraits/cui-happy.png'
+        red = 'assets/portraits/bai-normal.png'
+        blue = 'assets/portraits/hei-normal.png'
+        green = 'assets/portraits/hei-happy.png'
         media = (
             f"固定红 = Background(filepath='{red}',pos=(100,100),scale=0.1)\n"
             f"切换蓝 = Background(filepath='{blue}',pos=(100,100),scale=0.1)\n"
@@ -137,7 +137,7 @@ def run():
                 # 1. 初始无固定层；右键同时有「固定预览」与「解除固定预览」
                 select_card(page, '固定红')
                 st = canvas_state(page)
-                assert not st['fixed'] and len(st['active']) == 1 and 'liu-normal.png' in st['active'][0], st
+                assert not st['fixed'] and len(st['active']) == 1 and 'bai-normal.png' in st['active'][0], st
                 card = select_card(page, '固定红')
                 card.click(button='right')
                 page.wait_for_selector('#ctxRoot .ctx-item')
@@ -154,9 +154,9 @@ def run():
                 select_card(page, '切换蓝')
                 st = canvas_state(page)
                 assert st['order'] == ['fixed:固定红', 'active'], st
-                assert len(st['fixed']) == 1 and 'liu-normal.png' in st['fixed'][0]['src'], st
-                assert len(st['active']) == 1 and 'cui-normal.png' in st['active'][0], st
-                assert st['hit'] and not st['hit'].get('fixed') and 'cui-normal.png' in st['hit'].get('src', ''), st
+                assert len(st['fixed']) == 1 and 'bai-normal.png' in st['fixed'][0]['src'], st
+                assert len(st['active']) == 1 and 'hei-normal.png' in st['active'][0], st
+                assert st['hit'] and not st['hit'].get('fixed') and 'hei-normal.png' in st['hit'].get('src', ''), st
                 shot(page, '固定预览-切换图片后新图在上.png')
                 print('PASS 固定预览：固定层保留在底层，切换图片显示在上层', flush=True)
 
@@ -168,7 +168,7 @@ def run():
                 assert any(i['act'] == 'unfixPreview' and i['text'].startswith('解除固定预览') for i in items), items
                 click_ctx(page, 'unfixPreview')
                 st = canvas_state(page)
-                assert not st['fixed'] and len(st['active']) == 1 and 'cui-normal.png' in st['active'][0], st
+                assert not st['fixed'] and len(st['active']) == 1 and 'hei-normal.png' in st['active'][0], st
                 print('PASS 右键解除固定预览：切到别的图片后仍可解除，固定层清空', flush=True)
 
                 # 4. Ctrl+E 固定 + Ctrl+Q 解除 + 画布右键菜单双向入口
@@ -179,7 +179,7 @@ def run():
                 select_card(page, '切换绿')
                 st = canvas_state(page)
                 assert st['order'] == ['fixed:固定红', 'active'], st
-                assert st['hit'] and not st['hit'].get('fixed') and 'cui-happy.png' in st['hit'].get('src', ''), st
+                assert st['hit'] and not st['hit'].get('fixed') and 'hei-happy.png' in st['hit'].get('src', ''), st
                 page.locator('#enCanvas').click(button='right', position={'x': 20, 'y': 20})
                 page.wait_for_selector('#ctxRoot .ctx-item')
                 items = ctx_items(page)

@@ -12,7 +12,7 @@ TMP.mkdir(exist_ok=True)
 os.environ['TEMP'] = os.environ['TMP'] = str(TMP)
 SERVER = default_server()
 FRONT = default_frontend()
-CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tNA\tNA\tNA\t0\t0"
+CHARS = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tNA\tNA\tNA\t0\t0"
 
 
 def start_server(projects):
@@ -48,7 +48,7 @@ def fresh(page, rgl, media='', chars=CHARS):
 
 def test_scroll_gap(page):
     """空行不渲染成空隙；拖动滚动条到中间不能跳到最底部。"""
-    dialogs = [f'[柳在宽]:第 {i} 句测试文本，内容稍微长一点用来产生多行卡片高度差异，确保清单在滚动测量高度时不会跳位。' for i in range(1, 161)]
+    dialogs = [f'[小白]:第 {i} 句测试文本，内容稍微长一点用来产生多行卡片高度差异，确保清单在滚动测量高度时不会跳位。' for i in range(1, 161)]
     rgl = '\n'.join(dialogs[:50] + ['', '', ''] + dialogs[50:])
     fresh(page, rgl)
     page.evaluate("""async()=>{
@@ -97,8 +97,8 @@ def test_pr_export_name_and_text_assets(page, projects):
         "地点 = Bubble(filepath='@/bg/loc.png',Main_Text=正文,pos=(10,10))\n"
         "对白 = Bubble(filepath='@/bg/dlg.png',Main_Text=正文,pos=(100,600))\n"
     )
-    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n柳在宽\tdefault\tNA\t对白\tNA\t0\t0"
-    fresh(page, '<background>:white\n<bubble>:地点("","测试地点")\n[柳在宽]:测试对白内容', media=media, chars=chars)
+    chars = "Name\tSubtype\tAnimation\tBubble\tVoice\tSpeechRate\tPitchRate\n小白\tdefault\tNA\t对白\tNA\t0\t0"
+    fresh(page, '<background>:white\n<bubble>:地点("","测试地点")\n[小白]:测试对白内容', media=media, chars=chars)
     xml_path = None
     try:
         out = page.evaluate("""async (projects)=>{
